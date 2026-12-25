@@ -81,7 +81,7 @@ pub fn spawn_planet_select(mut commands: Commands, save: Res<MetaSave>, selected
                 if s.kind == PlanetKind::DarkMoon {
                     uncharted(p, &kit, s, met);
                 } else {
-                    label(p, &kit, &save, &selected, s, met);
+                    label(p, &kit, &scraps, &save, &selected, s, met);
                 }
             }
             p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(4.0), top: Val::Px(2.0), align_items: AlignItems::Center, ..row(18.0) }).with_children(|p| {
@@ -176,9 +176,9 @@ pub(super) fn eager(q: Query<(&Interaction, &WorldPicture), Changed<Interaction>
     }
 }
 
-
 /// The paper under a world: what it is, and how deep he means to go.
-fn label(p: &mut Nest, kit: &Kit, save: &MetaSave, selected: &Selected, s: &Stop, met: bool) {
+#[allow(clippy::too_many_arguments)]
+fn label(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, selected: &Selected, s: &Stop, met: bool) {
     let d = s.kind.def();
     let top = s.at.y + s.wide * 0.5 - 14.0;
     // (as wide as what is on it, or the two of them would lie on each other)
@@ -191,13 +191,15 @@ fn label(p: &mut Nest, kit: &Kit, save: &MetaSave, selected: &Selected, s: &Stop
         p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(-17.0), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
             kit.tape(p, if met { Tape::Gold } else { Tape::Dull }, if met { d.name } else { "???" }, 24.0, -0.03);
         });
+        // held down, or it would be off
+        p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(6.0), top: Val::Px(-12.0), width: Val::Px(36.0), height: Val::Px(36.0), ..default() }, kit.picture(&scraps.pin, Color::WHITE)));
         if !met {
             p.spawn(Node { justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
                 p.spawn((kit.print("Clear MOON Tier 2 to chart this world.", 15.0, INK), TextLayout::new_with_justify(Justify::Center)));
             });
             return;
         }
-        p.spawn(kit.print(d.desc, 14.0, FADED));
+        p.spawn((kit.print(d.desc, 14.0, FADED), TextLayout::new_with_justify(Justify::Center)));
         p.spawn(Node { justify_content: JustifyContent::Center, ..row(9.0) }).with_children(|p| {
             for tier in 1..=PlanetKind::max_tier(s.kind) {
                 // tier N is open when tier N-1 of this world has been cleared
