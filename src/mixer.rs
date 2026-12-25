@@ -42,7 +42,7 @@ const MAKEUP: f32 = 1.41;
 
 /// From this rank up a sound does not stand in the crowd but in front of it: what is about HIM,
 /// and what only happens once.
-const FRONT: u8 = 7;
+pub const FRONT: u8 = 7;
 /// Decibels the crowd steps back while one of those speaks, and how many more for every rank it
 /// has above that.
 const STEP_BACK: (f32, f32) = (4.0, 1.5);
@@ -51,6 +51,10 @@ const LEAN: [f32; 2] = [0.24, 0.30];
 /// A crowd that has been leaning this many decibels for a while is a riot. It settles back by so
 /// many more, and is thinned out below so many hertz.
 const RIOT: (f32, f32, f32) = (1.3, 4.0, 400.0);
+/// A plain blow is one small knock at about this many hertz, and that is also where most tunes
+/// live. While there is fighting the band leaves a hollow there, this wide and this much of what
+/// it had (three decibels, which nobody misses in a tune): hits lie in it like eggs in a box.
+const HOLLOW: (f32, f32, f32) = (900.0, 0.8, 0.31);
 
 /// The gems' own keyboard: one clip per semitone from here up.
 const GEM_LOW: u8 = 85;
@@ -462,6 +466,7 @@ pub struct Mixer {
     riot: f32,
     thin: [Svf; 2],
     lid: [Svf; 2],
+    hollow: [Svf; 2],
     room: Room,
     hall: Hall,
     hall_is: (f32, f32),
@@ -528,6 +533,7 @@ impl Mixer {
             riot: 0.0,
             thin: Default::default(),
             lid: Default::default(),
+            hollow: Default::default(),
             room: Room::new(5.5, 0.34, 4800.0, 4.0),
             hall: Hall::new(31.0, 2.6, 4200.0, 24.0),
             hall_is: (2.6, 4200.0),
@@ -681,21 +687,11 @@ impl Mixer {
         }
         let since = start.saturating_sub(std::mem::replace(&mut self.last[i], start));
         let (mut pitch, mut level) = (c.pitch, c.db);
-        let mut take = if let Some(t) = c.take {
-            t as usize % (to - from)
-        } else {
-            // any of them but the one we have just heard
-            let (n, was) = (to - from, self.lately[i]);
-            let k = self.rng.bits() as usize;
-            if n > 1 && was < n { (was + 1 + k % (n - 1)) % n } else { k % n }
-        };
+        // which of them may be heard: `any` from `first` on
+        let (mut first, mut any) = (0, to - from);
         if c.take.is_none() && !takes.by_key {
             pitch += self.rng.noise() * row.stray;
             level += self.rng.noise() * 1.2;
-        }
-        if row.duck > 0.0 {
-            self.duck_want = self.duck_want.max(row.duck);
-            self.duck_hold = self.duck_hold.max((takes.clips[from + take].said() as f32 / SR).min(3.5) + c.late);
         }
         if c.sfx == Sfx::Hurt {
             // The alarm in the suit is for news. In the middle of a beating it holds its tongue,
@@ -709,11 +705,22 @@ impl Mixer {
                 self.blow = self.blow.max(0.6);
                 level -= 3.0;
             }
-            if c.take.is_none() {
-                take = take % sfx::HURT_NEWS + if news { 0 } else { sfx::HURT_NEWS };
-            }
+            let loud = sfx::HURT_NEWS.min(any);
+            (first, any) = if news || loud == any { (0, loud) } else { (loud, any - loud) };
         }
+        let take = c.take.map_or_else(
+            || {
+                // but not the one we have just heard
+                let (was, k) = (self.lately[i].wrapping_sub(first), self.rng.bits() as usize);
+                first + if any > 1 && was < any { (was + 1 + k % (any - 1)) % any } else { k % any }
+            },
+            |t| t as usize % (to - from),
+        );
         self.lately[i] = take;
+        if row.duck > 0.0 {
+            self.duck_want = self.duck_want.max(row.duck);
+            self.duck_hold = self.duck_hold.max((takes.clips[from + take].said() as f32 / SR).min(3.5) + c.late);
+        }
         self.sing(What::Take(i, from + take), row, pitch, db(level), c.pan, len(c.late));
     }
 
@@ -997,6 +1004,7 @@ impl Mixer {
         let open = 19_000.0 * (620.0f32 / 19_000.0).powf(wall);
         let g = (std::f32::consts::PI * (open / SR).min(0.45)).tan();
         let shut = wall > 0.003;
+        let (dip, scoop, wide) = (HOLLOW.2 * self.felt.heat.sqrt(), cutoff(HOLLOW.0), 1.0 / HOLLOW.1);
         // decibels are worked out at the ends of the block; between them a straight line will do
         let back = db(-7.0 * self.felt.hush);
         let (m0, m1) = (lv0[1] * db(-duck0 - 5.0 * talk0), self.levels_now[1] * db(-self.duck - 5.0 * self.talk));
@@ -1015,6 +1023,10 @@ impl Mixer {
             let eg = lerp(lv0[2], self.levels_now[2], t);
             let vg = lerp(lv0[3], self.levels_now[3], t);
             let mut mu = music[j];
+            if dip > 0.003 {
+                mu.0 -= dip * self.hollow[0].run_g(mu.0, scoop, wide).bp;
+                mu.1 -= dip * self.hollow[1].run_g(mu.1, scoop, wide).bp;
+            }
             if shut {
                 mu.0 = self.lid[0].run_g(mu.0, g, 1.35).lp;
                 mu.1 = self.lid[1].run_g(mu.1, g, 1.35).lp;

@@ -797,8 +797,8 @@ fn moon() -> Song {
         stem("horns", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.30, false),
         stem("dread", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.50, false),
         // (the last three only ever play when both of them are here)
-        stem("wreck", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.18, true),
-        stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.08, false),
+        stem("wreck", 0.00, 0.00, 0.00, 0.84, (0.00, 1.00), 0.18, true),
+        stem("limp", 0.00, 0.00, 0.00, 0.84, (0.00, 1.00), 0.08, false),
         stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 1.00, false),
     ];
     let mut s = Sheet::world(Tune::Moon, "the Moon", 124.0, 4.0, &STEMS);
@@ -1114,7 +1114,7 @@ fn moon_boss(s: &mut Sheet, [pads, arp, bass, drums, top, strs, riff, horns]: [u
 /// of them has gone bad. Then it jams. And in the gaps, very small, the music box has gone on
 /// without the rest of them, as far as it ever gets.
 fn moon_wreck(s: &mut Sheet, [lead, arp, strs, dread, wreck, limp, scrap]: [u8; 7]) {
-    s.sing(dread, 0.0, "A2+Bb2+E3:32 | F2+B2+E3:32 | D3+Eb3+A3:32 | E2+F3+B3:28", -34.0, (0.0, 0.5), &JUNO);
+    s.sing(dread, 0.0, "A2+Bb2+E3:32 | F2+B2+E3:32 | D3+Eb3+A3:32 | E2+F3+B3:28", -36.0, (0.0, 0.5), &JUNO);
 
     // ---- "bring BACK": they get there, and cannot stay
     horn(s, wreck, 0.0, "C5:1.5 B4:1.5 A4 | D5:1.5 C#5:1.5 B4 | B4:.5 B4:.5 B4:.5 B4:.5 B4:.5 B4:.5 B4 | B4:.5 A4:.5 B4:.5 B4:.5 B4:.5 -:.5 G4", -24.5);
@@ -1251,8 +1251,8 @@ fn mars() -> Song {
         stem("horns", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.30, false),
         stem("dread", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.50, false),
         // (the last three only ever play when both of them are here)
-        stem("wreck", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.20, true),
-        stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.10, false),
+        stem("wreck", 0.00, 0.00, 0.00, 0.80, (0.00, 1.00), 0.20, true),
+        stem("limp", 0.00, 0.00, 0.00, 0.80, (0.00, 1.00), 0.10, false),
         stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.90, false),
     ];
     let mut s = Sheet::world(Tune::Mars, "Mars", 132.0, 4.0, &STEMS);
@@ -1368,7 +1368,7 @@ fn mars() -> Song {
             s.play(strums, b + i as f32 * 0.25, loud, 0.0, format!("strum {chord:?} {down} {choke}"), || strum(chord, secs, down, choke, 60));
         }
         s.drum(kit, b, 0.25, "X.......X.......", -27.0, 0.0, "kick", 1, &|_| kick(0.35));
-        s.drum(kit, b, 0.25, if bar % 8 == 7 { "o.xoX.xoXxxxXxxx" } else { "o.xoX.xoo.xoX.xo" }, -35.0, 0.1, "brush", 4, &brush);
+        s.drum(kit, b, 0.25, if bar % 8 == 7 { "o.xoX.xoXxxxXxxx" } else { "o.xoX.xoo.xoX.xo" }, -38.0, 0.1, "brush", 4, &brush);
         s.drum(kit, b, 0.25, "..x...x...x...x.", -41.0, -0.4, "jingle", 2, &|v| hat(0.10, 7 + v));
     }
 
@@ -1508,7 +1508,7 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
             _ => ("X.....x.X.....x.", "o.xoX.xoo.xoX.xo"),
         };
         s.drum(kit, b, 0.25, k, -24.5, 0.0, "big kick", 1, &|_| kick(0.65));
-        s.drum(kit, b, 0.25, sn, -32.0, 0.1, "brush", 4, &brush);
+        s.drum(kit, b, 0.25, sn, -35.0, 0.1, "brush", 4, &brush);
         if !duel {
             s.drum(kit, b, 0.25, "....X.......X...", -26.5, 0.0, "snare", 2, &gated_snare);
         }
@@ -1525,7 +1525,7 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
 /// be shot; the posse shouts in the wrong places. Then it jams, and the one who is still
 /// whistling is a long way off.
 fn mars_wreck(s: &mut Sheet, [wnd, guitar, toll, dread, wreck, limp, scrap]: [u8; 7]) {
-    s.sing(dread, 0.0, "D2+Eb3+A3:32 | A2+Bb2+E3:32 | D2+Eb3+Ab3:32 | A2+Bb2+C#4:28", -34.0, (0.0, 0.5), &JUNO);
+    s.sing(dread, 0.0, "D2+Eb3+A3:32 | A2+Bb2+E3:32 | D2+Eb3+Ab3:32 | A2+Bb2+C#4:28", -37.0, (0.0, 0.5), &JUNO);
     let gust = s.rec("wind".into(), || wind(9.7, 260.0, 900.0, 3));
     for i in 0..6 {
         s.put(wnd, i as f32 * 128.0 / 6.0, gust, -42.5, 0.0);
@@ -1679,8 +1679,8 @@ fn dark_moon() -> Song {
         stem("wail", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.45, false),
         stem("dread", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.60, false),
         // (the last three only ever play when both of them are here)
-        stem("wreck", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.45, true),
-        stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.25, false),
+        stem("wreck", 0.00, 0.00, 0.00, 0.75, (0.00, 1.00), 0.45, true),
+        stem("limp", 0.00, 0.00, 0.00, 0.75, (0.00, 1.00), 0.25, false),
         stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 1.00, false),
     ];
     // (where the fight is a recording it goes twice as fast as this, exactly)
@@ -1888,7 +1888,7 @@ fn gust() -> Take {
 /// And when it has stopped, somebody turns the handle of the box. Both of its C's are still
 /// missing: "bring" ... "bring BACK, bring back my Bonkie to" ...
 fn dark_wreck(s: &mut Sheet, [hums, cellar, ticks, toll, dread, wreck, limp, scrap]: [u8; 8]) {
-    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:12 | B2+C3+G3:14", -35.0, (0.0, 0.5), &JUNO);
+    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:12 | B2+C3+G3:14", -39.0, (0.0, 0.5), &JUNO);
 
     // ---- the organ, with the wind going out of it
     let sink = "C3+G3+C4+Eb4+G4:1.7 B2+F3+Ab3+D4+F4:1.2 -:.1 | Ab2+Eb3+C4+Eb4+Ab4+C5:1.7 G2+D3+B3+D4+G4+B4:1.2 -:.1 | \
