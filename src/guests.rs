@@ -118,19 +118,20 @@ pub fn take_word(mut word: MessageReader<Everybody>, mut banners: MessageWriter<
 pub fn settle_up(
     mut commands: Commands,
     time: Res<Time>,
-    (ledger, sync): (Res<Ledger>, Res<RunSync>),
+    (ledger, mut sync): (Res<Ledger>, ResMut<RunSync>),
     mut things: Query<(Entity, &Thing, &mut Interactable, Has<MimicDisguise>)>,
     mut rings: Query<&mut ChargeShrine>,
     mut pots: Query<(Entity, &mut Pot, &Transform)>,
     mut sfx: MessageWriter<SfxAt>,
-    mut known: Local<Option<(u64, usize)>>,
 ) {
     if ledger.of.is_none() || ledger.of != sync.built_for || sync.pending_stage.is_some() {
         return;
     }
-    // what was broken before he came makes no noise now
-    let news = *known == ledger.of;
-    *known = ledger.of;
+    // what was broken before he came (or came back) makes no noise now
+    let news = sync.settled == ledger.of;
+    if !news {
+        sync.settled = ledger.of;
+    }
     let left = &ledger.left;
 
     for (e, thing, mut it, mimic) in &mut things {

@@ -541,16 +541,14 @@ pub fn chest_panel(
 pub fn show_gifts(
     mut commands: Commands,
     mut gifts: MessageReader<Gift>,
-    me: Query<&PlayerState, With<crate::player::LocalPlayer>>,
     (global, save, kit, ui): (Res<RunState>, Res<MetaSave>, Res<Kit>, Res<UiScale>),
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
-    let Ok(ps) = me.single() else { return };
     let room = windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height())) / ui.0.max(0.01);
     for (n, g) in gifts.read().enumerate() {
-        let changes = facts::changes(ps, &UpgradeOption::NewItem(g.item, g.grade), &save, global.greed_stacks);
-        let spec = CardSpec::loot(g.item, g.grade, ps, changes);
+        let changes = facts::changes(&g.before, &UpgradeOption::NewItem(g.item, g.grade), &save, global.greed_stacks);
+        let spec = CardSpec::loot(g.item, g.grade, &g.before, changes);
         let at = room - Vec2::new(170.0 + 120.0 * n as f32, 250.0);
         cards::gift(&mut commands, &kit, &spec, save.accessibility.palette, at, 0.5);
         sfx.write(SfxMsg(Sfx::Pick));

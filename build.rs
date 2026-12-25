@@ -9,13 +9,15 @@
 
 use std::path::{Path, PathBuf};
 
-/// Every file under `dir`.
+/// Every file of ours under `dir`. (Not what an editor, a merge or a Mac leaves beside them: two
+/// people at the same commit have the same code.)
 fn files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
+        let hidden = entry.file_name().to_string_lossy().starts_with('.');
         if path.is_dir() {
             files(&path, found);
-        } else {
+        } else if !hidden && path.extension().is_some_and(|e| e == "rs" || e == "wgsl") {
             found.push(path);
         }
     }

@@ -1360,10 +1360,12 @@ pub fn join_addr_input(
             KeyCode::Digit8 | KeyCode::Numpad8 => Some('8'),
             KeyCode::Digit9 | KeyCode::Numpad9 => Some('9'),
             KeyCode::Period | KeyCode::NumpadDecimal => Some('.'),
+            // (a host on another port reads it out behind a colon)
+            KeyCode::Semicolon => Some(':'),
             _ => None,
         };
         if let Some(c) = ch {
-            if addr.0.len() < 15 {
+            if addr.0.len() < 21 {
                 addr.0.push(c);
             }
         }

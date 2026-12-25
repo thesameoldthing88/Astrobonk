@@ -176,8 +176,12 @@ pub fn hear_the_weapons(
 
 /// The blows that came to nothing: on a shield, on something that is not to be hurt by day, or
 /// past his ear. (They are read off the word that hangs there, which every machine writes itself.)
-pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, mut words: MessageReader<NumberMsg>) {
+///
+/// A beam on a shield is stopped eight times a second, and a joiner's machine writes the word
+/// every time: it is said once, and then not again for a while.
+pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, time: Res<Time<Real>>, mut words: MessageReader<NumberMsg>, mut quiet: Local<[f32; 3]>) {
     let mut near = [None::<(f32, f32)>; 3];
+    let now = time.elapsed_secs();
     for w in words.read() {
         let k = match w.kind {
             NumKind::Block => 0,
@@ -191,7 +195,8 @@ pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, mut words: MessageReader<Numbe
         }
     }
     for (k, (sfx, db, pitch)) in [(Sfx::Shield, 0.0, 0.0), (Sfx::Shield, -3.0, -7.0), (Sfx::Whoosh, -4.0, 6.0)].into_iter().enumerate() {
-        if let Some((pan, away)) = near[k] {
+        if let Some((pan, away)) = near[k].filter(|_| now >= quiet[k]) {
+            quiet[k] = now + [0.35, 0.4, 0.15][k];
             desk.say(Cmd::Play(Cue { db: db + away, pitch, pan, ..Cue::new(sfx) }));
         }
     }

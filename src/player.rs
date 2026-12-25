@@ -280,13 +280,9 @@ pub fn spawn_player(
         })
         .unwrap_or_else(|| PlayerState::new(character, save));
     // The replicated vitals start as the sheet says, not blank: a joiner reads its drop-in
-    // level from the very first copy of its body it receives (`coop::adopt_drop_in`).
-    let vitals = crate::net::PlayerVitals {
-        level: sheet.level,
-        drop_level: sheet.drop_level.min(u8::MAX as u32) as u8,
-        grace: sheet.grace.ceil().clamp(0.0, 255.0) as u8,
-        ..Default::default()
-    };
+    // level from the very first copy of its body it receives (`coop::adopt_drop_in`), and what
+    // it has counted of blows and dodges (`net::adopt_my_vitals`).
+    let vitals = crate::net::PlayerVitals::of(&sheet);
 
     let root = commands
         .spawn((

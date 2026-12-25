@@ -481,9 +481,9 @@ pub fn rebuild_hash(
     q: Query<(Entity, &Transform, &Enemy, Has<Buried>)>,
 ) {
     hash.fill(q.iter().filter_map(|(e, tf, en, buried)| {
-        // A Trencher tunnelling under the crust is out of reach — its ridge is the tell,
-        // not a target.
-        if buried && en.kind == EnemyKind::Trencher {
+        // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
+        // target, and a Burrower is nowhere yet.
+        if buried {
             return None;
         }
         // Column-hitbox fliers are filed where the weapons fly: under their body.
@@ -973,8 +973,8 @@ pub fn spawn_boss(
     head
 }
 
-/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder,
-/// attack more often) and erupt a ring of adds around the player — the Craterpillar's
+/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder, their
+/// next slam and burst at once) and erupt a ring of adds around the player — the Craterpillar's
 /// "burrow bloom" and Anubot's "sandstorm court". Reads as the fight changing shape.
 #[allow(clippy::too_many_arguments)]
 pub fn boss_phase_system(

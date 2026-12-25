@@ -202,6 +202,7 @@ pub fn update_squad_hud(
     mut status: Query<&mut Sticker, With<StatusLine>>,
     mut banners: MessageWriter<crate::messages::BannerMsg>,
     mut seen: Local<std::collections::HashMap<u8, (bool, bool)>>,
+    session: Res<crate::net::SessionState>,
 ) {
     let (me, mates) = squad_view(&role, &mine, &q);
     for (row, mut node) in &mut rows {
@@ -283,6 +284,11 @@ pub fn update_squad_hud(
     }
     if let (Ok(mut s), Ok(ps)) = (status.single_mut(), q_me.single()) {
         let mut parts: Vec<String> = Vec::new();
+        // (everything that is not him or his own shots stands still while this lasts)
+        let hushed = session.silence > NET_HOST_SILENCE_SIGN_SECS;
+        if hushed {
+            parts.push("no word from the host: holding the line".into());
+        }
         if ps.grace > 0.0 && !ps.dead {
             parts.push(format!("drop-in grace {:.0} s: autopilot while you're idle", ps.grace.ceil()));
         }
@@ -293,7 +299,7 @@ pub fn update_squad_hud(
             parts.push("chilled by a teammate's cryo".into());
         }
         Sticker::say(&mut s, parts.join("\n"));
-        Sticker::paint(&mut s, if ps.chill > 0.0 { SKY } else { MINT });
+        Sticker::paint(&mut s, if hushed { GOLD } else if ps.chill > 0.0 { SKY } else { MINT });
     }
 }
 

@@ -1035,8 +1035,14 @@ pub const NET_ENEMY_GRACE: f32 = 2.0;
 pub const NET_SESSION_CLOSE_SECS: f32 = 0.5;
 /// A connected client that has heard NOTHING from the host for this long (not even renet's
 /// keep-alives, which flow while the host is paused or on a menu) treats it as gone. netcode's
-/// own timeout is 15 s — a long time to stare at a frozen planet.
-pub const NET_HOST_SILENCE_SECS: f32 = 6.0;
+/// own timeout is 15 s — a long time to stare at a frozen planet; much less, and a host whose
+/// graphics driver thinks about the next world for a moment loses his friends over it.
+pub const NET_HOST_SILENCE_SECS: f32 = 10.0;
+/// From here on the joiner is told that this is what is going on.
+pub const NET_HOST_SILENCE_SIGN_SECS: f32 = 2.0;
+/// No frame of the joiner's own counts for more silence than this: one that took seconds says
+/// nothing about the host, who may have talked all through it.
+pub const NET_HOST_SILENCE_FRAME: f32 = 0.25;
 /// CLIENT reconciliation: how far the host's authoritative copy of our astronaut may sit
 /// off the path we ran before we pull ourselves toward it. Measured against our recent PATH,
 /// not our current position — the copy trails us by speed × latency (metres at a low frame

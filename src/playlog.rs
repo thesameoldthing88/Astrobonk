@@ -30,12 +30,8 @@ pub struct PlayLog {
 
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn log_dir() -> PathBuf {
-    let base = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    base.join(crate::config::SAVE_DIR).join("logs")
-}
+/// How many sessions are kept: about as many as anybody will ask about.
+const KEPT: usize = 20;
 
 /// Append one line. Opens per write on purpose — a crashed session must not lose the tail
 /// to an unflushed buffer, which is exactly when the log matters most.
@@ -51,8 +47,9 @@ pub struct PlayLogPlugin;
 
 impl Plugin for PlayLogPlugin {
     fn build(&self, app: &mut App) {
-        let dir = log_dir();
+        let dir = crate::home::folder().join("logs");
         let _ = std::fs::create_dir_all(&dir);
+        crate::home::keep_newest(&dir, "session-", KEPT - 1);
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -73,9 +70,11 @@ impl Plugin for PlayLogPlugin {
 
         // Without this a panic is completely silent to a tester with no console.
         let prev = std::panic::take_hook();
+        let log = path.clone();
         std::panic::set_hook(Box::new(move |info| {
             line(format!("\n!!! PANIC !!!\n{info}\n"));
             prev(info);
+            crate::home::apologise(&info.to_string(), &log);
         }));
 
         app.insert_resource(PlayLog { path, next: 0.0 })

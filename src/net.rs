@@ -217,6 +217,31 @@ pub struct PlayerVitals {
     pub dodges: u8,
 }
 
+impl PlayerVitals {
+    /// What everybody is told of a sheet. The very first copy of a body too (`player::spawn_player`):
+    /// one that began blank was a blow, a dodge and an empty shield to the man it belongs to, on
+    /// every new planet.
+    pub fn of(ps: &crate::run::PlayerState) -> Self {
+        Self {
+            hp: ps.hp,
+            max_hp: ps.stats.max_hp,
+            level: ps.level,
+            down: ps.dead,
+            revives: ps.revives.min(u8::MAX as u32) as u8,
+            static_meter: meter_code(ps.static_meter),
+            revive: meter_code(ps.revive),
+            status: (if ps.claimed { VITALS_CLAIMED } else { 0 })
+                | (if ps.adrenaline > 0.0 { VITALS_ADRENALINE } else { 0 })
+                | (if ps.chill > 0.0 { VITALS_CHILLED } else { 0 }),
+            grace: ps.grace.ceil().clamp(0.0, 255.0) as u8,
+            drop_level: ps.drop_level.min(u8::MAX as u32) as u8,
+            shield: ps.shield,
+            blows: ps.blows,
+            dodges: ps.dodges,
+        }
+    }
+}
+
 /// Claimed by The Static: out, and unseen, until the next teleporter.
 pub const VITALS_CLAIMED: u8 = 1;
 /// Hero's Adrenaline is running (the joiner's own prediction runs faster with it).
@@ -406,6 +431,9 @@ pub struct RunSync {
     pub min_gen: u32,
     /// The newest of its snapshots so far (`RunSnapMsg::seq`).
     pub heard: u32,
+    /// The world whose ledger has been settled once (`guests::settle_up`): what goes from it now,
+    /// goes before his eyes.
+    pub settled: Option<(u64, usize)>,
 }
 
 impl RunSync {
@@ -434,24 +462,101 @@ struct KeptSheet {
     /// and today's challenge has the same seed all day.
     at: f32,
     sheet: crate::run::PlayerState,
+    /// What he had used up of the world he left, and which that was.
+    spent: (usize, interact::Spent),
+    /// What he was still to pick from.
+    owed: interact::Hands,
+}
+
+/// What a joiner finds at the door: his own things, if this is the run he left.
+pub struct HandedBack {
+    pub sheet: crate::run::PlayerState,
+    /// What he had used up, if it is the same world still.
+    pub spent: Option<interact::Spent>,
+    pub owed: interact::Hands,
 }
 
 impl KeptSheet {
-    fn of(ps: &crate::run::PlayerState, run: &crate::run::RunState, sync: &RunSync) -> Self {
-        Self { seed: run.run_seed, run_gen: sync.min_gen, at: run.total_elapsed, sheet: ps.clone() }
+    fn of(ps: &crate::run::PlayerState, run: &crate::run::RunState, sync: &RunSync, spent: interact::Spent, owed: interact::Hands) -> Self {
+        Self { seed: run.run_seed, run_gen: sync.min_gen, at: run.total_elapsed, sheet: ps.clone(), spent: (run.stage, spent), owed }
     }
 }
 
 impl Kept {
-    /// His own, if this is the run he left.
-    pub fn hand_back(&mut self, run: &crate::run::RunState, sync: &RunSync) -> Option<crate::run::PlayerState> {
+    pub fn hand_back(&mut self, run: &crate::run::RunState, sync: &RunSync) -> Option<HandedBack> {
         let his = self.his.take_if(|k| (k.seed, k.run_gen, k.sheet.character) == (run.run_seed, sync.min_gen, run.character) && run.total_elapsed + 5.0 >= k.at);
         self.back = his.is_some();
-        let mut sheet = his?.sheet;
+        let KeptSheet { mut sheet, spent: (stage, spent), owed, .. } = his?;
         // he may have been down when the line went dead; the host puts him back on his feet
         sheet.rejoin();
-        Some(sheet)
+        Some(HandedBack { sheet, spent: (stage == run.stage).then_some(spent), owed })
     }
+}
+
+/// Headless self-check: a joiner who drops out finds his suit as he left it, and what he had used
+/// up of that world used up; on the next one it is all new, and in another run nothing is his.
+pub fn kept_self_check() -> Result<(), String> {
+    use crate::content::{characters::SuitKind, items::ItemKind, planets::PlanetKind, Rarity};
+    use crate::interact::{Hands, InteractKind, Interactable, Spent, Thing};
+    let save = crate::save::MetaSave::default();
+    let suit = SuitKind::Buzz;
+    let mut run = crate::run::RunState::new(suit, PlanetKind::Moon, 2, &save);
+    let sync = RunSync { min_gen: 3, ..default() };
+    let coat = |sold| vec![(ItemKind::SpaceBorgar, Rarity::Common, 30, sold)];
+    let stall = |kind, used, stock| Interactable { kind, used, chest_item: None, stock };
+    let world = |used, sold| {
+        let mut w = World::new();
+        w.spawn((Thing(7), stall(InteractKind::ShadyGuy, false, coat(sold))));
+        w.spawn((Thing(8), stall(InteractKind::Moai, used, Vec::new())));
+        w.spawn((Thing(9), stall(InteractKind::Chest, used, Vec::new())));
+        w
+    };
+
+    let mut ps = crate::run::PlayerState::new(suit, &save);
+    (ps.level, ps.tether_used, ps.free_microwave) = (9, true, 0);
+    (run.stage, run.total_elapsed, run.microwave_used) = (1, 700.0, true);
+    let mut left = world(true, true);
+    let mut q = left.query::<(&Thing, &Interactable)>();
+    // (he is looking at three cards out of a cache when the line goes dead)
+    let cards = vec![crate::run::UpgradeOption::item(ItemKind::SpaceBorgar, Rarity::Rare, &ps); 3];
+    let mut table = crate::run::ChoicePanel { title: "MINIBOSS CACHE".into(), options: cards.clone(), ..default() };
+    let owed = Hands::default().gather(&mut table);
+    table = crate::run::ChoicePanel { options: cards, is_levelup: true, ..default() };
+    if !Hands::default().gather(&mut table).is_empty() {
+        return Err("a level-up was kept twice".into());
+    }
+    let mut kept = Kept { his: Some(KeptSheet::of(&ps, &run, &sync, Spent::of(&run, &ps, q.iter(&left)), owed)), back: false };
+
+    // another of the host's runs, and nothing of it is his
+    if kept.hand_back(&run, &RunSync { min_gen: 4, ..default() }).is_some() || kept.back {
+        return Err("a joiner was given his suit back in a run he never was in".into());
+    }
+    let Some(HandedBack { sheet, spent: Some(spent), owed }) = kept.hand_back(&run, &sync) else {
+        return Err("a joiner who came back to the same world did not get his own things".into());
+    };
+    if owed.is_empty() {
+        return Err("the cards a joiner was looking at when the line went dead are gone".into());
+    }
+    if (sheet.level, sheet.tether_used, kept.back, spent.microwave) != (9, true, true, true) {
+        return Err(format!("he came back at level {} (tether spent: {}, microwave spent: {})", sheet.level, sheet.tether_used, spent.microwave));
+    }
+    let mut again = world(false, false);
+    // (every new body has its free microwave refilled)
+    let me = again.spawn(crate::run::PlayerState { free_microwave: 1, ..sheet }).id();
+    spent.put_back(me, &mut again);
+    let mut q = again.query::<(&Thing, &Interactable)>();
+    let stand: Vec<(u8, bool, bool)> = q.iter(&again).map(|(t, it)| (t.0, it.used, it.stock.iter().any(|s| s.3))).collect();
+    // (the chest is the squad's: that one the ledger answers for)
+    if stand != [(7, false, true), (8, true, false), (9, false, false)] || again.get::<crate::run::PlayerState>(me).is_none_or(|p| p.free_microwave != 0) {
+        return Err(format!("what a joiner had used up came back as {stand:?}"));
+    }
+    // the squad has moved on meanwhile: his suit, and a world that is new to him
+    let mut kept = Kept { his: Some(KeptSheet::of(&ps, &run, &sync, Spent::default(), Hands::default())), back: false };
+    run.stage = 2;
+    if !kept.hand_back(&run, &sync).is_some_and(|b| b.spent.is_none()) {
+        return Err("a joiner found the last world's empty shelves on the next".into());
+    }
+    Ok(())
 }
 
 /// One boss on the wire. Bosses get their OWN lane rather than riding the crowd stream for
@@ -515,6 +620,10 @@ pub struct PlayerBuildMsg {
     /// one is being built or there is none. How the host learns that a newcomer, or a joiner
     /// on the next planet, can be told what lies about there (`Arrived`).
     pub world: Option<(u32, u8)>,
+    /// What there is once a run, and he has had it: Dead Man's Tether, and how often "one more
+    /// chance". The host spends them; but the body it makes for one who left and came back is new.
+    pub tether_used: bool,
+    pub revives: u8,
 }
 
 /// LOCAL (HOST): the world we are in now stands on this client's machine too. Whatever was
@@ -756,6 +865,8 @@ pub struct SessionState {
     pub run_gen: u32,
     /// HOST: the last of them the squad has been told is over.
     closed: u32,
+    /// CLIENT: how long the host has said nothing while we listened (`hushed`).
+    pub silence: f32,
 }
 
 impl SessionState {
@@ -1146,8 +1257,11 @@ impl Plugin for NetPlugin {
                 PreUpdate,
                 receive_session_end.after(ClientSystems::Receive).run_if(is_client),
             )
+            // Once the frame is over. A joiner's machine that found itself alone halfway through one
+            // simulated the rest of it, on the host's streamed horde: whatever his guns touched
+            // in that frame was dead, the boss too, and he was paid for it.
             .add_systems(
-                Update,
+                Last,
                 (
                     handle_leave_session,
                     finish_session_close.run_if(is_hosting),
@@ -1530,7 +1644,7 @@ fn adopt_my_vitals(
                 sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Shrine));
                 info!("NET the host spent our one-more-chance (hp {:.0})", v.hp);
             }
-            ps.revives = v.revives as u32;
+            ps.revives = ps.revives.max(v.revives as u32);
             break;
         }
     }
@@ -1560,9 +1674,9 @@ fn adopt_my_item_vis(
     if ps.ghost_weapon != ghost {
         ps.ghost_weapon = ghost;
     }
-    let spent = host.flags & ITEMVIS_TETHER_SPENT != 0;
-    if ps.tether_used != spent {
-        ps.tether_used = spent;
+    // (once a run: what is spent stays spent, whatever the host's first word about him says)
+    if host.flags & ITEMVIS_TETHER_SPENT != 0 && !ps.tether_used {
+        ps.tether_used = true;
     }
     // Held just above zero while the host says jammed (weapon_fire ticks it down every
     // frame), and cleared the moment it stops saying so.
@@ -1676,6 +1790,8 @@ fn send_player_build(
     (*wait, *told) = (0.5, world);
     out.write(PlayerBuildMsg {
         world,
+        tether_used: ps.tether_used,
+        revives: ps.revives.min(u8::MAX as u32) as u8,
         character: ps.character,
         level: ps.level,
         stats: ps.stats.clone(),
@@ -1722,6 +1838,11 @@ fn apply_player_build(
             }
             ps.character = message.character;
             ps.level = message.level;
+            // (of this run: a last word about the one before it is not to stick)
+            if message.world.is_some_and(|(run_gen, _)| run_gen == session.run_gen) {
+                ps.tether_used |= message.tether_used;
+                ps.revives = ps.revives.max(message.revives as u32);
+            }
             // A grown max_hp must ADD to current hp, not silently look like damage: the
             // client's own recompute_stats preserves hp as a FRACTION of max_hp, so a plain
             // assignment here would make a peer appear to have taken a hit every time they
@@ -2344,14 +2465,27 @@ fn likeliest(found: impl Iterator<Item = Ipv4Addr>) -> Vec<Ipv4Addr> {
 static OPEN_ON: AtomicU16 = AtomicU16::new(DEFAULT_PORT);
 
 /// "Tell your friend to type": every address that may be the one, with the port behind it if that
-/// is not the usual one. (Remembered for a few seconds: a menu asks for it, not a stopwatch.)
+/// is not the usual one. Asking is nearly eight hundred sockets, which some machines take a tenth
+/// of a second over. So it is done once when he begins to host, and then again now and then on a
+/// thread of its own, in case he has changed networks: the world does not wait for his pause menu.
 pub fn local_ip() -> String {
-    static KNOWN: Mutex<Option<(Instant, Vec<Ipv4Addr>)>> = Mutex::new(None);
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if known.as_ref().is_none_or(|(when, _)| when.elapsed() > Duration::from_secs(10)) {
-        *known = Some((Instant::now(), my_addresses()));
+    static KNOWN: Mutex<(Option<Instant>, Vec<Ipv4Addr>)> = Mutex::new((None, Vec::new()));
+    let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let asked = known().0;
+    if asked.is_none_or(|when| when.elapsed() > Duration::from_secs(10)) {
+        known().0 = Some(Instant::now());
+        let ask = move || {
+            let found = my_addresses();
+            known().1 = found;
+        };
+        if asked.is_none() {
+            ask();
+        } else {
+            std::thread::spawn(ask);
+        }
     }
-    read_out(known.as_ref().map_or(&[], |k| &k.1), OPEN_ON.load(Ordering::Relaxed))
+    let found = known().1.clone();
+    read_out(&found, OPEN_ON.load(Ordering::Relaxed))
 }
 
 fn read_out(found: &[Ipv4Addr], port: u16) -> String {
@@ -2505,16 +2639,19 @@ pub fn apply_cli_net(mut commands: Commands, channels: Res<RepliconChannels>) {
             error!("host failed: {e}");
         }
     } else if let Some(i) = args.iter().position(|a| a == "--join") {
-        let ip: IpAddr = args
-            .get(i + 1)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let said = args.get(i + 1).filter(|s| !s.starts_with("--"));
+        let (ip, port) = said.and_then(|s| parse_address(s)).unwrap_or_else(|| {
+            if let Some(s) = said {
+                error!("--join {s}: that is no address, trying this very machine");
+            }
+            (IpAddr::V4(Ipv4Addr::LOCALHOST), DEFAULT_PORT)
+        });
         let port = args
             .iter()
             .position(|a| a == "--port")
             .and_then(|i| args.get(i + 1))
             .and_then(|s| s.parse().ok())
-            .unwrap_or(DEFAULT_PORT);
+            .unwrap_or(port);
         // The same `--suit` that `boot` builds this instance's RunState from.
         let hero = crate::content::characters::SuitKind::from_args(&args).unwrap_or(crate::content::characters::SuitKind::Buzz);
         if let Err(e) = start_join(&mut commands, &channels, ip, port, hero) {
@@ -2551,23 +2688,9 @@ pub fn push_net_hero(mut q: Query<(&crate::run::PlayerState, &mut NetHero)>) {
     }
 }
 
-fn push_player_vitals(
-    mut q: Query<(&crate::run::PlayerState, &mut PlayerVitals)>,
-) {
+fn push_player_vitals(mut q: Query<(&crate::run::PlayerState, &mut PlayerVitals)>) {
     for (ps, mut v) in &mut q {
-        v.hp = ps.hp;
-        v.max_hp = ps.stats.max_hp;
-        v.level = ps.level;
-        v.down = ps.dead;
-        v.revives = ps.revives.min(u8::MAX as u32) as u8;
-        v.static_meter = meter_code(ps.static_meter);
-        v.revive = meter_code(ps.revive);
-        v.status = (if ps.claimed { VITALS_CLAIMED } else { 0 })
-            | (if ps.adrenaline > 0.0 { VITALS_ADRENALINE } else { 0 })
-            | (if ps.chill > 0.0 { VITALS_CHILLED } else { 0 });
-        v.grace = ps.grace.ceil().clamp(0.0, 255.0) as u8;
-        v.drop_level = ps.drop_level.min(u8::MAX as u32) as u8;
-        (v.shield, v.blows, v.dodges) = (ps.shield, ps.blows, ps.dodges);
+        *v = PlayerVitals::of(ps);
     }
 }
 
@@ -2600,6 +2723,7 @@ fn forget_built_world(mut sync: ResMut<RunSync>) {
     sync.world_built = false;
     sync.built_for = None;
     sync.pending_stage = None;
+    sync.settled = None;
 }
 
 /// HOST: the whole squad is down, or we have had enough. Said at once and not when the results
@@ -2643,7 +2767,7 @@ fn announce_run_over(
 /// last picture (`farewell`, and then `director::death_watch`), or if it was won straight on the
 /// results, where he is paid (`director::bank_results`). After that he waits for the next one,
 /// which `client_follow_host_run` enters like the first, from a fresh snapshot.
-fn receive_run_over(
+pub fn receive_run_over(
     mut run: ResMut<crate::run::RunState>,
     mut msgs: MessageReader<RunOverMsg>,
     mut sync: ResMut<RunSync>,
@@ -2787,6 +2911,36 @@ fn on_protocol_mismatch(_: On<ProtocolMismatch>, mut session: ResMut<SessionStat
         Some("The host runs a different ASTROBONK build. Both players need the same version.".into());
 }
 
+/// How long the host has been silent after one more frame of ours. netcode stamps a packet
+/// with the clock of BEFORE the frame that reads it, so what was heard in this frame is exactly
+/// as old as the frame is long, and a joiner whose machine hung for seconds used to blame the
+/// host for them.
+fn hushed(so_far: f32, since_last: Duration, frame: Duration) -> f32 {
+    if since_last <= frame {
+        0.0
+    } else {
+        so_far + frame.as_secs_f32().min(crate::config::NET_HOST_SILENCE_FRAME)
+    }
+}
+
+/// Our own long frame is not the host's silence, his silence is, and a word ends it.
+pub fn silence_self_check() -> Result<(), String> {
+    let ms = Duration::from_millis;
+    // (the frame we hung for eight seconds in, with his packets waiting at the end of it)
+    let hung = hushed(0.0, ms(8000), ms(8000));
+    // (the same, and nothing waiting: he may have hung with us)
+    let both = hushed(0.3, ms(8300), ms(8000));
+    let mut gone = 0.0;
+    for frame in 1..=60 * 11 {
+        gone = hushed(gone, ms(16) * (frame + 1), ms(16));
+    }
+    let back = hushed(gone, ms(16), ms(16));
+    if hung != 0.0 || both > 1.0 || gone < crate::config::NET_HOST_SILENCE_SECS || back != 0.0 {
+        return Err(format!("the host's silence was counted as {hung}, {both}, {gone} and {back} s"));
+    }
+    Ok(())
+}
+
 /// CLIENT: notice the connection is gone — however it went — and go back to the menu
 /// with a line that says why. This is also where a failed JOIN reports: a wrong address
 /// and a version mismatch look identical on the wire (the handshake never answers), so
@@ -2804,13 +2958,15 @@ fn watch_client_connection(
     mut phase: ResMut<crate::run::RunPhase>,
     (mut run, sync, mut kept): (ResMut<crate::run::RunState>, Res<RunSync>, ResMut<Kept>),
     me: Query<&crate::run::PlayerState, With<LocalPlayer>>,
+    things: Query<(&interact::Thing, &interact::Interactable)>,
+    (mut hands, mut table): (ResMut<interact::Hands>, ResMut<crate::run::ChoicePanel>),
+    time: Res<Time<Real>>,
 ) {
     use bevy_replicon_renet::netcode::NetcodeDisconnectReason as Why;
     let (Some(client), Some(mut transport)) = (client, transport) else { return };
     // A host that crashed or lost its network sends nothing at all, not even keep-alives.
-    if client.is_connected()
-        && transport.time_since_last_received_packet().as_secs_f32() > crate::config::NET_HOST_SILENCE_SECS
-    {
+    session.silence = hushed(session.silence, transport.time_since_last_received_packet(), time.delta());
+    if client.is_connected() && session.silence > crate::config::NET_HOST_SILENCE_SECS {
         session.end_note.get_or_insert_with(|| "Lost connection to the host.".into());
         transport.disconnect();
     }
@@ -2846,12 +3002,14 @@ fn watch_client_connection(
                 run.result = Some(crate::run::RunResult::Abandoned);
                 // ...and finds what he had on where he left it, if he comes back. (What he has
                 // been paid for is behind him then: `RunState::joined`.)
-                kept.his = me.single().ok().map(|ps| KeptSheet::of(ps, &run, &sync));
+                let owed = hands.gather(&mut table);
+                kept.his = me.single().ok().map(|ps| KeptSheet::of(ps, &run, &sync, interact::Spent::of(&run, ps, things.iter()), owed));
             }
             next.set(crate::AppState::Results);
         }
-        // (he will find out why when he has read them)
-        crate::AppState::MainMenu | crate::AppState::Results => {}
+        // (he will find out why when he has read them; and if he was about to go in, there is
+        // nothing to go into)
+        crate::AppState::MainMenu | crate::AppState::Results => next.reset(),
         _ => next.set(crate::AppState::MainMenu),
     }
 }
@@ -2878,6 +3036,7 @@ fn reset_after_session(
     *slots = PeerSlots::default();
     residency.clear();
     session.closing = None;
+    session.silence = 0.0;
     for e in remote.iter().chain(peers.iter()) {
         commands.entity(e).try_despawn();
     }

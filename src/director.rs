@@ -255,7 +255,7 @@ pub fn stage_transition(
 
     // tear down the old stage
     for e in &scoped {
-        commands.entity(e).despawn();
+        commands.entity(e).try_despawn();
     }
 
     // set up the new one
@@ -313,15 +313,18 @@ pub fn stage_transition(
 /// This is also the exact hook a revive plugs into: reviving is just clearing `dead`.
 pub fn downed_watch(
     mut run: ResMut<RunState>,
-    mut phase: ResMut<RunPhase>,
+    mut table: interact::Table,
     q: Query<&crate::run::PlayerState, With<crate::player::Player>>,
 ) {
-    if *phase == RunPhase::Dead || run.result.is_some() {
+    if *table.phase == RunPhase::Dead || run.result.is_some() {
         return;
     }
     if !q.is_empty() && q.iter().all(|ps| ps.dead) {
         run.result = Some(crate::run::RunResult::Death);
-        *phase = RunPhase::Dead;
+        // whatever he was bent over, there is nobody left to put it on. (A chest that stayed open
+        // here was closed by his next key, which set the world going again: no end ever came.)
+        table.clear();
+        *table.phase = RunPhase::Dead;
     }
 }
 
@@ -362,7 +365,7 @@ pub fn snapshot_local_sheet(mut run: ResMut<RunState>, q_ps: Query<&PlayerState,
 /// (D5; the host's level, gold and tomes never come near it).
 pub fn bank_results(
     mut commands: Commands,
-    mut run: ResMut<RunState>,
+    run: Res<RunState>,
     mut save: ResMut<MetaSave>,
     mut phase: ResMut<RunPhase>,
 ) {
@@ -384,8 +387,12 @@ pub fn bank_results(
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
         save.counters.runs_won += 1;
-        // the planet it began on, at the tier it was; the ones after it, at the first
-        save.counters.cleared.insert((run.chain[0], run.tier));
+        // the planet it began on, at the tier it was and at every one below it (a joiner may never
+        // have done those: his next tier must not open over a locked one); the ones after it, at
+        // the first
+        for tier in 1..=run.tier.max(1) {
+            save.counters.cleared.insert((run.chain[0], tier));
+        }
         for p in run.chain.iter().skip(1) {
             save.counters.cleared.insert((*p, 1));
         }
@@ -475,6 +482,11 @@ pub fn bank_results(
     });
 
     *phase = RunPhase::Playing; // reset for next run
+}
+
+/// He has read it. (Until then the run remembers how it ended: the band plays by that, and Mission
+/// Control talks about it. Wiped as soon as it was banked, a won run ended with neither.)
+pub fn close_the_book(mut run: ResMut<RunState>) {
     run.result = None;
 }
 

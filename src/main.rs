@@ -1,3 +1,7 @@
+// The player's build is a window and nothing else. Without this, Windows opens a black console
+// beside it. (`home::borrow_a_console`, for the flags that are there to be read.)
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod affixes;
 mod armory;
 mod arsenal;
@@ -28,6 +32,7 @@ mod gimmicks;
 mod ground;
 mod guests;
 mod headless;
+mod home;
 mod horde;
 mod interact;
 mod items;
@@ -129,6 +134,7 @@ pub fn dev_mode() -> bool {
 }
 
 fn main() {
+    home::borrow_a_console();
     let args: Vec<String> = std::env::args().collect();
     if let Some(pos) = args.iter().position(|a| a == "--headless") {
         let ticks: u64 = args.get(pos + 1).and_then(|s| s.parse().ok()).unwrap_or(1500);
@@ -299,7 +305,7 @@ fn main() {
             // his own save — `run::RunState::earned`)
             (director::bank_results, ui::menus::spawn_results).chain(),
         )
-        .add_systems(OnExit(AppState::Results), (ui::menus::despawn_menu, farewell::strike, bits::sweep, prints::sweep))
+        .add_systems(OnExit(AppState::Results), (ui::menus::despawn_menu, director::close_the_book, farewell::strike, bits::sweep, prints::sweep))
         .init_resource::<farewell::Farewell>()
         // ------------- menu inputs
         .add_systems(Update, client_follow_host_run)
@@ -320,6 +326,14 @@ fn main() {
             Update,
             (dev_errands.run_if(|| dev_flag("--errands")), dev_wayout.run_if(net::is_simulating).run_if(|| dev_flag("--wayout")))
                 .run_if(in_state(AppState::InRun)),
+        )
+        .add_systems(
+            Update,
+            (
+                dev_doom.run_if(in_state(AppState::InRun).and(world_live)).run_if(|| dev_flag("--doom")),
+                dev_again.run_if(in_state(AppState::Results)).run_if(|| dev_flag("--again")),
+            )
+                .run_if(net::is_simulating),
         )
         .add_systems(
             Update,
@@ -1185,7 +1199,12 @@ fn enter_run(
     if guest {
         run_state.joined(&save);
     }
-    let carried = if guest { kept.hand_back(&run_state, &sync) } else { None };
+    let back = if guest { kept.hand_back(&run_state, &sync) } else { None };
+    let (carried, spent, owed) = back.map_or((None, None, default()), |b| (Some(b.sheet), b.spent, b.owed));
+    // (and whatever he was still to pick from)
+    commands.insert_resource::<interact::Hands>(owed);
+    // (what the Shady Guys have under their coats is meant for him: his luck, his discount)
+    let buyer = carried.clone().unwrap_or_else(|| run::PlayerState::new(run_state.character, &save));
     // M20: the host's address, where it will be read — its own HUD, as the run opens
     if *role == net::NetRole::Host {
         banners.write(messages::BannerMsg(format!("HOSTING: TEAMMATES JOIN AT {}", net::local_ip())));
@@ -1208,17 +1227,13 @@ fn enter_run(
     game_rng.reseed(stage_seed);
     let planet = planet::CurrentPlanet::from_kind(run_state.planet());
     let (props, rails) = planet::spawn_stage(&mut commands, &planet, stage_seed);
-    player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, my_slot, run_state.character, true, carried);
-    interact::spawn_interactables(
-        &mut commands,
-        &planet,
-        &run_state,
-        &run::PlayerState::new(run_state.character, &save),
-        &save,
-        &rails,
-        &props,
-        Vec3::Y,
-    );
+    let me = player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, my_slot, run_state.character, true, carried);
+    interact::spawn_interactables(&mut commands, &planet, &run_state, &buyer, &save, &rails, &props, Vec3::Y);
+    // the same world he walked out of: what he had of it he does not get twice
+    if let Some(spent) = spent {
+        run_state.microwave_used = spent.microwave;
+        commands.queue(move |world: &mut World| spent.put_back(me, world));
+    }
     commands.insert_resource(props);
     commands.insert_resource(rails);
     commands.insert_resource(planet);
@@ -1375,6 +1390,31 @@ fn dev_errands(role: Res<net::NetRole>, mut q: Query<(&mut run::PlayerState, Has
         if local && !std::mem::replace(&mut *paid, true) {
             ps.gold += 400;
         }
+    }
+}
+
+/// `--dev --doom SECS`: that long after a landing the whole squad is hit for more than anybody
+/// has, until it is over.
+fn dev_doom(run: Res<run::RunState>, q: Query<(Entity, &run::PlayerState), With<player::Player>>, mut hits: MessageWriter<messages::PlayerHitMsg>, mut next: Local<f32>) {
+    let after = std::env::args().skip_while(|a| a != "--doom").nth(1).and_then(|n| n.parse().ok()).unwrap_or(30.0);
+    if run.elapsed < after {
+        *next = 0.0;
+    } else if run.elapsed >= *next {
+        *next = run.elapsed + 1.0;
+        for (victim, _) in q.iter().filter(|(_, ps)| !ps.dead) {
+            hits.write(messages::PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+        }
+    }
+}
+
+/// `--dev --again`: nobody reads the results here. Ten seconds, and the same run starts over.
+fn dev_again(time: Res<Time<Real>>, mut run: ResMut<run::RunState>, save: Res<save::MetaSave>, mut next: ResMut<NextState<AppState>>, mut waited: Local<f32>) {
+    *waited += time.delta_secs().min(0.25);
+    if *waited > 10.0 {
+        *waited = 0.0;
+        *run = run::RunState::new(run.character, run.chain[0], run.tier, &save);
+        next.set(AppState::InRun);
+        info!("DEV --again: another run");
     }
 }
 

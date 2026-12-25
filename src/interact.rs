@@ -126,10 +126,12 @@ pub struct Deal {
 
 /// LOCAL: there was a card in somebody else's chest for the man at this machine, and he has it
 /// already. (`ui::panels` lets him see it.)
-#[derive(Message, Clone, Copy, Debug)]
+#[derive(Message, Clone, Debug)]
 pub struct Gift {
     pub item: ItemKind,
     pub grade: Rarity,
+    /// His sheet as it was before: whether he had one, and what it makes of him.
+    pub before: Box<PlayerState>,
 }
 
 /// What the man at this machine has coming to him, until there is a moment for it.
@@ -139,6 +141,23 @@ pub struct Hands {
     picks: VecDeque<Owed>,
     /// His part of a chest, by who opened it.
     shares: Vec<u8>,
+    /// Cards that lay before him when the line went dead (`net::Kept`).
+    laid: Option<(String, Vec<UpgradeOption>)>,
+}
+
+impl Hands {
+    /// All of it, and whatever lies before him already. (A level-up is on his sheet.)
+    pub fn gather(&mut self, table: &mut ChoicePanel) -> Self {
+        let mut all = std::mem::take(self);
+        if !table.is_levelup && !table.options.is_empty() {
+            all.laid = Some((table.title.clone(), std::mem::take(&mut table.options)));
+        }
+        all
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.picks.is_empty() && self.shares.is_empty() && self.laid.is_none()
+    }
 }
 
 /// He has laid a hand on it, and the host has not answered yet. It is not offered to him again
@@ -167,6 +186,39 @@ pub struct Ledger {
     /// The world it is about: (run seed, stage).
     pub of: Option<(u64, usize)>,
     pub left: Left,
+}
+
+/// What the man at this machine has used up of a world that is nobody's but his: the Moai has
+/// spoken to him, the microwave is spent, that is gone from under the coat. A joiner who drops out
+/// and comes back finds it as he left it (`net::Kept`).
+#[derive(Clone, Default)]
+pub struct Spent {
+    things: Vec<(Thing, bool, Vec<(ItemKind, Rarity, u64, bool)>)>,
+    pub microwave: bool,
+    free_microwave: u32,
+}
+
+impl Spent {
+    pub fn of<'a>(run: &RunState, ps: &PlayerState, things: impl Iterator<Item = (&'a Thing, &'a Interactable)>) -> Self {
+        Self {
+            things: things.filter(|(_, it)| matches!(it.kind, InteractKind::Moai | InteractKind::ShadyGuy)).map(|(t, it)| (*t, it.used, it.stock.clone())).collect(),
+            microwave: run.microwave_used,
+            free_microwave: ps.free_microwave,
+        }
+    }
+
+    /// ...once the same world has been laid out for him again (`spawn_interactables`).
+    pub fn put_back(self, me: Entity, world: &mut World) {
+        let mut q = world.query::<(&Thing, &mut Interactable)>();
+        for (thing, mut it) in q.iter_mut(world) {
+            if let Some((_, used, stock)) = self.things.iter().find(|(t, ..)| t == thing) {
+                (it.used, it.stock) = (*used, stock.clone());
+            }
+        }
+        if let Some(mut ps) = world.get_mut::<PlayerState>(me) {
+            ps.free_microwave = self.free_microwave;
+        }
+    }
 }
 
 /// "Press E" prompt contents for the HUD.
@@ -664,7 +716,8 @@ pub fn interact_system(
     // The squad's: he has his hand on it, and hears it at once. What comes of it the host says.
     let mut ask = |sound: Sfx, paid: u64| {
         uses.write(Use { by: id.0, thing: *thing, paid });
-        commands.entity(entity).insert(Asked(now));
+        // (it may be gone by the time this is written on it: the squad has more than one hand)
+        commands.entity(entity).try_insert(Asked(now));
         sfx.write(SfxMsg(sound));
     };
     match inter.kind {
@@ -896,7 +949,14 @@ pub fn open_hands(
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let Ok(ps) = me.single() else { return };
-    if hands.picks.is_empty() || *table.phase != RunPhase::Playing || ps.dead {
+    if *table.phase != RunPhase::Playing || ps.dead {
+        return;
+    }
+    if let Some((title, options)) = hands.laid.take() {
+        table.lay(&title, options);
+        return;
+    }
+    if hands.picks.is_empty() {
         return;
     }
     let mut rng = rand::thread_rng();
@@ -929,10 +989,11 @@ pub fn take_shares(
             .map(|_| roll_item(&ps, ps.stats.luck, &mut rng))
             .find(|(_, g)| *g != Rarity::Cursed)
             .unwrap_or((ItemKind::SpaceBorgar, Rarity::Common));
+        let before = Box::new(ps.clone());
         ps.add_item(item, grade);
         ps.recompute_stats(&save, run.greed_stacks);
         banners.write(BannerMsg(format!("P{} OPENED A CHEST: {} FOR YOU", from + 1, item.def().name.to_uppercase())));
-        gifts.write(Gift { item, grade });
+        gifts.write(Gift { item, grade, before });
         info!("SHARE of player {from}'s chest: {} ({grade:?})", item.def().name);
     }
 }

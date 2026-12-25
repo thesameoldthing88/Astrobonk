@@ -33,7 +33,7 @@ use crate::content::enemies::EnemyKind;
 use crate::enemies::{Enemy, EnemyAssets};
 use crate::content::enemies::BossKind;
 use crate::enemies::{AnubotBeam, Boss, CraterpillarHead, CraterpillarSegment, WORM_SEGMENTS};
-use crate::enemies::{AimLine, Beamer, CrackDecal, EnemyProjectile, MortarShell, Telegraph, Thud};
+use crate::enemies::{AimLine, Beamer, Buried, CrackDecal, EnemyProjectile, MortarShell, Telegraph, Thud};
 use crate::net::{
     BossRec, BossSnapMsg, EnemySnapMsg, HazardEvent, HazardEventMsg, MyPlayerId, NetRole,
     PeerSlots, PickupEvent, PickupEventMsg,
@@ -302,7 +302,7 @@ fn stream_enemies(
     slots: Res<PeerSlots>,
     clients: Query<Entity, (With<ConnectedClient>, With<AuthorizedClient>)>,
     astronauts: Query<(&Player, &PlayerId)>,
-    enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>)>,
+    enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>, Has<Buried>)>,
     mut out: MessageWriter<ToClients<EnemySnapMsg>>,
     mut slain: Local<HashSet<u16>>,
     mut gone: MessageReader<crate::orbit::Gone>,
@@ -343,10 +343,15 @@ fn stream_enemies(
         let mut far: Vec<(u16, f32, f32)> = Vec::new();
         let mut records = 0usize;
 
-        for (e, nid, pot, boss, affixes) in &enemies {
+        for (e, nid, pot, boss, affixes, buried) in &enemies {
             // Pots are static scenery derived from the stage seed, and bosses ride their
             // own lane (they must never be culled — the HUD edge marker needs them).
             if pot.is_some() || boss.is_some() {
+                continue;
+            }
+            // A Burrower comes into his world when it comes up into ours. (A Trencher's ridge has
+            // to be seen; that it is under, `EnemyVis` tells him.)
+            if buried && e.kind != EnemyKind::Trencher {
                 continue;
             }
             let arc = sphere::arc_dist(e.dir, anchor, planet.radius);
@@ -657,10 +662,11 @@ fn stream_enemy_states(
 /// CLIENT: apply the enemy-state lane to the proxies it names (a record for a proxy not
 /// built yet is dropped; the next one, 100 ms on, carries the same state).
 fn receive_enemy_states(
+    mut commands: Commands,
     mut msgs: MessageReader<crate::net::EnemyStateMsg>,
     index: Res<NetEnemyIndex>,
     mut stats: ResMut<NetEnemyStats>,
-    mut q: Query<&mut crate::bestiary::EnemyVis, With<NetEnemy>>,
+    mut q: Query<(&mut crate::bestiary::EnemyVis, &Enemy, Has<Buried>), With<NetEnemy>>,
     mut q_affix: Query<&mut crate::affixes::AffixVis, With<NetEnemy>>,
 ) {
     for m in msgs.read() {
@@ -669,8 +675,16 @@ fn receive_enemy_states(
             let (id, vis) = decode_state(rec);
             stats.states += 1;
             let Some(e) = index.0.get(&id).copied() else { continue };
-            if let Ok(mut v) = q.get_mut(e) {
+            if let Ok((mut v, enemy, was_under)) = q.get_mut(e) {
                 *v = vis;
+                // A Trencher is out of reach while it digs, here as on the host: no gun aims at
+                // the ridge, and none of his shots stops on it.
+                let under = enemy.kind == EnemyKind::Trencher && vis.is_under();
+                if under && !was_under {
+                    commands.entity(e).try_insert(Buried { timer: f32::INFINITY });
+                } else if was_under && !under {
+                    commands.entity(e).try_remove::<Buried>();
+                }
             }
         }
         for rec in m.data[kinds..].chunks_exact(AFFIX_RECORD_BYTES).take(m.n_affix as usize) {
@@ -1488,12 +1502,17 @@ fn client_stage_transition(
     sync.built_for = Some((run.run_seed, stage));
     // his own business with a world: a new microwave
     run.microwave_used = false;
+    // (and with a run: what the squad had done in it before he came is not his)
+    if !same_run {
+        run.joined(&save);
+    }
 
     // Tear the old stage down. This eats our astronaut and every streamed proxy too —
     // they are all StageScoped — so the id maps must be cleared or `receive_*` would
     // refuse to respawn those ids for the rest of the run.
     for e in &scoped {
-        commands.entity(e).despawn();
+        // (one of them may hang on another, and be gone with it)
+        commands.entity(e).try_despawn();
     }
     indices.0 .0.clear();
     indices.1 .0.clear();
@@ -1503,6 +1522,8 @@ fn client_stage_transition(
     game_rng.reseed(stage_seed);
     let planet = CurrentPlanet::from_kind(run.planet());
     let (props, rails) = crate::planet::spawn_stage(&mut commands, &planet, stage_seed);
+    // (what the Shady Guys have under their coats is meant for him: his luck, his discount)
+    let buyer = carried.clone().unwrap_or_else(|| crate::run::PlayerState::new(run.character, &save));
     crate::player::spawn_player(
         &mut commands,
         &mut meshes,
@@ -1520,7 +1541,7 @@ fn client_stage_transition(
         &mut commands,
         &planet,
         &run,
-        &crate::run::PlayerState::new(run.character, &save),
+        &buyer,
         &save,
         &rails,
         &props,

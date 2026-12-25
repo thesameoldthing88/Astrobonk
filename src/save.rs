@@ -10,7 +10,8 @@ use crate::content::weapons::WeaponKind;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Lifetime counters the quests read. `#[serde(default)]` like every other save struct: a
 /// counter added in a later build must load as 0 from an older save, never fail the file
@@ -314,11 +315,26 @@ impl Default for MetaSave {
 }
 
 fn save_path() -> PathBuf {
-    let base = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    base.join(config::SAVE_DIR).join(config::SAVE_FILE)
+    crate::home::folder().join(config::SAVE_FILE)
 }
+
+/// `save.json` with something behind it.
+fn beside(path: &Path, what: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(what);
+    name.into()
+}
+
+/// Out of the way with a save nobody could read, to `save.json.bak-<unix secs>`.
+fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let there = beside(path, &format!(".bak-{secs}"));
+    std::fs::rename(path, &there).map(|_| there)
+}
+
+/// The save could be neither read nor moved when the game started (another program had it open,
+/// say). Nothing is written in its place until it has been moved after all.
+static IN_THE_WAY: AtomicBool = AtomicBool::new(false);
 
 /// `MetaSave::fullscreen`, for whoever has to know it before there is anything to load a save
 /// into. Only looks: a save that cannot be read is `load_from`'s business.
@@ -330,31 +346,53 @@ pub fn wants_the_screen() -> bool {
 
 impl MetaSave {
     pub fn load() -> Self {
-        Self::load_from(&save_path())
+        let (save, stuck) = Self::load_from(&save_path());
+        IN_THE_WAY.store(stuck, Ordering::Relaxed);
+        save
     }
 
-    /// Load (and migrate) the save at `path`. A file this build cannot parse is never
-    /// overwritten: it is renamed aside to `save.json.bak-<unix secs>` first, so the next
-    /// `save()` of a fresh profile cannot destroy the player's progress (M13).
-    pub(crate) fn load_from(path: &std::path::Path) -> Self {
-        let mut s = match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                let secs = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let mut bak = path.as_os_str().to_owned();
-                bak.push(format!(".bak-{secs}"));
-                match std::fs::rename(path, &bak) {
-                    Ok(()) => warn!("save unreadable ({e}); kept it as {}, starting fresh", PathBuf::from(&bak).display()),
-                    Err(re) => warn!("save unreadable ({e}) and could not be set aside ({re}); starting fresh"),
+    /// Load (and migrate) the save at `path`, and whether something is there that must not be
+    /// written over. Only a file that is not there means a new player. One that nobody can read
+    /// is set aside, never overwritten, and he goes on from `save.json.last`: the copy that is
+    /// made each time a save has been read, so what is missing is the session after it (M13).
+    pub(crate) fn load_from(path: &Path) -> (Self, bool) {
+        let read = |p: &Path| -> Result<Option<Self>, String> {
+            use std::io::ErrorKind::{InvalidData, NotFound};
+            let mut tries = 0;
+            loop {
+                match std::fs::read_to_string(p) {
+                    Ok(text) => return serde_json::from_str(&text).map(Some).map_err(|e| e.to_string()),
+                    Err(e) if e.kind() == NotFound => return Ok(None),
+                    // (a virus scanner has a look at it, or a backup: they are done in a moment)
+                    Err(e) if e.kind() != InvalidData && tries < 5 => std::thread::sleep(std::time::Duration::from_millis(40)),
+                    Err(e) => return Err(e.to_string()),
                 }
-                Self::default()
-            }),
-            Err(_) => Self::default(),
+                tries += 1;
+            }
         };
+        let last = beside(path, ".last");
+        let (found, stuck) = match read(path) {
+            Ok(Some(save)) => {
+                let _ = std::fs::copy(path, &last);
+                (Some(save), false)
+            }
+            Ok(None) => (None, false),
+            Err(why) => {
+                let aside = set_aside(path);
+                let before = read(&last).ok().flatten();
+                let said = format!(
+                    "SAVE could not be read ({why}); {}; {}",
+                    aside.as_ref().map_or_else(|e| format!("and not be set aside ({e})"), |p| format!("kept as {}", p.display())),
+                    if before.is_some() { "going on from the copy of last time" } else { "starting fresh" },
+                );
+                warn!("{said}");
+                crate::playlog::line(said);
+                (before, aside.is_err())
+            }
+        };
+        let mut s = found.unwrap_or_default();
         s.migrate();
-        s
+        (s, stuck)
     }
 
     /// Fold in content that ships unlocked-by-default so existing saves gain
@@ -442,7 +480,14 @@ impl MetaSave {
     }
 
     pub fn save(&self) {
-        if let Err(e) = self.save_to(&save_path()) {
+        let path = save_path();
+        if IN_THE_WAY.load(Ordering::Relaxed) {
+            match set_aside(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return warn!("not saved: the old save cannot be moved out of the way ({e})"),
+                _ => IN_THE_WAY.store(false, Ordering::Relaxed),
+            }
+        }
+        if let Err(e) = self.save_to(&path) {
             warn!("could not write save: {e}");
         }
     }
@@ -450,14 +495,13 @@ impl MetaSave {
     /// Write the save atomically: the whole file goes to `save.json.tmp`, then a rename
     /// swaps it in (replacing the old one on every OS we ship). A crash or a full disk mid-
     /// write leaves the previous save intact instead of a truncated one (M13).
-    pub(crate) fn save_to(&self, path: &std::path::Path) -> Result<(), String> {
+    pub(crate) fn save_to(&self, path: &Path) -> Result<(), String> {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| format!("serialize: {e}"))?;
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        std::fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", PathBuf::from(&tmp).display()))?;
+        let tmp = beside(path, ".tmp");
+        std::fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("replace {}: {e}", path.display()))
     }
 
@@ -659,15 +703,16 @@ pub fn format_self_check() -> Result<(), String> {
         return Err(format!("unknown entries were not dropped one by one: {f:?}"));
     }
 
-    // An unreadable file is renamed aside, and a save round-trips through the atomic write.
+    // An unreadable file is renamed aside, and a save round-trips through the atomic write. The
+    // second time somebody spoils it, there is a copy of last time to go on from.
     let dir = std::env::temp_dir().join(format!("astrobonk-save-check-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(config::SAVE_FILE);
     let result = (|| {
         std::fs::write(&path, "{ this is not json").map_err(|e| e.to_string())?;
-        let fresh = MetaSave::load_from(&path);
-        if fresh.silver != 0 {
+        let (fresh, stuck) = MetaSave::load_from(&path);
+        if fresh.silver != 0 || stuck {
             return Err("an unreadable save did not start fresh".to_string());
         }
         let kept = std::fs::read_dir(&dir)
@@ -683,9 +728,24 @@ pub fn format_self_check() -> Result<(), String> {
         good.save_to(&path)?;
         good.silver = 99;
         good.save_to(&path)?; // replaces an existing file
-        let back = MetaSave::load_from(&path);
+        let (mut back, _) = MetaSave::load_from(&path);
         if back.silver != 99 || back.counters.best_level != 25 || dir.join("save.json.tmp").exists() {
             return Err("the atomic save did not round-trip (or left its temp file)".into());
+        }
+        back.silver = 100;
+        back.save_to(&path)?;
+        // (half a file, in no language at all: a disk that filled up under some other program)
+        std::fs::write(&path, [0x7b, 0xff, 0xfe, 0x00]).map_err(|e| e.to_string())?;
+        let (again, stuck) = MetaSave::load_from(&path);
+        if again.silver != 99 || again.counters.best_level != 25 || stuck || path.exists() {
+            return Err(format!("a spoilt save went on from {} silver, not from the copy of last time", again.silver));
+        }
+        // (somebody else has it open and will not let go: a folder in its place cannot be read
+        // either, and this one is moved, so all that is asked is that nobody starts over silently)
+        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        let (held, stuck) = MetaSave::load_from(&path);
+        if held.silver != 99 || stuck != path.exists() {
+            return Err("a save that nobody can open counted as a new player's".into());
         }
         Ok(())
     })();
