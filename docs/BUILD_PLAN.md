@@ -71,7 +71,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P19 Branching campaign & tiers | ↪ superseded by P33 (planets are the levels) |
 | P20 Bespoke minibosses (2 per world) | ☐ |
 | P21 Quests ~50 + mission wall + unlock gating | ☐ |
-| P22 Audio: per-world music + meme SFX | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
+| P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D; judged by its spectrograms, never yet by an ear). A synthesiser, 46 effects, five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Gaps: a joiner hears no crits, pots or boss-attack roars (M23); teammates' bodies are silent; `Tune::Home` waits for its level; no per-suit quips and no Shady-Guy jingle |
 | P23 Ascension Depth I–X, weekly mutator, endless | ☐ |
 | P24 VFX & HUD pass | ☐ |
 | P25 NG+ "The Copy" + the Static as your dead runs | ☐ |

@@ -41,7 +41,7 @@ ASTROBONK is a **third-person 3D survivors roguelite on tiny spherical planets**
   - Silver is the meta currency. It buys tome levels and is paid out by quests.
 - **Tech:**
   - Rust 2021 on **Bevy 0.18.1** (Cargo.toml:7). Co-op uses **bevy_replicon 0.40.4 + bevy_replicon_renet 0.16.0** (Cargo.lock). These versions are pinned because the latest release of either crate pulls in Bevy 0.19, which would put two engines in one binary.
-  - **Zero external assets.** Every mesh is composed from primitives in code (src/meshkit.rs). Every sound effect and the 6-stem adaptive music track are synthesized at startup (src/audio.rs, src/music.rs).
+  - **Zero external assets.** Every mesh is composed from primitives in code (src/meshkit.rs). Every sound effect and every score is synthesized in the background once the game is up (src/synth.rs, src/sfx.rs, src/score.rs).
   - The target platform is PC. The GDD aims at Steam, and at Steam Deck plus controller support by 1.0.
 - **Version:** `0.1.0` (Cargo.toml:3). src/ is **16,042 lines in 40 `.rs` files**.
 
@@ -137,8 +137,8 @@ What has never happened: a structured balance playtest, and a co-op session acro
 - **HUD:** hp, XP, timer, level and gold; a weapon row; the boss bar; the comet meter; the dust-storm haze; a 24-slot pool of off-screen edge markers (src/ui/hud.rs:485); and banners.
 - **Juice:** screenshake; hitstop, which slows virtual time to 0.06x (src/fx.rs:40); particles; bloom with ACES tonemapping.
 - **Audio**
-  - 16 synthesized SFX (src/messages.rs:64-81; src/audio.rs:89-150).
-  - One 32 s, 16-bar adaptive synthwave song with 6 stems: bass, pad, arp, lead, drums and static. Stem volumes follow enemy density and the run phase, and THE STATIC detunes the mix by playing it at 0.92x speed (stems at src/music.rs:247; the Static check at :288, 318).
+  - 46 synthesized effects, up to eight takes of each, plus four held sounds (src/sfx.rs has a row and a recipe for each).
+  - Five scores in synchronised stems, all of them the same old tune one note short: title, Moon, Mars, Dark Moon, and Home, which waits for its level. Stem levels follow the horde, the boss and the panels; THE STATIC slows the tape, drops notes and breathes. How it works: docs/TECHNICAL_REFERENCE.md §17.
 - **Session logs:** written to `%APPDATA%/astrobonk/logs/session-<unix>.log`, with a health line every 5 s and a panic hook (src/playlog.rs).
 - **Co-op:** see §5.
 - **Headless smoke harness** (src/headless.rs): see §4.3.
@@ -159,7 +159,7 @@ What has never happened: a structured balance playtest, and a co-op session acro
 - **Worlds:**
   - worlds 4-12;
   - signature events for the Moon and the Dark Moon;
-  - per-world music.
+  - music for worlds 4-12 (the three that exist, the title and the ending have their scores: src/score.rs).
 - **Meta:**
   - the Unlock Web;
   - Ascension Depth, NG+, mastery and skins, and weekly mutators;
@@ -649,8 +649,10 @@ For the current netcode picture, trust this section and docs/TECHNICAL_REFERENCE
 | netenemy.rs | 1386 | Host lanes for crowd, boss, hazards and pickups; the ordered client proxy chain (:200-214); `client_stage_transition` (:775-840) |
 | remote.rs | 209 | Client-only teammate rigs driven by `NetTransform` (the palette is chosen by slot, :82-85) |
 | playlog.rs | 133 | Session log file, a health line every 5 s, and a panic hook |
-| audio.rs | 197 | 16 synthesized SFX; `SfxThrottle` |
-| music.rs | 320 | A 6-stem, 32 s adaptive synthwave track; `MUSIC_MIX` 0.12 (:18) |
+| synth.rs, sfx.rs, band.rs, score.rs | 4,900 | The DSP; a row and a recipe per effect; the instruments; the five scores and their stems |
+| mixer.rs, audio.rs | 1,550 | The desk (voices, stems, ducking, limiter; no Bevy in it); what the game tells it, and the one `AudioPlayer` |
+| music.rs | 360 | The conductor: which world plays which score (`world_tune`), how hot, the stings |
+| ears.rs | 830 | `--render-audio`, `--tape`, and what the smoke heard |
 | ui/mod.rs, hud.rs, menus.rs, panels.rs, numbers.rs, settings.rs | 64 / 629 / 815 / 586 / 163 / 204 | `button_hover`; the HUD (`update_hud`'s ParamSet is at the cap of 8; edge markers); menus including HOST/JOIN and the address overlay; modal panels (level-up, chest, shop, pause); the damage-number pool; the settings overlay |
 
 **Rules of this codebase. Each was learned the hard way; do not relearn them.**
