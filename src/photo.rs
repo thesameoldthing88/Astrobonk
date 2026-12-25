@@ -235,8 +235,9 @@ impl Scene<'_> {
                 Pose { eye: out * dist, look: Vec3::ZERO, up: Quat::from_axis_angle(out, 0.3) * up, fov_deg: fov, hero: None, sun_phase: p }
             }
             "crash" => {
-                let p = phase(Vec3::Y, 0.8);
-                self.game_view(Vec3::Y, sphere::tangent_frame(Vec3::Y).0 * num(1.0).signum(), 0.42, p)
+                // the first frame of the stage; `crash:DEG` turns round
+                let p = when.map(|_| phase(Vec3::Y, 0.8)).unwrap_or(0.0);
+                self.game_view(Vec3::Y, Quat::from_axis_angle(Vec3::Y, -num(0.0).to_radians()) * Vec3::NEG_Z, 0.5, p)
             }
             "crashlow" => {
                 let p = phase(Vec3::Y, 0.6);
@@ -263,9 +264,9 @@ impl Scene<'_> {
                 let p = when.map(|_| phase(Vec3::Y, 0.3)).unwrap_or(0.35);
                 let body = if name == "earth" { daynight::earth_dir() } else { daynight::sunward(self.planet.kind, p) };
                 let elev = num(14.0).to_radians();
-                let t = Quat::from_axis_angle(body, 0.8) * sphere::tangent_frame(body).0;
+                let t = (Vec3::Y - body * body.y).normalize_or(sphere::tangent_frame(body).0);
                 let dir = (body * elev.sin() + t * elev.cos()).normalize();
-                let p = if name == "earth" { phase(dir, 0.5) } else { p };
+                let p = if name == "earth" { when.map(|_| phase(dir, 0.5)).unwrap_or(0.0) } else { p };
                 let fwd = (body - dir * body.dot(dir)).normalize_or(Vec3::X);
                 let mut v = self.game_view(dir, fwd, 0.16, p);
                 v.look = v.eye + (fwd + dir * 0.12) * 20.0;

@@ -15,8 +15,8 @@
 //! so both machines light the same sky and agree on where night is. The lighting is each
 //! machine's own presentation from those two numbers and its own astronaut.
 //!
-//! The Moon's EARTHSIDE/FARSIDE (§8) is a second, FIXED divide — the hemisphere facing the
-//! Earth — and lives here too, next to the light it changes: Earthside gets the Earth's
+//! The Moon's EARTHSIDE/FARSIDE (§8) is a second, FIXED divide — whether the Earth is above
+//! the horizon — and lives here too, next to the light it changes: Earthside gets the Earth's
 //! cyan fill, Farside loses it (ambient drops), its gems glow brighter and its elite roll is
 //! likelier (`farside_elite_mult`).
 
@@ -129,20 +129,31 @@ pub fn sun_rate(stage: usize) -> f32 {
 // ---------------------------------------------------------------------------------------
 // Earthside / Farside (the Moon)
 
-/// Where the Earth hangs over the Moon, fixed (a soft "north", §8).
+/// Where the Earth hangs over the Moon, fixed (a soft "north", §8): low over the horizon the
+/// crash site looks out on, a little to the right. The ground of so small a world falls away
+/// twenty degrees before it ends, so a planet a few degrees "below" level stands well clear of
+/// it, and it is the first thing anyone sees.
 pub fn earth_dir() -> Vec3 {
-    Vec3::new(0.5, 0.62, 0.35).normalize()
+    Vec3::new(0.29, -0.105, -0.951).normalize()
 }
+
+/// The Earth has set where it stands this far under level (as a dot product): its middle is then
+/// just touching the ground you see. Farside is everywhere you cannot see home from.
+const EARTH_SET: f32 = -0.30;
+
+/// The longitude the turtle lives at (radians; the light `sky.wgsl` draws on the Earth): it
+/// faces the Moon as each stage opens.
+pub const EARTH_HOME_LON: f32 = -0.489;
 
 /// Does this world have an Earthside/Farside divide (the Moon, under its Earthrise)?
 pub fn has_farside(kind: PlanetKind) -> bool {
     kind.def().has_earthrise
 }
 
-/// `dir` is on the hemisphere facing away from the Earth. Pass `has_farside` in, so a
+/// `dir` is out of the Earth's sight. Pass `has_farside` in, so a
 /// per-gem or per-anchor loop does not rebuild the planet table each time.
 pub fn is_farside(has_farside: bool, dir: Vec3) -> bool {
-    has_farside && dir.dot(earth_dir()) < 0.0
+    has_farside && dir.dot(earth_dir()) < EARTH_SET
 }
 
 /// §8 Farside: the elite roll's multiplier, for the share of the spawn anchors (astronauts)

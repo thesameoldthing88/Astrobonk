@@ -5,7 +5,6 @@
 use crate::content::planets::{FloraStyle, PlanetDef, PlanetKind};
 use crate::sphere::{self, Terrain};
 use bevy::asset::RenderAssetUsages;
-use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use rand::rngs::StdRng;
@@ -531,46 +530,10 @@ pub fn spawn_stage(
         ));
     }
 
-    // Starfield
-    let star_mesh = meshes.add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0)));
-    let star_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        emissive: LinearRgba::rgb(2.2, 2.2, 2.4),
-        unlit: true,
-        ..default()
-    });
-    for _ in 0..420 {
-        let dir = random_dir(&mut rng);
-        let d = rng.gen_range(1400.0..1900.0);
-        commands.spawn((
-            Mesh3d(star_mesh.clone()),
-            MeshMaterial3d(star_mat.clone()),
-            Transform::from_translation(dir * d).with_scale(Vec3::splat(rng.gen_range(0.8..2.6))),
-            // the sky casts no shadows: directional shadows clamp far casters onto the map, so
-            // a star (or the Earth, or the sun's own disc) that the turning sun passes behind
-            // would print its shadow across the planet
-            NotShadowCaster,
-            StageScoped,
-        ));
-    }
-
-    // Earthrise — and on the Moon the Earth's cyan fill, which lights Earthside only (§8
-    // Earthside/Farside, §12 "Earthrise casts cyan fill on the night side").
+    // The Earth itself hangs in the painted sky (`sky.rs`); its cyan fill lights Earthside only
+    // (§8 Earthside/Farside, §12 "Earthrise casts cyan fill on the night side").
     if def.has_earthrise {
-        let earth_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.25, 0.5, 0.95),
-            emissive: LinearRgba::rgb(0.12, 0.3, 0.7),
-            perceptual_roughness: 0.7,
-            ..default()
-        });
         let dir = crate::daynight::earth_dir();
-        commands.spawn((
-            Mesh3d(meshes.add(Mesh::from(Sphere::new(90.0)))),
-            MeshMaterial3d(earth_mat),
-            Transform::from_translation(dir * 1500.0),
-            NotShadowCaster,
-            StageScoped,
-        ));
         commands.spawn((
             DirectionalLight {
                 color: Color::srgb(0.45, 0.78, 1.0),
@@ -584,7 +547,7 @@ pub fn spawn_stage(
         ));
     }
 
-    // Sun: key light + visible disc. `daynight::apply_sky` turns both with the run's sun
+    // Sun: key light + where its disc stands. `daynight::apply_sky` turns both with the run's sun
     // every frame (and dims and shrinks them as the sun is eaten); placed at the stage's
     // dawn here so the first frame is already lit right.
     let sun = crate::daynight::sunward(planet.kind, 0.0);
@@ -599,18 +562,11 @@ pub fn spawn_stage(
         Transform::from_translation(sun * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(sun).0),
         StageScoped,
     ));
-    let sun_mat = materials.add(StandardMaterial {
-        base_color: def.sun,
-        emissive: def.sun.to_linear() * 18.0,
-        unlit: true,
-        ..default()
-    });
+    // The disc is drawn by the sky, from wherever `apply_sky` puts this.
     commands.spawn((
-        Mesh3d(meshes.add(Mesh::from(Sphere::new(45.0)))),
-        MeshMaterial3d(sun_mat),
         crate::daynight::SunDisc,
         Transform::from_translation(sun * 1600.0),
-        NotShadowCaster,
+        Visibility::Inherited,
         StageScoped,
     ));
 

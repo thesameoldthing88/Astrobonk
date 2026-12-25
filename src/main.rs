@@ -30,6 +30,7 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod sky;
 mod sphere;
 mod stats;
 mod suits;
@@ -132,6 +133,7 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
+        .add_plugins(sky::SkyPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)

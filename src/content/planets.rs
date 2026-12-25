@@ -1,4 +1,4 @@
-use bevy::prelude::Color;
+use bevy::prelude::{Color, Vec3};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -83,6 +83,44 @@ pub struct ToonLook {
     pub exposure: f32,
 }
 
+/// How a world's sky is painted (`sky.rs`). Every colour is 0xRRGGBB as the SCREEN should show
+/// it; the world's exposure and tone curve are undone before it reaches the shader.
+#[derive(Clone, Copy, Debug)]
+pub struct SkyPaint {
+    /// The deep sky, and three tones of nebula over it with the share of the noise each starts at.
+    pub ink: u32,
+    pub nebula: [(u32, f32); 3],
+    /// The pole of the band the stars crowd along.
+    pub band: Vec3,
+    /// How many stars and how bright.
+    pub stars: (f32, f32),
+    /// The air: how fast it thins (metres), how thick it is, its colour by day, right down on the
+    /// horizon by day, along the terminator (with how strongly), and by night.
+    pub air_height: f32,
+    pub air_thick: f32,
+    /// A high thin haze over it, that carries the horizon's colour up the sky.
+    pub haze: f32,
+    pub air_day: u32,
+    pub air_low: u32,
+    pub air_dusk: u32,
+    pub dusk: f32,
+    pub air_night: u32,
+    /// How far a sunlit sky hides the stars, 0..1, and how much dust streaks its horizon.
+    pub veil: f32,
+    pub dust: f32,
+    /// The drawn sun: disc, its radius (degrees), its rings; an eclipse burns only round the rim.
+    pub sun: u32,
+    pub sun_radius: f32,
+    pub sun_ring: u32,
+    pub eclipse: bool,
+    /// The Earth's radius in this sky (degrees), if it is up (`PlanetDef::has_earthrise`).
+    pub earth_radius: f32,
+    /// Two little moons of its own (0 = none).
+    pub moon: u32,
+    /// Things that look back out of the dark.
+    pub eyes: Option<u32>,
+}
+
 impl PlanetKind {
     pub const ALL: [PlanetKind; 3] = [PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon];
 
@@ -118,8 +156,8 @@ impl PlanetKind {
                     sun_lux: 6_500.0,
                     ambient_day: 620.0,
                     ambient_day_color: Color::srgb(0.65, 0.7, 0.9),
-                    axis_yaw: 0.0,
-                    declination: 0.2,
+                    axis_yaw: 2.84,
+                    declination: 0.05,
                 },
             },
             Mars => PlanetDef {
@@ -151,8 +189,8 @@ impl PlanetKind {
                     sun_lux: 5_500.0,
                     ambient_day: 620.0,
                     ambient_day_color: Color::srgb(0.95, 0.72, 0.58),
-                    axis_yaw: 1.3,
-                    declination: 0.32,
+                    axis_yaw: 4.12,
+                    declination: 0.12,
                 },
             },
             DarkMoon => PlanetDef {
@@ -184,7 +222,7 @@ impl PlanetKind {
                     sun_lux: 3_200.0,
                     ambient_day: 420.0,
                     ambient_day_color: Color::srgb(0.62, 0.52, 0.9),
-                    axis_yaw: 2.4,
+                    axis_yaw: 0.55,
                     declination: 0.12,
                 },
             },
@@ -215,6 +253,85 @@ impl PlanetKind {
                 night_brightness: 60.0,
                 saturation: 1.05,
                 exposure: -0.15,
+            },
+        }
+    }
+
+    /// The sky (see `SkyPaint`). Exhaustive on purpose: a new world must paint its own.
+    pub fn paint(&self) -> SkyPaint {
+        use PlanetKind::*;
+        match self {
+            // lonely: ink navy down to teal, and one huge blue reason to go home
+            Moon => SkyPaint {
+                ink: 0x0A0F2C,
+                nebula: [(0x0F1A3E, 0.46), (0x182C5C, 0.68), (0x34376F, 0.88)],
+                band: Vec3::new(0.55, 0.62, -0.42),
+                stars: (1.0, 1.0),
+                air_height: 1.7,
+                air_thick: 0.95,
+                haze: 0.30,
+                air_day: 0x236C86,
+                air_low: 0x7FD9CE,
+                air_dusk: 0xF0936A,
+                dusk: 0.85,
+                air_night: 0x1B3A78,
+                veil: 0.3,
+                dust: 0.0,
+                sun: 0xFFF9E4,
+                sun_radius: 2.4,
+                sun_ring: 0xFFDE94,
+                eclipse: false,
+                earth_radius: 5.8,
+                moon: 0,
+                eyes: None,
+            },
+            // angry: a dusty rose lid clamped over the world, with a cold blue sunset in it
+            Mars => SkyPaint {
+                ink: 0x23132F,
+                nebula: [(0x301A3C, 0.42), (0x462446, 0.62), (0x62304F, 0.84)],
+                band: Vec3::new(-0.3, 0.5, 0.8),
+                stars: (0.75, 0.9),
+                air_height: 5.0,
+                air_thick: 1.0,
+                haze: 0.62,
+                air_day: 0xCE7F74,
+                air_low: 0xF3BE98,
+                air_dusk: 0x86B4D6,
+                dusk: 0.6,
+                air_night: 0x4A264C,
+                veil: 1.0,
+                dust: 0.5,
+                sun: 0xFFF6EA,
+                sun_radius: 1.8,
+                sun_ring: 0xD3E6F2,
+                eclipse: false,
+                earth_radius: 0.0,
+                moon: 0xD2AE94,
+                eyes: None,
+            },
+            // afraid: nothing, and things that blink in it
+            DarkMoon => SkyPaint {
+                ink: 0x06030D,
+                nebula: [(0x0F071C, 0.38), (0x1B0E33, 0.58), (0x2F1650, 0.80)],
+                band: Vec3::new(0.2, 0.9, 0.4),
+                stars: (0.35, 0.5),
+                air_height: 1.8,
+                air_thick: 0.9,
+                haze: 0.12,
+                air_day: 0x3B1D63,
+                air_low: 0x7C46AE,
+                air_dusk: 0x97358F,
+                dusk: 0.6,
+                air_night: 0x24103F,
+                veil: 0.3,
+                dust: 0.25,
+                sun: 0xEAD8FF,
+                sun_radius: 3.4,
+                sun_ring: 0x7D4BD0,
+                eclipse: true,
+                earth_radius: 0.0,
+                moon: 0,
+                eyes: Some(0xDDEBB4),
             },
         }
     }
