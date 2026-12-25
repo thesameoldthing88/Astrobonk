@@ -1,0 +1,654 @@
+//! Ears for people who cannot listen: `--render-audio <dir> [only]` records every effect, every
+//! state of every score, a scripted fight on each world and forty things happening in one
+//! frame, all through the REAL mixer, with no window and no sound card. It writes WAV files, and
+//! a report that says what a sound engineer would have said: too loud, clipped, a click at the
+//! end, off centre, or indistinguishable from the one next to it.
+//!
+//! `only` narrows it to what contains that word ("sfx", "music", "fight", "moon", "crit"). The
+//! numbers go to stdout and `report.txt`; `tools/dev/audio_sheet.py` draws the pictures.
+
+use crate::messages::Sfx;
+use crate::mixer::{Cmd, Cue, Mixer, Mood, Studio};
+use crate::score::Tune;
+use crate::sfx::{self, Hold};
+use crate::synth::*;
+use std::fmt::Write as _;
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::Arc;
+
+/// What a recording is like, in numbers.
+struct Look {
+    secs: f32,
+    peak: f32,
+    loud: f32,
+    crest: f32,
+    dc: f32,
+    first: f32,
+    last: f32,
+    /// Where the middle of its energy is, and the hertz below which nine tenths of it lies.
+    centre: f32,
+    top: f32,
+    /// Milliseconds to its loudest moment, and from there until it is a tenth of that for good.
+    rise: f32,
+    hang: f32,
+    /// How much of a tone it is: 1 for a flute, near 0 for a sneeze.
+    tone: f32,
+}
+
+fn to_db(x: f32) -> f32 {
+    20.0 * x.max(1e-9).log10()
+}
+
+/// Power spectrum of up to the first 65,536 samples, by the oldest trick in the book.
+fn spectrum(x: &[f32]) -> Vec<f32> {
+    let n = x.len().clamp(4096, 65_536).next_power_of_two().min(65_536);
+    let (mut re, mut im) = (vec![0.0f64; n], vec![0.0f64; n]);
+    for (i, s) in x.iter().take(n).enumerate() {
+        re[i.reverse_bits() >> (usize::BITS - n.trailing_zeros())] = *s as f64;
+    }
+    let mut half = 1;
+    while half < n {
+        let turn = -std::f64::consts::PI / half as f64;
+        for k in 0..half {
+            let (s, c) = (turn * k as f64).sin_cos();
+            for i in (k..n).step_by(half * 2) {
+                let j = i + half;
+                let (a, b) = (re[j] * c - im[j] * s, re[j] * s + im[j] * c);
+                re[j] = re[i] - a;
+                im[j] = im[i] - b;
+                re[i] += a;
+                im[i] += b;
+            }
+        }
+        half *= 2;
+    }
+    (0..n / 2).map(|i| (re[i] * re[i] + im[i] * im[i]) as f32).collect()
+}
+
+fn look(t: &Take) -> Look {
+    let n = t.frames().max(1);
+    let mid: Vec<f32> = t.l.iter().zip(&t.r).map(|(a, b)| (a + b) * 0.5).collect();
+    let peak = t.peak();
+    let rms = (t.l.iter().chain(&t.r).map(|x| (x * x) as f64).sum::<f64>() / (2 * n) as f64).sqrt() as f32;
+    let mean = |v: &[f32]| (v.iter().map(|x| *x as f64).sum::<f64>() / n as f64) as f32;
+    let p = spectrum(&mid);
+    let hz_per = SR / (p.len() * 2) as f32;
+    let all: f64 = p.iter().skip(1).map(|x| *x as f64).sum::<f64>().max(1e-20);
+    let centre = p.iter().enumerate().skip(1).map(|(i, x)| i as f64 * *x as f64).sum::<f64>() / all * hz_per as f64;
+    let (mut run, mut top) = (0.0f64, 0.0f32);
+    for (i, x) in p.iter().enumerate().skip(1) {
+        run += *x as f64;
+        if run >= all * 0.9 {
+            top = i as f32 * hz_per;
+            break;
+        }
+    }
+    let mut peaks: Vec<f32> = p.clone();
+    peaks.sort_by(|a, b| b.total_cmp(a));
+    let tone = (peaks.iter().take(p.len() / 200).map(|x| *x as f64).sum::<f64>() / all) as f32;
+    let win = len(0.002);
+    let env: Vec<f32> = mid.chunks(win).map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()).collect();
+    let (at, most) = env.iter().enumerate().fold((0, 0.0f32), |m, (i, x)| if *x > m.1 { (i, *x) } else { m });
+    // the LAST moment it is still a tenth as strong: a knock with a pop behind it is one long
+    // sound, not a short one
+    let hang = env.iter().rposition(|x| *x > most * 0.1).unwrap_or(at) - at;
+    Look {
+        secs: n as f32 / SR,
+        peak: to_db(peak),
+        loud: t.loudness(),
+        crest: to_db(peak) - to_db(rms),
+        dc: mean(&t.l).abs().max(mean(&t.r).abs()),
+        first: t.l.first().unwrap_or(&0.0).abs().max(t.r.first().unwrap_or(&0.0).abs()),
+        last: t.l.last().unwrap_or(&0.0).abs().max(t.r.last().unwrap_or(&0.0).abs()),
+        centre: centre as f32,
+        top,
+        rise: at as f32 * 2.0,
+        hang: hang as f32 * 2.0,
+        tone,
+    }
+}
+
+/// What an ear keeps of a short sound: how loud each third of an octave is, every ten
+/// milliseconds for the first half second, down to 45 dB under the loudest. The overall level
+/// is taken out, so two sounds cannot be told apart merely because one of them shouts.
+fn image(t: &Take) -> Vec<f32> {
+    const STEPS: usize = 50;
+    let mid: Vec<f32> = t.l.iter().zip(&t.r).map(|(a, b)| (a + b) * 0.5).collect();
+    let mut out = Vec::new();
+    let mut fc = 80.0;
+    while fc < 12_000.0 {
+        let (mut a, mut b) = (Svf::default(), Svf::default());
+        let mut slot = [0.0f32; STEPS];
+        for (i, x) in mid.iter().enumerate().take(len(0.01) * STEPS) {
+            let y = b.run(a.run(*x, fc, 4.0).bp, fc, 4.0).bp;
+            slot[i / len(0.01)] += y * y;
+        }
+        out.extend(slot);
+        fc *= 1.26;
+    }
+    let most = out.iter().fold(1e-12f32, |m, x| m.max(*x));
+    out.iter().map(|x| (10.0 * (x / most + 1e-12).log10()).max(-45.0)).collect()
+}
+
+/// Power in every third of an octave from 80 Hz to 12 kHz, for each tenth of a second.
+fn thirds(t: &Take) -> Vec<Vec<f32>> {
+    let mid: Vec<f32> = t.l.iter().zip(&t.r).map(|(a, b)| (a + b) * 0.5).collect();
+    let win = len(0.1);
+    let mut out = Vec::new();
+    let mut fc = 80.0;
+    while fc < 12_000.0 {
+        let (mut a, mut b) = (Svf::default(), Svf::default());
+        let mut slot = vec![0.0f32; mid.len().div_ceil(win).max(1)];
+        for (i, x) in mid.iter().enumerate() {
+            let y = b.run(a.run(*x, fc, 4.0).bp, fc, 4.0).bp;
+            slot[i / win] += y * y;
+        }
+        out.push(slot);
+        fc *= 1.26;
+    }
+    out
+}
+
+/// Decibels between two of those, over everywhere either of them has anything to say.
+fn apart(a: &[f32], b: &[f32]) -> f32 {
+    let (mut sum, mut n) = (0.0, 0);
+    for (x, y) in a.iter().zip(b) {
+        if x.max(*y) > -40.0 {
+            sum += (x - y).abs();
+            n += 1;
+        }
+    }
+    sum / n.max(1) as f32
+}
+
+/// Loudness over the whole of something long, the way it is measured for broadcast: 400 ms
+/// windows, silence left out, then anything 10 dB below the rest left out.
+fn programme(t: &Take) -> f32 {
+    let win = len(0.4);
+    let blocks: Vec<f64> = (0..t.frames().saturating_sub(win))
+        .step_by(win / 2)
+        .map(|i| {
+            let part = Take { l: t.l[i..i + win].to_vec(), r: t.r[i..i + win].to_vec() };
+            10f64.powf((part.loudness_over(0.4) as f64 + 0.691) / 10.0)
+        })
+        .collect();
+    let level = |p: f64| -0.691 + 10.0 * p.max(1e-12).log10();
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let heard: Vec<f64> = blocks.iter().copied().filter(|p| level(*p) > -70.0).collect();
+    let gate = level(mean(&heard)) - 10.0;
+    let heard: Vec<f64> = heard.into_iter().filter(|p| level(*p) > gate).collect();
+    level(mean(&heard)) as f32
+}
+
+pub fn wav(path: &std::path::Path, t: &Take) {
+    let n = t.frames() as u32;
+    let mut o = Vec::with_capacity(44 + n as usize * 4);
+    o.extend_from_slice(b"RIFF");
+    o.extend_from_slice(&(36 + n * 4).to_le_bytes());
+    o.extend_from_slice(b"WAVEfmt ");
+    o.extend_from_slice(&16u32.to_le_bytes());
+    o.extend_from_slice(&1u16.to_le_bytes());
+    o.extend_from_slice(&2u16.to_le_bytes());
+    o.extend_from_slice(&(SR as u32).to_le_bytes());
+    o.extend_from_slice(&(SR as u32 * 4).to_le_bytes());
+    o.extend_from_slice(&4u16.to_le_bytes());
+    o.extend_from_slice(&16u16.to_le_bytes());
+    o.extend_from_slice(b"data");
+    o.extend_from_slice(&(n * 4).to_le_bytes());
+    for (l, r) in t.l.iter().zip(&t.r) {
+        for x in [l, r] {
+            o.extend_from_slice(&((x.clamp(-1.0, 1.0) * 32_767.0).round() as i16).to_le_bytes());
+        }
+    }
+    if let Err(e) = std::fs::write(path, o) {
+        eprintln!("cannot write {}: {e}", path.display());
+    }
+}
+
+/// A mixer with nobody attached, and the other end of its queue.
+struct Booth {
+    mixer: Mixer,
+    say: SyncSender<Cmd>,
+    /// The hardest the limiter ever leaned, and the most effects ever sounding.
+    lean: f32,
+    busiest: usize,
+}
+
+impl Booth {
+    fn new(studio: &Arc<Studio>) -> Self {
+        let (say, inbox) = sync_channel(1024);
+        let b = Booth { mixer: Mixer::new(studio.clone(), inbox), say, lean: 1.0, busiest: 0 };
+        // everything at full, so the report is about the sounds and not about the sliders
+        b.tell(Cmd::Levels(1.0, 1.0, 1.0));
+        b
+    }
+
+    fn tell(&self, c: Cmd) {
+        let _ = self.say.try_send(c);
+    }
+
+    fn run(&mut self, secs: f32, into: &mut Take) {
+        for i in 0..len(secs) {
+            into.l.push(self.mixer.sample());
+            into.r.push(self.mixer.sample());
+            if i % 256 == 0 {
+                let (voices, gain, _) = self.mixer.peek();
+                self.lean = self.lean.min(gain);
+                self.busiest = self.busiest.max(voices);
+            }
+        }
+    }
+}
+
+struct Report {
+    text: String,
+    bad: usize,
+}
+
+impl Report {
+    fn say(&mut self, line: String) {
+        println!("{line}");
+        let _ = writeln!(self.text, "{line}");
+    }
+
+    fn check(&mut self, ok: bool, what: String) {
+        if !ok {
+            self.bad += 1;
+        }
+        self.say(format!("{} {what}", if ok { "  ok  " } else { " FAIL " }));
+    }
+}
+
+/// Render it all. True if nothing in the report is wrong.
+pub fn render(dir: &str, only: Option<&str>) -> bool {
+    let root = std::path::Path::new(dir);
+    if let Err(e) = std::fs::create_dir_all(root) {
+        eprintln!("cannot make {dir}: {e}");
+        return false;
+    }
+    let wants = |name: &str| only.is_none_or(|o| name.to_lowercase().contains(&o.to_lowercase()));
+    let mut rep = Report { text: String::new(), bad: 0 };
+
+    let studio = Arc::new(Studio::default());
+    let hands = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let t0 = std::time::Instant::now();
+    for h in studio.open(hands) {
+        if h.join().is_err() {
+            rep.check(false, "a recording thread panicked".into());
+        }
+    }
+    let (fx, music) = studio.weight();
+    rep.say(format!(
+        "recorded everything in {:.2} s on {hands} threads: effects {:.1} MB, scores {:.1} MB",
+        t0.elapsed().as_secs_f32(),
+        fx as f32 / 1e6,
+        music as f32 / 1e6
+    ));
+    rep.check(fx + music < 90_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
+
+    effects(&studio, root, &wants, &mut rep);
+    scores(&studio, root, &wants, &mut rep);
+    if wants("over") {
+        over(&studio, &mut rep);
+    }
+    if wants("fight") {
+        fights(&studio, root, only, &mut rep);
+        crowd(&studio, root, &mut rep);
+    }
+    rep.say(if rep.bad == 0 { "AUDIO OK".into() } else { format!("AUDIO: {} PROBLEMS", rep.bad) });
+    let _ = std::fs::write(root.join("report.txt"), &rep.text);
+    rep.bad == 0
+}
+
+fn effects(studio: &Arc<Studio>, root: &std::path::Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
+    rep.say(format!(
+        "\n{:14}{:>5}{:>7}{:>7}{:>7}{:>7}{:>9}{:>9}{:>8}{:>8}{:>7}{:>7}{:>6}",
+        "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone"
+    ));
+    let mut core: Vec<(Sfx, Vec<Vec<f32>>)> = Vec::new();
+    for &s in sfx::ALL {
+        let Some(takes) = studio.effect(s) else {
+            rep.check(false, format!("{s:?} was never recorded"));
+            continue;
+        };
+        let n = takes.len();
+        if !wants(&format!("sfx {s:?}")) {
+            continue;
+        }
+        for take in 0..n {
+            // the clip by itself, for what is wrong with IT
+            let dry = sfx::record(s, take as u32);
+            let l = look(&dry);
+            if take == 0 {
+                rep.say(format!(
+                    "{:14}{n:>5}{:7.2}{:7.1}{:7.1}{:7.1}{:9.5}{:9.5}{:8.0}{:8.0}{:7.0}{:7.0}{:6.2}",
+                    format!("{s:?}"),
+                    l.secs,
+                    l.peak,
+                    l.loud,
+                    l.crest,
+                    l.dc,
+                    l.first.max(l.last),
+                    l.centre,
+                    l.top,
+                    l.rise,
+                    l.hang,
+                    l.tone
+                ));
+            }
+            let level = db(l.peak);
+            if l.loud < -60.0 {
+                rep.check(false, format!("{s:?} take {take} is silent"));
+            }
+            if l.first.max(l.last) > level * 0.004 {
+                rep.check(false, format!("{s:?} take {take} clicks at the ends ({:.4}, {:.4})", l.first, l.last));
+            }
+            if l.dc > level * 0.01 {
+                rep.check(false, format!("{s:?} take {take} is off centre ({:.4})", l.dc));
+            }
+            if l.peak > 2.0 {
+                rep.check(false, format!("{s:?} take {take} peaks at {:+.1} dB", l.peak));
+            }
+            // and as the player hears it, in its room
+            let mut b = Booth::new(studio);
+            let mut out = Take::default();
+            b.run(0.02, &mut out);
+            out = Take::default();
+            b.tell(Cmd::Play(Cue { take: Some(take as u8), ..Cue::new(s) }));
+            b.run(l.secs + 1.4, &mut out);
+            wav(&root.join(format!("sfx_{s:?}_{take}.wav")), &out.trim());
+            if matches!(s, Sfx::Hit | Sfx::Crit | Sfx::Kill | Sfx::Pickup | Sfx::Hurt) {
+                if take == 0 {
+                    core.push((s, Vec::new()));
+                }
+                if let Some(c) = core.last_mut() {
+                    c.1.push(image(&dry));
+                }
+            }
+        }
+    }
+    for h in Hold::ALL {
+        if wants(&format!("sfx hold {h:?}")) {
+            let t = h.record();
+            let twice = Take { l: [t.l.clone(), t.l.clone()].concat(), r: [t.r.clone(), t.r.clone()].concat() };
+            let seam = (t.l[0] - t.l[t.frames() - 1]).abs();
+            let usual = t.l.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+            rep.check(seam <= usual * 1.2, format!("{h:?} loops without a seam (step {seam:.4}, its own largest {usual:.4})"));
+            wav(&root.join(format!("hold_{h:?}.wav")), &twice);
+        }
+    }
+    // eyes closed, you can tell the five apart: any two of them must differ far more than two
+    // takes of the same one do
+    let mut worst = 0.0f32;
+    for (_, takes) in &core {
+        for w in takes.windows(2) {
+            worst = worst.max(apart(&w[0], &w[1]));
+        }
+    }
+    for i in 0..core.len() {
+        for j in i + 1..core.len() {
+            let ((a, x), (b, y)) = (&core[i], &core[j]);
+            let d = x.iter().flat_map(|p| y.iter().map(move |q| apart(p, q))).fold(f32::MAX, f32::min);
+            rep.check(d > worst * 1.5 && d > 9.0, format!("{a:?} is not {b:?}: {d:.1} dB apart at the closest (two takes of one sound: {worst:.1} at most)"));
+        }
+    }
+    // gems, one after another, on each world
+    for t in Tune::ALL {
+        if !wants(&format!("sfx gems {t:?}")) {
+            continue;
+        }
+        let mut b = Booth::new(studio);
+        b.tell(Cmd::Levels(1.0, 0.0, 1.0));
+        b.tell(Cmd::Song(Some(t), 0.0));
+        let mut out = Take::default();
+        b.run(0.3, &mut out);
+        for i in 0..46 {
+            b.tell(Cmd::Gem { pan: ((i * 7) % 5) as f32 * 0.4 - 0.8 });
+            b.run(0.12, &mut out);
+        }
+        b.run(1.5, &mut out);
+        wav(&root.join(format!("gems_{t:?}.wav")), &out);
+    }
+}
+
+fn scores(studio: &Arc<Studio>, root: &std::path::Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
+    rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "score", "secs", "loud", "peak", "leans", "MB"));
+    let states = [
+        ("calm", Mood { heat: 0.0, ..Mood::default() }),
+        ("horde", Mood { heat: 1.0, ..Mood::default() }),
+        ("boss", Mood { heat: 0.8, boss: true, ..Mood::default() }),
+        ("static", Mood { heat: 1.0, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
+    ];
+    for t in Tune::ALL {
+        let Some(song) = studio.song(t) else {
+            rep.check(false, format!("{t:?} was never recorded"));
+            continue;
+        };
+        rep.check(!song.notes.is_empty() && song.notes.windows(2).all(|w| w[0].at <= w[1].at), format!("{} is written in order", song.name));
+        for (name, mood) in states {
+            if !wants(&format!("music {t:?} {name}")) || (name == "boss" && !song.has_boss) || (name != "calm" && matches!(t, Tune::Title | Tune::Home)) {
+                continue;
+            }
+            let part = song.parts[usize::from(name == "boss")];
+            // once round, and a little over, so the join can be heard
+            let secs = (part.end - part.start) as f32 / SR + 6.0;
+            let mut b = Booth::new(studio);
+            b.tell(Cmd::Mood(mood));
+            b.tell(Cmd::Song(Some(t), 0.0));
+            if mood.sour > 0.0 {
+                b.tell(Cmd::Hold(Hold::Radio, 1.0, 1.0));
+                b.tell(Cmd::Hold(Hold::Breath, 1.0, 1.0));
+            }
+            let mut out = Take::default();
+            if name == "boss" {
+                // let it turn the page first
+                b.run(song.bar / SR + 0.05, &mut out);
+                out = Take::default();
+            }
+            b.run(secs, &mut out);
+            let bytes = song.clips.iter().map(|c| c.bytes()).sum::<usize>();
+            rep.say(format!(
+                "{:22}{secs:8.1}{:8.1}{:8.1}{:8.1}{:10.1}",
+                format!("{} {name}", song.name),
+                programme(&out),
+                to_db(out.peak()),
+                to_db(b.lean),
+                bytes as f32 / 1e6
+            ));
+            if to_db(b.lean) < -1.0 {
+                rep.check(false, format!("{} {name} leans on the limiter by itself", song.name));
+            }
+            wav(&root.join(format!("music_{t:?}_{name}.wav")), &out);
+        }
+    }
+}
+
+/// Whether each effect can be heard OVER the band. An ear loses a sound when, in every stretch
+/// of pitch the sound lives in, something else is louder; so it is enough to stand clear in a
+/// couple of them, or a good deal clear in one (which is all a pure note has). The number is
+/// how far the effect stands out in its second best third of an octave, or its best less six,
+/// against the music on a loud beat.
+fn over(studio: &Arc<Studio>, rep: &mut Report) {
+    use Sfx::*;
+    // what must never be missed, what should always please, and what is only there to be felt
+    let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise, BossArrive];
+    let should = [Crit, Kill, Pickup, Bonk, LevelUp, ChestPop, Heal, Coin];
+    let may = [Hit, Pot, Spore];
+    rep.say(format!("\n{:22}{}", "stands out by (dB)", must.iter().chain(&should).chain(&may).map(|s| format!("{:>11}", format!("{s:?}"))).collect::<String>()));
+    let alone = |cue: Cue| {
+        let mut b = Booth::new(studio);
+        let mut out = Take::default();
+        b.run(0.02, &mut out);
+        out = Take::default();
+        b.tell(Cmd::Play(cue));
+        b.run(1.2, &mut out);
+        thirds(&out).iter().map(|v| v.iter().copied().fold(0.0f32, f32::max)).collect::<Vec<f32>>()
+    };
+    let shapes: Vec<(Sfx, Vec<f32>)> = must.iter().chain(&should).chain(&may).map(|s| (*s, alone(Cue { take: Some(0), ..Cue::new(*s) }))).collect();
+    for t in [Tune::Moon, Tune::Mars, Tune::DarkMoon] {
+        for (name, mood) in [
+            ("horde", Mood { heat: 1.0, ..Mood::default() }),
+            ("boss", Mood { heat: 1.0, boss: true, ..Mood::default() }),
+            ("static", Mood { heat: 1.0, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
+        ] {
+            let mut b = Booth::new(studio);
+            b.tell(Cmd::Mood(mood));
+            b.tell(Cmd::Song(Some(t), 0.0));
+            if mood.sour > 0.0 {
+                b.tell(Cmd::Hold(Hold::Radio, 1.0, 1.0));
+                b.tell(Cmd::Hold(Hold::Breath, 1.0, 1.0));
+            }
+            let mut bed = Take::default();
+            b.run(4.0, &mut bed);
+            bed = Take::default();
+            b.run(26.0, &mut bed);
+            let loud: Vec<f32> = thirds(&bed)
+                .into_iter()
+                .map(|mut v| {
+                    v.sort_by(f32::total_cmp);
+                    v[v.len() * 3 / 4]
+                })
+                .collect();
+            let mut line = format!("{:22}", format!("{t:?} {name}"));
+            let mut lost = Vec::new();
+            for (s, x) in &shapes {
+                let mut clear: Vec<f32> = x.iter().zip(&loud).map(|(a, b)| 10.0 * (a / b.max(1e-12) + 1e-9).log10()).collect();
+                clear.sort_by(|a, b| b.total_cmp(a));
+                let clear = clear[1].max(clear[0] - 6.0);
+                let _ = write!(line, "{clear:11.1}");
+                let need = if must.contains(s) { 9.0 } else if should.contains(s) { 6.0 } else { 0.0 };
+                if clear < need {
+                    lost.push(format!("{s:?}"));
+                }
+            }
+            rep.say(line);
+            rep.check(lost.is_empty(), format!("everything that matters is heard over {t:?}, {name}{}{}", if lost.is_empty() { "" } else { ", except " }, lost.join(", ")));
+        }
+    }
+}
+
+/// A run on each world in two minutes: nobody about, then everybody, then the boss, then The
+/// Static, then the end. Every cue lands where the game would have put it.
+fn fights(studio: &Arc<Studio>, root: &std::path::Path, only: Option<&str>, rep: &mut Report) {
+    rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "fight", "secs", "loud", "peak", "leans", "voices"));
+    for t in [Tune::Moon, Tune::Mars, Tune::DarkMoon] {
+        if only.is_some_and(|o| o.to_lowercase().contains("fight ") && !o.to_lowercase().contains(&format!("{t:?}").to_lowercase())) {
+            continue;
+        }
+        let mut b = Booth::new(studio);
+        let mut out = Take::default();
+        let mut r = Rand::new(99);
+        b.tell(Cmd::Song(Some(t), 0.0));
+        let mut mood = Mood::default();
+        let step = 1.0 / 60.0;
+        let mut now = 0.0f32;
+        let mut next_hit = 2.0f32;
+        while now < 122.0 {
+            let was = now;
+            now += step;
+            let at = |x: f32| was < x && now >= x;
+            let heat = if now < 62.0 { ((now - 8.0) / 40.0).clamp(0.0, 1.0) } else if now < 76.0 { 0.0 } else { ((now - 76.0) / 12.0).clamp(0.0, 1.0) };
+            mood.heat = heat;
+            mood.boss = (46.0..62.0).contains(&now);
+            mood.sour = f32::from(u8::from(now > 90.0));
+            mood.fear = mood.sour;
+            mood.pulse = 66.0 + (now - 90.0).max(0.0) * 1.6;
+            mood.hush = f32::from(u8::from((22.0..25.0).contains(&now)));
+            if now > 114.0 {
+                // he is down: nothing beats any more
+                mood = Mood::default();
+            }
+            b.tell(Cmd::Mood(mood));
+            let fighting = now < 114.0 && mood.hush == 0.0;
+            if fighting && now > next_hit {
+                next_hit += 0.34 - 0.20 * heat;
+                b.tell(Cmd::Play(Cue::new(Sfx::Hit)));
+            }
+            let kills = heat * heat * 16.0 + 0.7;
+            if fighting && r.unit() < kills * step {
+                b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch: r.range(-4.0, 4.0), db: r.range(-6.0, 0.0), ..Cue::new(Sfx::Kill) }));
+            }
+            if fighting && r.unit() < kills * 0.8 * step {
+                b.tell(Cmd::Gem { pan: r.noise() * 0.5 });
+            }
+            if fighting && r.unit() < kills * 0.16 * step {
+                b.tell(Cmd::Play(Cue::new(Sfx::Crit)));
+            }
+            if fighting && r.unit() < kills * 0.05 * step {
+                b.tell(Cmd::Play(Cue::new(Sfx::Coin)));
+            }
+            for (when, what) in [
+                (12.0, Sfx::Hurt),
+                (16.0, Sfx::Jump),
+                (16.6, Sfx::Land),
+                (18.0, Sfx::Pot),
+                (22.0, Sfx::LevelUp),
+                (25.0, Sfx::Click),
+                (28.0, Sfx::Chest),
+                (30.5, Sfx::ChestPop),
+                (34.0, Sfx::BigKill),
+                (36.0, Sfx::Hurt),
+                (40.0, Sfx::Evolve),
+                (45.5, Sfx::BossArrive),
+                (50.0, Sfx::BossRoar),
+                (52.0, Sfx::Hurt),
+                (56.5, Sfx::BossRoar),
+                (57.5, Sfx::Slam),
+                (62.0, Sfx::BossDown),
+                (70.0, Sfx::Shrine),
+                (89.5, Sfx::StaticRise),
+                (97.0, Sfx::Hurt),
+                (104.0, Sfx::Hurt),
+                (112.0, Sfx::Hurt),
+            ] {
+                if at(when) {
+                    b.tell(Cmd::Play(Cue::new(what)));
+                }
+            }
+            if at(70.4) {
+                // the magnet shrine: the planet gives, all at once
+                for _ in 0..90 {
+                    b.tell(Cmd::Gem { pan: r.noise() });
+                }
+            }
+            if at(90.0) {
+                b.tell(Cmd::Hold(Hold::Radio, 1.0, 1.0));
+                b.tell(Cmd::Hold(Hold::Breath, 1.0, 1.0));
+            }
+            if at(114.0) {
+                b.tell(Cmd::TapeStop(1.3));
+                b.tell(Cmd::Hold(Hold::Radio, 0.0, 1.0));
+                b.tell(Cmd::Hold(Hold::Breath, 0.0, 1.0));
+                b.tell(Cmd::Play(Cue { late: 1.1, ..Cue::new(Sfx::Death) }));
+            }
+            b.run(step, &mut out);
+        }
+        rep.say(format!("{:22}{now:8.1}{:8.1}{:8.1}{:8.1}{:10}", format!("{t:?}"), programme(&out), to_db(out.peak()), to_db(b.lean), b.busiest));
+        rep.check(out.peak() < 0.95, format!("the fight on {t:?} never clips (peak {:.3})", out.peak()));
+        rep.check(b.lean > db(-7.0), format!("the limiter only ever leans, on {t:?} ({:.1} dB at worst)", to_db(b.lean)));
+        wav(&root.join(format!("fight_{t:?}.wav")), &out);
+    }
+}
+
+/// Everything there is, in one frame, on top of the boss.
+fn crowd(studio: &Arc<Studio>, root: &std::path::Path, rep: &mut Report) {
+    let mut b = Booth::new(studio);
+    let mut out = Take::default();
+    b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
+    b.tell(Cmd::Song(Some(Tune::Moon), 0.0));
+    b.run(3.0, &mut out);
+    for _ in 0..3 {
+        for s in sfx::ALL {
+            b.tell(Cmd::Play(Cue::new(*s)));
+        }
+        for i in 0..20 {
+            b.tell(Cmd::Play(Cue { late: i as f32 * 0.024, ..Cue::new(Sfx::Kill) }));
+            b.tell(Cmd::Gem { pan: 0.0 });
+        }
+        b.run(1.0, &mut out);
+    }
+    b.run(2.0, &mut out);
+    let peak = out.peak();
+    rep.check(peak < 0.95, format!("{} things at once peak at {peak:.3}, the limiter leaning {:.1} dB, {} voices", sfx::ALL.len() + 20, to_db(b.lean), b.busiest));
+    wav(&root.join("crowd.wav"), &out);
+}
