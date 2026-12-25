@@ -64,6 +64,7 @@ impl Rack {
     fn open_up(&self, line: Receiver<Cmd>) -> Box<Mixer> {
         let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
         self.studio.open(hands);
+        crate::reels::reels().open();
         Box::new(Mixer::new(self.studio.clone(), line))
     }
 }

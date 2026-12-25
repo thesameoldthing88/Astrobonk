@@ -229,6 +229,8 @@ pub struct MetaSave {
     // --- settings ---
     pub music_volume: f32,
     pub sfx_volume: f32,
+    /// Everybody who talks.
+    pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
     pub accessibility: Accessibility,
@@ -283,6 +285,7 @@ impl Default for MetaSave {
             volume: 0.7,
             music_volume: 1.0,
             sfx_volume: 1.0,
+            voice_volume: 1.0,
             sensitivity: 1.0,
             shake_scale: 1.0,
             accessibility: Accessibility::default(),

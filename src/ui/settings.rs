@@ -49,7 +49,7 @@ impl SettingsTab {
 
     fn settings(&self) -> &'static [Setting] {
         match self {
-            SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Sensitivity, Setting::Shake],
+            SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Voices, Setting::Sensitivity, Setting::Shake],
             SettingsTab::Display => &[Setting::UiScale, Setting::Numbers, Setting::NumberSize],
             SettingsTab::Vision => &[Setting::Palette, Setting::HighContrast, Setting::FlashReduction, Setting::Photosensitive],
             SettingsTab::Assist => &[Setting::Density, Setting::EnemyDamage, Setting::ReviveToken],
@@ -62,6 +62,7 @@ pub enum Setting {
     Master,
     Music,
     Sfx,
+    Voices,
     Sensitivity,
     Shake,
     UiScale,
@@ -91,6 +92,7 @@ impl Setting {
             Setting::Master => "MASTER VOLUME",
             Setting::Music => "MUSIC",
             Setting::Sfx => "SOUND FX",
+            Setting::Voices => "VOICES",
             Setting::Sensitivity => "MOUSE SENSITIVITY",
             Setting::Shake => "SCREEN SHAKE",
             Setting::UiScale => "UI SCALE",
@@ -107,7 +109,7 @@ impl Setting {
     }
     fn kind(&self) -> Kind {
         match self {
-            Setting::Master | Setting::Music | Setting::Sfx => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
+            Setting::Master | Setting::Music | Setting::Sfx | Setting::Voices => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
             Setting::Sensitivity => Kind::Slider { min: 0.25, max: 3.0, step: 0.15 },
             // §13: 0–100%, where 100% is the canon budget that respects the 1.8° clamp
             Setting::Shake => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
@@ -127,6 +129,7 @@ impl Setting {
             Setting::Master => s.volume,
             Setting::Music => s.music_volume,
             Setting::Sfx => s.sfx_volume,
+            Setting::Voices => s.voice_volume,
             Setting::Sensitivity => s.sensitivity,
             Setting::Shake => s.shake_scale,
             Setting::UiScale => a.ui_scale,
@@ -149,6 +152,7 @@ impl Setting {
             Setting::Master => s.volume = v,
             Setting::Music => s.music_volume = v,
             Setting::Sfx => s.sfx_volume = v,
+            Setting::Voices => s.voice_volume = v,
             Setting::Sensitivity => s.sensitivity = v,
             Setting::Shake => s.shake_scale = v,
             Setting::UiScale => a.ui_scale = v,

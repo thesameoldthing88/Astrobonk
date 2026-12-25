@@ -230,6 +230,7 @@ dependencies = [
  "bevy",
  "bevy_replicon",
  "bevy_replicon_renet",
+ "lewton",
  "rand 0.8.7",
  "serde",
  "serde_json",

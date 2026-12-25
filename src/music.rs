@@ -31,6 +31,20 @@ pub fn world_tune(world: PlanetKind) -> Tune {
     }
 }
 
+/// What its boss is played on with, if that was recorded; if not, the world's own score has a
+/// part for him (`Song::has_boss`). `boss_of` and this must agree about who he is.
+pub fn boss_tune(world: PlanetKind) -> Option<Tune> {
+    Some([Tune::Worm, Tune::Judge][boss_of(world) as usize]).filter(|t| t.exists())
+}
+
+/// Which family of a boss's sounds is his: the Craterpillar's, or the Judge's.
+fn boss_of(world: PlanetKind) -> u8 {
+    match world {
+        PlanetKind::Moon => 0,
+        PlanetKind::Mars | PlanetKind::DarkMoon => 1,
+    }
+}
+
 /// Arc metres within which a foe is at your throat, and how many of them make a horde of it.
 const CLOSE: f32 = 15.0;
 const CLOSE_FULL: f32 = 26.0;
@@ -55,6 +69,8 @@ pub struct Scene {
     hp: f32,
     /// He is a turtle shell with a light on it, and his friends fight on.
     down: bool,
+    /// The Shady Guy has opened his coat.
+    shopping: bool,
 }
 
 #[derive(Default)]
@@ -70,6 +86,9 @@ pub struct Conductor {
     stopped: bool,
     /// How fast The Static breathes; nothing while it is not here.
     breath: f32,
+    shopping: bool,
+    /// Bosses met, so that two in a row do not make the same entrance.
+    met: u8,
 }
 
 impl Conductor {
@@ -108,6 +127,10 @@ impl Conductor {
                 }
                 self.stopped = false;
             }
+        }
+        if now.shopping != self.shopping {
+            self.shopping = now.shopping;
+            say(Cmd::Shop(now.shopping));
         }
         self.set_mood(now, dt, say);
     }
@@ -160,11 +183,29 @@ impl Conductor {
         if now.phase == RunPhase::Dead && w.phase != RunPhase::Dead {
             self.stop(now.ending, say);
         }
-        if now.boss && !w.boss && !now.felled {
-            say(Cmd::Play(Cue::new(Sfx::BossArrive)));
-        }
-        if now.felled && !w.felled {
-            say(Cmd::Play(Cue::new(Sfx::BossDown)));
+        if let Some((world, _)) = now.world {
+            let (of, theirs) = (boss_of(world), boss_tune(world));
+            if now.boss && !w.boss && !now.felled {
+                self.met = self.met.wrapping_add(1);
+                let name = crate::sfx::shelf(Sfx::BossArrive)[of as usize];
+                let take = self.met as usize % crate::bank::bank().count(name).max(1);
+                say(Cmd::Play(Cue { of, take: Some(take as u8), ..Cue::new(Sfx::BossArrive) }));
+                if let Some(t) = theirs {
+                    // The band stops dead, because something is coming up. Theirs begins on the
+                    // stroke with which it is there
+                    let hit = crate::bank::bank().label(name, take).and_then(|l| l.hit_at).unwrap_or(2.0);
+                    say(Cmd::Song(None, 0.5));
+                    self.later.push((hit, Cmd::Song(Some(t), 0.05)));
+                }
+            }
+            if now.felled && !w.felled {
+                say(Cmd::Play(Cue { of, ..Cue::new(Sfx::BossDown) }));
+                if theirs.is_some() {
+                    self.later.retain(|(_, c)| !matches!(c, Cmd::Song(..)));
+                    say(Cmd::Song(None, 0.12));
+                    self.later.push((4.4, Cmd::Song(Some(world_tune(world)), 0.3)));
+                }
+            }
         }
         if now.haunted.is_some() && w.haunted.is_none() {
             say(Cmd::Play(Cue::new(Sfx::StaticRise)));
@@ -237,15 +278,16 @@ pub fn conduct(
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
+    shop: Option<Res<crate::interact::ShopPanel>>,
     mut conductor: Local<Conductor>,
-    mut levels: Local<Option<(f32, f32, f32)>>,
+    mut levels: Local<Option<[f32; 4]>>,
     mut logged: Local<Option<Tune>>,
 ) {
     let (Some(state), Some(run), Some(save)) = (state, run, save) else { return };
-    let set = (save.volume, save.music_volume, save.sfx_volume);
+    let set = [save.volume, save.music_volume, save.sfx_volume, save.voice_volume];
     if *levels != Some(set) {
         *levels = Some(set);
-        desk.say(Cmd::Levels(set.0, set.1, set.2));
+        desk.say(Cmd::Levels(set));
     }
     let in_run = *state.get() == AppState::InRun;
     let sheet = me.single().ok();
@@ -261,6 +303,7 @@ pub fn conduct(
         close: near.filter(|_| in_run).map_or(0, |(dir, edge)| foes.iter().filter(|e| e.dir.dot(dir) > edge).count()),
         hp: sheet.map_or(1.0, |(_, ps)| ps.hp / ps.stats.max_hp.max(1.0)),
         down: sheet.is_some_and(|(_, ps)| ps.dead),
+        shopping: in_run && shop.is_some_and(|s| s.open),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -296,6 +339,7 @@ pub fn self_check() -> Result<(), String> {
         close: 0,
         hp: 1.0,
         down: false,
+        shopping: false,
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order
@@ -318,11 +362,13 @@ pub fn self_check() -> Result<(), String> {
     let haunted = Scene { haunted: Some(5.0), hp: 0.2, ..mars };
     let dead = Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..haunted };
     let results = Scene { ending: Some(RunResult::Death), ..menu };
+    // (a boss whose own music was recorded stops the band and brings it)
+    let (comes, goes) = if boss_tune(PlanetKind::Moon).is_some() { ("BossArrive - Worm", "BossDown - Moon") } else { ("BossArrive", "BossDown") };
     let evening = [
         ("the title", menu, 3.0, "Title"),
         ("a run", moon, 4.0, "- Moon"),
-        ("the boss", fight, 9.0, "BossArrive"),
-        ("its end", after, 3.0, "BossDown"),
+        ("the boss", fight, 9.0, comes),
+        ("its end", after, 6.0, goes),
         ("a card", Scene { phase: RunPhase::LevelUp, ..after }, 1.0, ""),
         ("the next world", mars, 6.0, "- Complete Mars"),
         ("The Static", haunted, 3.0, "StaticRise"),
