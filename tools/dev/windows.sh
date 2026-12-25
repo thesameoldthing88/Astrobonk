@@ -24,10 +24,14 @@ EXE=$CARGO_TARGET_DIR/$T/playtest/astrobonk.exe
 rm -f "$EXE" "$OUT"
 make build
 [ -f "$EXE" ] || { echo "no exe built"; exit 1; }
-x86_64-w64-mingw32-objdump -h "$EXE" | grep -q "\.rsrc" || { echo "the exe has no icon (build.rs, .rsrc)"; exit 1; }
-x86_64-w64-mingw32-objdump -p "$EXE" | grep -q "^Subsystem.*Windows GUI" || { echo "the exe would open a console window"; exit 1; }
-echo "imports: $(x86_64-w64-mingw32-objdump -p "$EXE" | sed -n 's/.*DLL Name: //p' | sort -fu | tr '\n' ' ')"
-if x86_64-w64-mingw32-objdump -p "$EXE" | grep -iE "DLL Name: (libgcc|libstdc|libwinpthread)"; then
+# (into files first: grep -q hangs up as soon as it has found something, and under pipefail the program
+# that was still talking to it then counts as failed)
+HEAD=$(mktemp); PARTS=$(mktemp)
+x86_64-w64-mingw32-objdump -p "$EXE" > "$HEAD"; x86_64-w64-mingw32-objdump -h "$EXE" > "$PARTS"
+grep -q "\.rsrc" "$PARTS" || { echo "the exe has no icon (build.rs, .rsrc)"; exit 1; }
+grep -q "^Subsystem.*Windows GUI" "$HEAD" || { echo "the exe would open a console window"; exit 1; }
+echo "imports: $(sed -n 's/.*DLL Name: //p' "$HEAD" | sort -fu | tr '\n' ' ')"
+if grep -iE "DLL Name: (libgcc|libstdc|libwinpthread)" "$HEAD"; then
   echo "exe needs a mingw runtime DLL Windows does not ship"; exit 1
 fi
 if command -v wine >/dev/null; then
