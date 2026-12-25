@@ -1189,7 +1189,7 @@ fn dark_moon() -> Song {
     const STEMS: [Stem; 13] = [
         //    name     calm  horde boss  sour  comes in      hall  frail
         stem("box", 1.00, 0.85, 0.00, 0.90, (0.00, 1.00), 1.00, true),
-        stem("hum", 1.00, 0.80, 0.35, 1.00, (0.20, 0.80), 0.70, false),
+        stem("hum", 1.00, 0.80, 0.35, 0.90, (0.20, 0.80), 0.70, false),
         stem("heart", 1.00, 0.00, 0.00, 0.00, (0.45, 0.75), 0.15, false),
         stem("cellar", 1.00, 0.50, 0.30, 1.00, (0.10, 0.60), 0.90, false),
         stem("bows", 0.00, 1.00, 1.00, 0.00, (0.06, 0.38), 0.25, true),
@@ -1282,7 +1282,7 @@ fn dark_moon() -> Song {
         s.sing(horns, bar as f32 * 3.0, sheet, -29.5, (-0.3, 0.0), &HORN);
         s.sing(horns, bar as f32 * 3.0, &down(sheet), -29.5, (0.3, 0.0), &HORN);
     }
-    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:18 | B2+C3+G3:18", -36.5, (0.0, 0.5), &JUNO);
+    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:18 | B2+C3+G3:18", -38.0, (0.0, 0.5), &JUNO);
     s.close(72.0, 0);
 
     dark_boss(&mut s, [heart, bows, lows, ticks, drums, toll, pipes, wail, bx]);
