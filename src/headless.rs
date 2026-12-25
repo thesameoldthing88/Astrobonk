@@ -2580,6 +2580,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())
+        .and_then(|_| crate::music::self_check())
+        .and_then(|_| crate::audio::self_check())
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
@@ -3184,8 +3186,15 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     // enter InRun immediately
     app.insert_state(crate::AppState::InRun);
 
+    // The sound systems run as they do in the game, down to the line to the desk. Nobody mixes
+    // it here, but somebody writes down what was asked for.
+    app.add_plugins(crate::audio::SoundPlugin);
+    let line = app.world().resource::<crate::audio::Rack>().listen();
+    let mut heard = crate::ears::Heard::default();
+
     for _ in 0..ticks {
         app.update();
+        line.iter().flat_map(|l| l.try_iter()).for_each(|cmd| heard.note(cmd));
         // stop early on death
         let phase = *app.world().resource::<RunPhase>();
         if phase == RunPhase::Dead {
@@ -3284,6 +3293,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     println!("silver={} [{}] chests_opened={} boss_kills={}", silver.total, lines.join(", "), run.chests_opened, run.boss_kills);
 
     let mut ok = true;
+    match heard.judge(&run, planet_kind) {
+        Ok(what) => println!("SOUND OK {what}"),
+        Err(e) => {
+            println!("FAIL: the sound: {e}");
+            ok = false;
+        }
+    }
     if rigs == 0 || torn.is_some() {
         println!("FAIL: the astronauts' bodies: {rigs} holding a weapon, torn piece: {torn:?}");
         ok = false;

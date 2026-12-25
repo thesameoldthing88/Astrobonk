@@ -148,8 +148,8 @@ pub fn run_clock(
                 _ => BossKind::Anubot,
             };
             enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
+            // (`music::conduct` hears it arrive, on every machine)
             banners.write(BannerMsg(boss_banner(kind)));
-            sfx.write(SfxMsg(Sfx::BossRoar));
         }
     }
 
@@ -171,8 +171,8 @@ pub fn run_clock(
         if lead > 0.0 {
             telemetry.radio_static_at.get_or_insert(run.timer);
         }
+        // (and The Static too)
         banners.write(BannerMsg(static_banner(run.static_radio).into()));
-        sfx.write(SfxMsg(Sfx::BossRoar));
         // the boss (if alive) stays; if it was never beaten the teleporter never opens
     }
 }
