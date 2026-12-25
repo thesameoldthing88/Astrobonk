@@ -6,6 +6,9 @@
 //!
 //! `only` narrows it to what contains that word ("sfx", "music", "fight", "moon", "crit"). The
 //! numbers go to stdout and `report.txt`; `tools/dev/audio_sheet.py` draws the pictures.
+//!
+//! `--tape <file.wav>` is the other half: what a real run sounded like, with `--headless` in the
+//! game's own time, and with `--dev` in a window by the clock on the wall (`audio::roll_tape`).
 
 use crate::content::planets::PlanetKind;
 use crate::messages::Sfx;
@@ -711,8 +714,8 @@ fn crowd(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     wav(&root.join("crowd.wav"), &out);
 }
 
-/// What a smoke run asked the desk for, written down where the audio thread would have played
-/// it: proof that the systems are hooked up, on a machine that has neither window nor speaker.
+/// What a run asked the desk for, written down where the audio thread would have played it:
+/// proof that the systems are hooked up, on a machine that has neither window nor speaker.
 #[derive(Default)]
 pub struct Heard {
     songs: Vec<Tune>,
@@ -721,10 +724,39 @@ pub struct Heard {
     heat: f32,
     boss: bool,
     sour: bool,
+    reel: Option<Box<(Booth, Tape)>>,
 }
 
 impl Heard {
+    /// For the smoke. With `--tape <file.wav>` the bot's run is also mixed as it goes, in the
+    /// game's own time: a minute of real play, at the volume the game ships with, in a few
+    /// seconds. (`fights`, above, only imagines what a fight is like.)
+    pub fn at_the_smoke() -> Self {
+        let path = std::env::args().skip_while(|a| a != "--tape").nth(1);
+        let reel = path.and_then(|p| {
+            let studio = Arc::new(Studio::default());
+            let hands = std::thread::available_parallelism().map_or(2, |n| n.get());
+            studio.open(hands).into_iter().for_each(|h| drop(h.join()));
+            Tape::new(p).ok().map(|tape| Box::new((Booth::new(&studio), tape)))
+        });
+        Heard { reel, ..Heard::default() }
+    }
+
+    /// Let this much of the run go by.
+    pub fn pass(&mut self, secs: f32) {
+        if let Some((booth, tape)) = self.reel.as_deref_mut() {
+            for _ in 0..len(secs) {
+                let (l, r) = booth.mixer.frame();
+                tape.write(l, r);
+            }
+            let _ = tape.catch_up();
+        }
+    }
+
     pub fn note(&mut self, cmd: Cmd) {
+        if let Some(reel) = &self.reel {
+            reel.0.tell(cmd);
+        }
         match cmd {
             Cmd::Song(Some(t), _) => self.songs.push(t),
             Cmd::Play(cue) => *self.plays.entry(cue.sfx).or_default() += 1,

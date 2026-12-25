@@ -3173,17 +3173,19 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     // it here, but somebody writes down what was asked for.
     app.add_plugins(crate::audio::SoundPlugin);
     let line = app.world().resource::<crate::audio::Rack>().listen();
-    let mut heard = crate::ears::Heard::default();
+    let mut heard = crate::ears::Heard::at_the_smoke();
 
     for _ in 0..ticks {
         app.update();
         line.iter().flat_map(|l| l.try_iter()).for_each(|cmd| heard.note(cmd));
+        heard.pass(0.033);
         // stop early on death
         let phase = *app.world().resource::<RunPhase>();
         if phase == RunPhase::Dead {
             break;
         }
     }
+    heard.pass(7.0); // (what was still ringing)
 
     let world = app.world_mut();
     let run = world.resource::<RunState>().clone();
