@@ -545,10 +545,7 @@ pub fn self_check() -> Result<(), String> {
         };
         (enemy, NetEnemy { target: at(arc), shown: at(arc), speed: 0.0, last_seen: 0.0 }, put(arc))
     };
-    let gem = |arc: f32| {
-        let kind = PickupKind::Xp(1.0);
-        (Pickup { kind, dir: at(arc), flying: false, speed: 0.0, bob: 0.0, target: None, idle: 0.0, arc: false }, put(arc))
-    };
+    let gem = |arc: f32| (Pickup::new(PickupKind::Xp(1.0), at(arc), 0.0), put(arc));
 
     let (desk, line) = sync_channel(LINE);
     let mut app = App::new();
