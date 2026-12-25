@@ -131,7 +131,16 @@ pub fn spawn_char_select(
                 // (both at this end: the radio has the middle of the foot of the screen)
                 p.spawn(Node { justify_content: JustifyContent::FlexEnd, align_items: AlignItems::Center, ..row(18.0) }).with_children(|p| {
                     kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(BackBtn);
-                    kit.button(p, Tape::Gold, Some("ENTER"), if selected.joining { "JOIN IN THIS" } else if selected.daily { "WEAR IT, AND GO" } else { "WEAR IT" }, 25.0).insert(WearBtn);
+                    let go = if selected.joining { "JOIN IN THIS" } else if selected.daily { "WEAR IT, AND GO" } else { "WEAR IT" };
+                    kit.button_with(p, Tape::Gold, Some("ENTER"), go, 25.0, |p| {
+                        // (over a suit he has not come by yet there is another strip stuck on it)
+                        let over = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, display: if focus.unlocked { Display::None } else { Display::Flex }, ..row(9.0) };
+                        p.spawn((Half { known: false }, over, kit.strip(Tape::Ink))).with_children(|p| {
+                            p.spawn((kit.patch_image(Patch::Sign(Sign::Lock)), Node { width: Val::Px(26.0), height: Val::Px(26.0), margin: UiRect::vertical(Val::Px(-4.0)), flex_shrink: 0.0, ..default() }));
+                            p.spawn(kit.punched(Tape::Ink, "LOCKED", 23.0));
+                        });
+                    })
+                    .insert(WearBtn);
                 });
             });
         });
