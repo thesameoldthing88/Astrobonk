@@ -4,7 +4,8 @@
 //! (`messages::BannerMsg`, one line at a time) and MISSION CONTROL (the first-run lessons,
 //! `tutorial.rs`, through [`Radio::control`]). The words arrive the way a teleprinter sends
 //! them, with a signal dancing beside them while they do. Never across the middle of the
-//! screen: under the clock, or, while a panel has that place, just over the XP line.
+//! screen: under the clock, or, while a panel has that place, just over the XP line (on it,
+//! under the table of the pause, which has buttons all the way down).
 
 use super::hud::{across, BossBar};
 use super::kit::{column, legible, row, Kit, Motion, Tape, CREAM, GOLD, MINT, SKY};
@@ -189,6 +190,9 @@ pub fn update_banners(
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
     if let Ok(mut n) = root.single_mut() {
         let (top, bottom) = match () {
+            // (the table fills everything down to the XP line, buttons and all, and has his
+            // level written on it: the strip may have the place of the patch)
+            _ if *phase == RunPhase::Paused => (Val::Auto, Val::Px(14.0)),
             _ if panel => (Val::Auto, Val::Px(70.0)),
             _ if boss => (Val::Px(128.0), Val::Auto),
             _ => (Val::Px(76.0), Val::Auto),
