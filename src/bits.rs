@@ -35,6 +35,8 @@ use std::f32::consts::{PI, TAU};
 /// The most bits alive at once. Past three quarters of it, filler (dust, chips) is turned away
 /// so that the hits that matter still show.
 pub const MAX_BITS: usize = 900;
+/// Corners of paint on the ground, all told.
+const MAX_FLOOR: u32 = 60_000;
 /// ...and the most strokes in one frame.
 const MAX_STROKES: usize = 420;
 
@@ -225,6 +227,8 @@ pub struct Bits {
     pts: Vec<Vec3>,
     bands: Vec<Band>,
     shafts: Vec<(Vec3, f32, f32, Vec3, f32)>,
+    /// Paint on the ground, laid down in the order it was asked for, under everything else.
+    floor: Sheet,
     /// Flash reduction dims everything that glows.
     pub dim: f32,
     /// The palette's colours for danger and for what the horde shoots (`apply_fx_settings`
@@ -276,6 +280,7 @@ impl Bits {
         self.pts.clear();
         self.bands.clear();
         self.shafts.clear();
+        self.floor = Sheet::default();
     }
 
     pub fn add(&mut self, b: Bit) {
@@ -401,6 +406,30 @@ impl Bits {
         if self.bands.len() < 48 && b.dir.is_finite() && b.radius > 0.02 {
             self.bands.push(b);
         }
+    }
+
+    /// For this frame only: a strip of paint, in rows of two corners (where, what colour, how
+    /// solid). Whoever lays it keeps it on the ground (`peril`). Flash reduction leaves it alone:
+    /// it is how you know what is about to hurt.
+    pub fn floor(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>) {
+        let first = self.floor.pos.len() as u32;
+        if first > MAX_FLOOR {
+            self.refused += 1;
+            return;
+        }
+        let mut n = 0;
+        for row in rows {
+            for (p, c, a) in row {
+                self.floor.solid(p, Vec3::Y, c, a);
+            }
+            n += 1;
+        }
+        self.floor.strip(first, 2, n.max(1) - 1);
+    }
+
+    /// Every corner of the paint on the ground so far this frame (`peril::self_check`).
+    pub fn painted(&self) -> impl Iterator<Item = (Vec3, Vec3, f32)> + '_ {
+        self.floor.pos.iter().zip(&self.floor.col).map(|(p, c)| (Vec3::from(*p), Vec3::new(c[0], c[1], c[2]), c[3]))
     }
 
     /// For this frame only: a shaft of light standing on `foot`. On a world this small it
@@ -599,6 +628,15 @@ struct Sheet {
 }
 
 impl Sheet {
+    /// One speck at the centre of the world: an empty vertex buffer is not a legal mesh. A sheet
+    /// with nothing on it is drawn all the same, from the first frame of the title on: its
+    /// shaders are made then, and not while the first spark of the game is a hole in the picture.
+    fn speck() -> Self {
+        let mut s = Self::default();
+        let v = s.vert(Vec3::ZERO, Vec3::Y, Vec3::ZERO, 0.0);
+        s.tri(v, v, v);
+        s
+    }
     fn of_light() -> Self {
         Self { light: true, ..default() }
     }
@@ -636,7 +674,7 @@ impl Sheet {
 }
 
 /// Cheap repeatable randomness for a bit's own shape: 0..1 from its seed and an index.
-fn hash(seed: u32, i: u32) -> f32 {
+pub(crate) fn hash(seed: u32, i: u32) -> f32 {
     let mut x = seed ^ i.wrapping_mul(0x9E37_79B9);
     x = (x ^ (x >> 15)).wrapping_mul(0x85EB_CA6B);
     x = (x ^ (x >> 13)).wrapping_mul(0xC2B2_AE35);
@@ -1152,11 +1190,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
     commands.insert_resource(Bits { dim: 1.0, danger: lin(crate::content::palettes::Palette::Standard.danger()), foe: lin(crate::content::palettes::Palette::Standard.danger_shot()), dust: CREAM * 0.7, ..default() });
     let blank = || {
         let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-        // (one speck at the centre of the world: an empty vertex buffer is not a legal mesh)
-        let mut s = Sheet::default();
-        let v = s.vert(Vec3::ZERO, Vec3::Y, Vec3::ZERO, 0.0);
-        s.tri(v, v, v);
-        s.write(&mut m);
+        Sheet::speck().write(&mut m);
         m
     };
     let flat = |alpha_mode| StandardMaterial { base_color: Color::WHITE, unlit: true, alpha_mode, double_sided: true, cull_mode: None, ..default() };
@@ -1170,7 +1204,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
             Mesh3d(meshes.add(blank())),
             MeshMaterial3d(materials.add(mat)),
             Transform::default(),
-            Visibility::Hidden,
+            Visibility::Visible,
             // its box is the whole sky; its shadow would be a flicker nobody asked for
             NoFrustumCulling,
             NotShadowCaster,
@@ -1234,8 +1268,9 @@ pub fn paint(
     mut bits: ResMut<Bits>,
     planet: Option<Res<CurrentPlanet>>,
     cam: Query<&Transform, (With<Camera3d>, With<PlayerRig>)>,
-    mut sheets: Query<(&BitSheet, &Mesh3d, &mut Visibility)>,
+    sheets: Query<(&BitSheet, &Mesh3d)>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut drawn: Local<[bool; 3]>,
 ) {
     let Ok(cam) = cam.single() else {
         bits.wipe();
@@ -1243,9 +1278,10 @@ pub fn paint(
     };
     let eye = Eye::of(cam, bits.sun, bits.calm);
     let planet = planet.as_deref();
-    let (mut solid, mut sticker, mut glow) = (Sheet::default(), Sheet::default(), Sheet::of_light());
+    let (mut solid, mut sticker) = (Sheet::default(), Sheet::default());
+    let mut glow = Sheet { light: true, ..std::mem::take(&mut bits.floor) };
     let dim = bits.dim;
-    // light is laid down from the ground up: fields, then shafts, then what flies
+    // it is all laid down from the ground up: paint, fields, then shafts, then what flies
     if let Some(planet) = planet {
         for b in &bits.bands {
             draw_band(b, planet, dim, &mut glow);
@@ -1272,18 +1308,21 @@ pub fn paint(
         glow.idx.extend([end, r, l, l, r, hr, l, hr, hl]);
     }
     bits.wipe();
-    for (kind, mesh, mut vis) in &mut sheets {
-        let s = match kind {
+    for (kind, mesh) in &sheets {
+        let mut s = match kind {
             BitSheet::Solid => std::mem::take(&mut solid),
             BitSheet::Sticker => std::mem::take(&mut sticker),
             BitSheet::Glow => std::mem::take(&mut glow),
         };
-        let want = if s.idx.is_empty() { Visibility::Hidden } else { Visibility::Visible };
-        vis.set_if_neq(want);
-        if !s.idx.is_empty() {
-            if let Some(m) = meshes.get_mut(&mesh.0) {
-                s.write(m);
+        let was = std::mem::replace(&mut drawn[*kind as usize], !s.idx.is_empty());
+        if s.idx.is_empty() {
+            if !was {
+                continue; // blank already
             }
+            s = Sheet::speck();
+        }
+        if let Some(m) = meshes.get_mut(&mesh.0) {
+            s.write(m);
         }
     }
 }

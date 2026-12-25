@@ -426,8 +426,6 @@ pub const AFFIX_POWERUP_PER_EXTRA: f32 = 0.65;
 /// banner (its affixes and the counterplay), at most once per GAP seconds.
 pub const AFFIX_CALLOUT_ARC: f32 = 45.0;
 pub const AFFIX_CALLOUT_GAP: f32 = 12.0;
-/// Emissive strength of an affix's aura ring over its aura colour.
-pub const AFFIX_RING_GLOW: f32 = 3.2;
 
 pub const GEM_CAP: usize = 550;
 pub const PICKUP_BASE_RANGE: f32 = 3.2;
@@ -585,7 +583,8 @@ pub const HORIZON_HANDOFF_ARC: f32 = 2.5;
 /// beam throws 1.5× as far).
 pub const FLASHLIGHT_INTENSITY: f32 = 6_000_000.0;
 /// How much of the beam full daylight washes out.
-pub const FLASHLIGHT_DAY_DIM: f32 = 0.93;
+// (all of it: a fourteenth part was still a pale disc on the ground at noon)
+pub const FLASHLIGHT_DAY_DIM: f32 = 1.0;
 pub const FLASHLIGHT_RANGE: f32 = 55.0;
 
 pub const XP_BASE: f32 = 6.0;
@@ -1046,7 +1045,6 @@ pub const PHOTO_MIN_FLASH_INTERVAL: f32 = 0.36;
 /// caps the rate below three a second.
 pub const TELEGRAPH_PULSE_HZ: (f32, f32) = (1.5, 5.0);
 pub const TELEGRAPH_PULSE_HZ_PHOTO: f32 = 2.5;
-pub const TELEGRAPH_PULSE_AMP: f32 = 0.07;
 /// Beamer aim lines: dashes per line, and how fast they march toward the target while the
 /// line is still tracking. A locked line stops marching — the "dodge now" tell.
 pub const AIM_DASHES: usize = 12;

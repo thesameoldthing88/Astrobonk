@@ -18,7 +18,10 @@ if [ "$(cat "$LASTF" 2>/dev/null)" != "$PWD" ]; then rm -rf "$CARGO_TARGET_DIR"/
 LOG=$(mktemp)
 # QUICK=1: our own crate unoptimised and with line numbers only, for looking at art and layout.
 # (The horde simulates several times slower; use a normal build for the smoke and for feel.)
-FLAGS=(); [ -n "$QUICK" ] && FLAGS=(--config 'profile.dev.package.astrobonk.opt-level=0' --config 'profile.dev.package.astrobonk.debug="line-tables-only"')
+# (Either way without the full debug info: the binary is stripped below, and writing it only to
+# throw it away takes the compiler from 2.5 to 4 GB, which is what gets it killed when two
+# worktrees build at once.)
+FLAGS=(--config 'profile.dev.package.astrobonk.debug="line-tables-only"'); [ -n "$QUICK" ] && FLAGS+=(--config 'profile.dev.package.astrobonk.opt-level=0')
 cargo build "${FLAGS[@]}" --message-format=short > "$LOG" 2>&1
 rc=$?
 echo "$PWD" > "$LASTF"

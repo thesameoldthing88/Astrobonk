@@ -17,6 +17,7 @@
 //! level) and one-shots on the hazard lane (`CoopFx`: a revive, a shove of the joiner's own
 //! predicted body, a drop-in's landing, and `duos`' set-pieces).
 
+use crate::bits::{lin, Bit, Bits, Shape, WHITE_HOT};
 use crate::config::*;
 use crate::content::duos::CoopFeat;
 use crate::enemies::{Boss, Enemy, SpatialHash};
@@ -24,7 +25,7 @@ use crate::fx::{self, Pcolor, ParticleAssets};
 use crate::interact::Pot;
 use crate::messages::{BannerMsg, Sfx, SfxMsg};
 use crate::net::PlayerVitals;
-use crate::planet::{CurrentPlanet, StageScoped};
+use crate::planet::CurrentPlanet;
 use crate::player::{InputIntent, LocalPlayer, Player, PlayerId};
 use crate::remote::RemoteAstronaut;
 use crate::run::{PlayerState, RunState};
@@ -32,39 +33,7 @@ use crate::save::MetaSave;
 use crate::sphere;
 use bevy::prelude::*;
 use std::collections::{HashMap, HashSet};
-
-// ─── shared assets ────────────────────────────────────────────────────────────
-
-/// Meshes (and the materials that never change colour) for the Beacon's flare, the revive
-/// ring and STATIC CASCADE's belt. Per-Beacon materials are made per Beacon — there are at
-/// most three — because their colour follows that Beacon's own meters.
-#[derive(Resource)]
-pub struct CoopAssets {
-    pub column_mesh: Handle<Mesh>,
-    pub ball_mesh: Handle<Mesh>,
-    pub ring_mesh: Handle<Mesh>,
-    pub belt_mesh: Handle<Mesh>,
-    pub belt_mat: Handle<StandardMaterial>,
-}
-
-pub fn setup_coop_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    commands.insert_resource(CoopAssets {
-        // unit column: 1 m tall, 1 m across, scaled per flare
-        column_mesh: meshes.add(Mesh::from(Cylinder::new(0.5, 1.0))),
-        ball_mesh: meshes.add(Mesh::from(Sphere::new(1.0))),
-        // a flat ring of radius 1 (tube 0.06), scaled to REVIVE_RADIUS
-        ring_mesh: meshes.add(Mesh::from(Torus::new(0.94, 1.06))),
-        // one belt segment: a unit bar along Z, scaled to its chord
-        belt_mesh: meshes.add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
-        belt_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.75, 0.9, 1.0, 0.9),
-            emissive: LinearRgba::rgb(4.0, 6.0, 9.0),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        }),
-    });
-}
+use std::f32::consts::TAU;
 
 // ─── one-shots on the hazard lane ─────────────────────────────────────────────
 
@@ -344,143 +313,56 @@ pub fn hide_claimed(
     }
 }
 
-/// One piece of a Beacon's dressing, owned by the body it marks.
-#[derive(Component)]
-pub struct BeaconFlare {
-    pub owner: Entity,
-    part: FlarePart,
-    mat: Handle<StandardMaterial>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FlarePart {
-    /// The planet-high distress column.
-    Column,
-    /// The flare shell that climbs it, over and over.
-    Shell,
-    /// The revive ring on the ground: stand in it.
-    Ring,
-}
-
 const FLARE_AMBER: Color = Color::srgb(1.0, 0.62, 0.15);
 const FLARE_STATIC: Color = Color::srgb(0.62, 0.32, 0.95);
 const RING_READY: Color = Color::srgb(0.35, 1.0, 0.6);
 
 /// EVERY machine, presentation: each Beacon's distress flare (a column of light a planet
-/// radius high, a shell climbing it — seen over the horizon from most of the world; the
+/// radius high, a star climbing it — seen over the horizon from most of the world; the
 /// HUD marks the rest), and the revive ring at its foot. Up close the column fades out
-/// (the ring and the shell say where to stand, and a camera beside a pillar of light would
+/// (the ring and the star say where to stand, and a camera beside a pillar of light would
 /// see nothing else — your own Beacon's included). The flare burns amber and sours
 /// toward The Static's violet as the meter fills, flickering near the end (never faster
-/// than 2.5 Hz, and not at all in photosensitivity mode); the ring brightens toward green
-/// as a teammate revives. Drawn only in a squad — solo there is nobody to call.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+/// than 2.5 Hz, and not at all in photosensitivity mode); the ring fills round, green, as a
+/// teammate revives. Drawn only in a squad — solo there is nobody to call.
+#[allow(clippy::type_complexity)]
 pub fn beacon_flares(
-    mut commands: Commands,
     time: Res<Time<Real>>,
     planet: Res<CurrentPlanet>,
-    assets: Res<CoopAssets>,
     save: Res<MetaSave>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    bodies: Query<
-        (Entity, &Transform, Option<&PlayerState>, Option<&PlayerVitals>),
-        (Or<(With<Player>, With<RemoteAstronaut>)>, Without<BeaconFlare>),
-    >,
-    mut flares: Query<(Entity, &BeaconFlare, &mut Transform)>,
+    bits: Option<ResMut<Bits>>,
+    bodies: Query<(&Transform, Option<&PlayerState>, Option<&PlayerVitals>), Or<(With<Player>, With<RemoteAstronaut>)>>,
     camera: Query<&GlobalTransform, With<crate::player::PlayerRig>>,
 ) {
+    let Some(mut bits) = bits else { return };
+    if !squad(bodies.iter().count()) {
+        return;
+    }
     let t = time.elapsed_secs();
     let eye = camera.single().ok().map(|c| c.translation());
-    let in_squad = squad(bodies.iter().count());
-    let beacons: HashMap<Entity, (Vec3, BeaconState)> = bodies
-        .iter()
-        .filter_map(|(e, tf, ps, v)| {
-            let st = beacon_state(ps, v);
-            (in_squad && st.down).then(|| (e, (tf.translation.normalize_or_zero(), st)))
-        })
-        .collect();
-    let mut dressed: HashSet<Entity> = HashSet::new();
     let height = planet.radius * BEACON_FLARE_RADII;
-    let photo = save.accessibility.photosensitive;
-    for (fe, flare, mut tf) in &mut flares {
-        let Some((dir, st)) = beacons.get(&flare.owner).copied() else {
-            commands.entity(fe).despawn();
+    for (tf, ps, v) in &bodies {
+        let st = beacon_state(ps, v);
+        if !st.down {
             continue;
-        };
-        dressed.insert(flare.owner);
+        }
+        let dir = tf.translation.normalize_or(Vec3::Y);
         let ground = planet.surface_point(dir);
-        let stand = Quat::from_rotation_arc(Vec3::Y, dir);
         // amber → violet as The Static closes in; the last fifth flickers
-        let sour = FLARE_AMBER.mix(&FLARE_STATIC, st.meter);
-        let flicker = if !photo && st.meter > 0.8 && (t * 2.5).fract() < 0.3 { 0.35 } else { 1.0 };
-        match flare.part {
-            FlarePart::Column => {
-                let w = 0.55 + 0.15 * (t * std::f32::consts::TAU).sin();
-                tf.translation = ground + dir * (height * 0.5);
-                tf.rotation = stand;
-                tf.scale = Vec3::new(w, height, w);
-                // how far the camera stands from the column's axis
-                let near = eye.map_or(1.0, |e| {
-                    let off = (e - dir * e.dot(dir)).length();
-                    ((off - BEACON_FLARE_FADE_NEAR) / (BEACON_FLARE_FADE_FAR - BEACON_FLARE_FADE_NEAR)).clamp(0.0, 1.0)
-                });
-                if let Some(m) = materials.get_mut(&flare.mat) {
-                    m.base_color = sour.with_alpha(0.35 * flicker * near);
-                    m.emissive = sour.to_linear() * (3.0 * flicker * near);
-                }
-            }
-            FlarePart::Shell => {
-                let climb = (t / 1.6).fract();
-                tf.translation = ground + dir * (2.0 + (height - 2.0) * climb);
-                tf.scale = Vec3::splat(0.9 + 0.8 * (1.0 - climb));
-                if let Some(m) = materials.get_mut(&flare.mat) {
-                    m.base_color = sour.with_alpha(0.9 * flicker);
-                    m.emissive = sour.to_linear() * (8.0 * flicker);
-                }
-            }
-            FlarePart::Ring => {
-                tf.translation = ground + dir * 0.15;
-                tf.rotation = stand;
-                tf.scale = Vec3::new(REVIVE_RADIUS, 1.0, REVIVE_RADIUS);
-                let c = FLARE_AMBER.mix(&RING_READY, st.revive);
-                // a revive in progress breathes (1.5 Hz: well under the §13 limit)
-                let breathe = if st.revive > 0.0 { 0.75 + 0.25 * (t * 1.5 * std::f32::consts::TAU).sin() } else { 1.0 };
-                if let Some(m) = materials.get_mut(&flare.mat) {
-                    m.base_color = c.with_alpha(0.8);
-                    m.emissive = c.to_linear() * (2.0 + 4.0 * st.revive) * breathe;
-                }
-            }
-        }
-    }
-    for (owner, (dir, _)) in &beacons {
-        if dressed.contains(owner) {
-            continue;
-        }
-        for (part, mesh) in [
-            (FlarePart::Column, &assets.column_mesh),
-            (FlarePart::Shell, &assets.ball_mesh),
-            (FlarePart::Ring, &assets.ring_mesh),
-        ] {
-            let mat = materials.add(StandardMaterial {
-                base_color: FLARE_AMBER.with_alpha(0.4),
-                emissive: FLARE_AMBER.to_linear() * 3.0,
-                unlit: true,
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                ..default()
-            });
-            commands.spawn((
-                BeaconFlare { owner: *owner, part, mat: mat.clone() },
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(mat),
-                // placed on its first update; parked at the core until then
-                Transform::from_translation(*dir).with_scale(Vec3::ZERO),
-                Visibility::default(),
-                bevy::light::NotShadowCaster,
-                StageScoped,
-            ));
-        }
+        let sour = lin(FLARE_AMBER.mix(&FLARE_STATIC, st.meter)) * 1.7;
+        let flicker = if !save.accessibility.photosensitive && st.meter > 0.8 && (t * 2.5).fract() < 0.3 { 0.35 } else { 1.0 };
+        // how far the camera stands from the column's axis
+        let near = eye.map_or(1.0, |e| {
+            let off = (e - dir * e.dot(dir)).length();
+            ((off - BEACON_FLARE_FADE_NEAR) / (BEACON_FLARE_FADE_FAR - BEACON_FLARE_FADE_NEAR)).clamp(0.0, 1.0)
+        });
+        bits.shaft(ground, height, 2.0 + 0.4 * (t * TAU).sin(), sour, 0.8 * flicker * near);
+        let climb = (t / 1.6).fract();
+        let star = Bit::new(Shape::Glint, ground + dir * (2.0 + (height - 2.0) * climb), dir, 1.1 + 0.9 * (1.0 - climb), 1.0, sour.lerp(WHITE_HOT, 0.6));
+        bits.add(star.spin(t * 2.0, 0.0).held());
+        // a revive in progress breathes (1.5 Hz: well under the §13 limit)
+        let breathe = if st.revive > 0.0 { 1.0 + 0.02 * (t * 1.5 * TAU).sin() } else { 1.0 };
+        crate::peril::place_to_stand(&mut bits, &planet, dir, REVIVE_RADIUS * breathe, st.revive, lin(FLARE_AMBER.mix(&RING_READY, st.revive)), lin(RING_READY));
     }
 }
 
@@ -847,7 +729,6 @@ pub fn coop_fx_presentation(
     mut commands: Commands,
     mut msgs: MessageReader<CoopFxMsg>,
     planet: Res<CurrentPlanet>,
-    assets: Res<CoopAssets>,
     particles: Option<Res<ParticleAssets>>,
     (save, mut flash, mut gate, time): (Res<MetaSave>, ResMut<fx::ScreenFlash>, ResMut<fx::FlashGate>, Res<Time<Real>>),
     mut local: Query<(&PlayerId, &mut Player), With<LocalPlayer>>,
@@ -893,7 +774,7 @@ pub fn coop_fx_presentation(
                 }
             }
             CoopFx::Cascade { a, b, axis } => {
-                crate::duos::spawn_cascade_belt(&mut commands, &assets, &planet, axis, save.accessibility.photosensitive);
+                crate::duos::spawn_cascade_belt(&mut commands, axis, save.accessibility.photosensitive);
                 if !save.accessibility.photosensitive || gate.allow(time.elapsed_secs()) {
                     flash.fire(Color::srgb(0.7, 0.85, 1.0), &save);
                 }
