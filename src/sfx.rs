@@ -11,6 +11,9 @@
 //! new `Sfx` without a row here does not compile. (Four weapons once shipped silent because
 //! the bank was a list somebody had to remember.)
 
+use crate::config::{
+    HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT,
+};
 use crate::messages::Sfx;
 use crate::synth::*;
 
@@ -521,6 +524,10 @@ fn boss_arrive(_: u32) -> Take {
     t.each(|_, l, r| (warm(l), warm(r)))
 }
 
+/// Seconds the world stands still when a boss is felled by somebody who is alone in it
+/// (`fx::Hitstop`: frozen, and then not quite up to speed).
+pub const STANDSTILL: f32 = HITSTOP_BOSS_SECS * (1.0 - HITSTOP_FREEZE_SPEED) + HITSTOP_DILATE_SECS * (1.0 - HITSTOP_DILATE_SPEED);
+
 /// It is over, and it is a little undignified. One enormous bonk; half a second in which
 /// something the size of a house shivers and has not understood; and then it leaves, still
 /// complaining, over the edge of the world, until it is a star. The picture keeps the same time:
@@ -528,8 +535,8 @@ fn boss_arrive(_: u32) -> Take {
 /// alone the clock stops for a moment first. So there are three of these, and
 /// `audio::hear_the_fallen` picks the one that will let go with the body.
 fn boss_down(v: u32) -> Take {
-    let hold = crate::config::ORBIT_HOLD[2];
-    let gone = [hold, hold + 0.15, hold * 1.5 + 0.15][v as usize % 3];
+    let hold = ORBIT_HOLD[2];
+    let gone = [hold, hold + STANDSTILL, hold * 1.5 + STANDSTILL][v as usize % 3];
     let mut t = Take::new(gone + 3.2);
     t.lay(&bonk(112.0, 2), 0.0, 1.45);
     t.add(&weight(1.1, 170.0, 30.0, 0.075, 0.95), 0.0, 1.1, 0.0);
@@ -562,7 +569,7 @@ fn boss_down(v: u32) -> Take {
         t.add(&wake, gone - 0.03, 1.0, pan * 1.4);
     }
     t.add(&weight(0.4, 300.0, 70.0, 0.05, 0.30), gone, 0.8, 0.0);
-    t.lay(&twinkle(1), gone + crate::config::ORBIT_TWINKLE_AT, 0.5);
+    t.lay(&twinkle(1), gone + ORBIT_TWINKLE_AT, 0.5);
     // and the way home opens: the fourth again, up high, on the music box
     for (i, n) in [79.0, 84.0, 91.0].iter().enumerate() {
         t.add(&tooth(*n, 1.1), gone + 1.69 + 0.13 * i as f32, 0.22, [-0.3, 0.0, 0.3][i]);

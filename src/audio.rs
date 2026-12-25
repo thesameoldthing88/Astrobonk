@@ -20,7 +20,7 @@ use crate::pickups::{Pickup, PickupKind};
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::run::{PlayerState, RunPhase};
-use crate::sfx::Hold;
+use crate::sfx::{Hold, STANDSTILL};
 use crate::synth::Door;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
@@ -398,14 +398,18 @@ fn play_falls(desk: &Desk, falls: &mut [Fall]) {
 /// ones a joiner is told about go up the same way, so everybody hears them from here. (A pot
 /// does not go anywhere. It has a voice of its own.)
 pub fn hear_the_fallen(desk: Res<Desk>, role: Res<NetRole>, ear: Ear, mut gone: MessageReader<Gone>, mut falls: Local<Vec<Fall>>) {
+    let alone = crate::fx::freezes(&role);
     for g in gone.read() {
         let (pan, db) = ear.place(g.pos);
         match g.heft {
             // the beads of a worm, pulled up after its head one by one, each a little higher
-            _ if g.wait > 0.0 => desk.say(Cmd::Play(Cue { db: db - 3.0, pitch: 9.0 * g.wait - 7.0, pan, late: g.wait, ..Cue::new(Sfx::Kill) })),
+            _ if g.wait > 0.0 => {
+                let late = g.wait + if alone { STANDSTILL } else { 0.0 };
+                desk.say(Cmd::Play(Cue { db: db - 3.0, pitch: 9.0 * g.wait - 7.0, pan, late, ..Cue::new(Sfx::Kill) }));
+            }
             // the stage boss, held in the air for as long as the picture holds it
             Heft::Boss => {
-                let take = u8::from(g.crit) + u8::from(crate::fx::freezes(&role));
+                let take = u8::from(g.crit) + u8::from(alone);
                 desk.say(Cmd::Play(Cue { pan: pan * 0.4, take: Some(take), ..Cue::new(Sfx::BossDown) }));
             }
             heft => falls.push(Fall { pan, db, size: g.scale, big: heft == Heft::Elite }),
