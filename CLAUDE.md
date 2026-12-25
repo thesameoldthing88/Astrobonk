@@ -11,9 +11,9 @@ Status/history: `PROJECT_STATUS.md`, `DEVLOG.md`, and the NETCODE NOTES at the b
 home to his pet turtle; the 12 astronauts are 12 suits; the planets are the levels; death returns you
 to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon art style. See
 `PROJECT_STATUS.md` §2 and `docs/BUILD_PLAN.md`. **The plan being built now is the director's cut:
-`docs/DIRECTORS_CUT.md`** (four acts; briefs for the next two in `docs/ACT_TWO.md` and
-`docs/ACT_THREE.md`), with how things look and move in
-`docs/PRESENTATION.md` and how they sound in `docs/SOUND.md`. Verified defects with stable IDs:
+`docs/DIRECTORS_CUT.md`** (four acts; the briefs for the next three are `docs/ACT_TWO.md`,
+`ACT_THREE.md` and `ACT_FOUR.md`), with how things look and move in `docs/PRESENTATION.md` and how they
+sound in `docs/SOUND.md`. Verified defects with stable IDs:
 `docs/KNOWN_ISSUES.md` (mark an item fixed there when you fix it). How the code works:
 `docs/TECHNICAL_REFERENCE.md`.
 

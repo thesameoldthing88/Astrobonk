@@ -111,7 +111,7 @@ loopback, never on two real ones.
 | **I, being finished** | the independent review of the title and the menus, and what it finds | P40 |
 | **II. The horde, being built** | two events for every planet, the second batch of enemies, the Hollow Cosmonaut and three fights in every boss, mini-bosses of their own (`docs/ACT_TWO.md`) | P09, P11, P13, P20 |
 | **III. The way home** | one road over six worlds, a door with a bell, the crash site as a place, suit pieces you can see, Pebble and Brrrr-9, the turtle (`docs/ACT_THREE.md`) | P33, P34, P35, P15, P17, P16 |
-| **IV. One more run** | about 50 quests, harder runs, codex, New Game+, gamepad, performance, a last audit | P21, P23 to P29 |
+| **IV. Tell it again** | he tells the story and exaggerates: twelve lies, your own ghost, one shared run a day; fifty-two notes on a fridge, a telescope, hats, chests you throw round the planet; gamepad, performance, a last audit (`docs/ACT_FOUR.md`) | P16, P21, P23 to P29 |
 
 Open defects, with stable numbers: `docs/KNOWN_ISSUES.md`.
 
