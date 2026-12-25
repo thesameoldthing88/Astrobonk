@@ -84,6 +84,10 @@ impl MaterialExtension for GroundPaint {
     fn fragment_shader() -> ShaderRef {
         GROUND_SHADER.into()
     }
+    // the ink has to know the ground from what stands on it
+    fn prepass_fragment_shader() -> ShaderRef {
+        GROUND_SHADER.into()
+    }
 }
 
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundPaint>;
@@ -200,7 +204,7 @@ fn material(kind: PlanetKind, paint: Handle<Image>, noise: Handle<Image>) -> Gro
                 lip: c(g.lip, 0.0),
                 pit: c(g.pit, 0.0),
                 glow: c(g.glow.0, g.glow.1),
-                world: Vec4::new(kind.def().radius, slot(kind) as f32, g.wet, 0.0),
+                world: Vec4::new(kind.def().radius, slot(kind) as f32, g.wet, kind.look().night_ground),
             },
             noise,
             paint,

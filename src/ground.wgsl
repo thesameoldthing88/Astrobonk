@@ -9,6 +9,26 @@
 // cells round the planet for the little things. Everything is laid out in metres on the ball, so
 // nothing tiles, and everything smaller than a pixel fades out before it can shimmer.
 
+#ifdef PREPASS_PIPELINE
+
+#import bevy_pbr::prepass_io::{VertexOutput, FragmentOutput}
+
+// Like anything else's, but for the last number, which tells the ink that this is only the ground
+// (`toon_outline.wgsl`).
+@fragment
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    var out: FragmentOutput;
+#ifdef NORMAL_PREPASS
+    out.normal = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 0.0);
+#endif
+#ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    out.frag_depth = in.unclipped_depth;
+#endif
+    return out;
+}
+
+#else
+
 #import bevy_pbr::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
@@ -25,7 +45,8 @@ struct Ground {
     pit: vec4<f32>,
     // what glows; w = how strongly
     glow: vec4<f32>,
-    // x = planet radius, y = which world, z = how much light its water throws back
+    // x = planet radius, y = which world, z = how much light its water throws back,
+    // w = how much of the night's fill it keeps
     world: vec4<f32>,
 }
 
@@ -56,6 +77,33 @@ fn hash3(v: vec3<f32>) -> vec3<f32> {
 // 0 below `at`, 1 above, with an edge one pixel soft however far away it is.
 fn above(at: f32, x: f32, w: f32) -> f32 {
     return smoothstep(at - w, at + w, x);
+}
+
+// The two steps of the toon light, and how soft each is (config: TOON_BAND_EDGES, _SOFT).
+const BAND: vec2<f32> = vec2<f32>(0.06, 0.38);
+const SOFT: f32 = 0.035;
+
+// The ground's normal, leant toward the sun or away from it until the step its light is on ends
+// in a line. On a world this small a step that is soft over two degrees is an airbrushed stripe
+// four metres wide, across a picture that has not another soft edge in it.
+fn stepped(n: vec3<f32>, sun: vec3<f32>, torn: f32) -> vec3<f32> {
+    let was = dot(n, sun);
+    let x = was + torn;
+    let w = fwidth(x);
+    let off = x - BAND;
+    let near = min(abs(off.x), abs(off.y));
+    let across = n - sun * was;
+    let l = length(across);
+    // (nowhere near a step the light does not care which way the ground leans)
+    if near > 0.12 || w >= SOFT || l < 0.1 {
+        return n;
+    }
+    var to = x;
+    if near < SOFT {
+        let k = select(1.0, 0.0, abs(off.x) < abs(off.y));
+        to = mix(BAND.x, BAND.y, k) + SOFT * clamp(mix(off.x, off.y, k) / max(w, 1e-5), -1.0, 1.0);
+    }
+    return sun * to + across / l * sqrt(1.0 - to * to);
 }
 
 // The cube the little things are laid out on (as in sky.wgsl).
@@ -171,9 +219,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // the sun is whichever light throws shadows
     var sun = up;
+    var burning = 0.0;
     for (var i = 0u; i < lights.n_directional_lights; i++) {
         if (lights.directional_lights[i].flags & 1u) != 0u {
             sun = lights.directional_lights[i].direction_to_light.xyz;
+            burning = step(1.0, lights.directional_lights[i].color.g);
         }
     }
 
@@ -316,8 +366,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr_input.material.emissive = vec4<f32>(ground.glow.rgb * ground.glow.w * glow + air, 0.0);
     pbr_input.material.base_color = alpha_discard(pbr_input.material, pbr_input.material.base_color);
 
+    // ---- where the light stops: as crisp and as torn as everything else that is painted here;
+    // and some way behind the last of the sun, in two steps more, the night comes in
+    let torn = (brush.b - 0.5) * 0.055 + (grain.r - 0.5) * 0.030;
+    pbr_input.N = stepped(pbr_input.N, sun, torn);
+    let high = dot(up, sun) + torn * 1.5;
+    let wh = clamp(fwidth(high), 1e-4, 0.05);
+    let day = burning * (0.5 * above(-0.07, high, wh) + 0.5 * above(-0.21, high, wh));
+    pbr_input.diffuse_occlusion *= mix(ground.world.w, 1.0, day);
+
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }
+
+#endif

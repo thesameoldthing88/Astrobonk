@@ -17,8 +17,8 @@
 //!
 //! The Moon's EARTHSIDE/FARSIDE (§8) is a second, FIXED divide — whether the Earth is above
 //! the horizon — and lives here too, next to the light it changes: Earthside gets the Earth's
-//! cyan fill, Farside loses it (ambient drops), its gems glow brighter and its elite roll is
-//! likelier (`farside_elite_mult`).
+//! cyan fill, Farside has a dimmer day (its night is as dark as any other), its gems glow
+//! brighter and its elite roll is likelier (`farside_elite_mult`).
 
 use crate::config::*;
 use crate::content::items::ItemKind;
@@ -249,6 +249,14 @@ pub fn drawn_sun(sun: &Sun, at: Vec3) -> Vec3 {
     (Quat::from_axis_angle(axis, -eaten * w) * sun.toward).normalize()
 }
 
+/// The night as this machine's own astronaut stands in it, for whoever draws it (`toon`).
+#[derive(Resource, Default, Clone, Copy)]
+pub struct NightHere {
+    /// 0 day .. 1 night, eased as the light is.
+    pub deep: f32,
+    pub up: Vec3,
+}
+
 /// The eased sky state of this machine's view.
 #[derive(Default)]
 pub struct SkyEase {
@@ -267,7 +275,7 @@ pub fn apply_sky(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     mut ambient: ResMut<GlobalAmbientLight>,
-    mut ease: Local<SkyEase>,
+    (mut ease, mut here): (Local<SkyEase>, ResMut<NightHere>),
     local: Query<&Player, With<LocalPlayer>>,
     mut lights: Query<(&mut DirectionalLight, &mut Transform), (With<SunLight>, Without<SunDisc>)>,
     mut discs: Query<(&mut Transform, &mut Visibility), (With<SunDisc>, Without<SunLight>)>,
@@ -305,17 +313,20 @@ pub fn apply_sky(
     let k = (AMBIENT_EASE * time.delta_secs()).min(1.0);
     ease.day += (day - ease.day) * k;
     ease.far += (far - ease.far) * k;
-    // The night end is the world's toon night fill (P36's `ToonLook`, tuned so the flashlight
-    // cone is THE read at night); the day end is this world's daylight ambient.
+    // The night end is the world's toon night fill (`ToonLook`); the day end is this world's
+    // daylight ambient, and that is all Farside takes its share out of (§8). A night is as dark
+    // there as anywhere: take it out of the night too, and the elites that prowl there have him
+    // at 1.05 to 1 against the ground.
     let look = planet.kind.look();
-    let bright = (look.night_brightness + (light.ambient_day - look.night_brightness) * ease.day)
-        * (1.0 - FARSIDE_AMBIENT_DROP * ease.far);
+    let day_fill = light.ambient_day * (1.0 - FARSIDE_AMBIENT_DROP * ease.far);
+    let bright = look.night_brightness + (day_fill - look.night_brightness) * ease.day;
     let (n, d) = (look.night.to_linear(), light.ambient_day_color.to_linear());
     let color = Color::LinearRgba(n.mix(&d, ease.day));
     if (ambient.brightness - bright).abs() > 0.05 {
         ambient.brightness = bright;
     }
     ambient.color = color;
+    *here = NightHere { deep: 1.0 - ease.day, up: at };
 }
 
 /// Every machine: the Mission-Control line the first time this astronaut walks into the

@@ -748,9 +748,9 @@ pub const AMBIENT_EASE: f32 = 1.2;
 // ── World gimmicks (GDD §8) ───────────────────────────────────────────────────
 /// The Moon's Earthlight: a cyan fill from the fixed Earth on the Earthside hemisphere.
 pub const EARTHLIGHT_LUX: f32 = 420.0;
-/// Farside (the hemisphere facing away from the Earth): ambient drops by this share, gems
-/// glow brighter, and the elite roll is this much likelier (scaled by the share of the
-/// party standing on Farside).
+/// Farside (the hemisphere facing away from the Earth): the DAY's ambient drops by this share
+/// (its night is as bright as any), gems glow brighter, and the elite roll is this much
+/// likelier (scaled by the share of the party standing on Farside).
 pub const FARSIDE_AMBIENT_DROP: f32 = 0.45;
 pub const FARSIDE_ELITE_BONUS: f32 = 0.2;
 pub const FARSIDE_GEM_GLOW: f32 = 2.6;
@@ -1072,6 +1072,10 @@ pub const TOON_BAND_SOFT: f32 = 0.035;
 /// only real edges get it, never a grazing stretch of ground): brightens the surface by this
 /// share. Scales with the sun (a shrunken sun, a lower rim); the night side never has one.
 pub const TOON_RIM_STRENGTH: f32 = 0.35;
+/// By night the sky does the same in the colour of the world's night fill, along the top edge of
+/// whatever stands on the ground (never the ground itself): added light, so a dark thing gets
+/// as much of it as a pale one, and that is what tells a dark thing from dark ground.
+pub const TOON_NIGHT_RIM: f32 = 0.34;
 /// Specular turns into a hard cel highlight: glossy parts (visors) keep a crisp spot above
 /// this brightness, rough ones (rock, dust, cloth) lose their soft sheen.
 pub const TOON_SPEC_EDGE: (f32, f32) = (0.08, 0.14);

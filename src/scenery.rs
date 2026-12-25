@@ -165,7 +165,7 @@ impl FromWorld for Tins {
                             bed(0x9A5033, 4.6),
                         ],
                         dust: v(kind.ground_paint().tones[if kind == PlanetKind::DarkMoon { 1 } else { 2 }].0, dust),
-                        world: Vec4::new(kind.def().radius, 5.2, broken, 0.0),
+                        world: Vec4::new(kind.def().radius, 5.2, broken, kind.look().night_ground),
                         hero: Vec4::ZERO,
                     },
                     noise: noise.clone(),

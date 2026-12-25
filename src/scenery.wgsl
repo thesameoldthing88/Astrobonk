@@ -5,6 +5,7 @@
 //   1.0  made: exactly as it came out of the tin
 //   0.4  strata: bands by height above the datum, times the paint's brightness
 //   0.3  rock: broken colour, and dust on whatever faces up
+//   0.2  a mark on the ground
 //   0.9 .. 0.5  a light: steady, blinking, a flame, breathing, a pair of eyes
 // A light's colour is what the camera should see, whatever the sun is doing.
 
@@ -18,7 +19,7 @@
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::{globals, view},
+    mesh_view_bindings::{globals, lights, view},
 }
 #endif
 
@@ -27,7 +28,8 @@ struct Scenery {
     beds: array<vec4<f32>, 8>,
     // what settles on things; w = how much of it
     dust: vec4<f32>,
-    // x = planet radius, y = the strata's repeat (metres), z = how broken the colour is
+    // x = planet radius, y = the strata's repeat (metres), z = how broken the colour is,
+    // w = how much of the night's fill rock keeps (as the ground does)
     world: vec4<f32>,
     // where the hero is, and how wide a hole to leave in whatever hides him (0 = none)
     hero: vec4<f32>,
@@ -67,7 +69,11 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
     var out: FragmentOutput;
 #ifdef NORMAL_PREPASS
-    out.normal = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
+    // (the last number is what sort of thing it is, for whoever reads this later: 1 made, a third
+    // rock, 0 the ground: how much of the night sky's light the ink gives its edges, and whether
+    // a warning can be painted on it)
+    let sort_ = select(select(1.0, 1.0 / 3.0, in.color.a < 0.45), 0.0, in.color.a < 0.25);
+    out.normal = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, sort_);
 #endif
     // a GPU that cannot leave depth unclamped has the sun's shadow maps ask for it here
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
@@ -143,8 +149,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         // two flat strokes of a slightly different mix
         col *= 1.0 + scenery.world.z * (above(0.58, brush.g, w) - above(0.60, brush.b, w));
-        let lies = dot(pbr_input.N, normalize(p)) + (brush.r - 0.5) * 0.55;
+        let up = normalize(p);
+        let lies = dot(pbr_input.N, up) + (brush.r - 0.5) * 0.55;
         col = mix(col, scenery.dust.rgb, scenery.dust.w * above(0.90, lies, 0.02 + w));
+        // by night a rock is as dark as the ground it stands on, and whoever is behind it is not
+        var day = 0.0;
+        for (var i = 0u; i < lights.n_directional_lights; i++) {
+            if (lights.directional_lights[i].flags & 1u) != 0u {
+                day = step(1.0, lights.directional_lights[i].color.g) * smoothstep(-0.27, -0.02, dot(up, lights.directional_lights[i].direction_to_light.xyz));
+            }
+        }
+        pbr_input.diffuse_occlusion *= mix(scenery.world.w, 1.0, day);
     }
     pbr_input.material.base_color = vec4<f32>(col, 1.0);
     // (w = 0: a glow in screen terms, not one the exposure stops down to nothing)

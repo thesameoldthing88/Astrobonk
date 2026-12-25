@@ -62,10 +62,14 @@ pub struct PlanetDef {
 pub struct ToonLook {
     /// Ink outline color: a deep shade of the world, never pure black, never danger red.
     pub ink: Color,
-    /// The night side's only light (the global ambient): tint and brightness. Dark enough
-    /// that the flashlight cone is THE read at night, cold enough to feel like dread.
+    /// The night side's only light (the global ambient): tint and brightness. It is what falls
+    /// on him, on the horde and on whatever was made: cold enough to feel like dread, bright
+    /// enough that nobody ever turns into a hole in the picture.
     pub night: Color,
     pub night_brightness: f32,
+    /// How much of that the ground and the rocks keep. A night is dark because the GROUND is,
+    /// so that the flashlight cone is THE read, and so that whoever stands there stands off it.
+    pub night_ground: f32,
     /// Color grading: post-tonemap saturation, so the flat cel colors pop...
     pub saturation: f32,
     /// ...and exposure (EV): cel bands light a face fully or not at all, so a bright world
@@ -215,21 +219,24 @@ impl PlanetKind {
             Moon => ToonLook {
                 ink: Color::srgb(0.05, 0.06, 0.15),
                 night: Color::srgb(0.68, 0.76, 1.0),
-                night_brightness: 600.0,
+                night_brightness: 1_450.0,
+                night_ground: 0.42,
                 saturation: 1.1,
                 exposure: -0.7,
             },
             Mars => ToonLook {
                 ink: Color::srgb(0.13, 0.05, 0.05),
                 night: Color::srgb(0.80, 0.68, 1.0),
-                night_brightness: 760.0,
+                night_brightness: 1_150.0,
+                night_ground: 0.60,
                 saturation: 1.0,
                 exposure: -0.25,
             },
             DarkMoon => ToonLook {
                 ink: Color::srgb(0.06, 0.02, 0.1),
                 night: Color::srgb(0.735, 0.634, 1.0),
-                night_brightness: 600.0,
+                night_brightness: 1_050.0,
+                night_ground: 0.52,
                 saturation: 1.05,
                 exposure: -0.15,
             },
