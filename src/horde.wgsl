@@ -365,10 +365,11 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
 
     // a Glitched elite is a bad signal: now and then it tears into bands for a few frames
     if a.aura > 0u && !dead {
-        let clock = t * 0.85 + a.seed * 9.0;
-        let when = fract(clock);
-        if when < 0.13 {
-            let band = floor(v.y * 7.0 + hash(floor(clock)) * 5.0);
+        let clock = t * 0.85 + (a.seed + f32(a.aura) * 0.377) * 9.0;
+        let beat = hash(floor(clock));
+        // (not on every beat, nor two of them together: a metronome is a good signal)
+        if fract(clock) < 0.13 && beat < 0.55 {
+            let band = floor(v.y * 7.0 + beat * 9.0);
             let frame = floor(t * 24.0);
             v.x += (hash(band * 3.7 + frame) - 0.5) * 0.42 * (1.0 - look.flash.w);
         }
