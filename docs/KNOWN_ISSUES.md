@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 117 fixed, 24 partly fixed, 13 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 118 fixed, 23 partly fixed, 13 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -172,7 +172,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L4 | Coyote time is dead logic | Low | solo, dev-hygiene | Fixed (a0e0ca9, P06; b5c192f, P30) |
 | L5 | `InputIntent.forward` and `.interact` are never read; comments are false | Low | dev-hygiene | Partly fixed (b5c192f, P30): nothing acts on `interact` yet |
 | L6 | Per-planet sky colour and `meteor_showers` are unused (gray backdrop) | Low | solo, UI | Partly fixed (e4404df, P30; dd235c5, Act I): the meteor showers are not built |
-| L7 | Interactables can spawn inside large boulders | Low | solo | Partly fixed (e4404df, P30): the miniboss cache can still stand inside a rock |
+| L7 | Interactables can spawn inside large boulders | Low | solo | Fixed (e4404df, P30; f1c4815, Act I) |
 | L8 | Terrain mesh is rebuilt synchronously on every stage entry | Low | perf | Fixed (e4404df, P30; 1a7d083, Act I) |
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
 | L10 | Craterpillar Jr looks different on host and joiner | Low | co-op | Fixed (9659f18, Act I) |
@@ -1171,7 +1171,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L7. Interactables can spawn inside large boulders
 
-- **Severity:** Low · **Area:** solo · **Status:** Partly fixed (e4404df, P30): the miniboss cache can still stand inside a rock
+- **Severity:** Low · **Area:** solo · **Status:** Fixed (e4404df, P30; f1c4815, Act I)
 - **Where:**
   - `src/interact.rs:124-132`: `place_dir` avoids only the player's spawn.
   - `src/interact.rs:134-144`: `spawn_interactables` never sees `PropColliders`.
@@ -1182,7 +1182,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Repro:** Rare; the frequency is unknown (U6).
 - **Suggested fix:** Pass `PropColliders` into `spawn_interactables` and retry placements that fall inside a collider. The extra draws must stay deterministic, so see M1 first.
 - **Resolution:** `interact::place_dir` keeps every pot and interactable `INTERACT_PROP_CLEARANCE` off each solid prop (a machine-independent stream: props come from the stage seed); the headless summary fails if any is inside one. U6 moot. (Act I, lane I-A: charge rings keep `RING_PROP_CLEARANCE` and the landing pad `TELEPORTER_CLEARANCE`, so nobody fights a rock for standing room either.)
-- **Now:** Everything that is placed at stage entry keeps clear of the rocks, and so does the way out. The miniboss cache does not: `apply_hits` puts it where the miniboss died (`src/combat.rs:1332`), bosses walk through rocks, and `sync_reward_cache` (`src/interact.rs:125`) stands the chest there unchecked. It can still be opened from the edge of the rock, but only its light sticks out. Push the spot out with `PropColliders::resolve` before the chest is stood there; the props are the same on every machine.
+- **Resolution (f1c4815, Act I, lane I-A):** `interact::out_of_the_rocks` does that, on every machine alike. And whatever has a front to be read from (the Shady Guy's case, the shrines, the Moai, the microwave, the cage) keeps `FRONT_PROP_CLEARANCE`, 2.5 m, from anything solid.
 
 #### L8. Terrain mesh is rebuilt synchronously on every stage entry
 

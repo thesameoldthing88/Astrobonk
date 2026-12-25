@@ -1,5 +1,35 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Act I, lane I-A: the three worlds, looked at again
+Somebody else went through the worlds and brought back thirteen things. All of them were real.
+- **Night takes nobody away any more.** On the Moon's far side his helmet was 1.05 to 1 against the
+  ground. Now the ground and the rocks keep only half of the night's light, and whoever stands on them
+  keeps all of it, with the sky's own light along his upper edge: 2.8 to 1 on the same spot, and the
+  ground as dark as it was. Mars's thorns, which slow you, shine a little.
+- **Nothing comes up through light.** The Dark Moon's plates cut holes in lamplight and in warnings, and
+  a hole in a warning reads as a safe place. Lamplight is paint in the ground now; warnings are asked
+  what covers them, and ground does not count (`src/bits.wgsl`). The veins and every other edge of the
+  paint are as sharp as the pixel they fall on, and by night the pools have the stars in them, where
+  they used to look like pits.
+- **The lens stays clear** (`scenery::make_way`): what goes on taking a fifth of the picture ducks out of
+  it whole, to a stump, and gets up again. It used to get holes, like a torn vase.
+- **Quieter, and more of it:** craters come in fields, big and small, old and new, not in polka dots.
+  Fewer than half as many hoodoos on Mars, and between them striped fins with an eye worn through and
+  tables on one leg. The light shafts are about a third of what the loudest was, and less by night.
+- **The dust storm** is two torn sheets of painted dust going round, not a glass ball (`scenery/dust.rs`).
+- **Fronts:** nothing solid within 2.5 m of whatever has a front to be read from, the miniboss's cache
+  steps out of the rocks it falls into (L7), and the first picture of a run has room in it for each joke.
+- **Seen for the first time:** a change of stage, Moon to Mars, nothing of the one left in the other
+  (`film.sh curtain`); and all three worlds painted at half the screen's height, in live co-op.
+- **Two builds can be timed fairly:** `--photo-time`, beside `--photo` (`tools/dev/win.sh`).
+- **Verified** on the last build: smoke 6/6, RULES and FEEL OK, `--techs` on all three worlds with four seeds
+  each, unit tests 13 of 13, and thirty places on three worlds looked at for what ducks out of the lens.
+- **What a frame is made of** (Mars, the crash site, the software renderer, CPU a frame): about 600 ms with
+  everything, 465 with ground, sky and ink on strike. The ground takes about 110 of that, the sky 80, the
+  ink 65, the scenery's own shader next to nothing.
+- **Not settled:** what the painted worlds cost against the plain ones this lane began with. The run that
+  was to say so was cut short when the machine was restarted. None of it has run on a real graphics card.
+
 ## 2026-12-25 — The guest between two runs
 - **He could go off on his own.** The new results page had AGAIN on it for everybody, and a friend who
   had joined and pressed ENTER would have built a world the host knew nothing of. His page says WARDROBE
@@ -84,8 +114,7 @@
   twelve lamps round a charge ring that fill as it does, and a Shady Guy whose case empties as you
   buy. The Mimic is that same chest.
 - **Photo mode** (`photo.rs`, `--dev --photo LIST`): the game poses its own pictures.
-- **Co-op:** the layout is still a pure function of the seed on every machine; no wire change. A
-  joiner's ring lamps stay dark, because ring progress never crossed the wire (L55).
+- **Co-op:** the layout is still a pure function of the seed on every machine; no wire change.
 - **Verified:** smoke 6/6 five times running, RULES and FEEL OK, `--techs` 12 of 12, unit tests 5 of
   5, 13 warnings; host and client count the same props and the same `layout_sum` on all three worlds;
   random places, headings and hours photographed on each, and into the sun. A frame costs 5 to 19%

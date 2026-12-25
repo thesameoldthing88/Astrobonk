@@ -24,7 +24,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `toon` | Light in bands, ink, rim, each world's colour grade. A patch of Bevy's own lighting, so every lit thing is toon without asking | the planet |
 | `sky` | Everything past the horizon, on a dome round the camera: nebula, stars, sun, Earth, the air that hugs the world. Reads the run's sun; paints every pixel itself | `daynight`'s `SunDisc` |
 | `ground` | The planet's skin: eighty patches of mesh over `relief`, painted per pixel in flat tones. Patches behind the horizon are not drawn (`Regional`) | `GroundRoot` |
-| `scenery` | What stands on it, baked into a few dozen regional meshes; the grind rails; the looks and small performances of everything you walk up to (`dress`) | `SceneryRoot`, `Interactable`, `Pot`, `ChargeShrine` |
+| `scenery` | What stands on it, baked into a few dozen regional meshes; the grind rails; the looks and small performances of everything you walk up to (`dress`); Mars's dust storm (`dust`); and the clear view past all of it (`make_way`) | `SceneryRoot`, `Interactable`, `Pot`, `ChargeShrine`, `DustStormVis` |
 | `milo` | The body every suit dresses, its poses, its face, `Milo.gait` (what his boots are doing) | `Player`, or a `Puppet` |
 | `armory` | One model per weapon, how it is held, where its barrel ends (`muzzle`) | `WeaponFired` |
 | `shots` | A weapon's work once it has left the hand: what flies, its ribbon, beams, lightning, fields, swings | `Projectile`, `Beam`, `Arced`, `WeaponFired` ... |
@@ -63,6 +63,12 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 9. **Pick the colour the screen should show.** The sun, the exposure and the tone curve are undone
    for you: `scenery::paints(world).lit(0xRRGGBB)` is the paint that looks like that in full sun,
    `.glow(0xRRGGBB, how)` a light that looks like that day or night (`toon::scene_color`).
+
+9. **Light on the ground is paint in the ground.** No ground here is flat enough to lay a sheet over.
+   A lamp is a `ground::Lamp`; whatever moves goes on the glow sheet of `bits`, which the ground
+   may poke up through without cutting it.
+10. **Nothing in front of the lens.** What stands tall in `scenery/` ducks out of it by itself
+   (`make_way`). Anything else that can come between the camera and him has to think of it.
 
 ## Drawing something new
 
