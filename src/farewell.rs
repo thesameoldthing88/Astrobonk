@@ -61,6 +61,15 @@ struct Take {
 #[derive(Resource, Default)]
 pub struct Farewell(Option<Take>);
 
+impl Farewell {
+    /// Which end of the screen a page can have without standing in front of him or of the world
+    /// he is leaving: the foot of it when he goes, the sky when he has won and stands under his
+    /// ring. None: no picture.
+    pub fn room(&self) -> Option<JustifyContent> {
+        self.0.as_ref().map(|t| if t.shot == Shot::Won { JustifyContent::FlexStart } else { JustifyContent::FlexEnd })
+    }
+}
+
 /// Run-condition: there is a last picture on screen.
 pub fn rolling(f: Res<Farewell>) -> bool {
     f.0.is_some()

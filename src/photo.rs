@@ -405,9 +405,12 @@ fn take_photos(
     things: Query<(&Transform, Option<&crate::interact::Interactable>, Option<&crate::interact::Pot>, Has<crate::interact::ChargeShrine>, Has<crate::bestiary::MimicDisguise>), Without<PlayerRig>>,
     meshes: Query<&ViewVisibility, With<Mesh3d>>,
     capturing: Query<(), With<Screenshot>>,
-    (flora, lines): (Option<Res<crate::gimmicks::WorldFlora>>, Option<Res<crate::techs::GrindLines>>),
+    (flora, lines, curtain): (Option<Res<crate::gimmicks::WorldFlora>>, Option<Res<crate::techs::GrindLines>>, Res<crate::curtain::Curtain>),
     mut exit: MessageWriter<AppExit>,
 ) {
+    if !curtain.is_gone() {
+        return;
+    }
     let dt = time.delta_secs();
     roll.waited += dt;
     if roll.at >= roll.shots.len() {

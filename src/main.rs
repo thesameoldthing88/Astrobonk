@@ -10,6 +10,7 @@ mod comet;
 mod config;
 mod content;
 mod coop;
+mod curtain;
 mod daynight;
 mod director;
 mod duos;
@@ -93,9 +94,11 @@ pub fn playing(phase: Res<run::RunPhase>) -> bool {
 /// player's hitch", and a host's cards used to freeze every teammate (and, past 2 s, blank
 /// their horde). The astronaut of a player behind a panel fights on autopilot
 /// (`coop::autopilot_local`). Only the wipe/abandon beat (`Dead`) holds everyone.
-pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>) -> bool {
+///
+/// And nothing happens to a player on his own who cannot see it yet (`curtain.rs`).
+pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>, curtain: Option<Res<curtain::Curtain>>) -> bool {
     match *phase {
-        run::RunPhase::Playing => true,
+        run::RunPhase::Playing => role.is_networked() || curtain.is_none_or(|c| !c.holds_the_world()),
         run::RunPhase::Dead => false,
         _ => role.is_networked(),
     }
@@ -160,6 +163,8 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        // the hole in the dark that every change of scene is made behind
+        .add_plugins(curtain::CurtainPlugin)
         .add_plugins(horde::HordePlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
@@ -773,7 +778,7 @@ fn main() {
                 player::player_upkeep.run_if(net::is_simulating),
                 // ...but every machine runs its sheets' powerup and i-frame clocks (M6)
                 player::tick_player_timers,
-                director::stage_transition,
+                director::stage_transition.run_if(curtain::dark_enough),
                 // Host AND client: spawns/pops the miniboss cache from RunState, which a
                 // client adopts from RunSnapMsg.
                 interact::sync_reward_cache.before(director::stage_transition),
@@ -1010,7 +1015,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     // advancing from it hits the victory branch instead. Tier 3 gives Moon -> Mars ->
     // DarkMoon, which also exercises the planet RADIUS change (140 -> 160) that would
     // otherwise decode the streamed horde at the wrong arc scale.
-    let dev_tier = if std::env::args().any(|a| a == "--stagenow") { 3 } else { 1 };
+    let dev_tier = if std::env::args().any(|a| a == "--stagenow" || a == "curtain") { 3 } else { 1 };
     // Harness flags for the windowed/co-op tests, mirroring the headless ones: which hero
     // this instance plays (a joiner's own pick is what the host must seat), and which world
     // an --autodrop run lands on.
