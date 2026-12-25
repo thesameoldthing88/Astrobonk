@@ -109,7 +109,9 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
                         }
                     });
                     let (font, size) = if control { (&kit.text, 16.0) } else { (&kit.display, 20.0) };
-                    c.spawn(Node { flex_shrink: 1.0, ..column(2.0) }).with_children(|c| {
+                    // (the tape hangs over the top edge: the words begin below it)
+                    let below = UiRect::top(Val::Px(if control { 7.0 } else { 0.0 }));
+                    c.spawn(Node { flex_shrink: 1.0, padding: below, ..column(2.0) }).with_children(|c| {
                         c.spawn((Printed(channel), Text::default(), kit.font(font, size), TextColor(CREAM), Node { flex_shrink: 1.0, ..default() }))
                             .with_child((ToCome(channel), TextSpan::default(), kit.font(font, size), TextColor(Color::NONE)));
                         if control {

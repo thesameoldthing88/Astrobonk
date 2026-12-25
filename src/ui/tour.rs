@@ -75,6 +75,9 @@ impl Tour {
 }
 
 fn walk(world: &mut World) {
+    if !world.resource::<crate::curtain::Curtain>().is_gone() {
+        return;
+    }
     // (software rendering makes a frame of a fifth of a second: let things settle in a few)
     world.resource_mut::<super::kit::Feel>().step = 0.2;
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.2);

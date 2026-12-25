@@ -105,8 +105,8 @@ This repository is public. The licence for the recordings lets the game contain 
 them out as files of their own. So `assets/sound/astrobonk.bank` is git-ignored and travels only inside a built game,
 and what is in the repository is everything needed to make it again.
 
-- **With the bank** in `assets/sound/` (or `ASTROBONK_BANK=<file>` when building), `cargo build` puts it inside the program.
-  `--dev --bank <file>` tries another one without building.
+- **With the bank** in `assets/sound/`, `cargo build` puts it inside the program (`build.rs`). `--dev --bank <file>` tries
+  another one without building.
 - **Without it** the game builds, passes its tests and plays, on the synthesised sounds it had before: every effect,
   instrument and score still has its recipe (`src/synth.rs`).
 - **To make it again**: fetch the takes named in the manifest from the ElevenLabs account they were made with, run the five
