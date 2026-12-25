@@ -446,8 +446,10 @@ impl Deck {
     fn roll(&mut self, song: &Song, (from, to, speed): (f64, f64, f64), fade0: f32, mood: &Felt, music: &mut Bus, hall: &mut Bus) {
         let step = 1.0 / BLOCK as f32;
         let news = (1.0 - (from - self.landed) as f32 / (8.0 * song.bar)).clamp(0.0, 1.0);
-        // it brought its own room with it; The Static has a bigger one
+        // it brought its own room with it; The Static has a bigger one, and plays it from the far
+        // end: there is a riot on, and every blow in it still has to be heard
         let wet = 0.05 + 0.25 * mood.sour;
+        let far = db(-2.5 * mood.sour);
         for s in &mut self.spools {
             let k = if s.start > from { ((s.start - from) / speed).ceil() as usize } else { 0 };
             if k >= BLOCK {
@@ -460,7 +462,7 @@ impl Deck {
             }
             s.clip.mix(&mut dry[k..], pos, speed * s.rate, (1.0, 1.0), (1.0, 1.0));
             let (level, open) = door(s.role, mood, news);
-            let loud = db(song.tracks[s.track].loud - crate::reels::EVEN) * level;
+            let loud = db(song.tracks[s.track].loud - crate::reels::EVEN) * level * far;
             let g = cutoff(open);
             let edge = s.start + s.rise > from || s.end < to;
             for (j, x) in dry.iter().enumerate() {
