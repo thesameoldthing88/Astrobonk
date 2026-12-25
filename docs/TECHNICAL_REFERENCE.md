@@ -762,7 +762,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | Player weapon entities | `Projectile`, `Drone`, `Beam` or `AuraVis`, plus `Fader` visuals; all `StageScoped` | `weapon_fire` `src/combat.rs:212-577` |
 | Particle | `Particle`, mesh, material, `Transform`, `StageScoped` | `fx::burst` `src/fx.rs:132-162` |
 | Scenery | `GroundRoot`, `SceneryRoot` (their drawn pieces are children), flora, the sun's light and disc, the Moon's Earthlight; all `StageScoped` | `planet::spawn_stage` |
-| Storm dome | `DustStormVis`, sphere mesh, material, `Transform`, `Visibility`, `StageScoped` | `src/events_world.rs:62-82` |
+| Dust storm | `DustStormVis`, `Transform`, `Visibility`, `StageScoped`; on a screen its two sheets of dust are children of it (`scenery::dust`) | `raise_the_dome` in `src/events_world.rs` |
 | Camera | `Camera3d`, `Hdr`, `Bloom`, `Tonemapping`, `Transform`, `PlayerRig`; lives for the whole process | `src/main.rs:337-346` |
 | The desk | `AudioPlayer<Broadcast>`, `PlaybackSettings::ONCE`; one, spawned at startup and never despawned. No sound is an entity | `src/audio.rs` |
 | UI trees | HUD, menus, panels, overlays, 64 damage numbers | Section 18 |
@@ -805,7 +805,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `Interactable` | `kind: InteractKind` (Chest, ShadyGuy, GreedShrine, MagnetShrine, Moai, Microwave, Cage, Teleporter); `used`; `chest_item: Option<ItemKind>` (rolled on first open); `stock: Vec<(ItemKind, price, sold)>` (Shady Guy) | `src/interact.rs:25-44` |
 | `ChargeShrine` | `progress` 0-1; `done` | `src/interact.rs:46-50` |
 | `ShrineRing` | Marker (never queried) | `src/interact.rs:52-53` |
-| `DustStormVis` | Marker on the storm dome | `src/events_world.rs:24-25` |
+| `DustStormVis` | Marker on the root of the dust storm | `src/events_world.rs` |
 | `Particle` | `vel`, `life`, `max_life`, `gravity` | `src/fx.rs:90-96` |
 | `TutorialText` | Marker on the HUD tutorial line | `src/tutorial.rs:29-30` |
 
@@ -1031,11 +1031,15 @@ The crash site (`Vec3::Y`) is always calm. Nothing people run on is steeper than
 
 `ground.rs` (windowed only) draws that function as eighty patches, cut finer where the ground bends, painted per pixel by `ground.wgsl` in the four tones of `PlanetKind::ground_paint`. Collision stays analytic; the skin is drawn to within three centimetres of it (`MISS`). All three worlds' ground is made on a side thread at startup and kept. Patches (and everything else with a `Regional`) are hidden while they are behind the horizon; a plain ball on render layer `ground::SHADE_LAYER`, which only the sun looks at, keeps the night side dark in their place.
 
+What a lamp shows is the ground, so on the Dark Moon its light is painted into it and not laid over it: `scenery::furnish` tells the ground where the stage's lamps are (`ground::Lamps`), a small cube map says how far inside the light of one each spot is, and `ground.wgsl` cuts that into two flat steps. The seams of the crust are exact as well: a map says which four plates are nearest (`bake::crust`) and the shader works out the distance itself.
+
 `sky.rs` paints everything past the horizon on a dome round the camera (`PlanetKind::paint`): nebula, stars, sun, the Moon's Earth, Mars's moons, the Dark Moon's eyes, and the air, by how close each ray passes to the planet.
 
 ### 10.6 Props and prop colliders
 
-`scenery/plan.rs` decides where everything stands, on every machine and in the headless tests: landmarks by hand, the rest strewn from the stage seed, keeping clear (in this order) the drop zone, the rails, the play spaces and a lane of `SCENERY_LANE` metres between any two solid things. Each kind of thing (`What`) has its solid parts in `What::posts`; they become `PropCollider { dir, radius, height }`s, vertical cylinders on the surface. `scenery.rs` (windowed only) models the plan and bakes it into 72 regions, one mesh each for what is solid, what lies flat and what is light.
+`scenery/plan.rs` decides where everything stands, on every machine and in the headless tests: landmarks by hand, the rest strewn from the stage seed, keeping clear (in this order) the drop zone, the rails, the play spaces and a lane of `SCENERY_LANE` metres between any two solid things. Each kind of thing (`What`) has its solid parts in `What::posts`; they become `PropCollider { dir, radius, height }`s, vertical cylinders on the surface. `scenery.rs` (windowed only) models the plan and bakes it into 72 regions, one mesh each for what is solid and for what lies flat.
+
+Nothing tall may stand in front of the lens (`scenery::make_way`, after the camera). Whatever hides the hero has a cone cut out of it at once, from the eye to him. Whatever goes on taking a fifth of the picture, or a third of him, for 0.3 s ducks whole to a stump of 0.32 m, four things at most, and gets up again when the view is clear. It is only drawn that way: the collider stays. Every corner of a region's mesh carries the number of its thing and its height over the foot in UV 0, so ducking costs no entity and no draw.
 
 `PropColliders::resolve`: for each collider the astronaut is not above (`height <= c.height`), if the great-circle distance from its centre (computed with the **nominal** radius) is below `c.radius + PLAYER_RADIUS`, the direction is pushed out along the great circle to exactly that distance. `player_physics` then removes the velocity component pointing into the prop, so the player slides along it. **Only the player collides with props.** Enemies, projectiles and pickups ignore them; interactables are placed clear of them.
 
@@ -1285,7 +1289,7 @@ Item rolls (`roll_item`, `src/interact.rs:92-111`) pick a rarity with `Rarity::r
 
 ### 11.15 The Mars dust storm
 
-`dust_storm_system` (`src/events_world.rs:32-130`): Mars only. A hidden 24 m dome is created the first time; the first storm comes after 10 s, then storms last 26 s with 20 s gaps. A storm appears at a random direction and drifts 3.2 m/s along a great circle. `player_inside` (local player only) hides that player from ranged enemies and fades in a haze. On other planets the storm is switched off. `DustStorm` is never reset between runs.
+`dust_storm_system` (`src/events_world.rs:32-130`): Mars only. A hidden root for the 24 m storm is there from the start (`raise_the_dome`); the first storm comes after 10 s, then storms last 26 s with 20 s gaps. A storm appears at a random direction and drifts 3.2 m/s along a great circle. `player_inside` (local player only) hides that player from ranged enemies and fades in a haze. On other planets the storm is switched off. `DustStorm` is never reset between runs.
 
 ### 11.16 Hero mechanics
 
@@ -1838,7 +1842,7 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 
 | Light | Settings | Where |
 |---|---|---|
-| Ambient | `GlobalAmbientLight`: the night side's only light, re-graded per world from `PlanetKind::look()` (`night`, `night_brightness` 60-70) by `toon::apply_world_look`; dim on purpose so the night side is dark and the flashlight is the read | `src/content/planets.rs`, `src/toon.rs` |
+| Ambient | `GlobalAmbientLight`. By night it falls whole on everybody and on whatever was made, and only the share `ToonLook::night_ground` on the ground and the rocks, so a dark night does not swallow who stands in it. Farside takes its share out of the day's part only. It is the night side's only light, re-graded per world from `PlanetKind::look()` (`night`, `night_brightness` 60-70) by `toon::apply_world_look`; dim on purpose so the night side is dark and the flashlight is the read | `src/content/planets.rs`, `src/toon.rs` |
 | Sun | One `DirectionalLight` per stage, in the planet's `sun` colour at its `light.sun_lux`, shadows on in two cascades (18 and 66 m: nothing is further off than the horizon). `daynight::apply_sky` turns it round the world with the run's clock and dims it as it is eaten; `sky.rs` draws its disc | `src/planet.rs`, `src/daynight.rs` |
 | Earthlight | On the Moon a second `DirectionalLight` (`EarthFill`, `EARTHLIGHT_LUX`, no shadows) from where the Earth hangs, so the near side's nights are blue and the far side's are not | `src/planet.rs` |
 | Flashlight | Every astronaut rig (local, host-side peers, and client teammate rigs) carries a `SpotLight`: warm white, intensity 6,000,000, range 55 m, inner 0.22 rad, outer 0.55 rad, **shadows on** | `src/player.rs:297-311` |
@@ -1885,9 +1889,10 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | Pickups | Unlit emissive: gem green (big gem blue), coin gold, silver pale blue, food red, powerup purple | `src/pickups.rs:53-70` |
 | Particles | 7 unlit emissive colours (×2.5) | `src/fx.rs:103-129` |
 | Ground | `GroundMaterial` (`ExtendedMaterial<StandardMaterial, ..>`), one a world: `ground.wgsl` picks one of four flat tones per pixel from the paint map (`ground/bake.rs`: rims, rays, eyes, seams) and the shared cube of noise, then draws the small things (craterlets, grit, cracks, strata, veins) in cells round the planet. Nothing smaller than a pixel is drawn. The light on it is the same toon light as on everything else | `src/ground.rs`, `src/ground.wgsl` |
-| Scenery, and all you walk up to | One set of `SceneryMaterial`s for the session (`scenery::Tins`), everything else in the vertex colours: `Paints::lit(0xRRGGBB)` is the paint that LOOKS like that in full sun, and the paint's alpha says what it does (rock, strata, steady light, blink, flicker, breathe, an eye). Shafts, pools and sparks are `LightMaterial`: added to whatever is behind them, never in the prepass, so never inked | `src/scenery.rs`, `src/scenery/kit.rs`, `src/scenery.wgsl`, `src/scenery/light.wgsl` |
+| Scenery, and all you walk up to | One set of `SceneryMaterial`s for the session (`scenery::Tins`), everything else in the vertex colours: `Paints::lit(0xRRGGBB)` is the paint that LOOKS like that in full sun, and the paint's alpha says what it does (rock, strata, a mark on the ground, steady light, blink, flicker, breathe, an eye). Shafts and sparks are `LightMaterial`: added to whatever is behind them, never in the prepass, so never inked | `src/scenery.rs`, `src/scenery/kit.rs`, `src/scenery.wgsl`, `src/scenery/light.wgsl` |
 | Astronaut | Per rig: suit (roughness 0.7), emissive visor, backpack, metallic tool, unlit lens (5 materials) | `src/player.rs:191-296` |
-| Storm dome | Dusty orange, alpha 0.16, unlit, double-sided | `src/events_world.rs:63-71` |
+| Dust storm | `DustMaterial`: two open sheets, one inside the other, in three flat tones cut out of the shared noise; thin near the camera, lit by the hour, never inked | `src/scenery/dust.rs`, `dust.wgsl` |
+| What lies on the ground and shines (warnings, rings, marks) | The glow sheet of `bits` is drawn whatever the depth says and settles it itself (`GlowMaterial`): ground may stand up through it by `PAINT_RISES`, a thing in front of it hides it. A hole in a warning would read as a safe place | `src/bits.rs`, `src/bits.wgsl` |
 
 ### 16.6 The astronaut rig and animation
 
@@ -1963,7 +1968,7 @@ Locked direction #7. Two central mechanisms in `src/toon.rs` (`ToonPlugin`, wind
 | Part | How | Tuning |
 |---|---|---|
 | Cel lighting | `patch_pbr_lighting` rewrites bevy_pbr's `bevy_pbr::lighting` shader module in `Assets<Shader>` once it has loaded (Bevy's hot-reload path recompiles every pipeline that imports it). Three anchored lines: the sun's and point/spot lights' N·L go through `toon_band` (none / mid / full), specular through `toon_spec` (a hard highlight or none), the spot cone through `toon_cone` (outer ring + core). Each anchor must match exactly once or nothing is patched and a `TOON lighting NOT applied` warning is logged; success logs `TOON lighting: bevy_pbr::lighting patched (3 sites)`. Unlit materials never run it. Pure fragment ALU: crowd enemies stay one instanced draw per kind | `TOON_BAND_*`, `TOON_SPEC_EDGE`, `TOON_CONE_*` in `config.rs` |
-| Ink + rim | `InkNode`, a fullscreen render-graph pass between `Node3d::Tonemapping` and `Node3d::Fxaa` (`src/toon_outline.wgsl`, embedded). Silhouettes: second difference of reverse-Z depth relative to the pixel's depth (≈0 on any plane, however grazing). Creases: normal-prepass turn against the four neighbours. Rim: pixels within 2-3 line widths inside a silhouette whose normal faces the sun (`track_sun` feeds the sun direction, colour and Devoured-Sun dimming). Faded out between `TOON_INK_FADE` metres, so the starfield and sun disc never ink. Line width scales with window height; ×`TOON_INK_HIGH_CONTRAST` in the §13 high-contrast mode | `TOON_INK_*`, `TOON_RIM_STRENGTH` |
+| Ink + rim | `InkNode`, a fullscreen render-graph pass between `Node3d::Tonemapping` and `Node3d::Fxaa` (`src/toon_outline.wgsl`, embedded). Silhouettes: second difference of reverse-Z depth relative to the pixel's depth (≈0 on any plane, however grazing). Creases: normal-prepass turn against the four neighbours. The two spare bits of that prepass say what a pixel belongs to: 1 somebody or something made, a third rock, 0 the ground; by night whoever stands on the ground gets the sky's light along his upper edge. Rim: pixels within 2-3 line widths inside a silhouette whose normal faces the sun (`track_sun` feeds the sun direction, colour and Devoured-Sun dimming). Faded out between `TOON_INK_FADE` metres, so the starfield and sun disc never ink. Line width scales with window height; ×`TOON_INK_HIGH_CONTRAST` in the §13 high-contrast mode | `TOON_INK_*`, `TOON_RIM_STRENGTH` |
 | Per-world grade | `PlanetKind::look()` → `ToonLook { ink, night, night_brightness, saturation, exposure }`; `apply_world_look` applies it with `PlanetDef.sky` as the clear colour whenever `CurrentPlanet` changes (enter_run, every stage transition, host and client alike). Exhaustive match: a new planet must pick a look | `src/content/planets.rs` |
 | Terrain | Four flat tones a world, chosen per pixel (16.5); normals straight from the relief, so the bands follow the lie of the land and not the triangles | `PlanetKind::ground_paint` |
 
