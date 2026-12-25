@@ -49,6 +49,13 @@ impl Plugin for FrontPlugin {
     }
 }
 
+/// Run-condition of a page's own buttons and keys: there is something to see. The first time on a
+/// new machine the dark lasts a few seconds, everybody presses something in it, and nobody means
+/// the button that happens to be there (one of them quits).
+pub fn in_sight(curtain: Option<Res<crate::curtain::Curtain>>) -> bool {
+    !curtain.is_some_and(|c| c.is_dark())
+}
+
 /// The whole glass, with nothing on it.
 pub fn page() -> Node {
     Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }
