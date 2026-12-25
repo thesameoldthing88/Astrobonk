@@ -13,6 +13,7 @@
 //! | the pose, and everything drawn on a face | `horde.wgsl` |
 //! | contact sheets for `--gallery` | `horde/sheets.rs` |
 //! | a crowd on demand, and its bench | `horde/crowd.rs` |
+//! | a coarser mesh for the ones far away | [`Body::coarse_mesh`], put on by `detail` |
 //!
 //! **One material, one draw a kind.** Paint is in the vertex colours and the individual is in
 //! the tag, so every body on the planet wears the same [`HordeMat`] and the GPU batches them
@@ -25,7 +26,8 @@
 //! copy knows from its timers ([`act`], [`overhear`]).
 //!
 //! **The dead.** Any body can be knocked dead: give an entity the kind's mesh
-//! (`EnemyAssets::meshes[&kind]`, `boss_meshes`, `bead_meshes`), its material
+//! (`EnemyAssets::meshes[&kind]`, `boss_meshes`, `bead_meshes`; `coarse_meshes[&kind]` is a third
+//! of the triangles, for a whole ring of them), its material
 //! (`EnemyAssets::mats[&kind]`) and [`dead_tag`]`(seed)`, or [`killed`]`(tag)` to keep the very
 //! individual that was hit (its size, its hue). Eyes cross, the jaw hangs, limbs flail; whoever
 //! owns the entity does the tumbling. Bodies baked into one big mesh keep the kinds' vertex
@@ -36,11 +38,13 @@
 use crate::content::enemies::{BossKind, EnemyKind};
 use crate::enemies::Enemy;
 use crate::meshkit::{MeshData, ATTRIBUTE_LIMB};
+use bevy::mesh::VertexAttributeValues::{Float32x2, Float32x3, Float32x4};
 use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
+use std::collections::HashMap;
 
 mod acting;
 pub(crate) mod bosses;
@@ -56,6 +60,7 @@ impl Plugin for HordePlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "horde.wgsl");
         app.add_plugins((MaterialPlugin::<HordeMat>::default(), crowd::CrowdPlugin));
+        app.add_systems(PostUpdate, detail.run_if(resource_exists::<crate::enemies::EnemyAssets>));
     }
 }
 
@@ -75,7 +80,7 @@ struct Look {
     danger: Vec4,
     /// The hit flash, and w = 1 while flashes are to be reduced.
     flash: Vec4,
-    /// x = 1 draws a black cut-out.
+    /// x = 1 draws a black cut-out, y = 1 an elite's `EdgeLight`.
     mode: Vec4,
     /// Edge light and its strength: nobody, a plain elite, then `Affix::ALL`.
     aura: [Vec4; 10],
@@ -236,6 +241,11 @@ pub enum Body {
 pub const BEADS: usize = crate::enemies::WORM_SEGMENTS;
 
 impl Body {
+    /// The same body cut half as fine, for when it is a few dozen pixels tall (`detail`).
+    pub fn coarse_mesh(self) -> Mesh {
+        cast::coarsely(|| self.mesh())
+    }
+
     fn row(self) -> usize {
         match self {
             Body::Crowd(k) => k.index(),
@@ -278,15 +288,72 @@ impl Body {
         let mut clay = self.clay();
         // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
         clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
+        clay.weld();
         let mut mesh = clay.build();
-        let row = self.row() as f32;
-        if let Some(bevy::mesh::VertexAttributeValues::Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
-            for v in l {
-                v[3] += 32.0 * row;
+        let (row, out) = (self.row() as u32, outward(&mesh));
+        if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
+            for (v, out) in l.iter_mut().zip(out) {
+                v[3] = (v[3] as u32 + 32 * row + 1024 * out) as f32;
             }
         }
         mesh
     }
+}
+
+/// A body this many pixels tall (a metre and a bit of it, on screen) or less is drawn from its
+/// coarse mesh, and gets its fine one back a little above that.
+const COARSE_PX: f32 = 40.0;
+
+/// Which of its two meshes each body on the ground wears. Triangles smaller than a pixel are the
+/// dearest there are, and most of a crowd is far away; how far is told in pixels, so a bigger
+/// screen shows more. Elites and bosses are always worth the fine one.
+fn detail(
+    assets: Res<crate::enemies::EnemyAssets>,
+    eye: Query<(&Camera, &GlobalTransform), With<crate::player::PlayerRig>>,
+    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>)>,
+) {
+    let Ok((cam, eye)) = eye.single() else { return };
+    let Some(size) = cam.physical_viewport_size() else { return };
+    // pixels a metre covers a metre away
+    let metre = cam.clip_from_view().y_axis.y * 0.5 * size.y as f32;
+    let eye = eye.translation();
+    for (e, tf, mut mesh) in &mut q {
+        let (Some(fine), Some(coarse)) = (assets.meshes.get(&e.kind), assets.coarse_meshes.get(&e.kind)) else { continue };
+        let tall = 1.2 * tf.scale.x * metre / tf.translation.distance(eye).max(0.1);
+        let far = mesh.0 == *coarse;
+        let want = if !e.elite && tall < if far { COARSE_PX * 1.15 } else { COARSE_PX } { coarse } else { fine };
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
+    }
+}
+
+/// Which way is away from the body at each vertex, in 14 bits: one answer for all the vertices
+/// that meet at a corner, whose own normals point apart (`EdgeLight` swells the mesh by it).
+fn outward(mesh: &Mesh) -> Vec<u32> {
+    let (Some(Float32x3(pos)), Some(Float32x3(nrm)), Some(Float32x4(limb))) =
+        (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_NORMAL), mesh.attribute(ATTRIBUTE_LIMB))
+    else {
+        return Vec::new();
+    };
+    let corner = |i: usize| (pos[i].map(|x| (x * 1.0e3).round() as i32), limb[i].map(|x| (x * 1.0e3).round() as i32));
+    let mut met: HashMap<_, Vec3> = HashMap::new();
+    for i in 0..pos.len() {
+        *met.entry(corner(i)).or_default() += Vec3::from(nrm[i]);
+    }
+    (0..pos.len())
+        .map(|i| {
+            let (sum, p) = (met[&corner(i)], Vec3::from(pos[i]));
+            // the two sides of a sheet cancel out: away from the middle, then
+            let n = if sum.length() > 0.5 { sum } else { Vec3::new(p.x, p.y * 0.3, p.z) }.normalize_or(Vec3::from(nrm[i]));
+            // octahedral, 7 bits an axis
+            let n = n / (n.x.abs() + n.y.abs() + n.z.abs());
+            let fold = |a: f32, b: f32| (1.0 - b.abs()) * if a >= 0.0 { 1.0 } else { -1.0 };
+            let (x, y) = if n.z >= 0.0 { (n.x, n.y) } else { (fold(n.x, n.y), fold(n.y, n.x)) };
+            let q = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 127.0).round() as u32;
+            q(x) | q(y) << 7
+        })
+        .collect()
 }
 
 /// What `horde.wgsl` draws on a patch of a body, four units of `uv.x` apiece (`uv.y` carries a
@@ -474,6 +541,22 @@ pub fn night_material() -> HordeMat {
     m
 }
 
+/// The light round an elite: its own body again, inside out and swollen by a hand's breadth or a
+/// few pixels, whichever is more, so it reads from across the planet. A child of the elite;
+/// `act` lights it, puts it out, and hands it the elite's tag.
+#[derive(Component)]
+pub struct EdgeLight;
+
+/// What every `EdgeLight` wears: which light it is comes from the tag.
+pub fn edge_material() -> HordeMat {
+    let mut m = material();
+    m.extension.look.mode.y = 1.0;
+    m.base.cull_mode = Some(Face::Front);
+    // (out of the prepass, so the ink line stays between the body and its light)
+    m.base.alpha_mode = AlphaMode::Blend;
+    m
+}
+
 /// Black paper, for judging a silhouette (`--gallery horde-cut`).
 fn cutout_material() -> HordeMat {
     let mut m = material();
@@ -500,7 +583,6 @@ pub fn aura_of(e: &Enemy, affixes: Option<&crate::affixes::Affixes>) -> u32 {
 /// budget and says what the shader expects of it; the tag packs the way it unpacks. Returns
 /// what they weigh.
 pub fn self_check() -> Result<String, String> {
-    use bevy::mesh::VertexAttributeValues::{Float32x2, Float32x3, Float32x4};
     let mut weights: Vec<String> = Vec::new();
     let mut heavy: Vec<String> = Vec::new();
     for b in Body::all() {
@@ -509,14 +591,23 @@ pub fn self_check() -> Result<String, String> {
         let budget = match b {
             // (they come by the hundred)
             Body::Crowd(EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Ghost) => 540,
+            // one at a time, and it has to be the world's own chest to the last rivet
+            Body::Crowd(EnemyKind::Mimic) => 5200,
             Body::Crowd(_) => 1000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,
         };
+        let verts = mesh.count_vertices();
+        let coarse = b.coarse_mesh();
+        let far = coarse.indices().map_or(0, |i| i.len() / 3);
+        // (a Mimic is whatever the world's chest is, and there is only ever one of it)
+        if matches!(b, Body::Crowd(k) if k != EnemyKind::Mimic) && far * 4 > tris * 3 {
+            heavy.push(format!("{b:?} has {far} triangles far off, against {tris}"));
+        }
         weights.push(match b {
-            Body::Crowd(k) => format!("{k:?} {tris}"),
-            Body::Boss(k) => format!("{k:?} {tris}"),
-            Body::Bead(i) => format!("bead {i} {tris}"),
+            Body::Crowd(k) => format!("{k:?} {tris}/{verts}, {far}/{} far", coarse.count_vertices()),
+            Body::Boss(k) => format!("{k:?} {tris}/{verts}"),
+            Body::Bead(i) => format!("bead {i} {tris}/{verts}"),
         });
         if tris == 0 || tris > budget {
             heavy.push(format!("{b:?} has {tris} triangles, its budget is {budget}"));
@@ -529,7 +620,7 @@ pub fn self_check() -> Result<String, String> {
         if pos.iter().flatten().chain(limb.iter().flatten()).any(|x| !x.is_finite()) {
             return Err(format!("{b:?} has a vertex that is nowhere"));
         }
-        if limb.iter().any(|l| (l[3] / 32.0) as usize != b.row() || l[3] % 32.0 > 22.0) {
+        if limb.iter().map(|l| l[3] as u32).any(|c| (c >> 5 & 31) as usize != b.row() || c & 31 > 22) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
         let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);

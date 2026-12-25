@@ -64,6 +64,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 #ifdef NORMAL_PREPASS
     out.normal = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
 #endif
+    // a GPU that cannot leave depth unclamped has the sun's shadow maps ask for it here
+#ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    out.frag_depth = in.unclipped_depth;
+#endif
     return out;
 }
 

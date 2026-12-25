@@ -2576,7 +2576,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::affixes::self_check())
-        .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, in triangles: {r}")))
+        .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, triangles/vertices: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())
@@ -3840,7 +3840,7 @@ fn headless_enter(
     let stage_seed = run_state.run_seed.wrapping_add(run_state.stage as u64);
     game_rng.reseed(stage_seed);
     let planet = CurrentPlanet::from_kind(run_state.planet());
-    let (props, rails) = crate::planet::spawn_stage(&mut commands, &mut meshes, &mut materials, &planet, stage_seed);
+    let (props, rails) = crate::planet::spawn_stage(&mut commands, &planet, stage_seed);
     crate::player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, 0, run_state.character, true, None);
     // `--coop2` reproduces a 2-player HOST headlessly. Without it none of the multi-player
     // work is testable without launching two windows by hand.
@@ -3853,7 +3853,7 @@ fn headless_enter(
             crate::player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, id, run_state.character, false, None);
         }
     }
-    crate::interact::spawn_interactables(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &PlayerState::new(run_state.character, &save), &save, &rails, &props, Vec3::Y);
+    crate::interact::spawn_interactables(&mut commands, &planet, &run_state, &PlayerState::new(run_state.character, &save), &save, &rails, &props, Vec3::Y);
     commands.insert_resource(props);
     commands.insert_resource(rails);
     commands.insert_resource(planet);

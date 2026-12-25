@@ -16,7 +16,10 @@
 //! | `play:N` | the game's camera at the Nth of 24 spots spread over the world: random gameplay frames |
 //! | `earth` / `sun` | a low horizon with the Earth / the sun standing over it |
 //! | `look:NAME` | a landmark (`planet::Landmarks`) by name prefix; `look:?` logs the names |
-//! | `chest` `mimic` `shady` `greed` `magnet` `moai` `microwave` `cage` `charge` `pot` `silver` `teleporter` | the nearest one of those, close up |
+//! | `chest` `mimic` `cache` `shady` `greed` `magnet` `moai` `microwave` `cage` `charge` `pot` `silver` `teleporter` | the nearest one of those, close up. `:ARG` is degrees round from the lit side, or how it is: `open`, `spent`, `60%` (a ring filling) |
+//! | `rail` | the nearest end of a Grind-Line |
+//! | `plant` | the nearest thorn bush or spore cap; `plant:near` with somebody standing too close to it |
+//! | `crawl[:60%]` | The Static under the crust, that far on (Dark Moon; whole: erupting) |
 //! | `at:X/Y/Z[/HEADING]` | the game's camera at that direction from the core |
 //! | `all` / `walk` | the contact sheet: a bit of everything / eight `play` frames over the day |
 //!
@@ -45,6 +48,10 @@ const TIMED_FRAMES: u32 = 6;
 /// The first shot also waits out pipeline compilation (a material draws nothing until then).
 const WARMUP_SECS: f32 = 5.0;
 
+/// When the pose is taken: whatever depends on where the camera ends up comes after.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Posing;
+
 pub struct PhotoPlugin;
 
 impl Plugin for PhotoPlugin {
@@ -54,10 +61,10 @@ impl Plugin for PhotoPlugin {
         }
         app.insert_resource(PhotoRoll::from_args())
             .init_resource::<crate::planet::Landmarks>()
-            .add_systems(Update, hush_world.run_if(in_state(crate::AppState::InRun)))
+            .add_systems(Update, (hush_world, stage_props.after(crate::gimmicks::crawl_sim).before(crate::gimmicks::crawl_visuals)).run_if(in_state(crate::AppState::InRun)))
             .add_systems(
                 PostUpdate,
-                (take_photos, hide_ui)
+                (take_photos.in_set(Posing), hide_ui)
                     .chain()
                     .after(crate::player::camera_rig)
                     .before(TransformSystems::Propagate)
@@ -135,12 +142,68 @@ fn cpu_seconds() -> f64 {
 }
 
 /// No horde, no damage: the picture is of the world.
-fn hush_world(mut director: ResMut<crate::enemies::Director>, mut q: Query<&mut PlayerState>) {
+#[allow(clippy::type_complexity)]
+fn hush_world(
+    mut commands: Commands,
+    mut director: ResMut<crate::enemies::Director>,
+    mut q: Query<&mut PlayerState>,
+    crowd: Query<Entity, (With<crate::enemies::Enemy>, Without<crate::interact::Pot>)>,
+) {
     director.spawn_bank = -1.0e6;
     director.elite_timer = 1.0e6;
     for mut ps in &mut q {
         ps.iframes = 1.0;
+        for w in &mut ps.weapons {
+            w.cd = 9.0;
+        }
     }
+    for e in &crowd {
+        commands.entity(e).try_despawn();
+    }
+}
+
+/// Things as they are while or after somebody uses them, for their portraits (`chest:open`,
+/// `cage:spent`, `charge:60%`): the rules' side of it is faked, and the look follows.
+fn stage_props(
+    roll: Res<PhotoRoll>,
+    planet: Res<CurrentPlanet>,
+    mut run: ResMut<RunState>,
+    mut things: Query<(Entity, &Transform, &mut crate::interact::Interactable)>,
+    mut rings: Query<&mut crate::interact::ChargeShrine>,
+    mut panel: ResMut<crate::interact::ChestPanel>,
+    mut crawl: ResMut<crate::gimmicks::Crawl>,
+) {
+    // the two that only turn up late in a stage
+    let wanted = |name: &str| roll.shots.iter().any(|s| s.starts_with(name));
+    if run.teleporter_dir.is_none() && wanted("teleporter") {
+        run.teleporter_dir = Some(sphere::offset_dir(Vec3::Y, Vec3::X, 22.0, planet.radius));
+    }
+    if run.reward_chest.is_none() && wanted("cache") {
+        run.reward_chest = Some(sphere::offset_dir(Vec3::Y, Vec3::Z, 22.0, planet.radius));
+    }
+    let shot = roll.shots.get(roll.at).map_or("", |s| s.as_str());
+    let how = shot.split('@').next().and_then(|s| s.split_once(':')).map_or("", |(_, h)| h);
+    let look = roll.pose.map(|p| p.look);
+    for (_, _, mut it) in &mut things {
+        if it.used != (how == "spent") {
+            it.used = how == "spent";
+        }
+    }
+    let near = |look: Vec3| things.iter().min_by(|a, b| a.1.translation.distance_squared(look).total_cmp(&b.1.translation.distance_squared(look))).map(|t| t.0);
+    panel.open = how == "open" && roll.frame > 0;
+    panel.chest = look.filter(|_| panel.open).and_then(near);
+    let full = how.strip_suffix('%').and_then(|n| n.parse::<f32>().ok()).unwrap_or(0.0) * 0.01;
+    for mut r in &mut rings {
+        (r.progress, r.done) = (full, full >= 1.0);
+    }
+    if shot.starts_with("crawl") {
+        crawl.sites = vec![crate::gimmicks::CrawlSite { dir: crawl_spot(&planet), mass: if full > 0.0 { full } else { 1.1 } }];
+    }
+}
+
+/// Where the photographs want The Static: out ahead of the crash site.
+fn crawl_spot(planet: &CurrentPlanet) -> Vec3 {
+    sphere::offset_dir(Vec3::Y, Vec3::NEG_Z, 11.0, planet.radius)
 }
 
 fn hide_ui(mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>) {
@@ -191,10 +254,26 @@ impl Scene<'_> {
     fn close_up(&self, dir: Vec3, tall: f32, back: f32, sun_phase: f32, side: f32, hero: bool) -> Pose {
         let sun = daynight::sunward(self.planet.kind, sun_phase);
         let toward = (sun - dir * sun.dot(dir)).normalize_or(sphere::tangent_frame(dir).0);
-        let out = Quat::from_axis_angle(dir, side) * toward;
-        let foot = sphere::offset_dir(dir, out, back, self.planet.radius);
         let ground = self.planet.surface_point(dir);
-        let eye = self.clear_of_ground(self.planet.surface_point(foot) + foot * (tall * 0.55 + 0.7), 0.7);
+        let at = |side: f32, lift: f32| {
+            let out = Quat::from_axis_angle(dir, side) * toward;
+            let foot = sphere::offset_dir(dir, out, back, self.planet.radius);
+            (out, self.clear_of_ground(self.planet.surface_point(foot) + foot * (tall * 0.55 + 0.7 + lift), 0.7))
+        };
+        // from the side asked for, unless a crater's lip is in the way: then from a bit higher,
+        // or a bit further round
+        let clear = |eye: Vec3| {
+            let foot = ground + dir * 0.25;
+            (1..24).all(|k| {
+                let q = eye.lerp(foot, k as f32 / 24.0);
+                q.length() > self.planet.surface(q.normalize()) + 0.05
+            })
+        };
+        let (out, eye) = [0.0f32, 0.45, -0.45, 0.9, -0.9]
+            .iter()
+            .flat_map(|round| [0.0f32, 1.0].map(|lift| at(side + round, lift)))
+            .find(|(_, eye)| clear(*eye))
+            .unwrap_or_else(|| at(side, 3.0));
         let beside = sphere::offset_dir(dir, Quat::from_axis_angle(dir, 0.9) * out, (tall * 0.45).max(1.7), self.planet.radius);
         Pose {
             eye,
@@ -277,6 +356,11 @@ impl Scene<'_> {
                 v.look = v.eye + (fwd + dir * 0.12) * 20.0;
                 v
             }
+            "crawl" => {
+                let d = crawl_spot(self.planet);
+                let back = sphere::offset_dir(d, Vec3::Z - d * d.z, 7.5, self.planet.radius);
+                self.game_view(back, d - back, CAM_PITCH, phase(d, 0.12))
+            }
             "at" => {
                 let v: Vec<f32> = arg.unwrap_or("0/1/0").split('/').filter_map(|x| x.parse().ok()).collect();
                 let dir = Vec3::new(*v.first()?, *v.get(1)?, *v.get(2)?).normalize_or(Vec3::Y);
@@ -302,7 +386,7 @@ impl Scene<'_> {
                     .filter(|t| t.0 == other)
                     .max_by(|a, b| a.1.y.total_cmp(&b.1.y))
                     .copied()?;
-                self.close_up(dir, tall, tall * 1.3 + 2.4, phase(dir, 0.6), num(30.0).to_radians(), false)
+                self.close_up(dir, tall, tall * 1.3 + 2.4, phase(dir, 0.6), num(30.0).to_radians(), arg == Some("near"))
             }
         })
     }
@@ -318,9 +402,10 @@ fn take_photos(
     mut run: ResMut<RunState>,
     mut hero: Query<(&mut Player, &mut Visibility), (With<LocalPlayer>, Without<Node>)>,
     mut cam: Query<(&mut Transform, &mut Projection), With<PlayerRig>>,
-    things: Query<(&Transform, Option<&crate::interact::Interactable>, Option<&crate::interact::Pot>, Has<crate::interact::ChargeShrine>, Has<crate::interact::Teleporter>, Has<crate::bestiary::MimicDisguise>), Without<PlayerRig>>,
+    things: Query<(&Transform, Option<&crate::interact::Interactable>, Option<&crate::interact::Pot>, Has<crate::interact::ChargeShrine>, Has<crate::bestiary::MimicDisguise>), Without<PlayerRig>>,
     meshes: Query<&ViewVisibility, With<Mesh3d>>,
     capturing: Query<(), With<Screenshot>>,
+    (flora, lines): (Option<Res<crate::gimmicks::WorldFlora>>, Option<Res<crate::techs::GrindLines>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = time.delta_secs();
@@ -341,7 +426,7 @@ fn take_photos(
         use crate::interact::InteractKind as K;
         let standing = things
             .iter()
-            .filter_map(|(tf, it, pot, charge, tele, mimic)| {
+            .filter_map(|(tf, it, pot, charge, mimic)| {
                 let what = match (it, pot) {
                     (Some(it), _) => match it.kind {
                         K::Chest if mimic => ("mimic", 1.5),
@@ -355,13 +440,14 @@ fn take_photos(
                         K::Teleporter => ("teleporter", 3.5),
                         K::RewardChest => ("cache", 1.5),
                     },
-                    (None, Some(_)) => ("pot", 0.8),
-                    _ if charge => ("charge", 2.0),
-                    _ if tele => ("teleporter", 3.5),
+                    (None, Some(p)) => (if p.silver { "silver" } else { "pot" }, 1.1),
+                    _ if charge => ("charge", 2.6),
                     _ => return None,
                 };
                 Some((what.0, tf.translation.normalize_or(Vec3::Y), what.1))
             })
+            .chain(flora.iter().flat_map(|f| &f.plants).map(|p| ("plant", p.dir, 1.6)))
+            .chain(lines.iter().flat_map(|l| &l.spines).map(|s| ("rail", s.pts[0], 1.0)))
             .collect();
         let scene = Scene { planet: &planet, run: &run, marks: &marks, things: standing };
         roll.pose = scene.pose(&shot);

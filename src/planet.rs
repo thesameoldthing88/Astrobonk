@@ -119,8 +119,6 @@ pub fn despawn_stage(mut commands: Commands, picture: Option<Res<crate::farewell
 /// `interact::spawn_interactables` has placed the stage's chests and shrines clear of both.
 pub fn spawn_stage(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     planet: &CurrentPlanet,
     seed: u64,
 ) -> (PropColliders, crate::techs::GrindLines) {
@@ -142,22 +140,9 @@ pub fn spawn_stage(
     commands.insert_resource(flora);
     commands.spawn((crate::scenery::SceneryRoot(plan), Transform::IDENTITY, Visibility::Inherited, StageScoped, Keepsake));
 
-    // Grind-Lines (§4): the ridged crests' exposed spines, and the rail that shows them.
+    // Grind-Lines (§4): the ridged crests' exposed spines (`scenery::rails` lays the bar).
     // Traced from the terrain alone, so every machine lays the same rails (CLAUDE.md rule 5).
     let lines = grind_lines(planet, &colliders, spines);
-    if !lines.spines.is_empty() {
-        commands.spawn((
-            Mesh3d(meshes.add(rail_mesh(planet, &lines))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: crate::techs::RAIL_COLOR,
-                unlit: true,
-                ..default()
-            })),
-            Transform::IDENTITY,
-            StageScoped,
-            Keepsake,
-        ));
-    }
 
     // The Earth itself hangs in the painted sky (`sky.rs`); its cyan fill lights Earthside only
     // (§8 Earthside/Farside, §12 "Earthrise casts cyan fill on the night side").
@@ -272,49 +257,6 @@ fn grind_lines(planet: &CurrentPlanet, colliders: &[PropCollider], spines: Vec<V
         }
     }
     crate::techs::GrindLines::new(out, planet.radius)
-}
-
-/// The rails, as ONE mesh for the whole stage: a thin glowing bar along every spine at
-/// GRIND_RAIL_LIFT over the crest, on a "vertebra" fin every few metres so it reads as the
-/// ridge's own exposed spine rather than a pipe laid on the ground, and a knob at each end
-/// (where a rider comes off).
-fn rail_mesh(planet: &CurrentPlanet, lines: &crate::techs::GrindLines) -> Mesh {
-    use crate::config::GRIND_RAIL_LIFT;
-    use crate::meshkit::MeshData;
-    let fin = Color::srgb(0.32, 0.5, 0.56);
-    let rail = |d: Vec3| planet.surface_point(d) + d * GRIND_RAIL_LIFT;
-    let mut m = MeshData::new();
-    for sp in &lines.spines {
-        for (i, w) in sp.pts.windows(2).enumerate() {
-            let (a, b) = (rail(w[0]), rail(w[1]));
-            let len = (b - a).length();
-            if len < 1e-4 {
-                continue;
-            }
-            let run = (b - a) / len;
-            m.add_cylinder(
-                0.075,
-                len + 0.03,
-                6,
-                Transform::from_translation((a + b) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, run)),
-                Color::WHITE,
-            );
-            if i % 2 == 0 {
-                let up = w[0];
-                let h = GRIND_RAIL_LIFT + 0.35;
-                m.add_box(
-                    Vec3::new(0.07, h, 0.34),
-                    Transform::from_translation(planet.surface_point(up) + up * (h * 0.5 - 0.3))
-                        .with_rotation(sphere::frame_quat(up, run)),
-                    fin,
-                );
-            }
-        }
-        for end in [sp.pts[0], sp.pts[sp.pts.len() - 1]] {
-            m.add_sphere(0.16, 1, Transform::from_translation(rail(end)), Color::WHITE);
-        }
-    }
-    m.build()
 }
 
 /// Outside the drop zone every stage starts in (see `START_CLEAR_ARC`). A pure function of

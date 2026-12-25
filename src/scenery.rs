@@ -9,13 +9,14 @@
 //! the horizon is none. The paint's alpha carries what `scenery.wgsl` does with it: weathered
 //! rock, strata, or a light and how it behaves.
 
-mod darkmoon;
+pub mod darkmoon;
 pub mod dress;
-mod kit;
+pub mod kit;
 mod mars;
 mod moon;
 pub mod plan;
-mod things;
+mod rails;
+pub mod things;
 
 use crate::content::planets::PlanetKind;
 use crate::ground::Regional;
@@ -24,6 +25,7 @@ use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, PlayerRig};
 use crate::sky::Painted;
 use crate::sphere;
+use crate::techs::GrindLines;
 use bevy::asset::uuid_handle;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -93,7 +95,8 @@ pub type SceneryMaterial = ExtendedMaterial<StandardMaterial, SceneryPaint>;
 /// ground. The vertex paint is the light; its alpha is how much of it.
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct LightMaterial {
-    /// x = 1 for a hollow shaft (it thins toward its edges), 0 for light lying flat.
+    /// x = what it is: 0 light lying flat, 1 a hollow shaft (thin toward its edges), 2 a twinkle,
+    /// 3 a spark; y = how much of a shaft is gone by the time you have come up to it.
     #[uniform(0)]
     pub how: Vec4,
 }
@@ -131,8 +134,12 @@ pub struct Tins {
     pub made: Handle<SceneryMaterial>,
     /// Marks on the ground: `made`, held a hair in front of it.
     flat: Handle<SceneryMaterial>,
-    pub shaft: Handle<LightMaterial>,
     pub pool: Handle<LightMaterial>,
+    /// A shaft that says where something is, and one that is still there when you get to it.
+    pub sign: Handle<LightMaterial>,
+    pub shaft: Handle<LightMaterial>,
+    pub twinkle: Handle<LightMaterial>,
+    pub spark: Handle<LightMaterial>,
 }
 
 impl FromWorld for Tins {
@@ -169,13 +176,8 @@ impl FromWorld for Tins {
         let mut tins = world.resource_mut::<Assets<SceneryMaterial>>();
         let (rock, made, flat) = (rock.map(|m| tins.add(m)), tins.add(made), tins.add(flat));
         let mut lights = world.resource_mut::<Assets<LightMaterial>>();
-        Self {
-            rock,
-            made,
-            flat,
-            shaft: lights.add(LightMaterial { how: Vec4::X }),
-            pool: lights.add(LightMaterial { how: Vec4::ZERO }),
-        }
+        let mut light = |what: f32, fades: f32| lights.add(LightMaterial { how: Vec4::new(what, fades, 0.0, 0.0) });
+        Self { rock, made, flat, pool: light(0.0, 0.0), sign: light(1.0, 1.0), shaft: light(1.0, 0.6), twinkle: light(2.0, 0.0), spark: light(3.0, 0.0) }
     }
 }
 
@@ -457,14 +459,25 @@ struct Piece {
     light: MeshData,
 }
 
+/// Steps of a Grind-Line that are laid as one length, with whatever region they are in.
+const RAIL_LENGTH: usize = 9;
+
 /// Cut the plan into regions and model each; the regions are independent, so every core the
 /// machine has takes a share.
-fn bake(planet: &CurrentPlanet, plan: &Plan) -> Vec<(Vec3, Piece)> {
+fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, Piece)> {
     let mids: Vec<Vec3> = sphere::fib_sphere(REGIONS).collect();
     let region = |d: Vec3| (0..REGIONS).max_by(|a, b| d.dot(mids[*a]).total_cmp(&d.dot(mids[*b]))).unwrap_or(0);
     let mut lots: Vec<Vec<&Item>> = vec![Vec::new(); REGIONS];
     for i in &plan.items {
         lots[region(i.dir)].push(i);
+    }
+    // each line in lengths that share their end points: (the line, from, to)
+    let mut lengths: Vec<Vec<(&[Vec3], usize, usize)>> = vec![Vec::new(); REGIONS];
+    for line in lines.spines.iter().map(|s| s.pts.as_slice()) {
+        for from in (0..line.len() - 1).step_by(RAIL_LENGTH) {
+            let to = (from + RAIL_LENGTH).min(line.len() - 1);
+            lengths[region(line[(from + to) / 2])].push((line, from, to));
+        }
     }
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -482,11 +495,15 @@ fn bake(planet: &CurrentPlanet, plan: &Plan) -> Vec<(Vec3, Piece)> {
                     for i in &lots[r] {
                         stand(&p, planet, i, &mut piece.solid);
                         if i.what == What::Lantern {
-                            pool(&p, planet, i, &mut piece.light);
+                            pool(planet, i, &mut piece.light);
                         }
                     }
                     for t in plan.trails.iter().filter(|t| region(t.line[t.line.len() / 2]) == r) {
                         trail(&p, planet, t, &mut piece.flat, &mut piece.solid);
+                    }
+                    for (line, from, to) in &lengths[r] {
+                        let open = |d: Vec3| plan.solids.iter().all(|c| sphere::arc_dist(d, c.dir, planet.radius) > c.radius + 0.7);
+                        rails::lay(&p, planet, &line[*from..=*to], [*from == 0, *to == line.len() - 1], open, &mut piece);
                     }
                     done.lock().unwrap().push((mids[r], piece));
                 }
@@ -498,10 +515,11 @@ fn bake(planet: &CurrentPlanet, plan: &Plan) -> Vec<(Vec3, Piece)> {
 
 /// A lamp's light on the ground, laid over it ring by ring. The paint's alpha runs from 1 under
 /// the lamp to 0 at the edge; `light.wgsl` cuts it into flat steps.
-fn pool(p: &Paints, planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
+fn pool(planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
     const ROUND: usize = 28;
-    // paler than the flame: on violet ground anything warmer looks like a warning
-    let c = p.glow(0xFFE9A8, Glow::Steady);
+    // solved for, not picked: on violet ground a flame's own colour turns into that of a
+    // warning, and this is the one place on this world that is not one
+    let c = Color::linear_rgb(1.0, 0.70, 0.36);
     let d = sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius);
     let (t, b) = sphere::tangent_frame(d);
     let on = |r: f32, k: usize| {
@@ -524,7 +542,7 @@ fn pool(p: &Paints, planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
 fn furnish(
     mut commands: Commands,
     fresh: Query<(Entity, &SceneryRoot), Added<SceneryRoot>>,
-    planet: Option<Res<CurrentPlanet>>,
+    (planet, lines): (Option<Res<CurrentPlanet>>, Res<GrindLines>),
     tins: Res<Tins>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -533,7 +551,7 @@ fn furnish(
         let began = std::time::Instant::now();
         let slot = PlanetKind::ALL.iter().position(|k| *k == planet.kind).unwrap_or(0);
         let (mut draws, mut tris) = (0, 0);
-        for (mid, piece) in bake(&planet, plan) {
+        for (mid, piece) in bake(&planet, plan, &lines) {
             for (n, m) in [piece.solid, piece.flat, piece.light].into_iter().enumerate() {
                 if m.is_empty() {
                     continue;

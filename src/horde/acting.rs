@@ -8,14 +8,15 @@ use crate::affixes::Affixes;
 use crate::bestiary::{EnemyVis, PoseMemo};
 use crate::config::*;
 use crate::enemies::{
-    AnubotBeam, Beamer, Boss, CraterpillarSegment, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph, MORTAR, SPIT, ZAP,
+    AnubotBeam, Beamer, Boss, Buried, CraterpillarSegment, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph,
+    MORTAR, SPIT, ZAP,
 };
 use crate::netenemy::{NetEnemy, NetId};
 use crate::planet::CurrentPlanet;
 use crate::player::Player;
 use crate::remote::RemoteAstronaut;
 use crate::sphere;
-use std::collections::HashMap;
+use bevy::light::NotShadowCaster;
 use std::f32::consts::TAU;
 
 /// The snap of a bite starts here in `Act::bite` (what comes before it is the rearing back).
@@ -47,6 +48,10 @@ pub struct Acting {
     /// When its last flash began, and whether that flash is still running (photosensitivity).
     flash_at: f32,
     flashing: bool,
+    /// Under the ground when last seen.
+    under: bool,
+    /// Its `EdgeLight`, while it wears one.
+    edge: Option<Entity>,
 }
 
 /// `x` in steps of `1/n`, but only once it has clearly left the step it was on: a value that
@@ -77,9 +82,10 @@ pub fn come_round(was: Quat, up: Vec3, want: Vec3, scale: f32, dt: f32) -> Quat 
 /// Every machine, every frame, last of all: what each body is doing, into its tag.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn act(
+    mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
     save: Res<crate::save::MetaSave>,
-    planet: Option<Res<CurrentPlanet>>,
+    (planet, assets): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>),
     here: Query<(&Player, &Transform), Without<Enemy>>,
     there: Query<&RemoteAstronaut>,
     rings: Query<&Telegraph>,
@@ -89,8 +95,8 @@ pub fn act(
             &Enemy,
             &Transform,
             &mut Acting,
-            &mut MeshTag,
-            (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>),
+            (&mut MeshTag, &Mesh3d),
+            (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>),
             (Option<&EnemyVis>, Option<&PoseMemo>),
             (Option<&Beamer>, Option<&Spitter>, Option<&Lobber>),
             (Option<&Boss>, Option<&AnubotBeam>),
@@ -98,8 +104,9 @@ pub fn act(
         Without<CraterpillarSegment>,
     >,
     mut beads: Query<(&CraterpillarSegment, &mut MeshTag), Without<Enemy>>,
+    mut edges: Query<&mut MeshTag, (With<EdgeLight>, Without<Enemy>, Without<CraterpillarSegment>)>,
 ) {
-    let Some(planet) = planet else { return };
+    let (Some(planet), Some(assets)) = (planet, assets) else { return };
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
@@ -110,7 +117,7 @@ pub fn act(
     marks.extend(there.iter().map(|r| (r.dir, planet.surface_point(r.dir) + r.dir * 0.6)));
     let mut heads: HashMap<Entity, Act> = HashMap::new();
 
-    for (id, e, tf, mut a, mut tag, (net, proxy, affixes, stunned), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
+    for (id, e, tf, mut a, (mut tag, mesh), (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
         let up = e.dir;
         let mark = marks.iter().max_by(|x, y| x.0.dot(up).total_cmp(&y.0.dot(up)));
         let state = vis.map_or(0, |v| v.state);
@@ -148,7 +155,8 @@ pub fn act(
             // right on top of it there is no telling left from right
             let sure = (to.length() / 0.8).min(1.0);
             let off = face.cross(to).dot(up).atan2(face.dot(to)) * sure;
-            let want = (off / 1.1).clamp(-1.0, 1.0);
+            // (a judge looks down his own light, and nowhere else)
+            let want = if beam.is_some_and(|b| b.state > 0) { 0.0 } else { (off / 1.1).clamp(-1.0, 1.0) };
             a.look = if a.met { a.look + (want - a.look) * (1.0 - (-11.0 * dt).exp()) } else { want };
             gap = tf.translation.distance(*pos) - (e.scale * 0.55 + PLAYER_RADIUS + 0.25);
             arc = sphere::arc_dist(up, *dir, planet.radius);
@@ -214,6 +222,9 @@ pub fn act(
         }
         fired |= a.met && teeth > a.teeth + 0.2;
         a.teeth = teeth;
+        // what comes up out of the ground comes up snapping
+        fired |= a.under && !buried;
+        a.under = buried;
         if fired {
             a.snap = SNAP;
         } else if a.snap > 0.0 {
@@ -256,7 +267,16 @@ pub fn act(
             act.fate = Fate::Stunned;
         }
         a.met = true;
-        tag.set_if_neq(act.tag());
+        let new = act.tag();
+        if let (Some(mut t), true) = (a.edge.and_then(|x| edges.get_mut(x).ok()), act.aura > 0) {
+            t.set_if_neq(new.clone());
+        } else if let Some(x) = a.edge.take() {
+            commands.entity(x).try_despawn();
+        } else if act.aura > 0 {
+            let light = (EdgeLight, Mesh3d(mesh.0.clone()), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster);
+            a.edge = Some(commands.spawn((light, ChildOf(id))).id());
+        }
+        tag.set_if_neq(new);
         if boss.is_some() {
             heads.insert(id, act);
         }
