@@ -211,6 +211,11 @@ fn pose(world: &mut World, name: &str, arg: &str) {
         // `results:won`, `results:lost`, `results:early`, with no world behind them and so no picture
         "results" => {
             use crate::run::{FinalSheet, RunResult, RunState};
+            // (out of the last ones first: whoever leaves them closes the book on that run)
+            if *world.resource::<State<AppState>>().get() == AppState::Results {
+                go(world, AppState::Tomes);
+                let _ = world.try_run_schedule(StateTransition);
+            }
             let mut run = world.resource_mut::<RunState>();
             (run.kills, run.total_elapsed, run.boss_kills, run.silver_run, run.gold_collected) = (1204, 581.0, 1, 31, 2310);
             run.final_sheet = FinalSheet { level: 17, gold: 386, ..default() };
@@ -220,10 +225,6 @@ fn pose(world: &mut World, name: &str, arg: &str) {
                 _ => RunResult::Death,
             });
             world.resource_mut::<super::receipt::Remembered>().early = arg == "early";
-            if *world.resource::<State<AppState>>().get() == AppState::Results {
-                go(world, AppState::Tomes);
-                let _ = world.try_run_schedule(StateTransition);
-            }
             go(world, AppState::Results);
         }
         // the curtain shut, and who walks about in front of it (`dark.rs`)
