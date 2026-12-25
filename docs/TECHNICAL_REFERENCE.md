@@ -2005,7 +2005,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 
 `sfx::row(sfx)` gives, for each code: how many takes to record, its loudness (K-weighted, like LUFS; the bands sit around -25), how far it may stray in pitch per play, the shortest gap between two of them, how many may ring at once, its rank when the 40 voices run out, how far the music ducks for it, how much of it reaches the small room and the hall, and whether it is transposed into the key of the world's score (`tuned`).
 
-`Mixer::cue` picks a take at random (never the one it played last), moves its pitch and level a little, and drops the oldest of its kind or the least important voice if there is no room. Then:
+`Mixer::cue` picks a take at random (never the one it played last), moves its pitch and level a little, and drops the oldest of its kind or the least important voice if there is no room. The gap between two of a kind does not hold for one that is 4 dB nearer than the last: a friend's shot on the far side of the world must not swallow his own. Then:
 
 - **Sounds of rank 7 and up** stand in front of the crowd: what is about him (hurt, the danger cues) and what only happens once. While one speaks (`Clip::said`: until it is 14 dB under its loudest moment for good), the crowd steps back 4 dB, and 1.5 more for every rank above 7. The crowd leans on itself before the limiter has to, and those in front are not part of that.
 - **A riot** is a crowd that has been leaning for a while. It settles back another 4 dB and is thinned out from below, because a hundred small thumps lie exactly where a hurt does, and the bass. Ordinary fights do not get there.

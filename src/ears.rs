@@ -998,6 +998,18 @@ fn crowd(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     rep.check(peak < 0.95, format!("{} things at once peak at {peak:.3}, the limiter leaning {:.1} dB, {} voices", sfx::ALL.len() + 20, to_db(b.lean), b.busiest));
     rep.check(cost < 0.25, format!("and take {:.1} % of one core", cost * 100.0));
     wav(&root.join("crowd.wav"), &out);
+    // and the other way round, two in one breath: a friend's shot from over there, then his own
+    let shot = |first: Option<f32>| {
+        let (mut b, mut out) = (Booth::new(studio), Take::default());
+        let pew = |db: f32| Cmd::Play(Cue { db, take: Some(0), ..Cue::new(Sfx::Pew) });
+        first.into_iter().for_each(|db| b.tell(pew(db)));
+        b.run(0.02, &mut out);
+        b.tell(pew(0.0));
+        b.run(0.5, &mut out);
+        to_db(out.peak())
+    };
+    let (alone, after) = (shot(None), shot(Some(-19.0)));
+    rep.check(after > alone - 1.0, format!("his own shot is not swallowed by one far away just before it ({after:.1} dB, {alone:.1} alone)"));
 }
 
 /// What a run asked the desk for, written down where the audio thread would have played it:

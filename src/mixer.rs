@@ -433,7 +433,8 @@ pub struct Mixer {
     snag: f32,
 
     voices: Vec<Voice>,
-    last: Vec<u64>,
+    /// When each effect was last begun, and how loud.
+    last: Vec<(u64, f32)>,
     /// When the suit's alarm last went off.
     alarm: u64,
     gems: Gems,
@@ -521,7 +522,7 @@ impl Mixer {
             wow: 0.0,
             snag: 0.0,
             voices: Vec::with_capacity(VOICES + 8),
-            last: vec![0; sfx::ALL.len()],
+            last: vec![(0, 0.0); sfx::ALL.len()],
             alarm: 0,
             gems: Gems::default(),
             held: Default::default(),
@@ -683,8 +684,10 @@ impl Mixer {
         let i = place(c.sfx);
         let row = sfx::row(c.sfx);
         let start = self.now + len(c.late) as u64;
-        // (a thing may be asked for ahead of time, and must not hold up what happens before it)
-        if start.abs_diff(self.last[i]) < len(row.gap) as u64 {
+        // (a thing may be asked for ahead of time, and must not hold up what happens before it;
+        // nor may what somebody does on the far side of the world, when this is right here)
+        let (then, was) = self.last[i];
+        if start.abs_diff(then) < len(row.gap) as u64 && c.db < was + 4.0 {
             return;
         }
         let studio = self.studio.clone();
@@ -700,7 +703,8 @@ impl Mixer {
         if from == to {
             return;
         }
-        let since = start.saturating_sub(std::mem::replace(&mut self.last[i], start));
+        let since = start.saturating_sub(then);
+        self.last[i] = (start, c.db);
         let (mut pitch, mut level) = (c.pitch, c.db);
         // which of them may be heard: `any` from `first` on
         let (mut first, mut any) = (0, to - from);
