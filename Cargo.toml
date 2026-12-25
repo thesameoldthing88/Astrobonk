@@ -21,3 +21,11 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Builds handed to people to play (tools/dev/windows.sh): as fast as release in play, but
+# without the thin LTO + single codegen unit that make a release link take many minutes.
+[profile.playtest]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = "symbols"

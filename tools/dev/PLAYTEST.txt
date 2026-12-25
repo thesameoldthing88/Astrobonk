@@ -1,0 +1,24 @@
+ASTROBONK playtest build @COMMIT@
+
+HOW TO START
+1. Right-click the zip and choose "Extract All" first. Do not run it from inside the zip.
+2. Double-click ASTROBONK.exe.
+3. Windows may say it protected your PC, because this build is not signed.
+   Click "More info", then "Run anyway".
+
+CONTROLS
+W A S D        move
+Mouse          look
+Space          jump
+Shift or Ctrl  slide (hold it in the air to slam)
+E              use chests, shops and shrines
+F              flashlight
+Q              blink, once you own the item for it
+Esc            pause and settings
+
+Your weapons fire by themselves. You steer.
+
+IF IT DOES NOT START OR LOOKS WRONG
+Send me the newest file in this folder (paste the line into the File Explorer address bar):
+%APPDATA%\astrobonk\logs
+and tell me what you saw. A photo of the screen helps a lot.

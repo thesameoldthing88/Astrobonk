@@ -1,13 +1,17 @@
 #!/bin/bash
 # Build the checkout in the CURRENT DIRECTORY and put a debug-stripped binary at ./.astrobonk-bin.
-# All worktrees share one target dir (the main checkout's), so dependencies compile once. A lock
+# All worktrees share one target dir (the main checkout's), so dependencies compile once. A
+# worktree that will be rebuilt a lot is better off with its own: hard-link one with
+#   cp -al <main>/target/. <worktree>-target   and export CARGO_TARGET_DIR=<worktree>-target
+# (deps are reused, and its incremental cache survives other worktrees' builds). A lock
 # makes "build + copy" atomic across parallel worktrees. The root crate's fingerprint is stored
 # RELATIVE to the package root and cannot tell two worktrees apart, so when the previous build
 # came from a different directory we delete that fingerprint and force a recompile from THIS
 # checkout. Errors print in short form; warnings are counted (pass -v to list them).
 MAIN=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$MAIN/target}
-exec 9>/tmp/astrobonk-build.lock
+mkdir -p "$CARGO_TARGET_DIR"
+exec 9>"$CARGO_TARGET_DIR/.astrobonk-build.lock"
 flock 9
 LASTF=$CARGO_TARGET_DIR/.astrobonk-last-src
 if [ "$(cat "$LASTF" 2>/dev/null)" != "$PWD" ]; then rm -rf "$CARGO_TARGET_DIR"/debug/.fingerprint/astrobonk-*; fi
