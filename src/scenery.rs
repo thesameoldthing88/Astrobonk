@@ -485,6 +485,29 @@ impl Baked {
     }
 }
 
+/// Nobody can look into anything that stands here (`MeshData::looked_into`): once every lantern
+/// on the Dark Moon hung there without a roof, and every mushroom without its light.
+pub fn self_check() -> Result<(), String> {
+    type Sheet = fn(&Paints) -> Vec<(&'static str, MeshData)>;
+    let sheets: [(PlanetKind, Sheet); 4] = [
+        (PlanetKind::Moon, moon::sheet),
+        (PlanetKind::Mars, mars::sheet),
+        (PlanetKind::DarkMoon, darkmoon::sheet),
+        (PlanetKind::Moon, things::sheet),
+    ];
+    let shut = |(kind, sheet): (PlanetKind, Sheet)| {
+        sheet(&paints(kind)).into_iter().find_map(|(name, m)| {
+            let (open, round, up) = m.looked_into();
+            (open > 0.025).then(|| format!("scenery: {:.0}% of the {name} is inside out, seen from {round} degrees round and {up} up", open * 100.0))
+        })
+    };
+    std::thread::scope(|s| {
+        let looks = sheets.map(|x| s.spawn(move || shut(x)));
+        looks.into_iter().find_map(|t| t.join().unwrap_or(Some("scenery: a model would not be made".into())))
+    })
+    .map_or(Ok(()), Err)
+}
+
 /// Steps of a Grind-Line that are laid as one length, with whatever region they are in.
 const RAIL_LENGTH: usize = 9;
 

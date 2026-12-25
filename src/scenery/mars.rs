@@ -144,7 +144,7 @@ pub fn idol(p: &Paints) -> MeshData {
     });
     let (g, l) = (v3(gold), v3(lapis));
     m.paint_faces_since(k, |c, _, col| if col.x + col.y + col.z < 0.09 { col } else if ((4.55 - c.y) / 0.70).fract() < 0.5 { l } else { g });
-    m.add_lathe(&[(1.96, 4.30), (2.10, 4.36), (2.12, 4.62), (1.98, 4.70), (1.2, 4.98), (0.0, 5.10)], 26, id, gold);
+    m.add_lathe(&[(1.30, 4.36), (1.96, 4.30), (2.10, 4.36), (2.12, 4.62), (1.98, 4.70), (1.2, 4.98), (0.0, 5.10)], 26, id, gold);
     // ears
     let ear = |m: &mut MeshData, keep: f32| {
         let path: Vec<Vec3> = (0..=8).map(|i| i as f32 / 8.0 * keep).map(|t| Vec3::new(0.10 * (t * 2.4).sin(), t * 4.2, -0.35 * t * t)).collect();

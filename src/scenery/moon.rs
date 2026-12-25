@@ -45,7 +45,7 @@ pub fn capsule(p: &Paints, old: bool) -> MeshData {
     m.paint_faces_since(k, |c, _, col| if wobble(c * 3.1) > 0.35 { ash } else { col });
     // foil round the skirt, crushed
     let k = m.mark();
-    m.add_lathe(&[(1.96, 0.24), (2.13, 0.32), (2.14, 0.46), (2.10, 0.58), (1.96, 0.66)], 34, ident, gold.0);
+    m.add_lathe(&[(1.96, 0.24), (2.13, 0.32), (2.14, 0.46), (2.10, 0.58), (1.96, 0.66), (1.72, 0.68)], 34, ident, gold.0);
     m.deform_since(k, |p| {
         let a = p.z.atan2(p.x);
         let c = 1.0 + 0.018 * (a * 17.0).sin() + 0.014 * (a * 29.0 + p.y * 9.0).sin();
@@ -144,7 +144,7 @@ pub fn capsule(p: &Paints, old: bool) -> MeshData {
     }
 
     // the nose: a collar, a hatch wheel, the empty parachute bag hanging out
-    m.add_lathe(&[(0.86, 2.38), (0.98, 2.44), (0.96, 2.66), (0.80, 2.72), (0.66, 2.70), (0.62, 2.84), (0.0, 2.90)], 22, ident, if old { dim } else { p.lit(HULL_DIM) });
+    m.add_lathe(&[(0.0, 2.36), (0.86, 2.38), (0.98, 2.44), (0.96, 2.66), (0.80, 2.72), (0.66, 2.70), (0.62, 2.84), (0.0, 2.90)], 22, ident, if old { dim } else { p.lit(HULL_DIM) });
     m.add_torus(0.36, 0.045, 16, 6, at(Vec3::new(0.0, 2.93, 0.0)), steel);
     strut(&mut m, Vec3::new(-0.34, 2.93, 0.0), Vec3::new(0.34, 2.93, 0.0), 0.035, steel);
     // the mast, bent, and its lamp
@@ -180,7 +180,7 @@ pub fn debris(p: &Paints) -> MeshData {
     let tf = put(-1.1, 0.16, 0.3, turn_y(24.0) * turn_x(-82.0));
     let k = m.mark();
     m.add_extrude(&card(1.15, 1.35, 0.34), 0.14, 0.04, Transform::IDENTITY, p.lit(HULL));
-    m.add_lathe(&[(0.18, 0.0), (0.29, 0.02), (0.29, 0.07), (0.20, 0.07)], 14, put(0.0, 0.22, 0.07, turn_x(90.0)), p.lit(GOLD));
+    m.add_lathe(&[(0.18, 0.0), (0.29, 0.02), (0.29, 0.07), (0.20, 0.07), (0.19, 0.0)], 14, put(0.0, 0.22, 0.07, turn_x(90.0)), p.lit(GOLD));
     m.add_extrude(&circle(12, 0.2, 0.2), 0.02, 0.0, at(Vec3::new(0.0, 0.22, 0.08)), p.lit(GLASS));
     strut(&mut m, Vec3::new(-0.3, -0.38, 0.14), Vec3::new(0.3, -0.38, 0.14), 0.04, steel);
     m.deform_since(k, |q| tf.transform_point(q));
@@ -242,7 +242,7 @@ pub fn lander(p: &Paints) -> MeshData {
     m.deform_since(k, |q| q * (1.0 + 0.022 * wobble(q * 6.0)));
     m.paint_faces_since(k, |c, n, col| if wobble(c * 4.3 + n * 5.0) > 0.30 { deep } else { col });
     m.add_extrude(&oct(1.35), 0.16, 0.05, put(0.0, 1.38, 0.0, turn_x(-90.0)), dark);
-    m.add_lathe(&[(0.28, 1.32), (0.34, 1.10), (0.62, 0.66), (0.55, 0.66), (0.24, 1.2)], 16, Transform::IDENTITY, dark);
+    m.add_lathe(&[(0.0, 1.2), (0.24, 1.2), (0.55, 0.66), (0.62, 0.66), (0.34, 1.10), (0.28, 1.32)], 16, Transform::IDENTITY, dark);
     // four thin legs, a shade too long, knees out
     for i in 0..4 {
         let q = Quat::from_rotation_y(i as f32 * TAU / 4.0 + TAU / 8.0);
@@ -345,12 +345,12 @@ pub fn rover(p: &Paints) -> MeshData {
     let (frame, steel, gold, dark, rubber) = (p.lit(0xE7E4DA), p.lit(STEEL), p.lit(GOLD), p.lit(0x474360), p.lit(0x545068));
     let wheel = |m: &mut MeshData, tf: Transform| {
         let k = m.mark();
-        m.add_lathe(&[(0.40, -0.15), (0.50, -0.13), (0.53, 0.0), (0.50, 0.13), (0.40, 0.15)], 20, Transform::from_rotation(turn_z(90.0)), rubber);
+        m.add_lathe(&[(0.40, -0.09), (0.40, -0.15), (0.50, -0.13), (0.53, 0.0), (0.50, 0.13), (0.40, 0.15), (0.40, 0.09)], 20, Transform::from_rotation(turn_z(90.0)), rubber);
         let pale = v3(p.lit(0x8E8AA6));
         // chevron treads
         m.paint_faces_since(k, |c, _, col| if ((c.z.atan2(c.y) * 10.0 / TAU * 2.0 + c.x.abs() * 3.0).rem_euclid(2.0)) < 0.8 { pale } else { col });
-        m.add_lathe(&[(0.41, -0.10), (0.10, -0.13), (0.09, -0.20), (0.0, -0.20)], 14, Transform::from_rotation(turn_z(90.0)), gold);
-        m.add_lathe(&[(0.0, 0.20), (0.09, 0.20), (0.10, 0.13), (0.41, 0.10)], 14, Transform::from_rotation(turn_z(90.0)), gold);
+        m.add_lathe(&[(0.0, -0.20), (0.09, -0.20), (0.10, -0.13), (0.41, -0.10)], 14, Transform::from_rotation(turn_z(90.0)), gold);
+        m.add_lathe(&[(0.41, 0.10), (0.10, 0.13), (0.09, 0.20), (0.0, 0.20)], 14, Transform::from_rotation(turn_z(90.0)), gold);
         m.deform_since(k, |q| tf.transform_point(q));
     };
     // the body sits down on the corner that has no wheel
@@ -536,7 +536,7 @@ pub fn golf_pin(p: &Paints) -> MeshData {
     }
     let c = p.lit(BUTTER);
     m.add_sheet((8, 4), Transform::from_rotation(q), c, c, |u, v| Vec3::new(0.04 + u * 1.25, 3.42 - 0.40 + (v - 0.5) * 0.80 * (1.0 - u) - u * u * 0.18, 0.12 * (u * 5.0).sin()));
-    m.add_lathe(&[(0.30, 0.0), (0.38, 0.05), (0.42, 0.02), (0.44, -0.02)], 18, Transform::IDENTITY, p.rock(STONE_PALE));
+    m.add_lathe(&[(0.44, -0.02), (0.42, 0.02), (0.38, 0.05), (0.30, 0.0)], 18, Transform::IDENTITY, p.rock(STONE_PALE));
     m.add_lathe(&[(0.31, 0.03), (0.0, 0.031)], 18, Transform::IDENTITY, p.lit(0x2A2848));
     m.add_sphere(0.17, 3, at(Vec3::new(0.70, 0.16, 0.22)), p.lit(0xFFFFFF));
     m

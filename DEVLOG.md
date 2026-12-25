@@ -11,7 +11,9 @@
   behind the horizon not at all.
 - **What stands on it** (`scenery/`): about four hundred things a world, landmarks by hand and the
   rest strewn from the seed, with a four-metre lane between any two. `plan` is rules and runs
-  everywhere; the models bake into a hundred meshes or so. The Dark Moon's rocks watch you.
+  everywhere; the models bake into a hundred meshes or so. The Dark Moon's rocks watch you, and its
+  giants are lamps: you run from one pool of light to the next. (`--rules` now walks round every
+  model and fails it if you can see into it. Half a dozen things had faces that were never there.)
 - **Rails** (`techs::Spine`): the bar runs where a big wheel would roll along the crest, over the
   cracks instead of into them. The worst kick for a rider went from about 50 g to about 2, and he
   carries the bar's climb now, so a rail that goes up throws him.

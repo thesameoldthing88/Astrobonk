@@ -1818,6 +1818,7 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | `weld` | `()` | Shares the corners no crease or seam needs apart (a quarter of the vertices, a third of a painted prop's) |
 | `add_pillow` | `(radii, round, cuts, tf, color)` | `add_squircle` laid out on a box: `12·cuts²` triangles, spent on the corners. Five cuts look like the squircle's 1,280 |
 | `coarsely(f)` | `-> T` | Whatever `f` models, with every round thing cut half as fine: the suits' helmets on the Dark Moon's graves |
+| `looked_into` | `() -> (share, round, up)` | How much of a model's outline shows a back face first, from the worst of 32 places to stand: a profile turned from the top down, a cap nobody closed. `--rules` fails any model of the scenery above 2.5% (`scenery::self_check`) |
 | `at(pos)` | helper | `Transform::from_translation` |
 | `icosphere(subdiv)` | `-> (Vec<Vec3>, Vec<u32>)` | Unit icosphere, `10·4^n + 2` vertices; shared by terrain, rocks and meshkit |
 

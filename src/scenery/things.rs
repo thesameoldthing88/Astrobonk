@@ -139,12 +139,12 @@ pub fn chest(p: &Paints, royal: bool) -> Chest {
         // a crown, pushed back a little
         let k = lid.mark();
         let ring = |a: f32, y: f32, r: f32| Vec3::new(a.cos() * r, y, a.sin() * r);
-        lid.add_lathe(&[(0.20, 0.0), (0.235, 0.0), (0.235, 0.07), (0.20, 0.07)], 20, HERE, p.lit(GOLD));
+        lid.add_lathe(&[(0.20, 0.0), (0.235, 0.0), (0.235, 0.07), (0.20, 0.07), (0.20, 0.0)], 20, HERE, p.lit(GOLD));
         for i in 0..5 {
             let (a, half) = (i as f32 / 5.0 * TAU + 0.3, PI / 5.0);
             let tip = ring(a, 0.26, 0.27);
             lid.add_facet([ring(a + half, 0.05, 0.225), ring(a - half, 0.05, 0.225), tip], p.lit(GOLD));
-            lid.add_facet([ring(a - half, 0.05, 0.205), ring(a + half, 0.05, 0.205), tip], p.lit(GOLD_DEEP));
+            lid.add_facet([ring(a - half, 0.05, 0.225), ring(a + half, 0.05, 0.225), tip], p.lit(GOLD_DEEP));
             lid.add_sphere(0.036, 1, at(tip), p.lit(CREAM));
         }
         set(&mut lid, k, put(0.05, 1.27, -0.02, turn_x(-12.0) * turn_z(9.0)));
@@ -977,7 +977,7 @@ pub fn pad_ring(p: &Paints) -> MeshData {
 pub fn post(p: &Paints, lit: bool) -> MeshData {
     let mut m = MeshData::new();
     m.add_lathe(&[(0.0, -0.4), (0.27, -0.4), (0.25, 0.10), (0.17, 0.30), (0.20, 0.36), (0.20, 0.42), (0.0, 0.42)], 8, HERE, p.lit(0x8E88B4));
-    m.add_lathe(&[(0.205, 0.36), (0.225, 0.37), (0.225, 0.41), (0.205, 0.42)], 8, HERE, p.lit(0x55507C));
+    m.add_lathe(&[(0.19, 0.36), (0.225, 0.37), (0.225, 0.41), (0.19, 0.42)], 8, HERE, p.lit(0x55507C));
     let glass = if lit { p.glow(0xC8FFF2, Glow::Steady) } else { p.lit(0x2F5F74) };
     m.add_lathe(&[(0.0, 0.40), (0.13, 0.42), (0.155, 0.52), (0.10, 0.64), (0.0, 0.68)], 10, HERE, glass);
     if !lit {
@@ -1038,7 +1038,7 @@ pub fn jar(p: &Paints) -> MeshData {
     o.extend(arc(0.5, -0.5, 8).map(|a| Vec2::new(-0.042 + a.cos() * 0.088, a.sin() * 0.096)));
     m.add_extrude(&o, 0.02, 0.0, at(Vec3::new(0.0, 0.33, 0.342)), p.lit(0x6F7BC8));
     let k = m.mark();
-    m.add_lathe(&[(0.31, 0.50), (0.24, 0.575), (0.205, 0.59), (0.23, 0.63), (0.20, 0.685), (0.0, 0.70)], 24, HERE, p.lit(0x7E8FE0));
+    m.add_lathe(&[(0.23, 0.54), (0.31, 0.50), (0.24, 0.575), (0.205, 0.59), (0.23, 0.63), (0.20, 0.685), (0.0, 0.70)], 24, HERE, p.lit(0x7E8FE0));
     m.deform_since(k, |q| {
         // the skirt of the cloth, in frills
         let a = q.z.atan2(q.x) * 6.0;
