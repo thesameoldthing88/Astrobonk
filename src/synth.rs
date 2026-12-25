@@ -351,7 +351,6 @@ pub const AH: Vowel = [(700.0, 6.0, 1.0), (1150.0, 9.0, 0.5), (2500.0, 12.0, 0.2
 pub const OH: Vowel = [(430.0, 6.0, 1.0), (820.0, 9.0, 0.45), (2400.0, 12.0, 0.10)];
 pub const OO: Vowel = [(320.0, 5.0, 1.0), (680.0, 8.0, 0.22), (2250.0, 12.0, 0.05)];
 pub const EE: Vowel = [(290.0, 6.0, 1.0), (2150.0, 12.0, 0.38), (2950.0, 14.0, 0.25)];
-pub const AW: Vowel = [(560.0, 6.0, 1.0), (900.0, 9.0, 0.6), (2450.0, 12.0, 0.12)];
 
 /// A throat: three formants in parallel, free to slide from one vowel to another. Mouths are
 /// slow, so it only looks at where it is going every few samples.
@@ -1120,9 +1119,6 @@ impl Limiter {
             out: [(0.0, 0.0); LIMIT_BLOCK],
         }
     }
-
-    /// How many samples late everything comes out.
-    pub const DELAY: usize = LIMIT_BLOCK * 2;
 
     /// How hard it is working right now (1 is not at all).
     pub fn gain(&self) -> f32 {

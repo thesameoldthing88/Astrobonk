@@ -137,6 +137,7 @@ pub fn synth_pluck(note: f32, ring: f32, open: f32) -> Take {
 
 /// A singing saw: one voice that never takes a breath in the middle of a phrase. It leans into
 /// each note from the last, and only shakes once it has settled. Half theremin, half lonely.
+/// The chorus is what puts the lonely half on both sides of you.
 pub fn singer(line: &Line, glide: f32, bright: f32, seed: u32) -> Take {
     let end = line.iter().map(|n| n.0 + n.2).fold(0.0, f32::max) + 0.9;
     let mut r = Rand::new(seed);
@@ -163,7 +164,7 @@ pub fn singer(line: &Line, glide: f32, bright: f32, seed: u32) -> Take {
         let y = 0.62 * a.tri(f) + bright * (0.26 * b.saw(f * 1.004) + 0.26 * c.saw(f * 0.9965));
         top.lp(lid.run(y, 700.0 + f * (0.9 + 1.7 * level) + 1300.0 * bright * level, 0.8).lp, 4200.0) * level
     });
-    Take::mono(x).fade(0.004, 0.1)
+    Take::mono(x).chorus(2.6, 0.6, 0.38).fade(0.004, 0.1)
 }
 
 /// The boss's own guitar, which is a synthesiser with its fists up: root, fifth and octave
