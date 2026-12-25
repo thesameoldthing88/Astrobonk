@@ -162,6 +162,8 @@
 - **A bite is a bite, to the ear too.** The alarm in the suit is for a tenth of him or more.
 - **Small rewards:** the level-up fanfare climbs through four floors, one a level; power-ups and cages got
   a smaller sound of their own; the cache of a miniboss finally pops.
+- **A world that has stopped holds its tongue.** The Judge's light hummed through the last four notes of
+  every run that ended in front of it, and a laser through every hand of cards.
 - **A plain hit is heard everywhere.** On Mars it lay under the bass, and under The Static nobody could
   have told whether he was hitting anything. The desk now keeps a hollow in the music, and a deeper one
   in the noise, exactly where a wooden knock is.
