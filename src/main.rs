@@ -167,6 +167,8 @@ fn main() {
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         .add_plugins(horde::HordePlugin)
+        // type, icons and materials, before anything is laid out in them
+        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
@@ -200,6 +202,7 @@ fn main() {
         .init_resource::<ui::menus::Selected>()
         .init_resource::<ui::menus::MenuTab>()
         .init_resource::<ui::hud::BannerQueue>()
+        .init_resource::<ui::panels::Hand>()
         .init_resource::<items::ItemTelemetry>()
         .init_resource::<techs::GrindLines>()
         .init_resource::<techs::TechTelemetry>()
@@ -687,7 +690,6 @@ fn main() {
                 ui::coop_hud::update_squad_hud,
                 ui::coop_hud::update_down_panel,
                 ui::coop_hud::update_rescue_line,
-                ui::coop_hud::update_beacon_markers,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -824,19 +826,19 @@ fn main() {
         .add_systems(
             Update,
             (
-                ui::hud::update_hud,
-                ui::hud::update_weapon_row,
+                (ui::hud::update_clock, ui::hud::update_snow),
+                ui::hud::update_tally,
+                ui::hud::update_vitals,
                 ui::hud::update_boss_bar,
-                ui::hud::update_comet_hud,
-                ui::hud::update_item_status,
-                ui::hud::update_dust_overlay,
-                ui::hud::update_edge_markers,
-                ui::hud::update_assist_hud,
-                ui::hud::update_antipode_dial,
+                ui::hud::update_prompt,
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
+                ui::hud::update_dust_overlay,
+                (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
+                (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
+                ui::markers::update_edge_markers,
                 tutorial::tutorial_system.run_if(playing),
-                ui::hud::update_banners,
+                ui::visor::animate_visors,
                 ui::panels::sync_choice_panel,
                 ui::panels::choice_input,
                 ui::panels::chest_panel,
@@ -931,6 +933,8 @@ fn main() {
                 // runs after pause_panel so a single ESC closes settings without also resuming
                 ui::settings::settings_panel.after(ui::panels::pause_panel),
                 ui::button_hover,
+                // (somebody may be talking on the title, and over the results)
+                ui::radio::update_banners.after(tutorial::tutorial_system),
                 ui::settings::apply_ui_scale,
                 fx::apply_fx_settings,
                 fx::update_screen_flash,

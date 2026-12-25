@@ -3,7 +3,6 @@
 //! actually doing — no wall of text, no modal. Only fires on a player's very first run.
 
 use crate::enemies::Enemy;
-use crate::messages::{Sfx, SfxMsg};
 use crate::run::{PlayerState, RunState};
 use bevy::prelude::*;
 
@@ -11,24 +10,16 @@ use bevy::prelude::*;
 pub struct Tutorial {
     pub active: bool,
     pub step: usize,
-    pub timer: f32, // seconds the current line stays up
+    pub timer: f32, // seconds until the next lesson can begin
 }
 
-const HOLD: f32 = 5.0;
+/// Between one lesson and the next, at the least: she has to say it and he has to try it.
+const HOLD: f32 = 7.0;
 
-/// Each line + the condition (by index) that lets it fire, checked in order.
-const LINES: [&str; 6] = [
-    "Welcome to the rock. WASD to move, mouse to look. Walk it off.",
-    "Your weapon fires itself. Your only job is not getting cornered.",
-    "Green gems are XP. Fill the bar, pick a card. Trust your gut.",
-    "Shift to slide. Jump as you land to keep the speed — you'll need it.",
-    "It gets dark on the far side. Bring a light. F works the one on your gun.",
-    // the first big one is miniboss #1, and its guaranteed cache (P01) is the chest
-    "Big one inbound. Kite it, don't trade. It'll drop a chest.",
-];
-
-#[derive(Component)]
-pub struct TutorialText;
+/// How many there are: `first_1` and so on in the script (`assets/sound/script.json`, which has
+/// what she says and, under it, what that means in buttons). `ready` below says when each is due.
+/// The last is about miniboss #1, whose guaranteed cache (P01) is the chest it promises.
+const LESSONS: usize = 6;
 
 pub fn tutorial_system(
     time: Res<Time>,
@@ -39,35 +30,25 @@ pub fn tutorial_system(
     q_enemies: Query<(), (With<Enemy>, Without<crate::interact::Pot>)>,
     // a boss or miniboss on the field — the host's, or a joiner's streamed proxy
     q_boss: Query<(), With<crate::enemies::Boss>>,
-    mut q_text: Query<(&mut Text, &mut TextColor), With<TutorialText>>,
-    mut sfx: MessageWriter<SfxMsg>,
+    mut control: ResMut<crate::voice::Control>,
 ) {
     // DEV (`--dev` only): press T to replay the first-run tutorial (veterans have it marked
     // done).
     if crate::dev_mode() && keys.just_pressed(KeyCode::KeyT) {
         *tut = Tutorial { active: true, step: 0, timer: 0.0 };
     }
-    let Ok((mut text, mut color)) = q_text.single_mut() else { return };
     if !tut.active {
-        if !text.0.is_empty() {
-            text.0.clear();
-        }
         return;
     }
     let dt = time.delta_secs();
 
-    // A line is currently on screen: hold it, then clear.
+    // One at a time.
     if tut.timer > 0.0 {
         tut.timer -= dt;
-        let a = (tut.timer / 0.6).min(1.0).min(((HOLD - tut.timer) / 0.3).max(0.0));
-        color.0 = Color::srgb(0.55, 0.95, 1.0).with_alpha(a.clamp(0.0, 1.0));
-        if tut.timer <= 0.0 {
-            text.0.clear();
-        }
         return;
     }
 
-    if tut.step >= LINES.len() {
+    if tut.step >= LESSONS {
         tut.active = false;
         return;
     }
@@ -85,11 +66,9 @@ pub fn tutorial_system(
         _ => false,
     };
     if ready {
-        // (no phone glyph: the UI font has none, and it drew as an empty box)
-        text.0 = format!("MISSION CONTROL:  {}", LINES[tut.step]);
-        color.0 = Color::srgb(0.55, 0.95, 1.0).with_alpha(0.0);
-        tut.timer = HOLD;
+        // she says it (`voice.rs`), and the radio strip prints it (`ui/radio.rs`)
         tut.step += 1;
-        sfx.write(SfxMsg(Sfx::Click));
+        control.line(&format!("first_{}", tut.step));
+        tut.timer = HOLD;
     }
 }

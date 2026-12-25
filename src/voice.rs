@@ -321,13 +321,15 @@ pub struct Control {
     rested: HashMap<&'static str, f32>,
     /// How often each kind of moment has been remarked on in this run.
     told: HashMap<&'static str, i32>,
+    /// The last thing each of them said.
+    last: HashMap<&'static str, usize>,
     /// Lines said, for the log and the smoke.
     pub count: u32,
 }
 
 impl Default for Control {
     fn default() -> Self {
-        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), count: 0 }
+        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0 }
     }
 }
 
@@ -391,6 +393,14 @@ impl Control {
         Some(Caption { who: p.who, text: &p.text, hint: p.hint.as_deref() })
     }
 
+    /// What is in somebody's mouth: what he is saying, or is about to, or last said.
+    pub fn words_of(&self, who: Who) -> Option<&'static str> {
+        let his = |p: &usize| script()[*p].who == who;
+        let now = self.said.map(|s| s.part).filter(his);
+        let soon = self.wishes.iter().map(|w| w.part).find(his);
+        now.or(soon).or(self.last.get(who.label()).copied()).map(|p| script()[p].text.as_str())
+    }
+
     /// Time passes; perhaps somebody speaks.
     pub fn tick(&mut self, dt: f32) -> Option<Cmd> {
         self.now += dt;
@@ -432,6 +442,7 @@ impl Control {
         let button = if p.who.radio() { 0.30 } else { 0.05 };
         self.said = Some(Said { part: w.part, rank: w.rank, to: now + p.secs + button });
         self.count += 1;
+        self.last.insert(p.who.label(), w.part);
         if let Some(rule) = rule(&p.when) {
             self.rested.insert(rule.when, now + rule.rest);
             self.bags.entry(rule.when).or_default().heard(w.part);
@@ -821,7 +832,11 @@ fn in_the_field(
     // ---- a man with a coat
     let sold = stage.shop.open.then(|| stage.shop.offers.iter().filter(|o| o.3).count());
     match (was.shopping, sold) {
-        (None, Some(_)) => control.moment_from("shady_hello", -0.25, 0.0),
+        (None, Some(_)) => {
+            // (he can hear how much somebody jingles)
+            let broke = stage.shop.offers.iter().filter(|o| !o.3).all(|o| o.2 > ps.gold);
+            control.moment_from(if broke { "shady_broke" } else { "shady_hello" }, -0.25, 0.0);
+        }
         (Some(a), Some(b)) if b > a => control.moment_from("shady_buy", -0.25, 0.0),
         (Some(_), Some(_)) if heard.contains(&Sfx::Deny) => control.moment_from("shady_broke", -0.25, 0.0),
         (Some(_), None) => {

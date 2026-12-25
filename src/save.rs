@@ -120,6 +120,8 @@ pub struct Accessibility {
     pub photosensitive: bool,
     /// Bevy `UiScale`, `UI_SCALE_MIN..=UI_SCALE_MAX`.
     pub ui_scale: f32,
+    /// Whatever is said aloud is also printed.
+    pub captions: bool,
     #[serde(deserialize_with = "lenient::or_default")]
     pub numbers: NumberMode,
     /// Damage-number size multiplier, `NUMBER_SIZE_MIN..=NUMBER_SIZE_MAX`.
@@ -134,6 +136,7 @@ impl Default for Accessibility {
             flash_reduction: false,
             photosensitive: false,
             ui_scale: 1.0,
+            captions: true,
             numbers: NumberMode::Full,
             number_size: 1.0,
         }
