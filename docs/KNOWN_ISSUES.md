@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 152 entries: 73 fixed, 34 partly fixed, 39 open, 4 moot and 2 design questions. Fifteen of the open ones are new: H11, M24-M28 and L67-L75. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 152 entries: 76 fixed, 32 partly fixed, 38 open, 4 moot and 2 design questions. Fifteen of the open ones are new: H11, M24-M28 and L67-L75. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -31,7 +31,6 @@ A blocker stops a co-op run from being played the way it should be. An annoying 
 | L55 | annoying | On the joiner's screen rings never fill, opened chests stay shut, and both keep their markers when they are used up. |
 | L41 | annoying | On the joiner's screen no pot ever breaks. |
 | L70 | annoying | The host hears a friend's critical hits and broken pots from anywhere on the planet, as if they were next to him. |
-| L73 | annoying | Settings left open cover the joiner's screen when the host starts a run or changes planet, and he has no mouse to close them. |
 | SH7 | annoying | Two friends with different builds either wait about 15 seconds for a vague line, or connect and walk on two different planets. |
 | U9 | annoying | With a VPN on, the host reads out an address his friend cannot reach. |
 | M13 | annoying | A save file that cannot be read when the game starts is lost, and with it all progress. It is rare. |
@@ -240,8 +239,8 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L50 | E or ESC can be handled twice in one frame | Low | UI | Fixed (11d63e6, lane I-E) |
 | L51 | Clicks pass through the settings and join overlays (can spend silver) | Low | UI, economy | Fixed (0153cce, P04; 73dec7c, P05) |
 | L52 | `Selected.daily` leaks into a later HOST CO-OP run | Low | UI, co-op | Fixed (0486601, P02) |
-| L53 | `button_hover` overwrites custom button colours | Low | UI | Partly fixed (73dec7c, P05; ef64ed8 and e8a225d, lane I-E): a locked suit's card still loses its dark shade |
-| L54 | Static SILVER header; a stale MenuTab opens an empty side panel | Low | UI | Partly fixed (73dec7c, P05): the QUESTS list still comes back empty |
+| L53 | `button_hover` overwrites custom button colours | Low | UI | Fixed (73dec7c, P05; ef64ed8, e8a225d and aeacffc, lane I-E) |
+| L54 | Static SILVER header; a stale MenuTab opens an empty side panel | Low | UI | Fixed (73dec7c, P05; aeacffc, lane I-E) |
 | L55 | Joiner's edge markers: shrine markers never clear, no teleporter marker | Low | co-op, UI | Partly fixed (67bf6ca, P01; e456dad, P31): finished rings and emptied chests still keep their markers on a joiner |
 | L56 | The dev CLI is compiled into release and re-scans args every frame | Low | dev-hygiene, perf | Partly fixed (b5c192f, P30): the older flags still work in every build |
 | L57 | The headless smoke drifts from the real app; its summary query is unfiltered | Low | dev-hygiene | Partly fixed (0486601, P02): the smoke still registers its own hand-copied system list |
@@ -260,7 +259,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L70 | The host hears a friend's critical hits and broken pots from anywhere on the planet | Low | co-op | Open |
 | L71 | On a joiner's screen enemy shots fly through a teammate | Low | co-op | Open |
 | L72 | A friend who only ever joins hears the beginner's lesson in every run | Low | co-op, UI | Open |
-| L73 | Settings left open cover the live run when the host launches or takes the teleporter | Low | co-op, UI | Open |
+| L73 | Settings left open cover the live run when the host launches or takes the teleporter | Low | co-op, UI | Fixed (3cbd328, lane I-E) |
 | L74 | The pause table names the wrong port after `--port` | Low | co-op, UI | Open |
 | L75 | The 1 or 2 that answers a chest can also pick a card of the level-up behind it | Low | UI, co-op | Open |
 
@@ -1697,7 +1696,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L53. `button_hover` overwrites custom button colours
 
-- **Severity:** Low · **Area:** UI · **Status:** Partly fixed (73dec7c, P05; ef64ed8 and e8a225d, lane I-E): a locked suit's card still loses its dark shade
+- **Severity:** Low · **Area:** UI · **Status:** Fixed (73dec7c, P05; ef64ed8, e8a225d and aeacffc, lane I-E)
 - **Where:**
   - `src/ui/mod.rs:55-64`: on any `Changed<Interaction>`, it writes `BTN_BG` or `BTN_HOVER`.
   - `Button` requires `Interaction`, so a new button matches `Changed` on its first frame.
@@ -1707,11 +1706,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - choice cards (`src/ui/panels.rs:100`);
   - shop cards (`src/ui/panels.rs:419`).
 - **Suggested fix:** Store each button's base colour in a component and restore that instead of `BTN_BG`.
-- **Now:** `button_hover` (`src/ui/mod.rs:100-109`) leaves the cards' own buttons alone, and the tome cards are no buttons any more. It still writes `BTN_BG` over the wardrobe's `suit_card` (`src/ui/menus.rs:895`). Keep each button's base colour in a small component and restore that.
+- **Resolution:** `button_hover` is gone. A button is a strip of tape or a card in a colour of its own, and being pointed at or pressed moves it (`kit::Motion`) and never repaints it.
 
 #### L54. Static SILVER header; a stale MenuTab opens an empty side panel
 
-- **Severity:** Low · **Area:** UI · **Status:** Partly fixed (73dec7c, P05): the QUESTS list still comes back empty
+- **Severity:** Low · **Area:** UI · **Status:** Fixed (73dec7c, P05; aeacffc, lane I-E)
 - **Where:**
   - `src/ui/menus.rs:129`: the SILVER text is spawned once with no marker.
   - `src/ui/menus.rs:344-347`: the `dirty` flag is never set to true.
@@ -1719,7 +1718,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - `src/ui/menus.rs:194-205`, `:309`: the side panel is spawned empty, and the next click toggles it off.
 - **Symptom:** The silver total does not update after buying tomes. On returning to the main menu with Tomes or Quests selected, the side panel is empty, and the first click on that tab closes it.
 - **Suggested fix:** Give the SILVER text a marker and update it. Reset `MenuTab` in `spawn_main_menu`, or render the selected tab immediately.
-- **Now:** The Silver line is live (`refresh_tome_library`, `src/ui/menus.rs:685`) or rebuilt on entry (`:131`). `MenuTab` is still never reset and `dirty` is never set (`:241`), so after leaving the menu with QUESTS open the list is empty and the first click only closes it. Reset `MenuTab` in `spawn_main_menu`.
+- **Resolution:** The silver on the shelf is a figure that rolls after the save (`ui/shelf.rs`), and the quests are a sheet of paper that is pinned up whenever `MenuTab` says so (`ui/title.rs`), also when the title comes back.
 
 #### L55. Joiner's edge markers: shrine markers never clear, no teleporter marker
 
@@ -1742,10 +1741,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L73. Settings left open cover the live run when the host launches or takes the teleporter
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Open
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (3cbd328, lane I-E)
 - **Where:** `src/main.rs:995` (`client_follow_host_run`) and `src/netenemy.rs:1382` (`client_stage_transition`) put a joiner into play without touching `SettingsOpen`. `src/ui/settings.rs:253` draws the panel in every state, and `src/player.rs:1052` locks the mouse in play.
 - **Symptom:** A joiner who is in SETTINGS when the host starts a run or changes planet gets the settings sheet over a running fight, with no mouse to close it. Only ESC helps.
 - **Suggested fix:** Set `SettingsOpen` to false in both places.
+- **Resolution:** In a run the settings hang on the pause and on nothing else: `settings_panel` closes them, and saves, as soon as the run is not paused.
 
 #### L74. The pause table names the wrong port after `--port`
 
