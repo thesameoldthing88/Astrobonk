@@ -29,6 +29,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         k *= 0.45 * smoothstep(0.06, 0.26, through) + 0.55 * smoothstep(0.56, 0.76, through);
         // a signpost, not a screen: gone by the time you are standing in front of the thing
         k *= mix(1.0, smoothstep(9.0, 24.0, distance(view.world_position.xyz, in.world_position.xyz)), how.y);
+        // eyes that are used to the dark need less of it
+        for (var i = 0u; i < lights.n_directional_lights; i++) {
+            if (lights.directional_lights[i].flags & 1u) != 0u {
+                let burning = step(1.0, lights.directional_lights[i].color.g);
+                k *= mix(0.55, 1.0, burning * smoothstep(-0.20, 0.10, dot(in.world_position.xyz / up, lights.directional_lights[i].direction_to_light.xyz)));
+            }
+        }
     }
     k *= 0.94 + 0.06 * sin(t * 1.3 + in.world_position.x * 0.3);
     return vec4<f32>(in.color.rgb * k, 0.0);

@@ -1095,8 +1095,9 @@ pub fn shaft(c: Color, r: f32, h: f32) -> MeshData {
     let rings = [0.0f32, 0.06, 0.2, 0.38, 0.6, 0.8, 1.0];
     let out = |i: usize| Vec3::new((i as f32 / ROUND as f32 * TAU).cos(), 0.0, (i as f32 / ROUND as f32 * TAU).sin());
     let on = |t: f32, i: usize| out(i) * r * (1.0 + 0.35 * t) + Vec3::Y * h * t;
-    // up quickly, down slowly
-    let bright = |t: f32| (t / 0.06).min(1.0) * (1.0 - t).powf(2.2);
+    // up quickly, and most of it gone by half way: a tall one is seen over the horizon by its foot,
+    // and its head is only in the way of the sky
+    let bright = |t: f32| (t / 0.06).min(1.0) * (1.0 - t).powf(3.2);
     for w in rings.windows(2) {
         for i in 0..ROUND {
             let k = m.mark();
