@@ -13,7 +13,7 @@
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::{globals, lights},
+    mesh_view_bindings::{globals, lights, view},
 }
 
 struct Ground {
@@ -25,7 +25,7 @@ struct Ground {
     pit: vec4<f32>,
     // what glows; w = how strongly
     glow: vec4<f32>,
-    // x = planet radius, y = which world, z = how wet the dark tones are
+    // x = planet radius, y = which world, z = how much light its water throws back
     world: vec4<f32>,
 }
 
@@ -111,6 +111,32 @@ fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, keep: f32, size: f32, px: f32
     return vec3<f32>(shade, max(lit, lip), inside) * fade;
 }
 
+// Standing water: how far inside its bank we are, m (below zero: dry land). Everything else on
+// the ground has a torn edge; water lies smooth, in a few lobes, longer than it is wide. At most
+// one to a cell, and only as big as the dry ground round its middle has room for: a pool cut off
+// by a seam or a rim looks like cut paper.
+fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32) -> f32 {
+    let f = face_of(up);
+    let cell = floor((f.xy * 0.5 + 0.5) * cells);
+    let h = hash3(vec3<f32>(cell, f.z * 17.0 + cells) + 7.7);
+    if h.z > keep {
+        return -1.0;
+    }
+    let c = off_face((cell + 0.42 + 0.16 * h.xy) / cells * 2.0 - 1.0, f.z);
+    let there = textureSampleLevel(paint_tex, paint_smp, c, 0.0);
+    let room = min((1.0 - there.a) * 3.0 - 0.8, (there.g - 0.5) * 16.0 - 1.0) / 1.72;
+    let rho = min(size * (0.5 + 0.5 * h.z / keep), room);
+    if rho < 0.5 {
+        return -1.0;
+    }
+    let q = (up - c) * ground.world.x;
+    let t = normalize(cross(c, hash3(h.zxy * 91.0) - 0.5));
+    let v = vec2<f32>(dot(q, t) * 0.74, dot(q, cross(c, t)) * 1.22);
+    let turn = atan2(v.y, v.x);
+    let lobes = 1.0 + 0.17 * sin(turn * 3.0 + h.x * 6.2832) + 0.10 * sin(turn * 5.0 + h.y * 6.2832);
+    return rho - length(v) / lobes;
+}
+
 // How far the nearest seam in the crust is, m, where the paint map says `was`. The distance has
 // a crease along the seam itself, and the map's texels round it off by up to half their width:
 // more than a vein is wide, so the veins came and went with the grid, like teeth on a zip. Either
@@ -166,7 +192,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     col = mix(col, ground.tones[2].rgb, above(ground.tones[2].w, f, wf));
     col = mix(col, ground.tones[3].rgb, above(ground.tones[3].w, f, wf));
     var glow = 0.0;
-    var wet = 0.0;
+    var air = vec3<f32>(0.0);
 
     // ---- holes: darker by steps the further in, and a drawn line where the ground lets go
     let edge = (paint.g - 0.5) * 16.0;
@@ -208,8 +234,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else {
         // eyes: a pale white, a ringed iris with its rays, and nothing in the middle
         let iris = paint.b + (brush.r - 0.5) * 0.02;
+        let wi = clamp(fwidth(iris) * 0.8, 0.004, 0.1);
         if edge < 0.5 {
-            let wi = clamp(fwidth(iris) * 0.8, 0.004, 0.1);
             let lid = 1.0 - above(-0.35, edge, we);
             var eye = mix(ground.tones[2].rgb, ground.tones[3].rgb, above(0.30, iris + tear * 0.05, wi));
             let ring = above(0.50, iris, wi);
@@ -227,9 +253,37 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let beat = 0.62 + 0.38 * sin(globals.time * 0.8 + broad.r * 14.0);
         let vein = (1.0 - above(0.07 + 0.08 * broad.g, seam, ws)) * above(0.40, broad.r, 0.05) * step(0.2, edge);
         glow += vein * beat;
-        // standing water, or something like it
-        wet = above(0.66, broad.b * 0.6 + brush.r * 0.4, 0.02) * step(0.4, edge);
-        col = mix(col, ground.tones[0].rgb, wet * 0.8);
+        // Standing water, or something like it. The engine's own shine smears a grey over it and
+        // burns out against a low sun, so it is drawn like all the rest, in flat steps. What it
+        // shows is the air, which is as bright in the shade as out of it: so that is a glow, and
+        // goes down with the sun. (Never darker than dry ground, or it is a hole to fall into.)
+        // The sun itself lies on it only where the sun gets to.
+        let deep = pool(up, 11.0, 0.55, 1.3);
+        let water = smoothstep(-0.6, 0.6, deep / max(px, 0.004)) * ground.world.z;
+        let eye = normalize(view.world_position.xyz - p);
+        let ripple = (brush.g - 0.5) * 0.10 + (grain.r - 0.5) * 0.05;
+        let low = 1.0 - dot(eye, up) + ripple;
+        let sunny = dot(normalize(eye + sun), up) + ripple * 0.4;
+        let wl = max(fwidth(low), 0.002);
+        let wsun = max(fwidth(sunny), 0.002);
+        let flash = above(0.955, sunny, wsun);
+        // the far bank catches the light, with one stroke of it lying on the water; the near one
+        // stands in its own shadow; and a bank that runs straight away from us has neither
+        let fine = 1.0 - smoothstep(0.03, 0.09, px);
+        let fall = vec2<f32>(dpdx(deep), dpdy(deep));
+        let facing = fall.y / max(length(fall), 1e-5);
+        let line = (1.0 - above(0.08, deep, max(px, 0.015))) * fine;
+        let lit_bank = line * smoothstep(0.15, 0.55, facing);
+        let dark_bank = line * smoothstep(0.15, 0.55, -facing);
+        let gleam = (1.0 - above(0.035, abs(deep - 0.28), max(px, 0.01))) * above(0.44, brush.r, 0.02) * smoothstep(0.35, 0.60, facing) * fine;
+        var bed = mix(ground.pit.rgb * 0.7, ground.tones[3].rgb, flash);
+        bed = mix(bed, ground.lip.rgb, max(above(0.986, sunny, wsun), lit_bank));
+        bed = mix(bed, ground.pit.rgb * 0.5, dark_bank);
+        col = mix(col, bed, water);
+        let day = 0.22 + 0.78 * smoothstep(-0.25, 0.35, dot(sun, up));
+        air = ground.lip.rgb * vec3<f32>(0.36, 0.085, 0.42) * mix(0.62, 1.0, above(0.66, low, wl));
+        air = mix(air, ground.lip.rgb * vec3<f32>(0.55, 0.42, 0.62), gleam);
+        air *= water * day * (1.0 - flash) * (1.0 - lit_bank) * (1.0 - dark_bank);
     }
 
     // ---- small things: craterlets in two sizes, grit, and a few cracks
@@ -257,9 +311,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     pbr_input.material.base_color = vec4<f32>(col, 1.0);
-    pbr_input.material.perceptual_roughness = mix(0.95, 0.32, wet * ground.world.z);
+    pbr_input.material.perceptual_roughness = 0.95;
     // (w = 0: a glow in screen terms, not one the exposure stops down to nothing)
-    pbr_input.material.emissive = vec4<f32>(ground.glow.rgb * ground.glow.w * glow, 0.0);
+    pbr_input.material.emissive = vec4<f32>(ground.glow.rgb * ground.glow.w * glow + air, 0.0);
     pbr_input.material.base_color = alpha_discard(pbr_input.material, pbr_input.material.base_color);
 
     var out: FragmentOutput;

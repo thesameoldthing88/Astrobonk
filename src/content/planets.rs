@@ -123,7 +123,7 @@ pub struct GroundTones {
     pub pit: u32,
     /// What glows out of it, and how strongly.
     pub glow: (u32, f32),
-    /// How much its dark patches shine like something wet, 0..1.
+    /// How much of the air its standing water shows, 0..1 (0: a dry world).
     pub wet: f32,
 }
 
