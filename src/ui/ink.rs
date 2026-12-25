@@ -408,6 +408,23 @@ impl Board {
         }
     }
 
+    /// Another board of the same size, laid over this one so many units along.
+    pub fn paste(&mut self, other: &Board, by: Vec2) {
+        let (dx, dy) = ((by.x * self.scale).round() as isize, (by.y * self.scale).round() as isize);
+        for y in 0..self.h as isize {
+            for x in 0..self.w as isize {
+                let (u, v) = (x - dx, y - dy);
+                if (0..other.w as isize).contains(&u) && (0..other.h as isize).contains(&v) {
+                    let s = other.px[v as usize * other.w + u as usize];
+                    let d = &mut self.px[y as usize * self.w + x as usize];
+                    for q in 0..4 {
+                        d[q] = s[q] + d[q] * (1.0 - s[3]);
+                    }
+                }
+            }
+        }
+    }
+
     /// A board half the size (the next mip down).
     pub fn halved(&self) -> Board {
         let (w, h) = (self.w / 2, self.h / 2);

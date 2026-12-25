@@ -4,6 +4,8 @@
 //! (docs/SOUND.md says why, and how to make it again). Without it the game still builds and runs:
 //! it carries an empty bank and every sound falls back on its recipe.
 //!
+//! It hangs the badge on the Windows program (`src/ui/badge.rs` draws it).
+//!
 //! And it puts a number on the code itself, `ASTROBONK_CODE`: two builds play together only if they
 //! have the same one (`net::PROTOCOL_ID`), because each of them lays the planet out for itself.
 
@@ -41,6 +43,22 @@ fn code(here: &Path) -> u64 {
     hash
 }
 
+/// What Windows shows of the file before anybody opens it. No icon is no reason not to have a game.
+fn badge(here: &Path) {
+    println!("cargo:rerun-if-changed=assets/icon");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon(&here.join("assets/icon/astrobonk.ico").to_string_lossy());
+    for what in ["ProductName", "FileDescription"] {
+        res.set(what, "ASTROBONK");
+    }
+    if let Err(e) = res.compile() {
+        println!("cargo:warning=the program goes without its badge: {e}");
+    }
+}
+
 fn main() {
     // the directory and not the file: cargo takes a watched file that is missing for a changed
     // one, and would build the game afresh every time in a checkout without the recordings
@@ -50,6 +68,7 @@ fn main() {
     println!("cargo:rerun-if-changed=Cargo.lock");
     let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rustc-env=ASTROBONK_CODE={:016x}", code(&here));
+    badge(&here);
     let bank = here.join("assets/sound/astrobonk.bank");
     let bank = if bank.is_file() {
         bank

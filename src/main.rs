@@ -149,6 +149,10 @@ fn main() {
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
         return;
     }
+    if let Some(pos) = args.iter().position(|a| a == "--badge").filter(|_| dev_mode()) {
+        let said = ui::badge::write(args.get(pos + 1).map_or("astrobonk.ico", |s| s));
+        std::process::exit(said.map_or_else(|e| { eprintln!("{e}"); 1 }, |_| 0));
+    }
     if let Some(pos) = args.iter().position(|a| a == "--render-audio") {
         let dir = args.get(pos + 1).cloned().unwrap_or_else(|| "audio".into());
         std::process::exit(if ears::render(&dir, args.get(pos + 2).map(|s| s.as_str())) { 0 } else { 1 });

@@ -11,6 +11,7 @@ use crate::net::NetRole;
 use crate::run::RunPhase;
 use crate::save::MetaSave;
 use crate::AppState;
+use bevy::ecs::system::NonSendMarker;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
@@ -19,10 +20,28 @@ pub struct ScreenPlugin;
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(Update, hang_the_badge);
         if !posed() {
             app.add_systems(PreUpdate, switch.after(InputSystems)).add_systems(Update, (follow, wait_for_him.run_if(in_state(AppState::InRun))));
         }
     }
+}
+
+/// Milo on the window and on the task bar (`ui::badge`). The windows are kept on the main thread,
+/// hence the marker, and the first frame may come before there is one.
+fn hang_the_badge(_main: NonSendMarker, window: Query<Entity, With<PrimaryWindow>>, mut hung: Local<bool>) {
+    let Ok(window) = window.single() else { return };
+    if *hung {
+        return;
+    }
+    bevy::winit::WINIT_WINDOWS.with_borrow(|all| {
+        let Some(window) = all.get_window(window) else { return };
+        *hung = true;
+        let badge = |px: u32| winit::window::Icon::from_rgba(crate::ui::badge::draw(px as usize).bytes(crate::ui::patches::hue::INK), px, px).ok();
+        window.set_window_icon(badge(32));
+        #[cfg(windows)]
+        winit::platform::windows::WindowExtWindows::set_taskbar_icon(&***window, badge(64));
+    });
 }
 
 /// Started with arguments: somebody else is taking the pictures.

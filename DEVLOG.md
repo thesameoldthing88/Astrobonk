@@ -1,5 +1,11 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — The game has a face on the task bar
+- **The badge** (`src/ui/badge.rs`): a mission patch with Milo behind the edge of the Moon, his lamp lit,
+  and the Earth hanging out of the frame. It is drawn by the code that draws every other patch, from his
+  real helmet, in seven sizes; the small ones leave out what nobody could see.
+- **Where:** on the window, on the task bar, and on the Windows program itself (`build.rs`).
+
 ## 2026-12-25 — P14: a friend who joins plays the whole game
 - **Before:** a joiner could walk and shoot, and that was all. Nothing that stands on the ground
   answered to his E, the card for a ring he had charged opened on the host's screen, and once The

@@ -128,7 +128,7 @@ and throats where they happen · `voice` who speaks, and when nobody should · `
 `ui/`, front to back. **`kit` is the way in: read its header before building any screen.**
 Making: `lettering` the pen strokes of every letter · `typeface` strokes to TrueType, in memory ·
 `ink` a CPU drawing board · `patches` every icon, and the atlas · `clicks` its sounds, tied to what makes them · `still` CPU photographs of
-models, for icons · `stock` paper, tape, card, bursts · `kit` fonts, patches and materials as
+models, for icons · `badge` the game's own icon (window, task bar, .exe: `--dev --badge assets/icon/astrobonk.ico`) · `stock` paper, tape, card, bursts · `kit` fonts, patches and materials as
 functions, plus motion (`Motion`), stickers, meters, tooltips.
 In the run: `hud` portrait/oxygen/XP/clock/tally/boss/prompt · `visor` a living helmet · `tray`
 weapons, tomes, items · `chips` power-ups, comet, dial, assists · `radio` banners and Mission
