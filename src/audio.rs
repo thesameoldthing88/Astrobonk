@@ -57,6 +57,11 @@ pub struct Rack {
 }
 
 impl Rack {
+    /// Whether this score has been recorded yet.
+    pub fn has(&self, t: crate::score::Tune) -> bool {
+        self.studio.song(t).is_some()
+    }
+
     /// Pick the line up without a desk: the smoke counts what was asked for.
     pub fn listen(&self) -> Option<Receiver<Cmd>> {
         self.line.lock().ok()?.take()
@@ -883,6 +888,9 @@ pub fn self_check() -> Result<(), String> {
         w.insert_resource(NetRole::Client);
         w.write_message(blow(foe, WeaponKind::YoYo));
     })?;
+    step("his friend's rockets, which go off on his screen and nowhere else", "Rocket a long way off", &mut |w| {
+        w.write_message(Mimed { owner: friend, kind: WeaponKind::RocketPod });
+    })?;
 
     step("a friend throws himself on his shell, and hops off again", "", &mut |w| {
         w.write_message(SfxMsg(Sfx::Slide));
@@ -891,9 +899,6 @@ pub fn self_check() -> Result<(), String> {
     step("a friend's crit right beside him, and something that dives at him from over there", "Crit, Whine", &mut |w| {
         w.write_message(SfxAt::of(friend, Sfx::Crit, put(4.0).translation));
         w.write_message(SfxAt::new(Sfx::Whine, put(38.0).translation));
-    })?;
-    step("his friend's rockets, which go off on his screen and nowhere else", "Rocket a long way off", &mut |w| {
-        w.write_message(Mimed { owner: friend, kind: WeaponKind::RocketPod });
     })?;
 
     // ---- a body, read from outside

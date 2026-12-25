@@ -10,7 +10,7 @@
 //!
 //! A new world needs one new row, in `world_tune`.
 
-use crate::audio::Desk;
+use crate::audio::{Desk, Rack};
 use crate::content::planets::PlanetKind;
 use crate::enemies::{Boss, Enemy};
 use crate::farewell::HOLD;
@@ -59,6 +59,8 @@ const FOES_FULL: f32 = 260.0;
 pub struct Scene {
     /// The world underfoot and how many came before it; none on the menus and the results.
     world: Option<(PlanetKind, usize)>,
+    /// Its score has been recorded.
+    ready: bool,
     phase: RunPhase,
     ending: Option<RunResult>,
     boss: bool,
@@ -108,9 +110,9 @@ impl Conductor {
                     say(Cmd::Song(Some(Tune::Title), 0.3));
                 }
             }
-            (None, Some(w)) => self.set_out(w, say),
+            (None, Some(w)) => self.set_out(w, now.ready, say),
             // (a joiner whose host starts over may be pulled from one run into the next)
-            (Some(_), Some(w)) if was.is_some_and(|w| w.phase == RunPhase::Dead) && now.phase != RunPhase::Dead => self.set_out(w, say),
+            (Some(_), Some(w)) if was.is_some_and(|w| w.phase == RunPhase::Dead) && now.phase != RunPhase::Dead => self.set_out(w, now.ready, say),
             (Some(a), Some(b)) if a != b => {
                 // one planet nearer
                 self.turn_the_page(Sfx::Complete, world_tune(b.0), 4.1, say);
@@ -138,13 +140,20 @@ impl Conductor {
     }
 
     /// A run begins.
-    fn set_out(&mut self, (world, _): (PlanetKind, usize), say: &mut dyn FnMut(Cmd)) {
+    fn set_out(&mut self, (world, _): (PlanetKind, usize), ready: bool, say: &mut dyn FnMut(Cmd)) {
         self.later.clear();
         self.stopped = false;
         self.mood = Mood::default();
+        let died = std::mem::take(&mut self.died);
+        if !ready && !died {
+            // A quick thumb on a slow machine: this world's band is still in the studio. The music
+            // box plays him in until they come out, or he would land in silence and stay there
+            say(Cmd::Song(Some(world_tune(world)), 0.6));
+            return;
+        }
         say(Cmd::Song(None, 0.6));
         let song = Cmd::Song(Some(world_tune(world)), 0.3);
-        if std::mem::take(&mut self.died) {
+        if died {
             // The Static does not kill him, it rewinds him, and this is the tape running back
             say(Cmd::Play(Cue::new(Sfx::Rewind)));
             self.later.push((1.9, song));
@@ -285,7 +294,7 @@ impl Conductor {
 /// Once a frame: look, and pass on what changed.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn conduct(
-    desk: Res<Desk>,
+    (desk, rack): (Res<Desk>, Res<Rack>),
     // the wall clock: a hitstop must not hold up the band
     time: Res<Time<Real>>,
     state: Option<Res<State<AppState>>>,
@@ -308,8 +317,10 @@ pub fn conduct(
     let in_run = *state.get() == AppState::InRun;
     let sheet = me.single().ok();
     let near = sheet.map(|(p, _)| (p.dir, (CLOSE / run.planet().def().radius).cos()));
+    let world = in_run.then(|| (run.planet(), run.stage));
     let now = Scene {
-        world: in_run.then(|| (run.planet(), run.stage)),
+        world,
+        ready: world.is_some_and(|(w, _)| rack.has(world_tune(w))),
         phase: *phase,
         ending: run.result,
         boss: run.boss_spawned,
@@ -346,6 +357,7 @@ pub fn self_check() -> Result<(), String> {
     }
     let menu = Scene {
         world: None,
+        ready: true,
         phase: RunPhase::Playing,
         ending: None,
         boss: false,
@@ -399,6 +411,7 @@ pub fn self_check() -> Result<(), String> {
         ("a host who has had enough", results, 1.0, "stop Death"),
         ("a new host", mars, 9.0, "- Rewind Mars"),
         ("home free", Scene { ending: Some(RunResult::Victory), ..menu }, 6.0, "- Complete Title"),
+        ("a world nobody has rehearsed yet", Scene { ready: false, ..moon }, 3.0, "Moon"),
     ];
     for (what, scene, secs, want) in evening {
         let (heard, mood) = sit(scene, secs);
