@@ -1998,6 +1998,7 @@ The three sliders are gains: master × music, master × effects, with 3 dB of ma
 - `tools/dev/audio_sheet.py <dir>`: that directory as contact sheets of spectrograms and piano rolls.
 - `astrobonk --headless N --tape <file.wav>`: the smoke's run as it would have sounded, in the game's own time.
 - `astrobonk --dev --tape <file.wav>`: the same for a real run in a window, by the clock on the wall, no sound card needed, with a line in the session log every ten seconds of what was heard.
+- `SOUND=1 tools/dev/film.sh <scene> <prefix>`: a scene of the real game with its sound, in step to the picture (`--film` with `--tape`, `audio::sound_film`).
 - Every smoke run ends with a `SOUND OK` line and fails if the systems above were not heard. `music::self_check` plays the conductor a whole evening; `audio::self_check` has a joiner and a body go through theirs.
 
 ---

@@ -257,11 +257,21 @@ impl Tape {
         if self.frames - self.told < SR as u32 {
             return Ok(());
         }
+        self.finish()
+    }
+
+    fn finish(&mut self) -> std::io::Result<()> {
         self.told = self.frames;
         self.file.seek(SeekFrom::Start(0))?;
         self.file.write_all(&front_page(self.frames))?;
         self.file.seek(SeekFrom::End(0))?;
         self.file.flush()
+    }
+}
+
+impl Drop for Tape {
+    fn drop(&mut self) {
+        let _ = self.finish();
     }
 }
 

@@ -25,6 +25,7 @@ use crate::synth::Door;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::render::view::screenshot::Screenshot;
 use std::collections::HashSet;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -56,6 +57,18 @@ impl Rack {
     /// Pick the line up without a desk: the smoke counts what was asked for.
     pub fn listen(&self) -> Option<Receiver<Cmd>> {
         self.line.lock().ok()?.take()
+    }
+
+    /// The line, and a tape to put on it (`--tape <file.wav>`), if both can be had.
+    fn thread_a_tape(&self) -> Option<(Receiver<Cmd>, crate::ears::Tape)> {
+        let path = std::env::args().skip_while(|a| a != "--tape").nth(1)?;
+        match (crate::ears::Tape::new(&path), self.listen()) {
+            (Ok(tape), Some(line)) => Some((line, tape)),
+            _ => {
+                warn!("--tape: cannot write {path}");
+                None
+            }
+        }
     }
 
     /// Sit down at the desk and start recording. Only now, because this is called by whoever
@@ -95,6 +108,9 @@ impl Plugin for SoundPlugin {
         // (the smoke has no `AudioPlugin`: there the line simply rings)
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
             app.add_audio_source::<Broadcast>().add_systems(Startup, go_on_air).add_systems(Update, note_recording);
+            if crate::dev_flag("--tape") && crate::dev_flag("--film") {
+                sound_film(app);
+            }
         }
     }
 }
@@ -161,7 +177,7 @@ impl Source for OnAir {
 
 /// One player for the whole game, never despawned: scenes come and go under it.
 fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Broadcast>>) {
-    if crate::dev_flag("--tape") {
+    if crate::dev_flag("--tape") && !crate::dev_flag("--film") {
         roll_tape(&rack);
     }
     commands.spawn((Name::new("The desk"), AudioPlayer(air.add(Broadcast(rack.clone()))), PlaybackSettings::ONCE));
@@ -172,11 +188,7 @@ fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Bro
 /// and keeps time by the clock on the wall, so it needs no sound card, which is what the
 /// machine this is developed on does not have.
 fn roll_tape(rack: &Rack) {
-    let Some(path) = std::env::args().skip_while(|a| a != "--tape").nth(1) else { return };
-    let (Some(line), Ok(mut tape)) = (rack.listen(), crate::ears::Tape::new(&path)) else {
-        warn!("--tape: cannot write {path}");
-        return;
-    };
+    let Some((line, mut tape)) = rack.thread_a_tape() else { return };
     let (say, inbox) = sync_channel(LINE);
     let mut mixer = rack.open_up(inbox);
     let mut heard = crate::ears::Heard::default();
@@ -206,7 +218,34 @@ fn roll_tape(rack: &Rack) {
         }
     };
     let _ = std::thread::Builder::new().name("tape".into()).spawn(run);
-    info!("SOUND taping to {path}");
+    info!("SOUND taping");
+}
+
+/// `--dev --film SCENE --tape <file.wav>`: the sound of a film (`film.rs`), which has a clock of
+/// its own: a thirtieth of a second per picture, however long the picture took. It begins with
+/// the first picture that is kept. (`SOUND=1 tools/dev/film.sh` puts the two together.)
+fn sound_film(app: &mut App) {
+    let rack = app.world().resource::<Rack>().clone();
+    let Some((line, tape)) = rack.thread_a_tape() else { return };
+    // the clapper waits for the band: nothing may be missing from the first second
+    let hands = std::thread::available_parallelism().map_or(2, |n| n.get());
+    rack.studio.open(hands).into_iter().for_each(|h| drop(h.join()));
+    // (neither may be shared, only owned, and a system has to be both; so, a lock nobody takes)
+    let mut reel = Mutex::new((Mixer::new(rack.studio.clone(), line), tape));
+    let (mut done, mut rolling) = (0u64, false);
+    app.add_systems(Last, move |time: Res<Time<Real>>, pictures: Query<(), Added<Screenshot>>| {
+        let Ok((mixer, tape)) = reel.get_mut() else { return };
+        rolling |= !pictures.is_empty();
+        let due = (time.elapsed_secs_f64() * crate::synth::SR as f64).round() as u64;
+        while done < due {
+            let (l, r) = mixer.frame();
+            if rolling {
+                tape.write(l, r);
+            }
+            done += 1;
+        }
+        let _ = tape.catch_up();
+    });
 }
 
 /// One line in the session log when the last recording is in: how long it took and what it
