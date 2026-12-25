@@ -1441,7 +1441,7 @@ fn client_stage_transition(
     let stage_seed = run.run_seed.wrapping_add(stage as u64);
     game_rng.reseed(stage_seed);
     let planet = CurrentPlanet::from_kind(run.planet());
-    let (props, rails) = crate::planet::spawn_stage(&mut commands, &mut meshes, &mut materials, &planet, stage_seed);
+    let (props, rails) = crate::planet::spawn_stage(&mut commands, &planet, stage_seed);
     crate::player::spawn_player(
         &mut commands,
         &mut meshes,

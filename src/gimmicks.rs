@@ -223,21 +223,10 @@ pub fn setup_gimmick_assets(
     mut xray: ResMut<Assets<XRayMaterial>>,
     tins: Res<crate::scenery::Tins>,
 ) {
-    use crate::meshkit::{at, MeshData};
-    // The Crawl: a knot of static "pixels" around a thin column — The Static as a glitch in
-    // the ground rather than a creature (§12: film-grain static, scanline flicker).
-    let mut m = MeshData::new();
-    let mut rng = rand::rngs::StdRng::seed_from_u64(0xC4A71);
-    for _ in 0..14 {
-        let p = Vec3::new(rng.gen_range(-0.9..0.9), rng.gen_range(-0.2..1.8), rng.gen_range(-0.9..0.9));
-        let s = rng.gen_range(0.18..0.5);
-        m.add_box(Vec3::splat(s), at(p), Color::WHITE);
-    }
-    m.add_cylinder(0.12, 6.0, 6, at(Vec3::new(0.0, 3.0, 0.0)), Color::WHITE);
     commands.insert_resource(GimmickAssets {
         cloud_mesh: meshes.add(crate::scenery::mesh(crate::scenery::darkmoon::spore_cloud(&crate::scenery::paints(PlanetKind::DarkMoon)))),
         cloud_mat: tins.made.clone(),
-        crawl_mesh: meshes.add(m.build()),
+        crawl_mesh: meshes.add(crate::scenery::darkmoon::crawl().build()),
         crawl_mat: xray.add(ExtendedMaterial {
             base: StandardMaterial {
                 base_color: Color::srgba(0.85, 0.35, 1.0, 0.55),
@@ -484,9 +473,9 @@ pub fn crawl_drift(time: Res<Time>, mut crawl: ResMut<Crawl>) {
 #[derive(Component)]
 pub struct CrawlMarker(pub usize);
 
-/// Every machine: draw each site as a knot of static under the crust — seen THROUGH the
+/// Every machine: draw each site as a face of static under the crust — seen THROUGH the
 /// planet (the x-ray material), sunk deep and small while it masses, rising and swelling to
-/// the surface as it comes, and churning while it erupts.
+/// the surface as it comes, tearing sideways while it erupts, and looking at you throughout.
 #[allow(clippy::too_many_arguments)]
 pub fn crawl_visuals(
     mut commands: Commands,
@@ -495,6 +484,7 @@ pub fn crawl_visuals(
     planet: Res<CurrentPlanet>,
     crawl: Res<Crawl>,
     assets: Res<GimmickAssets>,
+    me: Query<&Transform, (With<LocalPlayer>, Without<CrawlMarker>)>,
     mut markers: Query<(&CrawlMarker, &mut Transform, &mut Visibility)>,
 ) {
     let have = markers.iter().count();
@@ -528,10 +518,15 @@ pub fn crawl_visuals(
         } else {
             ((1.0 - rise) * 3.5, 0.5 + 1.2 * rise)
         };
-        let spin = t * (0.6 + 1.8 * rise) + m.0 as f32 * 2.1;
-        *tf = Transform::from_translation(planet.surface_point(site.dir) - site.dir * sink)
-            .with_rotation(sphere::frame_quat(site.dir, sphere::tangent_frame(site.dir).0) * Quat::from_rotation_y(spin))
-            .with_scale(Vec3::splat(size));
+        let up = site.dir;
+        let to_me = me.single().map_or(Vec3::ZERO, |p| p.translation - up * p.translation.dot(up)).normalize_or(sphere::tangent_frame(up).0);
+        let (brow, front) = (crate::scenery::darkmoon::CRAWL_UP.y, crate::scenery::darkmoon::CRAWL_UP.z);
+        let (z, y) = (up * front + to_me * brow, up * brow - to_me * front);
+        // the picture tears: sideways, now and then, and harder the nearer it is
+        let tear = (t * 3.1 + m.0 as f32 * 1.7).sin().powi(8) * 0.30 * rise;
+        *tf = Transform::from_translation(planet.surface_point(up) - up * sink)
+            .with_rotation(Quat::from_mat3(&Mat3::from_cols(y.cross(z), y, z)))
+            .with_scale(Vec3::new(1.0 + tear, 1.0 - tear * 0.5, 1.0) * size);
     }
 }
 

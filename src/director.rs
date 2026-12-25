@@ -286,7 +286,7 @@ pub fn stage_transition(
     game_rng.reseed(stage_seed);
 
     let planet = CurrentPlanet::from_kind(run.planet());
-    let (props, rails) = planet::spawn_stage(&mut commands, &mut meshes, &mut materials, &planet, stage_seed);
+    let (props, rails) = planet::spawn_stage(&mut commands, &planet, stage_seed);
     let ps_snapshot = carried
         .iter()
         .find(|(_, _, local)| *local)

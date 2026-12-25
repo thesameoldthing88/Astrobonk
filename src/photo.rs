@@ -17,7 +17,9 @@
 //! | `earth` / `sun` | a low horizon with the Earth / the sun standing over it |
 //! | `look:NAME` | a landmark (`planet::Landmarks`) by name prefix; `look:?` logs the names |
 //! | `chest` `mimic` `cache` `shady` `greed` `magnet` `moai` `microwave` `cage` `charge` `pot` `silver` `teleporter` | the nearest one of those, close up. `:ARG` is degrees round from the lit side, or how it is: `open`, `spent`, `60%` (a ring filling) |
+//! | `rail` | the nearest end of a Grind-Line |
 //! | `plant` | the nearest thorn bush or spore cap; `plant:near` with somebody standing too close to it |
+//! | `crawl[:60%]` | The Static under the crust, that far on (Dark Moon; whole: erupting) |
 //! | `at:X/Y/Z[/HEADING]` | the game's camera at that direction from the core |
 //! | `all` / `walk` | the contact sheet: a bit of everything / eight `play` frames over the day |
 //!
@@ -59,7 +61,7 @@ impl Plugin for PhotoPlugin {
         }
         app.insert_resource(PhotoRoll::from_args())
             .init_resource::<crate::planet::Landmarks>()
-            .add_systems(Update, (hush_world, stage_props).run_if(in_state(crate::AppState::InRun)))
+            .add_systems(Update, (hush_world, stage_props.after(crate::gimmicks::crawl_sim).before(crate::gimmicks::crawl_visuals)).run_if(in_state(crate::AppState::InRun)))
             .add_systems(
                 PostUpdate,
                 (take_photos.in_set(Posing), hide_ui)
@@ -169,6 +171,7 @@ fn stage_props(
     mut things: Query<(Entity, &Transform, &mut crate::interact::Interactable)>,
     mut rings: Query<&mut crate::interact::ChargeShrine>,
     mut panel: ResMut<crate::interact::ChestPanel>,
+    mut crawl: ResMut<crate::gimmicks::Crawl>,
 ) {
     // the two that only turn up late in a stage
     let wanted = |name: &str| roll.shots.iter().any(|s| s.starts_with(name));
@@ -178,7 +181,8 @@ fn stage_props(
     if run.reward_chest.is_none() && wanted("cache") {
         run.reward_chest = Some(sphere::offset_dir(Vec3::Y, Vec3::Z, 22.0, planet.radius));
     }
-    let how = roll.shots.get(roll.at).and_then(|s| s.split('@').next()?.split_once(':')).map_or("", |(_, h)| h);
+    let shot = roll.shots.get(roll.at).map_or("", |s| s.as_str());
+    let how = shot.split('@').next().and_then(|s| s.split_once(':')).map_or("", |(_, h)| h);
     let look = roll.pose.map(|p| p.look);
     for (_, _, mut it) in &mut things {
         if it.used != (how == "spent") {
@@ -192,6 +196,14 @@ fn stage_props(
     for mut r in &mut rings {
         (r.progress, r.done) = (full, full >= 1.0);
     }
+    if shot.starts_with("crawl") {
+        crawl.sites = vec![crate::gimmicks::CrawlSite { dir: crawl_spot(&planet), mass: if full > 0.0 { full } else { 1.1 } }];
+    }
+}
+
+/// Where the photographs want The Static: out ahead of the crash site.
+fn crawl_spot(planet: &CurrentPlanet) -> Vec3 {
+    sphere::offset_dir(Vec3::Y, Vec3::NEG_Z, 11.0, planet.radius)
 }
 
 fn hide_ui(mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>) {
@@ -344,6 +356,11 @@ impl Scene<'_> {
                 v.look = v.eye + (fwd + dir * 0.12) * 20.0;
                 v
             }
+            "crawl" => {
+                let d = crawl_spot(self.planet);
+                let back = sphere::offset_dir(d, Vec3::Z - d * d.z, 7.5, self.planet.radius);
+                self.game_view(back, d - back, CAM_PITCH, phase(d, 0.12))
+            }
             "at" => {
                 let v: Vec<f32> = arg.unwrap_or("0/1/0").split('/').filter_map(|x| x.parse().ok()).collect();
                 let dir = Vec3::new(*v.first()?, *v.get(1)?, *v.get(2)?).normalize_or(Vec3::Y);
@@ -388,7 +405,7 @@ fn take_photos(
     things: Query<(&Transform, Option<&crate::interact::Interactable>, Option<&crate::interact::Pot>, Has<crate::interact::ChargeShrine>, Has<crate::bestiary::MimicDisguise>), Without<PlayerRig>>,
     meshes: Query<&ViewVisibility, With<Mesh3d>>,
     capturing: Query<(), With<Screenshot>>,
-    flora: Option<Res<crate::gimmicks::WorldFlora>>,
+    (flora, lines): (Option<Res<crate::gimmicks::WorldFlora>>, Option<Res<crate::techs::GrindLines>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = time.delta_secs();
@@ -430,6 +447,7 @@ fn take_photos(
                 Some((what.0, tf.translation.normalize_or(Vec3::Y), what.1))
             })
             .chain(flora.iter().flat_map(|f| &f.plants).map(|p| ("plant", p.dir, 1.6)))
+            .chain(lines.iter().flat_map(|l| &l.spines).map(|s| ("rail", s.pts[0], 1.0)))
             .collect();
         let scene = Scene { planet: &planet, run: &run, marks: &marks, things: standing };
         roll.pose = scene.pose(&shot);
