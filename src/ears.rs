@@ -749,22 +749,18 @@ impl Heard {
             (!run.boss_spawned || (n(Sfx::BossArrive) == 1 && self.boss), "a boss came and the band did not notice".into()),
             (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),
         ];
-        if let Some((_, what)) = checks.into_iter().find(|(ok, _)| !ok) {
-            return Err(what);
+        match checks.into_iter().find(|(ok, _)| !ok) {
+            Some((_, what)) => Err(what),
+            None => Ok(self.tally()),
         }
-        Ok(format!(
-            "{tune:?}: {kills} kills, {} hits, {} crits, {} gems, {} hurts, {} steps, {} jumps, {} landings, {} bonks; heat {:.2} boss {} static {}",
-            n(Sfx::Hit),
-            n(Sfx::Crit),
-            self.gems,
-            n(Sfx::Hurt),
-            n(Sfx::Step),
-            n(Sfx::Jump),
-            n(Sfx::Land),
-            n(Sfx::Bonk),
-            self.heat,
-            self.boss,
-            self.sour
-        ))
+    }
+
+    /// All of it in a line: the songs in order, then how often each thing was asked for.
+    pub fn tally(&self) -> String {
+        let mut plays: Vec<(u32, String)> = self.plays.iter().map(|(s, n)| (*n, format!("{s:?}"))).collect();
+        plays.push((self.gems, "gems".into()));
+        plays.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let plays: Vec<String> = plays.iter().filter(|p| p.0 > 0).map(|(n, s)| format!("{n} {s}")).collect();
+        format!("{:?} heat {:.2} boss {} static {} | {}", self.songs, self.heat, self.boss, self.sour, plays.join(", "))
     }
 }

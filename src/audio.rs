@@ -58,10 +58,13 @@ impl Rack {
     /// has a sound card in his hand: a machine without one should not spend ten seconds of its
     /// processor on a band that nobody will hear.
     fn sit_down(&self) -> Option<Box<Mixer>> {
-        let line = self.listen()?;
+        self.listen().map(|line| self.open_up(line))
+    }
+
+    fn open_up(&self, line: Receiver<Cmd>) -> Box<Mixer> {
         let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
         self.studio.open(hands);
-        Some(Box::new(Mixer::new(self.studio.clone(), line)))
+        Box::new(Mixer::new(self.studio.clone(), line))
     }
 }
 
@@ -159,20 +162,32 @@ fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Bro
     commands.spawn((Name::new("The desk"), AudioPlayer(air.add(Broadcast(rack.clone()))), PlaybackSettings::ONCE));
 }
 
-/// `--dev --tape <file.wav>`: write down what a player would be hearing, live, as it happens.
-/// It takes the desk itself and keeps time by the clock on the wall, so it needs no sound card,
-/// which is what the machine this is developed on does not have.
+/// `--dev --tape <file.wav>`: write down what a player would be hearing, live, as it happens,
+/// and every ten seconds a line in the session log of what it was. It takes the desk itself
+/// and keeps time by the clock on the wall, so it needs no sound card, which is what the
+/// machine this is developed on does not have.
 fn roll_tape(rack: &Rack) {
     let Some(path) = std::env::args().skip_while(|a| a != "--tape").nth(1) else { return };
-    let (Some(mut mixer), Ok(mut tape)) = (rack.sit_down(), crate::ears::Tape::new(&path)) else {
+    let (Some(line), Ok(mut tape)) = (rack.listen(), crate::ears::Tape::new(&path)) else {
         warn!("--tape: cannot write {path}");
         return;
     };
+    let (say, inbox) = sync_channel(LINE);
+    let mut mixer = rack.open_up(inbox);
+    let mut heard = crate::ears::Heard::default();
     let run = move || {
         let start = std::time::Instant::now();
-        let mut done = 0u64;
+        let (mut done, mut told) = (0u64, 0u64);
         loop {
             std::thread::sleep(Duration::from_millis(10));
+            while let Ok(cmd) = line.try_recv() {
+                heard.note(cmd);
+                let _ = say.try_send(cmd);
+            }
+            if start.elapsed().as_secs() / 10 > told {
+                told += 1;
+                crate::playlog::line(format!("SOUND so far: {}", heard.tally()));
+            }
             let due = (start.elapsed().as_secs_f64() * crate::synth::SR as f64) as u64;
             while done < due {
                 let (l, r) = mixer.frame();
@@ -408,7 +423,7 @@ pub fn hear_body(
     time: Res<Time>,
     phase: Res<RunPhase>,
     (planet, rocks): (Option<Res<CurrentPlanet>>, Res<crate::planet::PropColliders>),
-    me: Query<(&Player, &PlayerState, &crate::techs::MoveTech, &crate::milo::Milo), With<LocalPlayer>>,
+    me: Query<(&Player, &PlayerState, &crate::techs::MoveTech, Option<&crate::milo::Milo>), With<LocalPlayer>>,
     mut was: Local<Option<Body>>,
     mut held: Local<[(f32, f32); 2]>,
 ) {
@@ -426,7 +441,7 @@ pub fn hear_body(
             rising: p.rising,
             diving: tech.slam.is_some(),
             speed,
-            boots: milo.stride() * 2.0,
+            boots: milo.map_or(0.0, |m| m.stride() * 2.0),
             settled: 0.0,
             since_bonk: 9.0,
         };
@@ -494,4 +509,112 @@ pub fn hear_body(
             desk.say(Cmd::Hold(h, want.0, want.1));
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Proof
+// ---------------------------------------------------------------------------------------------
+
+/// Two things the smoke's bot never does are jumping and being a joiner. So: a world with next
+/// to nothing in it, one thing at a time happens there, and somebody listens.
+pub fn self_check() -> Result<(), String> {
+    use crate::content::enemies::EnemyKind;
+    use crate::planet::{PropCollider, PropColliders};
+    let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
+    // this many metres round from the pole, where he stands
+    let at = move |arc: f32| Quat::from_rotation_z(-arc / planet.radius) * Vec3::Y;
+    let put = move |arc: f32| Transform::from_translation(at(arc) * planet.radius);
+    let foe = |arc: f32, elite: bool| {
+        let enemy = Enemy {
+            kind: EnemyKind::Shambler,
+            dir: at(arc),
+            hover: 0.0,
+            speed: 0.0,
+            damage: 0.0,
+            xp: 0.0,
+            hp: 1.0,
+            max_hp: 1.0,
+            elite,
+            contact_cd: 0.0,
+            slow: 0.0,
+            knock: Vec3::ZERO,
+            flash: 0.0,
+            scale: 1.0,
+            wobble: 0.0,
+            stride: 0.0,
+        };
+        (enemy, NetEnemy { target: at(arc), shown: at(arc), speed: 0.0, last_seen: 0.0 }, put(arc))
+    };
+    let gem = |arc: f32| {
+        let kind = PickupKind::Xp(1.0);
+        (Pickup { kind, dir: at(arc), flying: false, speed: 0.0, bob: 0.0, target: None, idle: 0.0, arc: false }, put(arc))
+    };
+
+    let (desk, line) = sync_channel(LINE);
+    let mut app = App::new();
+    app.add_plugins(bevy::time::TimePlugin)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
+        .insert_resource(Desk(desk))
+        .insert_resource(planet)
+        .init_resource::<PropColliders>()
+        .init_resource::<RunPhase>()
+        .add_systems(Update, (hear_the_wire, hear_body));
+    let world = app.world_mut();
+    let sheet = PlayerState::new(crate::content::characters::SuitKind::Buzz, &crate::save::MetaSave::default());
+    let body = (Player::standing(Vec3::Y, Vec3::X), sheet, crate::techs::MoveTech::default(), put(0.0), LocalPlayer);
+    let me = world.spawn(body).id();
+    let (near, brute, leaving) = (world.spawn(foe(8.0, false)).id(), world.spawn(foe(10.0, true)).id(), world.spawn(foe(65.0, false)).id());
+    let (mine, theirs) = (world.spawn(gem(1.0)).id(), world.spawn(gem(20.0)).id());
+
+    let mut step = |what: &str, want: &str, happen: &mut dyn FnMut(&mut World)| {
+        happen(app.world_mut());
+        app.update();
+        let mut heard: Vec<String> = line
+            .try_iter()
+            .map(|cmd| match cmd {
+                Cmd::Play(cue) => format!("{:?}", cue.sfx),
+                Cmd::Gem { .. } => "gem".into(),
+                Cmd::Hold(h, level, _) => format!("{h:?} {}", if level > 0.0 { "on" } else { "off" }),
+                _ => "?".into(),
+            })
+            .collect();
+        heard.sort();
+        let heard = heard.join(", ");
+        if heard == want { Ok(()) } else { Err(format!("sound, {what}: heard '{heard}', expected '{want}'")) }
+    };
+    fn on<C: Component<Mutability = bevy::ecs::component::Mutable>>(w: &mut World, e: Entity, f: impl FnOnce(&mut C)) {
+        if let Some(mut c) = w.get_mut::<C>(e) {
+            f(&mut c);
+        }
+    }
+
+    // ---- a joiner, who is only ever told how things turned out
+    step("a joiner looks round", "", &mut |_| {})?;
+    step("two foes die and one walks out of sight", "BigKill, Kill", &mut |w| {
+        for e in [near, brute, leaving] {
+            w.despawn(e);
+        }
+    })?;
+    step("his gem, and a friend's across the field", "gem", &mut |w| {
+        w.despawn(mine);
+        w.despawn(theirs);
+    })?;
+    step("gold", "Coin", &mut |w| on::<PlayerState>(w, me, |ps| ps.gold += 5))?;
+    step("a blow", "Hurt", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 40.0))?;
+    step("a snack", "Heal", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp += 30.0))?;
+    step("and nothing at all", "", &mut |_| {})?;
+
+    // ---- a body, read from outside
+    step("a jump", "Jump", &mut |w| on::<Player>(w, me, |p| p.rising = true))?;
+    step("a second one off thin air", "Jump, Whoosh", &mut |w| on::<Player>(w, me, |p| p.air_jumps += 1))?;
+    step("a lip that throws him", "Whoosh", &mut |w| on::<Player>(w, me, |p| (p.rising, p.launches) = (false, 1)))?;
+    step("the ground", "Land", &mut |w| on::<Player>(w, me, |p| (p.landings, p.impact) = (1, 9.0)))?;
+    step("the shell", "Slide on", &mut |w| on::<Player>(w, me, |p| (p.slide_timer, p.vel_t) = (0.5, Vec3::X * 12.0)))?;
+    step("up off it", "Slide off", &mut |w| on::<Player>(w, me, |p| p.slide_timer = 0.0))?;
+    step("a sudden stop in the open", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X))?;
+    step("off again", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * 12.0))?;
+    step("his head on a rock", "Bonk", &mut |w| {
+        w.resource_mut::<PropColliders>().0.push(PropCollider { dir: at(1.2), radius: 0.8, height: 3.0 });
+        on::<Player>(w, me, |p| p.vel_t = Vec3::X);
+    })
 }
