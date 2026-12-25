@@ -1903,7 +1903,9 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 | The pose | `pose()` in `src/horde.wgsl`. The same vertex stage runs in the main pass, the depth/normal prepass (the ink outline reads that) and the shadow maps, so a line or a shadow cannot come away from a body. `HordeSkin::specialize` gives all three the same vertex buffer |
 | Where it stands | `enemies::animate_crowd`, on the CPU, for host and joiner alike: position, hop, facing. The hop is part of the simulation's position (shots are measured from there), so it stays; the shader takes it out of the picture again (`Hop`) and gives the body the bounce its own legs earn |
 | Danger | A wind-up is `Act::heat`, a bite `Act::bite`; whatever is an eye, a lens or a `Part::Hot` patch goes to the palette's danger colour with it, and nothing wears that colour at rest |
-| An elite | A child with the same mesh, front faces culled, swollen along the outward direction by a hand's breadth or 2.6 pixels, whichever is more (`EdgeLight`), in the affix's aura colour or gold. It tears and flickers now and then; not in calm mode |
+| An elite | A child with the same mesh, front faces culled, swollen along the outward direction by a hand's breadth, but never thinner than 2.6 or thicker than 5 pixels of a 720-line picture (`EdgeLight`), in the affix's aura colour or gold. It tears and flickers now and then; not in calm mode |
+| Room in front of the lens | `give_room` in `src/horde.wgsl`: a body nearer to the camera than 2.2 times its size (a boss: 1.4) is drawn smaller the nearer it is. The horde comes up from behind Milo, where the camera is. In the main pass and the prepass, not in the shadow maps |
+| The Static after dark | Its own see-through material (`horde::night_material`, `GHOST_NIGHT_ALPHA`), swapped by `daynight::night_static`. Now and then a band of it comes through (not in calm mode), and as it bites the rims of its eyes and mouth burn in full |
 | Level of detail | `horde::detail`: a body under about 40 px tall wears `coarse_meshes[&kind]`, the same model function run with every shape cut half as fine (`cast::coarsely`). Elites and bosses never do |
 | Settings | `horde::Taste` paints the palette's danger colour, a grey flash (flash reduction) and calm snow (either mode) into the material. `horde::act` limits how often one body may START a white flash in photosensitivity mode |
 | On a joiner | The same `act`: proxies have no weapon timers, so `overhear` starts a body's cooldown when its shot appears, and bites come from being close enough |
@@ -1912,14 +1914,14 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 
 Bosses use the same material and tag. The Craterpillar's segments ripple (`sin(3.9t - 0.8i)`, lift `0.40·scale`, roll, yaw a quarter-phase later, squash) and walk on their head's phase, each a step behind; the Judge rears while the Verdict Beam charges and shudders while it fires. The beam itself is a tube laid along the ground (`horde::bosses::verdict_beam`), 0.45 m either side of its line.
 
-**Looking at them:** `--dev --gallery horde` and its sisters (the table at the top of `src/horde/sheets.rs`: side, back, cut-outs, in the dark, elites, dead, run and bite strips, bosses). **Timing them:** `--dev --autodrop --autopick --warp noon --crowd 1000 --bench 60 --photo-out out/crowd` stands a fixed crowd in front of the camera, times it and logs the draw counts off the render phases (`src/horde/crowd.rs`). `horde::self_check` (headless RULES) holds every body to its triangle budget, its feet to the ground, and the tag to its layout.
+**Looking at them:** `--dev --gallery horde` and its sisters (the table at the top of `src/horde/sheets.rs`: side, back, cut-outs, in the dark, elites, dead, run and bite strips, bosses). **Timing them:** `--dev --autodrop --autopick --warp noon --crowd 1000 --bench 60 --photo-out out/crowd` stands a fixed crowd in front of the camera, times it and logs the draw counts off the render phases (`src/horde/crowd.rs`; `--crowd-boss anubot` walks a boss in with them and keeps the camera on it, `--bench-step 50 --bench-every 8` takes pictures along the way). `horde::self_check` (headless RULES) holds every body to its triangle budget, its feet to the ground, and the tag to its layout.
 
 ### 16.8 Effects
 
 | Effect | Implementation | Where |
 |---|---|---|
 | Particles | `fx::burst` spawns `count` small cubes (not pooled, despite the module comment) with random velocity plus an up-kick, life 0.35-0.7 s, gravity 18 m/s² toward the core, shrinking; `StageScoped` | `src/fx.rs:132-186` |
-| Hit flash | Material swap for `flash > 0` | `src/enemies.rs:1650-1663` |
+| Hit flash | Two bits of the body's tag (16.7) | `horde::act`, `horde.wgsl` |
 | Faders | Melee sweeps (0.14 s) and chain zaps (0.12 s) shrink and despawn | `src/combat.rs:857-872` |
 | Telegraphs | Torus rings scaled from 0.1 to the radius over the timer | `src/enemies.rs:1608-1626` |
 | Hitstop | Virtual time at 6% for 0.18-0.25 s | `src/fx.rs:27-44` |
