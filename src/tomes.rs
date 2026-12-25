@@ -60,12 +60,16 @@ pub fn incoming_mult(stats: &Stats, by_elite: bool, by_static: bool) -> f32 {
 /// Nightfall strength — from the sheet where this machine has one (its own astronaut; every
 /// astronaut on the host), else from the replicated `NetItemVis::lamp` (a teammate drawn on
 /// a client) — or dark while its owner's F switch is off (`FlashlightBeam::on`, kept by
-/// `player::sync_flashlights`, which runs first). Touches a light only when its number moves.
+/// `milo::sync_flashlights`, which runs first). By day it is only a flashlight in the sun: the
+/// beam belongs to the dark side. Touches a light only when its number moves.
 pub fn apply_flashlights(
+    run: Res<RunState>,
+    bodies: Query<&Transform, Without<SpotLight>>,
     sheets: Query<&PlayerState>,
     vis: Query<&crate::net::NetItemVis>,
-    mut lights: Query<(&ChildOf, &mut SpotLight, &crate::player::FlashlightBeam)>,
+    mut lights: Query<(&ChildOf, &mut SpotLight, &crate::milo::FlashlightBeam)>,
 ) {
+    let sun = crate::daynight::Sun::of(&run);
     for (child_of, mut light, beam) in &mut lights {
         let owner = child_of.parent();
         let k = match (sheets.get(owner), vis.get(owner)) {
@@ -74,7 +78,8 @@ pub fn apply_flashlights(
             _ => continue, // not an astronaut's lamp
         }
         .max(0.1);
-        let intensity = if beam.on { FLASHLIGHT_INTENSITY * k } else { 0.0 };
+        let day = bodies.get(owner).map_or(0.0, |tf| sun.daylight(tf.translation.normalize_or(Vec3::Y)));
+        let intensity = if beam.on { FLASHLIGHT_INTENSITY * k * (1.0 - FLASHLIGHT_DAY_DIM * day) } else { 0.0 };
         let range = FLASHLIGHT_RANGE * (1.0 + (k - 1.0) * 0.5);
         if (light.intensity - intensity).abs() > 1.0 || (light.range - range).abs() > 0.01 {
             light.intensity = intensity;

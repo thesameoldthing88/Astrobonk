@@ -376,6 +376,25 @@ impl MeshData {
         }
     }
 
+    /// One flat-shaded triangle, counter-clockwise seen from outside.
+    pub fn add_facet(&mut self, v: [Vec3; 3], color: Color) {
+        let n = (v[1] - v[0]).cross(v[2] - v[0]).normalize_or_zero();
+        self.push(&v, &[n; 3], &[0, 1, 2], Transform::IDENTITY, color);
+    }
+
+    /// One flat-shaded quad, counter-clockwise seen from outside.
+    pub fn add_quad(&mut self, v: [Vec3; 4], color: Color) {
+        let n = (v[2] - v[0]).cross(v[3] - v[1]).normalize_or_zero();
+        self.push(&v, &[n; 4], &[0, 1, 2, 0, 2, 3], Transform::IDENTITY, color);
+    }
+
+    /// One flat triangle, seen from both sides (blades, sails, flags).
+    pub fn add_tri(&mut self, a: Vec3, b: Vec3, c: Vec3, tf: Transform, color: Color) {
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        self.push(&[a, b, c], &[n; 3], &[0, 1, 2], tf, color);
+        self.push(&[a, b, c], &[-n; 3], &[0, 2, 1], tf, color);
+    }
+
     /// Axis-aligned box of full extents `size`, faceted (per-face normals).
     pub fn add_box(&mut self, size: Vec3, tf: Transform, color: Color) {
         let (hx, hy, hz) = (size.x * 0.5, size.y * 0.5, size.z * 0.5);
@@ -589,6 +608,19 @@ pub fn triangulate(p: &[Vec2]) -> Vec<u32> {
 /// Convenience: transform helper.
 pub fn at(pos: Vec3) -> Transform {
     Transform::from_translation(pos)
+}
+
+/// A colour `k` times as bright (in linear light): a part's own shade or highlight.
+pub fn tone(c: Color, k: f32) -> Color {
+    let l = c.to_linear();
+    Color::linear_rgba(l.red * k, l.green * k, l.blue * k, l.alpha)
+}
+
+/// `a` painted over with `t` of `b`.
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    let (a, b) = (a.to_linear(), b.to_linear());
+    let f = |x: f32, y: f32| x + (y - x) * t;
+    Color::linear_rgba(f(a.red, b.red), f(a.green, b.green), f(a.blue, b.blue), f(a.alpha, b.alpha))
 }
 
 /// Icosphere on the unit sphere: (vertices, triangle indices). Shared by terrain,

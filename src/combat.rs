@@ -797,11 +797,12 @@ pub fn weapon_fire(
     enemies: Foes,
     q_pots: Query<(), With<Pot>>,
     (q_drones, q_auras, q_discs): (Query<(Entity, &Drone)>, Query<(Entity, &AuraVis)>, Query<&arsenal::Disc>),
-    (mut hits, mut sfx, mut weapon_fx, mut forces): (
+    (mut hits, mut sfx, mut weapon_fx, mut forces, mut fired): (
         MessageWriter<HitMsg>,
         MessageWriter<SfxMsg>,
         MessageWriter<arsenal::WeaponFxMsg>,
         MessageWriter<crate::coop::FriendlyForce>,
+        MessageWriter<crate::armory::WeaponFired>,
     ),
     role: Res<crate::net::NetRole>,
     (hash, planet): (Res<SpatialHash>, Res<CurrentPlanet>),
@@ -972,6 +973,7 @@ pub fn weapon_fire(
             crit_ch,
         };
         fire_volley(&v, &stats, &assets, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut zaps, &mut forces, &mut ax, &mut rng);
+        fired.write(crate::armory::WeaponFired { owner: pe, kind: wi.kind, aim });
         if ax.tolled {
             ax.tolled = false;
             wprocs.last_toll = t_now;
@@ -1819,7 +1821,7 @@ pub fn apply_player_hits(
         }
         run_ps.shield_cd = 5.0;
         run_ps.hp -= amount;
-        run_ps.iframes = 0.4;
+        run_ps.iframes = HIT_IFRAMES;
         // a hit that lands (shield or not — a dodge is not a hit) breaks the Yo-Yo combo
         if wprocs.combo >= 1.0 {
             arsenal_tm.combo_breaks += 1;
