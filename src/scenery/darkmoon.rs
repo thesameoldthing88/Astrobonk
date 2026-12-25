@@ -29,18 +29,30 @@ fn at_leaning(foot: Vec3, way: Vec3) -> Transform {
     Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + way).normalize()))
 }
 
+/// What a fungus of this height is like: how far it bows and which way round, how wide its skirt
+/// is (in girths), and its hat.
+fn habit(h: f32, seed: u32, d: &mut Dice) -> [f32; 4] {
+    [d.range(0.06, 0.16) * h, d.range(0.0, TAU), d.range(1.5, 1.9), h * [0.36, 0.30, 0.42][seed as usize % 3] * d.range(0.88, 1.12)]
+}
+
+/// Where its hat is over the ground (from its foot, in its own frame), and how wide: the light
+/// from under it falls there.
+pub fn fungus_hat(h: f32, seed: u32) -> (Vec3, f32) {
+    let [bow, turn, _, r] = habit(h, seed, &mut Dice::new(seed));
+    (Vec3::new(turn.cos(), 0.0, turn.sin()) * bow * ((PI * 0.8).sin() + 0.5), r)
+}
+
 /// A fungus the size of a house: `h` to the top of the cap. One leg to walk round, a roof to
 /// run under, and light in its gills.
 pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
     let mut m = MeshData::new();
     let mut d = Dice::new(seed);
     let kind = seed % 3;
-    let bow = d.range(0.06, 0.16) * h;
-    let turn = d.range(0.0, TAU);
+    let [bow, turn, skirt, r] = habit(h, seed, &mut d);
     let lean = Vec3::new(turn.cos(), 0.0, turn.sin());
     let girth = 0.24 + h * 0.052;
-    // nobody stands under a small one
-    let fine = |n: usize| if h > 5.0 { n } else { n * 2 / 3 };
+    // a big one's hat is ten metres across, and everybody stands under it; a small one's, nobody
+    let fine = |n: usize| if h > 5.0 { n * 4 / 3 } else { n * 2 / 3 };
     // the stem: swollen at the root, waisted, bent under its own hat
     let n = 9;
     let spine = |t: f32| lean * (bow * (t * PI * 0.8).sin() + bow * 0.5 * t * t) + Vec3::Y * (h * 0.80 * t - 0.4 * (1.0 - t));
@@ -54,14 +66,13 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
     let tilt = Quat::from_rotation_arc(Vec3::Y, (spine(1.0) - spine(0.93)).normalize().lerp(Vec3::Y, 0.35).normalize());
     // a torn skirt round its neck
     let s = spine(0.80);
-    let sk = girth * d.range(1.5, 1.9);
+    let sk = girth * skirt;
     m.add_sheet((fine(24), 2), Transform::from_translation(s).with_rotation(tilt), p.lit(0xC9B7E2), p.lit(STEM_DEEP), |u, v| {
         let a = -u * TAU;
         let r = girth * 0.62 + (sk - girth * 0.62) * v * (1.0 + 0.10 * (a * 5.0).sin());
         Vec3::new(a.cos() * r, 0.10 * h * 0.12 - v * v * (0.26 + 0.12 * (a * 7.0 + 1.0).sin()) * girth * 1.7, a.sin() * r)
     });
     // the cap
-    let r = h * [0.36, 0.30, 0.42][kind as usize] * d.range(0.88, 1.12);
     let (hi, lip) = match kind {
         0 => (r * 0.72, r * 0.10), // a dome
         1 => (r * 1.05, r * 0.26), // a bell
@@ -91,16 +102,19 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
         let s = r * d.range(0.07, 0.17) * (1.15 - 0.5 * q);
         m.add_lathe(&[(s, -0.12 * s), (s * 0.80, 0.18 * s), (0.0, 0.34 * s)], fine(11), Transform::from_xyz(a.cos() * r * q, roof(q), a.sin() * r * q).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), p.lit(SPOT));
     }
-    // the gills underneath, every other one alight
+    // the gills underneath, every other one alight: the lamps of this place, for those below
     let g = m.mark();
-    let under = |q: f32| roof(1.0) - r * 0.085 + r * 0.30 * (1.0 - q * q);
+    // (they run down on to the stem, and out to where the rim is rolled under)
+    let hollow = |q: f32| roof(1.0) - r * 0.085 + r * 0.30 * (1.0 - (q / 0.935).powi(2));
+    let drop = (hollow(0.14) + r * 0.06).max(0.0);
+    let under = |q: f32| hollow(q) - drop * ((0.42 - q) / 0.28).clamp(0.0, 1.0).powi(2);
     let gills = fine(42);
     let gill = |u: f32, v: f32| {
-        let a = u * TAU;
-        let q = 0.14 + 0.80 * v;
+        let a = -u * TAU;
+        let q = 0.14 + 0.805 * v;
         Vec3::new(a.cos() * r * q, under(q), a.sin() * r * q)
     };
-    m.add_patch(gills, 2, gill, Transform::IDENTITY, p.glow(0xFF7CCB, Glow::Breathe));
+    m.add_patch(gills, if h > 5.0 { 4 } else { 2 }, gill, Transform::IDENTITY, p.glow(0xFF7CCB, Glow::Breathe));
     let dim = v3(p.glow(0x8E1C74, Glow::Breathe));
     m.paint_faces_since(g, |c, _, col| {
         let a = c.z.atan2(c.x) / TAU * gills as f32 * 0.5;
@@ -390,7 +404,7 @@ pub fn lantern(p: &Paints, seed: u32) -> MeshData {
     let hang = Vec3::new(0.86, 2.92, 0.0);
     m.add_torus(0.09, 0.018, 10, 5, put(hang.x, hang.y - 0.02, hang.z, turn_x(90.0)), iron);
     let k = m.mark();
-    m.add_lathe(&[(0.0, 0.0), (0.05, -0.02), (0.30, -0.20), (0.30, -0.26), (0.0, -0.26)], 6, Transform::IDENTITY, iron);
+    m.add_lathe(&[(0.0, -0.26), (0.30, -0.26), (0.30, -0.20), (0.05, -0.02), (0.0, 0.0)], 6, Transform::IDENTITY, iron);
     m.add_lathe(&[(0.0, -0.72), (0.26, -0.72), (0.28, -0.66), (0.0, -0.66)], 6, Transform::IDENTITY, iron);
     m.add_lathe(&[(0.0, -0.66), (0.20, -0.66), (0.23, -0.46), (0.20, -0.26), (0.0, -0.26)], 10, Transform::IDENTITY, p.glow(LAMP, Glow::Flicker));
     for i in 0..6 {

@@ -525,8 +525,9 @@ impl Layout<'_> {
         }
         let pin = self.spot(-3.6, 12.6);
         self.name("lantern", pin, 3.6);
-        // things that grew
-        for (i, (x, y, size)) in [(12.6, 15.4, 10.4), (21.6, 9.0, 7.4), (-19.4, 1.4, 8.6), (24.0, 24.0, 9.0)].into_iter().enumerate() {
+        // things that grew: either their hats are over the camera's head or it looks down on them.
+        // (It rides five or six metres up, and is no better than anybody else inside a hat.)
+        for (i, (x, y, size)) in [(12.6, 15.4, 11.6), (21.6, 9.0, 10.2), (-19.4, 1.4, 10.8), (24.0, 24.0, 12.4)].into_iter().enumerate() {
             let at = self.set(What::Fungus, (x, y), 0.0, size, i as u32 + 3);
             if i == 0 {
                 self.name("fungus", at, size);
@@ -549,7 +550,7 @@ impl Layout<'_> {
                 self.name("watcher", at, 2.4);
             }
         }
-        self.strew(44, &[sort(What::Fungus, 6.0, 10.5, 4.0), sort(What::Spire, 5.0, 9.0, 3.2), sort(What::Hand, 4.4, 6.0, 0.5)], 2, |i| i.what.tall(i.size) > 4.4);
+        self.strew(44, &[sort(What::Fungus, 10.0, 13.2, 4.0), sort(What::Spire, 5.0, 9.0, 3.2), sort(What::Hand, 4.4, 6.0, 0.5)], 2, |i| i.what.tall(i.size) > 4.4);
         self.strew(15, &[sort(What::Lantern, 0.95, 1.05, 1.0)], 0, |i| i.what == What::Lantern);
         self.strew(15, &[sort(What::Watcher, 0.9, 1.5, 1.0)], 0, |i| i.what == What::Watcher);
         self.strew(34, &[sort(What::Fungus, 2.6, 4.4, 3.0), sort(What::Spire, 2.4, 4.0, 2.6), sort(What::Grave, 1.0, 1.01, 2.0)], 1, |i| i.what.tall(i.size) > 1.4);

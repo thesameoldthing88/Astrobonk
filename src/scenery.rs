@@ -520,8 +520,17 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
                     let mut piece = Piece::default();
                     for i in &lots[r] {
                         stand(&p, planet, i, &mut piece.solid);
-                        if i.what == What::Lantern {
-                            pool(planet, i, &mut piece.light);
+                        match i.what {
+                            // solved for, not picked: on violet ground a flame's own colour turns
+                            // into that of a warning, and this is the one light here that is not one
+                            What::Lantern => pool(planet, sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius), 5.2, Color::linear_rgb(1.0, 0.70, 0.36), &mut piece.light),
+                            // under a hat with a glow in it, a dim one: somewhere to run to in the dark
+                            What::Fungus if i.size > 5.0 => {
+                                let (hat, r) = darkmoon::fungus_hat(i.size, i.seed);
+                                let under = i.dir * planet.radius + sphere::frame_quat(i.dir, -i.facing) * hat;
+                                pool(planet, under.normalize(), r * 1.25, Color::linear_rgb(0.46, 0.13, 0.42), &mut piece.light);
+                            }
+                            _ => {}
                         }
                     }
                     for t in plan.trails.iter().filter(|t| region(t.line[t.line.len() / 2]) == r) {
@@ -540,21 +549,17 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
     done.into_inner().unwrap()
 }
 
-/// A lamp's light on the ground, laid over it ring by ring. The paint's alpha runs from 1 under
-/// the lamp to 0 at the edge; `light.wgsl` cuts it into flat steps.
-fn pool(planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
+/// A lamp's light on the ground round `d`, laid over it ring by ring out to `reach` metres. The
+/// paint's alpha runs from 1 under the lamp to 0 at the edge; `light.wgsl` cuts it into flat steps.
+fn pool(planet: &CurrentPlanet, d: Vec3, reach: f32, c: Color, m: &mut MeshData) {
     const ROUND: usize = 28;
-    // solved for, not picked: on violet ground a flame's own colour turns into that of a
-    // warning, and this is the one place on this world that is not one
-    let c = Color::linear_rgb(1.0, 0.70, 0.36);
-    let d = sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius);
     let (t, b) = sphere::tangent_frame(d);
     let on = |r: f32, k: usize| {
         let a = k as f32 / ROUND as f32 * std::f32::consts::TAU;
         let q = (d * planet.radius + (t * a.cos() + b * a.sin()) * r).normalize();
         planet.surface_point(q) + q * 0.05
     };
-    let rings = [0.0f32, 1.0, 2.0, 3.0, 4.1, 5.2];
+    let rings = [0.0f32, 0.19, 0.38, 0.58, 0.79, 1.0].map(|q| q * reach);
     for w in rings.windows(2) {
         for k in 0..ROUND {
             let v = [on(w[0], k), on(w[1], k), on(w[1], k + 1), on(w[0], k + 1)];
