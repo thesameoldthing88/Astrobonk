@@ -54,10 +54,13 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    clock only stops for bosses and evolutions (`fx::Hitstop`).
 6. **Photosensitivity.** `Bits.calm` means nothing may flicker, strobe or flash more than the
    shared gate (`fx::FlashGate`) allows. Check it before adding anything that repeats.
-7. **Budgets.** `MAX_BITS`, `MAX_STROKES`, 900 prints, one mesh each. Decorative bits are
+7. **Nothing you fire hides what comes for you.** Clouds, stars and lasers keep to a share of the
+   picture however near the lens they are (`bits::CLOUD_SHARE` and its neighbours); smoke goes
+   outward and leaves the middle open.
+8. **Budgets.** `MAX_BITS`, `MAX_STROKES`, 900 prints, one mesh each. Decorative bits are
    `.filler()`, which gives way first when the sky is full.
 
-8. **Pick the colour the screen should show.** The sun, the exposure and the tone curve are undone
+9. **Pick the colour the screen should show.** The sun, the exposure and the tone curve are undone
    for you: `scenery::paints(world).lit(0xRRGGBB)` is the paint that looks like that in full sun,
    `.glow(0xRRGGBB, how)` a light that looks like that day or night (`toon::scene_color`).
 
@@ -66,9 +69,13 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 - Something that happens once: `Bit::new(shape, pos, up, size, life, colour)` with `.vel`, `.to`
   (colour at the end), `.after` (a delay), `.falls`, `.drag`, `.spin`. Ask for what you mean
   first: `hit`, `star`, `leave`, `puff`, `smoke`, `chip`, `shatter`, `ring`, `glint`, `zap`,
-  `dust`, `cheer`, `boom`, `splat`.
+  `dust`, `cheer`, `boom`, `splat`, `scorch`. Smoke is `bits::SMOKE` or the world's own `Bits.dust`.
 - Something that is there while it is there: a stroke, drawn again every frame after
-  `bits::step`: `ribbon`, `beam`, `cord`, `band` (the edge of a field on the ground), `shaft`.
+  `bits::step`: `ribbon`, `cord`, `band` (the edge of a field on the ground), `shaft`; `laser` with
+  the `wash` it throws on the ground and, for too much of it, a `coil`; `beam` for a bolt in ink
+  (theirs, and whatever has to be seen as a thing).
+- Whatever belongs to one astronaut is drawn inside `bits.of(owner, |b| ...)`: a friend's comes out
+  thinner on your screen, and yours on his.
 - Something that stands on a world: model it in `scenery/` (y = 0 is the ground, +Z its front),
   give it a `What`, a footprint and a height in `scenery/plan.rs`, and place or strew it there.
 - Something with a body: build it with `meshkit::MeshData`, share it with `milo::shared(key)`,

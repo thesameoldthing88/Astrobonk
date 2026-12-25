@@ -289,7 +289,7 @@ pub fn lob_update(
                 ));
             }
             let (at, up) = (tf.translation, m.to);
-            fx::draw(&mut commands, move |b| b.smoke(at, up, Vec3::ZERO, 0.9, 0.4, crate::bits::CREAM, crate::bits::CREAM * 0.8));
+            fx::draw(&mut commands, move |b| b.smoke(at, up, Vec3::ZERO, 0.9, 0.4, crate::bits::SMOKE, crate::bits::SMOKE * 0.8));
             tm.splits += 1;
             commands.entity(e).despawn();
             continue;
@@ -923,7 +923,7 @@ pub fn wisp_update(
             let (at, up) = (tf.translation, w.dir);
             fx::draw(&mut commands, move |b| {
                 b.glint(at, 0.7, 0.4, GOLD * 2.2);
-                b.smoke(at, up, up * 2.0, 0.34, 0.5, crate::bits::CREAM, crate::bits::CREAM * 0.9);
+                b.smoke(at, up, up * 2.0, 0.34, 0.5, crate::bits::SMOKE, crate::bits::SMOKE * 0.9);
             });
             commands.entity(e).despawn();
             continue;

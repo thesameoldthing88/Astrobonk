@@ -1,5 +1,20 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Light is light, and a bang is over before you miss anything
+- **Lasers** (`bits::Stuff::Laser`): the mining laser was three hard bands inside a line of ink, and near
+  the lens it was a carpet over half the picture. It is a white wire in gold and orange now, with a glow
+  that ends where it stops hurting and light on the ground under it. DEATH RAY has a coil turning round
+  it and leaves the ground burnt. What the horde fires keeps its ink: that one has to be seen.
+- **Nothing you fire may hide what comes for you.** Lasers, clouds and stars keep to a share of the
+  picture, however near the lens they are (`LASER_SHARE`, `CLOUD_SHARE`, `STAR_SHARE`, held by the
+  rules-check). An explosion is fire first, then a low ring of dust with its middle open: it used to be
+  half a second of brown smoke over the crowd it had been fired at.
+- **Burnt ground** (`Shape::Scorch`) is darker ground, not a black hole with an outline, and it lies under
+  every warning.
+- **Whose is it?** Whatever is drawn for an astronaut says so (`Bits::of`): a friend's trails, fields, tolls
+  and stars are all there in a thinner coat, on every machine, and the host sees only his own numbers.
+- Two shaders under one number stop the game at once (`toon::our_shader`). Two lanes had just done that.
+
 ## 2026-12-25 — Act I, lane I-A: three grey domes become three places
 - **Sky** (`sky.rs`): one painted dome for all of it. Gouache nebulae, three sizes of star, a toon
   sun that `daynight` can still shrink and eat, air that hugs the limb and lights up along the

@@ -449,7 +449,7 @@ pub fn fly(
             if heavy > 1.5 && flown < 12.0 * heavy.sqrt() && flown - f.puffed > 2.2 * heavy.sqrt() {
                 f.puffed = flown;
                 let fade = 1.0 - flown / (14.0 * heavy.sqrt());
-                bits.smoke(pos, f.up, f.way * 6.0, 0.34 * f.scale.min(3.0) * fade, rng.gen_range(0.4..0.7), bits::CREAM, bits::CREAM * 0.7);
+                bits.smoke(pos, f.up, f.way * 6.0, 0.34 * f.scale.min(3.0) * fade, rng.gen_range(0.4..0.7), bits::SMOKE, bits::SMOKE * 0.75);
             }
         }
         if !f.twinkled && a > ORBIT_TWINKLE_AT + 0.12 * f.slot.angle.sin() {

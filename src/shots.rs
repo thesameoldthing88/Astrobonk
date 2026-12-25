@@ -15,7 +15,7 @@
 use crate::armory::{self, Arced, Model};
 use crate::arsenal::{BellMark, Disc, EvolvePop, Meatball, Repulsor, Wisp, YoYoBody};
 use crate::echo::Echo;
-use crate::bits::{lin, Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
+use crate::bits::{lin, Band, Bit, Bits, Shape, CREAM, GOLD, SMOKE, WHITE_HOT};
 use crate::combat::{Beam, Drone, Projectile};
 use crate::config::*;
 use crate::content::weapons::{Behavior, WeaponKind};
@@ -313,7 +313,7 @@ fn muzzle(bits: &mut Bits, kind: WeaponKind, at: Vec3) {
             let up = at.normalize_or(Vec3::Y);
             for _ in 0..3 {
                 let v = Vec3::new(rand::random::<f32>() - 0.5, rand::random::<f32>() - 0.5, rand::random::<f32>() - 0.5) * 3.0;
-                bits.smoke(at, up, v, 0.30, 0.45, CREAM, CREAM * 0.75);
+                bits.smoke(at, up, v, 0.30, 0.45, SMOKE, SMOKE * 0.8);
             }
         }
         _ => {}
@@ -391,7 +391,7 @@ pub fn follow(
                     w.puffed += 0.62;
                     let v = Vec3::new(rng.gen_range(-1.0..1.0), rng.gen_range(-1.0..1.0), rng.gen_range(-1.0..1.0)) * 0.7;
                     let back = -(tf.rotation * Vec3::NEG_Z) * 0.55 * l.size;
-                    bits.smoke(pos + back, up, v, rng.gen_range(0.17..0.27) * l.size, rng.gen_range(0.42..0.62), CREAM, CREAM * 0.70);
+                    bits.smoke(pos + back, up, v, rng.gen_range(0.17..0.27) * l.size, rng.gen_range(0.42..0.62), SMOKE, SMOKE * 0.8);
                 }
             }
             WeaponKind::MeatballComet | WeaponKind::RaguRain => {
@@ -399,7 +399,7 @@ pub fn follow(
                     w.puffed += 1.3;
                     let sauce = Vec3::new(0.46, 0.055, 0.022);
                     bits.chip(pos, up, step / dt.max(1e-3) * 0.35, 0.09 * tf.scale.x, sauce);
-                    bits.smoke(pos + up * 0.3, up, up * 0.6, 0.20 * tf.scale.x, 0.4, CREAM, CREAM * 0.86);
+                    bits.smoke(pos + up * 0.3, up, up * 0.6, 0.20 * tf.scale.x, 0.4, SMOKE, SMOKE * 0.86);
                 }
             }
             WeaponKind::Omnidisc | WeaponKind::SatelliteArray => {
@@ -593,6 +593,14 @@ pub fn beams(
         bits.of(b.owner, |bits| {
             bits.wash(dirs.iter().map(|d| planet.surface_point(*d) + *d * 0.12), b.width * 4.4 * shut, tint, 0.42 * photo);
             bits.laser(finer(&pts, 4), width.max(0.02), tint * 1.25, photo);
+            if b.weapon == WeaponKind::DeathRay {
+                // more than one wire can hold; and where it went, the ground stays burnt
+                bits.coil(finer(&pts, 4), width.max(0.02), tint * 1.25, photo);
+                for _ in 0..chance(&mut rng, 13.0 * dt) {
+                    let d = dirs[rng.gen_range(1..=n)];
+                    bits.scorch(planet.surface_point(d), d, rng.gen_range(0.8..1.4), rng.gen_range(2.2..3.6));
+                }
+            }
 
             let end = *pts.last().unwrap_or(&from);
             let end_up = end.normalize_or(up);
