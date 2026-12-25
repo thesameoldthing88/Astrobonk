@@ -286,29 +286,30 @@ pub(super) fn manner(kind: EnemyKind) -> Manner {
 
 pub(super) fn model(kind: EnemyKind) -> MeshData {
     use EnemyKind::*;
+    let own = kind.def().color;
     match kind {
-        Shambler => shambler(),
-        Sprinter => sprinter(),
-        Bruiser => bruiser(),
-        Spitter => spitter(),
-        Ufo => ufo(),
-        Burrower => burrower(),
-        Beamer => beamer(),
-        Lobber => lobber(),
-        Ghost => ghost(),
-        Rollo => rollo(),
-        Trencher => trencher(),
-        AegisDrone => aegis_drone(),
-        Sunskimmer => sunskimmer(),
-        BeaconTick => beacon_tick(),
+        Shambler => shambler(own),
+        Sprinter => sprinter(own),
+        Bruiser => bruiser(own),
+        Spitter => spitter(own),
+        Ufo => ufo(own),
+        Burrower => burrower(own),
+        Beamer => beamer(own),
+        Lobber => lobber(own),
+        Ghost => ghost(own),
+        Rollo => rollo(own),
+        Trencher => trencher(own),
+        AegisDrone => aegis_drone(own),
+        Sunskimmer => sunskimmer(own),
+        BeaconTick => beacon_tick(own),
         Mimic => mimic(),
-        BeamerPrime => beamer_prime(),
+        BeamerPrime => beamer_prime(own),
     }
 }
 
 /// A gumdrop that sleepwalks.
-fn shambler() -> MeshData {
-    let (mint, pale, deep) = (rgb(0.34, 0.80, 0.54), rgb(0.84, 0.97, 0.76), rgb(0.18, 0.54, 0.40));
+fn shambler(mint: Color) -> MeshData {
+    let (pale, deep) = (rgb(0.84, 0.97, 0.76), rgb(0.18, 0.54, 0.40));
     let mut m = MeshData::new();
     let body = Pot {
         at: Vec3::ZERO,
@@ -350,8 +351,8 @@ fn shambler() -> MeshData {
 }
 
 /// An alarm clock nobody turned off.
-fn sprinter() -> MeshData {
-    let (tin, deep, dark) = (rgb(1.0, 0.82, 0.14), rgb(0.86, 0.58, 0.10), rgb(0.27, 0.19, 0.16));
+fn sprinter(tin: Color) -> MeshData {
+    let (deep, dark) = (rgb(0.86, 0.58, 0.10), rgb(0.27, 0.19, 0.16));
     let mut m = MeshData::new();
     let y = 0.10;
     turned(&mut m, v(0.0, y, 0.16), Vec3::NEG_Z, &[(0.0, 0.0), (0.27, 0.005), (0.375, 0.08), (0.385, 0.24)], 14, deep);
@@ -388,8 +389,8 @@ fn sprinter() -> MeshData {
 }
 
 /// A boombox with fists.
-fn bruiser() -> MeshData {
-    let (brick, dark, chrome) = (rgb(0.62, 0.20, 0.20), rgb(0.33, 0.10, 0.13), rgb(0.78, 0.78, 0.84));
+fn bruiser(brick: Color) -> MeshData {
+    let (dark, chrome) = (rgb(0.33, 0.10, 0.13), rgb(0.78, 0.78, 0.84));
     let mut m = MeshData::new();
     let y = 0.12;
     let shell = round_rect(1.26, 0.84, 0.15, 2);
@@ -450,8 +451,8 @@ fn bruiser() -> MeshData {
 }
 
 /// A toad that swallowed a gramophone.
-fn spitter() -> MeshData {
-    let (hide, pale, deep) = (rgb(0.55, 0.36, 0.88), rgb(0.88, 0.80, 1.0), rgb(0.35, 0.21, 0.62));
+fn spitter(hide: Color) -> MeshData {
+    let (pale, deep) = (rgb(0.88, 0.80, 1.0), rgb(0.35, 0.21, 0.62));
     let mut m = MeshData::new();
     let body = Pot {
         at: v(0.0, -0.18, 0.06),
@@ -512,8 +513,8 @@ fn spitter() -> MeshData {
 }
 
 /// One bored pilot, one saucer.
-fn ufo() -> MeshData {
-    let (hull, under, trim) = (rgb(0.46, 0.84, 0.94), rgb(0.20, 0.46, 0.62), rgb(0.94, 0.97, 0.98));
+fn ufo(hull: Color) -> MeshData {
+    let (under, trim) = (rgb(0.20, 0.46, 0.62), rgb(0.94, 0.97, 0.98));
     let mut m = MeshData::new();
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.0, -0.25), (0.17, -0.25), (0.26, -0.19), (0.46, -0.13), (0.655, -0.045)], 18, under);
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.655, 0.050), (0.56, 0.090), (0.44, 0.115)], 18, hull);
@@ -541,8 +542,8 @@ fn ufo() -> MeshData {
 }
 
 /// A mole in welding goggles.
-fn burrower() -> MeshData {
-    let (fur, pale, pink) = (rgb(0.78, 0.56, 0.34), rgb(0.96, 0.84, 0.62), rgb(0.90, 0.62, 0.66));
+fn burrower(fur: Color) -> MeshData {
+    let (pale, pink) = (rgb(0.96, 0.84, 0.62), rgb(0.90, 0.62, 0.66));
     let mut m = MeshData::new();
     let body = Pot {
         at: v(0.0, -0.06, 0.05),
@@ -599,8 +600,8 @@ fn burrower() -> MeshData {
 }
 
 /// A satellite dish on stilts.
-fn beamer() -> MeshData {
-    let (rose, blush, deep) = (rgb(1.0, 0.40, 0.66), rgb(1.0, 0.80, 0.90), rgb(0.55, 0.16, 0.40));
+fn beamer(rose: Color) -> MeshData {
+    let (blush, deep) = (rgb(1.0, 0.80, 0.90), rgb(0.55, 0.16, 0.40));
     let mut m = MeshData::new();
     let c = v(0.0, 0.62, -0.04);
     let out = v(0.0, 0.06, -1.0).normalize();
@@ -633,8 +634,8 @@ fn beamer() -> MeshData {
 }
 
 /// A hermit crab living in a mortar.
-fn lobber() -> MeshData {
-    let (olive, dark, shell) = (rgb(0.52, 0.58, 0.24), rgb(0.27, 0.31, 0.14), rgb(0.96, 0.76, 0.56));
+fn lobber(olive: Color) -> MeshData {
+    let (dark, shell) = (rgb(0.27, 0.31, 0.14), rgb(0.96, 0.76, 0.56));
     let mut m = MeshData::new();
     // the barrel, sitting on the crab like a house
     let axis = v(0.0, 1.0, -0.22).normalize();
@@ -684,8 +685,8 @@ fn lobber() -> MeshData {
 }
 
 /// Nobody, in a spacesuit made of static.
-fn ghost() -> MeshData {
-    let (snow, dim) = (rgb(0.84, 0.93, 1.0), rgb(0.42, 0.54, 0.90));
+fn ghost(snow: Color) -> MeshData {
+    let dim = rgb(0.42, 0.54, 0.90);
     let mut m = MeshData::new();
     // band by band, each its own scan line (the joint's x), so a bad signal can pull it apart
     let head = v(0.0, 0.47, -0.04);
@@ -757,8 +758,8 @@ fn ghost() -> MeshData {
 }
 
 /// An armadillo of armour plate, rolling.
-fn rollo() -> MeshData {
-    let (slate, light, pale, dark) = (rgb(0.33, 0.48, 0.68), rgb(0.52, 0.68, 0.84), rgb(0.86, 0.93, 0.98), rgb(0.14, 0.18, 0.29));
+fn rollo(slate: Color) -> MeshData {
+    let (light, pale, dark) = (rgb(0.52, 0.68, 0.84), rgb(0.86, 0.93, 0.98), rgb(0.14, 0.18, 0.29));
     let mut m = MeshData::new();
     // (`bestiary_pose` puts the middle of the ball at the origin)
     let c = Vec3::ZERO;
@@ -800,8 +801,8 @@ fn rollo() -> MeshData {
 }
 
 /// A mole-cricket with a shark's back.
-fn trencher() -> MeshData {
-    let (hide, dark, bone) = (rgb(0.54, 0.35, 0.23), rgb(0.29, 0.18, 0.14), rgb(0.93, 0.80, 0.58));
+fn trencher(hide: Color) -> MeshData {
+    let (dark, bone) = (rgb(0.29, 0.18, 0.14), rgb(0.93, 0.80, 0.58));
     let mut m = MeshData::new();
     // tail first: rings of abdomen, then a big saddle of a thorax, then the head
     let spine = |z: f32| -0.12 + 0.05 * (z * 2.2).cos() - 0.10 * (z - 0.3).max(0.0);
@@ -858,8 +859,8 @@ fn trencher() -> MeshData {
 }
 
 /// One nervous eye behind a shield.
-fn aegis_drone() -> MeshData {
-    let (steel, pale, dark) = (rgb(0.50, 0.56, 0.68), rgb(0.82, 0.86, 0.94), rgb(0.20, 0.23, 0.32));
+fn aegis_drone(steel: Color) -> MeshData {
+    let (pale, dark) = (rgb(0.82, 0.86, 0.94), rgb(0.20, 0.23, 0.32));
     let ice = rgb(0.50, 0.90, 1.0);
     let mut m = MeshData::new();
     // a riot shield, bent round, as wide as the thing that is hiding is not
@@ -935,8 +936,8 @@ fn aegis_drone() -> MeshData {
 }
 
 /// A moth that caught a light bulb.
-fn sunskimmer() -> MeshData {
-    let (amber, cream, umber) = (rgb(0.97, 0.60, 0.20), rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15));
+fn sunskimmer(amber: Color) -> MeshData {
+    let (cream, umber) = (rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15));
     let mut m = MeshData::new();
     // a ruff of fur, a head that is mostly eyes
     ball(&mut m, v(0.0, 0.03, -0.08), v(0.205, 0.195, 0.20), 9, 5, cream);
@@ -996,8 +997,8 @@ fn sunskimmer() -> MeshData {
 }
 
 /// A fat tick with a tracker.
-fn beacon_tick() -> MeshData {
-    let (plum, pale, dark) = (rgb(0.30, 0.27, 0.40), rgb(0.52, 0.48, 0.66), rgb(0.15, 0.13, 0.21));
+fn beacon_tick(plum: Color) -> MeshData {
+    let (pale, dark) = (rgb(0.52, 0.48, 0.66), rgb(0.15, 0.13, 0.21));
     let mut m = MeshData::new();
     let body = Pot {
         at: v(0.0, -0.10, 0.10),
@@ -1111,8 +1112,8 @@ fn mimic() -> MeshData {
 }
 
 /// An old brass telescope on spider legs.
-fn beamer_prime() -> MeshData {
-    let (brass, magenta, dark) = (rgb(0.88, 0.64, 0.30), rgb(0.74, 0.12, 0.52), rgb(0.26, 0.08, 0.24));
+fn beamer_prime(magenta: Color) -> MeshData {
+    let (brass, dark) = (rgb(0.88, 0.64, 0.30), rgb(0.26, 0.08, 0.24));
     let mut m = MeshData::new();
     let y = 0.34;
     let f = Vec3::NEG_Z;

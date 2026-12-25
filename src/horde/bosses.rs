@@ -37,11 +37,12 @@ pub(super) fn bead_manner() -> Manner {
 }
 
 pub(super) fn model(kind: BossKind) -> MeshData {
+    let own = kind.def().color;
     match kind {
-        BossKind::CraterpillarJr => craterpillar_jr(),
-        BossKind::RoverGoneWrong => rover(),
-        BossKind::Craterpillar => craterpillar(),
-        BossKind::Anubot => anubot(),
+        BossKind::CraterpillarJr => craterpillar_jr(own),
+        BossKind::RoverGoneWrong => rover(own),
+        BossKind::Craterpillar => craterpillar(own),
+        BossKind::Anubot => anubot(own),
     }
 }
 
@@ -76,8 +77,8 @@ fn dent(m: &mut MeshData, pot: &Pot, centre: (f32, f32), r: f32, lip: Color, flo
 }
 
 /// The oldest helmet of them all, at the head of the rest.
-fn craterpillar() -> MeshData {
-    let (shell, worn, trim) = (rgb(0.93, 0.91, 0.84), rgb(0.70, 0.66, 0.60), rgb(0.86, 0.62, 0.24));
+fn craterpillar(shell: Color) -> MeshData {
+    let (worn, trim) = (rgb(0.70, 0.66, 0.60), rgb(0.86, 0.62, 0.24));
     let (iron, dark) = (rgb(0.36, 0.38, 0.48), rgb(0.20, 0.20, 0.28));
     let mut m = MeshData::new();
     let helmet = Pot {
@@ -202,8 +203,8 @@ pub(super) fn bead(i: usize) -> MeshData {
 }
 
 /// The same thing, at an age when everything still fits in its mouth.
-fn craterpillar_jr() -> MeshData {
-    let (sky, cream, sun) = (rgb(0.50, 0.76, 0.95), rgb(0.98, 0.95, 0.86), rgb(1.0, 0.84, 0.36));
+fn craterpillar_jr(sky: Color) -> MeshData {
+    let (cream, sun) = (rgb(0.98, 0.95, 0.86), rgb(1.0, 0.84, 0.36));
     let mut m = MeshData::new();
     // a helmet several sizes too big
     let helmet = Pot {
@@ -288,8 +289,8 @@ fn craterpillar_jr() -> MeshData {
 }
 
 /// It sang itself happy birthday, once. Nobody sang back.
-fn rover() -> MeshData {
-    let (foil, white, deck, dark) = (rgb(0.90, 0.68, 0.28), rgb(0.93, 0.92, 0.88), rgb(0.14, 0.22, 0.46), rgb(0.19, 0.18, 0.25));
+fn rover(foil: Color) -> MeshData {
+    let (white, deck, dark) = (rgb(0.93, 0.92, 0.88), rgb(0.14, 0.22, 0.46), rgb(0.19, 0.18, 0.25));
     let steel = STEEL;
     let mut m = MeshData::new();
     // the box it lives in: white over gold foil, and the deck that used to be clean
@@ -453,9 +454,9 @@ fn rover() -> MeshData {
 }
 
 /// He weighs what you were against a feather.
-fn anubot() -> MeshData {
+fn anubot(gold: Color) -> MeshData {
     let (night, lapis, turquoise) = (rgb(0.20, 0.21, 0.36), rgb(0.16, 0.30, 0.66), rgb(0.26, 0.74, 0.72));
-    let (gold, dim, black) = (rgb(0.96, 0.74, 0.28), rgb(0.70, 0.48, 0.18), rgb(0.12, 0.11, 0.18));
+    let (dim, black) = (rgb(0.70, 0.48, 0.18), rgb(0.12, 0.11, 0.18));
     let mut m = MeshData::new();
     // ---- the statue
     for (s, leg, _) in SIDES {
