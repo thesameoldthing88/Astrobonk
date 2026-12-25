@@ -118,13 +118,16 @@ pub struct Art {
     glow: Handle<StandardMaterial>,
 }
 
+/// Front left, front right, and the same behind.
+const LEGS: [(f32, bool); 4] = [(1.0, false), (-1.0, false), (1.0, true), (-1.0, true)];
+
 impl FromWorld for Art {
     fn from_world(world: &mut World) -> Self {
         let set = tank::kitchen();
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let mut add = |m: MeshData| meshes.add(crate::scenery::mesh(m));
         let (shell, neck, head, eyes, lid) = (add(body::shell()), add(body::neck()), add(body::head()), add(body::eyes()), add(body::lid()));
-        let legs = [(1.0, false), (-1.0, false), (1.0, true), (-1.0, true)].map(|(side, hind)| add(body::leg(side, hind)));
+        let legs = LEGS.map(|(side, hind)| add(body::leg(side, hind)));
         let kitchen = (add(set.paint), add(set.glow));
         let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
         let (paint, glow) = (crate::milo::paint(&mut materials), crate::milo::glow(&mut materials));
@@ -229,6 +232,104 @@ impl Walk {
             (i.min(last), 0.0)
         }
     }
+    /// Where he is, where his feet are under him, and what the rest of him makes of it.
+    fn gait(&self) -> (Transform, Feet, Gait) {
+        let (at, yaw) = self.pose(self.body());
+        let root = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
+        let back = root.rotation.inverse();
+        let feet = std::array::from_fn(|i| {
+            // front left goes with hind right
+            let (c, lift) = self.foot(if i == 0 || i == 3 { 0 } else { 1 });
+            let (p, a) = self.pose(c);
+            (back * (p + Quat::from_rotation_y(a) * stood(i) - at), lift)
+        });
+        let f = self.at.fract();
+        let side = if self.at as u32 % 2 == 0 { 1.0 } else { -1.0 };
+        // (the head goes first, and waits for the rest of him)
+        let gait = Gait { roll: 0.050 * side * (f * PI).sin(), sway: -0.016 * side * (f * PI).sin(), out: 0.42 * (f * PI * 2.0).sin(), nod: -0.05 * (f * PI * 2.0).sin() };
+        (root, feet, gait)
+    }
+}
+
+/// Where each of his feet is, and how high off the ground (0 to 1).
+type Feet = [(Vec3, f32); 4];
+
+/// Where a foot is when he is standing about.
+fn stood(i: usize) -> Vec3 {
+    body::HIPS[i] * Vec3::new(1.13, 0.0, 1.0) + Vec3::Z * if i < 2 { 0.03 } else { -0.02 }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Gait {
+    roll: f32,
+    nod: f32,
+    out: f32,
+    sway: f32,
+}
+
+/// Every part of him, in place. (The lids are said in the head's frame: it carries them.)
+struct Figure {
+    shell: Transform,
+    neck: Transform,
+    head: Transform,
+    legs: [Transform; 4],
+    lids: [Transform; 2],
+}
+
+/// `now`: look left, look up, how far out his neck is, his left lid, his right, the tilt of
+/// his head. `shut`: how far into a blink.
+fn figure(feet: &Feet, g: Gait, now: [f32; 6], breath: f32, shut: f32) -> Figure {
+    let [yaw, pitch, reach, left, right, tilt] = now;
+    let body = Transform::from_xyz(g.sway, -0.006 + 0.004 * breath, 0.0).with_rotation(Quat::from_euler(EulerRot::YXZ, g.roll * 0.5, 0.0, g.roll));
+    let turn = |k: f32| Quat::from_euler(EulerRot::YXZ, yaw * k, -(pitch + g.nod + 0.012 * breath) * k, tilt * k);
+    let collar = body.transform_point(body::COLLAR);
+    let nape = collar + turn(0.52) * (body::NAPE - body::COLLAR) * (1.0 + 0.42 * (reach + g.out * 0.5)).max(0.35);
+    let neck = nape - collar;
+    let lid = |side: f32, open: f32| {
+        let l = open * (1.0 - shut);
+        let l = (if l < 1.0 { -52.0 + 74.0 * l } else { 22.0 + 50.0 * (l - 1.0) }).to_radians();
+        // lower at the outside: the other way up he would be angry, and he is not
+        Transform::from_translation(body::eye(side)).with_rotation(body::eye_turn(side) * Quat::from_rotation_z(-0.34 * side) * Quat::from_rotation_x(-l))
+    };
+    Figure {
+        shell: body.with_scale(Vec3::new(1.0, 1.0 + 0.007 * breath, 1.0)),
+        neck: Transform::from_translation(collar).with_rotation(Quat::from_rotation_arc(Vec3::Z, neck.normalize_or(Vec3::Z))).with_scale(Vec3::new(1.0, 1.0, neck.length())),
+        head: Transform::from_translation(nape).with_rotation(turn(1.0)),
+        legs: std::array::from_fn(|i| {
+            let hip = body.transform_point(body::HIPS[i]);
+            let d = feet[i].0 + Vec3::Y * 0.085 * feet[i].1 - hip;
+            Transform::from_translation(hip).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, d.normalize_or(Vec3::NEG_Y))).with_scale(Vec3::new(1.0, d.length() / body::HIPS[i].y, 1.0))
+        }),
+        lids: [lid(1.0, left), lid(-1.0, right)],
+    }
+}
+
+// (where there is nothing to draw him with yet: `ui/dark.rs`)
+
+/// How far a step of an endless walk takes him, in his own units.
+const PACE: f32 = 0.36;
+
+/// Out of the middle of it: the first step of a walk and the last are not like the others.
+fn midway(steps: f32) -> Walk {
+    Walk { from: (Vec3::ZERO, 0.0), to: (Vec3::Z * PACE * 8.0, 0.0), steps: 9, at: 2.0 + steps.rem_euclid(2.0) }
+}
+
+/// How far he has come after so many steps.
+pub fn gone(steps: f32) -> f32 {
+    PACE * (2.0 * (steps / 2.0).floor() + midway(steps).body() - 1.5)
+}
+
+/// Him, so many steps along: what he is made of and where it is (in his own frame, nose along
+/// +Z; the ground goes by underneath), and whether it is a light. Every second step is the same
+/// again.
+pub fn stride(steps: f32) -> Vec<(MeshData, Transform, bool)> {
+    let (_, feet, gait) = midway(steps).gait();
+    // (his head a little to his right, where whoever is looking at him is)
+    let f = figure(&feet, gait, [-0.46, 0.13, 0.35, 1.2, 1.2, 0.0], (steps * PI).sin(), 0.0);
+    let mut all = vec![(body::shell(), f.shell, false), (body::neck(), f.neck, false), (body::head(), f.head, false), (body::eyes(), f.head, true)];
+    all.extend(f.lids.map(|l| (body::lid(), f.head * l, false)));
+    all.extend(LEGS.into_iter().zip(f.legs).map(|((side, hind), at)| (body::leg(side, hind), at, false)));
+    all
 }
 
 #[derive(Component, Clone, Copy)]
@@ -276,9 +377,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         let t = &mut *t;
         t.breath += dt;
         // ---- his feet, wherever they are standing
-        let rest = |i: usize| body::HIPS[i] * Vec3::new(1.13, 0.0, 1.0) + Vec3::Z * if i < 2 { 0.03 } else { -0.02 };
-        let mut feet: [(Vec3, f32); 4] = std::array::from_fn(|i| (rest(i), 0.0));
-        let (mut roll, mut nod, mut out, mut sway) = (0.0, 0.0, 0.0, 0.0);
+        let (mut feet, mut gait): (Feet, _) = (std::array::from_fn(|i| (stood(i), 0.0)), Gait::default());
         if let Some(w) = &mut t.walk {
             w.at += dt / STEP;
             if w.at >= w.steps as f32 {
@@ -286,22 +385,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
                 *root = Transform::from_translation(to.0).with_rotation(Quat::from_rotation_y(to.1));
                 t.walk = None;
             } else {
-                let (at, yaw) = w.pose(w.body());
-                *root = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
-                let back = root.rotation.inverse();
-                for (i, foot) in feet.iter_mut().enumerate() {
-                    // front left goes with hind right
-                    let (c, lift) = w.foot(if i == 0 || i == 3 { 0 } else { 1 });
-                    let (p, a) = w.pose(c);
-                    *foot = (back * (p + Quat::from_rotation_y(a) * rest(i) - at), lift);
-                }
-                let f = w.at.fract();
-                let side = if w.at as u32 % 2 == 0 { 1.0 } else { -1.0 };
-                roll = 0.050 * side * (f * PI).sin();
-                sway = -0.016 * side * (f * PI).sin();
-                // the head goes first, and waits for the rest of him
-                out = 0.42 * (f * PI * 2.0).sin();
-                nod = -0.05 * (f * PI * 2.0).sin();
+                (*root, feet, gait) = w.gait();
             }
         }
         // ---- his head, which takes its time
@@ -313,7 +397,6 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
                 drift(&mut t.now.0[i], &mut t.now.1[i], want[i], k, dt * 0.5);
             }
         }
-        let [yaw, pitch, reach, left, right, tilt] = t.now.0;
         // ---- a blink, now and then
         t.blink.at += dt;
         t.blink.next -= dt;
@@ -324,34 +407,18 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         let b = (t.blink.at / t.blink.long).clamp(0.0, 1.0);
         let shut = if b < 1.0 { (b * PI).sin().powf(0.6).min(1.0) } else { 0.0 };
 
-        let breath = (t.breath * 1.25).sin();
-        let body = Transform::from_xyz(sway, -0.006 + 0.004 * breath, 0.0).with_rotation(Quat::from_euler(EulerRot::YXZ, roll * 0.5, 0.0, roll));
-        let turn = |k: f32| Quat::from_euler(EulerRot::YXZ, yaw * k, -(pitch + nod + 0.012 * breath) * k, tilt * k);
-        let collar = body.transform_point(body::COLLAR);
-        let nape = collar + turn(0.52) * (body::NAPE - body::COLLAR) * (1.0 + 0.42 * (reach + out * 0.5)).max(0.35);
-        let lid = |open: f32| {
-            let l = open * (1.0 - shut);
-            (if l < 1.0 { -52.0 + 74.0 * l } else { 22.0 + 50.0 * (l - 1.0) }).to_radians()
-        };
+        let f = figure(&feet, gait, t.now.0, (t.breath * 1.25).sin(), shut);
         let mut head = None;
         for e in kids.iter() {
             let Ok((part, mut now, _)) = parts.get_mut(e) else { continue };
             *now = match *part {
-                Part::Shell => body.with_scale(Vec3::new(1.0, 1.0 + 0.007 * breath, 1.0)),
-                Part::Neck => {
-                    let d = nape - collar;
-                    Transform::from_translation(collar).with_rotation(Quat::from_rotation_arc(Vec3::Z, d.normalize_or(Vec3::Z))).with_scale(Vec3::new(1.0, 1.0, d.length()))
-                }
+                Part::Shell => f.shell,
+                Part::Neck => f.neck,
                 Part::Head => {
                     head = Some(e);
-                    Transform::from_translation(nape).with_rotation(turn(1.0))
+                    f.head
                 }
-                Part::Leg(i) => {
-                    let hip = body.transform_point(body::HIPS[i]);
-                    let foot = feet[i].0 + Vec3::Y * 0.085 * feet[i].1;
-                    let d = foot - hip;
-                    Transform::from_translation(hip).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, d.normalize_or(Vec3::NEG_Y))).with_scale(Vec3::new(1.0, d.length() / body::HIPS[i].y, 1.0))
-                }
+                Part::Leg(i) => f.legs[i],
                 Part::Lid(_) => continue,
             };
         }
@@ -359,9 +426,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         let Some(kids) = head.and_then(|h| parts.get(h).ok()).and_then(|(_, _, k)| k.map(|k| k.iter().collect::<Vec<_>>())) else { continue };
         for e in kids {
             if let Ok((Part::Lid(side), mut now, _)) = parts.get_mut(e) {
-                // lower at the outside: the other way up he would be angry, and he is not
-                let droop = Quat::from_rotation_z(-0.34 * *side);
-                *now = Transform::from_translation(body::eye(*side)).with_rotation(body::eye_turn(*side) * droop * Quat::from_rotation_x(-lid(if *side > 0.0 { left } else { right })));
+                *now = f.lids[usize::from(*side < 0.0)];
             }
         }
     }

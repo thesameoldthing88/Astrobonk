@@ -33,6 +33,7 @@ impl Plugin for FrontPlugin {
         app.init_resource::<Cuttings>()
             .init_resource::<Scraps>()
             .init_resource::<Peel>()
+            .init_resource::<dark::Reel>()
             .init_resource::<shelf::InHand>()
             .init_resource::<receipt::BestTail>()
             .init_resource::<settings::Hands>()
