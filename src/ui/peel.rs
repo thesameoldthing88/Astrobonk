@@ -48,8 +48,9 @@ impl Peel {
     }
 }
 
+/// What is on the glass, and which page it says.
 #[derive(Component)]
-pub(super) struct Strips;
+pub(super) struct Strips(AppState);
 #[derive(Component)]
 pub(super) struct Lane(usize);
 /// All there is for whoever turned the movement down.
@@ -76,7 +77,7 @@ pub(super) fn peel(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut peel: ResMut<Peel>,
     mut next: ResMut<NextState<AppState>>,
-    up: Query<Entity, With<Strips>>,
+    up: Query<(Entity, &Strips)>,
     mut lanes: Query<(&Lane, &mut UiTransform)>,
     mut dusk: Query<&mut BackgroundColor, With<Dusk>>,
 ) {
@@ -86,7 +87,7 @@ pub(super) fn peel(
     let long = size.x + size.y * 0.3 + 120.0;
     let (at, going) = match peel.way {
         Way::Idle => {
-            for e in &up {
+            for (e, _) in &up {
                 commands.entity(e).despawn();
             }
             return;
@@ -98,7 +99,12 @@ pub(super) fn peel(
             return;
         }
         Way::On(t, to) => {
-            if up.is_empty() {
+            if !up.iter().any(|(_, s)| s.0 == to) {
+                // (whoever is quicker than the last of the old tape gets new tape: it says where
+                // he is going, not where he has been)
+                for (e, _) in &up {
+                    commands.entity(e).despawn();
+                }
                 put_up(&mut commands, &kit, to, size, long, still);
                 peel.way = Way::On(t.max(0.001), to);
                 return;
@@ -137,7 +143,7 @@ pub(super) fn peel(
 
 fn put_up(commands: &mut Commands, kit: &Kit, to: AppState, size: Vec2, long: f32, still: bool) {
     let mut root = commands.spawn((
-        Strips,
+        Strips(to),
         Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), overflow: Overflow::clip(), ..default() },
         GlobalZIndex(8000),
         Pickable::IGNORE,

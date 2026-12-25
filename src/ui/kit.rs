@@ -632,7 +632,8 @@ pub struct Feel {
 
 impl Default for Feel {
     fn default() -> Self {
-        Self { shake: 1.0, flash: true, step: 0.034 }
+        // (`--dev --hurry`: for working the pages by hand where a frame takes half a second)
+        Self { shake: 1.0, flash: true, step: if crate::dev_flag("--hurry") { 0.2 } else { 0.034 } }
     }
 }
 
