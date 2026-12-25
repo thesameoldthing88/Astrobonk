@@ -658,8 +658,9 @@ pub fn hear_body(
             }
 
             // ---- bonk. Nothing else takes this much speed off him in one frame, and there is
-            // a rock right there.
-            let stopped = w.speed > 7.0 && w.speed - speed > 5.0 && dt < 0.06;
+            // a rock right there. (In a long frame his own boots could, so there it takes more.)
+            let brakes = crate::config::PLAYER_FRICTION * dt + 1.0;
+            let stopped = w.speed > 7.0 && w.speed - speed > brakes.max(5.0) && dt < 0.15;
             if stopped && now.since_bonk > 0.5 && !grinding && !now.diving && !w.diving {
                 let reach = crate::config::PLAYER_RADIUS + 0.3;
                 if planet.is_some_and(|planet| rocks.resolve(p.dir, p.height, reach, planet.radius).is_some()) {
@@ -876,5 +877,17 @@ pub fn self_check() -> Result<(), String> {
     step("his head on a rock, and what he has to say about it", "Bonk, Oof", &mut |w| {
         w.resource_mut::<PropColliders>().0.push(PropCollider { dir: at(1.2), radius: 0.8, height: 3.0 });
         on::<Player>(w, me, |p| p.vel_t = Vec3::X);
-    })
+    })?;
+    // and again, on a laptop that manages eight pictures a second
+    for _ in 0..5 {
+        step("a run-up", "", &mut |w| {
+            w.insert_resource(ManualDuration(Duration::from_millis(125)));
+            on::<Player>(w, me, |p| p.vel_t = Vec3::X * crate::config::PLAYER_RUN_SPEED);
+        })?;
+    }
+    step("the same rock", "Bonk, Oof", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::ZERO))?;
+    for _ in 0..5 {
+        step("a run-up to nothing in particular", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * crate::config::PLAYER_RUN_SPEED))?;
+    }
+    step("he only stops", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * 3.3))
 }
