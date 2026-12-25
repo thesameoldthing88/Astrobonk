@@ -28,18 +28,44 @@ fn comb_wear(note: f32, wear: f32) -> f32 {
 /// One tooth of steel, plucked by a pin, screwed to a wooden lid. `wear` 1 is a music box that
 /// has been in a crash, 0 one that somebody mended.
 pub fn music_box(note: f32, wear: f32) -> Take {
-    let f = hz(note + comb_wear(note, wear) / 100.0);
+    tooth(note, comb_wear(note, wear), 0.55, |_| 0.0)
+}
+
+/// The same comb after a winter in a cellar. Rust is weight, and a tooth with weight on it is
+/// flat. Every one of them is, but no two neighbours by the same amount, so the box is out with
+/// the choir, and every step of the tune is a little too wide or a little too narrow. And it
+/// does not hold still: the tape it is on has been left somewhere damp, and what is already
+/// ringing droops and comes back.
+pub fn rusty_box(note: f32) -> Take {
+    let rust = match (note as i32).rem_euclid(12) {
+        3 => 28.0,
+        8 => 31.0,
+        2 => 52.0,
+        7 => 50.0,
+        11 => 55.0,
+        _ => 42.0,
+    };
+    let mut r = Rand::new(1306 + note as u32 * 11);
+    let (start, rate) = (r.unit(), r.range(0.85, 1.25));
+    // (the two halves of the tooth no longer agree either: that is the shiver in it)
+    tooth(note, -rust, r.range(3.2, 4.6), |t| ramp(t, 0.35) * 13.0 * ((t * rate + start) * TAU).sin() - 9.0 * ramp(t, 1.6))
+}
+
+/// `off` cents out of true, its two prongs beating `shiver` times a second, and `sway` cents
+/// on top of that as it rings.
+fn tooth(note: f32, off: f32, shiver: f32, sway: impl Fn(f32) -> f32) -> Take {
+    let f = hz(note + off / 100.0);
     let long = 3.0 * (523.0 / f).powf(0.55);
     let secs = (long * 0.80).min(3.0);
     let modes = [
         Mode(1.0, 1.0, long),
-        Mode(1.0 + 0.55 / f, 0.42, long * 0.92),
+        Mode(1.0 + shiver / f, 0.42, long * 0.92),
         Mode(2.003, 0.075, long * 0.35),
         Mode(3.0, 0.030, long * 0.22),
         Mode(6.267, 0.20, 0.16 * (523.0 / f).powf(0.4)),
         Mode(17.55, 0.075, 0.030),
     ];
-    let mut x = Strike { f, modes: &modes, mallet: 0.10, drop: 0.0035, drop_ms: 14.0 }.ring(secs);
+    let mut x = warp(Strike { f, modes: &modes, mallet: 0.10, drop: 0.0035, drop_ms: 14.0 }.ring(secs), sway);
     // the lid it is screwed to, and the pin letting go
     let mut r = Rand::new(note as u32 * 7 + 3);
     let (mut box1, mut box2, mut pin) = (Svf::default(), Svf::default(), Svf::default());
@@ -51,6 +77,23 @@ pub fn music_box(note: f32, wear: f32) -> Take {
         *s += (0.36 * knock + 0.24 * tick) * ramp(t, 0.0006);
     }
     Take::mono(x).fade(0.0, 0.25)
+}
+
+/// Play it back on a machine whose speed is this many cents out at each moment.
+fn warp(x: Vec<f32>, cents: impl Fn(f32) -> f32) -> Vec<f32> {
+    let at = |i: usize| x.get(i).copied().unwrap_or(0.0);
+    let (mut pos, mut rate) = (0.0f64, 1.0f32);
+    (0..x.len())
+        .map(|i| {
+            if i % 32 == 0 {
+                rate = exp2(cents(i as f32 / SR) / 1200.0);
+            }
+            let k = pos as usize;
+            let y = hermite(at(k.saturating_sub(1)), at(k), at(k + 1), at(k + 2), pos.fract() as f32);
+            pos += rate as f64;
+            y
+        })
+        .collect()
 }
 
 /// The pin comes round to where a tooth has snapped off, and strikes nothing.

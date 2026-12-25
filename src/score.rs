@@ -1174,16 +1174,34 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
 // THE DARK MOON
 // ---------------------------------------------------------------------------------------------
 
-/// Afraid. The same music box, found in a cellar. It has lost the tooth that plays C, which is
-/// the note nobody here can sing: wherever it should come, the pin goes round and there is a
-/// tick. A choir hums chords that slide a half step sideways instead of going anywhere, a heart
-/// counts, and between the lines nothing happens for as long as we dared.
+/// Afraid. The same music box, found in a cellar, and the rust has got at it. It has lost the
+/// tooth that plays C, which is the note nobody here can sing: wherever it should come, the pin
+/// goes round and there is a tick. A choir hums chords that slide a half step sideways instead
+/// of going anywhere, and a heart counts.
+///
+/// And then it all stops. Five times in the minute the box, the choir, the wind and the heart
+/// hold their breath together, for as long as we dared, and in each hole there is one small
+/// thing, which is never the thing you were waiting for. The longest is where "me" should be.
 ///
 /// The horde brings the low strings, and the boss brings the organ: "bring BACK" as a chorale,
 /// then as a toccata with the verse stamped out underneath in the pedals.
 const HUM: Player = Player { who: "hum", make: |n, secs| choir(n, secs, &OO, &OO, 70), from: 1.3, end: 3.6, join: 0.6, release: 1.3 };
 const WAIL: Player = Player { who: "wail", make: |n, secs| choir(n, secs, &OH, &AH, 71), from: 1.3, end: 3.0, join: 0.5, release: 0.5 };
 const PIPES: Player = Player { who: "pipes", make: |n, secs| organ(n, secs, 0.8, 72), from: 0.5, end: 1.7, join: 0.3, release: 0.22 };
+
+/// Turn the handle of that box for as long as it takes to say this much.
+fn grind(s: &mut Sheet, stem: u8, at: f32, sheet: &str, loud: f32) {
+    for (i, e) in read(sheet).iter().enumerate() {
+        let n = e.notes[0];
+        let late = human(at + e.at, 26.0);
+        if n as i32 % 12 == 0 {
+            s.put_dead(stem, at + e.at, late, i as u32 % 3, loud - 7.0);
+        } else {
+            let c = s.rec(format!("rusty {n}"), || rusty_box(n));
+            s.put_late(stem, at + e.at, late, c, loud, ((n - 80.0) / 14.0).clamp(-0.6, 0.6));
+        }
+    }
+}
 
 fn dark_moon() -> Song {
     const STEMS: [Stem; 13] = [
@@ -1211,45 +1229,61 @@ fn dark_moon() -> Song {
     let [bx, hums, heart, cellar, bows, lows, ticks, drums, horns, toll, pipes, wail, dread] = std::array::from_fn(|i| i as u8);
 
     // ---- the box ----
-    let grind = |s: &mut Sheet, at: f32, sheet: &str, loud: f32| {
-        for (i, e) in read(sheet).iter().enumerate() {
-            let n = e.notes[0];
-            let late = human(at + e.at, 26.0);
-            if n as i32 % 12 == 0 {
-                s.put_dead(bx, at + e.at, late, i as u32 % 3, loud - 7.0);
-            } else {
-                let c = s.rec(format!("box {n}"), || music_box(n, 2.4));
-                s.put_late(bx, at + e.at, late, c, loud, ((n - 80.0) / 14.0).clamp(-0.6, 0.6));
-            }
-        }
-    };
-    grind(&mut s, 0.0, "Eb6 D6 C6 | D6 C6 Ab5 | G5 Eb5:2", -27.5);
-    grind(&mut s, 17.0, "G5 | Eb6 D6 C6 | C6 B5 C6 | D6:3", -27.5);
-    grind(&mut s, 35.0, "G5 | Ab5 D6 C6 | B5 Ab5 B5 | C6 C6 C6:2", -27.5);
-    // it has got stuck
-    grind(&mut s, 48.0, "B5:3 | C6:3 | B5:3 | C6:2 B5 | C6:3 | -:3 | Ab5 B5 C6 | -:2 G5", -32.0);
+    grind(&mut s, bx, 0.0, "Eb6 D6 C6 | D6 C6 Ab5 | G5 Eb5:2", -27.5);
+    grind(&mut s, bx, 17.0, "G5 | Eb6 D6 C6 | C6 B5 C6 | D6:3", -27.5);
+    // the third line never comes. One of its pins does
+    grind(&mut s, bx, 33.0, "C6", -26.0);
+    grind(&mut s, bx, 35.0, "G5 | Ab5 D6 C6 | B5 Ab5 B5 | C6", -27.5);
+    // it has got stuck, on the note before the one it has not got, and somebody goes on winding
+    grind(&mut s, bx, 48.0, "B5:3 | C6:3 | B5:2 C6 | B5 C6 B5 | C6 B5", -30.0);
+    grind(&mut s, bx, 66.0, "Ab5 B5 C6 | -:2 G5", -28.5);
 
-    // ---- the choir: nobody moves more than a step, and never the one you would like ----
-    let hush = "-:6 | Ab2+G3+C4+Eb4:3 | Db3+Ab3+C4+F4:3 | C3+G3+C4+Eb4:3 | Ab2+Ab3+B3+Eb4:3 | -:3 | Ab2+Eb3+C4 Ab2+Eb3+B3 Ab2+Eb3+C4 | \
-                G2+D3+B3+D4:3 | G2+F3+Ab3+B3:3 | Ab2+F3+Ab3+C4:3 | Db3+F3+Ab3+B3:3 | -:3 | -:3 | Ab2+Eb3+G3+C4:3 | F2+Db3+Ab3+Db4:3 | \
-                C3+G3+C4+Eb4:3 | B2+Ab3+B3+Eb4:3 | -:3 | F#2+F#3+Bb3+C#4:3 | F2+F3+Ab3+C4:3 | Db3+F3+Ab3+C#4:3 | G2+F3+G3+C4:3 | G2+F3+Ab3+B3:3";
-    s.sing(hums, 0.0, hush, -39.0, (0.0, 0.6), &HUM);
-    for beat in 0..72 {
-        // it stops, too, where the note should be
-        if !(42..47).contains(&beat) {
-            s.heart(heart, beat as f32, 0.40, if beat % 3 == 0 { -29.0 } else { -31.5 });
+    // ---- the choir: nobody moves more than a step, and never the one you would like. What
+    // they stop on is always a question ----
+    const CUT: Player = Player { release: 0.55, ..HUM };
+    s.sing(hums, 6.0, "Ab2+G3+C4+Eb4:3 | Db3+Ab3+C4+F4:3", -39.0, (0.0, 0.6), &HUM);
+    s.sing(hums, 12.0, "Ab2+Ab3+B3+Eb4:2", -39.0, (0.0, 0.6), &CUT);
+    s.sing(hums, 21.0, "Ab2+Eb3+C4 Ab2+Eb3+B3 Ab2+Eb3+C4 | G2+D3+B3+D4:3", -39.0, (0.0, 0.6), &HUM);
+    s.sing(hums, 27.0, "G2+F3+Ab3+B3:3", -39.0, (0.0, 0.6), &CUT);
+    s.sing(hums, 36.0, "F2+D3+Ab3+C4:3", -39.0, (0.0, 0.6), &HUM);
+    s.sing(hums, 39.0, "G2+F3+Ab3+B3:2.7", -36.5, (0.0, 0.6), &CUT);
+    // the floor goes down a half step a bar, and they all lean over to look
+    for (i, chord) in ["C3+G3+C4+Eb4:3", "B2+Ab3+B3+Eb4:3", "Bb2+G3+Bb3+Eb4:3", "A2+F#3+C4+Eb4:3"].iter().enumerate() {
+        s.sing(hums, 48.0 + 3.0 * i as f32, chord, -40.5 + 1.2 * i as f32, (0.0, 0.6), &HUM);
+    }
+    s.sing(hums, 60.0, "Ab2+F3+Ab3+C4:2", -35.5, (0.0, 0.6), &CUT);
+
+    // ---- the heart. It starts with a jump, and it stops before you do ----
+    for (from, to) in [(0, 14), (18, 30), (36, 42)] {
+        for beat in from..to {
+            s.heart(heart, beat as f32, 0.40, if beat == from { -26.5 } else if beat % 3 == 0 { -29.0 } else { -31.5 });
         }
     }
-    let secs = 72.0 * s.song.beat / SR / 6.0;
-    let air = s.rec("cellar".into(), || wind(secs, 115.0, 430.0, 13));
-    for i in 0..6 {
-        s.put(cellar, i as f32 * 12.0, air, -47.0, 0.0);
+    // and once it runs away: from a walk to a sprint in fifteen seconds, and then not at all
+    let (mut at, mut gap) = (48.0, 1.0);
+    while at < 61.8 {
+        s.heart(heart, at, 0.40 * gap, -31.0 + 6.0 * (at - 48.0) / 14.0);
+        at += gap;
+        gap *= 0.965;
     }
-    for (i, at) in [4.4f32, 10.1, 13.7, 22.9, 28.2, 31.6, 41.3, 44.4, 45.6, 50.8, 57.3, 61.9, 64.1, 69.4].iter().enumerate() {
+
+    // ---- the cellar. The wind comes up under a line and has gone before the end of it ----
+    let gust = s.rec("gust".into(), gust);
+    s.put(cellar, 1.0, gust, -43.0, 0.0);
+    s.put(cellar, 18.0, gust, -43.0, 0.0);
+    for (at, beats) in [(35.0, 6.4), (55.0, 6.6)] {
+        // (it is still rising when the door shuts)
+        s.hold(cellar, at, beats, 0.35, gust, -41.0, 0.0);
+    }
+    // water, where nobody hears it, and three times where nobody hears anything else
+    for (i, at) in [4.4f32, 10.1, 22.9, 28.2, 50.8, 57.3].iter().enumerate() {
         let v = i as u32 % 3;
-        s.play(cellar, *at, -38.0 - (i * 5 % 4) as f32 * 2.0, [-0.8, 0.7, -0.3, 0.5][i % 4], format!("drip {v}"), || drip(v));
+        s.play(cellar, *at, -39.0 - (i * 5 % 4) as f32, [-0.8, 0.7, -0.3, 0.5][i % 4], format!("drip {v}"), || drip(v));
     }
-    for bar in [0.0, 11.0, 14.0] {
+    for (v, at) in [(0, 15.5f32), (1, 44.8), (2, 64.3)] {
+        s.play(cellar, at, -36.0, [-0.5, 0.35, 0.6][v as usize], format!("drip {v}"), || drip(v));
+    }
+    for bar in [0.0, 16.0] {
         s.play(toll, bar * 3.0, -33.0, -0.3, "bell".into(), || bell(48.0, 5.0));
     }
 
@@ -1257,11 +1291,11 @@ fn dark_moon() -> Song {
     #[rustfmt::skip]
     const FIGURES: [[f32; 4]; 24] = [
         [48., 55., 60., 63.], [48., 53., 56., 62.], [44., 51., 55., 60.], [49., 53., 56., 60.],
-        [48., 55., 60., 63.], [44., 51., 56., 59.], [51., 55., 60., 63.], [44., 51., 56., 60.],
+        [44., 51., 56., 59.], [43., 51., 55., 60.], [51., 55., 60., 63.], [44., 51., 56., 60.],
         [43., 50., 55., 59.], [43., 53., 56., 59.], [44., 53., 56., 60.], [49., 53., 56., 59.],
         [41., 50., 56., 60.], [43., 53., 56., 59.], [44., 51., 55., 60.], [41., 49., 56., 61.],
-        [48., 55., 60., 63.], [47., 51., 56., 59.], [43., 51., 55., 60.], [42., 49., 54., 58.],
-        [41., 48., 53., 56.], [49., 53., 56., 61.], [43., 53., 55., 60.], [43., 53., 56., 59.],
+        [48., 55., 60., 63.], [47., 51., 56., 59.], [46., 51., 55., 58.], [45., 51., 54., 60.],
+        [44., 53., 56., 60.], [43., 53., 56., 59.], [43., 53., 55., 60.], [43., 53., 56., 59.],
     ];
     for (bar, f) in FIGURES.iter().enumerate() {
         saw_away(&mut s, bows, bar as f32 * 3.0, f, 0.0);
@@ -1278,7 +1312,7 @@ fn dark_moon() -> Song {
         }
     }
     // a sigh, every time the box has nothing to say
-    for (bar, sheet) in [(2, "Eb4:3 | Db4:3"), (10, "C4:3 | B3:3"), (14, "Eb4:3 | Db4:3"), (18, "Eb4:3 | C#4:3"), (22, "C4:3 | B3:3")] {
+    for (bar, sheet) in [(2, "Eb4:3 | Db4:3"), (10, "C4:3 | B3:3"), (14, "Eb4:3 | Db4:3"), (18, "Eb4:3 | C4:3"), (22, "C4:3 | B3:3")] {
         s.sing(horns, bar as f32 * 3.0, sheet, -29.5, (-0.3, 0.0), &HORN);
         s.sing(horns, bar as f32 * 3.0, &down(sheet), -29.5, (0.3, 0.0), &HORN);
     }
@@ -1369,6 +1403,14 @@ fn dark_boss(s: &mut Sheet, [heart, bows, lows, ticks, drums, toll, pipes, wail,
         s.play(drums, *at, -33.0 + i as f32 * 1.3, 0.0, "kettle 43".into(), || timpani(43.0));
     }
     s.close(72.0, 1);
+}
+
+/// The wind that comes down the cellar steps: it takes six seconds to arrive, and is gone in three.
+fn gust() -> Take {
+    wind(9.5, 115.0, 430.0, 13).each(|t, l, r| {
+        let g = ramp(t, 6.0) * (1.0 - ramp(t - 6.5, 3.0));
+        (l * g, r * g)
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
