@@ -17,6 +17,7 @@ mod fx;
 mod gallery;
 mod gimmicks;
 mod headless;
+mod horde;
 mod interact;
 mod items;
 mod meshkit;
@@ -135,6 +136,7 @@ fn main() {
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
         .add_plugins(gallery::GalleryPlugin)
+        .add_plugins(horde::HordePlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
