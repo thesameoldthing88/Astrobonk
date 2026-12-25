@@ -65,6 +65,10 @@ fn hides_him(p: vec3<f32>) -> bool {
 // Is it part of something that has ducked? `on`: x = which thing, y = how high up it, m.
 fn is_down(on: vec2<f32>) -> bool {
 #ifndef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    // (they fill up from the front, and mostly there are none)
+    if scenery.ducked[0].x < 0.0 {
+        return false;
+    }
     for (var i = 0; i < 4; i++) {
         let d = scenery.ducked[i];
         if abs(d.x - on.x) < 0.5 && on.y > d.y {
