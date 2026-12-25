@@ -238,16 +238,36 @@ const DRUMMER: f32 = -31.0;
 const FIGHT: f32 = -27.0;
 const BOSS: f32 = -25.5;
 
+/// What is left of the tune when The Static has found a boss: how far in, and how far it gets.
+/// The recorded bosses never knew it. Somebody else in there does.
+const SCRAPS: [(f32, &str); 6] = [
+    (4.0, "G5:2 E6:3 D6 C6:2 D6:3 C6 A5:2 G5:2 E5:4"),
+    (14.0, "G5:2 C6:6"),
+    (18.0, "A5:2 D6:6"),
+    (24.0, "B5 B5 B5 B5 B5 A5 B5:2 C6:2 D6:2 E6:6"),
+    (36.0, "G5:2 E6:3 D6 C6:2 C6:3 B5 C6:2 D6:8"),
+    (50.0, "G5:2 C6:4 A5:2 D6:4 B5 B5 B5 B5 B5 A5 B5:6"),
+];
+
 impl Song {
-    /// A score with nothing on the sheet: the recording is all there is.
+    /// A score with next to nothing on the sheet: the recording is all there is, until it has
+    /// The Static in it.
     fn piece(name: &'static str, tune: Tune) -> Song {
         let l = bank().label(tune.shelf(), 0);
         let bpm = l.and_then(|l| l.bpm).unwrap_or(120.0);
         let bar = l.map_or(4.0, |l| l.beats.unwrap_or(4.0) / l.bars.unwrap_or(1.0)).round().clamp(2.0, 6.0);
-        let mut s = Sheet::new(name, bpm, bar, &[stem("none", 0.0, 0.0, 0.0, 0.0, (0.0, 1.0), 0.0, false)]);
+        let mut s = Sheet::new(name, bpm, bar, &[stem("scrap", 0.0, 0.0, 0.0, 1.0, (0.0, 1.0), 0.6, true)]);
         s.song.hall = (2.2, 4600.0);
         let (key, minor) = tune.written();
         (s.song.ladder, s.song.rungs) = ladder(key, minor);
+        // the tune is in a major key, and it goes with the minor one that has the same notes
+        let up = (if minor { key + 3.0 } else { key } + 6.0).rem_euclid(12.0) + 6.0;
+        for (i, (at, sheet)) in SCRAPS.into_iter().enumerate() {
+            for e in read(sheet) {
+                let n = e.notes[0] + up;
+                s.play(0, at * bar + e.at, -26.0, if i % 2 == 0 { 0.45 } else { -0.4 }, format!("box {n}"), || rusty_box(n));
+            }
+        }
         s.close(bar * 64.0, 0);
         s.done()
     }

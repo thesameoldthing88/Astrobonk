@@ -137,6 +137,8 @@ pub struct Deck {
     /// 0 while everybody holds his breath (`Song::rests`), and whoever plays the wind in this
     /// place holds it with them. 1 otherwise.
     pub breath: f32,
+    /// Which eighth the tape is at, whether it is still on it, and how much of it is heard.
+    bite: (i64, bool, f32),
 }
 
 impl Deck {
@@ -161,6 +163,7 @@ impl Deck {
             peace: 0.0,
             resume: (0, 0.0),
             breath: 1.0,
+            bite: (0, true, 1.0),
         }
     }
 
@@ -452,13 +455,22 @@ impl Deck {
                 hall[j].1 += x.1 * g * s.hall;
             }
         }
-        self.roll(song, (from, to, speed), (fade0, breath0), felt, music, hall);
+        // Off a tape it eats eighths, one in six: they are simply not on it any more. Never the
+        // first of a bar, which is what the others are missing from.
+        let eighth = ((to - self.downbeat) / (0.5 * beat)).floor() as i64;
+        if eighth != self.bite.0 {
+            let first = eighth.rem_euclid((2.0 * song.bar / song.beat).round() as i64) == 0;
+            (self.bite.0, self.bite.1) = (eighth, first || felt.sour < 0.3 || rng.unit() > 0.5 * hunger);
+        }
+        let bite0 = self.bite.2;
+        self.bite.2 += 0.4 * (f32::from(u8::from(self.bite.1)) - bite0);
+        self.roll(song, (from, to, speed), (fade0, breath0, bite0), felt, music, hall);
         self.fresh = false;
         self.at = to;
     }
 
     /// The tracks.
-    fn roll(&mut self, song: &Song, (from, to, speed): (f64, f64, f64), (fade0, breath0): (f32, f32), mood: &Felt, music: &mut Bus, hall: &mut Bus) {
+    fn roll(&mut self, song: &Song, (from, to, speed): (f64, f64, f64), (fade0, breath0, bite0): (f32, f32, f32), mood: &Felt, music: &mut Bus, hall: &mut Bus) {
         let step = 1.0 / BLOCK as f32;
         let news = (1.0 - (from - self.landed) as f32 / (8.0 * song.bar)).clamp(0.0, 1.0);
         // it brought its own room with it; The Static has a bigger one, and plays it from the far
@@ -480,7 +492,7 @@ impl Deck {
             let loud = db(song.tracks[s.track].loud - crate::reels::EVEN) * level * far;
             let g = cutoff(open);
             let edge = s.start + s.rise > from || s.end < to;
-            let (b0, b1) = if s.role == Role::Bed { (breath0, self.breath) } else { (1.0, 1.0) };
+            let (b0, b1) = if s.role == Role::Bed { (breath0, self.breath) } else { (bite0, self.bite.2) };
             for (j, x) in dry.iter().enumerate() {
                 let t = j as f32 * step;
                 let mut v = loud * lerp(fade0, self.fade, t) * lerp(b0, b1, t);
