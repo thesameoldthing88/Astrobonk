@@ -101,7 +101,8 @@ pub struct Takes {
 /// fourth up is a brass band of mice.)
 pub fn record(s: Sfx, keys: &[(f32, bool)]) -> Takes {
     let row = row(s);
-    let finish = |t: Take| Clip::new(&t.cut_lows(34.0).trim().loud(row.db));
+    // (half a millisecond to begin in: a knife through a tape is a click)
+    let finish = |t: Take| Clip::new(&t.cut_lows(34.0).trim().fade(0.0005, 0.0).loud(row.db));
     let (mut clips, mut families) = (Vec::new(), Vec::new());
     for name in shelf(s) {
         let from = clips.len();
@@ -142,7 +143,7 @@ rows! {
     Comet      []                2,     -13.5, 0.2,   0.200, 2,    8,   5.0,  0.15, 0.22, false, |v, _| comet(v);
     Thorns     ["thorns"]        3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, |v, _| thorns(v);
     Spore      ["spore"]         3,     -26.0, 0.6,   0.080, 2,    3,   0.0,  0.20, 0.04, false, |v, _| spore(v);
-    SporePop   ["sporepop"]      4,     -16.5, 0.7,   0.050, 3,    4,   0.0,  0.30, 0.05, false, |v, _| spore_pop(v);
+    SporePop   ["sporepop"]      4,     -15.0, 0.7,   0.050, 3,    4,   0.0,  0.30, 0.05, false, |v, _| spore_pop(v);
     Whine      ["whine"]         2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, |v, _| whine(v);
     Chomp      ["chomp"]         2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, |v, _| chomp(v);
     Tag        ["tag"]           2,     -21.0, 0.0,   0.100, 2,    7,   1.5,  0.15, 0.03, false, |v, _| tag(v);

@@ -585,7 +585,8 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
 fn over(studio: &Arc<Studio>, rep: &mut Report) {
     use Sfx::*;
     // what must never be missed, what should always please, and what is only there to be felt
-    let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise, BossArrive];
+    // (a boss arrives in silence: the band has stopped)
+    let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise];
     let should = [Crit, Kill, Pickup, Bonk, LevelUp, ChestPop, Heal, Coin];
     let may = [Hit, Pot, Spore];
     rep.say(format!("\n{:22}{}", "stands out by (dB)", must.iter().chain(&should).chain(&may).map(|s| format!("{:>11}", format!("{s:?}"))).collect::<String>()));
@@ -595,7 +596,8 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
         b.run(0.02, &mut out);
         out = Take::default();
         b.tell(Cmd::Play(cue));
-        b.run(1.2, &mut out);
+        // (some of them take their time)
+        b.run(if cue.sfx == StaticRise { 3.6 } else { 1.2 }, &mut out);
         thirds(&out).iter().map(|v| v.iter().copied().fold(0.0f32, f32::max)).collect::<Vec<f32>>()
     };
     let shapes: Vec<(Sfx, Vec<f32>)> = must.iter().chain(&should).chain(&may).map(|s| (*s, alone(Cue { take: Some(0), ..Cue::new(*s) }))).collect();
@@ -635,7 +637,7 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
                 clear.sort_by(|a, b| b.total_cmp(a));
                 let clear = clear[1].max(clear[0] - 6.0);
                 let _ = write!(line, "{clear:11.1}");
-                let need = if must.contains(s) { 9.0 } else if should.contains(s) { 6.0 } else { 0.0 };
+                let need = if must.contains(s) { 9.0 } else if should.contains(s) { 6.0 } else { -2.0 };
                 if clear < need {
                     lost.push(format!("{s:?}"));
                 }

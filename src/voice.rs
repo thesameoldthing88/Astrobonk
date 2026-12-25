@@ -234,12 +234,24 @@ const RULES: &[Rule] = &[
     on("kitchen_hum",      2,   1.0,  90.0,   0.9,  10.0),
 ];
 
+/// Seconds out of the last minute that the radio may have been talking before something this
+/// important has to go unsaid.
+fn room(rank: u8) -> f32 {
+    match rank {
+        0..=SMALL_TALK => 9.0,
+        4 => 14.0,
+        NEWS => 22.0,
+        _ => f32::MAX,
+    }
+}
+
 fn rule(when: &str) -> Option<&'static Rule> {
     RULES.iter().find(|r| r.when == when)
 }
 
 /// A pack of cards: everything once, in any order, and then shuffled, but never the same one
-/// twice running.
+/// twice running. A card is only out of the pack when it has been heard: most things that
+/// somebody wanted to say are never said.
 #[derive(Default)]
 struct Bag {
     left: Vec<usize>,
@@ -247,14 +259,17 @@ struct Bag {
 }
 
 impl Bag {
-    fn draw(&mut self, of: &[usize]) -> Option<usize> {
+    fn look(&mut self, of: &[usize]) -> Option<usize> {
         if self.left.is_empty() {
             self.left = of.to_vec();
         }
-        let fresh: Vec<usize> = (0..self.left.len()).filter(|i| Some(self.left[*i]) != self.last || self.left.len() == 1).collect();
-        let i = fresh[(rand::random::<f32>() * fresh.len() as f32) as usize % fresh.len().max(1)];
-        self.last = Some(self.left.swap_remove(i));
-        self.last
+        let fresh: Vec<usize> = self.left.iter().copied().filter(|p| Some(*p) != self.last || self.left.len() == 1).collect();
+        fresh.get((rand::random::<f32>() * fresh.len() as f32) as usize).copied()
+    }
+
+    fn heard(&mut self, part: usize) {
+        self.left.retain(|p| *p != part);
+        self.last = Some(part);
     }
 }
 
@@ -295,6 +310,8 @@ pub struct Control {
     /// When somebody last stopped talking, and when small talk is next in order.
     hush: f32,
     chat: f32,
+    /// Seconds of the last minute, more or less, in which there was a voice in his ear.
+    air: f32,
     bags: HashMap<&'static str, Bag>,
     rested: HashMap<&'static str, f32>,
     /// Lines said, for the log and the smoke.
@@ -303,7 +320,7 @@ pub struct Control {
 
 impl Default for Control {
     fn default() -> Self {
-        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, bags: HashMap::new(), rested: HashMap::new(), count: 0 }
+        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), count: 0 }
     }
 }
 
@@ -328,7 +345,7 @@ impl Control {
         if of.is_empty() {
             return;
         }
-        let Some(part) = self.bags.entry(rule.when).or_default().draw(&of) else { return };
+        let Some(part) = self.bags.entry(rule.when).or_default().look(&of) else { return };
         self.wish(part, rule, pan, db);
     }
 
@@ -374,12 +391,21 @@ impl Control {
                 self.line("hum_sorry");
             }
         }
+        let on_air = self.said.is_some_and(|s| script()[s.part].who.radio());
+        self.air = (self.air + if on_air { dt } else { 0.0 }) * (-dt / 60.0).exp();
         self.wishes.retain(|w| w.until > now);
         let quiet = now - self.hush;
-        let may = |w: &Wish| match self.said {
-            Some(s) => w.rank >= s.rank + 2,
-            None if w.rank >= NEWS => quiet > 0.25,
-            None => quiet > 1.4 && (w.rank > SMALL_TALK || !script()[w.part].who.radio() || self.chat <= now),
+        let may = |w: &Wish| {
+            let radio = script()[w.part].who.radio();
+            // the more has been said, the better a reason it takes to say more
+            if radio && self.air > room(w.rank) {
+                return false;
+            }
+            match self.said {
+                Some(s) => w.rank >= s.rank + 2,
+                None if w.rank >= NEWS => quiet > 0.25,
+                None => quiet > 1.4 && (w.rank > SMALL_TALK || !radio || self.chat <= now),
+            }
         };
         let (i, w) = self
             .wishes
@@ -396,6 +422,7 @@ impl Control {
         self.count += 1;
         if let Some(rule) = rule(&p.when) {
             self.rested.insert(rule.when, now + rule.rest);
+            self.bags.entry(rule.when).or_default().heard(w.part);
         }
         if p.who == Who::Dot {
             self.chat = now + p.secs + 20.0 + 16.0 * rand::random::<f32>();
@@ -822,9 +849,38 @@ fn owns(ps: &PlayerState) -> [bool; 2] {
 // Proof
 // ---------------------------------------------------------------------------------------------
 
+/// Ten minutes as they usually go. Returns how many lines there were and how much of the time
+/// somebody was talking.
+fn an_ordinary_run() -> (usize, f32) {
+    let (mut c, mut lines, mut talk) = (Control::default(), 0, 0.0f32);
+    // first at, and every so often until
+    #[rustfmt::skip]
+    let day: &[(&str, f32, f32, f32)] = &[
+        ("start_moon", 0.0, 1e9, 1.0), ("orbit", 40.0, 22.0, 470.0), ("comet", 30.0, 25.0, 600.0), ("chest", 35.0, 48.0, 480.0),
+        ("fly", 20.0, 17.0, 600.0), ("low", 95.0, 70.0, 600.0), ("ring", 130.0, 260.0, 600.0), ("night", 150.0, 240.0, 600.0),
+        ("mini", 180.0, 180.0, 400.0), ("evolve", 290.0, 130.0, 600.0), ("shady_hello", 210.0, 200.0, 480.0), ("shady_buy", 214.0, 200.0, 480.0),
+        ("shady_buy", 218.0, 200.0, 480.0), ("shady_bye", 222.0, 200.0, 480.0), ("shop", 222.0, 200.0, 480.0), ("mimic", 330.0, 1e9, 600.0),
+        ("cage", 260.0, 1e9, 600.0), ("turtle", 64.0, 4.0, 470.0), ("boss_worm", 480.0, 1e9, 600.0), ("boss_down", 562.0, 1e9, 600.0), ("door", 562.0, 1e9, 600.0),
+    ];
+    const STEP: f32 = 0.05;
+    for tick in 0..(600.0 / STEP) as usize {
+        let t = tick as f32 * STEP;
+        for (when, from, every, to) in day {
+            if t >= *from && t < *to && (t - from) % every < STEP {
+                c.moment(when);
+            }
+        }
+        let before = c.count;
+        c.tick(STEP);
+        lines += (c.count - before) as usize;
+        talk += if c.busy() { STEP } else { 0.0 };
+    }
+    (lines, talk / 600.0)
+}
+
 /// Every line belongs to a rule and every rule has a line; if there are voices at all then
-/// everybody has theirs; and in an hour of everything happening at once nobody talks over
-/// anybody they should not, and nobody repeats themselves.
+/// everybody has theirs; in an hour of everything happening at once nobody talks over anybody
+/// they should not, and nobody repeats themselves; and most of an ordinary run is quiet.
 pub fn self_check() -> Result<(), String> {
     let all = script();
     if all.len() < 100 {
@@ -873,9 +929,13 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("{:?} is said twice running", r.when));
         }
     }
-    let quiet = 1.0 - said.iter().map(|(p, _)| all[*p].secs).sum::<f32>() / 3600.0;
-    if said.len() < 200 || quiet < 0.1 {
-        return Err(format!("{} lines in an hour of chaos, and {:.0}% of it quiet", said.len(), quiet * 100.0));
+    if said.len() < 200 {
+        return Err(format!("only {} lines in an hour of chaos", said.len()));
+    }
+    let (lines, talk) = an_ordinary_run();
+    println!("  voices: {lines} lines in ten ordinary minutes, somebody talking {:.0}% of the time", talk * 100.0);
+    if !(8..=60).contains(&lines) || !(0.04..0.34).contains(&talk) {
+        return Err(format!("{lines} lines in ten ordinary minutes, talking {:.0}% of the time", talk * 100.0));
     }
     Ok(())
 }
