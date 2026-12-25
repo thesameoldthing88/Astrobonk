@@ -955,6 +955,7 @@ fn sweep(mut q: Query<(&Sweep, &mut BackgroundGradient), Changed<Sweep>>) {
 // ------------------------------------------------------------------ notes that follow the pointer
 
 /// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
+/// With nothing in it, nothing turns up.
 #[derive(Component, Clone, Default)]
 #[require(Interaction)]
 pub struct Tip {
@@ -979,7 +980,7 @@ fn show_tips(
     mut note: Query<(&mut Node, &ComputedNode, &mut Visibility), With<TipNote>>,
     mut parts: Query<(&TipPart, &mut Text, &mut Node), Without<TipNote>>,
 ) {
-    let tip = tips.iter().find(|(_, i, v)| **i != Interaction::None && v.get()).map(|(t, ..)| t);
+    let tip = tips.iter().find(|(t, i, v)| **i != Interaction::None && v.get() && !t.head.is_empty()).map(|(t, ..)| t);
     let Ok((mut node, size, mut vis)) = note.single_mut() else {
         if tip.is_some() {
             commands

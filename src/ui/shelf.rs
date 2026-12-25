@@ -453,7 +453,12 @@ pub fn refresh_tome_library(
         }
         s.look = Some(now);
         let d = t.def();
-        *tip = Tip { head: if now.rank == 0 { d.name.into() } else { format!("{}, rank {}", d.name, now.rank) }, body: t.lines(now.rank.max(1)).join("\n"), aside: d.desc.into() };
+        // (the one in his hand is on the sheet already, and a note under it hid its neighbours' prices)
+        *tip = match now {
+            Look { held: true, .. } => Tip::default(),
+            Look { rank: 0, .. } => Tip { head: d.name.into(), body: t.lines(1).join("\n"), aside: d.desc.into() },
+            Look { rank, .. } => Tip { head: format!("{}, rank {rank}", d.name), body: t.lines(rank).join("\n"), aside: d.desc.into() },
+        };
         let wide = if let Val::Px(w) = node.width { w } else { 64.0 };
         // (one that is pulled out stands in front of its neighbours)
         commands.entity(e).despawn_related::<Children>().insert(ZIndex(if now.held { 2 } else { now.along as i32 })).with_children(|p| spine(p, &kit, &scraps, t, now, wide));
