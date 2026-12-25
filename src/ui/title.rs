@@ -5,8 +5,8 @@
 //! What the buttons do is `menus::main_menu_input`; the address is typed in
 //! `menus::join_addr_input`.
 
-use super::front::{chalk, page, parts, slip_words};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD};
+use super::front::{chalk, figures, page, parts, slip_words, SLIP};
+use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD};
 use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
@@ -117,7 +117,7 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
         kit.button(p, Tape::Sky, None, "JOIN CO-OP", 20.0).insert(MenuBtn::JoinCoop);
         // what came of it. Beside, so that nothing jumps when it turns up; without it a failed
         // host (port already in use) or a bad address is completely silent
-        p.spawn((Slip, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(330.0), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
+        p.spawn((Slip, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
     });
     let done = QuestKind::ALL.iter().filter(|q| save.quests_done.contains(q)).count();
     shelf(p, 0.008, late + 0.13, |p| {
@@ -143,13 +143,19 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
 #[derive(Component)]
 pub(super) struct Slip;
 
-pub(super) fn slip(note: Res<CoopNote>, open: Res<JoinOpen>, mut slips: Query<(&mut Node, &mut Motion), With<Slip>>, mut words: Query<(&CoopNoteText, &mut Text, &mut Node), Without<Slip>>) {
+#[allow(clippy::type_complexity)]
+pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut slips: Query<(&mut Node, &mut Motion), With<Slip>>, mut words: Query<(&CoopNoteText, &mut Text, &mut TextFont, &mut Node), Without<Slip>>) {
     let parts = parts(&note.0);
     let mut news = false;
-    for (part, mut t, mut n) in &mut words {
-        let want = parts[part.0];
-        news |= t.0 != want;
-        say(&mut t, want);
+    for (part, mut t, mut font, mut n) in &mut words {
+        let want = &parts[part.0];
+        if t.0 != *want {
+            news = true;
+            t.0 = want.clone();
+            if part.0 == 1 {
+                font.font_size = figures(&kit, want);
+            }
+        }
         let d = if want.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
@@ -310,6 +316,11 @@ pub struct JoinSaid;
 #[derive(Component)]
 pub(super) struct Caret;
 
+/// How large what is typed comes out: with a port behind it, small enough to stay on the strip.
+fn punched(kit: &Kit, addr: &str) -> f32 {
+    kit.fitting(Script::Label, addr, 40.0, 480.0)
+}
+
 /// The card the address is typed on. `menus::join_panel_sync` puts it up and takes it down.
 pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: &JoinAddr) {
     commands
@@ -338,7 +349,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         });
                     });
                     p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(74.0), justify_content: JustifyContent::Center, ..row(5.0) }, kit.strip(Tape::Ink), UiTransform::from_rotation(Rot2::radians(0.010)))).with_children(|p| {
-                        p.spawn((JoinAddrText, kit.punched(Tape::Ink, addr.0.clone(), 40.0)));
+                        p.spawn((JoinAddrText, kit.punched(Tape::Ink, addr.0.clone(), punched(kit, &addr.0))));
                         p.spawn((Caret, Node { width: Val::Px(4.0), height: Val::Px(38.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() }, BackgroundColor(CREAM)));
                     });
                     p.spawn((JoinSaid, kit.print("", 15.0, INK), TextLayout::new_with_justify(Justify::Center), Node { display: Display::None, ..default() }));
@@ -363,10 +374,12 @@ pub(super) fn caret(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<&mut Vi
 }
 
 /// Keep the card in step with what has been typed and what came of it.
-pub fn join_said(addr: &JoinAddr, note: &CoopNote, addr_text: &mut Query<&mut Text, (With<JoinAddrText>, Without<JoinSaid>)>, said: &mut Query<(&mut Text, &mut Node), With<JoinSaid>>) {
-    for mut t in addr_text.iter_mut() {
+#[allow(clippy::type_complexity)]
+pub fn join_said(kit: &Kit, addr: &JoinAddr, note: &CoopNote, addr_text: &mut Query<(&mut Text, &mut TextFont), (With<JoinAddrText>, Without<JoinSaid>)>, said: &mut Query<(&mut Text, &mut Node), With<JoinSaid>>) {
+    for (mut t, mut font) in addr_text.iter_mut() {
         if t.0 != addr.0 {
             say(&mut t, &addr.0);
+            font.font_size = punched(kit, &addr.0);
         }
     }
     for (mut t, mut n) in said.iter_mut() {

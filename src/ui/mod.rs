@@ -1,3 +1,4 @@
+pub mod badge;
 pub mod cards;
 pub mod chips;
 pub mod clicks;

@@ -227,10 +227,10 @@ pub fn keep(mut farewell: ResMut<Farewell>, state: Res<State<AppState>>, mut set
 /// Leaving the results: strike the set.
 pub fn strike(mut commands: Commands, mut farewell: ResMut<Farewell>, place: Query<Entity, With<StageScoped>>) {
     if let Some(t) = farewell.0.take() {
-        commands.entity(t.milo).despawn();
+        commands.entity(t.milo).try_despawn();
     }
     for e in &place {
-        commands.entity(e).despawn();
+        commands.entity(e).try_despawn();
     }
 }
 

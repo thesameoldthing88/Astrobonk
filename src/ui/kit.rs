@@ -172,8 +172,7 @@ pub struct Kit {
 pub enum Script {
     Display,
     Text,
-    /// The letters on tape. (Nothing has had to measure those yet; the menus will.)
-    #[allow(dead_code)]
+    /// The letters on tape.
     Label,
     Hand,
 }
@@ -232,6 +231,11 @@ impl Kit {
     pub fn measure(&self, script: Script, words: &str, size: f32) -> f32 {
         let w = &self.widths[script as usize];
         words.chars().map(|c| w.get(&c).copied().unwrap_or(0.6)).sum::<f32>() * size
+    }
+
+    /// `size`, or whatever smaller size it takes to get the words on one line this wide.
+    pub fn fitting(&self, script: Script, words: &str, size: f32, wide: f32) -> f32 {
+        size * (wide / self.measure(script, words, size).max(1.0)).min(1.0)
     }
 
     /// How many lines the words take in a column this wide.

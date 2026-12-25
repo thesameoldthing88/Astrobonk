@@ -560,15 +560,15 @@ pub fn orbital_drops(
 }
 
 /// CLIENT: we dropped in (the host's copy of us carries the level it seated us at): level
-/// our own sheet up to it — the cards are ours to pick, one panel at a time — once per run.
+/// our own sheet up to it — the cards are ours to pick, one panel at a time — once per SHEET:
+/// a friend who drops into the same run a second time does so with a fresh one (M28), and one
+/// who lost his connection comes back with the sheet he left with, which is past it already.
 /// And while the host's copy of us is still falling from orbit (the first seconds of the
 /// grace), our predicted body falls with it instead of standing on the ground below.
 pub fn adopt_drop_in(
     mine: Res<crate::net::MyPlayerId>,
-    run: Res<RunState>,
     server: Query<(&PlayerId, &PlayerVitals, &crate::net::NetTransform), Without<Player>>,
     mut q: Query<(&mut Player, &mut PlayerState), With<LocalPlayer>>,
-    mut done: Local<Option<u64>>,
 ) {
     let Some(my_id) = mine.0 else { return };
     let Some((_, v, nt)) = server.iter().find(|(pid, ..)| pid.0 == my_id) else { return };
@@ -584,11 +584,10 @@ pub fn adopt_drop_in(
         p.vel_r = 0.0;
         p.grounded = false;
     }
-    if *done == Some(run.run_seed) {
+    let target = v.drop_level as u32;
+    if ps.drop_level >= target {
         return;
     }
-    *done = Some(run.run_seed);
-    let target = v.drop_level as u32;
     while ps.level < target {
         let need = (ps.xp_needed - ps.xp).max(0.0);
         ps.xp += need;
@@ -732,7 +731,7 @@ pub fn coop_fx_presentation(
     particles: Option<Res<ParticleAssets>>,
     (save, mut flash, mut gate, time): (Res<MetaSave>, ResMut<fx::ScreenFlash>, ResMut<fx::FlashGate>, Res<Time<Real>>),
     mut local: Query<(&PlayerId, &mut Player), With<LocalPlayer>>,
-    mine: Res<crate::net::MyPlayerId>,
+    (mine, kept): (Res<crate::net::MyPlayerId>, Option<Res<crate::net::Kept>>),
     mut banners: MessageWriter<BannerMsg>,
     mut sfx: MessageWriter<SfxMsg>,
     mut telemetry: ResMut<CoopTelemetry>,
@@ -796,7 +795,12 @@ pub fn coop_fx_presentation(
             CoopFx::DropIn { owner, level, dir } => {
                 burst(&mut commands, dir, Pcolor::White, 40, 12.0);
                 banners.write(BannerMsg(if me == Some(owner) {
-                    format!("YOU DROPPED IN AT LV {level}: AUTOPILOT FIGHTS WHILE YOU'RE IDLE")
+                    // (one who was here before the line went dead has his own things on)
+                    if kept.as_ref().is_some_and(|k| k.back) {
+                        "WELCOME BACK: EVERYTHING YOU HAD IS STILL ON YOU".into()
+                    } else {
+                        format!("YOU DROPPED IN AT LV {level}: AUTOPILOT FIGHTS WHILE YOU'RE IDLE")
+                    }
                 } else {
                     format!("P{} DROPS IN FROM ORBIT (LV {level})", owner + 1)
                 }));

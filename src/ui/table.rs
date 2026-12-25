@@ -242,7 +242,7 @@ fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole) {
     if role.is_networked() {
         let mut words = "the squad plays on: your astronaut fights on autopilot while this menu is open".to_string();
         if role == NetRole::Host {
-            words += &format!("\nteammates join at {}  (port {})", crate::net::local_ip(), crate::net::DEFAULT_PORT);
+            words += &format!("\nteammates join at {}", crate::net::local_ip());
         }
         p.spawn(Sticker::small(words, 14.0, CREAM).wrapped(Justify::Center));
     }

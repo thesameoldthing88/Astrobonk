@@ -27,9 +27,8 @@
 //! `Stats` reach the host in `net::PlayerBuildMsg`, so every line the host simulates for a
 //! peer (orbit, crowd, night, fall, procs, skips, momentum, lifesteal, elite and static
 //! hits, horizon calls, evolved damage) is the peer's. The per-run allowances (banishes,
-//! refreshes, evolution slots, the free Microwave) are spent on the owner's own screen —
-//! though a joiner cannot work the Microwave, chests or the Shady Guy until P14's peer
-//! interactables, so Duplication and Salvage pay only the host (and solo) until then.
+//! refreshes, evolution slots, the free Microwave) and the prices (Salvage) are his own
+//! business, on his own screen.
 //! What a client must SEE rides existing lanes: the horizon call (and its withdrawal) on the
 //! pickup lane, the flashlight on `NetItemVis::lamp`.
 

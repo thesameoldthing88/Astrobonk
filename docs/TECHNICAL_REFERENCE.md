@@ -62,8 +62,8 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Netcode | Host-authoritative listen server, bevy_replicon 0.40.4 + bevy_replicon_renet 0.16.0, renet netcode over UDP, direct IP, port 5011 | `src/net.rs:21-38` |
 | Simulation clock | Variable `dt` in `Update`; there is no `FixedUpdate` simulation | `src/main.rs:184-333` |
 | Enemy cap | 1200 per party-size factor (1200 solo, up to 3600 at 4 players) | `src/config.rs:30`, `src/enemies.rs:568,592` |
-| Save | JSON at `%APPDATA%/astrobonk/save.json` | `src/save.rs:107-112`, `src/config.rs:65-66` |
-| Session logs | `%APPDATA%/astrobonk/logs/session-<unix-seconds>.log` | `src/playlog.rs:33-38,56-60` |
+| Save | JSON at `%APPDATA%/astrobonk/save.json` | `src/save.rs:107-112`, `src/config.rs:65-66` (the folder on every system: `src/home.rs`) |
+| Session logs | `%APPDATA%/astrobonk/logs/session-<unix-seconds>.log` (the newest twenty) | `src/playlog.rs:33-38,56-60` |
 | Tests | No unit or integration tests; the headless smoke harness (section 4) is the only automated check | `src/headless.rs` |
 
 ---
@@ -75,7 +75,7 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Item | Requirement / observed | Notes |
 |---|---|---|
 | Rust | Stable. The dev machine builds with `rustc 1.96.0` on `stable-x86_64-pc-windows-msvc` | There is no `rust-toolchain.toml`; any recent stable that Bevy 0.18.1 accepts works |
-| Target | Developed and played on Windows x86_64 (MSVC). Nothing in the code is Windows-only except the `%APPDATA%` lookup, which falls back to `.` when the variable is unset (`src/save.rs:108-110`, `src/playlog.rs:34-36`) | Linux and macOS builds are untested |
+| Target | Developed and played on Windows x86_64 (MSVC). What is Windows-only is in `src/home.rs` (no console beside the game, a message box after a crash). The same file finds the folder for saves and logs on every system | Linux and macOS builds are untested |
 | C/C++ toolchain | MSVC build tools (Visual Studio Build Tools) on Windows, as for any Bevy project | |
 | Cargo features | `bevy` with default features plus `wav` (`Cargo.toml:7`). Nothing needs `wav` any more: the game's sound is one `Decodable` (section 17.1) | |
 
@@ -193,6 +193,7 @@ marked *headless* do nothing in a window.
 | `smoke.sh` | the six runs that must say PASS (`JOBS=n`, `BIN=path`) |
 | `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
 | `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
+| `reel.sh PREFIX --visit title/5` or `--autodrop --tour cards:3` | the same of any page or any state of a run (`ui/reel.rs`); `--hands 2:Digit2,3:click@230x414` presses keys on the way |
 | `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
 | `windows.sh OUT.zip` | a Windows build that can be double-clicked, smoke-tested under wine |
 | `audio_sheet.py DIR` | pictures of what `--render-audio` made |
@@ -1366,12 +1367,12 @@ A death still pays out. Quests are checked only here.
 
 | Item | Value | Where |
 |---|---|---|
-| Path | `%APPDATA%/astrobonk/save.json`; `./astrobonk/save.json` when `APPDATA` is unset | `src/save.rs:107-112`; `src/config.rs:65-66` |
+| Path | `%APPDATA%/astrobonk/save.json`; without `APPDATA` the system's own data folder. Beside it `save.json.last`, the copy from the last start, and `save.json.bak-<secs>`, one that could not be read | `src/home.rs`; `src/save.rs`; `src/config.rs` |
 | Format | Pretty-printed JSON (`serde_json::to_string_pretty`) | `src/save.rs:152` |
-| Write | `std::fs::write` of the whole file: not atomic, no backup | `src/save.rs:147-160` |
-| Load | Missing file: `MetaSave::default()`. Parse error: `warn!("save corrupt ...")` and `MetaSave::default()`; **the next write overwrites the old file** | `src/save.rs:115-126` |
+| Write | The whole file beside it (`save.json.tmp`), then a rename over the old one | `save::MetaSave::save_to` |
+| Load | Missing file: `MetaSave::default()`. One that cannot be read is set aside, and play goes on from `save.json.last`. One that can be neither read nor moved is never written over | `save::MetaSave::load_from` |
 | Loaded | Once, in `boot` | `src/main.rs:380` |
-| Written | `bank_results` at the end of a run (host/solo only) (`src/director.rs:331`); every settings change and on closing settings (`src/ui/settings.rs:113,125`); tome purchase and tome loadout toggle (`src/ui/menus.rs:325,338`) | |
+| Written | `bank_results` at the end of a run, on every machine into its own save (`src/director.rs`); every settings change and on closing settings (`src/ui/settings.rs:113,125`); tome purchase and tome loadout toggle (`src/ui/menus.rs:325,338`) | |
 
 ### 13.2 `MetaSave` schema
 
@@ -1763,7 +1764,7 @@ It deliberately mirrors only the teardown and rebuild half of `stage_transition`
 
 | Item | Value | Where |
 |---|---|---|
-| File | `%APPDATA%/astrobonk/logs/session-<unix seconds>.log` (`./astrobonk/logs/...` without `APPDATA`); the directory is created if needed | `src/playlog.rs:33-38,54-60` |
+| File | `%APPDATA%/astrobonk/logs/session-<unix seconds>.log` (see `src/home.rs` for other systems); the directory is created if needed, and the newest twenty stay | `src/playlog.rs:33-38,54-60` |
 | Opened | In `PlayLogPlugin::build`, before the app runs. The headless harness does not add the plugin, so smokes write no log | `src/playlog.rs:52-83` |
 | Writes | `playlog::line(msg)` opens the file in append mode for every line, so a crash never loses a buffered tail. The path lives in a global `Mutex<Option<PathBuf>>`, so any code (and the panic hook) can log | `src/playlog.rs:31,42-48` |
 | Collision | The name has one-second resolution: two instances started in the same second on one machine append to the **same** file | |

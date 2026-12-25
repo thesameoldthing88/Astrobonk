@@ -96,6 +96,10 @@ room it gets, and the recipe that plays when there is no recording. The compiler
 voices in it, the smoke fails if a line in the script was never recorded. Every line is also printed on the radio strip
 (CAPTIONS, on by default), and without the recordings it still is.
 
+A line that is written before anybody can record it gets `"later": true`. It is printed when its moment comes, and all there
+is to hear is the button of the microphone. The smoke fails if it is still marked once the bank has it, and
+`tools/sound/cut/voices.py` lists what is waiting.
+
 **A new world** needs a row in `music::world_tune`, three pieces of music (`drums_`, `fight_`, `bed_`), `air_`, `murmur_` and
 `step_`. Until they exist it borrows the synthesised ones.
 

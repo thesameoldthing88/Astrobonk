@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 152 entries: 78 fixed, 32 partly fixed, 36 open, 4 moot and 2 design questions. Thirteen of the open ones are new: H11, M24-M28, L67-L72 and L74. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 112 fixed, 25 partly fixed, 17 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -14,26 +14,8 @@ A blocker stops a co-op run from being played the way it should be. An annoying 
 
 | ID | Weight | In plain words |
 |---|---|---|
-| M2, D4 | blocker | A friend who joins can use nothing that stands on the ground (chests, shops, shrines, the Moai, the microwave, the cage, the cache, the way out), and the card for a ring he charged opens on the host's screen. |
-| H11 | blocker | Once The Static has claimed the host, nobody can take the way out, and the run can only end by the friend dying or the host giving up. |
-| H6 | annoying | After a gap of two to six seconds in the connection, the horde around the joiner is gone from his screen and keeps hitting him. |
-| M8 | annoying | When packets get lost, single enemies stay invisible to the joiner as long as they live, and still hit him. |
-| M24 | annoying | A friend who drops into a running game cannot see the enemies that already stand around him. |
-| M25 | annoying | He cannot see the gems, gold, food and powerups that already lie there either. |
-| M27 | annoying | A friend who loses his connection comes back without his weapons, his items and his gold. |
-| M28 | annoying | The second time he drops into the same run he stays at level 1. |
-| M4 | annoying | While the host reads a card, the special powers of elites stop for the whole squad: a leaping one hangs in the air, shields stop turning, gravity wells stop pulling. |
-| M23 | annoying | A joiner sees no damage numbers, hears no crits, feels no slam, and no banner tells him that a boss or The Static has come. |
-| M26 | annoying | A joiner's run has no ending: no last picture and no results page, only a line of text on the title screen. |
-| M7, D5 | annoying | A joiner earns nothing for his own save. The owner has to decide what he should get. |
-| L72 | annoying | A friend who only ever joins hears the beginner's lesson at the start of every run. |
 | L67 | annoying | To change his suit between two runs a joiner has to leave the session and join again. |
-| L55 | annoying | On the joiner's screen rings never fill, opened chests stay shut, and both keep their markers when they are used up. |
-| L41 | annoying | On the joiner's screen no pot ever breaks. |
 | L70 | annoying | The host hears a friend's critical hits and broken pots from anywhere on the planet, as if they were next to him. |
-| SH7 | annoying | Two friends with different builds either wait about 15 seconds for a vague line, or connect and walk on two different planets. |
-| U9 | annoying | With a VPN on, the host reads out an address his friend cannot reach. |
-| M13 | annoying | A save file that cannot be read when the game starts is lost, and with it all progress. It is rare. |
 | D9, SH3, SH4 | annoying | Mars and the six recruit suits are open from the first start, so there is less to earn than the quest log promises. |
 
 ---
@@ -83,7 +65,7 @@ No reader claim was refuted outright. Several were re-scoped; §11 lists those c
 
 - **Never renumber.** When an item is fixed, change its Status to `Fixed (<commit>, <package>)`, in the entry and in the index, and leave it in place. New items take the next free number in their band.
 - **Changing severity.** If an item's severity changes, keep its ID and note the change in the item.
-- **Where the numbers come from.** H1-H10 and M1-M23 match the numbering of the 2026-09-26 handoff brief. L-numbers are assigned here. L66 was added on 2026-09-27, and H11, M24-M28 and L67-L75 on 2026-12-25.
+- **Where the numbers come from.** H1-H10 and M1-M23 match the numbering of the 2026-09-26 handoff brief. L-numbers are assigned here. L66 was added on 2026-09-27, and H11, M24-M29 and L67-L80 on 2026-12-25.
 
 ### Status
 
@@ -151,25 +133,25 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | H3 | Weapon evolutions are never counted (EvolveWeapon impossible) | High | economy, solo | Fixed (67bf6ca, P01) |
 | H4 | Host latches a joiner's jump, slide and interact bits | High | co-op, netcode | Fixed (a0e0ca9 and 889fafa, P06) |
 | H5 | Joiner's predicted body is never reconciled with the host copy | High (netcode verifier: Medium) | co-op, netcode | Fixed (0486601, P02; a0e0ca9, P06, the snap when the host moves him) |
-| H6 | Host pause over 2 s makes the joiner's horde permanently invisible | High | co-op, netcode | Partly fixed (e456dad, P31): a gap of two to six seconds in the connection still leaves the joiner's horde invisible |
+| H6 | Host pause over 2 s makes the joiner's horde permanently invisible | High | co-op, netcode | Fixed (e456dad, P31; b967e72, P14) |
 | H7 | HOST CO-OP before any run in the process should panic | High | co-op, netcode | Fixed (0486601, P02) |
 | H8 | Joiner who connects while the host is in menus builds the wrong world | High | co-op, netcode | Fixed (0486601 and 4b808b7, P02) |
 | H9 | No run-end signal reaches a joiner | High (netcode verifier: Medium) | co-op, netcode | Fixed (4b808b7, P02) |
 | H10 | Anubot beam and Beamer aim line are invisible to the joiner | High (netcode verifier: Medium) | co-op | Fixed (0486601, P02) |
-| H11 | Once The Static has claimed the host, nobody can take the way out | High | co-op | Open |
+| H11 | Once The Static has claimed the host, nobody can take the way out | High | co-op | Fixed (b967e72, P14) |
 | M1 | Interactable layout RNG can desync between machines | Medium (High once joiners interact) | co-op, netcode | Fixed (e456dad, P31) |
-| M2 | A joiner cannot use any interactable; shrine effects go to the host | Medium | co-op | Open |
+| M2 | A joiner cannot use any interactable; shrine effects go to the host | Medium | co-op | Fixed (b967e72, P14) |
 | M3 | The teleporter never exists on the joiner | Medium | co-op | Fixed (e456dad, P31) |
-| M4 | Host panels, pause and hitstop freeze the world for everyone | Medium | co-op, netcode | Partly fixed (e456dad, P31; 14a2ea3, P12): elite affixes still stop behind the host's panel, and a ring's card still opens on the host |
+| M4 | Host panels, pause and hitstop freeze the world for everyone | Medium | co-op, netcode | Fixed (e456dad, P31; b967e72, P14) |
 | M5 | A joiner cannot pick a hero | Medium | co-op | Fixed (0486601 and 4b808b7, P02) |
 | M6 | A joiner's powerups never expire | Medium | co-op | Fixed (e456dad, P31) |
-| M7 | A joiner earns no meta progression from co-op (intentional) | Medium | co-op, economy | Design question (D5) |
-| M8 | Lost crowd spawn descriptors leave enemies invisible | Medium | netcode | Open |
+| M7 | A joiner earns no meta progression from co-op (intentional) | Medium | co-op, economy | Fixed (b967e72, P14) |
+| M8 | Lost crowd spawn descriptors leave enemies invisible | Medium | netcode | Fixed (b967e72, P14) |
 | M9 | Dust-storm cover is computed for the host only but silences ranged enemies for all | Medium | co-op | Fixed (0486601, P02) |
 | M10 | DustStorm never resets: the second Mars visit has an invisible storm | Medium (shell verifier: Low) | solo | Fixed (0486601, P02) |
 | M11 | The Comet Combo only exists for the host's own astronaut | Medium | co-op | Fixed (0486601, P02) |
 | M12 | meshkit boxes, cylinders and cones have inverted winding | Medium | solo | Fixed (80a6711, P30) |
-| M13 | Save format is fragile: one new counter wipes progress | Medium | dev-hygiene, economy | Partly fixed (0b58234, P30): a save file that cannot be read at all is still replaced by a fresh one |
+| M13 | Save format is fragile: one new counter wipes progress | Medium | dev-hygiene, economy | Fixed (0b58234, P30; 1e77895, P14) |
 | M14 | DEV key B (summon boss) ships ungated | Medium (two verifiers: Low) | dev-hygiene, solo, co-op | Fixed (b5c192f, P30; the `is_simulating` gate was P02's) |
 | M15 | Downed teammates stay downed on every later stage | Medium | co-op | Fixed (773ba9a, P18) |
 | M16 | Spawn ramp is about 15x the GDD's and caps out the horde | Medium | solo, economy | Fixed (6eaf5f8, P30, on top of P01's §3 curve) |
@@ -179,12 +161,13 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | M20 | HOST CO-OP's LAN-address note is effectively never shown | Medium | co-op, UI | Fixed (7334b28, P30) |
 | M21 | A failed or unreachable join needs a game restart | Medium | co-op, netcode, UI | Fixed (0486601 and 4b808b7, P02) |
 | M22 | Edge markers vanish for over-horizon targets that project on screen | Medium | UI | Fixed (7334b28, P30) |
-| M23 | Joiner combat and boss feedback is largely missing | Medium | co-op, UI | Partly fixed (0153cce, P04; e456dad, P31; 71aaaae, Act I): numbers, crit and pot sounds, boss shakes and the arrival banners are still missing |
-| M24 | A friend who drops into a running game cannot see the enemies already there | Medium | co-op, netcode | Open |
-| M25 | Loot already on the ground is invisible to a friend who drops in | Medium | co-op, netcode | Open |
-| M26 | A joiner's run has no ending: no last picture, no results page | Medium | co-op, UI | Open |
-| M27 | A friend who loses his connection comes back without his build | Medium | co-op, netcode | Open |
-| M28 | The second time a friend drops into the same run he stays at level 1 | Medium | co-op | Open |
+| M23 | Joiner combat and boss feedback is largely missing | Medium | co-op, UI | Fixed (0153cce, P04; e456dad, P31; 71aaaae, Act I; b967e72, P14) |
+| M24 | A friend who drops into a running game cannot see the enemies already there | Medium | co-op, netcode | Fixed (b967e72, P14) |
+| M25 | Loot already on the ground is invisible to a friend who drops in | Medium | co-op, netcode | Fixed (b967e72, P14) |
+| M26 | A joiner's run has no ending: no last picture, no results page | Medium | co-op, UI | Fixed (b967e72, P14) |
+| M27 | A friend who loses his connection comes back without his build | Medium | co-op, netcode | Fixed (b967e72, P14) |
+| M28 | The second time a friend drops into the same run he stays at level 1 | Medium | co-op | Fixed (b967e72, P14) |
+| M29 | If the squad goes down while the host is bent over a chest, the run never ends | Medium | co-op, UI | Fixed (1e77895, P14) |
 | L1 | Air-hopping reaches the 2.1x speed cap without sliding | Low | solo | Fixed (889fafa, P06) |
 | L2 | Jump and slide edges are sent once, on an unreliable channel | Low | co-op, netcode | Fixed (889fafa, P06) |
 | L3 | `player_input` and `player_physics` have no ordering | Low | solo | Fixed (b5c192f, P30) |
@@ -196,7 +179,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
 | L10 | Craterpillar Jr looks different on host and joiner | Low | co-op | Fixed (9659f18, Act I) |
 | L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss |
-| L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Open |
+| L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Fixed (1e77895, P14) |
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
 | L15 | The aura bubble is drawn smaller than its damage radius | Low | solo, UI | Partly fixed (ccadf44, P30): a teammate's ring on a joiner's screen, and your own with Widow's Ring at 1 HP, are still drawn too small |
@@ -205,7 +188,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L18 | A downed astronaut's body absorbs enemy shots | Low | co-op | Fixed (773ba9a, P18) |
 | L19 | A downed astronaut keeps charging shrine rings | Low | co-op | Fixed (773ba9a, P18) |
 | L20 | Boss HP ignores party size; boss add rings bypass the cap | Low | co-op | Fixed (773ba9a, P18) |
-| L21 | `NET_ENEMY_MAX_RECORDS` is not a hard ceiling | Low | netcode, perf | Open |
+| L21 | `NET_ENEMY_MAX_RECORDS` is not a hard ceiling | Low | netcode, perf | Fixed (b967e72, P14) |
 | L22 | A joiner's gold ignores its Gold Gain | Low | co-op, economy | Fixed (3e8660c, P03) |
 | L23 | `greed_stacks` is not replicated | Low | co-op, economy | Fixed (e456dad, P31) |
 | L24 | Chests and shops can exceed an item's max stacks | Low | economy | Fixed (3e8660c, P03; ccadf44, P30) |
@@ -219,13 +202,13 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L32 | Four stats are never granted by anything | Low | economy | Open |
 | L33 | Idle pickups dirty their Transform every frame; gold, silver and food piles are uncapped | Low | perf | Open |
 | L34 | `stream_pickups` same-frame race: ghost gem or panic | Low | netcode | Partly fixed (4b808b7, P02; 23bf128, Act I): a merged gem can still leave a ghost on the joiner's screen |
-| L35 | `RunSnapMsg` is unordered and unsequenced | Low | netcode | Open |
+| L35 | `RunSnapMsg` is unordered and unsequenced | Low | netcode | Fixed (b967e72, P14) |
 | L36 | Host re-seats peers while it is in Results or the menus | Low | co-op, netcode | Fixed (0486601, P02) |
 | L37 | ABANDON RUN on a joiner soft-locks it until the host changes stage | Low | co-op, UI | Fixed (0486601, P02) |
 | L38 | LAUNCH and DAILY are not blocked for a client | Low | co-op, UI | Fixed (4b808b7, P02) |
 | L39 | No teammate HP or downed indicator | Low | co-op, UI | Fixed (773ba9a, P18) |
 | L40 | A host that quits leaves the joiner frozen | Low | co-op, netcode | Fixed (0486601 and 4b808b7, P02) |
-| L41 | Pots the host breaks stay standing on the joiner | Low | co-op | Open |
+| L41 | Pots the host breaks stay standing on the joiner | Low | co-op | Fixed (b967e72, P14) |
 | L42 | Net components are marked changed every frame | Low | netcode, perf | Open |
 | L43 | `PlayerInputMsg` is sent every render frame | Low | netcode, perf | Open |
 | L44 | `ClientResidency` is never pruned when a client leaves | Low | netcode | Fixed (0486601, P02) |
@@ -239,7 +222,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L52 | `Selected.daily` leaks into a later HOST CO-OP run | Low | UI, co-op | Fixed (0486601, P02) |
 | L53 | `button_hover` overwrites custom button colours | Low | UI | Fixed (73dec7c, P05; ef64ed8, e8a225d and aeacffc, lane I-E) |
 | L54 | Static SILVER header; a stale MenuTab opens an empty side panel | Low | UI | Fixed (73dec7c, P05; aeacffc, lane I-E) |
-| L55 | Joiner's edge markers: shrine markers never clear, no teleporter marker | Low | co-op, UI | Partly fixed (67bf6ca, P01; e456dad, P31): finished rings and emptied chests still keep their markers on a joiner |
+| L55 | Joiner's edge markers: shrine markers never clear, no teleporter marker | Low | co-op, UI | Fixed (67bf6ca, P01; e456dad, P31; b967e72, P14) |
 | L56 | The dev CLI is compiled into release and re-scans args every frame | Low | dev-hygiene, perf | Partly fixed (b5c192f, P30): the older flags still work in every build |
 | L57 | The headless smoke drifts from the real app; its summary query is unfiltered | Low | dev-hygiene | Partly fixed (0486601, P02): the smoke still registers its own hand-copied system list |
 | L58 | `--fast-boss` spawns all three bosses together; the solo check passes weakly | Low | dev-hygiene | Open |
@@ -247,7 +230,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L60 | Unused `ResMut`/`Res` parameters, some forcing exclusive access | Low | dev-hygiene, perf | Partly fixed (0486601, P02; dba13e5, P04): five unused parameters are left |
 | L61 | `MetaSave` is cloned just to call `recompute_stats` | Low | perf | Open |
 | L62 | `update_hud` rewrites 8 texts per frame; `update_music` counts pots | Low | perf | Fixed (6eaf5f8, P30, the pots; 9236089, lane I-E, the HUD) |
-| L63 | Stale comments in `src/` | Low | dev-hygiene | Partly fixed (a0e0ca9, P06, and the Act I lanes): a dozen comments are still wrong |
+| L63 | Stale comments in `src/` | Low | dev-hygiene | Fixed (a0e0ca9, P06; the Act I lanes; b967e72, P14) |
 | L64 | Top-level docs are stale | Low | dev-hygiene | Partly fixed (bca7cb9): `PROJECT_STATUS.md`, `GDD.md`, `DESIGN.md` and the build plan's table are behind |
 | L65 | 35 compiler warnings, no unit tests, no CI | Low | dev-hygiene | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | L66 | The UI font has no em dash (or other non-ASCII glyphs) | Low | UI | Fixed (200891f and 5f94728, lane I-E) |
@@ -256,10 +239,15 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L69 | A teammate's loot never flies to him on a joiner's screen | Low | co-op | Open |
 | L70 | The host hears a friend's critical hits and broken pots from anywhere on the planet | Low | co-op | Open |
 | L71 | On a joiner's screen enemy shots fly through a teammate | Low | co-op | Open |
-| L72 | A friend who only ever joins hears the beginner's lesson in every run | Low | co-op, UI | Open |
-| L73 | Settings left open cover the live run when the host launches or takes the teleporter | Low | co-op, UI | Fixed (3cbd328, lane I-E) |
-| L74 | The pause table names the wrong port after `--port` | Low | co-op, UI | Open |
+| L72 | A friend who only ever joins hears the beginner's lesson in every run | Low | co-op, UI | Fixed (b967e72, P14) |
+| L73 | Settings left open cover the live run when the host launches or takes the teleporter | Low | co-op, UI | Fixed (b967e72, P14; 3cbd328, lane I-E) |
+| L74 | The pause table names the wrong port after `--port` | Low | co-op, UI | Fixed (b967e72, P14) |
 | L75 | The 1 or 2 that answers a chest can also pick a card of the level-up behind it | Low | UI, co-op | Fixed (f1297e7) |
+| L76 | A joiner whose own machine hangs for six seconds blames the host and leaves the session | Low | co-op | Fixed (1e77895, P14) |
+| L77 | A won run ends without its fanfare, and Mission Control never says how a run went | Low | sound | Fixed (1e77895, P14) |
+| L78 | From the second world on, a joiner's Shady Guys are stocked for a stranger | Low | co-op | Fixed (1e77895, P14) |
+| L79 | A joiner's guns aim at a Trencher that is under the ground | Low | co-op | Fixed (1e77895, P14) |
+| L80 | Every new planet begins for a joiner with a blow nobody struck | Low | co-op | Fixed (1e77895, P14) |
 
 The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, and ship hygiene (SH1-SH16) in §9.
 
@@ -273,15 +261,15 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 | U6 | How often an interactable lands inside a boulder | Moot: placement keeps clear of the rocks since P30 (L7) |
 | U7 | Performance numbers | Partly fixed (4bf90fc and e4404df, P30; 9fa259b, Act I): there is no frame time for a host with a joiner at the cap |
 | U8 | Whether two operating systems build the same world | Open |
-| U9 | `local_ip()` behind a VPN | Open |
+| U9 | `local_ip()` behind a VPN | Fixed (b967e72, P14) |
 | U10 | The difficulty rise at timer 372 | Moot: the curve it asks about was replaced (M16) |
 | U11 | `shrines=0` in the user's save | Moot: settled by reading, there is no bug |
 | U12 | Three- and four-player sessions | Partly fixed (773ba9a and c0341d8, P18): three joiners over the wire have never been run |
 | D1 | Whether a late boss kill opens the teleporter | Fixed (3e8660c, P03) |
 | D2 | The spawn curve | Fixed (67bf6ca, P01; 6eaf5f8, P30) |
 | D3 | Air-hopping to 2.1x without sliding | Fixed (889fafa, P06) |
-| D4 | The co-op chest rule | Open |
-| D5 | What a joiner banks from co-op | Design question |
+| D4 | The co-op chest rule | Fixed (b967e72, P14) |
+| D5 | What a joiner banks from co-op | Fixed (b967e72, P14) |
 | D6 | The co-op pause model | Fixed (e456dad, P31) |
 | D7 | Three or four level-up cards | Fixed (67bf6ca, P01) |
 | D8 | Lady Fortuna's free rerolls | Fixed (ccadf44, P30) |
@@ -293,11 +281,11 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 | SH4 | All six recruits start unlocked | Open |
 | SH5 | The dev CLI and the headless harness are in the release | Partly fixed (b5c192f, P30): the older flags and the headless harness still ship |
 | SH6 | A stale release exe can be handed out | Partly fixed (9a79922): the Windows script can still hand out a stale exe |
-| SH7 | No build identity check between peers | Partly fixed (0486601, P02): two builds with the same id can still differ |
+| SH7 | No build identity check between peers | Fixed (0486601, P02; b967e72, P14) |
 | SH8 | A schema change can wipe the save | Fixed (0b58234, P30) |
-| SH9 | A console window opens beside the game on Windows | Open |
-| SH10 | Save and log paths fall back to `.` | Open |
-| SH11 | Session logs are never rotated | Open |
+| SH9 | A console window opens beside the game on Windows | Fixed (1e77895, P14) |
+| SH10 | Save and log paths fall back to `.` | Fixed (1e77895, P14) |
+| SH11 | Session logs are never rotated | Fixed (1e77895, P14) |
 | SH12 | Netcode is unauthenticated and unencrypted | Open |
 | SH13 | Errors in the text a player reads | Partly fixed (a0e0ca9, P06; 67bf6ca, P01; b5c192f, P30; 0486601, P02): the full text pass is still open |
 | SH14 | Warnings, unit tests, CI | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
@@ -441,7 +429,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### H6. Host pause over 2 s makes the joiner's horde permanently invisible
 
-- **Severity:** High · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Partly fixed (e456dad, P31): a gap of two to six seconds in the connection still leaves the joiner's horde invisible
+- **Severity:** High · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Fixed (e456dad, P31; b967e72, P14)
 - **Where:**
   - `src/fx.rs:47-58`: `phase_time_control` pauses `Time<Virtual>` in every phase except Playing.
   - `src/netenemy.rs:291-295`: `stream_enemies` accumulates virtual-time dt, so it sends nothing while the host is paused.
@@ -469,8 +457,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   - **(b) Client reaps only on evidence.** Only reap ids that are absent from snapshots that actually arrived: keep `last_seen` as a snapshot sequence number, and do not reap when no snapshot came in.
   - **(c) Client asks for a resend.** Have the client answer unknown-id updates with a resend request. This needs a client-to-host message.
   - Also see M4: moving the host's net lanes to real time removes most gaps.
-- **Now:** A host panel or the ESC menu no longer stops the stream (M4). A gap in the connection still does the same harm. The joiner's `drive_proxies` deletes every proxy it has not heard of for 2 s (`NET_ENEMY_GRACE`, `src/netenemy.rs:1954`), the host keeps those ids in `ClientResidency`, and `stream_enemies` goes on sending short updates, which `receive_enemies` drops because it does not know the id (`src/netenemy.rs:1886`). The session itself survives up to 6 s of silence. Smallest right fix: in `stream_enemies` send each resident enemy's full descriptor instead of its short update about every two seconds (for example when `(id + seq) % 30 == 0`), and in `receive_enemies` treat a descriptor for a known id as an update. It needs no new message and no new layout, and it closes M8 and M24 as well.
-- **Status:** Partly fixed (e456dad, P31): a gap of two to six seconds in the connection still leaves the joiner's horde invisible.
+- **Resolution:** The host tells a joiner every enemy's whole description again every twenty snapshots (`NET_ENEMY_RETELL`, `netenemy::stream_enemies`), and `receive_enemies` takes one for an enemy he knows as an update. So whatever a gap has made him forget is back within a second and a half. A host panel or the ESC menu no longer stops the stream at all (M4).
+- **Status:** Fixed (e456dad, P31; b967e72, P14).
 
 ### H7. HOST CO-OP before any run in the process should panic
 
@@ -573,7 +561,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### H11. Once The Static has claimed the host, nobody can take the way out
 
-- **Severity:** High · **Area:** co-op · **Evidence:** CODE · **Status:** Open
+- **Severity:** High · **Area:** co-op · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/interact.rs:446`, `:471`: `interact_system` looks at the host's own astronaut only, and returns at once when he is dead.
   - `src/interact.rs:634-637`: its Teleporter arm is the only writer of `director::PendingStage` outside the dev tools.
@@ -585,7 +573,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Suggested fix:** Do this before the rest of M2.
   - Add a small host system between `net::apply_remote_input` and `techs::consume_edge_intents`. It sets `PendingStage` when any standing astronaut whose `InputIntent.interact` is set is within reach of the teleporter.
   - Show the "[E] TELEPORT OUT" prompt on a joiner too.
-- **Status:** Open.
+- **Resolution:** Every machine looks for what its own man can reach (`interact::interact_system`), and his E at the way out goes to the host as a `Use`, whoever he is. `interact::resolve_uses` takes everybody to the next world, the claimed host included. Played through by `--headless N --coop2 --guests` (its last scene) and by a joiner's bot in two windows (`--dev --errands --wayout SECS`).
+- **Status:** Fixed (b967e72, P14).
 
 ---
 
@@ -625,7 +614,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### M2. A joiner cannot use any interactable; shrine effects go to the host
 
-- **Severity:** Medium · **Area:** co-op · **Evidence:** CODE · **Status:** Open
+- **Severity:** Medium · **Area:** co-op · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/main.rs:235`: `interact_system.run_if(net::is_simulating)`.
   - `src/interact.rs:398`, `:404`: both queries are `With<LocalPlayer>`.
@@ -639,8 +628,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Root cause:** All interactions are resolved in one host-only system that is bound to the LocalPlayer and the local keyboard. `InputIntent.interact` is sent over the wire but never read.
 - **Repro:** Two instances. The joiner walks to a chest and presses E.
 - **Suggested fix:** Docket items 2, 3 and 5 (§8). `interact_system` is at Bevy's 16-parameter cap, so it must be split first.
-- **Now:** `interact_system` still runs only on the simulating machine (`src/main.rs:552`), for the `LocalPlayer` and the local E key (`src/interact.rs:446`, `:521`). A joiner's `InputIntent.interact` reaches the host now, but only `techs::consume_edge_intents` touches it. `charge_shrines` (`src/interact.rs:392`) still builds every blessing from the host's sheet on the host's screen, and the Magnet shrine still flies all loot to the host. Smallest right fix: docket items 2, 3 and 5 (package P14). Show the prompt on every machine. Resolve the kinds that touch only the opener's sheet (chest, Shady Guy, Moai, microwave) on the opener's machine. Let the host resolve Greed, Magnet, the miniboss cache and the way out for every astronaut whose `InputIntent.interact` is set, and send a ring's blessing to those who stood in it. The cage writes the save, so for a joiner it waits for D5. P14 itself asks for more: a request that the host checks for every kind. The way out alone is H11, and it should come first.
-- **Status:** Open.
+- **Resolution:** `interact_system` runs on every machine for its own player: the prompt, the reach and the price are the same for all. What a thing does to him alone (the Shady Guy, the Moai, the microwave, the cage) happens there and needs no wire. What the squad has between them goes to the host as a `Use` (`guests::UseMsg`), which `resolve_uses` settles exactly like its own player's: the first hand counts, and whoever was late gets his gold back. The host answers with a `Deal` for each of them, and each machine makes its own man's cards out of it, from his own sheet. A chest holds a card for everybody (D4), a ring blesses whoever stands in it, a Magnet shrine flies the loot to whoever pressed. `--headless N --coop2 --guests` plays it through.
+- **Status:** Fixed (b967e72, P14).
 
 ### M3. The teleporter never exists on the joiner
 
@@ -660,7 +649,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### M4. Host panels, pause and hitstop freeze the world for everyone
 
-- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Partly fixed (e456dad, P31; 14a2ea3, P12): elite affixes still stop behind the host's panel, and a ring's card still opens on the host
+- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Fixed (e456dad, P31; b967e72, P14)
 - **Where:**
   - `src/fx.rs:47-58`: `phase_time_control` pauses `Time<Virtual>` in any non-Playing phase.
   - `src/main.rs:213`, `:227`, `:247`, `:253`: every simulation chain is gated `.and(playing)`.
@@ -680,8 +669,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   - Run the host's net lanes on `Time<Real>`.
   - Disable hitstop while networked.
   - At minimum, give a ring's blessing to the astronaut or astronauts who charged it.
-- **Now:** `main::world_live` and `fx::phase_time_control` keep the shared world running behind any panel, and `fx::freezes` (`src/fx.rs:98`) limits hitstop to solo. The elite affixes (P10) were merged after that rule (1ffd8a2), and their two blocks still stop with the local panel: `.and(playing)` at `src/main.rs:465` (`affix_upkeep`, `meteor_leaps`, on the host) and `:482` (`gravity_wells`, `affix_lift`). So while the host reads a card, a leaping elite hangs in the air although its ring still goes off, Warden shields stop turning and mending, Overclocked elites lose their extra pace, and gravity wells neither pull nor close, for the whole squad. Behind a joiner's own card, leaping elites drop to the ground on his screen. And a ring he charged still opens its card on the host. Smallest right fix: `.and(world_live)` on both blocks (only `affix_callouts` may stay local), and the ring's blessing together with M2.
-- **Status:** Partly fixed (e456dad, P31; 14a2ea3, P12): elite affixes still stop behind the host's panel, and a ring's card still opens on the host.
+- **Resolution:** The world runs on behind any panel in co-op (`main::world_live`), hitstop is for solo only (`fx::freezes`), the elite affixes follow the same rule now, and a ring's blessing is dealt to whoever stood in it, on his own screen.
+- **Status:** Fixed (e456dad, P31; b967e72, P14).
 
 ### M5. A joiner cannot pick a hero
 
@@ -727,7 +716,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### M7. A joiner earns no meta progression from co-op (intentional)
 
-- **Severity:** Medium · **Area:** co-op, economy · **Evidence:** CODE · **Status:** Design question (D5)
+- **Severity:** Medium · **Area:** co-op, economy · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:** `src/main.rs:148-151`: `bank_results.run_if(net::is_simulating)`, with a comment explaining why.
 - **Symptom:** A joiner's silver, counters, quests and unlocks never change from a co-op run.
 - **Root cause:** This is deliberate. A client's `RunState` is adopted from the host, so banking it would write the host's kills and silver into the joiner's save. Commit `17115e9` fixed a downed client banking the host's run on a loop.
@@ -735,12 +724,12 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   1. Decide what a joiner should bank (D5), for example its own level and gold from its `PlayerState` plus the shared run outcome.
   2. Add a client bank path that uses only client-owned numbers.
   3. Trigger it from the run-end signal added for H9.
-- **Now:** Unchanged: `bank_results` runs only on the simulating machine (`src/main.rs:294`), and the Silver a joiner earns goes into the squad's `RunState::silver_run`, which only the host banks. The owner has to answer D5 first (P33 asks for the same decision). Then a small client bank can be called from `net::receive_run_over`, with `RunState::final_sheet` and the reason in `RunOverMsg` and nothing of the host's numbers. The beginner's lesson that never ends for a joiner is L72.
-- **Status:** Design question (D5).
+- **Resolution:** Every machine banks at the end (`director::bank_results`), into its own save and off its own sheet: a joiner is paid for what the squad did while he was there (`run::RunState::since`, `earned`), with his own level and his own tomes. A run he leaves, or that breaks off under him, pays him that far. Nothing of the host's own save goes into his.
+- **Status:** Fixed (b967e72, P14).
 
 ### M8. Lost crowd spawn descriptors leave enemies invisible
 
-- **Severity:** Medium · **Area:** netcode · **Evidence:** CODE · **Status:** Open
+- **Severity:** Medium · **Area:** netcode · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/net.rs:387`: `EnemySnapMsg` is on `Channel::Unreliable`.
   - `src/netenemy.rs:346-357`: a spawn descriptor is sent once.
@@ -753,8 +742,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   - periodically re-send descriptors for a rotating subset of resident near-band enemies; or
   - let the client report unknown ids; or
   - carry descriptors on a small reliable side-channel.
-- **Now:** `stream_enemies` (`src/netenemy.rs:286`) still sends a descriptor once, on `Channel::Unreliable` (`src/net.rs:895`), and marks the enemy resident at once (`src/netenemy.rs:424`). `receive_enemies` (`src/netenemy.rs:1768`) drops updates for an id it does not know. The "enemy resend requests" in the comment over `PROTOCOL_ID` (`src/net.rs:61-62`) do not exist. Smallest right fix: the change for H6, and correct that comment.
-- **Status:** Open.
+- **Resolution:** See H6: a description that got lost is told again within a second and a half.
+- **Status:** Fixed (b967e72, P14).
 
 ### M9. Dust-storm cover is computed for the host only but silences ranged enemies for all
 
@@ -829,7 +818,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### M13. Save format is fragile: one new counter wipes progress
 
-- **Severity:** Medium · **Area:** dev-hygiene, economy · **Evidence:** CODE · **Status:** Partly fixed (0b58234, P30): a save file that cannot be read at all is still replaced by a fresh one
+- **Severity:** Medium · **Area:** dev-hygiene, economy · **Evidence:** CODE · **Status:** Fixed (0b58234, P30; 1e77895, P14)
 - **Where:**
   - `src/save.rs:14-29`: `Counters` derives `Deserialize` with no `#[serde(default)]`.
   - `src/save.rs:32`: only `MetaSave` has `#[serde(default)]`.
@@ -848,9 +837,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   - On a parse failure, rename the bad file to `save.json.bak-<unix>` instead of overwriting it.
   - Write to `save.json.tmp`, then rename.
   - Consider a `version` field and tolerant enum loading.
-- **Resolution (the part that is fixed):** `Counters` has `#[serde(default)]` (every save struct now does); the name-keyed sets, maps, the loadout and the palette/number-mode fields load leniently (an unknown hero, weapon, planet, tome, quest or palette drops only that entry); an unreadable file is renamed to `save.json.bak-<unix secs>` before a fresh profile starts; writes go to `save.json.tmp` and are renamed into place. `MetaSave.version` exists since P05. `save::format_self_check` pins all four in the headless rules.
-- **Now:** `load_from` (`src/save.rs:333`) sets only a file it cannot parse aside. Every read error (locked by another program, not valid UTF-8, no permission) and a failed rename give a fresh profile without a copy, and the next `save_to` (`src/save.rs:441`) replaces the old file. Smallest right fix: treat only `ErrorKind::NotFound` as a new player, rename the file to `.bak-<secs>` on every other read error too, and when the rename fails do not let `save_to` write over it.
-- **Status:** Partly fixed (0b58234, P30): a save file that cannot be read at all is still replaced by a fresh one.
+- **Resolution:** `Counters` has `#[serde(default)]` (every save struct now does); the name-keyed sets, maps, the loadout and the palette/number-mode fields load leniently (an unknown hero, weapon, planet, tome, quest or palette drops only that entry); an unreadable file is renamed to `save.json.bak-<unix secs>`; writes go to `save.json.tmp` and are renamed into place. `MetaSave.version` exists since P05. P14 closed what was left. Only a file that is not there means a new player. One that is there and cannot be read (locked for a moment by another program, cut short, not text) is tried again for a fifth of a second, then set aside, and the player goes on from `save.json.last`, a copy that is made each time a save has been read. While a file can neither be read nor moved, nothing is written in its place (`save::IN_THE_WAY`). `save::format_self_check` pins all of it in the headless rules.
+- **Status:** Fixed (0b58234, P30; 1e77895, P14).
 
 ### M14. DEV key B (summon boss) ships ungated
 
@@ -1001,7 +989,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 
 ### M23. Joiner combat and boss feedback is largely missing
 
-- **Severity:** Medium · **Area:** co-op, UI · **Evidence:** CODE · **Status:** Partly fixed (0153cce, P04; e456dad, P31; 71aaaae, Act I): numbers, crit and pot sounds, boss shakes and the arrival banners are still missing
+- **Severity:** Medium · **Area:** co-op, UI · **Evidence:** CODE · **Status:** Fixed (0153cce, P04; e456dad, P31; 71aaaae, Act I; b967e72, P14)
 - **Where:**
   - `src/combat.rs:933`, `:994` and `src/pickups.rs:272`: the only `NumberMsg` writers, all host-only.
   - `src/ui/hud.rs:380`: the hurt vignette reads `ps.iframes`.
@@ -1020,17 +1008,12 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Suggested fix:**
   - Add a compact per-client feedback lane. The host already knows which hits involve the joiner: `HitMsg.source` for its shots and `PlayerHitMsg.victim` for hits on it. Batch number, SFX and banner events addressed to that client.
   - Copy `iframes` into `PlayerVitals`.
-- **Resolution (the part that is fixed):** The ears are mostly fixed (P22: `audio.rs` listens to what is streamed: the white of a foe that was hit, `orbit::Gone` for the dead, his own health and purse), and enemies flash. He also has the hurt tint and face (`src/ui/hud.rs:476`), the roars (`src/foley.rs:260`), the banners for the teleporter and the cache, and the boss bar with its name.
-- **Now:** Four things are missing. Each of them is made only by host-only systems, and the `announce_run_beats` that `src/director.rs:64` names does not exist.
-  - Numbers: every `NumberMsg` comes from `apply_hits` and `apply_player_hits` (`src/combat.rs:1200`, `:1215`, `:1228`, `:1274`, `:1441`) or `pickups::collect` (`src/pickups.rs:662`). Fix: a small addressed lane that these three fill from `HitMsg.source` and `PlayerHitMsg.victim`. Cheaper, but only predicted: build them on the client from its own `HitMsg`.
-  - Shakes: the kick and the red burst of a slam or a mortar (`enemies::telegraphs`, `src/enemies.rs:1926`), the enrage (`:959-960`) and the stage boss's fall (`src/combat.rs:1337`). Fix: do the kick and the burst in `telegraphs` on a client too, for every telegraph without an owner and with a radius above 0, and kick on a client when a `NetBoss` phase goes up and when `boss_dead` turns true.
-  - Sounds: the crit and the breaking pot (`src/combat.rs:1281`, `:1165`). Fix: play the crit in `foley::hear_the_weapons` (`src/foley.rs:109`) from the joiner's own `HitMsg`. The pot needs the event of L41.
-  - Banners: a miniboss, a boss and The Static (`src/director.rs:138-174`), The Static gathering (`src/enemies.rs:763`) and the enrage. Fix: write `announce_run_beats` for clients, from new `NetBoss` proxies, their phase and the `static_active` edge.
-- **Status:** Partly fixed (0153cce, P04; e456dad, P31; 71aaaae, Act I): numbers, crit and pot sounds, boss shakes and the arrival banners are still missing.
+- **Resolution:** His own blows are foreseen on his machine the moment they land on his screen (`combat::foresee_hits`): the number, the crit with its sound and star, the white. What a shield or broad daylight stops on the host is stopped there too. What lands on him is counted in `PlayerVitals`, so he feels, hears and reads every single one. The ground shakes under him with a slam (`enemies::Thud`), a pot breaks with its sound (L41), and what happens to the world (a boss, its rage and its fall, The Static) is said to everybody through one lane (`messages::Everybody`).
+- **Status:** Fixed (0153cce, P04; e456dad, P31; 71aaaae, Act I; b967e72, P14).
 
 ### M24. A friend who drops into a running game cannot see the enemies already there
 
-- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE (found by reading, not run) · **Status:** Open
+- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE (found by reading, not run) · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/net.rs:1805`: `seat_joining_players` gives a new connection a body at once.
   - `src/netenemy.rs:286`: `stream_enemies` then describes every enemy within 68 to 78 m of that body, one single time.
@@ -1039,11 +1022,12 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Root cause:** The joiner has no planet until he holds the seed and his player id, the curtain has closed (0.55 s) and `enter_run` has run. The descriptors arrive before that and are thrown away. Afterwards the host sends only short updates, which the joiner drops as unknown ids, as in H6 and M8. The first enemy or two of a run that both start together, and any enemy sent between the host's stage change and `client_stage_transition`, are lost the same way.
 - **Repro:** Not run. `JOIN_DELAY=30 tools/dev/coop.sh`, then compare `resident_sent` on the host with `proxies` on the joiner.
 - **Suggested fix:** The change for H6 and M8 heals this too, within two seconds.
-- **Status:** Open.
+- **Resolution:** See H6: he is told of the enemies around him again as soon as his world stands.
+- **Status:** Fixed (b967e72, P14).
 
 ### M25. Loot already on the ground is invisible to a friend who drops in
 
-- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Open
+- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/netenemy.rs:1152`: `stream_pickups` announces a pickup once, while it has no `PickupNetId` yet, to whoever is connected at that moment.
   - `src/netenemy.rs:1223`: `receive_pickups` drops everything until the joiner has a planet, and `client_stage_transition` (`:1382`) wipes what came before its rebuild.
@@ -1051,11 +1035,12 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Symptom:** Gems, gold, food and powerups that fell before he joined are not drawn for him. Walking over them still pays, so his XP and gold jump for no visible reason.
 - **Root cause:** The horde, the bosses, the teleporter and the cache are all sent again to a new client. Loot is the hole.
 - **Suggested fix:** When the first `PlayerBuildMsg` of a connection arrives, its world stands. Send a `PickupEvent::Spawn` for every live pickup to that client alone then (`SendTargets::Single`). `receive_pickups` already skips ids it knows.
-- **Status:** Open.
+- **Resolution:** A joiner says when his world stands (`PlayerBuildMsg::world`), and the host then tells him, and him alone, of every piece of loot that lies there (`netenemy::stream_pickups`).
+- **Status:** Fixed (b967e72, P14).
 
 ### M26. A joiner's run has no ending: no last picture, no results page
 
-- **Severity:** Medium · **Area:** co-op, UI · **Evidence:** CODE · **Status:** Open
+- **Severity:** Medium · **Area:** co-op, UI · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/farewell.rs:209-226`: `begin` needs `RunPhase::Dead` and `keep` needs `AppState::Results`. Only the host reaches either.
   - `src/net.rs:2248`: `announce_run_over` sends `RunOverMsg` when the host enters Results. After a wipe that is 2.9 s later (`FAREWELL_SECS`), with the host's world frozen.
@@ -1066,11 +1051,12 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   1. In `receive_run_over` set `run.result` from the reason, fill `director::ResultsData` from `RunState` and `final_sheet` without banking anything, and go to Results.
   2. Let `client_follow_host_run` pull in from Results as well.
   3. For the last picture, send the message when the host's phase becomes Dead, not when it enters Results.
-- **Status:** Open.
+- **Resolution:** `RunOverMsg` leaves when the run is decided and no longer when the host reaches the results. `receive_run_over` gives the joiner's run its result and its final numbers, and from there it is his own ending: the last picture, the results, his pay (M7). From his results he follows the host into the next run.
+- **Status:** Fixed (b967e72, P14).
 
 ### M27. A friend who loses his connection comes back without his build
 
-- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Open
+- **Severity:** Medium · **Area:** co-op, netcode · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/net.rs:2418`: after 6 s of silence `watch_client_connection` ends the session on the joiner.
   - `src/net.rs:1911`: `unseat_leaving_players` removes his astronaut on the host. Neither machine keeps his `PlayerState`.
@@ -1078,18 +1064,30 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Symptom:** One short drop-out, or LEAVE SESSION and joining again, costs him every weapon, every item and all the gold of the run. He starts over at half the squad's level.
 - **Root cause:** Nothing remembers who was in a session and what he carried.
 - **Suggested fix:** On the joiner, keep the last sheet with its `run_seed` and `run_gen` when a session ends in the middle of a run, and let `main::enter_run` hand it to `spawn_player` as the carried sheet when the same run is joined again. `client_stage_transition` already carries one that way. The `PlayerBuildMsg` heartbeat then brings the host's copy up to it, so nothing new goes over the wire.
-- **Status:** Open.
+- **Resolution:** When a session ends under a joiner, his machine keeps his sheet with the run it belongs to (`net::Kept`). If he is back before that run is over, and in the same suit, `enter_run` hands it to him at the door.
+- **Status:** Fixed (b967e72, P14).
 
 ### M28. The second time a friend drops into the same run he stays at level 1
 
-- **Severity:** Medium · **Area:** co-op · **Evidence:** CODE · **Status:** Open
+- **Severity:** Medium · **Area:** co-op · **Evidence:** CODE · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/coop.rs:566`, `:571`, `:587-590`: `adopt_drop_in` remembers the run it has levelled him up in, as the run's seed in a `Local`, and that outlives the session.
   - `src/net.rs:1506`: `apply_player_build` then sets the host's copy to level 1 as well.
 - **Symptom:** After a second drop-in he gets no level-up cards. He stands at level 1, with only his starting weapon, in the middle of a late horde.
 - **Root cause:** The latch belongs to the run, not to the sheet, so a fresh sheet in the same run is skipped.
 - **Suggested fix:** Drop the latch and return when `ps.level >= v.drop_level`. Levels never fall, so it still happens only once per sheet.
-- **Status:** Open.
+- **Resolution:** The latch is gone. `coop::adopt_drop_in` levels a sheet up whenever it is below what the host promised, once per sheet.
+- **Status:** Fixed (b967e72, P14).
+
+### M29. If the squad goes down while the host is bent over a chest, the run never ends
+
+- **Severity:** Medium · **Area:** co-op, UI · **Evidence:** CODE · **Status:** Fixed (1e77895, P14)
+- **Where:** `src/director.rs` `downed_watch` set `RunPhase::Dead` and left `ChestPanel::open` or `ShopPanel::open` as it was. `src/ui/panels.rs` `chest_panel` and `shop_panel` answer keys whatever the phase is, and set it back to `Playing`.
+- **Symptom:** The world of a squad does not stop for one man's panel. The host is downed with a chest open, then the last of the others. The joiners get their results; the host presses a key to put the card away and stays on the last picture for good, and nobody can start another run.
+- **Root cause:** `death_watch` starts its clock again whenever the phase is not `Dead`, and `downed_watch` does not look twice at a run that already has a result.
+- **Suggested fix:** Clear the table before saying `Dead`, as `net::receive_run_over` does for a joiner.
+- **Resolution:** `downed_watch` clears `interact::Table` first.
+- **Status:** Fixed (1e77895, P14).
 
 ---
 
@@ -1231,7 +1229,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L12. Buried burrowers can be hit by some weapons; the joiner draws them above ground
 
-- **Severity:** Low · **Area:** solo, co-op · **Status:** Open
+- **Severity:** Low · **Area:** solo, co-op · **Status:** Fixed (1e77895, P14)
 - **Where:**
   - `src/enemies.rs:473-481`: `rebuild_hash` has no `Buried` filter.
   - `src/combat.rs:587`: `projectile_move`'s enemy query has no filter either. That covers homing, collisions, explosions and drones (:610, :671, :723, :766) and the comet (`src/comet.rs:62`, `:97`).
@@ -1239,7 +1237,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - `src/netenemy.rs:324-329`: `stream_enemies` has no `Buried` filter.
 - **Symptom:** During the 1.3 s buried phase, projectiles, drones and the comet can kill a burrower underground. On clients, buried burrowers are drawn standing on the surface.
 - **Suggested fix:** Exclude `Buried` from the hash, or from `projectile_move` and the comet. Stream a buried flag, or skip buried enemies in the crowd lane.
-- **Now:** `rebuild_hash` (`src/enemies.rs:475`) skips only a buried Trencher. Projectiles, explosions and drones (`src/combat.rs:768`, `:943`, `:983`) and the comet (`src/comet.rs:91`) take their targets from it, and `stream_enemies` still sends no buried flag. Skip every `Buried` enemy in `rebuild_hash`, and pass over buried Burrowers in `stream_enemies`, so that they enter the joiner's world when they come up.
+- **Resolution:** `rebuild_hash` leaves out everything that is `Buried`, so no weapon finds it, and `stream_enemies` passes over a Burrower until it is up. A joiner sees it come out of the ground like everybody else.
 
 #### L13. Teammate rigs on the joiner are coloured by slot, not by hero
 
@@ -1326,14 +1324,14 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L21. `NET_ENEMY_MAX_RECORDS` is not a hard ceiling
 
-- **Severity:** Low · **Area:** netcode, perf · **Status:** Open
+- **Severity:** Low · **Area:** netcode, perf · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/netenemy.rs:346-365`: spawn descriptors and near-band updates are appended with no check.
   - `src/netenemy.rs:375-383`: only the far tier checks the limit.
   - `src/config.rs:88-89` documents it as a "Hard ceiling on records per snapshot", and `src/netenemy.rs:27-28` says the 1200-record ceiling "is what actually bounds the worst case".
 - **Symptom:** With 2 players the cap is 2100 enemies (3600 with 4). A client re-entering a crowded area can receive more than 1200 records in one snapshot, at 15 Hz.
 - **Suggested fix:** Enforce the budget for spawns too, deferring the excess to the next snapshot, or correct the documentation.
-- **Now:** Unchanged: spawn records and near-band updates are added without a check, only the far tier looks at the limit (`src/netenemy.rs:395`, `:401`), and `src/config.rs:982` still calls it a hard ceiling. Stop adding spawns at the ceiling and leave the rest for the next snapshot, or correct the comments.
+- **Resolution:** Newcomers are described at most 300 at a time (`NET_ENEMY_MAX_NEW`), and the rest of a crowd waits for the next snapshot. The far tier only fills what room is left. What is near is always sent, and the comments now say so.
 
 #### L70. The host hears a friend's critical hits and broken pots from anywhere on the planet
 
@@ -1484,10 +1482,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L72. A friend who only ever joins hears the beginner's lesson in every run
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Open
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (b967e72, P14)
 - **Where:** `src/main.rs:1146`: `enter_run` starts the lesson whenever `save.tutorial_done` is false, on a joiner too. `src/director.rs:417`: in play only `bank_results` sets it, and that runs in solo and on the host only (`src/main.rs:294`).
 - **Symptom:** Someone who plays only as a guest gets the six first-run lines at the start of every single run, until he once finishes a run of his own.
 - **Suggested fix:** Set `tutorial_done` and save it on the joiner too, in `net::receive_run_over` or when the last lesson has been said. The rule that a client never writes the save is about the host's numbers. This is a setting of his own machine, like those the settings screen already saves there.
+- **Resolution:** A joiner banks his own share now (M7), and `tutorial_done` with it.
 
 ### 4.5 Netcode and session flow
 
@@ -1506,7 +1505,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L35. `RunSnapMsg` is unordered and unsequenced
 
-- **Severity:** Low · **Area:** netcode · **Status:** Open
+- **Severity:** Low · **Area:** netcode · **Status:** Fixed (b967e72, P14)
 - **Where:**
   - `src/net.rs:366`: `Channel::Unordered`, which is reliable but unordered. There is no sequence field.
   - `src/net.rs:531-534`: any stage mismatch sets `pending_stage`.
@@ -1514,7 +1513,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** A retransmitted older snapshot can arrive after a newer one. The timer and kill count jump backwards. At a stage boundary, the joiner does an extra full rebuild back to the old stage and then forward again, and the cleared indices then cause the H6 invisible-horde effect.
 - **Root cause:** It needs a loss plus a retransmission across a stage boundary, so it is rare.
 - **Suggested fix:** Add a `u32` sequence to `RunSnapMsg` and drop stale snapshots. This is a wire change, so bundle it with the protocol bump (L46).
-- **Now:** `RunSnapMsg` is still on `Channel::Unordered` (`src/net.rs:874`) and carries only `run_gen`. An old snapshot can by now also take the teleporter or the chest away for a moment and have it announced again. Add `seq: u32`, drop older ones in `apply_run_snapshot` (`src/net.rs:1141`), and bump `PROTOCOL_ID`.
+- **Resolution:** Every `RunSnapMsg` has a number (`seq`), and `apply_run_snapshot` throws away any that a newer one has overtaken.
 
 #### L36. Host re-seats peers while it is in Results or the menus
 
@@ -1568,11 +1567,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L41. Pots the host breaks stay standing on the joiner
 
-- **Severity:** Low (lowered from Medium: loot still streams, and the joiner's shots do break the host twin) · **Area:** co-op · **Status:** Open
+- **Severity:** Low (lowered from Medium: loot still streams, and the joiner's shots do break the host twin) · **Area:** co-op · **Status:** Fixed (b967e72, P14)
 - **Where:** `src/netenemy.rs:327-329`: `stream_enemies` skips pots. `src/main.rs:267`: `apply_hits`, the only pot-break path, is host-only.
 - **Symptom:** On the joiner, pots broken by anyone stay standing, with their loot popping out beside them. The joiner's own shots never break its local copies.
 - **Suggested fix:** Docket item 6 (`client_pot_break`) covers the joiner's own shots. Full parity needs a pot-break event, which is a wire change.
-- **Now:** Unchanged: `stream_enemies` skips pots (`src/netenemy.rs:338`), no `HazardEvent` names one, and only the host's `apply_hits` breaks them (`src/combat.rs:1118-1165`). Add `HazardEvent::PotBroken { dir }` at the end of the enum, written by `apply_hits`, let `receive_hazards` shatter the nearest pot, and bump `PROTOCOL_ID`.
+- **Resolution:** Which pots are left goes round with the run's snapshot, one bit per pot (`interact::Left`), and `guests::settle_up` smashes on the joiner's machine whatever is broken on the host's, with its sound.
 
 #### L42. Net components are marked changed every frame
 
@@ -1612,7 +1611,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Where:** `src/net.rs:34-36`: `0xA570B0_2`, last changed in commit `1e7d52f`.
 - **Symptom:** Seven messages were added since the last bump: six server messages (RunSnap in Stage 5, HazardEvent and BossSnap in Stage 6, PickupEvent, XpGrant and LootGrant in Stage 7) and one client message (PlayerBuild in Stage 8). The documented rule "Bumped whenever the wire format changes" was not followed. replicon's `ProtocolCheck` hashes the registered message types but not their field layouts, so two builds that differ only in a message's fields would connect and misparse.
 - **Suggested fix:** Bump once with the next wire change (docket item 4), and every time after. Also see SH7, a build-hash handshake.
-- **Resolution:** `PROTOCOL_ID` is `0xA570B0_10` now, and every package that changed the wire has bumped it. That two builds with the same id can still differ in other ways is SH7.
+- **Resolution:** Every package that changed the wire bumped it, up to `0xA570B0_11`. Since P14 it is a hash of the source and nobody has to (SH7).
 
 #### L47. Session-log gaps: second-resolution names, no seat events, a bogus "Disconnected"
 
@@ -1720,14 +1719,14 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L55. Joiner's edge markers: shrine markers never clear, no teleporter marker
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Partly fixed (67bf6ca, P01; e456dad, P31): finished rings and emptied chests still keep their markers on a joiner
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (67bf6ca, P01; e456dad, P31; b967e72, P14)
 - **Where:**
   - `src/ui/hud.rs:464-481`: markers are drawn for interactables that are not `used` and for rings that are not `done`.
   - `src/interact.rs:371`: `ChargeShrine.done` is set only by the host-only `charge_shrines`.
   - The client has no teleporter entity (M3), and its chest `used` flags are per machine.
 - **Symptom:** On the joiner, completed rings keep their markers and their posts never light (Act I gave the ring twelve that fill as it charges), there is never a teleporter marker, and chests the host opened keep theirs.
 - **Suggested fix:** Replicate ring completion and chest use (planned as out of scope for the playtest; see §8), and add the teleporter via docket item 4.
-- **Now:** The teleporter and the miniboss cache reach the joiner, with their markers. `ChargeShrine.done` and `.progress` (`src/interact.rs:431`) and `Interactable.used` are still set only on the host, and neither is in `RunSnapMsg`. So on a joiner's screen rings never fill, opened chests stay shut, and both keep their markers. Stream ring progress and a bitmask of used interactables in spawn order; `ui/markers.rs` and `scenery/dress.rs` then follow by themselves.
+- **Resolution:** What is used up and how far every ring has filled ride the run's snapshot (`interact::Left`) and reach the joiner within a twentieth of a second. His markers, the lids and the posts of the ring follow by themselves.
 
 #### L66. The UI font has no em dash (or other non-ASCII glyphs)
 
@@ -1739,18 +1738,19 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L73. Settings left open cover the live run when the host launches or takes the teleporter
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (3cbd328, lane I-E)
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (b967e72, P14; 3cbd328, lane I-E)
 - **Where:** `src/main.rs:995` (`client_follow_host_run`) and `src/netenemy.rs:1382` (`client_stage_transition`) put a joiner into play without touching `SettingsOpen`. `src/ui/settings.rs:253` draws the panel in every state, and `src/player.rs:1052` locks the mouse in play.
 - **Symptom:** A joiner who is in SETTINGS when the host starts a run or changes planet gets the settings sheet over a running fight, with no mouse to close it. Only ESC helps.
 - **Suggested fix:** Set `SettingsOpen` to false in both places.
-- **Resolution:** In a run the settings hang on the pause and on nothing else: `settings_panel` closes them, and saves, as soon as the run is not paused.
+- **Resolution:** `main::settings_need_a_table` closes the settings whenever a run is on and the pause table is not, and `settings_panel` saves what was changed whoever closes it.
 
 #### L74. The pause table names the wrong port after `--port`
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Open
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (b967e72, P14)
 - **Where:** `src/ui/table.rs:245`: `ways_out` prints `DEFAULT_PORT`. `src/net.rs:2072`: `start_host` keeps the real port in `HostPort`. `src/ui/menus.rs:1312`: `try_join` has no field for a port and always uses `DEFAULT_PORT`.
 - **Symptom:** A host started with `--port N` reads out port 5011 to his friends, and their join times out.
 - **Suggested fix:** Pass `HostPort` into `ways_out` and print that, and accept `ip:port` in `try_join`.
+- **Resolution:** The pause table, the menu and the opening banner all read out `net::local_ip`, which puts the port behind the address when it is not the usual one, and `net::parse_address` takes `ip:port` when joining.
 
 #### L75. The 1 or 2 that answers a chest can also pick a card of the level-up behind it
 
@@ -1762,6 +1762,46 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** Mostly on a co-op host, whose world runs on behind the chest: he presses 1 to take the item, and the first level-up card is taken too, before he has seen the hand.
 - **Suggested fix:** Let `put_away` clear the digit keys as well, or let `choice_input` ignore keys on the frame a hand is dealt.
 - **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt.
+
+#### L76. A joiner whose own machine hangs for six seconds blames the host and leaves the session
+
+- **Severity:** Low · **Area:** co-op · **Evidence:** seen on 2026-12-25 in a two-window run on an overloaded test machine · **Status:** Fixed (1e77895, P14)
+- **Where:** `src/net.rs`: `watch_client_connection` compared netcode's `time_since_last_received_packet` with six seconds. netcode stamps a packet with the clock of before the frame that reads it, so after a frame of six seconds the host counts as silent for six seconds, however much he said meanwhile.
+- **Symptom:** The joiner's first look at the world (or at the next one) takes his graphics driver a few seconds, and he is back on the results page with "Lost connection to the host."
+- **Suggested fix:** Count the silence frame by frame, and let no frame count for more than a fraction of a second.
+- **Resolution:** `net::hushed` does that, with ten seconds before he gives up. From two seconds on, the line under the squad says "no word from the host". A self-check in the smoke keeps it so.
+
+#### L77. A won run ends without its fanfare, and Mission Control never says how a run went
+
+- **Severity:** Low · **Area:** sound · **Evidence:** CODE · **Status:** Fixed (1e77895, P14)
+- **Where:** `director::bank_results` cleared `RunState::result` in the frame the results open. `music::conduct` and `voice::cue_the_actors` look at it later in that same frame.
+- **Symptom:** The journey home ends with the sound of giving up: the tape stops, and the title song follows. Mission Control's lines for a win, a best time, a very short run and a very long one are recorded and never heard. The one that greets him after a death ("Same rock. Different ending, please.") never comes either.
+- **Suggested fix:** Let the run remember how it ended until he leaves the page.
+- **Resolution:** `director::close_the_book` clears it on the way out of the results.
+
+#### L78. From the second world on, a joiner's Shady Guys are stocked for a stranger
+
+- **Severity:** Low · **Area:** co-op · **Evidence:** CODE · **Status:** Fixed (1e77895, P14)
+- **Where:** `src/netenemy.rs` `client_stage_transition` and `src/main.rs` `enter_run` rolled the stock from `PlayerState::new(..)`, not from the sheet he brought with him. The host does it right (`director::stage_transition`).
+- **Symptom:** No luck, no discount, and items on offer that he has banished or already has all of.
+- **Suggested fix:** Roll it from the sheet he carries.
+- **Resolution:** Both places do.
+
+#### L79. A joiner's guns aim at a Trencher that is under the ground
+
+- **Severity:** Low · **Area:** co-op · **Evidence:** CODE · **Status:** Fixed (1e77895, P14)
+- **Where:** `Buried`, which every weapon skips, is put on and taken off by the host's simulation alone (`src/bestiary.rs`). The copy on a joiner's machine never wore it.
+- **Symptom:** For up to five seconds of every dive his shots stop on the moving ridge, and nothing comes of them on the host. With numbers on his own blows (P14) he would have seen himself hurt it.
+- **Suggested fix:** Put `Buried` on the copy while the streamed state says it is under.
+- **Resolution:** `netenemy::receive_enemy_states` does that.
+
+#### L80. Every new planet begins for a joiner with a blow nobody struck
+
+- **Severity:** Low · **Area:** co-op · **Evidence:** CODE · **Status:** Fixed (1e77895, P14)
+- **Where:** `src/player.rs` `spawn_player`: the first copy of a rebuilt body went out with blank vitals, and the true ones a frame later.
+- **Symptom:** On arrival his oxygen reads 0 for an instant, and the sound of a hit is followed by the sound of being healed.
+- **Suggested fix:** Let the first copy say what the sheet says.
+- **Resolution:** One function, `net::PlayerVitals::of`, fills both.
 
 ### 4.7 Dev tooling and debt
 
@@ -1868,7 +1908,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L63. Stale comments in `src/`
 
-- **Severity:** Low · **Area:** dev-hygiene · **Status:** Partly fixed (a0e0ca9, P06, and the Act I lanes): a dozen comments are still wrong
+- **Severity:** Low · **Area:** dev-hygiene · **Status:** Fixed (a0e0ca9, P06; the Act I lanes; b967e72, P14)
 - **Where:**
   - `src/fx.rs:1`: says particles are "pooled". They are spawned and despawned one entity each (:132-176).
   - `src/config.rs:88` calls the record cap a "Hard ceiling", and `src/netenemy.rs:27-28` says it bounds the worst case. Neither holds (L21).
@@ -1885,7 +1925,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - `src/net.rs:901-905`: says the stage transition "respawns only player 0". `src/director.rs:218-226` respawns everyone.
   - `src/net.rs:1199-1262`: the NETCODE NOTES block stops at Stage 3. Its "remaining work, in order" is stale: items 1-2c are done, and item 3 is done without the planned far-side aggregation. It lacks Stages 4-10 and the current gaps (H4-H10, M2-M6).
 - **Suggested fix:** Correct each comment. Move the running netcode log into `docs/` and leave a pointer.
-- **Now:** The comments in `fx.rs`, on `InputIntent` and in the tutorial are right now. Still wrong: `src/config.rs:982` and `src/netenemy.rs:27` (hard ceiling), `src/enemies.rs:234` (edge band) and `:902` (attack more often), `src/net.rs:417` (a 2 s heartbeat; it is 500 ms), `:871`, `:1720`, `:1828`, and the title (`:2494`) and item 3 of the NETCODE NOTES. `src/net.rs:61-62` and `src/director.rs:64` name a feedback lane, resend requests and an `announce_run_beats` that no commit ever contained. Correct them, and add the `_10` line to the `PROTOCOL_ID` block.
+- **Resolution:** All of them are corrected, the ones the re-check named as well. The netcode log stays at the foot of `src/net.rs`, as a record of how each part came to be and how to try it.
 
 #### L64. Top-level docs are stale
 
@@ -1928,7 +1968,7 @@ These are open questions. They are not confirmed defects. Do not file them as bu
 | U6 | How often an interactable lands inside a boulder with scale above 5.8. About 6.7% of boulders are that large; how often an interactable is placed inside one is unknown. | L7 | Sample `spawn_interactables` against `PropColliders` over many seeds. **Moot (P30):** placement now avoids props (L7). | Moot: placement keeps clear of the rocks since P30 (L7) |
 | U7 | Perf magnitudes: the terrain rebuild hitch (L8), the `SpatialHash::near` cost (M18), and host streaming cost at the cap. Bandwidth figures (about 3.9-4.6 KB/s) come from old commit messages and were not re-measured. | L8, M18, L21 | Profile a release build at the 1200 cap, solo and hosting. **Partly measured (P30):** probe counts in M18; the terrain rebuild is now cached (L8). **Now:** `src/horde/crowd.rs` has a `--bench` run, but its one recorded figure (456 ms a frame with 1,000 bodies) comes from the software renderer, and the 164-187 fps in `DEVLOG.md:332` are from before the new look. Record a `--bench` run and a `--netlog` run at the cap, host and joiner, in release on a real graphics card. | Partly fixed (4bf90fc and e4404df, P30; 9fa259b, Act I): there is no frame time for a host with a joiner at the cap |
 | U8 | Cross-OS determinism. The terrain, props and interactable layout depend on `f32` `sin`/`cos`/`acos` and on `rand` sequences. Whether a Windows host and a Linux or macOS joiner build identical worlds is unverified. | H8, M1 | Compare `--netlog` `layout_sum` across OSes. **Now:** unchanged; `tools/dev/windows.sh` only runs a solo smoke under wine. One co-op pair, the wine build against the Linux build, would settle it. | Open |
-| U9 | `local_ip()` routes a UDP socket toward 8.8.8.8 to find the LAN address (`src/net.rs:1051-1060`). Behind a VPN it can report the wrong interface. | M20 | Test on a VPN'd machine. **Now:** `net::local_ip` (`src/net.rs:2027`) still asks for the route to 8.8.8.8 first, and the menu, the opening banner and the pause table all show that one address. List every private IPv4 address instead. | Open |
+| U9 | `local_ip()` routes a UDP socket toward 8.8.8.8 to find the LAN address (`src/net.rs:1051-1060`). Behind a VPN it can report the wrong interface. | M20 | Test on a VPN'd machine. **Settled (P14):** `net::my_addresses` asks which address of ours would be used towards every network a home or an office may have, and `local_ip` reads out up to three of them, a home's first. A self-check has a VPN's address in front and wants the home's read out first. | Fixed (b967e72, P14) |
 | U10 | The source of the difficulty rise at about timer 372 in the 2026-09-26 run. Spawns plus kills ran about 1.15x the D = 0 prediction right after the level 18-19 pick, which fits a Cursed Moon Rock (+0.15 D, `src/content/items.rs:215-221`) or a Greed Shrine (+0.12). The log records no difficulty, items or shrine events. | M16, L48 | Add D and the item list to the health line. **Now:** Scaling and spawning were rebuilt in P01 and P30. The log still names no difficulty and no items (L48). | Moot: the curve it asks about was replaced (M16) |
 | U11 | `shrines=0` in the user's save is not necessarily a bug. Only completed charge rings count (`src/interact.rs:372`), and the session log never records shrine events. | L48 | Complete a ring, then check the counter after Results. **Now:** `charge_shrines` counts every finished ring, nothing resets the count between stages, and `bank_results` adds it to the save. | Moot: settled by reading, there is no bug |
 | U12 | Three- and four-player sessions (`MAX_PLAYERS = 4`, `src/net.rs:38`) have never been run. The party scales 2.4 and 3.0, caps of 2880 and 3600, 3-4 spotlight shadow maps and 3-4 client streams at the cap are all unexercised. | L9, L21 | Run a four-instance test. **Now:** a self-check pins the four-player table, and `DEVLOG.md:98` records a headless `--coop4` run that passed. Run `CLIENTS=3 tools/dev/coop.sh` once with `--netlog` and write the numbers down. | Partly fixed (773ba9a and c0341d8, P18): three joiners over the wire have never been run |
@@ -1946,8 +1986,8 @@ The owner must decide these. They are listed so that nobody "fixes" them unilate
 | D1 | A stage boss killed after The Static begins never opens the teleporter, because `run_clock` returns before the check. Is that intended, and does a late kill pay anything? | `src/director.rs:55-58` returns before `:99-103`. The comment at `:112` says "if it was never beaten the teleporter never opens". `boss_dead` is still set (`src/combat.rs:960`). | Almost certainly intended. `GDD.md:117` and `GDD.md:694` say that if you miss a boss, The Static swallows that world. **Decided (P03):** a late kill opens the teleporter. `director::run_clock` checks `boss_dead` during The Static too (`src/director.rs:155-163`). | Fixed (3e8660c, P03) |
 | D2 | The spawn curve: keep the code's `(1 + 2.1·t)` or move toward the GDD's `(1 + 0.14·t)`? Add a cull, or merge overflow into The Static? Exclude pots from the cap? | M16, L16 | `GDD.md:263`, `GDD.md:705` **Decided:** P01 (GDD §3 curve) + P30 (overflow valve into The Static; pots out of the cap). See M16. | Fixed (67bf6ca, P01; 6eaf5f8, P30) |
 | D3 | Is air-hopping to 2.1x without sliding intended? | L1 | `GDD.md:321-322` **Decided (P06):** a hop steers but never adds speed. See L1. | Fixed (889fafa, P06) |
-| D4 | The co-op chest rule: opener-only (the docket's model) or the GDD's "contested-but-generous" (a card for everyone, the opener rolls at +1 Luck)? | Docket item 5 | `GDD.md:902` **Decided (P14):** the GDD's rule, a card for every player with the opener at +1 Luck, and a ring's blessing for whoever charged it. Nothing of it is built (M2). | Open |
-| D5 | Should joiners bank any meta progress from co-op, and which numbers? | M7 | Not decided. **Now:** P21 (each machine counts its own player's feats) and P33 (a joiner's progress stays on his own machine) give a direction. Which numbers is still open. | Design question |
+| D4 | The co-op chest rule: opener-only (the docket's model) or the GDD's "contested-but-generous" (a card for everyone, the opener rolls at +1 Luck)? | Docket item 5 | `GDD.md:902` **Decided and built (P14):** the GDD's rule. A card for every player, the opener rolls at +1 Luck, and a ring blesses whoever stands in it (M2). | Fixed (b967e72, P14) |
+| D5 | Should joiners bank any meta progress from co-op, and which numbers? | M7 | **Decided and built (P14):** his own share. What the squad did while he was there counts for him as it does for the host, off his own sheet and into his own save (M7). | Fixed (b967e72, P14) |
 | D6 | The co-op pause model: which panels may pause the shared world, and what happens to an astronaut whose player is in a panel? | M4, H6 | **Decided (P31):** a panel stops the world only in solo. In co-op the world runs on, and `coop.rs` fights for the player behind the panel. Two blocks of elite affixes still follow the old rule (M4). | Fixed (e456dad, P31) |
 | D7 | The level-up card count. The GDD says three; the code deals four. | `src/run.rs:566`, `:573` (`opts.len() >= 4`, `while opts.len() < 4`) | `GDD.md:283` **Decided (P01):** four (`LEVELUP_CARDS`, `src/config.rs:930-931`). `GDD.md:283` and `:996` still say three. | Fixed (67bf6ca, P01) |
 | D8 | Lady Fortuna: one free reroll per level (the GDD) or unlimited (the code)? | L30 | `GDD.md:411` **Decided (P30):** the GDD: one free reroll per level. See L30. | Fixed (ccadf44, P30) |
@@ -1970,7 +2010,7 @@ These are features the GDD or DESIGN describe that are not built. They are track
 
 ## 8. Co-op docket: remaining work
 
-**Where this stands on 2026-12-25.** The section is the plan as it was written on 2026-09-26; only the Status lines of the items were brought up to date. Of the pre-fixes in 8.2, steps 0, 0a, 0b and 0d are done, and 0c is half done (H6). Items 4, 7 and 8 are done. What is left is items 2, 3 and 5 (M2, D4, H11; package P14), item 6 (L41), and the session on two machines (items 9 and 10).
+**Where this stands on 2026-12-25.** The section is the plan as it was written on 2026-09-26; only the Status lines of the items were brought up to date. Of the pre-fixes in 8.2, all are done. Items 2 to 8 are done. What is left is the session on two machines (items 9 and 10).
 
 ### 8.1 Background
 
@@ -2020,7 +2060,7 @@ These are outside the original docket. The audit found that H4, H6 and H8 would 
   - *which interactable am I facing* (the prompt), which runs on every machine;
   - *local kinds* (Chest, ShadyGuy, Moai, Microwave, Cage), which act on the opener's own sheet on the opener's machine;
   - *world kinds* (Greed and Magnet shrines, Teleporter), which the host resolves.
-- **Status:** Not started (M2, package P14).
+- **Status:** Done (b967e72, P14), in another shape: see M2.
 - **Plan claims checked:**
   - The system does have exactly 16 params, tuple-collapsed (`src/interact.rs:394-411`).
   - It is host-only today (`src/main.rs:235`).
@@ -2049,7 +2089,7 @@ These are outside the original docket. The audit found that H4, H6 and H8 would 
 #### Item 3: the host resolves world interactions for every astronaut
 
 - **Goal:** `interact_world` on the host iterates every astronaut whose `InputIntent.interact` is set and resolves Greed, Magnet and Teleporter for that actor.
-- **Status:** Not started (M2 and H11, package P14). The latch it warns about is gone (H4).
+- **Status:** Done (b967e72, P14): `interact::resolve_uses` (M2, H11).
 - **Plan claims checked:** `apply_remote_input` ORs `interact` and nothing clears it (`src/net.rs:1013`). The host's own astronaut can use the same path, because `gather_local_input` sets the bit every frame (`src/player.rs:413`).
 - **Corrections:**
   - **The latch is not limited to interact.** Jump and slide latch too, and that is a live bug today (H4). Do pre-fix 0a first.
@@ -2065,7 +2105,7 @@ These are outside the original docket. The audit found that H4, H6 and H8 would 
 #### Item 4: replicate the teleporter and `greed_stacks`
 
 - **Goal:** The joiner can see and take the teleporter, and its sheet includes greed.
-- **Status:** Done (e456dad, P31): the teleporter (M3) and `greed_stacks` (L23). `RunSnapMsg` still has no sequence number (L35).
+- **Status:** Done (e456dad, P31): the teleporter (M3) and `greed_stacks` (L23). `RunSnapMsg` got its sequence number in P14 (L35).
 - **Plan claims checked, all confirmed:**
   - `spawn_teleporter`'s only call site is in the host-only `run_clock` (`src/director.rs:101`, `src/main.rs:242`).
   - The position uses `thread_rng` plus the party centroid (`src/interact.rs:306-308`, `src/director.rs:66-72`).
@@ -2090,7 +2130,7 @@ These are outside the original docket. The audit found that H4, H6 and H8 would 
 #### Item 5: chests, shop, Moai and microwave for the joiner (plus `client_stage_transition` fixes)
 
 - **Goal:** After item 2, the local kinds work on the joiner against its own sheet and gold. The results reach the host through `PlayerBuildMsg`'s derived stats.
-- **Status:** Not started (M2 and D4, package P14). Pre-fix 0d, which it needs, is done (M1).
+- **Status:** Done (b967e72, P14): see M2 and D4.
 - **Plan claims checked:**
   - The panels are ungated and query `With<LocalPlayer>` (`src/main.rs:301-304`; `src/ui/panels.rs:50`, `:146`, `:264`, `:375`).
   - They spend local gold and call `recompute_stats` (`src/ui/panels.rs:344`, `:351`, `:464`, `:471`; `src/run.rs:626`).
@@ -2114,7 +2154,7 @@ These are outside the original docket. The audit found that H4, H6 and H8 would 
 #### Item 6: `client_pot_break`
 
 - **Goal:** Pots the joiner shoots break on the joiner's screen, as a visual and SFX only.
-- **Status:** Not started (L41).
+- **Status:** Done (b967e72, P14), for every pot and not only his own (L41).
 - **Plan claims checked:** The client already produces the `HitMsg`, because `rebuild_hash`, `weapon_fire` and `projectile_move` are ungated (`src/main.rs:188`, `:220-221`) and pots carry `Enemy`. The client drops it because `apply_hits`, the only `HitMsg` reader (`src/combat.rs:879`), is host-only (`src/main.rs:267`).
 - **Corrections:**
   - "Loot stays the host's: its twin pot breaks under the same shot" is **not guaranteed**. The host simulates the joiner's weapons from the host copy, which is elsewhere (H5), with `thread_rng`.
@@ -2208,11 +2248,11 @@ These are the things that must not ship in a public build. Each one was confirme
 | SH4 | **All six recruits start unlocked**, and their unlock conditions are not implemented. `starts_unlocked` excludes only B0nk, Yuki, ChimpO and Doug. Conditions such as "Land 500 crits in one run", "Circle a planet 3x in under 40s" and "Open 20 Legendary chests" have no counters or quests (`src/save.rs:15-29`, `src/content/quests.rs:7-24`). | `src/content/characters.rs:237-244`; `unlock_desc` at `src/content/characters.rs:152-212` | Implement the counters and quests, change `starts_unlocked`, and add a removal migration as for SH3. `migrate` only ever adds. **Now:** unchanged; `starts_unlocked` (`src/content/characters.rs:381`) says the gating is P21's, and none of the 16 quests in `quest_met` (`src/save.rs:514`) is a recruit's. | Open |
 | SH5 | **The dev CLI and headless harness are compiled into release** (L56): `--headless`, `--fast-boss`, `--hero`, `--planet`, `--seed`, `--autodrop`, `--autopick` (free upgrades), `--stagenow` (skips stages, forces tier 3), `--bossnow`, `--botinput`, `--netlog`, `--coop2`, `--enemydist`, and the multiplayer `--host`, `--join` and `--port`. Two run conditions re-scan `std::env::args()` every frame. | `src/main.rs:52-69`, `:159-171`, `:385`, `:398-399`, `:451-520`; `src/net.rs:1141-1172`; `src/headless.rs` | Parse args once into a resource. Put the dev flags and the headless app behind a `dev` feature. Keep only the player-facing `--host`, `--join` and `--port` if wanted. **Now:** newer flags need `--dev`; L56 lists the ones that do not. `run_headless` is still compiled into the shipped exe (P28). | Partly fixed (b5c192f, P30): the older flags and the headless harness still ship |
 | SH6 | **The release exe in `target/` is stale.** `target/release/astrobonk.exe` (01:19) predates HEAD `99d012f` (01:23). It lacks the `inter_sum=` string that commit added, so it very likely lacks all three of the commit's fixes. The 2026-09-26 playtest ran on it. | Build artifact, not code | Before any playtest or release, run `cargo build --release` from a clean tree with the game closed, then run the four smokes against **that** binary. Never hand out an exe you did not just build from a known commit. Record the commit hash in the build (see SH7). **Now:** `tools/dev/windows.sh` builds the checkout it stands in, runs one smoke on that very exe under wine and writes the commit into its READ ME. But it builds in the target directory all worktrees share, without `build.sh`'s guard against another checkout's binary (a21f001), and it names HEAD even when there are uncommitted changes. Take the guard over, stop on a dirty tree, and put the commit into the exe through `build.rs` (SH7). | Partly fixed (9a79922): the Windows script can still hand out a stale exe |
-| SH7 | **There is no build identity check between peers.** `PROTOCOL_ID` has not been bumped since Stage 4, and replicon's `ProtocolCheck` does not detect field-layout changes (L46). | `src/net.rs:34-36` | Bump `PROTOCOL_ID` on every wire change. Better, derive it from a hash of the wire types or the git commit at build time (a `build.rs`), and show the version on the main menu and in the session log. **Now:** `PROTOCOL_ID` is bumped by hand with every wire change (L46), and a join that fails names a version problem after about 15 s. Nothing carries a build hash, and the worlds were rebuilt in Act I (89218b3 and later) without a new id, so two builds with the same id can lay different planets. Set the git commit in `build.rs`, mix it into `PROTOCOL_ID`, and show it on the main menu and in the first line of the session log. | Partly fixed (0486601, P02): two builds with the same id can still differ |
+| SH7 | **There is no build identity check between peers.** `PROTOCOL_ID` has not been bumped since Stage 4, and replicon's `ProtocolCheck` does not detect field-layout changes (L46). | `src/net.rs:34-36` | **Resolved:** `PROTOCOL_ID` is a hash of the source, made at build time (`build.rs`), so there is nothing to bump and any other build is refused. The first six letters of it are in the session log and in the line a failed join ends with. | Fixed (0486601, P02; b967e72, P14) |
 | SH8 | **The save can be wiped by a schema change**, and writes are not atomic (M13). | `src/save.rs:14`, `:115-122`, `:147-160` | Add `#[serde(default)]` on `Counters`, back up on a parse failure, write to a temp file then rename, and add a `version` field. Do this before adding any counter, and before SH3 or SH4. **Done (0b58234, P30):** see M13. One hole is left there: a file that cannot be read at all. | Fixed (0b58234, P30) |
-| SH9 | **A console window opens alongside the game on Windows.** There is no `#![windows_subsystem = "windows"]` in `src/main.rs`, so the release exe is a console-subsystem binary. | `src/main.rs:1` | Add `#![cfg_attr(not(feature = "dev"), windows_subsystem = "windows")]`. Note that `--netlog` output and all `info!` logging go to the console (Bevy writes them to stderr), so keep the console in dev builds, or mirror what matters to the session log (L48). **Now:** unchanged. `cfg_attr(not(debug_assertions), windows_subsystem = "windows")` does it without a `dev` feature; attach a console only for `--headless` and `--netlog`. | Open |
-| SH10 | **The save and log paths fall back to `.` when `APPDATA` is unset**, which is every non-Windows OS. A Linux or macOS build would write `./astrobonk/save.json` and `./astrobonk/logs/` relative to the working directory. | `src/save.rs:107-111`; `src/playlog.rs:33-37` | Use the platform data directory (for example with the `directories` crate). **Now:** unchanged (`src/save.rs:310`, `src/playlog.rs:33`). One shared function for both is enough. | Open |
-| SH11 | **Session logs are never rotated.** Every launch creates `session-<unix>.log`, and nothing deletes old ones. | `src/playlog.rs:56-60`; there is no `remove_file` or `read_dir` in `src/` | Keep the last N logs, or cap their total size. **Now:** unchanged (`src/playlog.rs:53-71`). Keeping the newest 20 or so there is enough. | Open |
+| SH9 | **A console window opens alongside the game on Windows.** There is no `#![windows_subsystem = "windows"]` in `src/main.rs`, so the release exe is a console-subsystem binary. | `src/main.rs:1` | Add `#![cfg_attr(not(feature = "dev"), windows_subsystem = "windows")]`. Note that `--netlog` output and all `info!` logging go to the console (Bevy writes them to stderr), so keep the console in dev builds, or mirror what matters to the session log (L48). **Resolution:** the player's build is a window (`windows_subsystem`, `src/main.rs`). Started from a console with a flag that is there to be read, it borrows that console (`home::borrow_a_console`). A crash used to close the console with its message in it; now a message box says what happened and where the log is (`home::apologise`). | Fixed (1e77895, P14) |
+| SH10 | **The save and log paths fall back to `.` when `APPDATA` is unset**, which is every non-Windows OS. A Linux or macOS build would write `./astrobonk/save.json` and `./astrobonk/logs/` relative to the working directory. | `src/save.rs:107-111`; `src/playlog.rs:33-37` | Use the platform data directory (for example with the `directories` crate). **Resolution:** `home::folder` is the one place for both: `APPDATA` if it is set (the test harness sets it everywhere), else `~/Library/Application Support` on a Mac and `~/.local/share` on Linux. | Fixed (1e77895, P14) |
+| SH11 | **Session logs are never rotated.** Every launch creates `session-<unix>.log`, and nothing deletes old ones. | `src/playlog.rs:56-60`; there is no `remove_file` or `read_dir` in `src/` | Keep the last N logs, or cap their total size. **Resolution:** the newest twenty stay (`home::keep_newest`, from `playlog`). | Fixed (1e77895, P14) |
 | SH12 | **Netcode is unauthenticated and unencrypted.** `ServerAuthentication::Unsecure` and `ClientAuthentication::Unsecure`; `client_id` is the join time in milliseconds. Anyone who can reach UDP port 5011 can join, up to three joiners (`max_clients: MAX_PLAYERS - 1`). This is fine for LAN playtests. | `src/net.rs:1081`, `:1114-1115`, `:1079`, `:37-38` | For internet play use secure connect tokens or a relay (Steam), and add a host-side accept or kick list. **Now:** unchanged (`src/net.rs:2063`, `:2100`). | Open |
 | SH13 | **Player-facing text errors:** "Shift to slide" (L29); "It'll drop a chest" (L28); the "[DEV] … SUMMONED" banner (`src/enemies.rs:935`); "already in a co-op session — restart to change role" (M21). | `src/tutorial.rs:24`, `:26`; `src/enemies.rs:935`; `src/ui/menus.rs:252-257`, `:749-752` | Fix them with their items. Do a full text pass before 1.0. **P30:** "Shift to slide" is true since P06 (L29); the chest line is true since P01's cache (L28); the [DEV] banner needs `--dev` (M14). The full text pass is still open. **Now:** the role note is right too (M21). What is left is to read every line a player sees once: the content tables, the menus and `assets/sound/script.json`. | Partly fixed (a0e0ca9, P06; 67bf6ca, P01; b5c192f, P30; 0486601, P02): the full text pass is still open |
 | SH14 | **35 compiler warnings, no unit tests, no CI** (L65). | Crate-wide | Get to zero warnings, add tests for the save, placement determinism and wire codecs, and add CI running the build, tests and smokes. **Now:** see L65. | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |

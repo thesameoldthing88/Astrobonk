@@ -409,7 +409,7 @@ pub fn join_panel_sync(
     selected: Res<Selected>,
     kit: Res<super::kit::Kit>,
     panel: Query<Entity, With<JoinPanel>>,
-    mut typed: Query<&mut Text, (With<JoinAddrText>, Without<super::title::JoinSaid>)>,
+    mut typed: Query<(&mut Text, &mut TextFont), (With<JoinAddrText>, Without<super::title::JoinSaid>)>,
     mut said: Query<(&mut Text, &mut Node), With<super::title::JoinSaid>>,
 ) {
     if open.0 && panel.is_empty() {
@@ -420,7 +420,7 @@ pub fn join_panel_sync(
         }
     }
     if open.0 {
-        super::title::join_said(&addr, &note, &mut typed, &mut said);
+        super::title::join_said(&kit, &addr, &note, &mut typed, &mut said);
     }
 }
 
@@ -440,8 +440,8 @@ pub fn try_join(
         open.0 = false;
         return;
     }
-    match addr.trim().parse::<std::net::IpAddr>() {
-        Ok(ip) => match crate::net::start_join(commands, channels, ip, crate::net::DEFAULT_PORT, hero) {
+    match crate::net::parse_address(addr) {
+        Some((ip, port)) => match crate::net::start_join(commands, channels, ip, port, hero) {
             Ok(()) => {
                 // Deliberately NO state change: a client must not build a world from its own
                 // seed. `client_follow_host_run` enters the run once the host's snapshot lands.
@@ -450,11 +450,11 @@ pub fn try_join(
             }
             Err(e) => note.0 = format!("JOIN FAILED: {e}"),
         },
-        Err(_) => note.0 = format!("'{}' is not a valid IP address", addr.trim()),
+        None => note.0 = format!("'{}' is not a valid IP address", addr.trim()),
     }
 }
 
-/// Type an address. Digits and dots only — this is an IP field, so filtering here is
+/// Type an address. Digits, dots and the colon before a port only: this is an IP field, so filtering here is
 /// simpler than validating a mess later, and it makes a typo impossible to submit.
 pub fn join_addr_input(
     mut commands: Commands,
@@ -485,12 +485,13 @@ pub fn join_addr_input(
         if k.key_code == KeyCode::Backspace {
             addr.0.pop();
         }
-        if k.repeat || addr.0.len() >= 15 {
+        // (as long as an address gets with a port behind it)
+        if k.repeat || addr.0.len() >= 21 {
             continue;
         }
         // what the keyboard says it wrote; where that is no use (the French have their digits on
         // SHIFT), what is printed on the key elsewhere
-        let wrote = k.text.as_deref().and_then(|t| t.chars().find(|c| c.is_ascii_digit() || *c == '.'));
+        let wrote = k.text.as_deref().and_then(|t| t.chars().find(|c| c.is_ascii_digit() || matches!(c, '.' | ':')));
         addr.0.extend(wrote.or(match k.key_code {
             KeyCode::Digit0 | KeyCode::Numpad0 => Some('0'),
             KeyCode::Digit1 | KeyCode::Numpad1 => Some('1'),
@@ -503,6 +504,8 @@ pub fn join_addr_input(
             KeyCode::Digit8 | KeyCode::Numpad8 => Some('8'),
             KeyCode::Digit9 | KeyCode::Numpad9 => Some('9'),
             KeyCode::Period | KeyCode::NumpadDecimal => Some('.'),
+            // (a host on another port reads it out behind a colon)
+            KeyCode::Semicolon => Some(':'),
             _ => None,
         }));
     }

@@ -615,6 +615,13 @@ pub const XP_QUAD: f32 = 0.18;
 
 pub const CHEST_BASE_COST: u64 = 25;
 pub const CHEST_COST_GROWTH: f32 = 1.75;
+/// §11: in a squad there is a card in every chest for everybody, and whoever opens it rolls his
+/// with this much more Luck.
+pub const CHEST_OPENER_LUCK: f32 = 1.0;
+/// Metres: the circle a charge ring is, and how long one astronaut has to stand in it. More of
+/// them fill it that much faster.
+pub const RING_RADIUS: f32 = 4.2;
+pub const RING_SECS: f32 = 8.0;
 /// Luck added to the guaranteed miniboss-#1 cache roll: the first build fork should feel
 /// like a reward, not another Common.
 pub const REWARD_CACHE_LUCK: f32 = 0.35;
@@ -992,6 +999,9 @@ pub const NET_ENEMY_RANGE: f32 = 128.0;
 /// Snapshot rate. Matches NET_ENEMY_SMOOTH_RATE's time constant, so the interpolation
 /// filter is itself the reconstructor and 30 Hz would buy nothing visible.
 pub const NET_ENEMY_HZ: f32 = 15.0;
+/// Every enemy near a joiner is described to him again from scratch once in this many snapshots
+/// (1.3 s), in case the first description never reached him. Eight bytes instead of six.
+pub const NET_ENEMY_RETELL: usize = 20;
 /// Inside this arc, an enemy is sent EVERY snapshot. Comfortably covers the whole combat
 /// volume (auto-target 40 m, longest weapon 26 m, director spawn band 42–58 m).
 pub const NET_ENEMY_NEAR_ARC: f32 = 50.0;
@@ -1001,8 +1011,12 @@ pub const NET_ENEMY_NEAR_ARC: f32 = 50.0;
 /// (~45 m from the chase camera on these small worlds).
 pub const NET_ENEMY_INTEREST_IN: [f32; 3] = [72.0, 78.0, 68.0];
 pub const NET_ENEMY_INTEREST_OUT: [f32; 3] = [82.0, 88.0, 78.0];
-/// Hard ceiling on records per snapshot — the bandwidth backstop.
+/// The far tier fills a snapshot up to this many records and no further. (What is near is always
+/// sent, every time: it is the fight.)
 pub const NET_ENEMY_MAX_RECORDS: usize = 1200;
+/// So many newcomers are described to a client in one snapshot. The rest of a crowd he walks into
+/// waits for the next one, a fifteenth of a second later.
+pub const NET_ENEMY_MAX_NEW: usize = 300;
 /// Payload bytes per chunk. Under renet's SLICE_SIZE (1200) so a chunk is never
 /// auto-fragmented, which would make it all-or-nothing on an unreliable channel.
 pub const NET_ENEMY_CHUNK_BYTES: usize = 1024;
@@ -1021,8 +1035,14 @@ pub const NET_ENEMY_GRACE: f32 = 2.0;
 pub const NET_SESSION_CLOSE_SECS: f32 = 0.5;
 /// A connected client that has heard NOTHING from the host for this long (not even renet's
 /// keep-alives, which flow while the host is paused or on a menu) treats it as gone. netcode's
-/// own timeout is 15 s — a long time to stare at a frozen planet.
-pub const NET_HOST_SILENCE_SECS: f32 = 6.0;
+/// own timeout is 15 s — a long time to stare at a frozen planet; much less, and a host whose
+/// graphics driver thinks about the next world for a moment loses his friends over it.
+pub const NET_HOST_SILENCE_SECS: f32 = 10.0;
+/// From here on the joiner is told that this is what is going on.
+pub const NET_HOST_SILENCE_SIGN_SECS: f32 = 2.0;
+/// No frame of the joiner's own counts for more silence than this: one that took seconds says
+/// nothing about the host, who may have talked all through it.
+pub const NET_HOST_SILENCE_FRAME: f32 = 0.25;
 /// CLIENT reconciliation: how far the host's authoritative copy of our astronaut may sit
 /// off the path we ran before we pull ourselves toward it. Measured against our recent PATH,
 /// not our current position — the copy trails us by speed × latency (metres at a low frame

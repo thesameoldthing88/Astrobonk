@@ -16,7 +16,7 @@
 //!
 //! Presentation only: not registered in `headless.rs`.
 
-use super::kit::{column, Kit, Motion, Nest, Tape, CREAM, INK, SHEET_PAD};
+use super::kit::{column, Kit, Motion, Nest, Script, Tape, CREAM, INK, SHEET_PAD};
 use super::logo::{Cuttings, Logo, Thud};
 use super::menus::{CoopNote, CoopNoteText};
 use super::peel::Peel;
@@ -64,25 +64,39 @@ pub fn heading(p: &mut Nest, kit: &Kit, tape: Tape, words: &str) {
     kit.tape(p, tape, words, 30.0, -0.022);
 }
 
-/// A note in three: what it says before an address, the address, and the rest of it. (An address
-/// has a line to itself. Most notes have none.)
-pub fn parts(note: &str) -> [&str; 3] {
+/// A note in four: what it says before an address, the address, the others that might be the one
+/// (a machine with a VPN has several, and does not know which of them a friend can reach), and
+/// the rest of it. Most notes have only the first.
+pub fn parts(note: &str) -> [String; 4] {
     let mut at = 0;
     for line in note.split_inclusive('\n') {
-        if line.trim().parse::<std::net::IpAddr>().is_ok() {
-            return [note[..at].trim_end(), line.trim(), &note[at + line.len()..]];
+        let mut found = line.split(" or ").map(str::trim);
+        if found.clone().all(|a| crate::net::parse_address(a).is_some()) {
+            let first = found.next().unwrap_or_default().to_string();
+            let others = found.collect::<Vec<_>>().join(" or ");
+            let others = if others.is_empty() { others } else { format!("If nobody answers there: {others}.") };
+            return [note[..at].trim_end().to_string(), first, others, note[at + line.len()..].to_string()];
         }
         at += line.len();
     }
-    [note, "", ""]
+    [note.to_string(), String::new(), String::new(), String::new()]
 }
 
-/// A co-op note on a slip of paper, the address in figures that can be read out over a bad line.
+/// How wide a slip of paper with a co-op note on it is.
+pub const SLIP: f32 = 330.0;
+
+/// How large the address is written on it: it is going to be read out over a bad line, but with a
+/// port behind it it is half as long again.
+pub fn figures(kit: &Kit, address: &str) -> f32 {
+    kit.fitting(Script::Display, address, 32.0, SLIP - 50.0)
+}
+
+/// A co-op note on a slip of paper.
 pub fn slip_words(p: &mut Nest, kit: &Kit, note: &str) {
     for (i, words) in parts(note).into_iter().enumerate() {
         let part = (CoopNoteText(i), Node { display: if words.is_empty() { Display::None } else { Display::Flex }, ..default() });
         if i == 1 {
-            p.spawn((part, Text::new(words), kit.font(&kit.display, 32.0), TextColor(INK)));
+            p.spawn((part, kit.font(&kit.display, figures(kit, &words)), Text::new(words), TextColor(INK)));
         } else {
             p.spawn((part, kit.print(words, 14.0, INK)));
         }
@@ -96,7 +110,7 @@ pub fn hosting_slip(p: &mut Nest, kit: &Kit, role: &NetRole, note: &CoopNote, at
         return;
     }
     p.spawn((
-        kit.paper(Node { position_type: PositionType::Absolute, left: at.left, right: at.right, top: at.top, bottom: at.bottom, width: Val::Px(330.0), padding: SHEET_PAD, ..column(2.0) }),
+        kit.paper(Node { position_type: PositionType::Absolute, left: at.left, right: at.right, top: at.top, bottom: at.bottom, width: Val::Px(SLIP), padding: SHEET_PAD, ..column(2.0) }),
         Motion::from(Vec2::new(0.0, -200.0), 0.15).leaning(-0.012),
         ZIndex(5),
     ))

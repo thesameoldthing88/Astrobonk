@@ -19,6 +19,7 @@ use crate::content::enemies::BossKind;
 use crate::content::planets::PlanetKind;
 use crate::content::weapons::WeaponKind;
 use crate::coop::{CoopFx, CoopFxMsg};
+use crate::director::ResultsData;
 use crate::enemies::{Boss, Enemy, Telegraph};
 use crate::foley::Mic;
 use crate::interact::{ChestPanel, Pot, ShopPanel};
@@ -104,6 +105,9 @@ pub struct Part {
     pub text: String,
     /// What it means in buttons, for the lessons.
     pub hint: Option<String>,
+    /// Written, and waiting for the next recording session. Till then it is printed, and all
+    /// there is to hear is somebody pressing the button.
+    later: bool,
     reel: Option<ReelId>,
     secs: f32,
 }
@@ -116,7 +120,7 @@ pub fn script() -> &'static [Part] {
         let part = |id: &str, who: Who, when: &str, text: &str, hint: Option<&str>, reel: Option<ReelId>| {
             // (nobody recorded it: as long as it takes to read)
             let secs = reel.map_or(0.9 + 0.058 * text.len() as f32, |r| reels().label(r).secs);
-            Part { id: id.into(), who, when: when.into(), text: text.into(), hint: hint.map(Into::into), reel, secs }
+            Part { id: id.into(), who, when: when.into(), text: text.into(), hint: hint.map(Into::into), later: false, reel, secs }
         };
         let mut all: Vec<Part> = raw
             .as_array()
@@ -125,7 +129,8 @@ pub fn script() -> &'static [Part] {
             .filter_map(|l| {
                 let s = |k: &str| l.get(k).and_then(|v| v.as_str());
                 let id = s("id")?;
-                Some(part(id, Who::of(s("who")?)?, s("when")?, s("text")?, s("hint"), reels().find(&format!("v_{id}"), 0)))
+                let later = l.get("later").and_then(|v| v.as_bool()).unwrap_or(false);
+                Some(Part { later, ..part(id, Who::of(s("who")?)?, s("when")?, s("text")?, s("hint"), reels().find(&format!("v_{id}"), 0)) })
             })
             .collect();
         // she hums while she waits. It is his song.
@@ -244,6 +249,10 @@ fn room(rank: u8) -> f32 {
         _ => f32::MAX,
     }
 }
+
+/// What is said about a boss who is on his way, or who is standing there. Nobody says it of one
+/// who has already left.
+const ARRIVALS: [&str; 5] = ["boss_worm", "judge_arrive", "boss_judge", "judge_attack", "judge_half"];
 
 /// Each time she has already remarked on something in this run, she is this much less likely to
 /// do it again. (Only Dot. The Judge, the Rover, the man with the coat and The Static are part
@@ -378,6 +387,11 @@ impl Control {
         self.said.take().is_some()
     }
 
+    /// Things have moved on: of what is still waiting to be said, only this much matters.
+    fn keep(&mut self, matters: impl Fn(&str, u8) -> bool) {
+        self.wishes.retain(|w| matters(&script()[w.part].when, w.rank));
+    }
+
     /// Another day: everything is worth a word again.
     fn afresh(&mut self) {
         self.told.clear();
@@ -452,7 +466,9 @@ impl Control {
             self.chat = now + p.secs + 36.0 + 30.0 * rand::random::<f32>();
         }
         crate::playlog::line(format!("VOICE {}: {}", p.id, p.text));
-        let reel = p.reel?;
+        let Some(reel) = p.reel else {
+            return p.who.radio().then(|| Cmd::Play(Cue::new(Sfx::RadioOn)));
+        };
         Some(Cmd::Say(Line { reel, db: p.who.db() + w.db, pan: w.pan, late: 0.0, radio: p.who.radio() }))
     }
 }
@@ -468,6 +484,7 @@ pub struct Stage<'w, 's> {
     state: Option<Res<'w, State<AppState>>>,
     phase: Res<'w, RunPhase>,
     run: Option<Res<'w, RunState>>,
+    ended: Option<Res<'w, ResultsData>>,
     ring: Option<Res<'w, Orbit>>,
     shop: Res<'w, ShopPanel>,
     chest: Res<'w, ChestPanel>,
@@ -550,8 +567,10 @@ pub fn cue_the_actors(
         }
         AppState::Results => {
             if !std::mem::replace(&mut was.results, true) {
-                if let Some(run) = &stage.run {
-                    the_results(run, &save, stage.ring.as_deref(), &mut control);
+                // (he has left the field, whatever there was to say about it. Except goodbye.)
+                control.keep(|_, rank| rank >= 9);
+                if let (Some(run), Some(end)) = (&stage.run, &stage.ended) {
+                    the_results(run.result, end.time, &save, stage.ring.as_deref(), &mut control);
                     was.died = run.result == Some(RunResult::Death);
                 }
                 was.at = None;
@@ -604,16 +623,18 @@ fn the_kitchen(was: &mut Seen, control: &mut Control, desk: &Desk, dt: f32) {
     }
 }
 
-fn the_results(run: &RunState, save: &MetaSave, ring: Option<&Orbit>, control: &mut Control) {
-    let best = run.total_elapsed + 0.5 >= save.counters.furthest_secs && save.counters.runs_started > 1;
+/// What she makes of it: how it ended, and how long he was there for it (a joiner's own share of
+/// the clock, which is what his record is kept of).
+fn the_results(ending: Option<RunResult>, secs: f32, save: &MetaSave, ring: Option<&Orbit>, control: &mut Control) {
+    let best = secs + 0.5 >= save.counters.furthest_secs && save.counters.runs_started > 1;
     let ring = ring.map_or(0, |r| r.count);
-    control.moment(match run.result {
+    control.moment(match ending {
         Some(RunResult::Victory) => "won",
         // (he hung up on her)
         Some(RunResult::Abandoned) | None => return,
         _ if best => "results_best",
-        _ if run.total_elapsed < 100.0 => "results_short",
-        _ if ring >= RINGS[0] || run.total_elapsed > 420.0 => "results_long",
+        _ if secs < 100.0 => "results_short",
+        _ if ring >= RINGS[0] || secs > 420.0 => "results_long",
         _ => return,
     });
 }
@@ -694,6 +715,7 @@ fn in_the_field(
         }
     }
     if run.boss_dead && !std::mem::replace(&mut was.felled, true) {
+        control.keep(|when, _| !ARRIVALS.contains(&when));
         if judge {
             control.moment("judge_down_voice");
             control.moment("judge_down");
@@ -921,8 +943,8 @@ pub fn self_check() -> Result<(), String> {
         if rule(&p.when).is_none() {
             return Err(format!("nobody knows when to say {:?}", p.id));
         }
-        if p.reel.is_none() && !reels().all("v_boot_1").is_empty() {
-            return Err(format!("nobody has recorded {:?}", p.id));
+        if !reels().all("v_boot_1").is_empty() && p.reel.is_none() != p.later {
+            return Err(if p.later { format!("{:?} has been recorded, and is still marked for later", p.id) } else { format!("nobody has recorded {:?}", p.id) });
         }
         // (the typeface has no curly quotes, dashes or ellipses to speak of)
         if !p.text.is_ascii() || p.hint.as_ref().is_some_and(|h| !h.is_ascii()) {
@@ -934,6 +956,17 @@ pub fn self_check() -> Result<(), String> {
         if !optional && !all.iter().any(|p| p.when == r.when) {
             return Err(format!("there is a rule for {:?} and nothing to say", r.when));
         }
+    }
+    // a boss who fell before anybody had got round to announcing him
+    let mut c = Control::default();
+    ARRIVALS.iter().chain(&["boss_down"]).filter_map(|w| rule(w)).for_each(|r| {
+        let part = all.iter().position(|p| p.when == r.when);
+        c.wish(part.unwrap_or(0), r, 0.0, 0.0);
+    });
+    let wished = c.wishes.len();
+    c.keep(|when, _| !ARRIVALS.contains(&when));
+    if wished != ARRIVALS.len() + 1 || c.wishes.len() != 1 {
+        return Err(format!("{} of {wished} things are left to say about a boss who is gone", c.wishes.len()));
     }
     let mut c = Control::default();
     let (mut said, mut before): (Vec<(usize, f32)>, Option<Said>) = (Vec::new(), None);
