@@ -8,10 +8,12 @@
 //! | `--from S` `--secs S` | scene's own | which stretch of the scene to keep |
 //! | `--every N` | 1 | keep every Nth frame |
 //! | `--hud` | off | leave the HUD on |
+//! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
 //! | scene | what happens |
 //! |---|---|
 //! | `play` | nothing is staged (add `--botinput --autopick`) |
+//! | `arms` | a dozen of the horde that will not die, and whatever `--arms` says to hit them with |
 //! | `kill` | six of the horde stand round Milo and are hit one after another |
 //! | `bang` | a crowd ahead of him is blown up in one go |
 //! | `boss` | the stage boss takes its last hit |
@@ -74,6 +76,7 @@ impl Reel {
         let num = |f: &str| arg(f).and_then(|v| v.parse::<f32>().ok());
         let scene = arg("--film").unwrap_or_else(|| "play".into());
         let (from, secs) = match scene.as_str() {
+            "arms" => (0.9, 2.4),
             "kill" => (0.9, 3.6),
             "bang" => (0.9, 2.6),
             "boss" => (1.2, 4.0),
@@ -156,13 +159,19 @@ fn stage(
     q_player: Query<(Entity, &Player), With<LocalPlayer>>,
     q_enemy: Query<(&Enemy, &Transform)>,
     (mut hits, mut hurts, mut gone): (MessageWriter<HitMsg>, MessageWriter<PlayerHitMsg>, MessageWriter<Gone>),
-    party: Query<&crate::run::PlayerState, With<Player>>,
+    mut party: Query<&mut crate::run::PlayerState, With<Player>>,
 ) {
     let Ok((me, p)) = q_player.single() else { return };
     if *phase != RunPhase::Playing {
         return;
     }
     let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));
+    // a level-up would stop the world in the middle of the take
+    if reel.scene != "play" {
+        for mut ps in &mut party {
+            ps.xp = 0.0;
+        }
+    }
     let mut rng = rand::thread_rng();
     let up = p.dir;
     let fwd = (rig.forward - up * rig.forward.dot(up)).normalize_or(sphere::tangent_frame(up).0);
@@ -173,6 +182,25 @@ fn stage(
         hits.write(HitMsg { source: Some(me), target: e, amount: 1.0e7, crit, knock: way * 9.0, by: HitBy::Weapon(w) });
     };
     match reel.scene.as_str() {
+        "arms" => {
+            if cue(&reel, 0.1) {
+                let args: Vec<String> = std::env::args().collect();
+                let list = args.iter().position(|a| a == "--arms").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "wrench".into());
+                for mut ps in &mut party {
+                    ps.weapons = list.split(',').filter_map(WeaponKind::named).map(|kind| crate::run::WeaponInstance { kind, level: 5, cd: 0.5 }).collect();
+                }
+                for (i, (deg, far)) in [(8.0, 2.6), (-38.0, 2.9), (55.0, 3.1), (-4.0, 6.0), (-20.0, 7.5), (16.0, 8.0), (30.0, 6.6), (-9.0, 11.0), (6.0, 13.0), (120.0, 3.0), (-110.0, 3.2), (178.0, 3.4)].into_iter().enumerate() {
+                    let dir = sphere::offset_dir(up, round(deg), far, planet.radius);
+                    let kind = [EnemyKind::Shambler, EnemyKind::Bruiser, EnemyKind::Shambler, EnemyKind::Spitter][i % 4];
+                    reel.cast.push(crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, kind, dir, false, &sc, &mut rng));
+                }
+            }
+            for e in &reel.cast {
+                if let Ok(mut en) = commands.get_entity(*e) {
+                    en.entry::<Enemy>().and_modify(|mut en| en.hp = 1.0e7);
+                }
+            }
+        }
         "kill" => {
             if cue(&reel, 0.1) {
                 use EnemyKind::*;

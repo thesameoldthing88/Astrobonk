@@ -2583,6 +2583,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
         .and_then(|_| crate::orbit::self_check())
+        .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, co-op rules, suit wardrobe + migration)"),
@@ -2730,6 +2731,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .insert_resource(save)
         .insert_resource(run)
         .add_message::<crate::armory::WeaponFired>()
+        .add_message::<crate::armory::Arced>()
         .add_message::<crate::net::GrantOut>()
         .add_message::<crate::coop::FriendlyForce>()
         .add_message::<crate::coop::CoopFxMsg>()
@@ -2749,7 +2751,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
-        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::combat::setup_weapon_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
+        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,
             (
@@ -2805,13 +2807,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::arsenal::yoyo_combo,
                 crate::arsenal::tether_update,
                 crate::arsenal::lob_update,
-                crate::arsenal::splat_fade,
                 crate::arsenal::disc_update,
                 crate::arsenal::repulsor_update,
                 crate::arsenal::wisp_update,
                 crate::arsenal::bell_marks,
-                crate::arsenal::bell_bodies,
-                crate::arsenal::animate_waves,
                 crate::enemies::tick_stuns,
                 crate::arsenal::record_kills,
             )
@@ -3083,7 +3082,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::director::downed_watch,
                 enemy_distance_probe.run_if(|| std::env::args().any(|a| a == "--enemydist")),
                 crate::pickups::kill_drops,
-                crate::combat::fader_update,
                 crate::player::player_physics,
                 crate::milo::refit,
                 crate::net::push_net_hero,

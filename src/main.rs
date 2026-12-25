@@ -35,6 +35,7 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod shots;
 mod sphere;
 mod stats;
 mod suits;
@@ -188,6 +189,7 @@ fn main() {
         .init_resource::<arsenal::Fanfare>()
         .add_message::<arsenal::WeaponFxMsg>()
         .add_message::<armory::WeaponFired>()
+        .add_message::<armory::Arced>()
         .init_resource::<bestiary::BestiaryTelemetry>()
         .add_message::<bestiary::BestiaryFxMsg>()
         .add_message::<bestiary::RefundMsg>()
@@ -210,7 +212,6 @@ fn main() {
                 fx::setup_particles,
                 (bits::setup, orbit::setup),
                 enemies::setup_enemy_assets,
-                combat::setup_weapon_assets,
                 pickups::setup_pickup_assets,
                 items::setup_item_assets,
                 techs::setup_tech_assets,
@@ -466,7 +467,6 @@ fn main() {
                 // viewer's palette / flash settings on the shared hazard materials.
                 enemies::decorate_hazards,
                 enemies::apply_danger_palette,
-                combat::apply_weapon_photosensitivity,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -479,7 +479,6 @@ fn main() {
                 combat::projectile_move,
                 combat::drone_update,
                 combat::beam_update,
-                combat::aura_follow,
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -494,18 +493,15 @@ fn main() {
                 arsenal::adopt_my_weapon_vis.run_if(net::is_client),
                 arsenal::tether_update,
                 arsenal::lob_update,
-                arsenal::splat_fade,
                 arsenal::disc_update,
                 arsenal::repulsor_update,
                 arsenal::wisp_update,
                 arsenal::bell_marks,
-                arsenal::bell_bodies,
-                arsenal::animate_waves,
                 enemies::tick_stuns.run_if(net::is_simulating),
                 arsenal::record_kills.run_if(net::is_simulating),
             )
                 .chain()
-                .after(combat::aura_follow)
+                .after(combat::beam_update)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // §12 the evolution fanfare (and THE ANGELUS's wisps): an evolution is picked behind
@@ -756,7 +752,6 @@ fn main() {
                 // Loot is rolled by the host (it owns run.kills and the luck roll) and
                 // reaches clients as PickupEvent spawns.
                 pickups::kill_drops.run_if(net::is_simulating),
-                combat::fader_update,
                 enemies::enemy_flash,
                 // after this frame's jump/slide presses are applied, never before (L3)
                 player::player_physics.after(player::player_input),
@@ -842,10 +837,22 @@ fn main() {
         // Every machine: the host's own dead and a joiner's streamed ones arrive as `Gone`.
         .add_systems(
             Update,
-            (orbit::fresh_sky, orbit::launch, orbit::fly, orbit::stain, bits::step)
+            (orbit::fresh_sky, orbit::launch, orbit::fly, orbit::stain, bits::weather, bits::step)
                 .chain()
                 .after(combat::apply_hits)
                 .after(enemies::craterpillar_update)
+                .run_if(in_state(AppState::InRun)),
+        )
+        // ...and what a weapon looks like once it has left the hand
+        .add_systems(
+            Update,
+            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::assembly)
+                .chain()
+                .after(bits::step)
+                .after(combat::beam_update)
+                .after(arsenal::bell_marks)
+                .after(arsenal::animate_fanfare)
+                .after(milo::animate)
                 .run_if(in_state(AppState::InRun)),
         )
         // the effects face the camera, so they are drawn once it has settled for the frame
@@ -1294,7 +1301,6 @@ fn dev_warp(
 /// playing to its evolution.
 fn dev_give_weapons(
     time: Res<Time>,
-    assets: Res<combat::WeaponAssets>,
     mut q: Query<&mut run::PlayerState, With<player::LocalPlayer>>,
     mut waited: Local<f32>,
     mut done: Local<bool>,
@@ -1310,8 +1316,7 @@ fn dev_give_weapons(
     let args: Vec<String> = std::env::args().collect();
     let list = args.iter().position(|a| a == "--give").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
     for want in list.split(',') {
-        let key = |n: &str| n.to_lowercase().replace([' ', '-', '\''], "");
-        let Some(kind) = assets.mats.keys().copied().find(|k| key(k.def().name) == key(want)) else {
+        let Some(kind) = content::weapons::WeaponKind::named(want) else {
             warn!("DEV --give: no weapon called {want:?}");
             continue;
         };

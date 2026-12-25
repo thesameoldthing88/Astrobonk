@@ -332,8 +332,9 @@ pub fn apply_fx_settings(save: Res<MetaSave>, bits: Option<ResMut<Bits>>, mut bl
     }
     let Some(mut bits) = bits else { return };
     let want = (if a.flash_reduction { PARTICLE_BRIGHTNESS_REDUCED } else { 1.0 }, bits::lin(a.palette.danger()));
-    if (bits.dim, bits.danger) != want {
+    if (bits.dim, bits.danger) != want || bits.calm != a.photosensitive {
         (bits.dim, bits.danger) = want;
+        bits.calm = a.photosensitive;
     }
 }
 

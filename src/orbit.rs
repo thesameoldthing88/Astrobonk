@@ -250,7 +250,9 @@ fn show(way: Vec3, up: Vec3, look: Option<Vec3>, rng: &mut impl Rng) -> Vec3 {
     let look = look.unwrap_or(knock);
     let off = look.cross(knock).dot(up).atan2(look.dot(knock));
     let swung = Quat::from_axis_angle(up, off * 0.46 + rng.gen_range(-0.07..0.07)) * look;
-    let lift = (0.10 + 0.34 * (off.abs() / std::f32::consts::PI) + rng.gen_range(-0.03..0.06)).max(0.05);
+    // Nearly level: the top of the picture is only four degrees over the horizontal, and on a
+    // world this small the ground falls away under anything that goes straight.
+    let lift = (0.02 + 0.22 * (off.abs() / std::f32::consts::PI) + rng.gen_range(-0.01..0.04)).max(0.012);
     (swung * lift.cos() + up * lift.sin()).normalize()
 }
 
@@ -267,10 +269,10 @@ pub fn launch(
     fliers: Query<(), With<Flier>>,
     astronauts: Query<(&Transform, Option<&crate::milo::Milo>), Or<(With<crate::player::Player>, With<crate::remote::RemoteAstronaut>)>>,
 ) {
-    let Some(planet) = planet else {
+    if planet.is_none() {
         gone.clear();
         return;
-    };
+    }
     let mut rng = rand::thread_rng();
     let look = cam.single().ok().map(|c| Vec3::from(c.forward()));
     let mut room = ORBIT_FLIERS.saturating_sub(fliers.iter().len());
@@ -335,8 +337,6 @@ pub fn launch(
             StageScoped,
         ));
     }
-    // the horde's own dead are announced by whoever simulates them; the camera may be anywhere
-    let _ = planet;
 }
 
 fn smooth(x: f32) -> f32 {
@@ -347,6 +347,19 @@ fn smooth(x: f32) -> f32 {
 /// Where a flier is `age` seconds after it left, before the ring takes it.
 fn flung(f: &Flier, age: f32) -> Vec3 {
     f.from + f.way * f.speed / ORBIT_DRAG * (1.0 - (-ORBIT_DRAG * age).exp())
+}
+
+/// Where it is with the ring reaching for it at `want`: direction and height each ease over, so
+/// the path bends round the world, and it skims a hilltop rather than going through it.
+fn path(f: &Flier, age: f32, want: Vec3, planet: &CurrentPlanet) -> Vec3 {
+    let free = flung(f, age);
+    let k = smooth((age - ORBIT_SETTLE_AT) / ORBIT_SETTLE_SECS);
+    let (fr, wr) = (free.length(), want.length());
+    let (fd, wd) = (free / fr.max(1e-3), want / wr.max(1e-3));
+    let d = sphere::step_toward(fd, wd, fd.angle_between(wd) * k);
+    let r = fr + (wr - fr) * k;
+    // (thirty metres up there are no hills left to miss)
+    if r > planet.radius + 30.0 { d * r } else { d * r.max(planet.surface(d) + 0.55 * f.scale.min(2.5)) }
 }
 
 /// How much bigger than life it is drawn: far things are cheated large so they still read.
@@ -397,14 +410,7 @@ pub fn fly(
         }
         f.age += dt;
         let a = f.age;
-        let free = flung(&f, a);
-        // the ring reaches for it: direction and height each ease over, so the path bends round
-        // the world and never through it
-        let want = orbit.at(f.slot, planet.radius);
-        let k = smooth((a - ORBIT_SETTLE_AT) / ORBIT_SETTLE_SECS);
-        let (fr, wr) = (free.length(), want.length());
-        let (fd, wd) = (free / fr.max(1e-3), want / wr.max(1e-3));
-        let pos = sphere::step_toward(fd, wd, fd.angle_between(wd) * k) * (fr + (wr - fr) * k);
+        let pos = path(&f, a, orbit.at(f.slot, planet.radius), &planet);
 
         // tumbling head over heels, hard at first, and stretched out along the way it goes
         let turn = 1.1 * a + ORBIT_TUMBLE / 1.6 * (1.0 - (-1.6 * (a - 0.05).max(0.0)).exp());
@@ -423,12 +429,13 @@ pub fn fly(
                 let w = (0.34 * f.scale).min(1.2) * (0.55 + 0.45 * bright);
                 bits.streak(pos, tail, w, f.tint * (0.9 + 1.4 * bright), bright);
             }
-            // a few balls of smoke, to say where it left from
+            // the big ones drag smoke after them
             let flown = pos.distance(f.from);
-            if flown < 11.0 * f.heft.weight().sqrt() && flown - f.puffed > 1.9 {
+            let heavy = f.heft.weight();
+            if heavy > 1.5 && flown < 12.0 * heavy.sqrt() && flown - f.puffed > 2.2 * heavy.sqrt() {
                 f.puffed = flown;
-                let (from, to) = (bits::CREAM * 1.05, bits::CREAM * 0.72);
-                bits.smoke(pos, f.up, f.way * 3.0, 0.26 * f.scale.min(2.6), rng.gen_range(0.35..0.6), from, to);
+                let fade = 1.0 - flown / (14.0 * heavy.sqrt());
+                bits.smoke(pos, f.up, f.way * 6.0, 0.34 * f.scale.min(3.0) * fade, rng.gen_range(0.4..0.7), bits::CREAM, bits::CREAM * 0.7);
             }
         }
         if !f.twinkled && a > ORBIT_TWINKLE_AT + 0.12 * f.slot.angle.sin() {
@@ -661,12 +668,8 @@ pub fn self_check() -> Result<(), String> {
             };
             for i in 0..=140 {
                 let a = i as f32 * 0.05;
-                let free = flung(&f, a);
-                let want = orbit.at(slot, planet.radius);
-                let k = smooth((a - ORBIT_SETTLE_AT) / ORBIT_SETTLE_SECS);
-                let (fd, wd) = (free.normalize(), want.normalize());
-                let d = sphere::step_toward(fd, wd, fd.angle_between(wd) * k);
-                let r = free.length() + (want.length() - free.length()) * k;
+                let p = path(&f, a, orbit.at(slot, planet.radius), &planet);
+                let (d, r) = (p.normalize(), p.length());
                 if a > 0.25 && r < planet.surface(d) + 0.4 {
                     return Err(format!("{kind:?}: a body is {:.1} m under the ground {a:.2}s after it was hit", planet.surface(d) - r));
                 }

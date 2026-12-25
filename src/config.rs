@@ -1105,9 +1105,8 @@ pub const HURT_TINT_SECS: f32 = 0.4;
 pub const EVOLVE_FLASH_ALPHA: f32 = 0.75;
 pub const EVOLVE_FLASH_SECS: f32 = 0.4;
 /// Photosensitivity mode (§13 "disables Storm Core strobe, softens Death Ray bloom"): the
-/// DEATH RAY / STORM CORE / Tesla materials drop to this opacity — a dim, see-through beam
-/// instead of a saturated slab of light...
-pub const PHOTO_WEAPON_ALPHA: f32 = 0.3;
+/// DEATH RAY drops to this opacity — a dim, see-through beam instead of a bar of light...
+pub const PHOTO_WEAPON_ALPHA: f32 = 0.45;
 /// ...and a chain zap, instead of popping on for 0.12 s at the fire rate, fades in and out
 /// over this long, at most once per PHOTO_MIN_FLASH_INTERVAL on the whole screen.
 pub const PHOTO_ZAP_SECS: f32 = 0.45;
@@ -1216,12 +1215,6 @@ pub const DUO_MELT_MULT: f32 = 1.3;
 pub const DUO_RIVET_MULT: f32 = 1.5;
 /// At most one duo burst per this long crosses the wire (the tally always counts).
 pub const DUO_FX_MIN_INTERVAL: f32 = 0.25;
-
-/// Melee swing swoosh (combat::sweep_arc_mesh): the crescent's inner edge as a fraction of the
-/// reach, its alpha, and how far over the ground it floats (clear of the terrain's bumps).
-pub const SWEEP_INNER: f32 = 0.45;
-pub const SWEEP_ALPHA: f32 = 0.42;
-pub const SWEEP_LIFT: f32 = 0.35;
 
 /// The Suit Wardrobe's mannequin (suits.rs): where its camera stands relative to Milo (in
 /// front: he faces -Z) and the height it aims at, its key and rim lights (lumens), and how

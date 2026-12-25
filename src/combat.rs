@@ -3,6 +3,7 @@
 
 use crate::config::*;
 use crate::content::weapons::{Behavior, WeaponKind};
+use crate::armory::{Arced, WeaponFired};
 use crate::arsenal;
 use crate::enemies::{Boss, Buried, Enemy, SpatialHash};
 use crate::fx::{self, Hitstop, Pcolor, ParticleAssets, Shake};
@@ -15,209 +16,6 @@ use crate::sphere;
 use bevy::prelude::*;
 use rand::Rng;
 use std::collections::HashMap;
-
-#[derive(Resource)]
-pub struct WeaponAssets {
-    pub proj_mesh: Handle<Mesh>,
-    pub drone_mesh: Handle<Mesh>,
-    pub beam_mesh: Handle<Mesh>,
-    /// A melee swing's swoosh: a flat crescent per swing width (degrees, rounded), 360
-    /// always present for ring volleys. Unit outer radius, pointing along -Z.
-    pub sweep_arcs: HashMap<u32, Handle<Mesh>>,
-    /// See-through, glowing: a swing is a streak you read at a glance, not a slab.
-    pub sweep_mats: HashMap<WeaponKind, Handle<StandardMaterial>>,
-    pub aura_mesh: Handle<Mesh>,
-    pub mats: HashMap<WeaponKind, Handle<StandardMaterial>>,
-    /// Faint see-through variants for the aura sphere so it doesn't blind the player.
-    pub aura_mats: HashMap<WeaponKind, Handle<StandardMaterial>>,
-    // ---- the Tier-1 weapons (`arsenal.rs`) and the evolution fanfare ----
-    /// A flat disc: a meatball's sauce splat.
-    pub splat_mesh: Handle<Mesh>,
-    /// A unit torus: toll rings, the nova, the repulsor, bell-mark halos, the fanfare ring.
-    pub ring_mesh: Handle<Mesh>,
-    /// The Sonic Whoopee's flat fan, unit range, pointing along -Z.
-    pub cone_mesh: Handle<Mesh>,
-    pub disc_mesh: Handle<Mesh>,
-    pub bell_mesh: Handle<Mesh>,
-    pub yoyo_mesh: Handle<Mesh>,
-    /// The fanfare's gold (dimmed under flash reduction by `apply_weapon_photosensitivity`).
-    pub fanfare_mat: Handle<StandardMaterial>,
-    /// THE ANGELUS's friendly wisps: warm and see-through — a ghost that is on your side.
-    pub wisp_mat: Handle<StandardMaterial>,
-}
-
-/// A melee swing's swoosh: a flat crescent (an annular sector from SWEEP_INNER to 1) of
-/// `arc_deg` round -Z, both faces. A crescent reads as the arc the weapon travelled; the old
-/// solid box read as an orange slab lying on the ground.
-fn sweep_arc_mesh(arc_deg: f32) -> Mesh {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::{Indices, PrimitiveTopology};
-    let n = ((arc_deg / 8.0).ceil() as u32).max(8);
-    let half = arc_deg.to_radians() / 2.0;
-    let mut pos: Vec<[f32; 3]> = Vec::new();
-    for i in 0..=n {
-        let (s, c) = (-half + 2.0 * half * i as f32 / n as f32).sin_cos();
-        pos.push([s * SWEEP_INNER, 0.0, -c * SWEEP_INNER]);
-        pos.push([s, 0.0, -c]);
-    }
-    let mut idx: Vec<u32> = Vec::new();
-    for i in 0..n {
-        let (a, b, c, d) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
-        idx.extend([a, c, b, b, c, d]);
-        idx.extend([a, b, c, b, d, c]);
-    }
-    let normals = vec![[0.0, 1.0, 0.0]; pos.len()];
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_indices(Indices::U32(idx))
-}
-
-/// The Whoopee's fan: a flat sector of `arc_deg` round -Z, unit radius, both faces.
-fn cone_fan_mesh(arc_deg: f32) -> Mesh {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::{Indices, PrimitiveTopology};
-    let n = 14;
-    let half = arc_deg.to_radians() / 2.0;
-    let mut pos: Vec<[f32; 3]> = vec![[0.0, 0.0, 0.0]];
-    for i in 0..=n {
-        let a = -half + 2.0 * half * i as f32 / n as f32;
-        pos.push([a.sin(), 0.0, -a.cos()]);
-    }
-    let mut idx: Vec<u32> = Vec::new();
-    for i in 1..=n as u32 {
-        idx.extend([0, i + 1, i]);
-        idx.extend([0, i, i + 1]);
-    }
-    let normals = vec![[0.0, 1.0, 0.0]; pos.len()];
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_indices(Indices::U32(idx))
-}
-
-pub fn setup_weapon_assets(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let mut mats = HashMap::new();
-    let mut aura_mats = HashMap::new();
-    let mut sweep_mats = HashMap::new();
-    let mut sweep_arcs: HashMap<u32, Handle<Mesh>> = HashMap::new();
-    sweep_arcs.insert(360, meshes.add(sweep_arc_mesh(360.0)));
-    for kind in [
-        WeaponKind::Wrench,
-        WeaponKind::LaserPistol,
-        WeaponKind::RivetGun,
-        WeaponKind::Kunai,
-        WeaponKind::Boomerang,
-        WeaponKind::MiningLaser,
-        WeaponKind::Drones,
-        WeaponKind::Tesla,
-        WeaponKind::RocketPod,
-        WeaponKind::CryoVent,
-        WeaponKind::MegaWrench,
-        WeaponKind::GatlingLaser,
-        WeaponKind::Riveter9000,
-        WeaponKind::BladeStorm,
-        WeaponKind::SatelliteArray,
-        WeaponKind::DeathRay,
-        WeaponKind::DroneSwarm,
-        WeaponKind::StormCore,
-        WeaponKind::MirvPod,
-        WeaponKind::AbsoluteZero,
-        WeaponKind::MeatballComet,
-        WeaponKind::StaticCling,
-        WeaponKind::RicochetDisc,
-        WeaponKind::SonicWhoopee,
-        WeaponKind::CosmonautsBell,
-        WeaponKind::YoYo,
-        WeaponKind::RaguRain,
-        WeaponKind::FullDischarge,
-        WeaponKind::Omnidisc,
-        WeaponKind::BrownNote,
-        WeaponKind::Angelus,
-        WeaponKind::SwordYo,
-    ] {
-        let c = kind.def().color;
-        mats.insert(
-            kind,
-            materials.add(StandardMaterial {
-                base_color: c,
-                emissive: c.to_linear() * 3.0,
-                unlit: true,
-                alpha_mode: AlphaMode::Blend,
-                ..default()
-            }),
-        );
-        // A faint, see-through version for the aura bubble that surrounds the player. A hug
-        // field is fainter still: it sits right round you, and its zaps already say "biting".
-        let alpha = if matches!(kind.def().behavior, Behavior::Hug { .. }) { 0.06 } else { 0.12 };
-        if let Behavior::MeleeArc { arc_deg, .. } = kind.def().behavior {
-            sweep_arcs.entry(arc_deg.round() as u32).or_insert_with(|| meshes.add(sweep_arc_mesh(arc_deg)));
-            sweep_mats.insert(
-                kind,
-                materials.add(StandardMaterial {
-                    base_color: c.with_alpha(SWEEP_ALPHA),
-                    emissive: c.to_linear() * 1.2,
-                    unlit: true,
-                    alpha_mode: AlphaMode::Blend,
-                    double_sided: true,
-                    cull_mode: None,
-                    ..default()
-                }),
-            );
-        }
-        aura_mats.insert(
-            kind,
-            materials.add(StandardMaterial {
-                base_color: c.with_alpha(alpha),
-                emissive: c.to_linear() * 0.6,
-                unlit: true,
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                ..default()
-            }),
-        );
-    }
-    let gold = Color::srgb(1.0, 0.82, 0.25);
-    let whoopee_arc = match WeaponKind::SonicWhoopee.def().behavior {
-        Behavior::Cone { arc_deg, .. } => arc_deg,
-        _ => 80.0,
-    };
-    commands.insert_resource(WeaponAssets {
-        proj_mesh: meshes.add(Mesh::from(Sphere::new(0.22))),
-        drone_mesh: meshes.add(Mesh::from(Cuboid::new(0.4, 0.25, 0.55))),
-        beam_mesh: meshes.add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
-        sweep_arcs,
-        sweep_mats,
-        aura_mesh: meshes.add(Mesh::from(Sphere::new(1.0))),
-        splat_mesh: meshes.add(Mesh::from(Cylinder::new(1.0, 0.04))),
-        ring_mesh: meshes.add(Mesh::from(Torus::new(0.9, 1.0))),
-        cone_mesh: meshes.add(cone_fan_mesh(whoopee_arc)),
-        disc_mesh: meshes.add(Mesh::from(Cylinder::new(0.42, 0.09))),
-        bell_mesh: meshes.add(Mesh::from(ConicalFrustum { radius_top: 0.12, radius_bottom: 0.4, height: 0.55 })),
-        yoyo_mesh: meshes.add(Mesh::from(Cylinder::new(0.34, 0.26))),
-        fanfare_mat: materials.add(StandardMaterial {
-            base_color: fanfare_gold(false),
-            emissive: gold.to_linear() * 4.0,
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        }),
-        wisp_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(1.0, 0.93, 0.62, 0.62),
-            emissive: LinearRgba::rgb(2.0, 1.8, 1.0),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        }),
-        mats,
-        aura_mats,
-    })
-}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ProjKind {
@@ -291,25 +89,8 @@ pub struct Beam {
     pub tick_cd: f32,
     /// Fired by Second Astronaut's ghost: it streams from where the ghost floats.
     pub ghost: bool,
-}
-
-#[derive(Component, Clone, Copy)]
-pub struct Fader {
-    pub life: f32,
-    pub max: f32,
-    /// A soft fade (photosensitivity mode's chain zaps): the cross-section swells from
-    /// nothing to this width and back over the life, so the light ramps instead of popping.
-    /// `None` is the canon quick shrink.
-    pub swell: Option<f32>,
-}
-
-#[derive(Component)]
-pub struct AuraVis {
-    /// The astronaut that created this. Without it, two players with the same orbital
-    /// weapon annihilate each other's drones in the reconciler, and a peer's beam emits
-    /// from the host's shoulder.
-    pub owner: Entity,
-    pub weapon: WeaponKind,
+    /// Seconds it has been burning.
+    pub age: f32,
 }
 
 /// The foes a weapon can see: every enemy-side body above ground (pots included — they
@@ -389,26 +170,17 @@ pub fn ring_headings(up: Vec3, aim: Vec3, n: u32) -> impl Iterator<Item = Vec3> 
     (0..n).map(move |i| Quat::from_axis_angle(up, i as f32 / n as f32 * std::f32::consts::TAU) * aim)
 }
 
-/// How this machine may draw chain-lightning zaps (§13 photosensitivity, P04): the setting
-/// plus the one screen-wide flash budget every astronaut's zaps (and the ghost's) share.
-pub struct ZapLook<'a> {
-    pub photo: bool,
-    pub gate: &'a mut fx::FlashGate,
-    pub now: f32,
-}
-
 /// Fire one volley (every behavior except the always-on Orbit, Aura, Hug and Tether).
 #[allow(clippy::too_many_arguments)]
 fn fire_volley(
     v: &Volley,
     stats: &crate::stats::Stats,
-    assets: &WeaponAssets,
     enemies: &Foes,
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
     sfx: &mut MessageWriter<SfxMsg>,
-    zaps: &mut ZapLook,
+    arced: &mut MessageWriter<Arced>,
     forces: &mut MessageWriter<crate::coop::FriendlyForce>,
     ax: &mut arsenal::ArsenalCx,
     rng: &mut impl Rng,
@@ -448,19 +220,8 @@ fn fire_volley(
                 cone: (arc_deg < 360.0).then_some((aim, cos_half)),
                 kind: crate::coop::ForceKind::Shove(FRIENDLY_SWING_SHOVE * stats.knockback.clamp(0.5, 2.0), 0.0),
             });
-            // sweep visual: a crescent over exactly the arc and reach that just hit
-            let arc_mesh = assets.sweep_arcs.get(&(arc_deg.round() as u32)).unwrap_or(&assets.sweep_arcs[&360]);
-            commands.spawn((
-                Mesh3d(arc_mesh.clone()),
-                MeshMaterial3d(assets.sweep_mats.get(&v.kind).unwrap_or(&assets.mats[&v.kind]).clone()),
-                Transform::from_translation(origin + up * SWEEP_LIFT)
-                    .with_rotation(sphere::frame_quat(up, aim))
-                    .with_scale(Vec3::new(r, 1.0, r)),
-                // a see-through streak must not print a solid shadow on the ground
-                bevy::light::NotShadowCaster,
-                Fader { life: 0.14, max: 0.14, swell: None },
-                StageScoped,
-            ));
+            // (the swoosh over exactly the arc and reach that just hit is drawn by the arm that
+            // swings it: `milo::animate`, off `WeaponFired`)
             sfx.write(SfxMsg(Sfx::Hit));
         }
         Behavior::Shot { speed, pierce, spread_deg } => {
@@ -495,9 +256,8 @@ fn fire_volley(
                         bounces: Projectile::roll_bounce(stats, rng),
                         hop: 0.0,
                     },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&v.kind].clone()),
                     Transform::from_translation(origin).with_scale(Vec3::splat(size)),
+                    Visibility::default(),
                     StageScoped,
                 ));
             }
@@ -527,9 +287,8 @@ fn fire_volley(
                         bounces: Projectile::roll_bounce(stats, rng),
                         hop: 0.0,
                     },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&v.kind].clone()),
-                    Transform::from_translation(origin).with_scale(Vec3::splat(size * 0.9)),
+                    Transform::from_translation(origin).with_scale(Vec3::splat(size)),
+                    Visibility::default(),
                     StageScoped,
                 ));
             }
@@ -563,9 +322,8 @@ fn fire_volley(
                         bounces: 0, // it comes back; it never comes down
                         hop: 0.0,
                     },
-                    Mesh3d(assets.drone_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&v.kind].clone()),
                     Transform::from_translation(origin).with_scale(Vec3::splat(size)),
+                    Visibility::default(),
                     StageScoped,
                 ));
             }
@@ -585,10 +343,8 @@ fn fire_volley(
                         ticks_left: (5.0 * stats.duration) as u32 + 1,
                         tick_cd: 0.0,
                         ghost: v.ghost,
+                        age: 0.0,
                     },
-                    Mesh3d(assets.beam_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&v.kind].clone()),
-                    Transform::from_translation(origin),
                     StageScoped,
                 ));
             }
@@ -613,18 +369,6 @@ fn fire_volley(
                 from = pos;
                 max_d = link_range;
             }
-            // Photosensitivity: no strobe. A zap swells in and out over PHOTO_ZAP_SECS in
-            // the dimmed material, and the whole screen shows at most one zap per
-            // PHOTO_MIN_FLASH_INTERVAL — one budget however many astronauts (the host draws
-            // everyone's) and ghosts carry chain weapons. Damage is unaffected.
-            let fader = if zaps.photo {
-                Fader { life: PHOTO_ZAP_SECS, max: PHOTO_ZAP_SECS, swell: Some(0.12) }
-            } else {
-                Fader { life: 0.12, max: 0.12, swell: None }
-            };
-            let zap_w = if zaps.photo { 0.0 } else { 0.12 };
-            let show_zaps = !chain.is_empty() && (!zaps.photo || zaps.gate.allow(zaps.now));
-            let mut prev = origin;
             for (e, pos) in &chain {
                 let (cm, crit) = roll_crit(v.crit_ch, stats.crit_damage, rng);
                 let elite = enemies.get(*e).map(|(_, _, en)| if en.elite { stats.elite_damage } else { 1.0 }).unwrap_or(1.0);
@@ -637,25 +381,10 @@ fn fire_volley(
                     cone: None,
                     kind: crate::coop::ForceKind::Jolt,
                 });
-                // zap segment visual
-                if show_zaps {
-                    let mid = (prev + *pos) / 2.0;
-                    let len = prev.distance(*pos);
-                    let dirv = (*pos - prev).normalize_or_zero();
-                    commands.spawn((
-                        Mesh3d(assets.beam_mesh.clone()),
-                        MeshMaterial3d(assets.mats[&v.kind].clone()),
-                        Transform::from_translation(mid)
-                            .with_rotation(Quat::from_rotation_arc(Vec3::Z, dirv))
-                            // a soft zap starts as a hairline and swells in
-                            .with_scale(Vec3::new(zap_w, zap_w, len)),
-                        fader,
-                        StageScoped,
-                    ));
-                }
-                prev = *pos;
             }
             if !chain.is_empty() {
+                let path = std::iter::once(origin).chain(chain.iter().map(|c| c.1)).collect();
+                arced.write(Arced { owner: v.owner, kind: v.kind, path, held: !v.ghost });
                 sfx.write(SfxMsg(Sfx::Hit));
             }
         }
@@ -682,28 +411,27 @@ fn fire_volley(
                         bounces: 0, // a rocket that comes down goes off
                         hop: 0.0,
                     },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&v.kind].clone()),
-                    Transform::from_translation(origin).with_scale(Vec3::splat(size * 1.3)),
+                    Transform::from_translation(origin).with_scale(Vec3::splat(size)),
+                    Visibility::default(),
                     StageScoped,
                 ));
             }
         }
         // ---- the Tier-1 weapons' own behaviours (arsenal.rs) ----
         Behavior::Lob { range, flight, aoe, split } => {
-            arsenal::fire_lob(v, range, flight, aoe, split, assets, enemies, pots, commands, ax, rng);
+            arsenal::fire_lob(v, range, flight, aoe, split, enemies, pots, commands, ax, rng);
         }
         Behavior::Disc { speed, bounces, link } => {
-            arsenal::fire_disc(v, speed, bounces, link, stats, assets, commands, sfx, ax);
+            arsenal::fire_disc(v, speed, bounces, link, stats, commands, sfx, ax);
         }
         Behavior::Cone { arc_deg, range } => {
-            arsenal::fire_cone(v, arc_deg, range, stats, assets, enemies, pots, commands, hits, sfx, ax, rng);
+            arsenal::fire_cone(v, arc_deg, range, stats, enemies, pots, commands, hits, sfx, ax, rng);
         }
         Behavior::Repulsor { radius } => {
-            arsenal::fire_repulsor(v, radius, assets, commands, sfx, ax);
+            arsenal::fire_repulsor(v, radius, commands, sfx, ax);
         }
         Behavior::Toll { radius, wisps } => {
-            arsenal::fire_toll(v, v.pid, radius, wisps, stats, assets, enemies, pots, commands, hits, sfx, ax, rng);
+            arsenal::fire_toll(v, v.pid, radius, wisps, stats, enemies, pots, commands, hits, sfx, ax, rng);
         }
         Behavior::Orbit { .. } | Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Tether { .. } => {}
     }
@@ -728,49 +456,6 @@ fn aim_from(
     if aim == Vec3::ZERO { facing } else { aim }
 }
 
-/// The weapons whose visuals strobe: chain lightning re-zaps at the fire rate, and the
-/// DEATH RAY is the brightest bloom source in the game (§13: "disables Storm Core strobe,
-/// softens Death Ray bloom").
-const STROBING_WEAPONS: [WeaponKind; 3] = [WeaponKind::Tesla, WeaponKind::StormCore, WeaponKind::DeathRay];
-
-/// PRESENTATION: photosensitivity mode turns the strobing weapons' shared materials into a
-/// dim, see-through version of themselves; flash reduction takes the evolution fanfare's
-/// gold down from HDR (where it blooms, and keeps its colour through the fanfare's
-/// desaturation) to a plain gold. Base color and alpha, not emissive: the weapon materials
-/// are unlit, and an unlit material draws its base color and nothing else.
-pub fn apply_weapon_photosensitivity(
-    save: Res<crate::save::MetaSave>,
-    assets: Option<Res<WeaponAssets>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut applied: Local<Option<(bool, bool)>>,
-) {
-    let want = (save.accessibility.photosensitive, save.accessibility.flash_reduction);
-    if *applied == Some(want) {
-        return;
-    }
-    let Some(assets) = assets else { return };
-    let (photo, reduced) = want;
-    for kind in STROBING_WEAPONS {
-        if let Some(m) = assets.mats.get(&kind).and_then(|h| materials.get_mut(h)) {
-            let c = kind.def().color;
-            m.base_color = if photo { c.with_alpha(PHOTO_WEAPON_ALPHA) } else { c };
-        }
-    }
-    if let Some(m) = materials.get_mut(&assets.fanfare_mat) {
-        m.base_color = fanfare_gold(reduced);
-    }
-    *applied = Some(want);
-}
-
-/// The fanfare's gold: HDR at rest, plain under flash reduction.
-fn fanfare_gold(reduced: bool) -> Color {
-    if reduced {
-        Color::linear_rgb(0.85, 0.55, 0.08)
-    } else {
-        Color::linear_rgb(3.2, 2.0, 0.35)
-    }
-}
-
 /// Tick weapon cooldowns and fire.
 ///
 /// Runs on every machine for every astronaut it has a sheet for — authoritative on the
@@ -781,10 +466,9 @@ fn fanfare_gold(reduced: bool) -> Color {
 pub fn weapon_fire(
     mut commands: Commands,
     time: Res<Time>,
-    assets: Res<WeaponAssets>,
     particles: Option<Res<ParticleAssets>>,
     (mut telemetry, mut arsenal_tm): (ResMut<crate::items::ItemTelemetry>, ResMut<arsenal::ArsenalTelemetry>),
-    (save, mut flash_gate, mut recent_kills): (Res<crate::save::MetaSave>, ResMut<fx::FlashGate>, ResMut<arsenal::RecentKills>),
+    mut recent_kills: ResMut<arsenal::RecentKills>,
     mut q_player: Query<(
         Entity,
         &Player,
@@ -796,13 +480,14 @@ pub fn weapon_fire(
     )>,
     enemies: Foes,
     q_pots: Query<(), With<Pot>>,
-    (q_drones, q_auras, q_discs): (Query<(Entity, &Drone)>, Query<(Entity, &AuraVis)>, Query<&arsenal::Disc>),
-    (mut hits, mut sfx, mut weapon_fx, mut forces, mut fired): (
+    (q_drones, q_discs): (Query<(Entity, &Drone)>, Query<&arsenal::Disc>),
+    (mut hits, mut sfx, mut weapon_fx, mut forces, mut fired, mut arced): (
         MessageWriter<HitMsg>,
         MessageWriter<SfxMsg>,
         MessageWriter<arsenal::WeaponFxMsg>,
         MessageWriter<crate::coop::FriendlyForce>,
-        MessageWriter<crate::armory::WeaponFired>,
+        MessageWriter<WeaponFired>,
+        MessageWriter<Arced>,
     ),
     role: Res<crate::net::NetRole>,
     (hash, planet): (Res<SpatialHash>, Res<CurrentPlanet>),
@@ -815,7 +500,6 @@ pub fn weapon_fire(
     let mut rng = rand::thread_rng();
     let t_now = time.elapsed_secs();
     let simulating = role.simulates();
-    let mut zaps = ZapLook { photo: save.accessibility.photosensitive, gate: &mut *flash_gate, now: t_now };
     let mut live_discs: HashMap<Entity, usize> = HashMap::new();
     for d in &q_discs {
         *live_discs.entry(d.owner).or_insert(0) += 1;
@@ -832,9 +516,8 @@ pub fn weapon_fire(
         tolled: false,
     };
 
-    // Reconcile drone + aura entities with owned weapons — keyed by (owner, weapon).
+    // Reconcile the drones with owned weapons — keyed by (owner, weapon).
     let mut want_drones: HashMap<(Entity, WeaponKind), (usize, f32, f32, f32, f32)> = HashMap::new();
-    let mut want_auras: Vec<(Entity, WeaponKind)> = Vec::new();
     let mut player_pos: Vec<(Entity, Vec3)> = Vec::new();
 
     for (pe, player, pid, mut run, mut procs, mut wprocs, ptf) in &mut q_player {
@@ -869,7 +552,6 @@ pub fn weapon_fire(
             Behavior::Aura { radius, slow } => {
                 // (the slow on foes rides on the hit: `apply_hits` reads it off `HitMsg::weapon`)
                 let radius = radius * aura_sc;
-                want_auras.push((pe, wi.kind));
                 if jammed {
                     continue; // The Overheat: a jammed suit's fields stop pulsing too
                 }
@@ -905,7 +587,6 @@ pub fn weapon_fire(
                 continue;
             }
             Behavior::Hug { radius, nova } => {
-                want_auras.push((pe, wi.kind));
                 if jammed {
                     continue;
                 }
@@ -914,8 +595,8 @@ pub fn weapon_fire(
                     wi.cd = def.cooldown;
                     let r = radius * aura_sc * size;
                     arsenal::hug_pulse(
-                        pe, wi.kind, ptf.translation, r, dmg, crit_ch, &stats, &enemies, &q_pots, &hash, &assets,
-                        &mut commands, &mut hits, &mut zaps, ax.tm, &mut rng,
+                        pe, wi.kind, ptf.translation, r, dmg, crit_ch, &stats, &enemies, &q_pots, &hash,
+                        &mut hits, &mut arced, ax.tm, &mut rng,
                     );
                 }
                 // FULL DISCHARGE: the field stores charge and lets it all go at once
@@ -925,7 +606,7 @@ pub fn weapon_fire(
                         wprocs.discharge = 0.0;
                         arsenal::discharge_nova(
                             pe, wi.kind, ptf.translation, nova * size, dmg, crit_ch, &stats, &enemies, &q_pots, &planet,
-                            &assets, &mut commands, &mut hits, &mut sfx, ax.tm, &mut rng,
+                            &mut commands, &mut hits, &mut sfx, ax.tm, &mut rng,
                         );
                     }
                 }
@@ -972,8 +653,9 @@ pub fn weapon_fire(
             ghost: false,
             crit_ch,
         };
-        fire_volley(&v, &stats, &assets, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut zaps, &mut forces, &mut ax, &mut rng);
-        fired.write(crate::armory::WeaponFired { owner: pe, kind: wi.kind, aim });
+        fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut arced, &mut forces, &mut ax, &mut rng);
+        let reach = if let Behavior::MeleeArc { range, .. } = def.behavior { range * size } else { 0.0 };
+        fired.write(WeaponFired { owner: pe, kind: wi.kind, aim, reach, ring });
         if ax.tolled {
             ax.tolled = false;
             wprocs.last_toll = t_now;
@@ -1023,7 +705,7 @@ pub fn weapon_fire(
                 ghost: true,
                 crit_ch,
             };
-            fire_volley(&v, &stats, &assets, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut zaps, &mut forces, &mut ax, &mut rng);
+            fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut arced, &mut forces, &mut ax, &mut rng);
             ax.tolled = false;
             telemetry.ghost_volleys += 1;
         }
@@ -1075,33 +757,10 @@ pub fn weapon_fire(
                     tick: 0.0,
                     scale: *scale,
                 },
-                Mesh3d(assets.drone_mesh.clone()),
-                MeshMaterial3d(assets.mats[kind].clone()),
                 Transform::from_translation(home),
+                Visibility::default(),
                 StageScoped,
             ));
-        }
-    }
-
-    // ------ aura visuals reconciliation
-    for (e, a) in q_auras.iter() {
-        if !want_auras.contains(&(a.owner, a.weapon)) {
-            commands.entity(e).despawn();
-        }
-    }
-    let existing_auras: Vec<(Entity, WeaponKind)> = q_auras.iter().map(|(_, a)| (a.owner, a.weapon)).collect();
-    for (owner, kind) in want_auras {
-        if !existing_auras.contains(&(owner, kind)) {
-            if let Some(radius) = field_radius(kind) {
-                let home = player_pos.iter().find(|(e, _)| *e == owner).map(|(_, p)| *p).unwrap_or(Vec3::ZERO);
-                commands.spawn((
-                    AuraVis { owner, weapon: kind },
-                    Mesh3d(assets.aura_mesh.clone()),
-                    MeshMaterial3d(assets.aura_mats[&kind].clone()),
-                    Transform::from_translation(home).with_scale(Vec3::splat(radius)),
-                    StageScoped,
-                ));
-            }
         }
     }
 }
@@ -1112,7 +771,6 @@ pub fn projectile_move(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    particles: Option<Res<ParticleAssets>>,
     q_player: Query<(&Player, &PlayerState, &Transform), Without<Projectile>>,
     enemies: Query<&Enemy>,
     q_pots: Query<(), With<Pot>>,
@@ -1135,7 +793,7 @@ pub fn projectile_move(
         .collect();
 
     for (pe, mut p, mut tf) in &mut q {
-        let Ok((player, run, ptf)) = q_player.get(p.owner) else {
+        let Ok((_, run, ptf)) = q_player.get(p.owner) else {
             commands.entity(pe).despawn();
             continue;
         };
@@ -1209,13 +867,12 @@ pub fn projectile_move(
                     p.heading = vt;
                 }
             }
-            if let Some(pa) = &particles {
-                fx::burst(&mut commands, pa, planet.surface_point(p.dir), p.dir, Pcolor::White, 5, 3.0);
-            }
+            let (at, up, along) = (planet.surface_point(p.dir), p.dir, p.heading * 3.0);
+            fx::draw(&mut commands, move |b| b.dust(at, up, along, 4, 2.4, 0.2));
         }
         if p.life <= 0.0 {
             if let ProjKind::Rocket { aoe } = p.kind {
-                explode(&mut commands, &hash, &enemies, &run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, &particles, p.dir, &mut rng);
+                explode(&mut commands, &hash, &enemies, &run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, p.dir, &mut rng);
             }
             commands.entity(pe).despawn();
             continue;
@@ -1235,7 +892,7 @@ pub fn projectile_move(
             0.0
         };
         tf.translation = planet.surface_point(p.dir) + p.dir * (0.9 + hop);
-        tf.rotation = sphere::frame_quat(p.dir, p.heading) * Quat::from_rotation_x((time.elapsed_secs() * 14.0).sin() * 0.3);
+        tf.rotation = sphere::frame_quat(p.dir, p.heading);
 
         // decay per-target re-hit cooldowns
         p.hit_cd.retain(|_, t| {
@@ -1255,7 +912,7 @@ pub fn projectile_move(
             let reach = hit_r + en.scale * 0.5;
             if tpos.distance_squared(tf.translation) < reach * reach {
                 if let ProjKind::Rocket { aoe } = p.kind {
-                    explode(&mut commands, &hash, &enemies, &run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, &particles, p.dir, &mut rng);
+                    explode(&mut commands, &hash, &enemies, &run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, p.dir, &mut rng);
                     exploded = true;
                     break;
                 }
@@ -1297,7 +954,6 @@ fn explode(
     damage: f32,
     hits: &mut MessageWriter<HitMsg>,
     forces: &mut MessageWriter<crate::coop::FriendlyForce>,
-    particles: &Option<Res<ParticleAssets>>,
     up: Vec3,
     rng: &mut impl Rng,
 ) {
@@ -1318,15 +974,14 @@ fn explode(
         cone: None,
         kind: crate::coop::ForceKind::Shove(FRIENDLY_BLAST_SHOVE, FRIENDLY_POP),
     });
-    if let Some(pa) = particles {
-        fx::burst(commands, pa, pos, up, Pcolor::Red, 16, 8.0);
-    }
+    // (a shot flies 0.9 m up; the blast it makes is on the ground, over the ground it hurts)
+    let (ground, heat) = (pos - up * 0.8, crate::bits::lin(weapon.def().color));
+    fx::draw(commands, move |b| b.boom(ground, up, aoe, heat));
 }
 
 /// Drones orbit and bonk what they touch.
 pub fn drone_update(
     time: Res<Time>,
-    planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
     q_player: Query<(&Player, &PlayerState, &Transform), Without<Drone>>,
     enemies: Query<&Enemy>,
@@ -1348,7 +1003,8 @@ pub fn drone_update(
         let (tan, bit) = sphere::tangent_frame(up);
         let offset = (tan * base.cos() + bit * base.sin()) * d.radius;
         tf.translation = ptf.translation + offset + up * 0.6;
-        tf.rotation = sphere::frame_quat(up, offset.normalize_or_zero());
+        // it looks where it is going
+        tf.rotation = sphere::frame_quat(up, bit * base.cos() - tan * base.sin());
         tf.scale = Vec3::splat(d.scale);
 
         if d.tick <= 0.0 {
@@ -1377,13 +1033,13 @@ pub fn drone_update(
     }
 }
 
-/// Beams tick damage along a corridor, stretch their visual, then fade.
+/// Beams tick damage along a corridor (`shots::beams` draws them).
 pub fn beam_update(
     mut commands: Commands,
     time: Res<Time>,
     q_player: Query<(&Player, &PlayerState, &Transform), Without<Beam>>,
     enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<Beam>, Without<Player>)>,
-    mut q: Query<(Entity, &mut Beam, &mut Transform), Without<Player>>,
+    mut q: Query<(Entity, &mut Beam)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
     let dt = time.delta_secs();
@@ -1392,21 +1048,19 @@ pub fn beam_update(
     }
     let mut rng = rand::thread_rng();
 
-    for (e, mut beam, mut tf) in &mut q {
+    for (e, mut beam) in &mut q {
         let Ok((player, run, ptf)) = q_player.get(beam.owner) else {
             commands.entity(e).despawn();
             continue;
         };
         beam.tick_cd -= dt;
+        beam.age += dt;
         let up = player.dir;
         let origin = if beam.ghost {
             crate::items::ghost_anchor(ptf, time.elapsed_secs())
         } else {
             ptf.translation + up * 0.6
         };
-        tf.translation = origin + beam.heading * beam.range * 0.5;
-        tf.rotation = sphere::frame_quat(up, beam.heading);
-        tf.scale = Vec3::new(beam.width, beam.width, beam.range);
 
         if beam.tick_cd <= 0.0 {
             beam.tick_cd = 0.12;
@@ -1428,65 +1082,6 @@ pub fn beam_update(
                     hits.write(HitMsg { source: Some(beam.owner), target: te, amount: beam.damage * cm * elite, crit, knock: Vec3::ZERO, by: HitBy::Weapon(beam.weapon) });
                 }
             }
-        }
-    }
-}
-
-/// Aura visuals follow the player and pulse; cryo slow applied on hit below.
-pub fn aura_follow(
-    time: Res<Time>,
-    q_player: Query<(&PlayerState, &Transform), (With<Player>, Without<AuraVis>)>,
-    mut q: Query<(&AuraVis, &mut Transform), Without<Player>>,
-) {
-    let t = time.elapsed_secs();
-    for (a, mut tf) in &mut q {
-        let Ok((run, ptf)) = q_player.get(a.owner) else { continue };
-        let Some(radius) = field_radius(a.weapon) else { continue };
-        // drawn at the radius it DAMAGES at: level and the Size stat grow it too
-        let size = run
-            .weapons
-            .iter()
-            .find(|w| w.kind == a.weapon)
-            .map(|w| w.kind.level_scaling(w.level).2)
-            .unwrap_or(1.0)
-            * run.stats.size;
-        // a hug field crackles; a cold one breathes
-        let pulse = if matches!(a.weapon.def().behavior, Behavior::Hug { .. }) {
-            1.0 + ((t * 31.0).sin() * (t * 17.0).cos()) * 0.03
-        } else {
-            1.0 + (t * 3.0).sin() * 0.04
-        };
-        tf.translation = ptf.translation;
-        tf.scale = Vec3::splat(radius * run.aura_scale() * size * pulse);
-    }
-}
-
-/// The radius a field weapon's bubble is drawn at (before level and size).
-fn field_radius(kind: WeaponKind) -> Option<f32> {
-    match kind.def().behavior {
-        Behavior::Aura { radius, .. } | Behavior::Hug { radius, .. } => Some(radius),
-        _ => None,
-    }
-}
-
-/// Visual-only entities fade out and die.
-pub fn fader_update(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut q: Query<(Entity, &mut Fader, &mut Transform)>,
-) {
-    let dt = time.delta_secs();
-    for (e, mut f, mut tf) in &mut q {
-        f.life -= dt;
-        if f.life <= 0.0 {
-            commands.entity(e).despawn();
-        } else if let Some(w) = f.swell {
-            let k = (std::f32::consts::PI * f.life / f.max).sin() * w;
-            tf.scale.x = k;
-            tf.scale.y = k;
-        } else {
-            let t = (f.life / f.max).max(0.0);
-            tf.scale *= 0.9 + t * 0.1;
         }
     }
 }
