@@ -333,13 +333,14 @@ impl Body {
 }
 
 /// How many times an elite's body is drawn round itself to make its light (`Body::edge_mesh`):
-/// once as itself, to keep the light off it; six times bigger and bigger, hot to nothing; and
-/// twice more, for the picture to come apart into when the signal is bad.
-const SHELLS: usize = 9;
+/// once as itself, to keep the light off it; nine times bigger and bigger, hot to nothing, so
+/// fine a stair that nobody sees the steps; and twice more, for the picture to come apart into
+/// when the signal is bad. (`horde.wgsl` counts them too.)
+const SHELLS: usize = 12;
 
 impl Body {
     /// What an [`EdgeLight`] is cut from: the body inside itself inside itself, innermost first,
-    /// and in each vertex colour's alpha which of the `SHELLS` it belongs to. The two that touch
+    /// and in each vertex colour's alpha which of the `SHELLS` it belongs to. The ones that touch
     /// the body are cut fine; nobody sees the corners of a glow.
     pub fn edge_mesh(self) -> Mesh {
         let (fine, coarse) = (self.mesh(), self.coarse_mesh());
@@ -348,7 +349,7 @@ impl Body {
         let mut all = close.clone();
         let mut of: Vec<f32> = vec![0.0; close.count_vertices()];
         for shell in 1..SHELLS {
-            let more = if shell == 1 { close } else { &coarse };
+            let more = if shell <= 2 { close } else { &coarse };
             all.merge(more).expect("one body, one vertex layout");
             of.extend(std::iter::repeat_n(shell as f32, more.count_vertices()));
         }

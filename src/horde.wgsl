@@ -543,7 +543,7 @@ fn vertex(v: Vertex) -> Glow {
     let shell = round(v.color.a);
     let torn = tear(act, t);
     out.what = vec4<f32>(shell, act.seed, torn, size);
-    let copy = shell > 6.5;
+    let copy = shell > 9.5;
     if copy && torn == 0.0 {
         // nothing is coming apart: every corner of it in one point is nothing at all
         out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
@@ -558,21 +558,21 @@ fn vertex(v: Vertex) -> Glow {
         // but never a cloud with a dot in it, nor a hair round a face up against the lens
         let away = distance(view.world_position.xyz, centre);
         let line = 2.0 * away / (view.clip_from_view[1][1] * 720.0 * size);
-        posed.p += posed.n * shell * clamp(2.5 * line, 0.010, 0.075) * (0.86 + 0.22 * breath);
+        posed.p += posed.n * shell * clamp(1.67 * line, 0.0067, 0.050) * (0.86 + 0.22 * breath);
     }
     var at = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(posed.p, 1.0)).xyz;
     let aura = look.aura[min(act.aura, 9u)];
     let heart = look.heart[min(act.aura, 9u)];
-    out.place = vec4<f32>(posed.p, heart.w * step(shell, 3.5));
+    out.place = vec4<f32>(posed.p, heart.w * step(shell, 5.5));
     if copy {
         // the two halves of a picture that has lost its lock: blue one way, pink the other
         let jump = hash(floor(t * 20.0) + act.seed * 31.0);
-        let far = (0.12 + 0.20 * jump) * size * select(1.0, -0.8, shell > 7.5);
+        let far = (0.12 + 0.20 * jump) * size * select(1.0, -0.8, shell > 10.5);
         at += view.world_from_view[0].xyz * far;
-        out.lit = vec4<f32>(on_screen(select(vec3<f32>(0.02, 0.16, 0.90), vec3<f32>(0.80, 0.04, 0.34), shell > 7.5) * 0.85), 0.85);
+        out.lit = vec4<f32>(on_screen(select(vec3<f32>(0.02, 0.16, 0.90), vec3<f32>(0.80, 0.04, 0.34), shell > 10.5) * 0.85), 0.85);
     } else {
         // hot where it leaves the body, its own colour, nothing
-        let k = (shell - 1.0) / 5.0;
+        let k = (shell - 1.0) / 8.0;
         // (a dark heart is a wider one, or the light would eat it)
         let c = mix(heart.rgb, aura.rgb, smoothstep(0.0, 0.30, k - 0.40 * heart.w));
         let cover = pow(1.0 - 0.93 * k, 1.15 / aura.a) * (0.82 + 0.18 * breath);
@@ -608,7 +608,7 @@ fn fragment(in: Glow) -> Lit {
         // whole slices of the picture jump sideways, light and all, cut dead level
         let slice = floor(in.place.y * 5.5 + torn * 37.0);
         let gone = hash(slice * 3.7 + floor(t * 14.0) + torn * 91.0) > 0.52;
-        if gone != (shell > 6.5) { discard; }
+        if gone != (shell > 9.5) { discard; }
         if gone && fract(in.position.y * 180.0 / view.viewport.w) > 0.66 { discard; }
     }
     if in.place.w > 0.0 {
