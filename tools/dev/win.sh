@@ -23,7 +23,8 @@
 # shot logs "PHOTO <name> wall_ms= cpu_ms= meshes=": cpu_ms (per frame, all threads) is the
 # number to compare between two builds, wall_ms depends on who else is using the machine.
 # --photo-size 640x360 for thumbnails (1920x1080 for a wall), --photo-quick for a contact sheet of
-# many shots in a minute (its timings mean nothing).
+# many shots in a minute (its timings mean nothing). --photo-time saves no pictures and only times:
+# name the same shot six times over, and let the two builds take turns.
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
 PHOTO=; case " $* " in *" --photo "*) PHOTO=1; EVERY=1; set -- "$@" --photo-out "$PFX";; esac

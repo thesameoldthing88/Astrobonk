@@ -27,7 +27,8 @@
 //! `@noon|morning|dusk|night` turns the sun until it stands so over the shot. `--seed N`
 //! fixes the layout. Each shot logs `PHOTO <name> wall_ms= cpu_ms= meshes=`: the CPU time of
 //! the whole process per frame is what survives a busy machine, so that is the number to
-//! compare between two builds.
+//! compare between two builds: with `--photo-time` (no pictures, no waiting), the same place
+//! named six times over, and the two builds taking turns.
 //!
 //! Dev-only and host/solo-only (it moves the sun and the astronaut); presentation, so it is
 //! not registered in `headless.rs`.
@@ -48,6 +49,9 @@ const SETTLE_FRAMES: u32 = 12;
 const TIMED_FRAMES: u32 = 6;
 /// The same for `--photo-quick`: enough for the light to get there, too few to time anything by.
 const QUICK_FRAMES: (u32, u32) = (6, 1);
+/// The same for `--photo-time`, which saves no pictures either: packing one up costs as much as a
+/// frame, and lands on the next shot's bill.
+const CLOCK_FRAMES: (u32, u32) = (6, 6);
 /// The first shot also waits out pipeline compilation (a material draws nothing until then).
 const WARMUP_SECS: f32 = 5.0;
 
@@ -94,6 +98,8 @@ struct PhotoRoll {
     /// Frames to settle and frames to time, and what the first shot waits for on top.
     frames: (u32, u32),
     warmup: f32,
+    /// Timing, not photographing.
+    clock: bool,
 }
 
 /// Where one shot stands: the camera, and the astronaut in it (if they are in it).
@@ -134,8 +140,14 @@ impl PhotoRoll {
             format!("{dir}/photo")
         });
         info!("PHOTO roll of {}: {}", shots.len(), shots.join(" "));
-        let (frames, warmup) = if args.iter().any(|a| a == "--photo-quick") { (QUICK_FRAMES, 1.0) } else { ((SETTLE_FRAMES, TIMED_FRAMES), WARMUP_SECS) };
-        Self { shots, out, at: 0, frame: 0, waited: 0.0, pose: None, wall: 0.0, cpu0: 0.0, frames, warmup }
+        let has = |f: &str| args.iter().any(|a| a == f);
+        let clock = has("--photo-time");
+        let (frames, warmup) = match (has("--photo-quick"), clock) {
+            (_, true) => (CLOCK_FRAMES, 1.0),
+            (true, _) => (QUICK_FRAMES, 1.0),
+            _ => ((SETTLE_FRAMES, TIMED_FRAMES), WARMUP_SECS),
+        };
+        Self { shots, out, at: 0, frame: 0, waited: 0.0, pose: None, wall: 0.0, cpu0: 0.0, frames, warmup, clock }
     }
 }
 
@@ -518,7 +530,12 @@ fn take_photos(
         }
     }
     let (hold, timed) = roll.frames;
-    let settle = if roll.at == 0 { hold + (roll.warmup * 4.0) as u32 } else { hold };
+    let settle = match roll.at {
+        0 => hold + (roll.warmup * 4.0) as u32,
+        // (the same place again has settled already)
+        n if roll.clock && roll.shots[n - 1] == shot => 1,
+        _ => hold,
+    };
     if roll.at == 0 && roll.waited < roll.warmup {
         roll.frame = roll.frame.clamp(1, hold);
         return;
@@ -538,8 +555,10 @@ fn take_photos(
             roll.wall / n * 1000.0,
             (cpu_seconds() - roll.cpu0) / n as f64 * 1000.0,
         );
-        let file = format!("{}-{:02}-{}.png", roll.out, roll.at + 1, shot.replace([':', '@', '/', '.'], "_"));
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        if !roll.clock {
+            let file = format!("{}-{:02}-{}.png", roll.out, roll.at + 1, shot.replace([':', '@', '/', '.'], "_"));
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        }
         roll.at += 1;
         roll.frame = 0;
         roll.waited = 0.0;

@@ -166,6 +166,11 @@ fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, few: f32, most: f32, size: f3
         return vec4<f32>(0.0);
     }
     let c = off_face((cell + 0.32 + 0.36 * h.xy) / cells * 2.0 - 1.0, f.z);
+    // (nor could the widest there is reach here: most of any cell is plain ground)
+    let off = (up - c) * ground.world.x;
+    if dot(off, off) > 3.24 * size * size {
+        return vec4<f32>(0.0);
+    }
     let keep = mix(few, most, hit(c));
     if h.z > keep {
         return vec4<f32>(0.0);
@@ -173,7 +178,7 @@ fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, few: f32, most: f32, size: f3
     // small ones are the most of them
     let big = h.z / keep;
     let rho = size * (0.36 + 0.64 * big * big);
-    let q = (up - c) * ground.world.x / rho;
+    let q = off / rho;
     let t = length(q) * (1.0 + wobble);
     let fade = 1.0 - smoothstep(0.22, 0.6, px / rho);
     if t > 1.5 || fade <= 0.0 {
@@ -200,7 +205,7 @@ fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, few: f32, most: f32, size: f3
 // the ground has a torn edge; water lies smooth, in a few lobes, longer than it is wide. At most
 // one to a cell, and only as big as the dry ground round its middle has room for: a pool cut off
 // by a seam or a rim looks like cut paper.
-fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32) -> f32 {
+fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32, px: f32) -> f32 {
     let f = face_of(up);
     let cell = floor((f.xy * 0.5 + 0.5) * cells);
     let h = hash3(vec3<f32>(cell, f.z * 17.0 + cells) + 7.7);
@@ -208,13 +213,17 @@ fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32) -> f32 {
         return -1.0;
     }
     let c = off_face((cell + 0.42 + 0.16 * h.xy) / cells * 2.0 - 1.0, f.z);
+    let q = (up - c) * ground.world.x;
+    let reach = 1.75 * (size + px);
+    if dot(q, q) > reach * reach {
+        return -1.0;
+    }
     let there = textureSampleLevel(paint_tex, paint_smp, c, 0.0);
     let room = min(min(abs(seam_at(c).x), 3.0) - 0.8, (there.g - 0.5) * 16.0 - 1.0) / 1.72;
     let rho = min(size * (0.5 + 0.5 * h.z / keep), room);
     if rho < 0.5 {
         return -1.0;
     }
-    let q = (up - c) * ground.world.x;
     let t = normalize(cross(c, hash3(h.zxy * 91.0) - 0.5));
     let v = vec2<f32>(dot(q, t) * 0.74, dot(q, cross(c, t)) * 1.22);
     let turn = atan2(v.y, v.x);
@@ -278,9 +287,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     let paint = textureSample(paint_tex, paint_smp, up);
-    let broad = noise(p / 34.0 + 0.37, log2(px * 64.0 / 34.0));
-    let brush = noise(p.yzx / 9.7 + broad.xyz * 0.10, log2(px * 64.0 / 9.7));
-    let grain = noise(p.zxy / 3.1, log2(px * 64.0 / 3.1));
+    // (64 texels to a block 34, 9.7 and 3.1 m across)
+    let lod = log2(px) + vec3<f32>(0.9125, 2.7220, 4.3677);
+    let broad = noise(p / 34.0 + 0.37, lod.x);
+    let brush = noise(p.yzx / 9.7 + broad.xyz * 0.10, lod.y);
+    let grain = noise(p.zxy / 3.1, lod.z);
     // every contour below is torn by the same two brushes
     let tear = (broad.g - 0.5) * 0.9 + (brush.r - 0.5) * 0.7 + (grain.r - 0.5) * 0.16;
 
@@ -323,7 +334,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let bare = steep + tear * 0.012 + (grain.g - 0.5) * 0.010;
         col = mix(col, band, above(0.055, bare, clamp(fwidth(bare) * 0.8, 0.0006, 0.02)) * (1.0 - smoothstep(0.25, 0.8, px)));
         // the wind has combed the flats
-        let comb = alt * 0.0 + dot(p, vec3<f32>(0.62, 0.35, -0.70)) * 1.15 + broad.r * 5.0 + brush.r * 1.3;
+        let comb = dot(p, vec3<f32>(0.62, 0.35, -0.70)) * 1.15 + broad.r * 5.0 + brush.r * 1.3;
         let rows = abs(fract(comb) - 0.5) * 2.0;
         let open = broad.b + (brush.g - 0.5) * 0.3;
         let where_ = above(0.60, open, clamp(fwidth(open), 0.004, 0.05)) * (1.0 - above(0.03, steep, 0.01));
@@ -366,13 +377,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let bead = above(0.52, run, clamp(fwidth(run), 0.004, 0.3)) * (1.0 - above(0.97, run, 0.01));
         let core = (1.0 - above(wide * mix(0.26, 0.56, bead), off, ws)) * there;
         glow += vein * 0.50 + core * 0.62;
-        air += core * vec3<f32>(0.05, 0.10, 0.06);
         // Standing water, or something like it. The engine's own shine smears a grey over it and
         // burns out against a low sun, so it is drawn like all the rest, in flat steps. What it
         // shows is the air, which is as bright in the shade as out of it: so that is a glow, and
         // goes down with the sun. (Never darker than dry ground, or it is a hole to fall into.)
         // The sun itself lies on it only where the sun gets to.
-        let deep = pool(up, 11.0, 0.55, 1.3);
+        let deep = pool(up, 11.0, 0.55, 1.3, px);
         let water = smoothstep(-0.6, 0.6, deep / max(px, 0.004)) * ground.world.z;
         let eye = normalize(view.world_position.xyz - p);
         let ripple = (brush.g - 0.5) * 0.10 + (grain.r - 0.5) * 0.05;
@@ -380,24 +390,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let sunny = dot(normalize(eye + sun), up) + ripple * 0.4;
         let wl = max(fwidth(low), 0.002);
         let wsun = max(fwidth(sunny), 0.002);
-        let flash = above(0.955, sunny, wsun);
-        // the far bank catches the light, with one stroke of it lying on the water; the near one
-        // stands in its own shadow; and a bank that runs straight away from us has neither
-        let fine = 1.0 - smoothstep(0.03, 0.09, px);
         let fall = vec2<f32>(dpdx(deep), dpdy(deep));
-        let facing = fall.y / max(length(fall), 1e-5);
-        let line = (1.0 - above(0.08, deep, max(px, 0.015))) * fine;
-        let lit_bank = line * smoothstep(0.15, 0.55, facing);
-        let dark_bank = line * smoothstep(0.15, 0.55, -facing);
-        let gleam = (1.0 - above(0.035, abs(deep - 0.28), max(px, 0.01))) * above(0.44, brush.r, 0.02) * smoothstep(0.35, 0.60, facing) * fine;
-        var bed = mix(ground.pit.rgb * 0.7, ground.tones[3].rgb, flash);
-        bed = mix(bed, ground.lip.rgb, max(above(0.986, sunny, wsun), lit_bank));
-        bed = mix(bed, ground.pit.rgb * 0.5, dark_bank);
-        col = mix(col, bed, water);
-        let day = 0.22 + 0.78 * smoothstep(-0.25, 0.35, dot(sun, up));
-        air = ground.lip.rgb * vec3<f32>(0.36, 0.085, 0.42) * mix(0.62, 1.0, above(0.66, low, wl));
-        air = mix(air, ground.lip.rgb * vec3<f32>(0.55, 0.42, 0.62), gleam);
-        air *= water * day * (1.0 - flash) * (1.0 - lit_bank) * (1.0 - dark_bank);
+        // (nearly all of the ground is dry)
+        if water > 0.0 {
+            let flash = above(0.955, sunny, wsun);
+            // the far bank catches the light, with one stroke of it lying on the water; the near
+            // one stands in its own shadow; and a bank that runs straight away from us has neither
+            let fine = 1.0 - smoothstep(0.03, 0.09, px);
+            let facing = fall.y / max(length(fall), 1e-5);
+            let line = (1.0 - above(0.08, deep, max(px, 0.015))) * fine;
+            let lit_bank = line * smoothstep(0.15, 0.55, facing);
+            let dark_bank = line * smoothstep(0.15, 0.55, -facing);
+            let gleam = (1.0 - above(0.035, abs(deep - 0.28), max(px, 0.01))) * above(0.44, brush.r, 0.02) * smoothstep(0.35, 0.60, facing) * fine;
+            var bed = mix(ground.pit.rgb * 0.7, ground.tones[3].rgb, flash);
+            bed = mix(bed, ground.lip.rgb, max(above(0.986, sunny, wsun), lit_bank));
+            bed = mix(bed, ground.pit.rgb * 0.5, dark_bank);
+            col = mix(col, bed, water);
+            let day = 0.22 + 0.78 * smoothstep(-0.25, 0.35, dot(sun, up));
+            air = ground.lip.rgb * vec3<f32>(0.36, 0.085, 0.42) * mix(0.62, 1.0, above(0.66, low, wl));
+            air = mix(air, ground.lip.rgb * vec3<f32>(0.55, 0.42, 0.62), gleam);
+            air *= water * day * (1.0 - flash) * (1.0 - lit_bank) * (1.0 - dark_bank);
+        }
     }
 
     // ---- small things: craterlets in three sizes, grit, and a few cracks
