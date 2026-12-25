@@ -21,6 +21,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct MeshData {
@@ -631,6 +632,40 @@ impl MeshData {
         self.add_sphere(r, 1, tf.with_translation(tf.translation - up), color);
     }
 
+    /// Make one vertex of the ones that agree in everything. Band meets band and gore meets gore
+    /// on corners of their own, which is nothing to a hero and a third of the work for a horde.
+    pub fn weld(&mut self) {
+        let key = |i: usize| {
+            let q = |v: f32, k: f32| (v * k).round() as i32;
+            let (p, n, c, u, l) = (self.pos[i], self.nrm[i], self.col[i], self.uv[i], self.limb[i]);
+            (
+                p.map(|v| q(v, 1.0e4)),
+                n.map(|v| q(v, 100.0)),
+                [q(c[0], 500.0), q(c[1], 500.0), q(c[2], 500.0)],
+                u.map(|v| q(v, 1.0e3)),
+                l.map(|v| q(v, 1.0e4)),
+            )
+        };
+        let mut seen = HashMap::new();
+        let mut keep: Vec<usize> = Vec::new();
+        let to: Vec<u32> = (0..self.pos.len())
+            .map(|i| {
+                *seen.entry(key(i)).or_insert_with(|| {
+                    keep.push(i);
+                    keep.len() as u32 - 1
+                })
+            })
+            .collect();
+        self.pos = keep.iter().map(|&i| self.pos[i]).collect();
+        self.nrm = keep.iter().map(|&i| self.nrm[i]).collect();
+        self.col = keep.iter().map(|&i| self.col[i]).collect();
+        self.uv = keep.iter().map(|&i| self.uv[i]).collect();
+        self.limb = keep.iter().map(|&i| self.limb[i]).collect();
+        for i in &mut self.idx {
+            *i = to[*i as usize];
+        }
+    }
+
     pub fn build(self) -> Mesh {
         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.pos);
@@ -720,7 +755,6 @@ pub fn icosphere(subdiv: u32) -> (Vec<Vec3>, Vec<u32>) {
         [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
     ];
 
-    use std::collections::HashMap;
     for _ in 0..subdiv {
         let mut cache: HashMap<(u32, u32), u32> = HashMap::new();
         let mut midpoint = |a: u32, b: u32, verts: &mut Vec<Vec3>| -> u32 {

@@ -55,7 +55,7 @@ struct Look {
     danger: vec4<f32>,
     // the hit flash, w = 1 while flashes are to be reduced
     flash: vec4<f32>,
-    // x = 1 draws a black cut-out
+    // x = 1 draws a black cut-out, y = 1 the light round an elite
     mode: vec4<f32>,
     // edge light: none, plain elite, then Affix::ALL
     aura: array<vec4<f32>, 10>,
@@ -120,8 +120,23 @@ struct Vertex {
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(5) color: vec4<f32>,
-    // joint, and LimbTag + 32 * kind
+    // joint, and a code: LimbTag, kind, which way is out (`which_limb`, `which_kind`, `outward`)
     @location(8) limb: vec4<f32>,
+}
+
+fn which_limb(code: f32) -> u32 { return u32(code) & 31u; }
+fn which_kind(code: f32) -> u32 { return (u32(code) >> 5u) & 31u; }
+
+// Away from the body, the same for every vertex at a corner (horde::outward): normals would tear
+// a swollen box open at its edges.
+fn outward(code: f32) -> vec3<f32> {
+    let c = u32(code) >> 10u;
+    let e = vec2<f32>(f32(c & 127u), f32((c >> 7u) & 127u)) / 63.5 - 1.0;
+    var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    let t = max(-n.z, 0.0);
+    n.x += select(t, -t, n.x >= 0.0);
+    n.y += select(t, -t, n.y >= 0.0);
+    return normalize(n);
 }
 
 struct Posed {
@@ -182,7 +197,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
         return out;
     }
     let t = globals.time;
-    let tag = u32(limb.w + 0.5) & 31u;
+    let tag = which_limb(limb.w);
     let j = limb.xyz;
     let awake = a.state == ALIVE;
     let dizzy = a.state == STUNNED;
@@ -439,7 +454,7 @@ struct PrepassOut {
 fn vertex(v: Vertex) -> PrepassOut {
     var out: PrepassOut;
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
-    let kind = u32(v.limb.w + 0.5) >> 5u;
+    let kind = which_kind(v.limb.w);
     let act = decode(mesh_functions::get_tag(v.instance_index), kind);
     let size = body_size(world_from_local);
     let posed = pose(v.position, v.normal, v.uv, v.limb, act, look.kinds[kind], size);
@@ -490,10 +505,18 @@ struct Out {
 fn vertex(v: Vertex) -> Out {
     var out: Out;
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
-    let kind = u32(v.limb.w + 0.5) >> 5u;
+    let kind = which_kind(v.limb.w);
     let tag = mesh_functions::get_tag(v.instance_index);
     let act = decode(tag, kind);
-    let posed = pose(v.position, v.normal, v.uv, v.limb, act, look.kinds[kind], body_size(world_from_local));
+    let size = body_size(world_from_local);
+    let edge = look.mode.y > 0.5;
+    var posed = pose(v.position, select(v.normal, outward(v.limb.w), edge), v.uv, v.limb, act, look.kinds[kind], size);
+    if edge {
+        // a hand's breadth near by, and from across the planet never less than a few pixels
+        let away = distance(view.world_position.xyz, world_from_local[3].xyz);
+        let pixel = 2.0 * away / (view.clip_from_view[1][1] * view.viewport.w);
+        posed.p += posed.n * max(0.045, 2.6 * pixel / size);
+    }
     out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(posed.p, 1.0));
     out.position = position_world_to_clip(out.world_position.xyz);
     out.world_normal = mesh_functions::mesh_normal_local_to_world(posed.n, v.instance_index);
@@ -941,6 +964,13 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     v.instance_index = in.instance_index;
 #endif
     var pbr = pbr_input_from_standard_material(v, is_front);
+    if look.mode.y > 0.5 {
+        let aura = look.aura[min(a.aura, 9u)];
+        // a bad signal: it drops out for a frame or two now and then
+        let drop = step(0.93, hash(floor(t * 18.0) + a.seed * 40.0)) * (1.0 - look.flash.w);
+        out.color = main_pass_post_lighting_processing(pbr, vec4<f32>(aura.rgb * aura.a * (1.0 - 0.4 * drop), 1.0));
+        return out;
+    }
     // the prepass's normals are smoothed for the ink; light the real ones
     pbr.N = normalize(pbr.world_normal);
 
@@ -1077,16 +1107,15 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
         default: {}
     }
 
-    // an elite wears its affix as the light round its edge
+    // an elite wears its affix as the light round its edge (`mode.y`), and some of it falls on it
     if a.aura > 0u && !dead {
         let aura = look.aura[min(a.aura, 9u)];
         let facing = max(dot(pbr.N, pbr.V), 0.0);
-        let rim = smoothstep(0.42, 0.62, 1.0 - facing);
+        let rim = smoothstep(0.50, 0.85, 1.0 - facing);
         // and a line of interference climbs it
         let sweep = fract(t * 0.55 + a.seed);
         let line = (1.0 - smoothstep(0.0, 0.05, abs(in.color.a * 0.62 + 0.42 - sweep * 1.3))) * (1.0 - look.flash.w);
-        paint.glow += aura.rgb * aura.a * (rim + line * 0.35);
-        paint.base = mix(paint.base, aura.rgb, rim * 0.6);
+        paint.glow += aura.rgb * aura.a * (rim * 0.35 + line * 0.35);
     }
 
     // the flash of a hit: two levels of it, and gone

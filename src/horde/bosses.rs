@@ -95,12 +95,11 @@ fn craterpillar() -> MeshData {
     let mark = m.mark();
     for s in [-1.0f32, 1.0] {
         let f = |u: f32, w: f32| {
-            let a = 0.50 + (PI - 0.70) * w; // from the brow over the crown to the nape
-            let x = s * 0.085 + (0.5 - u) * 0.085;
-            let d = v(x, a.sin() * 0.615, 0.02 - a.cos() * 0.625);
-            d + v(0.0, 0.06, 0.0)
+            let a = 0.55 + (PI - 0.75) * w; // from the brow over the crown to the nape
+            let (p, n) = helmet.toward(v(0.15 * s + (0.5 - u) * 0.15, a.sin(), -a.cos()));
+            p + n * 0.012
         };
-        m.add_patch(1, 9, f, Transform::IDENTITY, rgb(0.20, 0.36, 0.62));
+        m.add_patch(1, 12, f, Transform::IDENTITY, rgb(0.20, 0.36, 0.62));
     }
     shade(&mut m, mark);
     // the window it looks out of

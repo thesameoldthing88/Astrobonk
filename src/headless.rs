@@ -2576,7 +2576,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::affixes::self_check())
-        .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, in triangles: {r}")))
+        .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, triangles/vertices: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())

@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `--crowd N` | on a fixed world (`--crowd-seed S`, default 7), walk N of the horde in on the astronaut from ahead: unkillable, and their bites cost nothing |
 //! | `--crowd-kinds a,b` | which kinds (`all`, or names as the game prints them); default a mid-run mix |
-//! | `--crowd-elites K` | the first K of them are elites, going round every affix |
+//! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--bench FRAMES` | step the game exactly 1/60 s a frame, let the crowd stand until its pipelines are built, then time FRAMES frames, log them with the draw counts, take a picture (`--photo-out PREFIX`) and quit |
 //!
 //! The step is fixed, so two builds of the game time the same bodies in the same places. The
@@ -126,6 +126,10 @@ fn walk_in(
     bench.staged = true;
     let n: usize = arg("--crowd").and_then(|s| s.parse().ok()).unwrap_or(300);
     let elites: usize = arg("--crowd-elites").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let one: Option<AffixSet> = arg("--crowd-affix").map(|w| {
+        let named = Affix::ALL.into_iter().find(|a| format!("{a:?}").to_lowercase().starts_with(&w.to_lowercase()));
+        named.map_or(AffixSet::EMPTY, |a| AffixSet::EMPTY.with(a))
+    });
     let kinds = kinds();
     let mut rng = StdRng::seed_from_u64(99);
     let ahead = p.facing;
@@ -138,10 +142,11 @@ fn walk_in(
         let dir = sphere::offset_dir(p.dir, ahead * a.cos() + side * a.sin(), arc, planet.radius);
         let kind = kinds[if kinds.len() > 16 { rng.gen_range(0..kinds.len()) } else { i % kinds.len() }];
         let elite = i < elites;
-        let affixes = match i % (Affix::ALL.len() + 1) {
-            0 => AffixSet::EMPTY,
-            k if elite => AffixSet::EMPTY.with(Affix::ALL[k - 1]),
-            _ => AffixSet::EMPTY,
+        let affixes = match (one, i % (Affix::ALL.len() + 1)) {
+            _ if !elite => AffixSet::EMPTY,
+            (Some(set), _) => set,
+            (None, 0) => AffixSet::EMPTY,
+            (None, k) => AffixSet::EMPTY.with(Affix::ALL[k - 1]),
         };
         enemies::spawn_enemy_affixed(&mut commands, &assets, &planet, kind, dir, elite, 1.0e6, 0.0, affixes, &mut rng);
     }
