@@ -108,7 +108,8 @@ fn line(p: &mut Nest, kit: &Kit, reached: usize) {
         while next <= run + long && long > 0.0 {
             let c = a.lerp(b, (next - run) / long);
             next += DASH.0;
-            let hidden = STOPS.iter().any(|s| c.distance(s.at) < s.wide * 0.5 + 9.0) || c.distance(HOME) < 32.0;
+            // (behind a world, or where the last word of it is written)
+            let hidden = STOPS.iter().any(|s| c.distance(s.at) < s.wide * 0.5 + 9.0) || c.distance(HOME) < 32.0 || (c.x > HOME.x - 44.0 && c.y < HOME.y + 62.0);
             if hidden {
                 continue;
             }

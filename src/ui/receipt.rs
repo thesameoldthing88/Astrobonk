@@ -255,8 +255,9 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
                 if data.victory {
                     p.spawn((
                         Afterwards,
-                        // (between what it was and how much, where there is only paper)
-                        Node { position_type: PositionType::Absolute, left: Val::Px(98.0), top: Val::Px(HEAD + 14.0), width: Val::Px(112.0), height: Val::Px(112.0), ..default() },
+                        // (between what it was and how much, where there is only paper: five
+                        // figures of gold come as far as that)
+                        Node { position_type: PositionType::Absolute, left: Val::Px(92.0), top: Val::Px(HEAD + 20.0), width: Val::Px(98.0), height: Val::Px(98.0), ..default() },
                         kit.picture(&kit.stamp, hex(0x1F8E74).with_alpha(0.80)),
                         Visibility::Hidden,
                         Motion::slap(-0.30, 0.0),
