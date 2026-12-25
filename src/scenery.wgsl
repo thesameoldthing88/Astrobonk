@@ -40,6 +40,10 @@ struct Scenery {
 // Is this between the camera and him? A cone from the eye, stopping short of where he stands;
 // and nothing at all right up against the lens.
 fn hides_him(p: vec3<f32>) -> bool {
+#ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    // (that is the sun, drawing a shadow map: it has nobody to look for)
+    return false;
+#else
     let v = p - view.world_position.xyz;
     if dot(v, v) < 7.0 {
         return true;
@@ -51,6 +55,7 @@ fn hides_him(p: vec3<f32>) -> bool {
     let far = length(to);
     let t = dot(v, to) / far;
     return t > 0.0 && t < far - 1.0 && length(v - to * (t / far)) < scenery.hero.w * t;
+#endif
 }
 
 #ifdef PREPASS_PIPELINE
