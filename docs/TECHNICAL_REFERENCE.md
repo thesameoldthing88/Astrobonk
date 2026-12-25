@@ -267,9 +267,11 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/sphere.rs` | 176 | Spherical math and the analytic terrain | `hills` `:26-37`; `hash_dir` `:59-68`; `Terrain` `:72-111`; `tangent_frame` `:114-119`; `frame_quat` `:122-126`; `step_toward` `:130-137`; `advance` `:141-151`; `arc_dist` `:154-156`; `offset_dir` `:159-165`; `fib_sphere` `:168-176` |
 | `src/planet.rs` | 517 | Stage world: `StageScoped`, prop colliders, `CurrentPlanet`, the terrain mesh, prop/flora/sky/sun spawning | `PropColliders::resolve` `:33-55`; `CurrentPlanet` `:59-89`; `despawn_stage` `:91-95`; `planet_mesh` `:98-130`; `spawn_stage` `:143-503`; `random_dir` `:505-517` |
 | `src/toon.rs` | 440 | The toon look (P36): `ToonPlugin`, the bevy_pbr lighting patch, the ink/rim render-graph pass (`src/toon_outline.wgsl`), per-world grading, the camera bundle | Section 16.9 |
-| `src/meshkit.rs` | 224 | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`) and `icosphere()` | `MeshData` `:13-173`; `icosphere` `:182-224` |
+| `src/meshkit.rs` | | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`), limb tags for GPU animation, and `icosphere()` | `MeshData`; `LimbTag`; `ATTRIBUTE_LIMB`; `icosphere` |
+| `src/horde.rs`, `src/horde/` | | What every enemy and boss looks like and how it moves: models (`cast.rs`, `bosses.rs`), the shared material, the per-body tag, who is doing what (`acting.rs`), contact sheets (`sheets.rs`), a crowd to time (`crowd.rs`). Presentation only | Section 16.7; `HordeMat`; `Body`; `Act`; `act`; `dead_tag` |
+| `src/horde.wgsl` | | The horde's vertex stage (main pass, prepass and shadows alike) and everything drawn on a face | Section 16.7 |
 | `src/player.rs` | 875 | The astronaut: components, spawning, the rig, local input gathering, movement and physics, the animator, the camera, cursor lock, per-player upkeep | Section 8; `spawn_player` `:117-175`; `build_astronaut_rig` `:183-313`; `gather_local_input` `:382-414`; `player_input` `:418-520`; `player_physics` `:523-589`; `animate_rig` `:617-706`; `camera_rig` `:747-824`; `cursor_control` `:827-839`; `player_upkeep` `:842-875` |
-| `src/enemies.rs` | 1663 | The horde and bosses: components, assets, spatial hash, spawn director, steering, crowd animation, every enemy attack, the Craterpillar and Anubot, telegraphs, hit-flash, the DEV boss key | `director_spawn` `:539-626`; `spawn_boss` `:628-714`; `enemy_move` `:1019-1121`; `animate_crowd` `:1129-1193` |
+| `src/enemies.rs` | 1663 | The horde and bosses: components, assets, spatial hash, spawn director, steering, where each body stands (`animate_crowd`; the rest of its looks are `src/horde.rs`), every enemy attack, the Craterpillar and Anubot, telegraphs, the DEV boss key | `director_spawn` `:539-626`; `spawn_boss` `:628-714`; `enemy_move` `:1019-1121`; `animate_crowd` `:1129-1193` |
 | `src/combat.rs` | 1024 | Player weapons (nine behaviours), projectiles, drones, beams, auras, faders, and damage resolution in both directions | `weapon_fire` `:212-577`; `apply_hits` `:877-970`; `apply_player_hits` `:973-1024` |
 | `src/pickups.rs` | 404 | Drops and collection: XP gems, gold, silver, food, powerups; kill loot; gem merging | `pickup_update` `:110-234`; `kill_drops` `:296-372`; `gem_merge` `:375-404` |
 | `src/interact.rs` | 551 | Interactables: pots, chests, Shady Guy, greed/magnet shrines, Moai, microwave, cage, teleporter, charge shrines; the seeded layout | `spawn_interactables` `:135-296`; `spawn_teleporter` `:299-335`; `charge_shrines` `:338-390`; `interact_system` `:394-551` |
@@ -312,6 +314,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `remote::RemoteVisualsPlugin` | `src/remote.rs:43-57` | Teammate rigs on clients |
 | `netenemy::EnemyStreamPlugin` | `src/netenemy.rs:150-222` | Stream lanes and the client proxy chain |
 | `toon::ToonPlugin` | `src/toon.rs` | Cel lighting patch, ink/rim pass (render app: `RenderStartup` pipeline, `InkNode` between tonemapping and FXAA), per-world grade, sun tracking. Windowed only |
+| `horde::HordePlugin` | `src/horde.rs` | The horde's material and shader, the far level of detail, the `--dev --crowd` bench. Windowed only: `horde::act`, which writes the tags, is registered in `main.rs` with the other systems |
 | `playlog::PlayLogPlugin` | `src/playlog.rs:50-83` | Session log and panic hook (the log file is opened in `build`, before the app runs) |
 
 Everything else is registered directly in `main()` (`src/main.rs:90-333`).
@@ -449,7 +452,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 |---|---|---|---|
 | `setup_camera` | `src/main.rs:337` | all | Spawns the only camera: `Camera3d`, `Hdr`, `Bloom::NATURAL`, `Tonemapping::AcesFitted`, `PlayerRig` marker |
 | `fx::setup_particles` | `src/fx.rs:98` | all | `ParticleAssets`: one 0.16 m cube mesh, 7 unlit emissive materials |
-| `enemies::setup_enemy_assets` | `src/enemies.rs:366` | all | `EnemyAssets`: a composited mesh and a material per enemy kind, boss/worm/Anubot/beam/projectile/ring meshes and materials |
+| `enemies::setup_enemy_assets` | `src/enemies.rs:366` | all | `EnemyAssets`: a mesh per kind (and a coarse one for far away), per boss and per Craterpillar segment, the one `HordeMat` they all wear, beam/projectile/ring meshes and materials |
 | `combat::setup_weapon_assets` | `src/combat.rs:30` | all | `WeaponAssets`: projectile/drone/beam/sweep/aura meshes, a material and an aura material per weapon kind |
 | `pickups::setup_pickup_assets` | `src/pickups.rs:48` | all | `PickupAssets`: gem, coin, food, powerup meshes and materials |
 | `audio::build_sfx_bank` | `src/audio.rs:79` | all | Synthesizes the 16 SFX into `Assets<AudioSource>` (`SfxBank`) |
@@ -542,7 +545,8 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `apply_player_hits` | `src/combat.rs:973` | sim | Resolves `PlayerHitMsg`: i-frames, evasion, armor, shield, HP, thorns, downed flag |
 | `kill_drops` | `src/pickups.rs:296` | sim | Reads `KillMsg`: kill and pot counters, loot rolls |
 | `fader_update` | `src/combat.rs:857` | all | Shrinks and despawns `Fader` visuals (melee sweeps, chain zaps) |
-| `enemy_flash` | `src/enemies.rs:1650` | all | Swaps an enemy to the flash material while `flash > 0` (needs `BaseMat`, so proxies never flash) |
+| `horde::overhear` | `src/horde/acting.rs` | client | A shot appeared: the nearest body of that kind fired it, so its proxy kicks and starts counting its cooldown |
+| `horde::act` | `src/horde/acting.rs` | all | Last of all, for every body: what it is doing right now, packed into its `MeshTag` (16.7). Also the photosensitivity limit on hit flashes, and the edge light an elite wears |
 | `player_physics` | `src/player.rs:523` | all | Gravity, sphere integration, prop collision, terrain contact, transform |
 | `animate_player` | `src/player.rs:713` | all | Runs `animate_rig` for every `Player` |
 | `player_upkeep` | `src/player.rs:842` | sim | Party difficulty, regen, i-frame/shield/powerup timers |
@@ -696,13 +700,13 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | Local astronaut | `Player`, `PlayerState`, `PlayerId`, `InputIntent`, `NetTransform`, `PlayerVitals`, `Replicated`, `Transform`, `Visibility`, `StageScoped`, `LocalPlayer`; rig children (section 16.6) | `player::spawn_player` `src/player.rs:117-175` |
 | Peer astronaut on the host | The same without `LocalPlayer`; driven by network `InputIntent` | `seat_joining_players` `src/net.rs:883-951`; carried across stages by `stage_transition` |
 | Replicated astronaut on a client | `PlayerId`, `NetTransform`, `PlayerVitals` (replicon-owned). If its id is not `MyPlayerId`, the client adds `RemoteAstronaut`, `Transform`, `Visibility` and rig children. **Never** `Player`, `PlayerState` or `StageScoped` | replicon; `spawn_remote_rigs` `src/remote.rs:63-112` |
-| Enemy (host/solo) | `Enemy`, `Mesh3d`, `MeshMaterial3d`, `BaseMat`, `Transform`, `StageScoped`; `Spitter` (Spitter, UFO), `Buried` (Burrower), `Beamer`, `Lobber` by kind; `NetId` when hosting | `spawn_enemy` `src/enemies.rs:483-536` |
-| Boss or miniboss (host/solo) | `Enemy{kind: Bruiser, elite: true, xp: 50}`, `Boss`, mesh, material, `BaseMat`, `Transform`, `StageScoped`; plus `CraterpillarHead` (Craterpillar) or `AnubotBeam` (Anubot); `NetId` when hosting | `spawn_boss` `src/enemies.rs:628-714` |
-| Craterpillar segment | `CraterpillarSegment`, mesh, material, `Transform`, `StageScoped` (no `Enemy`, not in the hash) | `src/enemies.rs:691-700`; client copy `src/netenemy.rs:967-986` |
+| Enemy (host/solo) | `Enemy`, `horde::body` (`Mesh3d`, `MeshMaterial3d<HordeMat>`, `Acting`, `MeshTag`), `Transform`, `StageScoped`; `Spitter` (Spitter, UFO), `Buried` (Burrower), `Beamer`, `Lobber` by kind; `NetId` when hosting | `spawn_enemy` `src/enemies.rs:483-536` |
+| Boss or miniboss (host/solo) | `Enemy{kind: Bruiser, elite: true, xp: 50}`, `Boss`, `horde::body`, `Transform`, `StageScoped`; plus `CraterpillarHead` (Craterpillar) or `AnubotBeam` (Anubot); `NetId` when hosting | `spawn_boss` `src/enemies.rs:628-714` |
+| Craterpillar segment | `CraterpillarSegment`, mesh, `HordeMat`, `MeshTag` (its head's, a step late), `Transform`, `StageScoped` (no `Enemy`, not in the hash) | `src/enemies.rs:691-700`; client copy `src/netenemy.rs:967-986` |
 | Anubot beam visual | `AnubotBeamVis`, mesh, material, `Transform`, `Visibility::Hidden`, `StageScoped` | `src/enemies.rs:703-713` |
 | Pot | `Pot`, `Enemy{speed 0, contact_cd INF, hp 1}`, mesh, material, `Transform`, `StageScoped`; `NetId` when hosting (never streamed) | `src/interact.rs:161-193` |
-| Crowd proxy (client) | `Enemy{damage 0, xp 0, hp 1, max_hp 1}`, `NetEnemy`, `NetId`, mesh, material, `Transform`, `StageScoped` (no `BaseMat`) | `receive_enemies` `src/netenemy.rs:1132-1160` |
-| Boss proxy (client) | `Enemy{kind: Bruiser, damage 0, hp = fraction, max_hp 1}`, `Boss{timers = INFINITY}`, `NetBoss`, `NetId`, mesh, material, `Transform`, `StageScoped`; Craterpillar also gets `CraterpillarHead` and 12 segments | `receive_bosses` `src/netenemy.rs:931-986` |
+| Crowd proxy (client) | `Enemy{damage 0, xp 0, hp 1, max_hp 1}`, `NetEnemy`, `NetId`, `horde::body`, `Transform`, `StageScoped` | `receive_enemies` `src/netenemy.rs:1132-1160` |
+| Boss proxy (client) | `Enemy{kind: Bruiser, damage 0, hp = fraction, max_hp 1}`, `Boss{timers = INFINITY}`, `NetBoss`, `NetId`, `horde::body`, `Transform`, `StageScoped`; Craterpillar also gets `CraterpillarHead` and 12 segments | `receive_bosses` `src/netenemy.rs:931-986` |
 | Enemy hazard | `EnemyProjectile`, `Telegraph` or `MortarShell`, mesh, material, `Transform`, `StageScoped`; on a client also `NetHazard` with damage 0 | `src/enemies.rs:1223-1231,1314-1320,1386-1400,1478-1493,1578-1601`; `src/netenemy.rs:536-577` |
 | Pickup | `Pickup`, mesh, material, `Transform`, `StageScoped`; `PickupNetId` when hosting and on clients | `spawn_pickup` `src/pickups.rs:73-106`; `receive_pickups` `src/netenemy.rs:691-701` |
 | Interactable | `Interactable`, pedestal mesh/material, `Transform`, `StageScoped`, one child shape | `src/interact.rs:198-233,299-335` |
@@ -742,7 +746,8 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `Buried` | `timer` until eruption (1.3 s) | `src/enemies.rs:127-130` |
 | `EnemyProjectile` | `dir`, `heading`, `speed`, `damage`, `life`, `hover` | `src/enemies.rs:132-140` |
 | `Telegraph` | `timer`, `max`, `radius`, `damage`, `dir`, `ring` (true = only the edge band hurts) | `src/enemies.rs:145-153` |
-| `BaseMat(Handle<StandardMaterial>)` | Material to restore after a hit-flash | `src/enemies.rs:177-178` |
+| `horde::Acting` | What a body has in mind that its other components do not say: its eased turn, how far along a snap or a wind-up is, when it last flashed. Every machine works it out for itself | `src/horde/acting.rs` |
+| `horde::EdgeLight` | Marker on the child an elite wears: its own mesh inside out, swollen, in its affix colour | `src/horde.rs` |
 | `Projectile` | `owner: Entity` (shooter); `dir`, `heading`; `speed`; `damage`; `pierce: i32`; `life`; `size`; `kind: ProjKind` (Straight, Seek, Boomerang{age, out_time}, Rocket{aoe}); `hit_cd: HashMap<Entity, f32>` per-target re-hit cooldown (0.5 s) | `src/combat.rs:107-130` |
 | `Drone` | `owner`, `weapon`, `idx`, `count`, `damage`, `radius`, `deg_per_sec`, `tick` (0.3 s after a hit) | `src/combat.rs:132-145` |
 | `Beam` | `owner`, `heading`, `range`, `width`, `damage`, `ticks_left`, `tick_cd` (0.12 s) | `src/combat.rs:147-159` |
@@ -797,7 +802,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `ParticleAssets` | `mesh`, `mats: Vec<(Pcolor, Handle)>` | `src/fx.rs:74-88` | `setup_particles` |
 | `SpatialHash` | `map: HashMap<IVec3, Vec<(Entity, Vec3)>>` of enemies in 2.2 m world cells | `src/enemies.rs:180-205` | `src/main.rs:96` |
 | `Director` | `spawn_bank` fractional spawns owed; `elite_timer` (45 s, then 40 s); `tick` batch timer | `src/enemies.rs:207-218` | `src/main.rs:97`, reset per stage |
-| `EnemyAssets` | Per-kind `meshes` and `mats` maps; `elite_mat`, `flash_mat`, `boss_mat`; worm head/segment meshes and `worm_mat`; `anubot_mesh`/`anubot_mat`; `beam_mesh`, `beam_charge_mat`, `beam_fire_mat`; `proj_mesh`, `proj_mat`; `ring_mesh`, `ring_mat` | `src/enemies.rs:155-174` | `setup_enemy_assets` |
+| `EnemyAssets` | Per-kind `meshes`, `coarse_meshes` and `mats` maps (every `mats` entry is the same `horde_mat`); `boss_meshes` by `BossKind`, `bead_meshes` by segment; `horde_mat`, `ghost_night_mat`, `edge_mat`; `beam_charge_mat`, `beam_fire_mat`; `proj_mesh`, `proj_mat`; `ring_mesh`, `ring_mat` | `src/enemies.rs:155-174` | `setup_enemy_assets` |
 | `WeaponAssets` | `proj_mesh`, `drone_mesh`, `beam_mesh`, `sweep_mesh`, `aura_mesh`; `mats` and `aura_mats` per `WeaponKind` | `src/combat.rs:18-28` | `setup_weapon_assets` |
 | `PickupAssets` | Gem, coin, food and powerup meshes; `gem_mat`, `big_gem_mat` (value >= 10), `coin_mat`, `silver_mat`, `food_mat`, `power_mat` | `src/pickups.rs:34-46` | `setup_pickup_assets` |
 | `PendingStage(Option<usize>)` | Requested stage index; `>= chain.len()` means victory | `src/director.rs:17-19` | `src/main.rs:98` |
@@ -1097,7 +1102,7 @@ Solo at difficulty 0 this is about 10 spawns/s at 4.5 minutes and 22/s at the en
 | HP multiplier | `(1 + 0.22·t·max(√t, 1)·0.5 + 0.35·t) · (1 + difficulty)`, `t = elapsed/60` | `src/content/enemies.rs:238-243` |
 | Damage multiplier | `(1 + 0.12·t) · (1 + 0.5·difficulty)` | same |
 | Per-enemy variation | Scale ×0.92-1.1, speed ×0.9-1.15 | `src/enemies.rs:495,504` |
-| Elite | HP ×8, damage ×1.8, scale ×1.65, XP ×8, orange emissive material | `src/content/enemies.rs:229-235`; `src/enemies.rs:495-506` |
+| Elite | HP ×8, damage ×1.8, scale ×1.65, XP ×8; keeps its own colours and wears an `EdgeLight` (16.7) | `src/content/enemies.rs:229-235`; `src/enemies.rs:495-506` |
 | Party difficulty | `max` over every player's `stats.difficulty` (one Cursed build raises it for all) | `src/player.rs:851-852` |
 
 Party size scales spawn count only; per-enemy and boss HP do not scale with players.
@@ -1120,10 +1125,10 @@ Party size scales spawn count only; per-enemy and boss HP do not scale with play
 
 | Boss | HP | Speed | Contact dmg | Scale | Role | Mesh |
 |---|---|---|---|---|---|---|
-| Craterpillar Jr | 700 | 3.4 | 16 | 2.6 | Miniboss at 7:00 | Generic boss mesh (clients draw a worm head, a known mismatch) |
-| Rover Gone Wrong | 1100 | 5.2 | 20 | 2.2 | Miniboss at 2:00 | Generic boss mesh |
-| THE CRATERPILLAR | 5200 | 3.0 | 26 | 4.6 | Moon stage boss | Worm head plus 12 trailing segments |
-| JUDGE ANUBOT | 8200 | 3.6 | 32 | 4.2 | Mars and Dark Moon stage boss | Jackal-headed rover plus the Verdict Beam |
+| Craterpillar Jr | 700 | 3.4 | 16 | 2.6 | Miniboss at 7:00 | A caterpillar in toy helmets: propeller cap, dummy, rattle |
+| Rover Gone Wrong | 1100 | 5.2 | 20 | 2.2 | Miniboss at 2:00 | A Mars rover on its lonely birthday: party hat, cake, cables |
+| THE CRATERPILLAR | 5200 | 3.0 | 26 | 4.6 | Moon stage boss | A space helmet with something looking out of it, plus 12 trailing helmets, each with something else inside |
+| JUDGE ANUBOT | 8200 | 3.6 | 32 | 4.2 | Mars and Dark Moon stage boss | A jackal-headed colossus with a gavel, scales and a searchlight eye, plus the Verdict Beam |
 
 (`src/content/enemies.rs:181-226`.) At spawn: HP ×`(1 + difficulty)`, contact damage ×`(1 + 0.5·difficulty)`, XP 50, `Enemy.kind = Bruiser`, `elite = true` (`src/enemies.rs:645-677`). Knockback on bosses is scaled by 0.05 (`src/combat.rs:928`).
 
@@ -1574,7 +1579,7 @@ A client cannot receive 1,200+ enemies as replicated entities, so the horde trav
 6. **Despawns.** Every id in the client's residency set that was not selected this snapshot (it died or left interest) gets a despawn record and leaves the set; every selected id joins it (`src/netenemy.rs:392-404`).
 7. **Chunking.** Records are packed per chunk as spawns, then updates, then despawns, splitting only on record boundaries, with at most `NET_ENEMY_CHUNK_BYTES = 1024` bytes of payload (under renet's 1200-byte slice, so an unreliable chunk is never fragmented). Each chunk carries its own counts, plus `chunk` and `chunks` (`src/netenemy.rs:406-465`). All chunks of a snapshot share `seq` and `anchor`.
 
-**Client decode** (`receive_enemies`, `src/netenemy.rs:1070-1201`): for each chunk, decode with the chunk's anchor: `s = hypot(u, v)`, `heading = normalize(tan·u/s + bit·v/s)`, `dir = offset_dir(anchor, heading, s, R)` (or the anchor itself when `s < 1e-4`). Spawn: if the id is new, spawn a proxy (`Enemy` with damage 0, the kind's mesh, the elite or kind material, decoded scale, wobble hashed from the id, `NetEnemy`, `NetId`, `StageScoped`) and index it. Update: set `target`, `last_seen`, and `flash = 1` if flagged; **updates for unknown ids are ignored**. Despawn: despawn and unindex. Receive statistics count records, chunks, bytes (payload plus an estimated 29 bytes per chunk) and sequence gaps (`src/netenemy.rs:1084-1092`).
+**Client decode** (`receive_enemies`, `src/netenemy.rs:1070-1201`): for each chunk, decode with the chunk's anchor: `s = hypot(u, v)`, `heading = normalize(tan·u/s + bit·v/s)`, `dir = offset_dir(anchor, heading, s, R)` (or the anchor itself when `s < 1e-4`). Spawn: if the id is new, spawn a proxy (`Enemy` with damage 0, the kind's mesh and the horde's material, decoded scale, wobble hashed from the id, `NetEnemy`, `NetId`, `StageScoped`) and index it. Update: set `target`, `last_seen`, and `flash = 1` if flagged; **updates for unknown ids are ignored**. Despawn: despawn and unindex. Receive statistics count records, chunks, bytes (payload plus an estimated 29 bytes per chunk) and sequence gaps (`src/netenemy.rs:1084-1092`).
 
 **Client drive** (`drive_proxies`, `src/netenemy.rs:1206-1266`): reap any proxy unseen for more than `NET_ENEMY_GRACE = 2 s` (virtual time); ease `shown` toward `target` along the great circle with `k = 1 - exp(-12·dt)`, snapping when the error exceeds `NET_ENEMY_SNAP_ARC = 12 m`; derive gait speed from the **chord** between smoothed positions times the local radius (angles this small quantize to zero in f32), low-passed at rate 9; decay `flash`; face the nearest astronaut (the local body or a teammate rig); animate with the same `animate_crowd` the host uses. Nothing that is not needed to draw crosses the wire: facing, wobble and stride are derived.
 
@@ -1587,7 +1592,7 @@ A client cannot receive 1,200+ enemies as replicated entities, so the horde trav
 Bosses ride their own lane because `spawn_boss` sets `Enemy.kind = Bruiser` (a crowd record would draw THE CRATERPILLAR as a Bruiser) and because the HUD edge marker must point at a boss anywhere on the planet, so bosses are never interest-culled (`src/net.rs:133-140`).
 
 - Host (`stream_bosses`, `src/netenemy.rs:862-887`): every 1/20 s of virtual time, every `Boss` with its `NetId`, `boss_code` (CraterpillarJr 0, RoverGoneWrong 1, Craterpillar 2, Anubot 3), exact `dir`, `hp / max_hp`, phase, and the Anubot beam angle and state. Sent even when empty: an empty list is how a client learns a boss died.
-- Client (`receive_bosses`, `src/netenemy.rs:891-999`): updates known proxies (target, `last_seen`, `Enemy.hp = hp_frac`, phase). New ids spawn a proxy whose mesh is chosen from `BossKind` (worm head for both Craterpillars, the Anubot mesh, else the generic boss mesh), with `Enemy{max_hp: 1, damage: 0}` so the unchanged boss bar divides correctly, and `Boss` with **infinite** attack timers so the ungated-looking boss code never fires on the client. A Craterpillar proxy also gets a `CraterpillarHead` and 12 segments; the kept-on-client `craterpillar_update` grows the body from the head's trail at zero wire cost. Ids absent from a message are despawned.
+- Client (`receive_bosses`, `src/netenemy.rs:891-999`): updates known proxies (target, `last_seen`, `Enemy.hp = hp_frac`, phase). New ids spawn a proxy with the mesh of its `BossKind`, with `Enemy{max_hp: 1, damage: 0}` so the unchanged boss bar divides correctly, and `Boss` with **infinite** attack timers so the ungated-looking boss code never fires on the client. A Craterpillar proxy also gets a `CraterpillarHead` and 12 segments; the kept-on-client `craterpillar_update` grows the body from the head's trail at zero wire cost. Ids absent from a message are despawned.
 - `drive_boss_proxies` (`src/netenemy.rs:1002-1026`) eases proxies like crowd proxies (rate 12, snap beyond 12 m), but places them `0.8 × scale` above the ground (the spawn height) with the plain tangent-frame orientation. On the host, `enemy_move` runs bosses through `animate_crowd` (`0.6 × scale` plus bob, facing the nearest astronaut, squash and waddle) and Anubot adds its rear-up and shudder, so a client's boss floats slightly higher, never turns to face anyone and does not animate.
 - The beam fields arrive but are ignored: Anubot's Verdict Beam is invisible on clients, which still take its damage (H10).
 
@@ -1827,10 +1832,15 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | `add_cone` | `(r, h, seg, tf, color)` | Apex up, flat-shaded sides, base cap |
 | `add_capsule` | `(r, body_h, tf, color)` | Cylinder plus two spheres |
 | `build` | `() -> Mesh` | Position, normal, colour attributes, `u32` indices |
+| `add_ball`, `add_lathe`, `add_tube`, `add_squircle`, `add_extrude`, `add_patch` | see each | Softer shapes: a UV sphere, a turned profile, a hose along a path, a pillow, a cut-out with a bevel, and any sheet `f(u, w)` (seen from the side d/du × d/dw points to) |
+| `mark` / `paint_since` / `fade_since` | `(mark, ..)` | Shade painted over everything added since the mark |
+| `uv_since` | `(mark, f)` | Face coordinates for a decal the horde's shader draws (16.7) |
+| `set_limb` | `(LimbTag, joint)` | Everything added from here on belongs to that limb: writes `ATTRIBUTE_LIMB` |
+| `weld` | `()` | Shares the corners no crease or seam needs apart (a quarter of the vertices) |
 | `at(pos)` | helper | `Transform::from_translation` |
 | `icosphere(subdiv)` | `-> (Vec<Vec3>, Vec<u32>)` | Unit icosphere, `10·4^n + 2` vertices; shared by terrain, rocks and meshkit |
 
-**Colour convention.** Vertex colour multiplies the material's base colour: pass `Color::WHITE` for body parts (the material colour shows fully) and darker greys for accents (visors, joints, undersides), so one material per kind still reads as a detailed model (`src/meshkit.rs:5-7`; `BODY`/`DARK`/`MID` at `src/enemies.rs:220-223`).
+**Colour convention.** Vertex colour multiplies the material's base colour: pass `Color::WHITE` for body parts (the material colour shows fully) and darker greys for accents (visors, joints, undersides), so one material per kind still reads as a detailed model. The horde goes further: its material is white and ALL its paint is in the vertices, so all sixteen kinds and four bosses share one material.
 
 **Winding.** Every helper winds counter-clockwise seen from outside (Bevy's front face); `build_ccw` is now the same as `build`. Until P36 the ±X/±Y box faces and every cylinder and cone triangle were clockwise, so back-face culling drew those surfaces inside-out (M12). The unit test `meshkit::tests::every_shape_winds_outward` guards it (`cargo test meshkit`).
 
@@ -1838,10 +1848,9 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 
 | Group | Settings | Where |
 |---|---|---|
-| Enemy per kind | Base colour from `EnemyDef.color`, emissive 0.15×, roughness 0.8. Ghost: alpha 0.55, `AlphaMode::Blend`, emissive 1.8× | `src/enemies.rs:373-401` |
-| Elite | Orange (1.0, 0.55, 0.1), emissive (1.6, 0.7, 0.05) | `src/enemies.rs:406-411` |
-| Hit flash | Unlit white, emissive 4 (swapped in by `enemy_flash` via `BaseMat`) | `src/enemies.rs:412-417,1650-1663` |
-| Bosses | Generic purple emissive; worm metallic grey; Anubot sandstone gold | `src/enemies.rs:418-440` |
+| The horde: every kind, boss and segment | ONE `HordeMat` (`ExtendedMaterial<StandardMaterial, HordeSkin>`): white, roughness 0.62, paint in the vertex colours, eyes and lamps drawn by the shader, everything individual in the `MeshTag`. Written only when a setting changes | `horde::material` |
+| The Static after dark | The same, `AlphaMode::Blend` at `GHOST_NIGHT_ALPHA` | `horde::night_material` |
+| An elite's edge light | The same, front faces culled, `AlphaMode::Blend` so it stays out of the prepass and the ink lies between body and light | `horde::edge_material` |
 | Anubot beam | Charging: translucent unlit orange; firing: unlit red-orange, emissive 4 | `src/enemies.rs:441-454` |
 | Enemy projectiles, rings | Unlit magenta emissive 2.4; unlit alpha-blended red-orange rings (also the railbolt) | `src/enemies.rs:455-469` |
 | Weapons | Per weapon: unlit, alpha-blend, emissive 3× its colour. Aura bubble: alpha 0.12, emissive 0.6×, double-sided, no culling | `src/combat.rs:71-94` |
@@ -1881,11 +1890,29 @@ Per rig: 8 meshes and 5 materials are allocated (nothing is cached) plus one sha
 | Head | Counter-bob, slight pitch, slow idle scan when standing |
 | Slide | Tuck blend eased at rate 14; the root also leans 0.9 rad (`src/player.rs:586-587`) |
 
-### 16.7 Crowd and boss animation
+### 16.7 The horde: models, faces, motion
 
-`animate_crowd` (`src/enemies.rs:1129-1193`) moves only whole transforms, so 1,200 enemies keep batching; it is shared by the host's horde and a client's proxies. Gait phase advances by distance (`stride += speed·dt·2.3`) plus a per-enemy `wobble`; walkers bob between footfalls (Sprinters bound in big hops; Bruisers stomp lower), fliers bob on two stacked sines and bank; walkers waddle-roll (Bruiser 0.34, Sprinter 0.12, others 0.26), lean into the chase and nod with the gait; a fresh contact hit adds a lunge pitch; squash and stretch preserve volume; a hit flash pulses scale by up to 25%. Each enemy faces the nearest astronaut.
+Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts are:
 
-Bosses: the Craterpillar's segments ripple (`sin(3.9t - 0.8i)`, lift `0.40·scale`, roll 0.26, yaw 0.13 a quarter-phase later, squash 0.12) (`src/enemies.rs:982-1005`); Anubot rears up (pitch 0.24, scale-Y +7%) while charging and lurches and shudders while firing (`src/enemies.rs:867-885`).
+| Part | How |
+|---|---|
+| A model | One `Mesh` a kind (`horde/cast.rs`, `horde/bosses.rs`), built from `meshkit` shapes: feet at y = -0.6, facing -Z, +X its right hand. Each vertex carries its paint, the joint it swings about and a code in `ATTRIBUTE_LIMB.w`: `limb + 32·kind + 1024·outward` (which `LimbTag`, whose row of the material's table, and the way out of the body in 14 octahedral bits) |
+| A face | Eyes, lenses, dials, visors, lamps, television snow are flat discs whose UVs say which `Part` they are and where on it; the fragment stage draws them. What is on them at any moment comes from the tag: blinks and glances from a hash of the individual, crosses for the dead, spirals for the stunned |
+| How a kind carries itself | A `Manner`: strides, duty, lean, waddle, squash, jaw, lids, temper, pupil. One readable row each beside its model, uploaded once as the material's table |
+| What one body is doing | `Act`, packed into its 32-bit `MeshTag`: gait phase 7 bits, speed 3, turn 4, hit 2, bite or wind-up 5+1, fate 2 (alive, stunned, dead, baked), seed 3, elite 1, aura or more seed 4. `horde::act` writes it last thing every frame, only when it changed (`Changed<MeshTag>` re-extracts that one instance and keeps its batch) |
+| The pose | `pose()` in `src/horde.wgsl`. The same vertex stage runs in the main pass, the depth/normal prepass (the ink outline reads that) and the shadow maps, so a line or a shadow cannot come away from a body. `HordeSkin::specialize` gives all three the same vertex buffer |
+| Where it stands | `enemies::animate_crowd`, on the CPU, for host and joiner alike: position, hop, facing. The hop is part of the simulation's position (shots are measured from there), so it stays; the shader takes it out of the picture again (`Hop`) and gives the body the bounce its own legs earn |
+| Danger | A wind-up is `Act::heat`, a bite `Act::bite`; whatever is an eye, a lens or a `Part::Hot` patch goes to the palette's danger colour with it, and nothing wears that colour at rest |
+| An elite | A child with the same mesh, front faces culled, swollen along the outward direction by a hand's breadth or 2.6 pixels, whichever is more (`EdgeLight`), in the affix's aura colour or gold. It tears and flickers now and then; not in calm mode |
+| Level of detail | `horde::detail`: a body under about 40 px tall wears `coarse_meshes[&kind]`, the same model function run with every shape cut half as fine (`cast::coarsely`). Elites and bosses never do |
+| Settings | `horde::Taste` paints the palette's danger colour, a grey flash (flash reduction) and calm snow (either mode) into the material. `horde::act` limits how often one body may START a white flash in photosensitivity mode |
+| On a joiner | The same `act`: proxies have no weapon timers, so `overhear` starts a body's cooldown when its shot appears, and bites come from being close enough |
+
+**The dead.** `dead_tag(seed)` or `killed(tag)` on any body with a kind's mesh and `HordeMat`: crosses for eyes, slack jaw, flailing limbs; whoever owns the entity tumbles it. `baked_tag()` is for a mesh many bodies were merged into (no posing).
+
+Bosses use the same material and tag. The Craterpillar's segments ripple (`sin(3.9t - 0.8i)`, lift `0.40·scale`, roll, yaw a quarter-phase later, squash) and walk on their head's phase, each a step behind; the Judge rears while the Verdict Beam charges and shudders while it fires. The beam itself is a tube laid along the ground (`horde::bosses::verdict_beam`), 0.45 m either side of its line.
+
+**Looking at them:** `--dev --gallery horde` and its sisters (the table at the top of `src/horde/sheets.rs`: side, back, cut-outs, in the dark, elites, dead, run and bite strips, bosses). **Timing them:** `--dev --autodrop --autopick --warp noon --crowd 1000 --bench 60 --photo-out out/crowd` stands a fixed crowd in front of the camera, times it and logs the draw counts off the render phases (`src/horde/crowd.rs`). `horde::self_check` (headless RULES) holds every body to its triangle budget, its feet to the ground, and the tag to its layout.
 
 ### 16.8 Effects
 
@@ -2076,8 +2103,8 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 
 | Area | Cost | Where |
 |---|---|---|
-| Enemy rendering | One composited mesh and one material per kind, so the whole horde of a kind is one instanced batch. Elites use a second material; a hit swaps an enemy to the flash material for a moment; ghosts are alpha-blended | `src/enemies.rs:366-401,1650-1663` |
-| Crowd animation | Whole-transform only; no skeletal animation on enemies | `src/enemies.rs:1129-1193` |
+| Enemy rendering | One mesh per kind and ONE material for all of them; hit flashes, elites and wind-ups are bits in the `MeshTag`, so nothing ever leaves its batch. In software rendering a 1,000-strong crowd is 6 multi-draw sets, 0 meshes drawn alone (`--bench`) | Section 16.7 |
+| Crowd animation | In the vertex stage, which runs once per pass a body is in: main, prepass, four sun cascades and the flashlight. Far bodies wear a mesh with a third of the triangles | `pose()` in `src/horde.wgsl`; `horde::detail` |
 | Spatial hash | Rebuilt every frame from every `Enemy` transform. `near()` probes a full cube of cells: 27 for separation (×1,200 enemies), 3,375 for each homing projectile, rocket and comet tail query (radius 14), 9,261 for a comet cash-out (radius 22). Clients pay this for cosmetic weapons too | `src/enemies.rs:180-205,473-481`; `src/combat.rs:610`; `src/comet.rs:62,97` |
 | Weapon targeting | `nearest_enemy` scans every enemy per weapon per shot (40 m); chains scan per link; auras, melee and beams scan every enemy per tick | `src/combat.rs:177-194,432-451,259-281,305-325,823-835` |
 | Enemy AI | Per enemy: nearest astronaut over all players, one `step_toward`, separation | `src/enemies.rs:1019-1121` |
@@ -2162,9 +2189,9 @@ General rules for every change: never rename or reorder an enum variant that is 
 ### 21.4 Add an enemy
 
 1. `src/content/enemies.rs`: add an `EnemyKind` variant (`:4-14`), its `EnemyDef` arm (`:40-152`: `hp`, `speed`, contact `damage`, `xp`, `scale`, `color`, `hover` (> 0 makes a flier), `standoff` (> 0 makes it hold that arc and strafe)), and add it to the `mix()` windows (`:155-167`).
-2. `src/enemies.rs`: add a mesh arm in `enemy_mesh` (`:226-298`, exhaustive) and add the kind to the list in `setup_enemy_assets` (`:373-383`). This is required: `spawn_enemy` indexes `assets.meshes[&kind]` and `mats[&kind]`. Add per-kind attack components in `spawn_enemy` (`:524-535`).
+2. `src/horde/cast.rs`: a model function and a `Manner` row for it (`model` and `manner` are exhaustive matches, so the compiler asks). Tag its limbs (`set_limb`), give it eyes, say how it carries itself; `--dev --gallery horde:YourKind,horde-run:YourKind,horde-cut` shows it. `horde::self_check` holds it to its budget. Add per-kind attack components in `spawn_enemy`, and what gives its attack away in `horde::act`.
 3. A special attack is a new component plus a system that snapshots living astronauts first (`AstronautSnap`), targets with `nearest_astronaut`, writes `PlayerHitMsg { victim, .. }`, and spawns hazards with the existing `EnemyProjectile`, `Telegraph` or `MortarShell` components (then they stream to clients with no extra code). Register it in chain D (`src/main.rs:185-214`) with `.run_if(net::is_simulating)` and in `src/headless.rs:246-267`. A ranged attack should respect `DustStorm.player_inside`.
-4. Optional: a per-kind bob and waddle in `animate_crowd` (`src/enemies.rs:1153-1177`).
+4. A special hop belongs to `animate_crowd` and has to be taken back out in `simulated_bob` (`horde.wgsl`); everything else about how it moves is its `Manner`.
 5. Co-op: add it to `kind_code` (exhaustive, so the compiler reminds you) **and** `kind_from_code`, which silently falls back to Shambler (`src/netenemy.rs:1039-1064`). Keep `scale × 1.65 × 1.1 ≤ 3.25`, the range of the spawn descriptor's scale byte (`src/netenemy.rs:351,1119`). A new hazard type needs a `HazardEvent` variant plus `stream_hazards` and `receive_hazards` arms. Bump `PROTOCOL_ID`.
 6. Verify: `--headless 1200 --fast-boss` (the full late-game mix) and `--headless 2400`.
 

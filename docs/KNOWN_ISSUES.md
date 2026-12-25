@@ -874,20 +874,18 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   - `src/net.rs:592-593`: `adopt_my_vitals` copies only `hp` and `dead`.
   - `src/combat.rs:1007-1010`: hurt shake and SFX, for the local player only.
   - Banners and BossRoar: `src/director.rs:81-111`, `src/enemies.rs:771`, `:1587`, `src/pickups.rs:360`, all host-only.
-  - `src/netenemy.rs:1133-1159` and `:931-960`: proxies carry no `BaseMat`, so `enemy_flash` never flashes them (`src/enemies.rs:1650-1652`).
+  - ~~`src/netenemy.rs`: proxies carry no `BaseMat`, so `enemy_flash` never flashes them.~~ Fixed: a flash is a bit in the `MeshTag` now, and a proxy's comes from the crowd lane's hit flag (`horde::act`).
 - **Symptom:** On the joiner:
   - no damage, heal or dodge numbers;
   - no hurt vignette or shake;
   - no crit, pot or hurt SFX;
   - no miniboss, boss, teleporter or Static banners, and no roar;
-  - no hit-flash on enemies, only the scale pulse.
 
   The joiner does get the boss HP bar, boss edge markers, the "THE STATIC m:ss" timer, the Static music stem and the "STAGE N" banner.
 - **Root cause:** Feedback is produced as a side effect of host-only simulation, and none of it is relayed.
 - **Suggested fix:**
   - Add a compact per-client feedback lane. The host already knows which hits involve the joiner: `HitMsg.source` for its shots and `PlayerHitMsg.victim` for hits on it. Batch number, SFX and banner events addressed to that client.
   - Copy `iframes` into `PlayerVitals`.
-  - Give proxies a `BaseMat`.
 - **Status:** Open.
 
 ---
