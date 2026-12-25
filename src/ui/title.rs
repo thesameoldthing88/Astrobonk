@@ -40,6 +40,9 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
         p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
             television(p, &kit, &cabinet, SET, crate::turtle::signal(&save));
         });
+        // (two units of a blend nobody will find: this page is first drawn behind the curtain, and
+        // the first blend a graphics card is asked for takes it a moment, on whatever page it is)
+        p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(120.0), bottom: Val::Px(60.0), width: Val::Px(2.0), height: Val::Px(2.0), ..default() }, super::kit::liquid(INK), ZIndex(-1)));
         // ---- his breath, when he has dropped off
         for i in 0..3 {
             p.spawn((

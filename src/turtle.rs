@@ -15,6 +15,8 @@
 //!   While there is one on a screen there is a kitchen ([`keep_house`]), and otherwise not.
 //! - [`Art::turtle`] puts HIM anywhere, off the television: at Home, one day. He breathes and
 //!   blinks by himself; [`Turtle`] is what to ask him for the rest.
+//! - [`stride`] is him walking, as plain shapes, for whoever has to do without a graphics card
+//!   (`ui/dark.rs`, while everybody waits for one).
 //! - [`Knock`] goes out whenever his head meets the glass.
 //!
 //! Somebody will tap on the glass. He puts up with it, up to a point.
