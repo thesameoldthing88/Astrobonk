@@ -729,12 +729,14 @@ pub fn update_prompt(mut commands: Commands, kit: Res<Kit>, prompt: Res<Interact
 
 // ------------------------------------------------------------------ manners
 
-/// While a panel is up, whatever sits where its cards go steps aside.
-pub fn hide_mid_hud_under_panels(phase: Res<RunPhase>, mut q: Query<&mut Visibility, With<MidHud>>) {
+/// While a panel is up, whatever sits where its cards go steps aside. The tray only does when it
+/// has been emptied out onto the table (`table.rs`).
+#[allow(clippy::type_complexity)]
+pub fn hide_mid_hud_under_panels(phase: Res<RunPhase>, mut q: Query<(&mut Visibility, Has<tray::Tray>), Or<(With<MidHud>, With<tray::Tray>)>>) {
     let panel = matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
-    let want = if panel { Visibility::Hidden } else { Visibility::Inherited };
-    for mut v in &mut q {
-        v.set_if_neq(want);
+    for (mut v, tray) in &mut q {
+        let away = if tray { *phase == RunPhase::Paused } else { panel };
+        v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
 
@@ -742,13 +744,13 @@ pub fn hide_mid_hud_under_panels(phase: Res<RunPhase>, mut q: Query<&mut Visibil
 /// showing, so a level-up or the pause menu never prints over a boss's name, and the bottom
 /// band grows with the tray, whose items wrap onto more rows as a build fills out (P03), so a
 /// card or a button never lands on one.
-pub fn keep_panels_clear_of_hud(boss_bar: Query<&Visibility, With<BossBar>>, tray: Query<&ComputedNode, With<tray::Tray>>, mut q: Query<&mut Node, With<super::RunOverlay>>) {
+pub fn keep_panels_clear_of_hud(phase: Res<RunPhase>, boss_bar: Query<&Visibility, With<BossBar>>, tray: Query<&ComputedNode, With<tray::Tray>>, mut q: Query<&mut Node, With<super::RunOverlay>>) {
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
     let top = Val::Px(if boss { crate::config::HUD_TOP_BAND_BOSS } else { crate::config::HUD_TOP_BAND });
     // ComputedNode sizes are physical pixels; × inverse_scale_factor gives the UI units
     // Val::Px is written in (the same units at every UI scale). Whole units, so layout
     // jitter of a fraction of a pixel never re-lays the panel.
-    let room = tray.iter().next().map_or(0.0, |c| (c.size().y * c.inverse_scale_factor()).ceil() + tray::LIFT + 8.0);
+    let room = tray.iter().next().filter(|_| *phase != RunPhase::Paused).map_or(0.0, |c| (c.size().y * c.inverse_scale_factor()).ceil() + tray::LIFT + 8.0);
     let bottom = Val::Px(crate::config::HUD_BOTTOM_BAND.max(room));
     for mut n in &mut q {
         if n.padding.top != top {

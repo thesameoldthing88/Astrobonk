@@ -24,7 +24,7 @@ const TOME: f32 = 52.0;
 const ITEM: f32 = 50.0;
 /// The mat's inside width; the sheet beside it is `SHEET`.
 const MAT: f32 = 700.0;
-const SHEET: f32 = 384.0;
+const SHEET: f32 = 412.0;
 
 /// Lay it all out.
 pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &MetaSave, role: NetRole) {

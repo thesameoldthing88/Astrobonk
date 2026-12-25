@@ -52,7 +52,7 @@ struct Tour {
 }
 
 /// Long enough for everything to have arrived.
-const STAY: f32 = 1.5;
+const STAY: f32 = 1.2;
 
 impl Tour {
     fn from_args() -> Self {
@@ -62,7 +62,7 @@ impl Tour {
             stops: arg("--tour").unwrap_or_default().split(',').map(String::from).collect(),
             out: arg("--photo-out").unwrap_or_else(|| format!("{}/tour", std::env::var("APPDATA").unwrap_or_else(|_| ".".into()))),
             at: 0,
-            here: -2.0,
+            here: -1.2,
             frames: 0,
             posed: false,
             shot: false,
@@ -73,7 +73,7 @@ impl Tour {
 
 fn walk(world: &mut World) {
     // (software rendering makes a frame of a fifth of a second: let things settle in a few)
-    world.resource_mut::<super::kit::Feel>().step = 0.12;
+    world.resource_mut::<super::kit::Feel>().step = 0.2;
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.2);
     let (name, posed) = {
         let mut t = world.resource_mut::<Tour>();
@@ -102,14 +102,14 @@ fn walk(world: &mut World) {
     }
     pose(world, &name, !posed);
     let mut t = world.resource_mut::<Tour>();
-    if t.here >= stay && t.frames >= 9 && !t.shot {
+    if t.here >= stay && t.frames >= 6 && !t.shot {
         t.shot = true;
         let file = format!("{}-{:02}-{}.png", t.out, t.at + 1, name);
         info!("TOUR {name} -> {file}");
         world.commands().spawn(Screenshot::primary_window()).observe(save_to_disk(file));
         let mut t = world.resource_mut::<Tour>();
         (t.here, t.frames) = (stay, 0);
-    } else if t.shot && t.frames >= 3 {
+    } else if t.shot && t.frames >= 2 {
         t.at += 1;
         (t.here, t.frames, t.posed, t.shot) = (0.0, 0, false, false);
     }
@@ -213,6 +213,19 @@ fn pose(world: &mut World, name: &str, first: bool) {
     use UpgradeOption::*;
     match name {
         "full" if first => kit_out(world),
+        "hoard" if first => {
+            // one of everything, which no run has ever had: whatever holds this holds any build
+            kit_out(world);
+            let save = world.resource::<MetaSave>().clone();
+            with_me(world, |ps| {
+                for (i, k) in ItemKind::ALL.iter().enumerate() {
+                    ps.add_item(*k, [Rarity::Common, Rarity::Rare, Rarity::Epic, Rarity::Legendary, Rarity::Cursed][i % 5]);
+                }
+                ps.recompute_stats(&save, 0);
+                ps.gold = 9_876_543;
+            });
+            world.resource_mut::<RunState>().kills = 123_456;
+        }
         "low" => with_me(world, |ps| ps.hp = ps.stats.max_hp * 0.17),
         "half" => with_me(world, |ps| ps.hp = ps.stats.max_hp * 0.55),
         "hurt" => {
@@ -228,7 +241,7 @@ fn pose(world: &mut World, name: &str, first: bool) {
             let (side, ahead) = crate::sphere::tangent_frame(at.normalize_or(Vec3::Y));
             let all = [(7.0, NumKind::Hit), (48.0, NumKind::Hit), (1312.0, NumKind::Hit), (96.0, NumKind::Crit), (2480.0, NumKind::Crit), (5.0, NumKind::Heal), (0.0, NumKind::Dodge), (0.0, NumKind::Block), (0.0, NumKind::Immune), (23.0, NumKind::Crit)];
             for (i, (amount, kind)) in all.into_iter().enumerate() {
-                let when = STAY - 0.5 + 0.045 * i as f32;
+                let when = STAY - 0.42 + 0.02 * i as f32;
                 if here >= when && here - dt < when {
                     let a = i as f32 * 2.4;
                     let pos = at + side * a.cos() * (2.0 + i as f32 * 0.35) + ahead * a.sin() * (2.0 + i as f32 * 0.35);

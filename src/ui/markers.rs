@@ -91,7 +91,8 @@ pub fn update_edge_markers(
     mut arrows: Query<(&MarkerArrow, &mut ImageNode, &mut UiTransform), Without<Marker>>,
     mut words: Query<(&MarkerWords, &mut Sticker, &mut UiTransform), (Without<Marker>, Without<MarkerPatch>, Without<MarkerArrow>)>,
     (role, mine, squad): (Res<crate::net::NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
-    (time, news, radio, boss_bar): (Res<Time<Real>>, Res<super::hud::BannerQueue>, Res<super::radio::Radio>, Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>),
+    (time, news, radio, boss_bar): (Res<Time<Real>>, Res<super::radio::BannerQueue>, Res<super::radio::Radio>, Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>),
+    (tray, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
     mut drawn: Local<[Drawn; POOL]>,
     mut top: Local<f32>,
 ) {
@@ -147,11 +148,14 @@ pub fn update_edge_markers(
 
     let inv = cam_tf.affine().inverse();
     let room = size / ui;
+    let tray = tray.iter().next().map_or(Vec2::ZERO, |c| c.size() * c.inverse_scale_factor()).max(Vec2::new(240.0, 86.0));
     let taken = [
-        // Milo, the chips over his tube, and the dial over his head
+        // Milo, and the chips over his tube
         Rect::new(0.0, room.y - 132.0, 392.0, room.y),
-        // the tray
-        Rect::new(room.x - 330.0, room.y - 128.0, room.x, room.y),
+        // the dial over his head, when he can blink
+        Rect::new(0.0, room.y - 268.0, if dial.iter().any(|v| *v != Visibility::Hidden) { 96.0 } else { 0.0 }, room.y),
+        // the tray, however much is in it
+        Rect::new(room.x - RIM - tray.x, room.y - tray.y - super::tray::LIFT, room.x, room.y),
         // the tally
         Rect::new(room.x - 150.0, 0.0, room.x, 116.0),
         // the clock, and whatever is under it
