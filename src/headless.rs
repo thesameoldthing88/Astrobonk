@@ -2583,6 +2583,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::music::self_check())
         .and_then(|_| crate::audio::self_check())
         .and_then(|_| crate::bank::self_check())
+        .and_then(|_| crate::voice::self_check())
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
@@ -2757,6 +2758,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
+        .add_message::<crate::messages::SfxAt>()
         .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,

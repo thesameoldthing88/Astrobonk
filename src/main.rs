@@ -20,6 +20,7 @@ mod enemies;
 mod events_world;
 mod farewell;
 mod film;
+mod foley;
 mod fx;
 mod gallery;
 mod gimmicks;
@@ -62,6 +63,7 @@ mod tomes;
 mod toon;
 mod tutorial;
 mod ui;
+mod voice;
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -231,6 +233,7 @@ fn main() {
         .add_message::<messages::NumberMsg>()
         .add_message::<messages::BannerMsg>()
         .add_message::<messages::SfxMsg>()
+        .add_message::<messages::SfxAt>()
         .add_systems(
             Startup,
             (

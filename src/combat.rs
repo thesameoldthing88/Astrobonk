@@ -221,8 +221,7 @@ fn fire_volley(
                 kind: crate::coop::ForceKind::Shove(FRIENDLY_SWING_SHOVE * stats.knockback.clamp(0.5, 2.0), 0.0),
             });
             // (the swoosh over exactly the arc and reach that just hit is drawn by the arm that
-            // swings it: `milo::animate`, off `WeaponFired`)
-            sfx.write(SfxMsg(Sfx::Hit));
+            // swings it: `milo::animate`, off `WeaponFired`, and so is what it sounds like: `foley`)
         }
         Behavior::Shot { speed, pierce, spread_deg } => {
             let headings: Vec<Vec3> = if v.ring {
@@ -385,7 +384,6 @@ fn fire_volley(
             if !chain.is_empty() {
                 let path = std::iter::once(origin).chain(chain.iter().map(|c| c.1)).collect();
                 arced.write(Arced { owner: v.owner, kind: v.kind, path, held: !v.ghost });
-                sfx.write(SfxMsg(Sfx::Hit));
             }
         }
         Behavior::Rocket { speed, aoe } => {
@@ -422,7 +420,7 @@ fn fire_volley(
             arsenal::fire_lob(v, range, flight, aoe, split, enemies, pots, commands, ax, rng);
         }
         Behavior::Disc { speed, bounces, link } => {
-            arsenal::fire_disc(v, speed, bounces, link, stats, commands, sfx, ax);
+            arsenal::fire_disc(v, speed, bounces, link, stats, commands, ax);
         }
         Behavior::Cone { arc_deg, range } => {
             arsenal::fire_cone(v, arc_deg, range, stats, enemies, pots, commands, hits, sfx, ax, rng);
@@ -977,6 +975,7 @@ fn explode(
     // (a shot flies 0.9 m up; the blast it makes is on the ground, over the ground it hurts)
     let (ground, heat) = (pos - up * 0.8, crate::bits::lin(weapon.def().color));
     fx::draw(commands, move |b| b.boom(ground, up, aoe, heat));
+    commands.write_message(crate::messages::SfxAt::new(Sfx::Boom, ground));
 }
 
 /// Drones orbit and bonk what they touch.

@@ -9,15 +9,18 @@
 //! has a conductor of its own (`music.rs`).
 
 use crate::enemies::Enemy;
+use crate::foley;
 use crate::messages::{KillMsg, Sfx, SfxMsg};
 use crate::mixer::{Cmd, Cue, Mixer, Studio};
 use crate::netenemy::NetEnemy;
 use crate::pickups::{Pickup, PickupKind};
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player, PlayerRig};
+use crate::content::planets::PlanetKind;
 use crate::run::{PlayerState, RunPhase};
 use crate::sfx::Hold;
 use crate::synth::Door;
+use crate::voice;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -87,7 +90,11 @@ impl Plugin for SoundPlugin {
                     hear_body,
                     crate::music::conduct,
                 ),
-            );
+            )
+            .init_resource::<foley::Mic>()
+            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_milo))
+            .init_resource::<voice::Control>()
+            .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
             app.add_audio_source::<Broadcast>().add_systems(Startup, go_on_air).add_systems(Update, note_recording);
@@ -260,13 +267,17 @@ pub struct Ear<'w, 's> {
 
 impl Ear<'_, '_> {
     /// How far to the side it is, and the decibels it loses on the way from there to him.
-    fn place(&self, pos: Vec3) -> (f32, f32) {
+    pub fn place(&self, pos: Vec3) -> (f32, f32) {
         let pan = self.cam.iter().next().map_or(0.0, |cam| {
             let d = pos - cam.translation();
             (d.dot(*cam.right()) / (0.6 * d.length() + 4.0)).clamp(-0.8, 0.8)
         });
-        let far = self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos));
-        (pan, -((far - 5.0).max(0.0) * 0.3).min(14.0))
+        (pan, -((self.far(pos) - 5.0).max(0.0) * 0.3).min(14.0))
+    }
+
+    /// Metres from him to there.
+    pub fn far(&self, pos: Vec3) -> f32 {
+        self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos))
     }
 }
 
@@ -430,6 +441,12 @@ pub fn hear_body(
 ) {
     let dt = time.delta_secs();
     let mut hold = [(0.0, 1.0); 2];
+    // what it is that he is walking on
+    let ground = planet.as_ref().map_or(0, |p| match p.kind {
+        PlanetKind::Moon => 0,
+        PlanetKind::Mars => 1,
+        PlanetKind::DarkMoon => 2,
+    });
     if let Ok((p, ps, tech, milo)) = me.single() {
         let speed = p.vel_t.length();
         let sliding = p.slide_timer > 0.0 && p.grounded;
@@ -449,7 +466,7 @@ pub fn hear_body(
         let w = was.unwrap_or(now);
         now.since_bonk = w.since_bonk + dt;
         if *phase == RunPhase::Playing && dt > 0.0 && !ps.dead {
-            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, ..Cue::new(sfx) }));
+            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, of: ground, ..Cue::new(sfx) }));
             let rate = 0.8 + 0.25 * pace.min(2.0);
             if sliding {
                 hold[0] = ((pace * 0.7).clamp(0.25, 1.0), rate);
@@ -495,6 +512,10 @@ pub fn hear_body(
                 if planet.is_some_and(|planet| rocks.resolve(p.dir, p.height, reach, planet.radius).is_some()) {
                     now.since_bonk = 0.0;
                     play(Sfx::Bonk, (w.speed - 10.0) * 0.5, 0.0, 0.0);
+                    if now.air_jumps % 2 == now.landings % 2 {
+                        // (as good as tossing a coin, and the smoke can count on it)
+                        desk.say(Cmd::Play(Cue { late: 0.14, ..Cue::new(Sfx::Oof) }));
+                    }
                 }
             }
         }
@@ -611,7 +632,7 @@ pub fn self_check() -> Result<(), String> {
     step("up off it", "Slide off", &mut |w| on::<Player>(w, me, |p| p.slide_timer = 0.0))?;
     step("a sudden stop in the open", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X))?;
     step("off again", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * 12.0))?;
-    step("his head on a rock", "Bonk", &mut |w| {
+    step("his head on a rock, and what he has to say about it", "Bonk, Oof", &mut |w| {
         w.resource_mut::<PropColliders>().0.push(PropCollider { dir: at(1.2), radius: 0.8, height: 3.0 });
         on::<Player>(w, me, |p| p.vel_t = Vec3::X);
     })

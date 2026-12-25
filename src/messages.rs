@@ -215,3 +215,20 @@ pub enum Sfx {
 
 #[derive(Message)]
 pub struct SfxMsg(pub Sfx);
+
+/// The same, from somewhere: it leans to the side it comes from, and fades on the way
+/// (`foley::play_placed`). Commands can send one, so nobody needs a writer for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SfxAt {
+    pub sfx: Sfx,
+    pub pos: Vec3,
+    /// Decibels and semitones on top of its row.
+    pub db: f32,
+    pub pitch: f32,
+}
+
+impl SfxAt {
+    pub fn new(sfx: Sfx, pos: Vec3) -> Self {
+        SfxAt { sfx, pos, db: 0.0, pitch: 0.0 }
+    }
+}

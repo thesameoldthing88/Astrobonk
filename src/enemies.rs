@@ -996,7 +996,6 @@ pub fn boss_phase_system(
     q_live: Query<(), With<Enemy>>,
     q_horde: Query<&Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
     mut banners: MessageWriter<BannerMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
 ) {
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
@@ -1039,8 +1038,8 @@ pub fn boss_phase_system(
                 _ => "ENRAGED",
             },
         };
+        // (what it says about it is `foley::hear_the_bosses`)
         banners.write(BannerMsg(format!("{name} — {label}!")));
-        sfx.write(SfxMsg(Sfx::BossRoar));
         shake.add(SHAKE_ENEMY_SLAM_MAX);
 
         // encirclement burst: a ring of adds crests the horizon around the player
@@ -1960,7 +1959,6 @@ pub fn boss_attacks(
     planet: Res<CurrentPlanet>,
     // (bosses are immune to stuns; the filter keeps "stunned foes don't attack" universal)
     mut q: Query<(&Enemy, &mut Boss, &Transform), Without<Stunned>>,
-    mut sfx: MessageWriter<SfxMsg>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -1976,7 +1974,6 @@ pub fn boss_attacks(
                 &planet,
                 Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true },
             ));
-            sfx.write(SfxMsg(Sfx::BossRoar));
         }
         if boss.burst_timer <= 0.0 {
             boss.burst_timer = 9.0;

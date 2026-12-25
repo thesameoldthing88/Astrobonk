@@ -1388,10 +1388,12 @@ pub enum Hold {
     Breath,
     /// The Mining Laser, for as long as it is on.
     Beam,
+    /// The Judge's light, coming round.
+    Verdict,
 }
 
 impl Hold {
-    pub const ALL: [Hold; 5] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam];
+    pub const ALL: [Hold; 6] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict];
 
     pub fn db(self) -> f32 {
         match self {
@@ -1400,6 +1402,7 @@ impl Hold {
             Hold::Radio => -29.0,
             Hold::Breath => -21.0,
             Hold::Beam => -33.0,
+            Hold::Verdict => -23.0,
         }
     }
 
@@ -1409,7 +1412,7 @@ impl Hold {
             Hold::Grind => "hold_grind",
             Hold::Radio => "hold_radio",
             Hold::Breath => "hold_breath",
-            Hold::Beam => "beam",
+            Hold::Beam | Hold::Verdict => "beam",
         }
     }
 
@@ -1438,18 +1441,19 @@ impl Hold {
             Hold::Grind => seamless(scrape(2.4, 4100), 0.4),
             Hold::Radio => radio(),
             Hold::Breath => breath(),
-            Hold::Beam => seamless(zing(1.7), 0.5),
+            Hold::Beam => seamless(zing(1.7, 220.0), 0.5),
+            Hold::Verdict => seamless(zing(2.6, 98.0), 0.6),
         }
     }
 }
 
-/// A mining laser, humming to itself while it works.
-fn zing(secs: f32) -> Take {
+/// A mining laser, humming to itself while it works; an octave and more down, one that means it.
+fn zing(secs: f32, root: f32) -> Take {
     let mut t = Take::new(secs);
     for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
         let (mut a, mut b, mut lid) = (Osc::default(), Osc::default(), Svf::default());
         let mut r = Rand::new(4500 + i);
-        t.add(&sound(secs, |t| lid.run(a.saw(220.0 + i as f32 * 0.7) + 0.6 * b.saw(331.0) + 0.3 * r.noise(), 1500.0 + 500.0 * (t * 23.0).sin(), 2.0).bp), 0.0, 1.0, pan);
+        t.add(&sound(secs, |t| lid.run(a.saw(root + i as f32 * 0.7) + 0.6 * b.saw(root * 1.504) + 0.3 * r.noise(), root * 6.8 + 500.0 * (t * 23.0).sin(), 2.0).bp), 0.0, 1.0, pan);
     }
     t
 }

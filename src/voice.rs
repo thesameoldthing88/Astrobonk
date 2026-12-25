@@ -1,0 +1,881 @@
+//! Mission Control. One woman on the night shift, one radio, and beside the radio a tank with a
+//! small turtle in it, who is the reason for all of this. Her name is Dot. She is not much use,
+//! and she would not hear of leaving.
+//!
+//! The words are in `assets/sound/script.json` and the voices in the bank; this is the director
+//! who decides who speaks and when, and mostly he decides that nobody should. Something happens
+//! in the game (`cue_the_actors`), and that may be worth a line; the line waits until the air is
+//! free, or is forgotten if the moment has passed (`Control`). One person at a time, nobody is
+//! interrupted by somebody less important, nothing is said twice before everything has been said
+//! once, and small talk is rationed: a voice in your ear is a friend for exactly as long as it
+//! knows when to stop.
+//!
+//! Every line is also printed (`Control::caption`), and without the recordings it still is: a
+//! bare checkout has a silent Mission Control, but it has one.
+
+use crate::audio::{Desk, Ear};
+use crate::bestiary::TelegraphOwner;
+use crate::content::enemies::BossKind;
+use crate::content::planets::PlanetKind;
+use crate::content::weapons::WeaponKind;
+use crate::coop::{CoopFx, CoopFxMsg};
+use crate::enemies::{Boss, Enemy, Telegraph};
+use crate::foley::Mic;
+use crate::interact::{ChestPanel, Pot, ShopPanel};
+use crate::messages::{Sfx, SfxMsg};
+use crate::mixer::{Cmd, Cue, Line};
+use crate::orbit::{Gone, Heft, Orbit};
+use crate::player::{LocalPlayer, Player};
+use crate::reels::{reels, ReelId};
+use crate::run::{PlayerState, RunPhase, RunResult, RunState};
+use crate::save::MetaSave;
+use crate::AppState;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+// ---------------------------------------------------------------------------------------------
+// The script
+// ---------------------------------------------------------------------------------------------
+
+/// Who can be heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    Dot,
+    /// The Static, which has her voice and nothing else of hers.
+    Static,
+    /// Dot again, when she does not know that the line is open.
+    Kitchen,
+    Judge,
+    Rover,
+    Shady,
+}
+
+impl Who {
+    fn of(name: &str) -> Option<Who> {
+        Some(match name {
+            "dot" => Who::Dot,
+            "static" => Who::Static,
+            "kitchen" => Who::Kitchen,
+            "judge" => Who::Judge,
+            "rover" => Who::Rover,
+            "shady" => Who::Shady,
+            _ => return None,
+        })
+    }
+
+    /// The label on the strip their words are printed on.
+    pub fn label(self) -> &'static str {
+        match self {
+            Who::Dot => "MISSION CONTROL",
+            Who::Static => "MISSION CONTROL?",
+            Who::Kitchen => "MISSION CONTROL, LINE OPEN",
+            Who::Judge => "JUDGE ANUBOT",
+            Who::Rover => "ROVER",
+            Who::Shady => "SHADY GUY",
+        }
+    }
+
+    /// Over the radio, with a finger on the button. (The kitchen has no finger on it. That is
+    /// the whole point of the kitchen.)
+    fn radio(self) -> bool {
+        matches!(self, Who::Dot | Who::Static)
+    }
+
+    fn db(self) -> f32 {
+        match self {
+            Who::Dot => 0.0,
+            Who::Static => -1.0,
+            Who::Kitchen => -8.0,
+            Who::Judge => 3.0,
+            Who::Rover => 1.0,
+            Who::Shady => 0.0,
+        }
+    }
+}
+
+/// One line of the script.
+pub struct Part {
+    pub id: String,
+    pub who: Who,
+    /// The kind of moment it is for: a row of `RULES`.
+    pub when: String,
+    pub text: String,
+    /// What it means in buttons, for the lessons.
+    pub hint: Option<String>,
+    reel: Option<ReelId>,
+    secs: f32,
+}
+
+/// The script, and which recording is which line.
+pub fn script() -> &'static [Part] {
+    static SCRIPT: OnceLock<Vec<Part>> = OnceLock::new();
+    SCRIPT.get_or_init(|| {
+        let raw: serde_json::Value = serde_json::from_str(include_str!("../assets/sound/script.json")).unwrap_or_default();
+        let part = |id: &str, who: Who, when: &str, text: &str, hint: Option<&str>, reel: Option<ReelId>| {
+            // (nobody recorded it: as long as it takes to read)
+            let secs = reel.map_or(0.9 + 0.058 * text.len() as f32, |r| reels().label(r).secs);
+            Part { id: id.into(), who, when: when.into(), text: text.into(), hint: hint.map(Into::into), reel, secs }
+        };
+        let mut all: Vec<Part> = raw
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| {
+                let s = |k: &str| l.get(k).and_then(|v| v.as_str());
+                let id = s("id")?;
+                Some(part(id, Who::of(s("who")?)?, s("when")?, s("text")?, s("hint"), reels().find(&format!("v_{id}"), 0)))
+            })
+            .collect();
+        // she hums while she waits. It is his song.
+        for (name, who, when) in [("hum", Who::Dot, "humming"), ("hum_kitchen", Who::Kitchen, "kitchen_hum")] {
+            for (i, reel) in reels().all(name).into_iter().enumerate() {
+                all.push(part(&format!("{name}_{i}"), who, when, "(humming)", None, Some(reel)));
+            }
+        }
+        all
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The director
+// ---------------------------------------------------------------------------------------------
+
+/// How a kind of moment is treated.
+#[derive(Clone, Copy, Debug)]
+struct Rule {
+    when: &'static str,
+    /// Who gives way: two ranks up may interrupt, and from `NEWS` up it need not wait its turn.
+    rank: u8,
+    /// How often it is worth a word at all.
+    odds: f32,
+    /// Seconds before the same kind of moment may be remarked on again.
+    rest: f32,
+    /// Seconds between the thing and the remark, and then how long the remark stays fresh.
+    late: f32,
+    fresh: f32,
+}
+
+const NEWS: u8 = 5;
+const SMALL_TALK: u8 = 3;
+
+const fn on(when: &'static str, rank: u8, odds: f32, rest: f32, late: f32, fresh: f32) -> Rule {
+    Rule { when, rank, odds, rest, late, fresh }
+}
+
+#[rustfmt::skip]
+const RULES: &[Rule] = &[
+    //  when               rank odds  rest    late  fresh
+    // ---- the end of something ----
+    on("death",            9,   1.0,  0.0,    1.7,  1.2),
+    on("judge_wins",       9,   1.0,  0.0,    1.0,  0.8),
+    on("won",              8,   1.0,  0.0,    3.4,  8.0),
+    on("results_best",     6,   1.0,  0.0,    2.6,  9.0),
+    on("results_short",    6,   0.8,  0.0,    2.6,  9.0),
+    on("results_long",     6,   1.0,  0.0,    2.6,  9.0),
+    // ---- the beginning of something ----
+    on("first",            6,   1.0,  0.0,    0.0,  9.0),
+    on("start_moon",       5,   1.0,  0.0,    3.0,  7.0),
+    on("start_mars",       5,   1.0,  0.0,    3.0,  7.0),
+    on("start_dark",       5,   1.0,  0.0,    3.0,  7.0),
+    on("rewind",           5,   1.0,  0.0,    2.2,  6.0),
+    // ---- The Static ----
+    on("static",           8,   1.0,  30.0,   2.8,  6.0),
+    on("static_voice",     4,   1.0,  11.0,   0.0,  5.0),
+    on("static_over",      7,   1.0,  0.0,    2.4,  8.0),
+    // ---- the big ones ----
+    on("boss_worm",        6,   1.0,  20.0,   4.0,  5.0),
+    on("judge_arrive",     7,   1.0,  20.0,   3.2,  1.5),
+    on("boss_judge",       6,   1.0,  20.0,   6.0,  7.0),
+    on("judge_attack",     3,   0.55, 8.5,    0.15, 0.5),
+    on("judge_half",       7,   1.0,  20.0,   0.3,  1.5),
+    on("judge_down_voice", 7,   1.0,  20.0,   0.9,  1.0),
+    on("judge_down",       6,   1.0,  20.0,   5.4,  6.0),
+    on("boss_down",        6,   1.0,  20.0,   3.8,  6.0),
+    on("door",             5,   0.8,  20.0,   10.0, 9.0),
+    on("mini",             5,   0.9,  30.0,   0.9,  3.0),
+    on("rover_arrive",     6,   1.0,  20.0,   1.1,  2.0),
+    on("rover",            5,   1.0,  1200.0, 4.6,  6.0),
+    on("rover_attack",     3,   0.5,  11.0,   0.1,  0.6),
+    on("rover_down",       6,   1.0,  20.0,   0.6,  1.0),
+    // ---- him ----
+    on("low",              6,   1.0,  42.0,   0.4,  1.5),
+    on("clock",            5,   1.0,  60.0,   0.0,  8.0),
+    on("fly",              2,   0.7,  150.0,  0.0,  0.6),
+    on("idle",             2,   1.0,  210.0,  0.0,  3.0),
+    on("coop_join",        5,   1.0,  60.0,   2.6,  8.0),
+    on("coop_down",        6,   1.0,  40.0,   0.9,  3.0),
+    on("coop_up",          6,   1.0,  40.0,   0.7,  3.0),
+    // ---- things she cannot leave alone ----
+    on("orbit",            4,   1.0,  280.0,  1.2,  4.0),
+    on("ring",             4,   1.0,  60.0,   0.4,  9.0),
+    on("evolve",           4,   0.9,  50.0,   1.6,  6.0),
+    on("comet",            3,   0.8,  400.0,  1.4,  4.0),
+    on("chest",            2,   0.35, 90.0,   0.8,  3.0),
+    on("night",            4,   0.8,  240.0,  1.0,  6.0),
+    on("mimic",            5,   1.0,  200.0,  1.1,  3.0),
+    on("cage",             5,   1.0,  0.0,    1.2,  8.0),
+    on("whoopee",          4,   1.0,  1200.0, 2.6,  8.0),
+    on("meatball",         4,   1.0,  1200.0, 2.6,  8.0),
+    on("shop",             3,   0.4,  120.0,  2.2,  5.0),
+    // ---- and what she is really calling about ----
+    on("turtle",           2,   1.0,  80.0,   0.0,  6.0),
+    on("humming",          2,   1.0,  600.0,  0.0,  4.0),
+    on("hum",              7,   1.0,  0.0,    0.6,  4.0),
+    // ---- a man with a coat ----
+    on("shady_hello",      7,   1.0,  2.0,    0.25, 1.0),
+    on("shady_buy",        7,   1.0,  1.5,    0.15, 1.0),
+    on("shady_broke",      7,   1.0,  6.0,    0.10, 0.8),
+    on("shady_bye",        6,   0.55, 2.0,    0.15, 1.0),
+    // ---- the title: a kitchen, late, the radio left on ----
+    on("boot",             5,   1.0,  0.0,    2.2,  20.0),
+    on("title",            2,   1.0,  30.0,   0.9,  10.0),
+    on("kitchen_hum",      2,   1.0,  90.0,   0.9,  10.0),
+];
+
+fn rule(when: &str) -> Option<&'static Rule> {
+    RULES.iter().find(|r| r.when == when)
+}
+
+/// A pack of cards: everything once, in any order, and then shuffled, but never the same one
+/// twice running.
+#[derive(Default)]
+struct Bag {
+    left: Vec<usize>,
+    last: Option<usize>,
+}
+
+impl Bag {
+    fn draw(&mut self, of: &[usize]) -> Option<usize> {
+        if self.left.is_empty() {
+            self.left = of.to_vec();
+        }
+        let fresh: Vec<usize> = (0..self.left.len()).filter(|i| Some(self.left[*i]) != self.last || self.left.len() == 1).collect();
+        let i = fresh[(rand::random::<f32>() * fresh.len() as f32) as usize % fresh.len().max(1)];
+        self.last = Some(self.left.swap_remove(i));
+        self.last
+    }
+}
+
+/// Something somebody would like to say.
+#[derive(Clone, Copy)]
+struct Wish {
+    part: usize,
+    rank: u8,
+    at: f32,
+    until: f32,
+    pan: f32,
+    db: f32,
+}
+
+/// Something being said.
+#[derive(Clone, Copy)]
+struct Said {
+    part: usize,
+    rank: u8,
+    to: f32,
+}
+
+/// What a caption needs to know.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Caption {
+    pub who: Who,
+    pub text: &'static str,
+    pub hint: Option<&'static str>,
+}
+
+/// Who is on the air, who is waiting, and what has been said already.
+#[derive(Resource)]
+pub struct Control {
+    /// His watch. It stands still while the game does.
+    now: f32,
+    wishes: Vec<Wish>,
+    said: Option<Said>,
+    /// When somebody last stopped talking, and when small talk is next in order.
+    hush: f32,
+    chat: f32,
+    bags: HashMap<&'static str, Bag>,
+    rested: HashMap<&'static str, f32>,
+    /// Lines said, for the log and the smoke.
+    pub count: u32,
+}
+
+impl Default for Control {
+    fn default() -> Self {
+        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, bags: HashMap::new(), rested: HashMap::new(), count: 0 }
+    }
+}
+
+impl Control {
+    /// Something happened that somebody might remark on.
+    pub fn moment(&mut self, when: &str) {
+        self.moment_from(when, 0.0, 0.0);
+    }
+
+    /// The same, from somebody who is standing over there.
+    fn moment_from(&mut self, when: &str, pan: f32, db: f32) {
+        let Some(rule) = rule(when) else { return };
+        if self.rested.get(rule.when).is_some_and(|t| *t > self.now) || self.wishes.iter().any(|w| script()[w.part].when == when) {
+            return;
+        }
+        if rand::random::<f32>() >= rule.odds {
+            // not this time, and not in a moment either
+            self.rested.insert(rule.when, self.now + 0.4 * rule.rest);
+            return;
+        }
+        let of: Vec<usize> = script().iter().enumerate().filter(|(_, p)| p.when == when).map(|(i, _)| i).collect();
+        if of.is_empty() {
+            return;
+        }
+        let Some(part) = self.bags.entry(rule.when).or_default().draw(&of) else { return };
+        self.wish(part, rule, pan, db);
+    }
+
+    /// One line in particular.
+    pub fn line(&mut self, id: &str) {
+        let Some(part) = script().iter().position(|p| p.id == id) else { return };
+        if let Some(rule) = rule(&script()[part].when) {
+            self.wish(part, rule, 0.0, 0.0);
+        }
+    }
+
+    fn wish(&mut self, part: usize, rule: &Rule, pan: f32, db: f32) {
+        let at = self.now + rule.late;
+        self.wishes.push(Wish { part, rank: rule.rank, at, until: at + rule.fresh, pan, db });
+    }
+
+    /// Another scene: nobody finishes what they wanted to say. Says whether somebody has to be
+    /// stopped in the middle of a word.
+    pub fn forget(&mut self) -> bool {
+        self.wishes.clear();
+        self.said.take().is_some()
+    }
+
+    /// Whether anybody is talking, or is about to.
+    pub fn busy(&self) -> bool {
+        self.said.is_some()
+    }
+
+    pub fn caption(&self) -> Option<Caption> {
+        let p = &script()[self.said?.part];
+        Some(Caption { who: p.who, text: &p.text, hint: p.hint.as_deref() })
+    }
+
+    /// Time passes; perhaps somebody speaks.
+    pub fn tick(&mut self, dt: f32) -> Option<Cmd> {
+        self.now += dt;
+        let now = self.now;
+        if self.said.is_some_and(|s| now >= s.to) {
+            let part = self.said.take().map(|s| &script()[s.part]);
+            self.hush = now;
+            if part.is_some_and(|p| p.when == "humming") {
+                // somebody clears their throat
+                self.line("hum_sorry");
+            }
+        }
+        self.wishes.retain(|w| w.until > now);
+        let quiet = now - self.hush;
+        let may = |w: &Wish| match self.said {
+            Some(s) => w.rank >= s.rank + 2,
+            None if w.rank >= NEWS => quiet > 0.25,
+            None => quiet > 1.4 && (w.rank > SMALL_TALK || !script()[w.part].who.radio() || self.chat <= now),
+        };
+        let (i, w) = self
+            .wishes
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, w)| w.at <= now && may(w))
+            .max_by(|(_, a), (_, b)| a.rank.cmp(&b.rank).then(b.at.total_cmp(&a.at)))?;
+        self.wishes.remove(i);
+        let p = &script()[w.part];
+        // (the finger on the button takes a moment, at both ends)
+        let button = if p.who.radio() { 0.30 } else { 0.05 };
+        self.said = Some(Said { part: w.part, rank: w.rank, to: now + p.secs + button });
+        self.count += 1;
+        if let Some(rule) = rule(&p.when) {
+            self.rested.insert(rule.when, now + rule.rest);
+        }
+        if p.who == Who::Dot {
+            self.chat = now + p.secs + 20.0 + 16.0 * rand::random::<f32>();
+        }
+        crate::playlog::line(format!("VOICE {}: {}", p.id, p.text));
+        let reel = p.reel?;
+        Some(Cmd::Say(Line { reel, db: p.who.db() + w.db, pan: w.pan, late: 0.0, radio: p.who.radio() }))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The calls
+// ---------------------------------------------------------------------------------------------
+
+/// Everything that anybody might have something to say about.
+#[derive(SystemParam)]
+#[allow(clippy::type_complexity)]
+pub struct Stage<'w, 's> {
+    state: Option<Res<'w, State<AppState>>>,
+    phase: Res<'w, RunPhase>,
+    run: Option<Res<'w, RunState>>,
+    ring: Option<Res<'w, Orbit>>,
+    shop: Res<'w, ShopPanel>,
+    chest: Res<'w, ChestPanel>,
+    comet: Option<Res<'w, crate::comet::Comet>>,
+    lesson: Option<Res<'w, crate::tutorial::Tutorial>>,
+    me: Query<'w, 's, (&'static Player, &'static PlayerState), With<LocalPlayer>>,
+    everyone: Query<'w, 's, &'static PlayerState>,
+    bosses: Query<'w, 's, (Entity, &'static Boss, &'static Transform)>,
+    crowd: Query<'w, 's, &'static Enemy, (Without<Boss>, Without<Pot>)>,
+    painted: Query<'w, 's, &'static Telegraph, (Added<Telegraph>, Without<TelegraphOwner>)>,
+    ear: Ear<'w, 's>,
+}
+
+/// How things stood a frame ago.
+#[derive(Default)]
+pub struct Seen {
+    /// Which run and which world of it.
+    at: Option<(u64, usize)>,
+    /// How the last one ended, if one has.
+    died: bool,
+    dead: bool,
+    boss: bool,
+    felled: bool,
+    haunted: bool,
+    night: bool,
+    clock: bool,
+    results: bool,
+    booted: bool,
+    /// Seconds: in the air, standing still, with nobody near, until the next whisper, until the
+    /// next noise from the kitchen.
+    aloft: f32,
+    still: f32,
+    lull: f32,
+    whisper: f32,
+    kitchen: f32,
+    /// ...and until somebody next counts the crowd.
+    census: f32,
+    near: usize,
+    rings: u32,
+    combos: u32,
+    evolved: usize,
+    owns: [bool; 2],
+    shopping: Option<usize>,
+    chest: bool,
+    caged: bool,
+    /// Astronauts there are, and how many of them are down.
+    crew: (usize, usize),
+    bosses: HashMap<Entity, (BossKind, u8, Vec3)>,
+}
+
+/// Bodies in the ring at which it is worth mentioning.
+const RINGS: [u32; 2] = [90, 320];
+
+/// Watch the game, and tell the director what just happened. Then let him work.
+pub fn cue_the_actors(
+    desk: Res<Desk>,
+    time: Res<Time<Real>>,
+    stage: Stage,
+    mut save: ResMut<MetaSave>,
+    mut control: ResMut<Control>,
+    mut mic: ResMut<Mic>,
+    (mut gone, mut sounds, mut coop): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>),
+    client: Res<crate::net::NetRole>,
+    mut was: Local<Seen>,
+) {
+    let was = &mut *was;
+    let paused = *stage.phase == RunPhase::Paused;
+    let dt = if paused { 0.0 } else { time.delta_secs().min(0.1) };
+    let state = stage.state.as_ref().map_or(AppState::InRun, |s| *s.get());
+    let heard: Vec<Sfx> = sounds.read().map(|s| s.0).collect();
+    let launched: Vec<Heft> = gone.read().filter(|g| g.wait <= 0.0).map(|g| g.heft).collect();
+    let mates: Vec<CoopFx> = coop.read().map(|m| m.fx).collect();
+
+    match state {
+        AppState::InRun => {
+            if let (Some(run), Ok((p, ps))) = (&stage.run, stage.me.single()) {
+                in_the_field(&stage, run, p, ps, was, &mut control, &mut save, *client, dt, (&heard, &launched, &mates), &desk);
+            }
+            was.results = false;
+        }
+        AppState::Results => {
+            if !std::mem::replace(&mut was.results, true) {
+                if let Some(run) = &stage.run {
+                    the_results(run, &save, stage.ring.as_deref(), &mut control);
+                    was.died = run.result == Some(RunResult::Death);
+                }
+                was.at = None;
+            }
+        }
+        _ => {
+            if was.at.take().is_some() || std::mem::take(&mut was.results) {
+                // back to the menu: whoever was in the middle of something stops
+                if control.forget() {
+                    desk.say(Cmd::Quiet);
+                }
+                was.kitchen = 14.0;
+            }
+            the_kitchen(was, &mut control, &desk, dt);
+        }
+    }
+
+    if let Some(cmd) = control.tick(dt) {
+        desk.say(cmd);
+    }
+    if mic.busy != control.busy() {
+        mic.busy = control.busy();
+    }
+}
+
+/// The title screen is a kitchen at three in the morning, with a radio in it that somebody
+/// forgot to switch off.
+fn the_kitchen(was: &mut Seen, control: &mut Control, desk: &Desk, dt: f32) {
+    if !std::mem::replace(&mut was.booted, true) {
+        control.moment("boot");
+        was.kitchen = 24.0;
+    }
+    was.kitchen -= dt;
+    if was.kitchen > 0.0 || control.busy() {
+        return;
+    }
+    was.kitchen = 30.0 + 22.0 * rand::random::<f32>();
+    // he knocks. Sometimes twice.
+    let knock = |late: f32, db: f32| desk.say(Cmd::Play(Cue { late, db, pan: 0.22, ..Cue::new(Sfx::Tank) }));
+    knock(0.0, -5.0);
+    let dice = rand::random::<f32>();
+    if dice < 0.6 {
+        knock(0.42, -7.0);
+    }
+    match dice {
+        d if d < 0.55 => control.moment("title"),
+        d if d < 0.80 => control.moment("kitchen_hum"),
+        // and sometimes that is all
+        _ => {}
+    }
+}
+
+fn the_results(run: &RunState, save: &MetaSave, ring: Option<&Orbit>, control: &mut Control) {
+    let best = run.total_elapsed + 0.5 >= save.counters.furthest_secs && save.counters.runs_started > 1;
+    let ring = ring.map_or(0, |r| r.count);
+    control.moment(match run.result {
+        Some(RunResult::Victory) => "won",
+        // (he hung up on her)
+        Some(RunResult::Abandoned) | None => return,
+        _ if best => "results_best",
+        _ if run.total_elapsed < 100.0 => "results_short",
+        _ if ring >= RINGS[0] || run.total_elapsed > 420.0 => "results_long",
+        _ => return,
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn in_the_field(
+    stage: &Stage,
+    run: &RunState,
+    p: &Player,
+    ps: &PlayerState,
+    was: &mut Seen,
+    control: &mut Control,
+    save: &mut ResMut<MetaSave>,
+    role: crate::net::NetRole,
+    dt: f32,
+    (heard, launched, mates): (&[Sfx], &[Heft], &[CoopFx]),
+    desk: &Desk,
+) {
+    let world = run.planet();
+    let judge = world != PlanetKind::Moon;
+    let lesson = stage.lesson.as_ref().is_some_and(|t| t.active);
+    let crew = (stage.everyone.iter().count(), stage.everyone.iter().filter(|p| p.dead).count());
+
+    // ---- a new world, or the same one again
+    let at = (run.run_seed, run.stage);
+    if was.at != Some(at) {
+        let onward = was.at.is_some_and(|(seed, _)| seed == run.run_seed);
+        let (fled, died, booted) = (onward && was.haunted, was.died, was.booted);
+        if control.forget() {
+            desk.say(Cmd::Quiet);
+        }
+        *was = Seen { at: Some(at), booted, crew, whisper: 9.0, evolved: evolved(ps), owns: owns(ps), caged: save.counters.chimp_freed, ..Seen::default() };
+        was.combos = stage.comet.as_ref().map_or(0, |c| c.fires);
+        was.rings = stage.ring.as_ref().map_or(0, |r| r.count);
+        if lesson {
+            // (she has a lesson to give)
+        } else if fled {
+            control.moment("static_over");
+        } else if !onward && crew.0 > 1 && rand::random::<f32>() < 0.5 {
+            control.moment("coop_join");
+        } else if !onward && died && rand::random::<f32>() < 0.4 {
+            control.moment("rewind");
+        } else {
+            control.moment(match world {
+                PlanetKind::Moon => "start_moon",
+                PlanetKind::Mars => "start_mars",
+                PlanetKind::DarkMoon => "start_dark",
+            });
+        }
+        return;
+    }
+
+    // ---- his last word
+    let dead = *stage.phase == RunPhase::Dead;
+    if dead && !std::mem::replace(&mut was.dead, true) {
+        if control.forget() {
+            desk.say(Cmd::Quiet);
+        }
+        if run.result == Some(RunResult::Death) {
+            let gloats = stage.bosses.iter().any(|b| b.1.kind == BossKind::Anubot);
+            control.moment(if gloats && rand::random::<f32>() < 0.6 { "judge_wins" } else { "death" });
+        }
+    }
+    if dead {
+        return;
+    }
+
+    // ---- the big ones
+    if run.boss_spawned && !std::mem::replace(&mut was.boss, true) {
+        if judge {
+            control.moment("judge_arrive");
+            control.moment("boss_judge");
+        } else {
+            control.moment("boss_worm");
+        }
+    }
+    if run.boss_dead && !std::mem::replace(&mut was.felled, true) {
+        if judge {
+            control.moment("judge_down_voice");
+            control.moment("judge_down");
+        } else {
+            control.moment("boss_down");
+        }
+        control.moment("door");
+    }
+    let there = |pos: Vec3| {
+        let (pan, db) = stage.ear.place(pos);
+        (0.6 * pan, 0.35 * db)
+    };
+    for (e, boss, tf) in &stage.bosses {
+        let before = was.bosses.insert(e, (boss.kind, boss.phase, tf.translation));
+        let (pan, db) = there(tf.translation);
+        match (boss.kind, before) {
+            (BossKind::RoverGoneWrong, None) => {
+                control.moment_from("rover_arrive", pan, db);
+                control.moment("rover");
+            }
+            (BossKind::CraterpillarJr, None) if !lesson => control.moment("mini"),
+            (BossKind::Anubot, Some((_, phase, _))) if phase == 0 && boss.phase > 0 => control.moment_from("judge_half", pan, db),
+            _ => {}
+        }
+    }
+    was.bosses.retain(|e, (kind, _, pos)| {
+        let here = stage.bosses.contains(*e);
+        if !here && *kind == BossKind::RoverGoneWrong {
+            let (pan, db) = there(*pos);
+            control.moment_from("rover_down", pan, db);
+        }
+        here
+    });
+    for tg in stage.painted.iter().filter(|t| t.ring) {
+        let near = was.bosses.values().max_by(|a, b| a.2.normalize_or_zero().dot(tg.dir).total_cmp(&b.2.normalize_or_zero().dot(tg.dir)));
+        if let Some((kind, _, pos)) = near {
+            let (pan, db) = there(*pos);
+            match kind {
+                BossKind::Anubot => control.moment_from("judge_attack", pan, db),
+                BossKind::RoverGoneWrong => control.moment_from("rover_attack", pan, db),
+                _ => {}
+            }
+        }
+    }
+
+    // ---- The Static, which would like a word with him
+    if run.static_active {
+        if !std::mem::replace(&mut was.haunted, true) {
+            control.moment("static");
+            was.whisper = 9.5;
+        }
+        was.whisper -= dt;
+        if was.whisper <= 0.0 {
+            was.whisper = 13.0 + 10.0 * rand::random::<f32>();
+            control.moment("static_voice");
+        }
+    } else if run.timer < 46.0 && run.elapsed > 30.0 && !std::mem::replace(&mut was.clock, true) {
+        control.moment("clock");
+    }
+
+    // ---- him
+    if ps.hp < 0.25 * ps.stats.max_hp && !ps.dead && ps.hp > 0.0 {
+        control.moment("low");
+    }
+    was.aloft = if p.grounded { 0.0 } else { was.aloft + dt };
+    if was.aloft > 2.4 {
+        control.moment("fly");
+    }
+    was.census -= dt;
+    if was.census <= 0.0 {
+        was.census = 0.5;
+        was.near = stage.crowd.iter().filter(|e| e.dir.dot(p.dir) > 0.94).count();
+    }
+    was.lull = if was.near <= 3 { was.lull + dt } else { 0.0 };
+    was.still = if p.vel_t.length() < 0.4 && was.near == 0 { was.still + dt } else { 0.0 };
+    if was.still > 11.0 {
+        control.moment("idle");
+    }
+    let night = ps.night;
+    if night && !was.night && run.elapsed > 20.0 {
+        control.moment("night");
+    }
+    was.night |= night;
+
+    // ---- company
+    if crew.0 > 1 && crew.1 > was.crew.1 && crew.1 < crew.0 {
+        control.moment("coop_down");
+    }
+    was.crew = crew;
+    for m in mates {
+        match m {
+            CoopFx::Revived { .. } => control.moment("coop_up"),
+            CoopFx::DropIn { .. } => control.moment("coop_join"),
+            _ => {}
+        }
+    }
+
+    // ---- things she cannot leave alone
+    if launched.iter().any(|h| *h != Heft::Crowd) {
+        control.moment("orbit");
+    }
+    let rings = stage.ring.as_ref().map_or(0, |r| r.count);
+    if RINGS.iter().any(|n| was.rings < *n && rings >= *n) {
+        control.moment("ring");
+    }
+    was.rings = rings;
+    let combos = stage.comet.as_ref().map_or(0, |c| c.fires);
+    if combos > was.combos {
+        control.moment("comet");
+    }
+    was.combos = combos;
+    let evo = evolved(ps);
+    if evo > was.evolved {
+        control.moment("evolve");
+    }
+    was.evolved = evo;
+    let owns = owns(ps);
+    for (i, when) in ["whoopee", "meatball"].into_iter().enumerate() {
+        if owns[i] && !was.owns[i] {
+            control.moment(when);
+        }
+    }
+    was.owns = owns;
+    if heard.contains(&Sfx::Chomp) {
+        control.moment("mimic");
+    }
+    if was.chest && !stage.chest.open {
+        control.moment("chest");
+    }
+    was.chest = stage.chest.open;
+    if save.counters.chimp_freed && !was.caged {
+        control.moment("cage");
+    }
+    was.caged = save.counters.chimp_freed;
+
+    // ---- a man with a coat
+    let sold = stage.shop.open.then(|| stage.shop.offers.iter().filter(|o| o.3).count());
+    match (was.shopping, sold) {
+        (None, Some(_)) => control.moment_from("shady_hello", -0.25, 0.0),
+        (Some(a), Some(b)) if b > a => control.moment_from("shady_buy", -0.25, 0.0),
+        (Some(_), Some(_)) if heard.contains(&Sfx::Deny) => control.moment_from("shady_broke", -0.25, 0.0),
+        (Some(_), None) => {
+            control.moment_from("shady_bye", -0.25, -2.0);
+            control.moment("shop");
+        }
+        _ => {}
+    }
+    was.shopping = sold;
+
+    // ---- and what she is really calling about: when nobody is trying to kill him, or when it
+    // has been so long that it cannot wait
+    let rested = |c: &Control, when: &str| c.rested.get(when).is_none_or(|t| *t <= c.now);
+    let calm = was.lull > 3.0 || (run.elapsed > 200.0 && was.near < 14 && rested(control, "turtle"));
+    if calm && run.elapsed > 62.0 && !lesson && !run.static_active && stage.bosses.is_empty() && control.chat <= control.now && control.wishes.is_empty() && !control.busy() && rested(control, "turtle") {
+        if rand::random::<f32>() < 0.12 && rested(control, "humming") {
+            control.moment("humming");
+            control.rested.insert("turtle", control.now + 40.0);
+        } else {
+            // these are in order: it is one long letter
+            let n = save.counters.turtle_reports;
+            control.line(&format!("turtle_{:02}", n % 10 + 1));
+            control.rested.insert("turtle", control.now + 80.0);
+            if role != crate::net::NetRole::Client {
+                save.counters.turtle_reports = n + 1;
+            }
+        }
+    }
+}
+
+fn evolved(ps: &PlayerState) -> usize {
+    ps.weapons.iter().filter(|w| w.kind.is_evolution()).count()
+}
+
+fn owns(ps: &PlayerState) -> [bool; 2] {
+    let has = |k: WeaponKind| ps.weapons.iter().any(|w| w.kind == k);
+    [has(WeaponKind::SonicWhoopee), has(WeaponKind::MeatballComet)]
+}
+
+// ---------------------------------------------------------------------------------------------
+// Proof
+// ---------------------------------------------------------------------------------------------
+
+/// Every line belongs to a rule and every rule has a line; if there are voices at all then
+/// everybody has theirs; and in an hour of everything happening at once nobody talks over
+/// anybody they should not, and nobody repeats themselves.
+pub fn self_check() -> Result<(), String> {
+    let all = script();
+    if all.len() < 100 {
+        return Err(format!("the script has {} lines", all.len()));
+    }
+    for p in all {
+        if rule(&p.when).is_none() {
+            return Err(format!("nobody knows when to say {:?}", p.id));
+        }
+        if p.reel.is_none() && !reels().all("v_boot_1").is_empty() {
+            return Err(format!("nobody has recorded {:?}", p.id));
+        }
+        // (the typeface has no curly quotes, dashes or ellipses to speak of)
+        if !p.text.is_ascii() || p.hint.as_ref().is_some_and(|h| !h.is_ascii()) {
+            return Err(format!("{:?} cannot be printed: {}", p.id, p.text));
+        }
+    }
+    for r in RULES {
+        let optional = matches!(r.when, "humming" | "kitchen_hum");
+        if !optional && !all.iter().any(|p| p.when == r.when) {
+            return Err(format!("there is a rule for {:?} and nothing to say", r.when));
+        }
+    }
+    let mut c = Control::default();
+    let (mut said, mut before): (Vec<(usize, f32)>, Option<Said>) = (Vec::new(), None);
+    for tick in 0..60 * 60 * 20 {
+        // everything there is, one thing after another, two a second
+        if tick % 10 == 0 {
+            c.moment(RULES[(tick / 10) % RULES.len()].when);
+        }
+        c.tick(0.05);
+        if let Some(s) = c.said.filter(|s| before.is_none_or(|b| b.part != s.part || b.to != s.to)) {
+            if let Some(b) = before.filter(|b| b.to > c.now + 0.05) {
+                if s.rank < b.rank + 2 {
+                    return Err(format!("{:?} talks over {:?}", all[s.part].id, all[b.part].id));
+                }
+            }
+            said.push((s.part, c.now));
+        }
+        before = c.said;
+    }
+    for r in RULES {
+        let of: Vec<usize> = said.iter().map(|s| s.0).filter(|p| all[*p].when == r.when).collect();
+        let kinds = all.iter().filter(|p| p.when == r.when).count();
+        if kinds > 1 && of.windows(2).any(|w| w[0] == w[1]) {
+            return Err(format!("{:?} is said twice running", r.when));
+        }
+    }
+    let quiet = 1.0 - said.iter().map(|(p, _)| all[*p].secs).sum::<f32>() / 3600.0;
+    if said.len() < 200 || quiet < 0.1 {
+        return Err(format!("{} lines in an hour of chaos, and {:.0}% of it quiet", said.len(), quiet * 100.0));
+    }
+    Ok(())
+}

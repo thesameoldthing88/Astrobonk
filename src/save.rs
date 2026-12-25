@@ -29,6 +29,10 @@ pub struct Counters {
     pub runs_started: u64,
     pub runs_won: u64,
     pub chimp_freed: bool,
+    /// The longest he has ever lasted, in seconds.
+    pub furthest_secs: f32,
+    /// How many times Mission Control has told him how the turtle is (`voice`).
+    pub turtle_reports: u32,
     /// (planet, tier) cleared flags, e.g. ("Moon", 2)
     #[serde(deserialize_with = "lenient::set")]
     pub cleared: HashSet<(PlanetKind, u32)>,
