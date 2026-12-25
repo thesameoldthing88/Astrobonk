@@ -16,6 +16,7 @@
 #   chest mimic cache shady greed magnet moai microwave cage charge pot silver teleporter  close-ups
 #                   (:DEG round from the lit side, or :open, :spent, :60% for a ring that far on)
 #   rail plant[:near] crawl[:60%]  the end of a grind rail / a plant with opinions / The Crawl
+#   storm[:M]       Mars's dust storm, from M metres off its middle (36 outside it, 8 inside)
 #   at:X/Y/Z[/DEG]  any direction from the core;   all, walk  ready-made rolls
 # Pictures land at <shot_prefix>-NN-<shot>.png and the run ends itself after the last one. Each
 # shot logs "PHOTO <name> wall_ms= cpu_ms= meshes=": cpu_ms (per frame, all threads) is the

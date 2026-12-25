@@ -11,6 +11,7 @@
 
 pub mod darkmoon;
 pub mod dress;
+pub mod dust;
 pub mod kit;
 mod mars;
 mod moon;
@@ -52,7 +53,7 @@ impl Plugin for SceneryPlugin {
             .init_resource::<Tins>()
             .add_systems(Update, (furnish, watch))
             .add_systems(PostUpdate, make_way.after(crate::player::camera_rig).after(crate::photo::Posing))
-            .add_plugins(dress::DressPlugin);
+            .add_plugins((dress::DressPlugin, dust::DustPlugin));
     }
 }
 

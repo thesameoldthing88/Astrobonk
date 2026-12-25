@@ -117,42 +117,20 @@ pub fn dust_storm_sim(
     }
 }
 
-/// Every machine, as soon as Mars is there: the (hidden) dome. Not only once the world lives,
-/// because the curtain has everything on stage drawn once in the dark, and the first storm used
-/// to stop the picture while its paint was mixed. Keyed on the dome actually existing: it is
-/// StageScoped, so a flag alone would never rebuild it for a second Mars stage (or a second run).
-pub fn raise_the_dome(
-    mut commands: Commands,
-    planet: Res<CurrentPlanet>,
-    mut storm: ResMut<DustStorm>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    dome: Query<(), With<DustStormVis>>,
-) {
+/// Every machine, as soon as Mars is there: the (hidden) storm, for `scenery::dust` to hang its
+/// sheets on. Not only once the world lives, because the curtain has everything on stage drawn once
+/// in the dark, and the first storm used to stop the picture while its paint was mixed. Keyed on
+/// it actually existing: it is StageScoped, so a flag alone would never rebuild it for a second
+/// Mars stage (or a second run).
+pub fn raise_the_dome(mut commands: Commands, planet: Res<CurrentPlanet>, mut storm: ResMut<DustStorm>, dome: Query<(), With<DustStormVis>>) {
     if planet.kind != PlanetKind::Mars || !dome.is_empty() {
         return;
     }
-    let mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.75, 0.5, 0.32, 0.16),
-        emissive: LinearRgba::rgb(0.22, 0.12, 0.05),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    commands.spawn((
-        DustStormVis,
-        Mesh3d(meshes.add(Mesh::from(Sphere::new(1.0)))),
-        MeshMaterial3d(mat),
-        Transform::from_scale(Vec3::splat(STORM_RADIUS)),
-        Visibility::Hidden,
-        StageScoped,
-    ));
+    commands.spawn((DustStormVis, Transform::from_scale(Vec3::splat(STORM_RADIUS)), Visibility::Hidden, StageScoped));
     storm.spawned_vis = true;
 }
 
-/// Every machine: the storm dome and the local haze flag. On a client this is also where
+/// Every machine: where the storm stands, and the local haze flag. On a client this is also where
 /// the streamed cell drifts between the 4 Hz snapshots, so it glides instead of stepping.
 pub fn dust_storm_visuals(
     time: Res<Time>,
@@ -161,6 +139,7 @@ pub fn dust_storm_visuals(
     mut storm: ResMut<DustStorm>,
     q_local: Query<&Player, With<crate::player::LocalPlayer>>,
     mut q_vis: Query<(&mut Transform, &mut Visibility), With<DustStormVis>>,
+    mut up: Local<f32>,
 ) {
     let dt = time.delta_secs();
     if planet.kind != PlanetKind::Mars {
@@ -183,15 +162,21 @@ pub fn dust_storm_visuals(
             .map(|p| sphere::arc_dist(p.dir, storm.dir, planet.radius) < storm.radius)
             .unwrap_or(false);
 
-    // move/show the dome
+    // it gets up off the ground, and lies down on it again
     for (mut tf, mut vis) in &mut q_vis {
-        if storm.active {
-            *vis = Visibility::Visible;
-            tf.translation = planet.surface_point(storm.dir) + storm.dir * 2.0;
-            let pulse = 1.0 + (time.elapsed_secs() * 0.6).sin() * 0.04;
-            tf.scale = Vec3::splat(storm.radius * pulse);
-        } else {
-            *vis = Visibility::Hidden;
+        let want = if storm.active { 1.0 } else { 0.0 };
+        *up += (want - *up) * (dt * 1.6).min(1.0);
+        if *up < 0.02 {
+            vis.set_if_neq(Visibility::Hidden);
+            continue;
         }
+        vis.set_if_neq(Visibility::Visible);
+        if storm.dir != Vec3::ZERO {
+            // (from the datum, not from whatever mesa it is passing over)
+            tf.translation = storm.dir * planet.radius;
+            tf.rotation = sphere::frame_quat(storm.dir, storm.heading);
+        }
+        let wide = STORM_RADIUS.max(storm.radius) * (0.86 + 0.14 * *up);
+        tf.scale = Vec3::new(wide, wide * *up, wide);
     }
 }

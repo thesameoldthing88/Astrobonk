@@ -20,6 +20,7 @@
 //! | `rail` | the nearest end of a Grind-Line |
 //! | `plant` | the nearest thorn bush or spore cap; `plant:near` with somebody standing too close to it |
 //! | `crawl[:60%]` | The Static under the crust, that far on (Dark Moon; whole: erupting) |
+//! | `storm[:M]` | a dust storm, from M metres off the middle of it (Mars; 36: outside, 8: in it) |
 //! | `at:X/Y/Z[/HEADING]` | the game's camera at that direction from the core |
 //! | `all` / `walk` | the contact sheet: a bit of everything / eight `play` frames over the day |
 //!
@@ -187,7 +188,7 @@ fn stage_props(
     mut things: Query<(Entity, &Transform, &mut crate::interact::Interactable)>,
     mut rings: Query<&mut crate::interact::ChargeShrine>,
     mut panel: ResMut<crate::interact::ChestPanel>,
-    mut crawl: ResMut<crate::gimmicks::Crawl>,
+    (mut crawl, mut storm): (ResMut<crate::gimmicks::Crawl>, ResMut<crate::events_world::DustStorm>),
 ) {
     // the two that only turn up late in a stage
     let wanted = |name: &str| roll.shots.iter().any(|s| s.starts_with(name));
@@ -217,6 +218,15 @@ fn stage_props(
     if shot.starts_with("crawl") {
         crawl.sites = vec![crate::gimmicks::CrawlSite { dir: crawl_spot(&planet), mass: if full > 0.0 { full } else { 1.1 } }];
     }
+    if shot.starts_with("storm") && planet.kind == crate::content::planets::PlanetKind::Mars {
+        let dir = storm_spot(&planet);
+        *storm = crate::events_world::DustStorm { active: true, dir, radius: 24.0, heading: sphere::tangent_frame(dir).0, timer: 9.0, primed: true, spawned_vis: true, ..default() };
+    }
+}
+
+/// Where the photographs want a dust storm: out in the open, past the gate.
+fn storm_spot(planet: &CurrentPlanet) -> Vec3 {
+    sphere::offset_dir(Vec3::Y, Vec3::new(0.5, 0.0, -0.8).normalize(), 58.0, planet.radius)
 }
 
 /// Where the photographs want The Static: out ahead of the crash site.
@@ -378,6 +388,11 @@ impl Scene<'_> {
                 let d = crawl_spot(self.planet);
                 let back = sphere::offset_dir(d, Vec3::Z - d * d.z, 7.5, self.planet.radius);
                 self.game_view(back, d - back, CAM_PITCH, phase(d, 0.12))
+            }
+            "storm" => {
+                let d = storm_spot(self.planet);
+                let back = sphere::offset_dir(d, (Vec3::Y - d * d.y).normalize_or(Vec3::X), num(36.0), self.planet.radius);
+                self.game_view(back, d - back, CAM_PITCH - 0.12, phase(d, 0.6))
             }
             "at" => {
                 let v: Vec<f32> = arg.unwrap_or("0/1/0").split('/').filter_map(|x| x.parse().ok()).collect();
