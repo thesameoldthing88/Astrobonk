@@ -379,6 +379,13 @@ pub fn twang(note: f32, secs: f32, seed: u32, drive: f32) -> Take {
     t.fade(0.0008, 0.15)
 }
 
+/// The thickest string of the same guitar, under a blanket. It is there for the gallop to
+/// stand on. Everything above the wood of it is where blows land, and is theirs.
+pub fn low_string(note: f32) -> Take {
+    let (mut a, mut b) = (Svf::default(), Svf::default());
+    twang(note, 0.55, 9, 2.4).each(|_, l, r| (a.run(l, 900.0, 0.8).lp, b.run(r, 900.0, 0.8).lp))
+}
+
 /// A steel coil with a guitar at one end. High notes travel along it more slowly than low
 /// ones, so every echo comes back as a little falling "pew".
 fn spring(x: &[f32], keep: f32) -> Vec<f32> {

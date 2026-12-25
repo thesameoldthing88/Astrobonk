@@ -1022,7 +1022,7 @@ fn mars() -> Song {
         }
         for (at, up, loud) in [(0.0, 0.0, -28.0), (1.5, 0.0, -31.0), (2.0, 7.0, -29.0), (3.5, 0.0, -31.0)] {
             let n = root + up;
-            s.play(bass, b + at, loud, 0.0, format!("low {n}"), || twang(n, 0.55, 9, 2.4));
+            s.play(bass, b + at, loud, 0.0, format!("low {n}"), || low_string(n));
         }
         s.drum(jaw, b, 0.25, ["....x.......x.x.", "....x.....x.x..."][bar % 2], -34.0, 0.55, "jaw", 3, &|v| jaw_harp(38.0, 0.32, v));
         for (i, c) in "D.duD.duD.duD.du".chars().enumerate() {
@@ -1139,7 +1139,7 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
             let n = if roll { 52.0 - ((i - 8) / 2) as f32 * 3.0 } else { n };
             s.play(toms, at, if hard { -25.5 } else { -30.0 } - if duel { 3.0 } else { 0.0 }, if hard { -0.35 } else { 0.35 }, format!("tom {n}"), || tom(n, 0.30, 0.9));
             if !duel || i % 8 == 0 {
-                s.play(bass, at, if hard { -27.5 } else { -31.0 }, 0.0, format!("low {root}"), || twang(root, 0.55, 9, 2.4));
+                s.play(bass, at, if hard { -27.5 } else { -31.0 }, 0.0, format!("low {root}"), || low_string(root));
             }
         }
         for (i, c) in "D.duD.duD.duD.du".chars().enumerate() {
