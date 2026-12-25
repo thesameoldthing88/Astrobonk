@@ -80,9 +80,22 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
 cursed levers, the one death-save resolver) · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
-data tables · `save` meta save · `ui/` hud/panels/menus/settings/numbers · `fx` shake/hitstop/
+data tables · `save` meta save · `ui/` see below · `fx` shake/hitstop/
 particles · `toon` the toon look (cel-lighting patch of bevy_pbr, ink/rim pass, per-world grade) · `audio`/`music` synth · `net` transport/replication · `netenemy` horde/boss/hazard/
 pickup streaming · `remote` teammate rigs · `playlog` session log · `headless` smoke bot.
+
+`ui/`, front to back. **`kit` is the way in: read its header before building any screen.**
+Making: `lettering` the pen strokes of every letter · `typeface` strokes to TrueType, in memory ·
+`ink` a CPU drawing board · `patches` every icon, and the atlas · `still` CPU photographs of
+models, for icons · `stock` paper, tape, card, bursts · `kit` fonts, patches and materials as
+functions, plus motion (`Motion`), stickers, meters, tooltips.
+In the run: `hud` portrait/oxygen/XP/clock/tally/boss/prompt · `visor` a living helmet · `tray`
+weapons, tomes, items · `chips` power-ups, comet, dial, assists · `radio` banners and Mission
+Control · `markers` what is over the horizon · `coop_hud` the squad · `numbers` damage numbers ·
+`cards` a hand of cards · `facts` before and after numbers · `panels` level-up/chest/shop/pause:
+their input · `table` what the pause menu looks like.
+Front of house: `menus`, `settings`. Looking: `sheet` (`--dev --sheet ...`) photographs the kit,
+`tour` (`--autodrop --dev --tour ...`) photographs any state of a live run.
 
 ## Git
 Work on the branch you are told to. Commit messages: imperative subject, a body explaining

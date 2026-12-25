@@ -46,7 +46,6 @@ pub enum Says {
     Oxygen,
     Shield,
     Level,
-    Boss,
 }
 
 /// The second and third copies of the time, that come loose when the signal goes.
@@ -86,6 +85,12 @@ pub struct LevelPatch;
 /// Danger, at the edges of the glass.
 #[derive(Component)]
 pub struct Wash;
+/// What The Static looks like through a visor.
+#[derive(Component)]
+pub struct Snow;
+/// Who the boss bar is about.
+#[derive(Component)]
+pub struct BossName;
 #[derive(Component)]
 pub struct DustOverlay;
 #[derive(Component)]
@@ -113,6 +118,7 @@ pub fn spawn_hud(mut commands: Commands, kit: Res<Kit>, run: Res<RunState>, q_ps
     commands.spawn((HudRoot, whole_screen(), Pickable::IGNORE)).with_children(|root| {
         root.spawn((DustOverlay, whole_screen(), kit.picture(&kit.edges, Color::NONE), BackgroundColor(Color::NONE), Pickable::IGNORE));
         root.spawn((Wash, whole_screen(), kit.picture(&kit.edges, Color::NONE), Pickable::IGNORE));
+        root.spawn((Snow, whole_screen(), kit.picture(&kit.snow[0], Color::NONE), Visibility::Hidden, Pickable::IGNORE));
         markers::spawn(root, kit);
         clock(root, kit);
         boss_bar(root, kit);
@@ -188,8 +194,14 @@ fn boss_bar(root: &mut Nest, kit: &Kit) {
             c.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(-2.0), ..default() },)).with_children(|c| {
                 c.spawn(kit.patch(Patch::Sign(Sign::Boss), 50.0));
             });
-            c.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(60.0), top: Val::Px(-3.0), ..default() }).with_children(|c| {
-                c.spawn((Says::Boss, Sticker::new("", 22.0, CREAM)));
+            // the plate, screwed on a little crooked
+            c.spawn((
+                Node { position_type: PositionType::Absolute, left: Val::Px(56.0), top: Val::Px(-5.0), padding: UiRect { left: Val::Px(10.0), right: Val::Px(11.0), top: Val::Px(2.0), bottom: Val::Px(4.0) }, ..default() },
+                kit.strip(Tape::Ink),
+                Motion::tilted(-0.01),
+            ))
+            .with_children(|c| {
+                c.spawn((BossName, kit.punched(Tape::Ink, "", 18.0)));
             });
         });
     });
@@ -359,6 +371,34 @@ pub fn update_clock(
             img.color = c;
         }
         m.bypass_change_detection().shiver = if hour == Hour::Static { 1.2 } else { 0.0 };
+    }
+}
+
+/// The picture breaks up at the edges while The Static is here, and is worse when it has him.
+/// Two still pictures of noise, swapped and turned over; where nothing may flash, only one.
+pub fn update_snow(time: Res<Time<Real>>, run: Res<RunState>, (kit, feel): (Res<Kit>, Res<Feel>), q_ps: Query<&PlayerState, With<LocalPlayer>>, mut q: Query<(&mut ImageNode, &mut Visibility), With<Snow>>, mut last: Local<u32>) {
+    let Ok((mut img, mut vis)) = q.single_mut() else { return };
+    let much = match q_ps.single() {
+        Ok(ps) if ps.claimed => 0.6,
+        Ok(ps) if ps.dead => 0.4 * ps.static_meter,
+        _ if run.static_active => 0.14,
+        _ => 0.0,
+    };
+    vis.set_if_neq(if much > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+    if much <= 0.0 {
+        return;
+    }
+    let c = Color::WHITE.with_alpha((much * 100.0).round() / 100.0);
+    if img.color != c {
+        img.color = c;
+    }
+    let n = (time.elapsed_secs() * 14.0) as u32;
+    if feel.flash && n != *last {
+        *last = n;
+        // eight ways to look at it, never the same one twice running
+        let way = n.wrapping_mul(5) % 8;
+        img.image = kit.snow[(way & 1) as usize].clone();
+        (img.flip_x, img.flip_y) = (way & 2 != 0, way & 4 != 0);
     }
 }
 
@@ -587,7 +627,7 @@ pub fn update_boss_bar(
     mut bar: Query<&mut Visibility, With<BossBar>>,
     mut plate: Query<(&mut Motion, &Children), With<BossPatch>>,
     mut tube: Query<&mut Meter, With<BossTube>>,
-    mut words: Query<(&Says, &mut Sticker)>,
+    mut name: Query<&mut Text, With<BossName>>,
     mut liquids: Query<(&mut BackgroundColor, &mut BackgroundGradient)>,
     kids: Query<&Children>,
     mut icons: Query<&mut ImageNode>,
@@ -605,10 +645,8 @@ pub fn update_boss_bar(
     if tube.to != to {
         tube.to = to;
     }
-    for (says, mut s) in &mut words {
-        if *says == Says::Boss {
-            Sticker::say(&mut s, b.kind.def().name);
-        }
+    if let Ok(mut n) = name.single_mut() {
+        kit::say(&mut n, b.kind.def().name.to_uppercase());
     }
     let Ok((mut m, parts)) = plate.single_mut() else { return };
     if fresh {

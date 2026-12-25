@@ -4,14 +4,20 @@
 //! sets the same resources play sets (an open chest is `ChestPanel::open`), and the real systems
 //! do the rest. To add a stop, add a line to [`pose`].
 //!
+//! `--dev --uistats` counts instead: how many texts and nodes were written since the last frame,
+//! averaged and logged every five seconds, with the worst offender by name. A screen where
+//! nothing is happening should say nought.
+//!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
+use crate::content::characters::AstronautKind;
 use crate::content::items::ItemKind;
 use crate::content::weapons::WeaponKind;
 use crate::content::Rarity;
 use crate::interact::{ChestPanel, InteractKind, Interactable, ShopPanel};
 use crate::messages::{BannerMsg, NumKind, NumberMsg};
-use crate::player::{LocalPlayer, Player};
+use crate::net::{hero_code, NetHero, PlayerVitals, VITALS_CLAIMED};
+use crate::player::{LocalPlayer, Player, PlayerId};
 use crate::run::{ChoicePanel, PlayerState, PowerupKind, RunPhase, RunState, UpgradeOption, WeaponInstance};
 use crate::save::MetaSave;
 use crate::AppState;
@@ -24,6 +30,9 @@ impl Plugin for TourPlugin {
     fn build(&self, app: &mut App) {
         if crate::dev_flag("--tour") {
             app.insert_resource(Tour::from_args()).add_systems(PreUpdate, walk.run_if(in_state(AppState::InRun)));
+        }
+        if crate::dev_flag("--uistats") {
+            app.add_systems(PostUpdate, count_writes.after(bevy::ui::UiSystems::Layout));
         }
     }
 }
@@ -102,6 +111,42 @@ fn walk(world: &mut World) {
     } else if t.shot && t.frames >= 3 {
         t.at += 1;
         (t.here, t.frames, t.posed, t.shot) = (0.0, 0, false, false);
+    }
+}
+
+/// What has been written since the last frame: the layouts a second of play costs.
+#[allow(clippy::type_complexity)]
+fn count_writes(
+    time: Res<Time<Real>>,
+    texts: Query<&Text, Changed<Text>>,
+    spans: Query<(), Changed<TextSpan>>,
+    fonts: Query<(), Changed<TextFont>>,
+    nodes: Query<(Entity, Option<&Children>), Changed<Node>>,
+    names: Query<&Text>,
+    mut seen: Local<(f32, [u32; 5], std::collections::HashMap<String, u32>)>,
+) {
+    let (clock, sums, who) = &mut *seen;
+    *clock += time.delta_secs();
+    let busy = !texts.is_empty() || !nodes.is_empty() || !spans.is_empty();
+    for (sum, n) in sums.iter_mut().zip([1, texts.iter().count() as u32, spans.iter().count() as u32, fonts.iter().count() as u32, nodes.iter().count() as u32]) {
+        *sum += n;
+    }
+    if busy {
+        for t in &texts {
+            *who.entry(format!("text {:?}", t.0.chars().filter(|c| !c.is_ascii_digit()).take(24).collect::<String>())).or_default() += 1;
+        }
+        for (e, kids) in &nodes {
+            let label = names.get(e).ok().or_else(|| kids.iter().flat_map(|k| k.iter()).find_map(|k| names.get(k).ok())).map(|t| t.0.chars().filter(|c| !c.is_ascii_digit()).take(24).collect::<String>()).unwrap_or_default();
+            *who.entry(format!("node {label:?}")).or_default() += 1;
+        }
+    }
+    if *clock > 5.0 {
+        let f = sums[0].max(1) as f32;
+        let mut top: Vec<_> = who.drain().collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1));
+        let top: Vec<String> = top.iter().take(5).map(|(w, n)| format!("{w} x{n}")).collect();
+        info!("UISTATS {} frames, a frame: texts {:.2} spans {:.2} fonts {:.2} nodes {:.2} | {}", sums[0], sums[1] as f32 / f, sums[2] as f32 / f, sums[3] as f32 / f, sums[4] as f32 / f, top.join(", "));
+        (*clock, *sums) = (0.0, [0; 5]);
     }
 }
 
@@ -220,7 +265,7 @@ fn pose(world: &mut World, name: &str, first: bool) {
         }
         "cards" if first => hand(world, "LEVEL 23", true, vec![NewWeapon(WeaponKind::Boomerang), ItemUp(ItemKind::SpaceBorgar, Rarity::Common), NewItem(ItemKind::TheOverheat, Rarity::Legendary)]),
         "cards2" if first => hand(world, "LEVEL 24", true, vec![WeaponUp(WeaponKind::Kunai), NewItem(ItemKind::SecondAstronaut, Rarity::Epic), NewItem(ItemKind::CrackedHelmet, Rarity::Cursed), GoldPile(45)]),
-        "cards3" if first => hand(world, "LEVEL 25", true, vec![Evolve(WeaponKind::MegaWrench), NewItem(ItemKind::ProteinPaste, Rarity::Rare), ItemUp(ItemKind::VampireVisor, Rarity::Epic)]),
+        "cards3" if first => hand(world, "LEVEL 25", true, vec![Evolve(WeaponKind::Wrench), NewItem(ItemKind::ProteinPaste, Rarity::Rare), ItemUp(ItemKind::VampireVisor, Rarity::Epic)]),
         "deal" if first => hand(world, "LEVEL 26", true, vec![NewWeapon(WeaponKind::RivetGun), WeaponUp(WeaponKind::Tesla), NewItem(ItemKind::CometTail, Rarity::Epic)]),
         "banish" if first => {
             hand(world, "LEVEL 23", true, vec![NewWeapon(WeaponKind::Boomerang), ItemUp(ItemKind::SpaceBorgar, Rarity::Common), NewItem(ItemKind::TheOverheat, Rarity::Legendary)]);
@@ -238,6 +283,17 @@ fn pose(world: &mut World, name: &str, first: bool) {
             *world.resource_mut::<RunPhase>() = RunPhase::Modal;
         }
         "pause" if first => *world.resource_mut::<RunPhase>() = RunPhase::Paused,
+        "squad" | "rescue" if first => {
+            // three cardboard teammates: one fighting, one down (beside us, for "rescue"), one gone
+            let mut me = world.query_filtered::<&Transform, (With<Player>, With<LocalPlayer>)>();
+            let Ok(at) = me.single(world).map(|t| t.translation) else { return };
+            let well = PlayerVitals { hp: 61.0, max_hp: 100.0, level: 12, ..default() };
+            let down = PlayerVitals { hp: 0.0, max_hp: 100.0, level: 14, down: true, static_meter: 120, revive: 88, ..default() };
+            let gone = PlayerVitals { status: VITALS_CLAIMED, static_meter: 255, revive: 0, ..down };
+            for (i, (hero, v, pos)) in [(AstronautKind::Yuki, well, -at), (AstronautKind::Ironclad, down, if name == "squad" { -at } else { at }), (AstronautKind::Fortuna, gone, -at)].into_iter().enumerate() {
+                world.spawn((PlayerId(i as u8 + 1), v, NetHero(hero_code(hero)), Transform::from_translation(pos)));
+            }
+        }
         _ => {}
     }
 }

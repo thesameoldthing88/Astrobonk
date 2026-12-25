@@ -401,11 +401,19 @@ fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut Run
     *phase = RunPhase::Playing;
 }
 
+/// The key that closes a panel has done its work. Left where it lies, whoever looks next this
+/// frame finds the world running again and a key just pressed: E would open the shop straight
+/// back up, and Escape would put the pause menu where the chest was (L50).
+fn put_away(keys: &mut ButtonInput<KeyCode>) {
+    keys.clear_just_pressed(KeyCode::KeyE);
+    keys.clear_just_pressed(KeyCode::Escape);
+}
+
 /// Chest reveal panel lifecycle.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn chest_panel(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut chest: ResMut<ChestPanel>,
     mut q_run: Query<&mut PlayerState, With<crate::player::LocalPlayer>>,
     mut global: ResMut<RunState>,
@@ -475,6 +483,9 @@ pub fn chest_panel(
         }
     }
 
+    if do_take || do_leave {
+        put_away(&mut keys);
+    }
     if do_take {
         if let Some((item, grade)) = chest.item {
             if run.gold >= chest.cost {
@@ -541,7 +552,7 @@ fn patter(offers: &[(crate::content::items::ItemKind, Rarity, u64, bool)], gold:
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn shop_panel(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut shop: ResMut<ShopPanel>,
     mut q_run: Query<&mut PlayerState, With<crate::player::LocalPlayer>>,
     global: Res<RunState>,
@@ -684,6 +695,7 @@ pub fn shop_panel(
         }
     }
     if close {
+        put_away(&mut keys);
         shop.open = false;
         *phase = RunPhase::Playing;
         sfx.write(SfxMsg(Sfx::Click));

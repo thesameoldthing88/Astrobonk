@@ -249,12 +249,6 @@ impl Board {
         Self { w, h, px: vec![[0.0; 4]; w * h], scale, turn: Mat2::from_diagonal(Vec2::splat(scale)), shift: Vec2::new(w as f32, h as f32) * 0.5, clip: Vec::new() }
     }
 
-    /// The same board with the origin in its top left corner.
-    pub fn from_corner(mut self) -> Self {
-        self.shift = Vec2::ZERO;
-        self
-    }
-
     /// Draw somewhere else: moved, scaled (negative flips) and turned clockwise.
     pub fn at(&mut self, p: Vec2, size: Vec2, turn: f32, f: impl FnOnce(&mut Board)) {
         let keep = (self.turn, self.shift, self.scale);

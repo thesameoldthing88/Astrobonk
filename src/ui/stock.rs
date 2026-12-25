@@ -391,6 +391,29 @@ pub fn rays() -> (u32, u32, Vec<u8>) {
 
 /// Dark at the edges of the glass and clear in the middle, 16:9. White, tinted; the alpha is
 /// the picture.
+/// A television with nothing on, seen only out of the corners of the eyes: the middle of the
+/// glass is where he is looking, and noise over that would be noise over the game.
+pub fn snow(seed: u32) -> (u32, u32, Vec<u8>) {
+    let (w, h) = (320usize, 180usize);
+    let mut n = seed | 1;
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            n ^= n << 13;
+            n ^= n >> 17;
+            n ^= n << 5;
+            let p = v((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32) * 2.0 - 1.0;
+            let r = (p.x.abs().powf(3.0) + p.y.abs().powf(3.0)).powf(1.0 / 3.0);
+            let k = ((r - 0.62) / 0.55).clamp(0.0, 1.0);
+            let lit = (n >> 24) as f32 / 255.0;
+            // fewer flecks as well as fainter ones towards the middle
+            let a = if lit > 1.0 - 0.6 * k { k * k * (0.35 + 0.65 * lit) } else { 0.0 };
+            out.extend([255, 255, 255, (a * 255.0) as u8]);
+        }
+    }
+    (w as u32, h as u32, out)
+}
+
 pub fn edges() -> (u32, u32, Vec<u8>) {
     let (w, h) = (192usize, 108usize);
     let mut out = Vec::with_capacity(w * h * 4);

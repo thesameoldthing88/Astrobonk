@@ -170,19 +170,18 @@ fn sheet(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, palette: Pal
         kit.tape(p, Tape::Mint, "HOW I AM", 18.0, -0.03);
     });
     let lines = facts::readout(&ps.stats);
-    // one column to read, two when there is a lot of him
+    // one column to read, two when there is a lot of him; spread over however much paper there is
     let two = lines.len() > 9;
-    p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(14.0), row_gap: Val::Px(if two { 2.0 } else { 3.0 }), ..row(0.0) }).with_children(|p| {
+    p.spawn(Node { flex_wrap: FlexWrap::Wrap, flex_grow: 1.0, align_content: AlignContent::SpaceEvenly, column_gap: Val::Px(14.0), row_gap: Val::Px(2.0), ..row(0.0) }).with_children(|p| {
         for (patch, what, value, moved) in lines {
             p.spawn(Node { width: if two { Val::Px((SHEET - 43.0 - 14.0) * 0.5) } else { Val::Percent(100.0) }, ..row(5.0) }).with_children(|p| {
-                p.spawn(kit.patch(patch, 22.0));
-                p.spawn((kit.print(what, 13.0, INK), TextLayout::new_with_no_wrap()));
+                p.spawn(kit.patch(patch, 24.0));
+                p.spawn((kit.print(what, 14.0, INK), TextLayout::new_with_no_wrap()));
                 p.spawn(Node { flex_grow: 1.0, ..default() });
-                p.spawn((Text::new(value), kit.font(&kit.display, 14.0), TextColor(if moved { LEAF } else { FADED }), TextLayout::new_with_no_wrap()));
+                p.spawn((Text::new(value), kit.font(&kit.display, 16.0), TextColor(if moved { LEAF } else { FADED }), TextLayout::new_with_no_wrap()));
             });
         }
     });
-    p.spawn(Node { flex_grow: 1.0, ..default() });
     // The §3 model made visible: what the horde is scaled to right now.
     let sc = scaling::Scaling::for_run(run, 1);
     let danger = palette.danger().mix(&INK, 0.28);

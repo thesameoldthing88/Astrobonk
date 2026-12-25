@@ -486,19 +486,6 @@ fn chip(b: &mut Board, lit: Rgb, shade: Rgb) {
     b.solid(&slab(O, v(24.0, 24.0), 5.0), lit, shade);
 }
 
-fn eye(b: &mut Board, white: Rgb, iris: Rgb) {
-    b.toon("M-35 0 C-18 -26 18 -26 35 0 C18 26 -18 26 -35 0 Z", white, CREAM_LOW);
-    b.fill(&disc(O, 14.0), iris);
-    b.fill(&disc(O, 7.0), INK);
-    b.fill(&disc(v(-4.0, -5.0), 3.2), 0xFFFFFF);
-}
-
-fn cloud_of(b: &mut Board, pts: &[(f32, f32, f32)], c: Rgb) {
-    for (x, y, r) in pts {
-        b.fill(&disc(v(*x, *y), *r), c);
-    }
-}
-
 fn turtle(b: &mut Board) {
     for (x, y) in [(-19.0, 21.0), (13.0, 21.0)] {
         b.solid(&slab(v(x, y), v(6.5, 8.0), 5.0), 0xA9C46C, SHELL_LOW);

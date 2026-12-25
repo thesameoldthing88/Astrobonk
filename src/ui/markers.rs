@@ -91,7 +91,9 @@ pub fn update_edge_markers(
     mut arrows: Query<(&MarkerArrow, &mut ImageNode, &mut UiTransform), Without<Marker>>,
     mut words: Query<(&MarkerWords, &mut Sticker, &mut UiTransform), (Without<Marker>, Without<MarkerPatch>, Without<MarkerArrow>)>,
     (role, mine, squad): (Res<crate::net::NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
+    (time, news, radio, boss_bar): (Res<Time<Real>>, Res<super::hud::BannerQueue>, Res<super::radio::Radio>, Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>),
     mut drawn: Local<[Drawn; POOL]>,
+    mut top: Local<f32>,
 ) {
     let (Ok((cam, cam_tf)), Ok(me)) = (camera.single(), me.single()) else { return };
     let Some(size) = cam.logical_viewport_size() else { return };
@@ -112,7 +114,8 @@ pub fn update_edge_markers(
     }
     // A teammate's Beacon: the far side of a planet is exactly where a flare can't be seen
     // (§11: "visible from anywhere"), and a marker is how you find it.
-    for m in super::coop_hud::squad_view(&role, &mine, &squad).1.iter().filter(|m| m.calling() && !reading) {
+    let mates = super::coop_hud::squad_view(&role, &mine, &squad).1;
+    for m in mates.iter().filter(|m| m.calling() && !reading) {
         let Some(at) = m.pos else { continue };
         targets.push(Target { at, sign: Sign::Sos, name: ["P1 DOWN", "P2 DOWN", "P3 DOWN", "P4 DOWN"][m.pid.min(3) as usize], color: GOLD, big: true, walk: walk(at) });
     }
@@ -136,8 +139,28 @@ pub fn update_edge_markers(
     small.extend(q_charge.iter().filter(|(_, s)| !s.done && !reading).map(|(tf, _)| Target { at: tf.translation, sign: Sign::Shrine, name: "", color: SKY, big: false, walk: walk(tf.translation) }));
     small.sort_by(|a, b| a.walk.total_cmp(&b.walk));
 
+    // What hangs under the clock comes and goes: the markers are pushed down by it, and drift
+    // back up, rather than being read through it.
+    let strips = news.current.is_some() as u32 + radio.control.is_some() as u32;
+    let want = 74.0 + if strips > 0 { 12.0 } else { 0.0 } + if boss_bar.iter().any(|v| *v != Visibility::Hidden) { 52.0 } else { 0.0 } + 54.0 * strips as f32;
+    *top = if *top == 0.0 || (want - *top).abs() < 0.5 { want } else { *top + (want - *top) * (time.delta_secs() * 9.0).min(1.0) };
+
     let inv = cam_tf.affine().inverse();
     let room = size / ui;
+    let taken = [
+        // Milo, the chips over his tube, and the dial over his head
+        Rect::new(0.0, room.y - 132.0, 392.0, room.y),
+        // the tray
+        Rect::new(room.x - 330.0, room.y - 128.0, room.x, room.y),
+        // the tally
+        Rect::new(room.x - 150.0, 0.0, room.x, 116.0),
+        // the clock, and whatever is under it
+        Rect::new(room.x * 0.5 - 330.0, 0.0, room.x * 0.5 + 330.0, *top),
+        // the level
+        Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y),
+        // the squad
+        Rect::new(0.0, 0.0, if mates.is_empty() { 0.0 } else { 210.0 }, 14.0 + 56.0 * mates.len() as f32),
+    ];
     let mut out: Vec<Placed> = Vec::new();
     let mut kinds: Vec<Sign> = Vec::new();
     for t in targets.into_iter().chain(small) {
@@ -171,7 +194,7 @@ pub fn update_edge_markers(
         }
         let way = way.try_normalize().unwrap_or(Vec2::Y);
         let half = if t.big { BIG } else { SMALL } * 0.5;
-        let Some(at) = place(way, room, half, &out) else { continue };
+        let Some(at) = place(way, room, half, &out, &taken) else { continue };
         kinds.push(t.sign);
         out.push(Placed { t, at, way, half });
     }
@@ -238,14 +261,14 @@ struct Placed {
 
 /// Where on the rim: out along `way` to an ellipse that keeps clear of what is already in the
 /// corners, then slid along it until it is off its neighbours. `None` if there is no room.
-fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed]) -> Option<Vec2> {
+fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed], taken: &[Rect]) -> Option<Vec2> {
     let mid = room * 0.5;
     let rim = RIM + ARM + half;
     let on_rim = |a: f32| {
         let d = Vec2::from_angle(a);
         let b = mid - Vec2::new(rim, rim);
         let k = (b.x / d.x.abs().max(1e-4)).min(b.y / d.y.abs().max(1e-4));
-        clear_of_corners(mid + d * k, room, half)
+        clear_of(taken, mid + d * k, room, half)
     };
     let from = way.to_angle();
     for step in 0..14 {
@@ -261,21 +284,9 @@ fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed]) -> Option<Vec2> {
 
 /// The corners and the top and bottom middles belong to the rest of the HUD: a marker that
 /// would land on it stops at its edge instead.
-fn clear_of_corners(mut p: Vec2, room: Vec2, half: f32) -> Vec2 {
+fn clear_of(taken: &[Rect], mut p: Vec2, room: Vec2, half: f32) -> Vec2 {
     let grown = half + 8.0;
-    let areas = [
-        // Milo, the chips over his tube, and the dial over his head
-        Rect::new(0.0, room.y - 132.0, 392.0, room.y),
-        // the tray
-        Rect::new(room.x - 330.0, room.y - 128.0, room.x, room.y),
-        // the tally
-        Rect::new(room.x - 150.0, 0.0, room.x, 116.0),
-        // the clock, and the radio under it
-        Rect::new(room.x * 0.5 - 330.0, 0.0, room.x * 0.5 + 330.0, 74.0),
-        // the level
-        Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y),
-    ];
-    for r in areas {
+    for r in taken.iter().filter(|r| r.width() > 0.0) {
         let r = r.inflate(grown);
         if !r.contains(p) {
             continue;

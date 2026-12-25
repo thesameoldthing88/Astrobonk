@@ -146,7 +146,8 @@ pub fn update_banners(
     mut patches: Query<(&StripPatch, &mut ImageNode)>,
     mut bars: Query<(&Dance, &mut UiTransform)>,
 ) {
-    let dt = time.delta_secs();
+    // (a hitch must not eat a line before anybody has read it)
+    let dt = time.delta_secs().min(0.1);
     // one line at a time
     queue.queue.extend(reader.read().map(|m| m.0.clone()));
     if let Some((_, left)) = queue.current.as_mut() {

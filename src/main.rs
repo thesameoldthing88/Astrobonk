@@ -796,7 +796,7 @@ fn main() {
         .add_systems(
             Update,
             (
-                ui::hud::update_clock,
+                (ui::hud::update_clock, ui::hud::update_snow),
                 ui::hud::update_tally,
                 ui::hud::update_vitals,
                 ui::hud::update_boss_bar,

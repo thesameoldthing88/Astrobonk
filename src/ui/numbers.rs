@@ -93,8 +93,8 @@ pub fn spawn_number_pool(mut commands: Commands, kit: Res<Kit>) {
 fn style_number(dn: &mut DamageNumber, size: f32, words: &mut Query<&mut Sticker>, bursts: &mut Query<&mut Visibility, Without<DamageNumber>>) {
     let v = dn.value.max(1.0);
     let (text, cut, rest, color) = match dn.kind {
-        // merged sums grow a little so big trades read bigger
-        NumKind::Hit | NumKind::Crit if dn.crit => (format!("{v:.0}!"), LARGE, 1.0 + (v / 400.0).min(0.35), GOLD),
+        // a big one is bigger, and a sum grows as it is fed
+        NumKind::Hit | NumKind::Crit if dn.crit => (format!("{v:.0}!"), LARGE, 0.76 + (v / 300.0).min(0.5), GOLD),
         NumKind::Hit | NumKind::Crit => (format!("{v:.0}"), SMALL, 0.86 + (v / 500.0).min(0.34), CREAM),
         NumKind::Heal => (format!("+{:.0}", dn.value), SMALL, 0.95, MINT),
         NumKind::Dodge => ("DODGE".into(), SMALL, 0.8, SKY),
@@ -200,7 +200,8 @@ pub fn update_numbers(
     mut bursts: Query<&mut UiTransform, Without<DamageNumber>>,
 ) {
     let Ok((cam, cam_tf)) = camera.single() else { return };
-    let dt = time.delta_secs();
+    // (a hitch must not eat a number before anybody has read it)
+    let dt = time.delta_secs().min(0.05);
     // The projection is in logical pixels; UiScale multiplies every Val::Px, so undo it or
     // numbers drift away from their enemies at any scale but 100%.
     let px = 1.0 / ui_scale.0.max(0.01);
@@ -210,8 +211,8 @@ pub fn update_numbers(
         }
         let dn = dn.bypass_change_detection();
         dn.life -= dt;
-        dn.age += dt.min(0.034);
-        dn.grew += dt.min(0.034);
+        dn.age += dt;
+        dn.grew += dt;
         let up = dn.world.normalize_or_zero();
         // thrown up fast, and hanging by the end
         let rise = ease_out(1.0 - dn.life / dn.max_life) * 1.25;

@@ -219,7 +219,8 @@ pub fn update_squad_hud(
         let claimed = m.v.status & VITALS_CLAIMED != 0;
         match w.1 {
             Words::Name => {
-                Sticker::say(&mut s, if m.v.down { format!("P{} {} IS DOWN", m.pid + 1, m.hero.def().name) } else { format!("P{} {}  LV {}", m.pid + 1, m.hero.def().name, m.v.level) });
+                let who = format!("P{} {}", m.pid + 1, m.hero.def().name);
+                Sticker::say(&mut s, if claimed { who } else if m.v.down { format!("{who} IS DOWN") } else { format!("{who}  LV {}", m.v.level) });
                 Sticker::paint(&mut s, if claimed { VIOLET.mix(&Color::WHITE, 0.3) } else if m.v.down { GOLD } else { m.hero.def().visor.mix(&Color::WHITE, 0.5) });
             }
             Words::Note => {

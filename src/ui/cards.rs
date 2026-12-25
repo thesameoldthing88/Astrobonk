@@ -401,7 +401,9 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
             }
             if !spec.changes.is_empty() {
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
-                p.spawn(Node { width: Val::Percent(100.0), align_items: if size == Shape::Grand { AlignItems::Center } else { AlignItems::Stretch }, ..column(gap) }).with_children(|p| {
+                // (a table of figures keeps clear of the stitching at both ends)
+                let clear = UiRect::horizontal(Val::Px(if size == Shape::Row { 7.0 } else { 0.0 }));
+                p.spawn(Node { width: Val::Percent(100.0), padding: clear, align_items: if size == Shape::Grand { AlignItems::Center } else { AlignItems::Stretch }, ..column(gap) }).with_children(|p| {
                     for c in spec.changes.iter().take(3) {
                         change(p, kit, c, danger, size);
                     }
@@ -410,7 +412,7 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         });
         // and at the bottom what he thinks, and what it could be
         if aside {
-            p.spawn((kit.scrawl(&spec.aside, 16.0), TextLayout::new_with_justify(Justify::Center), Motion::tilted(-0.02)));
+            p.spawn((kit.scrawl(&spec.aside, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(184.0), ..default() }, Motion::tilted(-0.02)));
         }
         if let Some((patch, line, has)) = &spec.hint {
             p.spawn(Node { flex_shrink: 0.0, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..row(5.0) }).with_children(|p| {
@@ -660,12 +662,5 @@ pub fn animate_ghosts(mut commands: Commands, time: Res<Time<Real>>, feel: Res<F
             }
         }
         *tf = new;
-    }
-}
-
-/// Nothing of the last run may land on the next.
-pub fn despawn_ghosts(mut commands: Commands, q: Query<Entity, With<Ghost>>) {
-    for e in &q {
-        commands.entity(e).despawn();
     }
 }

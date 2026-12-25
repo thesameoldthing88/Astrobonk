@@ -1,5 +1,20 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Lane I-E: the face of the game (the kit, and everything in the run)
+- **The kit** (`src/ui/kit.rs`, start at its header): three materials and nothing else, all made
+  in code at boot. A **typeface** of our own: chunky display, open reading and handwritten faces
+  drawn as pen strokes and written out as TrueType, with ink cuts for sticker lettering (L66).
+  199 embroidered **patches**, the weapons and suits photographed from their real models.
+  **Paper, tape and card**, with motion built in (`Motion`), and accessibility built into that.
+- **In the run**: a living visor beside an oxygen tube, one lit XP tube, a clock that gets
+  frightening, a tray with cooldown sweeps, a radio strip for everything anybody announces,
+  markers that name what is over the horizon, the squad as helmets. Level-ups, chests and Shady
+  Guy deal cards that say what would really change; pausing lays the build out on a table;
+  damage numbers pop, settle and merge sooner.
+- **Rules, prices, odds and keys are as they were.** One fix on the way: the key that closes a
+  chest or the shop no longer also opens the next thing (L50).
+- **Tools**: `--dev --sheet` photographs the kit, `--autodrop --dev --tour` any state of a run.
+
 ## 2026-09-27 — P18 lands: the §11 co-op rules
 - **P18:** a downed astronaut becomes a **Tumbling Beacon** — it rolls down the terrain's fall
   line under a planet-high flare (faded near the camera) while its **Static Meter** fills; a

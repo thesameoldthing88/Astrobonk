@@ -22,6 +22,19 @@
 //! }
 //! ```
 //!
+//! The bigger parts, each in a module of its own:
+//! - [`super::cards::deal`]: a hand of cards, flipped in one after another. A `CardSpec` says
+//!   what is on one; `CardSpec::of` fills it in from a level-up offer and `loot` from an item.
+//! - [`super::facts`]: what a thing would DO, as real before and after numbers.
+//! - [`super::visor::Visor`]: anybody's helmet, any size, with living eyes in it.
+//! - [`super::table`], [`super::tray`]: a build laid out to be read, and to be glanced at.
+//! - [`Tip`] on any node: something to read when it is pointed at. [`Dim`]: the backdrop, fading in.
+//!
+//! **Look at it.** `--dev --sheet type,weapons,patches,small,parts,cards,deck,deck2` photographs
+//! the kit itself (and says which card's words do not fit); `--autodrop --dev --tour cards,pause`
+//! photographs the live run in any state there is (`tour.rs` lists them). Both take
+//! `--photo-out PREFIX` and quit when they are done.
+//!
 //! **Lettering.** Six cuts of four faces (`typeface.rs`). `Sticker` is the display face on its
 //! ink backing, two text nodes kept in step: change `Sticker::text` or `color` and both follow.
 //! `print` is for reading (never under 13), `scrawl` is Milo in the margin, and the words on tape
@@ -37,6 +50,9 @@
 //! stopped under a panel) and only ever how a thing LOOKS: the node that is clicked never moves,
 //! so nothing on screen can delay a key or a click. [`Feel`] carries the accessibility settings;
 //! ask it before anything shakes or flashes.
+//!
+//! **Never animate a node's layout.** Moving, turning and growing are `UiTransform`; a `Node` that
+//! changes every frame lays the whole screen out again every frame.
 //!
 //! **Only write what changed.** Setting a `Text`, a `Sticker` or a `Node` costs a new layout even
 //! when the value is the same. [`say`] and [`set`] compare first; use them in every per-frame
@@ -73,7 +89,6 @@ pub const MINT: Color = hex(hue::MINT);
 pub const SKY: Color = hex(hue::SKY);
 pub const VIOLET: Color = hex(hue::VIOLET);
 pub const PINK: Color = hex(hue::PINK);
-pub const STEEL: Color = hex(hue::STEEL);
 /// Ink that has been thinned: second-line text on paper.
 pub const FADED: Color = hex(0x5B5A78);
 /// Good news on paper, where the mint itself would not be readable.
@@ -133,7 +148,8 @@ pub struct Kit {
     pub burst: Handle<Image>,
     pub rays: Handle<Image>,
     pub glow: Handle<Image>,
-    pub snow: Handle<Image>,
+    /// Two of them, to be swapped and turned over ([`stock::snow`]).
+    pub snow: [Handle<Image>; 2],
     pub edges: Handle<Image>,
 }
 
@@ -649,10 +665,6 @@ impl Motion {
     pub fn replay(&mut self) {
         self.age = 0.0;
     }
-
-    pub fn arrived(&self) -> bool {
-        self.age >= self.delay + ARRIVE
-    }
 }
 
 /// Out past the end and back: 0 to 1 with one overshoot.
@@ -1015,8 +1027,18 @@ fn make(world: &mut World) -> Kit {
     let [paper, slate, strip, card, back, stamp, burst] = std::array::from_fn(|_| next(&mut picture));
     let trims = std::array::from_fn(|_| next(&mut picture));
     let glow = picture(128, 128, soft_disc(), None);
-    let snow = picture(128, 128, snowfall(), None);
+    let snow = [0x2545_F491, 0x9E37_79B1].map(|seed| {
+        let (w, h, d) = stock::snow(seed);
+        picture(w, h, d, None)
+    });
     let [edges, rays] = [stock::edges(), stock::rays()].map(|(w, h, d)| picture(w, h, d, None));
+
+    for h in &snow {
+        if let Some(i) = images.get_mut(h) {
+            // flecks with edges on them
+            i.sampler = ImageSampler::nearest();
+        }
+    }
 
     let mut fonts = world.resource_mut::<Assets<Font>>();
     let mut add = |bytes: Vec<u8>| match Font::try_from_bytes(bytes) {
@@ -1073,20 +1095,6 @@ fn soft_disc() -> Vec<u8> {
             let p = Vec2::new((i % 128) as f32 - 63.5, (i / 128) as f32 - 63.5) / 64.0;
             let k = (1.0 - p.length()).clamp(0.0, 1.0);
             [255, 255, 255, (k * k * (3.0 - 2.0 * k) * 255.0) as u8]
-        })
-        .collect()
-}
-
-/// A television with nothing on.
-fn snowfall() -> Vec<u8> {
-    let mut n = 0x2545_F491u32;
-    (0..128 * 128)
-        .flat_map(|_| {
-            n ^= n << 13;
-            n ^= n >> 17;
-            n ^= n << 5;
-            let v = (n >> 24) as u8;
-            [255, 255, 255, if v > 120 { v } else { 0 }]
         })
         .collect()
 }
