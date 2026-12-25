@@ -58,12 +58,12 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P06 Movement techs + Antipode Blink | ✅ wave 3. Gaps: Antipode Blink mastery/quest ladder is P21/P26 (MoveTech counts slams/grinds/blinks for them); antipode tell is a HUD dial until P24's threat ring; no gamepad binds (P27); §4 jump hang ~0.73 s vs GDD ~1.2 s left for a playtest; slam/rail/blink numbers not playtested; `CLAUDE.md` module map lacks `techs` and `tomes` |
 | P07 Day/night cycle, world gimmicks, diegetic difficulty | ✅ (landed by the lead after the weekly agent limit, no independent review). One turning sun (`daynight::Sun`), night rules, Earthside/Farside, thorns, spore caps, The Crawl; sun phase + shrink on RunSnapMsg. Fixed on landing: toon rim/ambient reconciled with P36, the Crawl lagging the clock by a frame per level-up. Gaps: night/day balance not playtested (P08's custom movers were wired to `Sun::enemy_speed` when P08 landed) |
 | P08 New enemies batch 1 | ✅ (landed by the lead after the weekly agent limit, no independent review). Rollo, Trencher, Aegis Drone, Sunskimmer, Beacon Tick, Mimic Chest (14% of chests), Longshot Beamer Prime; per-world spawn tables; kind codes 9-15, an enemy-state lane, five hazard events; `--bestiary`/`--dev --enemies` probes. Fixed on landing: the custom movers take P07's night pace; P12 stuns hold every new attacker (a stunned Sunskimmer mid-dive fizzles). Gaps: spawn weights/caps not playtested; the UI font lacks the em dash (L66) |
-| P09 Planetary events (2 per world) | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
-| P10 Glitched elite affixes | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
-| P11 New enemies batch 2 | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
+| P09 Planetary events (2 per world) | ☐ not built. A first attempt was lost with its container and left nothing to recover |
+| P10 Glitched elite affixes | ✅ (salvaged from its backup branch, landed by the lead). Eight affixes, one to three to an elite, scaling with time and depth; auras, shields and altitude reach joiners. Drawn as a light round the edge since P39. Gaps: numbers not playtested |
+| P11 New enemies batch 2 | ☐ not built. A first attempt was lost with its container |
 | P12 Weapon depth, evolution fanfare, hitstop canon | ✅ (landed by the lead after the weekly agent limit, no independent review). Six Tier-1 weapons with their own behaviours (arsenal.rs), fanfare, sparse hitstop, stuns. Fixed on landing: slab-shaped melee swing → crescent; one cryo-slow path; fanfare relative to the toon grade. Gaps: teammates' Tier-1 weapon visuals are not streamed to other machines; numbers not playtested |
-| P13 Bosses: Hollow Cosmonaut + canon phases | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
-| P14 Co-op peer interactables + loot split | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
+| P13 Bosses: Hollow Cosmonaut + canon phases | ☐ not built. A first attempt was lost with its container |
+| P14 Co-op peer interactables + loot split | ☐ not built. A first attempt was lost with its container |
 | P15 World 4: PEBBLE + THE HAND | ☐ |
 | P16 Interactables & lore objects | ☐ |
 | P17 World 5: BRRRR-9 + THE ZAMBONI | ☐ |
@@ -71,7 +71,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P19 Branching campaign & tiers | ↪ superseded by P33 (planets are the levels) |
 | P20 Bespoke minibosses (2 per world) | ☐ |
 | P21 Quests ~50 + mission wall + unlock gating | ☐ |
-| P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D; judged by its spectrograms, never yet by an ear). A synthesiser, 46 effects, five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Gaps: a joiner hears no crits, pots or boss-attack roars (M23); teammates' bodies are silent; `Tune::Home` waits for its level; no per-suit quips and no Shady-Guy jingle |
+| P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D). A synthesiser, 46 effects, five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Under review. The sound itself has been replaced by P42; what P22 plays it on has not. Gaps: a joiner hears no crits, pots or boss-attack roars (M23); teammates' bodies are silent |
 | P23 Ascension Depth I–X, weekly mutator, endless | ☐ |
 | P24 VFX & HUD pass | ☐ |
 | P25 NG+ "The Copy" + the Static as your dead runs | ☐ |
@@ -79,12 +79,18 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P27 Gamepad parity, remapping, rumble, aim assist | ☐ |
 | P28 Performance, robustness, dev gating | ☐ |
 | P30 Known issues sweep — solo, save, world, combat | ✅ (landed by the lead after the weekly agent limit hit, before an independent review ran). Closed H1-H3, M12-M14, M16-M20, M22, L1, L3-L9, L14-L16, L24-L30 (see KNOWN_ISSUES). Gaps: overflow/cap numbers not human-playtested; the wrench sweep visual is an opaque flash (P12/P24) |
-| P31 Known issues sweep — co-op | ☐ |
-| P32 One hero, twelve suits | ☐ |
+| P31 Known issues sweep — co-op | ◐ first part (salvaged from its backup branch): the world runs on behind a player's panel (D6), H6, M1, M3, M4, M6, L23. The rest of the co-op list is being re-checked |
+| P32 One hero, twelve suits | ✅ (salvaged from its backup branch, landed by the lead). MILO, twelve suits with their weapons, passives and helmets, the Suit Wardrobe, save migration. His body was made again by P38 |
 | P33 The Journey: planets as levels, crash site, Hades-style persistence | ☐ |
 | P34 Suit upgrades you can see | ☐ |
 | P35 Story, the turtle, and the cartoon-spooky tone | ☐ |
 | P36 Toon art style | ✅ (landed by the lead after the weekly agent limit, no independent review). Cel lighting via a patch of bevy_pbr's lighting module + one ink/rim post pass; per-world ToonLook. Also fixed on landing: upright charge-shrine rings, props in the drop zone. Gaps: flash-reduction/photosensitivity interplay with bloom only eyeballed; relies on bevy_pbr 0.18.1's lighting anchors (the patch refuses whole and logs if they move) |
+| P37 The World (Act I, lane I-A) | ◐ joined, one more round of building and a review to come. Relief you can surf, painted ground and sky, an Earth, furnished worlds, models for everything you walk up to |
+| P38 Milo and movement (lane I-B) | ✅ Body, face, weapon in hand, swings, floating arsenal, shell slide; jump buffer, coyote time, variable jump, turn weight, speed as lift; `--feel` |
+| P39 The Horde (lane I-F) | ◐ joined, a review to come. Sixteen enemies and four bosses with faces and gaits, posed on the GPU; light round an elite |
+| P40 The face of the game (lane I-E) | ◐ the kit, the HUD, the cards, chest and shop are joined; title, menus, wardrobe and results are being built |
+| P41 The kill (lane I-C) | ✅ Orbit and ring, particles, shots, ground paint, the last picture, the curtain, the film camera |
+| P42 Recorded sound and voices | ✅ 560 recordings with ElevenLabs, a cast, an arranger, captions (`docs/SOUND.md`). Gaps: no person has listened yet; the list of what to record again first is in section 5 there |
 | P29 Final audit + docs | ☐ |
 
 ---

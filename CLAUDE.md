@@ -87,7 +87,9 @@ with `things`+`dress` for every interactable · `photo` dev photo mode (`--dev -
 `tools/dev/win.sh`) · `player` controller+camera+rig ·
 `enemies` horde/bosses/hazards · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
-cursed levers, the one death-save resolver) · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
+cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
+blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to
+you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
 data tables · `save` meta save · `net` transport/replication · `netenemy` horde/boss/hazard/pickup

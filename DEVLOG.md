@@ -1,5 +1,63 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — P42: everything you hear is recorded now
+- **Decided by the user:** remake all the sound with ElevenLabs. It is the one exception to "everything is
+  made in code", and `docs/SOUND.md` is its page: the idea, the cast, how to change a sound, and why the
+  recordings themselves are not in this public repository.
+- **What there is:** 560 recordings under 251 names. Thirty-nine names of things that hit, burst and
+  buzz; forty-five of places, feet, coins and creatures; fourteen pieces of music (a fight, a drum
+  track and a bed for every world, a fight for each boss, the title, the shop, The Static) and
+  twenty-three instruments that play the tune; a hundred and twenty spoken lines and Milo's grunts, sighs and laughs. One file of 31 MB, inside
+  the program.
+- **Who speaks:** Dot at Mission Control, Judge Anubot, the Rover, Shady Guy, and The Static, which uses
+  Dot's voice. In ten ordinary minutes about 25 lines are said, 14% of the time. Never twice running,
+  never over somebody more important, and every line is on the radio strip as well (CAPTIONS).
+- **How the music behaves:** it no longer fades up with the horde. Drums join the lullaby on a bar line,
+  the fight lands on a bar line out of a drum fill, and when there has been peace for a while the band
+  stops and the lullaby starts again from the top (`src/deck.rs`).
+- **How it was judged by somebody who cannot hear:** by numbers and pictures of every take, a sound
+  recogniser, and a listening model that was played the finished cuts blind and asked what they were.
+  Eight effects that it called "a camera shutter" or "a zip" were recorded again.
+- **Without the recordings** (a bare checkout) the game builds, passes everything and plays the
+  synthesised sounds it had before.
+- **Not verified:** no person has listened to any of it.
+
+## 2026-12-25 — The game takes the whole screen
+- It opens as borderless full screen; F11 or Alt+Enter gives a window back, and the choice is saved
+  (`src/screen.rs`, SETTINGS > DISPLAY). A solo run pauses itself when its window loses the focus.
+  None of it applies to a game started with arguments: films, bots and two windows side by side.
+
+## 2026-12-25 — P41, lane I-C: the kill
+- **Bonk them into orbit** (`src/orbit.rs`): nothing that dies disappears any more. It is held for a
+  moment on the blow, knocked off the planet, tumbles up, glints, and joins the ring. By the boss the
+  world wears a ring made of everything you bonked, and the results are laid over a picture of it.
+- **What a hit looks like:** one particle system for every spark, puff, ember and star
+  (`src/bits.rs`), every weapon's flight drawn for what it is (`src/shots.rs`), and every warning
+  on the ground painted by one hand in one colour (`src/peril.rs`).
+- **How a run ends** (`src/farewell.rs`): the camera leaves, the planet turns in its ring with Milo in
+  front of it, asleep on nothing or standing on top.
+- **The curtain** (`src/curtain.rs`): every change of scene closes and opens through a round hole, like
+  the end of a cartoon, and behind it everything that will be drawn in the next scene is drawn
+  once in the dark. That ended the black flashes at the first use of anything. A `--dev` run logs
+  whatever still turns up late.
+- **Filming it:** `tools/dev/film.sh <scene>` plays a scene at a fixed 30 frames a second however slowly
+  the machine draws, with sound if asked (`SOUND=1`).
+
+## 2026-12-25 — P38, lane I-B: Milo
+- The hero is somebody: a big head, two eyes in a dark visor that blink, widen, squint and follow what is
+  near, the weapon in his hand and a real swing, the rest of the arsenal floating round him, and a
+  slide on the turtle shell painted on his own pack (`src/milo.rs`, `src/armory.rs`).
+- Movement: a jump that is remembered when pressed too early and forgiven when pressed too late, short and
+  high jumps, weight in the turns, and speed that lifts him because the planets are small. The camera
+  opens up with speed. `--headless 1200 --feel` measures it at 30, 60 and 144 frames a second, and
+  checks that all three feel the same.
+
+## 2026-12-25 — Salvage: P10, P31 and P32 had been built and never landed
+- Three branches of 2026-09-27 were found unmerged when the agents' weekly limit had stopped them.
+  Landed: the eight **Glitched elites** (P10), the co-op world that **keeps running behind a player's
+  panel** and a teleporter both can see (P31, first part), and **one astronaut with twelve suits** (P32).
+  P09's lane had started too, but left nothing to find.
+
 ## 2026-12-25 — Act I: the horde gets faces
 - **Who they are:** the junk that used to call out to somebody, got no answer, and grew legs. All
   sixteen kinds, the four bosses and the Craterpillar's twelve helmets are characters now

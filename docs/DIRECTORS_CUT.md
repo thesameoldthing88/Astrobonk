@@ -106,7 +106,8 @@ The game a stranger judges us on: title screen, suit, drop, first swing, first l
 ### Act II. The horde
 Every enemy redesigned with a face and a silhouette, animated on the GPU so 1,200 of them can
 run, bite and wobble; elites and bosses with entrances and presence; the Hollow Cosmonaut;
-planet events; a score for every world. (Packages P09, P11, P13, P20, P22 fold in here.)
+planet events; a score for every world. (Packages P09, P11, P13, P20, P22 fold in here.) The
+faces, the bodies and the scores are done with Act I; the brief for the rest is `docs/ACT_TWO.md`.
 
 ### Act III. The journey
 Planets in order as a journey, the crash site as a place you walk around in, suit pieces you can
