@@ -19,7 +19,7 @@ mod rails;
 pub mod things;
 
 use crate::content::planets::PlanetKind;
-use crate::ground::Regional;
+use crate::ground::{Flame, Lamp, Lamps, Regional};
 use crate::meshkit::{at, MeshData};
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, PlayerRig};
@@ -27,7 +27,7 @@ use crate::sky::Painted;
 use crate::sphere;
 use crate::techs::GrindLines;
 use bevy::asset::uuid_handle;
-use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::light::NotShadowCaster;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
@@ -92,12 +92,12 @@ impl MaterialExtension for SceneryPaint {
 
 pub type SceneryMaterial = ExtendedMaterial<StandardMaterial, SceneryPaint>;
 
-/// Light you can see through: a shaft over something worth finding, a lamp's pool on the
-/// ground. The vertex paint is the light; its alpha is how much of it.
+/// Light you can see through: a shaft over something worth finding, a glint. The vertex paint is
+/// the light; its alpha is how much of it.
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct LightMaterial {
-    /// x = what it is: 0 light lying flat, 1 a hollow shaft (thin toward its edges), 2 a twinkle,
-    /// 3 a spark; y = how much of a shaft is gone by the time you have come up to it.
+    /// x = what it is: 1 a hollow shaft (thin toward its edges), 2 a twinkle, 3 a spark;
+    /// y = how much of a shaft is gone by the time you have come up to it.
     #[uniform(0)]
     pub how: Vec4,
 }
@@ -133,9 +133,8 @@ pub struct Tins {
     rock: [Handle<SceneryMaterial>; PlanetKind::ALL.len()],
     /// For what does: the same light, nothing that would swim over it.
     pub made: Handle<SceneryMaterial>,
-    /// Marks on the ground: `made`, held a hair in front of it.
-    flat: Handle<SceneryMaterial>,
-    pub pool: Handle<LightMaterial>,
+    /// Marks on the ground, held a hair in front of it.
+    flat: [Handle<SceneryMaterial>; PlanetKind::ALL.len()],
     /// A shaft that says where something is, and one that is still there when you get to it.
     pub sign: Handle<LightMaterial>,
     pub shaft: Handle<LightMaterial>,
@@ -173,12 +172,12 @@ impl FromWorld for Tins {
             }
         };
         let rock = PlanetKind::ALL.map(|k| mix(k, 0.8, 0.09, 0.0));
-        let (made, flat) = (mix(PlanetKind::Moon, 0.0, 0.0, 0.0), mix(PlanetKind::Moon, 0.0, 0.0, 60_000.0));
+        let (made, flat) = (mix(PlanetKind::Moon, 0.0, 0.0, 0.0), PlanetKind::ALL.map(|k| mix(k, 0.0, 0.0, 60_000.0)));
         let mut tins = world.resource_mut::<Assets<SceneryMaterial>>();
-        let (rock, made, flat) = (rock.map(|m| tins.add(m)), tins.add(made), tins.add(flat));
+        let (rock, made, flat) = (rock.map(|m| tins.add(m)), tins.add(made), flat.map(|m| tins.add(m)));
         let mut lights = world.resource_mut::<Assets<LightMaterial>>();
         let mut light = |what: f32, fades: f32| lights.add(LightMaterial { how: Vec4::new(what, fades, 0.0, 0.0) });
-        Self { rock, made, flat, pool: light(0.0, 0.0), sign: light(1.0, 1.0), shaft: light(1.0, 0.6), twinkle: light(2.0, 0.0), spark: light(3.0, 0.0) }
+        Self { rock, made, flat, sign: light(1.0, 1.0), shaft: light(1.0, 0.6), twinkle: light(2.0, 0.0), spark: light(3.0, 0.0) }
     }
 }
 
@@ -459,7 +458,6 @@ fn trail(p: &Paints, planet: &CurrentPlanet, t: &plan::Trail, flat: &mut MeshDat
 struct Piece {
     solid: MeshData,
     flat: MeshData,
-    light: MeshData,
 }
 
 /// The same, ready to draw: how far (radians) it reaches from the region's middle, and how high.
@@ -511,9 +509,9 @@ pub fn self_check() -> Result<(), String> {
 /// Steps of a Grind-Line that are laid as one length, with whatever region they are in.
 const RAIL_LENGTH: usize = 9;
 
-/// Cut the plan into regions and model each (what is solid, what is flat, what is light); the
-/// regions are independent, so every core the machine has takes a share.
-fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [Option<Baked>; 3])> {
+/// Cut the plan into regions and model each (what is solid, and what is only a mark on the
+/// ground); the regions are independent, so every core the machine has takes a share.
+fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [Option<Baked>; 2])> {
     let mids: Vec<Vec3> = sphere::fib_sphere(REGIONS).collect();
     let region = |d: Vec3| (0..REGIONS).max_by(|a, b| d.dot(mids[*a]).total_cmp(&d.dot(mids[*b]))).unwrap_or(0);
     let mut lots: Vec<Vec<&Item>> = vec![Vec::new(); REGIONS];
@@ -543,18 +541,6 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
                     let mut piece = Piece::default();
                     for i in &lots[r] {
                         stand(&p, planet, i, &mut piece.solid);
-                        match i.what {
-                            // solved for, not picked: on violet ground a flame's own colour turns
-                            // into that of a warning, and this is the one light here that is not one
-                            What::Lantern => pool(planet, sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius), 5.2, Color::linear_rgb(1.0, 0.70, 0.36), &mut piece.light),
-                            // under a hat with a glow in it, a dim one: somewhere to run to in the dark
-                            What::Fungus if i.size > 5.0 => {
-                                let (hat, r) = darkmoon::fungus_hat(i.size, i.seed);
-                                let under = i.dir * planet.radius + sphere::frame_quat(i.dir, -i.facing) * hat;
-                                pool(planet, under.normalize(), r * 1.25, Color::linear_rgb(0.46, 0.13, 0.42), &mut piece.light);
-                            }
-                            _ => {}
-                        }
                     }
                     for t in plan.trails.iter().filter(|t| region(t.line[t.line.len() / 2]) == r) {
                         trail(&p, planet, t, &mut piece.flat, &mut piece.solid);
@@ -563,7 +549,8 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
                         let open = |d: Vec3| plan.solids.iter().all(|c| sphere::arc_dist(d, c.dir, planet.radius) > c.radius + 0.7);
                         rails::lay(&p, planet, line, *from..=*to, open, &mut piece);
                     }
-                    let baked = [piece.solid, piece.flat, piece.light].map(|m| Baked::new(m, mids[r], planet.radius));
+                    piece.flat.fade_since(0, |_| MARK);
+                    let baked = [piece.solid, piece.flat].map(|m| Baked::new(m, mids[r], planet.radius));
                     done.lock().unwrap().push((mids[r], baked));
                 }
             });
@@ -572,25 +559,19 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
     done.into_inner().unwrap()
 }
 
-/// A lamp's light on the ground round `d`, laid over it ring by ring out to `reach` metres. The
-/// paint's alpha runs from 1 under the lamp to 0 at the edge; `light.wgsl` cuts it into flat steps.
-fn pool(planet: &CurrentPlanet, d: Vec3, reach: f32, c: Color, m: &mut MeshData) {
-    const ROUND: usize = 28;
-    let (t, b) = sphere::tangent_frame(d);
-    let on = |r: f32, k: usize| {
-        let a = k as f32 / ROUND as f32 * std::f32::consts::TAU;
-        let q = (d * planet.radius + (t * a.cos() + b * a.sin()) * r).normalize();
-        planet.surface_point(q) + q * 0.05
-    };
-    let rings = [0.0f32, 0.19, 0.38, 0.58, 0.79, 1.0].map(|q| q * reach);
-    for w in rings.windows(2) {
-        for k in 0..ROUND {
-            let v = [on(w[0], k), on(w[1], k), on(w[1], k + 1), on(w[0], k + 1)];
-            let mark = m.mark();
-            m.push(&v, &[d; 4], if t.cross(b).dot(d) > 0.0 { &[0, 1, 2, 0, 2, 3] } else { &[0, 2, 1, 0, 3, 2] }, Transform::IDENTITY, c);
-            m.fade_since(mark, |n| 1.0 - w[usize::from(n == 1 || n == 2)] / rings[5]);
+/// Everything here that lights the ground round it.
+fn lamps(planet: &CurrentPlanet, plan: &Plan) -> Vec<Lamp> {
+    let lamp = |i: &Item| match i.what {
+        What::Lantern => Some(Lamp { dir: sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius), reach: 5.2, whose: Flame::Lantern }),
+        // under a hat with a glow in it, a dim one: somewhere to run to in the dark
+        What::Fungus if i.size > 5.0 => {
+            let (hat, r) = darkmoon::fungus_hat(i.size, i.seed);
+            let under = i.dir * planet.radius + sphere::frame_quat(i.dir, -i.facing) * hat;
+            Some(Lamp { dir: under.normalize(), reach: r * 1.25, whose: Flame::Fungus })
         }
-    }
+        _ => None,
+    };
+    plan.items.iter().filter_map(lamp).collect()
 }
 
 /// Stand the stage's furniture up, the moment its plan is there.
@@ -599,6 +580,7 @@ fn furnish(
     fresh: Query<(Entity, &SceneryRoot), Added<SceneryRoot>>,
     (planet, lines): (Option<Res<CurrentPlanet>>, Res<GrindLines>),
     tins: Res<Tins>,
+    mut lit: ResMut<Lamps>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let Some(planet) = planet else { return };
@@ -613,11 +595,11 @@ fn furnish(
                 let e = commands.spawn((Mesh3d(meshes.add(mesh)), Transform::IDENTITY, Regional { mid, reach, tall }, ChildOf(root))).id();
                 match n {
                     0 => commands.entity(e).insert(MeshMaterial3d(tins.rock[slot].clone())),
-                    1 => commands.entity(e).insert((MeshMaterial3d(tins.flat.clone()), NotShadowCaster)),
-                    _ => commands.entity(e).insert((MeshMaterial3d(tins.pool.clone()), NotShadowCaster, NotShadowReceiver)),
+                    _ => commands.entity(e).insert((MeshMaterial3d(tins.flat[slot].clone()), NotShadowCaster)),
                 };
             }
         }
+        lit.0 = lamps(&planet, plan);
         hatch(&mut commands, root, &planet, plan, &tins, &mut meshes);
         info!("SCENERY {} things, {draws} draws, {tris} triangles in {:.0} ms", plan.items.len(), began.elapsed().as_secs_f32() * 1000.0);
     }

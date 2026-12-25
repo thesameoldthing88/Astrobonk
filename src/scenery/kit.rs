@@ -29,6 +29,9 @@ pub enum Glow {
 /// arch on Mars is cut through the same beds. (Alpha 1 is paint as it came out of the tin.)
 const ROCK: f32 = 0.3;
 const BANDED: f32 = 0.4;
+/// ...and of a mark on the ground, which is as dark as the ground is by night, and which the ink
+/// and whatever is painted over it (`bits.wgsl`) take for ground.
+pub const MARK: f32 = 0.2;
 
 /// A world's paints.
 pub struct Paints {

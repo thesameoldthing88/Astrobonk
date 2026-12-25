@@ -48,6 +48,9 @@ struct Ground {
     // x = planet radius, y = which world, z = how much light its water throws back,
     // w = how much of the night's fill it keeps
     world: vec4<f32>,
+    // xyz = the middle of a plate of the crust, w = metres from a seam per unit that two plates'
+    // cosines differ by (Relief::seam_scale)
+    plates: array<vec4<f32>, 192>,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> ground: Ground;
@@ -55,9 +58,18 @@ struct Ground {
 @group(#{MATERIAL_BIND_GROUP}) @binding(102) var noise_smp: sampler;
 @group(#{MATERIAL_BIND_GROUP}) @binding(103) var paint_tex: texture_cube<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(104) var paint_smp: sampler;
+// how far inside a lamp's light: 1 under it, 0 where it ends (r = lanterns, g = big mushrooms)
+@group(#{MATERIAL_BIND_GROUP}) @binding(105) var lamp_tex: texture_cube<f32>;
+// the four plates of the crust nearest each spot (`bake::crust`)
+@group(#{MATERIAL_BIND_GROUP}) @binding(106) var crust_tex: texture_cube<f32>;
 
 const MOON: f32 = 0.0;
 const MARS: f32 = 1.0;
+
+// Solved for, not picked: on violet ground a flame's own colour turns into that of a warning, and
+// a lantern is the one light here that is not one.
+const LANTERN: vec3<f32> = vec3<f32>(1.0, 0.70, 0.36);
+const FUNGUS: vec3<f32> = vec3<f32>(0.46, 0.13, 0.42);
 
 // The noise block at `p` tiles, no finer than the pixel (`lod`), with its lattice eased away.
 fn noise(p: vec3<f32>, lod: f32) -> vec4<f32> {
@@ -67,6 +79,8 @@ fn noise(p: vec3<f32>, lod: f32) -> vec4<f32> {
     let s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     return textureSampleLevel(noise_tex, noise_smp, (i + s - 0.5) / 64.0, max(lod, 0.0));
 }
+
+const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 fn hash3(v: vec3<f32>) -> vec3<f32> {
     var p = fract(v * vec3<f32>(0.1031, 0.1030, 0.0973));
@@ -172,7 +186,7 @@ fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32) -> f32 {
     }
     let c = off_face((cell + 0.42 + 0.16 * h.xy) / cells * 2.0 - 1.0, f.z);
     let there = textureSampleLevel(paint_tex, paint_smp, c, 0.0);
-    let room = min((1.0 - there.a) * 3.0 - 0.8, (there.g - 0.5) * 16.0 - 1.0) / 1.72;
+    let room = min(min(abs(seam_at(c).x), 3.0) - 0.8, (there.g - 0.5) * 16.0 - 1.0) / 1.72;
     let rho = min(size * (0.5 + 0.5 * h.z / keep), room);
     if rho < 0.5 {
         return -1.0;
@@ -185,24 +199,37 @@ fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32) -> f32 {
     return rho - length(v) / lobes;
 }
 
-// How far the nearest seam in the crust is, m, where the paint map says `was`. The distance has
-// a crease along the seam itself, and the map's texels round it off by up to half their width:
-// more than a vein is wide, so the veins came and went with the grid, like teeth on a zip. Either
-// side of the crease the map is right. So read it there, along whichever way crosses the seam
-// the squarer, and half the difference is how far off it we are.
-fn seam_at(up: vec3<f32>, was: f32, px: f32) -> f32 {
-    if was > 0.5 || px > 0.3 {
-        return was;
+// The direction through the middle of `d`'s texel, on a cube of `n` to a side: what to ask for,
+// where a mixture of two texels means nothing.
+fn middle(d: vec3<f32>, n: f32) -> vec3<f32> {
+    let a = abs(d);
+    let m = max(a.x, max(a.y, a.z));
+    let q = d / m;
+    return select((floor((q * 0.5 + 0.5) * n) + 0.5) / n * 2.0 - 1.0, sign(q), a >= vec3<f32>(m));
+}
+
+// The nearest seam in the crust: x = metres to it, one way less than nothing and the other way
+// more; y = how much further off the third plate is, m (nothing, where three seams meet).
+fn seam_at(up: vec3<f32>) -> vec2<f32> {
+    let who = textureSampleLevel(crust_tex, paint_smp, middle(up, 128.0), 0.0) * 255.0 + 0.5;
+    var a = vec2<f32>(-2.0, 0.0);
+    var b = a;
+    var third = -2.0;
+    for (var i = 0; i < 4; i++) {
+        let id = floor(who[i]);
+        let c = dot(up, ground.plates[i32(id)].xyz);
+        if c > a.x {
+            third = b.x;
+            b = a;
+            a = vec2<f32>(c, id);
+        } else if c > b.x {
+            third = b.x;
+            b = vec2<f32>(c, id);
+        } else {
+            third = max(third, c);
+        }
     }
-    let t = normalize(cross(up, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(up.y) > 0.8)));
-    let b = cross(up, t);
-    let step = 0.62 / ground.world.x;
-    let x0 = textureSampleLevel(paint_tex, paint_smp, up + t * step, 0.0).a;
-    let x1 = textureSampleLevel(paint_tex, paint_smp, up - t * step, 0.0).a;
-    let y0 = textureSampleLevel(paint_tex, paint_smp, up + b * step, 0.0).a;
-    let y1 = textureSampleLevel(paint_tex, paint_smp, up - b * step, 0.0).a;
-    let off = abs(select(y0 - y1, x0 - x1, x0 + x1 < y0 + y1)) * 1.5;
-    return mix(clamp(off, was - 0.17, was), was, smoothstep(0.15, 0.3, px));
+    return vec2<f32>((a.x - b.x) * select(-1.0, 1.0, a.y < b.y), b.x - third) * ground.plates[0].w;
 }
 
 @fragment
@@ -269,12 +296,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var band = mix(ground.tones[1].rgb, ground.tones[0].rgb, step(0.42, which.x));
         band = mix(band, ground.tones[3].rgb, step(0.70, which.x));
         let seam = min(fract(lay), 1.0 - fract(lay));
-        band = mix(ground.pit.rgb, band, above(0.05, seam, clamp(px * 1.75, 0.02, 0.5)));
-        col = mix(col, band, above(0.055, steep + tear * 0.012, 0.008) * (1.0 - smoothstep(0.25, 0.8, px)));
+        band = mix(ground.pit.rgb, band, above(0.05, seam, clamp(fwidth(lay) * 0.8, 0.004, 0.5)));
+        let bare = steep + tear * 0.012 + (grain.g - 0.5) * 0.010;
+        col = mix(col, band, above(0.055, bare, clamp(fwidth(bare) * 0.8, 0.0006, 0.02)) * (1.0 - smoothstep(0.25, 0.8, px)));
         // the wind has combed the flats
         let comb = alt * 0.0 + dot(p, vec3<f32>(0.62, 0.35, -0.70)) * 1.15 + broad.r * 5.0 + brush.r * 1.3;
         let rows = abs(fract(comb) - 0.5) * 2.0;
-        let where_ = above(0.60, broad.b + (brush.g - 0.5) * 0.3, 0.05) * (1.0 - above(0.03, steep, 0.01));
+        let open = broad.b + (brush.g - 0.5) * 0.3;
+        let where_ = above(0.60, open, clamp(fwidth(open), 0.004, 0.05)) * (1.0 - above(0.03, steep, 0.01));
         col = mix(col, ground.tones[1].rgb, above(0.72, rows, clamp(px * 2.4, 0.03, 0.6)) * where_ * (1.0 - smoothstep(0.12, 0.34, px)) * 0.8);
         // the frosted pole, and the blue shadow of its edge
         let cap = paint.b + tear * 0.13;
@@ -296,13 +325,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             col = mix(col, eye, lid);
             glow += 0.30 * lid * ring * above(0.545, iris, wi) * (1.0 - above(0.76, iris, wi)) * (0.55 + 0.45 * fan);
         }
-        // the crust's seams: burnt black either side, and something alive down the middle
-        let seam = seam_at(up, (1.0 - paint.a) * 3.0, px) + tear * 0.22;
-        let ws = clamp(px, 0.02, 1.0);
-        col = mix(col, ground.pit.rgb, (1.0 - above(0.62, seam, ws)) * step(0.0, edge));
-        let beat = 0.62 + 0.38 * sin(globals.time * 0.8 + broad.r * 14.0);
-        let vein = (1.0 - above(0.07 + 0.08 * broad.g, seam, ws)) * above(0.40, broad.r, 0.05) * step(0.2, edge);
-        glow += vein * beat;
+        // the crust's seams: burnt black either side, and something alive down the middle. A vein
+        // wanders a little off its seam (but not where three of them have to meet), swells and
+        // thins, and stops in a point; beads of it run along the inside
+        let seam = seam_at(up);
+        let ws = clamp(px, 0.008, 1.0);
+        let dry = step(0.2, edge);
+        let off = abs(seam.x + ((brush.r - 0.5) * 0.62 + (grain.r - 0.5) * 0.12) * min(seam.y, 1.0));
+        col = mix(col, ground.pit.rgb, (1.0 - above(0.62 + tear * 0.24, abs(seam.x), ws)) * step(0.0, edge));
+        let beat = sin(globals.time * 0.8 + broad.r * 14.0);
+        // (and he comes down on whole crust)
+        let home = select(smoothstep(4.5, 7.0, length(p.xz)), 1.0, p.y < 0.0);
+        let wide = (0.055 + 0.15 * broad.g) * smoothstep(0.37, 0.52, broad.r) * (1.0 + 0.13 * beat) * home;
+        let there = clamp(wide / ws * 1.5, 0.0, 1.0) * dry;
+        let vein = (1.0 - above(wide, off, ws)) * there;
+        let run = fract(broad.r * 7.0 + broad.b * 6.0 + brush.g * 0.8 - globals.time * 0.11);
+        let bead = above(0.52, run, clamp(fwidth(run), 0.004, 0.3)) * (1.0 - above(0.97, run, 0.01));
+        let core = (1.0 - above(wide * mix(0.26, 0.56, bead), off, ws)) * there;
+        glow += vein * 0.50 + core * 0.62;
+        air += core * vec3<f32>(0.05, 0.10, 0.06);
         // Standing water, or something like it. The engine's own shine smears a grey over it and
         // burns out against a low sun, so it is drawn like all the rest, in flat steps. What it
         // shows is the air, which is as bright in the shade as out of it: so that is a glow, and
@@ -354,10 +395,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         col = mix(col, ground.pit.rgb, crack * 0.8 * near * quiet);
     }
     // the dust lies deeper in the hollows, and is worn off the crests
+    let hollow = paint.a - 0.5 + (brush.r - 0.5) * 0.05 + (grain.r - 0.5) * 0.045;
+    let wd = clamp(fwidth(hollow) * 0.8, 0.0015, 0.05);
     if kind <= MARS {
-        let hollow = paint.a - 0.5 + (brush.r - 0.5) * 0.05;
-        col = mix(col, col * vec3<f32>(0.80, 0.80, 0.88), above(0.13, hollow, 0.012));
-        col = mix(col, mix(col, ground.lip.rgb, 0.55), above(0.13, -hollow, 0.012));
+        col = mix(col, col * vec3<f32>(0.80, 0.80, 0.88), above(0.13, hollow, wd));
+        col = mix(col, mix(col, ground.lip.rgb, 0.55), above(0.13, -hollow, wd));
+    } else {
+        // (the raised edge of a plate catches what light there is)
+        col = mix(col, mix(col, ground.tones[3].rgb, 0.7), above(0.11, -hollow, wd) * step(0.0, edge));
+    }
+
+    // ---- lamplight. What a lamp shows is the ground, so it is the paint that gets brighter: two
+    // flat steps, with a hand-cut edge that a flame keeps moving. In full sun it is next to nothing
+    if kind > MARS {
+        let lamp = textureSampleLevel(lamp_tex, paint_smp, up, 0.0).rg;
+        if max(lamp.r, lamp.g) > 0.0 {
+            let a = lamp + (brush.b - 0.5) * 0.17 * (1.0 - lamp) + 0.012 * sin(globals.time * 5.3) * sin(globals.time * 3.1);
+            let w = vec2<f32>(max(px * 0.2, 0.004));
+            let k = 0.22 * smoothstep(0.11 - w, 0.11 + w, a) + 0.26 * smoothstep(0.51 - w, 0.51 + w, a);
+            let drawn = 0.40 + 0.60 * dot(col, LUMA) / dot(ground.tones[2].rgb, LUMA);
+            air += (LANTERN * k.r + FUNGUS * k.g) * drawn * (1.0 - 0.8 * burning * smoothstep(0.0, 0.25, dot(up, sun)));
+        }
     }
 
     pbr_input.material.base_color = vec4<f32>(col, 1.0);

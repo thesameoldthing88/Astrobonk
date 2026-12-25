@@ -3,6 +3,7 @@
 //! where the bright dust was thrown). Pure sums over directions, on every core, once per world
 //! per session.
 
+use super::Lamp;
 use crate::content::planets::PlanetKind;
 use crate::relief::{Mark, Relief, Shape, Terrain};
 use crate::sphere::{hash_dir, hills_n, tangent_frame};
@@ -14,6 +15,9 @@ pub struct Land {
     pub skin: Vec<Patch>,
     /// Six cube faces of RGBA8, each with its whole mip chain.
     pub paint: Vec<u8>,
+    /// Six more, `CRUST_SIZE` to a side: the four plates of the crust nearest each spot (nothing,
+    /// where the crust is whole).
+    pub crust: Vec<u8>,
 }
 
 /// One region of the skin.
@@ -36,7 +40,7 @@ const EXTRA: u32 = 3;
 const MISS: f32 = 0.026;
 
 pub fn bake(kind: PlanetKind, terrain: &Terrain) -> Land {
-    Land { skin: skin(terrain.relief), paint: paint(kind, terrain.relief) }
+    Land { skin: skin(terrain.relief), paint: paint(kind, terrain.relief), crust: crust(terrain.relief) }
 }
 
 /// Run `f` over 0..n on every core, in order.
@@ -193,6 +197,67 @@ fn through(face: usize, u: f32, v: f32) -> Vec3 {
     .normalize()
 }
 
+/// Texels along a side of a face of the plate map (`ground.wgsl` knows it too): 0.7 m each, which
+/// is a twentieth of a plate.
+pub const CRUST_SIZE: usize = 128;
+
+/// Which plates are the nearest four, everywhere. The seams could be painted into the map like
+/// everything else, but a vein is as wide as one of its texels: magnified under his feet it was a
+/// smear, and it came and went with the grid like the teeth of a zip. Told only WHICH plates meet
+/// here, the shader works the seam out to the millimetre (`Relief::seam_scale`).
+fn crust(land: &Relief) -> Vec<u8> {
+    let plates: Vec<Vec3> = land.plates().collect();
+    if plates.is_empty() {
+        return Vec::new();
+    }
+    let n = CRUST_SIZE;
+    let t = |i: usize| (i as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+    spread(6 * n, |row| {
+        (0..n)
+            .flat_map(|x| {
+                let d = through(row / n, t(x), t(row % n));
+                let mut near = [(-2.0f32, 0u8); 4];
+                for (i, p) in plates.iter().enumerate() {
+                    let c = d.dot(*p);
+                    if let Some(k) = near.iter().position(|q| c > q.0) {
+                        near[k..].rotate_right(1);
+                        near[k] = (c, i as u8);
+                    }
+                }
+                near.map(|q| q.1)
+            })
+            .collect::<Vec<u8>>()
+    })
+    .concat()
+}
+
+/// Texels along a side of a face of the lamplight map. What is in it is cones, which no texel is
+/// too big for.
+pub const LAMP_SIZE: usize = 128;
+
+/// How far inside the light of the nearest lamp each spot on the world is: 1 under it, 0 where its
+/// light ends. Two channels, one for each sort of lamp.
+pub fn lamplight(lamps: &[Lamp], radius: f32) -> Vec<u8> {
+    let n = LAMP_SIZE;
+    let t = |i: usize| (i as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+    spread(6 * n, |row| {
+        let (face, y) = (row / n, row % n);
+        (0..n)
+            .flat_map(|x| {
+                let d = through(face, t(x), t(y));
+                let mut into = [0.0f32; 2];
+                for l in lamps {
+                    let far = (d - l.dir).length() * radius;
+                    let slot = &mut into[l.whose as usize];
+                    *slot = slot.max(1.0 - far / l.reach);
+                }
+                into.map(|k| (k * 255.0 + 0.5) as u8)
+            })
+            .collect::<Vec<u8>>()
+    })
+    .concat()
+}
+
 fn paint(kind: PlanetKind, land: &Relief) -> Vec<u8> {
     let burst = Burst::all(kind, land);
     let n = PAINT_SIZE;
@@ -230,7 +295,7 @@ const EDGE_SPAN: f32 = 8.0;
 ///   R  the broad tone, dark to light
 ///   G  metres to the nearest edge (a rim, a canyon's lip, an eyelid): 0.5 on it, less inside
 ///   B  thrown dust (Moon), the ice cap (Mars), an iris (the Dark Moon): 0.5 on its outline
-///   A  how hollow the ground is (Moon, Mars), or how close a seam in the crust runs
+///   A  how hollow the ground is
 fn texel(kind: PlanetKind, land: &Relief, burst: &[Burst], d: Vec3) -> [f32; 4] {
     let (mut edge, mut iris) = (EDGE_SPAN, 0.0f32);
     for m in &land.marks {
@@ -258,7 +323,7 @@ fn texel(kind: PlanetKind, land: &Relief, burst: &[Burst], d: Vec3) -> [f32; 4] 
             let cap = (d.dot(Vec3::new(0.42, -0.80, 0.42).normalize()) - 0.84) * 3.2 + 0.5 + hills_n(d, 77, 13) * 0.35;
             [broad + (land.elevation(d) * 0.04).clamp(-0.1, 0.15), g, cap, hollow()]
         }
-        PlanetKind::DarkMoon => [broad, g, iris, 1.0 - (land.seam(d) / 3.0).min(1.0)],
+        PlanetKind::DarkMoon => [broad, g, iris, hollow()],
     }
 }
 

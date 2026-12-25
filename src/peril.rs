@@ -17,7 +17,7 @@
 
 use crate::affixes::{hidden, AffixVis, Affixes, GravityWell};
 use crate::bestiary::EnemyVis;
-use crate::bits::{hash, lin, Bits, WHITE_HOT};
+use crate::bits::{hash, lin, Bits, PAINT_RISES, WHITE_HOT};
 use crate::config::*;
 use crate::content::enemies::Affix;
 use crate::enemies::{aim_line, AimLine, Beamer, Buried, CrackDecal, Enemy, Telegraph};
@@ -348,7 +348,7 @@ fn pane(b: &mut Bits, planet: &CurrentPlanet, e: &Enemy, vis: &AffixVis, now: f3
     let spot = |a: f32, h: f32| foot + (ahead * a.cos() + side * a.sin()) * r * (1.0 + 0.10 * h) + up * high * h;
     let mut sheet = |(a, c): (f32, f32), (low, top): (f32, f32), lean: f32, col: Vec3, alpha: f32| {
         const N: usize = 14;
-        b.floor((0..=N).map(|i| {
+        b.pane((0..=N).map(|i| {
             let at = a + (c - a) * i as f32 / N as f32;
             [(spot(at, low), col, alpha), (spot((at + lean).clamp(-WARDEN_SHIELD_HALF, WARDEN_SHIELD_HALF), top), col, alpha)]
         }));
@@ -470,6 +470,16 @@ pub fn self_check() -> Result<(), String> {
                     }
                     if low < 0.05 {
                         return Err(format!("{kind:?}: a warning lies {low:.2} m over the ground it is painted on"));
+                    }
+                    // between its corners the crust may come up through it, but never so far that
+                    // the picture would take that for a hill in front of it
+                    let through = b
+                        .painted_faces()
+                        .flat_map(|[p, q, s]| [(p + q) * 0.5, (q + s) * 0.5, (s + p) * 0.5, (p + q + s) / 3.0])
+                        .map(|p| planet.surface(p.normalize_or(Vec3::Y)) - p.length())
+                        .fold(0.0, f32::max);
+                    if through > PAINT_RISES - 0.1 {
+                        return Err(format!("{kind:?}: {through:.2} m of ground stands up through a warning {r} m wide"));
                     }
                     if rim < 60 || !(r..r + 0.2).contains(&far) {
                         return Err(format!("{kind:?}: a blow {r} m wide is drawn {far:.2} m wide ({rim} corners on its edge)"));

@@ -16,7 +16,7 @@ use crate::content::planets::PlanetKind;
 use crate::planet::CurrentPlanet;
 use crate::player::PlayerRig;
 use crate::sky::Painted;
-use bake::{Land, PAINT_SIZE};
+use bake::{Land, CRUST_SIZE, LAMP_SIZE, PAINT_SIZE};
 use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::camera::visibility::RenderLayers;
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -36,8 +36,9 @@ impl Plugin for GroundPlugin {
         crate::toon::our_shader(app, &GROUND_SHADER, "ground.wgsl", include_str!("ground.wgsl"));
         app.add_plugins(MaterialPlugin::<GroundMaterial>::default())
             .init_resource::<Laid>()
+            .init_resource::<Lamps>()
             .add_systems(Startup, warm_up)
-            .add_systems(Update, lay_ground)
+            .add_systems(Update, (lay_ground, light_the_lamps).chain())
             .add_systems(PostUpdate, over_the_horizon.after(crate::player::camera_rig).after(crate::photo::Posing).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
     }
 }
@@ -55,9 +56,36 @@ pub struct Regional {
     pub tall: f32,
 }
 
+/// A light standing on the ground of this stage. Its light is painted into the ground, not laid
+/// over it: whatever is laid over ground this broken, the ground comes up through.
+#[derive(Clone, Copy)]
+pub struct Lamp {
+    /// The spot right under it.
+    pub dir: Vec3,
+    /// Metres from there to where its light ends.
+    pub reach: f32,
+    pub whose: Flame,
+}
+
+#[derive(Clone, Copy)]
+pub enum Flame {
+    /// Somebody's lantern.
+    Lantern = 0,
+    /// What glows under a big mushroom's hat.
+    Fungus = 1,
+}
+
+/// Every lamp of this stage (`scenery::furnish` puts them up).
+#[derive(Resource, Default)]
+pub struct Lamps(pub Vec<Lamp>);
+
 /// The render layer of things that throw a shadow and are never drawn. The sun looks at it; no
 /// camera does.
 pub const SHADE_LAYER: usize = 7;
+
+/// Room for the plates of the crust (`Relief::plates`; the shader has the same number, and a map
+/// of them has one byte each).
+const PLATES: usize = 192;
 
 #[derive(Clone, Copy, ShaderType)]
 pub struct GroundUniform {
@@ -66,6 +94,8 @@ pub struct GroundUniform {
     pit: Vec4,
     glow: Vec4,
     world: Vec4,
+    /// xyz = a plate's middle; the first one's w = `Relief::seam_scale` (0 = a whole crust).
+    plates: [Vec4; PLATES],
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -78,6 +108,11 @@ pub struct GroundPaint {
     #[texture(103, dimension = "cube")]
     #[sampler(104)]
     pub paint: Handle<Image>,
+    // (read with the paint's sampler: a GPU that keeps to the rules has only sixteen)
+    #[texture(105, dimension = "cube")]
+    pub lamps: Handle<Image>,
+    #[texture(106, dimension = "cube")]
+    pub crust: Handle<Image>,
 }
 
 impl MaterialExtension for GroundPaint {
@@ -137,7 +172,12 @@ fn lay_ground(
                     (meshes.add(mesh), p.mid, p.reach)
                 })
                 .collect();
-            (patches, materials.add(material(*kind, images.add(paint_map(land)), painted.noise.clone())))
+            let dark = images.add(cube(1, TextureFormat::Rg8Unorm, 1, vec![0; 12]));
+            let crust = images.add(match land.crust.is_empty() {
+                true => cube(1, TextureFormat::Rgba8Unorm, 1, vec![0; 24]),
+                false => cube(CRUST_SIZE as u32, TextureFormat::Rgba8Unorm, 1, land.crust.clone()),
+            });
+            (patches, materials.add(material(*kind, [images.add(paint_map(land)), painted.noise.clone(), dark, crust])))
         });
         for (mesh, mid, reach) in patches.iter() {
             commands.spawn((
@@ -170,16 +210,41 @@ fn ballast(kind: PlanetKind) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
+/// Paint this stage's lamplight into its ground, once both are there.
+fn light_the_lamps(
+    planet: Option<Res<CurrentPlanet>>,
+    lamps: Res<Lamps>,
+    laid: Res<Laid>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+    mut due: Local<bool>,
+) {
+    *due |= lamps.is_changed();
+    let Some(planet) = planet else { return };
+    let Some((_, ground)) = laid.0[slot(planet.kind)].as_ref().filter(|_| *due) else { return };
+    let Some(paint) = materials.get_mut(ground) else { return };
+    *due = false;
+    paint.extension.lamps = images.add(match lamps.0.is_empty() {
+        true => cube(1, TextureFormat::Rg8Unorm, 1, vec![0; 12]),
+        false => cube(LAMP_SIZE as u32, TextureFormat::Rg8Unorm, 1, bake::lamplight(&lamps.0, planet.radius)),
+    });
+}
+
 fn paint_map(land: &Land) -> Image {
     let n = PAINT_SIZE as u32;
+    cube(n, TextureFormat::Rgba8Unorm, n.ilog2() + 1, land.paint.clone())
+}
+
+/// Six faces of a picture all the way round the world, `n` texels to a side.
+fn cube(n: u32, format: TextureFormat, mips: u32, data: Vec<u8>) -> Image {
     let mut image = Image::new_uninit(
         Extent3d { width: n, height: n, depth_or_array_layers: 6 },
         TextureDimension::D2,
-        TextureFormat::Rgba8Unorm,
+        format,
         RenderAssetUsages::RENDER_WORLD,
     );
-    image.data = Some(land.paint.clone());
-    image.texture_descriptor.mip_level_count = n.ilog2() + 1;
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = mips;
     image.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mag_filter: ImageFilterMode::Linear,
@@ -190,8 +255,14 @@ fn paint_map(land: &Land) -> Image {
     image
 }
 
-fn material(kind: PlanetKind, paint: Handle<Image>, noise: Handle<Image>) -> GroundMaterial {
+fn material(kind: PlanetKind, [paint, noise, lamps, crust]: [Handle<Image>; 4]) -> GroundMaterial {
     let g = kind.ground_paint();
+    let relief = CurrentPlanet::from_kind(kind).terrain.relief;
+    debug_assert!(relief.plates().len() <= PLATES);
+    let mut plates = [Vec4::ZERO; PLATES];
+    for (slot, at) in plates.iter_mut().zip(relief.plates()) {
+        *slot = at.extend(relief.seam_scale());
+    }
     let c = |hex: u32, w: f32| {
         let l = Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear();
         Vec4::new(l.red, l.green, l.blue, w)
@@ -205,9 +276,12 @@ fn material(kind: PlanetKind, paint: Handle<Image>, noise: Handle<Image>) -> Gro
                 pit: c(g.pit, 0.0),
                 glow: c(g.glow.0, g.glow.1),
                 world: Vec4::new(kind.def().radius, slot(kind) as f32, g.wet, kind.look().night_ground),
+                plates,
             },
             noise,
             paint,
+            lamps,
+            crust,
         },
     }
 }

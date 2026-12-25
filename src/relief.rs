@@ -351,21 +351,15 @@ impl Relief {
         sum / total - 0.42 * (1.0 - (a - b) * k / 0.75).max(0.0)
     }
 
-    /// How far (m) `dir` is from the nearest seam in the crust; large where there is no crust.
-    pub fn seam(&self, dir: Vec3) -> f32 {
-        let (mut a, mut b) = (-1.0f32, -1.0f32);
-        for &i in self.plate_grid.near(dir) {
-            let c = dir.dot(self.plates[i as usize].at);
-            if c > a {
-                (a, b) = (c, a);
-            } else if c > b {
-                b = c;
-            }
-        }
-        if b < -0.5 {
-            return 99.0;
-        }
-        (a - b) * self.radius * self.radius / PLATE_SPACING
+    /// The middles of the crust's plates (none, where the crust is whole). The seam between two is
+    /// where they are equally near, and `seam_scale` times the difference of their cosines is how
+    /// far (m) from it a spot is: exact, so whoever draws the seams can draw them as sharp as
+    /// anything (`ground.wgsl`).
+    pub fn plates(&self) -> impl ExactSizeIterator<Item = Vec3> + '_ {
+        self.plates.iter().map(|p| p.at)
+    }
+    pub fn seam_scale(&self) -> f32 {
+        self.radius * self.radius / PLATE_SPACING
     }
 
     /// The ridged-mountain field: the ridge profile (1 on a crease, falling off either side)

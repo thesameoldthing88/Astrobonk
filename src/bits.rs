@@ -24,11 +24,14 @@
 use crate::planet::CurrentPlanet;
 use crate::player::PlayerRig;
 use crate::sphere;
-use bevy::asset::RenderAssetUsages;
+use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline, MeshPipelineKey};
 use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, CompareFunction, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::{Shader, ShaderRef};
 use rand::Rng;
 use std::f32::consts::{PI, TAU};
 
@@ -37,6 +40,12 @@ use std::f32::consts::{PI, TAU};
 pub const MAX_BITS: usize = 900;
 /// Corners of paint on the ground, all told.
 const MAX_FLOOR: u32 = 60_000;
+/// How far the ground may stand up through paint that lies on it before it is a hill in front of
+/// it, metres (`peril::self_check` holds every world to it).
+pub const PAINT_RISES: f32 = 0.7;
+/// The normal of paint that lies on the ground: none. (Nothing else in the glow has one that
+/// matters, so it is as good a flag as any.)
+const FLAT: Vec3 = Vec3::ZERO;
 /// ...and the most strokes in one frame.
 const MAX_STROKES: usize = 420;
 
@@ -412,6 +421,15 @@ impl Bits {
     /// solid). Whoever lays it keeps it on the ground (`peril`). Flash reduction leaves it alone:
     /// it is how you know what is about to hurt.
     pub fn floor(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>) {
+        self.strip(rows, FLAT);
+    }
+
+    /// The same, but standing up: a pane of glass, which the ground can hide.
+    pub fn pane(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>) {
+        self.strip(rows, Vec3::Y);
+    }
+
+    fn strip(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>, way: Vec3) {
         let first = self.floor.pos.len() as u32;
         if first > MAX_FLOOR {
             self.refused += 1;
@@ -420,7 +438,7 @@ impl Bits {
         let mut n = 0;
         for row in rows {
             for (p, c, a) in row {
-                self.floor.solid(p, Vec3::Y, c, a);
+                self.floor.solid(p, way, c, a);
             }
             n += 1;
         }
@@ -430,6 +448,11 @@ impl Bits {
     /// Every corner of the paint on the ground so far this frame (`peril::self_check`).
     pub fn painted(&self) -> impl Iterator<Item = (Vec3, Vec3, f32)> + '_ {
         self.floor.pos.iter().zip(&self.floor.col).map(|(p, c)| (Vec3::from(*p), Vec3::new(c[0], c[1], c[2]), c[3]))
+    }
+
+    /// ...and every triangle of it.
+    pub fn painted_faces(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.floor.idx.chunks_exact(3).map(|t| [0, 1, 2].map(|k| Vec3::from(self.floor.pos[t[k] as usize])))
     }
 
     /// For this frame only: a shaft of light standing on `foot`. On a world this small it
@@ -779,8 +802,8 @@ fn hoop(b: &Bit, t: f32, width: f32, from: Vec3, sweep: f32, planet: Option<&Cur
     for (outer, inner, alpha) in [(1, 2, 0.34), (0, 1, 0.96)] {
         let first = glow.pos.len() as u32;
         for row in &rows {
-            glow.vert(row[outer], b.up, col, alpha * whole_coat);
-            glow.vert(row[inner], b.up, col, alpha * whole_coat);
+            glow.vert(row[outer], FLAT, col, alpha * whole_coat);
+            glow.vert(row[inner], FLAT, col, alpha * whole_coat);
         }
         glow.strip(first, 2, n);
     }
@@ -1168,7 +1191,7 @@ fn draw_band(b: &Band, planet: &CurrentPlanet, dim: f32, glow: &mut Sheet) {
         let (rim, edge) = (on(r), on(r - reach));
         let thick = (on(r + b.line * 0.5) - rim, on(r - b.line * 0.5) - rim);
         for (p, c, alpha) in [(rim + thick.0, bright, line), (rim + thick.1, bright, line), (rim + thick.1, b.col * dim, paint), (edge, b.col * dim, paint), (edge, b.col * dim, wash), (edge.lerp(mid, 0.5) + up * 0.03, b.col * dim, wash), (mid, b.col * dim, wash)] {
-            glow.vert(p, up, c, alpha);
+            glow.vert(p, FLAT, c, alpha);
         }
     }
     glow.strip(first, 7, n);
@@ -1187,6 +1210,58 @@ fn draw_shaft(&(foot, height, width, col, alpha): &(Vec3, f32, f32, Vec3, f32), 
     glow.strip(first, 6, 2);
 }
 
+const LAID_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0006");
+
+/// The shader that lays the glow over the picture, for `main.rs`.
+pub struct BitsPlugin;
+
+impl Plugin for BitsPlugin {
+    fn build(&self, app: &mut App) {
+        crate::toon::our_shader(app, &LAID_SHADER, "bits.wgsl", include_str!("bits.wgsl"));
+        app.add_plugins(MaterialPlugin::<GlowMaterial>::default());
+    }
+}
+
+/// Paint on the ground is flat strips from corner to corner, and a world's crust is not flat: a
+/// ridge comes up through them, and a hole in a warning reads as a safe place to stand. More
+/// corners would cost every machine a sounding each, every frame. So the strips do not have to
+/// be right to a hand's breadth: whatever covers them is asked what it is, and if it is only the
+/// ground, and hardly higher than they are, the paint is ON it (`bits.wgsl`).
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct Laid {
+    /// x = `PAINT_RISES`.
+    #[uniform(100)]
+    pub rises: Vec4,
+}
+
+pub type GlowMaterial = ExtendedMaterial<StandardMaterial, Laid>;
+
+impl MaterialExtension for Laid {
+    fn fragment_shader() -> ShaderRef {
+        LAID_SHADER.into()
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // (a camera that has not drawn who stands where first has nobody to ask)
+        if key.mesh_key.contains(MeshPipelineKey::DEPTH_PREPASS | MeshPipelineKey::NORMAL_PREPASS) {
+            if let Some(depth) = descriptor.depth_stencil.as_mut() {
+                depth.depth_compare = CompareFunction::Always;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum BitSheet {
     Solid,
@@ -1194,7 +1269,7 @@ pub enum BitSheet {
     Glow,
 }
 
-pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut glows: ResMut<Assets<GlowMaterial>>) {
     commands.insert_resource(Bits { dim: 1.0, danger: lin(crate::content::palettes::Palette::Standard.danger()), foe: lin(crate::content::palettes::Palette::Standard.danger_shot()), dust: CREAM * 0.7, ..default() });
     let blank = || {
         let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
@@ -1202,23 +1277,27 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
         m
     };
     let flat = |alpha_mode| StandardMaterial { base_color: Color::WHITE, unlit: true, alpha_mode, double_sided: true, cull_mode: None, ..default() };
-    for (sheet, mat) in [
-        (BitSheet::Solid, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
-        (BitSheet::Sticker, flat(AlphaMode::Opaque)),
-        (BitSheet::Glow, StandardMaterial { depth_bias: 30.0, ..flat(AlphaMode::Premultiplied) }),
-    ] {
-        commands.spawn((
-            sheet,
-            Mesh3d(meshes.add(blank())),
-            MeshMaterial3d(materials.add(mat)),
-            Transform::default(),
-            Visibility::Visible,
-            // its box is the whole sky; its shadow would be a flicker nobody asked for
-            NoFrustumCulling,
-            NotShadowCaster,
-            NotShadowReceiver,
-        ));
-    }
+    let mut hang = |sheet: BitSheet| {
+        commands
+            .spawn((
+                sheet,
+                Mesh3d(meshes.add(blank())),
+                Transform::default(),
+                Visibility::Visible,
+                // its box is the whole sky; its shadow would be a flicker nobody asked for
+                NoFrustumCulling,
+                NotShadowCaster,
+                NotShadowReceiver,
+            ))
+            .id()
+    };
+    let sheets = [BitSheet::Solid, BitSheet::Sticker, BitSheet::Glow].map(&mut hang);
+    commands.entity(sheets[0]).insert(MeshMaterial3d(materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, reflectance: 0.0, ..default() })));
+    commands.entity(sheets[1]).insert(MeshMaterial3d(materials.add(flat(AlphaMode::Opaque))));
+    commands.entity(sheets[2]).insert(MeshMaterial3d(glows.add(GlowMaterial {
+        base: StandardMaterial { depth_bias: 30.0, ..flat(AlphaMode::Premultiplied) },
+        extension: Laid { rises: Vec4::new(PAINT_RISES, 0.0, 0.0, 0.0) },
+    })));
 }
 
 /// The colour of this world's dust and where its light comes from.
