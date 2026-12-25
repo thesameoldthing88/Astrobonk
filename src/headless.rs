@@ -1626,6 +1626,9 @@ fn tech_probe(
                 p.facing = run;
                 p.vel_t = run * run_speed * SLIDE_BOOST;
                 p.slide_timer = SLIDE_TIME;
+                // climbing as this ground does, or whatever he was running up when he was moved
+                // throws him clean over the rail
+                p.climb = planet.terrain.slope(d, r).dot(p.vel_t);
                 // off whatever rail the earlier stages' slides found on their own
                 tech.grind = None;
                 tech.grind_cd = 0.0;
