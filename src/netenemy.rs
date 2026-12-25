@@ -376,7 +376,8 @@ fn stream_enemies(
             }
 
             if arc <= NET_ENEMY_NEAR_ARC {
-                let idw = nid.0 & ID_MASK | if e.flash > 0.0 { FLAG_BIT } else { 0 };
+                // (a blow travels, a blink does not: he would take it for a blow, three a second)
+                let idw = nid.0 & ID_MASK | if e.flash > crate::enemies::BLINK { FLAG_BIT } else { 0 };
                 updates.extend_from_slice(&idw.to_le_bytes());
                 updates.extend_from_slice(&qu.to_le_bytes());
                 updates.extend_from_slice(&qv.to_le_bytes());
@@ -1716,7 +1717,7 @@ pub fn drive_boss_proxies(
         e.dir = nb.shown;
         let inst = (nb.shown - prev).length() * planet.surface(nb.shown) / dt;
         nb.speed += (inst - nb.speed) * (1.0 - (-9.0 * dt).exp());
-        e.flash = (e.flash - dt * 6.0).max(0.0);
+        e.flash = crate::enemies::fade(e.flash, dt);
         let after = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius).map_or(Vec3::ZERO, |s| s.pos);
         let look = beam.map_or(after, |b| b.faces(e.dir, tf.translation, after));
         crate::enemies::animate_crowd(&mut e, &mut tf, &planet, look, nb.speed, dt, now);
@@ -1987,7 +1988,7 @@ pub fn drive_proxies(
         let local_r = planet.surface(ne.shown);
         let inst = (ne.shown - prev).length() * local_r / dt;
         ne.speed += (inst - ne.speed) * (1.0 - (-9.0 * dt).exp());
-        en.flash = (en.flash - dt * 6.0).max(0.0);
+        en.flash = crate::enemies::fade(en.flash, dt);
 
         let target_pos = crate::player::nearest_astronaut(en.dir, &snaps, planet.radius)
             .map(|s| s.pos)
