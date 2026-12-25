@@ -1,0 +1,243 @@
+//! THE TOUR (`--autodrop --dev --tour full,low,static,cards,pause [--photo-out PREFIX]`): puts a
+//! live run into one state after another, photographs each and quits, so that every screen can
+//! be looked at in one short run instead of being waited for. Nothing here fakes a screen: it
+//! sets the same resources play sets (an open chest is `ChestPanel::open`), and the real systems
+//! do the rest. To add a stop, add a line to [`pose`].
+//!
+//! Dev-only, presentation only: not registered in `headless.rs`.
+
+use crate::content::items::ItemKind;
+use crate::content::weapons::WeaponKind;
+use crate::content::Rarity;
+use crate::interact::{ChestPanel, InteractKind, Interactable, ShopPanel};
+use crate::messages::{BannerMsg, NumKind, NumberMsg};
+use crate::player::{LocalPlayer, Player};
+use crate::run::{ChoicePanel, PlayerState, PowerupKind, RunPhase, RunState, UpgradeOption, WeaponInstance};
+use crate::save::MetaSave;
+use crate::AppState;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{save_to_disk, Screenshot};
+
+pub struct TourPlugin;
+
+impl Plugin for TourPlugin {
+    fn build(&self, app: &mut App) {
+        if crate::dev_flag("--tour") {
+            app.insert_resource(Tour::from_args()).add_systems(PreUpdate, walk.run_if(in_state(AppState::InRun)));
+        }
+    }
+}
+
+#[derive(Resource)]
+struct Tour {
+    stops: Vec<String>,
+    out: String,
+    at: usize,
+    /// Seconds at this stop; negative before the first, while the run settles.
+    here: f32,
+    frames: u32,
+    posed: bool,
+    shot: bool,
+    /// How long this frame was.
+    dt: f32,
+}
+
+/// Long enough for everything to have arrived.
+const STAY: f32 = 1.5;
+
+impl Tour {
+    fn from_args() -> Self {
+        let args: Vec<String> = std::env::args().collect();
+        let arg = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
+        Self {
+            stops: arg("--tour").unwrap_or_default().split(',').map(String::from).collect(),
+            out: arg("--photo-out").unwrap_or_else(|| format!("{}/tour", std::env::var("APPDATA").unwrap_or_else(|_| ".".into()))),
+            at: 0,
+            here: -2.0,
+            frames: 0,
+            posed: false,
+            shot: false,
+            dt: 0.0,
+        }
+    }
+}
+
+fn walk(world: &mut World) {
+    // (software rendering makes a frame of a fifth of a second: let things settle in a few)
+    world.resource_mut::<super::kit::Feel>().step = 0.12;
+    let dt = world.resource::<Time<Real>>().delta_secs().min(0.2);
+    let (name, posed) = {
+        let mut t = world.resource_mut::<Tour>();
+        t.here += dt;
+        t.dt = dt;
+        t.frames += 1;
+        if t.here < 0.0 {
+            return;
+        }
+        let Some(name) = t.stops.get(t.at).cloned() else {
+            if t.here > 0.5 {
+                world.write_message(AppExit::Success);
+            }
+            return;
+        };
+        (name, std::mem::replace(&mut t.posed, true))
+    };
+    // `name:2.5` stays longer
+    let (name, stay) = match name.split_once(':') {
+        Some((n, s)) => (n.to_string(), s.parse().unwrap_or(STAY)),
+        None => (name, STAY),
+    };
+    if !posed {
+        clear(world);
+    }
+    pose(world, &name, !posed);
+    let mut t = world.resource_mut::<Tour>();
+    if t.here >= stay && t.frames >= 9 && !t.shot {
+        t.shot = true;
+        let file = format!("{}-{:02}-{}.png", t.out, t.at + 1, name);
+        info!("TOUR {name} -> {file}");
+        world.commands().spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        let mut t = world.resource_mut::<Tour>();
+        (t.here, t.frames) = (stay, 0);
+    } else if t.shot && t.frames >= 3 {
+        t.at += 1;
+        (t.here, t.frames, t.posed, t.shot) = (0.0, 0, false, false);
+    }
+}
+
+fn with_me(world: &mut World, f: impl FnOnce(&mut PlayerState)) {
+    let mut q = world.query_filtered::<&mut PlayerState, With<LocalPlayer>>();
+    if let Ok(mut ps) = q.single_mut(world) {
+        f(&mut ps);
+    }
+}
+
+/// Back to plain running about.
+fn clear(world: &mut World) {
+    world.resource_mut::<ChoicePanel>().options.clear();
+    world.resource_mut::<ChestPanel>().open = false;
+    world.resource_mut::<ShopPanel>().open = false;
+    *world.resource_mut::<RunPhase>() = RunPhase::Playing;
+}
+
+/// A long, lucky run's worth of stuff.
+fn kit_out(world: &mut World) {
+    let save = world.resource::<MetaSave>().clone();
+    {
+        let mut run = world.resource_mut::<RunState>();
+        (run.kills, run.silver_run) = (2318, 214);
+    }
+    with_me(world, |ps| {
+        ps.weapons = [(WeaponKind::Wrench, 7), (WeaponKind::DeathRay, 1), (WeaponKind::Kunai, 4), (WeaponKind::Tesla, 2)].map(|(kind, level)| WeaponInstance { kind, level, cd: 0.4 }).to_vec();
+        ps.items.clear();
+        for (k, n, g) in [
+            (ItemKind::SpaceBorgar, 3, Rarity::Common),
+            (ItemKind::MoonCheese, 2, Rarity::Rare),
+            (ItemKind::DuctTape, 1, Rarity::Common),
+            (ItemKind::OverclockedCpu, 4, Rarity::Epic),
+            (ItemKind::RocketBoots, 1, Rarity::Rare),
+            (ItemKind::LuckyMeteorite, 2, Rarity::Epic),
+            (ItemKind::LittleBlackHole, 1, Rarity::Legendary),
+            (ItemKind::CursedMoonRock, 1, Rarity::Cursed),
+            (ItemKind::AntipodeBlink, 1, Rarity::Legendary),
+            (ItemKind::EncirclementBonus, 1, Rarity::Rare),
+            (ItemKind::IcarusBoots, 1, Rarity::Epic),
+            (ItemKind::DeadMansTether, 1, Rarity::Legendary),
+            (ItemKind::VampireVisor, 1, Rarity::Epic),
+        ] {
+            for _ in 0..n {
+                ps.add_item(k, g);
+            }
+        }
+        ps.recompute_stats(&save, 0);
+        ps.level = 23;
+        ps.gold = 12_431;
+        ps.xp = crate::run::xp_needed(23) * 0.62;
+        ps.powerups = vec![(PowerupKind::Damage2x, 9.0), (PowerupKind::Speed, 13.0)];
+    });
+}
+
+fn hand(world: &mut World, title: &str, levelup: bool, options: Vec<UpgradeOption>) {
+    *world.resource_mut::<ChoicePanel>() = ChoicePanel { title: title.into(), options, banishing: false, is_levelup: levelup };
+    *world.resource_mut::<RunPhase>() = if levelup { RunPhase::LevelUp } else { RunPhase::Modal };
+}
+
+/// Put the run in the state `name`. Called every frame of the stop; `first` on the first.
+fn pose(world: &mut World, name: &str, first: bool) {
+    use UpgradeOption::*;
+    match name {
+        "full" if first => kit_out(world),
+        "low" => with_me(world, |ps| ps.hp = ps.stats.max_hp * 0.17),
+        "half" => with_me(world, |ps| ps.hp = ps.stats.max_hp * 0.55),
+        "hurt" => {
+            // struck a moment before the shutter, not when the pose is struck
+            let here = world.resource::<Tour>().here;
+            with_me(world, |ps| ps.hp = ps.stats.max_hp * if here > STAY - 0.15 { 0.6 } else { 0.9 });
+        }
+        "numbers" => {
+            // thrown so that the shutter catches them in the air
+            let (here, dt) = (world.resource::<Tour>().here, world.resource::<Tour>().dt);
+            let mut me = world.query_filtered::<&Transform, (With<Player>, With<LocalPlayer>)>();
+            let Ok(at) = me.single(world).map(|t| t.translation) else { return };
+            let (side, ahead) = crate::sphere::tangent_frame(at.normalize_or(Vec3::Y));
+            let all = [(7.0, NumKind::Hit), (48.0, NumKind::Hit), (1312.0, NumKind::Hit), (96.0, NumKind::Crit), (2480.0, NumKind::Crit), (5.0, NumKind::Heal), (0.0, NumKind::Dodge), (0.0, NumKind::Block), (0.0, NumKind::Immune), (23.0, NumKind::Crit)];
+            for (i, (amount, kind)) in all.into_iter().enumerate() {
+                let when = STAY - 0.5 + 0.045 * i as f32;
+                if here >= when && here - dt < when {
+                    let a = i as f32 * 2.4;
+                    let pos = at + side * a.cos() * (2.0 + i as f32 * 0.35) + ahead * a.sin() * (2.0 + i as f32 * 0.35);
+                    world.write_message(NumberMsg { pos, amount, kind });
+                }
+            }
+        }
+        "shield" => with_me(world, |ps| (ps.stats.shield, ps.shield) = (80.0, 52.0)),
+        "late" if first => world.resource_mut::<RunState>().timer = 42.0,
+        "last" if first => world.resource_mut::<RunState>().timer = 7.6,
+        "static" => {
+            let mut run = world.resource_mut::<RunState>();
+            run.static_active = true;
+            run.static_timer = run.static_timer.max(75.0);
+        }
+        "news" if first => {
+            for s in ["CRATERPILLAR APPROACHES", "TELEPORTER ONLINE: OR STAY AND FARM"] {
+                world.write_message(BannerMsg(s.into()));
+            }
+        }
+        "control" if first => *world.resource_mut::<crate::tutorial::Tutorial>() = crate::tutorial::Tutorial { active: true, step: 3, timer: 0.0 },
+        "chestside" | "vendorside" | "shrineside" if first => {
+            let want = match name {
+                "chestside" => InteractKind::Chest,
+                "vendorside" => InteractKind::ShadyGuy,
+                _ => InteractKind::GreedShrine,
+            };
+            let mut q = world.query::<(&Transform, &Interactable)>();
+            let at = q.iter(world).find(|(_, i)| i.kind == want && !i.used).map(|(t, _)| t.translation.normalize_or(Vec3::Y));
+            let mut me = world.query_filtered::<&mut Player, With<LocalPlayer>>();
+            if let (Some(at), Ok(mut p)) = (at, me.single_mut(world)) {
+                let (side, _) = crate::sphere::tangent_frame(at);
+                p.dir = (at + side * 0.045).normalize();
+            }
+        }
+        "cards" if first => hand(world, "LEVEL 23", true, vec![NewWeapon(WeaponKind::Boomerang), ItemUp(ItemKind::SpaceBorgar, Rarity::Common), NewItem(ItemKind::TheOverheat, Rarity::Legendary)]),
+        "cards2" if first => hand(world, "LEVEL 24", true, vec![WeaponUp(WeaponKind::Kunai), NewItem(ItemKind::SecondAstronaut, Rarity::Epic), NewItem(ItemKind::CrackedHelmet, Rarity::Cursed), GoldPile(45)]),
+        "cards3" if first => hand(world, "LEVEL 25", true, vec![Evolve(WeaponKind::MegaWrench), NewItem(ItemKind::ProteinPaste, Rarity::Rare), ItemUp(ItemKind::VampireVisor, Rarity::Epic)]),
+        "deal" if first => hand(world, "LEVEL 26", true, vec![NewWeapon(WeaponKind::RivetGun), WeaponUp(WeaponKind::Tesla), NewItem(ItemKind::CometTail, Rarity::Epic)]),
+        "banish" if first => {
+            hand(world, "LEVEL 23", true, vec![NewWeapon(WeaponKind::Boomerang), ItemUp(ItemKind::SpaceBorgar, Rarity::Common), NewItem(ItemKind::TheOverheat, Rarity::Legendary)]);
+            world.resource_mut::<ChoicePanel>().banishing = true;
+        }
+        "moai" if first => hand(world, "THE MOAI SPEAKS", false, vec![NewItem(ItemKind::GoldenAntenna, Rarity::Rare), NewItem(ItemKind::StarChart, Rarity::Common), NewItem(ItemKind::OrbitalYoYo, Rarity::Epic)]),
+        "chest" | "cursedchest" if first => {
+            let item = if name == "chest" { (ItemKind::LittleBlackHole, Rarity::Legendary) } else { (ItemKind::CursedMoonRock, Rarity::Cursed) };
+            *world.resource_mut::<ChestPanel>() = ChestPanel { open: true, item: Some(item), cost: 36, chest: None };
+            *world.resource_mut::<RunPhase>() = RunPhase::Modal;
+        }
+        "shop" | "shopsold" if first => {
+            let offers = vec![(ItemKind::HeavyPayload, Rarity::Rare, 48, name == "shopsold"), (ItemKind::GoldenAntenna, Rarity::Common, 30, false), (ItemKind::WidowsRing, Rarity::Cursed, 99_000, false)];
+            *world.resource_mut::<ShopPanel>() = ShopPanel { open: true, vendor: None, offers };
+            *world.resource_mut::<RunPhase>() = RunPhase::Modal;
+        }
+        "pause" if first => *world.resource_mut::<RunPhase>() = RunPhase::Paused,
+        _ => {}
+    }
+}
