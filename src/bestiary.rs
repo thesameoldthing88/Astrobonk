@@ -417,20 +417,16 @@ fn nearest_mark(from: Vec3, marks: &[Mark], radius: f32) -> Option<Mark> {
 }
 
 /// A telegraph owned by `owner` (it dies with it).
-fn owned_telegraph(commands: &mut Commands, assets: &EnemyAssets, planet: &CurrentPlanet, owner: Entity, dir: Vec3, radius: f32, secs: f32) {
+fn owned_telegraph(commands: &mut Commands, planet: &CurrentPlanet, owner: Entity, dir: Vec3, radius: f32, secs: f32) {
     commands.spawn((
-        enemies::telegraph_bundle(assets, planet, Telegraph { timer: secs, max: secs, radius, damage: 0.0, dir, ring: false }),
+        enemies::telegraph_bundle(planet, Telegraph { timer: secs, max: secs, radius, damage: 0.0, dir, ring: false }),
         TelegraphOwner(owner),
     ));
 }
 
 /// The small outward bloom a telegraph of radius 0 draws (the Burrower's eruption pop).
-fn pop(commands: &mut Commands, assets: &EnemyAssets, planet: &CurrentPlanet, dir: Vec3) {
-    commands.spawn(enemies::telegraph_bundle(
-        assets,
-        planet,
-        Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir, ring: false },
-    ));
+fn pop(commands: &mut Commands, planet: &CurrentPlanet, dir: Vec3) {
+    commands.spawn(enemies::telegraph_bundle(planet, Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir, ring: false }));
 }
 
 // ─── simulation (host) ──────────────────────────────────────────────────────
@@ -539,7 +535,6 @@ pub fn trencher_update(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<EnemyAssets>,
     particles: Option<Res<ParticleAssets>>,
     mut q_astro: Query<(Entity, &mut Player, &PlayerState, &PlayerId, &Transform), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &mut self::Trencher, &mut EnemyVis, Has<crate::enemies::Stunned>), Without<Player>>,
@@ -588,7 +583,7 @@ pub fn trencher_update(
                 if close || t.timer <= 0.0 {
                     t.phase = EnemyVis::WINDUP;
                     t.timer = TRENCH_WINDUP_SECS;
-                    owned_telegraph(&mut commands, &assets, &planet, entity, e.dir, TRENCH_UPPERCUT_RADIUS, TRENCH_WINDUP_SECS);
+                    owned_telegraph(&mut commands, &planet, entity, e.dir, TRENCH_UPPERCUT_RADIUS, TRENCH_WINDUP_SECS);
                 }
             }
             EnemyVis::WINDUP => {
@@ -673,7 +668,6 @@ pub fn skimmer_update(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<EnemyAssets>,
     particles: Option<Res<ParticleAssets>>,
     mut shake: ResMut<Shake>,
     q_astro: Query<(Entity, &Player, &PlayerState, &PlayerId, &Transform), Without<Enemy>>,
@@ -701,7 +695,7 @@ pub fn skimmer_update(
         if s.diving && stunned {
             // shoved off its line mid-dive (P12's Whoopee stun): it loses the plunge and crashes
             // where it is — no blast, and its landing ring dies with it
-            pop(&mut commands, &assets, &planet, e.dir);
+            pop(&mut commands, &planet, e.dir);
             if let Some(pa) = &particles {
                 fx::burst(&mut commands, pa, planet.surface_point(e.dir) + e.dir * s.alt, e.dir, Pcolor::White, 10, 5.0);
             }
@@ -738,7 +732,7 @@ pub fn skimmer_update(
                 s.t = 0.0;
                 s.from = dir;
                 s.to = to;
-                owned_telegraph(&mut commands, &assets, &planet, entity, to, SKIM_BLAST_RADIUS, SKIM_DIVE_SECS);
+                owned_telegraph(&mut commands, &planet, entity, to, SKIM_BLAST_RADIUS, SKIM_DIVE_SECS);
                 telemetry.skim_dives += 1;
             }
         } else {
@@ -757,7 +751,7 @@ pub fn skimmer_update(
                         telemetry.skim_blast_hits += 1;
                     }
                 }
-                pop(&mut commands, &assets, &planet, s.to);
+                pop(&mut commands, &planet, s.to);
                 if let Some(pa) = &particles {
                     fx::burst(&mut commands, pa, planet.surface_point(s.to), s.to, Pcolor::Danger, 18, 9.0);
                 }
@@ -915,7 +909,6 @@ pub fn mimic_spring(
         commands.entity(m).insert(Mimic { payer: Some(sprung.payer), paid: sprung.paid, left: MIMIC_FLEE_SECS });
         let damage = EnemyKind::Mimic.def().damage * sc.dmg * MIMIC_SHOCK_DAMAGE_MULT;
         commands.spawn(enemies::telegraph_bundle(
-            &assets,
             &planet,
             Telegraph { timer: MIMIC_SHOCK_SECS, max: MIMIC_SHOCK_SECS, radius: MIMIC_SHOCK_RADIUS, damage, dir, ring: false },
         ));
@@ -936,7 +929,6 @@ pub fn mimic_flee(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<EnemyAssets>,
     q_player: Query<(&Player, &PlayerState), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &mut Mimic, &mut EnemyVis), Without<crate::enemies::Stunned>>,
     mut banners: MessageWriter<BannerMsg>,
@@ -953,7 +945,7 @@ pub fn mimic_flee(
         m.left -= dt;
         let up = e.dir;
         if m.left <= 0.0 {
-            pop(&mut commands, &assets, &planet, up);
+            pop(&mut commands, &planet, up);
             if m.paid > 0 {
                 banners.write(BannerMsg(format!("THE MIMIC DUG OUT WITH {} GOLD", m.paid)));
             }
@@ -988,10 +980,9 @@ pub fn mimic_flee(
 pub fn prime_attack(
     mut commands: Commands,
     time: Res<Time>,
-    assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     q_player: Query<(Entity, &Player, &PlayerState, &Transform, Has<InStorm>), Without<Enemy>>,
-    mut q: Query<(Entity, &Enemy, &mut Beamer, &Transform, &mut EnemyVis, Has<crate::enemies::Stunned>), (With<PrimeSight>, Without<Buried>)>,
+    mut q: Query<(Entity, &Enemy, &mut Beamer, &mut EnemyVis, Has<crate::enemies::Stunned>), (With<PrimeSight>, Without<Buried>)>,
     q_lines: Query<(Entity, &AimLine)>,
     mut telemetry: ResMut<BestiaryTelemetry>,
 ) {
@@ -1015,7 +1006,7 @@ pub fn prime_attack(
             }
         }
     };
-    for (entity, e, mut b, tf, mut vis, stunned) in &mut q {
+    for (entity, e, mut b, mut vis, stunned) in &mut q {
         // a stunned Prime loses its lock, like any Beamer: the telegraph drops rather than
         // hanging frozen and firing the moment the stun wears off
         if stunned {
@@ -1086,9 +1077,7 @@ pub fn prime_attack(
                         hover: 1.0,
                     },
                     shot,
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.ring_mat.clone()),
-                    Transform::from_translation(e.dir * shot.r0).with_scale(Vec3::new(0.5, 0.5, 3.0)),
+                    Transform::from_translation(e.dir * shot.r0),
                     StageScoped,
                 ));
                 drop_line(&mut commands, entity);
@@ -1104,14 +1093,7 @@ pub fn prime_attack(
             b.target = Some(mark.entity);
             b.aim = tangent(lead_dir - e.dir, e.dir);
             vis.heading = b.aim;
-            commands.spawn((
-                AimLine { owner: entity, march: 0.0 },
-                Mesh3d(assets.aim_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                // zero-scaled until `aim_line_visuals` lays it along the aim
-                Transform::from_translation(tf.translation).with_scale(Vec3::ZERO),
-                StageScoped,
-            ));
+            commands.spawn((AimLine { owner: entity, march: 0.0 }, StageScoped));
         }
     }
 }

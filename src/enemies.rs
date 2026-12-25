@@ -167,9 +167,9 @@ pub struct Beamer {
     pub target: Option<Entity>,
 }
 
-/// The visible aim line while a Beamer charges: a row of dashes that MARCH toward the
-/// target while the beamer tracks, then freeze and thicken once it locks (§13: the tell
-/// reads by motion and shape, never by color alone).
+/// The visible aim line while a Beamer charges: a lane of arrows that MARCH toward the target
+/// while the beamer tracks, then freeze and fatten once it locks (§13: the tell reads by motion
+/// and shape, never by color alone). Drawn by `peril`.
 #[derive(Component)]
 pub struct AimLine {
     pub owner: Entity,
@@ -188,18 +188,10 @@ pub struct CrackDecal {
     pub max: f32,
 }
 
-/// Presentation-only children that make a hazard readable without color: the sweep that
-/// fills a telegraph toward impact, the inner safe ring of a slam, and the white outline
-/// hull of high-contrast mode. Built by `decorate_hazards`; never simulated.
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub enum HazardDecor {
-    /// Grows from the center (disc) or the safe edge (ring) to the lethal edge at impact.
-    Sweep,
-    /// A slam's inner edge: inside it is safe.
-    SafeRing,
-    /// White inverted hull (high-contrast "danger = white outline").
-    Outline,
-}
+/// White inverted hull round a shot or the verdict beam (high-contrast "danger = white
+/// outline"; what is painted on the ground does its own, `peril`). Never simulated.
+#[derive(Component)]
+pub struct Outline;
 
 /// Artillery: mortars the player's position with an AoE telegraph.
 #[derive(Component)]
@@ -229,6 +221,13 @@ pub struct EnemyProjectile {
     pub damage: f32,
     pub life: f32,
     pub hover: f32,
+}
+
+impl EnemyProjectile {
+    /// A Beamer's bolt, not something thrown: it has crossed the screen before it can turn.
+    pub fn bolt(&self) -> bool {
+        self.speed > 30.0
+    }
 }
 
 /// Telegraph for boss slams / burrower emergence / mortar impacts.
@@ -267,19 +266,7 @@ pub struct EnemyAssets {
     pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
     pub proj_mat: Handle<StandardMaterial>,
-    pub ring_mesh: Handle<Mesh>,
-    pub ring_mat: Handle<StandardMaterial>,
-    /// See-through fill for the sweep disc inside a telegraph ring.
-    pub ring_fill_mat: Handle<StandardMaterial>,
-    pub disc_mesh: Handle<Mesh>,
-    /// A Beamer's dashed aim line (and its outline hull).
-    pub aim_mesh: Handle<Mesh>,
-    pub aim_outline_mesh: Handle<Mesh>,
-    /// The Burrower's crack decal (and its outline hull).
-    pub crack_mesh: Handle<Mesh>,
-    pub crack_outline_mesh: Handle<Mesh>,
-    /// Outline hulls for the telegraph ring and enemy shots.
-    pub ring_outline_mesh: Handle<Mesh>,
+    /// Outline hull for enemy shots.
     pub proj_outline_mesh: Handle<Mesh>,
     /// Flat white, front faces culled: drawn slightly larger than a hazard, only its far
     /// side shows — a white rim around the shape (the inverted-hull outline).
@@ -432,59 +419,10 @@ impl Default for Director {
 /// unit of length, unit cross-section — the transform stretches it to the line's length and
 /// thickness, and slides it forward by the march phase. `pad` fattens every dash for the
 /// outline hull.
-fn aim_dash_mesh(pad: f32) -> Mesh {
-    let mut m = crate::meshkit::MeshData::new();
-    let period = 1.0 / AIM_DASHES as f32;
-    let dash = period * 0.55;
-    for i in 0..AIM_DASHES {
-        let z = -(i as f32 * period + dash * 0.5);
-        m.add_box(Vec3::new(1.0 + pad, 1.0 + pad, dash + pad * 0.02), crate::meshkit::at(Vec3::new(0.0, 0.0, z)), Color::WHITE);
-    }
-    m.build()
-}
-
-/// The Burrower's crack decal: seven jagged three-segment cracks radiating from a small
-/// hub, flat in the local XZ plane (the ground once `frame_quat` stands it on the surface),
-/// radius 1. Hand-laid rather than random so every machine draws the same crack.
-fn crack_mesh(width: f32) -> Mesh {
-    let mut m = crate::meshkit::MeshData::new();
-    const CRACKS: [(f32, [f32; 3]); 7] = [
-        (0.0, [0.25, -0.30, 0.20]),
-        (0.95, [-0.20, 0.35, -0.10]),
-        (1.75, [0.30, 0.10, -0.35]),
-        (2.60, [-0.25, -0.20, 0.30]),
-        (3.45, [0.15, 0.30, -0.25]),
-        (4.40, [-0.30, 0.05, 0.25]),
-        (5.35, [0.20, -0.25, -0.20]),
-    ];
-    for (base, bends) in CRACKS {
-        let mut from = Vec2::ZERO;
-        let mut ang = base;
-        for (k, bend) in bends.iter().enumerate() {
-            ang += bend;
-            let len = [0.38, 0.34, 0.28][k];
-            let to = from + Vec2::new(ang.cos(), ang.sin()) * len;
-            let mid = (from + to) * 0.5;
-            let w = width * (1.0 - 0.25 * k as f32); // cracks taper toward their tips
-            m.add_box(
-                Vec3::new(w, 0.02 + width * 0.2, len + w * 0.5),
-                Transform::from_translation(Vec3::new(mid.x, 0.0, mid.y))
-                    .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - ang)),
-                Color::WHITE,
-            );
-            from = to;
-        }
-    }
-    m.add_cylinder(0.12 + width, 0.03 + width * 0.2, 7, crate::meshkit::at(Vec3::ZERO), Color::WHITE);
-    m.build()
-}
-
-/// Danger material colors in a palette: ring, ring fill, shot, beam charge, beam fire. The
-/// materials are unlit — they draw exactly this base color — and the Standard palette keeps
-/// the exact canon look.
-fn danger_looks(p: Palette) -> [Color; 5] {
-    let d = p.danger();
-    [d, d.with_alpha(0.2), p.danger_shot(), p.danger_charge(), p.beam_fire()]
+/// Danger material colors in a palette: shot, beam charge, beam fire. The materials are unlit —
+/// they draw exactly this base color — and the Standard palette keeps the exact canon look.
+fn danger_looks(p: Palette) -> [Color; 3] {
+    [p.danger_shot(), p.danger_charge(), p.beam_fire()]
 }
 
 pub fn setup_enemy_assets(
@@ -523,33 +461,6 @@ pub fn setup_enemy_assets(
             unlit: true,
             ..default()
         }),
-        ring_mesh: meshes.add(Mesh::from(Torus::new(0.9, 1.0))),
-        // Telegraph looks are (re)applied from the palette by `apply_danger_palette`; these
-        // are the canon values the Standard palette keeps. The depth bias keeps a flat ring
-        // readable where it crosses a bump in the terrain instead of vanishing into it.
-        ring_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.25, 0.1),
-            emissive: LinearRgba::rgb(3.0, 0.5, 0.1),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            depth_bias: 40.0,
-            ..default()
-        }),
-        ring_fill_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(1.0, 0.25, 0.1, 0.2),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            double_sided: true,
-            cull_mode: None,
-            depth_bias: 20.0,
-            ..default()
-        }),
-        disc_mesh: meshes.add(Mesh::from(Cylinder::new(1.0, 0.004))),
-        aim_mesh: meshes.add(aim_dash_mesh(0.0)),
-        aim_outline_mesh: meshes.add(aim_dash_mesh(0.45)),
-        crack_mesh: meshes.add(crack_mesh(0.07)),
-        crack_outline_mesh: meshes.add(crack_mesh(0.11)),
-        ring_outline_mesh: meshes.add(Mesh::from(Torus::new(0.88, 1.02))),
         proj_outline_mesh: meshes.add(Mesh::from(Sphere::new(0.38))),
         outline_mat: materials.add(StandardMaterial {
             base_color: Color::WHITE,
@@ -701,7 +612,7 @@ pub fn spawn_enemy_affixed(
     let id = cmd.id();
     if kind == EnemyKind::Burrower {
         // the ground cracks over the burrow for exactly as long as it stays under
-        spawn_crack_decal(commands, assets, planet, dir, BURROW_SECS);
+        spawn_crack_decal(commands, dir, BURROW_SECS);
     }
     id
 }
@@ -1513,7 +1424,6 @@ pub fn burrower_emerge(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<EnemyAssets>,
     q_player: Query<(Entity, &Transform), With<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
     // a tunnelling Trencher wears `Buried` too (every weapon already skips it), but it
@@ -1543,11 +1453,7 @@ pub fn burrower_emerge(
                     writer.write(PlayerHitMsg { victim: pe, amount: enemy.damage, from: tf.translation, attacker: Some(e) });
                 }
             }
-            commands.spawn(telegraph_bundle(
-                &assets,
-                &planet,
-                Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir: enemy.dir, ring: false },
-            ));
+            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir: enemy.dir, ring: false }));
         }
     }
 }
@@ -1654,7 +1560,6 @@ pub fn spitter_attack(
 pub fn beamer_attack(
     mut commands: Commands,
     time: Res<Time>,
-    assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform, Has<InStorm>), Without<Enemy>>,
     // the Longshot Beamer Prime wears a Beamer (for the shared aim line) but aims itself
@@ -1746,10 +1651,7 @@ pub fn beamer_attack(
                         life: 1.4,
                         hover: 1.0,
                     },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.ring_mat.clone()),
-                    Transform::from_translation(tf.translation + e.dir * 1.2)
-                        .with_scale(Vec3::new(0.5, 0.5, 2.2)),
+                    Transform::from_translation(tf.translation + e.dir * 1.2),
                     StageScoped,
                 ));
                 drop_line(&mut commands, entity);
@@ -1762,28 +1664,20 @@ pub fn beamer_attack(
             b.target = Some(player.entity); // commit for the whole telegraph
             let v = ptf.pos - tf.translation;
             b.aim = (v - e.dir * v.dot(e.dir)).normalize_or_zero();
-            commands.spawn((
-                AimLine { owner: entity, march: 0.0 },
-                Mesh3d(assets.aim_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                // zero-scaled until `aim_line_visuals` lays it along the aim
-                Transform::from_translation(tf.translation).with_scale(Vec3::ZERO),
-                StageScoped,
-            ));
+            commands.spawn((AimLine { owner: entity, march: 0.0 }, StageScoped));
         }
     }
 }
 
-/// Lay each live aim line from its beamer along the current aim. While the beamer tracks,
-/// its dashes march toward the target and the line thickens with the charge; in the final
-/// BEAMER_LOCK_SECS they freeze and go fat — "it has stopped aiming, dodge now". Shared by
-/// the host and a co-op client, so a joiner reads the exact tell the host would. Lines whose
-/// beamer is gone are cleared here.
+/// Keep each live aim line with its beamer. While the beamer tracks, its arrows march toward the
+/// target; in the last moments (`aim_line`) they stop — "it has stopped aiming, dodge now".
+/// Shared by the host and a co-op client, so a joiner reads the exact tell the host would.
+/// Lines whose beamer is gone are cleared here. (`peril::danger` paints them.)
 pub fn aim_line_visuals(
     mut commands: Commands,
     time: Res<Time>,
     mut q: Query<(&Enemy, &Beamer, &mut Transform)>,
-    mut q_lines: Query<(Entity, &mut AimLine, &mut Transform), Without<Enemy>>,
+    mut q_lines: Query<(Entity, &mut AimLine), Without<Enemy>>,
 ) {
     let dt = time.delta_secs();
     // the dish looks where the shot will go, not at whoever has just stepped out of its way
@@ -1792,31 +1686,26 @@ pub fn aim_line_visuals(
             tf.rotation = sphere::frame_quat(e.dir, b.aim);
         }
     }
-    for (le, mut line, mut ltf) in &mut q_lines {
-        let Ok((e, b, tf)) = q.get(line.owner) else {
+    for (le, mut line) in &mut q_lines {
+        let Ok((e, b, _)) = q.get(line.owner) else {
             commands.entity(le).try_despawn();
             continue;
         };
-        if b.aim == Vec3::ZERO {
-            continue;
+        let (len, _, lock) = aim_line(e.kind);
+        if b.aim != Vec3::ZERO && b.charging > lock {
+            line.march = (line.march + dt * AIM_DASH_SPEED * AIM_DASHES as f32 / len).fract();
         }
-        // the Prime's line is longer, its charge and lock its own
-        let (len, charge_secs, lock_secs) = if e.kind == EnemyKind::BeamerPrime {
-            (PRIME_AIM_LINE_LEN, PRIME_CHARGE_SECS, PRIME_LOCK_SECS)
-        } else {
-            (AIM_LINE_LEN, BEAMER_CHARGE_SECS, BEAMER_LOCK_SECS)
-        };
-        let period = len / AIM_DASHES as f32;
-        let locked = b.charging <= lock_secs;
-        if !locked {
-            line.march = (line.march + dt * AIM_DASH_SPEED / period).fract();
-        }
-        let charge = 1.0 - (b.charging / charge_secs).clamp(0.0, 1.0);
-        let width = if locked { 0.26 } else { 0.09 + charge * 0.1 };
-        // The dash mesh runs from the origin along local -Z (frame_quat's forward).
-        ltf.translation = tf.translation + e.dir * 1.0 + b.aim * (line.march * period);
-        ltf.rotation = sphere::frame_quat(e.dir, b.aim);
-        ltf.scale = Vec3::new(width, width, len);
+    }
+}
+
+/// How long a Beamer's aim line is (m), how long it takes to charge, and for how long at the end
+/// of that it can no longer change its mind (s). The Prime's line is longer, its charge and lock
+/// its own.
+pub fn aim_line(kind: EnemyKind) -> (f32, f32, f32) {
+    if kind == EnemyKind::BeamerPrime {
+        (PRIME_AIM_LINE_LEN, PRIME_CHARGE_SECS, PRIME_LOCK_SECS)
+    } else {
+        (AIM_LINE_LEN, BEAMER_CHARGE_SECS, BEAMER_LOCK_SECS)
     }
 }
 
@@ -1854,11 +1743,7 @@ pub fn lobber_attack(
         if arc < range {
             l.cd = cooldown;
             let target = player.dir;
-            commands.spawn(telegraph_bundle(
-                &assets,
-                &planet,
-                Telegraph { timer: flight, max: flight, radius: 3.2, damage: e.damage, dir: target, ring: false },
-            ));
+            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: flight, max: flight, radius: 3.2, damage: e.damage, dir: target, ring: false }));
             commands.spawn((
                 MortarShell { from: e.dir, to: target, t: 0.0, dur: flight },
                 Mesh3d(assets.proj_mesh.clone()),
@@ -1975,11 +1860,7 @@ pub fn boss_attacks(
         boss.burst_timer -= dt;
         if boss.attack_timer <= 0.0 {
             boss.attack_timer = 6.5;
-            commands.spawn(telegraph_bundle(
-                &assets,
-                &planet,
-                Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true },
-            ));
+            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true }));
         }
         if boss.burst_timer <= 0.0 {
             boss.burst_timer = 9.0;
@@ -1999,17 +1880,10 @@ pub fn boss_attacks(
     }
 }
 
-/// Everything a telegraph spawns with, laid flat on the ground at `tg.dir` — shared by the
-/// host's attacks and a client's streamed copy, so both draw the same ring in the same place.
-pub fn telegraph_bundle(assets: &EnemyAssets, planet: &CurrentPlanet, tg: Telegraph) -> impl Bundle {
-    let start = if tg.radius > 0.0 { tg.radius } else { 0.1 };
-    (
-        Mesh3d(assets.ring_mesh.clone()),
-        MeshMaterial3d(assets.ring_mat.clone()),
-        ground_decal(planet, tg.dir, TELEGRAPH_LIFT).with_scale(Vec3::splat(start)),
-        tg,
-        StageScoped,
-    )
+/// Everything a telegraph spawns with — shared by the host's attacks and a client's streamed
+/// copy, so both warn of the same thing in the same place (`peril::danger` paints it).
+pub fn telegraph_bundle(planet: &CurrentPlanet, tg: Telegraph) -> impl Bundle {
+    (ground_decal(planet, tg.dir, TELEGRAPH_LIFT), tg, StageScoped)
 }
 
 /// A transform lying flat on the ground at `dir` (mesh local XZ = the ground, +Y = up).
@@ -2018,80 +1892,45 @@ pub fn ground_decal(planet: &CurrentPlanet, dir: Vec3, lift: f32) -> Transform {
         .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
 }
 
-/// Start a Burrower's crack decal (host at spawn, client from the hazard lane). Its spin is
-/// hashed from where it is, so two machines draw the same crack.
-pub fn spawn_crack_decal(commands: &mut Commands, assets: &EnemyAssets, planet: &CurrentPlanet, dir: Vec3, secs: f32) -> Entity {
-    let spin = ((dir.x * 37.13 + dir.y * 11.7 + dir.z * 91.71).fract().abs()) * std::f32::consts::TAU;
-    let mut tf = ground_decal(planet, dir, 0.12);
-    tf.rotation *= Quat::from_rotation_y(spin);
-    commands
-        .spawn((
-            CrackDecal { dir, timer: secs, max: secs },
-            Mesh3d(assets.crack_mesh.clone()),
-            MeshMaterial3d(assets.ring_mat.clone()),
-            tf.with_scale(Vec3::new(0.2 * BURROW_ERUPT_RADIUS, 1.0, 0.2 * BURROW_ERUPT_RADIUS)),
-            StageScoped,
-        ))
-        .id()
+/// Start a Burrower's crack (host at spawn, client from the hazard lane). Two machines draw the
+/// same one: its shape is hashed from where it is.
+pub fn spawn_crack_decal(commands: &mut Commands, dir: Vec3, secs: f32) -> Entity {
+    commands.spawn((CrackDecal { dir, timer: secs, max: secs }, StageScoped)).id()
 }
 
-/// Cracks race outward from the burrow and creep to the eruption's full reach just as it
-/// breaks the surface. Runs everywhere a crack can exist (host, client, headless).
-pub fn crack_decals(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut CrackDecal, &mut Transform)>) {
+/// Cracks run until whoever is under them breaks the surface. Runs everywhere a crack can exist
+/// (host, client, headless).
+pub fn crack_decals(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut CrackDecal)>) {
     let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    for (e, mut c, mut tf) in &mut q {
+    for (e, mut c) in &mut q {
         c.timer -= dt;
         if c.timer <= 0.0 {
             commands.entity(e).despawn();
-            continue;
         }
-        let t = 1.0 - (c.timer / c.max).clamp(0.0, 1.0);
-        let reach = BURROW_ERUPT_RADIUS * (0.2 + 0.8 * (1.0 - (1.0 - t) * (1.0 - t)));
-        tf.scale = Vec3::new(reach, 1.0, reach);
     }
 }
 
-/// Telegraphs mark their TRUE lethal edge from the first frame and pulse inward from it,
-/// faster as impact nears (a rising chirp, held under 3/s in photosensitivity mode), then
-/// detonate against every astronaut. The eruption pop (radius 0) just blooms outward. The
-/// fill that counts down to impact is presentation (`animate_hazard_decor`).
+/// Telegraphs count down where they lie, then detonate against every astronaut. How they look on
+/// the way there is `peril::danger`'s business; that what it draws is the TRUE lethal edge, from
+/// the first frame, is a rule (`peril::self_check`).
 #[allow(clippy::too_many_arguments)]
 pub fn telegraphs(
     mut commands: Commands,
     time: Res<Time>,
-    save: Res<crate::save::MetaSave>,
     mut shake: ResMut<Shake>,
     particles: Option<Res<ParticleAssets>>,
     q_player: Query<(Entity, &Transform, Has<crate::player::LocalPlayer>), With<Player>>,
-    mut q: Query<(Entity, &mut Telegraph, &mut Transform), Without<Player>>,
+    mut q: Query<(Entity, &mut Telegraph, &Transform), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let (f0, f1) = if save.accessibility.photosensitive {
-        (TELEGRAPH_PULSE_HZ.0.min(TELEGRAPH_PULSE_HZ_PHOTO), TELEGRAPH_PULSE_HZ_PHOTO)
-    } else {
-        TELEGRAPH_PULSE_HZ
-    };
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t, _)| (e, t.translation)).collect();
     let me = q_player.iter().find(|(_, _, local)| *local).map(|(_, t, _)| t.translation);
-    for (e, mut tg, mut tf) in &mut q {
+    for (e, mut tg, tf) in &mut q {
         tg.timer -= dt;
-        let t = 1.0 - (tg.timer / tg.max).clamp(0.0, 1.0);
-        if tg.radius > 0.0 {
-            // phase of a chirp whose rate ramps f0 -> f1 across the telegraph's life
-            let phase = std::f32::consts::TAU * tg.max * (f0 * t + (f1 - f0) * t * t * 0.5);
-            // inward only: the ring never draws the lethal edge further out than it is
-            let pulse = 1.0 - TELEGRAPH_PULSE_AMP * (0.5 + 0.5 * phase.sin());
-            tf.scale = Vec3::splat(tg.radius * pulse);
-        } else {
-            tf.scale = Vec3::splat(0.1 + t * 0.6);
-        }
         if tg.timer <= 0.0 {
             if tg.damage > 0.0 {
                 for (pe, pp) in ppos.iter().copied() {
@@ -2121,114 +1960,42 @@ pub fn telegraphs(
     }
 }
 
-/// PRESENTATION: give each new hazard the parts that let it read without color (§13) — a
-/// fill that sweeps out to the lethal edge by impact, a slam's inner safe ring — and, in
-/// high-contrast mode, a white outline hull on every telegraph, aim line, crack, shot and
-/// the verdict beam. Children, so they move, scale and despawn with their hazard; there are
-/// at most a few dozen hazards alive, never one per crowd enemy. Toggling high contrast
-/// mid-run (pause menu) outlines, or strips, every hazard already standing.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn decorate_hazards(
+/// PRESENTATION: in high-contrast mode a white outline hull goes on every shot and on the verdict
+/// beam (whatever is painted on the ground is outlined where it is painted, `peril`). Children,
+/// so they move and despawn with their hazard. Toggling high contrast mid-run (pause menu)
+/// outlines, or strips, every hazard already in the air.
+#[allow(clippy::type_complexity)]
+pub fn outline_hazards(
     mut commands: Commands,
     assets: Res<EnemyAssets>,
     save: Res<crate::save::MetaSave>,
-    tels: Query<(Entity, Ref<Telegraph>)>,
-    lines: Query<(Entity, Ref<AimLine>)>,
-    cracks: Query<(Entity, Ref<CrackDecal>)>,
-    shots: Query<(Entity, Option<Ref<EnemyProjectile>>, Option<Ref<MortarShell>>), Or<(With<EnemyProjectile>, With<MortarShell>)>>,
+    shots: Query<(Entity, Option<Ref<EnemyProjectile>>, Option<Ref<MortarShell>>), (Or<(With<EnemyProjectile>, With<MortarShell>)>, With<Mesh3d>)>,
     beams: Query<(Entity, Ref<AnubotBeamVis>)>,
-    decor: Query<(Entity, &HazardDecor)>,
+    hulls: Query<Entity, With<Outline>>,
     mut last_hc: Local<Option<bool>>,
 ) {
     let hc = save.accessibility.high_contrast;
     let toggled = last_hc.is_some_and(|was| was != hc);
     *last_hc = Some(hc);
-    if toggled && !hc {
-        for (e, d) in &decor {
-            if *d == HazardDecor::Outline {
+    if !hc {
+        if toggled {
+            for e in &hulls {
                 commands.entity(e).try_despawn();
             }
         }
-    }
-    // a hazard gets an outline when it appears, or when outlines were just switched on
-    let wants_outline = |added: bool| hc && (added || toggled);
-    let outline = |mesh: &Handle<Mesh>, tf: Transform| {
-        (HazardDecor::Outline, Mesh3d(mesh.clone()), MeshMaterial3d(assets.outline_mat.clone()), tf)
-    };
-    for (e, tg) in &tels {
-        let added = tg.is_added();
-        if !added && !wants_outline(false) {
-            continue;
-        }
-        // `get_entity`: a hazard can be retired in the very frame it is first seen here.
-        let Ok(mut ec) = commands.get_entity(e) else { continue };
-        let safe = Transform::from_scale(Vec3::splat(SLAM_SAFE_FRACTION));
-        ec.with_children(|c| {
-            if added && tg.radius > 0.0 {
-                if tg.ring {
-                    c.spawn((HazardDecor::SafeRing, Mesh3d(assets.ring_mesh.clone()), MeshMaterial3d(assets.ring_mat.clone()), safe));
-                    c.spawn((HazardDecor::Sweep, Mesh3d(assets.ring_mesh.clone()), MeshMaterial3d(assets.ring_mat.clone()), safe));
-                } else {
-                    c.spawn((
-                        HazardDecor::Sweep,
-                        Mesh3d(assets.disc_mesh.clone()),
-                        MeshMaterial3d(assets.ring_fill_mat.clone()),
-                        Transform::from_scale(Vec3::new(0.0, 1.0, 0.0)),
-                    ));
-                }
-            }
-            if wants_outline(added) {
-                c.spawn(outline(&assets.ring_outline_mesh, Transform::IDENTITY));
-                if tg.radius > 0.0 && tg.ring {
-                    c.spawn(outline(&assets.ring_outline_mesh, safe));
-                }
-            }
-        });
-    }
-    if !hc {
         return;
     }
-    let beams: Vec<(Entity, bool, Handle<Mesh>)> = beams.iter().map(|(e, r)| (e, r.is_added(), r.hull.clone())).collect();
-    let hulls = lines
-        .iter()
-        .map(|(e, r)| (e, r.is_added(), &assets.aim_outline_mesh, Transform::IDENTITY))
-        .chain(cracks.iter().map(|(e, r)| (e, r.is_added(), &assets.crack_outline_mesh, Transform::IDENTITY)))
-        .chain(shots.iter().map(|(e, p, m)| {
-            let added = p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added());
-            (e, added, &assets.proj_outline_mesh, Transform::IDENTITY)
-        }))
-        .chain(beams.iter().map(|(e, added, hull)| (*e, *added, hull, Transform::IDENTITY)));
-    for (e, added, mesh, tf) in hulls {
-        if !wants_outline(added) {
+    let shots = shots.iter().map(|(e, p, m)| (e, p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added()), assets.proj_outline_mesh.clone()));
+    for (e, added, hull) in shots.chain(beams.iter().map(|(e, r)| (e, r.is_added(), r.hull.clone()))) {
+        // a hazard gets an outline when it appears, or when outlines were just switched on
+        if !added && !toggled {
             continue;
         }
+        // `get_entity`: a hazard can be retired in the very frame it is first seen here
         let Ok(mut ec) = commands.get_entity(e) else { continue };
         ec.with_children(|c| {
-            c.spawn(outline(mesh, tf));
+            c.spawn((Outline, Mesh3d(hull), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
         });
-    }
-}
-
-/// PRESENTATION: sweep each telegraph's fill out toward the lethal edge as impact nears —
-/// the countdown, told by motion. A disc fills from the center; a slam's band fills from
-/// its safe inner edge outward.
-pub fn animate_hazard_decor(
-    q_tel: Query<(&Telegraph, &Children)>,
-    mut q_decor: Query<(&HazardDecor, &mut Transform), Without<Telegraph>>,
-) {
-    for (tg, children) in &q_tel {
-        let t = 1.0 - (tg.timer / tg.max).clamp(0.0, 1.0);
-        for child in children.iter() {
-            let Ok((decor, mut tf)) = q_decor.get_mut(child) else { continue };
-            if *decor != HazardDecor::Sweep {
-                continue;
-            }
-            tf.scale = if tg.ring {
-                Vec3::splat(SLAM_SAFE_FRACTION + (1.0 - SLAM_SAFE_FRACTION) * t)
-            } else {
-                Vec3::new(t, 1.0, t)
-            };
-        }
     }
 }
 
@@ -2260,7 +2027,7 @@ pub fn apply_danger_palette(
         return;
     }
     let Some(assets) = assets else { return };
-    let targets = [&assets.ring_mat, &assets.ring_fill_mat, &assets.proj_mat, &assets.beam_charge_mat, &assets.beam_fire_mat];
+    let targets = [&assets.proj_mat, &assets.beam_charge_mat, &assets.beam_fire_mat];
     for (handle, base) in targets.into_iter().zip(danger_looks(want.palette)) {
         if let Some(m) = materials.get_mut(handle) {
             m.base_color = base;
