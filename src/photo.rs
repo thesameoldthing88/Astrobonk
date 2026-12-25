@@ -45,6 +45,8 @@ use std::f32::consts::TAU;
 /// new time of day, so the settle has to outlast that at the few fps software rendering runs.
 const SETTLE_FRAMES: u32 = 12;
 const TIMED_FRAMES: u32 = 6;
+/// The same for `--photo-quick`: enough for the light to get there, too few to time anything by.
+const QUICK_FRAMES: (u32, u32) = (6, 1);
 /// The first shot also waits out pipeline compilation (a material draws nothing until then).
 const WARMUP_SECS: f32 = 5.0;
 
@@ -61,6 +63,7 @@ impl Plugin for PhotoPlugin {
         }
         app.insert_resource(PhotoRoll::from_args())
             .init_resource::<crate::planet::Landmarks>()
+            .add_systems(Startup, cut_the_paper)
             .add_systems(Update, (hush_world, stage_props.after(crate::gimmicks::crawl_sim).before(crate::gimmicks::crawl_visuals)).run_if(in_state(crate::AppState::InRun)))
             .add_systems(
                 PostUpdate,
@@ -87,6 +90,9 @@ struct PhotoRoll {
     pose: Option<Pose>,
     wall: f32,
     cpu0: f64,
+    /// Frames to settle and frames to time, and what the first shot waits for on top.
+    frames: (u32, u32),
+    warmup: f32,
 }
 
 /// Where one shot stands: the camera, and the astronaut in it (if they are in it).
@@ -127,7 +133,8 @@ impl PhotoRoll {
             format!("{dir}/photo")
         });
         info!("PHOTO roll of {}: {}", shots.len(), shots.join(" "));
-        Self { shots, out, at: 0, frame: 0, waited: 0.0, pose: None, wall: 0.0, cpu0: 0.0 }
+        let (frames, warmup) = if args.iter().any(|a| a == "--photo-quick") { (QUICK_FRAMES, 1.0) } else { ((SETTLE_FRAMES, TIMED_FRAMES), WARMUP_SECS) };
+        Self { shots, out, at: 0, frame: 0, waited: 0.0, pose: None, wall: 0.0, cpu0: 0.0, frames, warmup }
     }
 }
 
@@ -159,6 +166,15 @@ fn hush_world(
     }
     for e in &crowd {
         commands.entity(e).try_despawn();
+    }
+}
+
+/// `--photo-size WxH`: thumbnails for a contact sheet, or something to hang on a wall.
+fn cut_the_paper(mut window: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
+    let args: Vec<String> = std::env::args().collect();
+    let size = args.iter().position(|a| a == "--photo-size").and_then(|i| args.get(i + 1)).and_then(|s| s.split_once('x'));
+    if let (Some((Ok(w), Ok(h))), Ok(mut window)) = (size.map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())), window.single_mut()) {
+        window.resolution.set(w.clamp(160.0, 7680.0), h.clamp(90.0, 4320.0));
     }
 }
 
@@ -483,9 +499,10 @@ fn take_photos(
             pp.fov = pose.fov_deg.to_radians();
         }
     }
-    let settle = if roll.at == 0 { SETTLE_FRAMES + 20 } else { SETTLE_FRAMES };
-    if roll.at == 0 && roll.waited < WARMUP_SECS {
-        roll.frame = roll.frame.clamp(1, SETTLE_FRAMES);
+    let (hold, timed) = roll.frames;
+    let settle = if roll.at == 0 { hold + (roll.warmup * 4.0) as u32 } else { hold };
+    if roll.at == 0 && roll.waited < roll.warmup {
+        roll.frame = roll.frame.clamp(1, hold);
         return;
     }
     roll.frame += 1;
@@ -495,8 +512,8 @@ fn take_photos(
     } else if roll.frame > settle {
         roll.wall += dt;
     }
-    if roll.frame >= settle + TIMED_FRAMES {
-        let n = TIMED_FRAMES as f32;
+    if roll.frame >= settle + timed {
+        let n = timed as f32;
         let (seen, all) = (meshes.iter().filter(|v| v.get()).count(), meshes.iter().count());
         info!(
             "PHOTO {shot} wall_ms={:.0} cpu_ms={:.0} meshes={seen}/{all}",
