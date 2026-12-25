@@ -164,10 +164,10 @@ pub fn helmet(
 ) {
     /// So much bigger, and everything that hugs an edge is off it.
     const AWAY: f32 = 0.95;
-    /// The lights go up from the middle, so there is nothing to see of it before this; and his
-    /// oxygen has to be seen to be gone before anybody lets go of him (`farewell.rs`: he has
-    /// been struck, and the camera has yet to leave the ground).
-    const ON: (f32, f32) = (0.44, 0.40);
+    /// The lights stay on him for a moment and then go up as far as the edges, so there is nothing
+    /// to see of it before this. And his oxygen has to be seen to be gone before anybody lets go
+    /// of him (`farewell.rs`: he has been struck, and the camera has yet to leave the ground).
+    const ON: (f32, f32) = (0.76, 0.42);
     const OFF: (f32, f32) = (0.50, 0.40);
     let (on, off) = &mut *worn;
     let dt = time.delta_secs().min(feel.step);

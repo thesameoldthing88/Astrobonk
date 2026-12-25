@@ -6,7 +6,7 @@
 //!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
-use super::menus::{JoinOpen, MenuTab};
+use super::menus::{CoopNote, JoinAddr, JoinOpen, MenuTab};
 use crate::AppState;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
@@ -133,7 +133,18 @@ fn pose(world: &mut World, name: &str, arg: &str) {
         "title" => {
             go(world, AppState::MainMenu);
             *world.resource_mut::<MenuTab>() = if arg == "quests" { MenuTab::Quests } else { MenuTab::None };
-            world.resource_mut::<JoinOpen>().0 = arg == "join";
+            world.resource_mut::<JoinOpen>().0 = arg.starts_with("join");
+            // `title:slip` is what a host reads out who has a VPN and not the usual port, and
+            // `title:joinport` his friend, typing
+            let far = "192.168.100.123:50112";
+            world.resource_mut::<CoopNote>().0 = if arg == "slip" {
+                format!("{far}  or  10.8.0.2:50112  or  172.17.0.1:50112\n{}", crate::net::hosting_note(50112).lines().skip(1).collect::<Vec<_>>().join("\n"))
+            } else {
+                String::new()
+            };
+            if arg == "joinport" {
+                world.resource_mut::<JoinAddr>().0 = far.into();
+            }
             world.resource_mut::<super::settings::SettingsOpen>().0 = arg == "settings";
             crate::title::ask(world, arg);
         }
