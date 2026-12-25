@@ -144,13 +144,4 @@ impl Reels {
             }
         });
     }
-
-    /// Bytes unpacked at the moment.
-    pub fn bytes(&self) -> usize {
-        self.slots.iter().filter_map(|s| s.tape.lock().ok().and_then(|t| t.as_ref().map(|c| c.bytes()))).sum()
-    }
-
-    pub fn len(&self) -> usize {
-        self.slots.len()
-    }
 }

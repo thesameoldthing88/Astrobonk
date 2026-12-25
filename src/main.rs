@@ -575,6 +575,8 @@ fn main() {
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // (behind the curtain, so that the first storm finds its paint mixed)
+        .add_systems(Update, events_world::raise_the_dome.run_if(in_state(AppState::InRun)))
         // ------------- §7 items: the host simulates what they DO for every astronaut; every
         // machine draws them (from NetItemVis and the hazard lane's item events)
         .add_systems(

@@ -2801,6 +2801,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::director::levelup_trigger,
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
+                crate::events_world::raise_the_dome,
                 crate::events_world::dust_storm_sim,
                 storm_peer_pin.run_if(|p: Res<CoopProbe>| p.storm_peer),
                 crate::events_world::dust_storm_visuals,

@@ -597,7 +597,7 @@ pub fn recipe(bits: &mut Bits, pos: Vec3, up: Vec3, color: crate::fx::Pcolor, co
             // the bigger the old burst, the bigger the bang it stood for
             bits.boom(pos, up, (count as f32 / 9.0).clamp(0.8, 2.4), c);
         }
-        Green | Blue | Purple | Cyan => {
+        Green | Purple | Cyan => {
             let c = lin(color.color());
             sparks(bits, count / 2 + 1, c, &mut rng);
             for _ in 0..(count / 3).max(1) {

@@ -165,11 +165,6 @@ impl Deck {
         song.tracks.iter().filter(|t| t.role == Role::Boss).all(|t| reels().hopeless(t.reel) || reels().ask(t.reel).is_some())
     }
 
-    /// Whether the band is in the middle of a fight (or falling into one).
-    pub fn fighting(&self) -> bool {
-        matches!(self.scene, Scene::Lift(_) | Scene::Fight) || self.spools.iter().any(|s| s.role == Role::Boss)
-    }
-
     // ---- the arrangement --------------------------------------------------------------------
 
     fn put_on(&mut self, song: &Song, track: usize, clip: Arc<Clip>, from: f64, start: f64, rise: f64) {

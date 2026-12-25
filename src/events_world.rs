@@ -117,17 +117,48 @@ pub fn dust_storm_sim(
     }
 }
 
+/// Every machine, as soon as Mars is there: the (hidden) dome. Not only once the world lives,
+/// because the curtain has everything on stage drawn once in the dark, and the first storm used
+/// to stop the picture while its paint was mixed. Keyed on the dome actually existing: it is
+/// StageScoped, so a flag alone would never rebuild it for a second Mars stage (or a second run).
+pub fn raise_the_dome(
+    mut commands: Commands,
+    planet: Res<CurrentPlanet>,
+    mut storm: ResMut<DustStorm>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    dome: Query<(), With<DustStormVis>>,
+) {
+    if planet.kind != PlanetKind::Mars || !dome.is_empty() {
+        return;
+    }
+    let mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.75, 0.5, 0.32, 0.16),
+        emissive: LinearRgba::rgb(0.22, 0.12, 0.05),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    commands.spawn((
+        DustStormVis,
+        Mesh3d(meshes.add(Mesh::from(Sphere::new(1.0)))),
+        MeshMaterial3d(mat),
+        Transform::from_scale(Vec3::splat(STORM_RADIUS)),
+        Visibility::Hidden,
+        StageScoped,
+    ));
+    storm.spawned_vis = true;
+}
+
 /// Every machine: the storm dome and the local haze flag. On a client this is also where
 /// the streamed cell drifts between the 4 Hz snapshots, so it glides instead of stepping.
-#[allow(clippy::too_many_arguments)]
 pub fn dust_storm_visuals(
-    mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     role: Res<crate::net::NetRole>,
     mut storm: ResMut<DustStorm>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     q_local: Query<&Player, With<crate::player::LocalPlayer>>,
     mut q_vis: Query<(&mut Transform, &mut Visibility), With<DustStormVis>>,
 ) {
@@ -137,31 +168,6 @@ pub fn dust_storm_visuals(
         for (_, mut vis) in &mut q_vis {
             *vis = Visibility::Hidden;
         }
-        return;
-    }
-
-    // Lazily create the (hidden) dome on each Mars stage. Keyed on the dome actually
-    // existing: it is StageScoped, so a flag alone would never rebuild it for a second
-    // Mars stage (or a second run).
-    if q_vis.is_empty() {
-        let mat = materials.add(StandardMaterial {
-            base_color: Color::srgba(0.75, 0.5, 0.32, 0.16),
-            emissive: LinearRgba::rgb(0.22, 0.12, 0.05),
-            alpha_mode: AlphaMode::Blend,
-            unlit: true,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
-        });
-        commands.spawn((
-            DustStormVis,
-            Mesh3d(meshes.add(Mesh::from(Sphere::new(1.0)))),
-            MeshMaterial3d(mat),
-            Transform::from_scale(Vec3::splat(STORM_RADIUS)),
-            Visibility::Hidden,
-            StageScoped,
-        ));
-        storm.spawned_vis = true;
         return;
     }
 

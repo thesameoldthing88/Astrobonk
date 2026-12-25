@@ -56,11 +56,6 @@ pub struct Label {
     pub key: Option<f32>,
     #[serde(default)]
     pub minor: bool,
-    /// A line somebody says: who, and what.
-    #[serde(default)]
-    pub who: Option<String>,
-    #[serde(default)]
-    pub text: Option<String>,
 }
 
 pub struct Bank {
@@ -114,11 +109,6 @@ impl Bank {
             by_name.entry(l.name.clone()).or_default().push(i);
         }
         Ok(Bank { sound, labels, by_name, kits: Mutex::default() })
-    }
-
-    /// Whether anything was recorded at all.
-    pub fn is_empty(&self) -> bool {
-        self.labels.is_empty()
     }
 
     pub fn has(&self, name: &str) -> bool {
