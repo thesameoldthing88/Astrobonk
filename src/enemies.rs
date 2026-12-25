@@ -260,8 +260,9 @@ pub struct EnemyAssets {
     /// §4 "The Static is near-invisible at night": a ghost of The Static standing in the
     /// night wears this faint copy of its material (`daynight::night_static`).
     pub ghost_night_mat: Handle<HordeMat>,
-    /// The light an elite wears round its edge (`horde::EdgeLight`).
+    /// The light an elite wears round its edge (`horde::EdgeLight`), and what it is cut from.
     pub edge_mat: Handle<HordeMat>,
+    pub edge_meshes: HashMap<EnemyKind, Handle<Mesh>>,
     pub beam_charge_mat: Handle<StandardMaterial>,
     pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
@@ -441,6 +442,7 @@ pub fn setup_enemy_assets(
         horde_mat,
         ghost_night_mat: bodies.add(horde::night_material()),
         edge_mat: bodies.add(horde::edge_material()),
+        edge_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).edge_mesh()))).collect(),
         beam_charge_mat: materials.add(StandardMaterial {
             base_color: Color::srgba(1.0, 0.7, 0.2, 0.35),
             emissive: LinearRgba::rgb(1.2, 0.7, 0.1),

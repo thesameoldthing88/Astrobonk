@@ -35,14 +35,15 @@
 //! The meshes stay readable on the CPU, and their vertex colours alone are a whole paint job, so
 //! a far copy in a plain white `StandardMaterial` looks right too.
 
-use crate::content::enemies::{BossKind, EnemyKind};
+use crate::content::enemies::{Affix, BossKind, EnemyKind};
 use crate::enemies::Enemy;
 use crate::meshkit::{MeshData, ATTRIBUTE_LIMB};
+use bevy::asset::uuid_handle;
 use bevy::mesh::VertexAttributeValues::{Float32x2, Float32x3, Float32x4};
 use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::render_resource::{AsBindGroup, CompareFunction, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use std::collections::HashMap;
 
@@ -54,11 +55,13 @@ pub mod sheets;
 
 pub use acting::{act, come_round, overhear, Acting};
 
+const HORDE_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0006");
+
 pub struct HordePlugin;
 
 impl Plugin for HordePlugin {
     fn build(&self, app: &mut App) {
-        bevy::asset::embedded_asset!(app, "horde.wgsl");
+        crate::toon::our_shader(app, &HORDE_SHADER, "horde.wgsl", include_str!("horde.wgsl"));
         app.add_plugins((MaterialPlugin::<HordeMat>::default(), crowd::CrowdPlugin));
         app.add_systems(PostUpdate, detail.run_if(resource_exists::<crate::enemies::EnemyAssets>));
     }
@@ -68,9 +71,24 @@ impl Plugin for HordePlugin {
 pub type HordeMat = ExtendedMaterial<StandardMaterial, HordeSkin>;
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+#[bind_group_data(Draws)]
 pub struct HordeSkin {
     #[uniform(100)]
     look: Look,
+}
+
+/// Bodies, or the light round one: the one thing about a horde material that is a pipeline of
+/// its own.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Draws {
+    light: bool,
+}
+
+impl From<&HordeSkin> for Draws {
+    fn from(skin: &HordeSkin) -> Self {
+        Self { light: skin.look.mode.y > 0.5 }
+    }
 }
 
 /// The shader's table. Written when a setting changes, never per frame.
@@ -82,8 +100,10 @@ struct Look {
     flash: Vec4,
     /// x = 1 draws a black cut-out, y = 1 an elite's `EdgeLight`.
     mode: Vec4,
-    /// Edge light and its strength: nobody, a plain elite, then `Affix::ALL`.
+    /// That light for nobody, a plain elite, then `Affix::ALL`: its colour and how heavily it
+    /// hangs on the air; what it is where it leaves the body (`light_of`).
     aura: [Vec4; 10],
+    heart: [Vec4; 10],
     kinds: [Row; ROWS],
 }
 
@@ -115,7 +135,7 @@ impl MaterialExtension for HordeSkin {
         _: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialExtensionKey<Self>,
+        key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
@@ -124,12 +144,24 @@ impl MaterialExtension for HordeSkin {
             Mesh::ATTRIBUTE_COLOR.at_shader_location(5),
             ATTRIBUTE_LIMB.at_shader_location(8),
         ])?];
+        if key.bind_group_data.light {
+            // Every pixel is lit once, by the innermost shell that reaches it: the shells say how
+            // near they are themselves, and only something nearer still may draw (`edge_mesh`).
+            descriptor.vertex.shader_defs.push("EDGE_LIGHT".into());
+            if let Some(f) = &mut descriptor.fragment {
+                f.shader_defs.push("EDGE_LIGHT".into());
+            }
+            if let Some(d) = &mut descriptor.depth_stencil {
+                d.depth_write_enabled = true;
+                d.depth_compare = CompareFunction::Greater;
+            }
+        }
         Ok(())
     }
 }
 
 fn shader() -> ShaderRef {
-    ShaderRef::Path("embedded://astrobonk/horde.wgsl".into())
+    HORDE_SHADER.into()
 }
 
 /// The gait phase runs this many radians a metre (`enemies::animate_crowd`): the shader takes a
@@ -300,13 +332,46 @@ impl Body {
     }
 }
 
+/// How many times an elite's body is drawn round itself to make its light (`Body::edge_mesh`):
+/// once as itself, to keep the light off it; six times bigger and bigger, hot to nothing; and
+/// twice more, for the picture to come apart into when the signal is bad.
+const SHELLS: usize = 9;
+
+impl Body {
+    /// What an [`EdgeLight`] is cut from: the body inside itself inside itself, innermost first,
+    /// and in each vertex colour's alpha which of the `SHELLS` it belongs to. The two that touch
+    /// the body are cut fine; nobody sees the corners of a glow.
+    pub fn edge_mesh(self) -> Mesh {
+        let (fine, coarse) = (self.mesh(), self.coarse_mesh());
+        // (the Mimic is the world's own chest, rivets and all)
+        let close = if fine.count_vertices() > 2500 { &coarse } else { &fine };
+        let mut all = close.clone();
+        let mut of: Vec<f32> = vec![0.0; close.count_vertices()];
+        for shell in 1..SHELLS {
+            let more = if shell == 1 { close } else { &coarse };
+            all.merge(more).expect("one body, one vertex layout");
+            of.extend(std::iter::repeat_n(shell as f32, more.count_vertices()));
+        }
+        if let Some(Float32x4(c)) = all.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+            for (c, shell) in c.iter_mut().zip(of) {
+                c[3] = shell;
+            }
+        }
+        all
+    }
+}
+
 /// A body this many pixels tall (a metre and a bit of it, on screen) or less is drawn from its
 /// coarse mesh, and gets its fine one back a little above that.
 const COARSE_PX: f32 = 40.0;
+/// Nor is a fine one wasted on a body this far outside the picture (metres, on top of its own
+/// reach): it is in the shadow maps still, and that is all it is in. The first is how far out it
+/// is let go, the second how near it is by the time it has it back.
+const OFF_STAGE: (f32, f32) = (3.0, 1.2);
 
 /// Which of its two meshes each body on the ground wears. Triangles smaller than a pixel are the
-/// dearest there are, and most of a crowd is far away; how far is told in pixels, so a bigger
-/// screen shows more. Elites and bosses are always worth the fine one.
+/// dearest there are, and most of a crowd is far away or behind you; how far is told in pixels,
+/// so a bigger screen shows more. Elites and bosses are always worth the fine one.
 fn detail(
     assets: Res<crate::enemies::EnemyAssets>,
     eye: Query<(&Camera, &GlobalTransform), With<crate::player::PlayerRig>>,
@@ -314,14 +379,20 @@ fn detail(
 ) {
     let Ok((cam, eye)) = eye.single() else { return };
     let Some(size) = cam.physical_viewport_size() else { return };
+    let lens = cam.clip_from_view();
+    let picture = lens * eye.to_matrix().inverse();
     // pixels a metre covers a metre away
-    let metre = cam.clip_from_view().y_axis.y * 0.5 * size.y as f32;
+    let metre = lens.y_axis.y * 0.5 * size.y as f32;
     let eye = eye.translation();
     for (e, tf, mut mesh) in &mut q {
         let (Some(fine), Some(coarse)) = (assets.meshes.get(&e.kind), assets.coarse_meshes.get(&e.kind)) else { continue };
-        let tall = 1.2 * tf.scale.x * metre / tf.translation.distance(eye).max(0.1);
         let far = mesh.0 == *coarse;
-        let want = if !e.elite && tall < if far { COARSE_PX * 1.15 } else { COARSE_PX } { coarse } else { fine };
+        let at = picture * tf.translation.extend(1.0);
+        let reach = 1.2 * tf.scale.x + if far { OFF_STAGE.1 } else { OFF_STAGE.0 };
+        let seen = at.w > -reach && at.x.abs() < at.w + reach * lens.x_axis.x && at.y.abs() < at.w + reach * lens.y_axis.y;
+        let tall = 1.2 * tf.scale.x * metre / tf.translation.distance(eye).max(0.1);
+        let small = tall < if far { COARSE_PX * 1.15 } else { COARSE_PX };
+        let want = if !e.elite && (small || !seen) { coarse } else { fine };
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
@@ -397,7 +468,7 @@ const HAIR: f32 = 0.02;
 /// parameter the same way, and -1..1 inside each is the patch's own face).
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
-    /// Plain paint.
+    /// Plain paint. The parameter is 1 for thin things (cloth, wings): no elite's light on them.
     Paint = 0,
     /// White, pupil, lid. The parameter says which side the nose is on: 0 to its left, 2 to its
     /// right, 1 for a lone eye.
@@ -542,15 +613,11 @@ impl Taste {
 
 /// The horde's material in the default palette. White: all the paint is on the meshes.
 pub fn material() -> HordeMat {
-    let mut aura = [Vec4::ZERO; 10];
-    // an elite without an affix is only gold
-    aura[1] = lit(Color::srgb(1.0, 0.74, 0.18), 1.7);
-    for (i, a) in crate::content::enemies::Affix::ALL.into_iter().enumerate() {
-        let c = a.def().aura;
-        // dark hues need more light before they read as light at all
-        let l = c.to_linear();
-        let y = 0.21 * l.red + 0.72 * l.green + 0.07 * l.blue;
-        aura[i + 2] = lit(c, (1.15 / (y + 0.35)).clamp(1.1, 2.6));
+    let (mut aura, mut heart) = ([Vec4::ZERO; 10], [Vec4::ZERO; 10]);
+    // (an elite without an affix is only gold)
+    let lights = std::iter::once(None).chain(Affix::ALL.map(Some)).map(light_of);
+    for (i, (rim, core)) in lights.enumerate() {
+        (aura[i + 1], heart[i + 1]) = (rim, core);
     }
     let mut kinds = [Row::default(); ROWS];
     for b in Body::all() {
@@ -561,13 +628,28 @@ pub fn material() -> HordeMat {
         }
         .into();
     }
-    let look = Look { danger: Vec4::ONE, flash: Vec4::ONE, mode: Vec4::ZERO, aura, kinds };
+    let look = Look { danger: Vec4::ONE, flash: Vec4::ONE, mode: Vec4::ZERO, aura, heart, kinds };
     let mut m = HordeMat {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.62, reflectance: 0.35, ..default() },
         extension: HordeSkin { look },
     };
     Taste::default().paint(&mut m);
     m
+}
+
+/// The light an affix wears (`None`: an elite with nothing wrong with it): the canon colour (§9)
+/// and how heavily it hangs on the air, then what it burns at where it leaves the body.
+fn light_of(affix: Option<Affix>) -> (Vec4, Vec4) {
+    let c = affix.map_or(Color::srgb(1.0, 0.74, 0.18), |a| a.def().aura);
+    let hot = |k: f32| lit(crate::meshkit::mix(c, Color::srgb(1.0, 0.98, 0.94), k), 0.0);
+    match affix {
+        // brown is not a light until it is an ember: no white in it anywhere, and smoke round it
+        Some(Affix::Leaden) => (lit(Color::srgb(0.46, 0.22, 0.08), 1.5), lit(Color::srgb(1.0, 0.62, 0.22), 0.0)),
+        // the one light that is a darkness, with gold running in it
+        Some(Affix::CursedTouched) => (lit(c, 1.0), lit(Color::srgb(0.03, 0.02, 0.05), 1.0)),
+        Some(Affix::Nightborne) => (lit(c, 1.3), hot(0.55)),
+        _ => (lit(c, 1.0), hot(0.75)),
+    }
 }
 
 /// The Static after dark: all but gone (§4: "you hear it before you see it").
@@ -578,9 +660,10 @@ pub fn night_material() -> HordeMat {
     m
 }
 
-/// The light round an elite: its own body again, inside out and swollen by a hand's breadth or a
-/// few pixels, whichever is more, so it reads from across the planet. A child of the elite;
-/// `act` lights it, puts it out, and hands it the elite's tag.
+/// The light round an elite: white-hot where it leaves the body, its affix's colour, and a
+/// dozen pixels further on nothing, so it reads from across the planet. It is only ever OUTSIDE
+/// the body, whatever part of it stands in front of whatever other part. A child of the elite,
+/// worn as `EnemyAssets::edge_meshes`; `act` lights it, puts it out, and hands it the elite's tag.
 #[derive(Component)]
 pub struct EdgeLight;
 
@@ -588,9 +671,10 @@ pub struct EdgeLight;
 pub fn edge_material() -> HordeMat {
     let mut m = material();
     m.extension.look.mode.y = 1.0;
-    m.base.cull_mode = Some(Face::Front);
+    // (cloth has only the one side)
+    m.base.cull_mode = None;
     // (out of the prepass, so the ink line stays between the body and its light)
-    m.base.alpha_mode = AlphaMode::Blend;
+    m.base.alpha_mode = AlphaMode::Premultiplied;
     m
 }
 
@@ -657,7 +741,7 @@ pub fn self_check() -> Result<String, String> {
         if pos.iter().flatten().chain(limb.iter().flatten()).any(|x| !x.is_finite()) {
             return Err(format!("{b:?} has a vertex that is nowhere"));
         }
-        if limb.iter().map(|l| l[3] as u32).any(|c| (c >> 5 & 31) as usize != b.row() || c & 31 > 22) {
+        if limb.iter().map(|l| l[3] as u32).any(|c| (c >> 5 & 31) as usize != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
         let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
@@ -673,6 +757,9 @@ pub fn self_check() -> Result<String, String> {
     }
     if !heavy.is_empty() {
         return Err(heavy.join("; "));
+    }
+    if Body::Crowd(EnemyKind::Shambler).row() != 0 {
+        return Err("the shader's SHAMBLER is somebody else".into());
     }
     // the tag: what goes in comes out where the shader looks for it
     let t = Act { phase: 0.5, go: 1.0, turn: -1.0, hit: 2, bite: 1.0, seed: 0b101_1010, ..default() }.tag().0;
