@@ -1,18 +1,25 @@
-//! Settings overlay — a tabbed stepper-row panel reachable from the main menu and the pause
-//! menu (GDD §13: every setting is reachable mid-run, so nobody has to quit a run to fix the
-//! thing hurting their eyes). Adjusts persisted MetaSave fields live and saves on every
-//! change. Works in any AppState since it's an overlay, not a screen.
+//! Settings overlay — a tabbed panel reachable from the main menu and the pause menu (GDD §13:
+//! every setting is reachable mid-run, so nobody has to quit a run to fix the thing hurting
+//! their eyes). Adjusts persisted MetaSave fields live and saves on every change. Works in any
+//! AppState since it's an overlay, not a screen. This is the table of what there is to set, and
+//! the keys and clicks that set it; what it looks like is `console.rs`.
 //!
 //! Tabs: GENERAL (audio, mouse, shake) · DISPLAY (UI scale, damage numbers) · VISION
 //! (colorblind palettes, high-contrast telegraphs, flash reduction, photosensitivity) ·
 //! ASSIST (difficulty as options).
 
-use super::*;
+use super::console;
+use super::kit::Kit;
+use super::scraps::Scraps;
+use super::MenuFit;
+use crate::audio::Desk;
 use crate::config::*;
 use crate::content::palettes::Palette;
-use crate::content::Rarity;
+use crate::messages::Sfx;
+use crate::mixer::{Cmd, Cue};
 use crate::save::{MetaSave, NumberMode};
 use bevy::prelude::*;
+use bevy::ui::RelativeCursorPosition;
 
 #[derive(Resource, Default)]
 pub struct SettingsOpen(pub bool);
@@ -27,9 +34,9 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    const ALL: [SettingsTab; 4] = [SettingsTab::General, SettingsTab::Display, SettingsTab::Vision, SettingsTab::Assist];
+    pub const ALL: [SettingsTab; 4] = [SettingsTab::General, SettingsTab::Display, SettingsTab::Vision, SettingsTab::Assist];
 
-    fn label(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
             SettingsTab::General => "GENERAL",
             SettingsTab::Display => "DISPLAY",
@@ -38,7 +45,7 @@ impl SettingsTab {
         }
     }
 
-    fn blurb(&self) -> &'static str {
+    pub fn blurb(&self) -> &'static str {
         match self {
             SettingsTab::General => "Sound, mouse and camera.",
             SettingsTab::Display => "The window (F11), text size and numbers. On AUTO the 3D picture only gets\nsofter when this computer cannot keep up with it.",
@@ -47,7 +54,7 @@ impl SettingsTab {
         }
     }
 
-    fn settings(&self) -> &'static [Setting] {
+    pub fn settings(&self) -> &'static [Setting] {
         match self {
             SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Voices, Setting::Sensitivity, Setting::Shake],
             SettingsTab::Display => &[Setting::Fullscreen, Setting::Picture, Setting::UiScale, Setting::Captions, Setting::Numbers, Setting::NumberSize],
@@ -81,16 +88,16 @@ pub enum Setting {
 }
 
 /// How a row steps: a bounded slider, an on/off toggle, or a cycle through named choices.
-/// Every kind is read and written as an f32 (toggles 0/1, choices an index) so one stepper
-/// row drives them all.
-enum Kind {
+/// Every kind is read and written as an f32 (toggles 0/1, choices an index) so one pair of
+/// keys drives them all.
+pub enum Kind {
     Slider { min: f32, max: f32, step: f32 },
     Toggle,
     Choice(usize),
 }
 
 impl Setting {
-    fn label(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
             Setting::Master => "MASTER VOLUME",
             Setting::Music => "MUSIC",
@@ -113,7 +120,7 @@ impl Setting {
             Setting::ReviveToken => "ONE MORE CHANCE",
         }
     }
-    fn kind(&self) -> Kind {
+    pub fn kind(&self) -> Kind {
         match self {
             Setting::Master | Setting::Music | Setting::Sfx | Setting::Voices => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
             Setting::Sensitivity => Kind::Slider { min: 0.25, max: 3.0, step: 0.15 },
@@ -129,7 +136,7 @@ impl Setting {
             Setting::Fullscreen | Setting::Captions | Setting::HighContrast | Setting::FlashReduction | Setting::Photosensitive | Setting::ReviveToken => Kind::Toggle,
         }
     }
-    fn get(&self, s: &MetaSave) -> f32 {
+    pub fn get(&self, s: &MetaSave) -> f32 {
         let flag = |b: bool| if b { 1.0 } else { 0.0 };
         let a = &s.accessibility;
         match self {
@@ -192,7 +199,7 @@ impl Setting {
         };
         self.set(s, next);
     }
-    fn display(&self, v: f32) -> String {
+    pub fn display(&self, v: f32) -> String {
         match self {
             Setting::Sensitivity => format!("{v:.2}x"),
             Setting::NumberSize => format!("{v:.1}x"),
@@ -205,282 +212,168 @@ impl Setting {
             },
         }
     }
-    /// The middle readout: a fill bar for sliders, the value itself otherwise.
-    fn gauge(&self, v: f32) -> String {
-        match self.kind() {
-            Kind::Slider { min, max, .. } => bar((v - min) / (max - min).max(1e-3)),
-            _ => self.display(v),
-        }
-    }
 }
 
 #[derive(Component)]
 pub struct SettingsRoot;
+/// One press of `-`, `+`, an arrow or a switch.
 #[derive(Component)]
 pub struct SettingsStep {
-    setting: Setting,
-    dir: f32,
+    pub setting: Setting,
+    pub dir: f32,
 }
 #[derive(Component)]
-pub struct SettingsTabBtn(SettingsTab);
+pub struct SettingsTabBtn(pub SettingsTab);
 #[derive(Component)]
 pub struct SettingsClose;
 
-/// A 14-cell ASCII meter. Plain ASCII on purpose: the built-in font has only the printable
-/// ASCII glyphs, so block characters draw as missing-glyph boxes.
-fn bar(frac: f32) -> String {
-    let filled = (frac * 14.0).round().clamp(0.0, 14.0) as usize;
-    "#".repeat(filled) + &"-".repeat(14 - filled)
+/// Where the hands are: the row the arrow keys are on, and the fader that is being held.
+#[derive(Resource, Default)]
+pub struct Hands {
+    pub row: Option<usize>,
+    /// With where it is held. The size of the interface is not set until it is let go of: it
+    /// would move the fader out from under the hand.
+    held: Option<(Setting, f32)>,
 }
 
-fn stepper_button(row: &mut ChildSpawnerCommands, setting: Setting, dir: f32, glyph: &str) {
-    row.spawn((
-        SettingsStep { setting, dir },
-        Button,
-        Node {
-            width: Val::Px(38.0),
-            height: Val::Px(34.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(2.0)),
-            border_radius: BorderRadius::all(Val::Px(5.0)),
-            ..default()
-        },
-        BackgroundColor(BTN_BG),
-        BorderColor::all(Color::srgb(0.5, 0.6, 0.8)),
-    ))
-    .with_children(|b| {
-        b.spawn(txt(glyph, FONT_MED, Color::WHITE));
-    });
+impl Hands {
+    /// What the panel shows a setting at.
+    pub fn reads(&self, s: Setting, save: &MetaSave) -> f32 {
+        match self.held {
+            Some((h, v)) if h == s => v,
+            _ => s.get(save),
+        }
+    }
 }
 
-/// Build / tear down / drive the overlay based on `SettingsOpen`.
+/// Open and close the overlay after `SettingsOpen`, and turn its pages.
 #[allow(clippy::too_many_arguments)]
 pub fn settings_panel(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut open: ResMut<SettingsOpen>,
     mut tab: ResMut<SettingsTab>,
-    mut save: ResMut<MetaSave>,
-    role: Res<crate::net::NetRole>,
+    mut hands: ResMut<Hands>,
+    save: Res<MetaSave>,
+    (kit, scraps): (Res<Kit>, Res<Scraps>),
     q_root: Query<Entity, With<SettingsRoot>>,
-    steps: Query<(&Interaction, &SettingsStep), Changed<Interaction>>,
+    page: Query<Entity, With<console::Page>>,
     tabs: Query<(&Interaction, &SettingsTabBtn), Changed<Interaction>>,
     closes: Query<&Interaction, (Changed<Interaction>, With<SettingsClose>)>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut rebuild: Local<bool>,
 ) {
     if !open.0 {
+        // (whoever closed them: a key, DONE, or a run that has begun, `main::settings_need_a_table`)
         for e in &q_root {
             commands.entity(e).despawn();
+            save.save();
         }
         return;
     }
-
-    // apply any step clicks first, then rebuild to reflect new values
-    let mut changed = false;
-    for (i, s) in &steps {
-        if *i == Interaction::Pressed {
-            s.setting.step(&mut save, s.dir);
-            changed = true;
-        }
+    if q_root.is_empty() {
+        *hands = Hands::default();
+        console::open(&mut commands, &kit, &scraps, *tab, &save);
+        return;
     }
-    if changed {
-        save.save();
-        *rebuild = true;
+    // (used up: the same key takes down whatever they were opened over, and one is enough)
+    if keys.clear_just_pressed(KeyCode::Escape) || closes.iter().any(|i| *i == Interaction::Pressed) {
+        open.0 = false;
+        return;
     }
-    for (i, t) in &tabs {
-        if *i == Interaction::Pressed && *tab != t.0 {
-            *tab = t.0;
-            *rebuild = true;
-        }
-    }
-    if keys.just_pressed(KeyCode::F11) {
-        // (`screen.rs` has just turned one of the rows over)
-        *rebuild = true;
-    }
+    let mut to = tabs.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, t)| t.0);
     if keys.just_pressed(KeyCode::Tab) {
         let i = SettingsTab::ALL.iter().position(|t| *t == *tab).unwrap_or(0);
-        *tab = SettingsTab::ALL[(i + 1) % SettingsTab::ALL.len()];
-        *rebuild = true;
+        to = Some(SettingsTab::ALL[(i + 1) % SettingsTab::ALL.len()]);
     }
+    if let Some(to) = to.filter(|t| *t != *tab) {
+        *tab = to;
+        *hands = Hands::default();
+        for e in &page {
+            commands.entity(e).despawn_related::<Children>().with_children(|p| console::page(p, &kit, to, &save));
+        }
+    }
+}
 
-    let mut do_close = keys.just_pressed(KeyCode::Escape);
-    for i in &closes {
+/// Everything that can be done to a row: its keys, its switch, the arrows, and a hand on the
+/// fader.
+#[allow(clippy::too_many_arguments)]
+pub fn settings_hands(
+    keys: Res<ButtonInput<KeyCode>>,
+    open: Res<SettingsOpen>,
+    tab: Res<SettingsTab>,
+    desk: Res<Desk>,
+    steps: Query<(&Interaction, &SettingsStep), Changed<Interaction>>,
+    grooves: Query<(&Interaction, &console::Groove, &RelativeCursorPosition)>,
+    mut hands: ResMut<Hands>,
+    mut save: ResMut<MetaSave>,
+) {
+    if !open.0 {
+        return;
+    }
+    // a click for every stop, higher the further up it is
+    let click = |s: Setting, v: f32| {
+        let pitch = match s.kind() {
+            Kind::Slider { min, max, .. } => -5.0 + 12.0 * (v - min) / (max - min).max(1e-3),
+            Kind::Toggle => 5.0 * v,
+            Kind::Choice(_) => 0.0,
+        };
+        desk.say(Cmd::Play(Cue { pitch, ..Cue::new(Sfx::Click) }));
+    };
+    let mut step = None;
+    for (i, s) in &steps {
         if *i == Interaction::Pressed {
-            do_close = true;
+            step = Some((s.setting, s.dir));
         }
     }
-    if do_close {
-        open.0 = false;
-        save.save();
-        return;
+    let just = |k: KeyCode| keys.just_pressed(k) as i32;
+    let rows = tab.settings();
+    let down = just(KeyCode::ArrowDown) - just(KeyCode::ArrowUp);
+    if down != 0 {
+        let from = hands.row.map_or(if down > 0 { -1 } else { rows.len() as i32 }, |r| r as i32);
+        hands.row = Some((from + down).rem_euclid(rows.len() as i32) as usize);
     }
-
-    if !q_root.is_empty() && !*rebuild {
-        return;
+    let side = just(KeyCode::ArrowRight) - just(KeyCode::ArrowLeft);
+    if let Some(s) = hands.row.and_then(|r| rows.get(r)).filter(|_| side != 0) {
+        step = Some((*s, side as f32));
     }
-    *rebuild = false;
-    for e in &q_root {
-        commands.entity(e).despawn();
-    }
-
-    let current = *tab;
-    let ui_fit = effective_ui_scale(save.accessibility.ui_scale, windows.iter().next());
-    commands
-        .spawn((
-            SettingsRoot,
-            super::clicks::Opens,
-            overlay_root(),
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-            GlobalZIndex(50),
-            // Swallow every click that misses the card's own buttons: the main menu and the
-            // pause menu underneath must never see them (a stray click on blank card space
-            // used to hit LAUNCH or QUIT).
-            bevy::ui::FocusPolicy::Block,
-        ))
-        .with_children(|overlay| {
-            // a solid card: whatever screen is underneath (menu or a live run) must not
-            // show through the text
-            overlay
-                .spawn((
-                    // One fixed size for every tab (the tallest page, GENERAL's five rows),
-                    // so the tab strip never jumps under the pointer when the page changes.
-                    // Where the UI scale makes it taller than the window, it is fitted
-                    // (`FitToScreen::Panel`).
-                    Node {
-                        width: Val::Px(720.0),
-                        height: Val::Px(496.0),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        row_gap: Val::Px(10.0),
-                        padding: UiRect::axes(Val::Px(26.0), Val::Px(18.0)),
-                        border: UiRect::all(Val::Px(2.0)),
-                        border_radius: BorderRadius::all(Val::Px(10.0)),
-                        ..default()
-                    },
-                    BackgroundColor(PANEL_BG.with_alpha(1.0)),
-                    BorderColor::all(Color::srgb(0.35, 0.45, 0.7)),
-                    FitToScreen::Panel,
-                ))
-                .with_children(|root| settings_card(root, current, &save, *role, ui_fit));
-        });
-}
-
-/// The panel's contents for one tab.
-fn settings_card(root: &mut ChildSpawnerCommands, current: SettingsTab, save: &MetaSave, role: crate::net::NetRole, ui_fit: f32) {
-    root.spawn(txt("SETTINGS", FONT_BIG, Color::srgb(0.7, 0.85, 1.0)));
-    // tab strip ([TAB] cycles)
-    root.spawn((Node { column_gap: Val::Px(8.0), ..default() },)).with_children(|row| {
-        for t in SettingsTab::ALL {
-            let active = t == current;
-            row.spawn((
-                SettingsTabBtn(t),
-                Button,
-                button_node(),
-                BackgroundColor(BTN_BG),
-                BorderColor::all(if active { Color::srgb(0.4, 1.0, 0.6) } else { Color::srgb(0.3, 0.35, 0.5) }),
-            ))
-            .with_children(|b| {
-                let c = if active { Color::WHITE } else { Color::srgb(0.6, 0.64, 0.75) };
-                b.spawn(txt(t.label(), FONT_SMALL, c));
-            });
+    if let Some((s, dir)) = step {
+        let was = s.get(&save);
+        s.step(&mut save, dir);
+        let now = s.get(&save);
+        if now != was {
+            click(s, now);
+            save.save();
         }
+    }
+
+    let held = grooves.iter().find(|(i, _, at)| **i == Interaction::Pressed && at.normalized.is_some()).and_then(|(_, g, at)| match g.0.kind() {
+        // (the same stops the keys go by)
+        Kind::Slider { min, max, step } => {
+            let v = min + console::Groove::along(at.normalized?.x) * (max - min);
+            Some((g.0, ((v / step).round() * step).clamp(min, max)))
+        }
+        _ => None,
     });
-    root.spawn((
-        txt(current.blurb(), FONT_SMALL, Color::srgb(0.6, 0.65, 0.8)),
-        TextLayout::new_with_justify(Justify::Center),
-    ));
-    for &setting in current.settings() {
-        let v = setting.get(save);
-        root.spawn((Node {
-            width: Val::Px(660.0),
-            column_gap: Val::Px(12.0),
-            align_items: AlignItems::Center,
-            ..default()
-        },))
-            .with_children(|row| {
-                row.spawn((
-                    Node { width: Val::Px(260.0), ..default() },
-                    Text::new(setting.label()),
-                    TextFont { font_size: FONT_MED, ..default() },
-                    TextColor(Color::srgb(0.85, 0.87, 0.95)),
-                ));
-                stepper_button(row, setting, -1.0, "-");
-                row.spawn((
-                    Node { width: Val::Px(200.0), ..default() },
-                    Text::new(setting.gauge(v)),
-                    TextLayout::new_with_justify(Justify::Center),
-                    TextFont { font_size: FONT_MED, ..default() },
-                    TextColor(Color::srgb(0.4, 0.9, 0.6)),
-                ));
-                stepper_button(row, setting, 1.0, "+");
-                // sliders read out their value here; the other kinds already show it in
-                // the gauge, but keep the column so every row lines up
-                let value = if matches!(setting.kind(), Kind::Slider { .. }) { setting.display(v) } else { String::new() };
-                row.spawn((
-                    Node { width: Val::Px(70.0), ..default() },
-                    Text::new(value),
-                    TextFont { font_size: FONT_MED, ..default() },
-                    TextColor(Color::WHITE),
-                ));
-            });
-    }
-    match current {
-        SettingsTab::Display if ui_fit < save.accessibility.ui_scale - 0.004 => {
-            root.spawn(txt(
-                format!("This window holds the UI at up to {:.0}%; the rest applies on a bigger one.", ui_fit * 100.0),
-                FONT_SMALL,
-                Color::srgb(1.0, 0.75, 0.4),
-            ));
-        }
-        SettingsTab::Vision => palette_preview(root, save.accessibility.palette),
-        SettingsTab::Assist => {
-            let (note, color) = if role == crate::net::NetRole::Client {
-                ("In co-op the HOST's assists govern the run.".to_string(), Color::srgb(1.0, 0.75, 0.4))
-            } else if save.assist.is_assisted() {
-                (format!("Active: {}", save.assist.summary()), Color::srgb(0.55, 0.9, 1.0))
-            } else {
-                ("All assists off: canon difficulty.".to_string(), Color::srgb(0.6, 0.65, 0.8))
-            };
-            root.spawn(txt(note, FONT_SMALL, color));
-        }
-        _ => {}
-    }
-    // spacer: pins DONE to the bottom of the fixed-size card
-    root.spawn(Node { flex_grow: 1.0, ..default() });
-    root.spawn((SettingsClose, Button, button_node(), BackgroundColor(BTN_BG), BorderColor::all(Color::srgb(0.4, 1.0, 0.6))))
-        .with_children(|b| {
-            b.spawn(txt("[ESC] DONE    [TAB] NEXT PAGE", FONT_MED, Color::WHITE));
-        });
-}
-
-/// Swatches of the colors the palette remaps, drawn in it, so a change is visible before
-/// the next telegraph lands.
-fn palette_preview(root: &mut ChildSpawnerCommands, palette: Palette) {
-    root.spawn((Node { column_gap: Val::Px(14.0), align_items: AlignItems::Center, ..default() },))
-        .with_children(|row| {
-            let mut swatch = |label: &str, color: Color| {
-                row.spawn((Node { column_gap: Val::Px(5.0), align_items: AlignItems::Center, ..default() },))
-                    .with_children(|s| {
-                        s.spawn((
-                            Node {
-                                width: Val::Px(16.0),
-                                height: Val::Px(16.0),
-                                border: UiRect::all(Val::Px(1.0)),
-                                ..default()
-                            },
-                            BackgroundColor(color),
-                            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.5)),
-                        ));
-                        s.spawn(txt(label.to_string(), FONT_SMALL, color));
-                    });
-            };
-            swatch("DANGER", palette.danger());
-            for r in Rarity::LADDER.into_iter().chain([Rarity::Cursed]) {
-                swatch(r.name(), r.color(palette));
+    match (held, hands.held) {
+        (Some((s, v)), was) => {
+            if was != Some((s, v)) {
+                if hands.reads(s, &save) != v {
+                    click(s, v);
+                }
+                hands.held = Some((s, v));
+                if s != Setting::UiScale && s.get(&save) != v {
+                    s.set(&mut save, v);
+                }
             }
-        });
+        }
+        (None, Some((s, v))) => {
+            hands.held = None;
+            if s.get(&save) != v {
+                s.set(&mut save, v);
+            }
+            save.save();
+        }
+        (None, None) => {}
+    }
 }
 
 /// The UI scale this window can actually give: the setting, unless the window is too small

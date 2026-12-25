@@ -2528,9 +2528,10 @@ pub fn addresses_self_check() -> Result<(), String> {
 }
 
 /// The menu's "you are hosting" line: the address a machine on the SAME NETWORK must type.
-/// Without it the other player has to go find ipconfig.
+/// Without it the other player has to go find ipconfig. (On a line of its own: the menus print
+/// such a line large, it is going to be read out to somebody.)
 pub fn hosting_note(port: u16) -> String {
-    format!("HOSTING: tell the other player to join  {}   (port {port})   HOST CO-OP again stops", local_ip())
+    format!("{}\nHOSTING at this address (port {port}): the other player types it under JOIN CO-OP. STOP HOSTING on the title screen ends it.", local_ip())
 }
 
 /// Start hosting on `port`. The host keeps simulating locally — it's a listen server,
@@ -2783,13 +2784,13 @@ pub fn receive_run_over(
         return; // we are already in a newer run
     }
     let why = match m.reason {
-        RUN_OVER_VICTORY => "PLANET SAVED!",
-        RUN_OVER_ABANDONED => "the host abandoned the run.",
-        _ => "the squad got BONKED.",
+        RUN_OVER_VICTORY => "SIGNAL CLEARED!",
+        RUN_OVER_ABANDONED => "REWOUND: the host called it a day.",
+        _ => "REWOUND, the whole squad.",
     };
     // §11: the squad's callouts, as the host's results screen names them
     let squad: String = crate::director::squad_lines(&run.feats).iter().take(4).map(|l| format!("\n{l}")).collect();
-    note.0 = format!("RUN OVER: {why}{squad}\nWaiting for the host's next run...   JOIN CO-OP again leaves the session");
+    note.0 = format!("{why}{squad}\nWaiting for the host's next run... or LEAVE SESSION.");
     // Forget the run outright: nothing of it may seed the next world.
     *sync = RunSync { min_gen: m.run_gen + 1, ..default() };
     if *state.get() == crate::AppState::InRun {

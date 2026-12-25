@@ -2,7 +2,9 @@
 //! live run into one state after another, photographs each and quits, so that every screen can
 //! be looked at in one short run instead of being waited for. Nothing here fakes a screen: it
 //! sets the same resources play sets (an open chest is `ChestPanel::open`), and the real systems
-//! do the rest. To add a stop, add a line to [`pose`].
+//! do the rest. To add a stop, add a line to [`pose`]. `lost`, `won` and `abandoned` end the run
+//! and photograph the results: one of them, and last. With `--reel` every stop is filmed instead
+//! (`reel.rs`).
 //!
 //! `--dev --uistats` counts instead: how many texts and nodes were written since the last frame,
 //! averaged and logged every five seconds, with the worst offender by name. A screen where
@@ -29,10 +31,12 @@ pub struct TourPlugin;
 impl Plugin for TourPlugin {
     fn build(&self, app: &mut App) {
         if crate::dev_flag("--tour") {
-            app.insert_resource(Tour::from_args()).add_systems(PreUpdate, walk.run_if(in_state(AppState::InRun))).add_systems(
+            // (the last stop may be the end of the run)
+            app.insert_resource(Tour::from_args()).add_systems(PreUpdate, walk.run_if(in_state(AppState::InRun).or(in_state(AppState::Results)))).add_systems(
                 Update,
                 tail.after(crate::comet::comet_presentation).before(super::chips::update_comet_hud).run_if(in_state(AppState::InRun)),
             );
+            super::reel::load(app);
         }
         if crate::dev_flag("--uistats") {
             app.add_systems(PostUpdate, count_writes.after(bevy::ui::UiSystems::Layout));
@@ -78,8 +82,11 @@ fn walk(world: &mut World) {
     if !world.resource::<crate::curtain::Curtain>().is_gone() {
         return;
     }
-    // (software rendering makes a frame of a fifth of a second: let things settle in a few)
-    world.resource_mut::<super::kit::Feel>().step = 0.2;
+    let filming = world.contains_resource::<super::reel::Reel>();
+    if !filming {
+        // (software rendering makes a frame of a fifth of a second: let things settle in a few)
+        world.resource_mut::<super::kit::Feel>().step = 0.2;
+    }
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.2);
     let (name, posed) = {
         let mut t = world.resource_mut::<Tour>();
@@ -106,9 +113,20 @@ fn walk(world: &mut World) {
         clear(world);
         info!("TOUR at {name}");
     }
+    if matches!(name.as_str(), "lost" | "won" | "abandoned") && *world.resource::<State<AppState>>().get() == AppState::InRun {
+        // (its page comes when the farewell has been said)
+        let mut t = world.resource_mut::<Tour>();
+        (t.here, t.frames) = (0.0, 0);
+    }
     pose(world, &name, !posed);
+    super::reel::roll(world);
     let mut t = world.resource_mut::<Tour>();
-    if t.here >= stay && t.frames >= 6 && !t.shot {
+    if filming {
+        if t.here >= stay {
+            t.at += 1;
+            (t.here, t.frames, t.posed) = (0.0, 0, false);
+        }
+    } else if t.here >= stay && t.frames >= 6 && !t.shot {
         t.shot = true;
         let file = format!("{}-{:02}-{}.png", t.out, t.at + 1, name);
         info!("TOUR {name} -> {file}");
@@ -348,6 +366,25 @@ fn pose(world: &mut World, name: &str, first: bool) {
                 (ps.hp, ps.dead, ps.claimed) = (0.0, true, name == "claimed");
                 (ps.static_meter, ps.revive) = if ps.claimed { (1.0, 0.0) } else { (0.46, 0.62) };
             });
+        }
+        "lost" | "won" | "abandoned" if first => {
+            // the end of a long one, by whichever door
+            kit_out(world);
+            let won = name == "won";
+            let mut run = world.resource_mut::<RunState>();
+            (run.total_elapsed, run.boss_kills, run.static_secs_total) = if won { (1391.0, 2, 95.0) } else { (734.0, 1, 0.0) };
+            run.result = Some(match name {
+                "won" => crate::run::RunResult::Victory,
+                "lost" => crate::run::RunResult::Death,
+                _ => crate::run::RunResult::Abandoned,
+            });
+            // (the sheet is copied once a frame, and there may not be another)
+            let _ = world.run_system_cached(crate::director::snapshot_local_sheet);
+            if won {
+                world.resource_mut::<NextState<AppState>>().set(AppState::Results);
+            } else {
+                *world.resource_mut::<RunPhase>() = RunPhase::Dead;
+            }
         }
         "matedown" => {
             // co-op, on the host: puts the first joiner down through the real hit path, over the

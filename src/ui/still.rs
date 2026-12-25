@@ -222,6 +222,22 @@ pub fn helmet(b: &mut Board, kind: SuitKind, units: f32) {
     b.inked(3.4, hue::INK, |b| b.stamp(&px));
 }
 
+/// Anybody at all, out of parts that are in place already (and whether each is a light), turned
+/// to face the lens. `units` is how wide the board is.
+pub fn figure(b: &mut Board, parts: Vec<(MeshData, Transform, bool)>, turn: Quat, units: f32, frame: Placed) {
+    let parts: Vec<Soup> = parts
+        .into_iter()
+        .map(|(m, at, lit)| {
+            let mut s = soup(m, Quat::IDENTITY, lit);
+            s.pos.iter_mut().for_each(|p| *p = turn * at.transform_point(*p));
+            s.nrm.iter_mut().for_each(|n| *n = turn * (at.rotation * *n));
+            s
+        })
+        .collect();
+    let (px, _) = shoot(b, &parts, units, Vec2::ZERO, |_| 40.0, Some(frame));
+    b.inked(2.6, hue::INK, |b| b.stamp(&px));
+}
+
 /// Where the glass is on a head's patch, and how big the eyes in it are.
 pub fn window(kind: SuitKind) -> Window {
     let v = suits::visor_of(kind.look().helmet);

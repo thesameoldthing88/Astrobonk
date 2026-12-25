@@ -1081,9 +1081,13 @@ pub const NUMBER_MERGE_RADIUS_FULL: f32 = 0.3;
 pub const NUMBER_MERGE_SECS_FULL: f32 = 0.1;
 /// ...and "at high counts" — once this share of the pool is on screen — every hit folds
 /// into the nearest live number within NUMBER_MERGE_RADIUS, which is Merged mode's rule.
-/// Sixteen in the air is a crowd: at three quarters of the pool a horde was confetti first.
-pub const NUMBER_CROWDED_FRACTION: f32 = 0.25;
+/// Twelve in the air is a crowd: at three quarters of the pool a horde was confetti first.
+pub const NUMBER_CROWDED_FRACTION: f32 = 0.18;
 pub const NUMBER_MERGE_RADIUS: f32 = 1.6;
+/// ...or into the one it would touch on the glass: how much room a number wants round it there,
+/// in its own sizes. (A metre and a half of crowd is one number up close and a heap of them at
+/// the horizon.)
+pub const NUMBER_ELBOW_ROOM: f32 = 1.3;
 /// Photosensitivity mode: nothing that strobes may repeat faster than this. WCAG 2.3.1
 /// allows three flashes in any one second; 0.36 s keeps every source under 2.8 a second.
 pub const PHOTO_MIN_FLASH_INTERVAL: f32 = 0.36;
@@ -1271,13 +1275,8 @@ pub const DUO_RIVET_MULT: f32 = 1.5;
 /// At most one duo burst per this long crosses the wire (the tally always counts).
 pub const DUO_FX_MIN_INTERVAL: f32 = 0.25;
 
-/// The Suit Wardrobe's mannequin (suits.rs): where its camera stands relative to Milo (in
-/// front: he faces -Z) and the height it aims at, its key and rim lights (lumens), and how
-/// fast he turns (rad/s) so the helmet, the trim and the turtle patch on his back all show.
-pub const WARDROBE_CAM_OFFSET: bevy::math::Vec3 = bevy::math::Vec3::new(0.0, 0.55, -3.3);
-pub const WARDROBE_CAM_AIM_Y: f32 = 0.2;
-pub const WARDROBE_KEY_LUMENS: f32 = 120_000.0;
-pub const WARDROBE_RIM_LUMENS: f32 = 60_000.0;
+/// How fast the wardrobe's mannequin turns (rad/s), so that the helmet, the trim and the turtle
+/// patch on his back all show.
 pub const WARDROBE_SPIN: f32 = 0.7;
 
 // ---------------------------------------------------------------- the launch and the ring

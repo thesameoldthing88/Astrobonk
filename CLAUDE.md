@@ -118,6 +118,12 @@ keeps them all) · `curtain` the iris between scenes, and getting ready in the d
 **whatever is drawn for the first time in a fight belongs in its understudies.**
 Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`).
 
+What the front of house looks into: `sets` small stages away from the world, with a layer, a light and a
+look of their own · `title` the edge of the moon he sits on · `turtle` HIM, his tank, and a bad signal
+(`turtle::tube::television` puts the set on any page; `clear` is how good the picture is; **his name is
+written nowhere a player can see it**) · `cabin` the inside of the capsule, where the mannequin stands ·
+`worlds` the planets on the chart. A new world, suit or tome needs nothing done here.
+
 What you hear: `bank` the recordings by name · `reels` the long ones · `sfx` one row per effect · `band`,
 `score`, `stings` players, scores, fanfares · `deck` when the band comes in · `music` which score is on ·
 `mixer` the desk, on the audio thread, which must never wait · `audio` the line to it · `foley` weapons, blows
@@ -134,8 +140,15 @@ weapons, tomes, items · `chips` power-ups, comet, dial, assists · `radio` bann
 Control · `markers` what is over the horizon · `coop_hud` the squad · `numbers` damage numbers ·
 `cards` a hand of cards · `facts` before and after numbers · `panels` level-up/chest/shop/pause:
 their input · `table` what the pause menu looks like.
-Front of house: `menus`, `settings`. Looking: `sheet` (`--dev --sheet ...`) photographs the kit,
-`tour` (`--autodrop --dev --tour ...`) photographs any state of a live run.
+Front of house (`front` registers it and has what its pages share): `menus` what every button out there
+does, and nothing else · `title` the list, the quests, the way into somebody's run; `logo` its letters ·
+`wardrobe` · `route` where to · `shelf` tomes · `receipt` how it went · `settings` the table of what can be
+set, `console` the panel it is set on · `scraps` small drawings nobody's icon · `peel` tape across the join
+between two pages · `dark` somebody to look at while the curtain is shut.
+Looking: `sheet` (`--dev --sheet ...`) photographs the kit, `tour` (`--autodrop --dev --tour ...`) any state of
+a live run and its end (`lost`, `won`, `abandoned`), `visit` (`--dev --visit title,wardrobe:locked,where:all,...`)
+the front of house; `--hurry` lets the motion keep up with a hand (`xdotool`) where a frame takes half a second ·
+`reel` (`tools/dev/reel.sh`) films the stops of either at a true 30 fps, with somebody at the keys.
 
 ## Git
 Work on the branch you are told to. Commit messages: imperative subject, a body explaining

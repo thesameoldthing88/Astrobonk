@@ -172,8 +172,7 @@ pub struct Kit {
 pub enum Script {
     Display,
     Text,
-    /// The letters on tape. (Nothing has had to measure those yet; the menus will.)
-    #[allow(dead_code)]
+    /// The letters on tape.
     Label,
     Hand,
 }
@@ -232,6 +231,11 @@ impl Kit {
     pub fn measure(&self, script: Script, words: &str, size: f32) -> f32 {
         let w = &self.widths[script as usize];
         words.chars().map(|c| w.get(&c).copied().unwrap_or(0.6)).sum::<f32>() * size
+    }
+
+    /// `size`, or whatever smaller size it takes to get the words on one line this wide.
+    pub fn fitting(&self, script: Script, words: &str, size: f32, wide: f32) -> f32 {
+        size * (wide / self.measure(script, words, size).max(1.0)).min(1.0)
     }
 
     /// How many lines the words take in a column this wide.
@@ -632,7 +636,8 @@ pub struct Feel {
 
 impl Default for Feel {
     fn default() -> Self {
-        Self { shake: 1.0, flash: true, step: 0.034 }
+        // (`--dev --hurry`: for working the pages by hand where a frame takes half a second)
+        Self { shake: 1.0, flash: true, step: if crate::dev_flag("--hurry") { 0.2 } else { 0.034 } }
     }
 }
 
@@ -954,7 +959,8 @@ fn sweep(mut q: Query<(&Sweep, &mut BackgroundGradient), Changed<Sweep>>) {
 // ------------------------------------------------------------------ notes that follow the pointer
 
 /// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
-#[derive(Component, Clone)]
+/// With nothing in it, nothing turns up.
+#[derive(Component, Clone, Default)]
 #[require(Interaction)]
 pub struct Tip {
     pub head: String,
@@ -971,6 +977,8 @@ struct TipPart(u8);
 #[allow(clippy::type_complexity)]
 fn show_tips(
     mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut asked: Local<(f32, f32)>,
     kit: Res<Kit>,
     tips: Query<(&Tip, &Interaction, &InheritedVisibility)>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -978,7 +986,7 @@ fn show_tips(
     mut note: Query<(&mut Node, &ComputedNode, &mut Visibility), With<TipNote>>,
     mut parts: Query<(&TipPart, &mut Text, &mut Node), Without<TipNote>>,
 ) {
-    let tip = tips.iter().find(|(_, i, v)| **i != Interaction::None && v.get()).map(|(t, ..)| t);
+    let tip = tips.iter().find(|(t, i, v)| **i != Interaction::None && v.get() && !t.head.is_empty()).map(|(t, ..)| t);
     let Ok((mut node, size, mut vis)) = note.single_mut() else {
         if tip.is_some() {
             commands
@@ -997,10 +1005,18 @@ fn show_tips(
         }
         return;
     };
+    /// A pointer on its way across the page is not a question; one that has come to rest is. And
+    /// whoever has had one answer gets the next at once.
+    const REST: f32 = 0.13;
+    const TALKING: f32 = 0.35;
+    let (rest, talking) = &mut *asked;
+    *talking = (*talking - time.delta_secs()).max(0.0);
     let Some(tip) = tip else {
         vis.set_if_neq(Visibility::Hidden);
+        *rest = 0.0;
         return;
     };
+    *rest += time.delta_secs();
     for (part, mut text, mut n) in &mut parts {
         let s = [&tip.head, &tip.body, &tip.aside][part.0 as usize];
         say(&mut text, s);
@@ -1031,7 +1047,10 @@ fn show_tips(
     if node.left != l || node.top != t {
         (node.left, node.top) = (l, t);
     }
-    vis.set_if_neq(Visibility::Inherited);
+    if *rest > REST || *talking > 0.0 {
+        *talking = TALKING;
+        vis.set_if_neq(Visibility::Inherited);
+    }
 }
 
 // ------------------------------------------------------------------ making it all
