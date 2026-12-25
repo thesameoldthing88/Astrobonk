@@ -79,7 +79,9 @@ that script, seal. Nothing in the game changes: it takes whatever takes the bank
 
 **A new effect.** A row in `src/sfx.rs` (`rows!`): its name in the bank, how many synthesised takes, its loudness, how far
 its pitch strays, how often it may be heard and how many at once, its rank, how much it ducks the music, how much
-room it gets, and the recipe that plays when there is no recording. The compiler insists on the recipe.
+room it gets, and the recipe that plays when there is no recording. The compiler insists on the recipe. More than one
+name means that it comes in kinds (`BossRoar` has five throats, `Step` three grounds): the game says which with `Cue::of`,
+and the recipe makes that many takes of every kind.
 
 **Where a sound comes from in the game**
 

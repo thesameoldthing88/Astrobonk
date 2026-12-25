@@ -365,7 +365,14 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
         eprintln!("cannot make {dir}: {e}");
         return false;
     }
-    let wants = |name: &str| only.is_none_or(|o| name.to_lowercase().contains(&o.to_lowercase()));
+    // (the next flag is not the name of anything)
+    let only = only.filter(|o| !o.starts_with("--"));
+    let found = std::cell::Cell::new(0);
+    let wants = |name: &str| {
+        let yes = only.is_none_or(|o| name.to_lowercase().contains(&o.to_lowercase()));
+        found.set(found.get() + usize::from(yes));
+        yes
+    };
     let mut rep = Report { text: String::new(), bad: 0 };
 
     let studio = Arc::new(Studio::default());
@@ -383,7 +390,7 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
         fx as f32 / 1e6,
         music as f32 / 1e6
     ));
-    // (the synth alone is under 80; a bank of recordings brings some four hundred clips. The long
+    // (the synth alone is under 100; a bank of recordings brings some four hundred clips. The long
     // ones, a fight or a bed, are unpacked when they are wanted and put away after: `reels.rs`)
     rep.check(fx + music < 160_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
     // and what it does not need yet
@@ -404,6 +411,9 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
         fights(&studio, root, only, &mut rep);
         crowd(&studio, root, &mut rep);
     }
+    if let (0, Some(o)) = (found.get(), only) {
+        rep.check(false, format!("nothing here is called '{o}'"));
+    }
     rep.say(if rep.bad == 0 { "AUDIO OK".into() } else { format!("AUDIO: {} PROBLEMS", rep.bad) });
     let _ = std::fs::write(root.join("report.txt"), &rep.text);
     rep.bad == 0
@@ -415,7 +425,7 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
         "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone", "laptop"
     ));
     let mut core: Vec<(Sfx, Vec<Vec<f32>>)> = Vec::new();
-    let mut cast: Vec<(Sfx, Vec<f32>)> = Vec::new();
+    let mut cast: Vec<(String, Vec<f32>)> = Vec::new();
     for &s in sfx::ALL {
         let Some(takes) = studio.effect(s) else {
             rep.check(false, format!("{s:?} was never recorded"));
@@ -430,6 +440,8 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
         }
         for (of, take, clip) in takes.families.iter().enumerate().flat_map(|(of, (a, b))| (*a..*b).map(move |i| (of, i - a, &takes.clips[i]))) {
             let n = takes.families[of].1 - takes.families[of].0;
+            // (the second kind of a thing that comes in kinds is its number 1)
+            let which = if of > 0 { format!("{s:?}{of}") } else { format!("{s:?}") };
             // the clip by itself, for what is wrong with IT
             let dry = clip.again();
             let l = look(&dry);
@@ -437,7 +449,7 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             if take == 0 && (of == 0 || !takes.by_key) {
                 rep.say(format!(
                     "{:14}{n:>5}{:7.2}{:7.1}{:7.1}{:7.1}{:9.5}{:9.5}{:8.0}{:8.0}{:7.0}{:7.0}{:6.2}{lost:8.1}",
-                    format!("{s:?}"),
+                    which,
                     l.secs,
                     l.peak,
                     l.loud,
@@ -456,26 +468,26 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             }
             let level = db(l.peak);
             if l.loud < -60.0 {
-                rep.check(false, format!("{s:?} take {take} is silent"));
+                rep.check(false, format!("{which} take {take} is silent"));
             }
             if l.first.max(l.last) > level * 0.004 {
-                rep.check(false, format!("{s:?} take {take} clicks at the ends ({:.4}, {:.4})", l.first, l.last));
+                rep.check(false, format!("{which} take {take} clicks at the ends ({:.4}, {:.4})", l.first, l.last));
             }
             if l.dc > level * 0.01 {
-                rep.check(false, format!("{s:?} take {take} is off centre ({:.4})", l.dc));
+                rep.check(false, format!("{which} take {take} is off centre ({:.4})", l.dc));
             }
             if l.peak > 2.0 {
-                rep.check(false, format!("{s:?} take {take} peaks at {:+.1} dB", l.peak));
+                rep.check(false, format!("{which} take {take} peaks at {:+.1} dB", l.peak));
             }
             if lost < -7.0 {
-                rep.check(false, format!("{s:?} take {take} is all bass: a laptop loses {:.1} dB of it", -lost));
+                rep.check(false, format!("{which} take {take} is all bass: a laptop loses {:.1} dB of it", -lost));
             }
             let from = takes.families[of].0;
             if let Some(i) = (0..take).find(|i| same(&takes.clips[from + i].again(), &dry)) {
-                rep.check(false, format!("{s:?} takes {i} and {take} are one and the same"));
+                rep.check(false, format!("{which} takes {i} and {take} are one and the same"));
             }
-            if of == 0 && take == 0 {
-                cast.push((s, image(&dry)));
+            if take == 0 {
+                cast.push((which.clone(), image(&dry)));
             }
             // and as the player hears it, in its room
             let mut b = Booth::new(studio);
@@ -484,7 +496,6 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             out = Take::default();
             b.tell(Cmd::Play(Cue { of: of as u8, take: Some(take as u8), ..Cue::new(s) }));
             b.run(l.secs + 1.4, &mut out);
-            let which = if of > 0 { format!("{s:?}{of}") } else { format!("{s:?}") };
             wav(&root.join(format!("sfx_{which}_{take}.wav")), &out.trim());
             if matches!(s, Sfx::Hit | Sfx::Crit | Sfx::Kill | Sfx::Pickup | Sfx::Hurt) {
                 // (a blow with the alarm in it and one without are two sounds, on purpose)
@@ -522,13 +533,13 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
     // Nobody in the cast may be somebody else in a hat: a row that has been given a neighbour's
     // recipe until it gets one of its own has a way of never getting it. (Two of them did sound
     // alike to begin with; these are the twelve that are closest.)
-    let mut pairs: Vec<(f32, Sfx, Sfx)> = Vec::new();
+    let mut pairs: Vec<(f32, &str, &str)> = Vec::new();
     for (i, (a, x)) in cast.iter().enumerate() {
-        pairs.extend(cast[..i].iter().map(|(b, y)| (apart(x, y), *a, *b)));
+        pairs.extend(cast[..i].iter().map(|(b, y)| (apart(x, y), a.as_str(), b.as_str())));
     }
     if !pairs.is_empty() {
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let alike: Vec<String> = pairs.iter().take(12).map(|(d, a, b)| format!("{a:?} and {b:?} {d:.1}")).collect();
+        let alike: Vec<String> = pairs.iter().take(12).map(|(d, a, b)| format!("{a} and {b} {d:.1}")).collect();
         rep.check(pairs[0].0 > 3.0, format!("{} sounds are {} different sounds (dB apart: {})", cast.len(), cast.len(), alike.join(", ")));
     }
     // eyes closed, you can tell the five apart: the closest any take of one gets to any take of
@@ -671,14 +682,19 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
         b.run(if cue.sfx == StaticRise { 3.6 } else { 1.2 }, &mut out);
         thirds(&out).iter().map(|v| v.iter().copied().fold(0.0f32, f32::max)).collect::<Vec<f32>>()
     };
-    // (the first floor of a level-up is the humblest: `audio::play_sfx`)
-    let shape = |s: &Sfx| alone(Cue { take: Some(0), db: if *s == LevelUp { -2.0 } else { 0.0 }, ..Cue::new(*s) });
+    // Every kind there is of it: what has five throats is as clear as the least clear of them.
+    // (The first floor of a level-up is the humblest: `audio::play_sfx`.)
+    let shape = |s: &Sfx| {
+        let kinds = studio.effect(*s).map_or(1, |t| if t.by_key { 1 } else { t.families.len() });
+        let db = if *s == LevelUp { -2.0 } else { 0.0 };
+        (0..kinds).map(|of| alone(Cue { take: Some(0), of: of as u8, db, ..Cue::new(*s) })).collect::<Vec<_>>()
+    };
     // What it is called, how far it has to stand out, and how far with The Static and a boss both
     // there: then everybody stands closer together, and the desk makes the room (`riot`).
-    let mut shapes: Vec<(String, [f32; 2], Vec<f32>)> = Vec::new();
+    let mut shapes: Vec<(String, [f32; 2], Vec<Vec<f32>>)> = Vec::new();
     shapes.extend(must.iter().map(|s| (format!("{s:?}"), [9.0, 7.5], shape(s))));
     // (only a knock on the suit, but he has to know that he is being eaten)
-    shapes.push(("a bite".into(), [3.0, 1.5], alone(Cue { of: 1, db: -3.0, ..Cue::new(Hurt) })));
+    shapes.push(("a bite".into(), [3.0, 1.5], vec![alone(Cue { of: 1, db: -3.0, ..Cue::new(Hurt) })]));
     shapes.extend(should.iter().map(|s| (format!("{s:?}"), [6.0; 2], shape(s))));
     // (a hit is small and polite, but it is the answer to every swing)
     shapes.extend(may.iter().map(|s| (format!("{s:?}"), [if *s == Hit { 4.0 } else { -2.0 }; 2], shape(s))));
@@ -715,10 +731,13 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
                 .collect();
             let mut line = format!("{:22}", format!("{t:?} {name}"));
             let mut lost = Vec::new();
-            for (s, need, x) in &shapes {
-                let mut clear: Vec<f32> = x.iter().zip(&loud).map(|(a, b)| 10.0 * (a / b.max(1e-12) + 1e-9).log10()).collect();
-                clear.sort_by(|a, b| b.total_cmp(a));
-                let clear = clear[1].max(clear[0] - 6.0);
+            for (s, need, kinds) in &shapes {
+                let stands = |x: &Vec<f32>| {
+                    let mut clear: Vec<f32> = x.iter().zip(&loud).map(|(a, b)| 10.0 * (a / b.max(1e-12) + 1e-9).log10()).collect();
+                    clear.sort_by(|a, b| b.total_cmp(a));
+                    clear[1].max(clear[0] - 6.0)
+                };
+                let clear = kinds.iter().map(stands).fold(f32::MAX, f32::min);
                 let _ = write!(line, "{clear:11.1}");
                 if clear < need[usize::from(mood.boss && mood.sour > 0.0)] {
                     lost.push(s.as_str());

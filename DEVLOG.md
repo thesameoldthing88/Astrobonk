@@ -11,7 +11,8 @@
   still.
 - **Every weapon, every button and every card has a voice in a bare checkout as well.** A clone without
   the recordings used to fire eleven weapons in silence; 72 of the 80 effects have a recipe now, and the
-  other eight are Milo's own grunts, which nobody can synthesise.
+  other eight are Milo's own grunts, which nobody can synthesise. The four bosses no longer share one
+  throat there, and his boots know powder from gravel from wet moss.
 - **A sound is somewhere, and somebody's** (`SfxAt::of`). A co-op host heard his friend's crits, bells
   and slides from across the planet as if they were his own; now they come from where they are, and a
   friend's are quieter. A joiner hears his own weapons, his own crits, and the tick that sits down on him.

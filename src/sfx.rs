@@ -122,10 +122,19 @@ pub fn record(s: Sfx, keys: &[(f32, bool)]) -> Takes {
         return Takes { clips, families, by_key: false };
     }
     (clips, families) = (Vec::new(), Vec::new());
-    for (key, minor) in if row.tuned { keys } else { &[(0.0, false)] } {
-        let from = clips.len();
-        clips.extend((0..row.takes).map(|v| finish(transposed(*key, || make(s, v, *minor)))));
-        families.push((from, clips.len()));
+    if row.tuned {
+        for (key, minor) in keys {
+            let from = clips.len();
+            clips.extend((0..row.takes).map(|v| finish(transposed(*key, || make(s, v, *minor)))));
+            families.push((from, clips.len()));
+        }
+    } else {
+        // (what comes in kinds is numbered straight through, kind after kind: the recipe knows)
+        for kind in 0..shelf(s).len().max(1) as u32 {
+            let from = clips.len();
+            clips.extend((0..row.takes).map(|v| finish(make(s, kind * row.takes + v, false))));
+            families.push((from, clips.len()));
+        }
     }
     Takes { clips, families, by_key: row.tuned }
 }
@@ -194,7 +203,7 @@ rows! {
     Slide      ["slide"]         3,     -28.0, 0.8,   0.080, 2,    2,   0.0,  0.15, 0.00, false, |v, _| slide(v);
     Bhop       ["bhop"]          3,     -31.0, 0.8,   0.040, 2,    2,   0.0,  0.20, 0.00, false, |v, _| bhop(v);
     Grind      ["grind"]         3,     -24.0, 0.7,   0.080, 2,    4,   0.0,  0.25, 0.05, false, |v, _| grind(v);
-    Blink      ["blink"]         2,     -21.0, 0.5,   0.060, 2,    5,   0.0,  0.25, 0.08, false, |v, _| blink(v);
+    Blink      ["blink"]         3,     -21.0, 0.5,   0.060, 2,    5,   0.0,  0.25, 0.08, false, |v, _| blink(v);
     Flashlight ["flashlight"]    2,     -28.0, 0.2,   0.060, 1,    5,   0.0,  0.20, 0.00, false, |v, _| flashlight(v);
     // ---- the sounds the game never had ----
     Kill       ["kill"]          8,     -21.0, 1.0,   0.022, 7,    3,   0.0,  0.38, 0.02, false, |v, _| kill(v);
@@ -580,19 +589,24 @@ fn spore_pop(v: u32) -> Take {
 // Things with teeth
 // ---------------------------------------------------------------------------------------------
 
+/// How small an animal is next to a garage, and how often in a second its cords slap shut.
+#[derive(Clone, Copy)]
+struct Beast(f32, f32);
+const GARAGE: Beast = Beast(1.0, 27.0);
+
 /// A throat the size of a garage. The growl is the vocal cords slapping shut thirty times a
 /// second; the vowel opens and closes over it, which is what makes it an animal and not an
 /// engine.
-fn growl(secs: f32, seed: u32, pitch: impl Fn(f32) -> f32, mouth: impl Fn(f32) -> f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+fn growl(Beast(small, flaps): Beast, secs: f32, seed: u32, pitch: impl Fn(f32) -> f32, mouth: impl Fn(f32) -> f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
     let mut r = Rand::new(seed);
     let (mut a, mut b, mut flap) = (Osc::at(r.unit()), Osc::at(r.unit()), Osc::at(r.unit()));
     let (mut throat, mut chest, mut wander) = (Throat::default(), Svf::default(), Pole::default());
-    let wide: Vowel = AH.map(|(f, q, g)| (f * 0.82, q * 0.6, g * if f > 1000.0 { 1.5 } else { 1.0 }));
-    let shut: Vowel = OO.map(|(f, q, g)| (f * 0.80, q * 0.6, g * if f > 600.0 { 1.4 } else { 1.0 }));
+    let wide: Vowel = AH.map(|(f, q, g)| (f * 0.82 * small, q * 0.6, g * if f > 1000.0 { 1.5 } else { 1.0 }));
+    let shut: Vowel = OO.map(|(f, q, g)| (f * 0.80 * small, q * 0.6, g * if f > 600.0 { 1.4 } else { 1.0 }));
     sound(secs, |t| {
         let w = wander.lp(r.noise(), 24.0) * 9.0;
         let f = pitch(t) * (1.0 + 0.10 * w);
-        let slap = 0.5 + 0.5 * flap.sine(27.0 + 5.0 * w);
+        let slap = 0.5 + 0.5 * flap.sine(flaps + 5.0 * w);
         let cords = a.saw(f) + 0.8 * b.pulse(f * 0.502, 0.35);
         let air = r.noise() * 0.35;
         let x = (cords + air) * (0.25 + 0.75 * slap * slap);
@@ -602,23 +616,119 @@ fn growl(secs: f32, seed: u32, pitch: impl Fn(f32) -> f32, mouth: impl Fn(f32) -
     })
 }
 
-/// The boss draws back to strike. Heard every few seconds in a boss fight, so it is quick, and
-/// it leaves room above 1 kHz for you to hear what else is coming.
+/// A boss draws back to strike. Heard every few seconds in a boss fight, so it is quick, and it
+/// leaves room above 1 kHz for you to hear what else is coming. Three takes from each throat, in
+/// the order of the shelf (`foley::throat`): eyes shut, you know who is about to hit you.
 fn roar(v: u32) -> Take {
-    let base = [64.0, 57.0, 71.0][v as usize % 3];
-    let mut t = Take::new(1.15);
-    for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
-        let voice = growl(
-            1.1,
-            1200 + v * 10 + i,
-            |t| base * (1.0 + 0.55 * ramp(t, 0.16) - 0.75 * ramp(t - 0.22, 0.75)) * (1.0 + 0.012 * i as f32),
-            |t| ramp(t, 0.13) - 0.85 * ramp(t - 0.35, 0.60),
-            |t| ramp(t, 0.045) * (1.0 - ramp(t - 0.45, 0.62)),
-        );
-        t.add(&voice, 0.0, 1.0, pan);
+    let (who, v) = (v / 3, v % 3);
+    let mut r = Rand::new(1290 + v);
+    let mut t = Take::new(1.25);
+    let pick = |a: [f32; 3]| a[v as usize];
+    // Up like a fist, and then all the way down: the mouth opens with it and shuts after it.
+    let lunge = move |t: f32, up: f32, top: f32| 1.0 + 0.55 * ramp(t, up) - 0.75 * ramp(t - top, 0.75);
+    match who {
+        // the Craterpillar: a wet hose as wide as a train, and a second one an octave down for
+        // the belly
+        0 => {
+            let base = pick([64.0, 57.0, 71.0]);
+            for (i, pan, deep, g) in [(0u32, -0.5, 1.0, 1.0), (1, 0.5, 1.012, 1.0), (2, 0.0, 0.5, 0.55)] {
+                let voice = growl(
+                    Beast(1.0, 25.0),
+                    1.1,
+                    1200 + v * 10 + i,
+                    |t| base * deep * lunge(t, 0.16, 0.22),
+                    |t| ramp(t, 0.13) - 0.85 * ramp(t - 0.35, 0.60),
+                    |t| ramp(t, 0.045) * (1.0 - ramp(t - 0.45, 0.62)),
+                );
+                t.add(&voice, 0.0, g, pan);
+            }
+            for k in 0..7 {
+                let (at, f) = (0.10 + 0.11 * k as f32 + r.range(0.0, 0.05), r.range(240.0, 520.0));
+                t.add(&slither(0.05, |t| f * (1.0 + 14.0 * t), |t| ramp(t, 0.006) * (1.0 - ramp(t - 0.026, 0.022))), at, r.range(0.20, 0.42), r.range(-0.7, 0.7));
+            }
+            t.add(&weight(0.5, 95.0, 42.0, 0.09, 0.40), 0.0, 0.45, 0.0);
+        }
+        // Junior: wants to be a roar, and his voice is breaking
+        1 => {
+            let (base, crack) = (pick([208.0, 185.0, 233.0]), pick([0.25, 0.17, 0.33]));
+            for (i, pan) in [(0u32, -0.3), (1, 0.3)] {
+                let voice = growl(
+                    Beast(2.1, 41.0),
+                    0.80,
+                    1210 + v * 10 + i,
+                    |t| base * lunge(t, 0.10, 0.18) * if (crack..crack + 0.085).contains(&t) { 1.75 } else { 1.0 + 0.010 * i as f32 },
+                    |t| ramp(t, 0.09) - 0.7 * ramp(t - 0.40, 0.30),
+                    |t| ramp(t, 0.03) * (1.0 - ramp(t - 0.42, 0.34)),
+                );
+                t.add(&voice, 0.0, 1.0, pan);
+            }
+            t.add(&weight(0.3, 190.0, 95.0, 0.05, 0.20), 0.0, 0.18, 0.0);
+        }
+        // the Rover: the servo takes a run at it, and then the horn, which has a flat battery
+        // and only ever knew the one word
+        2 => {
+            let base = pick([174.6, 164.8, 185.0]);
+            let (mut m, mut lid) = (Osc::default(), Svf::default());
+            let servo = sound(0.24, |t| lid.run(m.pulse(150.0 + 2300.0 * t * t * 8.0, 0.3), 900.0 + 5200.0 * t, 2.2).bp * ramp(t, 0.02) * (1.0 - ramp(t - 0.17, 0.05)));
+            t.add(&servo, 0.0, 0.55, 0.3);
+            for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
+                let (mut a, mut b, mut low, mut bell, mut wob) = (Osc::at(0.2 * i as f32), Osc::default(), Osc::default(), Svf::default(), Pole::default());
+                let mut n = Rand::new(1220 + v * 10 + i);
+                let (mut held, mut tick) = (0.0, 0.0);
+                let horn = sound(0.86, |t| {
+                    let sag = 1.0 - 0.34 * ramp(t - 0.20, 0.62).powi(2) + 0.02 * wob.lp(n.noise(), 9.0) * 9.0;
+                    let f = base * sag * (1.0 + 0.004 * i as f32);
+                    // a tritone, because that is what the two reeds have rusted to
+                    let x = a.pulse(f, 0.36) + 0.9 * b.pulse(f * 1.414, 0.36) + 0.8 * low.pulse(f * 0.5, 0.5);
+                    // the chip: it gets round to it seven thousand times a second, or so
+                    tick += 7200.0 / SR;
+                    if tick >= 1.0 {
+                        (tick, held) = (tick - 1.0, x);
+                    }
+                    // and towards the end it cannot hold the line
+                    let gate = if t > 0.46 { 0.25 + 0.75 * ((t * 23.0).fract() < 0.55) as u8 as f32 } else { 1.0 };
+                    warm(bell.run(held, 760.0 * (0.7 + 0.3 * sag), 0.9).bp * 1.5 + 0.25 * held) * gate * ramp(t, 0.012) * (1.0 - ramp(t - 0.62, 0.22))
+                });
+                t.add(&horn, 0.16, 0.75, pan);
+            }
+            t.add(&weight(0.35, 120.0, 52.0, 0.05, 0.30), 0.16, 0.55, 0.0);
+        }
+        // the Judge: a jackal made of iron, over a struck cauldron
+        3 => {
+            let base = pick([73.4, 69.3, 77.8]);
+            for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
+                let mut iron = Osc::at(0.3 * i as f32);
+                let mut voice = growl(
+                    Beast(1.0, 17.0),
+                    1.15,
+                    1230 + v * 10 + i,
+                    |t| base * lunge(t, 0.07, 0.16) * (1.0 + 0.008 * i as f32),
+                    |t| ramp(t, 0.07) - 0.9 * ramp(t - 0.30, 0.55),
+                    |t| ramp(t, 0.02) * (1.0 - ramp(t - 0.40, 0.70)),
+                );
+                voice.iter_mut().for_each(|x| *x *= 0.45 + 0.75 * iron.sine(base * 7.37));
+                t.add(&voice, 0.0, 1.0, pan);
+                let pot = Strike { f: base * 3.0 * (1.0 + 0.005 * i as f32), modes: &with_t60(PAN, 2.6), mallet: 0.6, drop: 0.03, drop_ms: 30.0 }.ring(1.2);
+                t.add(&pot, 0.0, 0.70, -pan);
+            }
+            t.add(&weight(0.6, 110.0, 40.0, 0.06, 0.50), 0.0, 0.30, 0.0);
+        }
+        // and anybody who has been promoted: stretched rubber, with a growl inside
+        _ => {
+            let base = pick([92.0, 84.0, 101.0]);
+            let (mut o, mut lid, mut j) = (Osc::default(), Svf::default(), Pole::default());
+            let rubber = sound(0.55, |t| {
+                let f = 120.0 + 420.0 * ramp(t, 0.42).powi(2) + 90.0 * j.lp(r.noise(), 60.0) * 6.0;
+                lid.run(o.saw(f), 700.0 + 1500.0 * ramp(t, 0.42), 2.4).bp * ramp(t, 0.03) * (1.0 - ramp(t - 0.42, 0.10))
+            });
+            t.add(&rubber, 0.0, 1.15, 0.2);
+            let voice = growl(Beast(1.3, 31.0), 0.75, 1240 + v * 10, |t| base * lunge(t, 0.10, 0.20), |t| ramp(t, 0.1) - 0.8 * ramp(t - 0.32, 0.3), |t| ramp(t, 0.03) * (1.0 - ramp(t - 0.36, 0.36)));
+            t.add(&voice, 0.05, 0.85, -0.1);
+            t.add(&weight(0.3, 130.0, 58.0, 0.05, 0.24), 0.0, 0.22, 0.0);
+        }
     }
-    t.add(&weight(0.5, 95.0, 42.0, 0.09, 0.40), 0.0, 0.45, 0.0);
-    t.add(&puff(0.9, 1250 + v, |t| (700.0 + 1100.0 * ramp(t, 0.15) - 1000.0 * ramp(t - 0.3, 0.5), 1.2), |t| ramp(t, 0.06) * fall((t - 0.12).max(0.0), 0.7)), 0.0, 0.45, 0.0);
+    // (they all have lungs, even the ones that have a compressor for it)
+    t.add(&puff(0.9, 1250 + who * 3 + v, |t| (700.0 + 1100.0 * ramp(t, 0.15) - 1000.0 * ramp(t - 0.3, 0.5), 1.2), |t| ramp(t, 0.06) * fall((t - 0.12).max(0.0), 0.7)), 0.0, 0.40, 0.0);
     t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
 
@@ -642,6 +752,7 @@ fn boss_arrive(_: u32) -> Take {
     }
     for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
         let voice = growl(
+            GARAGE,
             1.9,
             1330 + i,
             |t| 50.0 * (1.0 + 0.9 * ramp(t, 0.45) - 1.15 * ramp(t - 0.6, 1.2)) * (1.0 + 0.012 * i as f32),
@@ -668,6 +779,7 @@ fn boss_down(v: u32) -> Take {
     for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
         // the wind knocked out of it: a shut mouth, going up, as fast as the body shakes
         let choke = growl(
+            GARAGE,
             gone,
             1400 + i,
             |t| 92.0 * (1.0 + 1.1 * ramp(t - 0.06, gone - 0.11)) * (1.0 + 0.07 * (t * 94.0).sin()),
@@ -678,6 +790,7 @@ fn boss_down(v: u32) -> Take {
         // and away: all mouth, falling and dimming the way a thing does that will not be back
         let mut far = Svf::default();
         let yell = growl(
+            GARAGE,
             1.05,
             1420 + i,
             |t| 212.0 * (1.0 - 0.56 * ramp(t, 1.0)) * (1.0 + 0.012 * i as f32),
@@ -745,7 +858,7 @@ fn chomp(v: u32) -> Take {
     }
     // glp.
     t.add(&slither(0.13, |t| 330.0 - 1500.0 * t + 9000.0 * t * t, |t| ramp(t, 0.015) * (1.0 - ramp(t - 0.085, 0.04))), 0.42, 0.55, 0.0);
-    let belly = growl(0.42, 1650 + v, |t| 84.0 - 50.0 * t, |t| 0.6 - 1.4 * t, |t| ramp(t, 0.05) * (1.0 - ramp(t - 0.22, 0.18)));
+    let belly = growl(GARAGE, 0.42, 1650 + v, |t| 84.0 - 50.0 * t, |t| 0.6 - 1.4 * t, |t| ramp(t, 0.05) * (1.0 - ramp(t - 0.22, 0.18)));
     t.add(&belly, 0.36, 0.40, 0.0);
     t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
@@ -1620,7 +1733,7 @@ fn blink(v: u32) -> Take {
     let mut t = Take::new(0.42);
     let mut o = Osc::default();
     let mut lid = Svf::default();
-    let base = [330.0, 370.0][v as usize % 2];
+    let base = [330.0, 370.0, 311.0][v as usize % 3];
     let zip = sound(0.10, |t| {
         let x = t / 0.085;
         lid.run(o.saw(base * (1.0 + 7.5 * x * x)), 700.0 + 6500.0 * x, 1.6).lp * ramp(t, 0.004) * (1.0 - ramp(t - 0.078, 0.018))
@@ -1643,16 +1756,43 @@ fn flashlight(v: u32) -> Take {
     t
 }
 
-/// A boot in regolith: the sole, then the grit under it.
+/// One small boot, six times on each world, in the order of the shelf. It is the quietest thing
+/// there is: heard for an hour, noticed when it is not there.
 fn step(v: u32) -> Take {
-    let mut r = Rand::new(3400 + v);
-    let mut t = Take::new(0.13);
-    t.add(&weight(0.08, 165.0, 78.0, 0.010, 0.050), 0.0, 0.42, 0.0);
-    let grit = r.range(900.0, 1400.0);
-    t.add(&puff(0.11, 3410 + v, |t| (grit * (1.0 - 3.0 * t), 0.8), |t| ramp(t, 0.006) * fall(t, 0.085)), 0.004, 1.5, 0.0);
-    for _ in 0..7 {
-        let at = r.range(0.008, 0.075);
-        t.add(&puff(0.008, r.bits(), |_| (r_hz(at), 2.0), |t| thud(t, 0.0006, 0.005)), at, r.range(0.35, 0.9), 0.0);
+    let (ground, v) = (v / 6, v % 6);
+    let mut r = Rand::new(3400 + v + 40 * ground);
+    let mut t = Take::new(0.14);
+    match ground {
+        // the Moon: powder, which gives, and closes over it
+        0 => {
+            t.add(&weight(0.08, 165.0, 78.0, 0.010, 0.050), 0.0, 0.42, 0.0);
+            let grit = r.range(900.0, 1400.0);
+            t.add(&puff(0.11, 3410 + v, |t| (grit * (1.0 - 3.0 * t), 0.8), |t| ramp(t, 0.006) * fall(t, 0.085)), 0.004, 1.5, 0.0);
+            for _ in 0..7 {
+                let at = r.range(0.008, 0.075);
+                t.add(&puff(0.008, r.bits(), |_| (r_hz(at), 2.0), |t| thud(t, 0.0006, 0.005)), at, r.range(0.35, 0.9), 0.0);
+            }
+        }
+        // Mars: gravel on something hard. It crunches under the heel, and again under the toe
+        1 => {
+            t.add(&weight(0.06, 230.0, 120.0, 0.008, 0.034), 0.0, 0.16, 0.0);
+            t.add(&Strike { f: r.range(560.0, 720.0), modes: &BLOCK, mallet: 0.4, drop: 0.12, drop_ms: 4.0 }.ring(0.05), 0.0, 0.13, 0.0);
+            for k in 0..20 {
+                let toe = k % 3 == 0;
+                let at = if toe { 0.062 + r.range(0.0, 0.040) } else { r.range(0.001, 0.045) };
+                let stone = r.range(1900.0, 5200.0);
+                t.add(&puff(0.007, r.bits(), |_| (stone, 3.2), |t| thud(t, 0.0004, 0.0045)), at, r.range(0.7, 1.7) * if toe { 0.7 } else { 1.0 }, r.range(-0.4, 0.4));
+            }
+        }
+        // the Dark Moon: wet moss. It would rather keep the boot
+        _ => {
+            t.add(&weight(0.09, 175.0, 96.0, 0.014, 0.055), 0.0, 0.30, 0.0);
+            let mud = r.range(420.0, 580.0);
+            t.add(&puff(0.10, 3450 + v, |t| (mud * (1.0 + 2.6 * t), 1.6), |t| ramp(t, 0.010) * fall(t, 0.080)), 0.003, 1.7, 0.0);
+            // (and lets go of it)
+            let lip = r.range(520.0, 700.0);
+            t.add(&puff(0.045, 3480 + v, |t| (lip * (1.0 + 30.0 * t), 3.0), |t| ramp(t, 0.010) * (1.0 - ramp(t - 0.024, 0.018))), r.range(0.050, 0.070), 0.95, 0.0);
+        }
     }
     t
 }
