@@ -313,10 +313,11 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
             q *= 1.0 + select(0.13 * thud + rear * 0.12, 0.0, dead);
         }
         case 13u, 14u: { // wings: a big soft beat, folded back in a dive
-            var flap = sin(t * 13.0 + sd) * mix(0.62, 0.10, bright) + 0.12 + bright * 0.65;
+            // (held high: spread flat they would be a line from every side)
+            var flap = sin(t * 13.0 + sd) * mix(0.42, 0.10, bright) + mix(0.42, 0.77, bright);
             if helpless { flap = 0.35 * limp - 0.35; }
             // the tip is later than the root
-            flap *= select(1.0, -1.0, left) * (0.75 + 0.45 * length(q.xz));
+            flap *= select(1.0, -1.0, left) * (0.90 + 0.25 * length(q.xz));
             // about the line they grow from, which leans back (cast::WING_PITCH)
             ang = vec3<f32>(0.0, -0.813 * flap, 0.582 * flap);
         }
@@ -619,7 +620,7 @@ fn fragment(in: Glow) -> Lit {
     }
     // (it takes more of the daylight away than it gives back: orange over pale blue ground is
     // pink, and this is a colour that has to be read)
-    out.color = vec4<f32>(lit.rgb, pow(lit.a, 0.55));
+    out.color = vec4<f32>(lit.rgb, pow(lit.a, 0.70));
     out.depth = max(behind * 1.0001, 1.0e-8);
     return out;
 }

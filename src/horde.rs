@@ -722,9 +722,20 @@ pub fn self_check() -> Result<String, String> {
         let verts = mesh.count_vertices();
         let coarse = b.coarse_mesh();
         let far = coarse.indices().map_or(0, |i| i.len() / 3);
-        // (a Mimic is whatever the world's chest is, and there is only ever one of it)
-        if matches!(b, Body::Crowd(k) if k != EnemyKind::Mimic) && far * 4 > tris * 3 {
-            heavy.push(format!("{b:?} has {far} triangles far off, against {tris}"));
+        if let Body::Crowd(_) = b {
+            if far * 4 > tris * 3 {
+                heavy.push(format!("{b:?} has {far} triangles far off, against {tris}"));
+            }
+            // (`curtain` gets the light ready with a body: it has to be the same sort of mesh)
+            let light = b.edge_mesh();
+            let sort = |m: &Mesh| m.attributes().map(|(a, _)| a.id).collect::<Vec<_>>();
+            let shells = match light.attribute(Mesh::ATTRIBUTE_COLOR) {
+                Some(Float32x4(c)) => c.iter().map(|c| c[3] as usize + 1).max(),
+                _ => None,
+            };
+            if sort(&light) != sort(&mesh) || shells != Some(SHELLS) {
+                return Err(format!("{b:?} has a light of {shells:?} shells that is not cut from it"));
+            }
         }
         weights.push(match b {
             Body::Crowd(k) => format!("{k:?} {tris}/{verts}, {far}/{} far", coarse.count_vertices()),

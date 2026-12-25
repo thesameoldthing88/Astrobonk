@@ -1054,20 +1054,23 @@ fn sunskimmer(amber: Color) -> MeshData {
     for (s, tag) in [(-1.0, WingL), (1.0, WingR)] {
         m.set_limb(tag, v(0.08 * s, 0.04, 0.02));
         // `u` sweeps from the leading edge round, `w` runs out from the root
-        let fan = move |root: Vec3, from: f32, to: f32, reach: f32, tip: f32, lobes: f32, lift: f32| {
+        let fan = move |root: Vec3, pitch: f32, from: f32, to: f32, reach: f32, tip: f32, lobes: f32, lift: f32| {
             move |u: f32, w: f32| {
                 let a = from + (to - from) * u;
                 let r = reach * (0.66 + 0.34 * ((a - tip) * 1.9).cos().max(0.0)) * (1.0 - 0.09 * (u * lobes * PI).sin().abs().powi(2) * w);
                 let (x, z, y) = (a.cos() * r * w, a.sin() * r * w, lift * w + 0.05 * (u * PI).sin() * w * (1.0 - w));
-                let (sin, cos) = WING_PITCH.sin_cos();
+                let (sin, cos) = pitch.sin_cos();
                 root + v(x * s, y * cos - z * sin, y * sin + z * cos)
             }
         };
-        let fore = fan(v(0.06 * s, 0.09, 0.03), -0.98, 0.30, 1.10, -0.46, 4.0, 0.10);
-        let hind = fan(v(0.07 * s, -0.02, 0.06), 0.02, 1.12, 0.80, 0.62, 3.0, 0.04);
-        let mut wing = |f: &dyn Fn(f32, f32) -> Vec3, n: usize, color: Color, spot: (f32, f32), size: f32| {
+        // (the hind pair is set flatter than the fore: four wings in one plane are a line from
+        // every side that plane is seen from)
+        let (steep, flatter) = (WING_PITCH + 0.12, WING_PITCH - 0.38);
+        let fore = fan(v(0.06 * s, 0.09, 0.03), steep, -0.98, 0.30, 1.10, -0.46, 4.0, 0.10);
+        let hind = fan(v(0.07 * s, -0.02, 0.06), flatter, 0.02, 1.12, 0.84, 0.62, 3.0, 0.04);
+        let mut wing = |f: &dyn Fn(f32, f32) -> Vec3, pitch: f32, n: usize, color: Color, spot: (f32, f32), size: f32| {
             // which way is out on its back
-            let up = v(0.0, WING_PITCH.cos(), WING_PITCH.sin());
+            let up = v(0.0, pitch.cos(), pitch.sin());
             let mark = m.mark();
             for top in [true, false] {
                 // the patch faces d/du x d/dw: up on one side is down on the other
@@ -1084,8 +1087,8 @@ fn sunskimmer(amber: Color) -> MeshData {
             }
             flat(&mut m, mark);
         };
-        wing(&fore, 9, amber, (0.42, 0.62), 0.140);
-        wing(&hind, 6, tone(amber, 0.84), (0.50, 0.60), 0.105);
+        wing(&fore, steep, 9, amber, (0.42, 0.62), 0.140);
+        wing(&hind, flatter, 6, tone(amber, 0.84), (0.50, 0.60), 0.105);
     }
     m
 }
@@ -1139,7 +1142,9 @@ fn beacon_tick(plum: Color) -> MeshData {
 /// hinged; as big, once `EnemyDef::scale` has had its way, as the one that was standing there.
 fn chest() -> (MeshData, MeshData, Vec3) {
     use crate::scenery::{paints, things};
-    let c = things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    let build = || things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    // (the world cuts its own things half as fine in its own way)
+    let c = if COARSE.get() { crate::meshkit::coarsely(build) } else { build() };
     // (that one has its feet at 0 and faces the other way)
     let here = at(v(0.0, -0.36, 0.0)).with_rotation(Quat::from_rotation_y(PI)).with_scale(Vec3::splat(1.0 / EnemyKind::Mimic.def().scale));
     let moved = |m: &MeshData| {
