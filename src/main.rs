@@ -3,6 +3,7 @@ mod armory;
 mod arsenal;
 mod audio;
 mod band;
+mod bank;
 mod bestiary;
 mod bits;
 mod combat;
@@ -10,7 +11,9 @@ mod comet;
 mod config;
 mod content;
 mod coop;
+mod curtain;
 mod daynight;
+mod deck;
 mod director;
 mod duos;
 mod ears;
@@ -18,6 +21,7 @@ mod enemies;
 mod events_world;
 mod farewell;
 mod film;
+mod foley;
 mod fx;
 mod gallery;
 mod gimmicks;
@@ -32,10 +36,12 @@ mod milo;
 mod mixer;
 mod music;
 mod net;
+mod peril;
 mod photo;
 mod pickups;
 mod planet;
 mod prints;
+mod reels;
 mod player;
 mod netenemy;
 mod orbit;
@@ -44,6 +50,7 @@ mod remote;
 mod run;
 mod save;
 mod scenery;
+mod screen;
 mod relief;
 mod shots;
 mod sky;
@@ -51,6 +58,7 @@ mod sphere;
 mod score;
 mod sfx;
 mod stats;
+mod stings;
 mod suits;
 mod synth;
 mod techs;
@@ -58,6 +66,7 @@ mod tomes;
 mod toon;
 mod tutorial;
 mod ui;
+mod voice;
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -92,9 +101,11 @@ pub fn playing(phase: Res<run::RunPhase>) -> bool {
 /// player's hitch", and a host's cards used to freeze every teammate (and, past 2 s, blank
 /// their horde). The astronaut of a player behind a panel fights on autopilot
 /// (`coop::autopilot_local`). Only the wipe/abandon beat (`Dead`) holds everyone.
-pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>) -> bool {
+///
+/// And nothing happens to a player on his own who cannot see it yet (`curtain.rs`).
+pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>, curtain: Option<Res<curtain::Curtain>>) -> bool {
     match *phase {
-        run::RunPhase::Playing => true,
+        run::RunPhase::Playing => role.is_networked() || curtain.is_none_or(|c| !c.holds_the_world()),
         run::RunPhase::Dead => false,
         _ => role.is_networked(),
     }
@@ -139,6 +150,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
+                mode: screen::opening_mode(),
                 ..default()
             }),
             ..default()
@@ -159,7 +171,11 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        // the hole in the dark that every change of scene is made behind
+        .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin))
         .add_plugins(horde::HordePlugin)
+        // type, icons and materials, before anything is laid out in them
+        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
@@ -193,6 +209,7 @@ fn main() {
         .init_resource::<ui::menus::Selected>()
         .init_resource::<ui::menus::MenuTab>()
         .init_resource::<ui::hud::BannerQueue>()
+        .init_resource::<ui::panels::Hand>()
         .init_resource::<items::ItemTelemetry>()
         .init_resource::<techs::GrindLines>()
         .init_resource::<techs::TechTelemetry>()
@@ -227,6 +244,7 @@ fn main() {
         .add_message::<messages::NumberMsg>()
         .add_message::<messages::BannerMsg>()
         .add_message::<messages::SfxMsg>()
+        .add_message::<messages::SfxAt>()
         .add_systems(
             Startup,
             (
@@ -236,11 +254,8 @@ fn main() {
                 enemies::setup_enemy_assets,
                 pickups::setup_pickup_assets,
                 items::setup_item_assets,
-                techs::setup_tech_assets,
-                coop::setup_coop_assets,
                 gimmicks::setup_gimmick_assets,
                 bestiary::setup_bestiary_assets,
-                affixes::setup_affix_assets,
                 ui::numbers::spawn_number_pool,
                 fx::spawn_screen_flash,
                 boot,
@@ -380,8 +395,6 @@ fn main() {
                 enemies::enemy_projectiles,
                 enemies::boss_attacks.run_if(net::is_simulating),
                 enemies::telegraphs,
-                // PRESENTATION (§13): the readable-without-color parts of every hazard.
-                enemies::animate_hazard_decor,
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -463,11 +476,6 @@ fn main() {
             (
                 affixes::gravity_wells.before(player::player_physics).after(affixes::affix_fx_presentation),
                 affixes::affix_lift.after(netenemy::drive_proxies).run_if(net::is_client),
-                affixes::affix_dress
-                    .after(affixes::affix_lift)
-                    .after(affixes::meteor_leaps)
-                    .after(enemies::enemy_move)
-                    .after(bestiary::bestiary_pose),
                 affixes::affix_callouts,
                 affixes::affix_census,
             )
@@ -484,9 +492,9 @@ fn main() {
         .add_systems(
             Update,
             (
-                // Presentation only, on every machine: children for new hazards, and the
+                // Presentation only, on every machine: white hulls in high-contrast mode, and the
                 // viewer's palette / flash settings on the shared hazard materials.
-                enemies::decorate_hazards,
+                enemies::outline_hazards,
                 enemies::apply_danger_palette,
             )
                 .run_if(in_state(AppState::InRun)),
@@ -569,6 +577,8 @@ fn main() {
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // (behind the curtain, so that the first storm finds its paint mixed)
+        .add_systems(Update, events_world::raise_the_dome.run_if(in_state(AppState::InRun)))
         // ------------- §7 items: the host simulates what they DO for every astronaut; every
         // machine draws them (from NetItemVis and the hazard lane's item events)
         .add_systems(
@@ -598,6 +608,7 @@ fn main() {
             (
                 daynight::advance_sun.run_if(net::is_simulating),
                 daynight::drift_sun.run_if(net::is_client),
+                enemies::receive.run_if(net::is_simulating),
                 gimmicks::crawl_sim.run_if(net::is_simulating).before(enemies::director_spawn),
                 gimmicks::crawl_drift.run_if(net::is_client),
                 gimmicks::spore_clock,
@@ -615,7 +626,7 @@ fn main() {
                 daynight::sky_notices,
                 daynight::farside_gems,
                 daynight::night_static,
-                gimmicks::spore_visuals.after(gimmicks::spore_clock),
+                (gimmicks::paint_spores, gimmicks::spore_visuals.after(gimmicks::spore_clock)),
                 gimmicks::crawl_visuals,
             )
                 .run_if(in_state(AppState::InRun)),
@@ -682,14 +693,13 @@ fn main() {
                 coop::adopt_drop_in.run_if(net::is_client),
                 coop::tumble_pose.after(player::player_physics).after(remote::drive_remote_transforms),
                 coop::hide_claimed,
-                coop::beacon_flares,
+                coop::beacon_flares.after(bits::step),
                 // presented behind a card panel too, like the item/tech one-shots
                 coop::coop_fx_presentation,
                 duos::animate_cascade_belts,
                 ui::coop_hud::update_squad_hud,
                 ui::coop_hud::update_down_panel,
                 ui::coop_hud::update_rescue_line,
-                ui::coop_hud::update_beacon_markers,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -782,7 +792,7 @@ fn main() {
                 player::player_upkeep.run_if(net::is_simulating),
                 // ...but every machine runs its sheets' powerup and i-frame clocks (M6)
                 player::tick_player_timers,
-                director::stage_transition,
+                director::stage_transition.run_if(curtain::dark_enough),
                 // Host AND client: spawns/pops the miniboss cache from RunState, which a
                 // client adopts from RunSnapMsg.
                 interact::sync_reward_cache.before(director::stage_transition),
@@ -826,19 +836,19 @@ fn main() {
         .add_systems(
             Update,
             (
-                ui::hud::update_hud,
-                ui::hud::update_weapon_row,
+                (ui::hud::update_clock, ui::hud::update_snow),
+                ui::hud::update_tally,
+                ui::hud::update_vitals,
                 ui::hud::update_boss_bar,
-                ui::hud::update_comet_hud,
-                ui::hud::update_item_status,
-                ui::hud::update_dust_overlay,
-                ui::hud::update_edge_markers,
-                ui::hud::update_assist_hud,
-                ui::hud::update_antipode_dial,
+                ui::hud::update_prompt,
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
+                ui::hud::update_dust_overlay,
+                (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
+                (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
+                ui::markers::update_edge_markers,
                 tutorial::tutorial_system.run_if(playing),
-                ui::hud::update_banners,
+                ui::visor::animate_visors,
                 ui::panels::sync_choice_panel,
                 ui::panels::choice_input,
                 ui::panels::chest_panel,
@@ -893,6 +903,22 @@ fn main() {
                 .after(milo::animate)
                 .run_if(in_state(AppState::InRun)),
         )
+        // ...and what is painted on the ground: where it is going to hurt, who is an elite, what
+        // of his is burning down there (`coop::beacon_flares` paints where to stand)
+        .add_systems(
+            Update,
+            (peril::danger, peril::elites, peril::friendly)
+                .chain()
+                .after(bits::step)
+                .after(enemies::telegraphs)
+                .after(enemies::aim_line_visuals)
+                .after(affixes::affix_lift)
+                .after(affixes::meteor_leaps)
+                .after(bestiary::bestiary_pose)
+                .after(items::trail_patches)
+                .after(techs::animate_tech_fx)
+                .run_if(in_state(AppState::InRun)),
+        )
         .add_systems(
             Update,
             (prints::tread, prints::ink)
@@ -917,6 +943,8 @@ fn main() {
                 // runs after pause_panel so a single ESC closes settings without also resuming
                 ui::settings::settings_panel.after(ui::panels::pause_panel),
                 ui::button_hover,
+                // (somebody may be talking on the title, and over the results)
+                ui::radio::update_banners.after(tutorial::tutorial_system),
                 ui::settings::apply_ui_scale,
                 fx::apply_fx_settings,
                 fx::update_screen_flash,
@@ -1003,7 +1031,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     // advancing from it hits the victory branch instead. Tier 3 gives Moon -> Mars ->
     // DarkMoon, which also exercises the planet RADIUS change (140 -> 160) that would
     // otherwise decode the streamed horde at the wrong arc scale.
-    let dev_tier = if std::env::args().any(|a| a == "--stagenow") { 3 } else { 1 };
+    let dev_tier = if std::env::args().any(|a| a == "--stagenow" || a == "curtain") { 3 } else { 1 };
     // Harness flags for the windowed/co-op tests, mirroring the headless ones: which hero
     // this instance plays (a joiner's own pick is what the host must seat), and which world
     // an --autodrop run lands on.

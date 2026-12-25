@@ -359,13 +359,9 @@ pub struct ItemTelemetry {
 pub struct ItemAssets {
     pub debris_mesh: Handle<Mesh>,
     pub debris_mat: Handle<StandardMaterial>,
-    pub patch_mesh: Handle<Mesh>,
-    pub patch_mat: Handle<StandardMaterial>,
-    pub patch_hot_mat: Handle<StandardMaterial>,
     pub hole_mesh: Handle<Mesh>,
     pub hole_mat: Handle<StandardMaterial>,
-    pub ring_mesh: Handle<Mesh>,
-    pub ring_mat: Handle<StandardMaterial>,
+    pub halo_mesh: Handle<Mesh>,
     pub ghost_mesh: Handle<Mesh>,
     pub ghost_mat: Handle<StandardMaterial>,
     pub glow_mesh: Handle<Mesh>,
@@ -404,14 +400,9 @@ pub fn setup_item_assets(
             perceptual_roughness: 0.8,
             ..default()
         }),
-        patch_mesh: meshes.add(Mesh::from(Cylinder::new(1.0, 0.06))),
-        // Amber, not red: §12 keeps red for danger telegraphs, and this is YOUR fire.
-        patch_mat: materials.add(unlit(Color::srgb(1.0, 0.55, 0.12), 1.8, 0.4)),
-        patch_hot_mat: materials.add(unlit(Color::srgb(1.0, 0.85, 0.35), 4.0, 0.8)),
         hole_mesh: meshes.add(Mesh::from(Sphere::new(1.0))),
         hole_mat: materials.add(unlit(Color::srgb(0.02, 0.0, 0.05), 0.0, 1.0)),
-        ring_mesh: meshes.add(Mesh::from(Torus::new(1.1, 1.5))),
-        ring_mat: materials.add(unlit(Color::srgb(0.7, 0.4, 1.0), 3.5, 0.7)),
+        halo_mesh: meshes.add(Mesh::from(Torus::new(1.1, 1.5))),
         ghost_mesh: meshes.add(ghost.build()),
         ghost_mat: materials.add(StandardMaterial {
             base_color: Color::srgba(0.7, 0.9, 1.0, 0.35),
@@ -709,16 +700,8 @@ pub struct TrailPatch {
     pub ignited: bool,
 }
 
-fn spawn_patch(commands: &mut Commands, assets: &ItemAssets, planet: &CurrentPlanet, owner: Entity, owner_pid: u8, dir: Vec3, dps: f32) {
-    commands.spawn((
-        TrailPatch { owner, owner_pid, dir, life: COMET_TAIL_LIFE, dps, tick: COMET_TAIL_TICK, ignited: false },
-        Mesh3d(assets.patch_mesh.clone()),
-        MeshMaterial3d(assets.patch_mat.clone()),
-        Transform::from_translation(planet.surface_point(dir) + dir * 0.08)
-            .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
-            .with_scale(Vec3::new(COMET_TAIL_RADIUS, 1.0, COMET_TAIL_RADIUS)),
-        StageScoped,
-    ));
+fn spawn_patch(commands: &mut Commands, owner: Entity, owner_pid: u8, dir: Vec3, dps: f32) {
+    commands.spawn((TrailPatch { owner, owner_pid, dir, life: COMET_TAIL_LIFE, dps, tick: COMET_TAIL_TICK, ignited: false }, StageScoped));
 }
 
 /// HOST: Comet Tail — lay burning patches while moving; stand still to ignite the lot.
@@ -727,11 +710,10 @@ pub fn comet_tail(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<ItemAssets>,
     hash: Res<SpatialHash>,
     enemies: Query<&Enemy>,
     mut q: Query<(Entity, &PlayerId, &Player, &PlayerState, &mut ItemProcs, &Transform)>,
-    mut patches: Query<(&mut TrailPatch, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut patches: Query<&mut TrailPatch>,
     mut hits: MessageWriter<HitMsg>,
     mut fx: MessageWriter<ItemFxMsg>,
     mut telemetry: ResMut<ItemTelemetry>,
@@ -753,7 +735,7 @@ pub fn comet_tail(
             procs.trail_drop -= dt;
             if procs.trail_drop <= 0.0 {
                 procs.trail_drop = COMET_TAIL_DROP_SECS;
-                spawn_patch(&mut commands, &assets, &planet, e, pid.0, p.dir, COMET_TAIL_DPS * power * dmg_mult);
+                spawn_patch(&mut commands, e, pid.0, p.dir, COMET_TAIL_DPS * power * dmg_mult);
                 telemetry.trail_patches += 1;
             }
             continue;
@@ -770,13 +752,12 @@ pub fn comet_tail(
         procs.ignited = true;
         let burst = COMET_TAIL_IGNITE_DAMAGE * power * dmg_mult;
         let mut centres: Vec<(Vec3, f32)> = vec![(tf.translation, COMET_TAIL_IGNITE_RADIUS)];
-        for (mut patch, mut mat) in &mut patches {
+        for mut patch in &mut patches {
             if patch.owner != e {
                 continue;
             }
             patch.ignited = true;
             patch.life = patch.life.max(1.2);
-            mat.0 = assets.patch_hot_mat.clone();
             centres.push((planet.surface_point(patch.dir), COMET_TAIL_RADIUS + 0.4));
         }
         let mut struck: HashSet<Entity> = HashSet::new();
@@ -795,13 +776,15 @@ pub fn comet_tail(
     }
 }
 
-/// Every machine: burn, age and fade the patches. Only host patches carry `dps`.
+/// Every machine: burn and age the patches (`peril::friendly` paints them). Only host patches
+/// carry `dps`.
 pub fn trail_patches(
     mut commands: Commands,
     time: Res<Time>,
     hash: Res<SpatialHash>,
     enemies: Query<&Enemy>,
-    mut q: Query<(Entity, &mut TrailPatch, &mut Transform)>,
+    planet: Res<CurrentPlanet>,
+    mut q: Query<(Entity, &mut TrailPatch)>,
     mut hits: MessageWriter<HitMsg>,
     mut telemetry: ResMut<ItemTelemetry>,
 ) {
@@ -809,16 +792,12 @@ pub fn trail_patches(
     if dt <= 0.0 {
         return;
     }
-    for (e, mut p, mut tf) in &mut q {
+    for (e, mut p) in &mut q {
         p.life -= dt;
         if p.life <= 0.0 {
             commands.entity(e).despawn();
             continue;
         }
-        // shrink over the last second so a trail visibly burns out rather than blinking off
-        let fade = p.life.min(1.0);
-        let flare = if p.ignited { 1.35 } else { 1.0 };
-        tf.scale = Vec3::new(COMET_TAIL_RADIUS * fade * flare, 1.0, COMET_TAIL_RADIUS * fade * flare);
         if p.dps <= 0.0 {
             continue;
         }
@@ -828,7 +807,7 @@ pub fn trail_patches(
         }
         p.tick = COMET_TAIL_TICK;
         let amount = p.dps * COMET_TAIL_TICK * if p.ignited { COMET_TAIL_IGNITED_DPS_MULT } else { 1.0 };
-        let pos = tf.translation;
+        let pos = planet.surface_point(p.dir);
         for (te, tpos) in hash.near(pos, COMET_TAIL_RADIUS + 1.0) {
             let Ok(en) = enemies.get(te) else { continue };
             if en.speed <= 0.0 || tpos.distance(pos) > COMET_TAIL_RADIUS + en.scale * 0.5 {
@@ -846,8 +825,6 @@ pub fn trail_patches(
 pub fn trail_client_drops(
     mut commands: Commands,
     time: Res<Time>,
-    planet: Res<CurrentPlanet>,
-    assets: Res<ItemAssets>,
     bodies: Query<(Entity, &PlayerId, &Transform, &NetItemVis), Or<(With<Player>, With<RemoteAstronaut>)>>,
     mut timers: Local<HashMap<Entity, f32>>,
 ) {
@@ -866,7 +843,7 @@ pub fn trail_client_drops(
         if *t <= 0.0 {
             *t = COMET_TAIL_DROP_SECS;
             let dir = tf.translation.normalize_or_zero();
-            spawn_patch(&mut commands, &assets, &planet, e, pid.0, dir, 0.0);
+            spawn_patch(&mut commands, e, pid.0, dir, 0.0);
         }
     }
 }
@@ -885,24 +862,16 @@ pub struct Singularity {
 
 fn spawn_singularity(commands: &mut Commands, assets: &ItemAssets, planet: &CurrentPlanet, dir: Vec3, radius: f32, dur: f32, pull: bool) {
     let pos = planet.surface_point(dir) + dir * 1.2;
-    commands
-        .spawn((
-            Singularity { dir, life: dur, max: dur, radius, pull, caught: HashSet::new() },
-            Mesh3d(assets.hole_mesh.clone()),
-            MeshMaterial3d(assets.hole_mat.clone()),
-            Transform::from_translation(pos)
-                .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
-                .with_scale(Vec3::splat(0.2)),
-            StageScoped,
-        ))
-        .with_children(|c| {
-            // the accretion ring, lying in the local horizontal so it reads from above
-            c.spawn((
-                Mesh3d(assets.ring_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                Transform::from_scale(Vec3::new(1.6, 0.4, 1.6)),
-            ));
-        });
+    // (what is falling into it is `peril::friendly`'s to paint)
+    commands.spawn((
+        Singularity { dir, life: dur, max: dur, radius, pull, caught: HashSet::new() },
+        Mesh3d(assets.hole_mesh.clone()),
+        MeshMaterial3d(assets.hole_mat.clone()),
+        Transform::from_translation(pos)
+            .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
+            .with_scale(Vec3::splat(0.2)),
+        StageScoped,
+    ));
 }
 
 /// HOST: Little Black Hole — every BLACK_HOLE_PERIOD s a singularity opens just ahead.
@@ -1058,7 +1027,7 @@ pub fn item_fx_presentation(
     particles: Option<Res<ParticleAssets>>,
     bodies: Query<(Entity, &PlayerId, &Transform), Or<(With<Player>, With<RemoteAstronaut>)>>,
     mut local: Query<(&PlayerId, &mut Player, Option<&mut ItemProcs>), With<LocalPlayer>>,
-    mut patches: Query<(&mut TrailPatch, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut patches: Query<&mut TrailPatch>,
     mut banners: MessageWriter<BannerMsg>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
@@ -1079,11 +1048,10 @@ pub fn item_fx_presentation(
             }
             ItemFx::Ignite { owner } => {
                 if m.from_wire {
-                    for (mut patch, mut mat) in &mut patches {
+                    for mut patch in &mut patches {
                         if patch.owner_pid == owner {
                             patch.ignited = true;
                             patch.life = patch.life.max(1.2);
-                            mat.0 = assets.patch_hot_mat.clone();
                         }
                     }
                 }
@@ -1227,7 +1195,7 @@ pub fn item_visuals(
                 continue;
             }
             let (mesh, mat) = if flag == crate::net::ITEMVIS_WIDOW {
-                (assets.ring_mesh.clone(), assets.halo_mat.clone())
+                (assets.halo_mesh.clone(), assets.halo_mat.clone())
             } else {
                 (assets.glow_mesh.clone(), assets.glow_mat.clone())
             };

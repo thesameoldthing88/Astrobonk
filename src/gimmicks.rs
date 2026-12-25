@@ -20,7 +20,7 @@
 
 use crate::config::*;
 use crate::content::planets::{FloraStyle, PlanetKind};
-use crate::enemies::{EnemyAssets, SpatialHash, Telegraph};
+use crate::enemies::{SpatialHash, Telegraph};
 use crate::messages::{HitBy, HitMsg, PlayerHitMsg, Sfx, SfxMsg};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::{LocalPlayer, Player};
@@ -132,7 +132,6 @@ pub fn spore_sim(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     flora: Res<WorldFlora>,
-    enemy_assets: Res<EnemyAssets>,
     hash: Res<SpatialHash>,
     astronauts: Query<(Entity, &Player, &PlayerState, &Transform)>,
     mut bursts: Query<(&mut SporeBurst, &Transform)>,
@@ -194,7 +193,6 @@ pub fn spore_sim(
         commands.spawn(spore_bundle(&planet, SporeBurst::new(i as u16, pl.dir, true)));
         // the danger disc IS the fuse (and streams to joiners on its own, like every telegraph)
         commands.spawn(crate::enemies::telegraph_bundle(
-            &enemy_assets,
             &planet,
             Telegraph { timer: SPORE_FUSE, max: SPORE_FUSE, radius: SPORE_RADIUS, damage: SPORE_BURST_DAMAGE * sc.dmg, dir: pl.dir, ring: false },
         ));
@@ -210,12 +208,10 @@ pub struct GimmickAssets {
     pub crawl_mat: Handle<XRayMaterial>,
 }
 
-/// A part of a spore cloud, a child of its `SporeBurst`: the billowing dome, or its lethal
-/// edge lying on the ground (the danger palette's ring).
+/// A spore cloud's billowing dome, a child of its `SporeBurst` (its lethal edge on the ground is
+/// `peril`'s).
 #[derive(Component)]
-pub struct SporeCloudPart {
-    pub dome: bool,
-}
+pub struct SporeCloud;
 
 pub fn setup_gimmick_assets(
     mut commands: Commands,
@@ -224,7 +220,7 @@ pub fn setup_gimmick_assets(
     tins: Res<crate::scenery::Tins>,
 ) {
     commands.insert_resource(GimmickAssets {
-        cloud_mesh: meshes.add(crate::scenery::mesh(crate::scenery::darkmoon::spore_cloud(&crate::scenery::paints(PlanetKind::DarkMoon)))),
+        cloud_mesh: meshes.reserve_handle(),
         cloud_mat: tins.made.clone(),
         crawl_mesh: meshes.add(crate::scenery::darkmoon::crawl().build()),
         crawl_mat: xray.add(ExtendedMaterial {
@@ -240,6 +236,16 @@ pub fn setup_gimmick_assets(
     });
 }
 
+/// The spores are in the danger colour, so they are remade when the viewer's palette moves it.
+pub fn paint_spores(save: Res<crate::save::MetaSave>, assets: Res<GimmickAssets>, mut meshes: ResMut<Assets<Mesh>>, mut was: Local<Option<crate::content::palettes::Palette>>) {
+    use crate::scenery::{darkmoon, mesh, paints};
+    let palette = save.accessibility.palette;
+    if *was != Some(palette) {
+        *was = Some(palette);
+        let _ = meshes.insert(&assets.cloud_mesh, mesh(darkmoon::spore_cloud(&paints(PlanetKind::DarkMoon), palette.danger())));
+    }
+}
+
 /// Every machine: the cap swells and throbs through its fuse, bursts flat, and regrows; the
 /// cloud billows over the burst and thins away. Children are built for each new cycle, so a
 /// joiner's cycle from the hazard lane gets them too.
@@ -250,12 +256,12 @@ pub fn spore_visuals(
     save: Res<crate::save::MetaSave>,
     planet: Res<CurrentPlanet>,
     flora: Res<WorldFlora>,
-    (assets, enemy_assets): (Res<GimmickAssets>, Res<EnemyAssets>),
+    assets: Res<GimmickAssets>,
     local: Query<&Player, With<LocalPlayer>>,
     added: Query<(Entity, &SporeBurst), Added<SporeBurst>>,
     bursts: Query<(Entity, &SporeBurst, &Children)>,
-    mut plants: Query<&mut Transform, (Without<SporeCloudPart>, Without<SporeBurst>)>,
-    mut parts: Query<(&SporeCloudPart, &mut Transform, &mut Visibility), Without<SporeBurst>>,
+    mut plants: Query<&mut Transform, (Without<SporeCloud>, Without<SporeBurst>)>,
+    mut domes: Query<(&mut Transform, &mut Visibility), (With<SporeCloud>, Without<SporeBurst>)>,
     mut sfx: MessageWriter<SfxMsg>,
     mut popped: Local<Vec<Entity>>,
 ) {
@@ -263,19 +269,12 @@ pub fn spore_visuals(
     for (e, b) in &added {
         commands.entity(e).with_children(|c| {
             c.spawn((
-                SporeCloudPart { dome: true },
+                SporeCloud,
                 Mesh3d(assets.cloud_mesh.clone()),
                 MeshMaterial3d(assets.cloud_mat.clone()),
                 Transform::from_scale(Vec3::ZERO),
                 Visibility::Hidden,
                 bevy::light::NotShadowCaster,
-            ));
-            c.spawn((
-                SporeCloudPart { dome: false },
-                Mesh3d(enemy_assets.ring_mesh.clone()),
-                MeshMaterial3d(enemy_assets.ring_mat.clone()),
-                Transform::from_xyz(0.0, TELEGRAPH_LIFT, 0.0).with_scale(Vec3::ZERO),
-                Visibility::Hidden,
             ));
         });
         if near_me(b.dir) {
@@ -316,20 +315,16 @@ pub fn spore_visuals(
             grow * fade
         });
         for child in children.iter() {
-            let Ok((part, mut tf, mut vis)) = parts.get_mut(child) else { continue };
+            let Ok((mut tf, mut vis)) = domes.get_mut(child) else { continue };
             let want = if cloud.is_some() { Visibility::Inherited } else { Visibility::Hidden };
             if *vis != want {
                 *vis = want;
             }
             let Some(c) = cloud else { continue };
-            if part.dome {
-                // (it boils: out and up take turns)
-                let billow = 0.05 * (t * 2.3 + b.plant as f32).sin();
-                tf.scale = Vec3::new(1.0 + billow, 1.0 - 2.0 * billow, 1.0 + billow) * SPORE_CLOUD_RADIUS * c;
-                tf.rotation = Quat::from_rotation_y(t * 0.35);
-            } else {
-                tf.scale = Vec3::splat(SPORE_CLOUD_RADIUS * c.max(0.05));
-            }
+            // (it boils: out and up take turns)
+            let billow = 0.05 * (t * 2.3 + b.plant as f32).sin();
+            tf.scale = Vec3::new(1.0 + billow, 1.0 - 2.0 * billow, 1.0 + billow) * SPORE_CLOUD_RADIUS * c;
+            tf.rotation = Quat::from_rotation_y(t * 0.35);
         }
     }
 }

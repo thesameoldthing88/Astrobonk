@@ -176,7 +176,7 @@ pub fn spawn_stage(
         crate::daynight::SunLight,
         // nothing is ever further off than the horizon, so the shadows are spent on this side of
         // it; and the sun alone sees the ball that keeps the night side dark (`ground`)
-        CascadeShadowConfig::from(CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 13.0, maximum_distance: 75.0, ..default() }),
+        CascadeShadowConfig::from(CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: 18.0, maximum_distance: 66.0, ..default() }),
         RenderLayers::from_layers(&[0, crate::ground::SHADE_LAYER]),
         Transform::from_translation(sun * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(sun).0),
         StageScoped,

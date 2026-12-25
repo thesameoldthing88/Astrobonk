@@ -31,9 +31,9 @@ pub struct Patch {
 pub const PAINT_SIZE: usize = 256;
 /// The skin starts from an icosphere cut this many times and is cut up to `EXTRA` times more
 /// wherever a straight edge would miss the real ground by `MISS` metres.
-const CUTS: u32 = 6;
-const EXTRA: u32 = 2;
-const MISS: f32 = 0.022;
+const CUTS: u32 = 5;
+const EXTRA: u32 = 3;
+const MISS: f32 = 0.026;
 
 pub fn bake(kind: PlanetKind, terrain: &Terrain) -> Land {
     Land { skin: skin(terrain.relief), paint: paint(kind, terrain.relief) }

@@ -1,9 +1,27 @@
+pub mod cards;
+pub mod chips;
+pub mod clicks;
 pub mod coop_hud;
+pub mod facts;
 pub mod hud;
+pub mod ink;
+pub mod kit;
+pub mod lettering;
+pub mod markers;
 pub mod menus;
 pub mod numbers;
 pub mod panels;
+pub mod patches;
+pub mod radio;
 pub mod settings;
+pub mod sheet;
+pub mod still;
+pub mod stock;
+pub mod table;
+pub mod tour;
+pub mod tray;
+pub mod typeface;
+pub mod visor;
 
 use bevy::prelude::*;
 
@@ -77,9 +95,10 @@ pub fn button_node() -> Node {
     }
 }
 
-/// Standard hover tint for every UI button.
+/// Hover tint for a plain button. The kit's own (`kit::Tactile`) look after themselves.
+#[allow(clippy::type_complexity)]
 pub fn button_hover(
-    mut q: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<Button>)>,
+    mut q: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<Button>, Without<kit::Tactile>)>,
 ) {
     for (i, mut bg) in &mut q {
         bg.0 = match i {
@@ -121,10 +140,22 @@ impl Default for MenuFit {
     }
 }
 
+/// What the in-run panel on screen was last scaled to.
+#[derive(Resource)]
+pub struct LastFit(pub f32);
+
+impl Default for LastFit {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// The column an in-run panel stacks its content in. Hidden until its first fit (the frame
-/// after it is laid out), so an oversized panel never shows at full size first.
-pub fn fit_column() -> impl Bundle {
-    (FitToScreen::Panel, Visibility::Hidden, fit_column_node())
+/// after it is laid out), so an oversized panel never shows at full size first. A panel laid
+/// out `again` (a card banished, something sold) takes over the last one's fit and is there
+/// from its first frame: to be gone for one would be a flicker.
+pub fn fit_column(again: Option<f32>) -> impl Bundle {
+    (FitToScreen::Panel, if again.is_some() { Visibility::Inherited } else { Visibility::Hidden }, UiTransform::from_scale(Vec2::splat(again.unwrap_or(1.0))), fit_column_node())
 }
 
 /// The column a menu screen stacks its content in. Bounded in height too, so a scroll list
@@ -173,9 +204,11 @@ fn fit_ratio(node: &ComputedNode, style: &Node, parent: &ComputedNode, kids: Opt
     (need.min_element() > 0.0 && room.min_element() > 0.0).then(|| (room / need).min_element())
 }
 
+#[allow(clippy::type_complexity)]
 pub fn fit_panels(
     mut q: Query<(&FitToScreen, &ComputedNode, &Node, &ChildOf, Option<&Children>, &mut UiTransform, &mut Visibility)>,
     sizes: Query<&ComputedNode>,
+    mut last: ResMut<LastFit>,
 ) {
     for (kind, node, style, child_of, kids, mut tf, mut vis) in &mut q {
         if *kind != FitToScreen::Panel {
@@ -187,6 +220,7 @@ pub fn fit_panels(
         if (tf.scale.x - s).abs() > 0.004 {
             tf.scale = Vec2::splat(s);
         }
+        last.0 = tf.scale.x;
         if *vis == Visibility::Hidden {
             *vis = Visibility::Inherited;
         }
@@ -208,7 +242,7 @@ pub fn fit_menus(
     // where it is until the screen changes
     mut tries: Local<(Option<Entity>, u32)>,
 ) {
-    let base = settings::effective_ui_scale(save.accessibility.ui_scale, windows.iter().next());
+    let base = settings::full_ui_scale(save.accessibility.ui_scale, windows.iter().next());
     let mut target: Option<f32> = None;
     let mut first = None;
     for (e, kind, node, style, child_of, kids, _) in &q {

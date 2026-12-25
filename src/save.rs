@@ -29,6 +29,10 @@ pub struct Counters {
     pub runs_started: u64,
     pub runs_won: u64,
     pub chimp_freed: bool,
+    /// The longest he has ever lasted, in seconds.
+    pub furthest_secs: f32,
+    /// How many times Mission Control has told him how the turtle is (`voice`).
+    pub turtle_reports: u32,
     /// (planet, tier) cleared flags, e.g. ("Moon", 2)
     #[serde(deserialize_with = "lenient::set")]
     pub cleared: HashSet<(PlanetKind, u32)>,
@@ -116,6 +120,8 @@ pub struct Accessibility {
     pub photosensitive: bool,
     /// Bevy `UiScale`, `UI_SCALE_MIN..=UI_SCALE_MAX`.
     pub ui_scale: f32,
+    /// Whatever is said aloud is also printed.
+    pub captions: bool,
     #[serde(deserialize_with = "lenient::or_default")]
     pub numbers: NumberMode,
     /// Damage-number size multiplier, `NUMBER_SIZE_MIN..=NUMBER_SIZE_MAX`.
@@ -130,6 +136,7 @@ impl Default for Accessibility {
             flash_reduction: false,
             photosensitive: false,
             ui_scale: 1.0,
+            captions: true,
             numbers: NumberMode::Full,
             number_size: 1.0,
         }
@@ -229,8 +236,11 @@ pub struct MetaSave {
     // --- settings ---
     pub music_volume: f32,
     pub sfx_volume: f32,
+    /// Everybody who talks.
+    pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
+    pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
     pub accessibility: Accessibility,
     pub assist: AssistOptions,
     // --- daily seeded planet ---
@@ -283,8 +293,10 @@ impl Default for MetaSave {
             volume: 0.7,
             music_volume: 1.0,
             sfx_volume: 1.0,
+            voice_volume: 1.0,
             sensitivity: 1.0,
             shake_scale: 1.0,
+            fullscreen: true,
             accessibility: Accessibility::default(),
             assist: AssistOptions::default(),
             daily_day: 0,
@@ -300,6 +312,14 @@ fn save_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("."));
     base.join(config::SAVE_DIR).join(config::SAVE_FILE)
+}
+
+/// `MetaSave::fullscreen`, for whoever has to know it before there is anything to load a save
+/// into. Only looks: a save that cannot be read is `load_from`'s business.
+pub fn wants_the_screen() -> bool {
+    let text = std::fs::read_to_string(save_path()).unwrap_or_default();
+    let save: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    save.get("fullscreen").and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
 impl MetaSave {

@@ -22,8 +22,8 @@
 //!
 //! Per-world grading (`PlanetKind::look`) sets the ink color, the night side's fill, the
 //! space backdrop (KNOWN_ISSUES L6) and the color grading whenever the stage's planet
-//! changes. The terrain's shading normals are leaned toward the planet's curve at build time
-//! (`planet::toon_terrain_normals`) so the bands follow the world, not every bump.
+//! changes. The ground takes its normals straight from the relief
+//! (`ground/bake.rs`), so the bands follow the lie of the land and not the cut of its triangles.
 //!
 //! Presentation only: nothing here simulates, so nothing is gated on the net role, co-op
 //! needs no wire path (each machine grades from its own `CurrentPlanet` and settings), and

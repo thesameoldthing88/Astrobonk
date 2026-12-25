@@ -11,6 +11,7 @@
 
 use crate::config::{ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::enemies::Enemy;
+use crate::foley;
 use crate::interact::Pot;
 use crate::messages::{Sfx, SfxMsg};
 use crate::mixer::{Cmd, Cue, Mixer, Studio};
@@ -19,9 +20,11 @@ use crate::orbit::{Gone, Heft};
 use crate::pickups::{Pickup, PickupKind};
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player, PlayerRig};
+use crate::content::planets::PlanetKind;
 use crate::run::{PlayerState, RunPhase};
-use crate::sfx::{Hold, STANDSTILL};
+use crate::sfx::{Hold, LETS_GO, STANDSTILL};
 use crate::synth::Door;
+use crate::voice;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -81,6 +84,7 @@ impl Rack {
     fn open_up(&self, line: Receiver<Cmd>) -> Box<Mixer> {
         let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
         self.studio.open(hands);
+        crate::reels::reels().open();
         Box::new(Mixer::new(self.studio.clone(), line))
     }
 }
@@ -104,7 +108,11 @@ impl Plugin for SoundPlugin {
                     hear_body,
                     crate::music::conduct,
                 ),
-            );
+            )
+            .init_resource::<foley::Mic>()
+            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_milo))
+            .init_resource::<voice::Control>()
+            .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
             app.add_audio_source::<Broadcast>().add_systems(Startup, go_on_air).add_systems(Update, note_recording);
@@ -290,9 +298,7 @@ pub fn play_sfx(desk: Res<Desk>, phase: Res<RunPhase>, mut said: Local<Vec<(Sfx,
         } else {
             // ten at once are not ten sounds, they are a bigger one
             let more = (1.4 * (n as f32).log2()).min(5.0);
-            // (air that a weapon goes through and not a whole astronaut)
-            let (db, pitch) = if s == Sfx::Whoosh { (more - 5.0, 3.0) } else { (more, 0.0) };
-            desk.say(Cmd::Play(Cue { db, pitch, ..Cue::new(s) }));
+            desk.say(Cmd::Play(Cue { db: more, ..Cue::new(s) }));
         }
     }
 }
@@ -306,13 +312,17 @@ pub struct Ear<'w, 's> {
 
 impl Ear<'_, '_> {
     /// How far to the side it is, and the decibels it loses on the way from there to him.
-    fn place(&self, pos: Vec3) -> (f32, f32) {
+    pub fn place(&self, pos: Vec3) -> (f32, f32) {
         let pan = self.cam.iter().next().map_or(0.0, |cam| {
             let d = pos - cam.translation();
             (d.dot(*cam.right()) / (0.6 * d.length() + 4.0)).clamp(-0.8, 0.8)
         });
-        let far = self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos));
-        (pan, -((far - 5.0).max(0.0) * 0.3).min(14.0))
+        (pan, -((self.far(pos) - 5.0).max(0.0) * 0.3).min(14.0))
+    }
+
+    /// Metres from him to there.
+    pub fn far(&self, pos: Vec3) -> f32 {
+        self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos))
     }
 }
 
@@ -397,28 +407,66 @@ fn play_falls(desk: &Desk, falls: &mut [Fall]) {
 /// Everything you bonk leaves, and this is what it sounds like. The host's own dead and the
 /// ones a joiner is told about go up the same way, so everybody hears them from here. (A pot
 /// does not go anywhere. It has a voice of its own.)
-pub fn hear_the_fallen(desk: Res<Desk>, role: Res<NetRole>, ear: Ear, mut gone: MessageReader<Gone>, mut falls: Local<Vec<Fall>>) {
+#[allow(clippy::too_many_arguments)]
+pub fn hear_the_fallen(
+    desk: Res<Desk>,
+    role: Res<NetRole>,
+    time: Res<Time<Real>>,
+    planet: Option<Res<CurrentPlanet>>,
+    ear: Ear,
+    mut gone: MessageReader<Gone>,
+    mut falls: Local<Vec<Fall>>,
+    (mut bosses, mut heard, mut hush): (Local<u8>, Local<u32>, Local<f32>),
+) {
     let alone = crate::fx::freezes(&role);
+    let still = if alone { STANDSTILL } else { 0.0 };
     for g in gone.read() {
         let (pan, db) = ear.place(g.pos);
         match g.heft {
             // the beads of a worm, pulled up after its head one by one, each a little higher
             _ if g.wait > 0.0 => {
-                let late = g.wait + if alone { STANDSTILL } else { 0.0 };
-                desk.say(Cmd::Play(Cue { db: db - 3.0, pitch: 9.0 * g.wait - 7.0, pan, late, ..Cue::new(Sfx::Kill) }));
+                desk.say(Cmd::Play(Cue { db: db - 3.0, pitch: 9.0 * g.wait - 7.0, pan, late: g.wait + still, ..Cue::new(Sfx::Kill) }));
             }
             // the stage boss, held in the air for as long as the picture holds it
             Heft::Boss => {
-                let take = u8::from(g.crit) + u8::from(alone);
-                desk.say(Cmd::Play(Cue { pan: pan * 0.4, take: Some(take), ..Cue::new(Sfx::BossDown) }));
+                let clock = usize::from(g.crit) + usize::from(alone);
+                *bosses = bosses.wrapping_add(1);
+                let of = planet.as_ref().map_or(0, |p| crate::music::boss_of(p.kind));
+                let take = clock as u8 + LETS_GO.len() as u8 * (*bosses % 4);
+                desk.say(Cmd::Play(Cue { pan: pan * 0.4, of, take: Some(take), ..Cue::new(Sfx::BossDown) }));
+                desk.say(Cmd::Play(Cue { db: 8.0, pan: pan * 0.4, late: LETS_GO[clock] + ORBIT_TWINKLE_AT, ..Cue::new(Sfx::Twinkle) }));
+                *hush = 2.5;
             }
             heft => falls.push(Fall { pan, db, size: g.scale, big: heft == Heft::Elite }),
         }
     }
-    if !falls.is_empty() {
-        play_falls(&desk, &mut falls);
-        falls.clear();
+    *hush -= time.delta_secs();
+    if falls.is_empty() {
+        return;
     }
+    // Somebody going up, telling everybody: not every time, or it would stop being funny. The
+    // small ones are the highest, an elite always has something to say, and when a crowd goes
+    // there are two of them at it.
+    let most = falls.iter().map(|f| f.db).fold(f32::MIN, f32::max);
+    if *hush <= 0.0 {
+        let n = falls.len();
+        let loud = falls.iter().find(|f| f.big).or_else(|| falls.iter().find(|f| f.db == most));
+        // (as good as a coin with 45 in a hundred, and the smoke can count on it)
+        let coin = (*heard as f32 * 0.618).fract() < 0.45;
+        *heard = heard.wrapping_add(1);
+        if let Some(f) = loud.filter(|f| f.big || n >= 4 || coin) {
+            let pitch = if f.big { -5.0 } else { (-7.0 * f.size.max(0.2).log2()).clamp(-6.0, 4.0) };
+            let late = ORBIT_HOLD[if f.big { Heft::Elite } else { Heft::Crowd } as usize];
+            let one = Cue { db: f.db * 0.6 + if f.big { 2.5 } else { 0.0 }, pitch, pan: f.pan, late, ..Cue::new(Sfx::Wheee) };
+            desk.say(Cmd::Play(one));
+            if n >= 4 {
+                desk.say(Cmd::Play(Cue { db: one.db - 2.0, pitch: pitch + 4.0, pan: -f.pan * 0.6, late: late + 0.31, ..one }));
+            }
+            *hush = 1.1;
+        }
+    }
+    play_falls(&desk, &mut falls);
+    falls.clear();
 }
 
 /// What a joiner remembers of the last frame.
@@ -502,6 +550,12 @@ pub fn hear_body(
 ) {
     let dt = time.delta_secs();
     let mut hold = [(0.0, 1.0); 2];
+    // what it is that he is walking on
+    let ground = planet.as_ref().map_or(0, |p| match p.kind {
+        PlanetKind::Moon => 0,
+        PlanetKind::Mars => 1,
+        PlanetKind::DarkMoon => 2,
+    });
     if let Ok((p, ps, tech, milo)) = me.single() {
         let speed = p.vel_t.length();
         let sliding = p.slide_timer > 0.0 && p.grounded;
@@ -521,7 +575,7 @@ pub fn hear_body(
         let w = was.unwrap_or(now);
         now.since_bonk = w.since_bonk + dt;
         if *phase == RunPhase::Playing && dt > 0.0 && !ps.dead {
-            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, ..Cue::new(sfx) }));
+            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, of: ground, ..Cue::new(sfx) }));
             let rate = 0.8 + 0.25 * pace.min(2.0);
             if sliding {
                 hold[0] = ((pace * 0.7).clamp(0.25, 1.0), rate);
@@ -567,6 +621,10 @@ pub fn hear_body(
                 if planet.is_some_and(|planet| rocks.resolve(p.dir, p.height, reach, planet.radius).is_some()) {
                     now.since_bonk = 0.0;
                     play(Sfx::Bonk, (w.speed - 10.0) * 0.5, 0.0, 0.0);
+                    if now.air_jumps % 2 == now.landings % 2 {
+                        // (as good as tossing a coin, and the smoke can count on it)
+                        desk.say(Cmd::Play(Cue { late: 0.14, ..Cue::new(Sfx::Oof) }));
+                    }
                 }
             }
         }
@@ -677,12 +735,12 @@ pub fn self_check() -> Result<(), String> {
     step("something cold ticks", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = crate::enemies::BLINK))?;
     step("a blow on a machine that crawls", "Hit", &mut |w| on::<Enemy>(w, foe, |f| f.flash = crate::enemies::fade(1.0, 0.25)))?;
     step("and it has faded", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 0.0))?;
-    step("two foes and an elite leave", "BigKill, Kill, Kill, Twinkle, Twinkle", &mut |w| {
+    step("two foes and an elite leave", "BigKill, Kill, Kill, Twinkle, Twinkle, Wheee", &mut |w| {
         for (arc, heft) in [(8.0, Heft::Crowd), (10.0, Heft::Elite), (12.0, Heft::Crowd)] {
             w.write_message(gone(arc, heft, 0.0));
         }
     })?;
-    step("a boss, and what it trails", "BossDown, Kill", &mut |w| {
+    step("a boss, and what it trails", "BossDown, Kill, Twinkle", &mut |w| {
         w.write_message(gone(20.0, Heft::Boss, 0.0));
         w.write_message(gone(21.0, Heft::Elite, 0.4));
     })?;
@@ -705,7 +763,7 @@ pub fn self_check() -> Result<(), String> {
     step("up off it", "Slide off", &mut |w| on::<Player>(w, me, |p| p.slide_timer = 0.0))?;
     step("a sudden stop in the open", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X))?;
     step("off again", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * 12.0))?;
-    step("his head on a rock", "Bonk", &mut |w| {
+    step("his head on a rock, and what he has to say about it", "Bonk, Oof", &mut |w| {
         w.resource_mut::<PropColliders>().0.push(PropCollider { dir: at(1.2), radius: 0.8, height: 3.0 });
         on::<Player>(w, me, |p| p.vel_t = Vec3::X);
     })

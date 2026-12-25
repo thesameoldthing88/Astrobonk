@@ -5,7 +5,7 @@
 //! Movement itself stays in `player::player_input` / `player_physics`: one copy of the
 //! rules, run on every body a machine moves (the host: all; a client: its own, predicted).
 //! They keep the techs' state on each astronaut's `MoveTech`; the rails they ride are the
-//! stage's `GrindLines`, traced from the terrain (`sphere::Terrain::ridge_spines`) the same
+//! stage's `GrindLines`, traced from the terrain (`relief::Terrain::ridge_spines`) the same
 //! way on every machine. What a tech DOES to the world is here, HOST-simulated for every
 //! astronaut: the Slam's shockwave, the slide's plow, the blink (and Boomerang Insurance's,
 //! which routes through it — §15), the antipode read behind the HUD tell.
@@ -590,55 +590,26 @@ pub fn consume_edge_intents(mut q: Query<&mut InputIntent>) {
 
 // ─── presentation (every machine) ────────────────────────────────────────────
 
-#[derive(Resource)]
-pub struct TechAssets {
-    pub wave_mesh: Handle<Mesh>,
-    pub wave_mat: Handle<StandardMaterial>,
-    pub dud_mat: Handle<StandardMaterial>,
-    pub flare_mesh: Handle<Mesh>,
-    pub flare_mat: Handle<StandardMaterial>,
-}
-
-pub fn setup_tech_assets(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let unlit = |c: Color, alpha: f32| StandardMaterial {
-        base_color: c.with_alpha(alpha),
-        emissive: c.to_linear() * 2.0,
-        unlit: true,
-        alpha_mode: if alpha < 1.0 { AlphaMode::Blend } else { AlphaMode::Opaque },
-        ..default()
-    };
-    commands.insert_resource(TechAssets {
-        // a flat ring of unit radius, scaled out to the shockwave's reach
-        wave_mesh: meshes.add(Mesh::from(Torus::new(0.86, 1.0))),
-        // YOUR bomb: warm white-gold, not the danger red of an enemy slam's telegraph
-        wave_mat: materials.add(unlit(Color::srgb(1.0, 0.9, 0.55), 0.85)),
-        dud_mat: materials.add(unlit(Color::srgb(0.7, 0.7, 0.72), 0.5)),
-        flare_mesh: meshes.add(Mesh::from(Cylinder::new(0.35, 1.0))),
-        flare_mat: materials.add(unlit(Color::srgb(0.5, 0.95, 1.0), 0.7)),
-    });
-}
-
-/// A Slam's ring, growing out to its reach and thinning away.
+/// A Slam's ring, growing out to its reach and thinning away (`peril::friendly` paints it). A dud
+/// is a flop: small and grey.
 #[derive(Component)]
 pub struct SlamWave {
     pub dir: Vec3,
     pub radius: f32,
     pub age: f32,
+    pub dud: bool,
 }
 
 /// A blink's column of light where someone left or arrived — tall enough to read from the
 /// far side of a teammate's horizon, gone in half a second.
 #[derive(Component)]
 pub struct BlinkFlare {
+    pub dir: Vec3,
     pub age: f32,
 }
 
-const BLINK_FLARE_SECS: f32 = 0.6;
-const BLINK_FLARE_HEIGHT: f32 = 14.0;
+pub const BLINK_FLARE_SECS: f32 = 0.6;
+pub const BLINK_FLARE_HEIGHT: f32 = 14.0;
 
 /// Every machine: turn tech one-shots into something visible. The host's own bodies were
 /// already moved by the systems that wrote the message; a joiner's predicted body is
@@ -648,7 +619,6 @@ pub fn tech_fx_presentation(
     mut commands: Commands,
     mut msgs: MessageReader<TechFxMsg>,
     planet: Res<CurrentPlanet>,
-    assets: Res<TechAssets>,
     particles: Option<Res<ParticleAssets>>,
     mut local: Query<(&PlayerId, &mut Player, &mut MoveTech, Option<&mut ItemProcs>), With<LocalPlayer>>,
     mut shake: ResMut<Shake>,
@@ -662,13 +632,7 @@ pub fn tech_fx_presentation(
                 let reach = slam_reach(power);
                 let dud = reach.t <= 0.0;
                 let radius = if dud { SLAM_RADIUS_MIN * 0.6 } else { reach.radius };
-                commands.spawn((
-                    SlamWave { dir, radius, age: 0.0 },
-                    Mesh3d(assets.wave_mesh.clone()),
-                    MeshMaterial3d(if dud { assets.dud_mat.clone() } else { assets.wave_mat.clone() }),
-                    slam_wave_pose(&planet, dir, radius, 0.0),
-                    StageScoped,
-                ));
+                commands.spawn((SlamWave { dir, radius, age: 0.0, dud }, StageScoped));
                 if let Some(pa) = &particles {
                     let at = planet.surface_point(dir) + dir * 0.3;
                     fx::burst(&mut commands, pa, at, dir, Pcolor::White, 10, 5.0);
@@ -687,13 +651,7 @@ pub fn tech_fx_presentation(
                 // a pillar of light there would hide exactly the crowd they came to read.
                 let columns: &[Vec3] = if local_pid == Some(owner) { &[] } else { &[from, to] };
                 for &d in columns {
-                    commands.spawn((
-                        BlinkFlare { age: 0.0 },
-                        Mesh3d(assets.flare_mesh.clone()),
-                        MeshMaterial3d(assets.flare_mat.clone()),
-                        blink_flare_pose(&planet, d, 0.0),
-                        StageScoped,
-                    ));
+                    commands.spawn((BlinkFlare { dir: d, age: 0.0 }, StageScoped));
                 }
                 if let Some(pa) = &particles {
                     for d in [from, to] {
@@ -731,47 +689,20 @@ pub fn tech_fx_presentation(
     }
 }
 
-fn slam_wave_pose(planet: &CurrentPlanet, dir: Vec3, radius: f32, k: f32) -> Transform {
-    let grow = 1.0 - (1.0 - k).powi(3); // fast out, settling
-    let r = (radius * grow).max(0.2);
-    Transform::from_translation(planet.surface_point(dir) + dir * TELEGRAPH_LIFT)
-        .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
-        .with_scale(Vec3::new(r, 0.6 * (1.0 - k) + 0.1, r))
-}
-
-fn blink_flare_pose(planet: &CurrentPlanet, dir: Vec3, k: f32) -> Transform {
-    Transform::from_translation(planet.surface_point(dir) + dir * BLINK_FLARE_HEIGHT * 0.5)
-        .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
-        .with_scale(Vec3::new(1.0 - k, BLINK_FLARE_HEIGHT, 1.0 - k))
-}
-
-/// Every machine: grow each Slam ring out and retire it; pinch each blink flare away.
-pub fn animate_tech_fx(
-    mut commands: Commands,
-    time: Res<Time>,
-    planet: Res<CurrentPlanet>,
-    mut waves: Query<(Entity, &mut SlamWave, &mut Transform), Without<BlinkFlare>>,
-    mut flares: Query<(Entity, &mut BlinkFlare, &mut Transform), Without<SlamWave>>,
-) {
+/// Every machine: a Slam's ring and a blink's column have their moment and go.
+pub fn animate_tech_fx(mut commands: Commands, time: Res<Time>, mut waves: Query<(Entity, &mut SlamWave)>, mut flares: Query<(Entity, &mut BlinkFlare)>) {
     let dt = time.delta_secs();
-    for (e, mut w, mut tf) in &mut waves {
+    for (e, mut w) in &mut waves {
         w.age += dt;
-        let k = w.age / SLAM_RING_SECS;
-        if k >= 1.0 {
+        if w.age >= SLAM_RING_SECS {
             commands.entity(e).despawn();
-            continue;
         }
-        *tf = slam_wave_pose(&planet, w.dir, w.radius, k);
     }
-    for (e, mut f, mut tf) in &mut flares {
+    for (e, mut f) in &mut flares {
         f.age += dt;
-        let k = f.age / BLINK_FLARE_SECS;
-        if k >= 1.0 {
+        if f.age >= BLINK_FLARE_SECS {
             commands.entity(e).despawn();
-            continue;
         }
-        let dir = tf.translation.normalize_or_zero();
-        *tf = blink_flare_pose(&planet, dir, k);
     }
 }
 

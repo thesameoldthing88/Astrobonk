@@ -14,7 +14,9 @@
 //! A new world is a new `Tune`, a function here, and a row in `music::world_tune`.
 
 use crate::band::*;
+use crate::bank::{self, bank};
 use crate::mixer::Felt;
+use crate::reels::{reels, ReelId};
 use crate::sfx::{bell, bonk, brass, choir, dub, lub};
 use crate::synth::*;
 use std::collections::HashMap;
@@ -28,20 +30,75 @@ pub enum Tune {
     DarkMoon,
     /// The end of the journey. The level does not exist yet; the piece does.
     Home,
+    /// The bosses' own, where they have been recorded: the Craterpillar's and the Judge's.
+    Worm,
+    Judge,
 }
 
 impl Tune {
-    pub const ALL: [Tune; 5] = [Tune::Title, Tune::Moon, Tune::Mars, Tune::DarkMoon, Tune::Home];
+    pub const ALL: [Tune; 7] = [Tune::Title, Tune::Moon, Tune::Mars, Tune::DarkMoon, Tune::Home, Tune::Worm, Tune::Judge];
+
+    /// What it is called on the shelf: `fight_moon`, `bed_moon`, `drums_moon`.
+    fn shelf(self) -> &'static str {
+        match self {
+            Tune::Title => "title",
+            Tune::Moon => "moon",
+            Tune::Mars => "mars",
+            Tune::DarkMoon => "dark",
+            Tune::Home => "home",
+            Tune::Worm => "boss_worm",
+            Tune::Judge => "boss_judge",
+        }
+    }
+
+    /// Whether there is any such piece. (The bosses' are recordings and nothing else; without
+    /// them each world's own score has a part for its boss.)
+    pub fn exists(self) -> bool {
+        !matches!(self, Tune::Worm | Tune::Judge) || bank().has(self.shelf())
+    }
+
+    /// The key it is written in: semitones above C, and whether it is the sad kind.
+    fn written(self) -> (f32, bool) {
+        match self {
+            Tune::Mars => (2.0, true),
+            Tune::DarkMoon => (0.0, true),
+            Tune::Worm | Tune::Judge => bank().label(self.shelf(), 0).map_or((0.0, true), |l| (l.key.unwrap_or(0.0), l.minor)),
+            _ => (0.0, false),
+        }
+    }
+
+    /// How far to move everything we wrote so that it is in the key of the fight somebody else
+    /// recorded for this world. A lullaby in C over a fight in A minor need not move at all:
+    /// they use the same notes.
+    fn moved(self) -> f32 {
+        let Some(fight) = bank().label(&format!("fight_{}", self.shelf()), 0) else { return 0.0 };
+        let scale = |key: f32, minor: bool| if minor { key + 3.0 } else { key };
+        let (key, minor) = self.written();
+        let d = scale(fight.key.unwrap_or(0.0), fight.minor) - scale(key, minor);
+        (d + 6.0).rem_euclid(12.0) - 6.0
+    }
+
+    /// Semitones an effect that rings in C has to move to ring in this score, and whether it
+    /// should do so with a long face.
+    pub fn key(self) -> (f32, bool) {
+        let (key, minor) = self.written();
+        (((key + self.moved()) + 5.0).rem_euclid(12.0) - 5.0, minor)
+    }
 
     /// Write it out and have it recorded. Takes a moment: background threads only.
     pub fn write(self) -> Song {
-        match self {
+        let mut song = transposed(self.moved(), || match self {
             Tune::Title => title(),
             Tune::Moon => moon(),
             Tune::Mars => mars(),
             Tune::DarkMoon => dark_moon(),
             Tune::Home => home(),
-        }
+            Tune::Worm => Song::piece("the Craterpillar", self),
+            Tune::Judge => Song::piece("the Judge", self),
+        });
+        (song.key, song.minor) = self.key();
+        song.load(self);
+        song
     }
 }
 
@@ -106,6 +163,39 @@ pub struct Part {
     pub next: usize,
 }
 
+/// What a recording made in one piece is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Something to lie on, under the notes.
+    Bed,
+    /// A drummer who joins the lullaby when somebody comes.
+    Drums,
+    /// The whole band. While it plays there are no notes (`deck.rs`).
+    Fight,
+    /// The same, from the first bar to the last man standing.
+    Boss,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Track {
+    pub role: Role,
+    pub reel: ReelId,
+    /// How loud, on the whole, in LUFS below the desk's zero like everything on a sheet.
+    pub loud: f32,
+    /// How fast it has to run to be in tune.
+    pub rate: f64,
+}
+
+/// The fill that ends in the fight.
+#[derive(Clone, Copy, Debug)]
+pub struct Lift {
+    pub clip: u16,
+    pub stem: u8,
+    /// Frames until the downbeat it is leading to.
+    pub hit: u32,
+    pub gain: f32,
+}
+
 pub struct Song {
     pub name: &'static str,
     pub clips: Vec<Clip>,
@@ -133,6 +223,57 @@ pub struct Song {
     pub kick: usize,
     /// Decibels on the whole thing, so that every world is as loud as the next.
     pub trim: f32,
+    /// What was recorded in one piece, and the fill that gets the band from the notes to it.
+    pub tracks: Vec<Track>,
+    pub lift: Option<Lift>,
+}
+
+/// How loud each kind of track is.
+const BED: f32 = -39.0;
+const DRUMMER: f32 = -31.0;
+const FIGHT: f32 = -27.0;
+const BOSS: f32 = -25.5;
+
+impl Song {
+    /// A score with nothing on the sheet: the recording is all there is.
+    fn piece(name: &'static str, tune: Tune) -> Song {
+        let l = bank().label(tune.shelf(), 0);
+        let bpm = l.and_then(|l| l.bpm).unwrap_or(120.0);
+        let bar = l.map_or(4.0, |l| l.beats.unwrap_or(4.0) / l.bars.unwrap_or(1.0)).round().clamp(2.0, 6.0);
+        let mut s = Sheet::new(name, bpm, bar, &[stem("none", 0.0, 0.0, 0.0, 0.0, (0.0, 1.0), 0.0, false)]);
+        s.song.hall = (2.2, 4600.0);
+        let (key, minor) = tune.written();
+        (s.song.ladder, s.song.rungs) = ladder(key, minor);
+        s.close(bar * 64.0, 0);
+        s.done()
+    }
+
+    /// Everything on the shelf with this score's name on it.
+    fn load(&mut self, tune: Tune) {
+        // a drone is in some key or other; it is run a little faster or slower into ours
+        let bend = |id: ReelId, key: f32| {
+            let is = reels().label(id).key.unwrap_or(key);
+            let d = (key - is + 6.0).rem_euclid(12.0) - 6.0;
+            (d / 12.0).exp2() as f64
+        };
+        let world = tune.shelf();
+        if !tune.exists() {
+            return;
+        }
+        if matches!(tune, Tune::Worm | Tune::Judge) {
+            self.tracks.extend(reels().all(world).into_iter().take(1).map(|reel| Track { role: Role::Boss, reel, loud: BOSS, rate: 1.0 }));
+            return;
+        }
+        for (role, name, loud) in [(Role::Bed, "bed", BED), (Role::Drums, "drums", DRUMMER), (Role::Fight, "fight", FIGHT)] {
+            if role == Role::Drums && !bank().has(&format!("fight_{world}")) {
+                continue;
+            }
+            for reel in reels().all(&format!("{name}_{world}")) {
+                let rate = if role == Role::Bed { bend(reel, self.key) } else { 1.0 };
+                self.tracks.push(Track { role, reel, loud, rate });
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -219,16 +360,19 @@ fn darken(note: f32) -> f32 {
     }
 }
 
-/// A gem ladder: the rungs, then the chorus for whoever gets that far, two octaves up: above
-/// the whistle, above the lead, above every blow that lands. Nothing else in the game lives
-/// there, so a gem never has to shout.
-fn ladder(rungs: &[u8], shift: f32, dark: bool) -> (Vec<(u8, u8)>, usize) {
-    let mut all: Vec<(u8, u8)> = rungs.iter().map(|n| (*n, 1)).collect();
+/// A gem ladder for a key: its five-note scale from the bottom of the gems' keyboard to the top,
+/// then the chorus for whoever gets that far, two octaves up: above the whistle, above the lead,
+/// above every blow that lands. Nothing else in the game lives there, so a gem never has to shout.
+fn ladder(key: f32, minor: bool) -> (Vec<(u8, u8)>, usize) {
+    let steps: [i32; 5] = if minor { [0, 3, 5, 7, 10] } else { [0, 2, 4, 7, 9] };
+    let mut all: Vec<(u8, u8)> = (86..=108u8).filter(|n| steps.contains(&(*n as i32 - key as i32).rem_euclid(12))).map(|n| (n, 1)).collect();
+    let rungs = all.len();
+    let shift = (key + 5.0).rem_euclid(12.0) - 5.0;
     all.extend(read(CHORUS).iter().map(|e| {
-        let n = if dark { darken(e.notes[0]) } else { e.notes[0] } + 24.0 + shift;
+        let n = if minor { darken(e.notes[0]) } else { e.notes[0] } + 24.0 + shift;
         (n as u8, if e.len > 1.0 { 4 } else { 2 })
     }));
-    (all, rungs.len())
+    (all, rungs)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -258,6 +402,9 @@ struct Sheet {
     clock: Box<dyn Fn(f32) -> f32>,
     /// Beats from the top of the sheet to the part being written.
     top: f32,
+    /// This world's fight has been recorded, so nobody has to write one: whoever would only play
+    /// in a fight stays at home.
+    recorded: bool,
 }
 
 impl Sheet {
@@ -280,11 +427,28 @@ impl Sheet {
                 hall: (2.6, 4200.0),
                 kick: 0,
                 trim: 0.0,
+                tracks: Vec::new(),
+                lift: None,
             },
             heard: HashMap::new(),
             clock: Box::new(move |b| b * beat),
             top: 0.0,
+            recorded: false,
         }
+    }
+
+    /// A world's score: the same, and it knows whether it has to do the fighting too.
+    fn world(tune: Tune, name: &'static str, bpm: f32, beats: f32, stems: &[Stem]) -> Self {
+        let mut s = Self::new(name, bpm, beats, stems);
+        s.recorded = bank().has(&format!("fight_{}", tune.shelf()));
+        s.song.has_boss = !s.recorded;
+        s
+    }
+
+    /// Whether anybody would ever hear this stem.
+    fn sits_out(&self, stem: u8) -> bool {
+        let s = &self.song.stems[stem as usize];
+        self.recorded && s.calm == 0.0 && !(s.name == "dread" && !bank().has("static"))
     }
 
     fn stem(&self, name: &str) -> u8 {
@@ -313,6 +477,9 @@ impl Sheet {
     }
 
     fn play_late(&mut self, stem: u8, beat: f32, late: f32, loud: f32, pan: f32, name: String, make: impl FnOnce() -> Take) {
+        if self.sits_out(stem) {
+            return;
+        }
         let c = self.rec(name, make);
         self.put_late(stem, beat, late, c, loud, pan);
     }
@@ -342,6 +509,9 @@ impl Sheet {
 
     /// Record something once, and play it here.
     fn play(&mut self, stem: u8, beat: f32, loud: f32, pan: f32, name: String, make: impl FnOnce() -> Take) {
+        if self.sits_out(stem) {
+            return;
+        }
         let c = self.rec(name, make);
         self.put(stem, beat, c, loud, pan);
     }
@@ -349,6 +519,9 @@ impl Sheet {
     /// Notes for somebody who holds them down. One recording of a pitch does for every length
     /// of it. The voices of a chord fan out from `pan`, the lowest staying put.
     fn sing(&mut self, stem: u8, from: f32, sheet: &str, loud: f32, (pan, fan): (f32, f32), p: &Player) {
+        if self.sits_out(stem) {
+            return;
+        }
         for e in read(sheet) {
             for (k, n) in e.notes.iter().enumerate() {
                 let c = self.voice(p, *n);
@@ -418,6 +591,38 @@ impl Sheet {
         self.song.parts.push(Part { start, end, next });
     }
 
+    /// Write the fill that throws the band into the fight: a roll on the snare, the cymbal
+    /// opening, and the music box running up the scale to the note it is about to be drowned on.
+    fn lift(&mut self, key: f32, minor: bool) {
+        let bar = self.song.bar / SR;
+        if !self.recorded || !bank().has("i_roll") {
+            return;
+        }
+        let hit = bar.max(1.2);
+        let mut t = Take::new(hit + 2.4);
+        let swell = bank().label("i_cymbal", 0).and_then(|l| l.hit_at).unwrap_or(0.0).min(hit);
+        if let Some(c) = bank::moment("i_cymbal", 0, swell) {
+            t.lay(&c.loud(-19.0), hit - swell, 1.0);
+        }
+        if let Some(r) = bank::any("i_roll", 0) {
+            let long = (r.frames() as f32 / SR).min(hit);
+            let from = r.frames() - len(long);
+            let r = Take { l: r.l[from..].to_vec(), r: r.r[from..].to_vec() }.loud(-21.0);
+            // it starts as if nothing were the matter
+            t.lay(&r.each(|t, l, r| (l * (t / long).powf(1.6), r * (t / long).powf(1.6))).fade(0.01, 0.004), hit - long, 1.0);
+        }
+        let steps: [f32; 8] = if minor { [0., 2., 3., 5., 7., 8., 11., 12.] } else { [0., 2., 4., 5., 7., 9., 11., 12.] };
+        for (i, n) in steps.iter().enumerate() {
+            let at = hit * (0.5 + 0.0625 * i as f32);
+            t.lay(&music_box(72.0 + key + n, 0.0).loud(-29.0 + 0.8 * i as f32), at, 1.0);
+        }
+        let clip = self.song.clips.len() as u16;
+        self.song.clips.push(Clip::new(&t.fade(0.0, 0.3)));
+        let stem = self.song.stems.len() as u8;
+        self.song.stems.push(Stem { name: "lift", calm: 1.0, horde: 1.0, boss: 1.0, sour: 1.0, from: 0.0, to: 1.0, hall: 0.12, frail: false, pump: 0.0 });
+        self.song.lift = Some(Lift { clip, stem, hit: len(hit) as u32, gain: db(-self.song.trim) });
+    }
+
     fn done(mut self) -> Song {
         debug_assert!(self.song.notes.iter().all(|n| n.hold > 0 || !self.song.clips[n.clip as usize].is_held()), "a held note nobody lets go of");
         self.song.notes.sort_by_key(|n| n.at);
@@ -471,8 +676,7 @@ fn title() -> Song {
     let mut s = Sheet::new("title", 82.0, 3.0, &STEMS);
     s.song.hall = (4.8, 2700.0);
     s.song.trim = 1.0;
-    let l = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
-    (s.song.ladder, s.song.rungs) = l;
+    (s.song.ladder, s.song.rungs) = ladder(capo(), false);
 
     // the spring, after 3.4 seconds of being wound (the first note is a pickup, one beat early)
     const SPRING: [(f32, f32); 7] = [(-1.0, 90.0), (10.0, 86.0), (47.0, 80.0), (72.0, 76.0), (82.0, 66.0), (87.0, 46.0), (90.0, 30.0)];
@@ -597,11 +801,10 @@ fn moon() -> Song {
         stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.08, false),
         stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 1.00, false),
     ];
-    let mut s = Sheet::new("the Moon", 124.0, 4.0, &STEMS);
+    let mut s = Sheet::world(Tune::Moon, "the Moon", 124.0, 4.0, &STEMS);
     s.song.hall = (3.0, 4000.0);
     s.song.trim = -3.5;
-    s.song.has_boss = true;
-    (s.song.ladder, s.song.rungs) = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
+    (s.song.ladder, s.song.rungs) = ladder(capo(), false);
     let [heart, pads, lead, far, arp, bass, drums, top, strs, riff, horns, dread, wreck, limp, scrap] = std::array::from_fn(|i| i as u8);
     s.song.kick = drums as usize;
 
@@ -706,6 +909,9 @@ fn moon() -> Song {
             let k = [0, 2, 1, 3, 2, 1, 0, 2, 1, 3, 2, 1, 0, 2, 3, 1][i];
             let n = t[k];
             let loud = -35.0 + if i % 4 == 0 { 1.5 } else { 0.0 } - if bar < 8 { 1.0 } else { 0.0 };
+            if s.recorded {
+                break;
+            }
             let c = s.rec(format!("glass {n} {open}"), || synth_pluck(n, 0.42, open));
             let side = if k % 2 == 0 { -0.45 } else { 0.35 };
             s.put(arp, b + i as f32 * 0.25, c, loud, side);
@@ -737,8 +943,11 @@ fn moon() -> Song {
     s.sing(dread, 0.0, "A2+Bb2+E3:32 | F2+B2+E3:32 | D3+Eb3+A3:32 | E2+F3+B3:32", -36.0, (0.0, 0.5), &JUNO);
     s.close(128.0, 0);
 
-    moon_boss(&mut s, [pads, arp, bass, drums, top, strs, riff, horns]);
-    moon_wreck(&mut s, [lead, arp, strs, dread, wreck, limp, scrap]);
+    if !s.recorded {
+        moon_boss(&mut s, [pads, arp, bass, drums, top, strs, riff, horns]);
+        moon_wreck(&mut s, [lead, arp, strs, dread, wreck, limp, scrap]);
+    }
+    s.lift(0.0, false);
     s.done()
 }
 
@@ -1046,12 +1255,10 @@ fn mars() -> Song {
         stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.10, false),
         stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.90, false),
     ];
-    let mut s = Sheet::new("Mars", 132.0, 4.0, &STEMS);
+    let mut s = Sheet::world(Tune::Mars, "Mars", 132.0, 4.0, &STEMS);
     s.song.hall = (2.7, 4600.0);
     s.song.trim = -3.0;
-    s.song.has_boss = true;
-    (s.song.key, s.song.minor) = (2.0, true);
-    (s.song.ladder, s.song.rungs) = ladder(&[86, 89, 91, 93, 96, 98, 101, 103, 105, 108], 2.0, true);
+    (s.song.ladder, s.song.rungs) = ladder(2.0 + capo(), true);
     let [wnd, hooves, whis, guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns, dread, wreck, limp, scrap] = std::array::from_fn(|i| i as u8);
 
     // ---- the chords: sixteen bars of verse, eight of something kinder, eight of verse ----
@@ -1178,14 +1385,16 @@ fn mars() -> Song {
     }
     for at in [0.0, 32.0, 60.0, 64.0, 96.0] {
         // it takes a sixth of a second to get to the crack
-        let c = s.rec("whip".into(), whip);
-        s.put_late(posse, at, -0.165, c, -32.0, -0.5);
+        s.play_late(posse, at, -0.165, -32.0, -0.5, "whip".into(), whip);
     }
     s.sing(dread, 0.0, "D2+Eb3+A3:32 | A2+Bb2+E3:32 | D2+C#3+F3:32 | A2+Bb2+G3:32", -36.0, (0.0, 0.5), &JUNO);
     s.close(128.0, 0);
 
-    mars_boss(&mut s, [guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns]);
-    mars_wreck(&mut s, [wnd, guitar, toll, dread, wreck, limp, scrap]);
+    if !s.recorded {
+        mars_boss(&mut s, [guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns]);
+        mars_wreck(&mut s, [wnd, guitar, toll, dread, wreck, limp, scrap]);
+    }
+    s.lift(2.0, true);
     s.done()
 }
 
@@ -1474,12 +1683,12 @@ fn dark_moon() -> Song {
         stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.25, false),
         stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 1.00, false),
     ];
-    let mut s = Sheet::new("the Dark Moon", 72.0, 3.0, &STEMS);
+    // (where the fight is a recording it goes twice as fast as this, exactly)
+    let fight = bank().label("fight_dark", 0).and_then(|l| l.bpm).map(|b| b / 2.0);
+    let mut s = Sheet::world(Tune::DarkMoon, "the Dark Moon", fight.unwrap_or(72.0), 3.0, &STEMS);
     s.song.hall = (5.6, 2600.0);
     s.song.trim = -2.0;
-    s.song.has_boss = true;
-    s.song.minor = true;
-    (s.song.ladder, s.song.rungs) = ladder(&[87, 89, 91, 94, 96, 99, 101, 103, 106, 108], 0.0, true);
+    (s.song.ladder, s.song.rungs) = ladder(capo(), true);
     let [bx, hums, heart, cellar, bows, lows, ticks, drums, horns, toll, pipes, wail, dread, wreck, limp, scrap] = std::array::from_fn(|i| i as u8);
 
     // ---- the box ----
@@ -1573,8 +1782,11 @@ fn dark_moon() -> Song {
     s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:18 | B2+C3+G3:18", -38.0, (0.0, 0.5), &JUNO);
     s.close(72.0, 0);
 
-    dark_boss(&mut s, [heart, bows, lows, ticks, drums, toll, pipes, wail, bx]);
-    dark_wreck(&mut s, [hums, cellar, ticks, toll, dread, wreck, limp, scrap]);
+    if !s.recorded {
+        dark_boss(&mut s, [heart, bows, lows, ticks, drums, toll, pipes, wail, bx]);
+        dark_wreck(&mut s, [hums, cellar, ticks, toll, dread, wreck, limp, scrap]);
+    }
+    s.lift(0.0, true);
     s.done()
 }
 
@@ -1785,7 +1997,7 @@ fn home() -> Song {
     let mut s = Sheet::new("home", 92.0, 3.0, &STEMS);
     s.song.hall = (1.7, 5200.0);
     s.song.trim = 2.0;
-    (s.song.ladder, s.song.rungs) = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
+    (s.song.ladder, s.song.rungs) = ladder(capo(), false);
     s.song.ladder.push((LAST_NOTE as u8 + 24, 4));
     let [guitar, bx, strs, garden, knock] = std::array::from_fn(|i| i as u8);
     // it breathes at the end of every line, and hardly dares to say the last one
@@ -1875,6 +2087,9 @@ fn home() -> Song {
 
     let at = (s.clock)(end) + 5.2;
     let c = s.rec("bonk".into(), || {
+        if let Some(t) = bank::any("tank", 0) {
+            return t;
+        }
         let (mut a, mut b) = (Pole::default(), Pole::default());
         bonk(335.0, 1).each(|_, l, r| (a.lp(l, 2100.0), b.lp(r, 2100.0)))
     });
@@ -1883,7 +2098,7 @@ fn home() -> Song {
     // birds, all the way through and for ever after
     let long = 19.0;
     let ends = at + 6.0;
-    let c = s.rec("birds".into(), || birds(long, 21));
+    let c = s.rec("birds".into(), || bank::any("birds", 0).unwrap_or_else(|| birds(long, 21)));
     let rounds = (ends / long).ceil();
     for i in 0..=rounds as u32 {
         s.strike(i as f32 * long, garden, c, -38.0, 0.0);

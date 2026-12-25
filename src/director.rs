@@ -92,7 +92,6 @@ pub fn run_clock(
     q_player: Query<(&Player, &PlayerState)>,
     mut telemetry: ResMut<crate::items::ItemTelemetry>,
     mut banners: MessageWriter<BannerMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -137,7 +136,6 @@ pub fn run_clock(
                 // kind a world's miniboss table (P20) puts there.
                 commands.entity(e).insert(MinibossSlot(i as u8));
                 banners.write(BannerMsg(boss_banner(kind)));
-                sfx.write(SfxMsg(Sfx::BossRoar));
             }
         }
 
@@ -384,6 +382,7 @@ pub fn bank_results(
     save.counters.best_level = save.counters.best_level.max(p_level);
     save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer));
     save.counters.runs_started += 1;
+    save.counters.furthest_secs = save.counters.furthest_secs.max(run.total_elapsed);
     if victory {
         save.counters.runs_won += 1;
     }

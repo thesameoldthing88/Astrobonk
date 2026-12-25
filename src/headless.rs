@@ -126,6 +126,16 @@ fn same_pool_entry(a: &UpgradeOption, b: &UpgradeOption) -> bool {
     }
 }
 
+/// Some of these tests build a scene of their own out of the first seconds of a stage: they are
+/// to find it empty, with nobody there to receive them (`enemies::receive`).
+fn staged() -> bool {
+    const SCENES: [&str; 17] = [
+        "--weapons", "--tomes", "--items", "--suits", "--techs", "--bestiary", "--overflow", "--enemydist", "--deathsave",
+        "--assist", "--daynight", "--hazards", "--comet-peer", "--storm-peer", "--revive", "--cascade", "--duos",
+    ];
+    std::env::args().any(|a| SCENES.contains(&a.as_str()))
+}
+
 /// Simple bot: run in a slowly-rotating direction, hop sometimes, take option 1
 /// of every choice panel, and walk to + open the miniboss cache when one drops.
 #[allow(clippy::too_many_arguments)]
@@ -1626,6 +1636,9 @@ fn tech_probe(
                 p.facing = run;
                 p.vel_t = run * run_speed * SLIDE_BOOST;
                 p.slide_timer = SLIDE_TIME;
+                // climbing as this ground does, or whatever he was running up when he was moved
+                // throws him clean over the rail
+                p.climb = planet.terrain.slope(d, r).dot(p.vel_t);
                 // off whatever rail the earlier stages' slides found on their own
                 tech.grind = None;
                 tech.grind_cd = 0.0;
@@ -2568,6 +2581,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::fx::shake_self_check())
         .and_then(|_| crate::arsenal::self_check())
         .and_then(|_| crate::ui::settings::ui_scale_self_check())
+        .and_then(|_| crate::ui::kit::self_check())
         .and_then(|_| crate::tomes::self_check())
         .and_then(|_| crate::techs::self_check())
         .and_then(|_| crate::net::edge_presses_self_check())
@@ -2582,15 +2596,18 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::suits::self_check())
         .and_then(|_| crate::music::self_check())
         .and_then(|_| crate::audio::self_check())
+        .and_then(|_| crate::bank::self_check())
+        .and_then(|_| crate::voice::self_check())
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
+        .and_then(|_| crate::peril::self_check())
         .and_then(|_| crate::orbit::self_check())
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2756,7 +2773,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
-        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
+        .add_message::<crate::messages::SfxAt>()
+        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::bestiary::setup_bestiary_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,
             (
@@ -2796,6 +2814,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::director::levelup_trigger,
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
+                crate::events_world::raise_the_dome,
                 crate::events_world::dust_storm_sim,
                 storm_peer_pin.run_if(|p: Res<CoopProbe>| p.storm_peer),
                 crate::events_world::dust_storm_visuals,
@@ -2905,10 +2924,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::affixes::gravity_wells.before(crate::player::player_physics).after(crate::affixes::affix_fx_presentation),
-                crate::affixes::affix_dress
-                    .after(crate::affixes::meteor_leaps)
-                    .after(crate::enemies::enemy_move)
-                    .after(crate::bestiary::bestiary_pose),
                 crate::affixes::affix_callouts,
                 crate::affixes::affix_census,
             )
@@ -2944,6 +2959,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::daynight::advance_sun,
+                crate::enemies::receive.run_if(|| !staged()),
                 crate::gimmicks::crawl_sim.before(crate::enemies::director_spawn),
                 crate::gimmicks::spore_clock,
                 crate::gimmicks::spore_sim.after(crate::enemies::rebuild_hash),

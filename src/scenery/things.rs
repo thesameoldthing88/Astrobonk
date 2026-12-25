@@ -48,7 +48,8 @@ fn star(n: usize, r: f32, waist: f32) -> Vec<Vec2> {
 }
 /// A coin with a rim, its face along `tf`'s +Y.
 fn coin(m: &mut MeshData, p: &Paints, r: f32, tf: Transform) {
-    m.add_lathe(&[(0.0, 0.0), (r, 0.0), (r, r * 0.26), (r * 0.78, r * 0.26), (r * 0.74, r * 0.20), (0.0, r * 0.20)], 14, tf, p.lit(GOLD));
+    // (no underside: they all lie on something)
+    m.add_lathe(&[(r, 0.0), (r, r * 0.26), (r * 0.76, r * 0.24), (0.0, r * 0.18)], 11, tf, p.lit(GOLD));
 }
 /// Painted on, not stuck on: a flat shape facing `tf`'s +Z, with no edge for the ink to find.
 fn print(m: &mut MeshData, outline: &[Vec2], tf: Transform, c: Color) {
@@ -98,12 +99,12 @@ pub fn chest(p: &Paints, royal: bool) -> Chest {
             hull.add_lathe(&[(0.0, -0.02), (0.11, 0.0), (0.15, 0.07), (0.11, 0.16), (0.0, 0.17)], 12, at(Vec3::new(x * 0.56, 0.0, z * 0.33)), deep);
             // a brace up each corner, and one up the front and the back under each strap
             hull.add_tube(&[Vec3::new(x * 0.585, 0.12, z * 0.345), Vec3::new(x * 0.655, 0.68, z * 0.40)], &[0.085, 0.095], 8, HERE, trim);
-            hull.add_squircle(Vec3::new(0.085, 0.29, 0.05), 6.0, 2, put(x * 0.36, 0.40, z * 0.435, turn_x(z * 5.0)), trim);
+            hull.add_pillow(Vec3::new(0.085, 0.29, 0.05), 6.0, 3, put(x * 0.36, 0.40, z * 0.435, turn_x(z * 5.0)), trim);
         }
         boss(&mut hull, Vec3::new(x * 0.36, 0.55, 0.49), &[(0.045, -0.01), (0.04, 0.015), (0.0, 0.03)], 8, deep);
         // a ring to carry it by
         hull.add_torus(0.13, 0.032, 14, 6, put(x * 0.735, 0.42, 0.0, turn_z(90.0)), deep);
-        hull.add_squircle(Vec3::new(0.05, 0.06, 0.09), 4.0, 2, at(Vec3::new(x * 0.69, 0.56, 0.0)), trim);
+        hull.add_pillow(Vec3::new(0.05, 0.06, 0.09), 4.0, 3, at(Vec3::new(x * 0.69, 0.56, 0.0)), trim);
     }
     // what is under the lid: a lining, and the hollow in it
     slab(&mut hull, &card(1.34, 0.82, 0.10), 0.02, 0.0, seam - 0.020, p.lit(VELVET));
@@ -159,7 +160,7 @@ pub fn treasure(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let (hot, warm, rim) = (p.glow(0xFFFBE2, Glow::Steady), p.glow(0xFFE28A, Glow::Steady), p.glow(0xE3A93A, Glow::Steady));
     let heap = Vec3::new(0.60, 0.17, 0.34);
-    m.add_ellipsoid(heap, 3, at(Vec3::Y * 0.76), rim);
+    m.add_ball(heap, 20, 10, at(Vec3::Y * 0.76), rim);
     let mut d = Dice::new(3);
     for i in 0..46 {
         // lying on the heap, each its own way
@@ -190,7 +191,7 @@ pub fn shady(p: &Paints) -> MeshData {
     let (coat, deep, dark) = (p.lit(TRENCH), p.lit(TRENCH_DEEP), p.lit(DARK));
     // shoes, very shiny
     for x in [-1.0f32, 1.0] {
-        m.add_squircle(Vec3::new(0.13, 0.09, 0.22), 3.0, 2, put(x * 0.19, 0.09, 0.30, turn_y(x * 14.0)), dark);
+        m.add_pillow(Vec3::new(0.13, 0.09, 0.22), 3.0, 4, put(x * 0.19, 0.09, 0.30, turn_y(x * 14.0)), dark);
         m.add_ellipsoid(Vec3::new(0.04, 0.012, 0.05), 1, put(x * 0.215, 0.165, 0.41, turn_x(14.0)), p.lit(0xF2F0FF));
     }
     // the coat: narrow at the shoulder, wide at the hem, nobody in the middle of it
@@ -240,14 +241,14 @@ pub fn shady(p: &Paints) -> MeshData {
     };
     let glove = p.lit(CREAM);
     let hand = sleeve(&mut m, &[Vec3::new(0.34, 1.30, 0.0), Vec3::new(0.62, 1.06, 0.14), Vec3::new(0.62, 0.92, 0.50)]);
-    m.add_squircle(Vec3::new(0.10, 0.07, 0.12), 2.6, 2, at(hand), glove);
+    m.add_pillow(Vec3::new(0.10, 0.07, 0.12), 2.6, 4, at(hand), glove);
     for i in 0..3 {
         let q = hand + Vec3::X * (i as f32 * 0.06 - 0.06);
         m.add_tube(&[q + Vec3::new(0.0, 0.02, 0.06), q + Vec3::new(0.0, 0.01, 0.15), q + Vec3::new(0.0, -0.05, 0.18)], &[0.034, 0.034, 0.030], 6, HERE, glove);
     }
     // and the other, held up: come here
     let hand = sleeve(&mut m, &[Vec3::new(-0.34, 1.30, 0.0), Vec3::new(-0.70, 1.10, 0.10), Vec3::new(-0.72, 1.40, 0.30)]);
-    m.add_squircle(Vec3::new(0.095, 0.11, 0.07), 2.6, 2, at(hand + Vec3::Y * 0.02), glove);
+    m.add_pillow(Vec3::new(0.095, 0.11, 0.07), 2.6, 4, at(hand + Vec3::Y * 0.02), glove);
     m.add_tube(&[hand + Vec3::new(0.06, 0.10, 0.0), hand + Vec3::new(0.065, 0.24, 0.0), hand + Vec3::new(0.06, 0.30, 0.07), hand + Vec3::new(0.05, 0.27, 0.13)], &[0.036, 0.034, 0.032, 0.030], 7, HERE, glove);
     for i in 0..3 {
         let q = hand + Vec3::X * (i as f32 * 0.045 - 0.055);
@@ -277,7 +278,7 @@ fn suitcase(m: &mut MeshData, p: &Paints) {
     slab(m, &card(1.00, 0.56, 0.06), 0.02, 0.0, 0.088, lining);
     for x in [-1.0f32, 1.0] {
         for z in [-1.0f32, 1.0] {
-            m.add_squircle(Vec3::new(0.08, 0.09, 0.08), 4.0, 2, at(Vec3::new(x * 0.505, 0.0, z * 0.285)), brass);
+            m.add_pillow(Vec3::new(0.08, 0.09, 0.08), 4.0, 4, at(Vec3::new(x * 0.505, 0.0, z * 0.285)), brass);
         }
         m.add_squircle(Vec3::new(0.05, 0.045, 0.025), 4.0, 1, at(Vec3::new(x * 0.27, 0.02, 0.35)), brass);
     }
@@ -294,7 +295,7 @@ fn suitcase(m: &mut MeshData, p: &Paints) {
     // a very small turtle, with a key in it; not for sale
     let t = Vec3::new(0.35, y, 0.05);
     let (shell, skin) = (p.lit(0x59B257), p.lit(0xA9D574));
-    m.add_ellipsoid(Vec3::new(0.115, 0.085, 0.13), 2, at(t + Vec3::Y * 0.05), shell);
+    m.add_ball(Vec3::new(0.115, 0.085, 0.13), 12, 7, at(t + Vec3::Y * 0.05), shell);
     m.add_ellipsoid(Vec3::new(0.05, 0.05, 0.055), 1, at(t + Vec3::new(0.0, 0.06, 0.155)), skin);
     for (x, z) in [(-0.09, 0.08), (0.09, 0.08), (-0.09, -0.08), (0.09, -0.08)] {
         m.add_ellipsoid(Vec3::new(0.035, 0.03, 0.04), 1, at(t + Vec3::new(x, 0.015, z)), skin);
@@ -324,7 +325,7 @@ fn suitcase(m: &mut MeshData, p: &Paints) {
 pub fn shady_head(p: &Paints, hat: Color) -> MeshData {
     let mut m = MeshData::new();
     let night = p.lit(0x1B1430);
-    m.add_ellipsoid(Vec3::new(0.235, 0.26, 0.225), 3, at(Vec3::new(0.0, 0.20, 0.03)), night);
+    m.add_ball(Vec3::new(0.235, 0.26, 0.225), 20, 10, at(Vec3::new(0.0, 0.20, 0.03)), night);
     // eyes narrowed at you; the smile does not blink when they do
     for x in [-1.0f32, 1.0] {
         let o = [Vec2::new(-0.066, -0.005), Vec2::new(-0.03, -0.036), Vec2::new(0.03, -0.034), Vec2::new(0.070, 0.022), Vec2::new(0.0, 0.026)];
@@ -389,7 +390,7 @@ pub fn greed(p: &Paints) -> MeshData {
     let belly = v3(pale);
     m.paint_since(k, |q, _, c| if Vec2::new(q.x / 0.36, (q.y - 0.66) / 0.42).length() < 1.0 && q.z > 0.0 { belly } else { c });
     for x in [-1.0f32, 1.0] {
-        m.add_squircle(Vec3::new(0.20, 0.13, 0.24), 2.6, 3, put(x * 0.36, 0.33, 0.50, turn_y(x * 16.0)), gold);
+        m.add_pillow(Vec3::new(0.20, 0.13, 0.24), 2.6, 6, put(x * 0.36, 0.33, 0.50, turn_y(x * 16.0)), gold);
         for i in 0..3 {
             let s = x * 0.40 + (i as f32 - 1.0) * 0.075;
             strut(&mut m, Vec3::new(s, 0.33, 0.725), Vec3::new(s, 0.40, 0.70), 0.012, deep);
@@ -412,7 +413,7 @@ pub fn greed(p: &Paints) -> MeshData {
     m.add_sphere(0.095, 2, at(Vec3::new(0.0, 1.20, 0.50)), pale);
     strut(&mut m, Vec3::new(-0.05, 1.17, 0.585), Vec3::new(0.05, 1.17, 0.585), 0.014, deep);
     // the head: wide, pleased
-    m.add_squircle(Vec3::new(0.62, 0.47, 0.49), 2.7, 4, at(CAT_HEAD), gold);
+    m.add_pillow(Vec3::new(0.62, 0.47, 0.49), 2.7, 12, at(CAT_HEAD), gold);
     for x in [-1.0f32, 1.0] {
         let k = m.mark();
         m.add_lathe(&[(0.0, -0.10), (0.21, -0.08), (0.17, 0.10), (0.06, 0.30), (0.0, 0.33)], 12, HERE, gold);
@@ -453,12 +454,12 @@ pub fn greed_paw(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let gold = p.lit(GOLD);
     m.add_tube(&through(&[Vec3::new(0.14, -0.20, -0.02), Vec3::new(-0.06, 0.06, 0.02), Vec3::new(-0.10, 0.50, 0.06), Vec3::new(-0.08, 0.84, 0.10)], 4), &[0.17; 13], 11, HERE, gold);
-    m.add_squircle(Vec3::new(0.205, 0.17, 0.21), 2.5, 3, at(Vec3::new(-0.08, 0.98, 0.16)), gold);
+    m.add_pillow(Vec3::new(0.205, 0.17, 0.21), 2.5, 6, at(Vec3::new(-0.08, 0.98, 0.16)), gold);
     for i in 0..3 {
         let x = -0.08 + (i as f32 - 1.0) * 0.08;
         strut(&mut m, Vec3::new(x, 1.03, 0.36), Vec3::new(x, 0.94, 0.365), 0.012, p.lit(GOLD_DEEP));
     }
-    m.add_ellipsoid(Vec3::new(0.09, 0.075, 0.03), 2, put(-0.08, 0.86, 0.335, turn_x(28.0)), p.lit(PINK));
+    m.add_ball(Vec3::new(0.09, 0.075, 0.03), 12, 7, put(-0.08, 0.86, 0.335, turn_x(28.0)), p.lit(PINK));
     m
 }
 
@@ -585,7 +586,7 @@ pub fn moai(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let (rock, deep, hollow) = (p.lit(0xA79E97), p.lit(0x6F6671), p.lit(0x3E3550));
     // the block of the head: a wedge, brow over jaw
-    m.add_squircle(Vec3::new(0.60, 1.42, 0.50), 5.0, 4, at(Vec3::Y * 1.38), rock);
+    m.add_pillow(Vec3::new(0.60, 1.42, 0.50), 5.0, 12, at(Vec3::Y * 1.38), rock);
     m.deform_since(0, |q| {
         let t = (q.y / 2.8).clamp(0.0, 1.0);
         // narrow at the crown and at the neck, widest at the jaw; the face leans out over you
@@ -596,8 +597,8 @@ pub fn moai(p: &Paints) -> MeshData {
     });
     // a heavy brow, one side of it raised, and the hollows under it
     for (x, y, tilt) in [(-0.29, 2.10, 4.0), (0.29, 2.19, 11.0)] {
-        m.add_squircle(Vec3::new(0.32, 0.105, 0.17), 3.4, 3, put(x, y, 0.55, turn_z(tilt)), rock);
-        m.add_squircle(Vec3::new(0.215, 0.135, 0.06), 3.0, 2, put(x, y - 0.20, 0.555, turn_x(-4.0)), hollow);
+        m.add_pillow(Vec3::new(0.32, 0.105, 0.17), 3.4, 6, put(x, y, 0.55, turn_z(tilt)), rock);
+        m.add_pillow(Vec3::new(0.215, 0.135, 0.06), 3.0, 4, put(x, y - 0.20, 0.555, turn_x(-4.0)), hollow);
     }
     // a nose you could land on
     let nose = [(0.44, 1.30), (0.86, 1.27), (0.95, 1.36), (0.93, 1.46), (0.68, 2.02), (0.44, 2.10)].map(|(z, y)| Vec2::new(z, y));
@@ -605,20 +606,20 @@ pub fn moai(p: &Paints) -> MeshData {
     across(&mut m, &nose, 0.30, 0.055, 0.0, rock);
     m.deform_since(k, |q| Vec3::new(q.x * (0.72 + 0.62 * ((2.05 - q.y) / 0.8).clamp(0.0, 1.0)), q.y, q.z));
     for x in [-1.0f32, 1.0] {
-        m.add_squircle(Vec3::new(0.095, 0.085, 0.13), 2.4, 2, at(Vec3::new(x * 0.19, 1.37, 0.72)), rock);
+        m.add_pillow(Vec3::new(0.095, 0.085, 0.13), 2.4, 4, at(Vec3::new(x * 0.19, 1.37, 0.72)), rock);
         m.add_ellipsoid(Vec3::new(0.045, 0.02, 0.055), 1, at(Vec3::new(x * 0.12, 1.268, 0.78)), hollow);
         // ears to the shoulder
-        m.add_squircle(Vec3::new(0.085, 0.50, 0.17), 3.2, 3, put(x * 0.60, 1.62, 0.02, turn_z(-x * 3.0)), rock);
+        m.add_pillow(Vec3::new(0.085, 0.50, 0.17), 3.2, 6, put(x * 0.60, 1.62, 0.02, turn_z(-x * 3.0)), rock);
     }
     // lips, shut on it, and up at one corner
     let smirk = |x: f32| 0.16 * (x / 0.335 + 0.05).max(0.0).powi(2);
     for (y, h, z) in [(1.055, 0.062, 0.655), (0.935, 0.070, 0.64)] {
         let k = m.mark();
-        m.add_squircle(Vec3::new(0.335, h, 0.13), 3.2, 3, HERE, rock);
+        m.add_pillow(Vec3::new(0.335, h, 0.13), 3.2, 6, HERE, rock);
         m.deform_since(k, |q| Vec3::new(q.x, q.y + y + smirk(q.x), z + q.z - 0.10 * (q.x / 0.335).powi(2)));
     }
     // a chin
-    m.add_squircle(Vec3::new(0.40, 0.20, 0.15), 3.0, 3, at(Vec3::new(0.0, 0.62, 0.55)), rock);
+    m.add_pillow(Vec3::new(0.40, 0.20, 0.15), 3.0, 6, at(Vec3::new(0.0, 0.62, 0.55)), rock);
     // weather, painted on
     let (lo, hi, grey) = (v3(deep), v3(p.lit(0xC4BBAE)), v3(rock));
     m.paint_since(0, |q, n, c| {
@@ -643,7 +644,7 @@ pub fn moai(p: &Paints) -> MeshData {
         m.add_lathe(&[(0.0, 0.06), (0.17, 0.06), (0.15, 0.13), (0.0, 0.14)], 16, cup, black);
     }
     cable(&mut m, &[Vec3::new(-0.78, 1.80, 0.12), Vec3::new(-0.80, 1.35, 0.46), Vec3::new(-0.52, 1.02, 0.86)], 0.024, black);
-    m.add_squircle(Vec3::new(0.085, 0.075, 0.075), 2.4, 2, at(Vec3::new(-0.47, 0.99, 0.89)), black);
+    m.add_pillow(Vec3::new(0.085, 0.075, 0.075), 2.4, 4, at(Vec3::new(-0.47, 0.99, 0.89)), black);
 
     // the ground it has been standing in since before there was one
     let mut d = Dice::new(12);
@@ -723,7 +724,7 @@ pub fn microwave(p: &Paints) -> MeshData {
     stone(&mut m, Vec3::new(0.40, 0.46, 0.34), 11, 0.72, 77, put(1.52, 0.26, 0.20, turn_y(12.0)), soil);
     let sock = Vec3::new(1.50, 0.44, 0.52);
     m.add_extrude(&card(0.24, 0.20, 0.04), 0.05, 0.014, put(sock.x, sock.y, sock.z, turn_x(-10.0)), p.lit(0xFFF8E6));
-    m.add_squircle(Vec3::new(0.065, 0.065, 0.06), 3.0, 2, at(sock + Vec3::Z * 0.07), dark);
+    m.add_pillow(Vec3::new(0.065, 0.065, 0.06), 3.0, 4, at(sock + Vec3::Z * 0.07), dark);
     cable(&mut m, &[sock + Vec3::Z * 0.12, sock + Vec3::new(0.02, -0.30, 0.34), Vec3::new(1.12, 0.05, 0.86), Vec3::new(0.86, 0.06, 0.40), Vec3::new(0.62, 0.20, -0.30)], 0.030, dark);
     m
 }
@@ -739,7 +740,7 @@ pub fn microwave_live(p: &Paints) -> MeshData {
     m.paint_since(0, |q, _, c| if c.x < 0.05 { c } else { c.lerp(edge, (q.distance(mid) / 0.42).clamp(0.0, 1.0)) });
     let c = Vec3::new(-0.18, 0.21, z - 0.045);
     for (y, r, h, col) in [(0.00, 0.30, 0.018, 0xFFF6DE), (0.045, 0.185, 0.045, 0xC9853A), (0.095, 0.20, 0.022, 0x5FA84A), (0.125, 0.185, 0.030, 0x7A4326), (0.150, 0.195, 0.014, 0xF7CF4E), (0.205, 0.19, 0.075, 0xDE9E4A)] {
-        m.add_ellipsoid(Vec3::new(r, h, 0.045), 2, at(c + Vec3::Y * y), p.glow(col, Glow::Steady));
+        m.add_ball(Vec3::new(r, h, 0.045), 12, 7, at(c + Vec3::Y * y), p.glow(col, Glow::Steady));
     }
     for (x, y) in [(-0.08, 0.255), (0.02, 0.268), (0.09, 0.245)] {
         m.add_ellipsoid(Vec3::new(0.018, 0.009, 0.01), 0, at(c + Vec3::new(x, y, 0.035)), p.glow(0xFFF3CF, Glow::Steady));
@@ -841,7 +842,7 @@ pub fn cage_door(p: &Paints) -> MeshData {
         strut(&mut m, on(t, 0.22), on(t, 1.48), 0.034, iron);
     }
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.15, 0.13, 0.065), 4.0, 2, HERE, gold);
+    m.add_pillow(Vec3::new(0.15, 0.13, 0.065), 4.0, 4, HERE, gold);
     boss(&mut m, Vec3::new(0.0, 0.02, 0.06), &[(0.034, 0.0), (0.0, 0.012)], 9, p.lit(DARK));
     m.add_extrude(&[Vec2::new(-0.022, -0.075), Vec2::new(0.022, -0.075), Vec2::new(0.014, 0.0), Vec2::new(-0.014, 0.0)], 0.012, 0.0, at(Vec3::new(0.0, 0.01, 0.068)), p.lit(DARK));
     let shackle: Vec<Vec3> = (0..=8).map(|i| i as f32 / 8.0 * PI).map(|a| Vec3::new(-a.cos() * 0.085, 0.16 + a.sin() * 0.10 + if a > 2.0 { 0.03 } else { -0.05 }, 0.0)).collect();
@@ -860,17 +861,17 @@ pub fn cage_hang(deg: f32) -> Transform {
 /// goes on at `cage_helmet`.
 pub fn cage_suit(p: &Paints, suit: Color, trim: Color) -> MeshData {
     let mut m = MeshData::new();
-    m.add_squircle(Vec3::new(0.27, 0.32, 0.20), 2.8, 3, put(0.0, 0.50, -0.42, turn_x(-14.0) * turn_z(5.0)), suit);
+    m.add_pillow(Vec3::new(0.27, 0.32, 0.20), 2.8, 6, put(0.0, 0.50, -0.42, turn_x(-14.0) * turn_z(5.0)), suit);
     m.add_torus(0.19, 0.045, 16, 6, put(0.02, 0.80, -0.47, turn_x(-14.0)), trim);
     for s in [-1.0f32, 1.0] {
         // arms, dropped; legs, out in front, toes up
         m.add_tube(&through(&[Vec3::new(s * 0.24, 0.68, -0.44), Vec3::new(s * 0.42, 0.44, -0.30), Vec3::new(s * 0.44, 0.26, 0.02)], 3), &[0.095; 7], 9, HERE, suit);
-        m.add_squircle(Vec3::new(0.085, 0.07, 0.11), 2.6, 2, at(Vec3::new(s * 0.45, 0.25, 0.10)), trim);
+        m.add_pillow(Vec3::new(0.085, 0.07, 0.11), 2.6, 4, at(Vec3::new(s * 0.45, 0.25, 0.10)), trim);
         m.add_tube(&through(&[Vec3::new(s * 0.14, 0.31, -0.32), Vec3::new(s * 0.21, 0.36, 0.06), Vec3::new(s * 0.27, 0.29, 0.38)], 3), &[0.12; 7], 9, HERE, suit);
-        m.add_squircle(Vec3::new(0.115, 0.17, 0.10), 2.8, 2, put(s * 0.29, 0.36, 0.52, turn_x(-14.0) * turn_y(s * 16.0)), trim);
+        m.add_pillow(Vec3::new(0.115, 0.17, 0.10), 2.8, 4, put(s * 0.29, 0.36, 0.52, turn_x(-14.0) * turn_y(s * 16.0)), trim);
     }
     // the warmth
-    m.add_ellipsoid(Vec3::new(0.10, 0.09, 0.012), 2, put(0.005, 0.56, -0.215, turn_x(-14.0)), p.glow(0xFFD9A0, Glow::Breathe));
+    m.add_ball(Vec3::new(0.10, 0.09, 0.012), 12, 7, put(0.005, 0.56, -0.215, turn_x(-14.0)), p.glow(0xFFD9A0, Glow::Breathe));
     ground_shade(&mut m, 0, 0.5, 0.25);
     m
 }
@@ -902,7 +903,7 @@ pub fn pad(p: &Paints) -> MeshData {
     }
     for i in 0..3 {
         let k = m.mark();
-        m.add_squircle(Vec3::new(0.34, 0.26, 0.40), 4.5, 3, at(Vec3::new(0.0, 0.14, PAD_R - 0.12)), hull);
+        m.add_pillow(Vec3::new(0.34, 0.26, 0.40), 4.5, 6, at(Vec3::new(0.0, 0.14, PAD_R - 0.12)), hull);
         let path = through(&[Vec3::new(0.0, 0.2, PAD_R - 0.05), Vec3::new(0.0, 1.05, PAD_R + 0.14), Vec3::new(0.0, 1.95, PAD_R - 0.16), Vec3::new(0.0, 2.42, PAD_R - 0.62)], 4);
         let radii: Vec<f32> = (0..path.len()).map(|i| 0.21 - 0.13 * i as f32 / (path.len() - 1) as f32).collect();
         m.add_tube(&path, &radii, 10, HERE, hull);
@@ -938,7 +939,7 @@ pub fn pad_ring(p: &Paints) -> MeshData {
         m.deform_since(k, |q| Vec3::new(q.x, q.y * 0.72, q.z));
         // a window in the top of each
         let c = Vec3::new(mid.cos() * r, 0.145, mid.sin() * r);
-        m.add_squircle(Vec3::new(0.09, 0.03, 0.20), 4.0, 2, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(-mid)), if i % 2 == 0 { p.glow(MINT, Glow::Blink) } else { dark });
+        m.add_pillow(Vec3::new(0.09, 0.03, 0.20), 4.0, 4, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(-mid)), if i % 2 == 0 { p.glow(MINT, Glow::Blink) } else { dark });
     }
     m
 }

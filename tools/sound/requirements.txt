@@ -1,0 +1,8 @@
+numpy
+scipy
+soundfile
+librosa
+pyloudnorm
+pyworld
+pillow
+ai-edge-litert

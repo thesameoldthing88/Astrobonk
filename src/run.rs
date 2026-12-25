@@ -956,19 +956,6 @@ impl UpgradeOption {
         }
     }
 
-    pub fn title(&self) -> String {
-        match self {
-            UpgradeOption::NewWeapon(w) => format!("NEW: {}", w.def().name),
-            UpgradeOption::WeaponUp(w) => w.def().name.to_string(),
-            UpgradeOption::Evolve(w) => {
-                format!("EVOLVE: {}", w.def().evolves_to.map(|e| e.def().name).unwrap_or("?"))
-            }
-            UpgradeOption::NewItem(i, _) => format!("NEW: {}", i.def().name),
-            UpgradeOption::ItemUp(i, _) => i.def().name.to_string(),
-            UpgradeOption::GoldPile(g) => format!("{g} GOLD"),
-        }
-    }
-
     pub fn body(&self, run: &PlayerState) -> String {
         match self {
             UpgradeOption::NewWeapon(w) => {

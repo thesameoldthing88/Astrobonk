@@ -81,7 +81,7 @@ fn boot(m: &mut MeshData, tag: LimbTag, hip: Vec3, foot: Vec3, k: f32, color: Co
     let mark = m.mark();
     m.set_limb(tag, hip);
     rod(m, hip, foot + Vec3::Y * 0.04 * k, 0.10 * k, 0.085 * k, 7, color);
-    turned(m, foot + Vec3::Y * 0.02 * k, Vec3::Y, &[(0.115 * k, 0.0), (0.12 * k, 0.05 * k), (0.10 * k, 0.09 * k)], 8, sole);
+    turned(m, foot + Vec3::Y * 0.02 * k, Vec3::Y, &[(0.115 * k, 0.0), (0.12 * k, 0.05 * k), (0.078 * k, 0.09 * k)], 8, sole);
     ball(m, foot + v(0.0, -0.01 * k, -0.07 * k), v(0.135, 0.075, 0.20) * k, 8, 4, sole);
     shade(m, mark);
 }
@@ -163,6 +163,7 @@ fn craterpillar(shell: Color) -> MeshData {
     // the ring it locked onto a suit by, and the headphones
     let mark = m.mark();
     turned(&mut m, v(0.0, 0.02, 0.34), Vec3::Z, &[(0.50, 0.0), (0.575, 0.02), (0.575, 0.12), (0.47, 0.15)], 20, trim);
+    turned(&mut m, v(0.0, 0.02, 0.34), Vec3::Z, &[(0.47, 0.15), (0.0, 0.06)], 20, MAW);
     for s in [-1.0, 1.0] {
         let p = v(0.57 * s, 0.06, 0.02);
         turned(&mut m, p, Vec3::X * s, &[(0.235, 0.0), (0.235, 0.09), (0.19, 0.12), (0.0, 0.13)], 14, iron);
@@ -190,7 +191,7 @@ fn craterpillar(shell: Color) -> MeshData {
         }
         shade(&mut m, mark);
         for z in [-0.18, 0.10, 0.38] {
-            boot(&mut m, leg, v(0.30 * s, -0.34, z), v(0.40 * s, -0.53, z), 1.05, iron, rgb(0.86, 0.84, 0.78));
+            boot(&mut m, leg, v(0.28 * s, -0.24, z * 0.9), v(0.40 * s, -0.53, z), 1.05, iron, rgb(0.86, 0.84, 0.78));
         }
     }
     m
@@ -210,6 +211,8 @@ pub(super) fn bead(i: usize) -> MeshData {
     ][i % 6];
     let mut m = MeshData::new();
     let (nape, f) = (v(0.0, 0.0, 0.32), Vec3::NEG_Z);
+    // (what is behind the last of them looks into its neck)
+    turned(&mut m, nape, f, &[(0.0, 0.16), (0.30, 0.0)], 18, MAW);
     turned(&mut m, nape, f, &[(0.30, 0.0), (0.475, 0.0), (0.505, 0.03), (0.505, 0.115), (0.445, 0.13)], 18, trim);
     turned(&mut m, nape, f, &[(0.445, 0.13), (0.475, 0.22)], 18, shell);
     turned(&mut m, nape, f, &[(0.475, 0.22), (0.480, 0.33)], 18, stripe);
@@ -227,7 +230,7 @@ pub(super) fn bead(i: usize) -> MeshData {
     wire(&mut m, &[root, v(-0.13 * s, 0.70, 0.05), v(-0.21 * s, 0.86, 0.12)], 0.024, 0.014, 5, tone(trim, 0.7));
     ball(&mut m, v(-0.215 * s, 0.875, 0.125), Vec3::splat(0.045), 6, 4, shell);
     for (k, leg, _) in SIDES {
-        boot(&mut m, leg, v(0.25 * k, -0.34, 0.03), v(0.35 * k, -0.53, 0.03), 0.92, tone(trim, 0.8), RUBBER);
+        boot(&mut m, leg, v(0.24 * k, -0.26, 0.03), v(0.35 * k, -0.53, 0.03), 0.92, tone(trim, 0.8), RUBBER);
     }
     m
 }
@@ -249,6 +252,7 @@ fn craterpillar_jr(sky: Color) -> MeshData {
     let mark = m.mark();
     turned(&mut m, c, out, &[(0.44, -0.10), (0.45, 0.08), (0.495, 0.10), (0.495, 0.165), (0.41, 0.195)], 20, sky);
     turned(&mut m, v(0.0, 0.08, 0.24), Vec3::Z, &[(0.38, 0.0), (0.44, 0.02), (0.44, 0.10), (0.34, 0.12)], 16, sky);
+    turned(&mut m, v(0.0, 0.08, 0.24), Vec3::Z, &[(0.34, 0.12), (0.0, 0.05)], 16, MAW);
     shade(&mut m, mark);
     disc(&mut m, c + v(0.0, 0.006, -0.155), out, 0.415, 0.12, 20, Part::Visor, 0, rgb(0.10, 0.12, 0.20));
     // its dummy, stuck to the outside of the glass
@@ -257,7 +261,7 @@ fn craterpillar_jr(sky: Color) -> MeshData {
     turned(&mut m, p, o, &[(0.0, -0.02), (0.125, -0.02), (0.135, 0.012), (0.125, 0.04), (0.0, 0.045)], 14, PINK);
     ball(&mut m, p + v(0.0, -0.005, -0.06), Vec3::splat(0.05), 7, 4, sun);
     m.set_limb(Sway, p);
-    m.add_torus(0.068, 0.017, 12, 5, at(p + v(0.0, -0.075, -0.085)).with_rotation(Quat::from_rotation_x(PI * 0.5 - 0.15)), sun);
+    m.add_torus(0.068, 0.017, 11, 4, at(p + v(0.0, -0.075, -0.085)).with_rotation(Quat::from_rotation_x(PI * 0.5 - 0.15)), sun);
     // a cap with a propeller, for going home by
     m.set_limb(LimbTag::Body, Vec3::ZERO);
     let crown = v(0.0, 0.50, -0.12);
@@ -311,8 +315,8 @@ fn craterpillar_jr(sky: Color) -> MeshData {
         let mark = m.mark();
         ball(&mut m, v(0.52 * s, 0.79, -0.47), Vec3::splat(0.07), 8, 5, rgb(1.0, 0.92, 0.55));
         m.uv_since(mark, |_, _| Part::Bulb.uv(0, Vec2::ZERO));
-        for (z, x, k) in [(-0.26, 0.24, 0.95), (0.06, 0.26, 0.95), (0.46, 0.19, 0.80), (0.80, 0.15, 0.70)] {
-            boot(&mut m, leg, v(x * s, -0.32, z), v((x + 0.06) * s, -0.545, z), k, sky, rgb(0.95, 0.96, 1.0));
+        for (z, x, k, hip) in [(-0.26, 0.24, 0.95, -0.22), (0.06, 0.26, 0.95, -0.20), (0.46, 0.19, 0.80, -0.16), (0.80, 0.15, 0.70, -0.14)] {
+            boot(&mut m, leg, v(x * s, hip, z), v((x + 0.06) * s, -0.545, z), k, sky, rgb(0.95, 0.96, 1.0));
         }
     }
     m
@@ -344,32 +348,33 @@ fn rover(foil: Color) -> MeshData {
         let root = v(0.40 * s, 0.09, 0.10);
         let side = v(droop.cos() * s, droop.sin(), 0.0);
         let up = v(-droop.sin() * s, droop.cos(), 0.0);
-        let f = |u: f32, w: f32| root + side * (0.05 + 0.50 * u) + Vec3::Z * (0.30 - 0.60 * w) * 1.0;
+        let f = |u: f32, w: f32| root + side * (0.05 + 0.50 * u) + Vec3::Z * (0.30 - 0.60 * w);
         let mark = m.mark();
-        for k in [1.0, -1.0] {
-            let g = move |u: f32, w: f32| f(if (s > 0.0) == (k > 0.0) { u } else { 1.0 - u }, w) + up * 0.012 * k;
-            m.add_patch(1, 1, g, Transform::IDENTITY, if k > 0.0 { white } else { dark });
-        }
+        // (a slab, not a sheet: a sheet seen on edge is a row of dots)
+        let slab = at(root + side * 0.30).with_rotation(Quat::from_rotation_z(droop * s));
+        m.add_box(v(0.50, 0.044, 0.60), slab, white);
+        m.paint_since(mark, |_, n, c| if n.dot(up) < -0.5 { linear(dark) } else { c });
         shade(&mut m, mark);
-        cells(&mut m, &|u, w| f(if s > 0.0 { 0.06 + 0.88 * u } else { 0.94 - 0.88 * u }, 0.05 + 0.90 * w) + up * 0.020, 2, 3);
+        cells(&mut m, &|u, w| f(if s > 0.0 { 0.06 + 0.88 * u } else { 0.94 - 0.88 * u }, 0.05 + 0.90 * w) + up * 0.028, 2, 3);
         rod(&mut m, root - side * 0.05, root + side * 0.10, 0.035, 0.03, 6, steel);
     }
     // six wheels that never stop: the struts, then the wheels
     for s in [-1.0f32, 1.0] {
         let mark = m.mark();
         m.set_limb(LimbTag::Body, Vec3::ZERO);
-        wire(&mut m, &[v(0.52 * s, -0.36, -0.52), v(0.48 * s, -0.10, -0.20), v(0.48 * s, -0.14, 0.24), v(0.52 * s, -0.36, 0.10)], 0.035, 0.03, 5, steel);
-        wire(&mut m, &[v(0.48 * s, -0.14, 0.24), v(0.52 * s, -0.36, 0.62)], 0.035, 0.03, 5, steel);
+        wire(&mut m, &[v(0.52 * s, -0.36, -0.52), v(0.48 * s, -0.10, -0.20), v(0.48 * s, -0.14, 0.24), v(0.52 * s, -0.36, 0.10)], 0.036, 0.031, 4, steel);
+        wire(&mut m, &[v(0.48 * s, -0.14, 0.24), v(0.52 * s, -0.36, 0.62)], 0.036, 0.031, 4, steel);
         ball(&mut m, v(0.44 * s, -0.09, -0.02), v(0.07, 0.07, 0.07), 7, 4, dark);
         for z in [-0.52, 0.05, 0.62] {
             let c = v(0.58 * s, -0.39, z);
             m.set_limb(Roll, c);
             let w0 = m.mark();
             turned(&mut m, c - Vec3::X * 0.11, Vec3::X, &[(0.0, 0.06), (0.155, 0.01), (0.212, 0.03), (0.212, 0.19), (0.155, 0.21), (0.0, 0.16)], 14, rgb(0.44, 0.45, 0.54));
-            // treads and spokes, or nobody would see them turn
-            m.paint_since(w0, |p, _, k| {
-                let (r, a) = ((p.y - c.y).hypot(p.z - c.z), (p.y - c.y).atan2(p.z - c.z));
-                if r > 0.18 { if (a * 7.0).sin() > 0.0 { k * 0.35 } else { k * 1.25 } } else { linear(foil) }
+            // treads, and slots in the hub, or nobody would see them turn
+            m.paint_faces_since(w0, |p, _, k| {
+                let r = (p.y - c.y).hypot(p.z - c.z);
+                let step = ((p.y - c.y).atan2(p.z - c.z) / TAU * 14.0).rem_euclid(14.0) as i32;
+                if r > 0.16 { if step % 2 == 0 { k * 0.35 } else { k * 1.25 } } else if matches!(step, 0 | 5 | 9) { linear(dark) } else { linear(foil) }
             });
         }
         shade(&mut m, mark);
@@ -474,7 +479,7 @@ fn rover(foil: Color) -> MeshData {
     m.set_limb(ArmR, shoulder);
     wire(&mut m, &[shoulder, v(0.46, -0.06, -0.80), v(0.34, -0.26, -0.98)], 0.050, 0.040, 6, white);
     ball(&mut m, v(0.46, -0.06, -0.80), Vec3::splat(0.066), 7, 4, foil);
-    turned(&mut m, v(0.34, -0.24, -0.96), v(-0.2, -0.55, -0.6), &[(0.06, 0.0), (0.075, 0.03), (0.05, 0.09)], 8, dark);
+    turned(&mut m, v(0.34, -0.24, -0.96), v(-0.2, -0.55, -0.6), &[(0.06, 0.0), (0.078, 0.045), (0.0, 0.10)], 8, dark);
     for a in 0..3 {
         let q = a as f32 / 3.0 * TAU;
         spike(&mut m, v(0.32 + q.cos() * 0.045, -0.31, -1.02 + q.sin() * 0.045), v(-0.2 + q.cos() * 0.5, -0.75, -0.5 + q.sin() * 0.5), 0.026, 0.15, 4, steel);
@@ -518,7 +523,7 @@ fn anubot(gold: Color) -> MeshData {
     shade(&mut m, mark);
     // the apron, and the buckle that holds it up
     let mark = m.mark();
-    let apron = |u: f32, w: f32| v((0.5 - u) * (0.17 + 0.10 * w), 0.06 - 0.40 * w, -0.232 - 0.085 * w - 0.02 * (u * PI).sin());
+    let apron = |u: f32, w: f32| v((u - 0.5) * (0.17 + 0.10 * w), 0.06 - 0.40 * w, -0.232 - 0.085 * w - 0.02 * (u * PI).sin());
     m.add_patch(4, 1, |u, w| apron(u, w * 0.86), Transform::IDENTITY, lapis);
     m.add_patch(4, 1, |u, w| apron(u, 0.86 + 0.14 * w), Transform::IDENTITY, gold);
     turned(&mut m, v(0.0, 0.085, -0.215), Vec3::NEG_Z, &[(0.085, 0.0), (0.085, 0.03), (0.055, 0.045)], 9, gold);
@@ -556,9 +561,9 @@ fn anubot(gold: Color) -> MeshData {
     ball(&mut m, fist - shaft * 0.25, Vec3::splat(0.058), 6, 3, gold);
     let wood = rgb(0.66, 0.38, 0.20);
     let f = Vec3::NEG_Z;
-    turned(&mut m, block - f * 0.24, f, &[(0.0, 0.0), (0.150, 0.004), (0.155, 0.08)], 12, gold);
-    turned(&mut m, block - f * 0.24, f, &[(0.128, 0.08), (0.120, 0.24), (0.128, 0.40)], 12, wood);
-    turned(&mut m, block - f * 0.24, f, &[(0.155, 0.40), (0.150, 0.476), (0.0, 0.48)], 12, gold);
+    turned(&mut m, block - f * 0.24, f, &[(0.0, 0.0), (0.152, 0.004), (0.157, 0.08), (0.124, 0.085)], 10, gold);
+    turned(&mut m, block - f * 0.24, f, &[(0.124, 0.08), (0.124, 0.40)], 10, wood);
+    turned(&mut m, block - f * 0.24, f, &[(0.124, 0.395), (0.157, 0.40), (0.152, 0.476), (0.0, 0.48)], 10, gold);
     shade(&mut m, mark);
     m.carry_since(arm, beside(1.0));
     // ---- the hand that holds the scales, out where everyone can see
@@ -651,16 +656,17 @@ fn anubot(gold: Color) -> MeshData {
     }
     m.add_patch(8, 2, |u, w| cloth(u, w) * v(0.975, 1.0, 0.975), Transform::IDENTITY, dim);
     // drawn tight over the crown, a band across the brow, and its two tails on the chest
-    turned(&mut m, v(0.0, 1.118, -0.03), v(0.0, 1.0, 0.10), &[(0.243, -0.02), (0.225, 0.035), (0.14, 0.085), (0.0, 0.10)], 12, lapis);
+    turned(&mut m, v(0.0, 1.118, -0.03), v(0.0, 1.0, 0.10), &[(0.243, -0.02), (0.225, 0.035), (0.14, 0.085), (0.0, 0.10)], 11, lapis);
     turned(&mut m, v(0.0, 1.085, -0.045), v(0.0, 1.0, 0.14), &[(0.240, 0.0), (0.256, 0.028), (0.232, 0.055)], 14, gold);
     ball(&mut m, v(0.0, 1.135, -0.295), v(0.045, 0.055, 0.035), 7, 3, turquoise);
     for s in [-1.0f32, 1.0] {
+        let tail = |u: f32, t: f32| v((0.215 + 0.045 * t + (u - 0.5) * 0.135 * s) * s, 0.90 - 0.50 * t, -0.165 - 0.19 * (t * 2.2).min(1.0) - 0.02 * (u * PI).sin());
         for i in 0..6 {
-            let tail = |u: f32, w: f32| {
-                let t = (i as f32 + w) / 6.0;
-                v((0.215 + 0.045 * t + (0.5 - u) * 0.135) * s, 0.90 - 0.50 * t, -0.165 - 0.19 * (t * 2.2).min(1.0) - 0.02 * (u * PI).sin())
-            };
-            m.add_patch(2, 1, |u, w| tail(if s > 0.0 { u } else { 1.0 - u }, w), Transform::IDENTITY, if i % 2 == 0 { lapis } else { gold });
+            m.add_patch(2, 1, |u, w| tail(u, (i as f32 + w) / 6.0), Transform::IDENTITY, if i % 2 == 0 { lapis } else { gold });
+        }
+        // (and the wrong side of the cloth, for whoever walks round him)
+        for (a, b) in [(0.0, 0.4545), (0.4545, 1.0)] {
+            m.add_patch(1, 1, |u, w| tail(1.0 - u, a + (b - a) * w) + Vec3::Z * 0.012, Transform::IDENTITY, dim);
         }
     }
     shade(&mut m, mark);
