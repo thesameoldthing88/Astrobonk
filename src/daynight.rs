@@ -354,7 +354,7 @@ pub fn farside_gems(
     for (p, mut mat) in &mut q {
         let PickupKind::Xp(v) = p.kind else { continue };
         let far = is_farside(far_world, p.dir);
-        let want = match (v >= 10.0, far) {
+        let want = match (v >= BIG_GEM_XP, far) {
             (false, false) => &assets.gem_mat,
             (true, false) => &assets.big_gem_mat,
             (false, true) => &assets.gem_far_mat,

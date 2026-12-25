@@ -430,6 +430,16 @@ pub const AFFIX_BODY_GLOW: f32 = 1.1;
 pub const GEM_CAP: usize = 550;
 pub const PICKUP_BASE_RANGE: f32 = 3.2;
 pub const PICKUP_FLY_SPEED: f32 = 26.0;
+/// From the blow that ends a run to its results: long enough to watch him go and the world drop
+/// away (`farewell`), short enough to go again.
+pub const FAREWELL_SECS: f32 = 2.9;
+pub const FAREWELL_SKIP_AFTER: f32 = 1.2;
+/// Loot is thrown out of whatever had it, bouncing once, for this long; and when something pulls
+/// it, it starts by drawing back (m/s, away).
+pub const LOOT_POP_SECS: f32 = 0.52;
+pub const LOOT_RECOIL: f32 = -5.0;
+/// XP from here up is a big blue gem.
+pub const BIG_GEM_XP: f32 = 10.0;
 
 pub const STAGE_SECONDS: [f32; 3] = [600.0, 540.0, 480.0];
 pub const MINIBOSS_MARKS: [f32; 2] = [420.0, 120.0]; // timer values (counting down)

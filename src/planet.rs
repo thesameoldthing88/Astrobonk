@@ -15,6 +15,11 @@ use rand::{Rng, SeedableRng};
 #[derive(Component)]
 pub struct StageScoped;
 
+/// Part of the place itself, not of what goes on in it: it outlives a finished run for the last
+/// picture (`farewell`), and goes when the results do.
+#[derive(Component)]
+pub struct Keepsake;
+
 /// A solid prop you can't walk through: a vertical cylinder standing on the surface,
 /// stored as a surface direction + radius (meters) + how tall it blocks. Populated at
 /// stage spawn; collision is resolved on the tangent plane (see `prop_collision`).
@@ -90,9 +95,14 @@ impl CurrentPlanet {
     }
 }
 
-pub fn despawn_stage(mut commands: Commands, q: Query<Entity, With<StageScoped>>) {
-    for e in &q {
-        commands.entity(e).despawn();
+/// Leaving a run takes everything it built away with it, except the place itself when there is
+/// a last picture to take of it (`farewell::strike` takes that).
+pub fn despawn_stage(mut commands: Commands, picture: Option<Res<crate::farewell::Farewell>>, q: Query<(Entity, Has<Keepsake>), With<StageScoped>>) {
+    let posing = picture.is_some_and(crate::farewell::rolling);
+    for (e, keepsake) in &q {
+        if !(posing && keepsake) {
+            commands.entity(e).despawn();
+        }
     }
 }
 
@@ -221,6 +231,7 @@ pub fn spawn_stage(
         MeshMaterial3d(mat),
         Transform::IDENTITY,
         StageScoped,
+        Keepsake,
     ));
 
     // Rocks: six angular variants (faceted, chunkier displacement), scattered.
@@ -271,6 +282,7 @@ pub fn spawn_stage(
                 .with_rotation(sphere::frame_quat(dir, fwd) * Quat::from_rotation_y(rng.gen_range(0.0..6.28)))
                 .with_scale(scale),
             StageScoped,
+            Keepsake,
         ));
         // only chunky rocks block movement — pebbles you just step over
         if scale.x > 1.1 {
@@ -294,6 +306,7 @@ pub fn spawn_stage(
                 .with_rotation(sphere::frame_quat(dir, fwd) * Quat::from_rotation_y(rng.gen_range(0.0..6.28)))
                 .with_scale(Vec3::splat(scale)),
             StageScoped,
+            Keepsake,
         ));
         // big landmarks are always solid
         colliders.push(PropCollider { dir, radius: scale * 0.7, height: scale * 1.4 });
@@ -319,6 +332,7 @@ pub fn spawn_stage(
                 .with_rotation(sphere::frame_quat(dir, fwd) * Quat::from_rotation_x(rng.gen_range(-0.25..0.25)))
                 .with_scale(Vec3::splat(scale)),
             StageScoped,
+            Keepsake,
         ));
         colliders.push(PropCollider { dir, radius: scale * 0.4, height: scale * 1.6 });
     }
@@ -352,6 +366,7 @@ pub fn spawn_stage(
                     .with_rotation(sphere::frame_quat(dir, fwd) * Quat::from_rotation_x(rng.gen_range(-0.5..0.5)) * Quat::from_rotation_z(rng.gen_range(-0.4..0.4)))
                     .with_scale(Vec3::splat(scale)),
                 StageScoped,
+                Keepsake,
             ));
             colliders.push(PropCollider { dir, radius: scale * 0.85, height: scale * 1.1 });
         }
@@ -388,12 +403,14 @@ pub fn spawn_stage(
                 MeshMaterial3d(beacon_mat.clone()),
                 Transform::from_translation(pos).with_rotation(rot),
                 StageScoped,
+                Keepsake,
             ));
             commands.spawn((
                 Mesh3d(light_mesh.clone()),
                 MeshMaterial3d(light_mat.clone()),
                 Transform::from_translation(pos + dir * 2.0),
                 StageScoped,
+                Keepsake,
             ));
             // the mast is a thin pole — small radius, but you can't walk through it
             colliders.push(PropCollider { dir, radius: 0.55, height: 2.4 });
@@ -460,6 +477,7 @@ pub fn spawn_stage(
                     Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(scale)),
                     Visibility::default(),
                     StageScoped,
+                    Keepsake,
                 ))
                 .with_children(|plant| {
                     match def.flora_style {
@@ -515,6 +533,7 @@ pub fn spawn_stage(
             })),
             Transform::IDENTITY,
             StageScoped,
+            Keepsake,
         ));
     }
 
@@ -538,6 +557,7 @@ pub fn spawn_stage(
             // would print its shadow across the planet
             NotShadowCaster,
             StageScoped,
+            Keepsake,
         ));
     }
 
@@ -557,6 +577,7 @@ pub fn spawn_stage(
             Transform::from_translation(dir * 1500.0),
             NotShadowCaster,
             StageScoped,
+            Keepsake,
         ));
         commands.spawn((
             DirectionalLight {
@@ -568,6 +589,7 @@ pub fn spawn_stage(
             crate::daynight::EarthFill,
             Transform::from_translation(dir * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(dir).0),
             StageScoped,
+            Keepsake,
         ));
     }
 
@@ -585,6 +607,7 @@ pub fn spawn_stage(
         crate::daynight::SunLight,
         Transform::from_translation(sun * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(sun).0),
         StageScoped,
+        Keepsake,
     ));
     let sun_mat = materials.add(StandardMaterial {
         base_color: def.sun,
@@ -599,6 +622,7 @@ pub fn spawn_stage(
         Transform::from_translation(sun * 1600.0),
         NotShadowCaster,
         StageScoped,
+        Keepsake,
     ));
 
     (PropColliders(colliders), lines)

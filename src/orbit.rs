@@ -16,7 +16,7 @@
 
 use crate::bits::{self, Bits, Blow};
 use crate::config::*;
-use crate::planet::{CurrentPlanet, StageScoped};
+use crate::planet::{CurrentPlanet, Keepsake, StageScoped};
 use crate::player::PlayerRig;
 use crate::sphere;
 use bevy::asset::RenderAssetUsages;
@@ -137,6 +137,12 @@ pub struct Orbit {
     dust: Handle<StandardMaterial>,
 }
 
+impl Default for Orbit {
+    fn default() -> Self {
+        Self::blank()
+    }
+}
+
 impl Orbit {
     fn blank() -> Self {
         // Every run lands at the top of its world (`Vec3::Y`), so a ring whose plane holds that
@@ -236,6 +242,7 @@ pub fn fresh_sky(mut commands: Commands, planet: Option<Res<CurrentPlanet>>, mut
             NotShadowCaster,
             NotShadowReceiver,
             StageScoped,
+            Keepsake,
         ));
     }
 }
@@ -335,6 +342,7 @@ pub fn launch(
             Transform::from_translation(g.pos).with_rotation(sphere::frame_quat(up, -flat)).with_scale(Vec3::splat(g.scale)),
             NotShadowCaster,
             StageScoped,
+            Keepsake,
         ));
     }
 }
@@ -345,14 +353,14 @@ fn smooth(x: f32) -> f32 {
 }
 
 /// Where a flier is `age` seconds after it left, before the ring takes it.
-fn flung(f: &Flier, age: f32) -> Vec3 {
-    f.from + f.way * f.speed / ORBIT_DRAG * (1.0 - (-ORBIT_DRAG * age).exp())
+pub fn flung(from: Vec3, way: Vec3, speed: f32, age: f32) -> Vec3 {
+    from + way * speed / ORBIT_DRAG * (1.0 - (-ORBIT_DRAG * age).exp())
 }
 
 /// Where it is with the ring reaching for it at `want`: direction and height each ease over, so
 /// the path bends round the world, and it skims a hilltop rather than going through it.
 fn path(f: &Flier, age: f32, want: Vec3, planet: &CurrentPlanet) -> Vec3 {
-    let free = flung(f, age);
+    let free = flung(f.from, f.way, f.speed, age);
     let k = smooth((age - ORBIT_SETTLE_AT) / ORBIT_SETTLE_SECS);
     let (fr, wr) = (free.length(), want.length());
     let (fd, wd) = (free / fr.max(1e-3), want / wr.max(1e-3));
@@ -425,7 +433,7 @@ pub fn fly(
             // the streak: the weapon's light, thinning out behind it
             let bright = 1.0 - smooth((a - 0.75) / 0.8);
             if bright > 0.0 {
-                let tail = flung(&f, (a - 0.17).max(0.0));
+                let tail = flung(f.from, f.way, f.speed, (a - 0.17).max(0.0));
                 let w = (0.34 * f.scale).min(1.2) * (0.55 + 0.45 * bright);
                 bits.streak(pos, tail, w, f.tint * (0.9 + 1.4 * bright), bright);
             }

@@ -1247,6 +1247,7 @@ fn receive_pickups(
     planet: Option<Res<CurrentPlanet>>,
 ) {
     let (Some(assets), Some(planet)) = (assets, planet) else { return };
+    let mut caught = 0;
     for m in msgs.read() {
         for ev in &m.events {
             match *ev {
@@ -1266,13 +1267,7 @@ fn receive_pickups(
                             _ => crate::run::PowerupKind::Speed,
                         }),
                     };
-                    let (mesh, mat, scale) = match k {
-                        PickupKind::Xp(_) => (assets.gem_mesh.clone(), assets.gem_mat.clone(), 1.0),
-                        PickupKind::Gold(_) => (assets.coin_mesh.clone(), assets.coin_mat.clone(), 1.0),
-                        PickupKind::Silver(_) => (assets.coin_mesh.clone(), assets.silver_mat.clone(), 1.0),
-                        PickupKind::Food => (assets.food_mesh.clone(), assets.food_mat.clone(), 1.0),
-                        PickupKind::Powerup(_) => (assets.power_mesh.clone(), assets.power_mat.clone(), 1.0),
-                    };
+                    let (mesh, mat, scale) = assets.look(k);
                     let e = commands
                         .spawn((
                             Pickup::new(k, dir, bob),
@@ -1288,6 +1283,13 @@ fn receive_pickups(
                 }
                 PickupEvent::Despawn { id } => {
                     if let Some(e) = index.0.remove(&id) {
+                        // somebody caught it (or the host merged it into its neighbour)
+                        if let Ok(p) = q_pickups.get(e) {
+                            if p.flying {
+                                caught += 1;
+                                crate::pickups::got(&mut commands, p.kind, p.was, p.was.normalize_or(p.dir), caught);
+                            }
+                        }
                         // tolerate an entity despawn_stage already reaped
                         if let Ok(mut ec) = commands.get_entity(e) {
                             ec.despawn();
@@ -1367,7 +1369,7 @@ fn animate_net_pickups(
         }
         let near = attractors
             .iter()
-            .filter(|(pos, range)| tf.translation.distance(*pos) < *range)
+            .filter(|(pos, range)| !p.popping() && tf.translation.distance(*pos) < *range)
             .min_by(|a, b| {
                 tf.translation
                     .distance(a.0)
@@ -1375,13 +1377,10 @@ fn animate_net_pickups(
             })
             .map(|(pos, _)| *pos);
         if let Some(pos) = near {
-            p.flying = true;
+            p.pull();
             tf.translation = p.magnet_step(tf.translation, pos, dt);
         } else {
-            let up = p.dir;
-            tf.translation =
-                planet.surface_point(up) + up * (0.35 + ((t_now * 2.0 + p.bob).sin() * 0.08));
-            tf.rotation = Quat::from_axis_angle(up, t_now * 1.5 + p.bob);
+            (tf.translation, tf.rotation, _) = p.rest(&planet, t_now, dt);
         }
     }
 }

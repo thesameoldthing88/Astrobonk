@@ -101,6 +101,21 @@ pub struct Milo {
     mounted: [Option<WeaponKind>; ARMS],
     face: Face,
     anim: Anim,
+    /// What his boots are up to, for whoever follows them (`prints`).
+    pub gait: Gait,
+}
+
+/// An astronaut's movement as it is drawn, in the world's own frame.
+#[derive(Clone, Copy, Default)]
+pub struct Gait {
+    pub phase: f32,
+    pub grounded: bool,
+    pub stance: Stance,
+    pub vel: Vec3,
+    pub vel_r: f32,
+    pub impact: f32,
+    pub landings: u32,
+    pub air_jumps: u32,
 }
 
 impl Milo {
@@ -108,6 +123,13 @@ impl Milo {
     pub fn holding(&self) -> Option<WeaponKind> {
         self.mounted[0]
     }
+
+    /// Where his run cycle is, 0..1: his left boot comes down at 0 and his right at a half,
+    /// which is where `audio::hear_body` puts the footsteps.
+    pub fn stride(&self) -> f32 {
+        self.anim.phase
+    }
+
     /// The one of his weapons that is a `kind`: in his hand, or on its way round his head.
     pub fn arm(&self, kind: WeaponKind) -> Option<Entity> {
         self.mounted.iter().position(|m| *m == Some(kind)).map(|i| self.parts.arms[i].solid)
@@ -371,6 +393,7 @@ pub fn build(
             mounted: [None; ARMS],
             face: Face::Open,
             anim: Anim::default(),
+            gait: Gait::default(),
         });
     }
 }
@@ -1559,6 +1582,16 @@ pub fn animate(
         }
 
         milo.anim.step(&d, look, up, dt);
+        milo.gait = Gait {
+            phase: milo.stride(),
+            grounded: d.grounded,
+            stance: d.stance,
+            vel: right * d.vel.x + look * d.vel.y,
+            vel_r: d.vel_r,
+            impact: d.impact,
+            landings: d.landings,
+            air_jumps: d.air_jumps,
+        };
         let a = &mut milo.anim;
         if let Some(s) = puppet.and_then(|p| p.still) {
             a.phase = s.phase.unwrap_or(a.phase);

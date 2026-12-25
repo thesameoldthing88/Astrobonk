@@ -350,10 +350,10 @@ pub fn phase_time_control(
     }
     // A networked machine never stops its clock for one player's panel (`crate::world_live`,
     // KNOWN_ISSUES M4): on the host it is the squad's world, on a joiner the streamed horde
-    // and teammates it draws. Solo pauses for any panel, as ever.
+    // and teammates it draws. Solo pauses for any panel, as ever. Once the run is over nothing
+    // simulates (`crate::world_live`), so the clock is free to run for the last picture.
     let hold = match *phase {
-        RunPhase::Playing => false,
-        RunPhase::Dead => true,
+        RunPhase::Playing | RunPhase::Dead => false,
         _ => !role.is_networked(),
     };
     if hold {

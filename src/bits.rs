@@ -227,6 +227,8 @@ pub struct Bits {
     pub danger: Vec3,
     /// The world's dust, and its sun (smoke is flat, so it has to be told where the light is).
     pub dust: Vec3,
+    /// ...and what is left of the ground after an explosion.
+    pub soot: Vec3,
     pub sun: Option<crate::daynight::Sun>,
     /// Photosensitivity mode: nothing in here may flicker.
     pub calm: bool,
@@ -506,7 +508,7 @@ impl Bits {
             let turn = rng.gen_range(0.0..TAU);
             self.add(
                 Bit::new(Shape::Puff, pos + out * radius * 0.2, up, radius * rng.gen_range(0.17..0.30), rng.gen_range(0.45..0.8), heat.lerp(CREAM, 0.6))
-                    .to(self.dust * 0.72)
+                    .to(self.dust * 0.62)
                     .vel(v)
                     .drag(5.2)
                     .falls(-2.2)
@@ -514,8 +516,7 @@ impl Bits {
                     .after(rng.gen_range(0.02..0.08)),
             );
         }
-        let soot = self.dust * 0.34;
-        self.add(Bit::new(Shape::Blot, pos, up, radius * 0.62, rng.gen_range(4.0..6.0), soot).filler());
+        self.add(Bit::new(Shape::Blot, pos, up, radius * 0.40, rng.gen_range(3.5..5.5), self.soot).filler());
         for _ in 0..(3.0 + radius * 1.5).min(12.0) as usize {
             let v = near(up, 1.0, &mut rng) * rng.gen_range(9.0..18.0);
             self.add(Bit::new(Shape::Spark, pos, up, 0.15, rng.gen_range(0.25..0.5), WHITE_HOT).to(heat).vel(v).drag(2.6).falls(14.0).filler());
@@ -599,6 +600,13 @@ impl Sheet {
         self.col.push(if self.light { [c.x * a, c.y * a, c.z * a, a * COVER] } else { [c.x, c.y, c.z, a] });
         self.pos.len() as u32 - 1
     }
+    /// Light laid on like paint: at full strength nothing shows through it.
+    fn solid(&mut self, p: Vec3, n: Vec3, c: Vec3, a: f32) -> u32 {
+        self.pos.push(p.to_array());
+        self.nrm.push(n.to_array());
+        self.col.push([c.x * a, c.y * a, c.z * a, a]);
+        self.pos.len() as u32 - 1
+    }
     fn tri(&mut self, a: u32, b: u32, c: u32) {
         self.idx.extend([a, b, c]);
     }
@@ -651,37 +659,45 @@ impl Eye {
     }
 }
 
-/// A cartoon cloud, flat to the camera: scallops round the edge, a lit shape laid over a shaded
-/// one. Clouds at about the same depth run together under one inked outline.
+/// A cartoon cloud, flat to the camera: the outline of a heap of balls, a lit shape laid over a
+/// shaded one. Its normals are zero, which tells the ink pass to draw round it softly, in a
+/// darker shade of its own colour (`toon_outline.wgsl`).
 fn cloud(sheet: &mut Sheet, eye: &Eye, at: Vec3, s: f32, seed: u32, turn: f32, col: Vec3) {
-    const STEPS: usize = 4;
-    let lobes = 5 + (seed % 4) as usize;
-    let wide = |i: usize| 0.7 + 0.7 * hash(seed, i as u32);
-    let all: f32 = (0..lobes).map(wide).sum();
-    let mut edge = [Vec2::ZERO; 8 * STEPS];
-    let n = lobes * STEPS;
-    let mut a = turn;
-    for i in 0..lobes {
-        let w = wide(i) / all * TAU;
-        let fat = 0.20 + 0.16 * hash(seed, i as u32 + 20);
-        for j in 0..STEPS {
-            let f = j as f32 / STEPS as f32;
-            let r = 0.74 + fat * (PI * f).sin().max(0.0).powf(0.8);
-            let (y, x) = (a + w * f).sin_cos();
-            // wider than it is tall, and flatter underneath
-            edge[i * STEPS + j] = Vec2::new(x * r * 1.08, if y < 0.0 { y * r * 0.82 } else { y * r });
-        }
-        a += w;
+    const N: usize = 26;
+    let lumps = 5 + (seed % 2) as usize;
+    // each ball: which way, how far out, how big. The ones underneath are smaller: it sits
+    let ball = |i: usize| {
+        let a = turn + (i as f32 + 0.55 * hash(seed, i as u32)) / lumps as f32 * TAU;
+        let under = (-a.sin()).max(0.0);
+        (a, 0.50 + 0.12 * hash(seed, i as u32 + 9), (0.36 + 0.17 * hash(seed, i as u32 + 20)) * (1.0 - 0.30 * under))
+    };
+    let mut balls = [(0.0, 0.0, 0.0); 6];
+    for (i, b) in balls.iter_mut().enumerate().take(lumps) {
+        *b = ball(i);
     }
-    let lift = eye.lamp * 0.13;
-    for (k, shift, tone, near) in [(1.0, Vec2::ZERO, col * Vec3::new(0.70, 0.71, 0.80), 0.0), (0.80, lift, col, 0.05)] {
-        let mid = at + (eye.right * shift.x + eye.up * shift.y + eye.back * near) * s;
-        let c = sheet.vert(mid, eye.back, tone, 1.0);
-        for e in &edge[..n] {
-            sheet.vert(mid + (eye.right * e.x + eye.up * e.y) * k * s, eye.back, tone, 1.0);
+    let mut edge = [Vec2::ZERO; N];
+    for (i, e) in edge.iter_mut().enumerate() {
+        let a = i as f32 / N as f32 * TAU;
+        let mut r = 0.60f32;
+        for (at, far, big) in &balls[..lumps] {
+            let (sin, cos) = (a - at).sin_cos();
+            let under = big * big - far * far * sin * sin;
+            if under > 0.0 && cos > 0.0 {
+                r = r.max(far * cos + under.sqrt());
+            }
         }
-        for i in 0..n as u32 {
-            sheet.tri(c, c + 1 + i, c + 1 + (i + 1) % n as u32);
+        let (y, x) = a.sin_cos();
+        *e = Vec2::new(x * r * 1.06, if y < 0.0 { y * r * 0.86 } else { y * r });
+    }
+    let lift = eye.lamp * 0.15;
+    for (k, shift, tone, near) in [(1.0, Vec2::ZERO, col * Vec3::new(0.62, 0.64, 0.76), 0.0), (0.78, lift, col, 0.05)] {
+        let mid = at + (eye.right * shift.x + eye.up * shift.y + eye.back * near) * s;
+        let c = sheet.vert(mid, Vec3::ZERO, tone, 1.0);
+        for e in &edge {
+            sheet.vert(mid + (eye.right * e.x + eye.up * e.y) * k * s, Vec3::ZERO, tone, 1.0);
+        }
+        for i in 0..N as u32 {
+            sheet.tri(c, c + 1 + i, c + 1 + (i + 1) % N as u32);
         }
     }
 }
@@ -939,39 +955,46 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
             if head - tail < 0.01 {
                 return;
             }
-            let n = ((sweep.abs() / 0.14) as u32).clamp(8, 48);
+            let n = ((sweep.abs() / 0.12) as u32).clamp(8, 54);
             let core = b.pos.length();
             let at = |f: f32, r: f32| {
                 let out = Quat::from_axis_angle(b.up, sweep * (tail + (head - tail) * f)) * from;
                 (b.pos + out * b.size * r).normalize_or(b.up) * core
             };
-            let first = glow.pos.len() as u32;
-            for i in 0..=n {
-                let f = i as f32 / n as f32; // 0 at the tail, 1 at the head
-                // fat behind the head, sharp at both ends
-                let fat = f.powf(0.8) * (1.0 - ((f - 0.92) / 0.08).max(0.0).powi(2) * 0.8);
-                let hot = b.from.lerp(b.to, ((1.0 - f) * 0.9 + t * 0.35).min(1.0)) * dim;
-                let thin = 1.0 - t * 0.5;
-                for (r, a) in [
-                    (1.0, 0.15 + 0.85 * f),
-                    (1.0 - (1.0 - inner) * 0.16 * fat, (0.12 + 0.70 * f) * thin),
-                    (1.0 - (1.0 - inner) * 0.60 * fat, (0.04 + 0.30 * f) * thin),
-                    (1.0 - (1.0 - inner) * fat, 0.0),
-                ] {
-                    glow.vert(at(f, r), b.up, hot, a);
+            // cel-painted, in three flat bands: a white edge, the weapon's colour, and its ghost.
+            // Each is a comma by itself, sharp at both ends.
+            let fat = |f: f32| f.powf(0.75) * (1.0 - ((f - 0.90) / 0.10).max(0.0).powi(2));
+            let wide = 1.0 - inner;
+            let gone = 1.0 - ((t - 0.55) / 0.45).max(0.0).powi(2);
+            for (out, r#in, from_f, tone, alpha) in [
+                (0.0, 0.20 * (1.0 - 0.6 * t), 0.12, b.from, 1.0),
+                (0.0, 0.62, 0.0, b.to, 0.86),
+                (0.62, 1.0, 0.25, b.to, 0.34),
+            ]
+            .into_iter()
+            .rev()
+            {
+                let first = glow.pos.len() as u32;
+                for i in 0..=n {
+                    let g = i as f32 / n as f32;
+                    let f = from_f + (1.0 - from_f) * g;
+                    let w = wide * fat(f) * if from_f > 0.0 { (g * 3.0).min(1.0) } else { 1.0 };
+                    let a = alpha * gone * (f * 2.6).min(1.0);
+                    glow.solid(at(f, 1.0 - w * out), b.up, tone * dim, a);
+                    glow.solid(at(f, 1.0 - w * r#in), b.up, tone * dim, a);
                 }
+                glow.strip(first, 2, n);
             }
-            glow.strip(first, 4, n);
             // two hairlines inside it: the speed
-            for (r, from_f, to_f) in [(inner + (1.0 - inner) * 0.46, 0.10, 0.86), (inner + (1.0 - inner) * 0.22, 0.34, 0.97)] {
+            for (r, from_f, to_f) in [(inner + wide * 0.30, 0.10, 0.86), (inner + wide * 0.08, 0.34, 0.97)] {
                 let first = glow.pos.len() as u32;
                 let m = n / 2;
                 for i in 0..=m {
                     let g = i as f32 / m as f32;
                     let f = from_f + (to_f - from_f) * g;
-                    let w = 0.011 * (PI * g).sin();
+                    let w = 0.012 * (PI * g).sin();
                     for s in [1.0, -1.0] {
-                        glow.vert(at(f, r + w * s), b.up, b.from * dim, 0.75 * (1.0 - t));
+                        glow.solid(at(f, r + w * s), b.up, b.from * dim, 0.9 * gone);
                     }
                 }
                 glow.strip(first, 2, m);
@@ -1109,9 +1132,11 @@ pub fn weather(planet: Option<Res<CurrentPlanet>>, run: Option<Res<crate::run::R
     bits.sun = run.map(|r| crate::daynight::Sun::of(&r));
     let Some(planet) = planet else { return };
     if planet.is_changed() {
-        // paler than the plain it comes off, or nobody would see it
+        // far paler than the plain it comes off: it is the dust that has the sun in it
         let d = planet.kind.def();
-        bits.dust = (lin(d.ground).lerp(lin(d.ground_high), 0.5) * 1.35 + Vec3::splat(0.12)).min(Vec3::splat(1.0));
+        let plain = lin(d.ground).lerp(lin(d.ground_high), 0.5);
+        bits.dust = plain.lerp(CREAM, 0.58) * 1.8;
+        bits.soot = plain * 0.34;
     }
 }
 

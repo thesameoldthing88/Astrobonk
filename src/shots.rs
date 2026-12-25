@@ -95,7 +95,7 @@ pub fn craft(kind: WeaponKind) -> Model {
     match kind {
         LaserPistol | GatlingLaser => {
             // a drop of light, white at the point
-            g.add_lathe(&[(0.0, -0.52), (0.045, -0.44), (0.092, -0.12), (0.112, 0.14), (0.094, 0.30), (0.050, 0.41), (0.0, 0.45)], 12, fwd(0.0), sig);
+            g.add_lathe(&[(0.0, -0.60), (0.035, -0.50), (0.070, -0.14), (0.086, 0.16), (0.073, 0.34), (0.040, 0.46), (0.0, 0.50)], 12, fwd(0.0), sig);
             let c = lin(sig);
             g.paint_since(0, |p, _, _| {
                 let t = ((-p.z + 0.10) / 0.45).clamp(0.0, 1.0);

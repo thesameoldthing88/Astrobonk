@@ -334,11 +334,14 @@ pub fn death_watch(
     phase: Res<RunPhase>,
     mut timer: Local<f32>,
     time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     if *phase == RunPhase::Dead {
         *timer += time.delta_secs();
-        if *timer > 1.6 {
+        // (the picture goes on behind the results, so nobody has to wait for it twice)
+        let hurry = *timer > FAREWELL_SKIP_AFTER && keys.any_just_pressed([KeyCode::Space, KeyCode::Enter, KeyCode::Escape]);
+        if hurry || *timer > FAREWELL_SECS {
             *timer = 0.0;
             next.set(AppState::Results);
         }

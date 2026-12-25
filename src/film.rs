@@ -17,8 +17,11 @@
 //! | `kill` | six of the horde stand round Milo and are hit one after another |
 //! | `bang` | a crowd ahead of him is blown up in one go |
 //! | `boss` | the stage boss takes its last hit |
+//! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
+//! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
-//! | `death` | he takes one too many |
+//! | `death` | he takes one too many (a ring's worth of kills behind him) |
+//! | `won` | the same, but he won |
 
 use crate::content::enemies::{BossKind, EnemyKind};
 use crate::content::weapons::WeaponKind;
@@ -49,7 +52,8 @@ impl Plugin for FilmPlugin {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             .add_systems(Update, shoot)
-            .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits));
+            .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
+            .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input));
     }
 }
 
@@ -80,8 +84,11 @@ impl Reel {
             "kill" => (0.9, 3.6),
             "bang" => (0.9, 2.6),
             "boss" => (1.2, 4.0),
+            "loot" => (0.2, 4.0),
+            "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
-            "death" => (0.8, 6.0),
+            "death" => (4.8, 8.0),
+            "won" => (4.8, 5.0),
             _ => (0.0, 10.0),
         };
         Self {
@@ -107,6 +114,7 @@ fn shoot(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     state: Res<State<AppState>>,
+    phase: Option<Res<RunPhase>>,
     mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -119,7 +127,10 @@ fn shoot(
         return;
     }
     if reel.leader > 0 {
-        reel.leader -= 1;
+        // (nothing is staged while a panel is open, so nothing is counted either)
+        if phase.is_none_or(|p| *p == RunPhase::Playing) {
+            reel.leader -= 1;
+        }
         return;
     }
     let t = reel.t();
@@ -160,6 +171,8 @@ fn stage(
     q_enemy: Query<(&Enemy, &Transform)>,
     (mut hits, mut hurts, mut gone): (MessageWriter<HitMsg>, MessageWriter<PlayerHitMsg>, MessageWriter<Gone>),
     mut party: Query<&mut crate::run::PlayerState, With<Player>>,
+    loot: Res<crate::pickups::PickupAssets>,
+    mut win: ResMut<crate::director::PendingStage>,
 ) {
     let Ok((me, p)) = q_player.single() else { return };
     if *phase != RunPhase::Playing {
@@ -189,7 +202,12 @@ fn stage(
                 for mut ps in &mut party {
                     ps.weapons = list.split(',').filter_map(WeaponKind::named).map(|kind| crate::run::WeaponInstance { kind, level: 5, cd: 0.5 }).collect();
                 }
-                for (i, (deg, far)) in [(8.0, 2.6), (-38.0, 2.9), (55.0, 3.1), (-4.0, 6.0), (-20.0, 7.5), (16.0, 8.0), (30.0, 6.6), (-9.0, 11.0), (6.0, 13.0), (120.0, 3.0), (-110.0, 3.2), (178.0, 3.4)].into_iter().enumerate() {
+                // what reaches gets a crowd to stand in; what flies gets room to be seen flying
+                use crate::content::weapons::Behavior::*;
+                let near = party.iter().flat_map(|ps| &ps.weapons).any(|w| matches!(w.kind.def().behavior, MeleeArc { .. } | Aura { .. } | Hug { .. } | Tether { .. } | Orbit { .. } | Cone { .. } | Repulsor { .. } | Chain { .. }));
+                let ring = [(8.0, 2.6), (-38.0, 2.9), (55.0, 3.1), (-4.0, 6.0), (-20.0, 7.5), (16.0, 8.0), (30.0, 6.6), (-9.0, 11.0), (6.0, 13.0), (120.0, 3.0), (-110.0, 3.2), (150.0, 3.4)];
+                let range = [(4.0, 9.0), (-16.0, 10.0), (22.0, 10.5), (-6.0, 12.0), (12.0, 13.0), (-24.0, 13.0), (31.0, 14.0), (0.0, 15.0), (-12.0, 16.0), (18.0, 16.0), (-34.0, 11.5), (40.0, 12.0)];
+                for (i, (deg, far)) in if near { ring } else { range }.into_iter().enumerate() {
                     let dir = sphere::offset_dir(up, round(deg), far, planet.radius);
                     let kind = [EnemyKind::Shambler, EnemyKind::Bruiser, EnemyKind::Shambler, EnemyKind::Spitter][i % 4];
                     reel.cast.push(crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, kind, dir, false, &sc, &mut rng));
@@ -262,7 +280,22 @@ fn stage(
                 strike(reel.cast[0], true, WeaponKind::Wrench, &mut hits);
             }
         }
-        "ring" => {
+        "loot" => {
+            use crate::pickups::{toss_pickup, PickupKind::*};
+            use crate::run::PowerupKind::*;
+            let all = [Xp(2.0), Gold(5), Powerup(Magnet), Silver(1), Food, Powerup(Damage2x), Xp(30.0), Gold(5), Powerup(Speed), Xp(2.0)];
+            // out of reach: he is here to look at them
+            for mut ps in &mut party {
+                ps.stats.pickup_range = if reel.t() < 3.0 { 0.05 } else { 9.0 };
+            }
+            for (i, kind) in all.into_iter().enumerate() {
+                if cue(&reel, 0.4 + 0.06 * i as f32) {
+                    let (deg, far) = (-34.0 + 7.6 * i as f32, 3.5 + 1.9 * (i % 2) as f32);
+                    toss_pickup(&mut commands, &loot, &planet, sphere::offset_dir(up, round(deg), far, planet.radius), kind, 0.25);
+                }
+            }
+        }
+        "ring" | "death" | "won" => {
             // six hundred of them, a hundred frames of launching
             if reel.leader == 0 && reel.frame < 100 {
                 let looks: Vec<_> = [EnemyKind::Shambler, EnemyKind::Sprinter, EnemyKind::Bruiser, EnemyKind::Spitter].to_vec();
@@ -285,18 +318,46 @@ fn stage(
                     });
                 }
             }
+            if cue(&reel, 1.0) && reel.scene == "death" {
+                for i in 0..24 {
+                    let kind = [EnemyKind::Shambler, EnemyKind::Bruiser, EnemyKind::Shambler, EnemyKind::Spitter][i % 4];
+                    let dir = sphere::offset_dir(up, round(i as f32 * 47.0), 9.0 + (i % 7) as f32 * 2.0, planet.radius);
+                    crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, kind, dir, false, &sc, &mut rng);
+                }
+            }
+            if reel.scene == "death" && reel.leader == 0 && reel.t() >= 5.0 {
+                for mut ps in &mut party {
+                    (ps.hp, ps.iframes, ps.shield) = (1.0, 0.0, 0.0);
+                }
+                hurts.write(PlayerHitMsg { victim: me, amount: 1.0e6, from: planet.surface_point(sphere::offset_dir(up, fwd, 2.0, planet.radius)), attacker: None });
+            }
+            if cue(&reel, 5.0) && reel.scene == "won" {
+                win.0 = Some(usize::MAX);
+            }
             // he looks up, and turns
             let t = reel.t() - reel.from;
-            if t > 0.0 {
+            if t > 0.0 && reel.scene == "ring" {
                 rig.pitch = 0.55 - 0.42 * (t / 1.2).clamp(0.0, 1.0);
                 rig.forward = Quat::from_axis_angle(up, 0.5 / FPS) * fwd;
             }
         }
-        "death" => {
-            if cue(&reel, 1.0) {
-                hurts.write(PlayerHitMsg { victim: me, amount: 1.0e6, from: planet.surface_point(sphere::offset_dir(up, fwd, 2.0, planet.radius)), attacker: None });
-            }
-        }
         _ => {}
     }
+}
+
+/// The `run` scene's stunt double: he presses the keys, the game does the rest.
+fn stunt(reel: Res<Reel>, rig: Res<CamRig>, mut q: Query<(&Player, &mut crate::player::InputIntent), With<LocalPlayer>>) {
+    if reel.scene != "run" || reel.leader > 0 {
+        return;
+    }
+    let Ok((p, mut i)) = q.single_mut() else { return };
+    let t = reel.t();
+    let ahead = (rig.forward - p.dir * rig.forward.dot(p.dir)).normalize_or_zero();
+    let turn = |deg: f32| Quat::from_axis_angle(p.dir, deg.to_radians()) * ahead;
+    // away, a long bend, and back toward the lens
+    i.wish = if t < 0.3 { Vec3::ZERO } else if t < 3.6 { turn(-14.0) } else if t < 4.4 { turn(90.0) } else { turn(172.0) };
+    i.jump = cue(&reel, 1.5) || cue(&reel, 1.95);
+    i.jump_held = (1.5..2.3).contains(&t);
+    i.slide = cue(&reel, 3.1) || cue(&reel, 5.4);
+    i.slide_held = (3.1..3.7).contains(&t) || (5.4..6.0).contains(&t);
 }

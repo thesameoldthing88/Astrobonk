@@ -14,6 +14,7 @@ mod director;
 mod duos;
 mod enemies;
 mod events_world;
+mod farewell;
 mod film;
 mod fx;
 mod gallery;
@@ -28,6 +29,7 @@ mod music;
 mod net;
 mod pickups;
 mod planet;
+mod prints;
 mod player;
 mod netenemy;
 mod orbit;
@@ -210,7 +212,7 @@ fn main() {
             (
                 setup_camera,
                 fx::setup_particles,
-                (bits::setup, orbit::setup),
+                (bits::setup, orbit::setup, prints::setup),
                 enemies::setup_enemy_assets,
                 pickups::setup_pickup_assets,
                 items::setup_item_assets,
@@ -242,7 +244,8 @@ fn main() {
         .add_systems(
             OnExit(AppState::InRun),
             (
-                (planet::despawn_stage, bits::sweep),
+                (farewell::keep, ApplyDeferred, farewell::statues, ApplyDeferred, planet::despawn_stage).chain(),
+                (bits::sweep, prints::sweep).run_if(not(farewell::rolling)).after(farewell::keep),
                 ui::hud::despawn_hud,
                 ui::coop_hud::despawn_coop_hud,
                 ui::panels::despawn_panels,
@@ -261,7 +264,8 @@ fn main() {
             )
                 .chain(),
         )
-        .add_systems(OnExit(AppState::Results), ui::menus::despawn_menu)
+        .add_systems(OnExit(AppState::Results), (ui::menus::despawn_menu, farewell::strike, bits::sweep, prints::sweep))
+        .init_resource::<farewell::Farewell>()
         // ------------- menu inputs
         .add_systems(Update, client_follow_host_run)
         .add_systems(Update, dev_fast_boss.run_if(in_state(AppState::InRun)))
@@ -829,9 +833,14 @@ fn main() {
         )
         .add_systems(
             PostUpdate,
-            player::camera_rig
-                .run_if(in_state(AppState::InRun))
+            (player::camera_rig.run_if(in_state(AppState::InRun)), farewell::direct.run_if(farewell::rolling))
+                .chain()
                 .before(TransformSystems::Propagate),
+        )
+        // the run is lost: Milo's own bonk, and the camera's way out to the last picture
+        .add_systems(
+            Update,
+            farewell::begin.after(director::downed_watch).before(director::death_watch).run_if(in_state(AppState::InRun)),
         )
         // ------------- the kill: what a blow looks like, and where the body goes (`orbit`).
         // Every machine: the host's own dead and a joiner's streamed ones arrive as `Gone`.
@@ -841,12 +850,12 @@ fn main() {
                 .chain()
                 .after(combat::apply_hits)
                 .after(enemies::craterpillar_update)
-                .run_if(in_state(AppState::InRun)),
+                .run_if(in_state(AppState::InRun).or(farewell::rolling)),
         )
         // ...and what a weapon looks like once it has left the hand
         .add_systems(
             Update,
-            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::assembly)
+            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::assembly, pickups::loot_light)
                 .chain()
                 .after(bits::step)
                 .after(combat::beam_update)
@@ -855,10 +864,18 @@ fn main() {
                 .after(milo::animate)
                 .run_if(in_state(AppState::InRun)),
         )
+        .add_systems(
+            Update,
+            (prints::tread, prints::ink)
+                .chain()
+                .after(bits::step)
+                .after(milo::animate)
+                .run_if(in_state(AppState::InRun)),
+        )
         // the effects face the camera, so they are drawn once it has settled for the frame
         .add_systems(
             PostUpdate,
-            bits::paint.after(player::camera_rig).before(bevy::asset::AssetEventSystems),
+            bits::paint.after(farewell::direct).after(player::camera_rig).before(bevy::asset::AssetEventSystems),
         )
         // ------------- global
         .add_systems(
