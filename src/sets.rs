@@ -79,12 +79,14 @@ impl OwnLook {
 }
 
 /// `toon` writes these whenever the world changes; so they are written back, last.
-fn hold_looks(mut q: Query<(&OwnLook, &mut ToonInk, &mut ColorGrading)>) {
+fn hold_looks(save: Option<Res<crate::save::MetaSave>>, mut q: Query<(&OwnLook, &mut ToonInk, &mut ColorGrading)>) {
+    // (§13's thicker line is for everybody's sake, wherever the thing stands)
+    let thick = if save.is_some_and(|s| s.accessibility.high_contrast) { crate::config::TOON_INK_HIGH_CONTRAST } else { 1.0 };
     for (l, mut toon, mut grade) in &mut q {
         let ink = l.ink.to_linear();
         let mut want = *toon;
         want.color = Vec4::new(ink.red, ink.green, ink.blue, 1.0);
-        want.params.z = l.px;
+        want.params.z = l.px * thick;
         want.fade.x = l.fade.0;
         want.fade.y = l.fade.1;
         if let Some((way, k, c)) = l.rim {
