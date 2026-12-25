@@ -226,6 +226,10 @@ pub struct Song {
     /// What was recorded in one piece, and the fill that gets the band from the notes to it.
     pub tracks: Vec<Track>,
     pub lift: Option<Lift>,
+    /// Where on page one everybody holds his breath, in frames: from here to there. Notes know
+    /// how to do that by themselves; what was recorded in one piece has to be told, and so has
+    /// the wind.
+    pub rests: Vec<(f64, f64)>,
 }
 
 /// How loud each kind of track is.
@@ -429,6 +433,7 @@ impl Sheet {
                 trim: 0.0,
                 tracks: Vec::new(),
                 lift: None,
+                rests: Vec::new(),
             },
             heard: HashMap::new(),
             clock: Box::new(move |b| b * beat),
@@ -443,6 +448,13 @@ impl Sheet {
         s.recorded = bank().has(&format!("fight_{}", tune.shelf()));
         s.song.has_boss = !s.recorded;
         s
+    }
+
+    /// Nobody moves between these beats, whatever it was he was doing.
+    fn hush(&mut self, rests: &[(f32, f32)]) {
+        let at = |beat: f32| ((self.clock)(self.top + beat) * SR) as f64;
+        let rests: Vec<(f64, f64)> = rests.iter().map(|(from, to)| (at(*from), at(*to))).collect();
+        self.song.rests.extend(rests);
     }
 
     /// Whether anybody would ever hear this stem.
@@ -1715,6 +1727,9 @@ fn dark_moon() -> Song {
         s.sing(hums, 48.0 + 3.0 * i as f32, chord, -40.5 + 1.2 * i as f32, (0.0, 0.6), &HUM);
     }
     s.sing(hums, 60.0, "Ab2+F3+Ab3+C4:2", -35.5, (0.0, 0.6), &CUT);
+
+    // ---- and here is where they all stop ----
+    s.hush(&[(14.0, 17.0), (30.0, 35.0), (41.7, 48.0), (62.0, 66.0), (68.4, 71.0)]);
 
     // ---- the heart. It starts with a jump, and it stops before you do ----
     for (from, to) in [(0, 14), (18, 30), (36, 42)] {

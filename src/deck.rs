@@ -134,6 +134,9 @@ pub struct Deck {
     peace: f32,
     /// Which recording of the fight is next, and from which frame.
     resume: (usize, f64),
+    /// 0 while everybody holds his breath (`Song::rests`), and whoever plays the wind in this
+    /// place holds it with them. 1 otherwise.
+    pub breath: f32,
 }
 
 impl Deck {
@@ -157,6 +160,7 @@ impl Deck {
             landed: 0.0,
             peace: 0.0,
             resume: (0, 0.0),
+            breath: 1.0,
         }
     }
 
@@ -381,6 +385,12 @@ impl Deck {
             self.read(song, until, want, |stem, r| hunger > 0.0 && song.stems[stem as usize].frail && r.unit() < hunger, rng);
         }
 
+        // (with The Static in the room nobody holds his breath: it has got somebody else's)
+        let here = to - self.lap;
+        let still = self.scene == Scene::Lullaby && self.part == 0 && felt.sour < 0.3 && song.rests.iter().any(|r| (r.0..r.1).contains(&here));
+        let breath0 = self.breath;
+        self.breath += if still { -0.026 * self.breath } else { 0.006 * (1.0 - self.breath) };
+
         for d in &mut self.desk {
             *d = SILENCE;
         }
@@ -442,13 +452,13 @@ impl Deck {
                 hall[j].1 += x.1 * g * s.hall;
             }
         }
-        self.roll(song, (from, to, speed), fade0, felt, music, hall);
+        self.roll(song, (from, to, speed), (fade0, breath0), felt, music, hall);
         self.fresh = false;
         self.at = to;
     }
 
     /// The tracks.
-    fn roll(&mut self, song: &Song, (from, to, speed): (f64, f64, f64), fade0: f32, mood: &Felt, music: &mut Bus, hall: &mut Bus) {
+    fn roll(&mut self, song: &Song, (from, to, speed): (f64, f64, f64), (fade0, breath0): (f32, f32), mood: &Felt, music: &mut Bus, hall: &mut Bus) {
         let step = 1.0 / BLOCK as f32;
         let news = (1.0 - (from - self.landed) as f32 / (8.0 * song.bar)).clamp(0.0, 1.0);
         // it brought its own room with it; The Static has a bigger one, and plays it from the far
@@ -470,9 +480,10 @@ impl Deck {
             let loud = db(song.tracks[s.track].loud - crate::reels::EVEN) * level * far;
             let g = cutoff(open);
             let edge = s.start + s.rise > from || s.end < to;
+            let (b0, b1) = if s.role == Role::Bed { (breath0, self.breath) } else { (1.0, 1.0) };
             for (j, x) in dry.iter().enumerate() {
                 let t = j as f32 * step;
-                let mut v = loud * lerp(fade0, self.fade, t);
+                let mut v = loud * lerp(fade0, self.fade, t) * lerp(b0, b1, t);
                 if edge {
                     v *= s.level(from + j as f64 * speed);
                 }

@@ -52,9 +52,12 @@ const LEAN: [f32; 2] = [0.24, 0.30];
 /// many more, and is thinned out below so many hertz.
 const RIOT: (f32, f32, f32) = (1.3, 4.0, 400.0);
 /// A plain blow is one small knock at about this many hertz, and that is also where most tunes
-/// live. While there is fighting the band leaves a hollow there, this wide and this much of what
-/// it had (three decibels, which nobody misses in a tune): hits lie in it like eggs in a box.
-const HOLLOW: (f32, f32, f32) = (900.0, 0.8, 0.31);
+/// live. While there is fighting the band leaves a hollow there, this wide, and hits lie in it
+/// like eggs in a box. It costs the band this much of what it had just there: four decibels,
+/// which nobody misses in a tune. It costs The Static far more, because that breathes for
+/// minutes on end, exactly there, and he has to know all the while if he is hitting anything.
+const HOLLOW: (f32, f32) = (800.0, 0.8);
+const HOLLOWED: (f32, f32) = (0.37, 0.70);
 
 /// The gems' own keyboard: one clip per semitone from here up.
 const GEM_LOW: u8 = 85;
@@ -466,7 +469,7 @@ pub struct Mixer {
     riot: f32,
     thin: [Svf; 2],
     lid: [Svf; 2],
-    hollow: [Svf; 2],
+    hollow: [Hollow; 2],
     room: Room,
     hall: Hall,
     hall_is: (f32, f32),
@@ -485,6 +488,17 @@ fn lean_on(press: &mut f32, x: (f32, f32), free: f32) -> f32 {
         (free / *press).powf(0.62)
     } else {
         1.0
+    }
+}
+
+/// What leaves room for the blows.
+#[derive(Default)]
+struct Hollow([Svf; 2]);
+
+impl Hollow {
+    fn run(&mut self, x: &mut (f32, f32), g: f32, much: f32) {
+        x.0 -= much * self.0[0].run_g(x.0, g, 1.0 / HOLLOW.1).bp;
+        x.1 -= much * self.0[1].run_g(x.1, g, 1.0 / HOLLOW.1).bp;
     }
 }
 
@@ -946,6 +960,7 @@ impl Mixer {
             }
             !v.leaving && v.pos < clip.frames() as f64
         });
+        let mut wind = SILENCE;
         for (i, h) in self.held.iter_mut().enumerate() {
             let Some(clip) = studio.holds[i].get() else { continue };
             let slow = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath) { 1.1 } else { 0.05 };
@@ -963,12 +978,19 @@ impl Mixer {
             let faint = if radio { 0.76 + 0.24 * (hour * 0.211 + 2.0).sin() } else { 1.0 };
             let rate = (h.rate.max(0.25) * (1.0 + adrift)) as f64;
             let (a, b) = (h.level * faint, next * faint);
-            h.pos = clip.mix(&mut crowd, h.pos, rate, (a, a), (b, b)) % clip.lap() as f64;
+            let into = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath) { &mut wind } else { &mut crowd };
+            h.pos = clip.mix(into, h.pos, rate, (a, a), (b, b)) % clip.lap() as f64;
             h.level = next;
+        }
+        let scoop = cutoff(HOLLOW.0);
+        for (x, y) in wind.iter_mut().zip(&mut crowd) {
+            self.hollow[1].run(x, scoop, HOLLOWED.1);
+            (y.0, y.1) = (y.0 + x.0, y.1 + x.1);
         }
         // the place itself, and how many of them there are
         let mut around = SILENCE;
-        self.air.play(&mut around, db(AIR - crate::reels::EVEN), glide(1.2));
+        let breath = self.decks.last().map_or(1.0, |d| d.breath);
+        self.air.play(&mut around, db(AIR - crate::reels::EVEN) * breath, glide(if breath < 0.9 { 0.2 } else { 1.2 }));
         self.murmur.play(&mut around, db(MURMUR - crate::reels::EVEN) * self.felt.heat.powf(1.3), glide(0.8));
         // what is on somebody else's radio is not on our tape
         let mut other = SILENCE;
@@ -1004,7 +1026,7 @@ impl Mixer {
         let open = 19_000.0 * (620.0f32 / 19_000.0).powf(wall);
         let g = (std::f32::consts::PI * (open / SR).min(0.45)).tan();
         let shut = wall > 0.003;
-        let (dip, scoop, wide) = (HOLLOW.2 * self.felt.heat.sqrt(), cutoff(HOLLOW.0), 1.0 / HOLLOW.1);
+        let dip = HOLLOWED.0 * self.felt.heat.sqrt();
         // decibels are worked out at the ends of the block; between them a straight line will do
         let back = db(-7.0 * self.felt.hush);
         let (m0, m1) = (lv0[1] * db(-duck0 - 5.0 * talk0), self.levels_now[1] * db(-self.duck - 5.0 * self.talk));
@@ -1024,8 +1046,7 @@ impl Mixer {
             let vg = lerp(lv0[3], self.levels_now[3], t);
             let mut mu = music[j];
             if dip > 0.003 {
-                mu.0 -= dip * self.hollow[0].run_g(mu.0, scoop, wide).bp;
-                mu.1 -= dip * self.hollow[1].run_g(mu.1, scoop, wide).bp;
+                self.hollow[0].run(&mut mu, scoop, dip);
             }
             if shut {
                 mu.0 = self.lid[0].run_g(mu.0, g, 1.35).lp;
