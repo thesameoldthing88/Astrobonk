@@ -19,9 +19,10 @@
   round them.
 - **Costs:** a crowd of a thousand takes about 14% more CPU a frame in the software renderer than
   the old blobs did (1160 to 1320 ms), with batching intact (every body in a batch, none drawn
-  alone). Two thirds of the horde is far away and wears a mesh cut half as fine.
+  alone). Of that thousand, 638 stand far enough off to wear a mesh with about 40% of the
+  triangles.
 - **To look at it:** `--dev --gallery horde` and its sisters (`src/horde/sheets.rs`), and
-  `--dev --autodrop --crowd 300 --crowd-kinds all --bench 24 --photo-out out/crowd`.
+  `--dev --autodrop --crowd 300 --crowd-kinds all --crowd-watch --bench 24 --photo-out out/crowd`.
 
 ## 2026-09-27 — P18 lands: the §11 co-op rules
 - **P18:** a downed astronaut becomes a **Tumbling Beacon** — it rolls down the terrain's fall
