@@ -1366,11 +1366,20 @@ pub fn enemy_move(
     }
 }
 
+/// `Enemy::flash` when all that hit it was the tick of a field or a beam: a blink. A blow is 1.
+pub const BLINK: f32 = 0.3;
+
+/// `Enemy::flash` a frame later. Never more than half of it goes at once: a joiner is told of a
+/// blow in the very frame it starts to fade in, and on a slow machine he neither saw nor heard it.
+pub fn fade(flash: f32, dt: f32) -> f32 {
+    (flash - (dt * 6.0).min(0.5)).max(0.0)
+}
+
 /// The per-frame decays every simulated enemy runs, whoever steers it (`enemy_move`, or a
 /// `bestiary` kind's own mover): contact cooldown, hit-flash, slow and knockback.
 pub fn tick_enemy(e: &mut Enemy, dt: f32) {
     e.contact_cd = (e.contact_cd - dt).max(0.0);
-    e.flash = (e.flash - dt * 6.0).max(0.0);
+    e.flash = fade(e.flash, dt);
     e.slow = (e.slow - dt * 0.35).clamp(0.0, 0.9);
     e.knock *= (1.0 - 7.0 * dt).max(0.0);
 }

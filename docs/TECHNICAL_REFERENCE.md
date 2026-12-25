@@ -1547,7 +1547,7 @@ A client cannot receive 1,200+ enemies as replicated entities, so the horde trav
 
    | Bytes | Content |
    |---|---|
-   | 0-1 | `u16`: id with bit 15 = **flash** (the enemy was hit; near band only) |
+   | 0-1 | `u16`: id with bit 15 = **flash** (a blow landed on it, `flash > enemies::BLINK`; the blink of a field's or beam's tick stays home; near band only) |
    | 2-3 | `quantize(u)` |
    | 4-5 | `quantize(v)` |
 

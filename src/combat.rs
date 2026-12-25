@@ -1237,7 +1237,7 @@ pub fn apply_hits(
             // four of those a second would have the whole crowd white half the time)
             let lands = !msg.weapon().is_some_and(|w| matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
             if !blocked {
-                e.flash = e.flash.max(if lands || crit { 1.0 } else { 0.3 });
+                e.flash = e.flash.max(if lands || crit { 1.0 } else { crate::enemies::BLINK });
             }
             // Contagious buds at each HP threshold a hit it survives crosses (burst, don't chip)
             if set.has(crate::content::enemies::Affix::Contagious) && e.hp > 0.0 {

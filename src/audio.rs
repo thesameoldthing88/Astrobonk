@@ -732,7 +732,9 @@ pub fn self_check() -> Result<(), String> {
     step("a foe stands there", "", &mut |_| {})?;
     step("a blow lands on it", "Hit", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 1.0))?;
     step("and it is still white", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 0.6))?;
-    step("something cold ticks", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 0.3))?;
+    step("something cold ticks", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = crate::enemies::BLINK))?;
+    step("a blow on a machine that crawls", "Hit", &mut |w| on::<Enemy>(w, foe, |f| f.flash = crate::enemies::fade(1.0, 0.25)))?;
+    step("and it has faded", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 0.0))?;
     step("two foes and an elite leave", "BigKill, Kill, Kill, Twinkle, Twinkle, Wheee", &mut |w| {
         for (arc, heft) in [(8.0, Heft::Crowd), (10.0, Heft::Elite), (12.0, Heft::Crowd)] {
             w.write_message(gone(arc, heft, 0.0));
