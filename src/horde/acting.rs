@@ -5,11 +5,11 @@
 
 use super::*;
 use crate::affixes::Affixes;
-use crate::bestiary::{EnemyVis, PoseMemo};
+use crate::bestiary::{EnemyVis, PoseMemo, TelegraphOwner};
 use crate::config::*;
 use crate::enemies::{
     AnubotBeam, Beamer, Boss, Buried, CraterpillarSegment, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph,
-    MORTAR, SPIT, ZAP,
+    BLINK, MORTAR, SPIT, ZAP,
 };
 use crate::netenemy::{NetEnemy, NetId};
 use crate::planet::CurrentPlanet;
@@ -25,6 +25,15 @@ const SNAP_SECS: f32 = 0.34;
 /// How long before a shot the body says so.
 const SPIT_LEAD: f32 = 0.75;
 const MORTAR_LEAD: f32 = 1.0;
+/// A boss's twelve shots at once (`enemies::boss_attacks`): warning, seconds between two of them,
+/// and how fast they leave, which is how a joiner knows them.
+const BURST: (f32, f32, f32) = (0.6, 9.0, 9.0);
+
+/// Something the size of a house whitens for this long, and not again for that long after it
+/// began: under four weapons it would otherwise never be seen at all.
+const BIG_FLASH: (f32, f32) = (0.06, 0.15);
+/// And anybody at all for this long, for somebody who has to have few flashes and short.
+const CALM_FLASH_SECS: f32 = 0.10;
 
 /// What a body has in mind that its other components do not say.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -45,9 +54,10 @@ pub struct Acting {
     cd: f32,
     /// The same for its teeth.
     teeth: f32,
-    /// When its last flash began, and whether that flash is still running (photosensitivity).
+    /// When its last flash began, where flashes are rationed.
     flash_at: f32,
-    flashing: bool,
+    /// The ring a boss is about to bring down.
+    ring: Option<Entity>,
     /// Under the ground when last seen.
     under: bool,
     /// Its `EdgeLight`, while it wears one.
@@ -84,18 +94,18 @@ pub fn come_round(was: Quat, up: Vec3, want: Vec3, scale: f32, dt: f32) -> Quat 
 pub fn act(
     mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
-    save: Res<crate::save::MetaSave>,
+    (save, mut gate): (Res<crate::save::MetaSave>, ResMut<crate::fx::FlashGate>),
     (planet, assets): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>),
     here: Query<(&Player, &Transform), Without<Enemy>>,
     there: Query<&RemoteAstronaut>,
-    rings: Query<&Telegraph>,
+    rings: Query<(Entity, &Telegraph), Without<TelegraphOwner>>,
     mut q: Query<
         (
             Entity,
             &Enemy,
             &Transform,
             &mut Acting,
-            (&mut MeshTag, &Mesh3d),
+            &mut MeshTag,
             (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>),
             (Option<&EnemyVis>, Option<&PoseMemo>),
             (Option<&Beamer>, Option<&Spitter>, Option<&Lobber>),
@@ -113,11 +123,13 @@ pub fn act(
     }
     let photo = save.accessibility.photosensitive;
     let now = real.elapsed_secs();
+    // this frame's one question to the screen's flash budget, asked by whoever is hit first
+    let mut may_flash: Option<bool> = None;
     let mut marks: Vec<(Vec3, Vec3)> = here.iter().map(|(p, tf)| (p.dir, tf.translation)).collect();
     marks.extend(there.iter().map(|r| (r.dir, planet.surface_point(r.dir) + r.dir * 0.6)));
     let mut heads: HashMap<Entity, Act> = HashMap::new();
 
-    for (id, e, tf, mut a, (mut tag, mesh), (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
+    for (id, e, tf, mut a, mut tag, (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
         let up = e.dir;
         let mark = marks.iter().max_by(|x, y| x.0.dot(up).total_cmp(&y.0.dot(up)));
         let state = vis.map_or(0, |v| v.state);
@@ -167,10 +179,10 @@ pub fn act(
         // ---- the shot: every weapon glows before it goes off, and kicks when it does
         let lead = |cd: f32, secs: f32, range: f32| if arc < range && cd < secs { 1.0 - cd.max(0.0) / secs } else { 0.0 };
         let mut fired = false;
-        let mut cooldown = |a: &mut Acting, known: Option<f32>, lead_secs: f32, range: f32| {
+        let cooldown = |a: &mut Acting, fired: &mut bool, known: Option<f32>, lead_secs: f32, range: f32| {
             match known {
                 Some(cd) => {
-                    fired |= a.met && cd > a.cd + 0.5;
+                    *fired |= a.met && cd > a.cd + 0.5;
                     a.cd = cd;
                 }
                 // heard it fire: counting
@@ -185,23 +197,30 @@ pub fn act(
                 fired = charging <= 0.0 && a.heat > 0.8;
                 if charging > 0.0 { (1.0 - charging / secs).max(0.05) } else { 0.0 }
             }
-            EnemyKind::Spitter => cooldown(&mut a, spitter.map(|s| s.cd), SPIT_LEAD, SPIT.0),
-            EnemyKind::Ufo => cooldown(&mut a, spitter.map(|s| s.cd), SPIT_LEAD, ZAP.0),
-            EnemyKind::Lobber => cooldown(&mut a, lobber.map(|l| l.cd), MORTAR_LEAD, MORTAR.0),
+            EnemyKind::Spitter => cooldown(&mut a, &mut fired, spitter.map(|s| s.cd), SPIT_LEAD, SPIT.0),
+            EnemyKind::Ufo => cooldown(&mut a, &mut fired, spitter.map(|s| s.cd), SPIT_LEAD, ZAP.0),
+            EnemyKind::Lobber => cooldown(&mut a, &mut fired, lobber.map(|l| l.cd), MORTAR_LEAD, MORTAR.0),
             EnemyKind::Trencher if state == EnemyVis::WINDUP => memo.map_or(0.0, |m| 0.2 + 0.8 * m.age / TRENCH_WINDUP_SECS),
             EnemyKind::Sunskimmer if state == EnemyVis::DIVE => vis.map_or(0.0, |v| 0.35 + 0.65 * (1.0 - v.alt / SKIM_ALTITUDE)),
             _ => 0.0,
         };
         let mut heat = heat.clamp(0.0, 1.0);
         if let Some(b) = boss {
-            // a slam is told by its ring, on every machine alike
-            let slam = rings
-                .iter()
-                .filter(|t| t.ring && t.radius > 0.0 && sphere::arc_dist(t.dir, up, planet.radius) < t.radius)
-                .map(|t| 1.0 - (t.timer / t.max).clamp(0.0, 1.0))
-                .fold(0.0, f32::max);
-            fired = slam <= 0.0 && a.heat > 0.8;
-            heat = slam;
+            // a slam is told by its ring, on every machine alike. HIS ring: it began under his own
+            // feet, and it is nobody's in particular (a Meteoric elite signs its own, and may
+            // well come down beside him)
+            if a.ring.is_some_and(|r| rings.get(r).is_err()) {
+                (a.ring, fired) = (None, true);
+            }
+            if a.ring.is_none() {
+                let under = |t: &Telegraph| t.ring && t.timer > t.max * 0.5 && sphere::arc_dist(t.dir, up, planet.radius) < 2.0;
+                a.ring = rings.iter().find(|(_, t)| under(t)).map(|(id, _)| id);
+            }
+            let slam = a.ring.and_then(|r| rings.get(r).ok()).map_or(0.0, |(_, t)| 1.0 - (t.timer / t.max).clamp(0.0, 1.0));
+            // a dozen shots at once are told by nothing but his own clock (a joiner's copy of it
+            // says forever, and he counts from the last dozen he heard)
+            let burst = cooldown(&mut a, &mut fired, Some(b.burst_timer).filter(|t| t.is_finite()), BURST.0, f32::MAX);
+            heat = slam.max(burst);
             if let Some(beam) = beam.filter(|x| x.state > 0) {
                 let full = AnubotBeam::state_secs(1, b.phase).max(0.2);
                 heat = if beam.state == 1 { (1.0 - beam.timer / full).clamp(0.05, 1.0) } else { 1.0 };
@@ -247,20 +266,23 @@ pub fn act(
             act.bite = 0.30 + 0.70 * ((m.age / TRENCH_ERUPT_SECS - 0.45) / 0.55).clamp(0.0, 1.0);
         }
 
-        // ---- the hit. In photosensitivity mode a body may START a flash at most once per
-        // PHOTO_MIN_FLASH_INTERVAL: a crowd under an aura otherwise strobes white at the aura's
-        // tick rate. A held flash (hits landing faster than it fades) is steadily white, which
-        // is not a flash at all; a hit that may not flash still makes it flinch.
-        act.hit = if e.flash <= 0.0 {
-            a.flashing = false;
-            0
-        } else if !photo {
-            (e.flash * 3.0).ceil().clamp(1.0, 3.0) as u32
-        } else {
-            if !a.flashing && now - a.flash_at >= PHOTO_MIN_FLASH_INTERVAL {
-                (a.flashing, a.flash_at) = (true, now);
+        // ---- the hit: white for a blow, a flinch for the tick of a field or a beam. Rationed for
+        // the big, and for a photosensitive viewer, whose whole screen has one budget
+        // (`fx::FlashGate`): a crowd that is hit as one would flash as one.
+        let blow = e.flash > BLINK;
+        let ration = match (boss.is_some(), photo) {
+            (_, true) => Some((CALM_FLASH_SECS, PHOTO_MIN_FLASH_INTERVAL)),
+            (true, _) => Some(BIG_FLASH),
+            _ => None,
+        };
+        act.hit = match ration {
+            None => (e.flash * 3.0).ceil().clamp(0.0, 3.0) as u32,
+            Some((secs, every)) => {
+                if blow && now - a.flash_at >= every && (!photo || *may_flash.get_or_insert_with(|| gate.allow(time.elapsed_secs()))) {
+                    a.flash_at = now;
+                }
+                if a.flash_at > 0.0 && now - a.flash_at < secs { 3 } else { (e.flash > 0.0) as u32 }
             }
-            if a.flashing { 3 } else { 1 }
         };
 
         if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
@@ -272,10 +294,8 @@ pub fn act(
             t.set_if_neq(new.clone());
         } else if let Some(x) = a.edge.take() {
             commands.entity(x).try_despawn();
-        } else if act.aura > 0 {
-            // (cut from the fine mesh, which is what an elite wears however far off it is)
-            let shape = assets.meshes.get(&e.kind).unwrap_or(&mesh.0).clone();
-            let light = (EdgeLight, Mesh3d(shape), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster);
+        } else if let (true, Some(shape)) = (act.aura > 0, assets.edge_meshes.get(&e.kind)) {
+            let light = (EdgeLight, Mesh3d(shape.clone()), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster);
             a.edge = Some(commands.spawn((light, ChildOf(id))).id());
         }
         tag.set_if_neq(new);
@@ -299,7 +319,15 @@ pub fn overhear(
     shots: Query<&EnemyProjectile, Added<EnemyProjectile>>,
     shells: Query<&MortarShell, Added<MortarShell>>,
     mut q: Query<(&Enemy, &mut Acting), With<NetEnemy>>,
+    mut bosses: Query<(&Enemy, &mut Acting), (With<Boss>, Without<NetEnemy>)>,
 ) {
+    if let Some(p) = shots.iter().find(|p| (p.speed - BURST.2).abs() < 0.1) {
+        for (e, mut a) in &mut bosses {
+            if e.dir.dot(p.dir) > 0.98 {
+                (a.cd, a.snap, a.heat) = (BURST.1, SNAP, 0.0);
+            }
+        }
+    }
     let heard = shots
         .iter()
         .filter_map(|p| [(EnemyKind::Spitter, SPIT), (EnemyKind::Ufo, ZAP)].into_iter().find(|(_, w)| (w.2 - p.speed).abs() < 0.1).map(|(k, w)| (p.dir, k, w.1)))

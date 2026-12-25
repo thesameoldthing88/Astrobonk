@@ -11,7 +11,7 @@ use crate::meshkit::{at, tone, LimbTag, MeshData};
 use bevy::prelude::*;
 use std::cell::Cell;
 use std::f32::consts::{PI, TAU};
-use LimbTag::{ArmL, ArmR, Drill, Gape, Jaw, LegL, LegR, Lid, Peek, Rattle, Roll, Sheet, Slide, Spin, Sway, Swell, Thump, Unfold, WingL, WingR};
+use LimbTag::{ArmL, ArmR, Drill, Gape, Jaw, LegL, LegR, Lid, Odd, Peek, Rattle, Roll, Sheet, Slide, Spin, Sway, Swell, Thump, Unfold, WingL, WingR};
 
 pub(super) const BONE: Color = Color::srgb(0.97, 0.94, 0.84);
 pub(super) const BRASS: Color = Color::srgb(0.80, 0.56, 0.24);
@@ -191,6 +191,11 @@ pub(super) fn shade(m: &mut MeshData, mark: usize) {
     });
 }
 
+/// Thin things: seen from the side they are all edge, and an elite's light would drown them.
+fn flat(m: &mut MeshData, mark: usize) {
+    m.uv_since(mark, |_, _| Part::Paint.uv(1, Vec2::ZERO));
+}
+
 /// A round body on the lathe that other parts can be set into.
 pub(super) struct Pot<'a> {
     pub at: Vec3,
@@ -248,12 +253,6 @@ impl Pot<'_> {
             p + n * lift
         };
         m.add_patch(cut(seg, 6), cut(2, 1), f, Transform::IDENTITY, color);
-    }
-
-    /// An eye set into it, turned half way from the skin toward whoever it is facing.
-    pub fn eye(&self, m: &mut MeshData, side: f32, y: f32, r: f32, proud: f32, color: Color) {
-        let (p, n) = self.on(side, y);
-        eye(m, p + n * proud, (n + v(0.0, 0.05, -1.1)).normalize(), r, color);
     }
 }
 
@@ -349,15 +348,22 @@ fn shambler(mint: Color) -> MeshData {
     body.patch(&mut m, (0.0, -0.155), (0.72, 0.155), 11, pale);
     body.patch(&mut m, (0.0, 0.065), (0.46, 0.085), 8, MAW);
     shade(&mut m, 0);
-    // two eyes that came off different things
-    body.eye(&mut m, -0.44, 0.285, 0.185, 0.012, BONE);
-    body.eye(&mut m, 0.48, 0.30, 0.128, 0.012, BONE);
-    // an underbite, one tooth to its name
+    // two eyes that came off different things: which side the big one is on is up to the individual
+    // (it sticks out past the side of its head, so they both have a back to them)
+    for (side, y, r) in [(-0.44, 0.285, 0.185), (0.46, 0.295, 0.128)] {
+        let (p, n) = body.on(side, y);
+        let (p, out) = (p + n * 0.012, (n + v(0.0, 0.05, -1.1)).normalize());
+        m.set_limb(Odd, p);
+        eye(&mut m, p, out, r, BONE);
+        turned(&mut m, p, -out, &[(r, 0.0), (0.0, r * 0.54)], 10, tone(BONE, 0.72));
+    }
+    // an underbite, one tooth to its name (the joint's x is how far across that may turn out to be)
     let mark = m.mark();
     m.set_limb(Jaw, v(0.0, 0.03, -0.24));
     ball(&mut m, v(0.0, -0.015, -0.375), v(0.245, 0.080, 0.135), 8, 3, mint);
     shade(&mut m, mark);
-    spike(&mut m, v(-0.075, 0.03, -0.46), v(-0.05, 1.0, -0.12), 0.055, 0.155, 5, BONE);
+    m.set_limb(Jaw, v(0.16, 0.03, -0.24));
+    spike(&mut m, v(-0.08, 0.03, -0.46), v(-0.05, 1.0, -0.12), 0.055, 0.155, 5, BONE);
     // arms held out in front, hands asleep on the ends of them
     for (s, leg, arm) in SIDES {
         let mark = m.mark();
@@ -547,7 +553,7 @@ fn ufo(hull: Color) -> MeshData {
     let mut m = MeshData::new();
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.0, -0.25), (0.17, -0.25), (0.26, -0.19), (0.46, -0.13), (0.655, -0.045)], 18, under);
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.655, 0.050), (0.56, 0.090), (0.44, 0.115)], 18, hull);
-    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.44, 0.115), (0.44, 0.145), (0.385, 0.150)], 18, trim);
+    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.44, 0.095), (0.44, 0.145), (0.385, 0.150)], 18, trim);
     shade(&mut m, 0);
     // running lights: eighteen panes, one lamp each, so none is cut by a seam
     let mark = m.mark();
@@ -750,9 +756,12 @@ fn ghost(snow: Color) -> MeshData {
     let cuts = [0.0, 0.22, 0.46, 0.72, 1.0];
     for (i, c) in cuts.windows(2).enumerate() {
         m.set_limb(Sheet, v(7.0 + i as f32, 0.12, 0.0));
-        m.add_patch(12, 1, |u, w| rag(1.0 - u, c[0] + (c[1] - c[0]) * w), Transform::IDENTITY, snow);
+        let strip = |u: f32, w: f32| rag(1.0 - u, c[0] + (c[1] - c[0]) * w);
+        // (only the hem shows its lining)
         if i > 2 {
-            m.add_patch(12, 1, |u, w| rag(u, c[0] + (c[1] - c[0]) * w), Transform::IDENTITY, dim);
+            m.add_sheet((12, 1), Transform::IDENTITY, snow, dim, strip);
+        } else {
+            m.add_patch(12, 1, strip, Transform::IDENTITY, snow);
         }
     }
     // sleeves with nobody in them, and the fingers of nobody
@@ -768,63 +777,89 @@ fn ghost(snow: Color) -> MeshData {
         }
     }
     m.uv_since(0, |i, _| if (nobody - 18..nobody).contains(&i) { Part::Hole.uv(0, Vec2::ZERO) } else { Part::Snow.uv(0, Vec2::ZERO) });
+    // (where eyes would be is the shader's: two holes in this, cut out of the snow itself)
     m.set_limb(Sheet, v(2.0, 0.12, 0.0));
     disc(&mut m, pane + out * 0.115, out, 0.245, 0.10, 11, Part::Snow, 1, snow);
-    // where a face would be
-    for s in [-1.0, 1.0] {
-        let p = v(0.105 * s, 0.520, -0.392);
-        let mark = m.mark();
-        disc(&mut m, p, v(0.36 * s, 0.10, -1.0), 0.082, 0.0, 10, Part::Hole, 0, Color::BLACK);
-        // long, and dragged down at the outside
-        m.deform_since(mark, |q| v(q.x + (q.y - p.y) * -0.24 * s, p.y + (q.y - p.y) * 1.65, q.z));
-    }
-    m.set_limb(Gape, v(0.0, -0.40, 0.03));
+    // and a mouth that is only a slot, until you are near
+    m.set_limb(Gape, v(0.0, -0.43, 0.03));
     let mark = m.mark();
-    let p = v(0.0, 0.325, -0.388);
-    disc(&mut m, p, v(0.0, -0.16, -1.0), 0.075, 0.0, 10, Part::Hole, 0, Color::BLACK);
-    m.deform_since(mark, |q| v(q.x, p.y + (q.y - p.y) * 1.15, q.z));
+    let p = v(0.0, 0.340, -0.412);
+    disc(&mut m, p, v(0.0, -0.10, -1.0), 0.082, 0.0, 12, Part::Hole, 2, Color::BLACK);
+    m.deform_since(mark, |q| v(q.x, p.y + (q.y - p.y) * 0.17, q.z + 0.9 * q.x * q.x));
     m
 }
 
-/// An armadillo of armour plate, rolling.
+/// A pill-bug in armour, rolling; and it peeks.
 fn rollo(slate: Color) -> MeshData {
-    let (light, pale, dark) = (rgb(0.52, 0.68, 0.84), rgb(0.86, 0.93, 0.98), rgb(0.14, 0.18, 0.29));
+    let (steel, dark, inside) = (rgb(0.70, 0.79, 0.88), rgb(0.12, 0.15, 0.24), rgb(0.045, 0.05, 0.09));
     let mut m = MeshData::new();
     // (`bestiary_pose` puts the middle of the ball at the origin)
-    let c = Vec3::ZERO;
-    // Eight plates shingled about the axle, every one lipped with bare metal so you see it turn;
-    // and one of them came off something else. Without an odd one out, a ball going flat out
-    // over a slow machine's frames looks like it rolls backwards.
-    m.set_limb(Roll, c);
-    const PLATES: usize = 8;
+    let at = |lat: f32, a: f32, r: f32| v(lat.sin() * (r - 0.03), lat.cos() * a.sin() * r, -lat.cos() * a.cos() * r);
+    // Seven plates shingled about the axle, each with a worn lip standing off the next and a dark
+    // step under it, so you see it turn. One of them came off something else: without an odd one
+    // out, a ball going flat out over a slow machine's frames looks like it rolls backwards.
+    m.set_limb(Roll, Vec3::ZERO);
+    const PLATES: usize = 7;
     for i in 0..PLATES {
         let a0 = i as f32 / PLATES as f32 * TAU;
-        let f = |u: f32, w: f32| {
-            let (lat, a) = ((0.5 - u) * 2.30, a0 + (w * 1.24 - 0.12) * TAU / PLATES as f32);
-            // wide and round across, and standing off the ball at its leading edge
-            let r = 0.435 + 0.095 * w;
-            c + v(lat.sin() * 0.50, lat.cos() * a.sin() * r, -lat.cos() * a.cos() * r)
+        // tight over the shoulder, then flaring out into the lip
+        let f = move |u: f32, w: f32| {
+            let lat = (0.5 - u) * 2.56;
+            at(lat, a0 + (w * 1.20 - 0.10) * TAU / PLATES as f32, 0.425 + 0.05 * w + 0.055 * w * w * w)
         };
-        let paint = if i == 0 { rgb(0.98, 0.84, 0.50) } else if i % 2 == 0 { slate } else { light };
-        sheet(&mut m, 6, 2, |u, w| f(u, w * 0.84), paint);
-        sheet(&mut m, 6, 1, |u, w| f(u, 0.84 + 0.16 * w), pale);
-        // the step down to the next one
-        sheet(&mut m, 6, 1, |u, w| f(u, 1.0) * (1.0 - w) + (c + (f(u, 1.0) - c) * 0.86) * w, dark);
+        let (paint, lip) = if i == 0 { (steel, slate) } else { (slate, steel) };
+        sheet(&mut m, 6, 2, |u, w| f(u, w * 0.88), paint);
+        sheet(&mut m, 6, 1, |u, w| f(u, 0.88 + 0.12 * w), lip);
+        sheet(&mut m, 6, 1, |u, w| f(u, 1.0) * (1.0 - 0.15 * w), dark);
     }
-    // hubs, and the eyes that look out of them and never go round with it
+    // where the ends of the plates close on each other
     for (s, _, _) in SIDES {
-        m.set_limb(LimbTag::Body, Vec3::ZERO);
-        let hub = c + v(0.41 * s, 0.0, 0.0);
-        turned(&mut m, hub, Vec3::X * s, &[(0.235, -0.05), (0.225, 0.03), (0.0, 0.05)], 11, dark);
-        let e = hub + v(0.080 * s, 0.05, -0.08);
-        ball(&mut m, e, v(0.145, 0.155, 0.155), 9, 5, light);
-        eye(&mut m, e + v(0.035 * s, 0.012, -0.095), v(0.42 * s, 0.08, -1.0), 0.138, BONE);
+        turned(&mut m, v(0.425 * s, 0.0, 0.0), Vec3::X * s, &[(0.165, -0.05), (0.125, 0.030), (0.0, 0.045)], 8, dark);
+    }
+    // What does not go round is the way in: the slit where it did not quite close, a brow over it
+    // and a chin under it, and somebody looking out.
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let (tilt, long) = (0.16, 0.98);
+    let gap = |u: f32| 0.36 * (1.0 - (2.0 * u - 1.0).powi(2) * 0.72);
+    let across = |u: f32| (0.5 - u) * 2.0 * long;
+    sheet(&mut m, 8, 1, |u, w| at(across(u), tilt + gap(u) * (2.0 * w - 1.0) * 1.05, 0.545), inside);
+    for (end, reach, out) in [(1.0, 0.40, 0.655), (-1.0, 0.26, 0.605)] {
+        // from the edge over the dark, up and back into the shell
+        let rim = |u: f32, w: f32| {
+            let e = (2.0 * u - 1.0).powi(2);
+            let a = tilt + end * (gap(u) + reach * (1.0 - 0.5 * e) * w);
+            at(across(u) * (1.0 + 0.06 * w), a, out + (0.545 - out) * w * w - 0.035 * e)
+        };
+        let mark = m.mark();
+        let turn = |u: f32| if end > 0.0 { u } else { 1.0 - u };
+        sheet(&mut m, 8, 1, |u, w| rim(turn(u), w * 0.24), steel);
+        sheet(&mut m, 8, 1, |u, w| rim(turn(u), 0.24 + 0.76 * w), slate);
+        shade(&mut m, mark);
+        // its underside, going in
+        sheet(&mut m, 8, 1, |u, w| {
+            let p = rim(turn(u), 0.0);
+            let back = at(across(turn(u)), tilt + end * gap(turn(u)) * 1.04, 0.54);
+            back.lerp(p, w)
+        }, dark);
+    }
+    for s in [-1.0, 1.0] {
+        let p = at(0.30 * s, tilt + 0.02, 0.548);
+        eye(&mut m, p, v(0.22 * s, 0.22, -1.0), 0.135, BONE);
+        // the feet it has tucked in there with it, holding the door
+        for x in [0.42, 0.60] {
+            let foot = at(x * s, tilt - gap(0.5 - x * s / (2.0 * long)) - 0.02, 0.600);
+            ball(&mut m, foot, v(0.040, 0.066, 0.052), 5, 3, dark);
+        }
         // feelers
-        m.set_limb(Sway, hub);
-        wire(&mut m, &[hub + v(0.05 * s, 0.12, 0.02), hub + v(0.16 * s, 0.34, -0.03), hub + v(0.13 * s, 0.47, -0.15)], 0.020, 0.012, 4, dark);
-        // and what falls out when it is stopped
+        let root = at(0.36 * s, tilt + 0.40, 0.60);
+        m.set_limb(Sway, root);
+        wire(&mut m, &[root, root + v(0.10 * s, 0.20, -0.08), root + v(0.22 * s, 0.27, -0.26)], 0.024, 0.014, 4, dark);
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+    }
+    // and what falls out when it is stopped
+    for (s, _, _) in SIDES {
         for z in [-0.20, 0.0, 0.20] {
-            let hip = c + v(0.30 * s, -0.22, z);
+            let hip = v(0.30 * s, -0.22, z);
             m.set_limb(Unfold, hip);
             wire(&mut m, &[hip, hip + v(0.24 * s, 0.05, z * 0.3), hip + v(0.33 * s, -0.20, z * 0.6)], 0.036, 0.014, 4, dark);
         }
@@ -961,9 +996,10 @@ fn aegis_drone(steel: Color) -> MeshData {
     for (r, c) in [(0.18, BONE), (0.120, rgb(0.30, 0.52, 0.86)), (0.060, BONE)] {
         disc(&mut m, head + v(0.0, -0.02, 0.225 + 0.03 * (0.18 - r) / 0.18), Vec3::Z, r, 0.02, 8, Part::Paint, 0, c);
     }
-    // what keeps it up
-    rod(&mut m, head + v(0.0, 0.22, 0.02), head + v(0.0, 0.36, 0.02), 0.022, 0.022, 4, dark);
+    // what keeps it up, on a pole long enough to slide down when it ducks
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
     let mast = head + v(0.0, 0.36, 0.02);
+    rod(&mut m, mast - Vec3::Y * 0.50, mast, 0.026, 0.026, 5, dark);
     m.set_limb(Spin, mast);
     for q in [0.0, PI * 0.5] {
         m.add_ball(v(0.36, 0.012, 0.05), 6, 2, at(mast).with_rotation(Quat::from_rotation_y(q)), pale);
@@ -979,64 +1015,87 @@ fn aegis_drone(steel: Color) -> MeshData {
 
 /// A moth that caught a light bulb.
 fn sunskimmer(amber: Color) -> MeshData {
-    let (cream, umber) = (rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15));
+    let (cream, umber, down) = (rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15), rgb(0.40, 0.29, 0.22));
     let mut m = MeshData::new();
-    // a ruff of fur, a head that is mostly eyes
-    ball(&mut m, v(0.0, 0.03, -0.08), v(0.205, 0.195, 0.20), 9, 5, cream);
-    ball(&mut m, v(0.0, 0.06, -0.29), v(0.165, 0.155, 0.14), 8, 5, amber);
+    // It hangs in the air the way they do at a window, belly to you: a ruff of fur, a head that is
+    // mostly eyes, the lamp under it, the wings spread behind (so there is no side it is thin from).
+    ball(&mut m, v(0.0, 0.00, -0.06), v(0.215, 0.215, 0.20), 9, 5, cream);
+    ball(&mut m, v(0.0, 0.12, -0.25), v(0.170, 0.155, 0.15), 8, 5, amber);
     shade(&mut m, 0);
     for s in [-1.0, 1.0] {
         m.set_limb(LimbTag::Body, Vec3::ZERO);
-        eye(&mut m, v(0.105 * s, 0.085, -0.355), v(0.55 * s, 0.25, -1.0), 0.128, BONE);
-        // feathers for feelers
-        let (root, tip) = (v(0.05 * s, 0.18, -0.30), v(0.30 * s, 0.46, -0.48));
+        eye(&mut m, v(0.110 * s, 0.125, -0.325), v(0.50 * s, 0.10, -1.0), 0.132, BONE);
+        // feathers for feelers, as big as its head
+        let root = v(0.055 * s, 0.245, -0.26);
         m.set_limb(Sway, root);
-        rod(&mut m, root, tip, 0.014, 0.008, 3, umber);
-        let across = v(0.75 * s, 0.10, 0.55).normalize() * 0.095;
-        for k in [-1.0, 1.0] {
-            m.add_tri(root.lerp(tip, 0.18), root.lerp(tip, 0.60) + across * k, tip, Transform::IDENTITY, umber);
-        }
+        let feather = |u: f32, w: f32| {
+            let (x, y) = (0.10 * u + 0.30 * u * u, 0.52 * u - 0.12 * u * u);
+            // combed: every other barb is a short one
+            let barb = if (u * 8.0).round() as i32 % 2 == 0 { 0.55 } else { 1.0 };
+            let half = 0.105 * (u * PI).sin().max(0.0).powf(0.7) * barb + 0.012;
+            root + v((x + (w - 0.5) * 2.0 * half * 0.92) * s, y - (w - 0.5) * 2.0 * half * 0.40, -0.12 * u - 0.05 * u * u)
+        };
+        let g = |u: f32, w: f32| feather(u, if s > 0.0 { 1.0 - w } else { w });
+        let mark = m.mark();
+        m.add_sheet((8, 1), Transform::IDENTITY, down, down, g);
+        flat(&mut m, mark);
     }
     m.set_limb(LimbTag::Body, Vec3::ZERO);
     // the bulb: a brass thread, then the glass
-    let tail = v(0.0, -0.10, 1.0);
-    turned(&mut m, v(0.0, 0.01, 0.07), tail, &[(0.14, 0.0), (0.150, 0.045), (0.125, 0.06), (0.150, 0.10), (0.125, 0.115)], 9, BRASS);
+    let tail = v(0.0, -0.80, 0.52);
+    turned(&mut m, v(0.0, -0.09, 0.01), tail, &[(0.14, 0.0), (0.150, 0.045), (0.125, 0.06), (0.150, 0.10), (0.125, 0.115)], 9, BRASS);
     let mark = m.mark();
-    turned(&mut m, v(0.0, 0.0, 0.18), tail, &[(0.120, 0.0), (0.180, 0.08), (0.235, 0.19), (0.225, 0.32), (0.135, 0.43), (0.0, 0.47)], 11, rgb(1.0, 0.86, 0.46));
-    m.uv_since(mark, |_, _| Part::Bulb.uv(0, Vec2::ZERO));
+    let neck = v(0.0, -0.18, 0.06);
+    turned(&mut m, neck, tail, &[(0.120, 0.0), (0.180, 0.08), (0.235, 0.19), (0.225, 0.32), (0.135, 0.43), (0.0, 0.47)], 11, rgb(1.0, 0.86, 0.46));
+    // (across it, and down it from the thread: the shader draws the wire inside)
+    m.uv_since(mark, |_, p| Part::Bulb.uv(2, Vec2::new(p.x / 0.24, (p - neck).dot(tail.normalize()) / 0.235 - 1.0)));
     // big soft wings, fanned out from the shoulder, with an eye painted on each to frighten birds
     // there have never been any of
     for (s, tag) in [(-1.0, WingL), (1.0, WingR)] {
-        m.set_limb(tag, v(0.08 * s, 0.09, -0.06));
-        // `u` sweeps from the leading edge back, `w` runs out from the root
-        let fan = move |root: Vec3, from: f32, to: f32, reach: f32, tip: f32, lobes: f32, lift: f32| {
+        m.set_limb(tag, v(0.08 * s, 0.04, 0.02));
+        // `u` sweeps from the leading edge round, `w` runs out from the root
+        let fan = move |root: Vec3, pitch: f32, from: f32, to: f32, reach: f32, tip: f32, lobes: f32, lift: f32| {
             move |u: f32, w: f32| {
                 let a = from + (to - from) * u;
                 let r = reach * (0.66 + 0.34 * ((a - tip) * 1.9).cos().max(0.0)) * (1.0 - 0.09 * (u * lobes * PI).sin().abs().powi(2) * w);
-                root + v(a.cos() * r * w * s, lift * w + 0.05 * (u * PI).sin() * w * (1.0 - w), a.sin() * r * w)
+                let (x, z, y) = (a.cos() * r * w, a.sin() * r * w, lift * w + 0.05 * (u * PI).sin() * w * (1.0 - w));
+                let (sin, cos) = pitch.sin_cos();
+                root + v(x * s, y * cos - z * sin, y * sin + z * cos)
             }
         };
-        let fore = fan(v(0.05 * s, 0.10, -0.10), -0.92, 0.42, 0.98, -0.42, 4.0, 0.24);
-        let hind = fan(v(0.06 * s, 0.07, 0.04), 0.10, 1.25, 0.70, 0.75, 3.0, 0.04);
-        let mut wing = |f: &dyn Fn(f32, f32) -> Vec3, n: usize, color: Color, spot: (f32, f32), size: f32| {
+        // (the hind pair is set flatter than the fore: four wings in one plane are a line from
+        // every side that plane is seen from)
+        let (steep, flatter) = (WING_PITCH + 0.12, WING_PITCH - 0.38);
+        let fore = fan(v(0.06 * s, 0.09, 0.03), steep, -0.98, 0.30, 1.10, -0.46, 4.0, 0.10);
+        let hind = fan(v(0.07 * s, -0.02, 0.06), flatter, 0.02, 1.12, 0.84, 0.62, 3.0, 0.04);
+        let mut wing = |f: &dyn Fn(f32, f32) -> Vec3, pitch: f32, n: usize, color: Color, spot: (f32, f32), size: f32| {
+            // which way is out on its back
+            let up = v(0.0, pitch.cos(), pitch.sin());
+            let mark = m.mark();
             for top in [true, false] {
                 // the patch faces d/du x d/dw: up on one side is down on the other
                 let flip = (s < 0.0) == top;
-                let g = |u: f32, w: f32| f(if flip { 1.0 - u } else { u }, w) + v(0.0, if top { 0.008 } else { -0.008 }, 0.0);
-                let k = if top { 1.0 } else { 0.74 };
+                let side = if top { up } else { -up };
+                let g = |u: f32, w: f32| f(if flip { 1.0 - u } else { u }, w) + side * 0.008;
+                let k = if top { 0.90 } else { 1.0 };
                 sheet(&mut m, n, 2, |u, w| g(u, w * 0.84), tone(color, k));
                 sheet(&mut m, n, 1, |u, w| g(u, 0.84 + 0.16 * w), tone(cream, k));
+                let p = f(spot.0, spot.1) + side * 0.024;
+                for (i, (r, c)) in [(size, umber), (size * 0.62, rgb(0.42, 0.72, 0.90)), (size * 0.30, BONE)].into_iter().enumerate() {
+                    disc(&mut m, p + side * 0.006 * i as f32, side, r, 0.0, 8, Part::Paint, 0, c);
+                }
             }
-            let p = f(spot.0, spot.1) + v(0.0, 0.022, 0.0);
-            for (r, c) in [(size, umber), (size * 0.62, rgb(0.42, 0.72, 0.90)), (size * 0.30, BONE)] {
-                disc(&mut m, p + v(0.0, 0.010 * (size - r) / size, 0.0), v(-0.24 * s, 1.0, 0.0), r, 0.006, 8, Part::Paint, 0, c);
-            }
+            flat(&mut m, mark);
         };
-        wing(&fore, 9, amber, (0.40, 0.60), 0.125);
-        wing(&hind, 6, tone(amber, 0.84), (0.50, 0.58), 0.10);
+        wing(&fore, steep, 9, amber, (0.42, 0.62), 0.140);
+        wing(&hind, flatter, 6, tone(amber, 0.84), (0.50, 0.60), 0.105);
     }
     m
 }
+
+/// How far the moth's wings stand up from flat (radians). `horde.wgsl` beats them about the line
+/// they grow from, so it knows this one too.
+const WING_PITCH: f32 = 0.95;
 
 /// A fat tick with a tracker.
 fn beacon_tick(plum: Color) -> MeshData {
@@ -1083,7 +1142,9 @@ fn beacon_tick(plum: Color) -> MeshData {
 /// hinged; as big, once `EnemyDef::scale` has had its way, as the one that was standing there.
 fn chest() -> (MeshData, MeshData, Vec3) {
     use crate::scenery::{paints, things};
-    let c = things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    let build = || things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    // (the world cuts its own things half as fine in its own way)
+    let c = if COARSE.get() { crate::meshkit::coarsely(build) } else { build() };
     // (that one has its feet at 0 and faces the other way)
     let here = at(v(0.0, -0.36, 0.0)).with_rotation(Quat::from_rotation_y(PI)).with_scale(Vec3::splat(1.0 / EnemyKind::Mimic.def().scale));
     let moved = |m: &MeshData| {

@@ -9,10 +9,11 @@
 //! `BestiaryFxMsg`, the one-shots (an uppercut, a tracker, a sprung mimic) that ride the
 //! hazard lane. Everything that hurts is the host's.
 //!
-//! Crowd rules hold: one mesh and one material per kind (`enemies::enemy_mesh`, the accent
-//! through an emissive mask), whole-transform animation, no per-enemy children. The few
-//! extra visuals — ridge mounds, skimmer shadows, tracker beacons — are loose entities that
-//! share one mesh and material each, so they batch too, and are counted by their caps.
+//! What they look like and how they move is `horde.rs`'s: a model a kind, one material for all
+//! of them, and what each is doing in its `MeshTag`. `bestiary_pose` here only says where the
+//! ones that do not walk like the crowd stand (rolling, tunnelling, diving, digging). The extra
+//! visuals (ridge mounds, skimmer shadows, tracker beacons) are loose entities that share one
+//! mesh and material each, so they batch too, and are counted by their caps.
 
 use crate::config::*;
 use crate::content::enemies::EnemyKind;

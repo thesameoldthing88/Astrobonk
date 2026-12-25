@@ -121,6 +121,9 @@ fn craterpillar(shell: Color) -> MeshData {
     for (c, r) in [((1.75, 0.18), 0.12), ((-1.95, 0.02), 0.14), ((2.6, 0.30), 0.10), ((-2.55, 0.33), 0.085), ((1.60, -0.16), 0.07), ((-1.45, 0.30), 0.06), ((0.55, 0.47), 0.055)] {
         dent(&mut m, &helmet, c, r, tone(shell, 1.08), worn);
     }
+    // (cut off flat where the neck ring goes on, or the back of it bulges out through that)
+    let neck = |p: Vec3| p.with_z(p.z.min(0.36));
+    m.deform_since(0, neck);
     shade(&mut m, 0);
     // a stripe over the top, from when somebody was proud of it
     let mark = m.mark();
@@ -128,7 +131,7 @@ fn craterpillar(shell: Color) -> MeshData {
         let f = |u: f32, w: f32| {
             let a = 0.55 + (PI - 0.75) * w; // from the brow over the crown to the nape
             let (p, n) = helmet.toward(v(0.15 * s + (0.5 - u) * 0.15, a.sin(), -a.cos()));
-            p + n * 0.012
+            neck(p + n * 0.012)
         };
         m.add_patch(1, 12, f, Transform::IDENTITY, rgb(0.20, 0.36, 0.62));
     }
@@ -143,18 +146,19 @@ fn craterpillar(shell: Color) -> MeshData {
     }
     shade(&mut m, mark);
     disc(&mut m, c + v(0.0, 0.006, -0.20), out, 0.475, 0.13, 20, Part::Visor, 0, rgb(0.10, 0.12, 0.20));
-    // a sunshade pulled down into a scowl
+    // a sunshade pulled down into a scowl: out over the ring first, and down once it is past it
     let brow = |k: f32| {
         move |u: f32, w: f32| {
             let a = PI * (0.06 + 0.88 * u);
+            let (over, past) = ((w * 3.0).min(1.0), (w * 1.5 - 0.5).max(0.0));
             let scowl = 1.0 - (2.0 * u - 1.0).abs();
-            let r = 0.585 + 0.03 * k;
-            v(a.cos() * r, 0.10 + a.sin() * r * 0.96 - 0.20 * scowl * w, -0.46 - 0.34 * w * (0.35 + 0.65 * a.sin()) - 0.012 * k)
+            let r = 0.592 + 0.03 * k;
+            v(a.cos() * r, 0.10 + a.sin() * r - 0.23 * scowl * past, -0.45 - 0.195 * over - 0.24 * past * (0.35 + 0.65 * a.sin()) - 0.012 * k)
         }
     };
     let mark = m.mark();
-    m.add_patch(14, 2, brow(1.0), Transform::IDENTITY, iron);
-    m.add_patch(14, 2, |u, w| brow(0.0)(1.0 - u, w), Transform::IDENTITY, dark);
+    m.add_patch(14, 3, brow(1.0), Transform::IDENTITY, iron);
+    m.add_patch(14, 3, |u, w| brow(0.0)(1.0 - u, w), Transform::IDENTITY, dark);
     shade(&mut m, mark);
     // a plaster over the crack
     for q in [0.7, -0.75] {
@@ -655,10 +659,14 @@ fn anubot(gold: Color) -> MeshData {
         m.add_patch(10, 1, |u, w| cloth(1.0 - u, (i as f32 + w) / ROWS as f32), Transform::IDENTITY, c);
     }
     m.add_patch(8, 2, |u, w| cloth(u, w) * v(0.975, 1.0, 0.975), Transform::IDENTITY, dim);
-    // drawn tight over the crown, a band across the brow, and its two tails on the chest
-    turned(&mut m, v(0.0, 1.118, -0.03), v(0.0, 1.0, 0.10), &[(0.243, -0.02), (0.225, 0.035), (0.14, 0.085), (0.0, 0.10)], 11, lapis);
-    turned(&mut m, v(0.0, 1.085, -0.045), v(0.0, 1.0, 0.14), &[(0.240, 0.0), (0.256, 0.028), (0.232, 0.055)], 14, gold);
-    ball(&mut m, v(0.0, 1.135, -0.295), v(0.045, 0.055, 0.035), 7, 3, turquoise);
+    // drawn tight over the crown, a band across the brow that holds all of it, and its two tails
+    // on the chest
+    let knot = v(0.0, 1.0, 0.13);
+    let bound = m.mark();
+    turned(&mut m, v(0.0, 1.095, -0.035), knot, &[(0.236, 0.0), (0.226, 0.055), (0.14, 0.108), (0.0, 0.123)], 12, lapis);
+    turned(&mut m, v(0.0, 1.072, -0.035), knot, &[(0.258, 0.0), (0.272, 0.034), (0.232, 0.066)], 12, gold);
+    m.deform_since(bound, |p| v(p.x * 1.07, p.y, p.z));
+    ball(&mut m, v(0.0, 1.135, -0.303), v(0.045, 0.055, 0.035), 7, 3, turquoise);
     for s in [-1.0f32, 1.0] {
         let tail = |u: f32, t: f32| v((0.215 + 0.045 * t + (u - 0.5) * 0.135 * s) * s, 0.90 - 0.50 * t, -0.165 - 0.19 * (t * 2.2).min(1.0) - 0.02 * (u * PI).sin());
         for i in 0..6 {

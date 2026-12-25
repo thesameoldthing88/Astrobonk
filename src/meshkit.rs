@@ -87,6 +87,9 @@ pub enum LimbTag {
     /// Raised high about the joint as a wind-up builds, and brought down when it lets go: a
     /// gavel, an axe.
     Strike = 22,
+    /// One of a pair that do not match, about its own middle: which of the two is the big one,
+    /// and how big, is the individual's.
+    Odd = 23,
 }
 
 /// Joint (xyz, model space) and `LimbTag` code (w) of a vertex. Only on meshes that tagged a

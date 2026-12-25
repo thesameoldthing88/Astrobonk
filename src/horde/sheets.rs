@@ -7,12 +7,15 @@
 //! | `horde-dark` | the same after the sun has gone: only what glows |
 //! | `horde-far` | their coarse meshes, much closer than anybody will ever see them |
 //! | `horde-elites` | the sixteen as elites, one light each |
+//! | `horde-lights:A` `horde-lights-dark:A` | A in every light an elite can wear: plain gold, then `Affix::ALL` |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
 //! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
 //! | `horde-beads` `horde-worm` | what the Craterpillar is strung from, and strung together |
-//! | `horde:A+B+C` | those kinds, large, from the front, the side and the back |
+//! | `horde:A+B+C` `horde-elites:A+B+C` | those kinds, large, from the front, the side and the back |
 //! | `horde-run:A+B` | eight moments of a run |
 //! | `horde-bite:A+B` | eight moments of an attack (a wind-up for the ones that shoot) |
+//! | `horde-moods:A+B` | their faces: at rest, winding up, about to, biting, hit, stunned, dead |
+//! | `horde-many:A` | eighteen of the same kind: do they look like eighteen people? |
 
 use super::*;
 use crate::gallery::{Lens, OnSheet, STAGE};
@@ -110,15 +113,53 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             }
             Lens { fov: 10.0, ..lens(16.2, 0.45, 0.1) }
         }
-        "horde" if !arg.is_empty() => {
-            let n = who.len();
-            for (c, b) in who.into_iter().enumerate() {
-                for (r, turn) in [quarter, PI * 0.5, PI - 0.5].into_iter().enumerate() {
-                    let (x, z) = ((c as f32 - (n as f32 - 1.0) * 0.5) * 2.3, (r as f32 - 1.0) * -3.6);
-                    put(b, x, z, turn, 1.0, seeded(c));
+        "horde-moods" => {
+            let rows = who.len();
+            for (r, b) in who.into_iter().enumerate() {
+                let rest = seeded(r);
+                let acts = [
+                    rest,
+                    Act { heat: 0.35, ..rest },
+                    Act { heat: 1.0, ..rest },
+                    Act { bite: 0.32, ..rest },
+                    Act { bite: 0.44, ..rest },
+                    Act { hit: 3, ..rest },
+                    Act { fate: Fate::Stunned, ..rest },
+                    Act { fate: Fate::Dead, ..rest },
+                ];
+                for (i, act) in acts.into_iter().enumerate() {
+                    put(b, (i as f32 - 3.5) * 2.2, (r as f32 - (rows as f32 - 1.0) * 0.5) * 6.2, 0.25, 1.0, act);
                 }
             }
-            let l = lens((n as f32 * 2.3 + 0.4).max(9.6), 0.42, 0.1);
+            Lens { fov: 10.0, ..lens(18.4, 0.32, 0.1) }
+        }
+        "horde-many" => {
+            for i in 0..18 {
+                let (c, r) = (i % 6, i / 6);
+                put(who[i % who.len()], (c as f32 - 2.5) * 1.7 + r as f32 % 2.0 * 0.85, (r as f32 - 1.0) * 2.9, 0.35, 1.0, Act { go: 0.6, phase: i as f32 * 0.37 % 1.0, seed: (i as u32 * 37 + 5) & 127, ..default() });
+            }
+            Lens { fov: 10.0, ..lens(11.5, 0.40, 0.1) }
+        }
+        "horde-lights" | "horde-lights-dark" => {
+            for i in 0..9 {
+                let (c, r) = (i % 5, i / 5);
+                let b = who[i % who.len()];
+                put(b, (c as f32 - 2.0) * 2.5 + r as f32 * 1.25, (r as f32 - 0.5) * 3.6, quarter, scale_of(b).powf(0.4) * 1.25, Act { aura: 1 + i as u32, ..seeded(i) });
+            }
+            lens(13.0, 0.30, 0.1)
+        }
+        "horde" | "horde-elites" if !arg.is_empty() => {
+            let n = who.len();
+            for (c, b) in who.into_iter().enumerate() {
+                let aura = if kind == "horde-elites" { 1 + c as u32 % 9 } else { 0 };
+                for (r, turn) in [quarter, PI * 0.5, PI - 0.5].into_iter().enumerate() {
+                    let (x, z) = ((c as f32 - (n as f32 - 1.0) * 0.5) * 2.3, (r as f32 - 1.0) * -3.6);
+                    // (somebody alone has the stage: side by side and close up)
+                    let (x, z) = if n == 1 { ((r as f32 - 1.0) * 1.9, 0.0) } else { (x, z) };
+                    put(b, x, z, turn, 1.0, Act { aura, ..seeded(c) });
+                }
+            }
+            let l = lens(if n == 1 { 5.8 } else { (n as f32 * 2.3 + 0.4).max(9.6) }, 0.42, 0.1);
             Lens { fov: 10.0, ..l }
         }
         "horde-boss" | "horde-boss-back" | "horde-boss-dead" => {
@@ -188,7 +229,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             e.at.y += 0.5;
         }
     }
-    let (cut, dark, far) = (kind == "horde-cut", kind == "horde-dark", kind == "horde-far");
+    let (cut, dark, far) = (kind == "horde-cut", kind.ends_with("-dark"), kind == "horde-far");
     commands.queue(move |w: &mut World| {
         light(w, dark);
         let mat = w.resource_mut::<Assets<HordeMat>>().add(if cut { cutout_material() } else { material() });
@@ -197,7 +238,8 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             let mesh = w.resource_mut::<Assets<Mesh>>().add(if far { e.body.coarse_mesh() } else { e.body.mesh() });
             let tf = Transform::from_translation(e.at).with_rotation(Quat::from_rotation_y(PI - e.turn) * e.tilt).with_scale(Vec3::splat(e.scale));
             if e.elite {
-                w.spawn((OnSheet, Mesh3d(mesh.clone()), MeshMaterial3d(edge.clone()), e.tag.clone(), tf));
+                let light = w.resource_mut::<Assets<Mesh>>().add(e.body.edge_mesh());
+                w.spawn((OnSheet, Mesh3d(light), MeshMaterial3d(edge.clone()), e.tag.clone(), tf));
             }
             w.spawn((OnSheet, Mesh3d(mesh), MeshMaterial3d(mat.clone()), e.tag, tf));
         }

@@ -30,6 +30,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `shots` | A weapon's work once it has left the hand: what flies, its ribbon, beams, lightning, fields, swings | `Projectile`, `Beam`, `Arced`, `WeaponFired` ... |
 | `bits` | Every puff, spark, star, chip, ring and stroke, in three meshes | anybody |
 | `orbit` | The dead: the hold, the launch, the twinkle, and the ring they make | `Gone` |
+| `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
 | `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
@@ -41,7 +42,9 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    (`Bits.danger`, from the palette) means *this will hurt you* and nothing friendly wears it.
    Enemy shots are magenta. Both follow the colour-blind setting, so never write the numbers.
 2. **Paint does not fade.** Shapes swell, thin and vanish; they do not go transparent. Edges are
-   hard. If something needs a glow, give it a second flat band, not a gradient.
+   hard. If something needs a glow, give it a second flat band, not a gradient. (The one that is
+   a gradient all the same is the light round an elite, `horde::EdgeLight`: in flat bands it was a
+   sticker cut out with scissors, and it has to be a light.)
 3. **Ink is for things.** Lit and opaque gets a black outline for free. Smoke, dust and splashes
    are opaque with a zero normal, which the ink pass reads as *soft*: outlined in a darker shade
    of their own colour. Light (`BitSheet::Glow`) gets none.

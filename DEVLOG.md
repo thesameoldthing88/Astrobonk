@@ -1,5 +1,32 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — The horde, after a stranger had looked at it
+- **An independent review** went through the lane with a camera and wrote down what was wrong. This is what
+  came of it.
+- **An elite wears a light and no longer a border.** White-hot where it leaves the body, then the affix's
+  colour, then nothing, and only ever round the outside, whatever part of the body stands in front of
+  whatever other part. The body keeps its own paint. Leaden glows like an ember; Cursed-Touched is a
+  darkness with gold running in it, and nobody takes it for a plain gold elite any more. When its
+  signal is bad the picture is cut in level slices and shown twice, pink and blue. It used to be the body
+  that was bent.
+- **Danger is one colour in any weather.** By day the sun washed it out to salmon on their faces. Now the
+  shader works back from what the screen should show: at noon an eye that is about to bite measures
+  (248, 56, 24), and the ring on the ground at Mars noon (240, 56, 16).
+- **A hit no longer hides who was hit.** Under four weapons a boss was a white statue four frames in ten.
+  He pales for 60 ms now, never his face. The tick of a field makes a body flinch and nothing else, and
+  with PHOTOSENSITIVITY on the whole screen shares one budget of flashes.
+- **No two Shamblers are the same Shambler.** The big eye, the tooth and the aerial on either side, three
+  tempers, twenty degrees of green.
+- **Made again:** The Static by day (two dead holes and a slot of a mouth, which opens too far), Rollo (he peeks
+  out of the slit where the curl closes) and the moth (four big wings held high, feathers for feelers).
+- **Everybody can be dead and dizzy**, The Static, the pilot in his saucer and the drone behind its shield too.
+- **A boss says so before his twelve shots**, and no longer rears up for an attack that is somebody else's.
+- **Costs**, a thousand bodies on the Moon at noon in the software renderer, CPU a frame, mean of two
+  interleaved rounds: in view 1424 ms (1723 before this round, 1080 with the old blobs), behind the
+  camera 1111 (1339, 1067), on a nearly empty planet 613 (712, 648). Whoever is outside the picture wears
+  the far mesh now. Nothing is ever drawn alone.
+- **Not verified:** none of it has run on a real graphics card.
+
 ## 2026-12-25 — A friend's fight is on your screen too
 - **Before:** the host fires for everybody, and a joiner was told only what came of it. His friend stood
   there swinging at the air, and round him things fell over.
