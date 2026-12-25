@@ -215,6 +215,24 @@ impl MeshData {
         }
     }
 
+    /// `n` points spread evenly over the whole surface, and the radius of what each stands for.
+    pub fn dots(&self, n: usize) -> (Vec<Vec3>, f32) {
+        let face = |t: &[u32]| {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(self.pos[t[k] as usize]));
+            ((b - a).cross(c - a).length() * 0.5, (a + b + c) / 3.0)
+        };
+        let each = self.idx.chunks_exact(3).map(|t| face(t).0).sum::<f32>() / n as f32;
+        let (mut out, mut owed) = (Vec::with_capacity(n + 1), each * 0.5);
+        for (area, mid) in self.idx.chunks_exact(3).map(face) {
+            owed += area;
+            while owed >= each && out.len() <= n {
+                out.push(mid);
+                owed -= each;
+            }
+        }
+        (out, (each / std::f32::consts::PI).sqrt())
+    }
+
     /// Copy everything added since `mark` to the other side (x -> -x), wound the right way out.
     /// Limb joints mirror too, and left limbs become right ones.
     pub fn mirror_x_since(&mut self, mark: usize) {

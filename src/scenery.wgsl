@@ -33,6 +33,8 @@ struct Scenery {
     world: vec4<f32>,
     // where the hero is, and how wide a hole to leave in whatever hides him (0 = none)
     hero: vec4<f32>,
+    // what has ducked out of the lens: x = which thing, y = how much of it still stands, m
+    ducked: array<vec4<f32>, 4>,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> scenery: Scenery;
@@ -40,7 +42,7 @@ struct Scenery {
 @group(#{MATERIAL_BIND_GROUP}) @binding(102) var noise_smp: sampler;
 
 // Is this between the camera and him? A cone from the eye, stopping short of where he stands;
-// and nothing at all right up against the lens.
+// and nothing at all up against the lens. (scenery.rs, `make_way`)
 fn hides_him(p: vec3<f32>) -> bool {
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
     // (that is the sun, drawing a shadow map: it has nobody to look for)
@@ -60,6 +62,19 @@ fn hides_him(p: vec3<f32>) -> bool {
 #endif
 }
 
+// Is it part of something that has ducked? `on`: x = which thing, y = how high up it, m.
+fn is_down(on: vec2<f32>) -> bool {
+#ifndef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    for (var i = 0; i < 4; i++) {
+        let d = scenery.ducked[i];
+        if abs(d.x - on.x) < 0.5 && on.y > d.y {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 #ifdef PREPASS_PIPELINE
 
 @fragment
@@ -67,6 +82,11 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if hides_him(in.world_position.xyz) {
         discard;
     }
+#ifdef VERTEX_UVS_A
+    if is_down(in.uv) {
+        discard;
+    }
+#endif
     var out: FragmentOutput;
 #ifdef NORMAL_PREPASS
     // (the last number is what sort of thing it is, for whoever reads this later: 1 made, a third
@@ -123,6 +143,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if hides_him(p) {
         discard;
     }
+#ifdef VERTEX_UVS_A
+    if is_down(in.uv) {
+        discard;
+    }
+#endif
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let paint = in.color;
     var col = paint.rgb;

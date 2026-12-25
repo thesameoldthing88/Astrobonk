@@ -51,7 +51,7 @@ impl Plugin for SceneryPlugin {
         app.add_plugins((MaterialPlugin::<SceneryMaterial>::default(), MaterialPlugin::<LightMaterial>::default()))
             .init_resource::<Tins>()
             .add_systems(Update, (furnish, watch))
-            .add_systems(PostUpdate, porthole.after(crate::player::camera_rig))
+            .add_systems(PostUpdate, make_way.after(crate::player::camera_rig).after(crate::photo::Posing))
             .add_plugins(dress::DressPlugin);
     }
 }
@@ -69,6 +69,7 @@ pub struct SceneryUniform {
     dust: Vec4,
     world: Vec4,
     hero: Vec4,
+    ducked: [Vec4; DUCKS],
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -166,6 +167,7 @@ impl FromWorld for Tins {
                         dust: v(kind.ground_paint().tones[if kind == PlanetKind::DarkMoon { 1 } else { 2 }].0, dust),
                         world: Vec4::new(kind.def().radius, 5.2, broken, kind.look().night_ground),
                         hero: Vec4::ZERO,
+                        ducked: [UPRIGHT; DUCKS],
                     },
                     noise: noise.clone(),
                 },
@@ -188,11 +190,16 @@ pub fn paints(kind: PlanetKind) -> Paints {
 }
 
 /// A finished model, its seams welded, without what only the crowd needs.
-pub fn mesh(mut m: MeshData) -> Mesh {
-    m.weld();
-    let mut mesh = m.build();
+pub fn mesh(m: MeshData) -> Mesh {
+    let mut mesh = numbered(m);
     mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0);
     mesh
+}
+
+/// The same, still knowing which thing each corner of it is part of, and how high up (`stand`).
+fn numbered(mut m: MeshData) -> Mesh {
+    m.weld();
+    m.build()
 }
 
 // ------------------------------------------------------------------------------ standing things up
@@ -336,8 +343,8 @@ fn helmet_of(p: &Paints, kind: crate::content::characters::SuitKind) -> MeshData
     m
 }
 
-/// `item`, standing where it stands, added to a region's mesh.
-fn stand(p: &Paints, planet: &CurrentPlanet, i: &Item, into: &mut MeshData) {
+/// `item`, number `id`, standing where it stands, added to a region's mesh.
+fn stand(p: &Paints, planet: &CurrentPlanet, id: f32, i: &Item, into: &mut MeshData) -> Option<Loom> {
     let slope = planet.terrain.slope(i.dir, planet.radius);
     let foot = footing(i);
     let up = match foot {
@@ -345,9 +352,8 @@ fn stand(p: &Paints, planet: &CurrentPlanet, i: &Item, into: &mut MeshData) {
         _ => i.dir,
     };
     let mut site = Site::new(planet, i.dir, i.facing, up);
-    if let Footing::Plumb(r) = foot {
-        site.tf.translation -= i.dir * (slope.length() * r).min(1.2);
-    }
+    let sunk = if let Footing::Plumb(r) = foot { (slope.length() * r).min(1.2) } else { 0.0 };
+    site.tf.translation -= i.dir * sunk;
     let mut m = model(p, i, &site);
     match foot {
         Footing::Feet(half) => {
@@ -357,7 +363,9 @@ fn stand(p: &Paints, planet: &CurrentPlanet, i: &Item, into: &mut MeshData) {
         Footing::Drape if i.what != What::Chute => m.deform_since(0, |q| Vec3::new(q.x, q.y + site.ground(q.x, q.z), q.z)),
         _ => {}
     }
+    m.uv_since(0, |_, q| Vec2::new(id, q.y - sunk));
     into.append(&m, site.tf);
+    Loom::of(id, i, &m, site.tf)
 }
 
 // ------------------------------------------------------------------------------ marks on the ground
@@ -472,7 +480,7 @@ struct Baked {
 }
 
 impl Baked {
-    fn new(m: MeshData, mid: Vec3, radius: f32) -> Option<Self> {
+    fn new(m: MeshData, mid: Vec3, radius: f32, build: fn(MeshData) -> Mesh) -> Option<Self> {
         if m.is_empty() {
             return None;
         }
@@ -482,7 +490,7 @@ impl Baked {
             reach = reach.max((q / l).angle_between(mid));
             tall = tall.max(l - radius);
         }
-        Some(Self { reach, tall, tris: m.tris(), mesh: mesh(m) })
+        Some(Self { reach, tall, tris: m.tris(), mesh: build(m) })
     }
 }
 
@@ -514,12 +522,12 @@ const RAIL_LENGTH: usize = 9;
 
 /// Cut the plan into regions and model each (what is solid, and what is only a mark on the
 /// ground); the regions are independent, so every core the machine has takes a share.
-fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [Option<Baked>; 2])> {
+fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [Option<Baked>; 2], Vec<Loom>)> {
     let mids: Vec<Vec3> = sphere::fib_sphere(REGIONS).collect();
     let region = |d: Vec3| (0..REGIONS).max_by(|a, b| d.dot(mids[*a]).total_cmp(&d.dot(mids[*b]))).unwrap_or(0);
-    let mut lots: Vec<Vec<&Item>> = vec![Vec::new(); REGIONS];
-    for i in &plan.items {
-        lots[region(i.dir)].push(i);
+    let mut lots: Vec<Vec<(f32, &Item)>> = vec![Vec::new(); REGIONS];
+    for (n, i) in plan.items.iter().enumerate() {
+        lots[region(i.dir)].push((n as f32 + 1.0, i));
     }
     // each line in lengths that share their end points: (the line, from, to)
     let mut lengths: Vec<Vec<(&crate::techs::Spine, usize, usize)>> = vec![Vec::new(); REGIONS];
@@ -542,9 +550,7 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
                         break;
                     }
                     let mut piece = Piece::default();
-                    for i in &lots[r] {
-                        stand(&p, planet, i, &mut piece.solid);
-                    }
+                    let looms = lots[r].iter().filter_map(|(id, i)| stand(&p, planet, *id, i, &mut piece.solid)).collect();
                     for t in plan.trails.iter().filter(|t| region(t.line[t.line.len() / 2]) == r) {
                         trail(&p, planet, t, &mut piece.flat, &mut piece.solid);
                     }
@@ -553,8 +559,8 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
                         rails::lay(&p, planet, line, *from..=*to, open, &mut piece);
                     }
                     piece.flat.fade_since(0, |_| MARK);
-                    let baked = [piece.solid, piece.flat].map(|m| Baked::new(m, mids[r], planet.radius));
-                    done.lock().unwrap().push((mids[r], baked));
+                    let baked = [Baked::new(piece.solid, mids[r], planet.radius, numbered), Baked::new(piece.flat, mids[r], planet.radius, mesh)];
+                    done.lock().unwrap().push((mids[r], baked, looms));
                 }
             });
         }
@@ -590,8 +596,9 @@ fn furnish(
     for (root, SceneryRoot(plan)) in &fresh {
         let began = std::time::Instant::now();
         let slot = PlanetKind::ALL.iter().position(|k| *k == planet.kind).unwrap_or(0);
-        let (mut draws, mut tris) = (0, 0);
-        for (mid, piece) in bake(&planet, plan, &lines) {
+        let (mut draws, mut tris, mut looms) = (0, 0, Vec::new());
+        for (mid, piece, tall) in bake(&planet, plan, &lines) {
+            looms.extend(tall);
             for (n, Baked { mesh, reach, tall, tris: t }) in piece.into_iter().enumerate().filter_map(|(n, b)| Some((n, b?))) {
                 tris += t;
                 draws += 1;
@@ -602,51 +609,211 @@ fn furnish(
                 };
             }
         }
+        commands.entity(root).insert(Looms(looms));
         lit.0 = lamps(&planet, plan);
         hatch(&mut commands, root, &planet, plan, &tins, &mut meshes);
         info!("SCENERY {} things, {draws} draws, {tris} triangles in {:.0} ms", plan.items.len(), began.elapsed().as_secs_f32() * 1000.0);
     }
 }
 
-/// Something tall between the camera and the hero gets a porthole cut in it, so running under
-/// an arch or a mushroom never hides him: the shader leaves out whatever is inside a cone from
-/// the eye to him. Only while there IS something, because a material that changes is uploaded
-/// again.
-fn porthole(
+// ------------------------------------------------------------------------------ out of the way
+
+/// Something tall, the way a lens notices it: points spread over all of it.
+struct Loom {
+    /// Which thing it is (the shader goes by the same number), and how high it stands.
+    id: f32,
+    tall: f32,
+    mid: Vec3,
+    reach: f32,
+    dots: Vec<Vec3>,
+    /// The radius of what each dot stands for.
+    wide: f32,
+}
+
+#[derive(Component)]
+struct Looms(Vec<Loom>);
+
+impl Loom {
+    fn of(id: f32, i: &Item, m: &MeshData, tf: Transform) -> Option<Self> {
+        let tall = i.what.tall(i.size);
+        // (a rock with eyes would leave them hanging there)
+        if tall < 2.4 || i.what == What::Watcher {
+            return None;
+        }
+        let (mut dots, wide) = m.dots(56);
+        dots.iter_mut().for_each(|d| *d = tf.transform_point(*d));
+        let mid = dots.iter().sum::<Vec3>() / dots.len() as f32;
+        let reach = dots.iter().map(|d| d.distance(mid)).fold(0.0, f32::max) + wide;
+        Some(Self { id, tall, mid, reach, dots, wide })
+    }
+}
+
+/// The picture as `in_the_way` sees it: columns, rows.
+const GLANCE: (usize, usize) = (32, 18);
+
+struct Lens {
+    eye: Vec3,
+    turn: Quat,
+    /// Tangents of half its width and half its height.
+    half: Vec2,
+    /// The hero in it: right, up, and how far off.
+    him: Vec3,
+}
+
+impl Lens {
+    /// Across, down, in squares of the glance; and how far off.
+    fn sees(&self, at: Vec3) -> Vec3 {
+        let v = self.turn * (at - self.eye);
+        let far = -v.z;
+        let k = far.max(0.05) * 2.0;
+        Vec3::new((v.x / (k * self.half.x) + 0.5) * GLANCE.0 as f32, (0.5 - v.y / (k * self.half.y)) * GLANCE.1 as f32, far)
+    }
+
+    fn fill(&self, rows: &mut [u32; GLANCE.1], q: Vec3, wide: f32) {
+        let r = (wide / (q.z.max(0.3) * 2.0 * self.half.y) * GLANCE.1 as f32).max(0.71);
+        let span = |c: f32, n: usize| (((c - r).ceil().max(0.0)) as usize)..(((c + r).floor() + 1.0).clamp(0.0, n as f32) as usize);
+        for y in span(q.y - 0.5, GLANCE.1) {
+            for x in span(q.x - 0.5, GLANCE.0) {
+                let (dx, dy) = (x as f32 + 0.5 - q.x, y as f32 + 0.5 - q.y);
+                if dx * dx + dy * dy <= r * r {
+                    rows[y] |= 1 << x;
+                }
+            }
+        }
+    }
+
+    /// How much of the picture `l` takes, of all that is nearer than he is; and how much of him.
+    fn in_the_way(&self, l: &Loom) -> (f32, f32) {
+        let mut taken = [0u32; GLANCE.1];
+        for d in &l.dots {
+            let q = self.sees(*d);
+            if (0.1..self.him.z - 0.8).contains(&q.z) {
+                self.fill(&mut taken, q, l.wide);
+            }
+        }
+        let mut him = [0u32; GLANCE.1];
+        self.fill(&mut him, self.him, 0.8);
+        let count = |f: &dyn Fn(usize) -> u32| (0..GLANCE.1).map(|y| f(y).count_ones()).sum::<u32>() as f32;
+        (count(&|y| taken[y]) / (GLANCE.0 * GLANCE.1) as f32, count(&|y| taken[y] & him[y]) / count(&|y| him[y]).max(1.0))
+    }
+}
+
+/// How many things may be out of the way at once.
+const DUCKS: usize = 4;
+/// `SceneryUniform::ducked`, nobody: x = which thing, y = how much of it is still standing, m.
+const UPRIGHT: Vec4 = Vec4::new(-1.0, 0.0, 0.0, 0.0);
+
+/// One that is (or was, or is about to be) in the way.
+struct Duck {
+    id: f32,
+    tall: f32,
+    /// 1 upright .. 0 down.
+    left: f32,
+    /// Seconds it has been in the way (or, below nothing, out of it).
+    since: f32,
+}
+
+/// Nothing tall gets to stand in front of the lens. Two things see to that:
+///
+/// Whatever hides HIM has a porthole cut in it at once, a cone from the eye to where he stands,
+/// so running under an arch or a mushroom never loses him.
+///
+/// And whatever goes on taking a fifth of the picture, or him, ducks: all of it, down to a stump,
+/// and up again when the view is clear. Half a mushroom with a hole in it is a worse thing to look
+/// at than none. Only when it GOES ON: what sweeps by at a run is speed, and the best of it.
+///
+/// Only while there IS something, because a material that changes is uploaded again.
+#[allow(clippy::type_complexity)]
+fn make_way(
+    time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
-    cam: Query<&Transform, With<PlayerRig>>,
+    cam: Query<(&Transform, &Projection), With<PlayerRig>>,
     hero: Query<(&Transform, &Visibility), (With<LocalPlayer>, Without<PlayerRig>)>,
-    roots: Query<&SceneryRoot>,
+    roots: Query<(Entity, &SceneryRoot, &Looms)>,
     tins: Res<Tins>,
     mut paint: ResMut<Assets<SceneryMaterial>>,
+    mut ducks: Local<Vec<Duck>>,
+    mut whose: Local<Option<Entity>>,
 ) {
     /// How wide the cone is: a tangent, so about ten degrees either side.
     const WIDE: f32 = 0.17;
+    /// How much of the picture, or of him, is too much; and what is little enough to get up again.
+    const TOO_MUCH: (f32, f32) = (0.20, 0.34);
+    const ENOUGH: (f32, f32) = (0.13, 0.10);
+    /// Seconds: what it is given to go by itself, and how fast it goes down and comes up.
+    const PATIENCE: f32 = 0.30;
+    const DOWN: f32 = 0.14;
+    const UP: f32 = 0.38;
+    /// What is left standing, m: he can still walk into it.
+    const STUMP: f32 = 0.32;
     let Some(planet) = planet else { return };
     let mut hole = Vec4::ZERO;
-    if let (Ok(cam), Ok((hero, seen)), Some(root)) = (cam.single(), hero.single(), roots.iter().next()) {
-        let (eye, at) = (cam.translation, hero.translation + hero.translation.normalize_or_zero() * 0.9);
-        let hides = |i: &Item| {
-            let tall = i.what.tall(i.size);
-            if tall < 2.0 {
-                return false;
+    let here = roots.iter().next();
+    // (another world, other things with the same numbers)
+    if *whose != here.map(|h| h.0) {
+        *whose = here.map(|h| h.0);
+        ducks.clear();
+    }
+    match (cam.single(), hero.single(), here) {
+        (Ok((cam, Projection::Perspective(glass))), Ok((hero, seen)), Some((_, root, looms))) if *seen != Visibility::Hidden => {
+            let (eye, at) = (cam.translation, hero.translation + hero.translation.normalize_or_zero() * 0.9);
+            let hides = |i: &Item| {
+                let tall = i.what.tall(i.size);
+                if tall < 2.0 {
+                    return false;
+                }
+                let base = i.dir * planet.surface(i.dir);
+                (0..5).any(|k| {
+                    let q = eye.lerp(at, k as f32 / 5.0) - base;
+                    let up = q.dot(i.dir);
+                    up < tall + 1.0 && (q - i.dir * up).length() < 0.6 * tall + 1.6
+                })
+            };
+            if root.0.items.iter().any(hides) {
+                hole = at.extend(WIDE);
             }
-            let base = i.dir * planet.surface(i.dir);
-            (0..5).any(|k| {
-                let q = eye.lerp(at, k as f32 / 5.0) - base;
-                let up = q.dot(i.dir);
-                up < tall + 1.0 && (q - i.dir * up).length() < 0.6 * tall + 1.6
-            })
-        };
-        if *seen != Visibility::Hidden && root.0.items.iter().any(hides) {
-            hole = at.extend(WIDE);
+
+            let half = (glass.fov * 0.5).tan();
+            let mut lens = Lens { eye, turn: cam.rotation.inverse(), half: Vec2::new(half * glass.aspect_ratio, half), him: Vec3::ZERO };
+            lens.him = lens.sees(at);
+            let dt = time.delta_secs();
+            for l in &looms.0 {
+                let known = ducks.iter().position(|d| d.id == l.id);
+                // (the nearest of it is nearer than he is, or it is in nobody's way)
+                let (share, him) = if l.mid.distance(eye) < l.reach + lens.him.z { lens.in_the_way(l) } else { (0.0, 0.0) };
+                let most = if known.is_some_and(|k| ducks[k].left < 1.0) { ENOUGH } else { TOO_MUCH };
+                let bad = share > most.0 || him > most.1;
+                match known {
+                    Some(k) => {
+                        let d = &mut ducks[k];
+                        d.since = if bad { d.since.max(0.0) + dt } else { d.since.min(0.0) - dt };
+                    }
+                    None if bad && ducks.len() < DUCKS => ducks.push(Duck { id: l.id, tall: l.tall, left: 1.0, since: 0.0 }),
+                    None => {}
+                }
+            }
+            for d in ducks.iter_mut() {
+                let lying = d.left < 1.0;
+                if d.since > if lying { 0.0 } else { PATIENCE } {
+                    d.left = (d.left - dt / DOWN).max(0.0);
+                } else if d.since < -PATIENCE && lying {
+                    d.left += dt / UP;
+                }
+            }
+            ducks.retain(|d| d.left < 1.0 || d.since >= 0.0);
         }
+        _ => ducks.clear(),
+    }
+    let mut ducked = [UPRIGHT; DUCKS];
+    for (slot, d) in ducked.iter_mut().zip(ducks.iter().filter(|d| d.left < 1.0)) {
+        *slot = Vec4::new(d.id, STUMP + (d.tall + 1.5 - STUMP) * d.left * d.left * (3.0 - 2.0 * d.left), 0.0, 0.0);
     }
     let slot = PlanetKind::ALL.iter().position(|k| *k == planet.kind).unwrap_or(0);
     let tin = &tins.rock[slot];
-    if paint.get(tin).is_some_and(|m| m.extension.scenery.hero != hole) {
+    let was = |s: &SceneryUniform| s.hero == hole && s.ducked == ducked;
+    if paint.get(tin).is_some_and(|m| !was(&m.extension.scenery)) {
         if let Some(m) = paint.get_mut(tin) {
-            m.extension.scenery.hero = hole;
+            (m.extension.scenery.hero, m.extension.scenery.ducked) = (hole, ducked);
         }
     }
 }
@@ -735,6 +902,48 @@ fn watch(
                 EyePart::UpperLid => turn_x(-64.0 * w.open - 12.0 * w.gaze.y * w.open),
                 EyePart::LowerLid => turn_x(38.0 * w.open) * turn_z(180.0),
             };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Something `wide` across and `tall` high, `x` metres right of and `z` metres behind him.
+    fn column(x: f32, z: f32, wide: f32, tall: f32) -> Loom {
+        let mut m = MeshData::new();
+        m.add_cylinder(wide * 0.5, tall, 12, Transform::from_xyz(x, tall * 0.5, z), Color::WHITE);
+        let (dots, wide) = m.dots(56);
+        Loom { id: 1.0, tall, mid: Vec3::new(x, tall * 0.5, z), reach: tall, dots, wide }
+    }
+
+    /// The game's own camera on a flat world: 6.6 m behind him, 4.5 m up.
+    fn lens() -> Lens {
+        let cam = Transform::from_xyz(0.0, 4.5, 6.6).looking_at(Vec3::new(0.0, 1.6, -1.5), Vec3::Y);
+        let half = (58f32.to_radians() * 0.5).tan();
+        let mut lens = Lens { eye: cam.translation, turn: cam.rotation.inverse(), half: Vec2::new(half * 16.0 / 9.0, half), him: Vec3::ZERO };
+        lens.him = lens.sees(Vec3::Y * 0.9);
+        lens
+    }
+
+    #[test]
+    fn a_stem_between_us_is_in_the_way() {
+        let (share, him) = lens().in_the_way(&column(0.0, 3.0, 1.6, 9.0));
+        assert!(him > 0.9 && share > 0.2, "{share} {him}");
+    }
+
+    #[test]
+    fn one_at_the_lens_is_even_if_it_hides_nobody() {
+        let (share, him) = lens().in_the_way(&column(2.0, 3.6, 2.2, 9.0));
+        assert!(him < 0.1 && share > 0.2, "{share} {him}");
+    }
+
+    #[test]
+    fn what_he_runs_past_or_toward_is_not() {
+        for (x, z) in [(0.0, -3.0), (3.0, 0.5), (-7.0, 2.0), (0.0, 9.5)] {
+            let (share, him) = lens().in_the_way(&column(x, z, 1.6, 9.0));
+            assert!(him < 0.1 && share < 0.13, "{x} {z}: {share} {him}");
         }
     }
 }
