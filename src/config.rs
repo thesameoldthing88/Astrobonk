@@ -1231,3 +1231,29 @@ pub const WARDROBE_CAM_AIM_Y: f32 = 0.2;
 pub const WARDROBE_KEY_LUMENS: f32 = 120_000.0;
 pub const WARDROBE_RIM_LUMENS: f32 = 60_000.0;
 pub const WARDROBE_SPIN: f32 = 0.7;
+
+// ---------------------------------------------------------------- the launch and the ring
+/// How long a struck body holds, flattened, before it goes (crowd, elite, boss): hit-lag on the
+/// body, so the game itself never has to stop for it.
+pub const ORBIT_HOLD: [f32; 3] = [0.045, 0.10, 0.34];
+/// How fast it leaves, m/s, and how quickly that bleeds off (per second).
+pub const ORBIT_SPEED: [f32; 3] = [58.0, 52.0, 36.0];
+pub const ORBIT_DRAG: f32 = 0.55;
+/// Radians a second it tumbles when it goes (it slows as it climbs).
+pub const ORBIT_TUMBLE: f32 = 17.0;
+/// When it is a twinkle; when the ring begins to take it, and how long that takes.
+pub const ORBIT_TWINKLE_AT: f32 = 0.92;
+pub const ORBIT_SETTLE_AT: f32 = 0.62;
+pub const ORBIT_SETTLE_SECS: f32 = 5.0;
+/// The ring's edges in planet radii, and its turn in radians a second.
+pub const ORBIT_NEAR: f32 = 1.50;
+pub const ORBIT_FAR: f32 = 1.84;
+pub const ORBIT_TURN: f32 = 0.035;
+/// The ring is laid down in bands from the inside out, this many bodies to a band; past the
+/// last one it starts again and thickens.
+pub const ORBIT_BANDS: usize = 24;
+pub const ORBIT_PER_BAND: u32 = 25;
+pub const ORBIT_DUST_ALPHA: f32 = 0.62;
+/// Bodies in flight at once, and bodies kept whole in the ring (older ones are its dust).
+pub const ORBIT_FLIERS: usize = 140;
+pub const ORBIT_RIDERS: usize = 420;

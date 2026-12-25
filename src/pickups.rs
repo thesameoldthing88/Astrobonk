@@ -432,7 +432,6 @@ pub fn kill_drops(
     mut run: ResMut<RunState>,
     particles: Option<Res<ParticleAssets>>,
     mut sfx: MessageWriter<SfxMsg>,
-    (save, mut flash_gate, time): (Res<crate::save::MetaSave>, ResMut<fx::FlashGate>, Res<Time>),
 ) {
     let mut rng = rand::thread_rng();
     // §4 night reward: kills on the night side drop +25% Gold (pots are not kills)
@@ -454,6 +453,8 @@ pub fn kill_drops(
             }
             if let Some(pa) = &particles {
                 fx::burst(&mut commands, pa, msg.pos, msg.dir, Pcolor::Gold, 8, 5.0);
+                let (pos, up) = (msg.pos, msg.dir);
+                fx::draw(&mut commands, move |bits| bits.shatter(pos, up, crate::bits::CREAM * 0.62, 9));
             }
             continue;
         }
@@ -505,24 +506,6 @@ pub fn kill_drops(
                 let n = rng.gen_range(8..20);
                 spawn_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng));
             }
-        }
-
-        // Photosensitivity: death bursts draw on the screen's one under-3/s flash budget —
-        // The Static dying in waves is otherwise a strobe. A boss always gets its burst (one
-        // a stage, and the kill needs its confirmation), and it spends the budget too.
-        let now = time.elapsed_secs();
-        let show_burst = if !save.accessibility.photosensitive {
-            true
-        } else if msg.is_boss {
-            flash_gate.mark(now);
-            true
-        } else {
-            flash_gate.allow(now)
-        };
-        if let (Some(pa), true) = (&particles, show_burst) {
-            let color = if msg.elite { Pcolor::Gold } else { Pcolor::Green };
-            let n = if msg.is_boss { 40 } else if msg.elite { 16 } else { 6 };
-            fx::burst(&mut commands, pa, msg.pos, msg.dir, color, n, if msg.is_boss { 12.0 } else { 6.0 });
         }
     }
 }

@@ -1515,6 +1515,8 @@ pub fn apply_hits(
             Has<arsenal::BellMark>,
             // §9 Glitched affixes (P10): Nightborne, the Warden's shield, Contagious buds
             (Option<&crate::affixes::Affixes>, Option<&mut crate::affixes::AffixCore>, Option<&mut crate::affixes::WardenShield>),
+            // what leaves the planet when it dies (`orbit`): its body, and its name on the wire
+            (Option<&Mesh3d>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&crate::enemies::BaseMat>, Option<&crate::netenemy::NetId>),
         ),
         Without<Pot>,
     >,
@@ -1535,10 +1537,12 @@ pub fn apply_hits(
         MessageWriter<crate::affixes::AffixFxMsg>,
         ResMut<crate::affixes::AffixTelemetry>,
     ),
+    (mut gone, mut bits): (MessageWriter<crate::orbit::Gone>, Option<ResMut<crate::bits::Bits>>),
 ) {
     let mut rng = rand::thread_rng();
     let now = time.elapsed_secs();
     let sun = crate::daynight::Sun::of(&run);
+    let mut stars = 0;
     // the §11 duo combos need a teammate: solo keeps no marks
     let squad = q_ps.iter().count() > 1;
     ledger.prune(now);
@@ -1567,7 +1571,7 @@ pub fn apply_hits(
             commands.entity(msg.target).despawn();
             continue;
         }
-        if let Ok((mut e, tf, boss, slot, shield, mimic, marked, (affixes, mut core, mut warden))) = enemies.get_mut(msg.target) {
+        if let Ok((mut e, tf, boss, slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, base, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
                 continue;
             }
@@ -1678,6 +1682,24 @@ pub fn apply_hits(
             if crit {
                 sfx.write(SfxMsg(Sfx::Crit));
             }
+            // what the blow looks like: a star where it landed, on the side it came from
+            let tint = msg.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color));
+            if let Some(bits) = bits.as_deref_mut() {
+                let lands = msg.weapon().is_some_and(|w| !matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
+                if e.hp > 0.0 && !blocked && (lands || crit) && stars < 12 {
+                    stars += 1;
+                    let from = msg.knock.normalize_or_zero();
+                    bits.hit(&crate::bits::Blow {
+                        pos: tf.translation + e.dir * 0.15 - from * 0.35 * e.scale,
+                        up: e.dir,
+                        way: msg.knock,
+                        tint,
+                        body: tint,
+                        weight: if boss.is_some() { 2.4 } else if e.elite { 1.5 } else { 1.0 },
+                        crit,
+                    });
+                }
+            }
             // lifesteal: chance to heal 1 — heals the SHOOTER, not an arbitrary player
             if let Some((mut ps, _)) = msg.source.and_then(|s| q_ps.get_mut(s).ok()) {
                 // (a shot still in flight when its shooter went down heals no Beacon)
@@ -1727,6 +1749,29 @@ pub fn apply_hits(
                         fx::KillWeight::Crowd
                     };
                     hitstop.kill(weight, msg.weapon().is_some_and(|w| w.is_evolution()), now);
+                }
+                // ...and off it goes (`orbit`)
+                if let (Some(mesh), Some(mat)) = (mesh, mat) {
+                    gone.write(crate::orbit::Gone {
+                        mesh: mesh.0.clone(),
+                        // its own skin, not the white of the flash it is wearing
+                        mat: base.map_or_else(|| mat.0.clone(), |b| b.0.clone()),
+                        pos: tf.translation,
+                        scale: e.scale,
+                        way: msg.knock,
+                        heft: if is_boss {
+                            crate::orbit::Heft::Boss
+                        } else if e.elite || is_mini {
+                            crate::orbit::Heft::Elite
+                        } else {
+                            crate::orbit::Heft::Crowd
+                        },
+                        crit,
+                        tint,
+                        body: crate::bits::lin(boss.map_or_else(|| e.kind.def().color, |b| b.kind.def().color)),
+                        wait: 0.0,
+                        net: net.map(|n| n.0),
+                    });
                 }
                 commands.entity(msg.target).despawn();
             }

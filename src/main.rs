@@ -3,6 +3,7 @@ mod armory;
 mod arsenal;
 mod audio;
 mod bestiary;
+mod bits;
 mod combat;
 mod comet;
 mod config;
@@ -13,6 +14,7 @@ mod director;
 mod duos;
 mod enemies;
 mod events_world;
+mod film;
 mod fx;
 mod gallery;
 mod gimmicks;
@@ -28,6 +30,7 @@ mod pickups;
 mod planet;
 mod player;
 mod netenemy;
+mod orbit;
 mod playlog;
 mod remote;
 mod run;
@@ -135,6 +138,7 @@ fn main() {
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
         .add_plugins(gallery::GalleryPlugin)
+        .add_plugins(film::FilmPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
@@ -195,6 +199,7 @@ fn main() {
         .add_message::<messages::HitMsg>()
         .add_message::<messages::PlayerHitMsg>()
         .add_message::<messages::KillMsg>()
+        .add_message::<orbit::Gone>()
         .add_message::<messages::NumberMsg>()
         .add_message::<messages::BannerMsg>()
         .add_message::<messages::SfxMsg>()
@@ -203,6 +208,7 @@ fn main() {
             (
                 setup_camera,
                 fx::setup_particles,
+                (bits::setup, orbit::setup),
                 enemies::setup_enemy_assets,
                 combat::setup_weapon_assets,
                 pickups::setup_pickup_assets,
@@ -235,7 +241,7 @@ fn main() {
         .add_systems(
             OnExit(AppState::InRun),
             (
-                planet::despawn_stage,
+                (planet::despawn_stage, bits::sweep),
                 ui::hud::despawn_hud,
                 ui::coop_hud::despawn_coop_hud,
                 ui::panels::despawn_panels,
@@ -761,7 +767,6 @@ fn main() {
                 player::player_upkeep.run_if(net::is_simulating),
                 // ...but every machine runs its sheets' powerup and i-frame clocks (M6)
                 player::tick_player_timers,
-                fx::update_particles,
                 director::stage_transition,
                 // Host AND client: spawns/pops the miniboss cache from RunState, which a
                 // client adopts from RunSnapMsg.
@@ -832,6 +837,21 @@ fn main() {
             player::camera_rig
                 .run_if(in_state(AppState::InRun))
                 .before(TransformSystems::Propagate),
+        )
+        // ------------- the kill: what a blow looks like, and where the body goes (`orbit`).
+        // Every machine: the host's own dead and a joiner's streamed ones arrive as `Gone`.
+        .add_systems(
+            Update,
+            (orbit::fresh_sky, orbit::launch, orbit::fly, orbit::stain, bits::step)
+                .chain()
+                .after(combat::apply_hits)
+                .after(enemies::craterpillar_update)
+                .run_if(in_state(AppState::InRun)),
+        )
+        // the effects face the camera, so they are drawn once it has settled for the frame
+        .add_systems(
+            PostUpdate,
+            bits::paint.after(player::camera_rig).before(bevy::asset::AssetEventSystems),
         )
         // ------------- global
         .add_systems(

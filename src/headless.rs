@@ -2581,6 +2581,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::suits::self_check())
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
+        .and_then(|_| crate::bits::self_check())
+        .and_then(|_| crate::orbit::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, co-op rules, suit wardrobe + migration)"),
@@ -2743,10 +2745,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::HitMsg>()
         .add_message::<crate::messages::PlayerHitMsg>()
         .add_message::<crate::messages::KillMsg>()
+        .add_message::<crate::orbit::Gone>()
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
-        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::combat::setup_weapon_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, headless_enter))
+        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::combat::setup_weapon_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,
             (
@@ -3052,6 +3055,14 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .run_if(crate::playing),
         )
+        .add_systems(
+            Update,
+            (crate::orbit::fresh_sky, crate::orbit::launch, crate::orbit::fly, crate::orbit::stain)
+                .chain()
+                .after(crate::combat::apply_hits)
+                .after(crate::enemies::craterpillar_update)
+                .run_if(crate::playing),
+        )
         // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or
         // a NaN in it must not wait for a window to be found.
         .add_systems(
@@ -3077,7 +3088,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::milo::refit,
                 crate::net::push_net_hero,
                 crate::player::player_upkeep,
-                crate::fx::update_particles,
                 crate::director::stage_transition,
                 crate::interact::sync_reward_cache.before(crate::director::stage_transition),
                 bot_watchdog,
