@@ -1025,7 +1025,8 @@ pub const NUMBER_MERGE_RADIUS_FULL: f32 = 0.3;
 pub const NUMBER_MERGE_SECS_FULL: f32 = 0.1;
 /// ...and "at high counts" — once this share of the pool is on screen — every hit folds
 /// into the nearest live number within NUMBER_MERGE_RADIUS, which is Merged mode's rule.
-pub const NUMBER_CROWDED_FRACTION: f32 = 0.75;
+/// Sixteen in the air is a crowd: at three quarters of the pool a horde was confetti first.
+pub const NUMBER_CROWDED_FRACTION: f32 = 0.25;
 pub const NUMBER_MERGE_RADIUS: f32 = 1.6;
 /// Photosensitivity mode: nothing that strobes may repeat faster than this. WCAG 2.3.1
 /// allows three flashes in any one second; 0.36 s keeps every source under 2.8 a second.
