@@ -3770,7 +3770,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("FAIL: {} crowd-kill hitstops in {played:.0}s (cap {crowd_cap}) — not sparse", hs.granted[0]);
             ok = false;
         }
-        if run.kills >= 30 && local_kills == 0 {
+        // (in company somebody else may have done all of it, after this one went down)
+        if run.kills >= 30 && local_kills == 0 && peers.len() < 2 {
             println!("FAIL: {} kills and not one asked for a hitstop (§13: your kills freeze)", run.kills);
             ok = false;
         }
