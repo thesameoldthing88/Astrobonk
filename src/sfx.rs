@@ -31,7 +31,8 @@ pub struct Row {
     pub gap: f32,
     /// How many of it may ring at once.
     pub crowd: usize,
-    /// Who gives way when the voices run out: higher stays.
+    /// Who gives way when the voices run out: higher stays. From `mixer::FRONT` up it also
+    /// stands in front of the crowd, which steps back for it and cannot bury it in a riot.
     pub rank: u8,
     /// Decibels the music leans out while it speaks.
     pub duck: f32,
@@ -143,10 +144,10 @@ rows! {
     Comet      []                2,     -13.5, 0.2,   0.200, 2,    8,   5.0,  0.15, 0.22, false, |v, _| comet(v);
     Thorns     ["thorns"]        3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, |v, _| thorns(v);
     Spore      ["spore"]         3,     -26.0, 0.6,   0.080, 2,    3,   0.0,  0.20, 0.04, false, |v, _| spore(v);
-    SporePop   ["sporepop"]      4,     -15.0, 0.7,   0.050, 3,    4,   0.0,  0.30, 0.05, false, |v, _| spore_pop(v);
+    SporePop   ["sporepop"]      4,     -15.0, 0.7,   0.050, 3,    7,   0.0,  0.30, 0.05, false, |v, _| spore_pop(v);
     Whine      ["whine"]         2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, |v, _| whine(v);
     Chomp      ["chomp"]         2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, |v, _| chomp(v);
-    Tag        ["tag"]           2,     -21.0, 0.0,   0.100, 2,    7,   1.5,  0.15, 0.03, false, |v, _| tag(v);
+    Tag        ["tag"]           2,     -19.0, 0.0,   0.100, 2,    8,   2.0,  0.15, 0.03, false, |v, _| tag(v);
     Shield     ["shield"]        2,     -23.0, 0.6,   0.060, 2,    4,   0.0,  0.25, 0.03, false, |v, _| thorns(v);
     Wheee      ["wheee"]         3,     -25.0, 1.4,   0.280, 3,    3,   0.0,  0.04, 0.16, false, |v, _| wheee(v);
     // ---- weapons with a voice of their own ----
@@ -169,7 +170,7 @@ rows! {
     Coin       []                6,     -25.0, 0.0,   0.040, 3,    3,   0.0,  0.25, 0.05, true,  |v, _| stings::coin(v).unwrap_or_else(|| coin(v));
     LevelUp    []                1,     -18.0, 0.0,   0.200, 1,    8,   4.0,  0.10, 0.20, true,  |v, _| stings::level_up().unwrap_or_else(|| level_up(v));
     Chest      []                3,     -20.0, 0.0,   0.200, 1,    7,   3.0,  0.35, 0.08, true,  |v, _| stings::chest(v).unwrap_or_else(|| chest(v));
-    ChestPop   []                3,     -19.0, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  |v, _| stings::chest_pop(v).unwrap_or_else(|| chest_pop(v));
+    ChestPop   []                3,     -16.5, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  |v, _| stings::chest_pop(v).unwrap_or_else(|| chest_pop(v));
     Heal       []                4,     -22.5, 0.0,   0.100, 1,    5,   0.0,  0.10, 0.15, true,  |v, _| stings::heal(v).unwrap_or_else(|| heal(v));
     Evolve     []                1,     -14.0, 0.0,   0.400, 1,    9,   7.0,  0.10, 0.18, true,  |v, _| stings::evolve().unwrap_or_else(|| evolve(v));
     Shrine     []                2,     -19.0, 0.0,   0.200, 2,    6,   3.0,  0.05, 0.35, true,  |v, _| stings::shrine(v).unwrap_or_else(|| shrine(v));
@@ -1454,8 +1455,8 @@ impl Hold {
         match self {
             Hold::Slide => -30.0,
             Hold::Grind => -25.0,
-            Hold::Radio => -29.0,
-            Hold::Breath => -21.0,
+            Hold::Radio => -30.5,
+            Hold::Breath => -23.0,
             Hold::Beam => -33.0,
             Hold::Verdict => -23.0,
         }

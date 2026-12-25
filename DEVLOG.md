@@ -1,5 +1,37 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — P22 lands: a score, and a sound for everything
+- **The scores:** one old tune, "My Bonnie Lies over the Ocean", in five costumes and always one
+  note short: a music box running down (title); a heart and a lonely synth that the horde turns
+  into a groove and the boss into a riff (Moon); a western that lost its horse (Mars); the same
+  music box in a cellar with a tooth missing (Dark Moon). `Tune::Home` plays the last note, then
+  one small bonk, and waits for its level. All stems run off one playhead, so nothing drifts.
+  The Static drags the tape, eats notes and breathes. A new world is a function in `score.rs`
+  and a row in `music::world_tune`.
+- **The effects:** 46 codes, a row and a recipe each in `sfx.rs` (four used to be silent). A hit
+  is heard when and where it lands, on every machine; a kill pops, a crit has a frying pan
+  behind it, a hurt is low and behind a wall, and gems climb the world's scale and then ring its
+  chorus. What leaves the planet glints a second later, and now you can hear the star. The first
+  of the four notes that end a lost run is Milo's own.
+- **The desk** (`mixer.rs`): one mixer on the audio thread, with 40 ranked voices, ducking, a
+  room, a hall and a limiter. Everything is recorded in the background (about 10 s, 74 MB, the
+  title first), and not at all on a machine without a sound card.
+- **Ears:** `--render-audio <dir>` writes every sound and score to WAV with a report that fails
+  on clicks, clipping, seams, silence and sounds too much alike; `--tape <wav>` records a smoke,
+  a windowed run or a film (`SOUND=1 tools/dev/film.sh`); `tools/dev/audio_sheet.py` draws it
+  all; every smoke ends with `SOUND OK`.
+- **Verified:** the report is clean: hit, crit, kill, gem and hurt are at least 13.7 dB apart
+  where they are closest (two takes of one sound: 6.1 at most), the danger cues are heard over
+  every world in every state, and 66 things in one frame peak at -1 dBFS. A pitch tracker that
+  has never seen the score finds 28 of the verse's 32 notes in the title, 31 on the Moon, 29 on
+  Mars, all 32 at Home, and all 16 that the Dark Moon's box has left, in order. Smoke 6/6 four
+  times running. Taped bot runs sit near -25 LUFS at the default volume. In a window: Mars on
+  its own score, and a host with a joiner, without a sound card.
+- **Not verified:** nobody has listened to it; all of it was made by looking at spectrograms and
+  measurements. That a joiner hears blows and kills is proven by a self-check and not by a
+  networked fight. He still hears no crits, pots or boss-attack roars (M23), and teammates'
+  bodies are silent.
+
 ## 2026-12-25 — Lane I-E: the face of the game (the kit, and everything in the run)
 - **The kit** (`src/ui/kit.rs`, start at its header): three materials and nothing else, all made
   in code at boot. A **typeface** of our own: chunky display, open reading and handwritten faces

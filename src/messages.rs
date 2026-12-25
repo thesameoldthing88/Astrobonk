@@ -140,7 +140,7 @@ pub enum Sfx {
     /// A Beacon Tick plants its tracker.
     Tag,
     // ---- P22: the sounds the game never had (`sfx.rs` has a row for every code) ----
-    /// Something small comes apart. `audio::hear_kills` plays it, sized to the enemy.
+    /// Something small comes apart. `audio::hear_the_fallen` plays it, sized to the enemy.
     Kill,
     /// An elite or a miniboss does.
     BigKill,

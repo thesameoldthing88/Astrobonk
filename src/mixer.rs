@@ -40,6 +40,18 @@ const VOICES: usize = 40;
 /// loop this game was once told off for playing too loudly sat at -20 all by itself.)
 const MAKEUP: f32 = 1.41;
 
+/// From this rank up a sound does not stand in the crowd but in front of it: what is about HIM,
+/// and what only happens once.
+const FRONT: u8 = 7;
+/// Decibels the crowd steps back while one of those speaks, and how many more for every rank it
+/// has above that.
+const STEP_BACK: (f32, f32) = (4.0, 1.5);
+/// What the crowd may come to before it leans on itself, and what those in front of it may.
+const LEAN: [f32; 2] = [0.24, 0.30];
+/// A crowd that has been leaning this many decibels for a while is a riot. It settles back by so
+/// many more, and is thinned out below so many hertz.
+const RIOT: (f32, f32, f32) = (1.3, 4.0, 400.0);
+
 /// The gems' own keyboard: one clip per semitone from here up.
 const GEM_LOW: u8 = 85;
 const GEMS: usize = 25;
@@ -442,8 +454,13 @@ pub struct Mixer {
     duck_want: f32,
     duck_hold: f32,
     blow: f32,
+    /// Decibels the crowd has stepped back.
     front: f32,
-    press: f32,
+    /// How hard the crowd is pressing, and how hard those in front of it are.
+    press: [f32; 2],
+    /// How much of a riot it has been lately, 0 to 1, and what thins it.
+    riot: f32,
+    thin: [Svf; 2],
     lid: [Svf; 2],
     room: Room,
     hall: Hall,
@@ -452,6 +469,18 @@ pub struct Mixer {
 
     out: Vec<(f32, f32)>,
     read: usize,
+}
+
+/// How far to turn down whatever comes to this much: not at all up to `free`, and then six
+/// tenths of every decibel over it.
+fn lean_on(press: &mut f32, x: (f32, f32), free: f32) -> f32 {
+    let hot = x.0.abs().max(x.1.abs());
+    *press += (hot - *press) * if hot > *press { 0.006 } else { 0.000_16 };
+    if *press > free {
+        (free / *press).powf(0.62)
+    } else {
+        1.0
+    }
 }
 
 impl Mixer {
@@ -495,7 +524,9 @@ impl Mixer {
             duck_hold: 0.0,
             blow: 0.0,
             front: 0.0,
-            press: 0.0,
+            press: [0.0; 2],
+            riot: 0.0,
+            thin: Default::default(),
             lid: Default::default(),
             room: Room::new(5.5, 0.34, 4800.0, 4.0),
             hall: Hall::new(31.0, 2.6, 4200.0, 24.0),
@@ -664,7 +695,7 @@ impl Mixer {
         }
         if row.duck > 0.0 {
             self.duck_want = self.duck_want.max(row.duck);
-            self.duck_hold = self.duck_hold.max((takes.clips[from + take].frames() as f32 / SR * 0.55).min(2.2) + c.late);
+            self.duck_hold = self.duck_hold.max((takes.clips[from + take].said() as f32 / SR).min(3.5) + c.late);
         }
         if c.sfx == Sfx::Hurt {
             // The alarm in the suit is for news. In the middle of a beating it holds its tongue,
@@ -863,7 +894,7 @@ impl Mixer {
         let vg = self.levels_now[3];
         self.ring_gems();
         self.beat_heart();
-        let mut speaking = false;
+        let (mut ahead, stepped) = (0.0f32, db(-self.front));
         self.voices.retain_mut(|v| {
             if v.wait >= BLOCK {
                 v.wait -= BLOCK;
@@ -880,17 +911,24 @@ impl Mixer {
             let b = if v.leaving { (0.0, 0.0) } else { a };
             let mut dry = SILENCE;
             v.pos = clip.mix(&mut dry[k..], v.pos, v.rate, a, b);
-            let bus = if v.spoken {
-                &mut mouth
-            } else if v.row.rank >= 6 {
-                &mut front
+            // (for as long as he speaks and not while he fades, and the heart is only felt)
+            if v.row.rank >= FRONT {
+                if matches!(v.what, What::Heart(..)) {
+                    ahead = ahead.max(STEP_BACK.0 * 0.5);
+                } else if v.pos < clip.said() as f64 {
+                    ahead = ahead.max(STEP_BACK.0 + STEP_BACK.1 * (v.row.rank - FRONT) as f32);
+                }
+            }
+            // (the rooms belong to the effects: nobody who has been told to be quiet may echo, and
+            // whoever steps back takes his echoes with him)
+            let (bus, echo) = if v.spoken {
+                (&mut mouth, vg)
+            } else if v.row.rank >= FRONT {
+                (&mut front, 1.0)
             } else {
-                &mut crowd
+                (&mut crowd, stepped)
             };
-            speaking |= v.row.rank >= 7;
-            // (the rooms belong to the effects: nobody who has been told to be quiet may echo)
-            let g = if v.spoken { vg } else { 1.0 };
-            let (near, far) = (v.row.room * g, v.row.hall * g);
+            let (near, far) = (v.row.room * echo, v.row.hall * echo);
             for (j, x) in dry.iter().enumerate() {
                 bus[j].0 += x.0;
                 bus[j].1 += x.1;
@@ -948,7 +986,7 @@ impl Mixer {
         self.duck += (self.duck_want - self.duck) * glide(if self.duck_want > self.duck { 0.015 } else { 0.55 });
         self.blow = (self.blow - dt / 0.55).max(0.0);
         let front0 = self.front;
-        self.front += (f32::from(u8::from(speaking)) - self.front) * glide(if speaking { 0.02 } else { 0.25 });
+        self.front += (ahead - self.front) * glide(if ahead > self.front { 0.02 } else { 0.25 });
 
         let lv0 = self.levels_now;
         for i in 0..4 {
@@ -963,8 +1001,13 @@ impl Mixer {
         let back = db(-7.0 * self.felt.hush);
         let (m0, m1) = (lv0[1] * db(-duck0 - 5.0 * talk0), self.levels_now[1] * db(-self.duck - 5.0 * self.talk));
         let (b0, b1) = (back * away0, back * db(-60.0 * self.away));
-        // the ones that matter push the crowd back a step, not out of the door
-        let (c0, c1) = (db(-3.5 * front0 - 2.5 * talk0), db(-3.5 * self.front - 2.5 * self.talk));
+        // The ones that matter push the crowd back a step, not out of the door. A riot has
+        // settled back by itself, and is thinner: a hundred small thumps are one enormous one,
+        // and it lies exactly where a hurt does, and a heart, and the bass. So it crackles.
+        let settled = RIOT.1 * self.riot;
+        let (c0, c1) = (db(-front0 - settled - 2.5 * talk0), db(-self.front - settled - 2.5 * self.talk));
+        let floor = cutoff(25.0 * (RIOT.2 / 25.0).powf(self.riot));
+        let mut lean = 1.0;
         let step = 1.0 / BLOCK as f32;
         for j in 0..BLOCK {
             let t = j as f32 * step;
@@ -981,20 +1024,26 @@ impl Mixer {
             mu = (mu.0 * bg + other[j].0, mu.1 * bg + other[j].1);
             let (rl, rr) = self.room.run(room[j].0, room[j].1);
             let cg = lerp(c0, c1, t);
-            let mut fx = (crowd[j].0 * cg + front[j].0 + rl, crowd[j].1 * cg + front[j].1 + rr);
-            // too many at once: lean on all of them, evenly, before the limiter has to
-            let hot = fx.0.abs().max(fx.1.abs());
-            self.press += (hot - self.press) * if hot > self.press { 0.006 } else { 0.000_16 };
-            let lean = if self.press > 0.24 { (0.24 / self.press).powf(0.62) } else { 1.0 };
-            fx.0 = fx.0 * lean + around[j].0 * cg;
-            fx.1 = fx.1 * lean + around[j].1 * cg;
-            let send = (hall[j].0 * mg * bg + fx_hall[j].0 * eg * lean, hall[j].1 * mg * bg + fx_hall[j].1 * eg * lean);
+            // Too many at once: the crowd leans on itself, all of it evenly, before the limiter
+            // has to. Whoever stands in front of it is not part of that. (They were, once, and
+            // the bigger the riot, the smaller the one sound in it that was about him.) It is
+            // measured before anybody steps back, or a leaning crowd would take most of it back.
+            lean = lean_on(&mut self.press[0], (crowd[j].0 + rl, crowd[j].1 + rr), LEAN[0]);
+            let own = lean_on(&mut self.press[1], front[j], LEAN[1]);
+            let many = (
+                self.thin[0].run_g(crowd[j].0 * cg + rl, floor, 1.41).hp * lean + around[j].0 * cg,
+                self.thin[1].run_g(crowd[j].1 * cg + rr, floor, 1.41).hp * lean + around[j].1 * cg,
+            );
+            let fx = (many.0 + front[j].0 * own, many.1 + front[j].1 * own);
+            let echo = eg * lean.min(own);
+            let send = (hall[j].0 * mg * bg + fx_hall[j].0 * echo, hall[j].1 * mg * bg + fx_hall[j].1 * echo);
             let (hl, hr) = self.hall.run(send.0, send.1);
             let master = MAKEUP * lerp(lv0[0], self.levels_now[0], t);
             let said = ((speech[j].0 + mouth[j].0) * vg, (speech[j].1 + mouth[j].1) * vg);
             let x = ((mu.0 * mg + fx.0 * eg + said.0 + hl) * master, (mu.1 * mg + fx.1 * eg + said.1 + hr) * master);
             out[j] = self.limiter.run(x);
         }
+        self.riot += ((-20.0 * lean.log10() / RIOT.0).min(1.0) - self.riot) * glide(0.5);
         self.now += BLOCK as u64;
     }
 
@@ -1002,10 +1051,5 @@ impl Mixer {
     /// limiter is leaning, and what the band is playing.
     pub fn peek(&self) -> (usize, f32, Option<Tune>) {
         (self.voices.len(), self.limiter.gain(), self.decks.last().map(|d| d.tune))
-    }
-
-    /// Whether the band is fighting.
-    pub fn fighting(&self) -> bool {
-        self.decks.last().is_some_and(|d| d.fighting())
     }
 }
