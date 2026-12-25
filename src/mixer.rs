@@ -380,7 +380,7 @@ impl Round {
 /// How loud those are: the air, the crowd at its thickest, The Static's own noise, the shop.
 const AIR: f32 = -41.0;
 const MURMUR: f32 = -38.0;
-const DREAD: f32 = -30.0;
+const DREAD: f32 = -32.0;
 const SHOP: f32 = -29.0;
 /// And whoever is talking.
 const SPEECH: f32 = -20.5;
