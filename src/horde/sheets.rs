@@ -81,7 +81,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
     let mut put = |body: Body, x: f32, z: f32, turn: f32, scale: f32, act: Act| {
         // (a judge has no seed: he stoops, unless it is his stoop that is on show)
         let stoops = matches!(body, Body::Boss(BossKind::Anubot)) && kind != "horde-judge";
-        let act = if stoops { Act { seed: Act::over_the_bench(acting::STOOP), ..act } } else { act };
+        let act = if stoops { Act { seed: 0, bow: acting::STOOP, ..act } } else { act };
         let float = scale * if hovers(body) { 0.3 } else { bob(body, &act) };
         let at = STAGE + Vec3::new(x, crate::milo::GROUND + body.stands() * scale + float, z);
         show.push(Exhibit { body, at, turn, scale, tilt: Quat::IDENTITY, tag: act.tag(), elite: act.aura > 0 });
@@ -177,7 +177,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
         "horde-judge" => {
             for (r, turn) in [0.35, PI * 0.5].into_iter().enumerate() {
                 for (c, (bow, heat)) in [(0.0, 0.0), (acting::STOOP, 0.0), (1.0, 0.0), (0.35, 1.0), (bosses::LAMP_BOW, 1.0)].into_iter().enumerate() {
-                    let act = Act { seed: Act::over_the_bench(bow), heat, ..default() };
+                    let act = Act { bow, heat, ..default() };
                     put(Body::Boss(BossKind::Anubot), (c as f32 - 2.0) * 3.0, (r as f32 - 0.5) * -4.4, turn, 1.0, act);
                 }
             }

@@ -128,6 +128,25 @@ fn decode(tag: u32, kind: u32) -> Act {
     return a;
 }
 
+// A tag has few bits for a turn or a wind-up, and on something the size of a house every step of
+// them shows. So a body carries what its tag rounds off in its own scale, a thousandth of it at
+// most: across for the turn, along for the bite, the wind-up or else the bow (horde::Act::scale).
+// One whose scale is even has nothing to add, and the Craterpillar's beads are squashed for reasons
+// of their own.
+const REST: f32 = 0.001;
+
+fn unrounded(coarse: Act, kind: u32, m: mat4x4<f32>) -> Act {
+    if kind >= 20u { return coarse; }
+    var a = coarse;
+    let across = vec2<f32>(length(m[0].xyz), length(m[2].xyz)) / body_size(m) - 1.0;
+    let rest = clamp(across / REST, vec2<f32>(-1.0), vec2<f32>(1.0));
+    a.turn += rest.x / 7.0;
+    if a.heat > 0.0 { a.heat += rest.y / 31.0; }
+    else if a.bite > 0.0 { a.bite += rest.y / 31.0; }
+    else if a.bow > 0.0 { a.bow += rest.y / 127.0; }
+    return a;
+}
+
 // Half of the Shamblers were put together the other way round: the big eye on the other side of
 // the nose, the tooth and the aerial with it.
 fn other_way(a: Act) -> bool { return hash(a.seed * 91.0 + 5.0) < 0.5; }
@@ -477,7 +496,7 @@ fn vertex(v: Vertex) -> PrepassOut {
     var out: PrepassOut;
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
     let kind = which_kind(v.limb.w);
-    let act = decode(mesh_functions::get_tag(v.instance_index), kind);
+    let act = unrounded(decode(mesh_functions::get_tag(v.instance_index), kind), kind, world_from_local);
     let size = body_size(world_from_local);
     var posed = pose(v.position, v.normal, v.uv, v.limb, act, look.kinds[kind], size);
 #ifdef NORMAL_PREPASS_OR_DEFERRED_PREPASS
@@ -575,7 +594,7 @@ fn vertex(v: Vertex) -> Glow {
     var out: Glow;
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
     let kind = which_kind(v.limb.w);
-    let act = decode(mesh_functions::get_tag(v.instance_index), kind);
+    let act = unrounded(decode(mesh_functions::get_tag(v.instance_index), kind), kind, world_from_local);
     let size = body_size(world_from_local);
     let centre = world_from_local[3].xyz;
     let t = globals.time;
@@ -684,7 +703,7 @@ fn vertex(v: Vertex) -> Out {
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
     let kind = which_kind(v.limb.w);
     let tag = mesh_functions::get_tag(v.instance_index);
-    let act = decode(tag, kind);
+    let act = unrounded(decode(tag, kind), kind, world_from_local);
     let size = body_size(world_from_local);
     var posed = pose(v.position, v.normal, v.uv, v.limb, act, look.kinds[kind], size);
     posed.p = give_room(posed.p, kind, size, world_from_local[3].xyz);
@@ -1161,7 +1180,11 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     let part = i32(floor((in.uv.x + 2.0) * 0.25));
     let param = i32(floor((in.uv.y + 2.0) * 0.25));
     let q = in.uv - 4.0 * vec2<f32>(f32(part), f32(param));
-    let a = decode(in.who.y, in.who.x);
+    var a = decode(in.who.y, in.who.x);
+    if in.who.x >= 16u {
+        // (nobody smaller has an eye so big that you could see it move in steps)
+        a = unrounded(a, in.who.x, mesh_functions::get_world_from_local(in.instance_index));
+    }
     var k = look.kinds[in.who.x];
     if in.who.x == SHAMBLER {
         // half asleep, or startled to have found you, or cross about it
