@@ -123,6 +123,9 @@ pub const ANTIPODE_THIN: u32 = 3;
 pub const ANTIPODE_CROWDED: u32 = 10;
 pub const ANTIPODE_WALL: u32 = 25;
 
+/// Vertical field of view at a standstill, and how much wider it opens by the redline.
+pub const CAM_FOV_DEG: f32 = 58.0;
+pub const CAM_FOV_SPEED_DEG: f32 = 13.0;
 pub const CAM_DISTANCE: f32 = 7.5;
 pub const CAM_HEIGHT: f32 = 3.2;
 pub const CAM_STIFFNESS: f32 = 14.0;
@@ -887,8 +890,10 @@ pub const NET_ENEMY_HZ: f32 = 15.0;
 pub const NET_ENEMY_NEAR_ARC: f32 = 50.0;
 /// Enters interest at IN, leaves at OUT — the gap is hysteresis so an enemy pacing the
 /// boundary doesn't spawn/despawn every snapshot. Indexed like PlanetKind::ALL.
-pub const NET_ENEMY_INTEREST_IN: [f32; 3] = [95.0, 110.0, 82.0];
-pub const NET_ENEMY_INTEREST_OUT: [f32; 3] = [107.0, 122.0, 93.0];
+/// Must stay past the spawn band (58 m) and past the furthest a body shows over the horizon
+/// (~45 m from the chase camera on these small worlds).
+pub const NET_ENEMY_INTEREST_IN: [f32; 3] = [72.0, 78.0, 68.0];
+pub const NET_ENEMY_INTEREST_OUT: [f32; 3] = [82.0, 88.0, 78.0];
 /// Hard ceiling on records per snapshot — the bandwidth backstop.
 pub const NET_ENEMY_MAX_RECORDS: usize = 1200;
 /// Payload bytes per chunk. Under renet's SLICE_SIZE (1200) so a chunk is never

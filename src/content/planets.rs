@@ -93,7 +93,7 @@ impl PlanetKind {
                 kind: *self,
                 name: "THE MOON",
                 desc: "Home turf. Well. Near-home turf.",
-                radius: 140.0,
+                radius: 64.0,
                 hill_amp: 0.035,
                 rugged: 0.35,
                 craters: 10,
@@ -116,7 +116,7 @@ impl PlanetKind {
                 // hard white sun, crisp shadows; the night is blue-black under Earthlight
                 light: SkyDef {
                     sun_lux: 6_500.0,
-                    ambient_day: 80.0,
+                    ambient_day: 620.0,
                     ambient_day_color: Color::srgb(0.65, 0.7, 0.9),
                     axis_yaw: 0.0,
                     declination: 0.2,
@@ -126,7 +126,7 @@ impl PlanetKind {
                 kind: *self,
                 name: "MARS",
                 desc: "Red, dead, and full of teeth.",
-                radius: 160.0,
+                radius: 76.0,
                 hill_amp: 0.045,
                 rugged: 0.55,
                 craters: 6,
@@ -149,7 +149,7 @@ impl PlanetKind {
                 // a dim amber haze by day, muddy brown by night
                 light: SkyDef {
                     sun_lux: 5_500.0,
-                    ambient_day: 90.0,
+                    ambient_day: 620.0,
                     ambient_day_color: Color::srgb(0.95, 0.72, 0.58),
                     axis_yaw: 1.3,
                     declination: 0.32,
@@ -159,7 +159,7 @@ impl PlanetKind {
                 kind: *self,
                 name: "THE DARK MOON",
                 desc: "It was not on any chart.",
-                radius: 105.0,
+                radius: 54.0,
                 hill_amp: 0.03,
                 rugged: 0.8,
                 craters: 4,
@@ -182,7 +182,7 @@ impl PlanetKind {
                 // almost no key light, and a near-black night: the fungus IS the light
                 light: SkyDef {
                     sun_lux: 3_200.0,
-                    ambient_day: 60.0,
+                    ambient_day: 420.0,
                     ambient_day_color: Color::srgb(0.62, 0.52, 0.9),
                     axis_yaw: 2.4,
                     declination: 0.12,

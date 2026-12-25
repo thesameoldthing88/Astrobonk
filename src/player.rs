@@ -1295,7 +1295,7 @@ pub fn camera_rig(
     // FOV punch while sliding — speed you can feel
     if let Ok(mut proj) = q_proj.single_mut() {
         if let Projection::Perspective(pp) = &mut *proj {
-            let base = std::f32::consts::FRAC_PI_4;
+            let base = CAM_FOV_DEG.to_radians();
             // (a rail rides on the slide's timer, so a grind punches it too)
             let target = if p.slide_timer > 0.0 { base * 1.09 } else { base };
             let k = 1.0 - (-10.0 * time.delta_secs()).exp();
