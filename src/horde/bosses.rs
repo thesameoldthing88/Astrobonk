@@ -19,10 +19,29 @@ const TEAL: Color = Color::srgb(0.24, 0.70, 0.72);
 /// Judge Anubot's searchlight as he is modelled: where it is hung, and which way it looks.
 const LAMP: (Vec3, Vec3) = (Vec3::new(-0.115, 1.012, -0.215), Vec3::new(-0.099, -0.060, -0.993));
 
-/// The same once he has reared up behind it, in his size, from the ground under him: the Verdict
-/// Beam starts there.
+/// How far he goes down to look at you (`horde.wgsl` has the same): over his bench, how much of
+/// that the head takes back, his hands, and his hips. The camera looks down on Milo, so a colossus
+/// who stands up straight has no face at all: it is above the picture, or behind the clock
+/// (`horde::act` says when he does what).
+pub(super) const BOW: [f32; 4] = [1.15, 0.95, 0.60, 0.17];
+/// How far of that he is down while his light is lit.
+pub(super) const LAMP_BOW: f32 = 0.85;
+/// How far up his spine the stiff parts of him hang: `anubot` gives it to them as a joint. (Out to
+/// the side: an arm.)
+const SHOULDERS: Vec3 = Vec3::new(-1.0, 0.33, 0.0);
+const SKULL: Vec3 = Vec3::new(0.0, 0.70, 0.0);
+
+/// `horde.wgsl`'s bow, for something that is part of the head.
+fn leant(p: Vec3, bow: f32) -> Vec3 {
+    let (belt, nape) = (v(0.0, -0.06, 0.02), v(0.0, 0.40, 0.02));
+    let p = Quat::from_rotation_x(bow * BOW[1]) * (p - nape) + nape;
+    Quat::from_rotation_x(-bow * BOW[0]) * (p - belt) + belt - Vec3::Y * bow * BOW[3]
+}
+
+/// The same once he is bent behind it, in his size, from the ground under him: the Verdict Beam
+/// starts there.
 fn lamp() -> Vec3 {
-    let p = head_down(LAMP.0 + LAMP.1 * 0.17) + Vec3::Y * 0.6;
+    let p = leant(head_down(LAMP.0 + LAMP.1 * 0.17), LAMP_BOW) + Vec3::Y * 0.6;
     // (`pose` in horde.wgsl at full heat: an eighth shorter, and leaning back)
     let (tall, lean) = (0.88f32, 0.20);
     Quat::from_rotation_x(lean) * v(p.x / tall.sqrt(), p.y * tall, p.z / tall.sqrt())
@@ -571,7 +590,7 @@ fn anubot(gold: Color) -> MeshData {
     shade(&mut m, mark);
     m.carry_since(arm, beside(1.0));
     // ---- the hand that holds the scales, out where everyone can see
-    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    m.set_limb(LimbTag::Body, SHOULDERS);
     let arm = m.mark();
     let mark = m.mark();
     let shoulder = v(-0.50, 0.53, 0.0);
@@ -621,6 +640,7 @@ fn anubot(gold: Color) -> MeshData {
     let head = m.mark();
     let mark = m.mark();
     rod(&mut m, v(0.0, 0.58, 0.02), v(0.0, 0.88, -0.05), 0.15, 0.12, 9, night);
+    m.set_limb(LimbTag::Body, SKULL);
     ball(&mut m, v(0.0, 0.985, -0.06), v(0.205, 0.185, 0.235), 11, 6, night);
     let (muzzle, along_it) = (v(0.0, 0.955, -0.20), v(0.0, -0.13, -1.0).normalize());
     let m0 = m.mark();
@@ -662,11 +682,13 @@ fn anubot(gold: Color) -> MeshData {
     // drawn tight over the crown, a band across the brow that holds all of it, and its two tails
     // on the chest
     let knot = v(0.0, 1.0, 0.13);
+    m.set_limb(LimbTag::Body, SKULL);
     let bound = m.mark();
     turned(&mut m, v(0.0, 1.095, -0.035), knot, &[(0.236, 0.0), (0.226, 0.055), (0.14, 0.108), (0.0, 0.123)], 12, lapis);
     turned(&mut m, v(0.0, 1.072, -0.035), knot, &[(0.258, 0.0), (0.272, 0.034), (0.232, 0.066)], 12, gold);
     m.deform_since(bound, |p| v(p.x * 1.07, p.y, p.z));
     ball(&mut m, v(0.0, 1.135, -0.303), v(0.045, 0.055, 0.035), 7, 3, turquoise);
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
     for s in [-1.0f32, 1.0] {
         let tail = |u: f32, t: f32| v((0.215 + 0.045 * t + (u - 0.5) * 0.135 * s) * s, 0.90 - 0.50 * t, -0.165 - 0.19 * (t * 2.2).min(1.0) - 0.02 * (u * PI).sin());
         for i in 0..6 {
@@ -696,7 +718,7 @@ fn anubot(gold: Color) -> MeshData {
         };
         m.add_patch(2, 4, inner, Transform::IDENTITY, gold);
     }
-    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    m.set_limb(LimbTag::Body, SKULL);
     // one eye of his own
     let p = v(0.118, 1.015, -0.232);
     let out = v(0.52, 0.12, -1.0);
@@ -709,6 +731,7 @@ fn anubot(gold: Color) -> MeshData {
     turned(&mut m, p, out, &[(0.085, -0.02), (0.138, 0.08), (0.154, 0.17), (0.128, 0.195)], 13, gold);
     shade(&mut m, mark);
     disc(&mut m, p + out * 0.170, out, 0.130, 0.035, 13, Part::Lens, 0, rgb(0.66, 0.96, 1.0));
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
     wire(&mut m, &[v(-0.26, 0.99, -0.31), v(-0.33, 0.86, -0.30), v(-0.30, 0.72, -0.29), v(-0.18, 0.64, -0.30)], 0.011, 0.011, 4, dim);
     m.carry_since(head, head_down);
     m

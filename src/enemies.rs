@@ -1171,6 +1171,8 @@ pub fn anubot_beam_visuals(
 /// Spawn the (hidden) light that `anubot_beam_visuals` drives for `boss`. Shared by the host's
 /// `spawn_boss` and the client's boss proxy, so both build the identical visual.
 pub fn spawn_anubot_beam_vis(commands: &mut Commands, meshes: &mut Assets<Mesh>, assets: &EnemyAssets, planet: &CurrentPlanet, boss: Entity) {
+    // (he leans metres out of the box his mesh was measured in, and there is one of him)
+    commands.entity(boss).insert(bevy::camera::visibility::NoFrustumCulling);
     let mut light = |fat| meshes.add(horde::bosses::verdict_beam(planet.radius, BEAM_LENGTH, BEAM_WIDTH, fat));
     commands.spawn((
         AnubotBeamVis { boss, hull: light(0.14) },

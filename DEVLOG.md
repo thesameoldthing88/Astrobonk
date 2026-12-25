@@ -21,6 +21,10 @@
   out of the slit where the curl closes) and the moth (four big wings held high, feathers for feelers).
 - **Everybody can be dead and dizzy**, The Static, the pilot in his saucer and the drone behind its shield too.
 - **A boss says so before his twelve shots**, and no longer rears up for an attack that is somebody else's.
+- **Judge Anubot has a face.** He always had one, but he is nine metres tall and the camera looks down: it was
+  above the picture, or behind the clock, for the whole of the fight. Now he goes down on his haunches and
+  leans over whoever stands before him, as one does to look at a beetle, with the scales held out of the
+  dust and his light coming out of the lens he looks through. He gets up only to bring the gavel down.
 - **Costs**, a thousand bodies on the Moon at noon in the software renderer, CPU a frame, mean of two
   interleaved rounds: in view 1424 ms (1723 before this round, 1080 with the old blobs), behind the
   camera 1111 (1339, 1067), on a nearly empty planet 613 (712, 648). Whoever is outside the picture wears
