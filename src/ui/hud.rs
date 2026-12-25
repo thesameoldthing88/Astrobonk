@@ -150,6 +150,54 @@ pub fn despawn_hud(mut commands: Commands, q: Query<Entity, With<HudRoot>>) {
     }
 }
 
+/// All of this is painted on the inside of a helmet. Whoever is watching puts it on as the
+/// lights go up on a run, and when the run is over the camera leaves him, and leaves it where it
+/// was: the instruments go past on both sides, and the last picture has nothing written on it.
+pub fn helmet(
+    time: Res<Time<Real>>,
+    phase: Res<RunPhase>,
+    feel: Res<Feel>,
+    curtain: Option<Res<crate::curtain::Curtain>>,
+    fresh: Query<(), Added<HudRoot>>,
+    mut roots: Query<(&mut UiTransform, &mut Visibility), Or<(With<HudRoot>, With<super::coop_hud::CoopHudRoot>)>>,
+    mut worn: Local<(f32, f32)>,
+) {
+    /// So much bigger, and everything that hugs an edge is off it.
+    const AWAY: f32 = 0.95;
+    /// The lights go up from the middle, so there is nothing to see of it before this; and his
+    /// oxygen has to be seen to be gone before anybody lets go of him (`farewell.rs`: he has
+    /// been struck, and the camera has yet to leave the ground).
+    const ON: (f32, f32) = (0.44, 0.40);
+    const OFF: (f32, f32) = (0.50, 0.40);
+    let (on, off) = &mut *worn;
+    let dt = time.delta_secs().min(feel.step);
+    if !fresh.is_empty() {
+        (*on, *off) = (0.0, 0.0);
+    }
+    if !curtain.is_some_and(|c| c.is_dark()) {
+        *on += dt;
+    }
+    if *phase == RunPhase::Dead {
+        *off += dt;
+    } else if *off > 0.0 {
+        *off = 0.0;
+        for (_, mut v) in &mut roots {
+            v.set_if_neq(Visibility::Inherited);
+        }
+    }
+    let part = |t: f32, (after, long): (f32, f32)| ((t - after) / long).clamp(0.0, 1.0);
+    let gone = part(*off, OFF);
+    let size = if feel.shake <= 0.01 { 1.0 } else { 1.0 + AWAY * (1.0 - kit::overshoot(part(*on, ON), 0.9)) + AWAY * gone * gone };
+    for (mut tf, mut v) in &mut roots {
+        if tf.scale != Vec2::splat(size) {
+            tf.scale = Vec2::splat(size);
+        }
+        if gone >= 1.0 {
+            v.set_if_neq(Visibility::Hidden);
+        }
+    }
+}
+
 fn clock(root: &mut Nest, kit: &Kit) {
     root.spawn(across(Node { top: Val::Px(2.0), ..default() })).with_children(|c| {
         c.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|c| {

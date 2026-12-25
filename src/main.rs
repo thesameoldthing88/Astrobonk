@@ -851,7 +851,7 @@ fn main() {
                 ui::hud::update_prompt,
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
-                ui::hud::update_dust_overlay,
+                (ui::hud::update_dust_overlay, ui::hud::helmet),
                 (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
                 (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
                 ui::markers::update_edge_markers,
