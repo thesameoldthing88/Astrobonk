@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 152 entries: 73 fixed, 34 partly fixed, 39 open, 4 moot and 2 design questions. Fifteen of the open ones are new: H11, M24-M28 and L67-L75. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 152 entries: 75 fixed, 34 partly fixed, 37 open, 4 moot and 2 design questions. Fourteen of the open ones are new: H11, M24-M28 and L67-L74. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -35,8 +35,6 @@ A blocker stops a co-op run from being played the way it should be. An annoying 
 | SH7 | annoying | Two friends with different builds either wait about 15 seconds for a vague line, or connect and walk on two different planets. |
 | U9 | annoying | With a VPN on, the host reads out an address his friend cannot reach. |
 | M13 | annoying | A save file that cannot be read when the game starts is lost, and with it all progress. It is rare. |
-| L31 | annoying | Tapping S to back away just as the cards come up throws the level-up away. |
-| L75 | annoying | The 1 or 2 that answers a chest can also pick a card of the level-up waiting behind it (found by reading, not seen). |
 | D9, SH3, SH4 | annoying | Mars and the six recruit suits are open from the first start, so there is less to earn than the quest log promises. |
 
 ---
@@ -218,7 +216,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L28 | Tutorial promises a boss chest; its step 5 never fires on a joiner | Low | solo, UI | Fixed (67bf6ca, P01, the chest; ccadf44, P30, the step) |
 | L29 | Tutorial says Shift slides; slide is Ctrl or C | Low | UI | Fixed (a0e0ca9, P06) |
 | L30 | Lady Fortuna's rerolls are unlimited; her +2 refreshes are dead | Low | economy | Fixed (ccadf44, P30) |
-| L31 | S is both move-back and level-up Skip | Low | UI | Open |
+| L31 | S is both move-back and level-up Skip | Low | UI | Fixed (f1297e7) |
 | L32 | Four stats are never granted by anything | Low | economy | Open |
 | L33 | Idle pickups dirty their Transform every frame; gold, silver and food piles are uncapped | Low | perf | Open |
 | L34 | `stream_pickups` same-frame race: ghost gem or panic | Low | netcode | Partly fixed (4b808b7, P02; 23bf128, Act I): a merged gem can still leave a ghost on the joiner's screen |
@@ -262,7 +260,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L72 | A friend who only ever joins hears the beginner's lesson in every run | Low | co-op, UI | Open |
 | L73 | Settings left open cover the live run when the host launches or takes the teleporter | Low | co-op, UI | Open |
 | L74 | The pause table names the wrong port after `--port` | Low | co-op, UI | Open |
-| L75 | The 1 or 2 that answers a chest can also pick a card of the level-up behind it | Low | UI, co-op | Open |
+| L75 | The 1 or 2 that answers a chest can also pick a card of the level-up behind it | Low | UI, co-op | Fixed (f1297e7) |
 
 The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, and ship hygiene (SH1-SH16) in §9.
 
@@ -1447,11 +1445,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L31. S is both move-back and level-up Skip
 
-- **Severity:** Low · **Area:** UI · **Status:** Open
+- **Severity:** Low · **Area:** UI · **Status:** Fixed (f1297e7)
 - **Where:** `src/ui/panels.rs:183` (Skip on `just_pressed(KeyS)`) and `:208-212` (+10 gold, the level is consumed); `src/player.rs:400` (S is backward movement).
 - **Symptom:** Pressing S while backing away as a panel appears throws away the level-up for 10 gold.
 - **Suggested fix:** Bind Skip to a key that is not used for movement, or require a short delay after the panel opens before keys count.
-- **Now:** `choice_input` takes S from the first frame the cards are up (`src/ui/panels.rs:312`), and S is still the key to walk back (`src/player.rs:357`). Ignore the keys for about 0.3 s after a hand is dealt, or give Skip another key.
+- **Resolution:** Skip is X, and `choice_input` takes no key and no click in the first 0.3 s of a new hand (`Hand::seen`).
 
 #### L32. Four stats are never granted by anything
 
@@ -1674,7 +1672,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - These systems sit in unordered groups (`src/main.rs:235` vs `:302-305`).
 - **Symptom:** Closing the shop with E can reopen it in the same frame. ESC out of a chest or the shop can also open the pause menu.
 - **Suggested fix:** Order the panel systems before `interact_system` and `pause_panel`, and consume the key (for example `ButtonInput::clear_just_pressed`) once handled.
-- **Resolution:** The key that closes the chest or the shop is consumed (`panels::put_away`). The 1 and 2 that answer a chest are not: that is L75.
+- **Resolution:** The key that closes the chest or the shop is consumed (`panels::put_away`). The 1 and 2 that answer a chest were not until L75.
 
 #### L51. Clicks pass through the settings and join overlays (can spend silver)
 
@@ -1756,13 +1754,14 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L75. The 1 or 2 that answers a chest can also pick a card of the level-up behind it
 
-- **Severity:** Low · **Area:** UI, co-op · **Evidence:** CODE (order-dependent, like L50; not observed) · **Status:** Open
+- **Severity:** Low · **Area:** UI, co-op · **Evidence:** CODE (order-dependent, like L50; not observed) · **Status:** Fixed (f1297e7)
 - **Where:**
   - `src/ui/panels.rs:480`, `:486`: `chest_panel` takes the 1 and the 2. `:414`: `put_away` clears only E and Escape.
   - `src/main.rs:560`: `levelup_trigger` can open the next hand in the same frame, and `choice_input` (`src/ui/panels.rs:289`) reads the same digits from the first frame.
   - The panels stand in an unordered tuple (`src/main.rs:836-857`), so nothing rules this order out.
 - **Symptom:** Mostly on a co-op host, whose world runs on behind the chest: he presses 1 to take the item, and the first level-up card is taken too, before he has seen the hand.
 - **Suggested fix:** Let `put_away` clear the digit keys as well, or let `choice_input` ignore keys on the frame a hand is dealt.
+- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt.
 
 ### 4.7 Dev tooling and debt
 
