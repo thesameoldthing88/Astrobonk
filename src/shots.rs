@@ -368,7 +368,9 @@ pub fn follow(
                 line.truncate(LINE);
             }
             if line.len() >= 2 && l.width > 0.0 {
-                bits.ribbon(std::iter::once(p).chain(line.iter().skip(1).copied()), l.width * tf.scale.x.max(0.4), col, l.alpha);
+                // (a long way between points shows as corners, on what goes round in a ring)
+                let pts: Vec<Vec3> = std::iter::once(p).chain(line.iter().skip(1).copied()).collect();
+                bits.ribbon(finer(&pts, if gap > 0.3 { 3 } else { 1 }), l.width * tf.scale.x.max(0.4), col, l.alpha);
             }
         }
 

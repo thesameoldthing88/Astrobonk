@@ -1241,6 +1241,9 @@ pub const ORBIT_TUMBLE: f32 = 17.0;
 pub const ORBIT_TWINKLE_AT: f32 = 0.92;
 pub const ORBIT_SETTLE_AT: f32 = 0.62;
 pub const ORBIT_SETTLE_SECS: f32 = 5.0;
+/// How far the ring's plane is tipped off a world's line of sight, in radians: enough that it
+/// goes under the chin and not across the eyes.
+pub const ORBIT_COLLAR: f32 = 0.52;
 /// The ring's edges in planet radii, and its turn in radians a second.
 pub const ORBIT_NEAR: f32 = 1.50;
 pub const ORBIT_FAR: f32 = 1.84;

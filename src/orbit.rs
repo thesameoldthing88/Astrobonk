@@ -141,15 +141,19 @@ pub struct Orbit {
 
 impl Default for Orbit {
     fn default() -> Self {
-        Self::blank()
+        Self::about(Vec3::Y)
     }
 }
 
 impl Orbit {
-    fn blank() -> Self {
-        // Every run lands at the top of its world (`Vec3::Y`), so a ring whose plane holds that
-        // point passes straight overhead there, and comes down behind the horizon both ways.
-        let axis = Vec3::new(0.80, 0.16, 0.58).normalize();
+    /// A new world's sky. The ring sits on it like a collar: look the world in the face (every
+    /// one of them has one, `relief`) and its near side passes under the chin.
+    pub fn round(planet: &CurrentPlanet) -> Self {
+        let (face, brow) = planet.terrain.relief.face;
+        Self::about((brow * ORBIT_COLLAR.cos() + face * ORBIT_COLLAR.sin()).normalize_or(Vec3::Y))
+    }
+
+    fn about(axis: Vec3) -> Self {
         Self {
             axis,
             zero: axis.any_orthonormal_vector(),
@@ -200,15 +204,14 @@ impl Orbit {
         Slot { angle, far: ORBIT_NEAR + (ORBIT_FAR - ORBIT_NEAR) * k, lift: rng.gen_range(-1.0..1.0f32).powi(3) * 0.035 }
     }
 
-    /// Where a camera should look to see the ring over a body standing at `dir`, and the ring's
-    /// own axis (the photograph is framed with it).
+    /// The ring's own north (the last picture is framed by it).
     pub fn axis(&self) -> Vec3 {
         self.axis
     }
 }
 
 pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mut orbit = Orbit::blank();
+    let mut orbit = Orbit::default();
     orbit.paint = materials.add(StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
     orbit.dust = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -228,7 +231,7 @@ pub fn fresh_sky(mut commands: Commands, planet: Option<Res<CurrentPlanet>>, mut
     if !planet.is_changed() && !sheets.is_empty() {
         return;
     }
-    let old = std::mem::replace(&mut *orbit, Orbit::blank());
+    let old = std::mem::replace(&mut *orbit, Orbit::round(&planet));
     orbit.far = old.far;
     orbit.paint = old.paint;
     orbit.sheet = old.sheet;
@@ -658,7 +661,7 @@ pub fn self_check() -> Result<(), String> {
     let mut rng = rand::thread_rng();
     for kind in PlanetKind::ALL {
         let planet = CurrentPlanet::from_kind(kind);
-        let mut orbit = Orbit::blank();
+        let mut orbit = Orbit::round(&planet);
         for up in sphere::fib_sphere(160) {
             let (t, b) = sphere::tangent_frame(up);
             let a = rng.gen_range(0.0..std::f32::consts::TAU);

@@ -12,7 +12,7 @@
 
 use crate::bits::{self, Bit, Bits, Blow, Shape, GOLD, WHITE_HOT};
 use crate::config::*;
-use crate::daynight::Sun;
+use crate::daynight::{Sun, SunDisc, SunLight};
 use crate::milo::{self, Drive, Face, Milo, Puppet};
 use crate::orbit::{self, Orbit};
 use crate::planet::{CurrentPlanet, Keepsake, PropColliders, StageScoped};
@@ -50,6 +50,10 @@ struct Take {
     stand: Transform,
     way: Vec3,
     tint: Vec3,
+    /// Where the sun stood, how bright; and where it should stand for the picture.
+    sun: Vec3,
+    lux: f32,
+    key: Vec3,
     /// What has already happened: struck, left, twinkled.
     beats: u8,
 }
@@ -85,30 +89,17 @@ fn ray(ndc: Vec2, fov: f32, aspect: f32) -> Vec3 {
     Vec3::new(ndc.x * h * aspect, ndc.y * h, -1.0).normalize()
 }
 
-/// The whole world with its ring, seen from a little above the ring's plane and from the side the
-/// sun is on, but no further round than it has to be from where he fell.
-fn from_outside(orbit: &Orbit, sun: &Sun, planet: &CurrentPlanet, fell: Vec3, aspect: f32) -> Pose {
-    let axis = orbit.axis();
-    let (u, v) = (axis.any_orthonormal_vector(), axis.cross(axis.any_orthonormal_vector()));
-    let mut best = (f32::MIN, Vec3::Y);
-    for i in 0..72 {
-        let a = i as f32 / 72.0 * TAU;
-        for tilt in [-0.30f32, 0.30] {
-            let d = ((u * a.cos() + v * a.sin()) * tilt.cos() + axis * tilt.sin()).normalize();
-            // three-quarter light is the best light; full on is flat, and behind is a rim
-            let lit = if sun.locked() { 0.0 } else { 1.0 - ((d.angle_between(sun.toward) - 0.95).abs() / 1.4).min(1.5) };
-            let near = 1.0 - d.angle_between(fell) / PI;
-            let score = lit * 1.3 + near;
-            if score > best.0 {
-                best = (score, d);
-            }
-        }
-    }
-    let d = best.1;
+/// The whole world with its ring round its neck, looked in the face; and the way to the sun that
+/// suits it, over the photographer's left shoulder.
+fn from_outside(planet: &CurrentPlanet, aspect: f32) -> (Pose, Vec3) {
+    let (face, brow) = planet.terrain.relief.face;
+    let right = brow.cross(face);
+    // not quite square on, and its head a little on one side: nothing up here is level
+    let d = (face + right * 0.16).normalize();
+    let north = Quat::from_axis_angle(d, -0.13) * brow;
     let fov = 0.98;
-    // north is wherever the ring says it is, a little askew: nothing up here is level
-    let north = Quat::from_axis_angle(d, 0.24) * if axis.dot(d) >= 0.0 { axis } else { -axis };
-    Pose { eye: d * planet.radius * 4.1, turn: framed(-d, north, Vec2::new(0.10, 0.30), fov, aspect), fov }
+    let key = (face * 0.62 + brow * 0.52 - right * 0.58).normalize();
+    (Pose { eye: d * planet.radius * 4.1, turn: framed(-d, north, Vec2::new(0.13, 0.30), fov, aspect), fov }, key)
 }
 
 /// Somewhere flat, sunlit and clear, off to one side of the ring, from which it is an arch.
@@ -168,6 +159,7 @@ pub struct Set<'w, 's> {
     bits: Res<'w, Bits>,
     him: Him<'w, 's>,
     cam: Query<'w, 's, (&'static Transform, &'static Projection, &'static Camera), With<PlayerRig>>,
+    sun: Query<'w, 's, &'static DirectionalLight, With<SunLight>>,
 }
 
 impl Set<'_, '_> {
@@ -181,12 +173,15 @@ impl Set<'_, '_> {
         let up = body.dir;
         let ahead = Vec3::from(lens.forward());
         let way = (ahead - up * ahead.dot(up)).normalize_or(body.facing);
-        let (at, to, from) = match shot {
-            Shot::Bonked => (*stand, from_outside(&self.orbit, &sun, &planet, up, aspect), Some(Pose { eye: lens.translation, turn: lens.rotation, fov })),
+        let (at, to, from, key) = match shot {
+            Shot::Bonked => {
+                let (to, key) = from_outside(&planet, aspect);
+                (*stand, to, Some(Pose { eye: lens.translation, turn: lens.rotation, fov }), key)
+            }
             Shot::Won => {
                 let nothing = PropColliders::default();
                 let (at, to) = under_the_arch(&self.orbit, &sun, &planet, self.props.as_deref().unwrap_or(&nothing), aspect);
-                (at, to, None)
+                (at, to, None, sun.toward)
             }
         };
         *seen = Visibility::Hidden;
@@ -196,7 +191,8 @@ impl Set<'_, '_> {
         };
         let milo = self.commands.spawn((puppet, at, Visibility::default())).id();
         milo::build(&mut self.commands, milo, &mut self.meshes, &mut self.materials, sheet.character.look(), milo::Beam::Off);
-        Some(Take { shot, age: 0.0, from, to, milo, stand: at, way, tint: self.bits.danger, beats: 0 })
+        let lux = self.sun.iter().next().map_or(0.0, |l| l.illuminance);
+        Some(Take { shot, age: 0.0, from, to, milo, stand: at, way, tint: self.bits.danger, sun: sun.toward, lux, key, beats: 0 })
     }
 }
 
@@ -239,6 +235,8 @@ pub fn direct(
     mut shake: ResMut<crate::fx::Shake>,
     mut cam: Query<(&mut Transform, &mut Projection), With<PlayerRig>>,
     mut him: Query<(&mut Transform, &mut Visibility, &mut Puppet), (With<Milo>, Without<PlayerRig>)>,
+    mut sun: Query<(&mut Transform, &mut DirectionalLight), (With<SunLight>, Without<PlayerRig>, Without<Milo>)>,
+    mut disc: Query<(&mut Transform, &mut Visibility), (With<SunDisc>, Without<SunLight>, Without<PlayerRig>, Without<Milo>)>,
 ) {
     let (Some(take), Some(planet)) = (farewell.0.as_mut(), planet) else { return };
     let Ok((mut lens, mut projection)) = cam.single_mut() else { return };
@@ -292,6 +290,19 @@ pub fn direct(
         let turn = Quat::from_axis_angle(take.to.turn * Vec3::Y, 0.010 * late) * from.turn.slerp(take.to.turn, k);
         set_lens(Pose { eye, turn, fov: from.fov + (take.to.fov - from.fov) * k });
         let (eye, turn) = (lens.translation, lens.rotation);
+
+        // ---- the day runs on while he is gone, until the light is good; and if the sun was
+        // eaten, this is where it comes back
+        let day = sphere::step_toward(take.sun, take.key, take.sun.angle_between(take.key) * k);
+        let lux = take.lux + (planet.kind.def().light.sun_lux - take.lux) * k;
+        for (mut tf, mut light) in &mut sun {
+            *tf = Transform::from_translation(day * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(day).0);
+            light.illuminance = lux;
+        }
+        for (mut tf, mut seen) in &mut disc {
+            (tf.translation, tf.scale) = (day * 1600.0, Vec3::ONE);
+            *seen = Visibility::Inherited;
+        }
 
         // ---- he drifts in, from the edge, and never quite stops either
         let d = (t - DRIFT.0) / (DRIFT.1 - DRIFT.0);
@@ -386,14 +397,21 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("the farewell framed {at:?} at {seen:?}, not {ndc:?}"));
         }
     }
-    let orbit = Orbit::default();
     for kind in crate::content::planets::PlanetKind::ALL {
         let planet = CurrentPlanet::from_kind(kind);
+        let orbit = Orbit::round(&planet);
         for phase in [0.0, 0.3, 0.7] {
             let sun = Sun::at(kind, phase, 0.0);
-            let far = from_outside(&orbit, &sun, &planet, Vec3::Y, 1.78);
+            let (far, key) = from_outside(&planet, 1.78);
             if far.eye.length() < planet.radius * (ORBIT_FAR + 1.0) || !far.turn.is_finite() {
                 return Err(format!("{kind:?}: the last picture is taken from inside the ring"));
+            }
+            // its face in the light, and the ring's near side under its chin, not over its eyes
+            let (face, brow) = planet.terrain.relief.face;
+            let up = far.turn * Vec3::Y;
+            let near = (far.eye - orbit.axis() * far.eye.dot(orbit.axis())).normalize() * ORBIT_NEAR;
+            if key.dot(face) < 0.45 || far.eye.normalize().dot(face) < 0.9 || up.dot(brow) < 0.9 || near.dot(brow) > -0.62 {
+                return Err(format!("{kind:?}: the last picture is not of its face"));
             }
             let (him, near) = under_the_arch(&orbit, &sun, &planet, &PropColliders::default(), 1.78);
             let (d, e) = (him.translation.normalize(), near.eye.normalize());

@@ -716,28 +716,36 @@ fn lay(planet: Option<&CurrentPlanet>, d: Vec3, core: f32) -> Vec3 {
     d * planet.map_or(core, |p| p.surface(d))
 }
 
-/// A growing ring, or `sweep` radians of one: a bright line with its light trailing inside it.
+/// A growing ring, or `sweep` radians of one, in two flat coats: a hard line, and the torn edge
+/// of the paint it drags after it. It ends by getting thin, not by getting faint.
 #[allow(clippy::too_many_arguments)]
 fn hoop(b: &Bit, t: f32, width: f32, from: Vec3, sweep: f32, planet: Option<&CurrentPlanet>, col: Vec3, glow: &mut Sheet) {
     let whole = sweep.abs() >= TAU - 1e-3;
     let r = b.size * (1.0 - (1.0 - t).powi(3));
-    let w = b.size * width * (1.0 - t);
+    let w = b.size * width * (1.0 - t).powf(0.8);
     let core = b.pos.length();
-    let n = ((12.0 + b.size * 6.0).min(48.0) * sweep.abs() / TAU).max(8.0) as u32;
-    let first = glow.pos.len() as u32;
-    for i in 0..=n {
-        let f = i as f32 / n as f32;
-        let out = Quat::from_axis_angle(b.up, sweep * f) * from;
-        // on the hills, not on a flat plate stuck through them
-        let on = lay(planet, (b.pos + out * r.max(0.0)).normalize_or(b.up), core).length() + 0.10;
-        // part of a ring comes to a point at both ends
-        let fat = if whole { 1.0 } else { (PI * f).sin().max(0.0).sqrt() };
-        for (rr, alpha) in [(r + w * 0.5 * fat, 1.0), (r - w * 0.5 * fat, 0.9), (r - w * 2.4 * fat, 0.0)] {
-            let p = (b.pos + out * rr.max(0.0)).normalize_or(b.up) * on;
-            glow.vert(p, b.up, col, alpha * (1.0 - t * t));
+    let n = ((12.0 + b.size * 6.0).min(56.0) * sweep.abs() / TAU).max(8.0) as u32;
+    let rows: Vec<[Vec3; 3]> = (0..=n)
+        .map(|i| {
+            let f = i as f32 / n as f32;
+            let out = Quat::from_axis_angle(b.up, sweep * f) * from;
+            // on the hills, not on a flat plate stuck through them
+            let on = lay(planet, (b.pos + out * r.max(0.0)).normalize_or(b.up), core).length() + 0.10;
+            // part of a ring comes to a point at both ends
+            let fat = w * if whole { 1.0 } else { (PI * f).sin().max(0.0).sqrt() };
+            let torn = 1.2 + 1.7 * hash(b.seed, i % n);
+            [r + 0.5 * fat, r - 0.5 * fat, r - torn * fat].map(|far| (b.pos + out * far.max(0.0)).normalize_or(b.up) * on)
+        })
+        .collect();
+    let whole_coat = 1.0 - ((t - 0.75) / 0.25).max(0.0).powi(2);
+    for (outer, inner, alpha) in [(1, 2, 0.34), (0, 1, 0.96)] {
+        let first = glow.pos.len() as u32;
+        for row in &rows {
+            glow.vert(row[outer], b.up, col, alpha * whole_coat);
+            glow.vert(row[inner], b.up, col, alpha * whole_coat);
         }
+        glow.strip(first, 2, n);
     }
-    glow.strip(first, 3, n);
 }
 
 fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mut Sheet, sticker: &mut Sheet, glow: &mut Sheet) {
