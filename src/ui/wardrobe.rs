@@ -240,21 +240,29 @@ pub fn wardrobe_focus(
     mut samples: Query<(&Sample, &mut ImageNode)>,
     mut halves: Query<(&Half, &mut Node)>,
     mut lights: Query<(&Spotlit, &mut Visibility)>,
+    mut pointer: MessageReader<CursorMoved>,
     mut last: Local<Option<SuitKind>>,
 ) {
     // the patch the pointer has just come to. (One it has been resting on does not argue with
-    // somebody who is using the arrows.)
-    let at = cards.iter().find(|(i, _)| **i != Interaction::None).map(|(_, c)| c.0);
+    // somebody who is using the arrows; nor does one that has turned up underneath it, when he
+    // came in here by ENTER: he would leave in a suit he never looked at.)
+    let moved = pointer.read().count() > 0;
+    let under = cards.iter().find(|(i, _)| **i != Interaction::None);
+    let at = under.map(|(_, c)| c.0);
+    let pressed = under.is_some_and(|(i, _)| *i == Interaction::Pressed);
+    let come = at.is_some() && (pressed || (moved && at != *last));
     let step = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1), (KeyCode::ArrowUp, -4), (KeyCode::ArrowDown, 4)].into_iter().find(|(k, _)| keys.just_pressed(*k)).map_or(0, |(_, d)| d);
     let n = SuitKind::ALL.len() as i32;
-    let on = if at.is_some() && at != *last {
+    let on = if come {
         at
     } else if step != 0 {
         SuitKind::ALL.iter().position(|k| *k == focus.suit).map(|i| SuitKind::ALL[(i as i32 + step).rem_euclid(n) as usize])
     } else {
         None
     };
-    *last = at;
+    if moved || at.is_none() {
+        *last = at;
+    }
     if let Some((_, c)) = cards.iter().find(|(_, c)| Some(c.0) == on) {
         focus.set_if_neq(WardrobeFocus { suit: c.0, unlocked: c.1 });
     }
