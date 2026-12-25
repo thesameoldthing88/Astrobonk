@@ -88,6 +88,7 @@ pub fn spawn_results(
     farewell: Res<Farewell>,
     (run, save, own): (Res<RunState>, Res<MetaSave>, Res<Remembered>),
     (kit, scraps, cabinet): (Res<Kit>, Res<Scraps>, Res<Cabinet>),
+    role: Res<crate::net::NetRole>,
 ) {
     let room = farewell.room();
     let at = room.unwrap_or(JustifyContent::Center);
@@ -103,7 +104,7 @@ pub fn spawn_results(
             // (what is fitted is one thing: the three of them side by side)
             p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(26.0) }).with_children(|p| {
-                verdict(p, &kit, &scraps, &data, &save, own.early);
+                verdict(p, &kit, &scraps, &data, &save, own.early, *role == crate::net::NetRole::Client);
                 p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
                     news(p, &kit, &data);
                     paper(p, &kit, &scraps, &data, &run, &save, own.tail);
@@ -123,7 +124,7 @@ pub fn spawn_results(
 const WORD: f32 = 372.0;
 
 /// The word for it, and what to do about it.
-fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &MetaSave, early: bool) {
+fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &MetaSave, early: bool, guest: bool) {
     let nth = save.counters.runs_started as usize;
     p.spawn(Node { width: Val::Px(WORD), flex_shrink: 0.0, align_items: AlignItems::FlexStart, padding: UiRect::bottom(Val::Px(16.0)), ..column(6.0) }).with_children(|p| {
         if data.victory {
@@ -154,10 +155,20 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
         p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(6.0), bottom: Val::Px(10.0) }, margin: UiRect::left(Val::Px(8.0)), ..default() }), Motion::pop(0.30).leaning(0.012))).with_children(|p| {
             p.spawn(kit.scrawl(line, size));
         });
-        big_button(p, kit, "AGAIN", Patch::Sign(Sign::Rocket), 46.0, Some("ENTER")).insert((ResultsBtn::Again, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
+        // (somebody who joined goes again when the host does: he is told so, and has the time to change)
+        let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Again, "AGAIN", Patch::Sign(Sign::Rocket), 46.0) };
+        big_button(p, kit, words, patch, size, Some("ENTER")).insert((big, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
         p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
-            kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
+            if !guest {
+                kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
+            }
             kit.button(p, Tape::Ink, Some("ESC"), "TITLE", 18.0).insert(ResultsBtn::Title);
+            if guest {
+                p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(14.0), top: Val::Px(4.0), bottom: Val::Px(8.0) }, ..default() }), Motion::pop(0.45).leaning(-0.010)))
+                    .with_children(|p| {
+                        p.spawn(kit.scrawl("you go when the host goes.", 18.0));
+                    });
+            }
         });
     });
 }

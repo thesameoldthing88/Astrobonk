@@ -1,5 +1,19 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — The guest between two runs
+- **He could go off on his own.** The new results page had AGAIN on it for everybody, and a friend who
+  had joined and pressed ENTER would have built a world the host knew nothing of. His page says WARDROBE
+  now, and "you go when the host goes".
+- **He can change** (L67): from there, and from the title, where LAUNCH says WARDROBE while he is in
+  somebody's session. The host hears of the new suit with his first heartbeat of the next run, and he is
+  taken along from whatever page he is on when the host launches, the wardrobe included.
+- **The version** is on the title, small, beside QUIT: two players only meet if it is the same on both.
+- **A slow machine keeps its place.** netcode hung up on anybody who was quiet for 15 seconds, and a busy
+  computer can take longer than that over the first frame of a world. It waits 40 now (`NET_TIMEOUT_SECS`);
+  what the player is told goes by our own counts, which know a long frame from a silent host, and an
+  address where nobody answers is given up after 12 seconds instead of 15.
+- `--visit title:guest,wardrobe:guest,results:guest` photographs the three pages the way he sees them.
+
 ## 2026-12-25 — Lane I-E: the front of house
 - **The title** (`src/title.rs`): Milo sits on the edge of a small moon beside what is left of his ship,
   kicking his feet and looking at home. He waves at a pointer that comes near, looks at his boots, and

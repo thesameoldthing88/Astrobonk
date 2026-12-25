@@ -1088,9 +1088,9 @@ fn client_follow_host_run(
         }
         return;
     }
-    // From wherever he is waiting for it: the menu, the tome library, the results of the last
-    // one. His body already stands on the host's planet.
-    if matches!(*state.get(), AppState::MainMenu | AppState::Tomes | AppState::Boot | AppState::Results) {
+    // From wherever he is waiting for it: the menu, the tome library, the wardrobe, the results of
+    // the last one. His body already stands on the host's planet.
+    if *state.get() != AppState::InRun {
         next.set(AppState::InRun);
     }
 }
@@ -1419,10 +1419,11 @@ fn dev_doom(run: Res<run::RunState>, q: Query<(Entity, &run::PlayerState), With<
     }
 }
 
-/// `--dev --again`: nobody reads the results here. Ten seconds, and the same run starts over.
+/// `--dev --again [SECS]`: nobody reads the results here. Ten seconds, and the same run starts over.
 fn dev_again(time: Res<Time<Real>>, mut run: ResMut<run::RunState>, save: Res<save::MetaSave>, mut next: ResMut<NextState<AppState>>, mut waited: Local<f32>) {
+    let after = std::env::args().skip_while(|a| a != "--again").nth(1).and_then(|n| n.parse().ok()).unwrap_or(10.0);
     *waited += time.delta_secs().min(0.25);
-    if *waited > 10.0 {
+    if *waited > after {
         *waited = 0.0;
         *run = run::RunState::new(run.character, run.chain[0], run.tier, &save);
         next.set(AppState::InRun);

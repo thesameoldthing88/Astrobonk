@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 116 fixed, 24 partly fixed, 14 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 117 fixed, 24 partly fixed, 13 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -14,7 +14,6 @@ A blocker stops a co-op run from being played the way it should be. An annoying 
 
 | ID | Weight | In plain words |
 |---|---|---|
-| L67 | annoying | To change his suit between two runs a joiner has to leave the session and join again. |
 | D9, SH3, SH4 | annoying | Mars and the six recruit suits are open from the first start, so there is less to earn than the quest log promises. |
 
 ---
@@ -233,7 +232,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L64 | Top-level docs are stale | Low | dev-hygiene | Partly fixed (bca7cb9): `PROJECT_STATUS.md`, `GDD.md`, `DESIGN.md` and the build plan's table are behind |
 | L65 | 35 compiler warnings, no unit tests, no CI | Low | dev-hygiene | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | L66 | The UI font has no em dash (or other non-ASCII glyphs) | Low | UI | Fixed (200891f and 5f94728, lane I-E) |
-| L67 | Between two runs a connected joiner cannot change its suit | Low | co-op, UI | Open |
+| L67 | Between two runs a connected joiner cannot change its suit | Low | co-op, UI | Fixed (the guest between two runs) |
 | L68 | `gem_merge` takes gems that are already flying to a player | Low | solo, co-op | Open |
 | L69 | A teammate's loot never flies to him on a joiner's screen | Low | co-op | Fixed (4356f89, the echo) |
 | L70 | The host hears a friend's critical hits and broken pots from anywhere on the planet | Low | co-op | Fixed (623ec32) |
@@ -1638,10 +1637,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L67. Between two runs a connected joiner cannot change its suit
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Open
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (the guest between two runs)
 - **Where:** `src/ui/menus.rs:272-286`: for a client LAUNCH and DAILY answer with a note, and JOIN CO-OP leaves the session, so there is no way into the wardrobe. The suit comes only from the pick made before joining (`net::join_user_data`, `RunState::character`).
 - **Symptom:** To wear another suit in the next run, the friend has to leave the session and join again.
 - **Suggested fix:** Let a connected client open the wardrobe from the title and store the pick in `RunState::character`, and let `client_follow_host_run` pull in from there too. No new message is needed: the `PlayerBuildMsg` heartbeat already carries the suit, and `apply_player_build` writes it into `PeerSlots::heroes`.
+- **Resolution:** As suggested. On a connected client LAUNCH reads WARDROBE, and so does the big button of his results page, which had AGAIN on it and would have started a run of his own; what he picks goes into `RunState::character`, and wherever he is when the host launches, the wardrobe included, `client_follow_host_run` takes him along.
 
 #### L69. A teammate's loot never flies to him on a joiner's screen
 
@@ -1772,7 +1772,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Where:** `src/net.rs`: `watch_client_connection` compared netcode's `time_since_last_received_packet` with six seconds. netcode stamps a packet with the clock of before the frame that reads it, so after a frame of six seconds the host counts as silent for six seconds, however much he said meanwhile.
 - **Symptom:** The joiner's first look at the world (or at the next one) takes his graphics driver a few seconds, and he is back on the results page with "Lost connection to the host."
 - **Suggested fix:** Count the silence frame by frame, and let no frame count for more than a fraction of a second.
-- **Resolution:** `net::hushed` does that, with ten seconds before he gives up. From two seconds on, the line under the squad says "no word from the host". A self-check in the smoke keeps it so.
+- **Resolution:** `net::hushed` does that, with ten seconds before he gives up. From two seconds on, the line under the squad says "no word from the host". A self-check in the smoke keeps it so. Later the same day netcode's own limit, which goes by the real clock and is the same for both ends, went from 15 to 40 seconds (`NET_TIMEOUT_SECS`): a machine that took 16 seconds over the first frame of a world was thrown out by it. An address where nobody answers is given up after 12 (`NET_ANSWER_SECS`), counted the way the silence is.
 
 #### L77. A won run ends without its fanfare, and Mission Control never says how a run went
 

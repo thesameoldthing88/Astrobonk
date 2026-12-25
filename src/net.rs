@@ -31,8 +31,8 @@ use bevy_replicon::prelude::*;
 use bevy_replicon::shared::backend::connected_client::NetworkId;
 use bevy_replicon_renet::{
     netcode::{
-        ClientAuthentication, NetcodeClientTransport, NetcodeServerTransport, ServerAuthentication,
-        ServerConfig, NETCODE_USER_DATA_BYTES,
+        ClientAuthentication, ConnectToken, NetcodeClientTransport, NetcodeServerTransport, ServerAuthentication,
+        ServerConfig, NETCODE_KEY_BYTES, NETCODE_USER_DATA_BYTES,
     },
     renet::ConnectionConfig,
     RenetChannelsExt, RenetClient, RenetServer, RepliconRenetPlugins,
@@ -2589,17 +2589,20 @@ pub fn start_join(
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_err(|e| e.to_string())?;
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| e.to_string())?;
-    let transport = NetcodeClientTransport::new(
+    // (what `ClientAuthentication::Unsecure` would write, but for the timeout, which goes to the host
+    // in here as well: the host is `Unsecure`, and its key is all noughts)
+    let connect_token = ConnectToken::generate(
         current_time,
-        ClientAuthentication::Unsecure {
-            client_id: current_time.as_millis() as u64,
-            protocol_id: PROTOCOL_ID,
-            server_addr: SocketAddr::new(addr, port),
-            user_data: Some(join_user_data(hero)),
-        },
-        socket,
+        PROTOCOL_ID,
+        300,
+        current_time.as_millis() as u64,
+        crate::config::NET_TIMEOUT_SECS,
+        vec![SocketAddr::new(addr, port)],
+        Some(&join_user_data(hero)),
+        &[0; NETCODE_KEY_BYTES],
     )
     .map_err(|e| e.to_string())?;
+    let transport = NetcodeClientTransport::new(current_time, ClientAuthentication::Secure { connect_token }, socket).map_err(|e| e.to_string())?;
 
     commands.insert_resource(client);
     commands.insert_resource(transport);
@@ -2966,25 +2969,30 @@ fn watch_client_connection(
 ) {
     use bevy_replicon_renet::netcode::NetcodeDisconnectReason as Why;
     let (Some(client), Some(mut transport)) = (client, transport) else { return };
-    // A host that crashed or lost its network sends nothing at all, not even keep-alives.
+    let addr = target.map(|t| t.0.to_string()).unwrap_or_else(|| "the host".into());
+    let nobody = format!(
+        "No answer from {addr}.\nNobody is hosting there, or the host runs a different \
+         ASTROBONK version (this one is {}).",
+        version()
+    );
+    // A host that crashed or lost its network sends nothing at all, not even keep-alives; and where
+    // nobody hosts, nobody answers.
     session.silence = hushed(session.silence, transport.time_since_last_received_packet(), time.delta());
-    if client.is_connected() && session.silence > crate::config::NET_HOST_SILENCE_SECS {
-        session.end_note.get_or_insert_with(|| "Lost connection to the host.".into());
+    let (patience, gone) = if client.is_connected() {
+        (crate::config::NET_HOST_SILENCE_SECS, "Lost connection to the host.")
+    } else {
+        (crate::config::NET_ANSWER_SECS, nobody.as_str())
+    };
+    if !client.is_disconnected() && session.silence > patience {
+        session.end_note.get_or_insert_with(|| gone.into());
         transport.disconnect();
     }
     let why = transport.disconnect_reason();
     if why.is_none() && !client.is_disconnected() {
         return;
     }
-    let addr = target.map(|t| t.0.to_string()).unwrap_or_else(|| "the host".into());
     let text = session.end_note.take().unwrap_or_else(|| match why {
-        Some(Why::ConnectionRequestTimedOut | Why::ConnectionResponseTimedOut | Why::ConnectTokenExpired) => {
-            format!(
-                "No answer from {addr}.\nNobody is hosting there, or the host runs a different \
-                 ASTROBONK version (this one is {}).",
-                version()
-            )
-        }
+        Some(Why::ConnectionRequestTimedOut | Why::ConnectionResponseTimedOut | Why::ConnectTokenExpired) => nobody,
         Some(Why::ConnectionDenied) => format!("{addr} refused the join: the lobby is full ({MAX_PLAYERS} players)."),
         Some(Why::DisconnectedByServer) => "The host ended the session.".into(),
         Some(Why::ConnectionTimedOut) => "Lost connection to the host.".into(),

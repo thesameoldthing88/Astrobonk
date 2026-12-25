@@ -1036,11 +1036,18 @@ pub const NET_ENEMY_GRACE: f32 = 2.0;
 /// packets go out instantly, so without this gap they overtake the reliable goodbye and a
 /// joiner only ever learns "connection lost", never why.
 pub const NET_SESSION_CLOSE_SECS: f32 = 0.5;
+/// Seconds of the real clock without one packet after which netcode itself hangs up, at both ends.
+/// It cannot tell a machine that is gone from one that is busy: a weak one that builds a world for
+/// the first time can take many seconds over a single frame, and at the usual 15 it came back to
+/// find itself thrown out. What is said to the player goes by the two counts below, which can.
+pub const NET_TIMEOUT_SECS: i32 = 40;
 /// A connected client that has heard NOTHING from the host for this long (not even renet's
-/// keep-alives, which flow while the host is paused or on a menu) treats it as gone. netcode's
-/// own timeout is 15 s — a long time to stare at a frozen planet; much less, and a host whose
-/// graphics driver thinks about the next world for a moment loses his friends over it.
+/// keep-alives, which flow while the host is paused or on a menu) treats it as gone. Any longer is
+/// a long time to stare at a frozen planet; much less, and a host whose graphics driver thinks
+/// about the next world for a moment loses his friends over it.
 pub const NET_HOST_SILENCE_SECS: f32 = 10.0;
+/// And an address where nobody answers is given up after this long, counted the same way.
+pub const NET_ANSWER_SECS: f32 = 12.0;
 /// From here on the joiner is told that this is what is going on.
 pub const NET_HOST_SILENCE_SIGN_SECS: f32 = 2.0;
 /// No frame of the joiner's own counts for more silence than this: one that took seconds says

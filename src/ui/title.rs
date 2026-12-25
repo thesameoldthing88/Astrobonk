@@ -57,6 +57,10 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
     });
 }
 
+/// The picture on the big button.
+#[derive(Component)]
+pub(super) struct ButtonPatch;
+
 /// The one thing on a page that is not like the others: gold, and in the fat face.
 pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, size: f32, key: Option<&str>) -> EntityCommands<'a> {
     let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
@@ -73,7 +77,7 @@ pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, siz
             }
             p.spawn((ButtonWords, Text::new(words), kit.font(&kit.display, size), TextColor(INK), TextLayout::new_with_no_wrap(), TextShadow { offset: Vec2::new(0.0, size * 0.045), color: Color::srgb(1.0, 0.88, 0.55) }));
             let wide = Val::Px(size * 1.24);
-            p.spawn((kit.patch_image(patch), Node { width: wide, height: wide, margin: UiRect::vertical(Val::Px(size * -0.14)), flex_shrink: 0.0, ..default() }));
+            p.spawn((ButtonPatch, kit.patch_image(patch), Node { width: wide, height: wide, margin: UiRect::vertical(Val::Px(size * -0.14)), flex_shrink: 0.0, ..default() }));
         });
     });
     e
@@ -134,6 +138,8 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     shelf(p, -0.012, late + 0.17, |p| {
         kit.button(p, Tape::Ink, None, "SETTINGS", 18.0).insert(MenuBtn::Settings);
         kit.button(p, Tape::Ink, None, "QUIT", 18.0).insert(MenuBtn::Quit);
+        // (two players only meet if this is the same on both: it is what they read to each other)
+        p.spawn(chalk(kit, format!("version {}", crate::net::version()), 15.0)).entry::<TextColor>().and_modify(|mut c| c.0 = CREAM.with_alpha(0.55));
     });
 }
 
@@ -173,10 +179,21 @@ pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut 
     }
 }
 
-/// The co-op labels say what they would do now: in a session, the one you pressed ends it.
-pub(super) fn in_session(role: Res<NetRole>, buttons: Query<(&MenuBtn, &Children)>, kids: Query<&Children>, mut words: Query<&mut Text, With<super::kit::ButtonWords>>) {
+/// The labels say what they would do now: in a session, the one you pressed ends it.
+pub(super) fn in_session(
+    role: Res<NetRole>,
+    kit: Res<Kit>,
+    selected: Res<Selected>,
+    buttons: Query<(&MenuBtn, &Children)>,
+    kids: Query<&Children>,
+    mut words: Query<&mut Text, With<ButtonWords>>,
+    mut patches: Query<&mut ImageNode, With<ButtonPatch>>,
+) {
     for (b, strip) in &buttons {
         let want = match b {
+            // (the host launches: what is left to him is what he does it in)
+            MenuBtn::Launch if *role == NetRole::Client => "WARDROBE",
+            MenuBtn::Launch => "LAUNCH",
             MenuBtn::HostCoop if *role == NetRole::Host => "STOP HOSTING",
             MenuBtn::HostCoop => "HOST CO-OP",
             MenuBtn::JoinCoop if *role == NetRole::Client => "LEAVE SESSION",
@@ -187,6 +204,12 @@ pub(super) fn in_session(role: Res<NetRole>, buttons: Query<(&MenuBtn, &Children
             if let Ok(mut t) = words.get_mut(*e) {
                 if t.0 != want {
                     t.0 = want.into();
+                }
+            }
+            if let Ok(mut i) = patches.get_mut(*e) {
+                let want = kit.patch_image(if *role == NetRole::Client { Patch::Head(selected.character) } else { Patch::Sign(Sign::Rocket) });
+                if i.rect != want.rect {
+                    *i = want;
                 }
             }
         }

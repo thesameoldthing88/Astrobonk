@@ -596,9 +596,9 @@ pub fn beams(
             if b.weapon == WeaponKind::DeathRay {
                 // more than one wire can hold; and where it went, the ground stays burnt
                 bits.coil(finer(&pts, 4), width.max(0.02), tint * 1.25, photo);
-                for _ in 0..chance(&mut rng, 13.0 * dt) {
+                for _ in 0..chance(&mut rng, 46.0 * dt) {
                     let d = dirs[rng.gen_range(1..=n)];
-                    bits.scorch(planet.surface_point(d), d, rng.gen_range(0.8..1.4), rng.gen_range(2.2..3.6));
+                    bits.scorch(planet.surface_point(d), d, rng.gen_range(0.75..1.35), rng.gen_range(2.2..3.8));
                 }
             }
 

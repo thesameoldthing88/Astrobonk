@@ -161,14 +161,21 @@ pub fn main_menu_input(
                 leave.write(crate::net::LeaveSession);
             }
             MenuBtn::HostCoop | MenuBtn::JoinCoop if role.is_networked() => {
-                coop_note.0 = "already in a co-op session: stop it first with the same button".into();
+                let first = if **role == crate::net::NetRole::Host { "You are hosting already. STOP HOSTING first." } else { "You are in somebody's session. LEAVE SESSION first." };
+                coop_note.0 = first.into();
             }
             // A joiner plays the HOST'S run, entered when its seed arrives. Starting one of
             // our own here would build a world from a local seed while still connected, and
-            // the host's run would never replace it.
-            MenuBtn::Launch | MenuBtn::Daily if **role == crate::net::NetRole::Client => {
+            // the host's run would never replace it. What he can do till then is change (L67).
+            MenuBtn::Launch if **role == crate::net::NetRole::Client => {
+                (selected.joining, selected.daily) = (false, false);
+                next.set(AppState::CharSelect);
+                sfx.write(SfxMsg(Sfx::Click));
+                return;
+            }
+            MenuBtn::Daily if **role == crate::net::NetRole::Client => {
                 coop_note.0 = "You are in the host's session, and the host picks the world. \
-                               To play on your own: LEAVE SESSION, then LAUNCH."
+                               To play on your own: LEAVE SESSION first."
                     .into();
                 sfx.write(SfxMsg(Sfx::Click));
             }
@@ -279,9 +286,12 @@ pub fn char_select_input(
         } else {
             selected.character = suit;
             if *role == crate::net::NetRole::Client {
-                // Backstop for main_menu_input's LAUNCH/DAILY guard: a connected joiner
-                // plays the host's run and never starts one of its own.
+                // Already in somebody's session: this is what he drops in next time, and the
+                // host hears of it with his first heartbeat there (`net::PlayerBuildMsg`).
+                // Never on to a run of his own.
+                run.character = suit;
                 next.set(AppState::MainMenu);
+                sfx.write(SfxMsg(Sfx::Click));
             } else if selected.joining {
                 // A fresh sheet in the picked suit; the seed, world and clock all arrive
                 // from the host's snapshots once connected, but the suit is ours.
@@ -353,15 +363,20 @@ pub enum ResultsBtn {
     /// The same again, now.
     Again,
     WhereTo,
+    /// Somebody else drives: something else to wear is all a joiner has to decide.
+    Wardrobe,
     Title,
 }
 
 /// Enter and Space go again from the first frame the page is up: the run that has just ended,
-/// in the same suit, from the crash site. (A joiner never gets here: its host's run is over
-/// when the host says so, and it waits for the next on the title, `net::receive_run_over`.)
+/// in the same suit, from the crash site. A joiner goes when his host goes, from wherever he is
+/// waiting (`client_follow_host_run`), so to him they mean the wardrobe, which is what his
+/// page says.
 pub fn results_input(
     keys: Res<ButtonInput<KeyCode>>,
     ways: Query<(&Interaction, &ResultsBtn), Changed<Interaction>>,
+    page: Query<&ResultsBtn>,
+    role: Res<crate::net::NetRole>,
     save: Res<MetaSave>,
     mut run: ResMut<RunState>,
     mut selected: ResMut<Selected>,
@@ -370,9 +385,12 @@ pub fn results_input(
 ) {
     let mut way = ways.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, w)| *w);
     if keys.any_just_pressed([KeyCode::Space, KeyCode::Enter, KeyCode::NumpadEnter]) {
-        way = Some(ResultsBtn::Again);
+        way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Again | ResultsBtn::Wardrobe));
     } else if keys.just_pressed(KeyCode::Escape) {
         way = Some(ResultsBtn::Title);
+    }
+    if *role == crate::net::NetRole::Client && matches!(way, Some(ResultsBtn::Again | ResultsBtn::WhereTo)) {
+        way = Some(ResultsBtn::Wardrobe); // (a world of his own would never meet the host's)
     }
     let (suit, planet, tier, daily) = (run.character, run.chain.first().copied().unwrap_or(PlanetKind::Moon), run.tier, run.is_daily);
     match way {
@@ -390,6 +408,12 @@ pub fn results_input(
             // in what he has on
             *selected = Selected { character: suit, planet, tier, daily: false, joining: false };
             next.set(AppState::PlanetSelect);
+            sfx.write(SfxMsg(Sfx::Click));
+        }
+        Some(ResultsBtn::Wardrobe) => {
+            // (and should the host have left meanwhile, he goes on from there on his own)
+            *selected = Selected { character: suit, planet, tier, daily: false, joining: false };
+            next.set(AppState::CharSelect);
             sfx.write(SfxMsg(Sfx::Click));
         }
         Some(ResultsBtn::Title) => {
