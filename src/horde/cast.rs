@@ -961,9 +961,10 @@ fn aegis_drone(steel: Color) -> MeshData {
     for (r, c) in [(0.18, BONE), (0.120, rgb(0.30, 0.52, 0.86)), (0.060, BONE)] {
         disc(&mut m, head + v(0.0, -0.02, 0.225 + 0.03 * (0.18 - r) / 0.18), Vec3::Z, r, 0.02, 8, Part::Paint, 0, c);
     }
-    // what keeps it up
-    rod(&mut m, head + v(0.0, 0.22, 0.02), head + v(0.0, 0.36, 0.02), 0.022, 0.022, 4, dark);
+    // what keeps it up, on a pole long enough to slide down when it ducks
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
     let mast = head + v(0.0, 0.36, 0.02);
+    rod(&mut m, mast - Vec3::Y * 0.50, mast, 0.026, 0.026, 5, dark);
     m.set_limb(Spin, mast);
     for q in [0.0, PI * 0.5] {
         m.add_ball(v(0.36, 0.012, 0.05), 6, 2, at(mast).with_rotation(Quat::from_rotation_y(q)), pale);
