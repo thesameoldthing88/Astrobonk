@@ -281,7 +281,7 @@ pub enum Body {
 }
 
 /// How many different helmets the Craterpillar is strung from: every one of its segments.
-pub const BEADS: usize = crate::enemies::WORM_SEGMENTS;
+pub const BEADS: usize = crate::bosses::WORM_SEGMENTS;
 
 impl Body {
     /// The same body cut half as fine, for when it is a few dozen pixels tall (`detail`).

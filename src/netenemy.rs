@@ -32,7 +32,7 @@ use crate::config::*;
 use crate::content::enemies::EnemyKind;
 use crate::enemies::{Enemy, EnemyAssets};
 use crate::content::enemies::BossKind;
-use crate::enemies::{AnubotBeam, Boss, CraterpillarHead, CraterpillarSegment, WORM_SEGMENTS};
+use crate::bosses::{AnubotBeam, Boss, CraterpillarHead, CraterpillarSegment, WORM_SEGMENTS};
 use crate::enemies::{AimLine, Beamer, Buried, CrackDecal, EnemyProjectile, MortarShell, Telegraph, Thud};
 use crate::net::{
     BossRec, BossSnapMsg, EnemySnapMsg, HazardEvent, HazardEventMsg, MyPlayerId, NetRole,
@@ -1723,7 +1723,7 @@ fn receive_bosses(
                     state: r.beam_state,
                     timer: AnubotBeam::state_secs(r.beam_state, r.phase),
                 });
-                crate::enemies::spawn_anubot_beam_vis(&mut commands, &mut meshes, &assets, &planet, ent);
+                crate::bosses::spawn_anubot_beam_vis(&mut commands, &mut meshes, &assets, &planet, ent);
             }
             index.0.insert(r.id, ent);
             info!("NET boss proxy spawned: {:?} (id {})", kind, r.id);

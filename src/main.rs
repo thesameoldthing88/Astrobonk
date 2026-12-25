@@ -10,6 +10,7 @@ mod band;
 mod bank;
 mod bestiary;
 mod bits;
+mod bosses;
 mod cabin;
 mod combat;
 mod comet;
@@ -409,12 +410,12 @@ fn main() {
                 // KEPT on clients: this places the streamed worm's 12 segments from the
                 // head's trail. It writes PlayerHitMsg, which is inert now that
                 // apply_player_hits is host-only.
-                enemies::craterpillar_update,
-                enemies::anubot_beam_system.run_if(net::is_simulating),
+                bosses::craterpillar_update,
+                bosses::anubot_beam_system.run_if(net::is_simulating),
                 // KEPT on clients: the beam's pose and slab, drawn from the streamed boss
                 // (after drive_boss_proxies has placed the proxy this frame).
-                enemies::anubot_beam_visuals.after(netenemy::drive_boss_proxies),
-                enemies::boss_phase_system.run_if(net::is_simulating),
+                bosses::anubot_beam_visuals.after(netenemy::drive_boss_proxies),
+                bosses::boss_phase_system.run_if(net::is_simulating),
                 enemies::burrower_emerge.run_if(net::is_simulating),
                 enemies::enemy_contact.run_if(net::is_simulating),
                 enemies::spitter_attack.run_if(net::is_simulating),
@@ -427,7 +428,7 @@ fn main() {
                 enemies::mortar_shells,
                 enemies::crack_decals,
                 enemies::enemy_projectiles,
-                enemies::boss_attacks.run_if(net::is_simulating),
+                bosses::boss_attacks.run_if(net::is_simulating),
                 enemies::telegraphs,
             )
                 .chain()
@@ -600,7 +601,7 @@ fn main() {
                 director::run_clock.run_if(net::is_simulating),
                 director::levelup_trigger,
                 // M14: a dev key, not a shipped one (B is also the level-up Banish key)
-                enemies::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
+                bosses::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -952,7 +953,7 @@ fn main() {
             (orbit::fresh_sky, orbit::launch, orbit::fly, orbit::stain, bits::weather, bits::step)
                 .chain()
                 .after(combat::apply_hits)
-                .after(enemies::craterpillar_update)
+                .after(bosses::craterpillar_update)
                 .run_if(in_state(AppState::InRun).or(farewell::rolling)),
         )
         // ...and what a weapon looks like once it has left the hand

@@ -6,10 +6,11 @@
 use super::*;
 use crate::affixes::Affixes;
 use crate::bestiary::{EnemyVis, PoseMemo, TelegraphOwner};
+use crate::bosses::CraterpillarSegment;
 use crate::config::*;
 use crate::enemies::{
-    AnubotBeam, Beamer, Boss, Buried, CraterpillarSegment, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph,
-    BLINK, MORTAR, SPIT, ZAP,
+    AnubotBeam, Beamer, Boss, Buried, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph, BLINK, MORTAR, SPIT,
+    ZAP,
 };
 use crate::netenemy::{NetEnemy, NetId};
 use crate::planet::CurrentPlanet;
@@ -25,7 +26,7 @@ const SNAP_SECS: f32 = 0.34;
 /// How long before a shot the body says so.
 const SPIT_LEAD: f32 = 0.75;
 const MORTAR_LEAD: f32 = 1.0;
-/// A boss's twelve shots at once (`enemies::boss_attacks`): warning, seconds between two of them,
+/// A boss's twelve shots at once (`bosses::boss_attacks`): warning, seconds between two of them,
 /// and how fast they leave, which is how a joiner knows them.
 const BURST: (f32, f32, f32) = (0.6, 9.0, 9.0);
 /// The Judge goes down to look at whoever has come before him: all the way within so many metres,

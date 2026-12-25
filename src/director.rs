@@ -5,7 +5,8 @@ use crate::config::*;
 use crate::content::enemies::BossKind;
 use crate::content::planets::PlanetKind;
 use crate::content::tomes::TomeKind;
-use crate::enemies::{self, Director, EnemyAssets, MinibossSlot};
+use crate::bosses::{self, MinibossSlot};
+use crate::enemies::{Director, EnemyAssets};
 use crate::interact;
 use crate::messages::*;
 use crate::planet::{self, CurrentPlanet, StageScoped};
@@ -132,7 +133,7 @@ pub fn run_clock(
             if run.timer <= *mark && !run.minibosses_spawned[i] {
                 run.minibosses_spawned[i] = true;
                 let kind = if i == 0 { BossKind::CraterpillarJr } else { BossKind::RoverGoneWrong };
-                let e = enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor, kind, &scaling);
+                let e = bosses::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor, kind, &scaling);
                 // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whatever
                 // kind a world's miniboss table (P20) puts there.
                 commands.entity(e).insert(MinibossSlot(i as u8));
@@ -147,7 +148,7 @@ pub fn run_clock(
                 PlanetKind::Moon => BossKind::Craterpillar,
                 _ => BossKind::Anubot,
             };
-            enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
+            bosses::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
             everybody.write(Everybody::hears(boss_banner(kind)));
         }
@@ -583,7 +584,7 @@ pub fn dev_miniboss_now(
     mut run: ResMut<RunState>,
     mut wound: Local<bool>,
     mut alive_for: Local<f32>,
-    q: Query<(Entity, &enemies::Enemy, &MinibossSlot)>,
+    q: Query<(Entity, &crate::enemies::Enemy, &MinibossSlot)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
     if !*wound {

@@ -2811,10 +2811,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::enemies::rebuild_hash,
                 crate::enemies::director_spawn,
                 crate::enemies::enemy_move,
-                crate::enemies::craterpillar_update,
-                crate::enemies::anubot_beam_system,
-                crate::enemies::anubot_beam_visuals,
-                crate::enemies::boss_phase_system,
+                crate::bosses::craterpillar_update,
+                crate::bosses::anubot_beam_system,
+                crate::bosses::anubot_beam_visuals,
+                crate::bosses::boss_phase_system,
                 crate::enemies::burrower_emerge,
                 crate::enemies::enemy_contact,
                 crate::enemies::spitter_attack,
@@ -2824,7 +2824,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::enemies::mortar_shells,
                 crate::enemies::crack_decals,
                 crate::enemies::enemy_projectiles,
-                crate::enemies::boss_attacks,
+                crate::bosses::boss_attacks,
                 crate::enemies::telegraphs,
             )
                 .chain()
@@ -3134,7 +3134,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             (crate::orbit::fresh_sky, crate::orbit::launch, crate::orbit::fly, crate::orbit::stain)
                 .chain()
                 .after(crate::combat::apply_hits)
-                .after(crate::enemies::craterpillar_update)
+                .after(crate::bosses::craterpillar_update)
                 .run_if(crate::playing),
         )
         // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or

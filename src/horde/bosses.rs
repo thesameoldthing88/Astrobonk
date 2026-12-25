@@ -739,7 +739,7 @@ fn anubot(gold: Color) -> MeshData {
 
 /// The Verdict Beam, on a world of this radius: out of his lens, down, and along the ground —
 /// which falls away under anything straight on a world this small, and it is on the ground that
-/// it hits (`enemies::anubot_beam_system`: `length` along his heading, `half` to either side).
+/// it hits (`bosses::anubot_beam_system`: `length` along his heading, `half` to either side).
 /// Local -Z is the heading, the origin is under his feet. `fat` swells it into its own outline.
 pub(crate) fn verdict_beam(world: f32, length: f32, half: f32, fat: f32) -> Mesh {
     let lens = lamp() * BossKind::Anubot.def().scale;

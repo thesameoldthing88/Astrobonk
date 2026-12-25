@@ -190,7 +190,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             }
             lens(10.6, 0.40, 0.0)
         }
-        // the whole of it, strung out as the simulation strings it (enemies::craterpillar_update)
+        // the whole of it, strung out as the simulation strings it (bosses::craterpillar_update)
         "horde-worm" => {
             let big = BossKind::Craterpillar.def().scale;
             put(Body::Boss(BossKind::Craterpillar), -5.0, 1.6, 0.9, big, seeded(3));

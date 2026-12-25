@@ -293,7 +293,7 @@ fn stage(
                     crate::content::planets::PlanetKind::Moon => BossKind::Craterpillar,
                     _ => BossKind::Anubot,
                 };
-                let e = crate::enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), kind, &sc);
+                let e = crate::bosses::spawn_boss(&mut commands, &mut meshes, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), kind, &sc);
                 reel.cast.push(e);
             }
             // (it lands thirty metres off in any direction, so look at it)
