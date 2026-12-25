@@ -250,7 +250,7 @@ pub fn beacon_rescue(
             ps.claimed = true;
             ps.revive = 0.0;
             telemetry.claims += 1;
-            sfx.write(SfxMsg(Sfx::BossRoar));
+            sfx.write(SfxMsg(Sfx::Rewind));
             info!("COOP The Static claimed player {}", pid.0);
         }
     }

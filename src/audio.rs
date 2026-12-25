@@ -1,255 +1,484 @@
-//! Zero-asset audio: a tiny WAV synthesizer builds every SFX at startup.
+//! Where the game meets the desk. Nothing in here makes a sound: these systems listen to what
+//! happens in the game and pass it on, down one bounded line, to the `mixer` on the audio
+//! thread, which decides what it sounds like. A full line means that nobody is listening (no
+//! sound card, or it was pulled out), so a word never waits, and a lost one costs nothing.
+//!
+//! All of it is PRESENTATION and runs on every machine from what that machine can see for
+//! itself: the simulation's own messages where there is a simulation, the streamed world on a
+//! joiner (`hear_the_wire`), and the body of its own astronaut on both (`hear_body`). The music
+//! has a conductor of its own (`music.rs`).
 
-use crate::messages::{Sfx, SfxMsg};
-use bevy::audio::{AudioPlayer, AudioSource, PlaybackMode, PlaybackSettings, Volume};
+use crate::enemies::Enemy;
+use crate::messages::{KillMsg, Sfx, SfxMsg};
+use crate::mixer::{Cmd, Cue, Mixer, Studio};
+use crate::netenemy::NetEnemy;
+use crate::pickups::{Pickup, PickupKind};
+use crate::planet::CurrentPlanet;
+use crate::player::{LocalPlayer, Player, PlayerRig};
+use crate::run::{PlayerState, RunPhase};
+use crate::sfx::Hold;
+use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-const RATE: u32 = 22050;
+/// Words that may wait for the desk. It reads the line every few milliseconds, so this only
+/// ever fills when there is no desk.
+const LINE: usize = 512;
 
-#[derive(Clone, Copy)]
-enum Wave {
-    Sine,
-    Square,
-    Saw,
-    Noise,
-}
-
-/// Render a swept tone with exponential decay into samples.
-fn tone(buf: &mut Vec<f32>, wave: Wave, f0: f32, f1: f32, dur: f32, amp: f32, offset: f32) {
-    let n = (dur * RATE as f32) as usize;
-    let start = (offset * RATE as f32) as usize;
-    if buf.len() < start + n {
-        buf.resize(start + n, 0.0);
-    }
-    let mut phase = 0.0f32;
-    let mut noise_state = 0x12345678u32;
-    for i in 0..n {
-        let t = i as f32 / n as f32;
-        let f = f0 + (f1 - f0) * t;
-        phase += f / RATE as f32;
-        let env = (1.0 - t).powf(1.8);
-        let s = match wave {
-            Wave::Sine => (phase * std::f32::consts::TAU).sin(),
-            Wave::Square => {
-                if phase.fract() < 0.5 {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
-            Wave::Saw => phase.fract() * 2.0 - 1.0,
-            Wave::Noise => {
-                noise_state = noise_state.wrapping_mul(1664525).wrapping_add(1013904223);
-                (noise_state >> 16) as f32 / 32768.0 - 1.0
-            }
-        };
-        buf[start + i] += s * env * amp;
-    }
-}
-
-fn to_wav(samples: &[f32]) -> Vec<u8> {
-    let n = samples.len() as u32;
-    let data_len = n * 2;
-    let mut out = Vec::with_capacity(44 + data_len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for s in samples {
-        let v = (s.clamp(-1.0, 1.0) * 30000.0) as i16;
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out
-}
-
+/// The line to the desk.
 #[derive(Resource)]
-pub struct SfxBank {
-    pub map: HashMap<Sfx, Handle<AudioSource>>,
+pub struct Desk(SyncSender<Cmd>);
+
+impl Desk {
+    pub fn say(&self, cmd: Cmd) {
+        // full or cut, either way the game carries on
+        let _ = self.0.try_send(cmd);
+    }
 }
 
-pub fn build_sfx_bank(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
-    let mut map = HashMap::new();
-    let mut add = |sfx: Sfx, samples: Vec<f32>| {
-        let bytes: Vec<u8> = to_wav(&samples);
-        let handle = sources.add(AudioSource { bytes: bytes.into() });
-        map.insert(sfx, handle);
-    };
-
-    let mut b = Vec::new();
-    tone(&mut b, Wave::Square, 220.0, 170.0, 0.07, 0.35, 0.0);
-    add(Sfx::Hit, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Square, 460.0, 320.0, 0.09, 0.4, 0.0);
-    tone(&mut b, Wave::Sine, 920.0, 640.0, 0.09, 0.2, 0.0);
-    add(Sfx::Crit, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Saw, 130.0, 70.0, 0.18, 0.5, 0.0);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.1, 0.25, 0.0);
-    add(Sfx::Hurt, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 760.0, 1050.0, 0.07, 0.3, 0.0);
-    add(Sfx::Pickup, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 1180.0, 1180.0, 0.05, 0.3, 0.0);
-    tone(&mut b, Wave::Sine, 1560.0, 1560.0, 0.07, 0.25, 0.05);
-    add(Sfx::Coin, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 523.0, 523.0, 0.09, 0.35, 0.0);
-    tone(&mut b, Wave::Sine, 659.0, 659.0, 0.09, 0.35, 0.08);
-    tone(&mut b, Wave::Sine, 784.0, 784.0, 0.14, 0.35, 0.16);
-    add(Sfx::LevelUp, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 392.0, 392.0, 0.1, 0.3, 0.0);
-    tone(&mut b, Wave::Sine, 523.0, 523.0, 0.16, 0.3, 0.09);
-    add(Sfx::Chest, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Square, 220.0, 880.0, 0.35, 0.3, 0.0);
-    tone(&mut b, Wave::Sine, 440.0, 1760.0, 0.35, 0.2, 0.05);
-    add(Sfx::Evolve, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Square, 65.0, 45.0, 0.4, 0.45, 0.0);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.3, 0.3, 0.0);
-    add(Sfx::BossRoar, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 1000.0, 900.0, 0.035, 0.25, 0.0);
-    add(Sfx::Click, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.07, 0.4, 0.0);
-    tone(&mut b, Wave::Sine, 300.0, 180.0, 0.05, 0.2, 0.0);
-    add(Sfx::Pot, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 880.0, 120.0, 0.32, 0.35, 0.0);
-    add(Sfx::Teleport, std::mem::take(&mut b));
-
-    tone(&mut b, Wave::Sine, 660.0, 700.0, 0.22, 0.3, 0.0);
-    tone(&mut b, Wave::Sine, 990.0, 1020.0, 0.18, 0.2, 0.06);
-    add(Sfx::Shrine, std::mem::take(&mut b));
-
-    // slide: dusty whoosh
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.20, 0.22, 0.0);
-    tone(&mut b, Wave::Sine, 320.0, 140.0, 0.18, 0.15, 0.0);
-    add(Sfx::Slide, std::mem::take(&mut b));
-
-    // bhop: quick uplift chirp — "kept it!"
-    tone(&mut b, Wave::Square, 520.0, 940.0, 0.09, 0.28, 0.0);
-    add(Sfx::Bhop, std::mem::take(&mut b));
-
-    // comet cash-out: big boom-sweep, the signature payoff
-    tone(&mut b, Wave::Saw, 220.0, 55.0, 0.5, 0.45, 0.0);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.35, 0.3, 0.0);
-    tone(&mut b, Wave::Sine, 880.0, 1760.0, 0.4, 0.2, 0.05);
-    add(Sfx::Comet, std::mem::take(&mut b));
-
-    // slam: a low body-blow thud under a gravel spray — the crater you just made
-    tone(&mut b, Wave::Saw, 120.0, 38.0, 0.34, 0.5, 0.0);
-    tone(&mut b, Wave::Sine, 70.0, 30.0, 0.3, 0.45, 0.0);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.22, 0.3, 0.02);
-    add(Sfx::Slam, std::mem::take(&mut b));
-
-    // grind: the metal-on-rock "shhk" of catching a rail
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.16, 0.22, 0.0);
-    tone(&mut b, Wave::Square, 1480.0, 1320.0, 0.12, 0.12, 0.0);
-    tone(&mut b, Wave::Sine, 2960.0, 2700.0, 0.1, 0.08, 0.01);
-    add(Sfx::Grind, std::mem::take(&mut b));
-
-    // blink: an inhale-and-pop — a rising suck, then the far side
-    tone(&mut b, Wave::Sine, 180.0, 1400.0, 0.16, 0.3, 0.0);
-    tone(&mut b, Wave::Square, 1600.0, 900.0, 0.08, 0.2, 0.15);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.08, 0.15, 0.15);
-    add(Sfx::Blink, std::mem::take(&mut b));
-
-    // flashlight: a small switch click
-    tone(&mut b, Wave::Square, 2400.0, 2200.0, 0.018, 0.2, 0.0);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.015, 0.15, 0.0);
-    add(Sfx::Flashlight, std::mem::take(&mut b));
-
-    // thorns: a dry scratch and a little yelp of fabric — you are wading through it
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.12, 0.28, 0.0);
-    tone(&mut b, Wave::Saw, 1900.0, 1300.0, 0.06, 0.12, 0.0);
-    tone(&mut b, Wave::Saw, 1700.0, 1100.0, 0.05, 0.1, 0.07);
-    add(Sfx::Thorns, std::mem::take(&mut b));
-
-    // spore cap primed: a wet, rising hiss — something is about to go
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.5, 0.18, 0.0);
-    tone(&mut b, Wave::Sine, 180.0, 520.0, 0.5, 0.16, 0.0);
-    add(Sfx::Spore, std::mem::take(&mut b));
-
-    // spore cap bursts: a soft thump and a puff
-    tone(&mut b, Wave::Sine, 150.0, 60.0, 0.22, 0.4, 0.0);
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.3, 0.26, 0.02);
-    add(Sfx::SporePop, std::mem::take(&mut b));
-
-    // Sunskimmer whine: a thin rising scream with a sour second voice — the dive coming
-    tone(&mut b, Wave::Saw, 700.0, 1900.0, 0.9, 0.16, 0.0);
-    tone(&mut b, Wave::Sine, 1400.0, 3600.0, 0.9, 0.12, 0.0);
-    tone(&mut b, Wave::Square, 740.0, 1980.0, 0.8, 0.05, 0.08);
-    add(Sfx::Whine, std::mem::take(&mut b));
-
-    // Mimic chomp: a wooden snap, then a low gulp
-    tone(&mut b, Wave::Noise, 0.0, 0.0, 0.05, 0.45, 0.0);
-    tone(&mut b, Wave::Square, 260.0, 140.0, 0.08, 0.35, 0.0);
-    tone(&mut b, Wave::Sine, 150.0, 60.0, 0.25, 0.4, 0.09);
-    add(Sfx::Chomp, std::mem::take(&mut b));
-
-    // Beacon Tick tag: two quick pings, like a tracker locking on
-    tone(&mut b, Wave::Sine, 1650.0, 1650.0, 0.06, 0.3, 0.0);
-    tone(&mut b, Wave::Sine, 2200.0, 2200.0, 0.08, 0.3, 0.1);
-    add(Sfx::Tag, std::mem::take(&mut b));
-
-    commands.insert_resource(SfxBank { map });
+/// The far end of the line: the recordings, and the receiver until somebody picks it up.
+#[derive(Resource, Clone)]
+pub struct Rack {
+    studio: Arc<Studio>,
+    line: Arc<Mutex<Option<Receiver<Cmd>>>>,
 }
 
-/// Rate-limit identical sounds so 40 hits a frame don't clip the mixer.
-#[derive(Resource, Default)]
-pub struct SfxThrottle {
-    pub last: HashMap<Sfx, f32>,
+impl Rack {
+    /// Pick the line up without a desk: the smoke counts what was asked for.
+    pub fn listen(&self) -> Option<Receiver<Cmd>> {
+        self.line.lock().ok()?.take()
+    }
+
+    /// Sit down at the desk and start recording. Only now, because this is called by whoever
+    /// has a sound card in his hand: a machine without one should not spend ten seconds of its
+    /// processor on a band that nobody will hear.
+    fn sit_down(&self) -> Option<Box<Mixer>> {
+        let line = self.listen()?;
+        let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
+        self.studio.open(hands);
+        Some(Box::new(Mixer::new(self.studio.clone(), line)))
+    }
 }
 
-pub fn play_sfx(
-    mut commands: Commands,
-    time: Res<Time<Real>>,
-    bank: Option<Res<SfxBank>>,
-    save: Res<crate::save::MetaSave>,
-    mut throttle: ResMut<SfxThrottle>,
-    mut reader: MessageReader<SfxMsg>,
-) {
-    let Some(bank) = bank else {
-        reader.clear();
+pub struct SoundPlugin;
+
+impl Plugin for SoundPlugin {
+    fn build(&self, app: &mut App) {
+        let (desk, line) = sync_channel(LINE);
+        app.insert_resource(Desk(desk))
+            .insert_resource(Rack { studio: Arc::new(Studio::default()), line: Arc::new(Mutex::new(Some(line))) })
+            // Last thing in the frame, so everything said during it is heard in it, and a
+            // panel has already opened or closed when its sound is chosen.
+            .add_systems(
+                PostUpdate,
+                (
+                    play_sfx,
+                    hear_kills.run_if(crate::net::is_simulating),
+                    hear_the_wire.run_if(crate::net::is_client),
+                    hear_body,
+                    crate::music::conduct,
+                ),
+            );
+        // (the smoke has no `AudioPlugin`: there the line simply rings)
+        if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
+            app.add_audio_source::<Broadcast>().add_systems(Startup, go_on_air).add_systems(Update, note_recording);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The way out
+// ---------------------------------------------------------------------------------------------
+
+/// The whole of the game's sound, as one thing Bevy can play.
+#[derive(Asset, TypePath, Clone)]
+pub struct Broadcast(Rack);
+
+/// The desk, on the audio thread.
+pub struct OnAir(Option<Box<Mixer>>);
+
+impl Decodable for Broadcast {
+    type DecoderItem = f32;
+    type Decoder = OnAir;
+
+    /// Bevy asks for this on the first frame there is a device to play on.
+    fn decoder(&self) -> OnAir {
+        let desk = self.0.sit_down();
+        crate::playlog::line(if desk.is_some() { "SOUND on air" } else { "SOUND the desk is taken" });
+        OnAir(desk)
+    }
+}
+
+impl Iterator for OnAir {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        self.0.as_mut().map(|m| m.sample())
+    }
+}
+
+impl Source for OnAir {
+    /// rodio starts its resampler afresh every this many samples, and left to itself that is
+    /// every 512: a buzz. 16,317 frames is a whole number of the blocks it converts in, whether
+    /// to 48 kHz (147 at a time) or to 16 (441), so the joins fall where nothing is being bent.
+    fn current_frame_len(&self) -> Option<usize> {
+        Some(16_317 * 2)
+    }
+    fn channels(&self) -> u16 {
+        2
+    }
+    fn sample_rate(&self) -> u32 {
+        crate::synth::SR as u32
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+/// One player for the whole game, never despawned: scenes come and go under it.
+fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Broadcast>>) {
+    if crate::dev_flag("--tape") {
+        roll_tape(&rack);
+    }
+    commands.spawn((Name::new("The desk"), AudioPlayer(air.add(Broadcast(rack.clone()))), PlaybackSettings::ONCE));
+}
+
+/// `--dev --tape <file.wav>`: write down what a player would be hearing, live, as it happens.
+/// It takes the desk itself and keeps time by the clock on the wall, so it needs no sound card,
+/// which is what the machine this is developed on does not have.
+fn roll_tape(rack: &Rack) {
+    let Some(path) = std::env::args().skip_while(|a| a != "--tape").nth(1) else { return };
+    let (Some(mut mixer), Ok(mut tape)) = (rack.sit_down(), crate::ears::Tape::new(&path)) else {
+        warn!("--tape: cannot write {path}");
         return;
     };
-    let now = time.elapsed_secs();
-    for msg in reader.read() {
-        let min_gap = match msg.0 {
-            Sfx::Hit => 0.05,
-            Sfx::Pickup | Sfx::Coin => 0.04,
-            // one whine at a time reads; a flock of them is noise
-            Sfx::Whine => 0.3,
-            _ => 0.02,
-        };
-        if let Some(last) = throttle.last.get(&msg.0) {
-            if now - last < min_gap {
-                continue;
+    let run = move || {
+        let start = std::time::Instant::now();
+        let mut done = 0u64;
+        loop {
+            std::thread::sleep(Duration::from_millis(10));
+            let due = (start.elapsed().as_secs_f64() * crate::synth::SR as f64) as u64;
+            while done < due {
+                tape.write(mixer.sample(), mixer.sample());
+                done += 1;
+            }
+            // whoever is running this will pull the plug, not say goodbye
+            if tape.catch_up().is_err() {
+                return;
             }
         }
-        throttle.last.insert(msg.0, now);
-        if let Some(handle) = bank.map.get(&msg.0) {
-            commands.spawn((
-                AudioPlayer(handle.clone()),
-                PlaybackSettings {
-                    mode: PlaybackMode::Despawn,
-                    volume: Volume::Linear(save.volume * save.sfx_volume),
-                    ..default()
-                },
-            ));
+    };
+    let _ = std::thread::Builder::new().name("tape".into()).spawn(run);
+    info!("SOUND taping to {path}");
+}
+
+/// One line in the session log when the last recording is in: how long it took and what it
+/// weighs, on machines nobody here will ever see.
+fn note_recording(rack: Res<Rack>, mut noted: Local<bool>) {
+    if *noted {
+        return;
+    }
+    if let Some(secs) = rack.studio.took() {
+        *noted = true;
+        let (fx, songs) = rack.studio.weight();
+        let line = format!("SOUND all recorded in {secs:.1} s, {:.0} MB", (fx + songs) as f32 / 1e6);
+        info!("{line}");
+        crate::playlog::line(line);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What happens in the game
+// ---------------------------------------------------------------------------------------------
+
+/// Everything the game says out loud.
+pub fn play_sfx(desk: Res<Desk>, phase: Res<RunPhase>, mut said: Local<Vec<(Sfx, u32)>>, mut reader: MessageReader<SfxMsg>) {
+    for SfxMsg(s) in reader.read() {
+        let s = match s {
+            // A chest says the same thing twice: when the lid opens on a panel, and when the
+            // panel closes on what was inside.
+            Sfx::Chest if *phase == RunPhase::Playing => Sfx::ChestPop,
+            s => *s,
+        };
+        match said.iter_mut().find(|(x, _)| *x == s) {
+            Some((_, n)) => *n += 1,
+            None => said.push((s, 1)),
+        }
+    }
+    for (s, n) in said.drain(..) {
+        if s == Sfx::Pickup {
+            // each gem is a note of its own
+            for _ in 0..n.min(12) {
+                desk.say(Cmd::Gem { pan: 0.0 });
+            }
+        } else {
+            // ten at once are not ten sounds, they are a bigger one
+            desk.say(Cmd::Play(Cue { db: (1.4 * (n as f32).log2()).min(5.0), ..Cue::new(s) }));
+        }
+    }
+}
+
+/// Where a thing in the world is, to somebody holding the camera.
+#[derive(SystemParam)]
+pub struct Ear<'w, 's> {
+    cam: Query<'w, 's, &'static GlobalTransform, With<PlayerRig>>,
+    me: Query<'w, 's, &'static Transform, With<LocalPlayer>>,
+}
+
+impl Ear<'_, '_> {
+    /// How far to the side it is, and the decibels it loses on the way from there to him.
+    fn place(&self, pos: Vec3) -> (f32, f32) {
+        let pan = self.cam.iter().next().map_or(0.0, |cam| {
+            let d = pos - cam.translation();
+            (d.dot(*cam.right()) / (0.6 * d.length() + 4.0)).clamp(-0.8, 0.8)
+        });
+        let far = self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos));
+        (pan, -((far - 5.0).max(0.0) * 0.3).min(14.0))
+    }
+}
+
+/// One death, as far as the ears are concerned.
+#[derive(Clone, Copy)]
+struct Fall {
+    pan: f32,
+    db: f32,
+    /// How big it was, 1 being a Shambler.
+    size: f32,
+    big: bool,
+}
+
+/// Play the deaths of one frame. A dozen at once is one crunch with a few stragglers and not a
+/// dozen pops on the same sample, which is how the old game used to clip.
+fn play_falls(desk: &Desk, falls: &mut [Fall]) {
+    let n = falls.iter().filter(|f| !f.big).count();
+    falls.sort_by(|a, b| b.db.total_cmp(&a.db));
+    let mut told = 0;
+    for f in falls.iter() {
+        // the smaller the higher, an octave from the runt of the litter to the brute
+        let pitch = (-8.0 * f.size.max(0.2).log2()).clamp(-6.0, 6.0);
+        if f.big {
+            desk.say(Cmd::Play(Cue { db: f.db * 0.5, pitch: pitch * 0.5, pan: f.pan * 0.6, ..Cue::new(Sfx::BigKill) }));
+            continue;
+        }
+        if told == 4 {
+            continue;
+        }
+        let crunch = if told == 0 { (1.5 * (n as f32 / 4.0).max(1.0).log2()).min(3.0) } else { 0.0 };
+        desk.say(Cmd::Play(Cue {
+            db: f.db + crunch - 1.5 * told as f32,
+            pitch: pitch - crunch * 0.7,
+            pan: f.pan,
+            late: 0.031 * told as f32,
+            ..Cue::new(Sfx::Kill)
+        }));
+        told += 1;
+    }
+}
+
+/// Kills, where they are simulated. (Pots have a voice of their own, and the stage boss's end
+/// belongs to the conductor.)
+pub fn hear_kills(desk: Res<Desk>, ear: Ear, mut kills: MessageReader<KillMsg>) {
+    let mut falls: Vec<Fall> = Vec::new();
+    for k in kills.read() {
+        if k.is_pot || k.is_boss {
+            continue;
+        }
+        let (pan, db) = ear.place(k.pos);
+        let size = k.kind.map_or(1.8, |e| e.def().scale);
+        falls.push(Fall { pan, db, size, big: k.elite || k.is_miniboss });
+    }
+    if !falls.is_empty() {
+        play_falls(&desk, &mut falls);
+    }
+}
+
+/// What a joiner remembers of the last frame.
+#[derive(Default)]
+pub struct Wire {
+    /// His purse, his health and his powerups, once he has been seen.
+    sheet: Option<(u64, f32, usize)>,
+    crowd: HashMap<Entity, (Vec3, f32, bool)>,
+    /// Gems close enough to be on their way into his suit.
+    gems: HashSet<Entity>,
+}
+
+/// A joiner's world has no hits, kills or pickups in it, only their results: health that went
+/// down, gold that went up, a body that is not there any more. Told apart by where it was: the
+/// host stops streaming a foe at the edge of sight, so one that vanishes well inside it died,
+/// and a gem that vanishes at your feet is yours.
+#[allow(clippy::type_complexity)]
+pub fn hear_the_wire(
+    desk: Res<Desk>,
+    ear: Ear,
+    planet: Option<Res<CurrentPlanet>>,
+    me: Query<(&PlayerState, &Transform), With<LocalPlayer>>,
+    foes: Query<(Entity, &Enemy, &Transform), With<NetEnemy>>,
+    loot: Query<(Entity, &Pickup, &Transform)>,
+    (mut fallen, mut taken): (RemovedComponents<NetEnemy>, RemovedComponents<Pickup>),
+    mut was: Local<Wire>,
+) {
+    let (Ok((ps, at)), Some(planet)) = (me.single(), planet) else {
+        // between two worlds everything vanishes at once, and none of it died
+        *was = Wire::default();
+        fallen.clear();
+        taken.clear();
+        return;
+    };
+    let was = &mut *was;
+    let sight = crate::config::NET_ENEMY_INTEREST_IN.iter().copied().fold(f32::MAX, f32::min) * 0.8;
+    let here = at.translation.normalize_or_zero();
+    let mut falls: Vec<Fall> = fallen
+        .read()
+        .filter_map(|e| was.crowd.remove(&e))
+        .filter(|(pos, ..)| crate::sphere::arc_dist(pos.normalize_or_zero(), here, planet.radius) < sight)
+        .map(|(pos, size, big)| {
+            let (pan, db) = ear.place(pos);
+            Fall { pan, db, size, big }
+        })
+        .collect();
+    if !falls.is_empty() {
+        play_falls(&desk, &mut falls);
+    }
+    let gems = taken.read().filter(|e| was.gems.remove(e)).count();
+    for _ in 0..gems.min(12) {
+        desk.say(Cmd::Gem { pan: 0.0 });
+    }
+    if let Some((gold, hp, powerups)) = was.sheet {
+        let say = |s: Sfx| desk.say(Cmd::Play(Cue::new(s)));
+        if ps.gold > gold {
+            say(Sfx::Coin);
+        }
+        if ps.powerups.len() > powerups {
+            say(Sfx::LevelUp);
+        }
+        if !ps.dead && ps.hp < hp - 0.5 {
+            say(Sfx::Hurt);
+        } else if ps.hp > hp + ps.stats.max_hp * 0.15 {
+            say(Sfx::Heal);
+        }
+    }
+    was.sheet = Some((ps.gold, ps.hp, ps.powerups.len()));
+    was.crowd.clear();
+    was.crowd.extend(foes.iter().map(|(e, en, tf)| (e, (tf.translation, en.scale, en.elite))));
+    was.gems.clear();
+    let mine = |p: &Pickup, tf: &Transform| matches!(p.kind, PickupKind::Xp(_)) && tf.translation.distance(at.translation) < 3.5;
+    was.gems.extend(loot.iter().filter(|(_, p, tf)| mine(p, tf)).map(|(e, ..)| e));
+}
+
+/// What his body was doing a frame ago.
+#[derive(Clone, Copy)]
+pub struct Body {
+    landings: u32,
+    air_jumps: u32,
+    launches: u32,
+    rising: bool,
+    diving: bool,
+    speed: f32,
+    /// Where the run cycle was, in boots: each whole number is one of them coming down.
+    boots: f32,
+    /// How long he has been running without a break, 0..1. A sound that never stops is not a
+    /// sound, it is a noise, so his steps withdraw once he is on his way.
+    settled: f32,
+    since_bonk: f32,
+}
+
+/// The sounds of being somebody with boots: his steps, jumps and landings, the shell on the
+/// ground, the rail, the dive, and his head on a rock at a full sprint, which is the noise he
+/// named his turtle after. All of it is read off the body from outside.
+#[allow(clippy::type_complexity)]
+pub fn hear_body(
+    desk: Res<Desk>,
+    time: Res<Time>,
+    phase: Res<RunPhase>,
+    (planet, rocks): (Option<Res<CurrentPlanet>>, Res<crate::planet::PropColliders>),
+    me: Query<(&Player, &PlayerState, &crate::techs::MoveTech, &crate::milo::Milo), With<LocalPlayer>>,
+    mut was: Local<Option<Body>>,
+    mut held: Local<[(f32, f32); 2]>,
+) {
+    let dt = time.delta_secs();
+    let mut hold = [(0.0, 1.0); 2];
+    if let Ok((p, ps, tech, milo)) = me.single() {
+        let speed = p.vel_t.length();
+        let sliding = p.slide_timer > 0.0 && p.grounded;
+        let grinding = tech.grind.is_some();
+        let pace = speed / crate::config::PLAYER_RUN_SPEED;
+        let mut now = Body {
+            landings: p.landings,
+            air_jumps: p.air_jumps,
+            launches: p.launches,
+            rising: p.rising,
+            diving: tech.slam.is_some(),
+            speed,
+            boots: milo.stride() * 2.0,
+            settled: 0.0,
+            since_bonk: 9.0,
+        };
+        let w = was.unwrap_or(now);
+        now.since_bonk = w.since_bonk + dt;
+        if *phase == RunPhase::Playing && dt > 0.0 && !ps.dead {
+            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, ..Cue::new(sfx) }));
+            let rate = 0.8 + 0.25 * pace.min(2.0);
+            if sliding {
+                hold[0] = ((pace * 0.7).clamp(0.25, 1.0), rate);
+            }
+            if grinding {
+                hold[1] = (0.9, rate);
+            }
+
+            // ---- boots
+            let running = p.grounded && !sliding && !grinding && speed > 1.5;
+            now.settled = (w.settled + if running { dt / 2.5 } else { -dt * 2.0 }).clamp(0.0, 1.0);
+            if running && now.boots.floor() != w.boots.floor() {
+                let side = if now.boots < 1.0 { -1.0 } else { 1.0 };
+                play(Sfx::Step, 5.0 * (pace.min(1.0) - 1.0) - 5.0 * now.settled, 0.3 * side, 0.14 * side);
+            }
+
+            // ---- leaving the ground, and coming back to it
+            if p.air_jumps != w.air_jumps {
+                play(Sfx::Jump, 0.0, 4.0, 0.0);
+                play(Sfx::Whoosh, -3.0, 4.0, 0.0);
+            } else if p.rising && !w.rising {
+                play(Sfx::Jump, 0.0, 0.0, 0.0);
+            }
+            if p.launches != w.launches {
+                // the ground let go of him, and it was not his idea
+                play(Sfx::Whoosh, 0.0, 0.0, 0.0);
+            }
+            if p.landings != w.landings && p.impact > 1.5 && !w.diving {
+                // (the Slam brings its own)
+                let hard = ((p.impact - 3.0) / 14.0).clamp(0.0, 1.4);
+                play(Sfx::Land, 12.0 * (hard - 1.0), 1.5 - 2.5 * hard, 0.0);
+                now.settled = 0.0;
+            }
+            if now.diving && !w.diving {
+                play(Sfx::Whoosh, 5.0, -5.0, 0.0);
+            }
+
+            // ---- bonk. Nothing else takes this much speed off him in one frame, and there is
+            // a rock right there.
+            let stopped = w.speed > 7.0 && w.speed - speed > 5.0 && dt < 0.06;
+            if stopped && now.since_bonk > 0.5 && !grinding && !now.diving && !w.diving {
+                let reach = crate::config::PLAYER_RADIUS + 0.3;
+                if planet.is_some_and(|planet| rocks.resolve(p.dir, p.height, reach, planet.radius).is_some()) {
+                    now.since_bonk = 0.0;
+                    play(Sfx::Bonk, (w.speed - 10.0) * 0.5, 0.0, 0.0);
+                }
+            }
+        }
+        *was = Some(now);
+    } else {
+        *was = None;
+    }
+    // a held sound is only spoken about when something about it changes
+    for (h, want, had) in [(Hold::Slide, hold[0], 0), (Hold::Grind, hold[1], 1)] {
+        let (level, rate) = held[had];
+        if (want.0 - level).abs() > 0.04 || (want.0 == 0.0) != (level == 0.0) || (want.0 > 0.0 && (want.1 - rate).abs() > 0.05) {
+            held[had] = want;
+            desk.say(Cmd::Hold(h, want.0, want.1));
         }
     }
 }

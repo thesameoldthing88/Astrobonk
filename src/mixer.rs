@@ -20,6 +20,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 /// Frames mixed at a time: commands are obeyed this often, which is faster than anyone can
 /// press a button.
@@ -46,6 +47,8 @@ pub struct Studio {
     holds: Vec<OnceLock<Clip>>,
     heart: OnceLock<[Clip; 2]>,
     songs: Vec<OnceLock<Song>>,
+    /// Seconds it took to record all of the above, once it is.
+    took: OnceLock<f32>,
 }
 
 /// One thing to record.
@@ -66,6 +69,7 @@ impl Default for Studio {
             holds: Hold::ALL.iter().map(|_| OnceLock::new()).collect(),
             heart: OnceLock::new(),
             songs: Tune::ALL.iter().map(|_| OnceLock::new()).collect(),
+            took: OnceLock::new(),
         }
     }
 }
@@ -114,21 +118,29 @@ impl Studio {
     /// Bevy's async pool: that one also compiles the render pipelines, on a small machine it
     /// is a single thread, and seconds of trombone would leave the world invisible meanwhile.
     pub fn open(self: &Arc<Self>, hands: usize) -> Vec<std::thread::JoinHandle<()>> {
-        let jobs = Arc::new(Self::schedule());
-        let next = Arc::new(AtomicUsize::new(0));
+        let (jobs, began) = (Arc::new(Self::schedule()), Instant::now());
+        let (next, done) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         (0..hands.max(1))
             .filter_map(|i| {
-                let (me, jobs, next) = (self.clone(), jobs.clone(), next.clone());
+                let (me, jobs, next, done) = (self.clone(), jobs.clone(), next.clone(), done.clone());
                 std::thread::Builder::new()
                     .name(format!("studio {i}"))
                     .spawn(move || {
                         while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                             me.perform(*job);
+                            if done.fetch_add(1, Ordering::Relaxed) + 1 == jobs.len() {
+                                let _ = me.took.set(began.elapsed().as_secs_f32());
+                            }
                         }
                     })
                     .ok()
             })
             .collect()
+    }
+
+    /// Seconds the whole of it took, once the last recording is in.
+    pub fn took(&self) -> Option<f32> {
+        self.took.get().copied()
     }
 
     pub fn effect(&self, s: Sfx) -> Option<&[Clip]> {

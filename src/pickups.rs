@@ -402,7 +402,7 @@ fn collect(
             ps.hp = (ps.hp + heal).min(ps.stats.max_hp);
             numbers.write(NumberMsg { pos, amount: heal, kind: NumKind::Heal });
             if is_local {
-                sfx.write(SfxMsg(Sfx::Pickup));
+                sfx.write(SfxMsg(Sfx::Heal));
             }
         }
         PickupKind::Powerup(k) => {
@@ -500,7 +500,7 @@ pub fn kill_drops(
         }
 
         if msg.is_boss {
-            sfx.write(SfxMsg(Sfx::BossRoar));
+            sfx.write(SfxMsg(Sfx::BigKill));
             for _ in 0..14 {
                 let n = rng.gen_range(8..20);
                 spawn_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng));

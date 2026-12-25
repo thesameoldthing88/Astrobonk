@@ -2,6 +2,7 @@ mod affixes;
 mod armory;
 mod arsenal;
 mod audio;
+mod band;
 mod bestiary;
 mod combat;
 mod comet;
@@ -11,6 +12,7 @@ mod coop;
 mod daynight;
 mod director;
 mod duos;
+mod ears;
 mod enemies;
 mod events_world;
 mod fx;
@@ -22,6 +24,7 @@ mod items;
 mod meshkit;
 mod messages;
 mod milo;
+mod mixer;
 mod music;
 mod net;
 mod pickups;
@@ -32,9 +35,12 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod score;
+mod sfx;
 mod sphere;
 mod stats;
 mod suits;
+mod synth;
 mod techs;
 mod tomes;
 mod toon;
@@ -112,6 +118,10 @@ fn main() {
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
         return;
     }
+    if let Some(pos) = args.iter().position(|a| a == "--render-audio") {
+        let dir = args.get(pos + 1).cloned().unwrap_or_else(|| "audio".into());
+        std::process::exit(if ears::render(&dir, args.get(pos + 2).map(|s| s.as_str())) { 0 } else { 1 });
+    }
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -139,6 +149,7 @@ fn main() {
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins(playlog::PlayLogPlugin)
+        .add_plugins(audio::SoundPlugin)
         .init_state::<AppState>()
         .init_resource::<run::RunPhase>()
         .init_resource::<run::ChoicePanel>()
@@ -165,7 +176,6 @@ fn main() {
         .init_resource::<ui::menus::Selected>()
         .init_resource::<ui::menus::MenuTab>()
         .init_resource::<ui::hud::BannerQueue>()
-        .init_resource::<audio::SfxThrottle>()
         .init_resource::<items::ItemTelemetry>()
         .init_resource::<techs::GrindLines>()
         .init_resource::<techs::TechTelemetry>()
@@ -212,8 +222,6 @@ fn main() {
                 gimmicks::setup_gimmick_assets,
                 bestiary::setup_bestiary_assets,
                 affixes::setup_affix_assets,
-                audio::build_sfx_bank,
-                music::build_music_bank,
                 ui::numbers::spawn_number_pool,
                 fx::spawn_screen_flash,
                 boot,
@@ -230,7 +238,7 @@ fn main() {
         .add_systems(OnExit(AppState::PlanetSelect), ui::menus::despawn_menu)
         .add_systems(
             OnEnter(AppState::InRun),
-            (enter_run, ui::hud::spawn_hud, ui::coop_hud::spawn_coop_hud, duos::reset_squad_state, music::start_music),
+            (enter_run, ui::hud::spawn_hud, ui::coop_hud::spawn_coop_hud, duos::reset_squad_state),
         )
         .add_systems(
             OnExit(AppState::InRun),
@@ -240,7 +248,6 @@ fn main() {
                 ui::coop_hud::despawn_coop_hud,
                 ui::panels::despawn_panels,
                 clear_panels,
-                music::stop_music,
             ),
         )
         .add_systems(
@@ -841,8 +848,6 @@ fn main() {
                 fx::shake_decay,
                 fx::hitstop_system,
                 fx::phase_time_control,
-                audio::play_sfx,
-                music::update_music.run_if(in_state(AppState::InRun)),
                 // runs after pause_panel so a single ESC closes settings without also resuming
                 ui::settings::settings_panel.after(ui::panels::pause_panel),
                 ui::button_hover,

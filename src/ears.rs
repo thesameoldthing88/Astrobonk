@@ -7,12 +7,18 @@
 //! `only` narrows it to what contains that word ("sfx", "music", "fight", "moon", "crit"). The
 //! numbers go to stdout and `report.txt`; `tools/dev/audio_sheet.py` draws the pictures.
 
+use crate::content::planets::PlanetKind;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue, Mixer, Mood, Studio};
+use crate::run::RunState;
 use crate::score::Tune;
 use crate::sfx::{self, Hold};
 use crate::synth::*;
+use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{BufWriter, Seek, SeekFrom, Write as _};
+use std::path::Path;
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 
@@ -180,28 +186,70 @@ fn programme(t: &Take) -> f32 {
     level(mean(&heard)) as f32
 }
 
-pub fn wav(path: &std::path::Path, t: &Take) {
-    let n = t.frames() as u32;
-    let mut o = Vec::with_capacity(44 + n as usize * 4);
+/// The front page of a stereo WAV file of this many frames.
+fn front_page(frames: u32) -> Vec<u8> {
+    let (rate, bytes) = (SR as u32, frames.saturating_mul(4));
+    let mut o = Vec::with_capacity(44);
     o.extend_from_slice(b"RIFF");
-    o.extend_from_slice(&(36 + n * 4).to_le_bytes());
+    o.extend_from_slice(&bytes.saturating_add(36).to_le_bytes());
     o.extend_from_slice(b"WAVEfmt ");
     o.extend_from_slice(&16u32.to_le_bytes());
     o.extend_from_slice(&1u16.to_le_bytes());
     o.extend_from_slice(&2u16.to_le_bytes());
-    o.extend_from_slice(&(SR as u32).to_le_bytes());
-    o.extend_from_slice(&(SR as u32 * 4).to_le_bytes());
+    o.extend_from_slice(&rate.to_le_bytes());
+    o.extend_from_slice(&(rate * 4).to_le_bytes());
     o.extend_from_slice(&4u16.to_le_bytes());
     o.extend_from_slice(&16u16.to_le_bytes());
     o.extend_from_slice(b"data");
-    o.extend_from_slice(&(n * 4).to_le_bytes());
+    o.extend_from_slice(&bytes.to_le_bytes());
+    o
+}
+
+fn word(x: f32) -> [u8; 2] {
+    ((x.clamp(-1.0, 1.0) * 32_767.0).round() as i16).to_le_bytes()
+}
+
+pub fn wav(path: &Path, t: &Take) {
+    let mut o = front_page(t.frames() as u32);
     for (l, r) in t.l.iter().zip(&t.r) {
-        for x in [l, r] {
-            o.extend_from_slice(&((x.clamp(-1.0, 1.0) * 32_767.0).round() as i16).to_le_bytes());
-        }
+        o.extend_from_slice(&word(*l));
+        o.extend_from_slice(&word(*r));
     }
     if let Err(e) = std::fs::write(path, o) {
         eprintln!("cannot write {}: {e}", path.display());
+    }
+}
+
+/// A WAV file being written while it plays (`audio::roll_tape`). It is a whole file again
+/// every second, because a game run under `timeout` is not given the chance to finish one.
+pub struct Tape {
+    file: BufWriter<File>,
+    frames: u32,
+    told: u32,
+}
+
+impl Tape {
+    pub fn new(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let mut file = BufWriter::new(File::create(path)?);
+        file.write_all(&front_page(0))?;
+        Ok(Tape { file, frames: 0, told: 0 })
+    }
+
+    pub fn write(&mut self, l: f32, r: f32) {
+        // (a full disk is noticed by `catch_up`, a second at most from now)
+        let _ = self.file.write_all(&word(l)).and_then(|_| self.file.write_all(&word(r)));
+        self.frames += 1;
+    }
+
+    pub fn catch_up(&mut self) -> std::io::Result<()> {
+        if self.frames - self.told < SR as u32 {
+            return Ok(());
+        }
+        self.told = self.frames;
+        self.file.seek(SeekFrom::Start(0))?;
+        self.file.write_all(&front_page(self.frames))?;
+        self.file.seek(SeekFrom::End(0))?;
+        self.file.flush()
     }
 }
 
@@ -261,7 +309,7 @@ impl Report {
 
 /// Render it all. True if nothing in the report is wrong.
 pub fn render(dir: &str, only: Option<&str>) -> bool {
-    let root = std::path::Path::new(dir);
+    let root = Path::new(dir);
     if let Err(e) = std::fs::create_dir_all(root) {
         eprintln!("cannot make {dir}: {e}");
         return false;
@@ -300,7 +348,7 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
     rep.bad == 0
 }
 
-fn effects(studio: &Arc<Studio>, root: &std::path::Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
+fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
     rep.say(format!(
         "\n{:14}{:>5}{:>7}{:>7}{:>7}{:>7}{:>9}{:>9}{:>8}{:>8}{:>7}{:>7}{:>6}",
         "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone"
@@ -411,7 +459,7 @@ fn effects(studio: &Arc<Studio>, root: &std::path::Path, wants: &dyn Fn(&str) ->
     }
 }
 
-fn scores(studio: &Arc<Studio>, root: &std::path::Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
+fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
     rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "score", "secs", "loud", "peak", "leans", "MB"));
     let states = [
         ("calm", Mood { heat: 0.0, ..Mood::default() }),
@@ -529,7 +577,7 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
 
 /// A run on each world in two minutes: nobody about, then everybody, then the boss, then The
 /// Static, then the end. Every cue lands where the game would have put it.
-fn fights(studio: &Arc<Studio>, root: &std::path::Path, only: Option<&str>, rep: &mut Report) {
+fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Report) {
     rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "fight", "secs", "loud", "peak", "leans", "voices"));
     for t in [Tune::Moon, Tune::Mars, Tune::DarkMoon] {
         if only.is_some_and(|o| o.to_lowercase().contains("fight ") && !o.to_lowercase().contains(&format!("{t:?}").to_lowercase())) {
@@ -631,7 +679,7 @@ fn fights(studio: &Arc<Studio>, root: &std::path::Path, only: Option<&str>, rep:
 }
 
 /// Everything there is, in one frame, on top of the boss.
-fn crowd(studio: &Arc<Studio>, root: &std::path::Path, rep: &mut Report) {
+fn crowd(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     let mut b = Booth::new(studio);
     let mut out = Take::default();
     b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
@@ -651,4 +699,62 @@ fn crowd(studio: &Arc<Studio>, root: &std::path::Path, rep: &mut Report) {
     let peak = out.peak();
     rep.check(peak < 0.95, format!("{} things at once peak at {peak:.3}, the limiter leaning {:.1} dB, {} voices", sfx::ALL.len() + 20, to_db(b.lean), b.busiest));
     wav(&root.join("crowd.wav"), &out);
+}
+
+/// What a smoke run asked the desk for, written down where the audio thread would have played
+/// it: proof that the systems are hooked up, on a machine that has neither window nor speaker.
+#[derive(Default)]
+pub struct Heard {
+    songs: Vec<Tune>,
+    plays: HashMap<Sfx, u32>,
+    gems: u32,
+    heat: f32,
+    boss: bool,
+    sour: bool,
+}
+
+impl Heard {
+    pub fn note(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Song(Some(t), _) => self.songs.push(t),
+            Cmd::Play(cue) => *self.plays.entry(cue.sfx).or_default() += 1,
+            Cmd::Gem { .. } => self.gems += 1,
+            Cmd::Mood(m) => {
+                self.heat = self.heat.max(m.heat);
+                self.boss |= m.boss;
+                self.sour |= m.sour > 0.5;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn judge(&self, run: &RunState, world: PlanetKind) -> Result<String, String> {
+        let n = |s: Sfx| self.plays.get(&s).copied().unwrap_or(0);
+        let tune = crate::music::world_tune(world);
+        let kills = n(Sfx::Kill) + n(Sfx::BigKill);
+        let checks = [
+            (self.songs.contains(&tune), format!("{world:?} never put on {tune:?} ({:?})", self.songs)),
+            (n(Sfx::Step) > 0, "he walks without a sound".into()),
+            (run.kills < 30 || kills > 0, format!("{} kills and not one was heard", run.kills)),
+            (!run.boss_spawned || (n(Sfx::BossArrive) == 1 && self.boss), "a boss came and the band did not notice".into()),
+            (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),
+        ];
+        if let Some((_, what)) = checks.into_iter().find(|(ok, _)| !ok) {
+            return Err(what);
+        }
+        Ok(format!(
+            "{tune:?}: {kills} kills, {} hits, {} crits, {} gems, {} hurts, {} steps, {} jumps, {} landings, {} bonks; heat {:.2} boss {} static {}",
+            n(Sfx::Hit),
+            n(Sfx::Crit),
+            self.gems,
+            n(Sfx::Hurt),
+            n(Sfx::Step),
+            n(Sfx::Jump),
+            n(Sfx::Land),
+            n(Sfx::Bonk),
+            self.heat,
+            self.boss,
+            self.sour
+        ))
+    }
 }
