@@ -9,7 +9,7 @@ use crate::bestiary::{EnemyVis, PoseMemo, TelegraphOwner};
 use crate::config::*;
 use crate::enemies::{
     AnubotBeam, Beamer, Boss, Buried, CraterpillarSegment, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph,
-    MORTAR, SPIT, ZAP,
+    BLINK, MORTAR, SPIT, ZAP,
 };
 use crate::netenemy::{NetEnemy, NetId};
 use crate::planet::CurrentPlanet;
@@ -29,9 +29,6 @@ const MORTAR_LEAD: f32 = 1.0;
 /// and how fast they leave, which is how a joiner knows them.
 const BURST: (f32, f32, f32) = (0.6, 9.0, 9.0);
 
-/// `Enemy::flash` above this is a blow; the tick of a field or a beam (0.3) is not, and only
-/// makes a body flinch.
-const BLOW: f32 = 0.34;
 /// Something the size of a house whitens for this long, and not again for that long after it
 /// began: under four weapons it would otherwise never be seen at all.
 const BIG_FLASH: (f32, f32) = (0.06, 0.15);
@@ -269,10 +266,10 @@ pub fn act(
             act.bite = 0.30 + 0.70 * ((m.age / TRENCH_ERUPT_SECS - 0.45) / 0.55).clamp(0.0, 1.0);
         }
 
-        // ---- the hit: white for a blow, a flinch for anything. Rationed for the big, and for a
-        // photosensitive viewer, whose whole screen has one budget (`fx::FlashGate`): the crowd in
-        // a field is hit as one, and would flash as one.
-        let blow = e.flash > BLOW;
+        // ---- the hit: white for a blow, a flinch for the tick of a field or a beam. Rationed for
+        // the big, and for a photosensitive viewer, whose whole screen has one budget
+        // (`fx::FlashGate`): a crowd that is hit as one would flash as one.
+        let blow = e.flash > BLINK;
         let ration = match (boss.is_some(), photo) {
             (_, true) => Some((CALM_FLASH_SECS, PHOTO_MIN_FLASH_INTERVAL)),
             (true, _) => Some(BIG_FLASH),

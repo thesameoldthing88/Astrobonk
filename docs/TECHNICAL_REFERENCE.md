@@ -56,7 +56,7 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Genre | Third-person 3D survivors roguelite on tiny spherical planets | `GDD.md` |
 | Language / engine | Rust 2021 edition, Bevy 0.18.1 | `Cargo.toml:4,7` |
 | Source size | 16,042 lines across 40 `.rs` files (26 in `src/`, 8 in `src/content/`, 6 in `src/ui/`) | `src/` |
-| External assets | None. Every mesh is built in code, every sound and the music are synthesized in code at startup | `src/meshkit.rs`, `src/audio.rs`, `src/music.rs` |
+| External assets | None for the eye: every mesh, texture and letter is built in code. For the ear, one sealed file of recordings that is not in the repository (`docs/SOUND.md`); without it every sound is synthesized in code, in the background, once the game is up | `src/meshkit.rs`, `src/bank.rs`, `src/synth.rs`, `src/sfx.rs`, `src/score.rs` |
 | Binary | One crate, one binary `astrobonk` (windowed game and headless smoke test in the same exe) | `src/main.rs:51-70` |
 | Players | Solo, or co-op for up to 4 (`MAX_PLAYERS`); only 2 have ever been tested, and only on one PC | `src/net.rs:38` |
 | Netcode | Host-authoritative listen server, bevy_replicon 0.40.4 + bevy_replicon_renet 0.16.0, renet netcode over UDP, direct IP, port 5011 | `src/net.rs:21-38` |
@@ -77,7 +77,7 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Rust | Stable. The dev machine builds with `rustc 1.96.0` on `stable-x86_64-pc-windows-msvc` | There is no `rust-toolchain.toml`; any recent stable that Bevy 0.18.1 accepts works |
 | Target | Developed and played on Windows x86_64 (MSVC). Nothing in the code is Windows-only except the `%APPDATA%` lookup, which falls back to `.` when the variable is unset (`src/save.rs:108-110`, `src/playlog.rs:34-36`) | Linux and macOS builds are untested |
 | C/C++ toolchain | MSVC build tools (Visual Studio Build Tools) on Windows, as for any Bevy project | |
-| Cargo features | `bevy` with default features plus `wav` (`Cargo.toml:7`). `wav` is what lets the synthesized `AudioSource { bytes }` buffers decode | |
+| Cargo features | `bevy` with default features plus `wav` (`Cargo.toml:7`). Nothing needs `wav` any more: the game's sound is one `Decodable` (section 17.1) | |
 
 ### 2.2 Dependencies
 
@@ -153,8 +153,50 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 | `--netlog` | none | Windowed | Once a second prints astronaut poses, the world-layout and interactable checksums, and stream statistics (host and client) to stdout | `src/net.rs:800-880`, `src/netenemy.rs:1269-1386` |
 | `--autopick` | none | Windowed | Takes option 1 of every card panel and closes chest/shop panels immediately | `src/main.rs:166-171,455-480` |
 | `--stagenow` | none | Windowed | Boot tier becomes 3 (Moon, Mars, Dark Moon) and, about 20 s into stage 1, the host requests stage 2 | `src/main.rs:160-165,381-385,484-500` |
+| `--render-audio` | a directory, and optionally a word | No window | Renders every sound and score to WAV files through the real mixer, writes `report.txt`, exits with status 1 if one of them would not do (section 17.6) | `src/main.rs`, `src/ears.rs` |
+| `--tape` | a WAV file | Headless; windowed with `--dev` | Records what the run sounds like (section 17.6). Needs no sound card | `src/headless.rs`, `src/audio.rs` (`roll_tape`) |
 | `--bossnow` | none | Windowed | On the first in-run frame (host or solo), winds the clock to `BOSS_MARK + 4` s and marks both minibosses as spawned | `src/main.rs:504-520` |
 | `--warp` (with `--dev`) | `noon`, `dusk` or `night` | Windowed | A second into the run, sets the local astronaut (host/solo only) where the sun stands high, just on the lit side of the terminator, or deep in the night, facing away from the sun — the toon look's windowed checks (section 16.9) | `dev_warp` in `src/main.rs` |
+
+### 3.1b Flags added since (packages P05 to P42)
+
+The comment above the code that reads a flag has the details. Flags marked *dev* need `--dev` as well; the ones
+marked *headless* do nothing in a window.
+
+| Flag | Where | What it is for |
+|---|---|---|
+| `--dev` | windowed | turns on the developer flags, `--seed` in a window, T (shows the first-run radio lines again) and the `CURTAIN late` log |
+| `--fullscreen` | windowed | with any other argument the game opens in a window; this asks for the whole screen anyway |
+| `--picture 0.72`, `--picture auto` | windowed | how many pixels the world is painted with, as a share of the window's side (`src/picture.rs`). Without it a game started with arguments paints all of them, and one that was double-clicked goes by SETTINGS > DISPLAY |
+| `--suit NAME`, `--peer-suit NAME` | both | the suit to wear (`--hero` still works); the second astronaut's, with `--coop2` |
+| `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
+| `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
+| `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
+| `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
+| `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
+| `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
+| `--give LIST`, `--levelupnow`, `--evolvenow`, `--enemies LIST` | windowed, dev | weapons, three level-ups, an evolution, chosen enemies, a few seconds in |
+| `--downpeer`, `--splitsquad` | windowed, dev | a teammate goes down; the squad stands at opposite poles |
+| `--sun RAD`, `--sunshrink 0..1`, `--staticsoon`, `--warp noon/dusk/night` | windowed, dev | the hour, and how soon it ends |
+| `--a11y LIST` | windowed, dev | accessibility settings for one run |
+| `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
+| `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
+| `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
+| `--bank FILE` | dev | another set of recordings for one run (section 17) |
+
+### 3.1c The scripts in `tools/dev/`
+
+| Script | What it does |
+|---|---|
+| `build.sh` | builds this checkout, leaves the program at `./.astrobonk-bin`. `QUICK=1` leaves our own code unoptimised: twice as fast to build, far too slow to judge |
+| `smoke.sh` | the six runs that must say PASS (`JOBS=n`, `BIN=path`) |
+| `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
+| `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
+| `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
+| `windows.sh OUT.zip` | a Windows build that can be double-clicked, smoke-tested under wine |
+| `audio_sheet.py DIR` | pictures of what `--render-audio` made |
+| `setup.sh` | the system packages all of this needs, on a bare Linux machine |
 
 ### 3.2 Flag interactions and traps
 
@@ -171,6 +213,7 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 
 | Goal | Commands |
 |---|---|
+| Hear (or see) the sound | `astrobonk --render-audio out` ; `tools/dev/audio_sheet.py out` ; `astrobonk --headless 4300 --tape run.wav` |
 | Walk-test input routing | A: `astrobonk.exe --host --autodrop --netlog` ; B: `astrobonk.exe --join 127.0.0.1 --autodrop --botinput --netlog`. On A, player 1's `dir` should trace B's circle while A's own astronaut stands still (`src/net.rs:1204-1215`) |
 | Build-sync test (both levelling) | Add `--autopick --botinput` to both instances; without `--autopick` a bot client stalls on its first level-up panel |
 | Stage-follow test | A: `--host --autodrop --stagenow --autopick --netlog` ; B: `--join 127.0.0.1 --autodrop --autopick --netlog`. About 20 s in, both should log a Moon to Mars rebuild |
@@ -181,7 +224,7 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 
 ## 4. The headless smoke harness
 
-`astrobonk --headless [ticks]` (`src/main.rs:53-70`) runs `headless::run_headless` (`src/headless.rs:182-359`) instead of the game: a separate `App` with no window, no renderer, no audio and no networking, driven by a bot, with a fixed 33 ms step. It prints a summary and exits with status 1 on failure. It is the only automated test.
+`astrobonk --headless [ticks]` (`src/main.rs:53-70`) runs `headless::run_headless` (`src/headless.rs:182-359`) instead of the game: a separate `App` with no window, no renderer, no sound card and no networking, driven by a bot, with a fixed 33 ms step. It prints a summary and exits with status 1 on failure. It is the only automated test.
 
 ### 4.1 How the headless app differs from the real one
 
@@ -192,7 +235,7 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 | Networking | None. `NetRole` does not exist; the co-op code paths are exercised only through `--coop2`'s second astronaut. Of the net module's types only the local `GrantOut` message is registered, because `pickup_update` writes it (`:238`) | Full `NetPlugin` |
 | Save | `MetaSave::default()`, never loaded or written (`:203`) | Loaded at boot, written at results |
 | State | `insert_state(AppState::InRun)` directly (`:304`); `headless_enter` runs at `Startup` and builds the world (`:361-382`) | Menus and `enter_run` |
-| System list | A hand-maintained duplicate of the simulation (`:246-301`) with these differences: no `gather_local_input`/`player_input` (the bot writes `vel_t` directly), no `aura_follow`, `enemy_flash`, `animate_player`, `interact_system`, `gem_merge`, `death_watch`, `bank_results`, UI, audio, camera or net systems; the enemy chain and the combat chain are gated only on `playing` (no `AppState` check, no role gates); `charge_shrines`, `pickup_update`, `run_clock`, `levelup_trigger`, `comet_system` and `dust_storm_system` join the combat chain | Section 7 |
+| System list | A hand-maintained duplicate of the simulation (`:246-301`) with these differences: no `gather_local_input`/`player_input` (the bot writes `vel_t` directly), no `aura_follow`, `enemy_flash`, `animate_player`, `interact_system`, `gem_merge`, `death_watch`, `bank_results`, UI, camera or net systems; the enemy chain and the combat chain are gated only on `playing` (no `AppState` check, no role gates); `charge_shrines`, `pickup_update`, `run_clock`, `levelup_trigger`, `comet_system` and `dust_storm_system` join the combat chain | Section 7 |
 | Pause model | No `phase_time_control`, so virtual time never pauses. The bot resolves any `LevelUp`/`Modal` phase the next time `bot_drive` runs (usually the following tick, since `bot_drive` is unordered relative to `levelup_trigger`) | Section 6.3 |
 | Assets | `Assets<Mesh>` and `Assets<StandardMaterial>` exist so spawn code runs unchanged; nothing renders | |
 
@@ -232,6 +275,7 @@ Progress lines come from `bot_watchdog` (`src/headless.rs:174-179`); the summary
 | XP pipeline | Summary level < 2 while `kills > 50` | never | `src/headless.rs:342-345` |
 | Spawner alive | No live `Enemy` and the boss is not dead | never | `src/headless.rs:346-349` |
 | Boss path | `--fast-boss` and `boss_spawned == false` | not `--fast-boss` | `src/headless.rs:350-353` |
+| Sound | The world's score was not put on, he walked without a sound, 30 kills and none was heard, or the boss or The Static came and the band did not notice; or one of the two things the bot never does (join a game, jump) went unheard in its own little test | never | `src/ears.rs` (`Heard::judge`), `audio::self_check`, `music::self_check` |
 
 If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: ...` line and calls `std::process::exit(1)` (`src/headless.rs:354-358`).
 
@@ -250,7 +294,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 ### 4.6 Limitations
 
 - **Not deterministic, even with `--seed`.** The step is a fixed 33 ms, but combat, loot, boss placement, level-up cards and the storm draw from `thread_rng` (section 12). Two runs of the same build diverge, so the smoke cannot be a before/after oracle for a refactor (`PROJECT_STATUS.md:141-144`).
-- It cannot exercise `InputIntent`, `phase_time_control`, any UI, the renderer, audio, or any network path.
+- It cannot exercise `InputIntent`, `phase_time_control`, any UI, the renderer, or any network path. The sound systems do run, as far as the line to the mixer (section 17.6).
 - Its system list drifts from the real one (section 4.1).
 
 ---
@@ -267,6 +311,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/sphere.rs` | 176 | Spherical math and the analytic terrain | `hills` `:26-37`; `hash_dir` `:59-68`; `Terrain` `:72-111`; `tangent_frame` `:114-119`; `frame_quat` `:122-126`; `step_toward` `:130-137`; `advance` `:141-151`; `arc_dist` `:154-156`; `offset_dir` `:159-165`; `fib_sphere` `:168-176` |
 | `src/planet.rs` | 517 | Stage world: `StageScoped`, prop colliders, `CurrentPlanet`, the terrain mesh, prop/flora/sky/sun spawning | `PropColliders::resolve` `:33-55`; `CurrentPlanet` `:59-89`; `despawn_stage` `:91-95`; `planet_mesh` `:98-130`; `spawn_stage` `:143-503`; `random_dir` `:505-517` |
 | `src/toon.rs` | 440 | The toon look (P36): `ToonPlugin`, the bevy_pbr lighting patch, the ink/rim render-graph pass (`src/toon_outline.wgsl`), per-world grading, the camera bundle | Section 16.9 |
+| `src/picture.rs`, `src/picture.wgsl` | | How many pixels the world is painted with. Below 100% the player's camera paints an image, and a second camera hangs it in the window and draws the page over it. AUTO watches a usual frame: longer than 20 ms, and the image gets smaller; if that does not help, it goes back | `Easel::judge`; `hang` |
 | `src/meshkit.rs` | | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`), limb tags for GPU animation, and `icosphere()` | `MeshData`; `LimbTag`; `ATTRIBUTE_LIMB`; `icosphere` |
 | `src/horde.rs`, `src/horde/` | | What every enemy and boss looks like and how it moves: models (`cast.rs`, `bosses.rs`), the shared material, the per-body tag, who is doing what (`acting.rs`), contact sheets (`sheets.rs`), a crowd to time (`crowd.rs`). Presentation only | Section 16.7; `HordeMat`; `Body`; `Act`; `act`; `dead_tag` |
 | `src/horde.wgsl` | | The horde's vertex stage (main pass, prepass and shadows alike) and everything drawn on a face | Section 16.7 |
@@ -284,8 +329,8 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/save.rs` | 240 | `MetaSave`/`Counters`, load/migrate/save, quests | Section 13 |
 | `src/tutorial.rs` | 88 | Six Mission Control radio lines for a first run | `tutorial_system` `:32-88` |
 | `src/messages.rs` | 84 | Local (never networked) Bevy messages: `HitMsg`, `PlayerHitMsg`, `KillMsg`, `NumberMsg`, `BannerMsg`, `SfxMsg` | Section 9 |
-| `src/audio.rs` | 197 | 16 synthesized SFX, playback with throttling | Section 17 |
-| `src/music.rs` | 320 | 32 s, 6-stem adaptive synthwave | Section 17 |
+| `src/synth.rs`, `src/sfx.rs`, `src/band.rs`, `src/score.rs` | 4,900 | The DSP, the 46 effects, the instruments, the five scores | Section 17 |
+| `src/mixer.rs`, `src/audio.rs`, `src/music.rs`, `src/ears.rs` | 2,700 | The mixing desk, what it is told by the game, the conductor, and the tools that listen | Section 17 |
 | `src/net.rs` | 1262 | Co-op core: `NetRole`, all wire types, `NetPlugin` (replicon/renet setup, channels, gates), identity, input routing, run snapshots, build sync, grant relay, seating, transport, CLI, `--netlog`; the stale NETCODE NOTES at `:1199-1262` | Section 14 |
 | `src/netenemy.rs` | 1386 | `EnemyStreamPlugin`: the crowd, boss, hazard and pickup lanes (host) and the ordered client proxy chain, including client stage-follow | Section 14 |
 | `src/remote.rs` | 209 | `RemoteVisualsPlugin`: client-side rigs for teammates driven by `NetTransform` | Section 14.15 |
@@ -304,6 +349,10 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/ui/panels.rs` | 586 | Modal panels: level-up/shrine/Moai/microwave cards, chest reveal, Shady Guy shop, pause | Section 18 |
 | `src/ui/numbers.rs` | 163 | Pooled, merging floating damage numbers | Section 18 |
 | `src/ui/settings.rs` | 204 | Settings overlay (volumes, sensitivity, shake) | Section 18 |
+
+The table is from before the director's cut, line counts included, and lists only the oldest modules. **Every module says what
+it is in its first lines** (`head -20 src/<name>.rs`), and the module map in `CLAUDE.md` lists all of them, kept up
+to date with the code.
 
 ### 5.2 Plugins
 
@@ -372,8 +421,8 @@ State hooks:
 | `OnEnter(MainMenu)` / `OnExit(MainMenu)` | `spawn_main_menu` / `despawn_menu` | `src/main.rs:134-135` |
 | `OnEnter(CharSelect)` / `OnExit` | `spawn_char_select` / `despawn_menu` | `src/main.rs:136-137` |
 | `OnEnter(PlanetSelect)` / `OnExit` | `spawn_planet_select` / `despawn_menu` | `src/main.rs:138-139` |
-| `OnEnter(InRun)` | `enter_run`, `spawn_hud`, `start_music` (unordered) | `src/main.rs:140` |
-| `OnExit(InRun)` | `despawn_stage`, `despawn_hud`, `clear_panels`, `stop_music` (`src/main.rs:141-144`); `clear_stream_indices` (`src/netenemy.rs:220`); `despawn_remote_rigs` (`src/remote.rs:55`) | |
+| `OnEnter(InRun)` | `enter_run`, `spawn_hud` (unordered) | `src/main.rs:140` |
+| `OnExit(InRun)` | `despawn_stage`, `despawn_hud`, `clear_panels`; `clear_stream_indices` (`src/netenemy.rs:220`); `despawn_remote_rigs` (`src/remote.rs:55`) | |
 | `OnEnter(Results)` | `bank_results.run_if(is_simulating)` then `spawn_results` (chained) | `src/main.rs:145-155` |
 | `OnExit(Results)` | `despawn_menu` | `src/main.rs:156` |
 
@@ -407,13 +456,13 @@ State hooks:
 | `playing` run condition | The four gameplay chains (sets D, E, F and G in 7.2), `gem_merge` and `tutorial_system` also require `RunPhase::Playing` | `src/main.rs:47-49,213,227,247,253,259,299` |
 | `dt <= 0` guards | Almost every simulation system returns early when `time.delta_secs() <= 0`, so the "always in run" consumer set (section 7.2, set I) also freezes while paused | e.g. `src/player.rs:529-532` |
 
-Systems that deliberately use `Time<Real>` and keep running while paused: `shake_decay`, `hitstop_system`, `death_watch`, `camera_rig`, `update_numbers`, `update_banners`, `update_dust_overlay`, `play_sfx`, `update_music`, `health_line` (`src/fx.rs:18,28`; `src/director.rs:257`; `src/player.rs:748`; `src/ui/numbers.rs:132`; `src/ui/hud.rs:533,600`; `src/audio.rs:163`; `src/music.rs:278`; `src/playlog.rs:89`). Everything else, including every `on_timer` run condition, uses virtual time.
+Systems that deliberately use `Time<Real>` and keep running while paused: `shake_decay`, `hitstop_system`, `death_watch`, `camera_rig`, `update_numbers`, `update_banners`, `update_dust_overlay`, the sound systems (sections 17.2-17.3), `health_line` (`src/fx.rs:18,28`; `src/director.rs:257`; `src/player.rs:748`; `src/ui/numbers.rs:132`; `src/ui/hud.rs:533,600`; `src/audio.rs`; `src/music.rs`; `src/playlog.rs:89`). Everything else, including every `on_timer` run condition, uses virtual time.
 
 **Co-op consequence.** The host's virtual clock drives the whole session: replicon's `ServerTick` runs in `FixedPostUpdate` by default (bevy_replicon 0.40.4 `ServerPlugin::default()`), which is driven by virtual time, and every host net timer (`on_timer`, `SnapClock`, the boss-lane accumulator, the id quarantine) is virtual too. A level-up panel, chest, shop, Moai, microwave, shrine blessing or Esc on the host freezes the world and every stream for all players. A client's own panel pauses only the client (its proxies stop easing; the host keeps simulating it, but its input is neutral while the panel is open, `src/net.rs:759-772`).
 
 ### 6.4 Run flows
 
-**Start of a run (solo/host).** `planet_select_input` or `char_select_input` inserts a fresh `RunState` and sets `InRun` → `OnEnter(InRun)`: `enter_run`, `spawn_hud`, `start_music` → next `Update`, all chains run.
+**Start of a run (solo/host).** `planet_select_input` or `char_select_input` inserts a fresh `RunState` and sets `InRun` → `OnEnter(InRun)`: `enter_run`, `spawn_hud` → next `Update`, all chains run.
 
 **Stage change (host/solo).** Boss killed → `apply_hits` sets `run.boss_dead` (`src/combat.rs:959-963`) → `run_clock` opens the teleporter 18 m from the party centroid (`src/director.rs:98-103`) → a player presses E at it → `interact_system` sets `PendingStage(Some(stage + 1))` (`src/interact.rs:545-549`) → `stage_transition` (`src/director.rs:147-232`): if the target is past the chain end, victory (below); otherwise it clones every astronaut's `PlayerState`, despawns every `StageScoped` entity, resets the stage fields of `RunState` (timer to `STAGE_SECONDS[stage]`, `elapsed` 0, boss/miniboss/static/teleporter/microwave flags), resets `Director`, reseeds `GameRng`, builds the new planet, respawns every astronaut **with its carried sheet** (same ids), spawns interactables from the local carried sheet, inserts the new `CurrentPlanet`, banners `STAGE N — NAME` and sets `Playing`.
 
@@ -455,8 +504,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `enemies::setup_enemy_assets` | `src/enemies.rs:366` | all | `EnemyAssets`: a mesh per kind (and a coarse one for far away), per boss and per Craterpillar segment, the one `HordeMat` they all wear, beam/projectile/ring meshes and materials |
 | `combat::setup_weapon_assets` | `src/combat.rs:30` | all | `WeaponAssets`: projectile/drone/beam/sweep/aura meshes, a material and an aura material per weapon kind |
 | `pickups::setup_pickup_assets` | `src/pickups.rs:48` | all | `PickupAssets`: gem, coin, food, powerup meshes and materials |
-| `audio::build_sfx_bank` | `src/audio.rs:79` | all | Synthesizes the 16 SFX into `Assets<AudioSource>` (`SfxBank`) |
-| `music::build_music_bank` | `src/music.rs:246` | all | Synthesizes the 6 music stems (`MusicBank`) |
+| `audio::go_on_air` | `src/audio.rs` | all | Spawns the one `AudioPlayer` the whole game is heard through (section 17.1) |
 | `ui::numbers::spawn_number_pool` | `src/ui/numbers.rs:27` | all | 64 hidden damage-number text nodes, `NumberCursor` |
 | `boot` | `src/main.rs:379` | all | Loads `MetaSave`, inserts a placeholder `RunState`, chooses `MainMenu` or `InRun` |
 | `net::apply_cli_net` | `src/net.rs:1142` | all | Reads `--botinput`/`--netlog` into `NetDebug`; starts hosting or joining for `--host`/`--join` |
@@ -594,8 +642,8 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `shake_decay` | `src/fx.rs:18` | | Trauma decays 1.6 per real second |
 | `hitstop_system` | `src/fx.rs:27` | | Hitstop slow-motion |
 | `phase_time_control` | `src/fx.rs:47` | | Pauses/unpauses `Time<Virtual>` on `RunPhase` change |
-| `play_sfx` | `src/audio.rs:161` | | Plays `SfxMsg` with per-sound throttling |
-| `update_music` | `src/music.rs:277` | `in_state(InRun)` | Drives stem volumes and speed |
+| `play_sfx`, `hear_the_blows`, `hear_the_fallen`, `hear_the_wire`, `hear_body` | `src/audio.rs` | `PostUpdate`; `hear_the_wire` on a client only | Tell the desk what happened (section 17.3) |
+| `conduct` | `src/music.rs` | `PostUpdate` | Tells the band what to play and how |
 | `settings_panel` | `src/ui/settings.rs:85` | `.after(pause_panel)` | Settings overlay lifecycle and steppers |
 | `button_hover` | `src/ui/mod.rs:55` | | Hover tint for every `Button` |
 
@@ -713,11 +761,10 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | Charge shrine | `ChargeShrine`, `ShrineRing`, torus mesh, material, `Transform`, `StageScoped` | `src/interact.rs:283-295` |
 | Player weapon entities | `Projectile`, `Drone`, `Beam` or `AuraVis`, plus `Fader` visuals; all `StageScoped` | `weapon_fire` `src/combat.rs:212-577` |
 | Particle | `Particle`, mesh, material, `Transform`, `StageScoped` | `fx::burst` `src/fx.rs:132-162` |
-| Scenery | Terrain, rocks, boulders, crystals, wrecks, beacons, flora, 420 stars, Earth, sun light and disc; all `StageScoped` | `spawn_stage` `src/planet.rs:143-503` |
+| Scenery | `GroundRoot`, `SceneryRoot` (their drawn pieces are children), flora, the sun's light and disc, the Moon's Earthlight; all `StageScoped` | `planet::spawn_stage` |
 | Storm dome | `DustStormVis`, sphere mesh, material, `Transform`, `Visibility`, `StageScoped` | `src/events_world.rs:62-82` |
 | Camera | `Camera3d`, `Hdr`, `Bloom`, `Tonemapping`, `Transform`, `PlayerRig`; lives for the whole process | `src/main.rs:337-346` |
-| Music stems | `AudioPlayer`, `PlaybackSettings{Loop}`, `MusicStem`; spawned on entering a run, despawned on leaving | `src/music.rs:257-275` |
-| SFX | `AudioPlayer`, `PlaybackSettings{Despawn}` | `src/audio.rs:187-194` |
+| The desk | `AudioPlayer<Broadcast>`, `PlaybackSettings::ONCE`; one, spawned at startup and never despawned. No sound is an entity | `src/audio.rs` |
 | UI trees | HUD, menus, panels, overlays, 64 damage numbers | Section 18 |
 
 ### 8.2 Gameplay components
@@ -760,7 +807,6 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `ShrineRing` | Marker (never queried) | `src/interact.rs:52-53` |
 | `DustStormVis` | Marker on the storm dome | `src/events_world.rs:24-25` |
 | `Particle` | `vel`, `life`, `max_life`, `gravity` | `src/fx.rs:90-96` |
-| `MusicStem` | `stem: Stem`; `cur` smoothed volume | `src/music.rs:30-34` |
 | `TutorialText` | Marker on the HUD tutorial line | `src/tutorial.rs:29-30` |
 
 ### 8.3 Networking components
@@ -823,9 +869,8 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `JoinOpen(bool)` | IP-entry overlay visible | `src/ui/menus.rs:66-67` | `src/main.rs:173` |
 | `CoopNote(String)` | Co-op status line | `src/ui/menus.rs:71-72` | `src/main.rs:174` |
 | `NumberCursor(usize)` | Round-robin pool cursor | `src/ui/numbers.rs:24-25` | `spawn_number_pool` |
-| `SfxBank` | `map: HashMap<Sfx, Handle<AudioSource>>` | `src/audio.rs:74-77` | `build_sfx_bank` |
-| `SfxThrottle` | `last: HashMap<Sfx, f32>` real time of last play | `src/audio.rs:156-159` | `src/main.rs:112` |
-| `MusicBank` | `stems: Vec<(Stem, Handle<AudioSource>)>` | `src/music.rs:36-39` | `build_music_bank` |
+| `Desk` | The sending end of the queue to the mixer | `src/audio.rs` | `SoundPlugin` |
+| `Rack` | The `Studio` (recordings) and the queue's far end, until somebody with a sound card takes it | `src/audio.rs` | `SoundPlugin` |
 | `MetaSave` | The save file, section 13 | `src/save.rs:31-53` | `boot` |
 | `GlobalAmbientLight` | Color (0.65, 0.7, 0.9), brightness 80 | Bevy | `src/main.rs:81-85` |
 | `NetRole` | Solo (default), Host, Client. `simulates()` = not Client; `is_networked()` = not Solo | `src/net.rs:42-58` | `NetPlugin`; replaced by `start_host`/`start_join` |
@@ -920,7 +965,7 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 | `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
 | `NumberMsg` | `pos`, `amount`, `kind: NumKind` (Hit, Crit, Heal, Dodge) | `apply_hits`, `apply_player_hits` (Dodge), `collect` (Heal) | `claim_numbers` | `src/messages.rs:43-57`; `:116` |
 | `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `boss_phase_system`, `debug_spawn_boss`, `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
-| `SfxMsg(Sfx)` | One of 16 sounds | About 20 systems | `play_sfx` | `src/messages.rs:63-84`; `:118` |
+| `SfxMsg(Sfx)` | One of 46 sounds | About 20 systems | `play_sfx` | `src/messages.rs:63-84`; `:118` |
 | `net::GrantOut` | `Xp(f32)` shared grant, or `Loot(PlayerId, PickupKind)` for a remote collector | `pickup_update` | `relay_grants` (host) | `src/net.rs:189-195`; `:369` |
 | `AppExit` (Bevy) | | `main_menu_input` (QUIT) | Bevy | Bevy |
 
@@ -966,55 +1011,33 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 
 ### 10.4 The analytic terrain
 
-One function describes the ground; the render mesh, the player's ground contact, and every placement sample it.
+(Sections 10.4 to 10.6 describe the worlds as rebuilt in Act I, lane I-A, not `99d012f`.)
 
-```
-hills(dir, seed) = Σ_{i=0..12} 0.75^i · sin( f_i · (dir · v_i) + p_i + 1.618·seed·(i+1) )  /  Σ 0.75^i        ∈ [-1, 1]
-    (v_i, f_i, p_i) = HILL_WAVES[i]: 13 fixed unit vectors, frequencies 3..43, phases        src/sphere.rs:8-37
+One function describes the ground; the drawn mesh, the player's ground contact, and every placement sample it, and so does every enemy every frame. `relief::Relief::elevation(dir)` is metres over the datum and `Terrain::surface(dir, R)` the radius, a pure function of the direction made of:
 
-Terrain::height(dir):                                                                         src/sphere.rs:83-106
-    h  = hills(dir, seed)
-    if rugged > 0:
-        ridge = 1 - 2·|hills_n(dir, seed+101, 6)|              (first 6 waves only)
-        mask  = clamp(hills_n(dir, seed+202, 4)·1.6 - 0.15, 0, 1)
-        h    += rugged · 1.7 · max(ridge, 0) · mask             (ridged mountains, only where the mask allows)
-    for i in 0..craters:
-        c = hash_dir(seed+31, i)
-        w = crater_width · (0.7 + 0.6·((i·2654435769 + 7) mod 100)/100)      crater_width = 0.16 rad (src/planet.rs:78)
-        if angle(dir, c) < w:
-            t = angle / w
-            h += crater_depth · ( -(cos(πt)·0.5 + 0.5)  +  0.35·sin(πt)^3 )  (bowl + raised rim)
+- **rolling ground**, a handful of sines, and a few ridged ranges whose crests carry the Grind-Lines;
+- **marks**: shapes laid out by hand per world (`Bowl`, `Basin`, `Dimple`, `Mound`, `Mesa`, `Eye`, and trenches built of `Leg`s), each with a hard edge to its reach. A bucket grid laid round the sphere means a point only looks at the two or three that can touch it;
+- on the Dark Moon, **plates**: slabs of crust with a tilt each, and a cracked seam where two meet.
 
-surface(dir) = R · (1 + amp · height(dir))                                                    src/sphere.rs:108-110
-```
+The crash site (`Vec3::Y`) is always calm. Nothing people run on is steeper than about 50 degrees. The marks are constants of the world, **not** of the run seed. `slope(dir, R)` is the gradient the slide and the slopes in `player` use; `ridge` / `ridge_spines` trace the crests the Grind-Lines are laid along; `in_crater` and `relief.face` (which way the world's face looks) are for whoever places or photographs things.
 
-| Planet | `R` | `amp` (`hill_amp`) | `rugged` | `craters` | `crater_depth` | terrain `seed` | Metres per unit of height |
-|---|---|---|---|---|---|---|---|
-| Moon | 140 | 0.035 | 0.35 | 10 | 0.8 | 7 | 4.9 |
-| Mars | 160 | 0.045 | 0.55 | 6 | 0.5 | 23 | 7.2 |
-| Dark Moon | 105 | 0.03 | 0.8 | 4 | 0.6 | 66 | 3.15 |
+| Planet | Radius | What it is to run on |
+|---|---|---|
+| Moon | 64 m | Three big bowls to surf, with a lip that throws you, ten medium ones, a half-pipe, dimples, long hills |
+| Mars | 76 m | Ten stepped mesas, each with a ramp up one side and an edge to leave it by, and four canyons to run through |
+| Dark Moon | 54 m | Tilted plates with a crack between any two, and ten almond craters with a mound for a pupil |
 
-(`src/content/planets.rs:53-124`; `height` spans roughly -1.5 to +2.) The terrain seed is a constant of the planet, **not** the run seed: every Moon has the same hills and craters. `sphere::surface_radius` (`src/sphere.rs:40-42`) is an unused older variant.
+### 10.5 The drawn ground and the sky
 
-### 10.5 The terrain mesh
+`ground.rs` (windowed only) draws that function as eighty patches, cut finer where the ground bends, painted per pixel by `ground.wgsl` in the four tones of `PlanetKind::ground_paint`. Collision stays analytic; the skin is drawn to within three centimetres of it (`MISS`). All three worlds' ground is made on a side thread at startup and kept. Patches (and everything else with a `Regional`) are hidden while they are behind the horizon; a plain ball on render layer `ground::SHADE_LAYER`, which only the sun looks at, keeps the night side dark in their place.
 
-`planet_mesh` (`src/planet.rs:98-130`) displaces an `icosphere(7)` (163,842 vertices, 327,680 triangles, `src/meshkit.rs:182-224`) to `R·(1 + amp·h)`, colours each vertex by height band (`t = clamp(0.38h + 0.5, 0, 1)`: lerp `ground_low` to `ground` below 0.5, `ground` to `ground_high` above), computes smooth normals and renders it with a white, roughness-0.95 material so the vertex colours show. Collision stays analytic, so mesh resolution is purely visual. The mesh is rebuilt synchronously on every stage entry.
+`sky.rs` paints everything past the horizon on a dome round the camera (`PlanetKind::paint`): nebula, stars, sun, the Moon's Earth, Mars's moons, the Dark Moon's eyes, and the air, by how close each ray passes to the planet.
 
 ### 10.6 Props and prop colliders
 
-`spawn_stage` (`src/planet.rs:143-503`) scatters scenery from a seeded `StdRng` (section 12). Solid props register a `PropCollider { dir, radius, height }`, a vertical cylinder on the surface (`src/planet.rs:19-24`):
+`scenery/plan.rs` decides where everything stands, on every machine and in the headless tests: landmarks by hand, the rest strewn from the stage seed, keeping clear (in this order) the drop zone, the rails, the play spaces and a lane of `SCENERY_LANE` metres between any two solid things. Each kind of thing (`What`) has its solid parts in `What::posts`; they become `PropCollider { dir, radius, height }`s, vertical cylinders on the surface. `scenery.rs` (windowed only) models the plan and bakes it into 72 regions, one mesh each for what is solid, what lies flat and what is light.
 
-| Prop | Count | Collider |
-|---|---|---|
-| Rocks (6 faceted variants) | `def.rocks` on a jittered Fibonacci lattice (200 / 250 / 120) | Only when `scale.x > 1.1`: radius `0.75·scale.x`, height `1.2·scale.y` |
-| Boulders (3 variants, scale 3-6) | `max(rocks/20, 4)` | Always: radius `0.7·s`, height `1.4·s` |
-| Crystals (emissive cones) | `def.crystals` (42 / 52 / 85) | radius `0.4·s`, height `1.6·s` |
-| Wrecks (half-sunk landers) | `rocks/45 + 3` | radius `0.85·s`, height `1.1·s` |
-| Radio beacons | `crystals/8 + 4` | radius 0.55, height 2.4 |
-| Flora (per-world style) | `def.flora` (40 / 64 / 55) | none |
-| Stars, Earth, sun | 420 stars at 1400-1900 m; Earth (Moon only) radius 90 at 1500 m; sun disc radius 45 at 1600 m | none |
-
-`PropColliders::resolve` (`src/planet.rs:33-55`): for each collider the astronaut is not above (`height <= c.height`), if the great-circle distance from its centre (computed with the **nominal** radius) is below `c.radius + PLAYER_RADIUS`, the direction is pushed out along the great circle to exactly that distance. `player_physics` then removes the velocity component pointing into the prop, so the player slides along it (`src/player.rs:552-564`). **Only the player collides with props.** Enemies, projectiles, pickups and interactables ignore them (an interactable can spawn inside a boulder).
+`PropColliders::resolve`: for each collider the astronaut is not above (`height <= c.height`), if the great-circle distance from its centre (computed with the **nominal** radius) is below `c.radius + PLAYER_RADIUS`, the direction is pushed out along the great circle to exactly that distance. `player_physics` then removes the velocity component pointing into the prop, so the player slides along it. **Only the player collides with props.** Enemies, projectiles and pickups ignore them; interactables are placed clear of them.
 
 ### 10.7 The kinematic controller
 
@@ -1077,7 +1100,8 @@ spawn_bank += rate · dt ; every 0.25 s spawn floor(spawn_bank), limited to room
 ```
 
 - **Superseded by P01/P30** (the formulas above are the pre-P01 ones; `run::scaling` holds the §3 model): the cap counts the crowd only (no pots, no bosses). At the cap the overflow valve (GDD §9) dissolves crowd enemies more than `STATIC_RECYCLE_ARC` from every astronaut into The Static, farthest first, and spawns the budget over the players' horizon; what still does not fit is banked per stage in `Director::static_backlog` and drains as extra ghosts once The Static rises. `--overflow` stages it headlessly.
-- Each spawn round-robins over the anchors, picks a uniform heading, and places the enemy 42-58 m of arc out (over the horizon). Burrowers instead appear 9-16 m away.
+- Each spawn round-robins over the anchors, picks a heading (`enemies::from_where`: any side if he stands, and the faster he goes the more of them from ahead, `SPAWN_LEAN`), and places the enemy 42-58 m of arc out (over the horizon). Burrowers instead appear 9-16 m away.
+- **The reception** (`enemies::receive`, once per stage, on its first live frame): `RECEPTION_PARTY` of the world's own kinds stand in a crescent 9.5-12.5 m in front of the camera and stare for a breath, and `RECEPTION_WALKERS` more are already 18-42 m out on every side. They cost the spawn bank nothing and bite at `RECEPTION_BITE`. Staged headless tests and film scenes switch it off (`headless::staged`, `film::clear_the_set`).
 - The kind is uniform over `EnemyKind::mix(..)` (`src/content/enemies.rs`). Since P30 its clock is `run::scaling::mix_secs` (the 10:00 countdown position plus 60 s per chain depth), not the per-stage `elapsed`, so a chained world no longer restarts at Shamblers:
 
 | `elapsed` (s) | Mix |
@@ -1171,7 +1195,7 @@ Upkeep (`player_upkeep`, `src/player.rs:842-875`): regen `stats.regen / 60` HP p
 
 | Behaviour | Rule |
 |---|---|
-| `MeleeArc{arc_deg, range}` | Hits every enemy within `range·size` whose tangent direction is inside the arc (360 = all around). Knockback `9 × knockback`. Sweep visual |
+| `MeleeArc{arc_deg, range}` | Hits every enemy within `range·size` whose tangent direction is inside the arc (360 = all around). Knockback `9 × knockback`. Sweep visual. Once its cooldown is over it waits for somebody inside the range and then strikes at once; the other behaviours fire on the beat |
 | `Shot{speed, pierce, spread_deg}` | `count` projectiles spread evenly over `spread_deg` (a single one jitters ±0.04 rad); life `2.2 × duration` |
 | `Seek{speed, pierce}` | Homing: turns at rate 10 toward the nearest non-pot enemy returned by `hash.near(pos, 14)` (the cells around 14 m, with no radius check, so the pick can lie a little past 14 m); life `2.6 × duration` (`src/combat.rs:607-626`) |
 | `Boomerang{speed, range}` | Pierce 999; flies out for `range/speed` s, then steers home and despawns within 1.2 m of its owner |
@@ -1317,12 +1341,12 @@ A death still pays out. Quests are checked only here.
 
 | # | Stream | Seeded from | Consumers, in draw order | Must match across machines? | Where |
 |---|---|---|---|---|---|
-| 1 | Terrain (no RNG) | Terrain seed | `hills`, the ridge mask, `hash_dir` crater centres; rock and boulder mesh shapes use `hills` with seeds `100 + 13i + terrain_seed` and `400 + 17i + terrain_seed` | Yes, by construction | `src/sphere.rs`; `src/planet.rs:196-198,224-226` |
-| 2 | Scenery | `StdRng::seed_from_u64(stage_seed ^ 0xA11CE ^ terrain_seed)` | Rocks (jitter 3 draws, scale 4, mesh variant, dark-material `gen_bool`, yaw), boulders, crystals, wrecks, beacons, flora, 420 stars. `random_dir` rejection-samples, but the draw count depends only on the stream | **Yes**: prop colliders and the look of the world. Checked by `layout_sum` under `--netlog` | `src/planet.rs:152-503` |
+| 1 | Terrain (no RNG) | Constants of the world | `relief`'s marks, sines and plates | Yes, by construction | `src/relief.rs` |
+| 2 | Scenery and flora | `StdRng`s seeded from `stage_seed` and the world's seed | The strewn half of the plan, then the world's plants. Rejection-samples, but the draw count depends only on the stream | **Yes**: prop colliders, the plants the rules use, and the look of the world. Checked by `layout_sum` under `--netlog` | `src/scenery/plan.rs`; `planet::grow_flora` |
 | 3 | Interactable layout | `StdRng::seed_from_u64((run_seed + stage) · 0x9e37)` (wrapping) | Pots (`place_dir`, which retries up to 40 times, then `gen_bool(0.1)` for the silver look), 7 chests, 2 Shady Guys (**3 `roll_item` stock rolls each, then `place_dir`**), 2 Greed, 2 Magnet, Moai, microwave, the cage's `place_dir` (drawn even when the cage is not spawned), 5 charge rings | **Yes**: players must stand in the same rings and chests. Checked by `inter_sum` | `src/interact.rs:147-295` |
 | 4 | `GameRng` | `StdRng` reseeded to `stage_seed` on every stage build | Only `director_spawn` and the `spawn_enemy` calls it makes (heading, arc, kind, elite roll, scale, speed, wobble, stride, attack cooldowns) | No (clients do not spawn since THE SWITCH). Not reproducible run to run either, because spawns are time-banked on a variable `dt` | `src/run.rs:22-35`; `src/enemies.rs:560` |
 | 5 | `rand::thread_rng()` | OS entropy | Crits, lifesteal, evasion (`src/combat.rs:229,596,751,802,890,983`); level-up cards (`src/director.rs:130`; `src/ui/panels.rs:197,248`); boss placement and add rings (`src/enemies.rs:638,736`); the storm (`src/events_world.rs:59`); particles (`src/fx.rs:141`); pickup scatter and loot (`src/pickups.rs:80,306`); teleporter placement (`src/interact.rs:306`); shrine blessing and chest/Moai/microwave rolls (`src/interact.rs:355,418`) | No: host-authoritative results | |
-| 6 | Fixed hashes | Constants | `hash_dir`; client proxy wobble `(id · 0.618034 · τ) mod τ` (`src/netenemy.rs:1150`); the audio and music noise LCGs (fixed seeds, so every launch synthesizes bit-identical sounds) | n/a | |
+| 6 | Fixed hashes | Constants | `hash_dir`; client proxy wobble `(id · 0.618034 · τ) mod τ` (`src/netenemy.rs:1150`); `synth::Rand` (fixed seeds, so every launch records bit-identical sounds; the mixer's choice of take and pitch uses it too, and never the game's rng) | n/a | |
 
 ### 12.3 The determinism contract
 
@@ -1569,7 +1593,7 @@ A client cannot receive 1,200+ enemies as replicated entities, so the horde trav
 
    | Bytes | Content |
    |---|---|
-   | 0-1 | `u16`: id with bit 15 = **flash** (the enemy was hit; near band only) |
+   | 0-1 | `u16`: id with bit 15 = **flash** (a blow landed on it, `flash > enemies::BLINK`; the blink of a field's or beam's tick stays home; near band only) |
    | 2-3 | `quantize(u)` |
    | 4-5 | `quantize(v)` |
 
@@ -1836,7 +1860,9 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | `mark` / `paint_since` / `fade_since` | `(mark, ..)` | Shade painted over everything added since the mark |
 | `uv_since` | `(mark, f)` | Face coordinates for a decal the horde's shader draws (16.7) |
 | `set_limb` | `(LimbTag, joint)` | Everything added from here on belongs to that limb: writes `ATTRIBUTE_LIMB` |
-| `weld` | `()` | Shares the corners no crease or seam needs apart (a quarter of the vertices) |
+| `weld` | `()` | Shares the corners no crease or seam needs apart (a quarter of the vertices, a third of a painted prop's) |
+| `add_pillow` | `(radii, round, cuts, tf, color)` | `add_squircle` laid out on a box: `12·cuts²` triangles, spent on the corners. Five cuts look like the squircle's 1,280 |
+| `coarsely(f)` | `-> T` | Whatever `f` models, with every round thing cut half as fine: the suits' helmets on the Dark Moon's graves |
 | `at(pos)` | helper | `Transform::from_translation` |
 | `icosphere(subdiv)` | `-> (Vec<Vec3>, Vec<u32>)` | Unit icosphere, `10·4^n + 2` vertices; shared by terrain, rocks and meshkit |
 
@@ -1944,63 +1970,92 @@ Windowed checks: `--dev --warp noon|dusk|night` sets the local astronaut (host/s
 
 ## 17. Audio and music synthesis
 
-### 17.1 The synthesizer
+**Recorded first, synthesized second.** With `assets/sound/astrobonk.bank` built in (it is not in the repository: `docs/SOUND.md`), effects, instruments, bands and voices are recordings, found by name in `src/bank.rs`; the long ones stay packed until the desk reaches for them (`src/reels.rs`). Where a recording is missing, the recipe described below is used instead, so a bare checkout sounds complete. Four things exist only on top of that: `src/deck.rs` (when the drums, the band and the silence come in), `src/stings.rs` (the fanfares for a recorded band), `src/foley.rs` (weapons, blows and throats, each where it happens) and `src/voice.rs` (who speaks, when, and the captions). The interface's own sounds are tied to what makes them by `src/ui/clicks.rs`. What it should feel like is in `docs/DIRECTORS_CUT.md`; why each sound and score is the way it is, is in the comments over its recipe in `src/sfx.rs` and `src/score.rs`.
 
-Both banks are rendered at `Startup` into 22,050 Hz, mono, 16-bit PCM WAV byte buffers (`to_wav`: RIFF header plus samples clamped to ±1 and scaled by 30,000) and registered as runtime `AudioSource { bytes }` assets (the `wav` Cargo feature decodes them) (`src/audio.rs:51-72,79-153`; `src/music.rs:223-255`).
+### 17.1 The path of a sound
 
-SFX voices use `tone(buf, wave, f0, f1, dur, amp, offset)`: a linear frequency sweep from `f0` to `f1` with envelope `(1 - t)^1.8`, mixed into the buffer at `offset` seconds. Waves: sine, square, saw, and noise from a 32-bit LCG (`src/audio.rs:19-49`).
+```
+game systems --SfxMsg--> audio::play_sfx ─┐
+KillMsg, the streamed world, the body ────┤ audio::hear_*
+RunState, RunPhase ──> music::conduct ────┴─> Desk (a queue of 512 `Cmd`s, try_send)
+                                                 │   ...the audio thread from here on...
+                                                 v
+Studio (recordings, made once, in the background) ──> Mixer ──> Door ──> one AudioPlayer
+```
 
-### 17.2 SFX bank (16 sounds)
+| Piece | What it is |
+|---|---|
+| `src/synth.rs` | The DSP and nothing else: band-limited oscillators, FM, Karplus-Strong strings, modal resonators (`Strike`), noise, envelopes, a state-variable and a ladder filter, formants, saturation, chorus, a small room and a large hall, the look-ahead limiter, `Take` (stereo audio being built) and `Clip` (16-bit, ready to play), and `Door` |
+| `src/sfx.rs` | One row of behaviour and one recipe per `Sfx` (the `rows!` table), and the four held sounds (`Hold`) |
+| `src/band.rs` | The instruments: music box, pads, basses, whistle, twang, drums, choir, organ, birds |
+| `src/score.rs` | The compositions, as notes over short recordings in stems (17.4) |
+| `src/mixer.rs` | `Studio` (what has been recorded so far) and `Mixer` (the desk). Knows nothing about Bevy |
+| `src/audio.rs` | The Bevy side: the `Desk` resource, the systems that listen to the game, the one player |
+| `src/music.rs` | The conductor: which score, how hot, the stings; and `world_tune` |
+| `src/ears.rs` | `--render-audio`, `--tape`, and what the smoke heard (17.6) |
 
-| `Sfx` | Recipe (wave f0→f1 Hz, duration s) | Played on |
+**One player, one mixer.** `SoundPlugin` spawns a single `AudioPlayer<Broadcast>` that never goes away. Its decoder owns the `Mixer`, which runs on the audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is there: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
+
+**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 35 on a crowded machine, and weighs 74 MB. A song that is asked for before it is recorded starts when it is. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
+
+**The door.** Bevy's audio library changes sample rate by drawing straight lines, which dulls everything above a few kHz on a 48 kHz card. `synth::Door` converts to 192 kHz first with a windowed sinc (147 in, 640 out, 24 taps), and every fourth, second or single sample of that is exactly what a 48, 96 or 192 kHz card wants.
+
+### 17.2 How an effect behaves
+
+`sfx::row(sfx)` gives, for each code: how many takes to record, its loudness (K-weighted, like LUFS; the bands sit around -25), how far it may stray in pitch per play, the shortest gap between two of them, how many may ring at once, its rank when the 40 voices run out, how far the music ducks for it, how much of it reaches the small room and the hall, and whether it is transposed into the key of the world's score (`tuned`).
+
+`Mixer::cue` picks a take at random, moves its pitch and level a little, and drops the oldest of its kind or the least important voice if there is no room. Then:
+
+- **Sounds of rank 7 and up** stand in front of the crowd: what is about him (hurt, the danger cues) and what only happens once. While one speaks (`Clip::said`: until it is 14 dB under its loudest moment for good), the crowd steps back 4 dB, and 1.5 more for every rank above 7. The crowd leans on itself before the limiter has to, and those in front are not part of that.
+- **A riot** is a crowd that has been leaning for a while. It settles back another 4 dB and is thinned out from below, because a hundred small thumps lie exactly where a hurt does, and the bass. Ordinary fights do not get there.
+- **Gems** do not play a take: they queue (12 at most) and ring the notes of `Song::ladder` in time with the band, first a scale out of the score, then the chorus of the tune, round and round. 1.15 s without a gem starts again at the bottom.
+- **Hurt** has two halves. The alarm in the suit goes off for the first blow in 2 s, and at most every 6 s in a long beating; the takes in between are only the blow. The band goes behind a wall (a low-pass) for half a second.
+- **The heart** (`Mood::pulse`, `Mood::fear`) is beaten by the mixer, not by a loop, so it can quicken.
+
+### 17.3 Who says what
+
+`SfxMsg(Sfx)` is still how any system makes a noise, on its own machine. `audio::play_sfx` turns a frame's worth of them into at most one `Cue` each (ten at once are one, a little bigger). On top of that:
+
+| System (`PostUpdate`) | Runs | Says |
 |---|---|---|
-| `Hit` | square 220→170, 0.07 | Melee swing, chain zap |
-| `Crit` | square 460→320 + sine 920→640, 0.09 | Critical hit |
-| `Hurt` | saw 130→70, 0.18 + noise 0.1 | Local player hit |
-| `Pickup` | sine 760→1050, 0.07 | Gem, food |
-| `Coin` | sine 1180 then 1560 | Gold, silver, comet quarter ticks, shop buy, tome purchase |
-| `LevelUp` | sine arpeggio 523, 659, 784 | Level-up, powerup, cage |
-| `Chest` | sine 392 then 523 | Chest open and take |
-| `Evolve` | square 220→880 + sine 440→1760, 0.35 | Weapon evolution |
-| `BossRoar` | square 65→45, 0.4 + noise 0.3 | Boss spawns, phases, slams, boss death, THE STATIC |
-| `Click` | sine 1000→900, 0.035 | UI, tutorial line |
-| `Pot` | noise 0.07 + sine 300→180 | Pot break |
-| `Teleport` | sine 880→120, 0.32 | Teleporter, run launch |
-| `Shrine` | sine 660→700 + 990→1020 | Shrines, Moai |
-| `Slide` | noise 0.2 + sine 320→140 | Slide |
-| `Bhop` | square 520→940, 0.09 | Successful bunny-hop |
-| `Comet` | saw 220→55, 0.5 + noise 0.35 + sine 880→1760 | Comet cash-out |
+| `hear_the_blows` | every machine | `Hit`, when and where a blow lands, whatever dealt it: a foe that has been hit turns white (`Enemy::flash`, one bit of which is streamed). The ticks of fields and beams only make it blink and are not heard |
+| `hear_the_fallen` | every machine | Everything that leaves the planet (`orbit::Gone`): `Kill`, placed left to right and by distance, pitched by the size of the enemy, a dozen at once merged into one crunch and three stragglers; `BigKill` for elites and minibosses; `BossDown`, in the take that lets go when the picture does (a crit holds the body longer, and so does the clock when it stops); the beads of a worm one by one; and a second later, when the body has become a star, a `Twinkle` |
+| `hear_the_wire` | client | What a joiner is not told: a gem that vanishes at his feet is his, gold up is `Coin`, health down is `Hurt`, health up is `Heal` |
+| `hear_body` | every machine, local astronaut only | `Step` (from `Milo::stride`), `Jump`, `Whoosh`, `Land` (by impact), `Bonk` (a rock at a run), and the held `Slide` and `Grind` |
+| `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
 
-(`src/audio.rs:87-150`; enum at `src/messages.rs:63-81`.)
+`Chest` becomes `ChestPop` when it is said as the panel closes. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
 
-`play_sfx` (`src/audio.rs:161-197`) plays each `SfxMsg` as a self-despawning `AudioPlayer` at volume `volume × sfx_volume`, throttled per sound in real time: `Hit` at most every 0.05 s, `Pickup` and `Coin` every 0.04 s, others every 0.02 s. Many sounds are played only for the `LocalPlayer`'s events (`is_local` checks), so a teammate's pickups are silent.
+### 17.4 The scores
 
-### 17.3 Adaptive music
+The tune is "My Bonnie Lies over the Ocean" (traditional). **Its last note is missing** everywhere but in `Tune::Home`.
 
-A 32-second loop (`src/music.rs`): 120 BPM, 2-second bars, 16 bars, A minor. Chords Am, F, C, G (`ROOTS`, `TRIADS`), arranged as an 8-bar verse (Am F C G ×2) and an 8-bar chorus (C G Am F ×2) (`src/music.rs:42-51`).
+| Tune | Plays | Time | Loop | In a sentence |
+|---|---|---|---|---|
+| `Title` | menus, results | 3/4, winding down from 90 to 30 BPM | 85 s | A music box is wound up in the dark, runs down before the last note, and is wound again |
+| `Moon` | the Moon | 4/4, 124 BPM, A minor | 62 s, boss 62 s | A heart, a pad and a lonely synth singing the verse at a sixteenth of its speed; the horde brings the groove, the boss turns the chorus's rising fourths into a riff |
+| `Mars` | Mars | 4/4, 132 BPM, D minor | 58 s, boss 58 s | Three hooves, a whistler, a twangy guitar and a bell; then toms, strums and a posse; then trumpets |
+| `DarkMoon` | the Dark Moon | 3/4, 72 BPM, C minor | 60 s, boss 60 s | The music box with a tooth missing, a choir that never resolves, a heart, a cellar; then low strings; then a pipe organ |
+| `Home` | nothing yet | 3/4, 92 BPM, C major | 95 s | Nylon guitar, the music box mended, strings, birds, the whole chorus, the last note, one small bonk |
 
-| Stem | Content | Base level | Adaptive target |
-|---|---|---|---|
-| Bass | Square 8ths on the chord root, octave up on off-beats | 0.30 | 0.85 |
-| Pad | Triangle triads, one per bar, slow attack | 0.11 | 0.65 |
-| Arp | Saw arpeggio one octave up: 8ths in the verse, 16ths in the chorus | 0.11 | `0.2 + 0.6·density` |
-| Lead | Saw hook over the chorus only, doubled 0.4% sharp for thickness | 0.16 + 0.08 | 0.7 |
-| Drums | Kicks on beats 1, 3 and 4 (the third kick sits at 1.5 s into the 2 s bar, which is beat 4, although the code comment calls it the "and of 3"; `src/music.rs:195-199`), snares on 2 and 4, eighth-note noise hats, a crash every 4 bars | | `0.5 + 0.5·density` |
-| Static | Two detuned saws at 55 and 55.6 Hz plus constant noise | 0.09 ×2 + 0.06 | 1.0 during THE STATIC, else 0 |
+A `Song` is a list of notes over a few dozen short recordings, sorted into `Stem`s. A stem has four levels (nobody about, the horde, the boss, The Static), the heat at which it starts and finishes coming in, how far back in the hall it stands, whether The Static may eat its notes, and how far it ducks for the kick. Levels move; the notes never stop, so stems cannot drift apart, and because a note rings over the end of a part the loop has no seam. A boss switches to the song's second part at the next bar line.
 
-`start_music` (`OnEnter(InRun)`) spawns all six as looping players at volume 0, so they stay phase-locked; `stop_music` despawns them on exit (`src/music.rs:257-275`). `update_music` (`src/music.rs:277-320`) every frame in a run:
+`Mood` is all the conductor sends: `heat` (from how many foes are close and how many there are at all: up in 1.4 s, down in 7), `boss`, `sour`, `hush` (a panel is open, the pause menu, being down), `pulse` and `fear`. `sour` is The Static: the tape runs 5 to 8 % slow and wavers, sometimes it is caught and dragged, a third of the frail notes are missing, everything loses its top, and the radio, the breathing and the heart come in.
 
-```
-density = clamp(live Enemy count / 260, 0, 1)            (pots and proxies count)
-target  = stem base target (table above)
-          × 0.5    for every non-Static stem during THE STATIC
-          × 0.35   while the RunPhase is LevelUp, Modal or Paused
-          × volume × music_volume × MUSIC_MIX (0.12)
-volume += (target - volume) · (1 - e^(-2.5·dt))           real time
-speed   = 0.92 during THE STATIC, else 1.0                 (detunes everything flat)
-```
+A new world needs a `Tune`, a function in `score.rs`, and a row in `music::world_tune`, which does not compile without one. The game records only the title and the tunes in that table.
 
-The same track plays on every planet; there are no per-world songs.
+### 17.5 Levels
+
+The three sliders are gains: master × music, master × effects, with 3 dB of make-up on the master so that the default (0.7, 1, 1) is a comfortable place to be. At the default the bands play at -30 LUFS with nobody about and -24.5 with a boss, and whole runs of the smoke's bot come to -24 to -26. The limiter's ceiling is -1 dBFS; everything there is in one frame, over a boss, leans on it by 11 dB and does not clip.
+
+### 17.6 Ears
+
+- `astrobonk --render-audio <dir> [only]`: every take of every effect, every state of every score, gems, the heart, a scripted run on each world, a riot and a pile-up, through the real mixer, as WAV files, with a report (`report.txt`) and an exit code. It fails on a missing or silent sound, a click at either end, an offset, a clipped peak, a loop with a seam, two of hit/crit/kill/gem/hurt that sound alike, an effect a laptop's speakers would lose, an effect that matters and is buried by a band, a danger cue that a riot swallows, and a mixer that costs more than a quarter of a core. `only` narrows it to names that contain the word.
+- `tools/dev/audio_sheet.py <dir>`: that directory as contact sheets of spectrograms and piano rolls.
+- `astrobonk --headless N --tape <file.wav>`: the smoke's run as it would have sounded, in the game's own time.
+- `astrobonk --dev --tape <file.wav>`: the same for a real run in a window, by the clock on the wall, no sound card needed, with a line in the session log every ten seconds of what was heard.
+- `SOUND=1 tools/dev/film.sh <scene> <prefix>`: a scene of the real game with its sound, in step to the picture (`--film` with `--tape`, `audio::sound_film`).
+- Every smoke run ends with a `SOUND OK` line and fails if the systems above were not heard. `music::self_check` plays the conductor a whole evening; `audio::self_check` has a joiner and a body go through theirs.
 
 ---
 
@@ -2106,13 +2161,13 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | Area | Cost | Where |
 |---|---|---|
 | Enemy rendering | One mesh per kind and ONE material for all of them; hit flashes, elites and wind-ups are bits in the `MeshTag`, so nothing ever leaves its batch. In software rendering a 1,000-strong crowd is 6 multi-draw sets, 0 meshes drawn alone (`--bench`) | Section 16.7 |
-| Crowd animation | In the vertex stage, which runs once per pass a body is in: main, prepass, four sun cascades and the flashlight. Far bodies wear a mesh with a third of the triangles | `pose()` in `src/horde.wgsl`; `horde::detail` |
+| Crowd animation | In the vertex stage, which runs once per pass a body is in: main, prepass, the sun's two cascades and the flashlight. Far bodies wear a mesh with a third of the triangles | `pose()` in `src/horde.wgsl`; `horde::detail` |
 | Spatial hash | Rebuilt every frame from every `Enemy` transform. `near()` probes a full cube of cells: 27 for separation (×1,200 enemies), 3,375 for each homing projectile, rocket and comet tail query (radius 14), 9,261 for a comet cash-out (radius 22). Clients pay this for cosmetic weapons too | `src/enemies.rs:180-205,473-481`; `src/combat.rs:610`; `src/comet.rs:62,97` |
 | Weapon targeting | `nearest_enemy` scans every enemy per weapon per shot (40 m); chains scan per link; auras, melee and beams scan every enemy per tick | `src/combat.rs:177-194,432-451,259-281,305-325,823-835` |
 | Enemy AI | Per enemy: nearest astronaut over all players, one `step_toward`, separation | `src/enemies.rs:1019-1121` |
 | Host streaming | `stream_enemies` walks every enemy once per client per snapshot with an `acos`, so cost is O(clients × enemies) at 15 Hz | `src/netenemy.rs:304-369` |
-| Terrain | `icosphere(7)` (327,680 triangles) displaced and normal-smoothed synchronously on every stage entry, on host and client | `src/planet.rs:98-130` |
-| Scenery entities | Hundreds of rocks, 420 star cubes, flora parents with children: all separate entities | `src/planet.rs:199-458` |
+| Terrain | Made once per session on a side thread; about a third of its eighty patches are this side of the horizon at a time | `src/ground.rs` |
+| Scenery | Modelled on stage entry, on every core; 200,000 to 320,000 triangles in under a hundred regional meshes, of which a third are this side of the horizon | `src/scenery.rs` |
 | Shadows | The sun plus one shadow-casting spotlight per astronaut rig (four players means four shadowed spotlights) | `src/player.rs:298-311` |
 | Rig allocation | 8 meshes and 5 materials per astronaut spawn (every stage change respawns every astronaut); nothing is cached | `src/player.rs:183-313` |
 | Particles | Not pooled: each burst spawns and despawns entities | `src/fx.rs:132-162` |
@@ -2144,7 +2199,7 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | 7 | **Commands are deferred.** A component inserted with `Commands` is not visible to queries until the next sync point | Net id bookkeeping duplicated ids until it tracked only entities that already carry the component (`src/netenemy.rs:251-257,639-641`) | Track state from what exists, never from what you just queued |
 | 8 | **State hooks run in order.** `OnExit` commands are applied before `OnEnter` of the next state | `StageScoped` astronauts are already gone in `OnEnter(Results)`, which is the cause of H1 | Copy anything needed at results time into a resource before leaving `InRun` |
 | 9 | **`Res<Time>` in `Update` is virtual time, and so is `on_timer`.** Pausing `Time<Virtual>` stops them | Every net timer stops during a host panel (6.3) | Use `Res<Time<Real>>` for anything that must run while paused |
-| 10 | **Audio sinks need mutable access.** `AudioSink::set_volume`/`set_speed` take `&mut self`; volumes are `Volume::Linear(f32)`; a runtime `AudioSource { bytes }` needs the decoder feature (`wav`) | `src/music.rs:283,317-318`; `Cargo.toml:7`; `DEVLOG.md:231` | Query `&mut AudioSink` |
+| 10 | **A `Decodable` is decoded on the audio thread, and only if there is one.** `Decodable::decoder()` runs on the first frame with a sound card and never without, so nothing the game needs may depend on it | `src/audio.rs` (`Broadcast`, `Rack`) | What it returns runs on the sound card's own thread: never block in it, never take a lock the game holds |
 | 11 | **Moved or renamed APIs used here** | `bevy::post_process::bloom::Bloom`, `bevy::render::view::Hdr` (`src/main.rs:29,31`); `TransformSystems::Propagate` (`src/main.rs:317`); the `GlobalAmbientLight` resource (`src/main.rs:81`); `bevy::mesh::{Indices, PrimitiveTopology}`, `bevy::asset::RenderAssetUsages` (`src/planet.rs:6-7`); `despawn_related::<Children>()` (`src/ui/hud.rs:398`); `BorderColor::all(...)` (e.g. `src/ui/hud.rs:103`) and `border_radius` inside `Node` (`src/ui/mod.rs:43-52`); `Pickable::IGNORE` (`src/ui/hud.rs:72`); `EntityCommands::insert_if` (`src/player.rs:172`) | Check the 0.18 migration guide before copying older Bevy snippets |
 | 12 | **UI interaction passes through overlays.** A full-screen node does not stop `Interaction` reaching buttons underneath | Join overlay click-through made one window both host and join (`src/ui/menus.rs:245-250`); the settings overlay still lets clicks through to the main menu | Guard handlers with the overlay's open flag, or give the overlay a blocking focus policy |
 | 13 | **replicon on a listen server** | `SendTargets::All` also delivers to the host's own queue; a non-independent server message to a not-yet-authorized client is dropped; there is no local-client-id API (`src/net.rs:79-87,470-477`) | Use `CLIENTS_ONLY`/`Single`; mark stateless messages independent; send identity explicitly and repeatedly |
@@ -2199,7 +2254,7 @@ General rules for every change: never rename or reorder an enum variant that is 
 
 ### 21.5 Add a planet
 
-1. `src/content/planets.rs`: add a `PlanetKind` variant (`:5-9`), add it to `ALL` (`:48`), and add its `PlanetDef` arm (`:50-126`): `radius`, `hill_amp`, `rugged`, `craters`, `crater_depth`, a new terrain `seed`, the ground colours, `sun`, `enemy_tint` (crystals), counts (`rocks`, `crystals`, `pots`, `flora`), `flora_style` (a new `FloraStyle` needs arms in `spawn_stage`, `src/planet.rs:346-439`), `has_earthrise`. `sky` and `meteor_showers` are not read.
+1. `src/content/planets.rs`: add a `PlanetKind` variant, add it to `ALL`, and fill in every table the compiler then asks for: `def` (radius, sun, ambient, pots, plants), `look` (ink, night, grade), `daylight` (what white looks like in its sun: measure it in a photo), `paint` (its sky) and `ground_paint` (its four tones). Then its shape in `relief.rs` (what the ground does, and which way its face looks), its things in `scenery/plan.rs` (a handful of landmarks by hand, the rest strewn) and their models in a `scenery/` module of its own. Look at it with `--photo` (docs/PRESENTATION.md).
 2. Chains: `chain_from` (`:131-138`) and `max_tier` (`:141-146`).
 3. Menus: planet select iterates a fixed `[Moon, Mars]` (`src/ui/menus.rs:515`); add it there if it can be a starting planet. The headless `--planet` parser is at `src/main.rs:62-66`.
 4. Unlock through `MetaSave::default().unlocked_planets` or a quest `Reward::UnlockPlanet`; add a `ClearXxx` quest if wanted (21.6).
@@ -2355,7 +2410,7 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 | `NET_ENEMY_SNAP_ARC` | 12 m | Proxy snap distance |
 | `NET_ENEMY_GRACE` | 2 s | Unseen proxy lifetime |
 
-Other constants live next to their code: `WORM_SEGMENTS` 12, `WORM_STRIDE` 2, `WORM_TRAIL_STEP` 0.55 (`src/enemies.rs:63-65`); `BEAM_LENGTH` 34, `BEAM_WIDTH` 2.4 (`src/enemies.rs:86-87`); storm radius 24, active 26 s, gap 20 s, drift 3.2 m/s (`src/events_world.rs:27-30`); `MUSIC_MIX` 0.12 (`src/music.rs:18`); tutorial hold 5 s (`src/tutorial.rs:17`); number merge radius 1.6 m and life 0.7 s (`src/ui/numbers.rs:10-11`); `PROTOCOL_ID`, `DEFAULT_PORT` 5011, `MAX_PLAYERS` 4 (`src/net.rs:36-38`); `EliteMods` (`src/content/enemies.rs:229-235`).
+Other constants live next to their code: `WORM_SEGMENTS` 12, `WORM_STRIDE` 2, `WORM_TRAIL_STEP` 0.55 (`src/enemies.rs:63-65`); `BEAM_LENGTH` 34, `BEAM_WIDTH` 2.4 (`src/enemies.rs:86-87`); storm radius 24, active 26 s, gap 20 s, drift 3.2 m/s (`src/events_world.rs:27-30`); the levels of the mix (`src/mixer.rs`, `src/sfx.rs`; section 17.5); tutorial hold 5 s (`src/tutorial.rs:17`); number merge radius 1.6 m and life 0.7 s (`src/ui/numbers.rs:10-11`); `PROTOCOL_ID`, `DEFAULT_PORT` 5011, `MAX_PLAYERS` 4 (`src/net.rs:36-38`); `EliteMods` (`src/content/enemies.rs:229-235`).
 
 ---
 

@@ -813,6 +813,12 @@ impl PlayerState {
 
     // ------------------------------------------------ level-up choice economy (§3)
 
+    /// The level the next hand is for. A big gem can be worth three at once, and then the first
+    /// hand is for the first of them.
+    pub fn hand_level(&self) -> u32 {
+        (self.level + 1).saturating_sub(self.pending_levelups.max(1))
+    }
+
     /// A level-up hand is being dealt: Lady Fortuna gets its free reroll.
     pub fn open_level_hand(&mut self) {
         self.level_reroll = self.character == AstronautKind::Fortuna;
@@ -953,19 +959,6 @@ impl UpgradeOption {
         match self {
             UpgradeOption::NewItem(i, _) | UpgradeOption::ItemUp(i, _) => Some(*i),
             _ => None,
-        }
-    }
-
-    pub fn title(&self) -> String {
-        match self {
-            UpgradeOption::NewWeapon(w) => format!("NEW: {}", w.def().name),
-            UpgradeOption::WeaponUp(w) => w.def().name.to_string(),
-            UpgradeOption::Evolve(w) => {
-                format!("EVOLVE: {}", w.def().evolves_to.map(|e| e.def().name).unwrap_or("?"))
-            }
-            UpgradeOption::NewItem(i, _) => format!("NEW: {}", i.def().name),
-            UpgradeOption::ItemUp(i, _) => i.def().name.to_string(),
-            UpgradeOption::GoldPile(g) => format!("{g} GOLD"),
         }
     }
 

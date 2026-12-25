@@ -372,7 +372,6 @@ pub enum Pcolor {
     Gold,
     Green,
     Red,
-    Blue,
     Purple,
     Cyan,
     /// Telegraph detonations: follows the colorblind palette's danger color.
@@ -387,7 +386,6 @@ impl Pcolor {
             Pcolor::Gold => Color::srgb(1.0, 0.85, 0.2),
             Pcolor::Green => Color::srgb(0.4, 1.0, 0.5),
             Pcolor::Red => Color::srgb(1.0, 0.3, 0.25),
-            Pcolor::Blue => Color::srgb(0.4, 0.6, 1.0),
             Pcolor::Purple => Color::srgb(0.8, 0.4, 1.0),
             Pcolor::Cyan => Color::srgb(0.4, 1.0, 1.0),
             Pcolor::Danger => crate::content::palettes::Palette::Standard.danger(),

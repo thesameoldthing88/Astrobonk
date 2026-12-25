@@ -852,8 +852,6 @@ struct Anim {
     idle: f32,
     head: Vec2,
     twist: f32,
-    /// How much the arms are busy with the weapon, 0..1.
-    busy: f32,
     seen: (u32, u32, u32),
     shots: [Shot; ARMS],
     blink: f32,
@@ -888,7 +886,6 @@ impl Default for Anim {
             idle: 0.0,
             head: Vec2::ZERO,
             twist: 0.0,
-            busy: 0.0,
             seen: (0, 0, 0),
             shots: [Shot::default(); ARMS],
             blink: 2.0,

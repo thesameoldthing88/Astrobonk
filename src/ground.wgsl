@@ -111,6 +111,26 @@ fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, keep: f32, size: f32, px: f32
     return vec3<f32>(shade, max(lit, lip), inside) * fade;
 }
 
+// How far the nearest seam in the crust is, m, where the paint map says `was`. The distance has
+// a crease along the seam itself, and the map's texels round it off by up to half their width:
+// more than a vein is wide, so the veins came and went with the grid, like teeth on a zip. Either
+// side of the crease the map is right. So read it there, along whichever way crosses the seam
+// the squarer, and half the difference is how far off it we are.
+fn seam_at(up: vec3<f32>, was: f32, px: f32) -> f32 {
+    if was > 0.5 || px > 0.3 {
+        return was;
+    }
+    let t = normalize(cross(up, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(up.y) > 0.8)));
+    let b = cross(up, t);
+    let step = 0.62 / ground.world.x;
+    let x0 = textureSampleLevel(paint_tex, paint_smp, up + t * step, 0.0).a;
+    let x1 = textureSampleLevel(paint_tex, paint_smp, up - t * step, 0.0).a;
+    let y0 = textureSampleLevel(paint_tex, paint_smp, up + b * step, 0.0).a;
+    let y1 = textureSampleLevel(paint_tex, paint_smp, up - b * step, 0.0).a;
+    let off = abs(select(y0 - y1, x0 - x1, x0 + x1 < y0 + y1)) * 1.5;
+    return mix(clamp(off, was - 0.17, was), was, smoothstep(0.15, 0.3, px));
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -201,7 +221,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             glow += 0.30 * lid * ring * above(0.545, iris, wi) * (1.0 - above(0.76, iris, wi)) * (0.55 + 0.45 * fan);
         }
         // the crust's seams: burnt black either side, and something alive down the middle
-        let seam = (1.0 - paint.a) * 3.0 + tear * 0.22;
+        let seam = seam_at(up, (1.0 - paint.a) * 3.0, px) + tear * 0.22;
         let ws = clamp(px, 0.02, 1.0);
         col = mix(col, ground.pit.rgb, (1.0 - above(0.62, seam, ws)) * step(0.0, edge));
         let beat = 0.62 + 0.38 * sin(globals.time * 0.8 + broad.r * 14.0);

@@ -8,11 +8,12 @@
 //!
 //! The modelling vocabulary beyond plain primitives (see `docs/DIRECTORS_CUT.md`, "Shape, then
 //! colour, then detail"): `add_lathe` turns a profile (helmets, bells, boots, mushrooms),
-//! `add_squircle` is a soft-cornered box, `add_tube` a bent, tapering limb (tentacles, horns,
-//! tails), `add_extrude` a bevelled flat shape (letters, scutes, stars). `mark` / `deform_since`
-//! / `paint_since` then bend and paint whatever was added since, and `set_limb` tags parts for
-//! the GPU to swing. Smooth, rounded forms read as cartoon under the ink; bare cones and boxes
-//! read as programmer art.
+//! `add_squircle` is a soft-cornered box (`add_pillow` the same for a third of the triangles),
+//! `add_tube` a bent, tapering limb (tentacles, horns, tails), `add_extrude` a bevelled flat
+//! shape (letters, scutes, stars). `mark` / `deform_since` / `paint_since` then bend and paint
+//! whatever was added since, and `set_limb` tags parts for the GPU to swing. Smooth, rounded
+//! forms read as cartoon under the ink; bare cones and boxes read as programmer art. `coarsely`
+//! makes the same model out of half as much, and `weld` takes out the seams.
 //!
 //! Every shape is wound counter-clockwise seen from outside — Bevy's front face — so under
 //! default back-face culling the NEAR walls draw, lit by their own normals, and an inverted
@@ -288,7 +289,7 @@ impl MeshData {
     /// sharper than about 40 degrees stays a hard edge, anything gentler is smooth. Start and
     /// end at radius 0 for a closed shape.
     pub fn add_lathe(&mut self, profile: &[(f32, f32)], seg: usize, tf: Transform, color: Color) {
-        let seg = seg.max(3);
+        let seg = cut(seg, 5).max(3);
         let segs: Vec<(Vec2, Vec2, Vec2)> = profile
             .windows(2)
             .filter_map(|w| {
@@ -332,20 +333,32 @@ impl MeshData {
     /// A soft-cornered box of half-extents `radii`: `round` 2 is an ellipsoid, 4 a pillow,
     /// 8 nearly a box. The workhorse of the toon look: bodies, backpacks, stones, chests.
     pub fn add_squircle(&mut self, radii: Vec3, round: f32, subdiv: u32, tf: Transform, color: Color) {
-        let (dirs, tris) = icosphere(subdiv);
-        let e = round.max(1.2);
-        let (mut verts, mut norms) = (Vec::with_capacity(dirs.len()), Vec::with_capacity(dirs.len()));
-        for d in &dirs {
-            let a = d.abs();
-            let k = (a.x.powf(e) + a.y.powf(e) + a.z.powf(e)).powf(-1.0 / e);
-            let u = *d * k; // on the unit superellipsoid
-            verts.push(u * radii);
-            let g = Vec3::new(
-                u.x.signum() * u.x.abs().powf(e - 1.0) / radii.x.max(1e-3),
-                u.y.signum() * u.y.abs().powf(e - 1.0) / radii.y.max(1e-3),
-                u.z.signum() * u.z.abs().powf(e - 1.0) / radii.z.max(1e-3),
-            );
-            norms.push(g.normalize_or(*d));
+        let (dirs, tris) = ball(subdiv);
+        let (verts, norms): (Vec<Vec3>, Vec<Vec3>) = dirs.iter().map(|d| on_squircle(radii, round, *d)).unzip();
+        self.push(&verts, &norms, &tris, tf, color);
+    }
+
+    /// `add_squircle`, but laid out on a box, `cuts` to a side: 12 x cuts x cuts triangles, and
+    /// most of them where it turns a corner. A ball's are spread evenly, over the flats too, and
+    /// come in 320s and 1280s; five cuts look as good.
+    pub fn add_pillow(&mut self, radii: Vec3, round: f32, cuts: usize, tf: Transform, color: Color) {
+        let n = cut(cuts, 2).max(1);
+        let step = |i: usize| {
+            let t = i as f32 / n as f32 * 2.0 - 1.0;
+            t.signum() * (t.abs() * std::f32::consts::FRAC_PI_4).tan().powf(2.0 / round.max(1.2))
+        };
+        let (mut verts, mut norms, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+        for (out, u) in [(Vec3::X, Vec3::Y), (Vec3::NEG_X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::NEG_Y, Vec3::Z), (Vec3::Z, Vec3::X), (Vec3::NEG_Z, Vec3::X)] {
+            let (v, base) = (out.cross(u), verts.len() as u32);
+            for (i, j) in (0..=n).flat_map(|i| (0..=n).map(move |j| (i, j))) {
+                let (p, q) = on_squircle(radii, round, (out + u * step(i) + v * step(j)).normalize());
+                verts.push(p);
+                norms.push(q);
+                if i < n && j < n {
+                    let (a, b) = (base + (i * (n + 1) + j) as u32, base + ((i + 1) * (n + 1) + j) as u32);
+                    tris.extend([a, b, b + 1, a, b + 1, a + 1]);
+                }
+            }
         }
         self.push(&verts, &norms, &tris, tf, color);
     }
@@ -356,7 +369,7 @@ impl MeshData {
         if path.len() < 2 || radii.len() != path.len() {
             return;
         }
-        let seg = seg.max(3);
+        let seg = cut(seg, 4).max(3);
         let n = path.len();
         let along = |i: usize| {
             let (a, b) = (path[i.saturating_sub(1)], path[(i + 1).min(n - 1)]);
@@ -543,7 +556,7 @@ impl MeshData {
     /// An ellipsoid by latitude and longitude: `seg` round, `rings` from pole to pole. Cheaper
     /// than an icosphere for the small round things a crowd model has dozens of.
     pub fn add_ball(&mut self, radii: Vec3, seg: usize, rings: usize, tf: Transform, color: Color) {
-        let (seg, rings) = (seg.max(3), rings.max(2));
+        let (seg, rings) = (cut(seg, 5).max(3), cut(rings, 3).max(2));
         let dir = |i: usize, j: usize| {
             let (a, b) = (i as f32 / seg as f32 * std::f32::consts::TAU, j as f32 / rings as f32 * std::f32::consts::PI);
             Vec3::new(b.sin() * a.cos(), -b.cos(), b.sin() * a.sin())
@@ -591,15 +604,14 @@ impl MeshData {
 
     /// Smooth icosphere of radius `r` (normals = direction from center).
     pub fn add_sphere(&mut self, r: f32, subdiv: u32, tf: Transform, color: Color) {
-        let (verts, tris) = icosphere(subdiv);
+        let (verts, tris) = ball(subdiv);
         let scaled: Vec<Vec3> = verts.iter().map(|v| *v * r).collect();
         self.push(&scaled, &verts, &tris, tf, color);
     }
 
     /// A squashed/stretched sphere — good for domes, bellies, saucers.
     pub fn add_ellipsoid(&mut self, radii: Vec3, subdiv: u32, tf: Transform, color: Color) {
-        let (verts, _) = icosphere(subdiv);
-        let tris: Vec<u32> = icosphere(subdiv).1;
+        let (verts, tris) = ball(subdiv);
         let scaled: Vec<Vec3> = verts.iter().map(|v| Vec3::new(v.x * radii.x, v.y * radii.y, v.z * radii.z)).collect();
         let normals: Vec<Vec3> = verts
             .iter()
@@ -610,7 +622,7 @@ impl MeshData {
 
     /// Cylinder along +Y, centered, radius `r`, height `h`.
     pub fn add_cylinder(&mut self, r: f32, h: f32, seg: usize, tf: Transform, color: Color) {
-        let (hy, seg) = (h * 0.5, seg.max(3));
+        let (hy, seg) = (h * 0.5, cut(seg, 5).max(3));
         let mut verts = Vec::new();
         let mut norms = Vec::new();
         let mut tris = Vec::new();
@@ -656,7 +668,7 @@ impl MeshData {
 
     /// Cone along +Y: base radius `r` at bottom, apex at top, height `h`.
     pub fn add_cone(&mut self, r: f32, h: f32, seg: usize, tf: Transform, color: Color) {
-        let (hy, seg) = (h * 0.5, seg.max(3));
+        let (hy, seg) = (h * 0.5, cut(seg, 5).max(3));
         let mut verts = Vec::new();
         let mut norms = Vec::new();
         let mut tris = Vec::new();
@@ -693,7 +705,7 @@ impl MeshData {
 
     /// Torus lying in the XZ plane round +Y: ring radius `major`, tube radius `minor`.
     pub fn add_torus(&mut self, major: f32, minor: f32, seg: usize, tube_seg: usize, tf: Transform, color: Color) {
-        let (seg, tube_seg) = (seg.max(3), tube_seg.max(3));
+        let (seg, tube_seg) = (cut(seg, 8).max(3), cut(tube_seg, 4).max(3));
         let mut verts = Vec::with_capacity(seg * tube_seg);
         let mut norms = Vec::with_capacity(seg * tube_seg);
         for i in 0..seg {
@@ -736,7 +748,7 @@ impl MeshData {
             (
                 p.map(|v| q(v, 1.0e4)),
                 n.map(|v| q(v, 100.0)),
-                [q(c[0], 500.0), q(c[1], 500.0), q(c[2], 500.0)],
+                [q(c[0], 500.0), q(c[1], 500.0), q(c[2], 500.0), q(c[3], 100.0)],
                 u.map(|v| q(v, 1.0e3)),
                 l.map(|v| q(v, 1.0e4)),
             )
@@ -812,6 +824,42 @@ pub fn triangulate(p: &[Vec2]) -> Vec<u32> {
     out
 }
 
+thread_local! {
+    /// Is everything being cut half as fine (`coarsely`)?
+    static COARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whatever `f` models, out of shapes cut half as fine: something made to be looked at from an
+/// arm's length, standing where nobody will.
+pub fn coarsely<T>(f: impl FnOnce() -> T) -> T {
+    let was = COARSE.replace(true);
+    let made = f();
+    COARSE.set(was);
+    made
+}
+
+/// `n` pieces, or half as many in a coarse copy (never fewer than `least`, if there were).
+fn cut(n: usize, least: usize) -> usize {
+    if COARSE.get() { n.div_ceil(2).max(least.min(n)) } else { n }
+}
+
+/// An `icosphere`; in a coarse copy never one of more than 320 triangles.
+fn ball(subdiv: u32) -> (Vec<Vec3>, Vec<u32>) {
+    icosphere(match (COARSE.get(), subdiv) {
+        (true, 2) => 1,
+        (true, 3..) => 2,
+        _ => subdiv,
+    })
+}
+
+/// Where a ray from the middle of an `add_squircle` comes out of it, and square to what.
+pub fn on_squircle(radii: Vec3, round: f32, way: Vec3) -> (Vec3, Vec3) {
+    let (a, e) = (way.abs(), round.max(1.2));
+    let u = way * (a.x.powf(e) + a.y.powf(e) + a.z.powf(e)).powf(-1.0 / e);
+    let g = |v: f32, r: f32| v.signum() * v.abs().powf(e - 1.0) / r.max(1e-3);
+    (u * radii, Vec3::new(g(u.x, radii.x), g(u.y, radii.y), g(u.z, radii.z)).normalize_or(way))
+}
+
 /// Convenience: transform helper.
 pub fn at(pos: Vec3) -> Transform {
     Transform::from_translation(pos)
@@ -882,7 +930,7 @@ pub fn icosphere(subdiv: u32) -> (Vec<Vec3>, Vec<u32>) {
 pub fn winding_self_check() -> Result<(), String> {
     let tf = Transform::from_translation(Vec3::new(0.3, -1.2, 2.0))
         .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.7, -1.1, 0.4));
-    let shapes: [(&str, fn(&mut MeshData, Transform)); 16] = [
+    let shapes: [(&str, fn(&mut MeshData, Transform)); 17] = [
         ("box", |m, tf| m.add_box(Vec3::new(0.8, 1.3, 0.5), tf, Color::WHITE)),
         ("cylinder", |m, tf| m.add_cylinder(0.4, 1.1, 9, tf, Color::WHITE)),
         ("cone", |m, tf| m.add_cone(0.5, 0.9, 7, tf, Color::WHITE)),
@@ -914,6 +962,7 @@ pub fn winding_self_check() -> Result<(), String> {
             m.deform_since(mark, |p| Quat::from_rotation_z(p.y * 0.4) * (p * Vec3::new(1.0, 1.2, 1.0)))
         }),
         ("ball", |m, tf| m.add_ball(Vec3::new(0.5, 0.3, 0.7), 7, 4, tf, Color::WHITE)),
+        ("pillow", |m, tf| m.add_pillow(Vec3::new(0.7, 0.4, 0.5), 5.0, 5, tf, Color::WHITE)),
         ("patch", |m, tf| {
             m.add_patch(5, 4, |u, v| Vec3::new(u - 0.5, 0.3 * (u * 3.0).sin() * v, -v), tf, Color::WHITE)
         }),

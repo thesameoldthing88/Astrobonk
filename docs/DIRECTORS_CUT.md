@@ -71,8 +71,10 @@ other survivors game can have them.
 | The Dark Moon | afraid | wet violet black | nothing, and things that blink in it | magenta fungus |
 | Home | home | one small green hill | real blue, real clouds | a turtle |
 
-- **Zero external assets stays.** Meshes, textures, the typeface, the icons, the sounds and the
-  score are all made in code. It is part of the game's identity and part of the joke.
+- **What you see is made in code.** Meshes, textures, the typeface and the icons: it is part of the
+  game's identity and part of the joke. **What you hear is recorded** (the user's decision,
+  2026-12-25): effects, instruments, bands and voices, with ElevenLabs. `docs/SOUND.md` has the idea,
+  the cast and how it is done. The tune, the desk and the arrangements are still the game's own.
 - **Funny first, then frightening.** E10+. The jokes are in the shapes and the sounds; the fear
   is in the dark side of the planet and in what The Static is.
 
@@ -98,13 +100,19 @@ The game a stranger judges us on: title screen, suit, drop, first swing, first l
 | **I-A World** | Planet scale, terrain built to be played on (bowls to surf, lips to launch from), a painted sky with an Earth you want to go to, a toon ground, dense set dressing, real models for the chest, shops and shrines | A lap of the Moon is 40-50 s; the horizon visibly curves in every frame; at least three landmarks in any view |
 | **I-B Feel and Milo** | Jump buffering, variable jump, turn weight, speed as lift, a wider camera that opens up with speed; Milo's proportions, eyes, held weapon, swings, floating arsenal, shell slide | A minute of movement with no enemies is fun on its own |
 | **I-C The kill** | Launch into orbit, the ring, a particle system that is not cubes, impact timing | The ring is visible from the ground by minute three and from space on the results screen |
-| **I-D Sound** | A real synth (layers, filters, room), every effect rebuilt with variations, the lullaby, the Moon's score, gems in key | Eyes closed, you can tell a hit, a crit, a kill, a gem and a hurt apart |
+| **I-D Sound** | A real desk (layers, room, ducking), every effect, instrument, band and voice recorded, the lullaby, a score for every world, gems in key, Mission Control on the radio | Eyes closed, you can tell a hit, a crit, a kill, a gem and a hurt apart |
 | **I-E Face of the game** | An original typeface, mission-patch icons, a new HUD, level-up cards, the title diorama | No default font or debug text line anywhere |
+
+**The clock of the first minute** (bot runs, Moon, Mars and Dark Moon: `enemies::receive`). The iris opens on Milo,
+who is looking at us, and on six of them behind his back, who are looking at him. First bonk within four seconds of standing still, one second of running at
+them. First level-up inside ten seconds, the second by twenty, the fourth card by the end of the minute. The GDD had a
+minute of "I have room" here, and in practice that was fifteen seconds of an empty field and the first card at 0:35.
 
 ### Act II. The horde
 Every enemy redesigned with a face and a silhouette, animated on the GPU so 1,200 of them can
 run, bite and wobble; elites and bosses with entrances and presence; the Hollow Cosmonaut;
-planet events; a score for every world. (Packages P09, P11, P13, P20, P22 fold in here.)
+planet events; a score for every world. (Packages P09, P11, P13, P20, P22 fold in here.) The
+faces, the bodies and the scores are done with Act I; the brief for the rest is `docs/ACT_TWO.md`.
 
 ### Act III. The journey
 Planets in order as a journey, the crash site as a place you walk around in, suit pieces you can

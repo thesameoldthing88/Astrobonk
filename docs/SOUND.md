@@ -1,0 +1,131 @@
+# The sound of ASTROBONK
+
+A very small astronaut is a very long way from his turtle, and every dead signal in the solar system is
+standing in between. **What it feels like: a music box that turned into a riot.** Funny first, then
+frightening.
+
+Everything you hear was recorded with ElevenLabs: the effects, the instruments, the bands and the voices.
+The game's own desk (`src/mixer.rs`) plays it. This page says what the sounds are for, how they were made,
+how to change one, and why the recordings themselves are not in the repository.
+
+## 1. The idea
+
+Eyes shut, a player knows which of these just happened. That is the test every sound has to pass.
+
+| Family | What it is | Made of |
+|---|---|---|
+| **What you hit with** | hit, crit, bonk, kill | WOOD. The ancestor is Bonk's head on the glass of his tank. Never a sword, a gun or a film punch |
+| **What you earn** | gems, coins, chests, levels | GLASS and METAL: bright, clean, small, in tune with the music |
+| **What hurts you** | hurt, low health, being downed | LOW, DULL and CLOSE, heard from inside a helmet, falling in pitch |
+| **Who lives here** | the horde, the bosses | TOYS WITH SOMETHING WRONG WITH THEM: rubber, springs, small throats |
+
+Three rules keep it bearable for an hour:
+
+- **A kill never sounds like a hit.** A hit is over in a tenth of a second. A kill pops, and the pop goes up.
+- **The most frequent sound is the most polite one.** Loudness, pitch and take vary on every play.
+- **Nobody interrupts anybody more important**, and small talk is rationed. Silence is part of the score.
+
+**The tune** is "My Bonnie Lies over the Ocean" (traditional): the turtle is called Bonk, and he is over an
+ocean. Every world plays it in a different costume, the gems ring its notes as they are picked up, and it always
+stops one note short. Only the way home has the last note in it.
+
+**The cast**
+
+| Who | What they are | Voice (ElevenLabs library) |
+|---|---|---|
+| DOT, Mission Control | about sixty, alone on the night shift, feeding the turtle | Carol |
+| THE STATIC | every signal nobody answered; it speaks in Dot's voice, and then it is wrong | Carol, bent |
+| JUDGE ANUBOT | a robot jackal forty feet tall | Final Boss |
+| ROVER GONE WRONG | a children's museum guide with a cracked chip | Teddy Twinkle |
+| SHADY GUY | sells things from inside a long coat | Jerry B. |
+| MILO | no words, ever: effort, laughs, sighs | Jordan |
+
+## 2. From a sentence to a sound in the game
+
+```
+words ──ElevenLabs──▶ gen/<id>.mp3 ──cut/<lane>.py──▶ out/*.wav + lanes/<lane>.json ──bank.py──▶ astrobonk.bank ──build.rs──▶ the program
+```
+
+1. **Asking.** `tools/sound/manifest.json` has every take: the generation's id, the words it was asked for in, the
+   model, its settings and its length. Models: `eleven_text_to_sound_v3`, `eleven_music_v2_5`, `eleven_v4`.
+2. **Cutting.** One script per lane (`tools/sound/cut/`: `fight`, `world`, `music`, `band`, `voices`) cuts the whole
+   lane from the raw takes, so it can always be cut again from nothing. The library is `kit.py`: trim, layer, shift,
+   shorten, loop, tune, the radio, the kitchen. `Lane.put` prints a warning when a sound breaks a rule (starts late,
+   clicks, hums, does not die away): fix it, never ignore it.
+3. **The ledger.** `tools/sound/lanes/<lane>.json` is what the lane delivers: name, take, and the facts the game needs
+   (where a loop goes round, the note an instrument plays, the tempo and key of a piece, the moment a blow lands).
+4. **Sealing.** `bank.py` masters every effect for small speakers, packs everything as Ogg Vorbis into one file, and
+   writes the labels in front. The game reads it with `src/bank.rs`.
+
+### Judging without ears
+
+Most of this was made by somebody who cannot hear. Three witnesses, and none of them is believed alone:
+
+- **Numbers and a contact sheet** (`takes.py`, `look.py`): does it start at once, is it one event, does the pitch move
+  the way it should, is there hiss under it.
+- **A recogniser** (`ear.py`): a "wooden knock" that is heard as speech or a gunshot is out.
+- **A listening model in a booth** (`booth.py`): takes in a numbered film, one line of judgement each, asked blind.
+  Always on the finished edit. Below 7 out of 10 is not finished.
+
+Then the game's own ears, which hear what a player hears: `--render-audio <dir> [only]` plays every effect, score and a
+scripted fight on every world through the real desk, writes WAV files, and reports what is too loud, too quiet,
+clipped, clicking, lost on a laptop, or too like its neighbour (`src/ears.rs`). `apart.py hit kill crit hurt` measures a
+family: at least 9 dB between any two.
+
+## 3. Changing something
+
+**A different take of an effect.** Ask for it in ElevenLabs, put the file in `gen/`, use it in the lane's cut script, run
+that script, seal. Nothing in the game changes: it takes whatever takes the bank has.
+
+**A new effect.** A row in `src/sfx.rs` (`rows!`): its name in the bank, how many synthesised takes, its loudness, how far
+its pitch strays, how often it may be heard and how many at once, its rank, how much it ducks the music, how much
+room it gets, and the recipe that plays when there is no recording. The compiler insists on the recipe.
+
+**Where a sound comes from in the game**
+
+| File | What it answers to |
+|---|---|
+| `src/audio.rs` | the line to the desk: `SfxMsg` (at once), `SfxAt` (somewhere), Milo's own body, the horde's murmur |
+| `src/foley.rs` | weapons as they go off, blows as they land, the bosses' throats, Milo's voice |
+| `src/ui/clicks.rs` | the interface: `Rustle` ties a sound to a card, `Opens` to a panel, and buttons tick under the pointer |
+| `src/music.rs`, `src/deck.rs` | which score is on, and when the drums, the band and the silence come in |
+| `src/voice.rs` | who speaks, and when nobody should |
+
+**A line of dialogue.** Add it to `assets/sound/script.json` (`id`, `who`, `text`, `how`), record exactly the `text`, cut it as
+`v_<id>`, seal. Then somebody has to say it: `control.line("id")` or a moment in `cue_the_actors`. With a bank that has
+voices in it, the smoke fails if a line in the script was never recorded. Every line is also printed on the radio strip
+(CAPTIONS, on by default), and without the recordings it still is.
+
+**A new world** needs a row in `music::world_tune`, three pieces of music (`drums_`, `fight_`, `bed_`), `air_`, `murmur_` and
+`step_`. Until they exist it borrows the synthesised ones.
+
+## 4. Why the recordings are not here
+
+This repository is public. The licence for the recordings lets the game contain them; it does not let anybody hand
+them out as files of their own. So `assets/sound/astrobonk.bank` is git-ignored and travels only inside a built game,
+and what is in the repository is everything needed to make it again.
+
+- **With the bank** in `assets/sound/`, `cargo build` puts it inside the program (`build.rs`). `--dev --bank <file>` tries
+  another one without building.
+- **Without it** the game builds, passes its tests and plays, on the synthesised sounds it had before: every effect,
+  instrument and score still has its recipe (`src/synth.rs`).
+- **To make it again**: fetch the takes named in the manifest from the ElevenLabs account they were made with, run the five
+  cut scripts, then `bank.py`.
+
+Keep a copy of the bank somewhere safe. The takes can be fetched again only from that account.
+
+## 5. What to record again first
+
+Nothing here is broken, but these scored below 7 out of 10 in the last blind hearing, and they are where the
+next credits should go.
+
+| What | Score | What is wrong with it |
+|---|---|---|
+| `i_stab`, `i_kick`, `i_snare` | 3 | the instruments that go with the lullaby before the band comes in are stiff and boxy |
+| `i_tuba`, `i_roll`, `i_choir` | 4 | dull attacks; the choir sounds like a keyboard |
+| `i_oo`, `i_strings`, `i_acc`, `i_wood`, `i_cymbal` | 5 | recognisable, not lovely |
+| `bed_mars`, `bed_title` | 4, 5 | what lies under the lullaby is dull |
+| `v_boss_judge_1`, `v_mini_1`, `v_start_dark_2` | 4 | whispered, as directed, and a fight swallows a whisper: ask for quiet, not breathy |
+| `v_death_1` to `v_death_3` | 5 | she reads it instead of meaning it |
+| `fight_moon` (first take), `whoopee` | 6 | could be from any game |
+| `pot` | unsure | the listener hears a latch or a crate giving way, never crockery. It suits a supply canister |

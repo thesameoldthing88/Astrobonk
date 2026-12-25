@@ -1,5 +1,96 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — It stays smooth on a slow machine, and a bite is a bite
+- **The world can be painted with fewer pixels than the page** (`src/picture.rs`). A thin laptop with a
+  big screen spends nearly all of a frame on the world, and the letters cost it next to nothing. So the
+  world may shrink to half the screen's height, and every letter, number and card stays sharp.
+- **Nobody has to know.** On AUTO the game looks at the clock: if a usual frame takes longer than 20 ms
+  it paints smaller, looks again, and goes back if that was not what the machine was waiting for. It
+  begins the next evening where it ended, one step sharper, in case. SETTINGS > DISPLAY > 3D RESOLUTION
+  says it by hand.
+- **On film:** at 72% it takes a second look to see it, at 50% the ink is a little coarse, and the
+  moment it changes shows in no frame.
+- **The red at the edges of the glass now says how bad it was.** Every hit used to be painted at full
+  strength, so with a crowd waiting at the crash site the screen flashed red twice a second for three
+  oxygen a bite. A bite is a breath of it now, and a quarter of what he had left is all of it.
+
+## 2026-12-25 — The first minute starts in the first second
+- **Measured:** every enemy comes from over the horizon, 14 to 19 seconds away on foot, so a run began
+  with an empty field. Six bot runs on the Moon had 0 kills after ten seconds and one to four after
+  thirty; on Mars most of them still had none after fifty.
+- **The reception** (`enemies::receive`): when the iris opens there are six of them in a crescent in
+  front of Milo, staring, and twelve more already on their way from all sides. They have been standing
+  about for years, so for once their bite is softer. It happens on every world, with that world's own
+  crowd.
+- **The horde meets you where you are going** (`enemies::from_where`). A Shambler does 3 m/s and Milo
+  8.5, so half of what was sent never caught up with him. The faster he runs, the more of them come
+  from ahead.
+- **The wrench waits for somebody to hit.** It used to swing once a second whether anyone was there or
+  not, and an enemy he ran past had usually bitten him before the next swing. Now it is ready, and the
+  first one inside its reach is bonked at once.
+- **After** (six bot runs a world): 8 to 14 kills and the first level-up inside ten seconds on the Moon
+  and Mars, the second level-up by twenty, and the bot lives as long as before on the Moon and longer
+  on Mars. The Dark Moon, which nobody is meant to begin on, gives 4 to 7.
+- **On film:** the iris opens on Milo looking out at us, with six of them lined up behind his back.
+
+## 2026-12-25 — P42: everything you hear is recorded now
+- **Decided by the user:** remake all the sound with ElevenLabs. It is the one exception to "everything is
+  made in code", and `docs/SOUND.md` is its page: the idea, the cast, how to change a sound, and why the
+  recordings themselves are not in this public repository.
+- **What there is:** 560 recordings under 251 names. Thirty-nine names of things that hit, burst and
+  buzz; forty-five of places, feet, coins and creatures; fourteen pieces of music (a fight, a drum
+  track and a bed for every world, a fight for each boss, the title, the shop, The Static) and
+  twenty-three instruments that play the tune; a hundred and twenty spoken lines and Milo's grunts, sighs and laughs. One file of 31 MB, inside
+  the program.
+- **Who speaks:** Dot at Mission Control, Judge Anubot, the Rover, Shady Guy, and The Static, which uses
+  Dot's voice. In ten ordinary minutes about 25 lines are said, 14% of the time. Never twice running,
+  never over somebody more important, and every line is on the radio strip as well (CAPTIONS).
+- **How the music behaves:** it no longer fades up with the horde. Drums join the lullaby on a bar line,
+  the fight lands on a bar line out of a drum fill, and when there has been peace for a while the band
+  stops and the lullaby starts again from the top (`src/deck.rs`).
+- **How it was judged by somebody who cannot hear:** by numbers and pictures of every take, a sound
+  recogniser, and a listening model that was played the finished cuts blind and asked what they were.
+  Eight effects that it called "a camera shutter" or "a zip" were recorded again.
+- **Without the recordings** (a bare checkout) the game builds, passes everything and plays the
+  synthesised sounds it had before.
+- **Not verified:** no person has listened to any of it.
+
+## 2026-12-25 — The game takes the whole screen
+- It opens as borderless full screen; F11 or Alt+Enter gives a window back, and the choice is saved
+  (`src/screen.rs`, SETTINGS > DISPLAY). A solo run pauses itself when its window loses the focus.
+  None of it applies to a game started with arguments: films, bots and two windows side by side.
+
+## 2026-12-25 — P41, lane I-C: the kill
+- **Bonk them into orbit** (`src/orbit.rs`): nothing that dies disappears any more. It is held for a
+  moment on the blow, knocked off the planet, tumbles up, glints, and joins the ring. By the boss the
+  world wears a ring made of everything you bonked, and the results are laid over a picture of it.
+- **What a hit looks like:** one particle system for every spark, puff, ember and star
+  (`src/bits.rs`), every weapon's flight drawn for what it is (`src/shots.rs`), and every warning
+  on the ground painted by one hand in one colour (`src/peril.rs`).
+- **How a run ends** (`src/farewell.rs`): the camera leaves, the planet turns in its ring with Milo in
+  front of it, asleep on nothing or standing on top.
+- **The curtain** (`src/curtain.rs`): every change of scene closes and opens through a round hole, like
+  the end of a cartoon, and behind it everything that will be drawn in the next scene is drawn
+  once in the dark. That ended the black flashes at the first use of anything. A `--dev` run logs
+  whatever still turns up late.
+- **Filming it:** `tools/dev/film.sh <scene>` plays a scene at a fixed 30 frames a second however slowly
+  the machine draws, with sound if asked (`SOUND=1`).
+
+## 2026-12-25 — P38, lane I-B: Milo
+- The hero is somebody: a big head, two eyes in a dark visor that blink, widen, squint and follow what is
+  near, the weapon in his hand and a real swing, the rest of the arsenal floating round him, and a
+  slide on the turtle shell painted on his own pack (`src/milo.rs`, `src/armory.rs`).
+- Movement: a jump that is remembered when pressed too early and forgiven when pressed too late, short and
+  high jumps, weight in the turns, and speed that lifts him because the planets are small. The camera
+  opens up with speed. `--headless 1200 --feel` measures it at 30, 60 and 144 frames a second, and
+  checks that all three feel the same.
+
+## 2026-12-25 — Salvage: P10, P31 and P32 had been built and never landed
+- Three branches of 2026-09-27 were found unmerged when the agents' weekly limit had stopped them.
+  Landed: the eight **Glitched elites** (P10), the co-op world that **keeps running behind a player's
+  panel** and a teleporter both can see (P31, first part), and **one astronaut with twelve suits** (P32).
+  P09's lane had started too, but left nothing to find.
+
 ## 2026-12-25 — Act I: the horde gets faces
 - **Who they are:** the junk that used to call out to somebody, got no answer, and grew legs. All
   sixteen kinds, the four bosses and the Craterpillar's twelve helmets are characters now
@@ -23,6 +114,59 @@
   triangles.
 - **To look at it:** `--dev --gallery horde` and its sisters (`src/horde/sheets.rs`), and
   `--dev --autodrop --crowd 300 --crowd-kinds all --crowd-watch --bench 24 --photo-out out/crowd`.
+
+## 2026-12-25 — P22 lands: a score, and a sound for everything
+- **The scores:** one old tune, "My Bonnie Lies over the Ocean", in four costumes and always one
+  note short: a music box running down (title); a heart and a lonely synth that the horde turns
+  into a groove and the boss into a riff (Moon); a western that lost its horse (Mars); the same
+  music box in a cellar with a tooth missing (Dark Moon). `Tune::Home`, the fifth, plays the last
+  note, then one small bonk, and waits for its level. All stems run off one playhead, so nothing drifts.
+  The Static drags the tape, eats notes and breathes. A new world is a function in `score.rs`
+  and a row in `music::world_tune`.
+- **The effects:** 46 codes, a row and a recipe each in `sfx.rs` (four used to be silent). A hit
+  is heard when and where it lands, on every machine; a kill pops, a crit has a frying pan
+  behind it, a hurt is low and behind a wall, and gems climb the world's scale and then ring its
+  chorus. What leaves the planet glints a second later, and now you can hear the star. The first
+  of the four notes that end a lost run is Milo's own.
+- **The desk** (`mixer.rs`): one mixer on the audio thread, with 40 ranked voices, ducking, a
+  room, a hall and a limiter. The crowd steps back while something that is about him speaks (a
+  hurt, a boss, a warning), or a riot buries it. Everything is recorded in the background (about
+  10 s on four cores, 74 MB, the title first), and not at all on a machine without a sound card.
+- **Ears:** `--render-audio <dir>` writes every sound and score to WAV with a report that fails
+  on clicks, clipping, seams, silence and sounds too much alike; `--tape <wav>` records a smoke,
+  a windowed run or a film (`SOUND=1 tools/dev/film.sh`); `tools/dev/audio_sheet.py` draws it
+  all; every smoke ends with `SOUND OK`.
+- **Verified:** the report is clean: hit, crit, kill, gem and hurt are at least 13.7 dB apart
+  where they are closest (two takes of one sound: 6.1 at most), the danger cues are heard over
+  every world in every state and in a riot (where the first desk lost eight of thirteen; a hurt
+  now stands 12 dB clear), and 66 things in one frame peak at -1 dBFS. A pitch tracker that
+  has never seen the score finds 28 of the verse's 32 notes in the title, 31 on the Moon, 29 on
+  Mars, all 32 at Home, and all 16 that the Dark Moon's box has left, in order. Smoke 6/6
+  three times running. Taped bot runs sit near -25 LUFS at the default volume. In a window,
+  without a sound card: the title, the Moon turning into Mars, and a host with a joiner, who
+  hears the blows, the kills and the stars of a real fight.
+- **Not verified:** nobody has listened to it; all of it was made by looking at spectrograms and
+  measurements. A joiner still hears no crits, pots or boss-attack roars (M23), and teammates'
+  bodies are silent.
+
+## 2026-12-25 — Lane I-E: the face of the game (the kit, and everything in the run)
+- **The kit** (`src/ui/kit.rs`, start at its header): three materials and nothing else, all made
+  in code at boot. A **typeface** of our own: chunky display, open reading and handwritten faces
+  drawn as pen strokes and written out as TrueType, with ink cuts for sticker lettering (L66).
+  199 embroidered **patches**, the weapons and suits photographed from their real models.
+  **Paper, tape and card**, with motion built in (`Motion`), and accessibility built into that.
+- **In the run**: a living visor beside an oxygen tube, one lit XP tube, a clock that gets
+  frightening, a tray with cooldown sweeps, a radio strip for everything anybody announces,
+  markers that name what is over the horizon, the squad as helmets. Level-ups, chests and Shady
+  Guy deal cards that say what would really change; pausing lays the build out on a table;
+  damage numbers pop, settle and merge sooner.
+- **Rules, prices, odds and keys are as they were.** One fix on the way: the key that closes a
+  chest or the shop no longer also opens the next thing (L50).
+- **Tools**: `--dev --sheet` photographs the kit, `--autodrop --dev --tour` any state of a run.
+- **Verified:** smoke 6/6, RULES OK; every state of a run looked at at 1280x720 and the main ones
+  at 1080p, a level-up at 4K, UI scale 75% and 150%, the deuteranopia palette; keys and mouse
+  driven by hand; a two-window run with a joiner put down and brought back over the wire. **Still
+  in the old layout** (but the new type): `menus.rs` and the settings overlay.
 
 ## 2026-09-27 — P18 lands: the §11 co-op rules
 - **P18:** a downed astronaut becomes a **Tumbling Beacon** — it rolls down the terrain's fall

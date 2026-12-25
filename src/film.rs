@@ -56,6 +56,7 @@ impl Plugin for FilmPlugin {
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
             .add_systems(Update, shoot.after(stage).after(stunt))
+            .add_systems(Update, clear_the_set.before(crate::enemies::receive))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input));
     }
@@ -124,7 +125,7 @@ fn shoot(
     state: Res<State<AppState>>,
     phase: Option<Res<RunPhase>>,
     curtain: Res<crate::curtain::Curtain>,
-    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if !reel.hud {
@@ -160,6 +161,13 @@ fn shoot(
         reel.kept += 1;
     }
     reel.frame += 1;
+}
+
+/// A scene that brings its own cast wants no reception (`enemies::receive`).
+fn clear_the_set(reel: Res<Reel>, mut director: ResMut<crate::enemies::Director>) {
+    if !matches!(reel.scene.as_str(), "play" | "curtain" | "death" | "won") {
+        director.received = true;
+    }
 }
 
 /// Did the clock pass `at` this frame?

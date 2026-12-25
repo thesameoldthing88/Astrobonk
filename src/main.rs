@@ -3,6 +3,7 @@ mod armory;
 mod arsenal;
 mod audio;
 mod band;
+mod bank;
 mod bestiary;
 mod bits;
 mod combat;
@@ -12,6 +13,7 @@ mod content;
 mod coop;
 mod curtain;
 mod daynight;
+mod deck;
 mod director;
 mod duos;
 mod ears;
@@ -19,6 +21,7 @@ mod enemies;
 mod events_world;
 mod farewell;
 mod film;
+mod foley;
 mod fx;
 mod gallery;
 mod gimmicks;
@@ -36,8 +39,10 @@ mod net;
 mod peril;
 mod photo;
 mod pickups;
+mod picture;
 mod planet;
 mod prints;
+mod reels;
 mod player;
 mod netenemy;
 mod orbit;
@@ -46,6 +51,7 @@ mod remote;
 mod run;
 mod save;
 mod scenery;
+mod screen;
 mod relief;
 mod shots;
 mod sky;
@@ -53,6 +59,7 @@ mod sphere;
 mod score;
 mod sfx;
 mod stats;
+mod stings;
 mod suits;
 mod synth;
 mod techs;
@@ -60,6 +67,7 @@ mod tomes;
 mod toon;
 mod tutorial;
 mod ui;
+mod voice;
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -143,6 +151,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
+                mode: screen::opening_mode(),
                 ..default()
             }),
             ..default()
@@ -164,8 +173,10 @@ fn main() {
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         // the hole in the dark that every change of scene is made behind
-        .add_plugins(curtain::CurtainPlugin)
+        .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
+        // type, icons and materials, before anything is laid out in them
+        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
@@ -199,6 +210,7 @@ fn main() {
         .init_resource::<ui::menus::Selected>()
         .init_resource::<ui::menus::MenuTab>()
         .init_resource::<ui::hud::BannerQueue>()
+        .init_resource::<ui::panels::Hand>()
         .init_resource::<items::ItemTelemetry>()
         .init_resource::<techs::GrindLines>()
         .init_resource::<techs::TechTelemetry>()
@@ -233,6 +245,7 @@ fn main() {
         .add_message::<messages::NumberMsg>()
         .add_message::<messages::BannerMsg>()
         .add_message::<messages::SfxMsg>()
+        .add_message::<messages::SfxAt>()
         .add_systems(
             Startup,
             (
@@ -565,6 +578,8 @@ fn main() {
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // (behind the curtain, so that the first storm finds its paint mixed)
+        .add_systems(Update, events_world::raise_the_dome.run_if(in_state(AppState::InRun)))
         // ------------- §7 items: the host simulates what they DO for every astronaut; every
         // machine draws them (from NetItemVis and the hazard lane's item events)
         .add_systems(
@@ -594,6 +609,7 @@ fn main() {
             (
                 daynight::advance_sun.run_if(net::is_simulating),
                 daynight::drift_sun.run_if(net::is_client),
+                enemies::receive.run_if(net::is_simulating),
                 gimmicks::crawl_sim.run_if(net::is_simulating).before(enemies::director_spawn),
                 gimmicks::crawl_drift.run_if(net::is_client),
                 gimmicks::spore_clock,
@@ -611,7 +627,7 @@ fn main() {
                 daynight::sky_notices,
                 daynight::farside_gems,
                 daynight::night_static,
-                gimmicks::spore_visuals.after(gimmicks::spore_clock),
+                (gimmicks::paint_spores, gimmicks::spore_visuals.after(gimmicks::spore_clock)),
                 gimmicks::crawl_visuals,
             )
                 .run_if(in_state(AppState::InRun)),
@@ -685,7 +701,6 @@ fn main() {
                 ui::coop_hud::update_squad_hud,
                 ui::coop_hud::update_down_panel,
                 ui::coop_hud::update_rescue_line,
-                ui::coop_hud::update_beacon_markers,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -822,19 +837,19 @@ fn main() {
         .add_systems(
             Update,
             (
-                ui::hud::update_hud,
-                ui::hud::update_weapon_row,
+                (ui::hud::update_clock, ui::hud::update_snow),
+                ui::hud::update_tally,
+                ui::hud::update_vitals,
                 ui::hud::update_boss_bar,
-                ui::hud::update_comet_hud,
-                ui::hud::update_item_status,
-                ui::hud::update_dust_overlay,
-                ui::hud::update_edge_markers,
-                ui::hud::update_assist_hud,
-                ui::hud::update_antipode_dial,
+                ui::hud::update_prompt,
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
+                ui::hud::update_dust_overlay,
+                (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
+                (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
+                ui::markers::update_edge_markers,
                 tutorial::tutorial_system.run_if(playing),
-                ui::hud::update_banners,
+                ui::visor::animate_visors,
                 ui::panels::sync_choice_panel,
                 ui::panels::choice_input,
                 ui::panels::chest_panel,
@@ -929,6 +944,8 @@ fn main() {
                 // runs after pause_panel so a single ESC closes settings without also resuming
                 ui::settings::settings_panel.after(ui::panels::pause_panel),
                 ui::button_hover,
+                // (somebody may be talking on the title, and over the results)
+                ui::radio::update_banners.after(tutorial::tutorial_system),
                 ui::settings::apply_ui_scale,
                 fx::apply_fx_settings,
                 fx::update_screen_flash,

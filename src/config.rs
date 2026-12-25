@@ -133,7 +133,7 @@ pub const GRIND_ALIGN_MIN: f32 = 0.5;
 pub const GRIND_RECATCH_SECS: f32 = 0.4;
 /// The rail stands this far above the crest, and a grinder's boots ride on it.
 pub const GRIND_RAIL_LIFT: f32 = 0.22;
-/// Spine extraction (`sphere::Terrain::ridge_spines`): the ridge term a crest must hold to
+/// Spine extraction (`relief::Terrain::ridge_spines`): the ridge term a crest must hold to
 /// carry a rail, the shortest rail worth laying, the trace's step, the sharpest turn per
 /// step, and how many seed points cover the sphere.
 pub const GRIND_CREST_MIN: f32 = 0.1;
@@ -495,6 +495,28 @@ pub const SPAWN_RATE_BEATS: [(f32, f32); 7] = [
     (150.0, 9.0),
     (0.0, 10.0),
 ];
+/// How much of the horde comes from where he is going (`enemies::from_where`), at a run. It used
+/// to come from anywhere, and nothing that walks at 3 m/s catches a man doing 8.5 from behind:
+/// half of what was sent never met him. At 0.6 half of it comes from within 63° of straight ahead.
+pub const SPAWN_LEAN: f32 = 0.6;
+/// The reception (`enemies::receive`). From over the horizon a Shambler walks for 14-19 s, so
+/// every world began with a quarter of a minute of nothing, and the first level-up came at 35 s.
+/// Now it has tenants. This many stand in front of him when the iris opens, in a crescent, and
+/// stare.
+pub const RECEPTION_PARTY: usize = 6;
+/// Metres ahead of him, in the middle of the crescent and at its horns, and radians from the
+/// middle to a horn. (`START_CLEAR_ARC` keeps the boulders out of the picture.)
+pub const RECEPTION_ARC: (f32, f32) = (12.5, 9.5);
+pub const RECEPTION_SPREAD: f32 = 0.62;
+/// The stare: they start this slow (`Enemy::slow`), and it wears off in 2.6 s.
+pub const RECEPTION_STARE: f32 = 0.9;
+/// The rest are already on their way, from every side: as many as would be, had the horde set
+/// out before he landed.
+pub const RECEPTION_WALKERS: usize = 12;
+pub const RECEPTION_WALKERS_ARC: std::ops::Range<f32> = 18.0..42.0;
+/// They have been standing about for years and are out of practice: this much of a real bite. The
+/// first seconds are for finding out what the wrench does.
+pub const RECEPTION_BITE: f32 = 0.6;
 /// "Hold/miniboss": while a miniboss is up the horde stops escalating around it.
 pub const SPAWN_HOLD_MULT: f32 = 0.7;
 /// "Exhale/loot": after any boss falls, the horde thins for a breath so the reward lands.
@@ -1036,7 +1058,8 @@ pub const NUMBER_MERGE_RADIUS_FULL: f32 = 0.3;
 pub const NUMBER_MERGE_SECS_FULL: f32 = 0.1;
 /// ...and "at high counts" — once this share of the pool is on screen — every hit folds
 /// into the nearest live number within NUMBER_MERGE_RADIUS, which is Merged mode's rule.
-pub const NUMBER_CROWDED_FRACTION: f32 = 0.75;
+/// Sixteen in the air is a crowd: at three quarters of the pool a horde was confetti first.
+pub const NUMBER_CROWDED_FRACTION: f32 = 0.25;
 pub const NUMBER_MERGE_RADIUS: f32 = 1.6;
 /// Photosensitivity mode: nothing that strobes may repeat faster than this. WCAG 2.3.1
 /// allows three flashes in any one second; 0.36 s keeps every source under 2.8 a second.
@@ -1100,8 +1123,9 @@ pub const TOON_INK_FADE: (f32, f32) = (180.0, 320.0);
 pub const HIT_FLASH_GREY_REDUCED: f32 = 0.62;
 /// Particle brightness under flash reduction (share of the canon color).
 pub const PARTICLE_BRIGHTNESS_REDUCED: f32 = 0.55;
-/// The full-screen hurt tint: peak alpha when a hit takes HP (or shield), and under flash
-/// reduction, fading out over HURT_TINT_SECS.
+/// The full-screen hurt tint: peak alpha when a hit takes a quarter of the HP and shield that
+/// were left (a smaller one shows less, `ui::hud::sting`), and under flash reduction, fading out
+/// over HURT_TINT_SECS.
 pub const HURT_TINT_PEAK: f32 = 0.22;
 pub const HURT_TINT_PEAK_REDUCED: f32 = 0.12;
 pub const HURT_TINT_SECS: f32 = 0.4;

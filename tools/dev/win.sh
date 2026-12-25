@@ -13,7 +13,9 @@
 #   noon dusk night the game's camera under that light;   play:0..23  spots all over the world
 #   earth sun       a low horizon with the Earth / the sun over it
 #   look:NAME[/DEG] a landmark by name prefix (look:? logs the names)
-#   chest mimic shady greed magnet moai microwave cage charge pot teleporter   close-ups
+#   chest mimic cache shady greed magnet moai microwave cage charge pot silver teleporter  close-ups
+#                   (:DEG round from the lit side, or :open, :spent, :60% for a ring that far on)
+#   rail plant[:near] crawl[:60%]  the end of a grind rail / a plant with opinions / The Crawl
 #   at:X/Y/Z[/DEG]  any direction from the core;   all, walk  ready-made rolls
 # Pictures land at <shot_prefix>-NN-<shot>.png and the run ends itself after the last one. Each
 # shot logs "PHOTO <name> wall_ms= cpu_ms= meshes=": cpu_ms (per frame, all threads) is the

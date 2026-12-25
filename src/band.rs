@@ -1,9 +1,12 @@
 //! The players. Each one takes a note and hands back a recording of it, dry; which hall they
 //! are standing in is the mixer's business, and what they play is `score.rs`'s.
 //!
-//! They are all toys of real instruments on purpose. This is a game about a small man and a
-//! turtle: a perfect trumpet would be the wrong trumpet.
+//! Most of them have been in a studio: if their instrument is in the `bank`, a few real notes
+//! of it become whichever note is asked for. If it is not, the player builds a toy of it out of
+//! arithmetic, which is how all of them began. (Toys on purpose. This is a game about a small
+//! man and a turtle: a perfect trumpet would be the wrong trumpet.)
 
+use crate::bank::{self, Breath};
 use crate::synth::*;
 use std::f32::consts::TAU;
 
@@ -28,6 +31,9 @@ fn comb_wear(note: f32, wear: f32) -> f32 {
 /// One tooth of steel, plucked by a pin, screwed to a wooden lid. `wear` 1 is a music box that
 /// has been in a crash, 0 one that somebody mended.
 pub fn music_box(note: f32, wear: f32) -> Take {
+    if let Some(t) = bank::struck("i_box", note + comb_wear(note, wear) / 100.0, 3.0, 0) {
+        return t;
+    }
     let f = hz(note + comb_wear(note, wear) / 100.0);
     let long = 3.0 * (523.0 / f).powf(0.55);
     let secs = (long * 0.80).min(3.0);
@@ -55,6 +61,9 @@ pub fn music_box(note: f32, wear: f32) -> Take {
 
 /// The pin comes round to where a tooth has snapped off, and strikes nothing.
 pub fn dead_tooth(v: u32) -> Take {
+    if let Some(t) = bank::any("deadtooth", v) {
+        return t;
+    }
     let mut r = Rand::new(970 + v);
     let (mut a, mut b, mut c) = (Svf::default(), Svf::default(), Svf::default());
     let stub = Strike { f: 2950.0 * r.range(0.96, 1.04), modes: &[Mode(1.0, 0.5, 0.030), Mode(1.7, 0.3, 0.020)], mallet: 0.10, drop: 0.03, drop_ms: 4.0 }.ring(0.12);
@@ -68,6 +77,9 @@ pub fn dead_tooth(v: u32) -> Take {
 
 /// The key being wound: one click of the ratchet, and the spring taking it.
 pub fn ratchet(v: u32) -> Take {
+    if let Some(t) = bank::any("ratchet", v) {
+        return t;
+    }
     let mut r = Rand::new(900 + v);
     let mut t = Take::new(0.20);
     let pawl = Strike { f: 1450.0 * r.range(0.94, 1.06), modes: &[Mode(1.0, 1.0, 0.045), Mode(1.83, 0.7, 0.03), Mode(3.1, 0.5, 0.02)], mallet: 0.12, drop: 0.05, drop_ms: 3.0 };
@@ -87,6 +99,15 @@ pub fn ratchet(v: u32) -> Take {
 /// might want it. Four or five of these make a pad; the score lets go of them, and the width
 /// comes from where it puts each voice.
 pub fn pad(note: f32, secs: f32, open: f32, seed: u32) -> Take {
+    if let Some(mut t) = bank::held("i_strings", note, secs - 0.5, 0.5, 0) {
+        // the section, and behind it, where there are people who can sing that, somebody humming
+        if note + capo() > 45.0 {
+            if let Some(oo) = bank::held("i_oo", note, secs - 0.5, 0.5, 0) {
+                t.lay(&oo, 0.0, 0.9);
+            }
+        }
+        return t;
+    }
     let f0 = hz(note);
     let mut r = Rand::new(seed + note as u32 * 13);
     let mut os = [(Osc::at(r.unit()), 0.0f32, 0.0f32), (Osc::at(r.unit()), -7.0, 0.0), (Osc::at(r.unit()), 7.5, 0.0)];
@@ -112,6 +133,9 @@ pub fn pad(note: f32, secs: f32, open: f32, seed: u32) -> Take {
 
 /// The rolling bass of every film about a car and the rain. Short, dry, growls on the way in.
 pub fn synth_bass(note: f32, held: f32, bite: f32) -> Take {
+    if let Some(t) = bank::struck("i_bass", note, held + 0.12, 0) {
+        return t;
+    }
     let f = hz(note);
     let (mut a, mut b, mut c, mut lid) = (Osc::at(0.1), Osc::at(0.6), Osc::default(), Ladder::default());
     let env = Adsr::new(0.003, 0.14, 0.62, 0.045);
@@ -139,6 +163,10 @@ pub fn synth_pluck(note: f32, ring: f32, open: f32) -> Take {
 /// each note from the last, and only shakes once it has settled. Half theremin, half lonely.
 /// The chorus is what puts the lonely half on both sides of you.
 pub fn singer(line: &Line, glide: f32, bright: f32, seed: u32) -> Take {
+    let how = Breath { slide: glide, swell: 0.11, fade: 0.20, shake: (0.24, 5.3, 0.30), scoop: 0.5 };
+    if let Some(t) = bank::sung("i_theremin", line, how, seed) {
+        return t.chorus(1.6, 0.6, 0.22);
+    }
     let end = line.iter().map(|n| n.0 + n.2).fold(0.0, f32::max) + 0.9;
     let mut r = Rand::new(seed);
     let (mut a, mut b, mut c, mut lid) = (Osc::default(), Osc::at(0.3), Osc::at(0.55), Svf::default());
@@ -171,6 +199,16 @@ pub fn singer(line: &Line, glide: f32, bright: f32, seed: u32) -> Take {
 /// transmitters on and off from the other side of the world: 2525 hertz, a quarter of a second,
 /// and somebody may speak; 2475, and nobody will. `secs` is when that second one sounds.
 pub fn open_line(secs: f32) -> Take {
+    // the click of the line opening, what is on it, and the click of nobody having said anything
+    if let (Some(on), Some(air), Some(off)) = (bank::any("radio_on", 0), bank::any("hold_radio", 0), bank::any("radio_off", 1)) {
+        let mut t = Take::new(secs + 0.45);
+        t.lay(&on.loud(-20.0), 0.0, 1.0);
+        let from = len(1.3 * secs).min(air.frames().saturating_sub(len(secs) + 1));
+        let air = Take { l: air.l[from..].to_vec(), r: air.r[from..].to_vec() }.loud(-27.0);
+        t.lay(&air.each(|t, l, r| (l * ramp(t - 0.04, 0.05) * (1.0 - ramp(t - secs + 0.03, 0.03)), r * ramp(t - 0.04, 0.05) * (1.0 - ramp(t - secs + 0.03, 0.03)))), 0.0, 1.0);
+        t.lay(&off.loud(-21.0), secs, 1.0);
+        return t.fade(0.0, 0.03);
+    }
     const BEEP: f32 = 0.25;
     let (mut on, mut off, mut r) = (Osc::default(), Osc::default(), Pink::new(2525));
     let (mut lo, mut hi, mut fade) = (Svf::default(), Svf::default(), Pole::default());
@@ -214,6 +252,9 @@ pub fn snarl(note: f32, held: f32, open: f32, seed: u32) -> Take {
 
 /// A kick that is mostly a small, quick fall down the stairs.
 pub fn kick(hard: f32) -> Take {
+    if let Some(t) = bank::any("i_kick", u32::from(hard < 0.5)) {
+        return t;
+    }
     let mut o = Osc::default();
     let mut r = Rand::new(5);
     let mut f = Svf::default();
@@ -227,6 +268,9 @@ pub fn kick(hard: f32) -> Take {
 
 /// A snare in a tiled room with somebody slamming the door on the echo. 1984, to the week.
 pub fn gated_snare(v: u32) -> Take {
+    if let Some(t) = bank::any("i_snare", v) {
+        return t;
+    }
     let mut r = Rand::new(30 + v);
     let mut t = Take::new(0.30);
     let (mut a, mut b, mut f, mut g) = (Osc::default(), Osc::default(), Svf::default(), Svf::default());
@@ -250,6 +294,9 @@ pub fn gated_snare(v: u32) -> Take {
 
 /// A snare with no room and no manners: brushes on a crate, for people in a hurry.
 pub fn brush(v: u32) -> Take {
+    if let Some(t) = bank::any("i_snare", v) {
+        return t;
+    }
     let mut r = Rand::new(130 + v);
     let (mut a, mut f, mut g) = (Osc::default(), Svf::default(), Svf::default());
     let x = sound(0.13, |t| {
@@ -273,6 +320,9 @@ pub fn hat(ring: f32, v: u32) -> Take {
 
 /// A big thin cymbal, one ear at a time.
 pub fn crash(ring: f32, seed: u32) -> Take {
+    if let Some(t) = bank::moment("i_cymbal", 0, 0.0) {
+        return t.fade(0.0, ring * 0.25);
+    }
     let mut t = Take::new(ring);
     for (i, pan) in [(0u32, -0.7), (1, 0.7)] {
         let mut r = Rand::new(seed * 5 + i);
@@ -310,6 +360,9 @@ pub fn tom(note: f32, ring: f32, skin: f32) -> Take {
 
 /// The dungeon's kettle drum.
 pub fn timpani(note: f32) -> Take {
+    if let Some(t) = bank::struck("i_timp", note, 1.8, 0) {
+        return t;
+    }
     let f = hz(note);
     let modes = [Mode(1.0, 1.0, 1.7), Mode(1.505, 0.65, 1.2), Mode(1.98, 0.40, 0.8), Mode(2.44, 0.25, 0.5), Mode(2.98, 0.14, 0.3)];
     let mut t = Take::new(1.8);
@@ -321,6 +374,9 @@ pub fn timpani(note: f32) -> Take {
 
 /// Two bits of wood. Clip, clop. The horse is not coming back.
 pub fn hoof(v: u32) -> Take {
+    if let Some(t) = bank::struck("i_wood", [77.0, 72.0, 78.0, 71.0][v as usize % 4] - capo(), 0.3, 0) {
+        return t;
+    }
     let f = [690.0, 540.0, 720.0, 515.0][v as usize % 4];
     let modes = [Mode(1.0, 1.0, 0.055), Mode(1.9, 0.45, 0.04), Mode(3.2, 0.2, 0.025)];
     Take::mono(Strike { f, modes: &modes, mallet: 0.5, drop: 0.18, drop_ms: 5.0 }.ring(0.09))
@@ -363,6 +419,9 @@ pub fn nylon(note: f32, secs: f32, seed: u32) -> Take {
 /// A steel string plucked hard, close to the bridge, on a guitar with a spring in the bottom
 /// of its amplifier and the tremolo left on. It says "somebody is about to be shot".
 pub fn twang(note: f32, secs: f32, seed: u32, drive: f32) -> Take {
+    if let Some(t) = bank::struck("i_twang", note, secs, 0) {
+        return t;
+    }
     let f = hz(note);
     let long = 3.4 * (110.0 / f).powf(0.4);
     let a = Pluck { f, t60: long, bright: 0.88, pick: 0.12, hard: 7500.0, twang: 0.75, seed }.play(secs);
@@ -420,6 +479,9 @@ pub fn strum(notes: &[f32], secs: f32, down: bool, choke: bool, seed: u32) -> Ta
 
 /// A bow, short: three desks of low strings digging in together.
 pub fn spiccato(note: f32, held: f32, seed: u32) -> Take {
+    if let Some(t) = bank::struck("i_pizz", note, held + 0.35, 0) {
+        return t;
+    }
     let f = hz(note);
     let mut t = Take::new(held + 0.22);
     let mut r = Rand::new(seed + note as u32);
@@ -439,6 +501,9 @@ pub fn spiccato(note: f32, held: f32, seed: u32) -> Take {
 
 /// A section of strings holding on: slower to speak than a synth and never quite still.
 pub fn strings(note: f32, held: f32, attack: f32, bright: f32, seed: u32) -> Take {
+    if let Some(t) = bank::held("i_strings", note, held, 0.75, 0) {
+        return t;
+    }
     let f = hz(note);
     let env = Adsr::new(attack, 1.0, 0.88, 0.75);
     let mut r = Rand::new(seed + note as u32 * 3);
@@ -462,6 +527,10 @@ pub fn strings(note: f32, held: f32, attack: f32, bright: f32, seed: u32) -> Tak
 /// A man walking away, whistling. Nearly a sine; all the character is in the slides between
 /// notes, the wobble that comes late, and the breath that never quite stops.
 pub fn whistle(line: &Line, seed: u32) -> Take {
+    let how = Breath { slide: 0.026, swell: 0.030, fade: 0.045, shake: (0.30, 5.9, 0.24), scoop: 0.8 };
+    if let Some(t) = bank::sung("i_whistle", line, how, seed) {
+        return t;
+    }
     let end = line.iter().map(|n| n.0 + n.2).fold(0.0, f32::max) + 0.35;
     let mut r = Rand::new(seed);
     let (mut a, mut b, mut air, mut wander) = (Osc::default(), Osc::default(), Svf::default(), Pole::default());
@@ -563,6 +632,9 @@ pub fn shout(note: f32, v: u32) -> Take {
 
 /// A clock somebody is keeping in a drawer.
 pub fn clock(v: u32) -> Take {
+    if let Some(t) = bank::struck("i_wood", [88.0, 83.0][v as usize % 2] - capo(), 0.1, 0) {
+        return t;
+    }
     let f = [2050.0, 1560.0][v as usize % 2];
     let modes = [Mode(1.0, 1.0, 0.030), Mode(2.31, 0.5, 0.020), Mode(4.9, 0.25, 0.010)];
     Take::mono(Strike { f, modes: &modes, mallet: 0.15, drop: 0.05, drop_ms: 3.0 }.ring(0.05))

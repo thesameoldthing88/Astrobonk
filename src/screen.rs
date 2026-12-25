@@ -1,0 +1,80 @@
+//! THE WINDOW. The game has the whole screen, as a film does. F11 or Alt+Enter gives the desktop
+//! back, and he is asked once: whichever of the two it was is how it opens the next time. And
+//! nobody dies because a message popped up: a run whose window is not the one being looked at
+//! waits, unless somebody else is in it.
+//!
+//! None of this applies to a game that was started with arguments. Somebody else is taking the
+//! pictures then (a film, a bot, two of them side by side) and gave it a window to stay in.
+//! `--fullscreen` says otherwise.
+
+use crate::net::NetRole;
+use crate::run::RunPhase;
+use crate::save::MetaSave;
+use crate::AppState;
+use bevy::input::InputSystems;
+use bevy::prelude::*;
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
+
+pub struct ScreenPlugin;
+
+impl Plugin for ScreenPlugin {
+    fn build(&self, app: &mut App) {
+        if !posed() {
+            app.add_systems(PreUpdate, switch.after(InputSystems)).add_systems(Update, (follow, wait_for_him.run_if(in_state(AppState::InRun))));
+        }
+    }
+}
+
+/// Started with arguments: somebody else is taking the pictures.
+pub fn posed() -> bool {
+    let mut args = std::env::args().skip(1).peekable();
+    args.peek().is_some() && !args.any(|a| a == "--fullscreen")
+}
+
+fn whole(monitor: MonitorSelection, yes: bool) -> WindowMode {
+    if yes { WindowMode::BorderlessFullscreen(monitor) } else { WindowMode::Windowed }
+}
+
+/// What the window is born as, so that nobody sees it grow.
+pub fn opening_mode() -> WindowMode {
+    whole(MonitorSelection::Primary, !posed() && crate::save::wants_the_screen())
+}
+
+fn switch(mut keys: ResMut<ButtonInput<KeyCode>>, mut save: ResMut<MetaSave>) {
+    let alt_enter = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) && keys.just_pressed(KeyCode::Enter);
+    if alt_enter {
+        // (it is not also an answer to whatever is being asked)
+        keys.clear_just_pressed(KeyCode::Enter);
+    }
+    if alt_enter || keys.just_pressed(KeyCode::F11) {
+        save.fullscreen = !save.fullscreen;
+        save.save();
+    }
+}
+
+/// The window F11 gives back.
+const WINDOW: Vec2 = Vec2::new(1280.0, 720.0);
+/// Seconds a desktop is given to let go of a window before it is told how big it was.
+const LET_GO: f32 = 0.3;
+
+fn follow(time: Res<Time<Real>>, save: Res<MetaSave>, mut window: Query<&mut Window, With<PrimaryWindow>>, mut letting_go: Local<f32>) {
+    let Ok(mut window) = window.single_mut() else { return };
+    if save.fullscreen == (window.mode == WindowMode::Windowed) {
+        window.mode = whole(MonitorSelection::Current, save.fullscreen);
+        *letting_go = if save.fullscreen { 0.0 } else { LET_GO };
+    } else if *letting_go > 0.0 {
+        *letting_go -= time.delta_secs();
+        if *letting_go <= 0.0 {
+            // born with the whole screen it never had another size, and a desktop gives it a small one
+            window.resolution.set(WINDOW.x, WINDOW.y);
+            window.position = WindowPosition::Centered(MonitorSelection::Current);
+        }
+    }
+}
+
+fn wait_for_him(window: Query<&Window, With<PrimaryWindow>>, role: Res<NetRole>, mut phase: ResMut<RunPhase>, mut there: Local<bool>) {
+    let Ok(window) = window.single() else { return };
+    if std::mem::replace(&mut *there, window.focused) && !window.focused && *phase == RunPhase::Playing && !role.is_networked() {
+        *phase = RunPhase::Paused;
+    }
+}

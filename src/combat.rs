@@ -221,8 +221,8 @@ fn fire_volley(
                 kind: crate::coop::ForceKind::Shove(FRIENDLY_SWING_SHOVE * stats.knockback.clamp(0.5, 2.0), 0.0),
             });
             // (the swoosh over exactly the arc and reach that just hit is drawn by the arm that
-            // swings it: `milo::animate`, off `WeaponFired`)
-            sfx.write(SfxMsg(Sfx::Hit));
+            // swings it: `milo::animate`, off `WeaponFired`, and so is what it sounds like: `foley`.
+            // What it hits is heard when it is hit, `audio::hear_the_blows`)
         }
         Behavior::Shot { speed, pierce, spread_deg } => {
             let headings: Vec<Vec3> = if v.ring {
@@ -385,7 +385,6 @@ fn fire_volley(
             if !chain.is_empty() {
                 let path = std::iter::once(origin).chain(chain.iter().map(|c| c.1)).collect();
                 arced.write(Arced { owner: v.owner, kind: v.kind, path, held: !v.ghost });
-                sfx.write(SfxMsg(Sfx::Hit));
             }
         }
         Behavior::Rocket { speed, aoe } => {
@@ -422,7 +421,7 @@ fn fire_volley(
             arsenal::fire_lob(v, range, flight, aoe, split, enemies, pots, commands, ax, rng);
         }
         Behavior::Disc { speed, bounces, link } => {
-            arsenal::fire_disc(v, speed, bounces, link, stats, commands, sfx, ax);
+            arsenal::fire_disc(v, speed, bounces, link, stats, commands, ax);
         }
         Behavior::Cone { arc_deg, range } => {
             arsenal::fire_cone(v, arc_deg, range, stats, enemies, pots, commands, hits, sfx, ax, rng);
@@ -634,6 +633,15 @@ pub fn weapon_fire(
         wi.cd -= dt * atk_speed * if panic { WHOOPEE_PANIC_RATE } else { 1.0 };
         if wi.cd > 0.0 {
             continue;
+        }
+        // A swing waits for somebody to hit. On a beat of its own the blow came up to a second
+        // after the contact it was for: whoever ran past was bitten and did not get to answer.
+        if let Behavior::MeleeArc { range, .. } = def.behavior {
+            let r = range * size;
+            if !enemies.iter().any(|(_, tf, _)| tf.translation.distance_squared(ptf.translation) < r * r) {
+                wi.cd = 0.0;
+                continue;
+            }
         }
         wi.cd = def.cooldown;
 
@@ -977,6 +985,7 @@ fn explode(
     // (a shot flies 0.9 m up; the blast it makes is on the ground, over the ground it hurts)
     let (ground, heat) = (pos - up * 0.8, crate::bits::lin(weapon.def().color));
     fx::draw(commands, move |b| b.boom(ground, up, aoe, heat));
+    commands.write_message(crate::messages::SfxAt::new(Sfx::Boom, ground));
 }
 
 /// Drones orbit and bonk what they touch.
@@ -1237,7 +1246,7 @@ pub fn apply_hits(
             // four of those a second would have the whole crowd white half the time)
             let lands = !msg.weapon().is_some_and(|w| matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
             if !blocked {
-                e.flash = e.flash.max(if lands || crit { 1.0 } else { 0.3 });
+                e.flash = e.flash.max(if lands || crit { 1.0 } else { crate::enemies::BLINK });
             }
             // Contagious buds at each HP threshold a hit it survives crosses (burst, don't chip)
             if set.has(crate::content::enemies::Affix::Contagious) && e.hp > 0.0 {

@@ -1,7 +1,7 @@
 //! The effects: one row per sound, one recipe per row.
 //!
 //! The family resemblance is wood. Bonk is named after the noise his head makes on the tank
-//! glass, so everything we hit with is a relative of that knock: a swing is a small dry one, a
+//! glass, so everything we hit with is a relative of that knock: a hit is a small dry one, a
 //! kill is one that pops, a crit is the big one with a frying pan behind it. What you EARN is
 //! metal and glass and in key (gems, coins, chests, levels all lean on the rising fourth of
 //! "bring BACK"), and what HURTS is low, dull and close, as if heard from inside the helmet.
@@ -11,7 +11,10 @@
 //! new `Sfx` without a row here does not compile. (Four weapons once shipped silent because
 //! the bank was a list somebody had to remember.)
 
+use crate::bank;
+use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
+use crate::stings;
 use crate::synth::*;
 
 /// How one sound behaves in the crowd.
@@ -28,7 +31,8 @@ pub struct Row {
     pub gap: f32,
     /// How many of it may ring at once.
     pub crowd: usize,
-    /// Who gives way when the voices run out: higher stays.
+    /// Who gives way when the voices run out: higher stays. From `mixer::FRONT` up it also
+    /// stands in front of the crowd, which steps back for it and cannot bury it in a riot.
     pub rank: u8,
     /// Decibels the music leans out while it speaks.
     pub duck: f32,
@@ -40,7 +44,7 @@ pub struct Row {
 }
 
 macro_rules! rows {
-    ($( $id:ident $takes:literal, $db:literal, $stray:literal, $gap:literal, $crowd:literal, $rank:literal,
+    ($( $id:ident [$($shelf:literal)*] $takes:literal, $db:literal, $stray:literal, $gap:literal, $crowd:literal, $rank:literal,
         $duck:literal, $room:literal, $hall:literal, $tuned:literal, $make:expr; )*) => {
         /// Every sound there is, in table order.
         pub const ALL: &[Sfx] = &[$(Sfx::$id),*];
@@ -54,75 +58,181 @@ macro_rules! rows {
             }
         }
 
-        /// Perform one take of a sound. Slow; background threads only.
-        pub fn record(s: Sfx, take: u32) -> Take {
-            let make: fn(u32) -> Take = match s {
+        /// What it is called on the shelf (`bank`). More than one name is more than one family
+        /// of the same sound, and `Cue::of` says which: a boot in moon dust, in grit, in moss.
+        /// None at all: it is not one recording but a small piece of music, and has a recipe.
+        pub fn shelf(s: Sfx) -> &'static [&'static str] {
+            match s {
+                $(Sfx::$id => &[$($shelf),*],)*
+            }
+        }
+
+        /// The recipe: perform one take of a sound, for a world with this long a face. Slow;
+        /// background threads only.
+        fn make(s: Sfx, take: u32, minor: bool) -> Take {
+            let make: fn(u32, bool) -> Take = match s {
                 $(Sfx::$id => $make,)*
             };
-            make(take).cut_lows(34.0).trim().loud(row(s).db)
+            make(take, minor)
         }
     };
 }
 
-rows! {
-//  sound        takes  dB     stray  gap    crowd rank duck  room  hall  tuned  recipe
-    // ---- the fight ----
-    Hit          6,     -28.5, 0.9,   0.045, 5,    1,   0.0,  0.30, 0.00, false, hit;
-    Crit         5,     -17.0, 0.6,   0.060, 3,    6,   1.5,  0.45, 0.06, false, crit;
-    Hurt         4,     -15.0, 0.3,   0.120, 2,    9,   6.0,  0.05, 0.00, false, hurt;
-    Pot          4,     -24.0, 0.8,   0.040, 3,    3,   0.0,  0.35, 0.02, false, pot;
-    BossRoar     3,     -16.0, 0.4,   0.250, 2,    9,   5.0,  0.10, 0.22, false, roar;
-    Slam         3,     -15.0, 0.4,   0.080, 2,    7,   4.0,  0.25, 0.12, false, slam;
-    Comet        2,     -13.5, 0.2,   0.200, 2,    8,   5.0,  0.15, 0.22, false, comet;
-    Thorns       3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, thorns;
-    Spore        3,     -26.0, 0.6,   0.080, 2,    3,   0.0,  0.20, 0.04, false, spore;
-    SporePop     4,     -16.5, 0.7,   0.050, 3,    4,   0.0,  0.30, 0.05, false, spore_pop;
-    Whine        2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, whine;
-    Chomp        2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, chomp;
-    Tag          2,     -21.0, 0.0,   0.100, 2,    7,   1.5,  0.15, 0.03, false, tag;
-    // ---- weapons with a voice of their own ----
-    Toll         2,     -20.0, 0.0,   0.200, 2,    5,   2.0,  0.05, 0.30, true,  toll;
-    Whoopee      5,     -20.0, 1.2,   0.080, 2,    5,   0.0,  0.45, 0.02, false, whoopee;
-    Splat        4,     -23.0, 1.0,   0.050, 3,    3,   0.0,  0.30, 0.02, false, splat;
-    Discharge    3,     -19.0, 0.6,   0.080, 2,    5,   1.5,  0.20, 0.08, false, discharge;
-    // ---- what you earn ----
-    Pickup       1,     -24.0, 0.0,   0.000, 8,    2,   0.0,  0.20, 0.07, true,  |_| gem(91.0);
-    Coin         4,     -25.0, 0.0,   0.040, 3,    3,   0.0,  0.25, 0.05, true,  coin;
-    LevelUp      1,     -18.0, 0.0,   0.200, 1,    8,   4.0,  0.10, 0.20, true,  level_up;
-    Chest        2,     -21.0, 0.0,   0.200, 1,    7,   3.0,  0.35, 0.08, true,  chest;
-    Evolve       1,     -14.0, 0.0,   0.400, 1,    9,   7.0,  0.10, 0.18, true,  evolve;
-    Shrine       2,     -19.0, 0.0,   0.200, 2,    6,   3.0,  0.05, 0.35, true,  shrine;
-    // ---- getting about ----
-    Click        3,     -30.0, 0.4,   0.020, 3,    5,   0.0,  0.12, 0.00, false, click;
-    Teleport     1,     -18.0, 0.0,   0.200, 2,    8,   4.0,  0.10, 0.25, true,  teleport;
-    Slide        3,     -28.0, 0.8,   0.080, 2,    2,   0.0,  0.15, 0.00, false, slide;
-    Bhop         3,     -31.0, 0.8,   0.040, 2,    2,   0.0,  0.20, 0.00, false, bhop;
-    Grind        3,     -24.0, 0.7,   0.080, 2,    4,   0.0,  0.25, 0.05, false, grind;
-    Blink        2,     -21.0, 0.5,   0.060, 2,    5,   0.0,  0.25, 0.08, false, blink;
-    Flashlight   2,     -28.0, 0.2,   0.060, 1,    5,   0.0,  0.20, 0.00, false, flashlight;
-    // ---- the sounds the game never had ----
-    Kill         8,     -22.0, 1.0,   0.022, 7,    3,   0.0,  0.38, 0.02, false, kill;
-    BigKill      3,     -16.0, 0.5,   0.080, 2,    7,   3.0,  0.35, 0.12, false, big_kill;
-    Bonk         4,     -16.5, 0.5,   0.060, 2,    6,   0.0,  0.45, 0.02, false, |v| bonk(300.0, v);
-    Step         6,     -39.0, 1.0,   0.090, 2,    0,   0.0,  0.10, 0.00, false, step;
-    Jump         3,     -31.0, 0.7,   0.060, 1,    2,   0.0,  0.20, 0.00, false, jump;
-    Land         4,     -28.0, 0.7,   0.080, 2,    2,   0.0,  0.20, 0.00, false, land;
-    StaticRise   1,     -14.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.30, false, static_rise;
-    BossArrive   1,     -14.0, 0.0,   0.500, 1,    10,  8.0,  0.05, 0.30, true,  boss_arrive;
-    BossDown     1,     -15.0, 0.0,   0.500, 1,    10,  8.0,  0.10, 0.28, true,  boss_down;
-    ChestPop     2,     -19.0, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  chest_pop;
-    Heal         2,     -22.5, 0.0,   0.100, 1,    5,   0.0,  0.10, 0.15, true,  heal;
-    Rewind       1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, rewind;
-    Whoosh       3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, whoosh;
-    // ---- the score's own words, one take in the major and one in the minor ----
-    Complete     2,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  complete;
-    Death        2,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  death;
+/// Seconds the world stands still when a boss is felled by somebody who is alone in it
+/// (`fx::Hitstop`: frozen, and then not quite up to speed).
+pub const STANDSTILL: f32 = HITSTOP_BOSS_SECS * (1.0 - HITSTOP_FREEZE_SPEED) + HITSTOP_DILATE_SECS * (1.0 - HITSTOP_DILATE_SPEED);
+
+/// Seconds after the blow at which a felled boss lets go of the world. `orbit` holds him for a
+/// third of a second, for longer if it was a crit, and alone the clock stops for a moment first.
+/// So `BossDown` has three takes of everything, and `audio::hear_the_fallen` picks the one that
+/// will leave with the body.
+pub const LETS_GO: [f32; 3] = [ORBIT_HOLD[2], ORBIT_HOLD[2] + STANDSTILL, ORBIT_HOLD[2] * 1.5 + STANDSTILL];
+
+/// Everything recorded for one row, family by family.
+pub struct Takes {
+    pub clips: Vec<Clip>,
+    /// Where each family begins and ends.
+    pub families: Vec<(usize, usize)>,
+    /// The families are not kinds but keys: one for every way a score can be tuned.
+    pub by_key: bool,
 }
 
-/// The takes of these are not variations: the first is for a world in the major, the second
-/// for one in the minor.
-pub fn two_moods(s: Sfx) -> bool {
-    matches!(s, Sfx::Complete | Sfx::Death)
+/// Have one row recorded: off the shelf if it is there, or else by its recipe, and if it rings in
+/// key then once in every key there is a score in. (Never by playing it faster: a brass band a
+/// fourth up is a brass band of mice.)
+pub fn record(s: Sfx, keys: &[(f32, bool)]) -> Takes {
+    let row = row(s);
+    // (half a millisecond to begin in: a knife through a tape is a click)
+    let finish = |t: Take| Clip::new(&t.cut_lows(34.0).trim().fade(0.0005, 0.0).loud(row.db));
+    let (mut clips, mut families) = (Vec::new(), Vec::new());
+    for name in shelf(s) {
+        let from = clips.len();
+        for i in 0..bank::bank().count(name) {
+            let Some(t) = bank::bank().take(name, i) else { continue };
+            if s == Sfx::BossDown {
+                let hit = bank::bank().label(name, i).and_then(|l| l.hit_at).unwrap_or(0.0);
+                clips.extend(LETS_GO.map(|gone| finish(stings::boss_down(&t, hit, gone))));
+            } else {
+                clips.push(finish(t));
+            }
+        }
+        families.push((from, clips.len()));
+    }
+    if !families.is_empty() && families.iter().all(|(a, b)| b > a) {
+        return Takes { clips, families, by_key: false };
+    }
+    (clips, families) = (Vec::new(), Vec::new());
+    for (key, minor) in if row.tuned { keys } else { &[(0.0, false)] } {
+        let from = clips.len();
+        clips.extend((0..row.takes).map(|v| finish(transposed(*key, || make(s, v, *minor)))));
+        families.push((from, clips.len()));
+    }
+    Takes { clips, families, by_key: row.tuned }
+}
+
+rows! {
+//  sound      [on the shelf]    takes  dB     stray  gap    crowd rank duck  room  hall  tuned  recipe
+    // ---- the fight ----
+    Hit        ["hit"]           6,     -28.5, 0.9,   0.045, 5,    1,   0.0,  0.30, 0.00, false, |v, _| hit(v);
+    Crit       ["crit"]          5,     -17.0, 0.6,   0.060, 3,    6,   1.5,  0.45, 0.06, false, |v, _| crit(v);
+    Hurt       ["hurt"]          8,     -15.0, 0.3,   0.120, 2,    9,   6.0,  0.05, 0.00, false, |v, _| hurt(v);
+    Pot        ["pot"]           4,     -24.0, 0.8,   0.040, 3,    3,   0.0,  0.35, 0.02, false, |v, _| pot(v);
+    BossRoar   ["roar_worm" "roar_jr" "roar_rover" "roar_judge" "roar_elite"]
+                                 3,     -16.0, 0.4,   0.250, 2,    9,   5.0,  0.10, 0.22, false, |v, _| roar(v);
+    Gavel      ["gavel"]         2,     -15.5, 0.3,   0.250, 1,    9,   5.0,  0.20, 0.30, false, |v, _| slam(v);
+    Slam       ["slam"]          3,     -15.0, 0.4,   0.080, 2,    7,   4.0,  0.25, 0.12, false, |v, _| slam(v);
+    Comet      []                2,     -13.5, 0.2,   0.200, 2,    8,   5.0,  0.15, 0.22, false, |v, _| comet(v);
+    Thorns     ["thorns"]        3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, |v, _| thorns(v);
+    Spore      ["spore"]         3,     -26.0, 0.6,   0.080, 2,    3,   0.0,  0.20, 0.04, false, |v, _| spore(v);
+    SporePop   ["sporepop"]      4,     -15.0, 0.7,   0.050, 3,    7,   0.0,  0.30, 0.05, false, |v, _| spore_pop(v);
+    Whine      ["whine"]         2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, |v, _| whine(v);
+    Chomp      ["chomp"]         2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, |v, _| chomp(v);
+    Tag        ["tag"]           2,     -19.0, 0.0,   0.100, 2,    8,   2.0,  0.15, 0.03, false, |v, _| tag(v);
+    Shield     ["shield"]        2,     -23.0, 0.6,   0.060, 2,    4,   0.0,  0.25, 0.03, false, |v, _| thorns(v);
+    Wheee      ["wheee"]         3,     -25.0, 1.4,   0.280, 3,    3,   0.0,  0.04, 0.16, false, |v, _| wheee(v);
+    // ---- weapons with a voice of their own ----
+    Pew        ["pew"]           2,     -33.0, 0.9,   0.050, 3,    1,   0.0,  0.20, 0.02, false, |v, _| hit(v);
+    Rivet      ["rivet"]         2,     -32.0, 0.8,   0.050, 3,    1,   0.0,  0.25, 0.00, false, |v, _| hit(v);
+    Thwip      ["thwip"]         2,     -34.0, 1.2,   0.050, 3,    1,   0.0,  0.15, 0.00, false, |v, _| whoosh(v);
+    Twang      ["twang"]         2,     -31.0, 0.9,   0.080, 2,    2,   0.0,  0.20, 0.03, false, |v, _| whoosh(v);
+    Drone      ["drone"]         2,     -36.0, 1.4,   0.060, 3,    1,   0.0,  0.15, 0.00, false, |v, _| hit(v);
+    Zap        ["zap"]           2,     -31.0, 1.0,   0.050, 3,    1,   0.0,  0.25, 0.04, false, |v, _| hit(v);
+    Rocket     ["rocket"]        2,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.20, 0.04, false, |v, _| whoosh(v);
+    Boom       ["boom"]          2,     -23.0, 0.9,   0.060, 3,    4,   0.0,  0.25, 0.10, false, |v, _| slam(v);
+    Frost      ["frost"]         2,     -31.0, 0.6,   0.150, 2,    2,   0.0,  0.10, 0.08, false, |v, _| spore(v);
+    Ping       ["ping"]          2,     -31.0, 1.2,   0.050, 3,    2,   0.0,  0.25, 0.06, false, |v, _| hit(v);
+    Toll       []                2,     -20.0, 0.0,   0.200, 2,    5,   2.0,  0.05, 0.30, true,  |v, _| stings::toll(v).unwrap_or_else(|| toll(v));
+    Whoopee    ["whoopee"]       5,     -20.0, 1.2,   0.080, 2,    5,   0.0,  0.45, 0.02, false, |v, _| whoopee(v);
+    Splat      ["splat"]         4,     -23.0, 1.0,   0.050, 3,    3,   0.0,  0.30, 0.02, false, |v, _| splat(v);
+    Discharge  ["discharge"]     3,     -19.0, 0.6,   0.080, 2,    5,   1.5,  0.20, 0.08, false, |v, _| discharge(v);
+    // ---- what you earn ----
+    Pickup     []                1,     -24.0, 0.0,   0.000, 8,    2,   0.0,  0.20, 0.07, true,  |_, _| gem(91.0);
+    Coin       []                6,     -25.0, 0.0,   0.040, 3,    3,   0.0,  0.25, 0.05, true,  |v, _| stings::coin(v).unwrap_or_else(|| coin(v));
+    LevelUp    []                1,     -18.0, 0.0,   0.200, 1,    8,   4.0,  0.10, 0.20, true,  |v, _| stings::level_up().unwrap_or_else(|| level_up(v));
+    Chest      []                3,     -20.0, 0.0,   0.200, 1,    7,   3.0,  0.35, 0.08, true,  |v, _| stings::chest(v).unwrap_or_else(|| chest(v));
+    ChestPop   []                3,     -16.5, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  |v, _| stings::chest_pop(v).unwrap_or_else(|| chest_pop(v));
+    Heal       []                4,     -22.5, 0.0,   0.100, 1,    5,   0.0,  0.10, 0.15, true,  |v, _| stings::heal(v).unwrap_or_else(|| heal(v));
+    Evolve     []                1,     -14.0, 0.0,   0.400, 1,    9,   7.0,  0.10, 0.18, true,  |v, _| stings::evolve().unwrap_or_else(|| evolve(v));
+    Shrine     []                2,     -19.0, 0.0,   0.200, 2,    6,   3.0,  0.05, 0.35, true,  |v, _| stings::shrine(v).unwrap_or_else(|| shrine(v));
+    // ---- the suit, and what is printed on the inside of the visor ----
+    Click      ["click"]         3,     -30.0, 0.4,   0.020, 3,    5,   0.0,  0.12, 0.00, false, |v, _| click(v);
+    Hover      ["hover"]         2,     -37.0, 0.5,   0.030, 2,    5,   0.0,  0.08, 0.00, false, |v, _| click(v);
+    Deal       ["deal"]          2,     -31.0, 0.6,   0.030, 4,    5,   0.0,  0.18, 0.00, false, |v, _| click(v);
+    Pick       ["pick"]          2,     -25.0, 0.4,   0.060, 2,    6,   0.0,  0.25, 0.02, false, |v, _| click(v);
+    Deny       ["deny"]          2,     -25.0, 0.2,   0.120, 1,    6,   0.0,  0.18, 0.00, false, |v, _| click(v);
+    Tally      ["tally"]         2,     -35.0, 0.6,   0.028, 3,    5,   0.0,  0.12, 0.00, false, |v, _| click(v);
+    Stamp      ["stamp"]         2,     -21.0, 0.3,   0.120, 2,    6,   0.0,  0.30, 0.04, false, |v, _| pot(v);
+    Open       ["open"]          2,     -28.0, 0.4,   0.080, 1,    5,   0.0,  0.18, 0.00, false, |v, _| click(v);
+    Close      ["close"]         2,     -28.0, 0.4,   0.080, 1,    5,   0.0,  0.18, 0.00, false, |v, _| click(v);
+    RadioOn    ["radio_on"]      2,     -27.0, 0.3,   0.050, 1,    6,   0.0,  0.00, 0.00, false, |v, _| click(v);
+    RadioOff   ["radio_off"]     2,     -28.0, 0.3,   0.050, 1,    6,   0.0,  0.00, 0.00, false, |v, _| click(v);
+    Tank       ["tank"]          3,     -25.0, 0.3,   0.200, 1,    7,   0.0,  0.25, 0.05, false, |v, _| tank(v);
+    // ---- getting about ----
+    Teleport   ["teleport"]      1,     -18.0, 0.0,   0.200, 2,    8,   4.0,  0.10, 0.25, true,  |v, _| teleport(v);
+    Slide      ["slide"]         3,     -28.0, 0.8,   0.080, 2,    2,   0.0,  0.15, 0.00, false, |v, _| slide(v);
+    Bhop       ["bhop"]          3,     -31.0, 0.8,   0.040, 2,    2,   0.0,  0.20, 0.00, false, |v, _| bhop(v);
+    Grind      ["grind"]         3,     -24.0, 0.7,   0.080, 2,    4,   0.0,  0.25, 0.05, false, |v, _| grind(v);
+    Blink      ["blink"]         2,     -21.0, 0.5,   0.060, 2,    5,   0.0,  0.25, 0.08, false, |v, _| blink(v);
+    Flashlight ["flashlight"]    2,     -28.0, 0.2,   0.060, 1,    5,   0.0,  0.20, 0.00, false, |v, _| flashlight(v);
+    // ---- the sounds the game never had ----
+    Kill       ["kill"]          8,     -21.0, 1.0,   0.022, 7,    3,   0.0,  0.38, 0.02, false, |v, _| kill(v);
+    BigKill    ["bigkill"]       3,     -16.0, 0.5,   0.080, 2,    7,   3.0,  0.35, 0.12, false, |v, _| big_kill(v);
+    Bonk       ["bonk"]          4,     -16.5, 0.5,   0.060, 2,    6,   0.0,  0.45, 0.02, false, |v, _| bonk(300.0, v);
+    Step       ["step_moon" "step_mars" "step_dark"]
+                                 6,     -39.0, 1.0,   0.090, 2,    0,   0.0,  0.10, 0.00, false, |v, _| step(v);
+    Jump       ["jump"]          3,     -31.0, 0.7,   0.060, 1,    2,   0.0,  0.20, 0.00, false, |v, _| jump(v);
+    Land       ["land"]          4,     -28.0, 0.7,   0.080, 2,    2,   0.0,  0.20, 0.00, false, |v, _| land(v);
+    StaticRise ["staticrise"]    1,     -14.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.30, false, |v, _| static_rise(v);
+    BossArrive ["arrive_worm" "arrive_judge"]
+                                 1,     -14.0, 0.0,   0.500, 1,    10,  8.0,  0.05, 0.30, true,  |v, _| boss_arrive(v);
+    BossDown   ["down_worm" "down_judge"]
+                                 1,     -14.0, 0.0,   0.500, 1,    10,  8.0,  0.10, 0.28, true,  |v, _| boss_down(v);
+    Rewind     ["rewind"]        1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, |v, _| rewind(v);
+    Whoosh     ["whoosh"]        3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, |v, _| whoosh(v);
+    Twinkle    []                3,     -37.0, 0.0,   0.300, 2,    0,   0.0,  0.00, 0.50, true,  |v, _| stings::twinkle(v).unwrap_or_else(|| twinkle(v));
+    // ---- Milo, who has no words ----
+    Hup        ["m_hup"]         1,     -30.0, 0.5,   0.300, 1,    4,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Oof        ["m_oof"]         1,     -25.0, 0.4,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Whoa       ["m_whoa"]        1,     -26.0, 0.4,   0.300, 1,    5,   0.0,  0.10, 0.03, false, |_, _| nobody();
+    Laugh      ["m_laugh"]       1,     -26.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Gasp       ["m_gasp"]        1,     -26.0, 0.3,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Sigh       ["m_sigh"]        1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Shiver     ["m_shiver"]      1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Yelp       ["m_yelp"]        1,     -24.0, 0.4,   0.300, 1,    7,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    // ---- the score's own words, with the face the world has ----
+    Complete   []                1,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  |_, m| stings::complete(m).unwrap_or_else(|| complete(m.into()));
+    Death      []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  |_, m| stings::death(m).unwrap_or_else(|| death(m.into()));
+}
+
+/// Whether it is somebody's voice, and so belongs to the slider for voices.
+pub fn spoken(s: Sfx) -> bool {
+    use Sfx::*;
+    matches!(s, Hup | Oof | Whoa | Laugh | Gasp | Sigh | Shiver | Yelp | RadioOn | RadioOff)
+}
+
+/// Nobody has learnt to do Milo with arithmetic.
+fn nobody() -> Take {
+    Take::new(0.01)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -234,15 +344,17 @@ pub fn bonk(f: f32, v: u32) -> Take {
     t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
 
-/// A swing or a shot. There are hundreds, so it is a polite one: a breath and a dry little tock.
+/// A blow that lands. There are hundreds, so it is a polite one: a dry little tock, something
+/// soft giving way under it, and the dust.
 fn hit(v: u32) -> Take {
     let mut r = Rand::new(100 + v);
     let f = [810.0, 930.0, 865.0, 1010.0, 770.0, 960.0][v as usize % 6] * r.range(0.97, 1.03);
     let mut t = Take::new(0.12);
-    let swing = r.range(1500.0, 2200.0);
-    t.add(&puff(0.050, 110 + v, |t| (swing * (0.6 + 9.0 * t), 1.1), |t| ramp(t, 0.012) * fall((t - 0.012).max(0.0), 0.042)), 0.0, 0.55, 0.0);
-    let tock = Strike { f, modes: &BLOCK, mallet: 0.55, drop: 0.20, drop_ms: 6.0 }.ring(0.10);
-    t.add(&tock, 0.009, 1.0, 0.0);
+    let tock = Strike { f, modes: &BLOCK, mallet: 0.50, drop: 0.26, drop_ms: 6.0 }.ring(0.10);
+    t.add(&tock, 0.0, 1.0, 0.0);
+    t.add(&weight(0.07, f * 0.48, f * 0.24, 0.010, 0.042), 0.0, 0.22, 0.0);
+    let dust = r.range(2600.0, 3600.0);
+    t.add(&puff(0.07, 110 + v, |t| (dust * fall(t, 0.22), 0.8), |t| thud(t, 0.005, 0.050)), 0.004, 0.42, 0.0);
     t
 }
 
@@ -270,6 +382,23 @@ fn kill(v: u32) -> Take {
     t
 }
 
+/// Something small on its way to space, for nobody who has a throat to do it with: a slide
+/// whistle, going away.
+fn wheee(v: u32) -> Take {
+    let mut r = Rand::new(250 + v);
+    let (top, secs) = (r.range(1100.0, 1700.0), r.range(0.7, 1.1));
+    Take::mono(slither(secs, |t| top * (1.0 - 0.62 * t / secs) * (1.0 + 0.03 * (t * 41.0).sin()), |t| 0.5 * ramp(t, 0.03) * (1.0 - ramp(t, secs)).powi(2)))
+}
+
+/// A small turtle, a pane of glass, and a very long way away.
+fn tank(v: u32) -> Take {
+    let mut t = Take::new(0.3);
+    let glass = [Mode(1.0, 1.0, 0.085), Mode(1.83, 0.4, 0.05), Mode(3.1, 0.2, 0.03)];
+    t.add(&Strike { f: [520.0, 490.0, 545.0][v as usize % 3], modes: &glass, mallet: 0.7, drop: 0.08, drop_ms: 9.0 }.ring(0.25), 0.0, 1.0, 0.0);
+    t.add(&weight(0.12, 200.0, 120.0, 0.02, 0.09), 0.0, 0.4, 0.0);
+    t
+}
+
 /// The big one. A bonk an octave down that lands like a dropped safe, and somewhere behind it
 /// somebody has hit it with the frying pan.
 fn crit(v: u32) -> Take {
@@ -290,24 +419,32 @@ fn crit(v: u32) -> Take {
     t.each(|_, l, r| (warm(l * 1.3), warm(r * 1.3)))
 }
 
+/// Takes of `Hurt` with the suit's alarm in them. The other half are only the blow, for when
+/// the alarm has just been heard (`Mixer::cue`).
+pub const HURT_NEWS: usize = 4;
+
 /// Heard from inside the helmet: a blow with no top to it, the glass humming, and one dull
 /// double pulse of the suit's alarm, a tritone apart, already half swallowed.
 fn hurt(v: u32) -> Take {
     let mut r = Rand::new(400 + v);
     let mut t = Take::new(0.62);
-    t.add(&weight(0.50, 165.0, 46.0 + 3.0 * r.unit(), 0.030, 0.40), 0.0, 1.0, 0.0);
+    t.add(&weight(0.50, 165.0, 46.0 + 3.0 * r.unit(), 0.030, 0.40), 0.0, 0.85, 0.0);
+    // his ribs, which is as much of it as a laptop will ever say
+    t.add(&weight(0.20, 460.0, 200.0, 0.018, 0.14), 0.0, 0.85, 0.0);
     t.add(&rumble(0.30, 410 + v, |t| 640.0 * fall(t, 0.35) + 110.0, |t| thud(t, 0.002, 0.17)), 0.0, 2.1, 0.0);
     // the visor takes it: a bowl of thick glass with your head in it
     let glass = Strike { f: r.range(215.0, 240.0), modes: &[Mode(1.0, 1.0, 0.24), Mode(1.52, 0.7, 0.18), Mode(2.3, 0.35, 0.12)], mallet: 1.2, drop: 0.12, drop_ms: 20.0 }.ring(0.4);
     t.add(&glass, 0.002, 0.62, 0.0);
-    // the alarm sits behind a hand's breadth of padding: two poles at 620 Hz
-    let (mut a, mut b, mut lid) = (Osc::default(), Osc::at(0.3), Svf::default());
-    let alarm = sound(0.46, |t| {
-        let on = (ramp(t, 0.012) * (1.0 - ramp(t - 0.085, 0.03))).max(0.8 * ramp(t - 0.150, 0.012) * (1.0 - ramp(t - 0.215, 0.11)));
-        let x = a.pulse(233.1, 0.42) + b.pulse(329.6, 0.42);
-        lid.run(x, 620.0, 0.9).lp * on
-    });
-    t.add(&alarm, 0.065, 0.20, 0.0);
+    if (v as usize) < HURT_NEWS {
+        // the alarm sits behind a hand's breadth of padding: two poles at 620 Hz
+        let (mut a, mut b, mut lid) = (Osc::default(), Osc::at(0.3), Svf::default());
+        let alarm = sound(0.46, |t| {
+            let on = (ramp(t, 0.012) * (1.0 - ramp(t - 0.085, 0.03))).max(0.8 * ramp(t - 0.150, 0.012) * (1.0 - ramp(t - 0.215, 0.11)));
+            let x = a.pulse(233.1, 0.42) + b.pulse(329.6, 0.42);
+            lid.run(x, 620.0, 0.9).lp * on
+        });
+        t.add(&alarm, 0.065, 0.20, 0.0);
+    }
     t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
 
@@ -355,11 +492,12 @@ fn pot(v: u32) -> Take {
 fn slam(v: u32) -> Take {
     let mut r = Rand::new(700 + v);
     let mut t = Take::new(1.0);
-    t.add(&weight(0.75, 135.0, 38.0, 0.055, 0.55), 0.0, 0.85, 0.0);
-    t.add(&weight(0.18, 260.0, 90.0, 0.012, 0.10), 0.0, 0.7, 0.0);
-    t.add(&puff(0.07, 710 + v, |_| (1700.0, 0.6), |t| thud(t, 0.0006, 0.04)), 0.0, 1.1, 0.0);
-    t.add(&rumble(0.7, 720 + v, |t| 1500.0 * fall(t, 0.45) + 110.0, |t| thud(t, 0.006, 0.45)), 0.0, 1.0, -0.3);
-    t.add(&rumble(0.7, 740 + v, |t| 1300.0 * fall(t, 0.50) + 110.0, |t| thud(t, 0.010, 0.48)), 0.004, 1.0, 0.3);
+    t.add(&weight(0.75, 135.0, 38.0, 0.055, 0.55), 0.0, 0.62, 0.0);
+    // the crust breaking: the half of it that a small speaker can say
+    t.add(&weight(0.24, 460.0, 140.0, 0.016, 0.15), 0.0, 0.85, 0.0);
+    t.add(&puff(0.07, 710 + v, |_| (1700.0, 0.6), |t| thud(t, 0.0006, 0.04)), 0.0, 1.3, 0.0);
+    t.add(&rumble(0.7, 720 + v, |t| 1900.0 * fall(t, 0.50) + 270.0, |t| thud(t, 0.006, 0.45)), 0.0, 1.0, -0.3);
+    t.add(&rumble(0.7, 740 + v, |t| 1600.0 * fall(t, 0.55) + 230.0, |t| thud(t, 0.010, 0.48)), 0.004, 1.0, 0.3);
     for _ in 0..12 {
         let f = r.range(500.0, 1500.0);
         let stone = Strike { f, modes: &BLOCK, mallet: 0.3, drop: 0.1, drop_ms: 4.0 }.ring(0.07);
@@ -371,6 +509,10 @@ fn slam(v: u32) -> Take {
 /// The comet is already here by the time anybody writes this message, so it starts with the
 /// sky splitting and only then tells you it had been whistling.
 fn comet(v: u32) -> Take {
+    // (it is already here when the combo is cashed in: of the journey only the last moment)
+    if let Some(t) = bank::moment("comet", v, 0.16) {
+        return t;
+    }
     let mut r = Rand::new(800 + v);
     let mut t = Take::new(1.9);
     t.add(&weight(1.2, 200.0, 36.0, 0.11, 0.95), 0.0, 0.85, 0.0);
@@ -509,31 +651,63 @@ fn boss_arrive(_: u32) -> Take {
     t.each(|_, l, r| (warm(l), warm(r)))
 }
 
-/// It is over, and it is a little undignified: the roar runs out of air on the way down, there
-/// is a pause exactly long enough, and then the head hits the floor.
-fn boss_down(_: u32) -> Take {
-    let mut t = Take::new(3.4);
-    for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
-        let voice = growl(
-            1.7,
-            1400 + i,
-            |t| 118.0 * (1.0 - 0.72 * ramp(t, 1.55)) * (1.0 + 0.05 * (t * 41.0).sin() * ramp(t, 1.2)),
-            |t| 1.0 - 0.9 * ramp(t - 0.4, 1.1),
-            |t| ramp(t, 0.02) * (1.0 - ramp(t - 1.05, 0.6)),
-        );
-        t.add(&voice, 0.0, 0.9, pan);
-    }
-    t.add(&weight(0.8, 150.0, 34.0, 0.06, 0.6), 0.0, 1.1, 0.0);
-    t.lay(&bonk(112.0, 2), 1.92, 1.35);
-    t.add(&weight(1.1, 120.0, 27.0, 0.08, 0.95), 1.92, 1.2, 0.0);
+/// It is over, and it is a little undignified. One enormous bonk; half a second in which
+/// something the size of a house shivers and has not understood; and then it leaves, still
+/// complaining, over the edge of the world, until it is a star. (See `LETS_GO` for the clock.)
+fn boss_down(v: u32) -> Take {
+    let gone = LETS_GO[v as usize % 3];
+    let mut t = Take::new(gone + 3.2);
+    t.lay(&bonk(112.0, 2), 0.0, 1.45);
+    t.add(&weight(1.1, 170.0, 30.0, 0.075, 0.95), 0.0, 1.1, 0.0);
+    t.add(&puff(0.10, 1405, |_| (1600.0, 0.5), |t| thud(t, 0.0006, 0.06)), 0.0, 1.1, 0.0);
     for (i, pan) in [(0u32, -0.6), (1, 0.6)] {
-        t.add(&rumble(1.2, 1410 + i, |t| 1800.0 * fall(t, 0.7) + 100.0, |t| thud(t, 0.006, 0.9)), 1.925, 0.8, pan);
+        t.add(&rumble(1.1, 1410 + i, |t| 2100.0 * fall(t, 0.7) + 140.0, |t| thud(t, 0.004, 0.8)), 0.003, 0.7, pan);
     }
+    for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
+        // the wind knocked out of it: a shut mouth, going up, as fast as the body shakes
+        let choke = growl(
+            gone,
+            1400 + i,
+            |t| 92.0 * (1.0 + 1.1 * ramp(t - 0.06, gone - 0.11)) * (1.0 + 0.07 * (t * 94.0).sin()),
+            |t| 0.10 + 0.30 * ramp(t - gone + 0.25, 0.2),
+            |t| ramp(t - 0.07, 0.05) * (0.7 + 0.3 * (t * 94.0).cos()) * (1.0 - ramp(t - gone + 0.09, 0.06)),
+        );
+        t.add(&choke, 0.0, 0.55, pan);
+        // and away: all mouth, falling and dimming the way a thing does that will not be back
+        let mut far = Svf::default();
+        let yell = growl(
+            1.05,
+            1420 + i,
+            |t| 212.0 * (1.0 - 0.56 * ramp(t, 1.0)) * (1.0 + 0.012 * i as f32),
+            |t| 1.0 - 0.45 * ramp(t - 0.35, 0.6),
+            |t| ramp(t, 0.03) * fall(t, 1.9) * (1.0 - ramp(t - 0.75, 0.28)),
+        );
+        let yell: Vec<f32> = yell.iter().enumerate().map(|(k, x)| far.run(*x, 6500.0 * fall(k as f32 / SR, 2.6) + 350.0, 0.7).lp).collect();
+        t.add(&yell, gone, 1.1, pan * 0.6);
+        let wake = puff(1.0, 1430 + i, |t| (3600.0 * fall(t, 1.5) + 420.0, 0.8), |t| ramp(t, 0.05) * fall(t, 1.6) * (1.0 - ramp(t - 0.7, 0.3)));
+        t.add(&wake, gone - 0.03, 1.0, pan * 1.4);
+    }
+    t.add(&weight(0.4, 300.0, 70.0, 0.05, 0.30), gone, 0.8, 0.0);
+    t.lay(&twinkle(1), gone + ORBIT_TWINKLE_AT, 0.5);
     // and the way home opens: the fourth again, up high, on the music box
     for (i, n) in [79.0, 84.0, 91.0].iter().enumerate() {
-        t.add(&tooth(*n, 1.1), 2.30 + 0.13 * i as f32, 0.20, [-0.3, 0.0, 0.3][i]);
+        t.add(&tooth(*n, 1.1), gone + 1.69 + 0.13 * i as f32, 0.22, [-0.3, 0.0, 0.3][i]);
     }
     t.each(|_, l, r| (warm(l * 1.1), warm(r * 1.1)))
+}
+
+/// The joke's last word: the thing you hit is a star now. Two of the smallest teeth in the
+/// music box, a fifth apart, trembling; so high and so far off that you may have imagined it.
+/// (G, C and D: they agree with every world, the happy ones and the others.)
+fn twinkle(v: u32) -> Take {
+    let (n, up) = [(103.0, 7.0), (108.0, 7.0), (110.0, 5.0)][v as usize % 3];
+    let mut t = Take::new(0.75);
+    for (note, at, g, pan) in [(n, 0.0, 1.0, -0.3), (n + up, 0.060, 0.6, 0.3)] {
+        let f = hz(note);
+        let x = slither(0.65, |_| f, |t| ramp(t, 0.0015) * fall(t, 0.55) * (0.72 + 0.28 * (t * 107.0).cos()));
+        t.add(&x, at, g, pan);
+    }
+    t
 }
 
 /// A Sunskimmer tips over into its dive. A toy siren: it climbs as it falls on you.
@@ -613,6 +787,9 @@ const BELL: [Mode; 12] = [
 
 /// The church bell, for the scores too: Mars has one.
 pub fn bell(note: f32, secs: f32) -> Take {
+    if let Some(t) = bank::struck("i_bell", note, secs, 0) {
+        return t;
+    }
     let f = hz(note);
     let mut t = Take::new(secs);
     for (d, pan) in [(0.9985, -0.35), (1.0015, 0.35)] {
@@ -721,6 +898,9 @@ fn discharge(v: u32) -> Take {
 /// A gem: one tooth of the music box, in glass. Which tooth is the mixer's business: it knows
 /// what the band is playing.
 pub fn gem(note: f32) -> Take {
+    if let Some(t) = bank::struck("i_glass", note, 0.8, 0) {
+        return t;
+    }
     let f = hz(note);
     let long = 0.50 * (1046.5 / f).powf(0.45);
     let secs = 0.55f32.min(long * 1.05);
@@ -752,6 +932,11 @@ fn coin(v: u32) -> Take {
 /// One brass player: the filter opens just behind the note, which is the "blat", and the pitch
 /// arrives from slightly below, which is the lip.
 pub fn brass(note: f32, held: f32, bright: f32, seed: u32) -> Take {
+    // the ones who hold on, or for a very short word the ones who do not
+    let who = if held < 0.22 { bank::struck("i_stab", note, held + 0.2, 0) } else { bank::held("i_brass", note, held, 0.14, 0) };
+    if let Some(t) = who {
+        return t;
+    }
     let f0 = hz(note);
     let env = Adsr::new(0.028, 0.16, 0.78, 0.13);
     let secs = held + 0.14;
@@ -916,6 +1101,9 @@ fn shrine(v: u32) -> Take {
 
 /// Six people holding one note, none of them quite together: that is what a choir is.
 pub fn choir(note: f32, held: f32, from: &Vowel, to: &Vowel, seed: u32) -> Take {
+    if let Some(t) = bank::held(if *to == AH { "i_choir" } else { "i_oo" }, note, held, 0.7, 0) {
+        return t;
+    }
     let f0 = hz(note);
     let env = Adsr::new(0.35, 0.8, 0.85, 0.7);
     let secs = held + 0.7;
@@ -1140,9 +1328,10 @@ fn jump(v: u32) -> Take {
     let mut r = Rand::new(3500 + v);
     let f = r.range(165.0, 190.0);
     let mut t = Take::new(0.24);
-    let mut o = Osc::default();
-    t.add(&sound(0.17, |t| o.tri(f * (1.0 + 1.1 * ramp(t, 0.12))) * ramp(t, 0.006) * fall(t, 0.16)), 0.0, 1.0, 0.0);
-    t.add(&puff(0.22, 3510 + v, |t| (650.0 + 5200.0 * t, 0.9), |t| ramp(t, 0.012) * fall((t - 0.012).max(0.0), 0.16)), 0.0, 0.65, 0.0);
+    let (mut o, mut up) = (Osc::default(), Osc::default());
+    let spring = |t: f32| f * (1.0 + 1.1 * ramp(t, 0.12));
+    t.add(&sound(0.17, |t| (0.8 * o.tri(spring(t)) + 0.6 * up.sine(2.0 * spring(t))) * ramp(t, 0.006) * fall(t, 0.16)), 0.0, 1.0, 0.0);
+    t.add(&puff(0.22, 3510 + v, |t| (650.0 + 5200.0 * t, 0.9), |t| ramp(t, 0.012) * fall((t - 0.012).max(0.0), 0.16)), 0.0, 0.8, 0.0);
     t
 }
 
@@ -1250,24 +1439,45 @@ pub enum Hold {
     Slide,
     /// Along a ringway on steel soles.
     Grind,
-    /// The Static's three voices: the radio, the breathing, and (in `Bank::heart`) the heart.
+    /// The Static's three voices: the radio, the breathing, and (in `Studio::heart`) the heart.
     Radio,
     Breath,
+    /// The Mining Laser, for as long as it is on.
+    Beam,
+    /// The Judge's light, coming round.
+    Verdict,
 }
 
 impl Hold {
-    pub const ALL: [Hold; 4] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath];
+    pub const ALL: [Hold; 6] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict];
 
     pub fn db(self) -> f32 {
         match self {
             Hold::Slide => -30.0,
             Hold::Grind => -25.0,
-            Hold::Radio => -29.0,
-            Hold::Breath => -21.0,
+            Hold::Radio => -30.5,
+            Hold::Breath => -23.0,
+            Hold::Beam => -33.0,
+            Hold::Verdict => -23.0,
         }
     }
 
+    fn shelf(self) -> &'static str {
+        match self {
+            Hold::Slide => "hold_slide",
+            Hold::Grind => "hold_grind",
+            Hold::Radio => "hold_radio",
+            Hold::Breath => "hold_breath",
+            Hold::Beam | Hold::Verdict => "beam",
+        }
+    }
+
+    /// A whole turn of it: what comes after the last frame is the first.
     pub fn record(self) -> Take {
+        bank::any(self.shelf(), 0).unwrap_or_else(|| self.improvise()).loud(self.db())
+    }
+
+    fn improvise(self) -> Take {
         match self {
             Hold::Slide => {
                 let mut t = Take::new(2.6);
@@ -1287,8 +1497,31 @@ impl Hold {
             Hold::Grind => seamless(scrape(2.4, 4100), 0.4),
             Hold::Radio => radio(),
             Hold::Breath => breath(),
+            Hold::Beam => seamless(zing(1.7, 220.0), 0.5),
+            Hold::Verdict => seamless(zing(2.6, 98.0), 0.6),
         }
-        .loud(self.db())
+    }
+}
+
+/// A mining laser, humming to itself while it works; an octave and more down, one that means it.
+fn zing(secs: f32, root: f32) -> Take {
+    let mut t = Take::new(secs);
+    for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
+        let (mut a, mut b, mut lid) = (Osc::default(), Osc::default(), Svf::default());
+        let mut r = Rand::new(4500 + i);
+        t.add(&sound(secs, |t| lid.run(a.saw(root + i as f32 * 0.7) + 0.6 * b.saw(root * 1.504) + 0.3 * r.noise(), root * 6.8 + 500.0 * (t * 23.0).sin(), 2.0).bp), 0.0, 1.0, pan);
+    }
+    t
+}
+
+/// The heart, both halves, as many ways as there are: off the shelf, or our own.
+pub fn heartbeat() -> [Vec<Take>; 2] {
+    let shelf = |from: usize| (from..from + 2).filter_map(|i| bank::bank().take("heart", i)).collect::<Vec<_>>();
+    let (a, b) = (shelf(0), shelf(2));
+    if a.is_empty() || b.is_empty() {
+        [vec![Take::mono(lub())], vec![Take::mono(dub())]]
+    } else {
+        [a, b]
     }
 }
 
@@ -1401,25 +1634,26 @@ fn breath() -> Take {
     t.fade(0.02, 0.05)
 }
 
-/// The first half of a heartbeat: the valves shutting, low and close. Mostly felt, but the
-/// chest wall it knocks on is up where a laptop can say it too.
+/// The first half of a heartbeat: the valves shutting, low and close. The bottom of it is felt
+/// more than heard. The knock on the chest wall is for everybody whose speakers do not go down
+/// there, or The Static would have no heart on a laptop.
 pub fn lub() -> Vec<f32> {
-    let mut a = weight(0.34, 96.0, 43.0, 0.030, 0.26);
-    let b = rumble(0.34, 4400, |_| 170.0, |t| thud(t, 0.004, 0.10));
-    let c = puff(0.34, 4401, |t| (300.0 - 700.0 * t, 1.6), |t| thud(t, 0.005, 0.075));
-    for (x, (y, z)) in a.iter_mut().zip(b.into_iter().zip(c)) {
-        *x = warm((*x + 1.3 * y + 1.5 * z) * 1.2);
-    }
-    a
+    beat([(96.0, 43.0, 0.030, 0.26), (440.0, 215.0, 0.016, 0.115)], 0.80, 4400, 330.0)
 }
 
 /// The second: shorter, higher, further off.
 pub fn dub() -> Vec<f32> {
-    let mut a = weight(0.26, 122.0, 57.0, 0.022, 0.17);
-    let b = rumble(0.26, 4410, |_| 230.0, |t| thud(t, 0.003, 0.07));
-    let c = puff(0.26, 4411, |t| (390.0 - 900.0 * t, 1.6), |t| thud(t, 0.004, 0.055));
+    beat([(122.0, 57.0, 0.022, 0.17), (560.0, 290.0, 0.013, 0.085)], 0.80, 4410, 420.0)
+}
+
+/// Two blows from the inside, the deep one and the knock (each: from, to, how fast, how long),
+/// and what the flesh between them and the ear does to the noise of it.
+fn beat([deep, knock]: [(f32, f32, f32, f32); 2], up: f32, seed: u32, flesh: f32) -> Vec<f32> {
+    let blow = |(hi, lo, speed, t60)| weight(0.34, hi, lo, speed, t60);
+    let (mut a, b) = (blow(deep), blow(knock));
+    let c = puff(0.34, seed, |t| ((flesh - 700.0 * t).max(120.0), 1.2), |t| thud(t, 0.005, 0.09));
     for (x, (y, z)) in a.iter_mut().zip(b.into_iter().zip(c)) {
-        *x = warm((*x * 0.8 + y + 1.4 * z) * 1.2);
+        *x = warm(*x + up * y + 1.6 * z);
     }
     a
 }
