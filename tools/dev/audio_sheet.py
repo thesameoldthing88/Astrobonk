@@ -35,7 +35,7 @@ plt.rcParams.update({
 })
 
 # what the game calls them, in the order one would want to hear them
-SHORT = ["Hit", "Crit", "Kill", "Pickup", "Hurt", "Bonk", "Step", "Jump", "Land", "Bhop", "Slide", "Whoosh", "Blink",
+SHORT = ["Hit", "Crit", "Kill", "Pickup", "Hurt", "Bonk", "Step", "Jump", "Land", "Bhop", "Slide", "Whoosh", "Blink", "Twinkle",
          "Click", "Coin", "Pot", "Thorns", "Tag", "Flashlight", "Discharge", "Splat", "Whoopee", "SporePop", "Slam"]
 LONG = ["BigKill", "BossRoar", "BossArrive", "BossDown", "StaticRise", "Chest", "ChestPop", "LevelUp", "Evolve", "Shrine",
         "Heal", "Teleport", "Rewind", "Complete", "Death", "Comet", "Toll", "Whine", "Chomp", "Spore", "Grind"]
@@ -204,10 +204,12 @@ def main():
         return
 
     first = lambda names: [(n, full(f"sfx_{n}_0.wav")) for n in names if f"sfx_{n}_0.wav" in here]
+    # (a sound added since is drawn as well, at the end of the long ones)
+    news = [f[4:-6] for f in here if fnmatch.fnmatch(f, "sfx_*_0.wav") and f[4:-6] not in SHORT + LONG]
     five = [(bare(f), full(f)) for n in ["Hit", "Crit", "Kill", "Pickup", "Hurt", "Bonk"] for f in here if fnmatch.fnmatch(f, f"sfx_{n}_[0-2].wav")]
     sheet(os.path.join(where, "1_the_five_and_the_bonk.png"), "Eyes closed: hit, crit, kill, gem, hurt, and the bonk. Three takes of each (a gem has one, and is moved to pitch).", five, 0.9, 4)
     sheet(os.path.join(where, "2_quick.png"), "The quick ones, take 1, all on one clock", first(SHORT), 0.8, 6)
-    sheet(os.path.join(where, "3_long.png"), "The long ones, take 1, all on one clock", first(LONG), 4.6, 6)
+    sheet(os.path.join(where, "3_long.png"), "The long ones, take 1, all on one clock", first(LONG + news), 4.6, 6)
     gems = [(bare(f), full(f)) for f in here if f.startswith("gems_")]
     rolls(os.path.join(where, "4_gems.png"), "Forty-six gems in a row on each world: up its own scale, then round and round the chorus", gems, 72, 112)
     order = [f"music_{t}_{s}.wav" for t in ["Title", "Moon", "Mars", "DarkMoon", "Home"] for s in ["calm", "horde", "boss", "static"]]
