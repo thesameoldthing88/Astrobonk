@@ -28,14 +28,14 @@ const MORTAR_LEAD: f32 = 1.0;
 /// A boss's twelve shots at once (`enemies::boss_attacks`): warning, seconds between two of them,
 /// and how fast they leave, which is how a joiner knows them.
 const BURST: (f32, f32, f32) = (0.6, 9.0, 9.0);
-/// The Judge goes down to look at whoever has come before him: all the way at this many metres,
-/// and at that many only as far as he stoops anyway. How fast he gets up again, and how fast he
-/// goes down.
+/// The Judge goes down to look at whoever has come before him: all the way within so many metres,
+/// and from so many on only as far as he stoops anyway (`STOOP`).
 const BENCH: (f32, f32) = (9.0, 20.0);
 pub(super) const STOOP: f32 = 0.45;
-/// Closer than the second of these he straightens up again, down to that share of it when they all
-/// but touch: his head would be between Milo and the camera.
+/// Within the second of these he straightens up again, down to that share of it when they all but
+/// touch: his head would be between Milo and the camera.
 const TOO_CLOSE: (f32, f32, f32) = (2.5, 4.5, 0.62);
+/// He gets up quickly, and takes his time going down.
 const RISES: (f32, f32) = (7.0, 2.6);
 
 /// Something the size of a house whitens for this long, and not again for that long after it
