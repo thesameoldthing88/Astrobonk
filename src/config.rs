@@ -149,6 +149,8 @@ pub const GRIND_PROP_CLEARANCE: f32 = 0.6;
 pub const GRIND_INTERACT_CLEARANCE: f32 = 2.5;
 /// Metres an interactable (pot, chest, shrine…) keeps clear of a solid prop's rim (L7).
 pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
+/// ...and whatever has a front to be read from (the Shady Guy's open case, a shrine, the Moai).
+pub const FRONT_PROP_CLEARANCE: f32 = 2.5;
 /// ...and a charge ring, which is 4.2 m of ground you have to stand on; and the landing pad.
 pub const RING_PROP_CLEARANCE: f32 = 4.6;
 pub const TELEPORTER_CLEARANCE: f32 = 3.2;

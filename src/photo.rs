@@ -10,7 +10,7 @@
 //!
 //! | shot | what it frames |
 //! |---|---|
-//! | `space[:DEG]` | the whole planet, seen DEG degrees round from the sun (30 lit, 90 half, 165 the backlit halo) |
+//! | `space[:DEG]` | the whole planet, DEG degrees round from its face, always in the best light the sun gives that side; `space@dusk` is half lit, `space@night` the halo |
 //! | `crash` / `crashlow` | the crash site from the game's camera / from a low tripod |
 //! | `noon` `dusk` `night` | the game's camera where the sun stands high / on the terminator / deep below |
 //! | `play:N` | the game's camera at the Nth of 24 spots spread over the world: random gameplay frames |
@@ -184,6 +184,7 @@ fn cut_the_paper(mut window: Query<&mut Window, With<bevy::window::PrimaryWindow
 fn stage_props(
     roll: Res<PhotoRoll>,
     planet: Res<CurrentPlanet>,
+    props: Option<Res<crate::planet::PropColliders>>,
     mut run: ResMut<RunState>,
     mut things: Query<(Entity, &Transform, &mut crate::interact::Interactable)>,
     mut rings: Query<&mut crate::interact::ChargeShrine>,
@@ -193,7 +194,9 @@ fn stage_props(
     // the two that only turn up late in a stage
     let wanted = |name: &str| roll.shots.iter().any(|s| s.starts_with(name));
     if run.teleporter_dir.is_none() && wanted("teleporter") {
-        run.teleporter_dir = Some(sphere::offset_dir(Vec3::Y, Vec3::X, 22.0, planet.radius));
+        // (by the game's own rule, or the picture says nothing about the game)
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(run.run_seed);
+        run.teleporter_dir = Some(crate::interact::teleporter_spot(&planet, props.as_deref(), Vec3::Y, &mut rng));
     }
     if run.reward_chest.is_none() && wanted("cache") {
         run.reward_chest = Some(sphere::offset_dir(Vec3::Y, Vec3::Z, 22.0, planet.radius));

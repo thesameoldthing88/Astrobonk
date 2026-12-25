@@ -187,7 +187,12 @@ impl FromWorld for Tins {
 /// A world's paints: pick a colour as the screen should show it in full sun.
 pub fn paints(kind: PlanetKind) -> Paints {
     let look = kind.look();
-    Paints::new(kind.daylight(), move |v| crate::toon::scene_color(Color::LinearRgba(LinearRgba::from_vec3(v)), &look).to_vec3())
+    let rubble = match kind {
+        PlanetKind::Moon => 0x8E8BB0,
+        PlanetKind::Mars => 0xA55A3C,
+        PlanetKind::DarkMoon => 0x65588C,
+    };
+    Paints::new(kind.daylight(), rubble, move |v| crate::toon::scene_color(Color::LinearRgba(LinearRgba::from_vec3(v)), &look).to_vec3())
 }
 
 /// A finished model, its seams welded, without what only the crowd needs.

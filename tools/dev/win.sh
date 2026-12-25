@@ -8,7 +8,8 @@
 # PHOTO MODE: to look at the WORLD, let the game pose its own pictures (no HUD, no horde):
 #   win.sh 60 <shot_prefix> --dev --autodrop --photo LIST [--planet mars|darkmoon] [--seed N]
 # LIST is comma-separated shots, NAME[:ARG][@noon|morning|dusk|night]:
-#   space[:DEG]     the whole planet, DEG degrees round from the sun (30 lit, 90 half, 165 halo)
+#   space[:DEG]     the whole planet, DEG degrees round from its face, that side in its best light
+#                   (space@dusk: half lit; space@night: against the sun, with its halo)
 #   crash crashlow  the crash site: the game's camera / a low tripod
 #   noon dusk night the game's camera under that light;   play:0..23  spots all over the world
 #   earth sun       a low horizon with the Earth / the sun over it

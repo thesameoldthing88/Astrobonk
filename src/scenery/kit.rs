@@ -39,11 +39,13 @@ pub struct Paints {
     /// that makes it (`toon::scene_color`).
     daylight: Vec3,
     scene: Box<dyn Fn(Vec3) -> Vec3 + Send + Sync>,
+    /// What the ground here breaks into (0xRRGGBB).
+    rubble: u32,
 }
 
 impl Paints {
-    pub fn new(daylight: Vec3, scene: impl Fn(Vec3) -> Vec3 + Send + Sync + 'static) -> Self {
-        Self { daylight, scene: Box::new(scene) }
+    pub fn new(daylight: Vec3, rubble: u32, scene: impl Fn(Vec3) -> Vec3 + Send + Sync + 'static) -> Self {
+        Self { daylight, scene: Box::new(scene), rubble }
     }
     /// The light a white surface facing the sun sends back.
     pub fn white(&self) -> Vec3 {
@@ -53,6 +55,11 @@ impl Paints {
     pub fn lit(&self, hex: u32) -> Color {
         let v = ((self.scene)(rgb(hex)) / self.daylight).clamp(Vec3::ZERO, Vec3::ONE);
         Color::linear_rgb(v.x, v.y, v.z)
+    }
+    /// Whatever a thing knocked out of the ground when it landed: this world's own stone, so the
+    /// same thing belongs on all of them.
+    pub fn rubble(&self) -> Color {
+        self.lit(self.rubble)
     }
     /// `lit`, but it has been lying out here for longer than anybody.
     pub fn rock(&self, hex: u32) -> Color {

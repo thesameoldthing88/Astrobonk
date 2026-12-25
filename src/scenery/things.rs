@@ -741,7 +741,7 @@ pub fn microwave(p: &Paints) -> MeshData {
     set(&mut m, 0, microwave_lie());
 
     // the crater it made for itself, and the socket in the rock
-    let soil = p.lit(0x8E8BB0);
+    let soil = p.rubble();
     let mut d = Dice::new(23);
     for i in 0..9 {
         let a = i as f32 / 9.0 * TAU + 0.2;
