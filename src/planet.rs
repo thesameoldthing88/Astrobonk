@@ -15,6 +15,11 @@ use rand::{Rng, SeedableRng};
 #[derive(Component)]
 pub struct StageScoped;
 
+/// Part of the place itself, not of what goes on in it: it outlives a finished run for the last
+/// picture (`farewell`), and goes when the results do.
+#[derive(Component)]
+pub struct Keepsake;
+
 /// A solid prop you can't walk through: a vertical cylinder standing on the surface,
 /// stored as a surface direction + radius (meters) + how tall it blocks. Populated at
 /// stage spawn; collision is resolved on the tangent plane (see `prop_collision`).
@@ -98,9 +103,14 @@ impl CurrentPlanet {
     }
 }
 
-pub fn despawn_stage(mut commands: Commands, q: Query<Entity, With<StageScoped>>) {
-    for e in &q {
-        commands.entity(e).despawn();
+/// Leaving a run takes everything it built away with it, except the place itself when there is
+/// a last picture to take of it (`farewell::strike` takes that).
+pub fn despawn_stage(mut commands: Commands, picture: Option<Res<crate::farewell::Farewell>>, q: Query<(Entity, Has<Keepsake>), With<StageScoped>>) {
+    let posing = picture.is_some_and(crate::farewell::rolling);
+    for (e, keepsake) in &q {
+        if !(posing && keepsake) {
+            commands.entity(e).despawn();
+        }
     }
 }
 
@@ -120,7 +130,7 @@ pub fn spawn_stage(
     // `toon::apply_world_look`, whenever CurrentPlanet changes.
 
     // The ground itself is analytic (`relief`); whoever can draw hangs a skin on it (`ground`).
-    commands.spawn((crate::ground::GroundRoot(planet.kind), Transform::IDENTITY, Visibility::Inherited, StageScoped));
+    commands.spawn((crate::ground::GroundRoot(planet.kind), Transform::IDENTITY, Visibility::Inherited, StageScoped, Keepsake));
 
     // What stands on it is planned here, on every machine and headless, because half of it is
     // in the way; `scenery` models it wherever there is a screen.
@@ -130,7 +140,7 @@ pub fn spawn_stage(
     commands.insert_resource(Landmarks(plan.landmarks.iter().map(|&(name, dir, size)| Landmark { name, dir, size }).collect()));
     let flora = grow_flora(commands, planet, &colliders, &spines, seed);
     commands.insert_resource(flora);
-    commands.spawn((crate::scenery::SceneryRoot(plan), Transform::IDENTITY, Visibility::Inherited, StageScoped));
+    commands.spawn((crate::scenery::SceneryRoot(plan), Transform::IDENTITY, Visibility::Inherited, StageScoped, Keepsake));
 
     // Grind-Lines (§4): the ridged crests' exposed spines, and the rail that shows them.
     // Traced from the terrain alone, so every machine lays the same rails (CLAUDE.md rule 5).
@@ -145,6 +155,7 @@ pub fn spawn_stage(
             })),
             Transform::IDENTITY,
             StageScoped,
+            Keepsake,
         ));
     }
 
@@ -162,6 +173,7 @@ pub fn spawn_stage(
             crate::daynight::EarthFill,
             Transform::from_translation(dir * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(dir).0),
             StageScoped,
+            Keepsake,
         ));
     }
 
@@ -183,6 +195,7 @@ pub fn spawn_stage(
         RenderLayers::from_layers(&[0, crate::ground::SHADE_LAYER]),
         Transform::from_translation(sun * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(sun).0),
         StageScoped,
+        Keepsake,
     ));
     // The disc is drawn by the sky, from wherever `apply_sky` puts this.
     commands.spawn((
@@ -190,6 +203,7 @@ pub fn spawn_stage(
         Transform::from_translation(sun * 1600.0),
         Visibility::Inherited,
         StageScoped,
+        Keepsake,
     ));
 
     (PropColliders(colliders), lines)
@@ -216,7 +230,7 @@ fn grow_flora(commands: &mut Commands, planet: &CurrentPlanet, solid: &[PropColl
             }
             let rot = sphere::frame_quat(dir, sphere::tangent_frame(dir).0) * Quat::from_rotation_y(rng.gen_range(0.0..std::f32::consts::TAU));
             let entity = commands
-                .spawn((Transform::from_translation(planet.surface_point(dir)).with_rotation(rot).with_scale(Vec3::splat(scale)), Visibility::Inherited, StageScoped))
+                .spawn((Transform::from_translation(planet.surface_point(dir)).with_rotation(rot).with_scale(Vec3::splat(scale)), Visibility::Inherited, StageScoped, Keepsake))
                 .id();
             crate::gimmicks::Plant { dir, scale, entity }
         })

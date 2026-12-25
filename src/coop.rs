@@ -250,7 +250,7 @@ pub fn beacon_rescue(
             ps.claimed = true;
             ps.revive = 0.0;
             telemetry.claims += 1;
-            sfx.write(SfxMsg(Sfx::BossRoar));
+            sfx.write(SfxMsg(Sfx::Rewind));
             info!("COOP The Static claimed player {}", pid.0);
         }
     }
@@ -328,13 +328,16 @@ pub fn tumble_pose(
     }
 }
 
-/// EVERY machine, presentation: a body The Static claimed is not there to see.
+/// EVERY machine, presentation: a body The Static claimed is not there to see, and neither is
+/// our own once it has been bonked into the last picture (`farewell`).
 #[allow(clippy::type_complexity)]
 pub fn hide_claimed(
-    mut q: Query<(&mut Visibility, Option<&PlayerState>, Option<&PlayerVitals>), Or<(With<Player>, With<RemoteAstronaut>)>>,
+    picture: Option<Res<crate::farewell::Farewell>>,
+    mut q: Query<(&mut Visibility, Option<&PlayerState>, Option<&PlayerVitals>, Has<crate::player::LocalPlayer>), Or<(With<Player>, With<RemoteAstronaut>)>>,
 ) {
-    for (mut vis, ps, v) in &mut q {
-        let want = if beacon_state(ps, v).claimed { Visibility::Hidden } else { Visibility::Inherited };
+    let gone = picture.is_some_and(crate::farewell::rolling);
+    for (mut vis, ps, v, me) in &mut q {
+        let want = if beacon_state(ps, v).claimed || (gone && me) { Visibility::Hidden } else { Visibility::Inherited };
         if *vis != want {
             *vis = want;
         }

@@ -17,15 +17,17 @@
 //! wire: the Yo-Yo combo (`NetWeaponVis`, replicated), THE ANGELUS's wisps and every
 //! evolution's fanfare (`WeaponFx`, on the hazard event lane).
 
-use crate::combat::{Foes, Volley, WeaponAssets};
+use crate::armory::Arced;
+use crate::bits::{lin, GOLD};
+use crate::combat::{Foes, Volley};
 use crate::config::*;
-use crate::content::enemies::EnemyKind;
 use crate::content::weapons::{Behavior, WeaponKind};
-use crate::enemies::{Enemy, EnemyAssets, SpatialHash};
-use crate::fx::{self, ParticleAssets, Pcolor};
+use crate::enemies::{Enemy, SpatialHash};
+use crate::fx;
 use crate::interact::Pot;
 use crate::messages::*;
 use crate::planet::{CurrentPlanet, StageScoped};
+use crate::shots;
 use crate::player::{LocalPlayer, Player, PlayerId};
 use crate::run::PlayerState;
 use crate::sphere;
@@ -171,14 +173,6 @@ pub struct Meatball {
     pub size: f32,
 }
 
-/// The sauce a landed meatball leaves (cosmetic).
-#[derive(Component)]
-pub struct Splat {
-    pub life: f32,
-    pub max: f32,
-    pub radius: f32,
-}
-
 /// Is this a foe worth aiming at: alive, mobile (pots are scenery), not buried.
 fn live_foe(e: Entity, en: &Enemy, pots: &Query<(), With<Pot>>) -> bool {
     en.speed > 0.0 && en.hp > 0.0 && pots.get(e).is_err()
@@ -193,7 +187,6 @@ pub fn fire_lob(
     flight: f32,
     aoe: f32,
     split: u32,
-    assets: &WeaponAssets,
     enemies: &Foes,
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
@@ -255,9 +248,8 @@ pub fn fire_lob(
                 split,
                 size,
             },
-            Mesh3d(assets.proj_mesh.clone()),
-            MeshMaterial3d(assets.mats[&v.kind].clone()),
-            Transform::from_translation(v.origin).with_scale(Vec3::splat(2.3 * size)),
+            Transform::from_translation(v.origin).with_scale(Vec3::splat(size)),
+            Visibility::default(),
             StageScoped,
         ));
         ax.tm.lobs += 1;
@@ -272,8 +264,6 @@ pub fn lob_update(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    assets: Res<WeaponAssets>,
-    particles: Option<Res<ParticleAssets>>,
     q_ps: Query<&PlayerState>,
     enemies: Query<&Enemy>,
     mut q: Query<(Entity, &mut Meatball, &mut Transform)>,
@@ -297,15 +287,13 @@ pub fn lob_update(
                 let to = sphere::offset_dir(m.to, t * a.cos() + b * a.sin(), RAGU_SPREAD * m.size.sqrt(), planet.radius);
                 commands.spawn((
                     Meatball { to, split: 0, ..*m },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&m.weapon].clone()),
-                    Transform::from_translation(tf.translation).with_scale(Vec3::splat(1.7 * m.size)),
+                    Transform::from_translation(tf.translation).with_scale(Vec3::splat(m.size)),
+                    Visibility::default(),
                     StageScoped,
                 ));
             }
-            if let Some(pa) = &particles {
-                fx::burst(&mut commands, pa, tf.translation, m.to, Pcolor::Gold, 8, 4.0);
-            }
+            let (at, up) = (tf.translation, m.to);
+            fx::draw(&mut commands, move |b| b.smoke(at, up, Vec3::ZERO, 0.9, 0.4, crate::bits::CREAM, crate::bits::CREAM * 0.8));
             tm.splits += 1;
             commands.entity(e).despawn();
             continue;
@@ -335,18 +323,12 @@ pub fn lob_update(
             }
             tm.lob_hits += n;
             tm.splats += 1;
-            commands.spawn((
-                Splat { life: SPLAT_SECS, max: SPLAT_SECS, radius: m.aoe },
-                Mesh3d(assets.splat_mesh.clone()),
-                MeshMaterial3d(assets.aura_mats[&m.weapon].clone()),
-                Transform::from_translation(pos + m.to * TELEGRAPH_LIFT)
-                    .with_rotation(sphere::frame_quat(m.to, sphere::tangent_frame(m.to).0))
-                    .with_scale(Vec3::new(m.aoe, 1.0, m.aoe)),
-                StageScoped,
-            ));
-            if let Some(pa) = &particles {
-                fx::burst(&mut commands, pa, pos + m.to * 0.4, m.to, Pcolor::Gold, 14, 7.0);
-            }
+            let (up, aoe, tint) = (m.to, m.aoe, lin(m.weapon.def().color));
+            fx::draw(&mut commands, move |b| {
+                b.ring(pos, up, aoe * 1.15, 0.30, 0.12, tint);
+                b.splat(pos, up, aoe * 0.86, SPLAT_SECS, SAUCE);
+                b.dust(pos, up, Vec3::ZERO, 5, aoe * 1.7, 0.34);
+            });
             sfx.write(SfxMsg(Sfx::Splat));
             commands.entity(e).despawn();
             continue;
@@ -354,30 +336,18 @@ pub fn lob_update(
         let dir = m.from.slerp(m.to, m.t).normalize_or_zero();
         let height = 1.0 + m.peak * 4.0 * m.t * (1.0 - m.t);
         tf.translation = planet.surface_point(dir) + dir * height;
-        tf.rotation = Quat::from_rotation_x(m.t * 14.0) * Quat::from_rotation_z(m.t * 9.0);
+        tf.rotation = sphere::frame_quat(dir, m.to);
     }
 }
 
-/// Splats sink back into the ground.
-pub fn splat_fade(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Splat, &mut Transform)>) {
-    let dt = time.delta_secs();
-    for (e, mut s, mut tf) in &mut q {
-        s.life -= dt;
-        if s.life <= 0.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let k = (s.life / s.max).clamp(0.0, 1.0);
-        let r = s.radius * (0.55 + 0.45 * k.sqrt());
-        tf.scale = Vec3::new(r, k.max(0.05), r);
-    }
-}
+/// Tomato, linear: far too dark and too wet to be taken for a warning.
+const SAUCE: Vec3 = Vec3::new(0.40, 0.045, 0.02);
 
 // ─── Static Cling / FULL DISCHARGE: the hug field ────────────────────────────
 
 /// One pulse of the hug field around an astronaut standing at `pos`: every foe inside
 /// `radius` takes damage that swells toward contact and with the number hugging. A few of
-/// them get a visible zap (photosensitivity: through the shared flash budget).
+/// them get a visible zap (`Arced`).
 #[allow(clippy::too_many_arguments)]
 pub fn hug_pulse(
     owner: Entity,
@@ -390,10 +360,8 @@ pub fn hug_pulse(
     enemies: &Foes,
     pots: &Query<(), With<Pot>>,
     hash: &SpatialHash,
-    assets: &WeaponAssets,
-    commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
-    zaps: &mut crate::combat::ZapLook,
+    arced: &mut MessageWriter<Arced>,
     tm: &mut ArsenalTelemetry,
     rng: &mut impl Rng,
 ) {
@@ -423,26 +391,10 @@ pub fn hug_pulse(
     }
     tm.hug_hits += n;
     // the cling you can see: short arcs to the nearest few huggers
-    if !zaps.photo || zaps.gate.allow(zaps.now) {
-        huggers.sort_by(|a, b| a.2.total_cmp(&b.2));
-        let (w, fader) = if zaps.photo {
-            (0.0, crate::combat::Fader { life: PHOTO_ZAP_SECS, max: PHOTO_ZAP_SECS, swell: Some(0.07) })
-        } else {
-            (0.07, crate::combat::Fader { life: 0.1, max: 0.1, swell: None })
-        };
-        for (_, tpos, _, _) in huggers.iter().take(HUG_ZAPS) {
-            let from = pos + (*tpos - pos).normalize_or_zero() * 0.4;
-            let len = from.distance(*tpos);
-            commands.spawn((
-                Mesh3d(assets.beam_mesh.clone()),
-                MeshMaterial3d(assets.mats[&kind].clone()),
-                Transform::from_translation((from + *tpos) / 2.0)
-                    .with_rotation(Quat::from_rotation_arc(Vec3::Z, (*tpos - from).normalize_or_zero()))
-                    .with_scale(Vec3::new(w, w, len)),
-                fader,
-                StageScoped,
-            ));
-        }
+    huggers.sort_by(|a, b| a.2.total_cmp(&b.2));
+    for (_, tpos, _, _) in huggers.iter().take(HUG_ZAPS) {
+        let from = pos + (*tpos - pos).normalize_or_zero() * 0.4;
+        arced.write(Arced { owner, kind, path: vec![from, *tpos], held: false });
     }
 }
 
@@ -459,7 +411,6 @@ pub fn discharge_nova(
     enemies: &Foes,
     pots: &Query<(), With<Pot>>,
     planet: &CurrentPlanet,
-    assets: &WeaponAssets,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
     sfx: &mut MessageWriter<SfxMsg>,
@@ -486,43 +437,12 @@ pub fn discharge_nova(
         tm.nova_hits += 1;
     }
     tm.novas += 1;
-    spawn_wave(commands, assets, kind, here, radius, 0.45, 0.0, planet);
+    let (ground, tint) = (planet.surface_point(here), lin(kind.def().color));
+    fx::draw(commands, move |b| shots::nova(b, ground, here, radius, tint));
     sfx.write(SfxMsg(Sfx::Discharge));
 }
 
-// ─── expanding rings (toll, nova, repulsor) and the Whoopee cone ─────────────
-
-/// A ring that grows from its centre to `radius` over `dur` seconds, then fades — drawn
-/// at chest height round a point on the ground. Visual only.
-#[derive(Component)]
-pub struct Wave {
-    pub dir: Vec3,
-    pub radius: f32,
-    pub age: f32,
-    pub dur: f32,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn spawn_wave(commands: &mut Commands, assets: &WeaponAssets, kind: WeaponKind, dir: Vec3, radius: f32, dur: f32, delay: f32, planet: &CurrentPlanet) {
-    commands.spawn((
-        Wave { dir, radius, age: -delay, dur },
-        Mesh3d(assets.ring_mesh.clone()),
-        MeshMaterial3d(assets.mats[&kind].clone()),
-        Transform::from_translation(planet.surface_point(dir) + dir * 1.0)
-            .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
-            .with_scale(Vec3::ZERO),
-        StageScoped,
-    ));
-}
-
-/// The Whoopee's cone of rude noise, flaring out and gone.
-#[derive(Component)]
-pub struct ConeBlast {
-    pub age: f32,
-    pub range: f32,
-}
-
-const CONE_SECS: f32 = 0.28;
+// ─── the Whoopee cone and the Brown Note's ring ──────────────────────────────
 
 /// Sonic Whoopee: everything in the cone is hurt, shoved away and (in `apply_hits`, off the
 /// hit's weapon) stunned.
@@ -532,7 +452,6 @@ pub fn fire_cone(
     arc_deg: f32,
     range: f32,
     stats: &crate::stats::Stats,
-    assets: &WeaponAssets,
     enemies: &Foes,
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
@@ -566,17 +485,8 @@ pub fn fire_cone(
         ax.tm.cone_hits += 1;
     }
     ax.tm.cones += 1;
-    if v.ring {
-        spawn_wave(commands, assets, v.kind, here, r, CONE_SECS, 0.0, ax.planet);
-    } else {
-        commands.spawn((
-            ConeBlast { age: 0.0, range: r },
-            Mesh3d(assets.cone_mesh.clone()),
-            MeshMaterial3d(assets.mats[&v.kind].clone()),
-            Transform::from_translation(v.origin).with_rotation(sphere::frame_quat(v.up, v.aim)).with_scale(Vec3::ZERO),
-            StageScoped,
-        ));
-    }
+    let (at, up, aim) = (v.center, v.up, v.aim);
+    fx::draw(commands, move |b| shots::whoopee(b, at, up, aim, r, arc_deg.to_radians()));
     sfx.write(SfxMsg(Sfx::Whoopee));
 }
 
@@ -594,7 +504,7 @@ pub struct Repulsor {
     pub hit: HashSet<Entity>,
 }
 
-pub fn fire_repulsor(v: &Volley, radius: f32, assets: &WeaponAssets, commands: &mut Commands, sfx: &mut MessageWriter<SfxMsg>, ax: &mut ArsenalCx) {
+pub fn fire_repulsor(v: &Volley, radius: f32, commands: &mut Commands, sfx: &mut MessageWriter<SfxMsg>, ax: &mut ArsenalCx) {
     let here = v.center.normalize_or_zero();
     commands.spawn((
         Repulsor {
@@ -607,9 +517,6 @@ pub fn fire_repulsor(v: &Volley, radius: f32, assets: &WeaponAssets, commands: &
             crit_ch: v.crit_ch,
             hit: HashSet::new(),
         },
-        Mesh3d(assets.ring_mesh.clone()),
-        MeshMaterial3d(assets.mats[&v.kind].clone()),
-        Transform::from_translation(ax.planet.surface_point(here) + here).with_scale(Vec3::ZERO),
         StageScoped,
     ));
     ax.tm.repulsors += 1;
@@ -625,7 +532,7 @@ pub fn repulsor_update(
     q_ps: Query<&PlayerState>,
     enemies: Query<&Enemy>,
     pots: Query<(), With<Pot>>,
-    mut q: Query<(Entity, &mut Repulsor, &mut Transform)>,
+    mut q: Query<(Entity, &mut Repulsor)>,
     mut hits: MessageWriter<HitMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
 ) {
@@ -634,7 +541,7 @@ pub fn repulsor_update(
         return;
     }
     let mut rng = rand::thread_rng();
-    for (e, mut rp, mut tf) in &mut q {
+    for (e, mut rp) in &mut q {
         rp.radius = (rp.radius + BROWN_NOTE_SPEED * dt).min(rp.max);
         let center = planet.surface_point(rp.dir);
         let owner = q_ps.get(rp.owner).ok();
@@ -664,49 +571,9 @@ pub fn repulsor_update(
             });
             tm.repulsor_hits += 1;
         }
-        let k = rp.radius / rp.max.max(0.01);
-        tf.translation = center + here * 1.0;
-        tf.rotation = sphere::frame_quat(here, sphere::tangent_frame(here).0);
-        tf.scale = Vec3::new(rp.radius, 0.5 + 1.5 * (1.0 - k), rp.radius);
         if rp.radius >= rp.max {
             commands.entity(e).despawn();
         }
-    }
-}
-
-/// Grow the rings and the Whoopee cone, then retire them.
-pub fn animate_waves(
-    mut commands: Commands,
-    time: Res<Time>,
-    planet: Res<CurrentPlanet>,
-    mut waves: Query<(Entity, &mut Wave, &mut Transform), Without<ConeBlast>>,
-    mut cones: Query<(Entity, &mut ConeBlast, &mut Transform), Without<Wave>>,
-) {
-    let dt = time.delta_secs();
-    for (e, mut w, mut tf) in &mut waves {
-        w.age += dt;
-        if w.age < 0.0 {
-            continue;
-        }
-        let k = w.age / w.dur.max(0.01);
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let grow = 1.0 - (1.0 - k).powi(3);
-        let r = (w.radius * grow).max(0.2);
-        tf.translation = planet.surface_point(w.dir) + w.dir * 1.0;
-        tf.scale = Vec3::new(r, 1.2 * (1.0 - k) + 0.15, r);
-    }
-    for (e, mut c, mut tf) in &mut cones {
-        c.age += dt;
-        let k = c.age / CONE_SECS;
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let r = c.range * (0.35 + 0.65 * (1.0 - (1.0 - k).powi(2)));
-        tf.scale = Vec3::new(r, 1.0 - k * 0.8, r);
     }
 }
 
@@ -743,7 +610,6 @@ pub fn fire_disc(
     bounces: u32,
     link: f32,
     stats: &crate::stats::Stats,
-    assets: &WeaponAssets,
     commands: &mut Commands,
     sfx: &mut MessageWriter<SfxMsg>,
     ax: &mut ArsenalCx,
@@ -781,9 +647,8 @@ pub fn fire_disc(
                 lapped: false,
                 size: v.size,
             },
-            Mesh3d(assets.disc_mesh.clone()),
-            MeshMaterial3d(assets.mats[&v.kind].clone()),
             Transform::from_translation(v.origin).with_scale(Vec3::splat(v.size)),
+            Visibility::default(),
             StageScoped,
         ));
         ax.tm.discs += 1;
@@ -799,7 +664,6 @@ pub fn disc_update(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    particles: Option<Res<ParticleAssets>>,
     q_ps: Query<&PlayerState>,
     enemies: Query<(&Enemy, &Transform)>,
     pots: Query<(), With<Pot>>,
@@ -812,7 +676,6 @@ pub fn disc_update(
         return;
     }
     let mut rng = rand::thread_rng();
-    let spin = time.elapsed_secs() * 22.0;
     for (e, mut d, mut tf) in &mut q {
         d.life -= dt;
         let Ok(ps) = q_ps.get(d.owner) else {
@@ -846,7 +709,7 @@ pub fn disc_update(
             tm.disc_laps += 1;
         }
         tf.translation = planet.surface_point(d.dir) + d.dir * 1.0;
-        tf.rotation = sphere::frame_quat(d.dir, d.heading) * Quat::from_rotation_y(spin);
+        tf.rotation = sphere::frame_quat(d.dir, d.heading);
         d.hit_cd.retain(|_, t| {
             *t -= dt;
             *t > 0.0
@@ -897,9 +760,11 @@ pub fn disc_update(
                         d.bounces -= 1;
                     }
                     tm.bounces += 1;
-                    if let Some(pa) = &particles {
-                        fx::burst(&mut commands, pa, pos, d.dir, Pcolor::Cyan, 3, 3.0);
-                    }
+                    let (up, tint) = (d.dir, lin(d.weapon.def().color));
+                    fx::draw(&mut commands, move |b| {
+                        b.glint(pos, 0.75, 0.16, tint * 2.6);
+                        b.ring(pos - up * 0.9, up, 1.3, 0.2, 0.16, tint);
+                    });
                 }
                 // nobody left to skip to: roll on round the planet
                 None => d.target = None,
@@ -908,9 +773,14 @@ pub fn disc_update(
             d.target = None;
             d.pierce -= 1;
             if d.pierce < 0 {
-                if let Some(pa) = &particles {
-                    fx::burst(&mut commands, pa, pos, d.dir, Pcolor::Cyan, 6, 4.0);
-                }
+                let (up, tint) = (d.dir, lin(d.weapon.def().color));
+                fx::draw(&mut commands, move |b| {
+                    b.glint(pos, 1.0, 0.22, tint * 2.6);
+                    for i in 0..7 {
+                        let v = Quat::from_axis_angle(up, i as f32 * 0.9) * sphere::tangent_frame(up).0 * 6.0 + up * 5.0;
+                        b.chip(pos, up, v, 0.13, tint);
+                    }
+                });
                 commands.entity(e).despawn();
             }
         }
@@ -925,19 +795,6 @@ pub fn disc_update(
 #[derive(Component)]
 pub struct BellMark {
     pub secs: f32,
-}
-
-/// The little halo drawn over a marked foe (capped; the mark itself is not).
-#[derive(Component)]
-pub struct MarkHalo {
-    pub target: Entity,
-}
-
-/// The bell itself, hovering over its owner's shoulder and swinging on each toll.
-#[derive(Component)]
-pub struct BellBody {
-    pub owner: Entity,
-    pub weapon: WeaponKind,
 }
 
 /// A friendly Static-wisp raised by THE ANGELUS. `owner` is the astronaut entity whose hit
@@ -961,7 +818,6 @@ pub fn fire_toll(
     radius: f32,
     wisps: bool,
     stats: &crate::stats::Stats,
-    assets: &WeaponAssets,
     enemies: &Foes,
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
@@ -991,9 +847,8 @@ pub fn fire_toll(
         commands.entity(e).try_insert(BellMark { secs: BELL_MARK_SECS });
         ax.tm.marks += 1;
     }
-    // the toll you can see: two rings, the second a beat behind — "DONG... dong"
-    spawn_wave(commands, assets, v.kind, here, r, 0.55, 0.0, ax.planet);
-    spawn_wave(commands, assets, v.kind, here, r * 0.7, 0.5, 0.14, ax.planet);
+    let (ground, tint) = (ax.planet.surface_point(here), lin(v.kind.def().color));
+    fx::draw(commands, move |b| shots::toll(b, ground, here, r, tint));
     ax.tm.tolls += 1;
     ax.tolled = true;
     sfx.write(SfxMsg(Sfx::Toll));
@@ -1040,110 +895,14 @@ pub fn record_kills(time: Res<Time>, mut kills: MessageReader<KillMsg>, mut rece
     }
 }
 
-/// Every machine: age bell marks and keep a halo over (up to BELL_HALO_CAP of) them.
-pub fn bell_marks(
-    mut commands: Commands,
-    time: Res<Time>,
-    assets: Res<WeaponAssets>,
-    mut marked: Query<(Entity, &mut BellMark, &Transform, &Enemy)>,
-    mut halos: Query<(Entity, &MarkHalo, &mut Transform), Without<BellMark>>,
-) {
+/// Every machine: age bell marks (`shots::halos` hangs something over the marked).
+pub fn bell_marks(mut commands: Commands, time: Res<Time>, mut marked: Query<(Entity, &mut BellMark)>) {
     let dt = time.delta_secs();
-    for (e, mut m, _, _) in &mut marked {
+    for (e, mut m) in &mut marked {
         m.secs -= dt;
         if m.secs <= 0.0 {
             commands.entity(e).remove::<BellMark>();
         }
-    }
-    let t = time.elapsed_secs();
-    let mut haloed: HashSet<Entity> = HashSet::new();
-    for (he, halo, mut tf) in &mut halos {
-        match marked.get(halo.target) {
-            Ok((_, m, etf, en)) if m.secs > 0.0 => {
-                haloed.insert(halo.target);
-                let up = en.dir;
-                tf.translation = etf.translation + up * (en.scale * 0.9 + 0.35);
-                tf.rotation = sphere::frame_quat(up, sphere::tangent_frame(up).0) * Quat::from_rotation_y(t * 2.0);
-                tf.scale = Vec3::new(0.32 * en.scale.max(0.8), 0.25, 0.32 * en.scale.max(0.8));
-            }
-            _ => commands.entity(he).despawn(),
-        }
-    }
-    let mut count = haloed.len();
-    for (e, m, _, _) in &marked {
-        if count >= BELL_HALO_CAP {
-            break;
-        }
-        if m.secs > 0.0 && !haloed.contains(&e) {
-            commands.spawn((
-                MarkHalo { target: e },
-                Mesh3d(assets.ring_mesh.clone()),
-                MeshMaterial3d(assets.mats[&WeaponKind::CosmonautsBell].clone()),
-                Transform::from_scale(Vec3::ZERO),
-                StageScoped,
-            ));
-            count += 1;
-        }
-    }
-}
-
-/// Every machine: a bell over each carrier's shoulder, swinging on its tolls.
-#[allow(clippy::type_complexity)]
-pub fn bell_bodies(
-    mut commands: Commands,
-    time: Res<Time>,
-    assets: Res<WeaponAssets>,
-    q_player: Query<(Entity, &Player, &PlayerState, &WeaponProcs, &Transform), Without<BellBody>>,
-    mut bells: Query<(Entity, &BellBody, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
-) {
-    let now = time.elapsed_secs();
-    let mut want: Vec<(Entity, WeaponKind)> = Vec::new();
-    for (pe, _, ps, _, _) in &q_player {
-        for w in &ps.weapons {
-            if matches!(w.kind.def().behavior, Behavior::Toll { .. }) {
-                want.push((pe, w.kind));
-            }
-        }
-    }
-    let mut have: Vec<Entity> = Vec::new();
-    for (be, bell, mut tf, mut mat) in &mut bells {
-        // one bell per owner; an evolution re-casts it in the new metal
-        let Some(&(_, kind)) = want.iter().find(|(o, _)| *o == bell.owner) else {
-            commands.entity(be).despawn();
-            continue;
-        };
-        have.push(bell.owner);
-        if bell.weapon != kind {
-            mat.0 = assets.mats[&kind].clone();
-            commands.entity(be).insert(BellBody { owner: bell.owner, weapon: kind });
-        }
-        let Ok((_, p, _, procs, ptf)) = q_player.get(bell.owner) else { continue };
-        let up = p.dir;
-        let (t, b) = sphere::tangent_frame(up);
-        let side = {
-            let f = p.facing - up * p.facing.dot(up);
-            if f.length_squared() > 1e-4 { f.normalize().cross(up) } else { t }
-        };
-        let since = (now - procs.last_toll).max(0.0);
-        let swing = (since * 13.0).sin() * (-since * 2.6).exp() * 0.9;
-        // small, and off the shoulder: the chase camera looks past it, not through it
-        let back = side.cross(up);
-        tf.translation = ptf.translation + up * (1.45 + (now * 1.7).sin() * 0.06) + side * 0.85 + back * 0.25;
-        tf.rotation = sphere::frame_quat(up, b) * Quat::from_rotation_x(swing);
-        let s = if kind == WeaponKind::Angelus { 0.75 } else { 0.6 };
-        tf.scale = Vec3::splat(s);
-    }
-    for (owner, kind) in want {
-        if have.contains(&owner) {
-            continue;
-        }
-        commands.spawn((
-            BellBody { owner, weapon: kind },
-            Mesh3d(assets.bell_mesh.clone()),
-            MeshMaterial3d(assets.mats[&kind].clone()),
-            Transform::from_scale(Vec3::ZERO),
-            StageScoped,
-        ));
     }
 }
 
@@ -1155,7 +914,6 @@ pub fn wisp_update(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    particles: Option<Res<ParticleAssets>>,
     enemies: Query<(&Enemy, &Transform)>,
     pots: Query<(), With<Pot>>,
     mut q: Query<(Entity, &mut Wisp, &mut Transform), Without<Enemy>>,
@@ -1171,9 +929,11 @@ pub fn wisp_update(
         w.life -= dt;
         w.hit_cd -= dt;
         if w.life <= 0.0 {
-            if let Some(pa) = &particles {
-                fx::burst(&mut commands, pa, tf.translation, w.dir, Pcolor::Gold, 6, 2.5);
-            }
+            let (at, up) = (tf.translation, w.dir);
+            fx::draw(&mut commands, move |b| {
+                b.glint(at, 0.7, 0.4, GOLD * 2.2);
+                b.smoke(at, up, up * 2.0, 0.34, 0.5, crate::bits::CREAM, crate::bits::CREAM * 0.9);
+            });
             commands.entity(e).despawn();
             continue;
         }
@@ -1215,15 +975,14 @@ pub fn wisp_update(
         tf.translation = planet.surface_point(w.dir) + w.dir * (1.4 + bob);
         tf.rotation = sphere::frame_quat(w.dir, w.heading);
         // fade in over the first half second, out over the last
-        let s = 0.75 * (w.life / 0.6).min(1.0) * ((WISP_LIFE - w.life) / 0.5).clamp(0.2, 1.0);
+        let s = (w.life / 0.6).min(1.0) * ((WISP_LIFE - w.life) / 0.5).clamp(0.2, 1.0);
         tf.scale = Vec3::splat(s);
     }
 }
 
 // ─── Yo-Yo of Damocles / SWORD-YO ────────────────────────────────────────────
 
-/// One yo-yo on its cord. The cord is its own entity (a stretched cube), not a child, so
-/// it can span owner to yo-yo in world space.
+/// One yo-yo. Its cord is a line from the hand (`shots::follow` draws it).
 #[derive(Component)]
 pub struct YoYoBody {
     pub owner: Entity,
@@ -1232,11 +991,6 @@ pub struct YoYoBody {
     pub tick: f32,
     /// SWORD-YO's garrote: foes the cord cut lately.
     pub cut_cd: HashMap<Entity, f32>,
-}
-
-#[derive(Component)]
-pub struct YoYoCord {
-    pub body: Entity,
 }
 
 /// The damage bonus the combo gives right now.
@@ -1299,18 +1053,16 @@ pub fn adopt_my_weapon_vis(
     }
 }
 
-/// Every machine: keep each carrier's yo-yos (and cords) in the air, swing them, and let
+/// Every machine: keep each carrier's yo-yos in the air, swing them, and let
 /// them hit; SWORD-YO at max combo pays the cord out and the cord itself cuts.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tether_update(
     mut commands: Commands,
     time: Res<Time>,
     hash: Res<SpatialHash>,
-    assets: Res<WeaponAssets>,
-    mut q_player: Query<(Entity, &Player, &PlayerState, &mut WeaponProcs, &Transform), (Without<YoYoBody>, Without<YoYoCord>)>,
+    mut q_player: Query<(Entity, &Player, &PlayerState, &mut WeaponProcs, &Transform), Without<YoYoBody>>,
     enemies: Query<&Enemy>,
-    mut bodies: Query<(Entity, &mut YoYoBody, &mut Transform), (Without<Player>, Without<YoYoCord>)>,
-    mut cords: Query<(Entity, &YoYoCord, &mut Transform), (Without<Player>, Without<YoYoBody>)>,
+    mut bodies: Query<(Entity, &mut YoYoBody, &mut Transform), Without<Player>>,
     mut hits: MessageWriter<HitMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
 ) {
@@ -1340,7 +1092,7 @@ pub fn tether_update(
         };
     }
 
-    // reconcile: one body + cord per (owner, weapon, idx)
+    // reconcile: one body per (owner, weapon, idx)
     let mut have: HashSet<(Entity, WeaponKind, usize)> = HashSet::new();
     for (be, body, _) in &bodies {
         let keep = want.iter().any(|w| w.0 == body.owner && w.1 == body.weapon && body.idx < w.2);
@@ -1356,28 +1108,17 @@ pub fn tether_update(
                 continue;
             }
             let Ok((_, _, _, _, ptf)) = q_player.get(owner) else { continue };
-            let body = commands
-                .spawn((
-                    YoYoBody { owner, weapon, idx, tick: 0.0, cut_cd: HashMap::new() },
-                    Mesh3d(assets.yoyo_mesh.clone()),
-                    MeshMaterial3d(assets.mats[&weapon].clone()),
-                    Transform::from_translation(ptf.translation).with_scale(Vec3::ZERO),
-                    StageScoped,
-                ))
-                .id();
             commands.spawn((
-                YoYoCord { body },
-                Mesh3d(assets.beam_mesh.clone()),
-                MeshMaterial3d(assets.mats[&weapon].clone()),
-                Transform::from_scale(Vec3::ZERO),
+                YoYoBody { owner, weapon, idx, tick: 0.0, cut_cd: HashMap::new() },
+                Transform::from_translation(ptf.translation),
+                Visibility::default(),
                 StageScoped,
             ));
         }
     }
 
     // swing, hit, cut
-    let mut hand_of: HashMap<Entity, Vec3> = HashMap::new();
-    for (be, mut body, mut tf) in &mut bodies {
+    for (_, mut body, mut tf) in &mut bodies {
         let Some(&(owner, weapon, count, radius, dps, garrote, dmg)) =
             want.iter().find(|w| w.0 == body.owner && w.1 == body.weapon)
         else {
@@ -1386,7 +1127,6 @@ pub fn tether_update(
         let Ok((_, p, ps, procs, ptf)) = q_player.get(owner) else { continue };
         let up = p.dir;
         let hand = ptf.translation + up * 0.5;
-        hand_of.insert(be, hand);
         let (tan, bit) = sphere::tangent_frame(up);
         let ang = t * dps.to_radians() + body.idx as f32 / count.max(1) as f32 * std::f32::consts::TAU;
         // the throw: out and back like a real yo-yo, twice a lap
@@ -1395,7 +1135,7 @@ pub fn tether_update(
         let r = radius * throw + (SWORDYO_GARROTE_RADIUS * ps.stats.size - radius * throw).max(0.0) * payout;
         let offset = (tan * ang.cos() + bit * ang.sin()) * r;
         tf.translation = hand + offset + up * 0.1;
-        tf.rotation = sphere::frame_quat(up, offset.normalize_or_zero()) * Quat::from_rotation_x(t * 18.0);
+        tf.rotation = sphere::frame_quat(up, bit * ang.cos() - tan * ang.sin());
         tf.scale = Vec3::splat(1.0 + procs.combo / YOYO_COMBO_MAX * 0.35);
         if dt <= 0.0 {
             continue;
@@ -1465,21 +1205,6 @@ pub fn tether_update(
             }
         }
     }
-    // cords span hand to yo-yo; taut and bright while garrotting
-    for (ce, cord, mut tf) in &mut cords {
-        let (Ok((_, body, btf)), Some(hand)) = (bodies.get(cord.body), hand_of.get(&cord.body)) else {
-            if bodies.get(cord.body).is_err() {
-                commands.entity(ce).despawn();
-            }
-            continue;
-        };
-        let taut = q_player.get(body.owner).map(|(_, _, _, pr, _)| pr.payout).unwrap_or(0.0);
-        let len = hand.distance(btf.translation);
-        let w = 0.035 + 0.07 * taut;
-        tf.translation = (*hand + btf.translation) / 2.0;
-        tf.rotation = Quat::from_rotation_arc(Vec3::Z, (btf.translation - *hand).normalize_or_zero());
-        tf.scale = Vec3::new(w, w, len);
-    }
 }
 
 // ─── the evolution fanfare (§12) ─────────────────────────────────────────────
@@ -1513,25 +1238,12 @@ pub fn detect_evolutions(
     seen.retain(|e, _| live.contains(e));
 }
 
-/// The gold shockwave ring of an evolution.
-#[derive(Component)]
-pub struct FanfareRing {
-    pub dir: Vec3,
-    pub age: f32,
-}
-
-/// One "assembly" shard flying in to the evolving astronaut.
-#[derive(Component)]
-pub struct FanfareShard {
-    pub owner: Entity,
-    pub from: Vec3,
-    pub age: f32,
-}
-
 /// On the evolving astronaut: seconds since the fanfare began (the pop lands at
 /// FANFARE_SHARD_SECS), and whether it is this machine's own player.
 #[derive(Component)]
 pub struct EvolvePop {
+    /// What it turned into (`shots::assembly` flies its pieces in).
+    pub weapon: Option<WeaponKind>,
     pub age: f32,
     pub mine: bool,
     pub popped: bool,
@@ -1550,8 +1262,6 @@ pub fn weapon_fx_presentation(
     mut commands: Commands,
     mut msgs: MessageReader<WeaponFxMsg>,
     planet: Res<CurrentPlanet>,
-    assets: Res<WeaponAssets>,
-    enemy_assets: Option<Res<EnemyAssets>>,
     mut fanfare: ResMut<Fanfare>,
     local: Query<&PlayerId, With<LocalPlayer>>,
     bodies: Query<(Entity, &PlayerId, &Transform, Has<PlayerState>), Or<(With<Player>, With<crate::remote::RemoteAstronaut>)>>,
@@ -1571,27 +1281,13 @@ pub fn weapon_fx_presentation(
                 let Some((be, _, btf, _)) = bodies.iter().find(|(_, pid, _, _)| pid.0 == owner) else { continue };
                 let mine = local_pid == Some(owner);
                 let dir = btf.translation.normalize_or_zero();
-                commands.spawn((
-                    FanfareRing { dir, age: 0.0 },
-                    Mesh3d(assets.ring_mesh.clone()),
-                    MeshMaterial3d(assets.fanfare_mat.clone()),
-                    Transform::from_translation(btf.translation).with_scale(Vec3::ZERO),
-                    StageScoped,
-                ));
-                let (t, b) = sphere::tangent_frame(dir);
-                for i in 0..FANFARE_SHARDS {
-                    let a = i as f32 / FANFARE_SHARDS as f32 * std::f32::consts::TAU;
-                    let lift = rng.gen_range(-0.4..1.6);
-                    let from = (t * a.cos() + b * a.sin()) * FANFARE_SHARD_RADIUS + dir * lift;
-                    commands.spawn((
-                        FanfareShard { owner: be, from, age: 0.0 },
-                        Mesh3d(assets.drone_mesh.clone()),
-                        MeshMaterial3d(if i % 2 == 0 { assets.mats[&weapon].clone() } else { assets.fanfare_mat.clone() }),
-                        Transform::from_translation(btf.translation + from).with_scale(Vec3::splat(0.7)),
-                        StageScoped,
-                    ));
-                }
-                commands.entity(be).try_insert(EvolvePop { age: 0.0, mine, popped: false });
+                let ground = planet.surface_point(dir);
+                let tint = lin(weapon.def().color);
+                fx::draw(&mut commands, move |b| {
+                    b.ring(ground, dir, FANFARE_RING_RADIUS, FANFARE_RING_SECS, 0.07, GOLD);
+                    b.ring(ground, dir, FANFARE_RING_RADIUS * 0.6, FANFARE_RING_SECS * 0.8, 0.08, tint);
+                });
+                commands.entity(be).try_insert(EvolvePop { weapon: Some(weapon), age: 0.0, mine, popped: false });
                 if mine {
                     fanfare.desat = Some(0.0);
                     banners.write(BannerMsg(format!("WEAPON EVOLVED: {}", weapon.def().name)));
@@ -1600,7 +1296,6 @@ pub fn weapon_fx_presentation(
                 }
             }
             WeaponFx::Wisp { owner, dir, power } => {
-                let Some(ea) = &enemy_assets else { continue };
                 // a bell keeps at most ANGELUS_WISP_CAP: the oldest fades for the newest
                 let mut mine: Vec<(Entity, f32)> = wisps.iter().filter(|(_, w)| w.pid == owner).map(|(e, w)| (e, w.life)).collect();
                 if mine.len() >= ANGELUS_WISP_CAP {
@@ -1623,9 +1318,8 @@ pub fn weapon_fx_presentation(
                         hit_cd: 0.3,
                         phase: rng.gen_range(0.0..6.28),
                     },
-                    Mesh3d(ea.meshes[&EnemyKind::Ghost].clone()),
-                    MeshMaterial3d(assets.wisp_mat.clone()),
-                    Transform::from_translation(planet.surface_point(dir) + dir * 1.4).with_scale(Vec3::ZERO),
+                    Transform::from_translation(planet.surface_point(dir) + dir * 1.4).with_scale(Vec3::splat(0.01)),
+                    Visibility::default(),
                     StageScoped,
                 ));
                 tm.wisps += 1;
@@ -1634,8 +1328,7 @@ pub fn weapon_fx_presentation(
     }
 }
 
-/// Run the fanfares: the gold ring rolls out, the shards fly home, and on arrival the
-/// astronaut pops (with, for our own: the brass sting, the §13 evolution shake, the white
+/// Run the fanfares: when its pieces have flown home (`shots::assembly`) the astronaut pops (with, for our own: the brass sting, the §13 evolution shake, the white
 /// flash — gone under flash reduction — and a solo hitstop). The world's colour drains and
 /// returns meanwhile.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1644,57 +1337,26 @@ pub fn animate_fanfare(
     time: Res<Time>,
     save: Res<crate::save::MetaSave>,
     role: Res<crate::net::NetRole>,
-    particles: Option<Res<ParticleAssets>>,
     mut fx_res: (ResMut<fx::Shake>, ResMut<fx::Hitstop>, ResMut<fx::ScreenFlash>, ResMut<Fanfare>),
-    mut rings: Query<(Entity, &mut FanfareRing, &mut Transform), (Without<FanfareShard>, Without<EvolvePop>)>,
-    mut shards: Query<(Entity, &mut FanfareShard, &mut Transform), (Without<FanfareRing>, Without<EvolvePop>)>,
-    mut pops: Query<(Entity, &mut EvolvePop, &mut Transform), (Without<FanfareRing>, Without<FanfareShard>)>,
+    mut pops: Query<(Entity, &mut EvolvePop, &mut Transform)>,
     mut grading: Query<&mut bevy::render::view::ColorGrading, With<crate::player::PlayerRig>>,
     mut sfx: MessageWriter<SfxMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
 ) {
     let (shake, hitstop, flash, fanfare) = &mut fx_res;
     let dt = time.delta_secs();
-    for (e, mut r, mut tf) in &mut rings {
-        r.age += dt;
-        let k = r.age / FANFARE_RING_SECS;
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let grow = 1.0 - (1.0 - k).powi(3);
-        let rad = (FANFARE_RING_RADIUS * grow).max(0.3);
-        tf.rotation = sphere::frame_quat(r.dir, sphere::tangent_frame(r.dir).0);
-        tf.scale = Vec3::new(rad, 2.2 * (1.0 - k) + 0.2, rad);
-    }
-    for (e, mut s, mut tf) in &mut shards {
-        s.age += dt;
-        let Ok((_, _, ptf)) = pops.get(s.owner) else {
-            commands.entity(e).despawn();
-            continue;
-        };
-        let k = (s.age / FANFARE_SHARD_SECS).min(1.0);
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        // ease in: slow off the mark, slamming home
-        let pull = k * k * k;
-        tf.translation = ptf.translation + s.from * (1.0 - pull);
-        tf.rotation = Quat::from_rotation_y(s.age * 20.0) * Quat::from_rotation_x(s.age * 13.0);
-        tf.scale = Vec3::splat(0.7 * (1.0 - 0.5 * pull));
-    }
     for (e, mut p, mut tf) in &mut pops {
         p.age += dt;
         let since = p.age - FANFARE_SHARD_SECS;
         if since >= 0.0 && !p.popped {
             p.popped = true;
             tm.fanfare_pops += 1;
-            if let Some(pa) = &particles {
-                let up = tf.translation.normalize_or_zero();
-                fx::burst(&mut commands, pa, tf.translation, up, Pcolor::Gold, 26, 9.0);
-                fx::burst(&mut commands, pa, tf.translation, up, Pcolor::White, 10, 6.0);
-            }
+            let (at, up) = (tf.translation, tf.translation.normalize_or_zero());
+            fx::draw(&mut commands, move |b| {
+                b.add(crate::bits::Bit::new(crate::bits::Shape::Burst { points: 13 }, at, up, 2.6, 0.30, crate::bits::WHITE_HOT).to(GOLD * 2.0));
+                b.cheer(at, up, 26, 10.0, GOLD);
+                b.dust(at - up * 0.8, up, Vec3::ZERO, 10, 6.0, 0.34);
+            });
             if p.mine {
                 // the brass sting (P22 may re-voice Sfx::Evolve; this is where it plays)
                 sfx.write(SfxMsg(Sfx::Evolve));
@@ -1804,7 +1466,6 @@ pub fn log_weapon_fx(
     role: Res<crate::net::NetRole>,
     mut msgs: MessageReader<WeaponFxMsg>,
     wisps: Query<(), With<Wisp>>,
-    bells: Query<(), With<BellBody>>,
     yoyos: Query<(), With<YoYoBody>>,
     combos: Query<(&PlayerId, &NetWeaponVis)>,
     mut tally: Local<(Vec<(u8, bool)>, u32, u32)>,
@@ -1826,13 +1487,12 @@ pub fn log_weapon_fx(
     *next = now + 5.0;
     let combo: Vec<String> = combos.iter().map(|(pid, v)| format!("p{}:{}", pid.0, v.combo)).collect();
     info!(
-        "WEAPONFX[{:?}] evolves(owner,wire)={:?} wisps={} (wire {}) | drawn: wisps={} bells={} yoyos={} | combo {}",
+        "WEAPONFX[{:?}] evolves(owner,wire)={:?} wisps={} (wire {}) | drawn: wisps={} yoyos={} | combo {}",
         *role,
         tally.0,
         tally.1,
         tally.2,
         wisps.iter().count(),
-        bells.iter().count(),
         yoyos.iter().count(),
         combo.join(" ")
     );

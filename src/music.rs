@@ -1,321 +1,357 @@
-//! Procedural adaptive music — zero assets, same in-code synthesis as our SFX. A full
-//! 32-second (16-bar) A-minor synthwave piece with real structure: an 8-bar VERSE, then
-//! an 8-bar CHORUS with a lead-melody hook and a lift in the chords. Six phase-locked
-//! looped stems (bass, pad, arp, lead, drums, static) whose volumes are driven live by
-//! the swarm: there's always a beat, it swells as the horde tightens, and on THE STATIC
-//! it detunes flat under a noise wash. "Beautiful becoming broken."
+//! The conductor. He watches the run and tells the band what the moment needs: which world's
+//! score is on, how close the horde is, that a boss is up, that The Static has come, that
+//! somebody is behind a panel or down to his last health. What any of that SOUNDS like is not
+//! his business: the scores are in `score.rs`, the stems and the tape in `mixer.rs`.
+//!
+//! He goes by the state of the run and not by messages, so a host, a joiner and a solo player
+//! hear the same thing from the same code: a boss that arrives, falls or is outlived is a flag
+//! that flips in `RunState`, and a joiner adopts those flags from the host.
+//!
+//! A new world needs one new row, in `world_tune`.
 
-use crate::enemies::Enemy;
-use crate::run::{RunPhase, RunState};
+use crate::audio::Desk;
+use crate::content::planets::PlanetKind;
+use crate::enemies::{Boss, Enemy};
+use crate::messages::Sfx;
+use crate::mixer::{Cmd, Cue, Mood};
+use crate::player::{LocalPlayer, Player};
+use crate::run::{PlayerState, RunPhase, RunResult, RunState};
 use crate::save::MetaSave;
-use bevy::audio::{AudioPlayer, AudioSink, AudioSource, PlaybackMode, PlaybackSettings, Volume};
+use crate::score::Tune;
+use crate::sfx::Hold;
+use crate::AppState;
 use bevy::prelude::*;
 
-const RATE: u32 = 22050;
-const BAR: f32 = 2.0; // 120 BPM, 4 beats/bar
-const BARS: usize = 16;
-const LOOP_SECS: f32 = BAR * BARS as f32; // 32s
-const MUSIC_MIX: f32 = 0.12; // music slider 100% now == the old ~20% level (it was too loud)
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Stem {
-    Bass,
-    Pad,
-    Arp,
-    Lead,
-    Drums,
-    Static,
-}
-
-#[derive(Component)]
-pub struct MusicStem {
-    pub stem: Stem,
-    pub cur: f32,
-}
-
-#[derive(Resource)]
-pub struct MusicBank {
-    pub stems: Vec<(Stem, Handle<AudioSource>)>,
-}
-
-// ---- Chords: Am, F, C, G (root + triad) ----
-const ROOTS: [f32; 4] = [110.00, 87.31, 130.81, 98.00];
-const TRIADS: [[f32; 3]; 4] = [
-    [220.00, 261.63, 329.63], // Am
-    [174.61, 220.00, 261.63], // F
-    [261.63, 329.63, 392.00], // C
-    [196.00, 246.94, 293.66], // G
-];
-// 16-bar arrangement: verse (Am F C G ×2), then chorus (C G Am F ×2) for a lift.
-const PROG: [usize; BARS] = [0, 1, 2, 3, 0, 1, 2, 3, 2, 3, 0, 1, 2, 3, 0, 1];
-const CHORUS_START: usize = 8;
-
-// Lead hook, only over the chorus: (chorus_bar, beat_secs, freq, dur). A-minor pentatonic.
-const LEAD: &[(usize, f32, f32, f32)] = &[
-    (0, 0.0, 523.25, 0.5), (0, 0.5, 659.25, 0.5), (0, 1.0, 783.99, 0.5), (0, 1.5, 659.25, 0.5),
-    (1, 0.0, 587.33, 0.5), (1, 0.5, 783.99, 0.5), (1, 1.0, 493.88, 0.5), (1, 1.5, 587.33, 0.5),
-    (2, 0.0, 440.00, 0.5), (2, 0.5, 523.25, 0.5), (2, 1.0, 659.25, 0.75), (2, 1.75, 440.00, 0.25),
-    (3, 0.0, 440.00, 0.5), (3, 0.5, 523.25, 0.5), (3, 1.0, 440.00, 1.0),
-    (4, 0.0, 523.25, 0.5), (4, 0.5, 659.25, 0.5), (4, 1.0, 783.99, 0.5), (4, 1.5, 880.00, 0.5),
-    (5, 0.0, 587.33, 0.5), (5, 0.5, 783.99, 0.5), (5, 1.0, 493.88, 0.5), (5, 1.5, 587.33, 0.5),
-    (6, 0.0, 440.00, 0.5), (6, 0.5, 523.25, 0.5), (6, 1.0, 659.25, 0.75), (6, 1.75, 523.25, 0.25),
-    (7, 0.0, 523.25, 0.5), (7, 0.5, 440.00, 0.5), (7, 1.0, 440.00, 1.0),
-];
-
-#[derive(Clone, Copy)]
-enum Wave {
-    Sine,
-    Tri,
-    Saw,
-    Square,
-    Noise,
-}
-
-fn osc(wave: Wave, phase: f32, noise: &mut u32) -> f32 {
-    match wave {
-        Wave::Sine => (phase * std::f32::consts::TAU).sin(),
-        Wave::Tri => 2.0 * (2.0 * (phase - (phase + 0.5).floor())).abs() - 1.0,
-        Wave::Saw => 2.0 * (phase - (phase + 0.5).floor()),
-        Wave::Square => {
-            if phase.fract() < 0.5 {
-                1.0
-            } else {
-                -1.0
-            }
-        }
-        Wave::Noise => {
-            *noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
-            (*noise >> 16) as f32 / 32768.0 - 1.0
-        }
+/// Which score a world plays. (`Tune::Home` waits here for the level at the end of the road.)
+pub fn world_tune(world: PlanetKind) -> Tune {
+    match world {
+        PlanetKind::Moon => Tune::Moon,
+        PlanetKind::Mars => Tune::Mars,
+        PlanetKind::DarkMoon => Tune::DarkMoon,
     }
 }
 
-fn note(buf: &mut [f32], f: f32, t0: f32, dur: f32, wave: Wave, amp: f32, atk: f32, rel: f32) {
-    let start = (t0 * RATE as f32) as usize;
-    let n = (dur * RATE as f32) as usize;
-    let mut phase = 0.0f32;
-    let mut noise = 0x9e3779b9u32;
-    for i in 0..n {
-        let idx = start + i;
-        if idx >= buf.len() {
-            break;
-        }
-        let t = i as f32 / RATE as f32;
-        let env = if t < atk {
-            t / atk
-        } else if t > dur - rel {
-            ((dur - t) / rel).max(0.0)
-        } else {
-            1.0
-        };
-        phase += f / RATE as f32;
-        buf[idx] += osc(wave, phase, &mut noise) * env * amp;
-    }
+/// Arc metres within which a foe is at your throat, and how many of them make a horde of it.
+const CLOSE: f32 = 15.0;
+const CLOSE_FULL: f32 = 26.0;
+/// Foes on the whole planet that do the same by their number alone.
+const FOES_FULL: f32 = 260.0;
+
+/// One look at the game: everything the conductor goes by, and nothing else, so `self_check`
+/// can play him a whole evening in a loop.
+#[derive(Clone, Copy, Debug)]
+pub struct Scene {
+    /// The world underfoot and how many came before it; none on the menus and the results.
+    world: Option<(PlanetKind, usize)>,
+    phase: RunPhase,
+    ending: Option<RunResult>,
+    boss: bool,
+    felled: bool,
+    /// Seconds The Static has been here.
+    haunted: Option<f32>,
+    foes: usize,
+    close: usize,
+    /// His health, 0..1.
+    hp: f32,
+    /// He is a turtle shell with a light on it, and his friends fight on.
+    down: bool,
 }
 
-fn kick(buf: &mut [f32], t0: f32) {
-    let start = (t0 * RATE as f32) as usize;
-    let n = (0.14 * RATE as f32) as usize;
-    let mut phase = 0.0f32;
-    for i in 0..n {
-        let idx = start + i;
-        if idx >= buf.len() {
-            break;
-        }
-        let t = i as f32 / n as f32;
-        let f = 135.0 * (1.0 - t) + 48.0 * t;
-        phase += f / RATE as f32;
-        buf[idx] += (phase * std::f32::consts::TAU).sin() * (1.0 - t).powf(2.0) * 0.8;
-    }
+#[derive(Default)]
+pub struct Conductor {
+    was: Option<Scene>,
+    mood: Mood,
+    told: Mood,
+    /// Things to be said later, and in how many seconds.
+    later: Vec<(f32, Cmd)>,
+    /// He died, and has not been anywhere since.
+    died: bool,
+    /// The tape has been stopped for the end of this run.
+    stopped: bool,
+    /// How fast The Static breathes; nothing while it is not here.
+    breath: f32,
 }
 
-fn snare(buf: &mut [f32], t0: f32) {
-    let start = (t0 * RATE as f32) as usize;
-    let n = (0.10 * RATE as f32) as usize;
-    let mut noise = 0x2545f491u32;
-    let mut phase = 0.0f32;
-    for i in 0..n {
-        let idx = start + i;
-        if idx >= buf.len() {
-            break;
+impl Conductor {
+    fn watch(&mut self, now: Scene, dt: f32, say: &mut dyn FnMut(Cmd)) {
+        for (left, _) in &mut self.later {
+            *left -= dt;
         }
-        let t = i as f32 / n as f32;
-        let env = (1.0 - t).powf(1.5);
-        noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
-        let nz = (noise >> 16) as f32 / 32768.0 - 1.0;
-        phase += 190.0 / RATE as f32;
-        buf[idx] += (nz * 0.7 + (phase * std::f32::consts::TAU).sin() * 0.3) * env * 0.45;
-    }
-}
-
-fn build(stem: Stem) -> Vec<f32> {
-    let len = (LOOP_SECS * RATE as f32) as usize;
-    let mut buf = vec![0.0f32; len];
-    match stem {
-        Stem::Bass => {
-            for bar in 0..BARS {
-                let root = ROOTS[PROG[bar]];
-                for e in 0..8 {
-                    let t = bar as f32 * BAR + e as f32 * 0.25;
-                    // octave lift on the off-beats for movement
-                    let f = if e % 2 == 1 { root * 2.0 } else { root };
-                    note(&mut buf, f, t, 0.2, Wave::Square, 0.30, 0.005, 0.05);
+        while let Some(i) = self.later.iter().position(|(left, _)| *left <= 0.0) {
+            say(self.later.remove(i).1);
+        }
+        let was = self.was.replace(now);
+        match (was.and_then(|w| w.world), now.world) {
+            (None, None) => {
+                if was.is_none() {
+                    say(Cmd::Song(Some(Tune::Title), 0.3));
                 }
             }
-        }
-        Stem::Pad => {
-            for bar in 0..BARS {
-                for &f in &TRIADS[PROG[bar]] {
-                    note(&mut buf, f, bar as f32 * BAR, BAR, Wave::Tri, 0.11, 0.3, 0.4);
+            (None, Some(w)) => self.set_out(w, say),
+            // (a joiner whose host starts over may be pulled from one run into the next)
+            (Some(_), Some(w)) if was.is_some_and(|w| w.phase == RunPhase::Dead) && now.phase != RunPhase::Dead => self.set_out(w, say),
+            (Some(a), Some(b)) if a != b => {
+                // one planet nearer
+                self.turn_the_page(Sfx::Complete, world_tune(b.0), 4.1, say);
+            }
+            (Some(_), Some(_)) => {
+                if let Some(w) = was {
+                    self.follow(w, now, say);
                 }
             }
-        }
-        Stem::Arp => {
-            for bar in 0..BARS {
-                let tri = TRIADS[PROG[bar]];
-                let seq = [tri[0], tri[1], tri[2], tri[1]];
-                // busier in the chorus (16ths) than the verse (8ths)
-                let steps = if bar >= CHORUS_START { 16 } else { 8 };
-                for s in 0..steps {
-                    let t = bar as f32 * BAR + s as f32 * (BAR / steps as f32);
-                    note(&mut buf, seq[s % 4] * 2.0, t, BAR / steps as f32 * 0.9, Wave::Saw, 0.11, 0.004, 0.05);
-                }
-            }
-        }
-        Stem::Lead => {
-            for &(cb, bt, f, d) in LEAD {
-                let t = (CHORUS_START + cb) as f32 * BAR + bt;
-                note(&mut buf, f, t, d, Wave::Saw, 0.16, 0.01, 0.06);
-                note(&mut buf, f * 1.004, t, d, Wave::Saw, 0.08, 0.01, 0.06); // detune thickness
-            }
-        }
-        Stem::Drums => {
-            for bar in 0..BARS {
-                let b = bar as f32 * BAR;
-                kick(&mut buf, b);
-                kick(&mut buf, b + 1.0);
-                kick(&mut buf, b + 1.5); // "and of 3" push
-                snare(&mut buf, b + 0.5);
-                snare(&mut buf, b + 1.5);
-                for h in 0..8 {
-                    note(&mut buf, 8000.0, b + h as f32 * 0.25, 0.025, Wave::Noise, 0.07, 0.001, 0.02);
-                }
-                if bar % 4 == 0 {
-                    note(&mut buf, 6000.0, b, 0.3, Wave::Noise, 0.10, 0.002, 0.28); // crash on 4-bar phrase
-                }
-            }
-        }
-        Stem::Static => {
-            for bar in 0..BARS {
-                note(&mut buf, 55.0, bar as f32 * BAR, BAR, Wave::Saw, 0.09, 0.2, 0.2);
-                note(&mut buf, 55.6, bar as f32 * BAR, BAR, Wave::Saw, 0.09, 0.2, 0.2);
-            }
-            let mut noise = 0x1234567u32;
-            for s in buf.iter_mut() {
-                noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
-                *s += ((noise >> 16) as f32 / 32768.0 - 1.0) * 0.06;
-            }
-        }
-    }
-    buf
-}
-
-fn to_wav(samples: &[f32]) -> Vec<u8> {
-    let n = samples.len() as u32;
-    let data_len = n * 2;
-    let mut out = Vec::with_capacity(44 + data_len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for s in samples {
-        let v = (s.clamp(-1.0, 1.0) * 30000.0) as i16;
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out
-}
-
-pub fn build_music_bank(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
-    let stems = [Stem::Bass, Stem::Pad, Stem::Arp, Stem::Lead, Stem::Drums, Stem::Static]
-        .into_iter()
-        .map(|s| {
-            let bytes = to_wav(&build(s));
-            (s, sources.add(AudioSource { bytes: bytes.into() }))
-        })
-        .collect();
-    commands.insert_resource(MusicBank { stems });
-}
-
-pub fn start_music(mut commands: Commands, bank: Res<MusicBank>) {
-    for (stem, handle) in &bank.stems {
-        commands.spawn((
-            AudioPlayer(handle.clone()),
-            PlaybackSettings {
-                mode: PlaybackMode::Loop,
-                volume: Volume::Linear(0.0),
-                ..default()
-            },
-            MusicStem { stem: *stem, cur: 0.0 },
-        ));
-    }
-}
-
-pub fn stop_music(mut commands: Commands, q: Query<Entity, With<MusicStem>>) {
-    for e in &q {
-        commands.entity(e).despawn();
-    }
-}
-
-pub fn update_music(
-    time: Res<Time<Real>>,
-    save: Res<MetaSave>,
-    run: Option<Res<RunState>>,
-    phase: Res<RunPhase>,
-    // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
-    enemies: Query<(), (With<Enemy>, Without<crate::interact::Pot>, Without<crate::enemies::Boss>)>,
-    mut q: Query<(&mut AudioSink, &mut MusicStem)>,
-) {
-    let dt = time.delta_secs();
-    let count = enemies.iter().count();
-    let density = (count as f32 / 260.0).clamp(0.0, 1.0);
-    let static_on = run.as_ref().map(|r| r.static_active).unwrap_or(false);
-    let paused = !matches!(*phase, RunPhase::Playing | RunPhase::Dead);
-    let master = save.volume * save.music_volume * MUSIC_MIX;
-
-    for (mut sink, mut ms) in &mut q {
-        let mut target = match ms.stem {
-            Stem::Bass => 0.85,
-            Stem::Pad => 0.65,
-            Stem::Arp => 0.2 + 0.6 * density,
-            Stem::Lead => 0.7,
-            Stem::Drums => 0.5 + 0.5 * density, // always a beat, harder as it heats up
-            Stem::Static => {
-                if static_on {
-                    1.0
+            (Some(_), None) => {
+                if now.ending == Some(RunResult::Victory) {
+                    self.turn_the_page(Sfx::Complete, Tune::Title, 4.8, say);
                 } else {
-                    0.0
+                    // (a joiner is taken straight to the results, with no last second of his own)
+                    self.stop(now.ending, say);
                 }
+                self.stopped = false;
             }
-        };
-        if static_on && ms.stem != Stem::Static {
-            target *= 0.5;
         }
-        if paused {
-            target *= 0.35;
-        }
-        target *= master;
-
-        let k = 1.0 - (-2.5 * dt).exp();
-        ms.cur += (target - ms.cur) * k;
-        sink.set_volume(Volume::Linear(ms.cur));
-        sink.set_speed(if static_on { 0.92 } else { 1.0 });
+        self.set_mood(now, dt, say);
     }
+
+    /// A run begins.
+    fn set_out(&mut self, (world, _): (PlanetKind, usize), say: &mut dyn FnMut(Cmd)) {
+        self.later.clear();
+        self.stopped = false;
+        self.mood = Mood::default();
+        say(Cmd::Song(None, 0.6));
+        let song = Cmd::Song(Some(world_tune(world)), 0.3);
+        if std::mem::take(&mut self.died) {
+            // The Static does not kill him, it rewinds him, and this is the tape running back
+            say(Cmd::Play(Cue::new(Sfx::Rewind)));
+            self.later.push((1.9, song));
+        } else {
+            self.later.push((0.45, song));
+        }
+    }
+
+    /// The end of a page: the band stops, a sting, and then the next score.
+    fn turn_the_page(&mut self, sting: Sfx, next: Tune, rest: f32, say: &mut dyn FnMut(Cmd)) {
+        self.later.clear();
+        self.mood = Mood::default();
+        say(Cmd::Song(None, 0.4));
+        say(Cmd::Play(Cue::new(sting)));
+        self.later.push((rest, Cmd::Song(Some(next), 0.3)));
+    }
+
+    /// The run is over and he did not get there: something takes hold of the tape.
+    fn stop(&mut self, ending: Option<RunResult>, say: &mut dyn FnMut(Cmd)) {
+        if std::mem::replace(&mut self.stopped, true) {
+            return;
+        }
+        self.later.clear();
+        if ending != Some(RunResult::Death) {
+            // nobody died: he went home by the menu, or the host did
+            say(Cmd::TapeStop(0.7));
+            self.later.push((1.8, Cmd::Song(Some(Tune::Title), 0.3)));
+            return;
+        }
+        self.died = true;
+        say(Cmd::TapeStop(1.25));
+        say(Cmd::Play(Cue { late: 1.05, ..Cue::new(Sfx::Death) }));
+        self.later.push((7.4, Cmd::Song(Some(Tune::Title), 0.3)));
+    }
+
+    /// Another frame on the same world.
+    fn follow(&mut self, w: Scene, now: Scene, say: &mut dyn FnMut(Cmd)) {
+        if now.phase == RunPhase::Dead && w.phase != RunPhase::Dead {
+            self.stop(now.ending, say);
+        }
+        if now.boss && !w.boss && !now.felled {
+            say(Cmd::Play(Cue::new(Sfx::BossArrive)));
+        }
+        if now.felled && !w.felled {
+            say(Cmd::Play(Cue::new(Sfx::BossDown)));
+        }
+        if now.haunted.is_some() && w.haunted.is_none() {
+            say(Cmd::Play(Cue::new(Sfx::StaticRise)));
+        }
+    }
+
+    fn set_mood(&mut self, now: Scene, dt: f32, say: &mut dyn FnMut(Cmd)) {
+        let mut want = Mood::default();
+        let playing = now.world.is_some() && now.phase != RunPhase::Dead;
+        if playing {
+            let ramp = |x: f32, a: f32, b: f32| ((x - a) / (b - a)).clamp(0.0, 1.0);
+            let crowd = 0.45 * ramp(now.foes as f32, 20.0, FOES_FULL) + 0.75 * ramp(now.close as f32, 3.0, CLOSE_FULL);
+            // the heat comes on quickly and leaves slowly, or a player who dances in and out
+            // of the horde would hear a door opening and closing
+            let (heat, dt) = (crowd.min(1.0), dt.min(0.1));
+            let still = !matches!(now.phase, RunPhase::Playing);
+            let rate = if still { 0.0 } else if heat > self.mood.heat { 1.0 / 1.4 } else { 1.0 / 7.0 };
+            want.heat = self.mood.heat + (heat - self.mood.heat) * (rate * dt).min(1.0);
+            want.boss = now.boss && !now.felled;
+            want.hush = match now.phase {
+                RunPhase::Paused => 1.0,
+                RunPhase::LevelUp | RunPhase::Modal => 0.7,
+                _ if now.down => 0.55,
+                _ => 0.0,
+            };
+            // Whose heart is it? The Static's quickens for as long as you stay. Yours only
+            // makes itself heard when there is not much left of you.
+            if let Some(secs) = now.haunted {
+                want.sour = 1.0;
+                want.pulse = 64.0 + 58.0 * ramp(secs, 0.0, 150.0);
+                want.fear = 0.55 + 0.4 * ramp(secs, 0.0, 100.0);
+            }
+            let faint = if now.down { 0.0 } else { 1.0 - ramp(now.hp, 0.12, 0.34) };
+            if faint > 0.0 {
+                want.pulse = want.pulse.max(92.0 + 34.0 * faint);
+                want.fear = want.fear.max(0.4 + 0.5 * faint);
+            } else if now.down {
+                want.pulse = 46.0;
+                want.fear = 0.6;
+            }
+        }
+        self.mood = want;
+        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
+        if far || (want.boss, want.sour, want.hush, want.fear > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0) {
+            self.told = want;
+            say(Cmd::Mood(want));
+        }
+        // the radio and the breathing are The Static's own, and go when it goes. It gets
+        // excited, too
+        let haunted = want.sour > 0.0;
+        let breath = if haunted { 0.94 + (want.pulse - 64.0).max(0.0) * 0.007 } else { 0.0 };
+        if haunted != (self.breath > 0.0) || (breath - self.breath).abs() > 0.03 {
+            self.breath = breath;
+            let level = if haunted { 1.0 } else { 0.0 };
+            say(Cmd::Hold(Hold::Radio, level, 1.0));
+            say(Cmd::Hold(Hold::Breath, level, breath.max(0.94)));
+        }
+    }
+}
+
+/// Once a frame: look, and pass on what changed.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn conduct(
+    desk: Res<Desk>,
+    // the wall clock: a hitstop must not hold up the band
+    time: Res<Time<Real>>,
+    state: Option<Res<State<AppState>>>,
+    phase: Res<RunPhase>,
+    (run, save): (Option<Res<RunState>>, Option<Res<MetaSave>>),
+    me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
+    // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
+    foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
+    mut conductor: Local<Conductor>,
+    mut levels: Local<Option<(f32, f32, f32)>>,
+    mut logged: Local<Option<Tune>>,
+) {
+    let (Some(state), Some(run), Some(save)) = (state, run, save) else { return };
+    let set = (save.volume, save.music_volume, save.sfx_volume);
+    if *levels != Some(set) {
+        *levels = Some(set);
+        desk.say(Cmd::Levels(set.0, set.1, set.2));
+    }
+    let in_run = *state.get() == AppState::InRun;
+    let sheet = me.single().ok();
+    let near = sheet.map(|(p, _)| (p.dir, (CLOSE / run.planet().def().radius).cos()));
+    let now = Scene {
+        world: in_run.then(|| (run.planet(), run.stage)),
+        phase: *phase,
+        ending: run.result,
+        boss: run.boss_spawned,
+        felled: run.boss_dead,
+        haunted: run.static_active.then_some(run.static_timer),
+        foes: if in_run { foes.iter().len() } else { 0 },
+        close: near.filter(|_| in_run).map_or(0, |(dir, edge)| foes.iter().filter(|e| e.dir.dot(dir) > edge).count()),
+        hp: sheet.map_or(1.0, |(_, ps)| ps.hp / ps.stats.max_hp.max(1.0)),
+        down: sheet.is_some_and(|(_, ps)| ps.dead),
+    };
+    let mut on = *logged;
+    conductor.watch(now, time.delta_secs(), &mut |cmd| {
+        if let Cmd::Song(Some(t), _) = cmd {
+            on = Some(t);
+        }
+        desk.say(cmd);
+    });
+    if on != *logged {
+        *logged = on;
+        if let Some(t) = on {
+            info!("MUSIC {t:?}");
+            crate::playlog::line(format!("MUSIC {t:?}"));
+        }
+    }
+}
+
+/// Headless self-check: an evening with the conductor. Every world has a score of its own, the
+/// right one is on at the right time, and nothing said for later turns up in the wrong place.
+pub fn self_check() -> Result<(), String> {
+    let tunes: Vec<Tune> = PlanetKind::ALL.iter().map(|p| world_tune(*p)).collect();
+    if (1..tunes.len()).any(|i| tunes[..i].contains(&tunes[i])) || tunes.contains(&Tune::Title) {
+        return Err(format!("the worlds must not share a score, or play the title's: {tunes:?}"));
+    }
+    let menu = Scene {
+        world: None,
+        phase: RunPhase::Playing,
+        ending: None,
+        boss: false,
+        felled: false,
+        haunted: None,
+        foes: 0,
+        close: 0,
+        hp: 1.0,
+        down: false,
+    };
+    let mut c = Conductor::default();
+    // the songs and stings of a stretch of the evening, in order
+    let mut sit = |scene: Scene, secs: f32| {
+        let mut heard = Vec::new();
+        for _ in 0..(secs * 60.0) as u32 {
+            c.watch(scene, 1.0 / 60.0, &mut |cmd| match cmd {
+                Cmd::Song(t, _) => heard.push(t.map_or("-".into(), |t| format!("{t:?}"))),
+                Cmd::Play(cue) => heard.push(format!("{:?}", cue.sfx)),
+                Cmd::TapeStop(_) => heard.push("stop".into()),
+                _ => {}
+            });
+        }
+        (heard.join(" "), c.mood)
+    };
+    let moon = Scene { world: Some((PlanetKind::Moon, 0)), foes: 60, close: 8, ..menu };
+    let mars = Scene { world: Some((PlanetKind::Mars, 1)), ..moon };
+    let fight = Scene { boss: true, foes: 300, close: 40, ..moon };
+    let after = Scene { felled: true, ..fight };
+    let haunted = Scene { haunted: Some(5.0), hp: 0.2, ..mars };
+    let dead = Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..haunted };
+    let results = Scene { ending: Some(RunResult::Death), ..menu };
+    let evening = [
+        ("the title", menu, 3.0, "Title"),
+        ("a run", moon, 4.0, "- Moon"),
+        ("the boss", fight, 9.0, "BossArrive"),
+        ("its end", after, 3.0, "BossDown"),
+        ("a card", Scene { phase: RunPhase::LevelUp, ..after }, 1.0, ""),
+        ("the next world", mars, 6.0, "- Complete Mars"),
+        ("The Static", haunted, 3.0, "StaticRise"),
+        ("a death", dead, 1.6, "stop Death"),
+        ("the results", results, 9.0, "Title"),
+        ("again", moon, 4.0, "- Rewind Moon"),
+        ("a quick death", Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..moon }, 1.6, "stop Death"),
+        ("and straight back", moon, 12.0, "- Rewind Moon"),
+        ("giving up", Scene { phase: RunPhase::Dead, ending: Some(RunResult::Abandoned), ..moon }, 1.6, "stop"),
+        ("the menu", Scene { ending: Some(RunResult::Abandoned), ..menu }, 3.0, "Title"),
+        ("a new day", mars, 3.0, "- Mars"),
+        ("home free", Scene { ending: Some(RunResult::Victory), ..menu }, 6.0, "- Complete Title"),
+    ];
+    for (what, scene, secs, want) in evening {
+        let (heard, mood) = sit(scene, secs);
+        if heard != want {
+            return Err(format!("music, at {what}: heard '{heard}', expected '{want}'"));
+        }
+        let ok = match what {
+            "the title" | "a death" | "the results" => mood == Mood::default(),
+            "the boss" => mood.boss && mood.heat > 0.9,
+            "its end" => !mood.boss && mood.heat > 0.5,
+            "a card" => mood.hush > 0.5,
+            "The Static" => mood.sour == 1.0 && mood.fear > 0.5 && mood.pulse > 60.0,
+            _ => true,
+        };
+        if !ok {
+            return Err(format!("music, at {what}: the mood is {mood:?}"));
+        }
+    }
+    Ok(())
 }

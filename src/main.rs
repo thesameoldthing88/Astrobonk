@@ -2,7 +2,9 @@ mod affixes;
 mod armory;
 mod arsenal;
 mod audio;
+mod band;
 mod bestiary;
+mod bits;
 mod combat;
 mod comet;
 mod config;
@@ -11,35 +13,46 @@ mod coop;
 mod daynight;
 mod director;
 mod duos;
+mod ears;
 mod enemies;
 mod events_world;
+mod farewell;
+mod film;
 mod fx;
 mod gallery;
 mod gimmicks;
 mod ground;
 mod headless;
+mod horde;
 mod interact;
 mod items;
 mod meshkit;
 mod messages;
 mod milo;
+mod mixer;
 mod music;
 mod net;
 mod photo;
 mod pickups;
 mod planet;
+mod prints;
 mod player;
 mod netenemy;
+mod orbit;
 mod playlog;
 mod remote;
 mod run;
 mod save;
 mod scenery;
 mod relief;
+mod shots;
 mod sky;
 mod sphere;
+mod score;
+mod sfx;
 mod stats;
 mod suits;
+mod synth;
 mod techs;
 mod tomes;
 mod toon;
@@ -117,6 +130,10 @@ fn main() {
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
         return;
     }
+    if let Some(pos) = args.iter().position(|a| a == "--render-audio") {
+        let dir = args.get(pos + 1).cloned().unwrap_or_else(|| "audio".into());
+        std::process::exit(if ears::render(&dir, args.get(pos + 2).map(|s| s.as_str())) { 0 } else { 1 });
+    }
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -141,7 +158,10 @@ fn main() {
         .add_plugins(toon::ToonPlugin)
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
+        .add_plugins(film::FilmPlugin)
+        .add_plugins(horde::HordePlugin)
         .add_plugins(net::NetPlugin)
+        .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins(playlog::PlayLogPlugin)
@@ -173,7 +193,6 @@ fn main() {
         .init_resource::<ui::menus::Selected>()
         .init_resource::<ui::menus::MenuTab>()
         .init_resource::<ui::hud::BannerQueue>()
-        .init_resource::<audio::SfxThrottle>()
         .init_resource::<items::ItemTelemetry>()
         .init_resource::<techs::GrindLines>()
         .init_resource::<techs::TechTelemetry>()
@@ -192,6 +211,7 @@ fn main() {
         .init_resource::<arsenal::Fanfare>()
         .add_message::<arsenal::WeaponFxMsg>()
         .add_message::<armory::WeaponFired>()
+        .add_message::<armory::Arced>()
         .init_resource::<bestiary::BestiaryTelemetry>()
         .add_message::<bestiary::BestiaryFxMsg>()
         .add_message::<bestiary::RefundMsg>()
@@ -203,6 +223,7 @@ fn main() {
         .add_message::<messages::HitMsg>()
         .add_message::<messages::PlayerHitMsg>()
         .add_message::<messages::KillMsg>()
+        .add_message::<orbit::Gone>()
         .add_message::<messages::NumberMsg>()
         .add_message::<messages::BannerMsg>()
         .add_message::<messages::SfxMsg>()
@@ -211,8 +232,8 @@ fn main() {
             (
                 setup_camera,
                 fx::setup_particles,
+                (bits::setup, orbit::setup, prints::setup),
                 enemies::setup_enemy_assets,
-                combat::setup_weapon_assets,
                 pickups::setup_pickup_assets,
                 items::setup_item_assets,
                 techs::setup_tech_assets,
@@ -220,8 +241,6 @@ fn main() {
                 gimmicks::setup_gimmick_assets,
                 bestiary::setup_bestiary_assets,
                 affixes::setup_affix_assets,
-                audio::build_sfx_bank,
-                music::build_music_bank,
                 ui::numbers::spawn_number_pool,
                 fx::spawn_screen_flash,
                 boot,
@@ -238,17 +257,17 @@ fn main() {
         .add_systems(OnExit(AppState::PlanetSelect), ui::menus::despawn_menu)
         .add_systems(
             OnEnter(AppState::InRun),
-            (enter_run, ui::hud::spawn_hud, ui::coop_hud::spawn_coop_hud, duos::reset_squad_state, music::start_music),
+            (enter_run, ui::hud::spawn_hud, ui::coop_hud::spawn_coop_hud, duos::reset_squad_state),
         )
         .add_systems(
             OnExit(AppState::InRun),
             (
-                planet::despawn_stage,
+                (farewell::keep, ApplyDeferred, farewell::statues, ApplyDeferred, planet::despawn_stage).chain(),
+                (bits::sweep, prints::sweep).run_if(not(farewell::rolling)).after(farewell::keep),
                 ui::hud::despawn_hud,
                 ui::coop_hud::despawn_coop_hud,
                 ui::panels::despawn_panels,
                 clear_panels,
-                music::stop_music,
             ),
         )
         .add_systems(
@@ -262,7 +281,8 @@ fn main() {
             )
                 .chain(),
         )
-        .add_systems(OnExit(AppState::Results), ui::menus::despawn_menu)
+        .add_systems(OnExit(AppState::Results), (ui::menus::despawn_menu, farewell::strike, bits::sweep, prints::sweep))
+        .init_resource::<farewell::Farewell>()
         // ------------- menu inputs
         .add_systems(Update, client_follow_host_run)
         .add_systems(Update, dev_fast_boss.run_if(in_state(AppState::InRun)))
@@ -468,7 +488,6 @@ fn main() {
                 // viewer's palette / flash settings on the shared hazard materials.
                 enemies::decorate_hazards,
                 enemies::apply_danger_palette,
-                combat::apply_weapon_photosensitivity,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -481,7 +500,6 @@ fn main() {
                 combat::projectile_move,
                 combat::drone_update,
                 combat::beam_update,
-                combat::aura_follow,
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -496,18 +514,15 @@ fn main() {
                 arsenal::adopt_my_weapon_vis.run_if(net::is_client),
                 arsenal::tether_update,
                 arsenal::lob_update,
-                arsenal::splat_fade,
                 arsenal::disc_update,
                 arsenal::repulsor_update,
                 arsenal::wisp_update,
                 arsenal::bell_marks,
-                arsenal::bell_bodies,
-                arsenal::animate_waves,
                 enemies::tick_stuns.run_if(net::is_simulating),
                 arsenal::record_kills.run_if(net::is_simulating),
             )
                 .chain()
-                .after(combat::aura_follow)
+                .after(combat::beam_update)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // §12 the evolution fanfare (and THE ANGELUS's wisps): an evolution is picked behind
@@ -599,7 +614,7 @@ fn main() {
                 daynight::apply_sky,
                 daynight::sky_notices,
                 daynight::farside_gems,
-                daynight::night_static.after(enemies::enemy_flash),
+                daynight::night_static,
                 gimmicks::spore_visuals.after(gimmicks::spore_clock),
                 gimmicks::crawl_visuals,
             )
@@ -758,8 +773,6 @@ fn main() {
                 // Loot is rolled by the host (it owns run.kills and the luck roll) and
                 // reaches clients as PickupEvent spawns.
                 pickups::kill_drops.run_if(net::is_simulating),
-                combat::fader_update,
-                enemies::enemy_flash,
                 // after this frame's jump/slide presses are applied, never before (L3)
                 player::player_physics.after(player::player_input),
                 milo::refit,
@@ -769,7 +782,6 @@ fn main() {
                 player::player_upkeep.run_if(net::is_simulating),
                 // ...but every machine runs its sheets' powerup and i-frame clocks (M6)
                 player::tick_player_timers,
-                fx::update_particles,
                 director::stage_transition,
                 // Host AND client: spawns/pops the miniboss cache from RunState, which a
                 // client adopts from RunSnapMsg.
@@ -783,6 +795,19 @@ fn main() {
                 // what Results banks, kept on RunState: the astronaut is gone by then (H1)
                 director::snapshot_local_sheet,
             )
+                .run_if(in_state(AppState::InRun)),
+        )
+        // The horde acting: after whatever moved, hit, stunned or streamed a body this frame, its
+        // tag is written once, last (behind a card panel too: they are still standing there).
+        .add_systems(
+            Update,
+            (horde::overhear.run_if(net::is_client), horde::act)
+                .chain()
+                .after(combat::apply_hits)
+                .after(enemies::telegraphs)
+                .after(bestiary::bestiary_pose)
+                .after(affixes::meteor_leaps)
+                .after(netenemy::drive_net_aim_lines)
                 .run_if(in_state(AppState::InRun)),
         )
         // Every Milo on screen, in a run or on a menu's stage: after whatever moved the bodies
@@ -837,9 +862,49 @@ fn main() {
         )
         .add_systems(
             PostUpdate,
-            player::camera_rig
-                .run_if(in_state(AppState::InRun))
+            (player::camera_rig.run_if(in_state(AppState::InRun)), farewell::direct.run_if(farewell::rolling))
+                .chain()
                 .before(TransformSystems::Propagate),
+        )
+        // the run is lost: Milo's own bonk, and the camera's way out to the last picture
+        .add_systems(
+            Update,
+            farewell::begin.after(director::downed_watch).before(director::death_watch).run_if(in_state(AppState::InRun)),
+        )
+        // ------------- the kill: what a blow looks like, and where the body goes (`orbit`).
+        // Every machine: the host's own dead and a joiner's streamed ones arrive as `Gone`.
+        .add_systems(
+            Update,
+            (orbit::fresh_sky, orbit::launch, orbit::fly, orbit::stain, bits::weather, bits::step)
+                .chain()
+                .after(combat::apply_hits)
+                .after(enemies::craterpillar_update)
+                .run_if(in_state(AppState::InRun).or(farewell::rolling)),
+        )
+        // ...and what a weapon looks like once it has left the hand
+        .add_systems(
+            Update,
+            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::theirs, shots::assembly, pickups::loot_light)
+                .chain()
+                .after(bits::step)
+                .after(combat::beam_update)
+                .after(arsenal::bell_marks)
+                .after(arsenal::animate_fanfare)
+                .after(milo::animate)
+                .run_if(in_state(AppState::InRun)),
+        )
+        .add_systems(
+            Update,
+            (prints::tread, prints::ink)
+                .chain()
+                .after(bits::step)
+                .after(milo::animate)
+                .run_if(in_state(AppState::InRun)),
+        )
+        // the effects face the camera, so they are drawn once it has settled for the frame
+        .add_systems(
+            PostUpdate,
+            bits::paint.after(farewell::direct).after(player::camera_rig).before(bevy::asset::AssetEventSystems),
         )
         // ------------- global
         .add_systems(
@@ -849,8 +914,6 @@ fn main() {
                 fx::shake_decay,
                 fx::hitstop_system,
                 fx::phase_time_control,
-                audio::play_sfx,
-                music::update_music.run_if(in_state(AppState::InRun)),
                 // runs after pause_panel so a single ESC closes settings without also resuming
                 ui::settings::settings_panel.after(ui::panels::pause_panel),
                 ui::button_hover,
@@ -1284,7 +1347,6 @@ fn dev_warp(
 /// playing to its evolution.
 fn dev_give_weapons(
     time: Res<Time>,
-    assets: Res<combat::WeaponAssets>,
     mut q: Query<&mut run::PlayerState, With<player::LocalPlayer>>,
     mut waited: Local<f32>,
     mut done: Local<bool>,
@@ -1300,8 +1362,7 @@ fn dev_give_weapons(
     let args: Vec<String> = std::env::args().collect();
     let list = args.iter().position(|a| a == "--give").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
     for want in list.split(',') {
-        let key = |n: &str| n.to_lowercase().replace([' ', '-', '\''], "");
-        let Some(kind) = assets.mats.keys().copied().find(|k| key(k.def().name) == key(want)) else {
+        let Some(kind) = content::weapons::WeaponKind::named(want) else {
             warn!("DEV --give: no weapon called {want:?}");
             continue;
         };

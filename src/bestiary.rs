@@ -1206,23 +1206,16 @@ pub fn bestiary_pose(
         } else {
             turn_toward(memo.facing, want, up, 12.0 * dt)
         };
-        let pulse = 1.0 + e.flash * 0.25;
         let ground = planet.surface_point(up);
         match e.kind {
             EnemyKind::Rollo => {
-                // a ball rolls by the distance it covers
+                // a ball rolls by the distance it covers: its shell does (the shader turns that
+                // by `spin`), while the eyes in the hubs stay where they can see
                 memo.spin = (memo.spin + moved / (0.52 * e.scale)) % std::f32::consts::TAU;
-                let mut rot = sphere::frame_quat(up, memo.heading) * Quat::from_rotation_x(-memo.spin);
-                if vis.state == EnemyVis::STUNNED {
-                    // dizzy: a decaying wobble on the spot
-                    let k = (1.0 - memo.age / ROLLO_STUN_SECS).max(0.0);
-                    rot = sphere::frame_quat(up, memo.heading)
-                        * Quat::from_rotation_z((t_now * 11.0).sin() * 0.35 * k)
-                        * Quat::from_rotation_x(-memo.spin);
-                }
                 tf.translation = ground + up * (0.52 * e.scale);
-                tf.rotation = rot;
-                tf.scale = Vec3::splat(e.scale * pulse);
+                // off a wall it whips round, axle and all
+                tf.rotation = crate::horde::come_round(tf.rotation, up, memo.heading, 0.6, dt);
+                tf.scale = Vec3::splat(e.scale);
             }
             EnemyKind::Trencher => {
                 let face = sphere::frame_quat(up, memo.heading);
@@ -1248,7 +1241,7 @@ pub fn bestiary_pose(
                     // surfaced: the crowd gait from enemy_move / drive_proxies stands
                     _ => continue,
                 }
-                tf.scale = Vec3::splat(e.scale * pulse);
+                tf.scale = Vec3::splat(e.scale);
             }
             EnemyKind::Sunskimmer => {
                 let dive = vis.state == EnemyVis::DIVE;
@@ -1263,31 +1256,29 @@ pub fn bestiary_pose(
                 };
                 tf.translation = ground + up * (vis.alt + 0.3 * e.scale);
                 tf.rotation = rot;
-                tf.scale = Vec3::splat(e.scale * pulse);
+                tf.scale = Vec3::splat(e.scale);
             }
             EnemyKind::AegisDrone => {
                 // the shield faces where the drone says, whatever it walks toward
                 if memo.facing != Vec3::ZERO {
-                    tf.rotation = sphere::frame_quat(up, memo.facing) * Quat::from_rotation_z((t_now * 1.9 + e.wobble).sin() * 0.12);
+                    tf.rotation = sphere::frame_quat(up, memo.facing);
                 }
             }
             EnemyKind::BeamerPrime => {
-                // while painting, the barrel is the aim; the recoil kicks it back when it fires
-                if vis.state != EnemyVis::IDLE && memo.facing != Vec3::ZERO {
-                    let brace = if vis.state == EnemyVis::LOCKED { 0.08 } else { 0.0 };
-                    tf.rotation = sphere::frame_quat(up, memo.facing) * Quat::from_rotation_x(brace);
-                } else if memo.state == EnemyVis::IDLE && memo.age < 0.25 && memo.facing != Vec3::ZERO {
-                    tf.rotation = sphere::frame_quat(up, memo.facing) * Quat::from_rotation_x(0.35 * (1.0 - memo.age / 0.25));
+                // while painting, the barrel is the aim, and it is still that when the recoil
+                // kicks it back
+                if (vis.state != EnemyVis::IDLE || memo.age < 0.25) && memo.facing != Vec3::ZERO {
+                    tf.rotation = sphere::frame_quat(up, memo.facing);
                 }
             }
             EnemyKind::Mimic => {
-                // hopping on stubby legs, lid flapping; it sinks as it digs out
+                // hopping on stubby legs; it sinks as it digs out
                 memo.spin = (memo.spin + moved * 2.2) % std::f32::consts::TAU;
                 let hop = memo.spin.sin().abs() * 0.35;
                 let dig = if vis.state == EnemyVis::DIGGING { (memo.age / 1.0).clamp(0.0, 1.0) } else { 0.0 };
                 tf.translation = ground + up * (e.scale * (0.5 - 1.1 * dig) + hop * (1.0 - dig));
-                tf.rotation = sphere::frame_quat(up, memo.heading) * Quat::from_rotation_x((memo.spin * 2.0).sin() * 0.16);
-                tf.scale = Vec3::splat(e.scale * pulse);
+                tf.rotation = crate::horde::come_round(tf.rotation, up, memo.heading, 0.6, dt);
+                tf.scale = Vec3::splat(e.scale);
             }
             _ => {}
         }

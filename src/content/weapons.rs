@@ -132,7 +132,7 @@ impl WeaponKind {
                 cooldown: 1.05,
                 projectiles: 1,
                 behavior: MeleeArc { arc_deg: 150.0, range: 3.4 },
-                color: Color::srgb(0.85, 0.55, 0.20),
+                color: Color::srgb(0.98, 0.74, 0.24),
                 evolves_to: Some(MegaWrench),
                 evo_item: Some(ItemKind::ProteinPaste),
             },
@@ -144,7 +144,7 @@ impl WeaponKind {
                 cooldown: 0.95,
                 projectiles: 1,
                 behavior: MeleeArc { arc_deg: 360.0, range: 4.6 },
-                color: Color::srgb(1.0, 0.62, 0.10),
+                color: Color::srgb(1.0, 0.8, 0.2),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -156,7 +156,7 @@ impl WeaponKind {
                 cooldown: 0.75,
                 projectiles: 1,
                 behavior: Shot { speed: 30.0, pierce: 0, spread_deg: 5.0 },
-                color: Color::srgb(1.0, 0.25, 0.25),
+                color: Color::srgb(0.55, 1.0, 0.25),
                 evolves_to: Some(GatlingLaser),
                 evo_item: Some(ItemKind::OverclockedCpu),
             },
@@ -168,7 +168,7 @@ impl WeaponKind {
                 cooldown: 0.11,
                 projectiles: 1,
                 behavior: Shot { speed: 38.0, pierce: 1, spread_deg: 9.0 },
-                color: Color::srgb(1.0, 0.1, 0.1),
+                color: Color::srgb(0.75, 1.0, 0.15),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -252,7 +252,7 @@ impl WeaponKind {
                 cooldown: 2.4,
                 projectiles: 1,
                 behavior: Beam { range: 16.0, width: 0.9 },
-                color: Color::srgb(1.0, 0.5, 0.1),
+                color: Color::srgb(1.0, 0.72, 0.14),
                 evolves_to: Some(DeathRay),
                 evo_item: Some(ItemKind::HeavyPayload),
             },
@@ -264,7 +264,7 @@ impl WeaponKind {
                 cooldown: 1.8,
                 projectiles: 1,
                 behavior: Beam { range: 26.0, width: 2.2 },
-                color: Color::srgb(1.0, 0.2, 0.05),
+                color: Color::srgb(1.0, 0.86, 0.38),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -324,7 +324,7 @@ impl WeaponKind {
                 cooldown: 2.1,
                 projectiles: 1,
                 behavior: Rocket { speed: 14.0, aoe: 3.6 },
-                color: Color::srgb(1.0, 0.6, 0.6),
+                color: Color::srgb(1.0, 0.62, 0.74),
                 evolves_to: Some(MirvPod),
                 evo_item: Some(ItemKind::CursedMoonRock),
             },
@@ -336,7 +336,7 @@ impl WeaponKind {
                 cooldown: 1.7,
                 projectiles: 3,
                 behavior: Rocket { speed: 17.0, aoe: 4.6 },
-                color: Color::srgb(1.0, 0.4, 0.4),
+                color: Color::srgb(1.0, 0.5, 0.72),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -374,7 +374,7 @@ impl WeaponKind {
                 cooldown: 1.7,
                 projectiles: 1,
                 behavior: Lob { range: 38.0, flight: 1.05, aoe: 3.6, split: 0 },
-                color: Color::srgb(0.75, 0.35, 0.20),
+                color: Color::srgb(0.86, 0.56, 0.35),
                 evolves_to: Some(RaguRain),
                 evo_item: Some(ItemKind::FishBowlHelmet),
             },
@@ -386,7 +386,7 @@ impl WeaponKind {
                 cooldown: 1.35,
                 projectiles: 1,
                 behavior: Lob { range: 42.0, flight: 1.2, aoe: 4.0, split: 3 },
-                color: Color::srgb(0.9, 0.3, 0.15),
+                color: Color::srgb(0.96, 0.64, 0.42),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -446,7 +446,7 @@ impl WeaponKind {
                 cooldown: 1.7,
                 projectiles: 1,
                 behavior: Cone { arc_deg: 80.0, range: 7.0 },
-                color: Color::srgb(0.6, 0.5, 0.35),
+                color: Color::srgb(0.72, 0.66, 0.28),
                 evolves_to: Some(BrownNote),
                 evo_item: Some(ItemKind::RocketBoots),
             },
@@ -458,7 +458,7 @@ impl WeaponKind {
                 cooldown: 1.4,
                 projectiles: 1,
                 behavior: Repulsor { radius: 10.0 },
-                color: Color::srgb(0.7, 0.55, 0.3),
+                color: Color::srgb(0.74, 0.6, 0.3),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -494,7 +494,7 @@ impl WeaponKind {
                 cooldown: 0.0,
                 projectiles: 1,
                 behavior: Tether { radius: 2.7, deg_per_sec: 250.0, garrote: false },
-                color: Color::srgb(0.9, 0.4, 0.5),
+                color: Color::srgb(1.0, 0.56, 0.8),
                 evolves_to: Some(SwordYo),
                 evo_item: Some(ItemKind::HeavyPayload),
             },
@@ -506,7 +506,7 @@ impl WeaponKind {
                 cooldown: 0.0,
                 projectiles: 2,
                 behavior: Tether { radius: 3.4, deg_per_sec: 290.0, garrote: true },
-                color: Color::srgb(1.0, 0.5, 0.6),
+                color: Color::srgb(1.0, 0.7, 0.88),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -569,6 +569,15 @@ impl WeaponKind {
             Angelus => 30,
             SwordYo => 31,
         }
+    }
+    /// Every one of them, in code order.
+    pub fn all() -> impl Iterator<Item = WeaponKind> {
+        (0..=u8::MAX).map_while(WeaponKind::from_code)
+    }
+    /// By the name the game prints, lower case, no spaces: for command-line flags.
+    pub fn named(want: &str) -> Option<WeaponKind> {
+        let key = |n: &str| n.to_lowercase().replace([' ', '-', '\''], "").replace('ù', "u");
+        WeaponKind::all().find(|k| key(k.def().name) == key(want))
     }
     pub fn from_code(c: u8) -> Option<WeaponKind> {
         use WeaponKind::*;

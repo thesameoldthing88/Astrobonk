@@ -1,0 +1,213 @@
+//! The horde's contact sheets (`--dev --gallery horde,...`, see `gallery.rs`).
+//!
+//! | sheet | what is on it |
+//! |---|---|
+//! | `horde` `horde-side` `horde-back` | the sixteen, front three-quarter / side / back |
+//! | `horde-cut` | the same as black paper: can you still tell who is who? |
+//! | `horde-dark` | the same after the sun has gone: only what glows |
+//! | `horde-elites` | the sixteen as elites, one light each |
+//! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
+//! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
+//! | `horde-beads` `horde-worm` | what the Craterpillar is strung from, and strung together |
+//! | `horde:A+B+C` | those kinds, large, from the front, the side and the back |
+//! | `horde-run:A+B` | eight moments of a run |
+//! | `horde-bite:A+B` | eight moments of an attack (a wind-up for the ones that shoot) |
+
+use super::*;
+use crate::gallery::{Lens, OnSheet, STAGE};
+use std::f32::consts::PI;
+
+/// Who is meant by `A+B` (nobody named: all sixteen).
+fn cast(names: &str) -> Vec<Body> {
+    let all = Body::all();
+    let say = |b: &Body| match b {
+        Body::Crowd(k) => format!("{k:?}"),
+        Body::Boss(k) => format!("{k:?}"),
+        Body::Bead(i) => format!("Bead{i}"),
+    };
+    if names.is_empty() {
+        return EnemyKind::ALL.into_iter().map(Body::Crowd).collect();
+    }
+    names
+        .split('+')
+        .filter_map(|n| all.iter().find(|b| say(b).to_lowercase() == n.to_lowercase()).or_else(|| all.iter().find(|b| say(b).to_lowercase().starts_with(&n.to_lowercase()))))
+        .copied()
+        .collect()
+}
+
+fn scale_of(b: Body) -> f32 {
+    match b {
+        Body::Crowd(k) => k.def().scale,
+        Body::Boss(k) => k.def().scale,
+        Body::Bead(_) => BossKind::Craterpillar.def().scale * 0.8,
+    }
+}
+
+fn hovers(b: Body) -> bool {
+    matches!(b, Body::Crowd(k) if k.def().hover > 0.0)
+}
+
+struct Exhibit {
+    body: Body,
+    at: Vec3,
+    turn: f32,
+    scale: f32,
+    tilt: Quat,
+    tag: MeshTag,
+}
+
+/// Put a sheet's exhibits on the stage and say how to look at them.
+pub fn hang(name: &str, commands: &mut Commands) -> Lens {
+    let (kind, arg) = name.split_once(':').unwrap_or((name, ""));
+    let who = cast(arg);
+    let mut show: Vec<Exhibit> = Vec::new();
+    let mut put = |body: Body, x: f32, z: f32, turn: f32, scale: f32, act: Act| {
+        let float = if hovers(body) { 0.3 * scale } else { 0.0 };
+        let at = STAGE + Vec3::new(x, crate::milo::GROUND + body.stands() * scale + float, z);
+        show.push(Exhibit { body, at, turn, scale, tilt: Quat::IDENTITY, tag: act.tag() });
+    };
+    let seeded = |i: usize| Act { seed: (i as u32 * 29 + 11) & 127, ..default() };
+    let quarter = 0.55;
+    let lens = |width: f32, pitch: f32, up: f32| Lens { aim: STAGE + Vec3::Y * up, yaw: 0.0, pitch, width, fov: 24.0 };
+    let lens = match kind {
+        "horde-run" | "horde-bite" => {
+            let rows = who.len();
+            for (r, b) in who.into_iter().enumerate() {
+                for i in 0..8 {
+                    let f = i as f32 / 8.0;
+                    let mut act = Act { seed: 11, ..default() };
+                    if kind == "horde-run" {
+                        let go = match b {
+                            Body::Crowd(k) => (k.def().speed / 6.0).clamp(0.4, 1.4),
+                            _ => 0.6,
+                        };
+                        // one stride, however many of them the phase holds
+                        let steps = (Row::from(row_of(b)).gait.x / scale_of(b)).round().max(1.0);
+                        (act.phase, act.go) = (f / steps, go);
+                    } else if shoots(b) && i < 5 {
+                        act.heat = (i as f32 + 1.0) / 5.0;
+                    } else if shoots(b) {
+                        act.bite = [0.40, 0.62, 0.85][i - 5];
+                    } else {
+                        act.bite = [0.0, 0.12, 0.26, 0.38, 0.44, 0.52, 0.70, 0.90][i];
+                    }
+                    let (x, z) = ((i as f32 - 3.5) * 1.75, (r as f32 - (rows as f32 - 1.0) * 0.5) * 3.3);
+                    put(b, x, z, if kind == "horde-run" { PI * 0.5 } else { PI * 0.5 - 0.35 }, 1.0, act);
+                }
+            }
+            lens(14.2, 0.52, 0.0)
+        }
+        "horde" if !arg.is_empty() => {
+            let n = who.len();
+            for (c, b) in who.into_iter().enumerate() {
+                for (r, turn) in [quarter, PI * 0.5, PI - 0.5].into_iter().enumerate() {
+                    let (x, z) = ((c as f32 - (n as f32 - 1.0) * 0.5) * 2.3, (r as f32 - 1.0) * -3.6);
+                    put(b, x, z, turn, 1.0, seeded(c));
+                }
+            }
+            let l = lens((n as f32 * 2.3 + 0.4).max(9.6), 0.42, 0.1);
+            Lens { fov: 10.0, ..l }
+        }
+        "horde-boss" | "horde-boss-back" | "horde-boss-dead" => {
+            for (i, b) in Body::BOSSES.into_iter().enumerate() {
+                let x = [-10.6, -5.0, 1.4, 9.0][i];
+                let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
+                put(Body::Boss(b), x, 0.0, if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, ..seeded(i) });
+            }
+            lens(29.0, 0.20, 2.5)
+        }
+        "horde-beads" => {
+            for i in 0..BEADS {
+                let (c, r) = (i % 6, i / 6);
+                put(Body::Bead(i), (c as f32 - 2.5) * 1.6, (r as f32 - 0.5) * 2.6, 0.5 + if i % 2 == 0 { 1.1 } else { -1.3 }, 1.0, seeded(i));
+            }
+            lens(10.6, 0.40, 0.0)
+        }
+        // the whole of it, strung out as the simulation strings it (enemies::craterpillar_update)
+        "horde-worm" => {
+            let big = BossKind::Craterpillar.def().scale;
+            put(Body::Boss(BossKind::Craterpillar), -5.0, 1.6, 0.9, big, seeded(3));
+            for i in 0..BEADS {
+                let k = big * (0.85 - 0.03 * i as f32);
+                let (x, a) = (i as f32 * 1.1, i as f32 * 0.8);
+                show.push(Exhibit {
+                    body: Body::Bead(i),
+                    at: STAGE + Vec3::new(-4.7 + x * 0.93, crate::milo::GROUND + k * (0.6 - 0.40 * a.sin()), 1.4 - x * 0.45 + (x * 0.4).sin()),
+                    turn: 1.1 + 0.3 * (x * 0.4).cos(),
+                    scale: k,
+                    tilt: Quat::IDENTITY,
+                    tag: Act { phase: 1.0 - 0.13 * i as f32, go: 0.6, seed: i as u32 * 5 + 3, ..default() }.tag(),
+                });
+            }
+            Lens { aim: STAGE + Vec3::new(-0.6, 1.5, 0.0), ..lens(21.0, 0.34, 1.4) }
+        }
+        _ => {
+            let turn = match kind {
+                "horde-side" => PI * 0.5,
+                "horde-back" => PI - 0.5,
+                // a cut-out is judged from where it shows most
+                "horde-cut" => 1.0,
+                _ => quarter,
+            };
+            for (i, b) in who.into_iter().enumerate() {
+                let (c, r) = (i % 6, i / 6);
+                let x = (c as f32 - 2.5) * 2.1 + if r == 2 { 2.1 } else { 0.0 };
+                let z = (r as f32 - 1.0) * 4.3;
+                let mut act = seeded(i);
+                match kind {
+                    "horde-elites" => (act.aura, act.seed) = (1 + i as u32 % 9, i as u32 & 7),
+                    "horde-dead" => act.fate = Fate::Dead,
+                    "horde-stun" => act.fate = Fate::Stunned,
+                    _ => {}
+                }
+                let elite = if kind == "horde-elites" { 1.25 } else { 1.0 };
+                // (sizes evened out a little, or the Beacon Tick is a dot beside the Bruiser)
+                put(b, x, z, turn, scale_of(b).powf(0.4) * elite, act);
+            }
+            lens(13.4, 0.46, -0.1)
+        }
+    };
+    if kind == "horde-dead" {
+        for (i, e) in show.iter_mut().enumerate() {
+            let a = i as f32 * 1.9;
+            e.tilt = Quat::from_euler(EulerRot::XYZ, 0.9 + 0.5 * a.sin(), a * 0.7, 0.8 * a.cos());
+            e.at.y += 0.5;
+        }
+    }
+    let (cut, dark) = (kind == "horde-cut", kind == "horde-dark");
+    commands.queue(move |w: &mut World| {
+        light(w, dark);
+        let mat = w.resource_mut::<Assets<HordeMat>>().add(if cut { cutout_material() } else { material() });
+        for e in show {
+            let mesh = w.resource_mut::<Assets<Mesh>>().add(e.body.mesh());
+            let tf = Transform::from_translation(e.at).with_rotation(Quat::from_rotation_y(PI - e.turn) * e.tilt).with_scale(Vec3::splat(e.scale));
+            w.spawn((OnSheet, Mesh3d(mesh), MeshMaterial3d(mat.clone()), e.tag, tf));
+        }
+    });
+    lens
+}
+
+fn row_of(b: Body) -> Manner {
+    match b {
+        Body::Crowd(k) => cast::manner(k),
+        Body::Boss(k) => bosses::manner(k),
+        Body::Bead(_) => bosses::bead_manner(),
+    }
+}
+
+/// The ones whose attack is a shot.
+fn shoots(b: Body) -> bool {
+    use EnemyKind::*;
+    matches!(b, Body::Crowd(Spitter | Ufo | Beamer | Lobber | BeamerPrime | Sunskimmer) | Body::Boss(_))
+}
+
+/// Day on the stage, or the dark side.
+fn light(w: &mut World, dark: bool) {
+    let day = crate::content::planets::PlanetKind::Moon.def().light;
+    let k = if dark { 0.0 } else { 1.0 };
+    w.resource_mut::<GlobalAmbientLight>().brightness = if dark { day.ambient_day * 0.05 } else { day.ambient_day };
+    let mut suns = w.query_filtered::<&mut DirectionalLight, With<crate::daynight::SunLight>>();
+    for mut s in suns.iter_mut(w) {
+        s.illuminance = day.sun_lux * k;
+    }
+}

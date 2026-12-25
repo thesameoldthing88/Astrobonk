@@ -1,0 +1,1076 @@
+//! The sixteen. Each is a piece of junk that used to call out to somebody, one idea you can say
+//! in five words, and a black cut-out nothing else in the crowd shares.
+//!
+//! Model space: feet at y = -0.6, facing -Z, +X its right hand (left limbs at -X). Joints are
+//! where the GPU swings a part about (`meshkit::LimbTag`); eyes, dials and lamps are discs the
+//! shader draws on (`Part`), and their vertex colour is what is left of them far away.
+
+use super::{Hop, Manner, Part};
+use crate::content::enemies::EnemyKind;
+use crate::meshkit::{at, tone, LimbTag, MeshData};
+use bevy::prelude::*;
+use std::f32::consts::{PI, TAU};
+use LimbTag::{ArmL, ArmR, Drill, Gape, Jaw, LegL, LegR, Lid, Peek, Rattle, Roll, Sheet, Slide, Spin, Sway, Swell, Thump, Unfold, WingL, WingR};
+
+pub(super) const BONE: Color = Color::srgb(0.97, 0.94, 0.84);
+pub(super) const BRASS: Color = Color::srgb(0.80, 0.56, 0.24);
+pub(super) const STEEL: Color = Color::srgb(0.66, 0.70, 0.80);
+pub(super) const RUBBER: Color = Color::srgb(0.16, 0.15, 0.21);
+/// The inside of a mouth.
+pub(super) const MAW: Color = Color::srgb(0.13, 0.05, 0.12);
+
+/// Left and right: the side it is on, its leg, its arm.
+pub(super) const SIDES: [(f32, LimbTag, LimbTag); 2] = [(-1.0, LegL, ArmL), (1.0, LegR, ArmR)];
+
+pub(super) fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+pub(super) const fn rgb(r: f32, g: f32, b: f32) -> Color {
+    Color::srgb(r, g, b)
+}
+
+/// A colour as `paint_since` sees it.
+pub(super) fn linear(c: Color) -> Vec3 {
+    let l = c.to_linear();
+    v(l.red, l.green, l.blue)
+}
+
+// ─── the few shapes everything is made of ───────────────────────────────────
+
+pub(super) fn ball(m: &mut MeshData, c: Vec3, r: Vec3, seg: usize, rings: usize, color: Color) {
+    m.add_ball(r, seg, rings, at(c), color);
+}
+
+/// Stands +Y along `dir`.
+pub(super) fn along(p: Vec3, dir: Vec3) -> Transform {
+    Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir.normalize()))
+}
+
+/// A profile (radius, how far along `dir`) turned about the line from `p` along `dir`.
+pub(super) fn turned(m: &mut MeshData, p: Vec3, dir: Vec3, profile: &[(f32, f32)], seg: usize, color: Color) {
+    m.add_lathe(profile, seg, along(p, dir), color);
+}
+
+/// A straight rod, open at both ends (they are always inside something).
+pub(super) fn rod(m: &mut MeshData, a: Vec3, b: Vec3, ra: f32, rb: f32, seg: usize, color: Color) {
+    let l = (b - a).length();
+    turned(m, a, b - a, &[(ra, 0.0), (rb, l)], seg, color);
+}
+
+/// Rods end to end, tapering.
+pub(super) fn wire(m: &mut MeshData, path: &[Vec3], ra: f32, rb: f32, seg: usize, color: Color) {
+    let n = path.len() as f32 - 1.0;
+    for (i, w) in path.windows(2).enumerate() {
+        let r = |k: f32| ra + (rb - ra) * k / n;
+        rod(m, w[0], w[1], r(i as f32), r(i as f32 + 1.0), seg, color);
+    }
+}
+
+/// A point: a tooth, a claw, a spine.
+pub(super) fn spike(m: &mut MeshData, p: Vec3, dir: Vec3, r: f32, h: f32, seg: usize, color: Color) {
+    turned(m, p, dir, &[(r, 0.0), (r * 0.62, h * 0.55), (0.0, h)], seg, color);
+}
+
+/// A low dome (or a flat disc) the shader draws on, facing `out`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn disc(m: &mut MeshData, p: Vec3, out: Vec3, r: f32, bulge: f32, seg: usize, part: Part, param: usize, color: Color) {
+    let out = out.normalize();
+    let right = out.cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X);
+    let up = right.cross(out);
+    let mark = m.mark();
+    if bulge > 0.0 {
+        turned(m, p, out, &[(r, 0.0), (0.70 * r, 0.52 * bulge), (0.0, bulge)], seg, color);
+    } else {
+        turned(m, p, out, &[(r, 0.0), (0.0, 0.0)], seg, color);
+    }
+    m.uv_since(mark, |_, q| part.uv(param, Vec2::new((q - p).dot(right), (q - p).dot(up)) / r));
+}
+
+/// An eye. Which side of the nose it is on comes from which side of the face it is on.
+pub(super) fn eye(m: &mut MeshData, p: Vec3, out: Vec3, r: f32, color: Color) {
+    let side = if p.x > 0.02 {
+        0
+    } else if p.x < -0.02 {
+        2
+    } else {
+        1
+    };
+    disc(m, p, out, r, r * 0.42, 10, Part::Eye, side, color);
+}
+
+/// Shade painted on: light falls from above, and what faces the ground is cooler and darker.
+pub(super) fn shade(m: &mut MeshData, mark: usize) {
+    m.paint_since(mark, |_, n, c| {
+        let k = 0.5 - 0.5 * n.y;
+        c * Vec3::new(1.06, 1.05, 1.02).lerp(Vec3::new(0.60, 0.62, 0.78), k * k)
+    });
+}
+
+/// A round body on the lathe that other parts can be set into.
+pub(super) struct Pot<'a> {
+    pub at: Vec3,
+    pub wide: f32,
+    pub deep: f32,
+    pub profile: &'a [(f32, f32)],
+}
+
+impl Pot<'_> {
+    pub fn add(&self, m: &mut MeshData, seg: usize, color: Color) {
+        let mark = m.mark();
+        // a flat side to the front, or the middle of the face would be an edge
+        let q = Quat::from_rotation_y(PI / seg as f32 + PI * 0.5);
+        m.add_lathe(self.profile, seg, Transform::from_rotation(q), color);
+        let (c, w, d) = (self.at, self.wide, self.deep);
+        m.deform_since(mark, |p| c + p * Vec3::new(w, 1.0, d));
+    }
+
+    /// The point `side` radians round from the front (toward its right hand) at height `y`, and
+    /// which way is out there.
+    pub fn on(&self, side: f32, y: f32) -> (Vec3, Vec3) {
+        let w = self.profile.windows(2).find(|w| y >= w[0].1 && y <= w[1].1).unwrap_or(&self.profile[..2]);
+        let (a, b) = (w[0], w[1]);
+        let dy = (b.1 - a.1).max(1e-4);
+        let r = a.0 + (b.0 - a.0) * ((y - a.1) / dy).clamp(0.0, 1.0);
+        let p = self.at + v(side.sin() * r * self.wide, y, -side.cos() * r * self.deep);
+        let n = v(side.sin() / self.wide, -(b.0 - a.0) / dy, -side.cos() / self.deep);
+        (p, n.normalize())
+    }
+
+    /// Paint a patch on it: an oval `half` (radians, height) round `centre`.
+    pub fn patch(&self, m: &mut MeshData, centre: (f32, f32), half: (f32, f32), seg: usize, color: Color) {
+        self.patch_as(m, centre, half, seg, 0.014, color);
+    }
+
+    pub fn patch_as(&self, m: &mut MeshData, centre: (f32, f32), half: (f32, f32), seg: usize, lift: f32, color: Color) {
+        let f = |u: f32, w: f32| {
+            let (a, k) = (-u * TAU, 1.0 - w);
+            let (p, n) = self.on(centre.0 + half.0 * k * a.cos(), centre.1 + half.1 * k * a.sin());
+            p + n * lift
+        };
+        m.add_patch(seg, 2, f, Transform::IDENTITY, color);
+    }
+
+    /// An eye set into it, turned half way from the skin toward whoever it is facing.
+    pub fn eye(&self, m: &mut MeshData, side: f32, y: f32, r: f32, proud: f32, color: Color) {
+        let (p, n) = self.on(side, y);
+        eye(m, p + n * proud, (n + v(0.0, 0.05, -1.1)).normalize(), r, color);
+    }
+}
+
+/// A rounded rectangle, counter-clockwise, `n` steps to a corner.
+pub(super) fn round_rect(w: f32, h: f32, r: f32, n: usize) -> Vec<Vec2> {
+    let mut out = Vec::new();
+    for (k, (sx, sy)) in [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)].into_iter().enumerate() {
+        let c = Vec2::new(sx * (w * 0.5 - r), sy * (h * 0.5 - r));
+        for i in 0..=n {
+            let a = (k as f32 - 1.0 + i as f32 / n as f32) * PI * 0.5;
+            out.push(c + Vec2::new(a.cos(), a.sin()) * r);
+        }
+    }
+    out
+}
+
+/// A flat plate facing the front (-Z).
+pub(super) fn plate(m: &mut MeshData, c: Vec3, w: f32, h: f32, color: Color) {
+    let (x, y) = (w * 0.5, h * 0.5);
+    m.add_quad([c + v(x, -y, 0.0), c + v(-x, -y, 0.0), c + v(-x, y, 0.0), c + v(x, y, 0.0)], color);
+}
+
+/// A leg of the crowd: a stub from the hip to the ankle and a foot flat on the ground.
+#[allow(clippy::too_many_arguments)]
+fn stub(m: &mut MeshData, tag: LimbTag, hip: Vec3, foot: Vec3, r: f32, sole: Vec3, leg: Color, shoe: Color) {
+    m.set_limb(tag, hip);
+    rod(m, hip, foot + v(0.0, sole.y * 0.4, 0.0), r, r * 0.85, 6, leg);
+    ball(m, foot + v(0.0, 0.0, -sole.z * 0.28), sole, 6, 3, shoe);
+}
+
+// ─── how they carry themselves ──────────────────────────────────────────────
+
+pub(super) fn manner(kind: EnemyKind) -> Manner {
+    use EnemyKind::*;
+    let m = Manner::default();
+    match kind {
+        // half asleep, and pleased to have found somebody
+        Shambler => Manner { steps: 5.0, lift: 0.08, bounce: 0.025, lean: 0.14, waddle: 0.20, arms: 0.14, jaw: -0.62, lid: 0.30, temper: -0.22, pupil: 0.40, eye: rgb(1.0, 0.97, 0.78), skin: rgb(0.24, 0.60, 0.42), ..m },
+        Sprinter => Manner { steps: 2.0, duty: 0.36, lift: 0.24, bounce: 0.07, lean: 0.40, waddle: 0.05, squash: 0.16, hop: Hop::Bound, arms: 1.05, eye: rgb(0.80, 1.0, 0.66), ..m },
+        Bruiser => Manner { steps: 3.4, duty: 0.70, lift: 0.13, bounce: 0.05, lean: 0.12, waddle: 0.15, squash: 0.13, hop: Hop::Stomp, arms: 0.30, jaw: -0.75, lid: 0.20, temper: 0.42, pupil: 0.30, eye: rgb(1.0, 0.92, 0.74), skin: rgb(0.20, 0.17, 0.24), loose: 0.8, ..m },
+        Spitter => Manner { steps: 4.4, duty: 0.66, lift: 0.09, bounce: 0.05, lean: 0.10, waddle: 0.12, ripple: 1.4, spin: 3.4, lid: 0.22, temper: 0.10, pupil: 0.44, eye: rgb(1.0, 0.94, 0.62), skin: rgb(0.40, 0.25, 0.66), ..m },
+        Ufo => Manner { hop: Hop::Air, lean: 0.20, waddle: 0.0, squash: 0.0, bounce: 0.0, eye: rgb(1.0, 0.95, 0.70), skin: rgb(0.62, 0.86, 0.50), ..m },
+        Burrower => Manner { steps: 4.0, lift: 0.08, bounce: 0.03, lean: 0.20, waddle: 0.17, arms: 0.55, lid: 0.12, temper: 0.30, pupil: 0.30, eye: rgb(1.0, 0.84, 0.36), skin: rgb(0.20, 0.17, 0.16), ..m },
+        Beamer => Manner { steps: 2.4, duty: 0.70, lift: 0.22, bounce: 0.03, lean: 0.06, waddle: 0.06, squash: 0.04, ripple: 0.8, pupil: 0.22, eye: rgb(1.0, 0.72, 0.90), glow: 1.0, ..m },
+        Lobber => Manner { steps: 6.0, duty: 0.64, lift: 0.10, bounce: 0.02, lean: 0.06, waddle: 0.07, squash: 0.06, ripple: 1.3, arms: 0.16, lid: 0.10, temper: 0.16, pupil: 0.42, eye: rgb(1.0, 0.95, 0.76), skin: rgb(0.80, 0.60, 0.42), loose: 0.7, ..m },
+        Ghost => Manner { hop: Hop::Air, lean: 0.16, waddle: 0.0, squash: 0.0, bounce: 0.0, arms: 0.2, eye: rgb(0.80, 0.90, 1.0), ..m },
+        Rollo => Manner { steps: 1.0, hop: Hop::Still, lean: 0.0, waddle: 0.0, squash: 0.0, bounce: 0.0, lid: 0.24, temper: 0.35, pupil: 0.40, eye: rgb(1.0, 0.95, 0.72), skin: rgb(0.26, 0.36, 0.48), ..m },
+        Trencher => Manner { steps: 5.0, duty: 0.62, lift: 0.10, bounce: 0.02, lean: 0.04, waddle: 0.08, squash: 0.05, ripple: 1.1, arms: 0.35, jaw: -0.5, lid: 0.18, temper: 0.42, pupil: 0.34, eye: rgb(1.0, 0.90, 0.56), skin: rgb(0.34, 0.22, 0.16), ..m },
+        AegisDrone => Manner { hop: Hop::Air, lean: 0.10, waddle: 0.0, squash: 0.0, bounce: 0.0, spin: 23.0, lid: 0.0, temper: -0.35, pupil: 0.26, eye: rgb(1.0, 0.98, 0.90), skin: rgb(0.44, 0.48, 0.58), ..m },
+        Sunskimmer => Manner { hop: Hop::Air, lean: 0.0, waddle: 0.0, squash: 0.0, bounce: 0.0, lid: 0.06, temper: 0.0, pupil: 0.58, eye: rgb(1.0, 0.96, 0.80), skin: rgb(0.72, 0.42, 0.18), ..m },
+        BeaconTick => Manner { steps: 7.0, duty: 0.56, lift: 0.12, bounce: 0.03, lean: 0.06, waddle: 0.10, squash: 0.08, ripple: 1.2, lid: 0.0, pupil: 0.36, eye: rgb(0.96, 0.98, 1.0), skin: rgb(0.24, 0.22, 0.32), loose: 1.6, ..m },
+        Mimic => Manner { steps: 1.0, duty: 0.40, lift: 0.18, bounce: 0.0, hop: Hop::Still, lean: 0.0, waddle: 0.10, squash: 0.14, jaw: 1.20, lid: 0.0, temper: 0.55, pupil: 0.22, glow: 1.6, eye: rgb(1.0, 0.92, 0.45), skin: rgb(0.10, 0.05, 0.08), ripple: 0.9, ..m },
+        BeamerPrime => Manner { steps: 6.0, duty: 0.66, lift: 0.14, bounce: 0.02, lean: 0.04, waddle: 0.05, squash: 0.03, ripple: 1.15, pupil: 0.20, eye: rgb(1.0, 0.66, 0.94), glow: 1.0, ..m },
+    }
+}
+
+// ─── who they are ───────────────────────────────────────────────────────────
+
+pub(super) fn model(kind: EnemyKind) -> MeshData {
+    use EnemyKind::*;
+    match kind {
+        Shambler => shambler(),
+        Sprinter => sprinter(),
+        Bruiser => bruiser(),
+        Spitter => spitter(),
+        Ufo => ufo(),
+        Burrower => burrower(),
+        Beamer => beamer(),
+        Lobber => lobber(),
+        Ghost => ghost(),
+        Rollo => rollo(),
+        Trencher => trencher(),
+        AegisDrone => aegis_drone(),
+        Sunskimmer => sunskimmer(),
+        BeaconTick => beacon_tick(),
+        Mimic => mimic(),
+        BeamerPrime => beamer_prime(),
+    }
+}
+
+/// A gumdrop that sleepwalks.
+fn shambler() -> MeshData {
+    let (mint, pale, deep) = (rgb(0.34, 0.80, 0.54), rgb(0.84, 0.97, 0.76), rgb(0.18, 0.54, 0.40));
+    let mut m = MeshData::new();
+    let body = Pot {
+        at: Vec3::ZERO,
+        wide: 1.0,
+        deep: 0.94,
+        profile: &[(0.0, -0.37), (0.34, -0.36), (0.440, -0.27), (0.455, -0.13), (0.415, 0.09), (0.335, 0.34), (0.195, 0.54), (0.0, 0.62)],
+    };
+    body.add(&mut m, 12, mint);
+    body.patch(&mut m, (0.0, -0.18), (0.72, 0.165), 11, pale);
+    body.patch(&mut m, (0.0, 0.065), (0.46, 0.085), 8, MAW);
+    shade(&mut m, 0);
+    // two eyes that came off different things
+    body.eye(&mut m, -0.44, 0.285, 0.185, 0.012, BONE);
+    body.eye(&mut m, 0.48, 0.30, 0.128, 0.012, BONE);
+    // an underbite, one tooth to its name
+    let mark = m.mark();
+    m.set_limb(Jaw, v(0.0, 0.03, -0.24));
+    ball(&mut m, v(0.0, -0.015, -0.375), v(0.245, 0.080, 0.135), 8, 3, mint);
+    shade(&mut m, mark);
+    spike(&mut m, v(-0.075, 0.03, -0.46), v(-0.05, 1.0, -0.12), 0.055, 0.155, 5, BONE);
+    // arms held out in front, hands asleep on the ends of them
+    for (s, leg, arm) in SIDES {
+        let mark = m.mark();
+        m.set_limb(arm, v(0.38 * s, -0.04, -0.10));
+        // (thin out of the shoulder and thick at the mitten)
+        let path = [v(0.33 * s, -0.05, 0.06), v(0.41 * s, 0.00, -0.38), v(0.37 * s, -0.09, -0.62)];
+        m.add_tube(&path, &[0.0, 0.074, 0.100], 6, Transform::IDENTITY, mint);
+        m.paint_since(mark, |p, _, c| if p.z < -0.53 { c.lerp(linear(deep), 0.8) } else { c });
+        stub(&mut m, leg, v(0.17 * s, -0.30, 0.0), v(0.18 * s, -0.53, 0.0), 0.105, v(0.13, 0.07, 0.17), deep, deep);
+        shade(&mut m, mark);
+    }
+    // the bent aerial it was calling with
+    m.set_limb(Sway, v(0.02, 0.58, 0.0));
+    wire(&mut m, &[v(0.02, 0.58, 0.0), v(0.03, 0.80, 0.02), v(0.15, 0.93, 0.03), v(0.27, 0.86, 0.03)], 0.026, 0.018, 4, deep);
+    let mark = m.mark();
+    ball(&mut m, v(0.30, 0.835, 0.03), Vec3::splat(0.072), 6, 3, rgb(0.86, 1.0, 0.52));
+    m.uv_since(mark, |_, _| Part::Bulb.uv(0, Vec2::ZERO));
+    m
+}
+
+/// An alarm clock nobody turned off.
+fn sprinter() -> MeshData {
+    let (tin, deep, dark) = (rgb(1.0, 0.82, 0.14), rgb(0.86, 0.58, 0.10), rgb(0.27, 0.19, 0.16));
+    let mut m = MeshData::new();
+    let y = 0.10;
+    turned(&mut m, v(0.0, y, 0.16), Vec3::NEG_Z, &[(0.0, 0.0), (0.27, 0.005), (0.375, 0.08), (0.385, 0.24)], 14, deep);
+    turned(&mut m, v(0.0, y, -0.08), Vec3::NEG_Z, &[(0.385, 0.0), (0.432, 0.02), (0.432, 0.080), (0.36, 0.100)], 14, tin);
+    shade(&mut m, 0);
+    disc(&mut m, v(0.0, y, -0.168), Vec3::NEG_Z, 0.368, 0.03, 14, Part::Clock, 0, rgb(0.93, 0.88, 0.72));
+    // two bells like ears, and what rattles between them
+    for (s, leg, arm) in SIDES {
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        let mark = m.mark();
+        let d = v(0.50 * s, 1.0, 0.0).normalize();
+        let b = v(0.21 * s, y + 0.34, 0.03);
+        rod(&mut m, b - d * 0.02, b + d * 0.12, 0.026, 0.026, 4, dark);
+        turned(&mut m, b + d * 0.075, d, &[(0.0, 0.02), (0.178, 0.0), (0.170, 0.080), (0.112, 0.155), (0.0, 0.184)], 9, tin);
+        m.set_limb(leg, v(0.14 * s, -0.22, 0.02));
+        rod(&mut m, v(0.14 * s, -0.20, 0.02), v(0.15 * s, -0.53, 0.02), 0.040, 0.036, 5, dark);
+        ball(&mut m, v(0.15 * s, -0.53, -0.05), v(0.095, 0.07, 0.165), 6, 3, dark);
+        // little fists, pumping
+        m.set_limb(arm, v(0.40 * s, 0.08, 0.02));
+        wire(&mut m, &[v(0.39 * s, 0.09, 0.02), v(0.55 * s, -0.05, 0.06), v(0.52 * s, -0.02, -0.17)], 0.028, 0.028, 4, dark);
+        ball(&mut m, v(0.52 * s, -0.015, -0.20), Vec3::splat(0.090), 6, 3, BONE);
+        shade(&mut m, mark);
+    }
+    m.set_limb(Rattle, v(0.0, y + 0.36, 0.03));
+    rod(&mut m, v(0.0, y + 0.36, 0.03), v(0.0, y + 0.60, 0.03), 0.018, 0.018, 4, dark);
+    ball(&mut m, v(0.0, y + 0.61, 0.03), v(0.080, 0.055, 0.055), 6, 3, STEEL);
+    // the key in its back is still turning
+    m.set_limb(Drill, v(0.0, y, 0.2));
+    rod(&mut m, v(0.0, y, 0.14), v(0.0, y, 0.27), 0.024, 0.024, 4, dark);
+    for s in [-1.0, 1.0] {
+        ball(&mut m, v(0.090 * s, y, 0.29), v(0.095, 0.068, 0.022), 6, 2, BONE);
+    }
+    m
+}
+
+/// A boombox with fists.
+fn bruiser() -> MeshData {
+    let (brick, dark, chrome) = (rgb(0.62, 0.20, 0.20), rgb(0.33, 0.10, 0.13), rgb(0.78, 0.78, 0.84));
+    let mut m = MeshData::new();
+    let y = 0.12;
+    let shell = round_rect(1.26, 0.84, 0.15, 2);
+    m.add_extrude(&shell, 0.44, 0.045, at(v(0.0, y, 0.0)), brick);
+    // a silver front
+    m.add_extrude(&round_rect(1.13, 0.71, 0.10, 2), 0.03, 0.01, at(v(0.0, y, -0.224)), chrome);
+    shade(&mut m, 0);
+    let front = -0.243;
+    // the level meter is a pair of brows' worth of temper
+    let mark = m.mark();
+    plate(&mut m, v(0.0, y + 0.295, front), 0.62, 0.075, rgb(0.55, 0.95, 0.62));
+    m.uv_since(mark, |i, _| Part::Lamps.uv(1, [Vec2::new(1.0, -1.0), Vec2::new(-1.0, -1.0), Vec2::new(-1.0, 1.0), Vec2::new(1.0, 1.0)][i % 4]));
+    for s in [-1.0, 1.0] {
+        let c = v(0.325 * s, y + 0.075, front);
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        turned(&mut m, c, Vec3::NEG_Z, &[(0.235, 0.0), (0.235, 0.035), (0.195, 0.045)], 12, RUBBER);
+        m.set_limb(Thump, c + v(0.0, 0.0, 0.5));
+        disc(&mut m, c + v(0.0, 0.0, -0.030), Vec3::NEG_Z, 0.205, 0.05, 12, Part::Speaker, if s > 0.0 { 0 } else { 2 }, BONE);
+    }
+    // the cassette door: hinged at the chin, and it has been chewing tape
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let lip = y - 0.165;
+    plate(&mut m, v(0.0, lip - 0.09, front - 0.002), 0.60, 0.20, MAW);
+    for i in 0..5 {
+        spike(&mut m, v((i as f32 - 2.0) * 0.115, lip + 0.012, front - 0.02), Vec3::NEG_Y, 0.044, 0.085, 4, BONE);
+    }
+    let hinge = v(0.0, y - 0.355, front);
+    m.set_limb(Jaw, hinge);
+    m.add_box(v(0.60, 0.13, 0.05), at(hinge + v(0.0, 0.055, -0.03)), dark);
+    plate(&mut m, hinge + v(0.0, 0.055, -0.057), 0.30, 0.07, rgb(0.85, 0.78, 0.60));
+    for s in [-1.0, 1.0] {
+        disc(&mut m, hinge + v(0.075 * s, 0.055, -0.058), Vec3::NEG_Z, 0.027, 0.004, 6, Part::Paint, 0, RUBBER);
+    }
+    for i in 0..4 {
+        spike(&mut m, hinge + v((i as f32 - 1.5) * 0.115, 0.115, -0.028), Vec3::Y, 0.044, 0.085, 4, BONE);
+    }
+    // the handle it was carried by, and an aerial nobody folded away
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let top = y + 0.41;
+    wire(&mut m, &[v(-0.45, top - 0.02, 0.0), v(-0.42, top + 0.17, 0.0), v(0.42, top + 0.17, 0.0), v(0.45, top - 0.02, 0.0)], 0.045, 0.045, 6, chrome);
+    m.set_limb(Sway, v(0.53, top, 0.12));
+    wire(&mut m, &[v(0.53, top - 0.02, 0.12), v(0.72, top + 0.42, 0.14)], 0.020, 0.012, 4, chrome);
+    ball(&mut m, v(0.725, top + 0.44, 0.14), Vec3::splat(0.036), 5, 3, chrome);
+    for (s, leg, arm) in SIDES {
+        let mark = m.mark();
+        let shoulder = v(0.60 * s, y + 0.16, 0.0);
+        m.set_limb(arm, shoulder);
+        ball(&mut m, shoulder + v(0.05 * s, 0.0, 0.0), v(0.15, 0.17, 0.17), 7, 4, dark);
+        let fist = v(0.88 * s, -0.33, -0.10);
+        wire(&mut m, &[shoulder + v(0.06 * s, -0.04, 0.0), v(0.93 * s, -0.02, 0.05), fist], 0.085, 0.14, 7, brick);
+        m.add_squircle(v(0.19, 0.18, 0.21), 3.2, 1, at(fist + v(0.0, -0.05, 0.0)), chrome);
+        ball(&mut m, fist + v(-0.15 * s, -0.03, -0.12), v(0.075, 0.07, 0.11), 5, 3, chrome);
+        // and very small shoes
+        stub(&mut m, leg, v(0.27 * s, -0.26, 0.0), v(0.28 * s, -0.53, 0.0), 0.10, v(0.15, 0.07, 0.20), dark, RUBBER);
+        shade(&mut m, mark);
+    }
+    m
+}
+
+/// A toad that swallowed a gramophone.
+fn spitter() -> MeshData {
+    let (hide, pale, deep) = (rgb(0.55, 0.36, 0.88), rgb(0.88, 0.80, 1.0), rgb(0.35, 0.21, 0.62));
+    let mut m = MeshData::new();
+    let body = Pot {
+        at: v(0.0, -0.18, 0.06),
+        wide: 1.12,
+        deep: 1.0,
+        profile: &[(0.0, -0.33), (0.26, -0.31), (0.40, -0.20), (0.45, -0.04), (0.40, 0.13), (0.26, 0.26), (0.0, 0.32)],
+    };
+    body.add(&mut m, 12, hide);
+    body.patch(&mut m, (0.0, -0.19), (0.85, 0.115), 12, pale);
+    shade(&mut m, 0);
+    for (s, leg, _) in SIDES {
+        let mark = m.mark();
+        // eyes on top, the way a toad wears them
+        let e = v(0.235 * s, 0.20, -0.10);
+        ball(&mut m, e, v(0.180, 0.185, 0.175), 9, 5, hide);
+        // haunches, and big flat feet
+        m.set_limb(leg, v(0.42 * s, -0.28, 0.24));
+        ball(&mut m, v(0.45 * s, -0.33, 0.24), v(0.15, 0.20, 0.23), 7, 4, deep);
+        ball(&mut m, v(0.52 * s, -0.555, 0.10), v(0.15, 0.045, 0.21), 6, 3, deep);
+        m.set_limb(leg, v(0.32 * s, -0.34, -0.18));
+        rod(&mut m, v(0.32 * s, -0.32, -0.16), v(0.40 * s, -0.55, -0.24), 0.065, 0.05, 5, deep);
+        ball(&mut m, v(0.40 * s, -0.56, -0.29), v(0.10, 0.04, 0.13), 6, 3, deep);
+        // cheeks
+        m.set_limb(Swell, v(0.30 * s, -0.13, -0.24));
+        ball(&mut m, v(0.33 * s, -0.10, -0.24), v(0.150, 0.140, 0.150), 8, 5, pale);
+        shade(&mut m, mark);
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        eye(&mut m, e + v(0.025 * s, 0.035, -0.110), v(0.28 * s, 0.24, -1.0), 0.150, BONE);
+    }
+    // the horn it sings through: eight petals of brass
+    let mark = m.mark();
+    let (root, dir) = (v(0.0, -0.18, -0.30), v(0.0, 0.10, -1.0).normalize());
+    turned(&mut m, root, dir, &[(0.095, 0.0), (0.100, 0.14), (0.135, 0.255), (0.195, 0.335), (0.275, 0.375)], 16, BRASS);
+    let inner = m.mark();
+    turned(&mut m, root, dir, &[(0.275, 0.375), (0.185, 0.325), (0.110, 0.22), (0.0, 0.12)], 16, rgb(1.0, 0.82, 0.42));
+    m.uv_since(inner, |_, _| Part::Hot.uv(0, Vec2::ZERO));
+    m.paint_since(inner, |p, _, c| c.lerp(linear(MAW), (1.0 - ((p - root).dot(dir) - 0.14) / 0.20).clamp(0.0, 1.0)));
+    m.deform_since(mark, |p| {
+        let d = p - root;
+        let h = d.dot(dir);
+        let side = d - dir * h;
+        let a = side.dot(Vec3::X).atan2(side.dot(Vec3::X.cross(dir)));
+        let k = ((h - 0.22) / 0.155).clamp(0.0, 1.0);
+        p + side * 0.13 * k * (a * 8.0).cos()
+    });
+    // the record is still going round
+    let hub = v(0.0, 0.135, 0.22);
+    m.set_limb(Spin, hub);
+    let mark = m.mark();
+    turned(&mut m, hub, Vec3::Y, &[(0.31, -0.012), (0.31, 0.014), (0.115, 0.018)], 14, rgb(0.10, 0.09, 0.14));
+    // a shine that turns with it, or nobody would see it turn
+    m.paint_since(mark, |p, _, c| {
+        let a = (p.x - hub.x).atan2(p.z - hub.z);
+        if (a * 2.0).cos() > 0.72 { c * 4.5 } else { c }
+    });
+    turned(&mut m, hub, Vec3::Y, &[(0.115, 0.018), (0.10, 0.026), (0.0, 0.026)], 10, rgb(0.98, 0.85, 0.40));
+    m
+}
+
+/// One bored pilot, one saucer.
+fn ufo() -> MeshData {
+    let (hull, under, trim) = (rgb(0.46, 0.84, 0.94), rgb(0.20, 0.46, 0.62), rgb(0.94, 0.97, 0.98));
+    let mut m = MeshData::new();
+    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.0, -0.25), (0.17, -0.25), (0.26, -0.19), (0.46, -0.13), (0.655, -0.045)], 18, under);
+    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.655, 0.050), (0.56, 0.090), (0.44, 0.115)], 18, hull);
+    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.44, 0.115), (0.44, 0.145), (0.385, 0.150)], 18, trim);
+    shade(&mut m, 0);
+    // running lights: eighteen panes, one lamp each, so none is cut by a seam
+    let mark = m.mark();
+    let band = |u: f32, h: f32| {
+        let a = -u * TAU;
+        v(a.cos() * 0.665, -0.045 + 0.095 * h, a.sin() * 0.665)
+    };
+    m.add_patch(18, 1, band, Transform::IDENTITY, under);
+    m.uv_since(mark, |i, _| Part::Lamps.uv(0, Vec2::new((i % 19) as f32 / 8.0 - 1.125, (i / 19) as f32 * 2.0 - 1.0)));
+    // the glass, and whoever is behind it (the shader draws him)
+    let mark = m.mark();
+    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.385, 0.10), (0.390, 0.22), (0.335, 0.37), (0.205, 0.48), (0.0, 0.525)], 14, rgb(0.42, 0.66, 0.70));
+    m.uv_since(mark, |_, _| Part::Glass.uv(0, Vec2::ZERO));
+    // what it shoots with, and three feet it has never once used
+    disc(&mut m, v(0.0, -0.235, 0.0), Vec3::NEG_Y, 0.155, 0.075, 10, Part::Hot, 0, rgb(0.70, 0.95, 0.98));
+    for i in 0..3 {
+        let a = i as f32 / 3.0 * TAU + PI * 0.5;
+        ball(&mut m, v(a.cos() * 0.40, -0.19, a.sin() * 0.40), v(0.075, 0.075, 0.075), 6, 4, trim);
+    }
+    m
+}
+
+/// A mole in welding goggles.
+fn burrower() -> MeshData {
+    let (fur, pale, pink) = (rgb(0.78, 0.56, 0.34), rgb(0.96, 0.84, 0.62), rgb(0.90, 0.62, 0.66));
+    let mut m = MeshData::new();
+    let body = Pot {
+        at: v(0.0, -0.06, 0.05),
+        wide: 1.04,
+        deep: 1.0,
+        profile: &[(0.0, -0.43), (0.27, -0.40), (0.415, -0.27), (0.45, -0.08), (0.41, 0.12), (0.33, 0.29), (0.19, 0.41), (0.0, 0.45)],
+    };
+    body.add(&mut m, 12, fur);
+    body.patch(&mut m, (0.0, -0.22), (0.70, 0.17), 12, pale);
+    // a snout for the drill to sit in
+    turned(&mut m, v(0.0, 0.00, -0.26), Vec3::NEG_Z, &[(0.27, 0.0), (0.22, 0.13), (0.150, 0.20)], 9, fur);
+    shade(&mut m, 0);
+    // steel, and always turning
+    let root = v(0.0, 0.0, -0.46);
+    m.set_limb(Drill, root);
+    turned(&mut m, root + v(0.0, 0.0, 0.03), Vec3::NEG_Z, &[(0.17, 0.0), (0.195, 0.03), (0.195, 0.07), (0.150, 0.085)], 10, RUBBER);
+    let bit = |u: f32, h: f32| {
+        let a = -u * TAU;
+        let r = 0.165 * (1.0 - h).powf(0.82);
+        root + v(a.cos() * r, a.sin() * r, -0.05 - 0.56 * h)
+    };
+    let mark = m.mark();
+    m.add_patch(12, 5, bit, Transform::IDENTITY, STEEL);
+    m.uv_since(mark, |i, _| Part::Shine.uv(1, Vec2::new((i % 13) as f32 / 6.0 - 1.0, (i / 13) as f32 * 0.4 - 1.0)));
+    // goggles, pushed as close together as they go
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let strap = |u: f32, h: f32| {
+        let a = -u * TAU;
+        let r = 0.420 - 0.055 * h;
+        v(a.cos() * r * 1.03, 0.145 + 0.10 * h, 0.05 + a.sin() * r)
+    };
+    m.add_patch(12, 1, strap, Transform::IDENTITY, rgb(0.30, 0.20, 0.15));
+    for s in [-1.0, 1.0] {
+        let (p, out) = (v(0.170 * s, 0.215, -0.265), v(0.20 * s, 0.20, -1.0));
+        turned(&mut m, p, out, &[(0.160, 0.0), (0.176, 0.05), (0.172, 0.105), (0.142, 0.115)], 10, RUBBER);
+        eye(&mut m, p + out.normalize() * 0.090, out, 0.148, rgb(1.0, 0.86, 0.42));
+    }
+    for (s, leg, arm) in SIDES {
+        let mark = m.mark();
+        // garden spades for hands
+        m.set_limb(arm, v(0.40 * s, 0.0, -0.06));
+        let wrist = v(0.58 * s, -0.08, -0.26);
+        rod(&mut m, v(0.38 * s, -0.01, -0.03), wrist, 0.09, 0.075, 6, fur);
+        let blade: Vec<Vec2> = [(0.0, 0.42), (-0.11, 0.32), (-0.155, 0.15), (-0.145, 0.0), (0.145, 0.0), (0.155, 0.15), (0.11, 0.32)].map(|(x, y)| Vec2::new(x, y)).to_vec();
+        let mut tf = along(wrist + v(0.0, 0.03, 0.02), v(0.10 * s, -0.50, -1.0));
+        tf.rotation *= Quat::from_rotation_y(0.35 * s);
+        m.add_extrude(&blade, 0.045, 0.016, tf, STEEL);
+        stub(&mut m, leg, v(0.19 * s, -0.36, 0.0), v(0.20 * s, -0.54, 0.0), 0.10, v(0.125, 0.06, 0.19), fur, pink);
+        shade(&mut m, mark);
+    }
+    m.set_limb(Sway, v(0.0, -0.32, 0.42));
+    spike(&mut m, v(0.0, -0.32, 0.40), v(0.0, 0.35, 1.0), 0.05, 0.24, 5, pink);
+    m
+}
+
+/// A satellite dish on stilts.
+fn beamer() -> MeshData {
+    let (rose, blush, deep) = (rgb(1.0, 0.40, 0.66), rgb(1.0, 0.80, 0.90), rgb(0.55, 0.16, 0.40));
+    let mut m = MeshData::new();
+    let c = v(0.0, 0.62, -0.04);
+    let out = v(0.0, 0.06, -1.0).normalize();
+    turned(&mut m, c, out, &[(0.0, -0.22), (0.20, -0.19), (0.38, -0.085), (0.50, 0.06)], 16, rose);
+    turned(&mut m, c, out, &[(0.475, 0.07), (0.34, -0.03), (0.18, -0.09), (0.10, -0.10)], 16, blush);
+    shade(&mut m, 0);
+    // the rim is where it burns first
+    let mark = m.mark();
+    turned(&mut m, c, out, &[(0.50, 0.06), (0.530, 0.070), (0.525, 0.105), (0.475, 0.07)], 16, rose);
+    m.uv_since(mark, |_, _| Part::Hot.uv(0, Vec2::ZERO));
+    // one eye where the signal should be
+    turned(&mut m, c, out, &[(0.13, -0.12), (0.225, -0.02), (0.235, 0.05), (0.205, 0.075)], 12, deep);
+    disc(&mut m, c + out * 0.055, out, 0.210, 0.075, 12, Part::Lens, 0, rgb(1.0, 0.72, 0.90));
+    // what it stands on
+    let hub = v(0.0, 0.04, 0.12);
+    let mark = m.mark();
+    rod(&mut m, hub, c + v(0.0, -0.08, 0.17), 0.07, 0.10, 7, deep);
+    ball(&mut m, hub, v(0.18, 0.13, 0.18), 9, 5, rose);
+    m.add_squircle(v(0.13, 0.11, 0.09), 5.0, 1, at(c + v(0.0, 0.0, 0.24)), deep);
+    for (tag, x, z) in [(LegL, -0.50, -0.30), (LegR, 0.50, -0.30), (LegL, 0.0, 0.66)] {
+        let hip = hub + v(x * 0.25, 0.0, (z - hub.z) * 0.25);
+        m.set_limb(tag, hip);
+        let knee = v(x * 0.88, 0.22, hub.z + (z - hub.z) * 0.88);
+        wire(&mut m, &[hip, knee, v(x, -0.55, z)], 0.045, 0.028, 5, rose);
+        ball(&mut m, knee, Vec3::splat(0.065), 6, 4, deep);
+        ball(&mut m, v(x, -0.565, z), v(0.09, 0.035, 0.09), 6, 3, deep);
+    }
+    shade(&mut m, mark);
+    m
+}
+
+/// A hermit crab living in a mortar.
+fn lobber() -> MeshData {
+    let (olive, dark, shell) = (rgb(0.52, 0.58, 0.24), rgb(0.27, 0.31, 0.14), rgb(0.96, 0.76, 0.56));
+    let mut m = MeshData::new();
+    // the barrel, sitting on the crab like a house
+    let axis = v(0.0, 1.0, -0.22).normalize();
+    let base = v(0.0, -0.20, 0.20);
+    m.set_limb(Slide, axis * -0.09);
+    turned(&mut m, base, axis, &[(0.0, -0.20), (0.22, -0.17), (0.34, -0.04), (0.355, 0.10), (0.30, 0.24)], 14, olive);
+    turned(&mut m, base, axis, &[(0.30, 0.24), (0.335, 0.26), (0.335, 0.33), (0.285, 0.35)], 14, dark);
+    turned(&mut m, base, axis, &[(0.285, 0.35), (0.265, 0.66)], 14, olive);
+    turned(&mut m, base, axis, &[(0.265, 0.66), (0.325, 0.675), (0.335, 0.78), (0.285, 0.80), (0.235, 0.795)], 14, dark);
+    shade(&mut m, 0);
+    let mark = m.mark();
+    turned(&mut m, base, axis, &[(0.235, 0.795), (0.20, 0.62), (0.0, 0.55)], 14, rgb(0.10, 0.10, 0.07));
+    m.uv_since(mark, |_, _| Part::Hot.uv(0, Vec2::ZERO));
+    // the crab
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let mark = m.mark();
+    ball(&mut m, v(0.0, -0.32, -0.20), v(0.30, 0.17, 0.28), 10, 5, shell);
+    for (s, leg, arm) in SIDES {
+        // three legs a side, walking on their points
+        for (i, z) in [-0.10, 0.14, 0.36].into_iter().enumerate() {
+            let hip = v(0.24 * s, -0.34, z);
+            m.set_limb(leg, hip);
+            let out = 0.60 - 0.05 * i as f32;
+            wire(&mut m, &[hip, v((out - 0.06) * s, -0.20, z * 1.25), v(out * s, -0.60, z * 1.5)], 0.055, 0.012, 4, shell);
+        }
+        // one claw for show, one for work
+        let k = if s > 0.0 { 1.25 } else { 0.92 };
+        let elbow = v(0.42 * s, -0.24, -0.30);
+        m.set_limb(arm, v(0.26 * s, -0.30, -0.26));
+        rod(&mut m, v(0.22 * s, -0.31, -0.24), elbow, 0.06, 0.065, 5, shell);
+        let palm = v(0.40 * s, -0.20, -0.46);
+        ball(&mut m, palm, v(0.105, 0.125, 0.15) * k, 7, 4, shell);
+        spike(&mut m, palm + v(0.0, 0.06 * k, -0.08 * k), v(-0.15 * s, 0.35, -1.0), 0.066 * k, 0.24 * k, 5, shell);
+        spike(&mut m, palm + v(0.0, -0.045 * k, -0.09 * k), v(-0.15 * s, -0.12, -1.0), 0.05 * k, 0.19 * k, 5, shell);
+    }
+    shade(&mut m, mark);
+    // eyes on stalks, for looking over the edge of the world
+    for s in [-1.0, 1.0] {
+        let foot = v(0.10 * s, -0.22, -0.34);
+        let tip = v(0.185 * s, 0.20, -0.44);
+        m.set_limb(Sway, foot);
+        rod(&mut m, foot, tip, 0.036, 0.030, 5, shell);
+        ball(&mut m, tip, v(0.105, 0.105, 0.09), 8, 4, shell);
+        eye(&mut m, tip + v(0.0, 0.0, -0.055), v(0.10 * s, 0.05, -1.0), 0.108, BONE);
+    }
+    m
+}
+
+/// Nobody, in a spacesuit made of static.
+fn ghost() -> MeshData {
+    let (snow, dim) = (rgb(0.84, 0.93, 1.0), rgb(0.42, 0.54, 0.90));
+    let mut m = MeshData::new();
+    // band by band, each its own scan line (the joint's x), so a bad signal can pull it apart
+    let head = v(0.0, 0.47, -0.04);
+    let dome = [(0.0, 0.37), (0.20, 0.31), (0.31, 0.16), (0.335, -0.02), (0.29, -0.20), (0.20, -0.29)];
+    for (i, w) in dome.windows(2).enumerate() {
+        m.set_limb(Sheet, v(i as f32, 0.12, 0.0));
+        turned(&mut m, head, Vec3::Y, &[w[1], w[0]], 12, snow);
+    }
+    // the window it looked out of, brighter than the rest of it, and what it listened with
+    m.set_limb(Sheet, v(2.0, 0.12, 0.0));
+    let out = v(0.0, 0.06, -1.0).normalize();
+    let pane = head + v(0.0, -0.01, -0.17);
+    turned(&mut m, pane, out, &[(0.285, 0.0), (0.290, 0.105), (0.235, 0.135)], 11, dim);
+    for s in [-1.0, 1.0] {
+        turned(&mut m, head + v(0.29 * s, 0.0, 0.03), Vec3::X * s, &[(0.12, 0.02), (0.0, 0.10)], 7, dim);
+    }
+    m.set_limb(Sheet, v(6.0, 0.12, 0.0));
+    turned(&mut m, v(0.0, 0.03, -0.02), Vec3::Y, &[(0.22, 0.095), (0.29, 0.13), (0.20, 0.17)], 9, dim);
+    // look up into it, and there is nobody in there
+    disc(&mut m, v(0.0, 0.10, 0.0), Vec3::NEG_Y, 0.235, 0.0, 9, Part::Paint, 0, Color::BLACK);
+    let nobody = m.mark();
+    // what is left of the suit: a sheet that hangs in rags in front and streams away behind
+    let rag = |u: f32, t: f32| {
+        let a = -u * TAU; // from its right side round the back
+        let (x, z) = (a.cos(), a.sin());
+        let back = 0.5 + 0.5 * z;
+        let rip = 0.5 - 0.5 * (a * 6.0).cos();
+        let r = 0.235 + 0.16 * t;
+        let fall = t * (0.56 + 0.36 * rip * t * t + 0.10 * (a * 2.0 + 0.6).sin() * t);
+        v(x * r * 1.16, 0.15 - fall * (1.0 - 0.45 * back * t), z * r + (0.06 + 0.98 * back) * t * t * (1.0 - 0.25 * rip))
+    };
+    let cuts = [0.0, 0.22, 0.46, 0.72, 1.0];
+    for (i, c) in cuts.windows(2).enumerate() {
+        m.set_limb(Sheet, v(7.0 + i as f32, 0.12, 0.0));
+        m.add_patch(12, 1, |u, w| rag(1.0 - u, c[0] + (c[1] - c[0]) * w), Transform::IDENTITY, snow);
+        if i > 2 {
+            m.add_patch(12, 1, |u, w| rag(u, c[0] + (c[1] - c[0]) * w), Transform::IDENTITY, dim);
+        }
+    }
+    // sleeves with nobody in them, and the fingers of nobody
+    for (s, _, arm) in SIDES {
+        m.set_limb(arm, v(0.28 * s, 0.02, 0.0));
+        let (p, d) = (v(0.26 * s, 0.02, 0.02), v(0.14 * s, 0.06, -1.0).normalize());
+        turned(&mut m, p, d, &[(0.095, 0.0), (0.075, 0.24), (0.125, 0.48)], 6, snow);
+        turned(&mut m, p, d, &[(0.125, 0.48), (0.04, 0.30)], 6, dim);
+        for (i, k) in [0.8, 1.0, 0.85].into_iter().enumerate() {
+            let x = (i as f32 - 1.0) * 0.055;
+            let knuckle = p + d * 0.42 + v(x, 0.02, 0.0);
+            wire(&mut m, &[knuckle, knuckle + d * 0.20 * k + v(x * 0.5, 0.03, 0.0), knuckle + d * 0.34 * k + v(x * 0.6, -0.10, 0.0)], 0.030, 0.006, 3, snow);
+        }
+    }
+    m.uv_since(0, |i, _| if (nobody - 18..nobody).contains(&i) { Part::Hole.uv(0, Vec2::ZERO) } else { Part::Snow.uv(0, Vec2::ZERO) });
+    m.set_limb(Sheet, v(2.0, 0.12, 0.0));
+    disc(&mut m, pane + out * 0.115, out, 0.245, 0.10, 11, Part::Snow, 1, snow);
+    // where a face would be
+    for s in [-1.0, 1.0] {
+        let p = v(0.105 * s, 0.520, -0.392);
+        let mark = m.mark();
+        disc(&mut m, p, v(0.36 * s, 0.10, -1.0), 0.082, 0.0, 10, Part::Hole, 0, Color::BLACK);
+        // long, and dragged down at the outside
+        m.deform_since(mark, |q| v(q.x + (q.y - p.y) * -0.24 * s, p.y + (q.y - p.y) * 1.65, q.z));
+    }
+    m.set_limb(Gape, v(0.0, -0.40, 0.03));
+    let mark = m.mark();
+    let p = v(0.0, 0.325, -0.388);
+    disc(&mut m, p, v(0.0, -0.16, -1.0), 0.075, 0.0, 10, Part::Hole, 0, Color::BLACK);
+    m.deform_since(mark, |q| v(q.x, p.y + (q.y - p.y) * 1.15, q.z));
+    m
+}
+
+/// An armadillo of armour plate, rolling.
+fn rollo() -> MeshData {
+    let (slate, light, pale, dark) = (rgb(0.33, 0.48, 0.68), rgb(0.52, 0.68, 0.84), rgb(0.86, 0.93, 0.98), rgb(0.14, 0.18, 0.29));
+    let mut m = MeshData::new();
+    // (`bestiary_pose` puts the middle of the ball at the origin)
+    let c = Vec3::ZERO;
+    // eight plates shingled about the axle, every one lipped with bare metal so you see it turn
+    m.set_limb(Roll, c);
+    const PLATES: usize = 8;
+    for i in 0..PLATES {
+        let a0 = i as f32 / PLATES as f32 * TAU;
+        let f = |u: f32, w: f32| {
+            let (lat, a) = ((0.5 - u) * 2.30, a0 + (w * 1.24 - 0.12) * TAU / PLATES as f32);
+            // wide and round across, and standing off the ball at its leading edge
+            let r = 0.435 + 0.095 * w;
+            c + v(lat.sin() * 0.50, lat.cos() * a.sin() * r, -lat.cos() * a.cos() * r)
+        };
+        m.add_patch(6, 2, |u, w| f(u, w * 0.84), Transform::IDENTITY, if i % 2 == 0 { slate } else { light });
+        m.add_patch(6, 1, |u, w| f(u, 0.84 + 0.16 * w), Transform::IDENTITY, pale);
+        // the step down to the next one
+        m.add_patch(6, 1, |u, w| f(u, 1.0) * (1.0 - w) + (c + (f(u, 1.0) - c) * 0.86) * w, Transform::IDENTITY, dark);
+    }
+    // hubs, and the eyes that look out of them and never go round with it
+    for (s, _, _) in SIDES {
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        let hub = c + v(0.41 * s, 0.0, 0.0);
+        turned(&mut m, hub, Vec3::X * s, &[(0.235, -0.05), (0.225, 0.03), (0.0, 0.05)], 11, dark);
+        let e = hub + v(0.080 * s, 0.05, -0.08);
+        ball(&mut m, e, v(0.145, 0.155, 0.155), 9, 5, light);
+        eye(&mut m, e + v(0.035 * s, 0.012, -0.095), v(0.42 * s, 0.08, -1.0), 0.138, BONE);
+        // feelers
+        m.set_limb(Sway, hub);
+        wire(&mut m, &[hub + v(0.05 * s, 0.12, 0.02), hub + v(0.16 * s, 0.34, -0.03), hub + v(0.13 * s, 0.47, -0.15)], 0.020, 0.012, 4, dark);
+        // and what falls out when it is stopped
+        for z in [-0.20, 0.0, 0.20] {
+            let hip = c + v(0.30 * s, -0.22, z);
+            m.set_limb(Unfold, hip);
+            wire(&mut m, &[hip, hip + v(0.24 * s, 0.05, z * 0.3), hip + v(0.33 * s, -0.20, z * 0.6)], 0.036, 0.014, 4, dark);
+        }
+    }
+    m
+}
+
+/// A mole-cricket with a shark's back.
+fn trencher() -> MeshData {
+    let (hide, dark, bone) = (rgb(0.54, 0.35, 0.23), rgb(0.29, 0.18, 0.14), rgb(0.93, 0.80, 0.58));
+    let mut m = MeshData::new();
+    // tail first: rings of abdomen, then a big saddle of a thorax, then the head
+    let spine = |z: f32| -0.12 + 0.05 * (z * 2.2).cos() - 0.10 * (z - 0.3).max(0.0);
+    for (i, (z, r, l)) in [(0.70, 0.13, 0.15), (0.52, 0.19, 0.17), (0.32, 0.235, 0.18), (0.12, 0.265, 0.19)].into_iter().enumerate() {
+        let mark = m.mark();
+        ball(&mut m, v(0.0, spine(z), z), v(r * 1.12, r, l), 8, 4, if i % 2 == 0 { dark } else { hide });
+        shade(&mut m, mark);
+    }
+    let mark = m.mark();
+    ball(&mut m, v(0.0, -0.03, -0.17), v(0.345, 0.30, 0.29), 11, 6, hide);
+    ball(&mut m, v(0.0, -0.13, -0.47), v(0.235, 0.20, 0.20), 9, 5, dark);
+    shade(&mut m, mark);
+    for s in [-1.0, 1.0] {
+        eye(&mut m, v(0.125 * s, -0.045, -0.615), v(0.42 * s, 0.30, -1.0), 0.105, BONE);
+        // mandibles
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        spike(&mut m, v(0.10 * s, -0.24, -0.60), v(-0.35 * s, -0.10, -1.0), 0.045, 0.17, 5, bone);
+        // feelers, laid back along it
+        m.set_limb(Sway, v(0.07 * s, 0.03, -0.55));
+        wire(&mut m, &[v(0.07 * s, 0.02, -0.55), v(0.19 * s, 0.24, -0.62), v(0.37 * s, 0.36, -0.46)], 0.018, 0.008, 4, dark);
+    }
+    // the fins: all of it you see when it is under you
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    for (z, h, l) in [(-0.20, 0.66, 0.36), (0.12, 0.60, 0.32), (0.40, 0.48, 0.27), (0.63, 0.34, 0.20)] {
+        let foot = spine(z) + 0.12;
+        let fin: Vec<Vec2> = [(-0.5, 0.0), (0.5, 0.0), (0.62, 0.55), (0.86, 1.0), (0.36, 0.86), (-0.12, 0.52)].map(|(x, y)| Vec2::new(x * l, y * h)).to_vec();
+        // drawn in XY, stood along Z with its rake toward the tail
+        let tf = Transform::from_translation(v(0.0, foot, z)).with_rotation(Quat::from_rotation_y(-PI * 0.5));
+        let mark = m.mark();
+        m.add_extrude(&fin, 0.055, 0.02, tf, bone);
+        m.paint_since(mark, |p, _, c| c.lerp(Vec3::new(0.09, 0.03, 0.02), (1.0 - (p.y - foot) / h).clamp(0.0, 1.0).powi(2)));
+    }
+    for (s, leg, arm) in SIDES {
+        let mark = m.mark();
+        // the shovels
+        let shoulder = v(0.27 * s, -0.12, -0.30);
+        m.set_limb(arm, shoulder);
+        let wrist = v(0.50 * s, -0.22, -0.50);
+        rod(&mut m, shoulder, wrist, 0.095, 0.12, 6, dark);
+        let palm = v(0.53 * s, -0.27, -0.60);
+        m.add_ball(v(0.165, 0.080, 0.165), 8, 4, at(palm).with_rotation(Quat::from_rotation_y(-0.25 * s)), hide);
+        for (i, x) in [-0.115, -0.038, 0.038, 0.115].into_iter().enumerate() {
+            let k = 1.0 - 0.12 * (i as f32 - 1.5).abs();
+            spike(&mut m, palm + v(x, 0.0, -0.11), v(x * 1.6, -0.25, -1.0), 0.042, 0.23 * k, 4, bone);
+        }
+        for (z, out) in [(0.02, 0.55), (0.30, 0.53)] {
+            let hip = v(0.22 * s, -0.20, z);
+            m.set_limb(leg, hip);
+            wire(&mut m, &[hip, v((out - 0.07) * s, -0.10, z + 0.06), v(out * s, -0.60, z + 0.13)], 0.055, 0.014, 4, dark);
+        }
+        shade(&mut m, mark);
+    }
+    m
+}
+
+/// One nervous eye behind a shield.
+fn aegis_drone() -> MeshData {
+    let (steel, pale, dark) = (rgb(0.50, 0.56, 0.68), rgb(0.82, 0.86, 0.94), rgb(0.20, 0.23, 0.32));
+    let ice = rgb(0.50, 0.90, 1.0);
+    let mut m = MeshData::new();
+    // a riot shield, bent round, as wide as the thing that is hiding is not
+    let bend = |x: f32, y: f32, lift: f32| {
+        let a = x / 0.80;
+        let r = 0.80 + lift;
+        v(a.sin() * r, y - 0.10, 0.40 - a.cos() * r)
+    };
+    let face = |half: Vec2, round: f32, c: Vec2, lift: f32, front: bool| {
+        // strips from side to side, their ends following the round of the corners
+        move |u: f32, w: f32| {
+            let x = if front { 1.0 - 2.0 * u } else { 2.0 * u - 1.0 } * half.x;
+            let edge = (x.abs() - (half.x - round)).max(0.0);
+            let h = half.y - (round - (round * round - edge * edge).max(0.0).sqrt());
+            bend(c.x + x, c.y + (2.0 * w - 1.0) * h, lift)
+        }
+    };
+    let half = Vec2::new(0.62, 0.52);
+    let mark = m.mark();
+    m.add_patch(10, 2, face(half - Vec2::splat(0.055), 0.17, Vec2::ZERO, 0.034, true), Transform::IDENTITY, steel);
+    // two tones, split where the light would fall off it
+    m.paint_since(mark, |p, _, c| c * (1.0 + 0.45 * (p.y + 0.10)));
+    m.add_patch(10, 2, face(half, 0.22, Vec2::ZERO, -0.022, false), Transform::IDENTITY, dark);
+    // a slot to look through that is too high for him, and what this side says to you
+    m.add_patch(6, 1, face(Vec2::new(0.36, 0.055), 0.05, Vec2::new(0.0, 0.29), 0.042, true), Transform::IDENTITY, dark);
+    let hand = Vec2::new(0.0, -0.13);
+    m.add_patch(3, 1, face(Vec2::new(0.115, 0.105), 0.05, hand, 0.042, true), Transform::IDENTITY, pale);
+    for (i, h) in [0.125, 0.150, 0.145, 0.115].into_iter().enumerate() {
+        let x = (i as f32 - 1.5) * 0.060;
+        m.add_patch(2, 1, face(Vec2::new(0.023, h * 0.5), 0.022, hand + Vec2::new(x, 0.105 + h * 0.5), 0.042, true), Transform::IDENTITY, pale);
+    }
+    m.add_patch(2, 1, face(Vec2::new(0.052, 0.026), 0.024, hand + Vec2::new(0.155, 0.01), 0.042, true), Transform::IDENTITY, pale);
+    // the lit edge: this side does not hurt
+    let rim = round_rect(half.x * 2.0 - 0.01, half.y * 2.0 - 0.01, 0.22, 3);
+    let n = rim.len();
+    let mark = m.mark();
+    m.add_patch(10, 2, face(half, 0.22, Vec2::ZERO, 0.022, true), Transform::IDENTITY, ice);
+    let ring: Vec<Vec3> = rim.iter().map(|p| bend(p.x, p.y, 0.0)).collect();
+    for i in 0..n {
+        rod(&mut m, ring[i], ring[(i + 1) % n], 0.034, 0.034, 4, ice);
+    }
+    m.uv_since(mark, |_, _| Part::Edge.uv(0, Vec2::ZERO));
+    // and here he is
+    let head = v(0.0, 0.47, 0.0);
+    m.set_limb(Peek, head);
+    let mark = m.mark();
+    ball(&mut m, head, v(0.275, 0.26, 0.26), 11, 6, pale);
+    turned(&mut m, head + v(0.0, 0.0, -0.14), Vec3::NEG_Z, &[(0.235, 0.0), (0.235, 0.09), (0.200, 0.11)], 12, dark);
+    // the ears of a frightened thing
+    for s in [-1.0, 1.0] {
+        rod(&mut m, head + v(0.20 * s, 0.12, 0.05), head + v(0.36 * s, 0.22, 0.12), 0.055, 0.02, 5, dark);
+    }
+    shade(&mut m, mark);
+    eye(&mut m, head + v(0.0, 0.012, -0.235), Vec3::NEG_Z, 0.212, BONE);
+    // a target painted on its back, by somebody with a sense of humour
+    for (r, c) in [(0.18, BONE), (0.120, rgb(0.30, 0.52, 0.86)), (0.060, BONE)] {
+        disc(&mut m, head + v(0.0, -0.02, 0.225 + 0.03 * (0.18 - r) / 0.18), Vec3::Z, r, 0.02, 8, Part::Paint, 0, c);
+    }
+    // what keeps it up
+    rod(&mut m, head + v(0.0, 0.22, 0.02), head + v(0.0, 0.36, 0.02), 0.022, 0.022, 4, dark);
+    let mast = head + v(0.0, 0.36, 0.02);
+    m.set_limb(Spin, mast);
+    for q in [0.0, PI * 0.5] {
+        m.add_ball(v(0.36, 0.012, 0.05), 6, 2, at(mast).with_rotation(Quat::from_rotation_y(q)), pale);
+    }
+    // two little hands holding on to it, whatever the rest of him does
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    for s in [-1.0, 1.0] {
+        rod(&mut m, v(0.17 * s, 0.30, -0.02), v(0.34 * s, 0.05, -0.24), 0.035, 0.03, 5, dark);
+        ball(&mut m, v(0.34 * s, 0.05, -0.26), v(0.075, 0.065, 0.065), 6, 4, pale);
+    }
+    m
+}
+
+/// A moth that caught a light bulb.
+fn sunskimmer() -> MeshData {
+    let (amber, cream, umber) = (rgb(0.97, 0.60, 0.20), rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15));
+    let mut m = MeshData::new();
+    // a ruff of fur, a head that is mostly eyes
+    ball(&mut m, v(0.0, 0.03, -0.08), v(0.205, 0.195, 0.20), 9, 5, cream);
+    ball(&mut m, v(0.0, 0.06, -0.29), v(0.165, 0.155, 0.14), 8, 5, amber);
+    shade(&mut m, 0);
+    for s in [-1.0, 1.0] {
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        eye(&mut m, v(0.105 * s, 0.085, -0.355), v(0.55 * s, 0.25, -1.0), 0.128, BONE);
+        // feathers for feelers
+        let (root, tip) = (v(0.05 * s, 0.18, -0.30), v(0.30 * s, 0.46, -0.48));
+        m.set_limb(Sway, root);
+        rod(&mut m, root, tip, 0.014, 0.008, 3, umber);
+        let across = v(0.75 * s, 0.10, 0.55).normalize() * 0.095;
+        for k in [-1.0, 1.0] {
+            m.add_tri(root.lerp(tip, 0.18), root.lerp(tip, 0.60) + across * k, tip, Transform::IDENTITY, umber);
+        }
+    }
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    // the bulb: a brass thread, then the glass
+    let tail = v(0.0, -0.10, 1.0);
+    turned(&mut m, v(0.0, 0.01, 0.07), tail, &[(0.14, 0.0), (0.150, 0.045), (0.125, 0.06), (0.150, 0.10), (0.125, 0.115)], 9, BRASS);
+    let mark = m.mark();
+    turned(&mut m, v(0.0, 0.0, 0.18), tail, &[(0.120, 0.0), (0.180, 0.08), (0.235, 0.19), (0.225, 0.32), (0.135, 0.43), (0.0, 0.47)], 11, rgb(1.0, 0.86, 0.46));
+    m.uv_since(mark, |_, _| Part::Bulb.uv(0, Vec2::ZERO));
+    // big soft wings, fanned out from the shoulder, with an eye painted on each to frighten birds
+    // there have never been any of
+    for (s, tag) in [(-1.0, WingL), (1.0, WingR)] {
+        m.set_limb(tag, v(0.08 * s, 0.09, -0.06));
+        // `u` sweeps from the leading edge back, `w` runs out from the root
+        let fan = move |root: Vec3, from: f32, to: f32, reach: f32, tip: f32, lobes: f32, lift: f32| {
+            move |u: f32, w: f32| {
+                let a = from + (to - from) * u;
+                let r = reach * (0.66 + 0.34 * ((a - tip) * 1.9).cos().max(0.0)) * (1.0 - 0.09 * (u * lobes * PI).sin().abs().powi(2) * w);
+                root + v(a.cos() * r * w * s, lift * w + 0.05 * (u * PI).sin() * w * (1.0 - w), a.sin() * r * w)
+            }
+        };
+        let fore = fan(v(0.05 * s, 0.10, -0.10), -0.92, 0.42, 0.98, -0.42, 4.0, 0.24);
+        let hind = fan(v(0.06 * s, 0.07, 0.04), 0.10, 1.25, 0.70, 0.75, 3.0, 0.04);
+        let mut wing = |f: &dyn Fn(f32, f32) -> Vec3, n: usize, color: Color, spot: (f32, f32), size: f32| {
+            for top in [true, false] {
+                // the patch faces d/du x d/dw: up on one side is down on the other
+                let flip = (s < 0.0) == top;
+                let g = |u: f32, w: f32| f(if flip { 1.0 - u } else { u }, w) + v(0.0, if top { 0.008 } else { -0.008 }, 0.0);
+                let k = if top { 1.0 } else { 0.74 };
+                m.add_patch(n, 2, |u, w| g(u, w * 0.84), Transform::IDENTITY, tone(color, k));
+                m.add_patch(n, 1, |u, w| g(u, 0.84 + 0.16 * w), Transform::IDENTITY, tone(cream, k));
+            }
+            let p = f(spot.0, spot.1) + v(0.0, 0.022, 0.0);
+            for (r, c) in [(size, umber), (size * 0.62, rgb(0.42, 0.72, 0.90)), (size * 0.30, BONE)] {
+                disc(&mut m, p + v(0.0, 0.010 * (size - r) / size, 0.0), v(-0.24 * s, 1.0, 0.0), r, 0.006, 8, Part::Paint, 0, c);
+            }
+        };
+        wing(&fore, 9, amber, (0.40, 0.60), 0.125);
+        wing(&hind, 6, tone(amber, 0.84), (0.50, 0.58), 0.10);
+    }
+    m
+}
+
+/// A fat tick with a tracker.
+fn beacon_tick() -> MeshData {
+    let (plum, pale, dark) = (rgb(0.30, 0.27, 0.40), rgb(0.52, 0.48, 0.66), rgb(0.15, 0.13, 0.21));
+    let mut m = MeshData::new();
+    let body = Pot {
+        at: v(0.0, -0.10, 0.10),
+        wide: 1.0,
+        deep: 1.08,
+        profile: &[(0.0, -0.36), (0.24, -0.33), (0.41, -0.18), (0.46, 0.0), (0.40, 0.19), (0.24, 0.32), (0.0, 0.37)],
+    };
+    body.add(&mut m, 12, plum);
+    // a shield on its back like the real ones, and three spots
+    body.patch(&mut m, (PI, 0.10), (0.85, 0.17), 10, pale);
+    shade(&mut m, 0);
+    // the silliest eyes in the horde
+    for (s, y, r) in [(-1.0, 0.04, 0.19), (1.0, 0.07, 0.165)] {
+        let p = v(0.18 * s, y, -0.38);
+        ball(&mut m, p + v(0.0, 0.0, 0.035), Vec3::splat(r * 0.96), 9, 5, BONE);
+        eye(&mut m, p + v(0.0, 0.0, -r * 0.42), v(0.16 * s, 0.06, -1.0), r * 0.92, BONE);
+    }
+    spike(&mut m, v(0.0, -0.20, -0.40), v(0.0, -0.25, -1.0), 0.055, 0.20, 5, dark);
+    for (s, leg, _) in SIDES {
+        for (z, out) in [(-0.22, 0.58), (0.10, 0.66), (0.42, 0.58)] {
+            let hip = v(0.32 * s, -0.24, z * 0.75);
+            m.set_limb(leg, hip);
+            wire(&mut m, &[hip, v((out - 0.10) * s, -0.08, z), v(out * s, -0.60, z * 1.25)], 0.05, 0.014, 4, dark);
+        }
+    }
+    // the bulb on its spring
+    let root = v(0.0, 0.24, 0.10);
+    m.set_limb(Sway, root);
+    let coil: Vec<Vec3> = (0..=9).map(|i| { let a = i as f32 * TAU / 3.0; root + v(a.cos() * 0.055, i as f32 * 0.052, a.sin() * 0.055) }).collect();
+    wire(&mut m, &coil, 0.018, 0.018, 3, pale);
+    let top = root + v(0.0, 0.50, 0.0);
+    turned(&mut m, top, Vec3::Y, &[(0.065, 0.0), (0.075, 0.05)], 7, dark);
+    let mark = m.mark();
+    ball(&mut m, top + v(0.0, 0.14, 0.0), v(0.115, 0.125, 0.115), 8, 5, rgb(0.72, 1.0, 0.25));
+    m.uv_since(mark, |_, _| Part::Bulb.uv(1, Vec2::ZERO));
+    m
+}
+
+/// The world's own chest (`scenery::things`), shut: the box, the lid, and where the lid is
+/// hinged; as big, once `EnemyDef::scale` has had its way, as the one that was standing there.
+fn chest() -> (MeshData, MeshData, Vec3) {
+    use crate::scenery::{paints, things};
+    let c = things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    // (that one has its feet at 0 and faces the other way)
+    let here = at(v(0.0, -0.36, 0.0)).with_rotation(Quat::from_rotation_y(PI)).with_scale(Vec3::splat(1.0 / EnemyKind::Mimic.def().scale));
+    let moved = |m: &MeshData| {
+        let mut out = MeshData::new();
+        out.append(m, here);
+        out
+    };
+    (moved(&c.hull), moved(&c.lid), here.transform_point(things::HINGE))
+}
+
+/// The chest that was waiting for you.
+fn mimic() -> MeshData {
+    let (base, lid, hinge) = chest();
+    let mut m = MeshData::new();
+    // it stands on what the chest stood on nothing for: lift it onto its legs (and
+    // `bestiary_pose` holds it 0.5 over the ground, not 0.6)
+    let up = v(0.0, 0.20, 0.0);
+    let j = hinge + up;
+    m.append(&base, at(up));
+    m.set_limb(Jaw, j);
+    m.append(&lid, at(up));
+    // the rest of it is made for a chest a metre wide with its seam here, and brought to size
+    let (seam, front) = (0.26, -0.33);
+    let to_size = at(v(0.0, j.y - seam * 1.3, 0.0)).with_scale(Vec3::splat(1.3));
+    let own = {
+        let mut m = MeshData::new();
+        // the dark, the tongue, and a jaw full of teeth
+        m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.004, 0.0)), MAW);
+        for (i, x) in [-0.38, -0.19, 0.0, 0.19, 0.38].into_iter().enumerate() {
+            spike(&mut m, v(x, seam - 0.01, front + 0.045), v(0.0, 1.0, -0.12), 0.066, if i % 2 == 0 { 0.17 } else { 0.13 }, 4, BONE);
+        }
+        m.set_limb(Sway, v(0.05, seam + 0.02, front + 0.10));
+        let tongue = |u: f32, w: f32| {
+            let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
+            v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
+        };
+        m.add_patch(3, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
+        m.add_patch(3, 5, |u, w| tongue(1.0 - u, w) - v(0.0, 0.045, 0.0), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
+        // what hangs from the lid, and the two of them in the shadow under it
+        m.set_limb(Jaw, v(0.0, seam, j.z / 1.3));
+        m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
+        for (i, x) in [-0.285, -0.095, 0.095, 0.285].into_iter().enumerate() {
+            spike(&mut m, v(x, seam + 0.02, front + 0.045), v(0.0, -1.0, -0.12), 0.062, if i % 2 == 0 { 0.13 } else { 0.16 }, 4, BONE);
+        }
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        for s in [-1.0, 1.0] {
+            eye(&mut m, v(0.19 * s, seam + 0.17, 0.02), v(0.0, 0.12, -1.0), 0.105, rgb(1.0, 0.92, 0.45));
+            let mark = m.mark();
+            ball(&mut m, v(0.19 * s, seam + 0.165, 0.055), v(0.108, 0.108, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
+            shade(&mut m, mark);
+        }
+        for (s, leg, _) in SIDES {
+            for (z, k) in [(-0.22, 0.0), (0.22, 1.0)] {
+                let mark = m.mark();
+                stub(&mut m, leg, v(0.33 * s, -0.14, z), v(0.35 * s, -0.435, z + 0.03 * k), 0.06, v(0.10, 0.065, 0.15), rgb(0.70, 0.26, 0.46), rgb(0.52, 0.16, 0.36));
+                shade(&mut m, mark);
+            }
+        }
+        m
+    };
+    m.append(&own, to_size);
+    m
+}
+
+/// An old brass telescope on spider legs.
+fn beamer_prime() -> MeshData {
+    let (brass, magenta, dark) = (rgb(0.88, 0.64, 0.30), rgb(0.74, 0.12, 0.52), rgb(0.26, 0.08, 0.24));
+    let mut m = MeshData::new();
+    let y = 0.34;
+    let f = Vec3::NEG_Z;
+    // three draws of tube, each slid out of the one before
+    turned(&mut m, v(0.0, y, 0.62), f, &[(0.0, 0.0), (0.085, 0.0), (0.105, 0.03), (0.105, 0.08), (0.075, 0.10), (0.075, 0.26)], 10, brass);
+    turned(&mut m, v(0.0, y, 0.36), f, &[(0.075, 0.0), (0.135, 0.01), (0.140, 0.05), (0.125, 0.07), (0.125, 0.50)], 12, magenta);
+    turned(&mut m, v(0.0, y, -0.14), f, &[(0.125, 0.0), (0.185, 0.015), (0.190, 0.06), (0.172, 0.08), (0.185, 0.42)], 12, magenta);
+    turned(&mut m, v(0.0, y, -0.56), f, &[(0.185, 0.0), (0.238, 0.02), (0.243, 0.10), (0.205, 0.12)], 12, brass);
+    shade(&mut m, 0);
+    disc(&mut m, v(0.0, y, -0.655), f, 0.213, 0.075, 12, Part::Lens, 0, rgb(1.0, 0.66, 0.94));
+    // the lens cap, hinged at the brow
+    m.set_limb(Lid, v(0.0, y + 0.225, -0.665));
+    let mark = m.mark();
+    turned(&mut m, v(0.0, y, -0.672), f, &[(0.245, -0.045), (0.245, 0.035), (0.20, 0.06), (0.0, 0.066)], 12, brass);
+    // cut away the lower half: it is an eyelid until it matters
+    m.deform_since(mark, |p| v(p.x, (p.y - y).max(0.02 + 0.02 * (p.z + 0.672).abs()) + y, p.z));
+    m.set_limb(LimbTag::Body, Vec3::ZERO);
+    // a finder scope riding on top, because one eye is never enough
+    turned(&mut m, v(0.07, y + 0.235, 0.10), f, &[(0.0, 0.0), (0.040, 0.0), (0.040, 0.24), (0.060, 0.30), (0.052, 0.31)], 8, brass);
+    disc(&mut m, v(0.07, y + 0.235, -0.205), f, 0.052, 0.02, 8, Part::Lens, 0, rgb(1.0, 0.66, 0.94));
+    // the body it hangs under, and eight long legs
+    let hub = v(0.0, 0.06, 0.12);
+    let mark = m.mark();
+    ball(&mut m, hub, v(0.17, 0.15, 0.21), 9, 5, magenta);
+    rod(&mut m, hub + v(0.0, 0.08, 0.0), v(0.0, y - 0.09, 0.10), 0.07, 0.055, 7, brass);
+    for (s, leg, _) in SIDES {
+        for (a, reach) in [(-0.85f32, 0.78), (-0.25, 0.86), (0.35, 0.84), (0.95, 0.76)] {
+            let dir = v(a.cos() * s, 0.0, a.sin());
+            let hip = hub + dir * 0.12;
+            m.set_limb(leg, hip);
+            let foot = hub + dir * reach;
+            wire(&mut m, &[hip, hub + dir * (reach * 0.62) + v(0.0, 0.34, 0.0), v(foot.x, -0.60, foot.z)], 0.038, 0.010, 4, dark);
+        }
+    }
+    shade(&mut m, mark);
+    m
+}

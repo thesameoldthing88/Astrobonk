@@ -149,8 +149,8 @@ pub fn run_clock(
                 _ => BossKind::Anubot,
             };
             enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
+            // (`music::conduct` hears it arrive, on every machine)
             banners.write(BannerMsg(boss_banner(kind)));
-            sfx.write(SfxMsg(Sfx::BossRoar));
         }
     }
 
@@ -172,8 +172,8 @@ pub fn run_clock(
         if lead > 0.0 {
             telemetry.radio_static_at.get_or_insert(run.timer);
         }
+        // (and The Static too)
         banners.write(BannerMsg(static_banner(run.static_radio).into()));
-        sfx.write(SfxMsg(Sfx::BossRoar));
         // the boss (if alive) stays; if it was never beaten the teleporter never opens
     }
 }
@@ -335,11 +335,14 @@ pub fn death_watch(
     phase: Res<RunPhase>,
     mut timer: Local<f32>,
     time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     if *phase == RunPhase::Dead {
         *timer += time.delta_secs();
-        if *timer > 1.6 {
+        // (the picture goes on behind the results, so nobody has to wait for it twice)
+        let hurry = *timer > FAREWELL_SKIP_AFTER && keys.any_just_pressed([KeyCode::Space, KeyCode::Enter, KeyCode::Escape]);
+        if hurry || *timer > FAREWELL_SECS {
             *timer = 0.0;
             next.set(AppState::Results);
         }

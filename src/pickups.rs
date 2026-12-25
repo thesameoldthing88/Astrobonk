@@ -1,8 +1,10 @@
 //! Drops and pickups: XP gems, gold, food, powerups, silver — with magnet
 //! attraction and over-cap gem merging.
 
+use crate::bits::{self, Bits, CREAM};
 use crate::config::*;
-use crate::fx::{self, Pcolor, ParticleAssets};
+use crate::fx;
+use crate::meshkit::{at, MeshData};
 use crate::messages::*;
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
@@ -34,11 +36,59 @@ pub struct Pickup {
     /// Flying home from over the horizon (Tome of the Horizon): it travels ALONG the
     /// surface — `dir` moves with it — since a straight line would cut through the planet.
     pub arc: bool,
+    /// Seconds since it came out of whatever had it, and how far out it was thrown (metres).
+    pub age: f32,
+    pub hop: f32,
+    /// Where it was drawn last frame: what it streaks away from when it is pulled.
+    pub was: Vec3,
 }
 
 impl Pickup {
     pub fn new(kind: PickupKind, dir: Vec3, bob: f32) -> Self {
-        Self { kind, dir, flying: false, speed: 0.0, bob, target: None, idle: 0.0, arc: false }
+        Self { kind, dir, flying: false, speed: 0.0, bob, target: None, idle: 0.0, arc: false, age: 0.0, hop: 0.9, was: Vec3::ZERO }
+    }
+
+    /// Still on its way out of the body it dropped from: nobody can have it yet.
+    pub fn popping(&self) -> bool {
+        self.age < LOOT_POP_SECS * 0.55
+    }
+
+    /// One frame of lying about: it is thrown out, bounces once, and then turns and bobs where
+    /// it came to rest. The host and a client both draw it with this.
+    pub fn rest(&mut self, planet: &CurrentPlanet, t: f32, dt: f32) -> (Vec3, Quat, f32) {
+        self.age += dt;
+        let up = self.dir;
+        let k = (self.age / LOOT_POP_SECS).min(1.0);
+        // `bob` is also the way it was thrown
+        let (tx, bx) = crate::sphere::tangent_frame(up);
+        let back = -(tx * self.bob.cos() + bx * self.bob.sin());
+        let left = self.hop * (1.0 - k * (2.0 - k));
+        let d = crate::sphere::offset_dir(up, back, left, planet.radius);
+        // one good hop, and a small one
+        const FIRST: f32 = 0.66;
+        let hop = if k < FIRST {
+            let f = k / FIRST;
+            (0.8 + 0.6 * self.hop) * 4.0 * f * (1.0 - f)
+        } else {
+            let f = (k - FIRST) / (1.0 - FIRST);
+            0.34 * 4.0 * f * (1.0 - f)
+        };
+        let settled = ((self.age - LOOT_POP_SECS) / 0.4).clamp(0.0, 1.0);
+        let float = 0.42 + ((t * 2.0 + self.bob).sin() * 0.08) * settled;
+        let pos = planet.surface_point(d) + d * (float + hop);
+        self.was = pos;
+        // it tumbles in the air and spins on the ground
+        let turn = t * 1.9 + self.bob + (1.0 - k) * 9.0;
+        let rot = crate::sphere::frame_quat(d, tx) * Quat::from_rotation_y(turn) * Quat::from_rotation_x((1.0 - k) * 2.4);
+        (pos, rot, 0.25 + 0.75 * (self.age / 0.12).min(1.0))
+    }
+
+    /// Something has hold of it: it draws back a little first, and then it comes.
+    pub fn pull(&mut self) {
+        if !self.flying {
+            self.flying = true;
+            self.speed = LOOT_RECOIL;
+        }
     }
 
     /// Tome of the Horizon calls this gem home: it lifts off along the surface.
@@ -65,7 +115,8 @@ impl Pickup {
     pub fn fly_home(&mut self, to: Vec3, dt: f32, planet: &CurrentPlanet) -> Vec3 {
         self.speed = (self.speed + HORIZON_FLY_ACCEL * dt).min(HORIZON_FLY_SPEED);
         let mut dir = self.dir;
-        let at = horizon_flight(&mut dir, to, self.speed * dt, planet.radius, planet);
+        let at = horizon_flight(&mut dir, to, self.speed.max(0.0) * dt, planet.radius, planet);
+        self.was = planet.surface_point(self.dir) + self.dir * 0.4;
         self.dir = dir;
         if crate::sphere::arc_dist(self.dir, to, planet.radius) < HORIZON_HANDOFF_ARC {
             self.arc = false;
@@ -76,6 +127,7 @@ impl Pickup {
     /// One frame of the ordinary magnet flight from `at` straight at `pos`.
     pub fn magnet_step(&mut self, at: Vec3, pos: Vec3, dt: f32) -> Vec3 {
         self.speed = (self.speed + 60.0 * dt).min(PICKUP_FLY_SPEED * 1.8);
+        self.was = at;
         at + (pos - at).normalize_or_zero() * self.speed * dt
     }
 }
@@ -111,19 +163,183 @@ pub fn horizon_flight(dir: &mut Vec3, to: Vec3, step: f32, radius: f32, planet: 
 
 #[derive(Resource)]
 pub struct PickupAssets {
-    pub gem_mesh: Handle<Mesh>,
+    gem: Handle<Mesh>,
     pub gem_mat: Handle<StandardMaterial>,
     pub big_gem_mat: Handle<StandardMaterial>,
     /// §8 Farside: the same gems burning brighter (`daynight::farside_gems` swaps them in).
     pub gem_far_mat: Handle<StandardMaterial>,
     pub big_gem_far_mat: Handle<StandardMaterial>,
-    pub coin_mesh: Handle<Mesh>,
-    pub coin_mat: Handle<StandardMaterial>,
-    pub silver_mat: Handle<StandardMaterial>,
-    pub food_mesh: Handle<Mesh>,
-    pub food_mat: Handle<StandardMaterial>,
-    pub power_mesh: Handle<Mesh>,
-    pub power_mat: Handle<StandardMaterial>,
+    coin: Handle<Mesh>,
+    silver: Handle<Mesh>,
+    food: Handle<Mesh>,
+    power: [Handle<Mesh>; 3],
+    /// Everything but the gems wears its own paint.
+    paint: Handle<StandardMaterial>,
+}
+
+/// The colour of a pickup's light: its streak, its glint and the beam over it.
+pub fn light_of(kind: PickupKind) -> Vec3 {
+    match kind {
+        PickupKind::Xp(v) if v >= BIG_GEM_XP => Vec3::new(0.16, 0.62, 1.6),
+        PickupKind::Xp(_) => Vec3::new(0.16, 1.45, 0.34),
+        PickupKind::Gold(_) => Vec3::new(1.7, 1.05, 0.14),
+        PickupKind::Silver(_) => Vec3::new(0.85, 1.15, 1.6),
+        PickupKind::Food => Vec3::new(1.6, 0.62, 0.90),
+        PickupKind::Powerup(PowerupKind::Damage2x) => Vec3::new(1.05, 0.42, 1.75),
+        PickupKind::Powerup(PowerupKind::Magnet) => Vec3::new(0.14, 1.35, 1.15),
+        PickupKind::Powerup(PowerupKind::Speed) => Vec3::new(1.55, 1.40, 0.22),
+    }
+}
+
+impl PickupAssets {
+    /// What `kind` is drawn as, on any machine: mesh, material, size.
+    pub fn look(&self, kind: PickupKind) -> (Handle<Mesh>, Handle<StandardMaterial>, f32) {
+        match kind {
+            PickupKind::Xp(v) if v >= BIG_GEM_XP => (self.gem.clone(), self.big_gem_mat.clone(), 1.6),
+            PickupKind::Xp(_) => (self.gem.clone(), self.gem_mat.clone(), 1.0),
+            PickupKind::Gold(_) => (self.coin.clone(), self.paint.clone(), 1.0),
+            PickupKind::Silver(_) => (self.silver.clone(), self.paint.clone(), 1.12),
+            PickupKind::Food => (self.food.clone(), self.paint.clone(), 1.0),
+            PickupKind::Powerup(k) => (self.power[k as usize].clone(), self.paint.clone(), 1.0),
+        }
+    }
+}
+
+/// Loot makes its own light, so it cannot catch any: the shading is painted on, from above.
+/// (Never from the side. It turns.)
+fn shade(m: &mut MeshData, from: usize) {
+    m.paint_since(from, |_, n, c| c * (0.78 + 0.34 * (n.y * 2.2).clamp(-1.0, 1.0)));
+}
+
+/// A six-sided crystal. White, for its material to colour: each face is cut to its own
+/// brightness, so it flashes as it turns.
+fn gem_mesh() -> Mesh {
+    let mut m = MeshData::new();
+    let ring = |y: f32, r: f32, i: usize| {
+        let a = i as f32 / 6.0 * std::f32::consts::TAU;
+        Vec3::new(a.cos() * r, y, a.sin() * r)
+    };
+    let (top, foot) = (Vec3::Y * 0.36, Vec3::Y * -0.36);
+    let cut = [1.0, 0.62, 1.55, 0.74, 0.92, 0.52];
+    for i in 0..6 {
+        let j = i + 1;
+        let (a, b, c, d) = (ring(0.11, 0.205, i), ring(0.11, 0.205, j), ring(-0.10, 0.185, i), ring(-0.10, 0.185, j));
+        let grey = |k: f32| Color::linear_rgb(k, k, k);
+        m.add_facet([a, top, b], grey(cut[i] * 1.25));
+        m.add_quad([c, a, b, d], grey(cut[(i + 2) % 6] * 0.95));
+        m.add_facet([c, d, foot], grey(cut[(i + 4) % 6] * 0.70));
+    }
+    m.build()
+}
+
+/// Standing on its edge, a raised rim round `mark` stamped into both faces.
+fn coin_mesh(gold: Color, pale: Color, stamp: &[Vec2]) -> Mesh {
+    let mut m = MeshData::new();
+    let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    m.add_lathe(
+        &[(0.0, -0.030), (0.185, -0.030), (0.195, -0.050), (0.232, -0.046), (0.245, 0.0), (0.232, 0.046), (0.195, 0.050), (0.185, 0.030), (0.0, 0.030)],
+        20,
+        Transform::from_rotation(flat),
+        gold,
+    );
+    let rim = crate::bits::lin(pale);
+    m.paint_since(0, |p, _, c| if Vec2::new(p.x, p.y).length() > 0.19 { rim } else { c });
+    m.add_extrude(stamp, 0.092, 0.010, Transform::IDENTITY, pale);
+    shade(&mut m, 0);
+    m.build()
+}
+
+fn star(points: usize, out: f32, inner: f32) -> Vec<Vec2> {
+    (0..points * 2)
+        .map(|i| {
+            let a = std::f32::consts::FRAC_PI_2 + i as f32 / (points * 2) as f32 * std::f32::consts::TAU;
+            Vec2::from_angle(a) * if i % 2 == 0 { out } else { inner }
+        })
+        .collect()
+}
+
+/// A new moon, horns to the right.
+fn crescent(r: f32) -> Vec<Vec2> {
+    let arc = |c: f32, r: f32, a0: f32, a1: f32| (0..=10).map(move |i| Vec2::new(c, 0.0) + Vec2::from_angle(a0 + (a1 - a0) * i as f32 / 10.0) * r);
+    let (a, b) = (0.95, 1.52);
+    arc(0.0, r, a, std::f32::consts::TAU - a).chain(arc(r * 0.53, r * 0.815, std::f32::consts::TAU - b, b).skip(1).take(9)).collect()
+}
+
+/// A pink iced doughnut, because he has been in space for a very long time.
+fn food_mesh() -> Mesh {
+    let mut m = MeshData::new();
+    m.add_torus(0.20, 0.112, 26, 12, Transform::IDENTITY, Color::srgb(0.86, 0.58, 0.30));
+    let ice = m.mark();
+    m.add_torus(0.20, 0.122, 30, 12, Transform::IDENTITY, Color::srgb(1.0, 0.56, 0.76));
+    // icing covers the top and runs a little way down
+    m.deform_since(ice, |p| {
+        let a = p.z.atan2(p.x);
+        let edge = -0.004 + 0.030 * (a * 7.0).sin();
+        if p.y < edge {
+            let mid = Vec3::new(a.cos() * 0.20, 0.0, a.sin() * 0.20);
+            mid + (p - mid) * 0.80
+        } else {
+            p
+        }
+    });
+    for i in 0..15 {
+        let (a, r) = (i as f32 * 2.399, 0.20 + 0.062 * (i as f32 * 1.7).sin());
+        let y = (0.122f32.powi(2) - (r - 0.20f32).powi(2)).max(0.0).sqrt() + 0.004;
+        let c = [Color::srgb(1.0, 0.95, 0.45), Color::srgb(0.45, 0.85, 1.0), Color::WHITE, Color::srgb(0.55, 1.0, 0.55)][i % 4];
+        m.add_box(Vec3::new(0.052, 0.018, 0.018), at(Vec3::new(a.cos() * r, y, a.sin() * r)).with_rotation(Quat::from_rotation_y(i as f32 * 1.9)), c);
+    }
+    // tipped up, so that it shows you the good side as it turns
+    let mut out = MeshData::new();
+    out.append(&m, Transform::from_rotation(Quat::from_rotation_x(1.05)));
+    shade(&mut out, 0);
+    out.build()
+}
+
+/// What a powerup does, floating inside a little ring of its own.
+fn power_mesh(kind: PowerupKind) -> Mesh {
+    use std::f32::consts::{PI, TAU};
+    let c = light_of(PickupKind::Powerup(kind));
+    let body = Color::linear_rgb(c.x * 0.72, c.y * 0.72, c.z * 0.72);
+    let white = Color::srgb(1.0, 0.98, 0.94);
+    let mut m = MeshData::new();
+    match kind {
+        PowerupKind::Magnet => {
+            let bend: Vec<Vec3> = (0..=12).map(|i| PI + PI * i as f32 / 12.0).map(|a| Vec3::new(a.cos() * 0.17, a.sin() * 0.17 - 0.03, 0.0)).collect();
+            let mut path = vec![Vec3::new(-0.17, 0.10, 0.0)];
+            path.extend(&bend);
+            path.push(Vec3::new(0.17, 0.10, 0.0));
+            m.add_tube(&path, &vec![0.078; path.len()], 10, Transform::IDENTITY, body);
+            for s in [-1.0, 1.0] {
+                m.add_cylinder(0.082, 0.13, 14, at(Vec3::new(0.17 * s, 0.165, 0.0)), white);
+                // and it is working
+                for k in 0..2 {
+                    let y = 0.30 + 0.075 * k as f32;
+                    let w = 0.055 - 0.014 * k as f32;
+                    m.add_tube(&[Vec3::new(0.17 * s - w, y, 0.0), Vec3::new(0.17 * s, y + 0.028, 0.0), Vec3::new(0.17 * s + w, y, 0.0)], &[0.010, 0.014, 0.010], 6, Transform::IDENTITY, white);
+                }
+            }
+        }
+        PowerupKind::Speed => {
+            // a bolt with somewhere to be
+            let bolt = [Vec2::new(0.09, 0.36), Vec2::new(-0.17, -0.03), Vec2::new(-0.035, -0.03), Vec2::new(-0.09, -0.36), Vec2::new(0.18, 0.075), Vec2::new(0.045, 0.075), Vec2::new(0.19, 0.36)];
+            m.add_extrude(&bolt, 0.13, 0.022, Transform::from_rotation(Quat::from_rotation_z(-0.14)), body);
+        }
+        PowerupKind::Damage2x => {
+            // two wrenches, crossed: it reads the same from behind (a "2x" does not)
+            for s in [-1.0f32, 1.0] {
+                let lean = at(Vec3::new(0.0, 0.0, 0.055 * s)).with_rotation(Quat::from_rotation_z(0.72 * s));
+                m.add_capsule(0.050, 0.40, lean, body);
+                let jaw: Vec<Vec3> = (0..=10).map(|i| PI * 0.78 + PI * 1.44 * i as f32 / 10.0).map(|a| Vec3::new(a.cos() * 0.092, 0.315 + a.sin() * 0.092, 0.0)).collect();
+                m.add_tube(&jaw, &vec![0.046; jaw.len()], 8, lean, white);
+                m.add_torus(0.062, 0.036, 14, 8, lean * at(Vec3::new(0.0, -0.27, 0.0)).with_rotation(Quat::from_rotation_x(PI * 0.5)), white);
+            }
+        }
+    }
+    let tip = Quat::from_rotation_z(0.36) * Quat::from_rotation_x(0.12);
+    m.add_torus(0.52, 0.042, 40, 8, Transform::from_rotation(tip), Color::srgb(1.0, 0.84, 0.40));
+    m.add_ellipsoid(Vec3::splat(0.085), 2, at(tip * (Quat::from_rotation_y(TAU * 0.11) * Vec3::X * 0.52)), white);
+    shade(&mut m, 0);
+    m.build()
 }
 
 pub fn setup_pickup_assets(
@@ -131,26 +347,21 @@ pub fn setup_pickup_assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let emissive = |c: Color, s: f32| StandardMaterial {
-        base_color: c,
-        emissive: c.to_linear() * s,
-        unlit: true,
-        ..default()
-    };
+    let lit = |c: Color| StandardMaterial { base_color: c, unlit: true, ..default() };
+    // unlit draws base colour only, so "brighter" is an over-white base the bloom catches
+    let far = |c: Color| lit(Color::LinearRgba(c.to_linear() * FARSIDE_GEM_GLOW));
+    let (small, big) = (Color::srgb(0.25, 1.0, 0.4), Color::srgb(0.3, 0.7, 1.0));
     commands.insert_resource(PickupAssets {
-        gem_mesh: meshes.add(Mesh::from(Sphere::new(0.22))),
-        gem_mat: materials.add(emissive(Color::srgb(0.25, 1.0, 0.4), 2.2)),
-        big_gem_mat: materials.add(emissive(Color::srgb(0.3, 0.7, 1.0), 3.0)),
-        // unlit draws base colour only, so "brighter" is an over-white base the bloom catches
-        gem_far_mat: materials.add(emissive(Color::LinearRgba(Color::srgb(0.25, 1.0, 0.4).to_linear() * FARSIDE_GEM_GLOW), 2.2)),
-        big_gem_far_mat: materials.add(emissive(Color::LinearRgba(Color::srgb(0.3, 0.7, 1.0).to_linear() * FARSIDE_GEM_GLOW), 3.0)),
-        coin_mesh: meshes.add(Mesh::from(Cylinder::new(0.22, 0.07))),
-        coin_mat: materials.add(emissive(Color::srgb(1.0, 0.85, 0.2), 2.0)),
-        silver_mat: materials.add(emissive(Color::srgb(0.8, 0.9, 1.0), 2.6)),
-        food_mesh: meshes.add(Mesh::from(Cuboid::new(0.34, 0.34, 0.34))),
-        food_mat: materials.add(emissive(Color::srgb(1.0, 0.35, 0.35), 1.6)),
-        power_mesh: meshes.add(Mesh::from(Sphere::new(0.3))),
-        power_mat: materials.add(emissive(Color::srgb(0.8, 0.4, 1.0), 3.0)),
+        gem: meshes.add(gem_mesh()),
+        gem_mat: materials.add(lit(small)),
+        big_gem_mat: materials.add(lit(big)),
+        gem_far_mat: materials.add(far(small)),
+        big_gem_far_mat: materials.add(far(big)),
+        coin: meshes.add(coin_mesh(Color::srgb(1.0, 0.72, 0.13), Color::srgb(1.0, 0.92, 0.46), &star(5, 0.135, 0.060))),
+        silver: meshes.add(coin_mesh(Color::srgb(0.62, 0.74, 0.94), Color::srgb(0.93, 0.97, 1.0), &crescent(0.125))),
+        food: meshes.add(food_mesh()),
+        power: [PowerupKind::Damage2x, PowerupKind::Magnet, PowerupKind::Speed].map(|k| meshes.add(power_mesh(k))),
+        paint: materials.add(lit(Color::WHITE)),
     });
 }
 
@@ -161,33 +372,28 @@ pub fn spawn_pickup(
     dir: Vec3,
     kind: PickupKind,
 ) -> Entity {
-    let mut rng = rand::thread_rng();
-    // scatter a touch
-    let (t, b) = crate::sphere::tangent_frame(dir);
-    let a = rng.gen_range(0.0..std::f32::consts::TAU);
-    let jitter = rng.gen_range(0.0..1.2);
-    let dir = crate::sphere::offset_dir(dir, t * a.cos() + b * a.sin(), jitter, planet.radius);
+    let far = rand::thread_rng().gen_range(0.35..1.3);
+    toss_pickup(commands, assets, planet, dir, kind, far)
+}
 
-    let (mesh, mat, scale) = match kind {
-        PickupKind::Xp(v) => (
-            assets.gem_mesh.clone(),
-            if v >= 10.0 { assets.big_gem_mat.clone() } else { assets.gem_mat.clone() },
-            if v >= 10.0 { 1.6 } else { 1.0 },
-        ),
-        PickupKind::Gold(_) => (assets.coin_mesh.clone(), assets.coin_mat.clone(), 1.0),
-        PickupKind::Silver(_) => (assets.coin_mesh.clone(), assets.silver_mat.clone(), 1.1),
-        PickupKind::Food => (assets.food_mesh.clone(), assets.food_mat.clone(), 1.0),
-        PickupKind::Powerup(_) => (assets.power_mesh.clone(), assets.power_mat.clone(), 1.0),
-    };
-    let pos = planet.surface_point(dir) + dir * 0.35;
+/// Throw one `far` metres out from `dir`, in any direction.
+pub fn toss_pickup(
+    commands: &mut Commands,
+    assets: &PickupAssets,
+    planet: &CurrentPlanet,
+    dir: Vec3,
+    kind: PickupKind,
+    far: f32,
+) -> Entity {
+    let (t, b) = crate::sphere::tangent_frame(dir);
+    let a = rand::thread_rng().gen_range(0.0..std::f32::consts::TAU);
+    let dir = crate::sphere::offset_dir(dir, t * a.cos() + b * a.sin(), far, planet.radius);
+    let mut p = Pickup::new(kind, dir, a);
+    p.hop = far;
+    let (mesh, mat, scale) = assets.look(kind);
+    let (pos, rot, _) = p.rest(planet, 0.0, 0.0);
     commands
-        .spawn((
-            Pickup::new(kind, dir, rng.gen_range(0.0..6.28)),
-            Mesh3d(mesh),
-            MeshMaterial3d(mat),
-            Transform::from_translation(pos).with_scale(Vec3::splat(scale)),
-            StageScoped,
-        ))
+        .spawn((p, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(scale)), StageScoped))
         .id()
 }
 
@@ -200,7 +406,6 @@ pub fn pickup_update(
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
     mut q_player: Query<(Entity, &Player, &mut PlayerState, &Transform, Has<crate::player::LocalPlayer>), Without<Pickup>>,
-    particles: Option<Res<ParticleAssets>>,
     mut q: Query<(Entity, &mut Pickup, &mut Transform, Has<HorizonBound>, Has<StaticSilver>), Without<Player>>,
     mut numbers: MessageWriter<NumberMsg>,
     mut sfx: MessageWriter<SfxMsg>,
@@ -246,6 +451,7 @@ pub fn pickup_update(
     // (2) Move pickups and record what got collected — resolve ownership PER PICKUP so a
     // gem inside 0.8m of two astronauts is granted (and despawned) exactly once.
     let mut collected: Vec<(Entity, PickupKind, Vec3, bool, bool)> = Vec::new();
+    let mut glints = 0;
 
     for (e, mut p, mut tf, called_home, from_static) in &mut q {
         let cur = p
@@ -262,7 +468,7 @@ pub fn pickup_update(
             Some(a) => Some(a),
             None => attractors
                 .iter()
-                .filter(|a| tf.translation.distance(a.pos) < a.range)
+                .filter(|a| !p.popping() && tf.translation.distance(a.pos) < a.range)
                 .min_by(|a, b| {
                     tf.translation
                         .distance(a.pos)
@@ -287,10 +493,7 @@ pub fn pickup_update(
             }
         }
         if let Some(a) = target {
-            if !p.flying {
-                p.flying = true;
-                p.speed = 6.0;
-            }
+            p.pull();
             p.target = Some(a.entity);
             if p.arc {
                 // home along the surface; the last stretch is the ordinary magnet flight
@@ -300,25 +503,14 @@ pub fn pickup_update(
             tf.translation = p.magnet_step(tf.translation, a.pos, dt);
             if tf.translation.distance(a.pos) < 0.8 {
                 collected.push((a.entity, p.kind, a.pos, a.is_local, from_static));
-                if let Some(pa) = &particles {
-                    let c = match p.kind {
-                        PickupKind::Xp(_) => Pcolor::Green,
-                        PickupKind::Gold(_) => Pcolor::Gold,
-                        PickupKind::Silver(_) => Pcolor::Blue,
-                        PickupKind::Food => Pcolor::Red,
-                        PickupKind::Powerup(_) => Pcolor::Purple,
-                    };
-                    // unconditional: everyone should see a teammate's pop
-                    fx::burst(&mut commands, pa, a.pos, a.dir, c, 4, 3.0);
-                }
+                // unconditional: everyone should see a teammate's pop
+                glints += 1;
+                got(&mut commands, p.kind, a.pos, a.dir, glints);
                 commands.entity(e).despawn();
                 continue;
             }
         } else {
-            // idle bob + spin on the surface
-            let up = p.dir;
-            tf.translation = planet.surface_point(up) + up * (0.35 + ((t_now * 2.0 + p.bob).sin() * 0.08));
-            tf.rotation = Quat::from_axis_angle(up, t_now * 1.5 + p.bob);
+            (tf.translation, tf.rotation, _) = p.rest(&planet, t_now, dt);
         }
     }
 
@@ -353,6 +545,61 @@ pub fn pickup_update(
             if let Ok(pid) = q_ids.get(collector) {
                 grants.write(crate::net::GrantOut::Loot(pid.0, granted));
             }
+        }
+    }
+}
+
+/// It is somebody's now: a wink of its colour where they caught it, and rather more for the
+/// things worth stopping for. (`nth` this frame: a vacuumed planet is not a hundred flashes.)
+pub fn got(commands: &mut Commands, kind: PickupKind, at: Vec3, up: Vec3, nth: u32) {
+    let col = light_of(kind);
+    match kind {
+        PickupKind::Powerup(_) | PickupKind::Food => fx::draw(commands, move |b| {
+            b.ring(at - up * 0.7, up, 2.6, 0.42, 0.12, col);
+            b.cheer(at, up, 9, 5.5, col.min(Vec3::ONE));
+            b.glint(at, 1.3, 0.26, col * 2.0);
+        }),
+        _ if nth <= 5 => fx::draw(commands, move |b| {
+            let mut rng = rand::thread_rng();
+            let side = Vec3::new(rng.gen_range(-0.4..0.4), rng.gen_range(-0.4..0.4), rng.gen_range(-0.4..0.4));
+            b.glint(at + side + up * 0.15, rng.gen_range(0.42..0.62), 0.16, col * 1.9);
+        }),
+        _ => {}
+    }
+}
+
+/// Presentation, on every machine: the light loot gives off. A pulled thing leaves a streak, a
+/// powerup stands in a beam that can be seen from over the horizon, and anything lying in sight
+/// winks now and then. After `bits::step`.
+pub fn loot_light(time: Res<Time>, mut bits: ResMut<Bits>, cam: Query<&Transform, With<Camera3d>>, q: Query<(&Pickup, &Transform), Without<Camera3d>>) {
+    let Some(eye) = cam.iter().next().map(|c| c.translation) else { return };
+    let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
+    for (p, tf) in &q {
+        let at = tf.translation;
+        let col = light_of(p.kind);
+        if p.flying {
+            let step = at - p.was;
+            if dt > 0.0 && step.length() > 0.02 {
+                let tail = step / dt * 0.075;
+                bits.ribbon([at, at - tail * 0.5, at - tail], 0.26 * tf.scale.x, col, 0.85);
+            }
+            continue;
+        }
+        if let PickupKind::Powerup(_) = p.kind {
+            let foot = at - p.dir * 0.42;
+            let k = (p.age * 2.0 - 0.6).clamp(0.0, 1.0);
+            bits.shaft(foot, 17.0 * k, 0.62 + 0.05 * (t * 3.0 + p.bob).sin(), col, 0.55);
+            bits.band(bits::Band { dir: p.dir, radius: 0.95 * k + 0.05, line: 0.07, inner: 0.5, col, alpha: 0.7, wash: 0.25, teeth: 0, turn: 0.0 });
+            continue;
+        }
+        // on this side of the world, and near enough to make out
+        if at.distance_squared(eye) > 34.0 * 34.0 || (eye - at).dot(p.dir) < 0.0 {
+            continue;
+        }
+        let wait = 2.6 + (p.bob * 5.0).fract();
+        if (t + p.bob * 7.0) % wait < dt {
+            let c = if matches!(p.kind, PickupKind::Xp(_)) { col.lerp(CREAM, 0.4) } else { CREAM };
+            bits.add(bits::Bit::new(bits::Shape::Glint, at + p.dir * 0.20 * tf.scale.x, p.dir, 0.34, 0.42, c * 2.0).spin(p.bob, 1.6).filler());
         }
     }
 }
@@ -402,7 +649,7 @@ fn collect(
             ps.hp = (ps.hp + heal).min(ps.stats.max_hp);
             numbers.write(NumberMsg { pos, amount: heal, kind: NumKind::Heal });
             if is_local {
-                sfx.write(SfxMsg(Sfx::Pickup));
+                sfx.write(SfxMsg(Sfx::Heal));
             }
         }
         PickupKind::Powerup(k) => {
@@ -430,9 +677,7 @@ pub fn kill_drops(
     assets: Res<PickupAssets>,
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
-    particles: Option<Res<ParticleAssets>>,
     mut sfx: MessageWriter<SfxMsg>,
-    (save, mut flash_gate, time): (Res<crate::save::MetaSave>, ResMut<fx::FlashGate>, Res<Time>),
 ) {
     let mut rng = rand::thread_rng();
     // §4 night reward: kills on the night side drop +25% Gold (pots are not kills)
@@ -452,9 +697,11 @@ pub fn kill_drops(
                     spawn_pickup(&mut commands, &assets, &planet, msg.dir, PickupKind::Gold(rng.gen_range(2..7)));
                 }
             }
-            if let Some(pa) = &particles {
-                fx::burst(&mut commands, pa, msg.pos, msg.dir, Pcolor::Gold, 8, 5.0);
-            }
+            let (pos, up) = (msg.pos, msg.dir);
+            fx::draw(&mut commands, move |bits| {
+                bits.shatter(pos, up, CREAM * 0.62, 9);
+                bits.cheer(pos, up, 5, 4.5, bits::GOLD);
+            });
             continue;
         }
 
@@ -479,7 +726,7 @@ pub fn kill_drops(
             let coins = (rng.gen_range(4..8) as f32 * more * (1.0 + AFFIX_LOOT_PER_EXTRA * extra)).round() as u32;
             for _ in 0..coins {
                 let n = rng.gen_range(4..10);
-                spawn_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng));
+                toss_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng), rng.gen_range(0.6..2.4));
             }
             if rng.gen_bool(((0.35 + AFFIX_POWERUP_PER_EXTRA * extra) * more).min(if extra > 0.0 { 1.0 } else { 0.95 }) as f64) {
                 let kinds = [PowerupKind::Damage2x, PowerupKind::Magnet, PowerupKind::Speed];
@@ -500,29 +747,11 @@ pub fn kill_drops(
         }
 
         if msg.is_boss {
-            sfx.write(SfxMsg(Sfx::BossRoar));
+            sfx.write(SfxMsg(Sfx::BigKill));
             for _ in 0..14 {
                 let n = rng.gen_range(8..20);
-                spawn_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng));
+                toss_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng), rng.gen_range(1.2..4.8));
             }
-        }
-
-        // Photosensitivity: death bursts draw on the screen's one under-3/s flash budget —
-        // The Static dying in waves is otherwise a strobe. A boss always gets its burst (one
-        // a stage, and the kill needs its confirmation), and it spends the budget too.
-        let now = time.elapsed_secs();
-        let show_burst = if !save.accessibility.photosensitive {
-            true
-        } else if msg.is_boss {
-            flash_gate.mark(now);
-            true
-        } else {
-            flash_gate.allow(now)
-        };
-        if let (Some(pa), true) = (&particles, show_burst) {
-            let color = if msg.elite { Pcolor::Gold } else { Pcolor::Green };
-            let n = if msg.is_boss { 40 } else if msg.elite { 16 } else { 6 };
-            fx::burst(&mut commands, pa, msg.pos, msg.dir, color, n, if msg.is_boss { 12.0 } else { 6.0 });
         }
     }
 }

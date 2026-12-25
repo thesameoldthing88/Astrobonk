@@ -2576,14 +2576,21 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::affixes::self_check())
+        .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, in triangles: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())
+        .and_then(|_| crate::music::self_check())
+        .and_then(|_| crate::audio::self_check())
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
+        .and_then(|_| crate::bits::self_check())
+        .and_then(|_| crate::orbit::self_check())
+        .and_then(|_| crate::shots::self_check())
+        .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2600,6 +2607,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(33)))
     .init_asset::<Mesh>()
     .init_asset::<StandardMaterial>()
+    .init_asset::<crate::horde::HordeMat>()
     .init_resource::<Assets<Mesh>>()
     .init_resource::<Assets<StandardMaterial>>();
 
@@ -2728,6 +2736,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .insert_resource(save)
         .insert_resource(run)
         .add_message::<crate::armory::WeaponFired>()
+        .add_message::<crate::armory::Arced>()
         .add_message::<crate::net::GrantOut>()
         .add_message::<crate::coop::FriendlyForce>()
         .add_message::<crate::coop::CoopFxMsg>()
@@ -2743,10 +2752,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::HitMsg>()
         .add_message::<crate::messages::PlayerHitMsg>()
         .add_message::<crate::messages::KillMsg>()
+        .add_message::<crate::orbit::Gone>()
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
-        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::combat::setup_weapon_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, headless_enter))
+        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,
             (
@@ -2802,13 +2812,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::arsenal::yoyo_combo,
                 crate::arsenal::tether_update,
                 crate::arsenal::lob_update,
-                crate::arsenal::splat_fade,
                 crate::arsenal::disc_update,
                 crate::arsenal::repulsor_update,
                 crate::arsenal::wisp_update,
                 crate::arsenal::bell_marks,
-                crate::arsenal::bell_bodies,
-                crate::arsenal::animate_waves,
                 crate::enemies::tick_stuns,
                 crate::arsenal::record_kills,
             )
@@ -2865,6 +2872,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::bestiary::reap_owned_telegraphs,
             )
                 .run_if(crate::playing),
+        )
+        // what every body is doing, packed into its tag: nothing here draws it, but every probe
+        // and every smoke drives it through every kind, boss and affix there is
+        .add_systems(
+            Update,
+            crate::horde::act.after(crate::combat::apply_hits).after(crate::enemies::telegraphs).after(crate::bestiary::bestiary_pose).run_if(crate::playing),
         )
         .add_systems(
             Update,
@@ -3052,6 +3065,14 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .run_if(crate::playing),
         )
+        .add_systems(
+            Update,
+            (crate::orbit::fresh_sky, crate::orbit::launch, crate::orbit::fly, crate::orbit::stain)
+                .chain()
+                .after(crate::combat::apply_hits)
+                .after(crate::enemies::craterpillar_update)
+                .run_if(crate::playing),
+        )
         // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or
         // a NaN in it must not wait for a window to be found.
         .add_systems(
@@ -3072,12 +3093,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::director::downed_watch,
                 enemy_distance_probe.run_if(|| std::env::args().any(|a| a == "--enemydist")),
                 crate::pickups::kill_drops,
-                crate::combat::fader_update,
                 crate::player::player_physics,
                 crate::milo::refit,
                 crate::net::push_net_hero,
                 crate::player::player_upkeep,
-                crate::fx::update_particles,
                 crate::director::stage_transition,
                 crate::interact::sync_reward_cache.before(crate::director::stage_transition),
                 bot_watchdog,
@@ -3167,8 +3186,15 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     // enter InRun immediately
     app.insert_state(crate::AppState::InRun);
 
+    // The sound systems run as they do in the game, down to the line to the desk. Nobody mixes
+    // it here, but somebody writes down what was asked for.
+    app.add_plugins(crate::audio::SoundPlugin);
+    let line = app.world().resource::<crate::audio::Rack>().listen();
+    let mut heard = crate::ears::Heard::default();
+
     for _ in 0..ticks {
         app.update();
+        line.iter().flat_map(|l| l.try_iter()).for_each(|cmd| heard.note(cmd));
         // stop early on death
         let phase = *app.world().resource::<RunPhase>();
         if phase == RunPhase::Dead {
@@ -3267,6 +3293,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     println!("silver={} [{}] chests_opened={} boss_kills={}", silver.total, lines.join(", "), run.chests_opened, run.boss_kills);
 
     let mut ok = true;
+    match heard.judge(&run, planet_kind) {
+        Ok(what) => println!("SOUND OK {what}"),
+        Err(e) => {
+            println!("FAIL: the sound: {e}");
+            ok = false;
+        }
+    }
     if rigs == 0 || torn.is_some() {
         println!("FAIL: the astronauts' bodies: {rigs} holding a weapon, torn piece: {torn:?}");
         ok = false;
