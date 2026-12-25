@@ -634,6 +634,15 @@ pub fn weapon_fire(
         if wi.cd > 0.0 {
             continue;
         }
+        // A swing waits for somebody to hit. On a beat of its own the blow came up to a second
+        // after the contact it was for: whoever ran past was bitten and did not get to answer.
+        if let Behavior::MeleeArc { range, .. } = def.behavior {
+            let r = range * size;
+            if !enemies.iter().any(|(_, tf, _)| tf.translation.distance_squared(ptf.translation) < r * r) {
+                wi.cd = 0.0;
+                continue;
+            }
+        }
         wi.cd = def.cooldown;
 
         let aim = aim_from(ptf.translation, up, player.facing, &enemies, &q_pots);
@@ -1237,7 +1246,7 @@ pub fn apply_hits(
             // four of those a second would have the whole crowd white half the time)
             let lands = !msg.weapon().is_some_and(|w| matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
             if !blocked {
-                e.flash = e.flash.max(if lands || crit { 1.0 } else { 0.3 });
+                e.flash = e.flash.max(if lands || crit { 1.0 } else { crate::enemies::BLINK });
             }
             // Contagious buds at each HP threshold a hit it survives crosses (burst, don't chip)
             if set.has(crate::content::enemies::Affix::Contagious) && e.hp > 0.0 {

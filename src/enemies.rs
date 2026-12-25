@@ -396,6 +396,8 @@ pub struct Director {
     pub static_recycled: u32,
     /// The "THE STATIC IS GATHERING" line has been shown this stage.
     pub gathering_told: bool,
+    /// Whoever was here before him has come out to look (`receive`).
+    pub received: bool,
 }
 
 impl Default for Director {
@@ -411,6 +413,7 @@ impl Default for Director {
             static_backlog: 0.0,
             static_recycled: 0,
             gathering_told: false,
+            received: false,
         }
     }
 }
@@ -617,6 +620,80 @@ pub fn spawn_enemy_affixed(
     id
 }
 
+/// From which side the next one comes over the horizon, for an even draw `x` of -1..1: any side,
+/// if he stands (`way` is his velocity in runs), and the faster he goes the more of them from
+/// where he is going (`SPAWN_LEAN`).
+fn from_where(anchor: Vec3, way: Vec3, x: f32) -> Vec3 {
+    let way = way - anchor * way.dot(anchor);
+    let lean = SPAWN_LEAN * way.length().min(1.0);
+    let ahead = way.try_normalize().unwrap_or_else(|| sphere::tangent_frame(anchor).0);
+    let a = std::f32::consts::PI * x * (1.0 - lean + lean * x.abs());
+    ahead * a.cos() + anchor.cross(ahead) * a.sin()
+}
+
+/// Whoever was on this world before him, once per stage, in the first moment of it: a crescent of
+/// them in front of the camera, staring, and more on their way from every side. The world's own
+/// table says who (`pick_spawn`), and a bigger party gets a bigger crowd. They cost the director
+/// nothing: they were here first.
+#[allow(clippy::too_many_arguments)]
+pub fn receive(
+    mut commands: Commands,
+    mut director: ResMut<Director>,
+    mut game_rng: ResMut<crate::run::GameRng>,
+    assets: Res<EnemyAssets>,
+    planet: Res<CurrentPlanet>,
+    props: Res<crate::planet::PropColliders>,
+    run: Res<RunState>,
+    rig: Res<crate::player::CamRig>,
+    q_player: Query<(&Player, &crate::run::PlayerState, Has<crate::player::LocalPlayer>)>,
+) {
+    if director.received {
+        return;
+    }
+    // where the machine that runs the world is looking from
+    let Some((me, ..)) = q_player.iter().max_by_key(|(_, _, local)| *local) else { return };
+    director.received = true;
+    if run.static_active || run.boss_spawned {
+        return;
+    }
+    let rng = &mut game_rng.0;
+    let (up, r) = (me.dir, planet.radius);
+    let sc = Scaling::for_run(&run, scaling::living_party(q_player.iter().map(|(_, ps, _)| ps)));
+    let ahead = (rig.forward - up * rig.forward.dot(up)).try_normalize().unwrap_or_else(|| sphere::tangent_frame(up).0);
+    let round = |a: f32| Quat::from_axis_angle(up, a) * ahead;
+    let table = crate::content::enemies::spawn_table(planet.kind);
+    let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
+    let many = |n: usize| (n as f32 * sc.party_spawn).round() as usize;
+    let (party, walkers) = (many(RECEPTION_PARTY), many(RECEPTION_WALKERS));
+    for i in 0..party + walkers {
+        let stares = i < party;
+        let (way, arc) = if stares {
+            let x = (i as f32 + 0.5) / party as f32 * 2.0 - 1.0;
+            let arc = RECEPTION_ARC.0 + (RECEPTION_ARC.1 - RECEPTION_ARC.0) * x * x;
+            (round(x * RECEPTION_SPREAD + rng.gen_range(-0.06..0.06)), arc + rng.gen_range(-0.7..0.7))
+        } else {
+            // (an even share of the compass each, so no side is ever empty)
+            let turn = ((i - party) as f32 + rng.gen_range(0.0..1.0)) / walkers as f32;
+            (round(turn * std::f32::consts::TAU), rng.gen_range(RECEPTION_WALKERS_ARC))
+        };
+        let dir = sphere::offset_dir(up, way, arc, r);
+        let dir = props.resolve(dir, 0.0, 1.0, r).unwrap_or(dir);
+        // nobody who digs, flies or shoots stands in a line-up
+        let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage), &by_kind, sc.party_spawn, rng) else {
+            continue;
+        };
+        by_kind[row.kind.index()] += 1;
+        let who = if stares && !matches!(row.kind, EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Bruiser) { EnemyKind::Shambler } else { row.kind };
+        let one = spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, rng);
+        commands.entity(one).queue(move |mut e: EntityWorldMut| {
+            if let Some(mut e) = e.get_mut::<Enemy>() {
+                e.damage *= RECEPTION_BITE;
+                e.slow = if stares { RECEPTION_STARE } else { 0.0 };
+            }
+        });
+    }
+}
+
 /// Timer-driven wave spawner. Runs while playing.
 ///
 /// Budget per second = `Rate_base` (the §3 arc beats) × the breathing modifier (hold while a
@@ -654,13 +731,15 @@ pub fn director_spawn(
     // player gets their own share of the horde arriving over THEIR horizon. A Signal Flare
     // carrier (§7: "enemies always know where you are") is listed twice — a double share —
     // and theirs lands closer (the flag).
-    let mut anchors: Vec<(Vec3, bool)> = Vec::new();
+    let mut anchors: Vec<(Vec3, bool, Vec3)> = Vec::new();
     // Standing astronauts only: a Tumbling Beacon (or a body The Static claimed) is no
     // longer where the horde arrives, and doesn't keep it at full party size (L17).
     for (p, ps) in q_player.iter().filter(|(_, ps)| !ps.dead) {
-        anchors.push((p.dir, ps.revealed()));
+        // (and which way each of them is going, where 1 is a run)
+        let way = p.vel_t / PLAYER_RUN_SPEED;
+        anchors.push((p.dir, ps.revealed(), way));
         if ps.revealed() {
-            anchors.push((p.dir, true));
+            anchors.push((p.dir, true, way));
         }
     }
     if anchors.is_empty() {
@@ -705,7 +784,7 @@ pub fn director_spawn(
         if director.elite_timer <= 0.0 {
             director.elite_timer += ELITE_ROLL_SECS;
             // §8 Farside: elites prowl the Moon's far hemisphere (+20% with the party there)
-            let far = crate::daynight::farside_elite_mult(planet.kind, anchors.iter().map(|(d, _)| *d));
+            let far = crate::daynight::farside_elite_mult(planet.kind, anchors.iter().map(|(d, ..)| *d));
             if rng.gen_bool((sc.elite_chance * far).min(1.0) as f64) {
                 director.elite_pending = true;
             }
@@ -741,7 +820,7 @@ pub fn director_spawn(
             .filter_map(|(ent, e, _)| {
                 let arc = anchors
                     .iter()
-                    .map(|(a, _)| sphere::arc_dist(e.dir, *a, planet.radius))
+                    .map(|(a, ..)| sphere::arc_dist(e.dir, *a, planet.radius))
                     .fold(f32::INFINITY, f32::min);
                 (arc > STATIC_RECYCLE_ARC).then_some((arc, ent))
             })
@@ -773,12 +852,8 @@ pub fn director_spawn(
     }
     let table = crate::content::enemies::spawn_table(planet.kind);
     for i in 0..n {
-        let (anchor, flare) = anchors[i % anchors.len()];
-        let heading = {
-            let (t, b) = sphere::tangent_frame(anchor);
-            let a = rng.gen_range(0.0..std::f32::consts::TAU);
-            t * a.cos() + b * a.sin()
-        };
+        let (anchor, flare, way) = anchors[i % anchors.len()];
+        let heading = from_where(anchor, way, rng.gen_range(-1.0..1.0));
         // one draw either way: the band changes, the stream does not
         let band = if flare {
             SIGNAL_FLARE_SPAWN_ARC_MIN..SIGNAL_FLARE_SPAWN_ARC_MAX
@@ -1366,11 +1441,20 @@ pub fn enemy_move(
     }
 }
 
+/// `Enemy::flash` when all that hit it was the tick of a field or a beam: a blink. A blow is 1.
+pub const BLINK: f32 = 0.3;
+
+/// `Enemy::flash` a frame later. Never more than half of it goes at once: a joiner is told of a
+/// blow in the very frame it starts to fade in, and on a slow machine he neither saw nor heard it.
+pub fn fade(flash: f32, dt: f32) -> f32 {
+    (flash - (dt * 6.0).min(0.5)).max(0.0)
+}
+
 /// The per-frame decays every simulated enemy runs, whoever steers it (`enemy_move`, or a
 /// `bestiary` kind's own mover): contact cooldown, hit-flash, slow and knockback.
 pub fn tick_enemy(e: &mut Enemy, dt: f32) {
     e.contact_cd = (e.contact_cd - dt).max(0.0);
-    e.flash = (e.flash - dt * 6.0).max(0.0);
+    e.flash = fade(e.flash, dt);
     e.slow = (e.slow - dt * 0.35).clamp(0.0, 0.9);
     e.knock *= (1.0 - 7.0 * dt).max(0.0);
 }

@@ -126,6 +126,16 @@ fn same_pool_entry(a: &UpgradeOption, b: &UpgradeOption) -> bool {
     }
 }
 
+/// Some of these tests build a scene of their own out of the first seconds of a stage: they are
+/// to find it empty, with nobody there to receive them (`enemies::receive`).
+fn staged() -> bool {
+    const SCENES: [&str; 17] = [
+        "--weapons", "--tomes", "--items", "--suits", "--techs", "--bestiary", "--overflow", "--enemydist", "--deathsave",
+        "--assist", "--daynight", "--hazards", "--comet-peer", "--storm-peer", "--revive", "--cascade", "--duos",
+    ];
+    std::env::args().any(|a| SCENES.contains(&a.as_str()))
+}
+
 /// Simple bot: run in a slowly-rotating direction, hop sometimes, take option 1
 /// of every choice panel, and walk to + open the miniboss cache when one drops.
 #[allow(clippy::too_many_arguments)]
@@ -1626,6 +1636,9 @@ fn tech_probe(
                 p.facing = run;
                 p.vel_t = run * run_speed * SLIDE_BOOST;
                 p.slide_timer = SLIDE_TIME;
+                // climbing as this ground does, or whatever he was running up when he was moved
+                // throws him clean over the rail
+                p.climb = planet.terrain.slope(d, r).dot(p.vel_t);
                 // off whatever rail the earlier stages' slides found on their own
                 tech.grind = None;
                 tech.grind_cd = 0.0;
@@ -2946,6 +2959,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::daynight::advance_sun,
+                crate::enemies::receive.run_if(|| !staged()),
                 crate::gimmicks::crawl_sim.before(crate::enemies::director_spawn),
                 crate::gimmicks::spore_clock,
                 crate::gimmicks::spore_sim.after(crate::enemies::rebuild_hash),

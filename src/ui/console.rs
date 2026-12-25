@@ -21,7 +21,8 @@ use bevy::ui::RelativeCursorPosition;
 /// The panel. One size for every page, or the tabs would jump under the pointer.
 const PANEL: Vec2 = Vec2::new(1000.0, 560.0);
 const SIDE: f32 = 196.0;
-const ROW: f32 = 53.0;
+/// How much of a page is for the rows, and for the window under them.
+const PAGE: f32 = 386.0;
 /// How long a fader's slot is, and how wide its cap.
 const GROOVE: f32 = 236.0;
 const CAP: f32 = 25.0;
@@ -119,15 +120,26 @@ impl Lit {
 pub struct Halo(Setting, Color);
 
 /// Somewhere to say more about a page, and what it says now: the line at the foot of the panel,
-/// or, on a page with room for one, a window with a picture in it.
+/// or the window so many units high with a picture in it.
 #[derive(Component, Default)]
 pub struct Memo {
     now: String,
-    glass: bool,
+    glass: Option<f32>,
 }
 
-/// A page with this few rows has room for the window.
-const FEW: usize = 4;
+/// How far apart a page's rows are, and how high its window is. (Sound has nothing to show.)
+fn shares(tab: SettingsTab) -> (f32, Option<f32>) {
+    let n = tab.settings().len();
+    if tab == SettingsTab::General {
+        return (53.0, None);
+    }
+    let pitch = match n {
+        0..=4 => 53.0,
+        5 => 51.0,
+        _ => 46.0,
+    };
+    (pitch, Some((PAGE - 8.0 - n as f32 * pitch).clamp(80.0, 136.0)))
+}
 
 fn along(s: Setting, v: f32) -> f32 {
     match s.kind() {
@@ -223,31 +235,31 @@ pub struct Aside;
 /// Everything on one page.
 pub fn page(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave) {
     p.spawn((kit.print(tab.blurb(), 14.0, CREAM.with_alpha(0.82)), LineHeight::RelativeToFont(1.15), Node { min_height: Val::Px(36.0), margin: UiRect { left: Val::Px(10.0), bottom: Val::Px(4.0), ..default() }, ..default() }));
-    let rows = tab.settings();
-    for (i, s) in rows.iter().enumerate() {
-        control(p, kit, i, *s, s.get(save), light(tab).1);
+    let (pitch, glass) = shares(tab);
+    for (i, s) in tab.settings().iter().enumerate() {
+        control(p, kit, i, pitch, *s, s.get(save), light(tab).1);
     }
-    if rows.len() <= FEW {
+    if let Some(high) = glass {
         p.spawn(Node { flex_grow: 1.0, ..default() });
         p.spawn((
-            Memo { glass: true, ..default() },
-            Node { height: Val::Px(136.0), margin: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(14.0)), justify_content: JustifyContent::SpaceEvenly, align_items: AlignItems::Center, overflow: Overflow::clip(), flex_shrink: 0.0, ..row(18.0) },
+            Memo { glass, ..default() },
+            Node { height: Val::Px(high), margin: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(14.0)), justify_content: JustifyContent::SpaceEvenly, align_items: AlignItems::Center, overflow: Overflow::clip(), flex_shrink: 0.0, ..row(18.0) },
             BackgroundColor(GLASS),
             BorderColor { top: hex(0x090918), left: hex(0x090918), right: hex(0x3C3C6E), bottom: hex(0x4C4C84) },
         ));
     }
 }
 
-fn control(p: &mut Nest, kit: &Kit, i: usize, s: Setting, v: f32, c: Color) {
+fn control(p: &mut Nest, kit: &Kit, i: usize, pitch: f32, s: Setting, v: f32, c: Color) {
     let tilt = 0.013 * ((i * 5 + 2) as f32).sin();
-    p.spawn((Band(i), Node { height: Val::Px(ROW), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE))).with_children(|p| {
+    p.spawn((Band(i), Node { height: Val::Px(pitch), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE))).with_children(|p| {
         p.spawn(Node { width: Val::Px(214.0), flex_shrink: 0.0, ..default() }).with_children(|p| {
             kit.tape(p, Tape::Cream, s.label(), 15.5, tilt);
         });
         match s.kind() {
             Kind::Slider { .. } => {
                 key(p, kit, s, -1.0, "-");
-                fader(p, kit, s, v, c);
+                fader(p, kit, s, pitch - 6.0, v, c);
                 key(p, kit, s, 1.0, "+");
                 window(p, 92.0, |p| {
                     p.spawn((Readout(s), Text::new(s.display(v)), kit.font(&kit.display, 18.0), TextColor(c), TextLayout::new_with_no_wrap()));
@@ -301,8 +313,7 @@ fn window(p: &mut Nest, wide: f32, inside: impl FnOnce(&mut Nest)) {
     .with_children(|p| inside(p));
 }
 
-fn fader(p: &mut Nest, kit: &Kit, s: Setting, v: f32, c: Color) {
-    let high = ROW - 6.0;
+fn fader(p: &mut Nest, kit: &Kit, s: Setting, high: f32, v: f32, c: Color) {
     let at = along(s, v);
     p.spawn((Groove(s), Interaction::default(), RelativeCursorPosition::default(), Node { width: Val::Px(GROOVE), height: Val::Px(high), flex_shrink: 0.0, ..default() })).with_children(|p| {
         // a mark for every place it stops at
@@ -375,7 +386,7 @@ fn memo(tab: SettingsTab, save: &MetaSave, role: NetRole, fit: f32) -> String {
 
 /// What a page changes, changed: nobody should have to go and be hurt to find out what a hurt
 /// looks like now.
-fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, words: &str) {
+fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, high: f32, words: &str) {
     let a = &save.accessibility;
     let note = |p: &mut Nest, size: f32, color: Color, wide: f32| {
         if !words.is_empty() {
@@ -393,7 +404,7 @@ fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, words: &s
             };
             p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..row(24.0) }).with_children(|p| {
                 for (i, (n, size, c)) in hits.iter().enumerate() {
-                    let size = (size * a.number_size).min(76.0);
+                    let size = (size * a.number_size).min(76.0) * (high / 128.0).min(1.0);
                     p.spawn((Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, Motion::pop(0.05 * i as f32).leaning(0.05 * ((i * 5) as f32).sin()))).with_children(|p| {
                         if n.ends_with('!') {
                             let r = size * 1.55;
@@ -546,18 +557,18 @@ pub fn follow(
     for (e, mut m) in &mut memos {
         let a = &save.accessibility;
         let mut words = memo(*tab, &save, *role, effective_ui_scale(a.ui_scale, windows.iter().next()));
-        if !m.glass && tab.settings().len() <= FEW {
+        if m.glass.is_none() && shares(*tab).1.is_some() {
             // (it is said in the window)
             words.clear();
         }
         // everything a picture could be of; and it has to have been drawn once
-        let now = if m.glass { format!("{:?} {words} {:?} {} {} {} {} {:?}", *tab, a.palette, a.high_contrast, a.photosensitive, a.numbers.name(), a.number_size, save.assist) } else { format!("{words}.") };
+        let now = if m.glass.is_some() { format!("{:?} {words} {:?} {} {} {} {} {:?}", *tab, a.palette, a.high_contrast, a.photosensitive, a.numbers.name(), a.number_size, save.assist) } else { format!("{words}.") };
         if m.now != now {
             m.now = now;
             let glass = m.glass;
             commands.entity(e).despawn_related::<Children>().with_children(|p| {
-                if glass {
-                    preview(p, &kit, *tab, &save, &words);
+                if let Some(high) = glass {
+                    preview(p, &kit, *tab, &save, high, &words);
                 } else {
                     p.spawn((kit.print(words, 15.0, CREAM), LineHeight::RelativeToFont(1.1)));
                 }

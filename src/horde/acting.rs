@@ -273,7 +273,9 @@ pub fn act(
         } else if let Some(x) = a.edge.take() {
             commands.entity(x).try_despawn();
         } else if act.aura > 0 {
-            let light = (EdgeLight, Mesh3d(mesh.0.clone()), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster);
+            // (cut from the fine mesh, which is what an elite wears however far off it is)
+            let shape = assets.meshes.get(&e.kind).unwrap_or(&mesh.0).clone();
+            let light = (EdgeLight, Mesh3d(shape), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster);
             a.edge = Some(commands.spawn((light, ChildOf(id))).id());
         }
         tag.set_if_neq(new);

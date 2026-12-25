@@ -1,0 +1,11 @@
+gen/
+out/
+seal/
+sheets/
+yam/
+venv/
+__pycache__/
+*.bank
+*.wav
+*.mp3
+*.mp4

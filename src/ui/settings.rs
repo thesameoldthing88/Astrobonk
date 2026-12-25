@@ -48,7 +48,7 @@ impl SettingsTab {
     pub fn blurb(&self) -> &'static str {
         match self {
             SettingsTab::General => "Sound, mouse and camera.",
-            SettingsTab::Display => "Interface size and how damage numbers are drawn.",
+            SettingsTab::Display => "The window (F11), interface size and how damage numbers are drawn.",
             SettingsTab::Vision => "Danger always reads by shape and motion too: pulsing rings,\nmarching aim dashes, cracking ground.",
             SettingsTab::Assist => "Eases the run on top of the normal difficulty. Assisted runs\nstill earn Silver, are flagged on results and rank apart.",
         }
@@ -57,7 +57,7 @@ impl SettingsTab {
     pub fn settings(&self) -> &'static [Setting] {
         match self {
             SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Voices, Setting::Sensitivity, Setting::Shake],
-            SettingsTab::Display => &[Setting::UiScale, Setting::Captions, Setting::Numbers, Setting::NumberSize],
+            SettingsTab::Display => &[Setting::Fullscreen, Setting::UiScale, Setting::Captions, Setting::Numbers, Setting::NumberSize],
             SettingsTab::Vision => &[Setting::Palette, Setting::HighContrast, Setting::FlashReduction, Setting::Photosensitive],
             SettingsTab::Assist => &[Setting::Density, Setting::EnemyDamage, Setting::ReviveToken],
         }
@@ -72,6 +72,7 @@ pub enum Setting {
     Voices,
     Sensitivity,
     Shake,
+    Fullscreen,
     UiScale,
     Captions,
     Numbers,
@@ -103,6 +104,7 @@ impl Setting {
             Setting::Voices => "VOICES",
             Setting::Sensitivity => "MOUSE SENSITIVITY",
             Setting::Shake => "SCREEN SHAKE",
+            Setting::Fullscreen => "FULL SCREEN",
             Setting::UiScale => "UI SCALE",
             Setting::Captions => "CAPTIONS",
             Setting::Numbers => "DAMAGE NUMBERS",
@@ -128,7 +130,7 @@ impl Setting {
             Setting::EnemyDamage => Kind::Slider { min: ASSIST_DAMAGE_MIN, max: 1.0, step: 0.05 },
             Setting::Numbers => Kind::Choice(NumberMode::ALL.len()),
             Setting::Palette => Kind::Choice(Palette::ALL.len()),
-            Setting::Captions | Setting::HighContrast | Setting::FlashReduction | Setting::Photosensitive | Setting::ReviveToken => Kind::Toggle,
+            Setting::Fullscreen | Setting::Captions | Setting::HighContrast | Setting::FlashReduction | Setting::Photosensitive | Setting::ReviveToken => Kind::Toggle,
         }
     }
     pub fn get(&self, s: &MetaSave) -> f32 {
@@ -141,6 +143,7 @@ impl Setting {
             Setting::Voices => s.voice_volume,
             Setting::Sensitivity => s.sensitivity,
             Setting::Shake => s.shake_scale,
+            Setting::Fullscreen => flag(s.fullscreen),
             Setting::UiScale => a.ui_scale,
             Setting::Captions => flag(a.captions),
             Setting::Numbers => NumberMode::ALL.iter().position(|m| *m == a.numbers).unwrap_or(0) as f32,
@@ -165,6 +168,7 @@ impl Setting {
             Setting::Voices => s.voice_volume = v,
             Setting::Sensitivity => s.sensitivity = v,
             Setting::Shake => s.shake_scale = v,
+            Setting::Fullscreen => s.fullscreen = on,
             Setting::UiScale => a.ui_scale = v,
             Setting::Captions => a.captions = on,
             Setting::Numbers => a.numbers = NumberMode::ALL[idx % NumberMode::ALL.len()],

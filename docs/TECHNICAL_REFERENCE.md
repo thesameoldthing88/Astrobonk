@@ -158,6 +158,45 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 | `--bossnow` | none | Windowed | On the first in-run frame (host or solo), winds the clock to `BOSS_MARK + 4` s and marks both minibosses as spawned | `src/main.rs:504-520` |
 | `--warp` (with `--dev`) | `noon`, `dusk` or `night` | Windowed | A second into the run, sets the local astronaut (host/solo only) where the sun stands high, just on the lit side of the terminator, or deep in the night, facing away from the sun — the toon look's windowed checks (section 16.9) | `dev_warp` in `src/main.rs` |
 
+### 3.1b Flags added since (packages P05 to P42)
+
+The comment above the code that reads a flag has the details. Flags marked *dev* need `--dev` as well; the ones
+marked *headless* do nothing in a window.
+
+| Flag | Where | What it is for |
+|---|---|---|
+| `--dev` | windowed | turns on the developer flags, `--seed` in a window, T (shows the first-run radio lines again) and the `CURTAIN late` log |
+| `--fullscreen` | windowed | with any other argument the game opens in a window; this asks for the whole screen anyway |
+| `--suit NAME`, `--peer-suit NAME` | both | the suit to wear (`--hero` still works); the second astronaut's, with `--coop2` |
+| `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
+| `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
+| `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
+| `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
+| `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
+| `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
+| `--give LIST`, `--levelupnow`, `--evolvenow`, `--enemies LIST` | windowed, dev | weapons, three level-ups, an evolution, chosen enemies, a few seconds in |
+| `--downpeer`, `--splitsquad` | windowed, dev | a teammate goes down; the squad stands at opposite poles |
+| `--sun RAD`, `--sunshrink 0..1`, `--staticsoon`, `--warp noon/dusk/night` | windowed, dev | the hour, and how soon it ends |
+| `--a11y LIST` | windowed, dev | accessibility settings for one run |
+| `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
+| `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
+| `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
+| `--bank FILE` | dev | another set of recordings for one run (section 17) |
+
+### 3.1c The scripts in `tools/dev/`
+
+| Script | What it does |
+|---|---|
+| `build.sh` | builds this checkout, leaves the program at `./.astrobonk-bin`. `QUICK=1` leaves our own code unoptimised: twice as fast to build, far too slow to judge |
+| `smoke.sh` | the six runs that must say PASS (`JOBS=n`, `BIN=path`) |
+| `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
+| `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
+| `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
+| `windows.sh OUT.zip` | a Windows build that can be double-clicked, smoke-tested under wine |
+| `audio_sheet.py DIR` | pictures of what `--render-audio` made |
+| `setup.sh` | the system packages all of this needs, on a bare Linux machine |
+
 ### 3.2 Flag interactions and traps
 
 | Combination | What happens |
@@ -308,6 +347,10 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/ui/panels.rs` | 586 | Modal panels: level-up/shrine/Moai/microwave cards, chest reveal, Shady Guy shop, pause | Section 18 |
 | `src/ui/numbers.rs` | 163 | Pooled, merging floating damage numbers | Section 18 |
 | `src/ui/settings.rs` | 204 | Settings overlay (volumes, sensitivity, shake) | Section 18 |
+
+The table is from before the director's cut, line counts included, and lists only the oldest modules. **Every module says what
+it is in its first lines** (`head -20 src/<name>.rs`), and the module map in `CLAUDE.md` lists all of them, kept up
+to date with the code.
 
 ### 5.2 Plugins
 
@@ -1055,7 +1098,8 @@ spawn_bank += rate · dt ; every 0.25 s spawn floor(spawn_bank), limited to room
 ```
 
 - **Superseded by P01/P30** (the formulas above are the pre-P01 ones; `run::scaling` holds the §3 model): the cap counts the crowd only (no pots, no bosses). At the cap the overflow valve (GDD §9) dissolves crowd enemies more than `STATIC_RECYCLE_ARC` from every astronaut into The Static, farthest first, and spawns the budget over the players' horizon; what still does not fit is banked per stage in `Director::static_backlog` and drains as extra ghosts once The Static rises. `--overflow` stages it headlessly.
-- Each spawn round-robins over the anchors, picks a uniform heading, and places the enemy 42-58 m of arc out (over the horizon). Burrowers instead appear 9-16 m away.
+- Each spawn round-robins over the anchors, picks a heading (`enemies::from_where`: any side if he stands, and the faster he goes the more of them from ahead, `SPAWN_LEAN`), and places the enemy 42-58 m of arc out (over the horizon). Burrowers instead appear 9-16 m away.
+- **The reception** (`enemies::receive`, once per stage, on its first live frame): `RECEPTION_PARTY` of the world's own kinds stand in a crescent 9.5-12.5 m in front of the camera and stare for a breath, and `RECEPTION_WALKERS` more are already 18-42 m out on every side. They cost the spawn bank nothing and bite at `RECEPTION_BITE`. Staged headless tests and film scenes switch it off (`headless::staged`, `film::clear_the_set`).
 - The kind is uniform over `EnemyKind::mix(..)` (`src/content/enemies.rs`). Since P30 its clock is `run::scaling::mix_secs` (the 10:00 countdown position plus 60 s per chain depth), not the per-stage `elapsed`, so a chained world no longer restarts at Shamblers:
 
 | `elapsed` (s) | Mix |
@@ -1149,7 +1193,7 @@ Upkeep (`player_upkeep`, `src/player.rs:842-875`): regen `stats.regen / 60` HP p
 
 | Behaviour | Rule |
 |---|---|
-| `MeleeArc{arc_deg, range}` | Hits every enemy within `range·size` whose tangent direction is inside the arc (360 = all around). Knockback `9 × knockback`. Sweep visual |
+| `MeleeArc{arc_deg, range}` | Hits every enemy within `range·size` whose tangent direction is inside the arc (360 = all around). Knockback `9 × knockback`. Sweep visual. Once its cooldown is over it waits for somebody inside the range and then strikes at once; the other behaviours fire on the beat |
 | `Shot{speed, pierce, spread_deg}` | `count` projectiles spread evenly over `spread_deg` (a single one jitters ±0.04 rad); life `2.2 × duration` |
 | `Seek{speed, pierce}` | Homing: turns at rate 10 toward the nearest non-pot enemy returned by `hash.near(pos, 14)` (the cells around 14 m, with no radius check, so the pick can lie a little past 14 m); life `2.6 × duration` (`src/combat.rs:607-626`) |
 | `Boomerang{speed, range}` | Pierce 999; flies out for `range/speed` s, then steers home and despawns within 1.2 m of its owner |
@@ -1547,7 +1591,7 @@ A client cannot receive 1,200+ enemies as replicated entities, so the horde trav
 
    | Bytes | Content |
    |---|---|
-   | 0-1 | `u16`: id with bit 15 = **flash** (the enemy was hit; near band only) |
+   | 0-1 | `u16`: id with bit 15 = **flash** (a blow landed on it, `flash > enemies::BLINK`; the blink of a field's or beam's tick stays home; near band only) |
    | 2-3 | `quantize(u)` |
    | 4-5 | `quantize(v)` |
 

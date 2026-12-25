@@ -87,7 +87,9 @@ with `things`+`dress` for every interactable · `photo` dev photo mode (`--dev -
 `tools/dev/win.sh`) · `player` controller+camera+rig ·
 `enemies` horde/bosses/hazards · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
-cursed levers, the one death-save resolver) · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
+cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
+blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to
+you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
 data tables · `save` meta save · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
@@ -100,8 +102,9 @@ collision · `ground` how it is drawn · `scenery` what stands on it · `sky` th
 every suit dresses, and how he moves · `armory` what he carries and the word that it went off · `horde` the
 enemies' faces, on the GPU · `shots` weapons in flight · `bits` every spark, puff and star · `orbit` everything
 you bonk leaves, and the ring it makes · `peril` every warning painted on the ground, by one hand · `prints`
-his tracks · `fx` shake and hitstop · `farewell` the run's last picture · `curtain` the iris between scenes, and
-getting ready in the dark: **whatever is drawn for the first time in a fight belongs in its understudies.**
+his tracks · `fx` shake and hitstop · `farewell` the run's last picture · `screen` the window (F11, and a
+run that waits when you look away) · `curtain` the iris between scenes, and getting ready in the dark:
+**whatever is drawn for the first time in a fight belongs in its understudies.**
 Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`).
 
 What you hear: `bank` the recordings by name · `reels` the long ones · `sfx` one row per effect · `band`,

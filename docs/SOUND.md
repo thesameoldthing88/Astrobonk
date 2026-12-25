@@ -113,3 +113,19 @@ and what is in the repository is everything needed to make it again.
   cut scripts, then `bank.py`.
 
 Keep a copy of the bank somewhere safe. The takes can be fetched again only from that account.
+
+## 5. What to record again first
+
+Nothing here is broken, but these scored below 7 out of 10 in the last blind hearing, and they are where the
+next credits should go.
+
+| What | Score | What is wrong with it |
+|---|---|---|
+| `i_stab`, `i_kick`, `i_snare` | 3 | the instruments that go with the lullaby before the band comes in are stiff and boxy |
+| `i_tuba`, `i_roll`, `i_choir` | 4 | dull attacks; the choir sounds like a keyboard |
+| `i_oo`, `i_strings`, `i_acc`, `i_wood`, `i_cymbal` | 5 | recognisable, not lovely |
+| `bed_mars`, `bed_title` | 4, 5 | what lies under the lullaby is dull |
+| `v_boss_judge_1`, `v_mini_1`, `v_start_dark_2` | 4 | whispered, as directed, and a fight swallows a whisper: ask for quiet, not breathy |
+| `v_death_1` to `v_death_3` | 5 | she reads it instead of meaning it |
+| `fight_moon` (first take), `whoopee` | 6 | could be from any game |
+| `pot` | unsure | the listener hears a latch or a crate giving way, never crockery. It suits a supply canister |
