@@ -30,9 +30,13 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
   runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.
-- Set `APPDATA` to a temp dir when running tests, or logs/saves land in `./astrobonk/`.
+- Set `APPDATA` to a temp dir when running tests (any system), or logs and saves land in the real
+  profile (`home.rs`: `~/.local/share/astrobonk` on Linux).
 - Two-instance co-op (needs a display): `--host --autodrop --botinput --netlog` and
-  `--join 127.0.0.1 --autodrop --botinput --netlog`. Also `--autopick`, `--bossnow`, `--stagenow`.
+  `--join 127.0.0.1 --autodrop --botinput --netlog`. Also `--autopick`, `--bossnow`, `--stagenow`;
+  with `--dev`: `--errands` (the bots go from one usable thing to the next), `--wayout SECS`, `--tier N`,
+  `--doom SECS` (the squad goes down), `--again` (another run ten seconds after the results).
+  A guest's whole evening, headless: `--headless 2400 --coop2 --guests`.
 
 ## Hard rules (each one has already cost a debug cycle)
 1. **`headless.rs` builds its own App with a DUPLICATED system/resource/message list.** Every new
@@ -55,7 +59,12 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
      `netenemy.rs` (6-byte records; new `EnemyKind`s need `kind_code`/`kind_from_code`),
      bosses the boss lane, one-shot attacks the hazard EVENT lane, loot the pickup lane,
      run-global state `RunSnapMsg` (4 Hz). Wire codes are explicit and must never be reordered.
-     Bump `net::PROTOCOL_ID` when the wire format changes.
+     (Nothing to bump: `net::PROTOCOL_ID` is a hash of the source, so two different builds never meet.)
+   - What happens to the world, and not to one man, is said to `messages::Everybody` (a line across
+     every helmet, a jolt under every pair of boots), never with a `BannerMsg` on the host alone.
+   - A hand on a thing (`interact`): every machine lays its own player's; the host settles what the
+     squad has between them (`resolve_uses`), and each machine deals with its own man's share, off his
+     own sheet. A new thing needs a number (`interact::Thing`) and nothing else to be usable by a joiner.
    - Per-player state lives on the astronaut as `run::PlayerState`; run-global state is the
      `run::RunState` resource. Presentation queries use `With<LocalPlayer>`; simulation
      iterates ALL astronauts; enemies target the nearest astronaut by great-circle arc
@@ -64,7 +73,9 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
    - Remote astronauts on a client NEVER get `Player`/`PlayerState` (see `remote.rs` header).
    - Things indexed by planet (`PlanetKind::ALL`, `NET_ENEMY_INTEREST_IN/OUT`, `planet_code`,
      `netenemy::planet_index`) must all be extended together when a planet is added.
-   - A client must never write the save (`bank_results` etc. are host/solo only).
+   - Everybody's save is his own. `bank_results` runs on every machine, off its own player's sheet
+     and what the squad did while he was there (`RunState::earned`); nothing of the host's save or
+     sheet may get into a joiner's.
 5. **Determinism of the world:** world gen draws from `run::GameRng` (seeded per stage). Every
    draw must be UNCONDITIONAL on per-machine state (save progress, settings), or the two
    machines' layouts diverge (the cage bug). Put per-machine differences after the draws.
@@ -90,9 +101,9 @@ with `things`+`dress` for every interactable · `photo` dev photo mode (`--dev -
 cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
 blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to
 you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
-physics · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
+physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
-data tables · `save` meta save · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
+data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `playlog` session log · `headless` smoke bot.
 
 What you see (presentation: it reads the game and never changes it, and only what has a self-check or
