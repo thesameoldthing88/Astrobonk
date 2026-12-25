@@ -5,7 +5,7 @@
 //! Movement itself stays in `player::player_input` / `player_physics`: one copy of the
 //! rules, run on every body a machine moves (the host: all; a client: its own, predicted).
 //! They keep the techs' state on each astronaut's `MoveTech`; the rails they ride are the
-//! stage's `GrindLines`, traced from the terrain (`sphere::Terrain::ridge_spines`) the same
+//! stage's `GrindLines`, traced from the terrain (`relief::Terrain::ridge_spines`) the same
 //! way on every machine. What a tech DOES to the world is here, HOST-simulated for every
 //! astronaut: the Slam's shockwave, the slide's plow, the blink (and Boomerang Insurance's,
 //! which routes through it — §15), the antipode read behind the HUD tell.
