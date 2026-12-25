@@ -30,6 +30,7 @@ use crate::player::{LocalPlayer, Player};
 use crate::reels::{reels, ReelId};
 use crate::run::{PlayerState, RunPhase, RunResult, RunState};
 use crate::save::MetaSave;
+use crate::turtle::Knock;
 use crate::AppState;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -513,8 +514,10 @@ pub struct Seen {
     clock: bool,
     results: bool,
     booted: bool,
-    /// Seconds: in the air, standing still, with nobody near, until the next whisper, until the
-    /// next noise from the kitchen.
+    /// Whether anybody has said anything to the turtle yet.
+    answered: bool,
+    /// Seconds: in the air, standing still, with nobody near, until the next whisper, until
+    /// somebody in the kitchen would say something again.
     aloft: f32,
     still: f32,
     lull: f32,
@@ -546,7 +549,7 @@ pub fn cue_the_actors(
     mut save: ResMut<MetaSave>,
     mut control: ResMut<Control>,
     mut mic: ResMut<Mic>,
-    (mut gone, mut sounds, mut coop): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>),
+    (mut gone, mut sounds, mut coop, mut knocks): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>, MessageReader<Knock>),
     client: Res<crate::net::NetRole>,
     mut was: Local<Seen>,
 ) {
@@ -557,6 +560,7 @@ pub fn cue_the_actors(
     let heard: Vec<Sfx> = sounds.read().map(|s| s.0).collect();
     let launched: Vec<Heft> = gone.read().filter(|g| g.wait <= 0.0).map(|g| g.heft).collect();
     let mates: Vec<CoopFx> = coop.read().map(|m| m.fx).collect();
+    let bumped = knocks.read().last().is_some_and(|k| !k.again);
 
     match state {
         AppState::InRun => {
@@ -584,7 +588,7 @@ pub fn cue_the_actors(
                 }
                 was.kitchen = 14.0;
             }
-            the_kitchen(was, &mut control, &desk, dt);
+            the_kitchen(was, &mut control, &save, bumped, dt);
         }
     }
 
@@ -597,28 +601,32 @@ pub fn cue_the_actors(
 }
 
 /// The title screen is a kitchen at three in the morning, with a radio in it that somebody
-/// forgot to switch off.
-fn the_kitchen(was: &mut Seen, control: &mut Control, desk: &Desk, dt: f32) {
+/// forgot to switch off. He bumps the glass (`turtle`, where it is heard as it is seen), and
+/// sometimes whoever is up with him has something to say to that.
+fn the_kitchen(was: &mut Seen, control: &mut Control, save: &MetaSave, bumped: bool, dt: f32) {
     if !std::mem::replace(&mut was.booted, true) {
         control.moment("boot");
-        was.kitchen = 24.0;
+        was.kitchen = 5.0;
     }
     was.kitchen -= dt;
-    if was.kitchen > 0.0 || control.busy() {
+    if !bumped || was.kitchen > 0.0 || control.busy() {
         return;
     }
     was.kitchen = 30.0 + 22.0 * rand::random::<f32>();
-    // he knocks. Sometimes twice.
-    let knock = |late: f32, db: f32| desk.say(Cmd::Play(Cue { late, db, pan: 0.22, ..Cue::new(Sfx::Tank) }));
-    knock(0.0, -5.0);
-    let dice = rand::random::<f32>();
-    if dice < 0.6 {
-        knock(0.42, -7.0);
+    if !std::mem::replace(&mut was.answered, true) {
+        // the first time he is always answered, and whoever has never been out there yet hears
+        // from it who is waiting for whom
+        if save.counters.runs_started == 0 {
+            control.line("kitchen_1");
+        } else {
+            control.moment("title");
+        }
+        return;
     }
-    match dice {
+    match rand::random::<f32>() {
         d if d < 0.55 => control.moment("title"),
         d if d < 0.80 => control.moment("kitchen_hum"),
-        // and sometimes that is all
+        // and sometimes he gets no answer
         _ => {}
     }
 }
@@ -956,6 +964,23 @@ pub fn self_check() -> Result<(), String> {
         if !optional && !all.iter().any(|p| p.when == r.when) {
             return Err(format!("there is a rule for {:?} and nothing to say", r.when));
         }
+    }
+    if let Some(id) = ["hum_sorry", "kitchen_1"].iter().find(|id| !all.iter().any(|p| p.id == **id)) {
+        return Err(format!("somebody asks for {id:?}, and there is no such line"));
+    }
+    // the title, the first time the game is ever opened: she picks up, he bumps the glass, and he
+    // is told who is coming
+    let (mut c, mut was, mut told) = (Control::default(), Seen::default(), Vec::new());
+    for tick in 0..20 * 12 {
+        the_kitchen(&mut was, &mut c, &MetaSave::default(), tick == 20 * 7, 0.05);
+        c.tick(0.05);
+        let id = c.said.map(|s| all[s.part].id.as_str());
+        if id.is_some() && id != told.last().copied() {
+            told.extend(id);
+        }
+    }
+    if told != ["boot_1", "kitchen_1"] {
+        return Err(format!("the title opens with {told:?}"));
     }
     // a boss who fell before anybody had got round to announcing him
     let mut c = Control::default();

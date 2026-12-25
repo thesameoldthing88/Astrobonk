@@ -117,6 +117,8 @@ impl Plugin for SoundPlugin {
             .init_resource::<foley::Mic>()
             .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_the_misses, foley::hear_milo))
             .init_resource::<voice::Control>()
+            // (the smoke has no title, and nobody in the tank)
+            .add_message::<crate::turtle::Knock>()
             .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {

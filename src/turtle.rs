@@ -52,7 +52,7 @@ impl Plugin for TurtlePlugin {
 /// His head has just met the glass.
 #[derive(Message, Clone, Copy)]
 pub struct Knock {
-    /// The second of two is only to make sure.
+    /// He is about to do it once more: the second is only to make sure.
     pub again: bool,
 }
 
