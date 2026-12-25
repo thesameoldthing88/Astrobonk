@@ -634,6 +634,15 @@ pub fn weapon_fire(
         if wi.cd > 0.0 {
             continue;
         }
+        // A swing waits for somebody to hit. On a beat of its own the blow came up to a second
+        // after the contact it was for: whoever ran past was bitten and did not get to answer.
+        if let Behavior::MeleeArc { range, .. } = def.behavior {
+            let r = range * size;
+            if !enemies.iter().any(|(_, tf, _)| tf.translation.distance_squared(ptf.translation) < r * r) {
+                wi.cd = 0.0;
+                continue;
+            }
+        }
         wi.cd = def.cooldown;
 
         let aim = aim_from(ptf.translation, up, player.facing, &enemies, &q_pots);

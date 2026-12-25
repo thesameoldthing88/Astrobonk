@@ -495,6 +495,28 @@ pub const SPAWN_RATE_BEATS: [(f32, f32); 7] = [
     (150.0, 9.0),
     (0.0, 10.0),
 ];
+/// How much of the horde comes from where he is going (`enemies::from_where`), at a run. It used
+/// to come from anywhere, and nothing that walks at 3 m/s catches a man doing 8.5 from behind:
+/// half of what was sent never met him. At 0.6 half of it comes from within 63° of straight ahead.
+pub const SPAWN_LEAN: f32 = 0.6;
+/// The reception (`enemies::receive`). From over the horizon a Shambler walks for 14-19 s, so
+/// every world began with a quarter of a minute of nothing, and the first level-up came at 35 s.
+/// Now it has tenants. This many stand in front of him when the iris opens, in a crescent, and
+/// stare.
+pub const RECEPTION_PARTY: usize = 6;
+/// Metres ahead of him, in the middle of the crescent and at its horns, and radians from the
+/// middle to a horn. (`START_CLEAR_ARC` keeps the boulders out of the picture.)
+pub const RECEPTION_ARC: (f32, f32) = (12.5, 9.5);
+pub const RECEPTION_SPREAD: f32 = 0.62;
+/// The stare: they start this slow (`Enemy::slow`), and it wears off in 2.6 s.
+pub const RECEPTION_STARE: f32 = 0.9;
+/// The rest are already on their way, from every side: as many as would be, had the horde set
+/// out before he landed.
+pub const RECEPTION_WALKERS: usize = 12;
+pub const RECEPTION_WALKERS_ARC: std::ops::Range<f32> = 18.0..42.0;
+/// They have been standing about for years and are out of practice: this much of a real bite. The
+/// first seconds are for finding out what the wrench does.
+pub const RECEPTION_BITE: f32 = 0.6;
 /// "Hold/miniboss": while a miniboss is up the horde stops escalating around it.
 pub const SPAWN_HOLD_MULT: f32 = 0.7;
 /// "Exhale/loot": after any boss falls, the horde thins for a breath so the reward lands.

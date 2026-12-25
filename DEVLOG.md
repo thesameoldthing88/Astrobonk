@@ -1,5 +1,24 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — The first minute starts in the first second
+- **Measured:** every enemy comes from over the horizon, 14 to 19 seconds away on foot, so a run began
+  with an empty field. Six bot runs on the Moon had 0 kills after ten seconds and one to four after
+  thirty; on Mars most of them still had none after fifty.
+- **The reception** (`enemies::receive`): when the iris opens there are six of them in a crescent in
+  front of Milo, staring, and twelve more already on their way from all sides. They have been standing
+  about for years, so for once their bite is softer. It happens on every world, with that world's own
+  crowd.
+- **The horde meets you where you are going** (`enemies::from_where`). A Shambler does 3 m/s and Milo
+  8.5, so half of what was sent never caught up with him. The faster he runs, the more of them come
+  from ahead.
+- **The wrench waits for somebody to hit.** It used to swing once a second whether anyone was there or
+  not, and an enemy he ran past had usually bitten him before the next swing. Now it is ready, and the
+  first one inside its reach is bonked at once.
+- **After** (six bot runs a world): 8 to 14 kills and the first level-up inside ten seconds on the Moon
+  and Mars, the second level-up by twenty, and the bot lives as long as before on the Moon and longer
+  on Mars. The Dark Moon, which nobody is meant to begin on, gives 4 to 7.
+- **On film:** the iris opens on Milo looking out at us, with six of them lined up behind his back.
+
 ## 2026-12-25 — P42: everything you hear is recorded now
 - **Decided by the user:** remake all the sound with ElevenLabs. It is the one exception to "everything is
   made in code", and `docs/SOUND.md` is its page: the idea, the cast, how to change a sound, and why the

@@ -608,6 +608,7 @@ fn main() {
             (
                 daynight::advance_sun.run_if(net::is_simulating),
                 daynight::drift_sun.run_if(net::is_client),
+                enemies::receive.run_if(net::is_simulating),
                 gimmicks::crawl_sim.run_if(net::is_simulating).before(enemies::director_spawn),
                 gimmicks::crawl_drift.run_if(net::is_client),
                 gimmicks::spore_clock,
