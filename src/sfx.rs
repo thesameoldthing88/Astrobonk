@@ -195,7 +195,7 @@ rows! {
     Blink      ["blink"]         2,     -21.0, 0.5,   0.060, 2,    5,   0.0,  0.25, 0.08, false, |v, _| blink(v);
     Flashlight ["flashlight"]    2,     -28.0, 0.2,   0.060, 1,    5,   0.0,  0.20, 0.00, false, |v, _| flashlight(v);
     // ---- the sounds the game never had ----
-    Kill       ["kill"]          8,     -22.0, 1.0,   0.022, 7,    3,   0.0,  0.38, 0.02, false, |v, _| kill(v);
+    Kill       ["kill"]          8,     -21.0, 1.0,   0.022, 7,    3,   0.0,  0.38, 0.02, false, |v, _| kill(v);
     BigKill    ["bigkill"]       3,     -16.0, 0.5,   0.080, 2,    7,   3.0,  0.35, 0.12, false, |v, _| big_kill(v);
     Bonk       ["bonk"]          4,     -16.5, 0.5,   0.060, 2,    6,   0.0,  0.45, 0.02, false, |v, _| bonk(300.0, v);
     Step       ["step_moon" "step_mars" "step_dark"]

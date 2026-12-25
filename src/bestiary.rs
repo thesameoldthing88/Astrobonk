@@ -61,6 +61,11 @@ impl EnemyVis {
     pub const LOCKED: u8 = 2;
     pub const FLEEING: u8 = 0;
     pub const DIGGING: u8 = 1;
+
+    /// (A Trencher's:) it is under the ground, and out of everybody's reach.
+    pub fn is_under(&self) -> bool {
+        matches!(self.state, Self::SINKING | Self::TUNNEL | Self::WINDUP)
+    }
 }
 
 /// Presentation memory for a new-kind enemy's pose, on every machine: the heading it is
@@ -161,6 +166,8 @@ pub struct MimicDisguise {
 
 /// How long the lid takes over one breath.
 const MIMIC_BREATH_SECS: f32 = 0.6;
+/// How near a man's nose is to a chest he has just opened (m).
+const MIMIC_NOSE: f32 = 6.0;
 
 impl MimicDisguise {
     /// How far through a breath the lid is lifted, 0 to 1 (`scenery::dress` lifts it).
@@ -896,8 +903,7 @@ pub fn mimic_spring(
     q: Query<(Entity, &MimicSprung, &Transform)>,
     q_party: Query<(), With<Player>>,
     mut fx_out: MessageWriter<BestiaryFxMsg>,
-    mut banners: MessageWriter<BannerMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
+    mut everybody: MessageWriter<Everybody>,
     mut telemetry: ResMut<BestiaryTelemetry>,
 ) {
     let mut rng = rand::thread_rng();
@@ -916,8 +922,7 @@ pub fn mimic_spring(
             fx::burst(&mut commands, pa, tf.translation, dir, Pcolor::Gold, 16, 7.0);
         }
         fx_out.write(BestiaryFxMsg { fx: BestiaryFx::MimicSprung { dir }, from_wire: false });
-        banners.write(BannerMsg(format!("IT'S A MIMIC! IT ATE {} GOLD — CATCH IT!", sprung.paid)));
-        sfx.write(SfxMsg(Sfx::Chomp));
+        everybody.write(Everybody::hears(format!("IT'S A MIMIC! IT ATE {} GOLD — CATCH IT!", sprung.paid)));
         telemetry.mimic_springs += 1;
     }
 }
@@ -931,7 +936,7 @@ pub fn mimic_flee(
     planet: Res<CurrentPlanet>,
     q_player: Query<(&Player, &PlayerState), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &mut Mimic, &mut EnemyVis), Without<crate::enemies::Stunned>>,
-    mut banners: MessageWriter<BannerMsg>,
+    mut everybody: MessageWriter<Everybody>,
     mut telemetry: ResMut<BestiaryTelemetry>,
 ) {
     let dt = time.delta_secs();
@@ -947,7 +952,7 @@ pub fn mimic_flee(
         if m.left <= 0.0 {
             pop(&mut commands, &planet, up);
             if m.paid > 0 {
-                banners.write(BannerMsg(format!("THE MIMIC DUG OUT WITH {} GOLD", m.paid)));
+                everybody.write(Everybody::hears(format!("THE MIMIC DUG OUT WITH {} GOLD", m.paid)));
             }
             telemetry.mimic_escapes += 1;
             commands.entity(entity).despawn();
@@ -1107,7 +1112,7 @@ pub fn pay_refunds(
     mut reader: MessageReader<RefundMsg>,
     mut q: Query<(&mut PlayerState, &PlayerId, Has<LocalPlayer>)>,
     mut grants: MessageWriter<crate::net::GrantOut>,
-    mut banners: MessageWriter<BannerMsg>,
+    (mut banners, mut everybody): (MessageWriter<BannerMsg>, MessageWriter<Everybody>),
     mut sfx: MessageWriter<SfxMsg>,
     mut telemetry: ResMut<BestiaryTelemetry>,
 ) {
@@ -1124,6 +1129,7 @@ pub fn pay_refunds(
             sfx.write(SfxMsg(Sfx::Coin));
         } else {
             grants.write(crate::net::GrantOut::Loot(pid.0, crate::pickups::PickupKind::Gold(m.gold)));
+            everybody.write(Everybody::hears(format!("THE MIMIC COUGHS UP P{}'S {} GOLD", pid.0 + 1, m.gold)));
         }
     }
 }
@@ -1421,6 +1427,7 @@ pub fn bestiary_fx_presentation(
     disguises: Query<(Entity, &Transform), With<MimicDisguise>>,
     mut beacons: Query<&mut TrackerBeacon>,
     mut banners: MessageWriter<BannerMsg>,
+    (mut sfx, mut mine): (MessageWriter<SfxAt>, MessageWriter<SfxMsg>),
 ) {
     let (Some(planet), Some(assets)) = (planet, assets) else {
         reader.clear();
@@ -1463,6 +1470,12 @@ pub fn bestiary_fx_presentation(
                 }
             }
             BestiaryFx::MimicSprung { dir } => {
+                // (whose nose it was hears it in his helmet, and Mission Control hears about it)
+                if me.single().is_ok_and(|(p, _)| sphere::arc_dist(p.dir, dir, planet.radius) < MIMIC_NOSE) {
+                    mine.write(SfxMsg(Sfx::Chomp));
+                } else {
+                    sfx.write(SfxAt::new(Sfx::Chomp, planet.surface_point(dir)));
+                }
                 if !m.from_wire {
                     continue; // the host despawned its own chest when it sprang
                 }

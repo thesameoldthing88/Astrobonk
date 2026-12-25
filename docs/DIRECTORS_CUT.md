@@ -103,10 +103,16 @@ The game a stranger judges us on: title screen, suit, drop, first swing, first l
 | **I-D Sound** | A real desk (layers, room, ducking), every effect, instrument, band and voice recorded, the lullaby, a score for every world, gems in key, Mission Control on the radio | Eyes closed, you can tell a hit, a crit, a kill, a gem and a hurt apart |
 | **I-E Face of the game** | An original typeface, mission-patch icons, a new HUD, level-up cards, the title diorama | No default font or debug text line anywhere |
 
+**The clock of the first minute** (bot runs, Moon, Mars and Dark Moon: `enemies::receive`). The iris opens on Milo,
+who is looking at us, and on six of them behind his back, who are looking at him. First bonk within four seconds of standing still, one second of running at
+them. First level-up inside ten seconds, the second by twenty, the fourth card by the end of the minute. The GDD had a
+minute of "I have room" here, and in practice that was fifteen seconds of an empty field and the first card at 0:35.
+
 ### Act II. The horde
 Every enemy redesigned with a face and a silhouette, animated on the GPU so 1,200 of them can
 run, bite and wobble; elites and bosses with entrances and presence; the Hollow Cosmonaut;
-planet events; a score for every world. (Packages P09, P11, P13, P20, P22 fold in here.)
+planet events; a score for every world. (Packages P09, P11, P13, P20, P22 fold in here.) The
+faces, the bodies and the scores are done with Act I; the brief for the rest is `docs/ACT_TWO.md`.
 
 ### Act III. The journey
 Planets in order as a journey, the crash site as a place you walk around in, suit pieces you can

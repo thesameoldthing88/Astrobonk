@@ -327,7 +327,7 @@ fn pose(world: &mut World, name: &str, first: bool) {
         "moai" if first => hand(world, "THE MOAI SPEAKS", false, vec![NewItem(ItemKind::GoldenAntenna, Rarity::Rare), NewItem(ItemKind::StarChart, Rarity::Common), NewItem(ItemKind::OrbitalYoYo, Rarity::Epic)]),
         "chest" | "cursedchest" if first => {
             let item = if name == "chest" { (ItemKind::LittleBlackHole, Rarity::Legendary) } else { (ItemKind::CursedMoonRock, Rarity::Cursed) };
-            *world.resource_mut::<ChestPanel>() = ChestPanel { open: true, item: Some(item), cost: 36, chest: None };
+            *world.resource_mut::<ChestPanel>() = ChestPanel { open: true, item: Some(item), cost: 36, ..default() };
             *world.resource_mut::<RunPhase>() = RunPhase::Modal;
         }
         "shop" | "shopsold" if first => {

@@ -62,8 +62,8 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Netcode | Host-authoritative listen server, bevy_replicon 0.40.4 + bevy_replicon_renet 0.16.0, renet netcode over UDP, direct IP, port 5011 | `src/net.rs:21-38` |
 | Simulation clock | Variable `dt` in `Update`; there is no `FixedUpdate` simulation | `src/main.rs:184-333` |
 | Enemy cap | 1200 per party-size factor (1200 solo, up to 3600 at 4 players) | `src/config.rs:30`, `src/enemies.rs:568,592` |
-| Save | JSON at `%APPDATA%/astrobonk/save.json` | `src/save.rs:107-112`, `src/config.rs:65-66` |
-| Session logs | `%APPDATA%/astrobonk/logs/session-<unix-seconds>.log` | `src/playlog.rs:33-38,56-60` |
+| Save | JSON at `%APPDATA%/astrobonk/save.json` | `src/save.rs:107-112`, `src/config.rs:65-66` (the folder on every system: `src/home.rs`) |
+| Session logs | `%APPDATA%/astrobonk/logs/session-<unix-seconds>.log` (the newest twenty) | `src/playlog.rs:33-38,56-60` |
 | Tests | No unit or integration tests; the headless smoke harness (section 4) is the only automated check | `src/headless.rs` |
 
 ---
@@ -75,7 +75,7 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Item | Requirement / observed | Notes |
 |---|---|---|
 | Rust | Stable. The dev machine builds with `rustc 1.96.0` on `stable-x86_64-pc-windows-msvc` | There is no `rust-toolchain.toml`; any recent stable that Bevy 0.18.1 accepts works |
-| Target | Developed and played on Windows x86_64 (MSVC). Nothing in the code is Windows-only except the `%APPDATA%` lookup, which falls back to `.` when the variable is unset (`src/save.rs:108-110`, `src/playlog.rs:34-36`) | Linux and macOS builds are untested |
+| Target | Developed and played on Windows x86_64 (MSVC). What is Windows-only is in `src/home.rs` (no console beside the game, a message box after a crash). The same file finds the folder for saves and logs on every system | Linux and macOS builds are untested |
 | C/C++ toolchain | MSVC build tools (Visual Studio Build Tools) on Windows, as for any Bevy project | |
 | Cargo features | `bevy` with default features plus `wav` (`Cargo.toml:7`). Nothing needs `wav` any more: the game's sound is one `Decodable` (section 17.1) | |
 
@@ -157,6 +157,46 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 | `--tape` | a WAV file | Headless; windowed with `--dev` | Records what the run sounds like (section 17.6). Needs no sound card | `src/headless.rs`, `src/audio.rs` (`roll_tape`) |
 | `--bossnow` | none | Windowed | On the first in-run frame (host or solo), winds the clock to `BOSS_MARK + 4` s and marks both minibosses as spawned | `src/main.rs:504-520` |
 | `--warp` (with `--dev`) | `noon`, `dusk` or `night` | Windowed | A second into the run, sets the local astronaut (host/solo only) where the sun stands high, just on the lit side of the terminator, or deep in the night, facing away from the sun — the toon look's windowed checks (section 16.9) | `dev_warp` in `src/main.rs` |
+
+### 3.1b Flags added since (packages P05 to P42)
+
+The comment above the code that reads a flag has the details. Flags marked *dev* need `--dev` as well; the ones
+marked *headless* do nothing in a window.
+
+| Flag | Where | What it is for |
+|---|---|---|
+| `--dev` | windowed | turns on the developer flags, `--seed` in a window, T (shows the first-run radio lines again) and the `CURTAIN late` log |
+| `--fullscreen` | windowed | with any other argument the game opens in a window; this asks for the whole screen anyway |
+| `--picture 0.72`, `--picture auto` | windowed | how many pixels the world is painted with, as a share of the window's side (`src/picture.rs`). Without it a game started with arguments paints all of them, and one that was double-clicked goes by SETTINGS > DISPLAY |
+| `--suit NAME`, `--peer-suit NAME` | both | the suit to wear (`--hero` still works); the second astronaut's, with `--coop2` |
+| `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
+| `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
+| `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
+| `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
+| `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
+| `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
+| `--give LIST`, `--levelupnow`, `--evolvenow`, `--enemies LIST` | windowed, dev | weapons, three level-ups, an evolution, chosen enemies, a few seconds in |
+| `--downpeer`, `--splitsquad` | windowed, dev | a teammate goes down; the squad stands at opposite poles |
+| `--sun RAD`, `--sunshrink 0..1`, `--staticsoon`, `--warp noon/dusk/night` | windowed, dev | the hour, and how soon it ends |
+| `--a11y LIST` | windowed, dev | accessibility settings for one run |
+| `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
+| `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
+| `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
+| `--bank FILE` | dev | another set of recordings for one run (section 17) |
+
+### 3.1c The scripts in `tools/dev/`
+
+| Script | What it does |
+|---|---|
+| `build.sh` | builds this checkout, leaves the program at `./.astrobonk-bin`. `QUICK=1` leaves our own code unoptimised: twice as fast to build, far too slow to judge |
+| `smoke.sh` | the six runs that must say PASS (`JOBS=n`, `BIN=path`) |
+| `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
+| `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
+| `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
+| `windows.sh OUT.zip` | a Windows build that can be double-clicked, smoke-tested under wine |
+| `audio_sheet.py DIR` | pictures of what `--render-audio` made |
+| `setup.sh` | the system packages all of this needs, on a bare Linux machine |
 
 ### 3.2 Flag interactions and traps
 
@@ -271,6 +311,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/sphere.rs` | 176 | Spherical math and the analytic terrain | `hills` `:26-37`; `hash_dir` `:59-68`; `Terrain` `:72-111`; `tangent_frame` `:114-119`; `frame_quat` `:122-126`; `step_toward` `:130-137`; `advance` `:141-151`; `arc_dist` `:154-156`; `offset_dir` `:159-165`; `fib_sphere` `:168-176` |
 | `src/planet.rs` | 517 | Stage world: `StageScoped`, prop colliders, `CurrentPlanet`, the terrain mesh, prop/flora/sky/sun spawning | `PropColliders::resolve` `:33-55`; `CurrentPlanet` `:59-89`; `despawn_stage` `:91-95`; `planet_mesh` `:98-130`; `spawn_stage` `:143-503`; `random_dir` `:505-517` |
 | `src/toon.rs` | 440 | The toon look (P36): `ToonPlugin`, the bevy_pbr lighting patch, the ink/rim render-graph pass (`src/toon_outline.wgsl`), per-world grading, the camera bundle | Section 16.9 |
+| `src/picture.rs`, `src/picture.wgsl` | | How many pixels the world is painted with. Below 100% the player's camera paints an image, and a second camera hangs it in the window and draws the page over it. AUTO watches a usual frame: longer than 20 ms, and the image gets smaller; if that does not help, it goes back | `Easel::judge`; `hang` |
 | `src/meshkit.rs` | | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`), limb tags for GPU animation, and `icosphere()` | `MeshData`; `LimbTag`; `ATTRIBUTE_LIMB`; `icosphere` |
 | `src/horde.rs`, `src/horde/` | | What every enemy and boss looks like and how it moves: models (`cast.rs`, `bosses.rs`), the shared material, the per-body tag, who is doing what (`acting.rs`), contact sheets (`sheets.rs`), a crowd to time (`crowd.rs`). Presentation only | Section 16.7; `HordeMat`; `Body`; `Act`; `act`; `dead_tag` |
 | `src/horde.wgsl` | | The horde's vertex stage (main pass, prepass and shadows alike) and everything drawn on a face | Section 16.7 |
@@ -308,6 +349,10 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/ui/panels.rs` | 586 | Modal panels: level-up/shrine/Moai/microwave cards, chest reveal, Shady Guy shop, pause | Section 18 |
 | `src/ui/numbers.rs` | 163 | Pooled, merging floating damage numbers | Section 18 |
 | `src/ui/settings.rs` | 204 | Settings overlay (volumes, sensitivity, shake) | Section 18 |
+
+The table is from before the director's cut, line counts included, and lists only the oldest modules. **Every module says what
+it is in its first lines** (`head -20 src/<name>.rs`), and the module map in `CLAUDE.md` lists all of them, kept up
+to date with the code.
 
 ### 5.2 Plugins
 
@@ -1055,7 +1100,8 @@ spawn_bank += rate · dt ; every 0.25 s spawn floor(spawn_bank), limited to room
 ```
 
 - **Superseded by P01/P30** (the formulas above are the pre-P01 ones; `run::scaling` holds the §3 model): the cap counts the crowd only (no pots, no bosses). At the cap the overflow valve (GDD §9) dissolves crowd enemies more than `STATIC_RECYCLE_ARC` from every astronaut into The Static, farthest first, and spawns the budget over the players' horizon; what still does not fit is banked per stage in `Director::static_backlog` and drains as extra ghosts once The Static rises. `--overflow` stages it headlessly.
-- Each spawn round-robins over the anchors, picks a uniform heading, and places the enemy 42-58 m of arc out (over the horizon). Burrowers instead appear 9-16 m away.
+- Each spawn round-robins over the anchors, picks a heading (`enemies::from_where`: any side if he stands, and the faster he goes the more of them from ahead, `SPAWN_LEAN`), and places the enemy 42-58 m of arc out (over the horizon). Burrowers instead appear 9-16 m away.
+- **The reception** (`enemies::receive`, once per stage, on its first live frame): `RECEPTION_PARTY` of the world's own kinds stand in a crescent 9.5-12.5 m in front of the camera and stare for a breath, and `RECEPTION_WALKERS` more are already 18-42 m out on every side. They cost the spawn bank nothing and bite at `RECEPTION_BITE`. Staged headless tests and film scenes switch it off (`headless::staged`, `film::clear_the_set`).
 - The kind is uniform over `EnemyKind::mix(..)` (`src/content/enemies.rs`). Since P30 its clock is `run::scaling::mix_secs` (the 10:00 countdown position plus 60 s per chain depth), not the per-stage `elapsed`, so a chained world no longer restarts at Shamblers:
 
 | `elapsed` (s) | Mix |
@@ -1149,7 +1195,7 @@ Upkeep (`player_upkeep`, `src/player.rs:842-875`): regen `stats.regen / 60` HP p
 
 | Behaviour | Rule |
 |---|---|
-| `MeleeArc{arc_deg, range}` | Hits every enemy within `range·size` whose tangent direction is inside the arc (360 = all around). Knockback `9 × knockback`. Sweep visual |
+| `MeleeArc{arc_deg, range}` | Hits every enemy within `range·size` whose tangent direction is inside the arc (360 = all around). Knockback `9 × knockback`. Sweep visual. Once its cooldown is over it waits for somebody inside the range and then strikes at once; the other behaviours fire on the beat |
 | `Shot{speed, pierce, spread_deg}` | `count` projectiles spread evenly over `spread_deg` (a single one jitters ±0.04 rad); life `2.2 × duration` |
 | `Seek{speed, pierce}` | Homing: turns at rate 10 toward the nearest non-pot enemy returned by `hash.near(pos, 14)` (the cells around 14 m, with no radius check, so the pick can lie a little past 14 m); life `2.6 × duration` (`src/combat.rs:607-626`) |
 | `Boomerang{speed, range}` | Pierce 999; flies out for `range/speed` s, then steers home and despawns within 1.2 m of its owner |
@@ -1320,12 +1366,12 @@ A death still pays out. Quests are checked only here.
 
 | Item | Value | Where |
 |---|---|---|
-| Path | `%APPDATA%/astrobonk/save.json`; `./astrobonk/save.json` when `APPDATA` is unset | `src/save.rs:107-112`; `src/config.rs:65-66` |
+| Path | `%APPDATA%/astrobonk/save.json`; without `APPDATA` the system's own data folder. Beside it `save.json.last`, the copy from the last start, and `save.json.bak-<secs>`, one that could not be read | `src/home.rs`; `src/save.rs`; `src/config.rs` |
 | Format | Pretty-printed JSON (`serde_json::to_string_pretty`) | `src/save.rs:152` |
-| Write | `std::fs::write` of the whole file: not atomic, no backup | `src/save.rs:147-160` |
-| Load | Missing file: `MetaSave::default()`. Parse error: `warn!("save corrupt ...")` and `MetaSave::default()`; **the next write overwrites the old file** | `src/save.rs:115-126` |
+| Write | The whole file beside it (`save.json.tmp`), then a rename over the old one | `save::MetaSave::save_to` |
+| Load | Missing file: `MetaSave::default()`. One that cannot be read is set aside, and play goes on from `save.json.last`. One that can be neither read nor moved is never written over | `save::MetaSave::load_from` |
 | Loaded | Once, in `boot` | `src/main.rs:380` |
-| Written | `bank_results` at the end of a run (host/solo only) (`src/director.rs:331`); every settings change and on closing settings (`src/ui/settings.rs:113,125`); tome purchase and tome loadout toggle (`src/ui/menus.rs:325,338`) | |
+| Written | `bank_results` at the end of a run, on every machine into its own save (`src/director.rs`); every settings change and on closing settings (`src/ui/settings.rs:113,125`); tome purchase and tome loadout toggle (`src/ui/menus.rs:325,338`) | |
 
 ### 13.2 `MetaSave` schema
 
@@ -1717,7 +1763,7 @@ It deliberately mirrors only the teardown and rebuild half of `stage_transition`
 
 | Item | Value | Where |
 |---|---|---|
-| File | `%APPDATA%/astrobonk/logs/session-<unix seconds>.log` (`./astrobonk/logs/...` without `APPDATA`); the directory is created if needed | `src/playlog.rs:33-38,54-60` |
+| File | `%APPDATA%/astrobonk/logs/session-<unix seconds>.log` (see `src/home.rs` for other systems); the directory is created if needed, and the newest twenty stay | `src/playlog.rs:33-38,54-60` |
 | Opened | In `PlayLogPlugin::build`, before the app runs. The headless harness does not add the plugin, so smokes write no log | `src/playlog.rs:52-83` |
 | Writes | `playlog::line(msg)` opens the file in append mode for every line, so a crash never loses a buffered tail. The path lives in a global `Mutex<Option<PathBuf>>`, so any code (and the panic hook) can log | `src/playlog.rs:31,42-48` |
 | Collision | The name has one-second resolution: two instances started in the same second on one machine append to the **same** file | |

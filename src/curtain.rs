@@ -69,7 +69,7 @@ impl Plugin for CurtainPlugin {
             .init_resource::<Curtain>()
             .add_systems(Startup, hang)
             // (states change right after PreUpdate)
-            .add_systems(PreUpdate, hold_the_door)
+            .add_systems(PreUpdate, hold_the_door.after(crate::net::receive_run_over))
             .add_systems(Update, call_for_dark.before(crate::director::stage_transition))
             .add_systems(Update, wait_in_the_dark.after(crate::director::stage_transition))
             .add_systems(Update, (company, understudies::<StandardMaterial>, understudies::<HordeMat>, understudies::<SceneryMaterial>, understudies::<LightMaterial>, understudies::<GroundMaterial>, understudies::<XRayMaterial>).run_if(dark))
@@ -131,6 +131,8 @@ pub struct Curtain {
     opening: bool,
     /// The state somebody asked for, until it is dark enough to go there.
     waiting: Option<AppState>,
+    /// ...and it was a joiner, on his way into his host's run.
+    guest: bool,
     /// The next planet is waiting for the dark.
     planet: bool,
     /// Seconds in the dark; frames in a row with nothing on the stove; what was on it and since
@@ -146,7 +148,7 @@ pub struct Curtain {
 impl Default for Curtain {
     fn default() -> Self {
         // the lights go up on a dark house
-        Self { clock: 0.0, opening: false, waiting: None, planet: false, dark: 0.0, still: 0, stuck: (0, 0.0), face: false, at: Vec2::splat(0.5) }
+        Self { clock: 0.0, opening: false, waiting: None, guest: false, planet: false, dark: 0.0, still: 0, stuck: (0, 0.0), face: false, at: Vec2::splat(0.5) }
     }
 }
 
@@ -221,15 +223,34 @@ fn through_the_dark(from: AppState, to: AppState) -> bool {
     }
 }
 
-/// Nobody goes anywhere before it is dark.
-fn hold_the_door(mut c: ResMut<Curtain>, state: Res<State<AppState>>, mut next: ResMut<NextState<AppState>>) {
+/// Nobody goes anywhere before it is dark. And a joiner not at all if there is nothing left to go
+/// into: half a second is long enough for the host to end the run, or the session, and he would
+/// come down on an empty planet, or alone in somebody else's.
+fn hold_the_door(
+    mut c: ResMut<Curtain>,
+    state: Res<State<AppState>>,
+    mut next: ResMut<NextState<AppState>>,
+    (role, sync): (Res<crate::net::NetRole>, Res<crate::net::RunSync>),
+) {
     let to = match &*next {
         NextState::Pending(s) | NextState::PendingIfNeq(s) => Some(*s),
         NextState::Unchanged => None,
     };
+    let guest = *role == crate::net::NetRole::Client;
+    let called_off = !(guest && sync.seeded);
+    if c.waiting.is_some() && c.guest && called_off {
+        c.waiting = None;
+        c.opening = true;
+    }
+    // (asked for in the last frame, called off in this one)
+    if guest && called_off && *state.get() != AppState::InRun && to == Some(AppState::InRun) {
+        next.reset();
+        return;
+    }
     match to {
         Some(to) if through_the_dark(*state.get(), to) && !c.is_dark() => {
             c.waiting = Some(to);
+            c.guest = guest && to == AppState::InRun;
             c.shut();
             next.reset();
         }

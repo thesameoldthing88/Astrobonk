@@ -237,7 +237,7 @@ fn crawl_spot(planet: &CurrentPlanet) -> Vec3 {
     sphere::offset_dir(Vec3::Y, Vec3::NEG_Z, 11.0, planet.radius)
 }
 
-fn hide_ui(mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>) {
+fn hide_ui(mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>) {
     for mut v in &mut roots {
         if *v != Visibility::Hidden {
             *v = Visibility::Hidden;

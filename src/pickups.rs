@@ -682,6 +682,15 @@ fn collect(
     }
 }
 
+/// A pot, breaking.
+pub fn smash(commands: &mut Commands, pos: Vec3) {
+    let up = pos.normalize_or(Vec3::Y);
+    fx::draw(commands, move |bits| {
+        bits.shatter(pos, up, CREAM * 0.62, 9);
+        bits.cheer(pos, up, 5, 4.5, bits::GOLD);
+    });
+}
+
 /// Deaths drop loot.
 pub fn kill_drops(
     mut commands: Commands,
@@ -709,11 +718,7 @@ pub fn kill_drops(
                     spawn_pickup(&mut commands, &assets, &planet, msg.dir, PickupKind::Gold(rng.gen_range(2..7)));
                 }
             }
-            let (pos, up) = (msg.pos, msg.dir);
-            fx::draw(&mut commands, move |bits| {
-                bits.shatter(pos, up, CREAM * 0.62, 9);
-                bits.cheer(pos, up, 5, 4.5, bits::GOLD);
-            });
+            smash(&mut commands, msg.pos);
             continue;
         }
 

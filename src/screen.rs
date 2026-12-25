@@ -11,6 +11,7 @@ use crate::net::NetRole;
 use crate::run::RunPhase;
 use crate::save::MetaSave;
 use crate::AppState;
+use bevy::ecs::system::NonSendMarker;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
@@ -19,13 +20,32 @@ pub struct ScreenPlugin;
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(Update, hang_the_badge);
         if !posed() {
             app.add_systems(PreUpdate, switch.after(InputSystems)).add_systems(Update, (follow, wait_for_him.run_if(in_state(AppState::InRun))));
         }
     }
 }
 
-fn posed() -> bool {
+/// Milo on the window and on the task bar (`ui::badge`). The windows are kept on the main thread,
+/// hence the marker, and the first frame may come before there is one.
+fn hang_the_badge(_main: NonSendMarker, window: Query<Entity, With<PrimaryWindow>>, mut hung: Local<bool>) {
+    let Ok(window) = window.single() else { return };
+    if *hung {
+        return;
+    }
+    bevy::winit::WINIT_WINDOWS.with_borrow(|all| {
+        let Some(window) = all.get_window(window) else { return };
+        *hung = true;
+        let badge = |px: u32| winit::window::Icon::from_rgba(crate::ui::badge::draw(px as usize).bytes(crate::ui::patches::hue::INK), px, px).ok();
+        window.set_window_icon(badge(32));
+        #[cfg(windows)]
+        winit::platform::windows::WindowExtWindows::set_taskbar_icon(&***window, badge(64));
+    });
+}
+
+/// Started with arguments: somebody else is taking the pictures.
+pub fn posed() -> bool {
     let mut args = std::env::args().skip(1).peekable();
     args.peek().is_some() && !args.any(|a| a == "--fullscreen")
 }
@@ -51,10 +71,23 @@ fn switch(mut keys: ResMut<ButtonInput<KeyCode>>, mut save: ResMut<MetaSave>) {
     }
 }
 
-fn follow(save: Res<MetaSave>, mut window: Query<&mut Window, With<PrimaryWindow>>) {
+/// The window F11 gives back.
+const WINDOW: Vec2 = Vec2::new(1280.0, 720.0);
+/// Seconds a desktop is given to let go of a window before it is told how big it was.
+const LET_GO: f32 = 0.3;
+
+fn follow(time: Res<Time<Real>>, save: Res<MetaSave>, mut window: Query<&mut Window, With<PrimaryWindow>>, mut letting_go: Local<f32>) {
     let Ok(mut window) = window.single_mut() else { return };
     if save.fullscreen == (window.mode == WindowMode::Windowed) {
         window.mode = whole(MonitorSelection::Current, save.fullscreen);
+        *letting_go = if save.fullscreen { 0.0 } else { LET_GO };
+    } else if *letting_go > 0.0 {
+        *letting_go -= time.delta_secs();
+        if *letting_go <= 0.0 {
+            // born with the whole screen it never had another size, and a desktop gives it a small one
+            window.resolution.set(WINDOW.x, WINDOW.y);
+            window.position = WindowPosition::Centered(MonitorSelection::Current);
+        }
     }
 }
 

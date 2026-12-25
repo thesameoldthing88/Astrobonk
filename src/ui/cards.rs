@@ -599,6 +599,7 @@ pub enum Home {
 /// The copy of a card that is left behind for a moment.
 #[derive(Component)]
 pub struct Ghost {
+    /// Below zero, it is only being held up to be read.
     age: f32,
     fate: Fate,
     at: Vec2,
@@ -610,14 +611,26 @@ pub struct Ghost {
 const LAND: f32 = 0.09;
 const LEAVE: f32 = 0.34;
 const GONE: f32 = 0.62;
+/// A card nobody has seen yet is held up this long first.
+const SHOWN: f32 = 1.1;
 
 /// Leave a copy of the card at `at` (its middle, UI units), `size` times its own size, to be
 /// stamped and put away.
 pub fn stamp(commands: &mut Commands, kit: &Kit, spec: &CardSpec, palette: Palette, at: Vec2, size: f32, fate: Fate) {
+    ghost(commands, kit, spec, palette, at, size, fate, 0.0);
+}
+
+/// A card he did not pick: it is held up at `at`, and goes to his tray.
+pub fn gift(commands: &mut Commands, kit: &Kit, spec: &CardSpec, palette: Palette, at: Vec2, size: f32) {
+    ghost(commands, kit, spec, palette, at, size, Fate::Kept(Home::Tray), SHOWN);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ghost(commands: &mut Commands, kit: &Kit, spec: &CardSpec, palette: Palette, at: Vec2, size: f32, fate: Fate, shown: f32) {
     let mut seal = Entity::PLACEHOLDER;
     let mut e = commands.spawn((
         Node { position_type: PositionType::Absolute, left: Val::Px(at.x - CARD.x * 0.5), top: Val::Px(at.y - CARD.y * 0.5), width: Val::Px(CARD.x), height: Val::Px(CARD.y), ..default() },
-        UiTransform::from_scale(Vec2::splat(size)),
+        UiTransform::from_scale(Vec2::splat(if shown > 0.0 { 0.0 } else { size })),
         GlobalZIndex(40),
         Pickable::IGNORE,
     ));
@@ -630,8 +643,8 @@ pub fn stamp(commands: &mut Commands, kit: &Kit, spec: &CardSpec, palette: Palet
             Fate::Banished => p.spawn((about(mid, 150.0), kit.patch_image(Patch::Sign(Sign::Banish)), hidden)).id(),
         };
     });
-    let thud = Rustle::after(Sfx::Stamp, LAND);
-    e.insert((Ghost { age: 0.0, fate, at, size, seal }, if matches!(fate, Fate::Banished) { thud.pitched(-4.0) } else { thud }));
+    let thud = Rustle::after(Sfx::Stamp, shown + LAND);
+    e.insert((Ghost { age: -shown, fate, at, size, seal }, if matches!(fate, Fate::Banished) { thud.pitched(-4.0) } else { thud }));
 }
 
 pub fn animate_ghosts(mut commands: Commands, time: Res<Time<Real>>, feel: Res<Feel>, windows: Query<&Window, With<bevy::window::PrimaryWindow>>, ui: Res<UiScale>, mut q: Query<(Entity, &mut Ghost, &mut UiTransform)>, mut seals: Query<&mut UiTransform, Without<Ghost>>) {
@@ -641,6 +654,12 @@ pub fn animate_ghosts(mut commands: Commands, time: Res<Time<Real>>, feel: Res<F
         g.age += dt;
         if g.age >= GONE {
             commands.entity(e).despawn();
+            continue;
+        }
+        if g.age < 0.0 {
+            let up = g.age + SHOWN;
+            let pop = 1.0 - (-up * 15.0).exp() * if feel.shake > 0.0 { (up * 24.0).cos() } else { 1.0 };
+            *tf = UiTransform { scale: Vec2::splat(g.size * pop), rotation: Rot2::radians(0.05 * feel.shake * (up * 3.0).sin()), ..default() };
             continue;
         }
         let down = (g.age / LAND).clamp(0.0, 1.0);

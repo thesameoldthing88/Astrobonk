@@ -60,7 +60,7 @@ use crate::config::*;
 use crate::planet::CurrentPlanet;
 use crate::save::MetaSave;
 
-const INK_SHADER: Handle<Shader> = bevy::asset::uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0005");
+const INK_SHADER: Handle<Shader> = bevy::asset::uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0008");
 
 pub struct ToonPlugin;
 

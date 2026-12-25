@@ -231,7 +231,7 @@ impl EnemyProjectile {
 }
 
 /// Telegraph for boss slams / burrower emergence / mortar impacts.
-/// `ring: true` hurts only near the edge band (dodge inward or out);
+/// `ring: true` leaves the middle alone (`SLAM_SAFE_FRACTION` of the radius: get out, or get in);
 /// `ring: false` hurts the whole disc (get out entirely).
 #[derive(Component)]
 pub struct Telegraph {
@@ -396,6 +396,8 @@ pub struct Director {
     pub static_recycled: u32,
     /// The "THE STATIC IS GATHERING" line has been shown this stage.
     pub gathering_told: bool,
+    /// Whoever was here before him has come out to look (`receive`).
+    pub received: bool,
 }
 
 impl Default for Director {
@@ -411,6 +413,7 @@ impl Default for Director {
             static_backlog: 0.0,
             static_recycled: 0,
             gathering_told: false,
+            received: false,
         }
     }
 }
@@ -478,9 +481,9 @@ pub fn rebuild_hash(
     q: Query<(Entity, &Transform, &Enemy, Has<Buried>)>,
 ) {
     hash.fill(q.iter().filter_map(|(e, tf, en, buried)| {
-        // A Trencher tunnelling under the crust is out of reach — its ridge is the tell,
-        // not a target.
-        if buried && en.kind == EnemyKind::Trencher {
+        // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
+        // target, and a Burrower is nowhere yet.
+        if buried {
             return None;
         }
         // Column-hitbox fliers are filed where the weapons fly: under their body.
@@ -617,6 +620,80 @@ pub fn spawn_enemy_affixed(
     id
 }
 
+/// From which side the next one comes over the horizon, for an even draw `x` of -1..1: any side,
+/// if he stands (`way` is his velocity in runs), and the faster he goes the more of them from
+/// where he is going (`SPAWN_LEAN`).
+fn from_where(anchor: Vec3, way: Vec3, x: f32) -> Vec3 {
+    let way = way - anchor * way.dot(anchor);
+    let lean = SPAWN_LEAN * way.length().min(1.0);
+    let ahead = way.try_normalize().unwrap_or_else(|| sphere::tangent_frame(anchor).0);
+    let a = std::f32::consts::PI * x * (1.0 - lean + lean * x.abs());
+    ahead * a.cos() + anchor.cross(ahead) * a.sin()
+}
+
+/// Whoever was on this world before him, once per stage, in the first moment of it: a crescent of
+/// them in front of the camera, staring, and more on their way from every side. The world's own
+/// table says who (`pick_spawn`), and a bigger party gets a bigger crowd. They cost the director
+/// nothing: they were here first.
+#[allow(clippy::too_many_arguments)]
+pub fn receive(
+    mut commands: Commands,
+    mut director: ResMut<Director>,
+    mut game_rng: ResMut<crate::run::GameRng>,
+    assets: Res<EnemyAssets>,
+    planet: Res<CurrentPlanet>,
+    props: Res<crate::planet::PropColliders>,
+    run: Res<RunState>,
+    rig: Res<crate::player::CamRig>,
+    q_player: Query<(&Player, &crate::run::PlayerState, Has<crate::player::LocalPlayer>)>,
+) {
+    if director.received {
+        return;
+    }
+    // where the machine that runs the world is looking from
+    let Some((me, ..)) = q_player.iter().max_by_key(|(_, _, local)| *local) else { return };
+    director.received = true;
+    if run.static_active || run.boss_spawned {
+        return;
+    }
+    let rng = &mut game_rng.0;
+    let (up, r) = (me.dir, planet.radius);
+    let sc = Scaling::for_run(&run, scaling::living_party(q_player.iter().map(|(_, ps, _)| ps)));
+    let ahead = (rig.forward - up * rig.forward.dot(up)).try_normalize().unwrap_or_else(|| sphere::tangent_frame(up).0);
+    let round = |a: f32| Quat::from_axis_angle(up, a) * ahead;
+    let table = crate::content::enemies::spawn_table(planet.kind);
+    let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
+    let many = |n: usize| (n as f32 * sc.party_spawn).round() as usize;
+    let (party, walkers) = (many(RECEPTION_PARTY), many(RECEPTION_WALKERS));
+    for i in 0..party + walkers {
+        let stares = i < party;
+        let (way, arc) = if stares {
+            let x = (i as f32 + 0.5) / party as f32 * 2.0 - 1.0;
+            let arc = RECEPTION_ARC.0 + (RECEPTION_ARC.1 - RECEPTION_ARC.0) * x * x;
+            (round(x * RECEPTION_SPREAD + rng.gen_range(-0.06..0.06)), arc + rng.gen_range(-0.7..0.7))
+        } else {
+            // (an even share of the compass each, so no side is ever empty)
+            let turn = ((i - party) as f32 + rng.gen_range(0.0..1.0)) / walkers as f32;
+            (round(turn * std::f32::consts::TAU), rng.gen_range(RECEPTION_WALKERS_ARC))
+        };
+        let dir = sphere::offset_dir(up, way, arc, r);
+        let dir = props.resolve(dir, 0.0, 1.0, r).unwrap_or(dir);
+        // nobody who digs, flies or shoots stands in a line-up
+        let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage), &by_kind, sc.party_spawn, rng) else {
+            continue;
+        };
+        by_kind[row.kind.index()] += 1;
+        let who = if stares && !matches!(row.kind, EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Bruiser) { EnemyKind::Shambler } else { row.kind };
+        let one = spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, rng);
+        commands.entity(one).queue(move |mut e: EntityWorldMut| {
+            if let Some(mut e) = e.get_mut::<Enemy>() {
+                e.damage *= RECEPTION_BITE;
+                e.slow = if stares { RECEPTION_STARE } else { 0.0 };
+            }
+        });
+    }
+}
+
 /// Timer-driven wave spawner. Runs while playing.
 ///
 /// Budget per second = `Rate_base` (the §3 arc beats) × the breathing modifier (hold while a
@@ -644,7 +721,7 @@ pub fn director_spawn(
     q_crowd: Query<(Entity, &Enemy, Has<Buried>), (Without<crate::interact::Pot>, Without<Boss>)>,
     q_boss: Query<&Boss>,
     (crawl, mut gimmicks): (Res<crate::gimmicks::Crawl>, ResMut<crate::gimmicks::GimmickTelemetry>),
-    mut banners: MessageWriter<BannerMsg>,
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -654,13 +731,15 @@ pub fn director_spawn(
     // player gets their own share of the horde arriving over THEIR horizon. A Signal Flare
     // carrier (§7: "enemies always know where you are") is listed twice — a double share —
     // and theirs lands closer (the flag).
-    let mut anchors: Vec<(Vec3, bool)> = Vec::new();
+    let mut anchors: Vec<(Vec3, bool, Vec3)> = Vec::new();
     // Standing astronauts only: a Tumbling Beacon (or a body The Static claimed) is no
     // longer where the horde arrives, and doesn't keep it at full party size (L17).
     for (p, ps) in q_player.iter().filter(|(_, ps)| !ps.dead) {
-        anchors.push((p.dir, ps.revealed()));
+        // (and which way each of them is going, where 1 is a run)
+        let way = p.vel_t / PLAYER_RUN_SPEED;
+        anchors.push((p.dir, ps.revealed(), way));
         if ps.revealed() {
-            anchors.push((p.dir, true));
+            anchors.push((p.dir, true, way));
         }
     }
     if anchors.is_empty() {
@@ -705,7 +784,7 @@ pub fn director_spawn(
         if director.elite_timer <= 0.0 {
             director.elite_timer += ELITE_ROLL_SECS;
             // §8 Farside: elites prowl the Moon's far hemisphere (+20% with the party there)
-            let far = crate::daynight::farside_elite_mult(planet.kind, anchors.iter().map(|(d, _)| *d));
+            let far = crate::daynight::farside_elite_mult(planet.kind, anchors.iter().map(|(d, ..)| *d));
             if rng.gen_bool((sc.elite_chance * far).min(1.0) as f64) {
                 director.elite_pending = true;
             }
@@ -741,7 +820,7 @@ pub fn director_spawn(
             .filter_map(|(ent, e, _)| {
                 let arc = anchors
                     .iter()
-                    .map(|(a, _)| sphere::arc_dist(e.dir, *a, planet.radius))
+                    .map(|(a, ..)| sphere::arc_dist(e.dir, *a, planet.radius))
                     .fold(f32::INFINITY, f32::min);
                 (arc > STATIC_RECYCLE_ARC).then_some((arc, ent))
             })
@@ -760,7 +839,7 @@ pub fn director_spawn(
         director.static_backlog = (director.static_backlog + overflow as f32).min(STATIC_BACKLOG_MAX);
         if !run.static_active && !director.gathering_told && director.static_backlog >= STATIC_GATHERING_TELL {
             director.gathering_told = true;
-            banners.write(BannerMsg("THE STATIC IS GATHERING. IT KEEPS WHAT THE PLANET CAN'T HOLD.".into()));
+            everybody.write(Everybody::hears("THE STATIC IS GATHERING. IT KEEPS WHAT THE PLANET CAN'T HOLD."));
         }
     }
     let n = budget.min(room);
@@ -773,12 +852,8 @@ pub fn director_spawn(
     }
     let table = crate::content::enemies::spawn_table(planet.kind);
     for i in 0..n {
-        let (anchor, flare) = anchors[i % anchors.len()];
-        let heading = {
-            let (t, b) = sphere::tangent_frame(anchor);
-            let a = rng.gen_range(0.0..std::f32::consts::TAU);
-            t * a.cos() + b * a.sin()
-        };
+        let (anchor, flare, way) = anchors[i % anchors.len()];
+        let heading = from_where(anchor, way, rng.gen_range(-1.0..1.0));
         // one draw either way: the band changes, the stream does not
         let band = if flare {
             SIGNAL_FLARE_SPAWN_ARC_MIN..SIGNAL_FLARE_SPAWN_ARC_MAX
@@ -898,8 +973,8 @@ pub fn spawn_boss(
     head
 }
 
-/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder,
-/// attack more often) and erupt a ring of adds around the player — the Craterpillar's
+/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder, their
+/// next slam and burst at once) and erupt a ring of adds around the player — the Craterpillar's
 /// "burrow bloom" and Anubot's "sandstorm court". Reads as the fight changing shape.
 #[allow(clippy::too_many_arguments)]
 pub fn boss_phase_system(
@@ -907,12 +982,11 @@ pub fn boss_phase_system(
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
-    mut shake: ResMut<Shake>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
     mut q_boss: Query<(&mut Enemy, &mut Boss)>,
     q_live: Query<(), With<Enemy>>,
     q_horde: Query<&Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
-    mut banners: MessageWriter<BannerMsg>,
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
@@ -956,8 +1030,7 @@ pub fn boss_phase_system(
             },
         };
         // (what it says about it is `foley::hear_the_bosses`)
-        banners.write(BannerMsg(format!("{name} — {label}!")));
-        shake.add(SHAKE_ENEMY_SLAM_MAX);
+        everybody.write(Everybody::hears(format!("{name} — {label}!")).and_feels(SHAKE_ENEMY_SLAM_MAX));
 
         // encirclement burst: a ring of adds crests the horizon around the player
         let ring = (8 + want as usize * 3).min(room);
@@ -1919,6 +1992,11 @@ pub fn crack_decals(mut commands: Commands, time: Res<Time>, mut q: Query<(Entit
     }
 }
 
+/// A joiner's copy of a blow the host deals: it hurts nobody here (`Telegraph::damage` is 0), and
+/// the ground shakes and spits all the same.
+#[derive(Component)]
+pub struct Thud;
+
 /// Telegraphs count down where they lie, then detonate against every astronaut. How they look on
 /// the way there is `peril::danger`'s business; that what it draws is the TRUE lethal edge, from
 /// the first frame, is a rule (`peril::self_check`).
@@ -1929,7 +2007,7 @@ pub fn telegraphs(
     mut shake: ResMut<Shake>,
     particles: Option<Res<ParticleAssets>>,
     q_player: Query<(Entity, &Transform, Has<crate::player::LocalPlayer>), With<Player>>,
-    mut q: Query<(Entity, &mut Telegraph, &Transform), Without<Player>>,
+    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
@@ -1938,11 +2016,11 @@ pub fn telegraphs(
     }
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t, _)| (e, t.translation)).collect();
     let me = q_player.iter().find(|(_, _, local)| *local).map(|(_, t, _)| t.translation);
-    for (e, mut tg, tf) in &mut q {
+    for (e, mut tg, tf, thud) in &mut q {
         tg.timer -= dt;
         if tg.timer <= 0.0 {
-            if tg.damage > 0.0 {
-                for (pe, pp) in ppos.iter().copied() {
+            if tg.damage > 0.0 || thud {
+                for (pe, pp) in ppos.iter().copied().filter(|_| !thud) {
                     let d = tf.translation.distance(pp);
                     let hit = if tg.ring {
                         d < tg.radius + 1.0 && d > tg.radius * SLAM_SAFE_FRACTION
