@@ -241,11 +241,12 @@ pub fn worm_skull(p: &Paints) -> MeshData {
 }
 
 /// The thorn bush, the one thing on Mars that is this colour: a knot of hoops with hooks on,
-/// that fills the metre round its root. Going through it is a bad idea, and looks like one.
+/// that fills the metre round its root. Going through it is a bad idea, and looks like one; at
+/// night too, so the hooks have a light of their own.
 pub fn thorns(p: &Paints, seed: u32) -> MeshData {
     let mut m = MeshData::new();
     let mut d = Dice::new(seed);
-    let (body, deep, tip) = (p.lit(THORN), v3(p.lit(THORN_DEEP)), p.lit(THORN_TIP));
+    let (body, deep, tip) = (p.lit(THORN), v3(p.lit(THORN_DEEP)), p.glow(THORN_TIP, Glow::Steady));
     let hooks = |m: &mut MeshData, path: &[Vec3], r: f32, every: usize| {
         for i in (1..path.len() - 1).step_by(every) {
             let along = (path[i + 1] - path[i - 1]).normalize();
