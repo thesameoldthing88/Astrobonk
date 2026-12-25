@@ -43,10 +43,6 @@ pub struct PlanetDef {
     pub name: &'static str,
     pub desc: &'static str,
     pub radius: f32,
-    pub hill_amp: f32,
-    pub rugged: f32,
-    pub craters: u32,
-    pub crater_depth: f32,
     pub seed: u32,
     pub ground: Color,
     pub ground_low: Color,
@@ -121,6 +117,22 @@ pub struct SkyPaint {
     pub eyes: Option<u32>,
 }
 
+/// How a world's ground is painted (`ground.rs`), as paint: 0xRRGGBB before any light falls
+/// on it, so paler and bluer than it ends up looking (each world's sun is warm and its shade
+/// cool). Four flat tones, dark to light, each with where it starts on the 0..1 tone field.
+#[derive(Clone, Copy, Debug)]
+pub struct GroundTones {
+    pub tones: [(u32, f32); 4],
+    /// The line drawn along a lip, and the lit side of small things.
+    pub lip: u32,
+    /// The shaded side of small things, and cracks.
+    pub pit: u32,
+    /// What glows out of it, and how strongly.
+    pub glow: (u32, f32),
+    /// How much its dark patches shine like something wet, 0..1.
+    pub wet: f32,
+}
+
 impl PlanetKind {
     pub const ALL: [PlanetKind; 3] = [PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon];
 
@@ -132,16 +144,12 @@ impl PlanetKind {
                 name: "THE MOON",
                 desc: "Home turf. Well. Near-home turf.",
                 radius: 64.0,
-                hill_amp: 0.035,
-                rugged: 0.35,
-                craters: 10,
-                crater_depth: 0.8,
                 seed: 7,
                 ground: Color::srgb(0.54, 0.55, 0.63),
                 ground_low: Color::srgb(0.3, 0.31, 0.43),
                 ground_high: Color::srgb(0.78, 0.79, 0.88),
                 sky: Color::srgb(0.016, 0.022, 0.06),
-                sun: Color::srgb(1.0, 0.98, 0.92),
+                sun: Color::srgb(1.0, 0.958, 0.76),
                 enemy_tint: Color::srgb(0.5, 0.9, 0.6),
                 rocks: 200,
                 crystals: 42,
@@ -151,11 +159,11 @@ impl PlanetKind {
                 has_earthrise: true,
                 meteor_showers: true,
                 threat: 1.0,
-                // hard white sun, crisp shadows; the night is blue-black under Earthlight
+                // a warm hard sun and indigo shadows; the night is navy under Earthlight
                 light: SkyDef {
-                    sun_lux: 6_500.0,
-                    ambient_day: 620.0,
-                    ambient_day_color: Color::srgb(0.65, 0.7, 0.9),
+                    sun_lux: 6_600.0,
+                    ambient_day: 3_000.0,
+                    ambient_day_color: Color::srgb(0.78, 0.81, 1.0),
                     axis_yaw: 2.84,
                     declination: 0.05,
                 },
@@ -165,16 +173,12 @@ impl PlanetKind {
                 name: "MARS",
                 desc: "Red, dead, and full of teeth.",
                 radius: 76.0,
-                hill_amp: 0.045,
-                rugged: 0.55,
-                craters: 6,
-                crater_depth: 0.5,
                 seed: 23,
                 ground: Color::srgb(0.74, 0.46, 0.30),
                 ground_low: Color::srgb(0.44, 0.27, 0.21),
                 ground_high: Color::srgb(0.88, 0.66, 0.46),
                 sky: Color::srgb(0.04, 0.02, 0.045),
-                sun: Color::srgb(1.0, 0.85, 0.7),
+                sun: Color::srgb(1.0, 0.99, 0.87),
                 enemy_tint: Color::srgb(0.95, 0.55, 0.35),
                 rocks: 250,
                 crystals: 52,
@@ -184,11 +188,11 @@ impl PlanetKind {
                 has_earthrise: false,
                 meteor_showers: true,
                 threat: 1.1,
-                // a dim amber haze by day, muddy brown by night
+                // the haze does the reddening: a pale sun, plum shadows, a bruised night
                 light: SkyDef {
-                    sun_lux: 5_500.0,
-                    ambient_day: 620.0,
-                    ambient_day_color: Color::srgb(0.95, 0.72, 0.58),
+                    sun_lux: 4_900.0,
+                    ambient_day: 1_600.0,
+                    ambient_day_color: Color::srgb(1.0, 0.88, 0.99),
                     axis_yaw: 4.12,
                     declination: 0.12,
                 },
@@ -198,16 +202,12 @@ impl PlanetKind {
                 name: "THE DARK MOON",
                 desc: "It was not on any chart.",
                 radius: 54.0,
-                hill_amp: 0.03,
-                rugged: 0.8,
-                craters: 4,
-                crater_depth: 0.6,
                 seed: 66,
                 ground: Color::srgb(0.20, 0.16, 0.28),
                 ground_low: Color::srgb(0.09, 0.07, 0.15),
                 ground_high: Color::srgb(0.36, 0.28, 0.46),
                 sky: Color::srgb(0.03, 0.008, 0.055),
-                sun: Color::srgb(0.74, 0.6, 0.95),
+                sun: Color::srgb(0.94, 0.92, 1.0),
                 enemy_tint: Color::srgb(0.8, 0.5, 1.0),
                 rocks: 120,
                 crystals: 85,
@@ -217,11 +217,11 @@ impl PlanetKind {
                 has_earthrise: false,
                 meteor_showers: false,
                 threat: 1.25,
-                // almost no key light, and a near-black night: the fungus IS the light
+                // an eclipse for a key light, and a near-black night: the fungus IS the light
                 light: SkyDef {
-                    sun_lux: 3_200.0,
-                    ambient_day: 420.0,
-                    ambient_day_color: Color::srgb(0.62, 0.52, 0.9),
+                    sun_lux: 3_400.0,
+                    ambient_day: 1_950.0,
+                    ambient_day_color: Color::srgb(0.81, 0.716, 1.0),
                     axis_yaw: 0.55,
                     declination: 0.12,
                 },
@@ -235,22 +235,22 @@ impl PlanetKind {
         match self {
             Moon => ToonLook {
                 ink: Color::srgb(0.05, 0.06, 0.15),
-                night: Color::srgb(0.55, 0.64, 1.0),
-                night_brightness: 70.0,
+                night: Color::srgb(0.68, 0.76, 1.0),
+                night_brightness: 600.0,
                 saturation: 1.1,
                 exposure: -0.7,
             },
             Mars => ToonLook {
                 ink: Color::srgb(0.13, 0.05, 0.05),
-                night: Color::srgb(0.72, 0.55, 0.9),
-                night_brightness: 70.0,
+                night: Color::srgb(0.80, 0.68, 1.0),
+                night_brightness: 760.0,
                 saturation: 1.0,
                 exposure: -0.25,
             },
             DarkMoon => ToonLook {
                 ink: Color::srgb(0.06, 0.02, 0.1),
-                night: Color::srgb(0.5, 0.45, 1.0),
-                night_brightness: 60.0,
+                night: Color::srgb(0.735, 0.634, 1.0),
+                night_brightness: 600.0,
                 saturation: 1.05,
                 exposure: -0.15,
             },
@@ -332,6 +332,34 @@ impl PlanetKind {
                 earth_radius: 0.0,
                 moon: 0,
                 eyes: Some(0xDDEBB4),
+            },
+        }
+    }
+
+    /// The ground (see `GroundTones`). Exhaustive on purpose, like the rest.
+    pub fn ground_paint(&self) -> GroundTones {
+        use PlanetKind::*;
+        match self {
+            Moon => GroundTones {
+                tones: [(0x7E80AA, 0.0), (0x9598C6, 0.27), (0xB2B5E0, 0.43), (0xE4E7F8, 0.78)],
+                lip: 0xFFFFFF,
+                pit: 0x6A6D99,
+                glow: (0x000000, 0.0),
+                wet: 0.0,
+            },
+            Mars => GroundTones {
+                tones: [(0x8B5A51, 0.0), (0xA5725D, 0.24), (0xCA8F6B, 0.42), (0xFFD598, 0.82)],
+                lip: 0xFFF4C8,
+                pit: 0x6F4850,
+                glow: (0x000000, 0.0),
+                wet: 0.0,
+            },
+            DarkMoon => GroundTones {
+                tones: [(0x50485E, 0.0), (0x635871, 0.28), (0x766B84, 0.48), (0x948AA6, 0.84)],
+                lip: 0xC2BAF6,
+                pit: 0x393146,
+                glow: (0xFF3FB4, 1.7),
+                wet: 1.0,
             },
         }
     }

@@ -103,7 +103,7 @@ impl PhotoRoll {
         for s in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             match s {
                 "all" => shots.extend(
-                    "space:35,space:80,space:160,crash,crashlow,earth@dusk,noon,dusk,night,play:3,play:7@dusk,play:12@morning,play:18@night"
+                    "space,space:75,space:180,space:75@dusk,crash,crashlow,earth@dusk,noon,dusk,night,play:3,play:7@dusk,play:12@morning,play:18@night"
                         .split(',')
                         .map(String::from),
                 ),
@@ -222,17 +222,23 @@ impl Scene<'_> {
         let sun_now = Sun::of(self.run).toward;
         Some(match name {
             "space" => {
-                let a = num(35.0).to_radians();
-                let p = when.map(|_| phase(Vec3::Y, 0.5)).unwrap_or(0.35);
-                let sun = daynight::sunward(self.planet.kind, p);
-                // round the sun toward the crash site's side, so the drop zone is in view
-                let toward = (Vec3::Y - sun * sun.y).normalize_or(Vec3::X);
-                let swing = sun.cross(toward).normalize_or(Vec3::Z);
-                let out = (Quat::from_axis_angle(swing, a) * sun).normalize();
+                // look the world in the face, or DEG degrees round from it, by the best light
+                // the run's sun ever puts there: over the left shoulder
+                let (face, brow) = self.planet.terrain.relief.face;
+                let out = Quat::from_axis_angle(brow, num(0.0).to_radians()) * face;
+                let left = brow.cross(out);
+                let key = (out * 0.62 + brow * 0.52 - left * 0.58).normalize();
+                let want = when.map(|w| if w == "night" { -out } else if w == "dusk" { -left } else { key }).unwrap_or(key);
+                let p = (0..240)
+                    .map(|i| i as f32 / 240.0 * std::f32::consts::TAU)
+                    .max_by(|a, b| {
+                        let s = |p: f32| daynight::sunward(self.planet.kind, p).dot(want);
+                        s(*a).total_cmp(&s(*b))
+                    })
+                    .unwrap_or(0.0);
                 let fov = 36.0f32;
                 let dist = self.planet.radius / (fov.to_radians() * 0.5 * 0.76).sin();
-                let up = (Vec3::Y - out * out.y).normalize_or(Vec3::X);
-                Pose { eye: out * dist, look: Vec3::ZERO, up: Quat::from_axis_angle(out, 0.3) * up, fov_deg: fov, hero: None, sun_phase: p }
+                Pose { eye: out * dist, look: Vec3::ZERO, up: Quat::from_axis_angle(out, 0.12) * brow, fov_deg: fov, hero: None, sun_phase: p }
             }
             "crash" => {
                 // the first frame of the stage; `crash:DEG` turns round

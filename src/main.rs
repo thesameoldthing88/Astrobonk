@@ -14,6 +14,7 @@ mod enemies;
 mod events_world;
 mod fx;
 mod gimmicks;
+mod ground;
 mod headless;
 mod interact;
 mod items;
@@ -30,6 +31,7 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod relief;
 mod sky;
 mod sphere;
 mod stats;
@@ -133,7 +135,7 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
-        .add_plugins(sky::SkyPlugin)
+        .add_plugins((sky::SkyPlugin, ground::GroundPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)

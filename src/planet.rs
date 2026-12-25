@@ -1,9 +1,10 @@
-//! Planet + sky construction: icosphere terrain with analytic hills, scattered props,
-//! starfield, sun, and (on the Moon) an Earthrise. The sun turns in `daynight`; the flora's
-//! rules (thorns, spore caps) are `gimmicks`.
+//! Standing a world up: its scattered props, rails and lights. The shape of the ground is
+//! `relief`, its skin `ground`, the sky `sky`; the sun turns in `daynight`; the flora's rules
+//! (thorns, spore caps) are `gimmicks`.
 
-use crate::content::planets::{FloraStyle, PlanetDef, PlanetKind};
-use crate::sphere::{self, Terrain};
+use crate::content::planets::{FloraStyle, PlanetKind};
+use crate::relief::Terrain;
+use crate::sphere;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -83,14 +84,7 @@ impl CurrentPlanet {
         Self {
             kind,
             radius: d.radius,
-            terrain: Terrain {
-                seed: d.seed,
-                amp: d.hill_amp,
-                rugged: d.rugged,
-                craters: d.craters,
-                crater_depth: d.crater_depth,
-                crater_width: 0.16,
-            },
+            terrain: Terrain::new(kind, d.radius, d.seed),
         }
     }
     /// Radial distance to the terrain surface along `dir`.
@@ -106,94 +100,6 @@ pub fn despawn_stage(mut commands: Commands, q: Query<Entity, With<StageScoped>>
     for e in &q {
         commands.entity(e).despawn();
     }
-}
-
-/// A stable handle for one terrain: keyed by everything `planet_mesh` reads, so a world
-/// whose constants change (or a future seeded terrain) never reuses a stale mesh. A
-/// `Handle::Uuid` does not reference-count, so the mesh outlives the stage that built it.
-fn terrain_mesh_handle(planet: &CurrentPlanet) -> Handle<Mesh> {
-    use std::hash::{Hash, Hasher};
-    let t = &planet.terrain;
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (planet.kind, t.seed, t.craters).hash(&mut h);
-    for f in [planet.radius, t.amp, t.rugged, t.crater_depth, t.crater_width] {
-        f.to_bits().hash(&mut h);
-    }
-    Handle::Uuid(bevy::asset::uuid::Uuid::from_u64_pair(TERRAIN_MESH_UUID_HI, h.finish()), default())
-}
-
-/// The high half of every cached terrain mesh's UUID (the low half is the terrain's hash).
-const TERRAIN_MESH_UUID_HI: u64 = 0xA570_B0_7E_77A1_0001;
-
-/// Build the icosphere terrain mesh with per-vertex displacement + biome vertex colors.
-fn planet_mesh(def: &PlanetDef, terrain: &Terrain) -> Mesh {
-    // subdiv 7 gives ~4× the terrain resolution of the old mesh — crisper mountains,
-    // sharper crater rims. Collision stays analytic, so this is purely visual.
-    let (mut verts, faces) = icosphere(7);
-    let mut positions = Vec::with_capacity(verts.len());
-    let mut colors = Vec::with_capacity(verts.len());
-
-    let low = def.ground_low.to_linear();
-    let mid = def.ground.to_linear();
-    let high = def.ground_high.to_linear();
-
-    for v in verts.drain(..) {
-        let dir = v.normalize();
-        let h = terrain.height(dir);
-        let r = def.radius * (1.0 + def.hill_amp * h);
-        positions.push([dir.x * r, dir.y * r, dir.z * r]);
-        // color by height band: crater floors dark, peaks bright — in flat painted steps
-        // (the toon look's contour bands), not a smooth ramp
-        let t = toon_height_band((h * 0.38 + 0.5).clamp(0.0, 1.0));
-        let c = if t < 0.5 {
-            mix(low, mid, t * 2.0)
-        } else {
-            mix(mid, high, (t - 0.5) * 2.0)
-        };
-        colors.push([c.red, c.green, c.blue, 1.0]);
-    }
-
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-    mesh.insert_indices(Indices::U32(faces));
-    mesh.compute_smooth_normals();
-    toon_terrain_normals(&mut mesh);
-    mesh
-}
-
-/// Snap a 0..1 terrain height to one of TOON_TERRAIN_BANDS flat color steps, each blending
-/// into the next over a sliver of height — a vertex apart, so the steps read as painted
-/// contour lines rather than as a staircase of triangles.
-fn toon_height_band(t: f32) -> f32 {
-    let n = crate::config::TOON_TERRAIN_BANDS as f32;
-    let x = t * n;
-    let step = x.floor().min(n - 1.0);
-    let edge = ((x - step - (1.0 - 0.15)) / 0.15).clamp(0.0, 1.0);
-    ((step + edge) / (n - 1.0)).clamp(0.0, 1.0)
-}
-
-/// Cel bands quantize N·L, so every small bump in a noisy normal field turns into a speckle
-/// of triangles flipping between bands. Lean the shading normals toward the planet's own
-/// radial normal: the terminator becomes one clean line across the world and only the big
-/// hills and crater walls step into their own bands. Visual only — collision stays analytic.
-fn toon_terrain_normals(mesh: &mut Mesh) {
-    let Some(pos) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()) else { return };
-    let radial: Vec<Vec3> = pos.iter().map(|p| Vec3::from(*p).normalize_or_zero()).collect();
-    if let Some(bevy::mesh::VertexAttributeValues::Float32x3(nrm)) = mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
-        for (n, up) in nrm.iter_mut().zip(radial) {
-            let lean = up.lerp(Vec3::from(*n), crate::config::TOON_TERRAIN_NORMAL_DETAIL).normalize_or_zero();
-            *n = lean.to_array();
-        }
-    }
-}
-
-fn mix(a: LinearRgba, b: LinearRgba, t: f32) -> LinearRgba {
-    LinearRgba::rgb(
-        a.red + (b.red - a.red) * t,
-        a.green + (b.green - a.green) * t,
-        a.blue + (b.blue - a.blue) * t,
-    )
 }
 
 use crate::meshkit::icosphere;
@@ -217,23 +123,8 @@ pub fn spawn_stage(
     // The space behind the world (L6) is set with the rest of the planet's look by
     // `toon::apply_world_look`, whenever CurrentPlanet changes.
 
-    // Terrain: 163,842 vertices of pure function of the planet's constants, so it is built
-    // once per world per session and re-used on every later visit (L8: rebuilding it on
-    // every stage entry and every retry was a hitch on host and joiner alike).
-    let mesh = terrain_mesh_handle(planet);
-    let _ = meshes.get_or_insert_with(&mesh, || planet_mesh(&def, &planet.terrain));
-    let mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.95,
-        metallic: 0.0,
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(mesh),
-        MeshMaterial3d(mat),
-        Transform::IDENTITY,
-        StageScoped,
-    ));
+    // The ground itself is analytic (`relief`); whoever can draw hangs a skin on it (`ground`).
+    commands.spawn((crate::ground::GroundRoot(planet.kind), Transform::IDENTITY, Visibility::Inherited, StageScoped));
 
     // Rocks: six angular variants (faceted, chunkier displacement), scattered.
     let rock_mat = materials.add(StandardMaterial {
