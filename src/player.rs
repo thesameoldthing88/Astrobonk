@@ -11,28 +11,72 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct Player {
     pub dir: Vec3,     // unit direction from planet core
     pub height: f32,   // above terrain
     pub vel_t: Vec3,   // world-space tangent velocity
     pub vel_r: f32,    // radial velocity
     pub grounded: bool,
-    pub facing: Vec3,  // tangent unit vector
+    pub facing: Vec3,  // tangent unit vector: the aim, instant
+    /// The way the drawn body points: it turns after `facing`, so a flick of the stick reads
+    /// as a body turning and not as a sprite flipping.
+    pub look: Vec3,
     pub jumps_used: i32,
     pub slide_timer: f32,
+    /// Seconds into the slide under way: past SLIDE_TIME it is coasting on the held key.
+    pub slide_age: f32,
     pub slide_cd: f32,
     pub land_timer: f32, // time since landing (for bhop window)
     /// Grace after leaving footing without jumping, in which a jump still counts as from the
-    /// ground. Height is terrain-relative, so walking never leaves the ground; running off
-    /// the end of a Grind-Line (which rides GRIND_RAIL_LIFT above it) is what uses this.
+    /// ground (off a lip, off the end of a Grind-Line).
     pub coyote: f32,
-    // --- animation state (see the code-art-animation skill) ---
-    pub stride: f32,     // gait phase, advanced by DISTANCE so feet don't skate
-    pub gait_amp: f32,   // smoothed 0..1 blend between idle and full walk
-    pub squash: f32,     // landing-squash timer (counts up to ~0.25)
-    pub squash_amt: f32, // how hard the landing was
-    pub lean: f32,       // smoothed lean-into-acceleration
+    /// A jump and a slide pressed a moment before landing, kept until the boots touch.
+    pub jump_buf: f32,
+    pub slide_buf: f32,
+    /// Rising on a jump the key can still cut short. A ramp's throw or an uppercut is not
+    /// yours to cut.
+    pub rising: bool,
+    /// How fast the ground under a running body climbs (m/s, smoothed): what a lip throws
+    /// it with, and what a jump off a ramp adds.
+    pub climb: f32,
+    /// The last touchdown's fall speed, for whoever answers it with squash, dust or a thud.
+    pub impact: f32,
+    /// Touchdowns, air jumps and lip throws so far: counters, so presentation sees each one
+    /// once however the frames fall.
+    pub landings: u32,
+    pub air_jumps: u32,
+    pub launches: u32,
+}
+
+impl Player {
+    /// A body standing still at `dir`, facing along `facing` (or any tangent).
+    pub fn standing(dir: Vec3, facing: Vec3) -> Self {
+        let facing = facing.try_normalize().unwrap_or_else(|| sphere::tangent_frame(dir).0);
+        Self {
+            dir,
+            height: 0.0,
+            vel_t: Vec3::ZERO,
+            vel_r: 0.0,
+            grounded: true,
+            facing,
+            look: facing,
+            jumps_used: 0,
+            slide_timer: 0.0,
+            slide_age: 0.0,
+            slide_cd: 0.0,
+            land_timer: 10.0,
+            coyote: 0.0,
+            jump_buf: 0.0,
+            slide_buf: 0.0,
+            rising: false,
+            climb: 0.0,
+            impact: 0.0,
+            landings: 0,
+            air_jumps: 0,
+            launches: 0,
+        }
+    }
 }
 
 /// Which player this astronaut belongs to. 0 = local/host; 1.. = joined peers.
@@ -119,43 +163,8 @@ impl Default for FlashlightSwitch {
     }
 }
 
-/// The spotlight of an astronaut's flashlight, and whether it is lit right now.
-#[derive(Component)]
-pub struct FlashlightBeam {
-    pub on: bool,
-}
-
-/// The glowing lens on the flashlight's body — its OWN material (one per rig), so a dark
-/// lens on one astronaut leaves everyone else's lit.
-#[derive(Component)]
-pub struct FlashlightLens {
-    pub mat: Handle<StandardMaterial>,
-    pub on: bool,
-}
-
 #[derive(Component)]
 pub struct PlayerRig; // camera
-
-/// Which limb a joint drives (hero-tier rig — see the code-art-animation skill).
-#[derive(Clone, Copy, PartialEq)]
-pub enum Limb {
-    ArmL,
-    ArmR,
-    LegL,
-    LegR,
-    Head,
-    Body,
-}
-
-/// An animated joint: we always compose from `rest`, never accumulate onto the
-/// live transform (the golden rule — otherwise it drifts and explodes).
-#[derive(Component)]
-pub struct Joint {
-    pub limb: Limb,
-    pub rest: Transform,
-    /// smoothed drag value, used by the head/body lag layer
-    pub lag: f32,
-}
 
 #[derive(Resource)]
 pub struct CamRig {
@@ -175,11 +184,33 @@ pub struct CamRig {
     /// from. Easing from the shaken transform would feed each frame's shake into the next
     /// aim: rotational jitter, the thing the camera law forbids.
     pub unshaken: Option<Vec3>,
+    /// How far into the speed range the body is (0 = a run or slower, 1 = the redline),
+    /// eased: it opens the lens and lengthens the boom.
+    pub rush: f32,
+    /// How high over the ground the body is, eased the same way (metres).
+    pub loft: f32,
+    /// The way the view leads: the body's own velocity, eased (world space, m/s).
+    pub lead: Vec3,
+    /// The dip a hard landing gives the camera: (metres down, speed), a spring.
+    pub dip: (f32, f32),
+    pub landings: u32,
 }
 
 impl Default for CamRig {
     fn default() -> Self {
-        Self { forward: Vec3::NEG_Z, pitch: 0.55, last_body: None, focus: Vec3::ZERO, glide: None, unshaken: None }
+        Self {
+            forward: Vec3::NEG_Z,
+            pitch: CAM_PITCH,
+            last_body: None,
+            focus: Vec3::ZERO,
+            glide: None,
+            unshaken: None,
+            rush: 0.0,
+            loft: 0.0,
+            lead: Vec3::ZERO,
+            dip: (0.0, 0.0),
+            landings: 0,
+        }
     }
 }
 
@@ -260,28 +291,11 @@ pub fn spawn_player(
 
     let root = commands
         .spawn((
-            Player {
-                dir,
-                height: 0.0,
-                vel_t: Vec3::ZERO,
-                vel_r: 0.0,
-                grounded: true,
-                facing: sphere::tangent_frame(dir).0,
-                jumps_used: 0,
-                slide_timer: 0.0,
-                slide_cd: 0.0,
-                land_timer: 10.0,
-                coyote: 0.0,
-                stride: 0.0,
-                gait_amp: 0.0,
-                squash: 1.0,
-                squash_amt: 0.0,
-                lean: 0.0,
-            },
+            Player::standing(dir, Vec3::ZERO),
             sheet,
             PlayerId(id),
             InputIntent::default(),
-            RigHero(character),
+            crate::milo::RigHero(character),
             crate::comet::CometState::default(),
             crate::items::ItemProcs::default(),
             crate::techs::MoveTech::default(),
@@ -302,365 +316,9 @@ pub fn spawn_player(
         ))
         .insert_if(LocalPlayer, || is_local)
         .id();
-    build_astronaut_rig(commands, root, meshes, materials, character.look(), is_local);
+    let beam = if is_local { crate::milo::Beam::Shadows } else { crate::milo::Beam::Plain };
+    crate::milo::build(commands, root, meshes, materials, character.look(), beam);
     root
-}
-
-/// Which suit an astronaut's rig was built in. Compared against the sheet by
-/// `refit_astronaut_rigs`, because on a co-op host a peer is seated before its first build
-/// heartbeat says which hero it plays.
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub struct RigHero(pub crate::content::characters::AstronautKind);
-
-/// Rebuild an astronaut's rig in its suit whenever the sheet's suit and the rig
-/// disagree. Every child of an astronaut is rig, so the swap is clear-and-rebuild.
-pub fn refit_astronaut_rigs(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(Entity, &PlayerState, &mut RigHero, Has<LocalPlayer>)>,
-) {
-    for (e, ps, mut rig, local) in &mut q {
-        if rig.0 == ps.character {
-            continue;
-        }
-        rig.0 = ps.character;
-        commands.entity(e).despawn_related::<Children>();
-        build_astronaut_rig(&mut commands, e, &mut meshes, &mut materials, ps.character.look(), local);
-    }
-}
-
-/// Build the astronaut's VISUAL rig as children of `root`: torso, helmet, four animated
-/// limbs, tool and flashlight. It is always Milo (locked direction #3): his body, backpack
-/// and turtle-shell patch never change; `look` is the suit he wears over them, its palette,
-/// trim and helmet (`suits::helmet_meshes`). Deliberately separate from `spawn_player` so a networked
-/// remote player can wear the same look WITHOUT inheriting `Player`, `PlayerState` or
-/// `StageScoped` — a replicated entity is owned by the server, and giving it a `Player`
-/// would both stomp its network-driven transform in `player_physics` and break the many
-/// `.single()` player queries across the codebase.
-///
-/// The meshes, and the materials that only depend on the suit's colours, are built once per
-/// session and shared by every rig (L9: each astronaut, on every stage entry and every
-/// re-suit, used to allocate its own eight meshes and five materials). Only the flashlight
-/// lens stays per-astronaut: its glow follows that astronaut's own F switch. And only the
-/// `local` astronaut's flashlight casts shadows — with four players, every teammate's beam
-/// rendered its own spot shadow map on top of the sun's cascades.
-pub fn build_astronaut_rig(
-    commands: &mut Commands,
-    root: Entity,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    look: crate::content::characters::SuitLook,
-    local: bool,
-) {
-    let (suit_color, visor_color, trim_color) = (look.suit, look.visor, look.trim);
-    let suit = rig_material(materials, RigMat::Suit, suit_color, || StandardMaterial {
-        base_color: suit_color,
-        perceptual_roughness: 0.7,
-        ..default()
-    });
-    let visor = rig_material(materials, RigMat::Visor, visor_color, || StandardMaterial {
-        base_color: visor_color,
-        emissive: visor_color.to_linear() * 1.2,
-        perceptual_roughness: 0.15,
-        ..default()
-    });
-    let pack = rig_material(materials, RigMat::Pack, Color::WHITE, || StandardMaterial {
-        base_color: Color::srgb(0.8, 0.8, 0.85),
-        perceptual_roughness: 0.9,
-        ..default()
-    });
-    let trim = rig_material(materials, RigMat::Trim, trim_color, || StandardMaterial {
-        base_color: trim_color,
-        perceptual_roughness: 0.45,
-        metallic: 0.2,
-        ..default()
-    });
-    // the turtle patch's colours are in its vertices
-    let patch_mat = rig_material(materials, RigMat::Patch, Color::WHITE, || StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-    let torso_mesh = rig_mesh(meshes, RigMesh::Torso, astronaut_torso_mesh);
-    let backpack = rig_mesh(meshes, RigMesh::Backpack, backpack_mesh);
-    let style = look.helmet;
-    // the helmet's three parts are built together; each handle is cached on its own
-    let mut parts: Option<[Mesh; 3]> = None;
-    let mut part = |i: usize| {
-        let parts = parts.get_or_insert_with(|| crate::suits::helmet_meshes(style));
-        std::mem::replace(&mut parts[i], Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()))
-    };
-    let helmet = rig_mesh(meshes, RigMesh::HelmetShell(style), || part(0));
-    let helmet_trim = rig_mesh(meshes, RigMesh::HelmetTrim(style), || part(1));
-    let helmet_glow = rig_mesh(meshes, RigMesh::HelmetGlow(style), || part(2));
-    let body_trim = rig_mesh(meshes, RigMesh::BodyTrim, crate::suits::body_trim_mesh);
-    let arm_cuff = rig_mesh(meshes, RigMesh::ArmCuff, crate::suits::arm_cuff_mesh);
-    let leg_cuff = rig_mesh(meshes, RigMesh::LegCuff, crate::suits::leg_cuff_mesh);
-    let patch = rig_mesh(meshes, RigMesh::TurtlePatch, crate::suits::turtle_patch_mesh);
-    let arm_mesh = rig_mesh(meshes, RigMesh::Arm, astronaut_arm_mesh);
-    let leg_mesh = rig_mesh(meshes, RigMesh::Leg, astronaut_leg_mesh);
-    let tool_mesh = rig_mesh(meshes, RigMesh::Tool, || Mesh::from(Cuboid::new(0.14, 0.16, 0.68)));
-    let lens_mesh = rig_mesh(meshes, RigMesh::Lens, || Mesh::from(Cuboid::new(0.09, 0.09, 0.2)));
-    let tool_mat = rig_material(materials, RigMat::Tool, Color::WHITE, || StandardMaterial {
-        base_color: Color::srgb(0.25, 0.27, 0.32),
-        perceptual_roughness: 0.5,
-        metallic: 0.6,
-        ..default()
-    });
-
-    commands.entity(root).with_children(|p| {
-            // ---- BODY joint: torso + backpack ride here so they can bob/lean ----
-            let body_rest = Transform::from_xyz(0.0, 0.0, 0.0);
-            p.spawn((
-                Joint { limb: Limb::Body, rest: body_rest, lag: 0.0 },
-                body_rest,
-                Visibility::default(),
-            ))
-            .with_children(|b| {
-                b.spawn((
-                    Mesh3d(torso_mesh),
-                    MeshMaterial3d(suit.clone()),
-                    Transform::IDENTITY,
-                ));
-                b.spawn((
-                    Mesh3d(backpack),
-                    MeshMaterial3d(pack),
-                    Transform::from_xyz(0.0, 0.18, 0.0),
-                ));
-                b.spawn((RigPart::Trim, Mesh3d(body_trim), MeshMaterial3d(trim.clone()), Transform::IDENTITY));
-                // Milo's mark, the same in every suit: his turtle, strapped to his back
-                b.spawn((RigPart::TurtlePatch, Mesh3d(patch), MeshMaterial3d(patch_mat), Transform::from_xyz(0.0, 0.18, 0.0)));
-            });
-
-            // ---- HEAD joint: helmet + visor (gets the drag/scan layer) ----
-            let head_rest = Transform::from_xyz(0.0, 0.7, 0.0);
-            p.spawn((
-                Joint { limb: Limb::Head, rest: head_rest, lag: 0.0 },
-                head_rest,
-                Visibility::default(),
-            ))
-            .with_children(|h| {
-                h.spawn((RigPart::Helmet(style), Mesh3d(helmet), MeshMaterial3d(suit.clone()), Transform::IDENTITY));
-                h.spawn((Mesh3d(helmet_trim), MeshMaterial3d(trim.clone()), Transform::IDENTITY));
-                // the visor, and whatever else on this helmet glows
-                h.spawn((Mesh3d(helmet_glow), MeshMaterial3d(visor), Transform::IDENTITY));
-            });
-
-            // ---- LIMB joints: arms pivot at shoulders, legs at hips ----
-            for (limb, x, y, mesh, cuff) in [
-                (Limb::ArmL, -0.34, 0.42, arm_mesh.clone(), arm_cuff.clone()),
-                (Limb::ArmR, 0.34, 0.42, arm_mesh, arm_cuff),
-                (Limb::LegL, -0.15, -0.3, leg_mesh.clone(), leg_cuff.clone()),
-                (Limb::LegR, 0.15, -0.3, leg_mesh, leg_cuff),
-            ] {
-                // arms rest with a slight outward splay (asymmetry sells life)
-                let rest = Transform::from_xyz(x, y, 0.0).with_rotation(
-                    if matches!(limb, Limb::ArmL | Limb::ArmR) {
-                        Quat::from_rotation_z(if x < 0.0 { 0.12 } else { -0.12 })
-                    } else {
-                        Quat::IDENTITY
-                    },
-                );
-                p.spawn((
-                    Joint { limb, rest, lag: 0.0 },
-                    Mesh3d(mesh),
-                    MeshMaterial3d(suit.clone()),
-                    rest,
-                ))
-                .with_child((Mesh3d(cuff), MeshMaterial3d(trim.clone()), Transform::IDENTITY));
-            }
-            // hand tool (whatever weapon is equipped, this is its silhouette)
-            p.spawn((
-                Mesh3d(tool_mesh),
-                MeshMaterial3d(tool_mat),
-                Transform::from_xyz(0.42, 0.12, -0.28),
-            ));
-            // flashlight body + glowing lens, mounted on top of the tool
-            let lens_mat = materials.add(StandardMaterial {
-                base_color: Color::srgb(1.0, 0.97, 0.85),
-                emissive: LinearRgba::rgb(6.0, 5.6, 4.6),
-                unlit: true,
-                ..default()
-            });
-            p.spawn((
-                Mesh3d(lens_mesh),
-                MeshMaterial3d(lens_mat.clone()),
-                FlashlightLens { mat: lens_mat, on: true },
-                Transform::from_xyz(0.42, 0.24, -0.52),
-            ));
-            // the beam itself: a real spotlight aimed where the astronaut faces (the
-            // weapon's aim — §4 "where you aim your build is where you can see")
-            p.spawn((
-                FlashlightBeam { on: true },
-                SpotLight {
-                    color: Color::srgb(1.0, 0.96, 0.86),
-                    // Tome of Nightfall scales these and the F switch darkens them
-                    // (`player::sync_flashlights`)
-                    intensity: FLASHLIGHT_INTENSITY,
-                    range: FLASHLIGHT_RANGE,
-                    radius: 0.05,
-                    inner_angle: 0.22,
-                    outer_angle: 0.55,
-                    shadows_enabled: local,
-                    ..default()
-                },
-                Transform::from_xyz(0.42, 0.3, -0.5)
-                    .with_rotation(Quat::from_rotation_x(-0.10)),
-            ));
-        });
-}
-
-/// The parts of a rig that say which suit it wears (read by the headless `--suits` probe).
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub enum RigPart {
-    /// The helmet's shell, in this style.
-    Helmet(crate::content::characters::Helmet),
-    /// The torso's trim (its material carries the suit's trim colour).
-    Trim,
-    /// The turtle-shell patch every suit keeps.
-    TurtlePatch,
-}
-
-/// The rig's shared meshes, one stable handle each (see `build_astronaut_rig`).
-#[derive(Clone, Copy)]
-enum RigMesh {
-    Torso,
-    Backpack,
-    Arm,
-    Leg,
-    Tool,
-    Lens,
-    BodyTrim,
-    ArmCuff,
-    LegCuff,
-    TurtlePatch,
-    /// Each suit's helmet, in three parts (`suits::helmet_meshes`).
-    HelmetShell(crate::content::characters::Helmet),
-    HelmetTrim(crate::content::characters::Helmet),
-    HelmetGlow(crate::content::characters::Helmet),
-}
-
-impl RigMesh {
-    /// Its asset id's low half: a small integer per part (clear of the material keys).
-    fn id(self) -> u64 {
-        match self {
-            RigMesh::Torso => 0,
-            RigMesh::Backpack => 1,
-            RigMesh::Arm => 4,
-            RigMesh::Leg => 5,
-            RigMesh::Tool => 6,
-            RigMesh::Lens => 7,
-            RigMesh::BodyTrim => 8,
-            RigMesh::ArmCuff => 9,
-            RigMesh::LegCuff => 10,
-            RigMesh::TurtlePatch => 11,
-            RigMesh::HelmetShell(h) => 100 + h as u64,
-            RigMesh::HelmetTrim(h) => 200 + h as u64,
-            RigMesh::HelmetGlow(h) => 300 + h as u64,
-        }
-    }
-}
-
-/// Which slot of the rig a shared material fills (half of its cache key; the colour is the
-/// other half).
-#[derive(Clone, Copy, Hash)]
-enum RigMat {
-    Suit,
-    Visor,
-    Pack,
-    Tool,
-    Trim,
-    Patch,
-}
-
-/// The high half of the rig's shared-asset UUIDs.
-const RIG_ASSET_UUID_HI: u64 = 0xA570_B0_7E_2169_0001;
-
-fn rig_mesh(meshes: &mut Assets<Mesh>, which: RigMesh, build: impl FnOnce() -> Mesh) -> Handle<Mesh> {
-    let h = Handle::Uuid(bevy::asset::uuid::Uuid::from_u64_pair(RIG_ASSET_UUID_HI, which.id()), default());
-    let _ = meshes.get_or_insert_with(&h, build);
-    h
-}
-
-fn rig_material(
-    materials: &mut Assets<StandardMaterial>,
-    which: RigMat,
-    color: Color,
-    build: impl FnOnce() -> StandardMaterial,
-) -> Handle<StandardMaterial> {
-    use std::hash::{Hash, Hasher};
-    let mut key = std::collections::hash_map::DefaultHasher::new();
-    which.hash(&mut key);
-    color.to_srgba().to_u8_array().hash(&mut key);
-    // keep clear of the mesh ids (small integers) by setting the top bit
-    let h = Handle::Uuid(bevy::asset::uuid::Uuid::from_u64_pair(RIG_ASSET_UUID_HI, key.finish() | 1 << 63), default());
-    let _ = materials.get_or_insert_with(&h, build);
-    h
-}
-
-/// The astronaut's TORSO only — limbs are separate joint entities so they can be
-/// animated (hero-tier rig, per the code-art-animation skill). Suit material
-/// multiplies the vertex colors: WHITE = suit tint, darker = joints/panel.
-fn astronaut_torso_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let body = Color::WHITE;
-    let joint = Color::srgb(0.5, 0.5, 0.56);
-    let dark = Color::srgb(0.30, 0.30, 0.36);
-    let mut m = crate::meshkit::MeshData::new();
-    // torso + lower torso
-    m.add_box(Vec3::new(0.5, 0.55, 0.34), at(Vec3::new(0.0, 0.2, 0.0)), body);
-    m.add_box(Vec3::new(0.42, 0.32, 0.3), at(Vec3::new(0.0, -0.12, 0.0)), body);
-    // chest control panel
-    m.add_box(Vec3::new(0.26, 0.2, 0.05), at(Vec3::new(0.0, 0.24, -0.19)), dark);
-    // neck
-    m.add_cylinder(0.11, 0.14, 8, at(Vec3::new(0.0, 0.52, 0.0)), joint);
-    // shoulder caps (the arm joints pivot inside these)
-    for s in [-1.0, 1.0] {
-        m.add_sphere(0.16, 1, at(Vec3::new(0.31 * s, 0.42, 0.0)), joint);
-    }
-    m.build()
-}
-
-/// One arm, built pivoting at the SHOULDER (origin) and hanging down -Y so a
-/// rotation about X swings it fore-aft correctly.
-fn astronaut_arm_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let body = Color::WHITE;
-    let joint = Color::srgb(0.5, 0.5, 0.56);
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_cylinder(0.1, 0.36, 8, at(Vec3::new(0.0, -0.19, 0.0)), body); // upper arm
-    m.add_sphere(0.095, 1, at(Vec3::new(0.0, -0.38, 0.0)), joint); // elbow
-    m.add_cylinder(0.09, 0.34, 8, at(Vec3::new(0.0, -0.55, 0.0)), body); // forearm
-    m.add_sphere(0.11, 1, at(Vec3::new(0.0, -0.75, 0.0)), joint); // glove
-    m.build()
-}
-
-/// One leg, pivoting at the HIP (origin), hanging down -Y.
-fn astronaut_leg_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let body = Color::WHITE;
-    let joint = Color::srgb(0.5, 0.5, 0.56);
-    let dark = Color::srgb(0.30, 0.30, 0.36);
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_cylinder(0.13, 0.36, 8, at(Vec3::new(0.0, -0.18, 0.0)), body); // thigh
-    m.add_sphere(0.12, 1, at(Vec3::new(0.0, -0.37, 0.0)), joint); // knee
-    m.add_cylinder(0.11, 0.32, 8, at(Vec3::new(0.0, -0.54, 0.0)), body); // shin
-    m.add_box(Vec3::new(0.2, 0.13, 0.32), at(Vec3::new(0.0, -0.72, -0.06)), dark); // boot
-    m.build()
-}
-
-/// Backpack: main box + two life-support tanks.
-fn backpack_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let shell = Color::WHITE;
-    let tank = Color::srgb(0.7, 0.72, 0.78);
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_box(Vec3::new(0.42, 0.52, 0.24), at(Vec3::new(0.0, 0.0, 0.34)), shell);
-    for s in [-1.0, 1.0] {
-        m.add_cylinder(0.09, 0.5, 8, at(Vec3::new(0.13 * s, 0.0, 0.44)), tank);
-    }
-    m.build()
 }
 
 /// WASD + jump + slide, in the camera's tangent frame.
@@ -729,7 +387,9 @@ pub fn gather_local_input(
 pub fn wish_accel(vel: Vec3, wish: Vec3, grounded: bool) -> Vec3 {
     let mut a = wish * PLAYER_ACCEL;
     if grounded {
-        return a;
+        // plant and push: the harder the wish runs against the momentum, the more it bites
+        let against = vel.try_normalize().map_or(0.0, |v| (-wish.dot(v)).max(0.0));
+        return a * (1.0 + PLAYER_TURN_BITE * against);
     }
     a *= PLAYER_AIR_CONTROL;
     if let Some(v) = vel.try_normalize() {
@@ -762,114 +422,123 @@ pub fn steer(vel: Vec3, wish: Vec3, grounded: bool, drive: f32, dt: f32) -> Vec3
 pub fn player_input(
     mut commands: Commands,
     time: Res<Time>,
-    planet: Res<CurrentPlanet>,
     particles: Option<Res<crate::fx::ParticleAssets>>,
     mut sfx: MessageWriter<crate::messages::SfxMsg>,
     mut q: Query<(&mut Player, &mut PlayerState, &Transform, &InputIntent, &mut crate::techs::MoveTech)>,
 ) {
-    for (mut p, mut run, ptf, intent, mut tech) in &mut q {
-    // A downed astronaut is a Tumbling Beacon: no input moves it, only the ground
-    // (`coop::tumble`) — and nobody revives themselves (§11).
-    if run.dead {
-        continue;
-    }
     let dt = time.delta_secs();
-    let wish = intent.wish;
+    for (mut p, mut run, ptf, intent, mut tech) in &mut q {
+        // A downed astronaut is a Tumbling Beacon: no input moves it, only the ground
+        // (`coop::tumble`) — and nobody revives themselves (§11).
+        if run.dead {
+            continue;
+        }
+        let p = &mut *p;
+        let wish = intent.wish;
+        let run_speed = PLAYER_RUN_SPEED * run.move_speed_mult();
+        let hard_cap = run_speed * SPEED_HARD_CAP;
+        let sliding = p.slide_timer > 0.0;
+        let coasting = sliding && p.slide_age >= SLIDE_TIME;
+        // what a wish can drive you to; a coasting slide is steered, never driven
+        let drive = match (sliding, coasting) {
+            (false, _) => run_speed,
+            (true, false) => run_speed * SLIDE_BOOST,
+            (true, true) => 0.0,
+        };
 
-    let speed_mult = run.move_speed_mult();
-    let sliding = p.slide_timer > 0.0;
-    let max_speed = PLAYER_RUN_SPEED * speed_mult * if sliding { SLIDE_BOOST } else { 1.0 };
+        if wish != Vec3::ZERO {
+            p.vel_t = steer(p.vel_t, wish, p.grounded, drive, dt);
+        }
+        // Drag, on the ground and outside the bhop window (jump again inside it and the
+        // speed is yours to keep): standing still stops you; too fast for a run bleeds.
+        if p.grounded && !sliding && p.land_timer > BHOP_WINDOW {
+            let v = p.vel_t.length();
+            let slowed = if wish == Vec3::ZERO {
+                (v - PLAYER_FRICTION * dt).max(0.0)
+            } else {
+                v.min((v - PLAYER_OVERSPEED_DRAG * dt).max(run_speed))
+            };
+            p.vel_t = p.vel_t.normalize_or_zero() * slowed;
+        }
+        p.vel_t = p.vel_t.clamp_length_max(hard_cap);
 
-    if wish != Vec3::ZERO {
-        p.vel_t = steer(p.vel_t, wish, p.grounded, max_speed, dt);
-    } else if p.grounded && !sliding && p.land_timer > BHOP_WINDOW {
-        // friction
-        let v = p.vel_t;
-        let drop = PLAYER_FRICTION * dt;
-        let l = v.length();
-        p.vel_t = if l <= drop { Vec3::ZERO } else { v * ((l - drop) / l) };
-    }
-
-    // speed clamp (bhop chains keep slide speed but respect the hard cap)
-    let cap = if p.grounded && !sliding && p.land_timer > BHOP_WINDOW {
-        max_speed
-    } else {
-        PLAYER_RUN_SPEED * speed_mult * SPEED_HARD_CAP
-    };
-    if p.vel_t.length() > cap {
-        p.vel_t = p.vel_t.normalize() * cap;
-    }
-
-    // jump
-    let max_jumps = 1 + run.stats.extra_jumps;
-    if intent.jump {
+        // ---- jump: a press is kept for a moment, so one made just before landing counts
+        if intent.jump {
+            p.jump_buf = INPUT_BUFFER_SECS;
+        }
         let can_ground = p.grounded || p.coyote > 0.0;
-        if can_ground || p.jumps_used < max_jumps {
+        // about to touch down: the buffered press waits for the ground rather than spending
+        // the air jump half a boot above it
+        let landing = p.vel_r < 0.0 && p.height < -p.vel_r * INPUT_BUFFER_SECS * 0.7;
+        let can_air = p.jumps_used < 1 + run.stats.extra_jumps && !landing;
+        if p.jump_buf > 0.0 && (can_ground || (intent.jump && can_air)) {
+            p.jump_buf = 0.0;
             // successful bunny-hop: jumped inside the landing window with speed kept
-            if can_ground
-                && p.land_timer <= BHOP_WINDOW
-                && p.vel_t.length() > PLAYER_RUN_SPEED * speed_mult * 1.05
-            {
+            if can_ground && p.land_timer <= BHOP_WINDOW && p.vel_t.length() > run_speed * 1.05 {
                 sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Bhop));
                 if let Some(pa) = &particles {
-                    crate::fx::burst(
-                        &mut commands,
-                        pa,
-                        ptf.translation - p.dir * 0.7,
-                        p.dir,
-                        crate::fx::Pcolor::Cyan,
-                        4,
-                        2.5,
-                    );
+                    crate::fx::burst(&mut commands, pa, ptf.translation - p.dir * 0.7, p.dir, crate::fx::Pcolor::Cyan, 4, 2.5);
                 }
             }
             p.vel_r = PLAYER_JUMP_VEL * run.stats.jump_height.sqrt();
-            if !can_ground {
-                p.jumps_used += 1;
-            } else {
+            if can_ground {
+                // a jump off a rising face takes the climb with it
+                p.vel_r += p.climb.clamp(0.0, LIP_MAX_THROW) * RAMP_JUMP_KEEP;
                 p.jumps_used = 1;
+            } else {
+                p.jumps_used = p.jumps_used.max(1) + 1;
+                p.air_jumps += 1;
+                // an air jump may also change its mind: it turns you toward the wish
+                if wish != Vec3::ZERO {
+                    p.vel_t = p.vel_t.lerp(wish * p.vel_t.length().max(run_speed * 0.8), 0.6);
+                }
             }
+            p.rising = true;
             p.grounded = false;
             p.coyote = 0.0;
+            p.climb = 0.0;
         }
-    }
 
-    // slide — or, in the air, the press that arms a Slam (held on, it commits in
-    // `player_physics`). A rail is already a slide.
-    if intent.slide && !p.grounded && tech.grind.is_none() {
-        tech.slam_armed = true;
-        tech.slam_hold = 0.0;
-    }
-    if intent.slide && p.slide_cd <= 0.0 && p.grounded && tech.grind.is_none() {
-        p.slide_timer = SLIDE_TIME;
-        p.slide_cd = SLIDE_COOLDOWN;
-        let boost_dir = if wish != Vec3::ZERO { wish } else { p.facing };
-        p.vel_t = boost_dir * max_speed.max(p.vel_t.length()).max(PLAYER_RUN_SPEED * speed_mult * SLIDE_BOOST);
-        if let Passive::SlideFrenzy { secs, .. } = run.character.def().passive {
-            run.frenzy_timer = secs;
+        // ---- slide — or, in the air, the press that arms a Slam (held on, it commits in
+        // `player_physics`). A rail is already a slide.
+        if intent.slide {
+            p.slide_buf = INPUT_BUFFER_SECS;
+            if !p.grounded && tech.grind.is_none() {
+                tech.slam_armed = true;
+                tech.slam_hold = 0.0;
+            }
         }
-        // feel: whoosh + a kick of dust at the feet
-        sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Slide));
-        if let Some(pa) = &particles {
-            crate::fx::burst(
-                &mut commands,
-                pa,
-                ptf.translation - p.dir * 0.7,
-                p.dir,
-                crate::fx::Pcolor::White,
-                6,
-                3.0,
-            );
+        if p.slide_buf > 0.0 && p.grounded && tech.grind.is_none() {
+            p.slide_buf = 0.0;
+            let v = p.vel_t.length();
+            let heading = if wish != Vec3::ZERO { wish } else { p.vel_t.try_normalize().unwrap_or(p.facing) };
+            let kick = p.slide_cd <= 0.0;
+            if kick {
+                p.slide_cd = SLIDE_COOLDOWN;
+                p.slide_age = 0.0;
+                p.slide_timer = SLIDE_TIME;
+                p.vel_t = heading * v.max(run_speed * SLIDE_BOOST);
+                if let Passive::SlideFrenzy { secs, .. } = run.character.def().passive {
+                    run.frenzy_timer = secs;
+                }
+                // feel: whoosh + a kick of dust at the feet
+                sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Slide));
+                if let Some(pa) = &particles {
+                    crate::fx::burst(&mut commands, pa, ptf.translation - p.dir * 0.7, p.dir, crate::fx::Pcolor::White, 6, 3.0);
+                }
+            } else if !sliding && v > SLIDE_COAST_MIN {
+                // pressed again before it can kick: onto the shell at the speed you have
+                p.slide_age = SLIDE_TIME;
+                p.slide_timer = 0.1;
+            }
         }
-    }
 
-    if wish != Vec3::ZERO {
-        p.facing = wish;
-    } else if p.vel_t.length() > 0.5 {
-        p.facing = p.vel_t.normalize();
+        if wish != Vec3::ZERO {
+            p.facing = wish;
+        } else if p.vel_t.length() > 0.5 {
+            p.facing = p.vel_t.normalize();
+        }
     }
-    }
-    let _ = planet; // used by physics
 }
 
 /// Integrate motion over the sphere, snap to terrain, drive the transform.
@@ -906,368 +575,317 @@ pub fn player_physics(
     }
     let sun = crate::daynight::Sun::of(&global);
     for (mut p, mut run, mut procs, mut tech, intent, mut tf, is_local) in &mut q {
-    p.slide_timer = (p.slide_timer - dt).max(0.0);
-    p.slide_cd = (p.slide_cd - dt).max(0.0);
-    p.coyote = (p.coyote - dt).max(0.0);
-    p.land_timer += dt;
-    tech.grind_cd = (tech.grind_cd - dt).max(0.0);
-    run.frenzy_timer = (run.frenzy_timer - dt).max(0.0);
-    // above base run speed? (Nova's "no cooldown while sprinting")
-    run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * 1.08;
+        let p = &mut *p;
+        p.slide_age += dt;
+        p.slide_timer = (p.slide_timer - dt).max(0.0);
+        p.slide_cd = (p.slide_cd - dt).max(0.0);
+        p.coyote = (p.coyote - dt).max(0.0);
+        p.jump_buf = (p.jump_buf - dt).max(0.0);
+        p.slide_buf = (p.slide_buf - dt).max(0.0);
+        p.land_timer += dt;
+        tech.grind_cd = (tech.grind_cd - dt).max(0.0);
+        run.frenzy_timer = (run.frenzy_timer - dt).max(0.0);
+        let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
+        // above base run speed? (Nova's "no cooldown while sprinting")
+        run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * 1.08;
+        // whoever put this body in the air (a jump, an uppercut, a drop pod) did it here
+        if p.height > 0.02 || p.vel_r > 0.0 {
+            p.grounded = false;
+        }
 
-    // Slam (§4 Orbital Slingshot): a slide pressed in the air arms it (`player_input`);
-    // held on, it commits — the horizontal speed is banked for the shockwave and the
-    // astronaut drops like a stone. Letting go or landing first disarms it.
-    if tech.slam_armed {
-        if !intent.slide_held || p.grounded || run.dead || tech.grind.is_some() {
-            tech.slam_armed = false;
-        } else {
-            tech.slam_hold += dt;
-            if tech.slam_hold >= SLAM_HOLD_SECS && p.height >= SLAM_MIN_HEIGHT {
+        // Slam (§4 Orbital Slingshot): a slide pressed in the air arms it (`player_input`);
+        // held on, it commits — the horizontal speed is banked for the shockwave and the
+        // astronaut drops like a stone. Letting go or landing first disarms it.
+        if tech.slam_armed {
+            if !intent.slide_held || p.grounded || run.dead || tech.grind.is_some() {
                 tech.slam_armed = false;
-                tech.slam = Some(p.vel_t.length());
-                p.vel_t *= SLAM_KEEP;
-                p.vel_r = -SLAM_DIVE_SPEED;
-                // the dive spends the airtime: no hovering back out of it
-                procs.hover_left = 0.0;
-            }
-        }
-    }
-
-    // Riding a Grind-Line: footing locked to the rail. A jump (player_input gave us lift)
-    // or a downed astronaut leaves it; so does running off its end, with the rail's speed.
-    let mut riding = false;
-    if let Some(mut g) = tech.grind {
-        if p.vel_r > 0.0 || run.dead || g.spine >= lines.spines.len() {
-            tech.grind = None;
-            tech.grind_cd = GRIND_RECATCH_SECS;
-        } else {
-            let on = crate::techs::ride_rail(&mut p, &mut g, &lines, run.move_speed_mult(), dt);
-            tech.grind_m += g.speed * dt;
-            tech.grind = on.then_some(g);
-            if !on {
-                tech.grind_cd = GRIND_RECATCH_SECS;
-            }
-            procs.hover_left = ANTIGRAV_HOVER_SECS;
-            riding = true;
-        }
-    }
-
-    // Down: the Tumbling Beacon rolls down the fall line instead of being driven (§11).
-    if run.dead {
-        crate::coop::tumble(&mut p, &planet, run.claimed, dt);
-    }
-
-    if !riding {
-    // Anti-Grav Boots: holding jump once the rise is spent holds the altitude — gravity
-    // simply stops for as long as the airtime's budget lasts.
-    procs.hovering = !p.grounded
-        && intent.jump_held
-        && procs.hover_left > 0.0
-        && p.vel_r <= 0.0
-        && !run.dead
-        && run.has_item(crate::content::items::ItemKind::AntiGravBoots);
-    if procs.hovering {
-        procs.hover_left -= dt;
-        p.vel_r = 0.0;
-        telemetry.hover_secs += dt;
-    } else {
-        // gravity — Tome of Gravity pulls harder on the way down only, so the jump's apex
-        // (the air builds' firing window) is kept and the landing comes sooner
-        let fall = if p.vel_r < 0.0 { run.stats.fall_speed.max(0.1) } else { 1.0 };
-        p.vel_r -= PLAYER_GRAVITY * fall * dt;
-    }
-
-    // advance over the sphere at current radius
-    let r = planet.surface(p.dir) + p.height;
-    let (new_dir, new_vel) = sphere::advance(p.dir, p.vel_t, r, dt);
-    p.dir = new_dir;
-    p.vel_t = new_vel;
-    p.height += p.vel_r * dt;
-
-    // solid props: push out of rocks/boulders/wrecks/beacons and kill the
-    // velocity component heading into them (so you slide along, not stick).
-    if let Some(fixed) = props.resolve(p.dir, p.height, PLAYER_RADIUS, planet.radius) {
-        let push = (fixed - p.dir).normalize_or_zero();
-        p.dir = fixed;
-        if push != Vec3::ZERO {
-            let push_t = (push - p.dir * push.dot(p.dir)).normalize_or_zero();
-            let into = p.vel_t.dot(push_t);
-            if into < 0.0 {
-                p.vel_t -= push_t * into; // remove only the inward component
-            }
-        }
-    }
-
-    // Mars's thorn flora (§8): wading through a bush drags you down to THORN_SLOW of your
-    // speed (`move_speed_mult`), lingering a moment after you leave it; a jump clears it.
-    if !run.dead && flora.thorn_contact(p.dir, p.height, PLAYER_RADIUS, planet.radius) {
-        if run.thorned <= 0.0 {
-            gimmicks.thorn_snags += 1;
-            if is_local {
-                sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Thorns));
-            }
-        }
-        run.thorned = THORN_LINGER;
-        gimmicks.thorn_secs += dt;
-    }
-
-    // terrain contact
-    if p.height <= 0.0 {
-        if !p.grounded {
-            p.land_timer = 0.0;
-            // landing squash scaled by impact speed [recipe R5]
-            p.squash_amt = (p.vel_r.abs() * 0.022).clamp(0.05, 0.28);
-            p.squash = 0.0;
-            // a Slam's dive ends in its shockwave (`techs::slam_shockwave`, host)
-            if let Some(bank) = tech.slam.take() {
-                tech.slam_landed = Some(bank);
-                tech.slams += 1;
-            }
-        }
-        p.height = 0.0;
-        p.vel_r = 0.0;
-        p.grounded = true;
-        p.jumps_used = 0;
-        p.coyote = 0.12;
-        procs.hover_left = ANTIGRAV_HOVER_SECS;
-    } else if p.height > 0.02 {
-        p.grounded = false;
-    }
-
-    // Slope-boost (§4 "slide accelerates downhill"): a slide rides the fall line — faster
-    // down a crater wall, slower up the far rim — and keeps going as long as the ground
-    // falls away ahead. Walking never feels the slope; this is the slide's alone.
-    if p.grounded && p.slide_timer > 0.0 {
-        let uphill = planet.terrain.slope(p.dir, planet.radius);
-        let grade = uphill.length();
-        if grade > 1e-4 {
-            let fall = -uphill / grade;
-            let sin = grade / (1.0 + grade * grade).sqrt();
-            p.vel_t += fall * PLAYER_GRAVITY * sin * SLIDE_SLOPE_GAIN * dt;
-            let cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
-            if p.vel_t.length() > cap {
-                p.vel_t = p.vel_t.normalize() * cap;
-            }
-            let heading_down = p.vel_t.normalize_or_zero().dot(fall);
-            if grade * heading_down > SLIDE_SUSTAIN_SLOPE {
-                p.slide_timer = p.slide_timer.max(0.1);
-            }
-        }
-    }
-
-    // Catch a Grind-Line: slide onto a spine (or come down onto one holding slide).
-    if tech.grind.is_none()
-        && tech.grind_cd <= 0.0
-        && tech.slam.is_none()
-        && !run.dead
-        && (p.slide_timer > 0.0 || intent.slide_held)
-        && p.height <= GRIND_CATCH_HEIGHT
-        && p.vel_r <= 0.0
-    {
-        if let Some(heading) = p.vel_t.try_normalize() {
-            if let Some((spine, s, sign)) = lines.catch(p.dir, heading) {
-                let mut g = crate::techs::Grind { spine, s, sign, speed: p.vel_t.length() };
-                // on the rail from this very frame, so the tuck and the footing agree
-                crate::techs::ride_rail(&mut p, &mut g, &lines, run.move_speed_mult(), 0.0);
-                tech.grind = Some(g);
-                tech.grinds += 1;
-                if is_local {
-                    sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Grind));
+            } else {
+                tech.slam_hold += dt;
+                if tech.slam_hold >= SLAM_HOLD_SECS && p.height >= SLAM_MIN_HEIGHT {
+                    tech.slam_armed = false;
+                    tech.slam = Some(p.vel_t.length());
+                    p.vel_t *= SLAM_KEEP;
+                    p.vel_r = -SLAM_DIVE_SPEED;
+                    p.rising = false;
+                    // the dive spends the airtime: no hovering back out of it
+                    procs.hover_left = 0.0;
                 }
             }
         }
-    }
-    }
 
-    run.airborne = !p.grounded;
-    if run.airborne {
-        telemetry.airborne_secs += dt;
-    }
-    // altitude above the core, so a crater slope and a fall both count as descent
-    run.descent_m = procs.track_descent(planet.surface(p.dir) + p.height, dt);
-    telemetry.max_descent = telemetry.max_descent.max(run.descent_m);
-    run.thorned = (run.thorned - dt).max(0.0);
-    // Tome of Nightfall reads the side of the planet we stand on (the one sun, `daynight`)…
-    run.night = sun.is_night(p.dir);
-    // …and Tome of Momentum how long we have kept moving (airborne counts: a bunny-hop
-    // chain is the purest momentum there is)
-    run.momentum = if p.vel_t.length() >= MOMENTUM_MIN_SPEED && !run.dead {
-        (run.momentum + dt).min(MOMENTUM_RAMP_SECS)
-    } else {
-        (run.momentum - dt * MOMENTUM_DRAIN).max(0.0)
-    };
+        // Riding a Grind-Line: footing locked to the rail. A jump (player_input gave us lift)
+        // or a downed astronaut leaves it; so does running off its end, with the rail's speed.
+        let mut riding = false;
+        if let Some(mut g) = tech.grind {
+            if p.vel_r > 0.0 || run.dead || g.spine >= lines.spines.len() {
+                tech.grind = None;
+                tech.grind_cd = GRIND_RECATCH_SECS;
+            } else {
+                let on = crate::techs::ride_rail(p, &mut g, &lines, run.move_speed_mult(), dt);
+                tech.grind_m += g.speed * dt;
+                tech.grind = on.then_some(g);
+                if !on {
+                    tech.grind_cd = GRIND_RECATCH_SECS;
+                }
+                procs.hover_left = ANTIGRAV_HOVER_SECS;
+                riding = true;
+            }
+        }
 
-    let up = p.dir;
-    let pos = planet.surface_point(p.dir) + up * (p.height + PLAYER_HEIGHT * 0.5);
-    tf.translation = pos;
-    // lean: a rail's surf stance, a slide's dive forward, a Slam's head-down drop
-    let lean = if tech.grind.is_some() {
-        0.35
-    } else if tech.slam.is_some() {
-        0.6
-    } else if p.slide_timer > 0.0 {
-        0.9
-    } else {
-        0.0
-    };
-    tf.rotation = sphere::frame_quat(up, p.facing) * Quat::from_rotation_x(-lean);
-    }
-}
+        // Down: the Tumbling Beacon rolls down the fall line instead of being driven (§11).
+        if run.dead {
+            crate::coop::tumble(p, &planet, run.claimed, dt);
+        }
 
-/// Animation STATE for one astronaut rig. Held by `Player` for the local astronaut and by
-/// `RemoteAstronaut` for networked ones, so both wear the identical walk cycle.
-#[derive(Default, Clone, Copy)]
-pub struct RigAnim {
-    pub stride: f32,
-    pub gait_amp: f32,
-    pub squash: f32,
-    pub squash_amt: f32,
-    pub lean: f32,
-}
+        if !riding {
+            // ---- gravity: what this body feels right now
+            let here = planet.surface(p.dir);
+            let r = here + p.height;
+            let speed = p.vel_t.length();
+            // Anti-Grav Boots: holding jump once the rise is spent holds the altitude —
+            // gravity simply stops for as long as the airtime's budget lasts.
+            procs.hovering = !p.grounded
+                && intent.jump_held
+                && procs.hover_left > 0.0
+                && p.vel_r <= 0.0
+                && !run.dead
+                && run.has_item(crate::content::items::ItemKind::AntiGravBoots);
+            // Tome of Gravity pulls harder on the way down only, so the jump's apex (the air
+            // builds' firing window) is kept and the landing comes sooner
+            let pull = gravity(p.vel_r, p.rising, intent.jump_held, run.stats.fall_speed.max(0.1), speed, r);
+            if p.vel_r < -PLAYER_APEX_SPEED {
+                p.rising = false;
+            }
 
-/// What the rig is DOING this frame. Locally this comes from physics; for a remote player
-/// it is finite-differenced from replicated motion.
-#[derive(Clone, Copy)]
-pub struct RigDrive {
-    pub speed: f32,
-    pub grounded: bool,
-    pub sliding: bool,
-    pub vel_r: f32,
-}
+            // ---- advance over the sphere at the radius we are at
+            let (new_dir, new_vel) = sphere::advance(p.dir, p.vel_t, r, dt);
+            p.dir = new_dir;
+            p.vel_t = new_vel;
 
-/// The astronaut animator, independent of where the motion came from.
-/// Layered per the rig rule: start from each joint's REST pose, then add
-/// (1) breathing idle [R1], (2) the distance-driven walk cycle [R2],
-/// (3) lean-into-acceleration [R3], (4) landing squash [R5], (5) head drag.
-/// Never accumulates onto live transforms.
-pub fn animate_rig(
-    a: &mut RigAnim,
-    d: RigDrive,
-    children: &Children,
-    q_joints: &mut Query<(&mut Joint, &mut Transform)>,
-    dt: f32,
-    t: f32,
-) {
+            // solid props: push out of rocks/boulders/wrecks/beacons and kill the
+            // velocity component heading into them (so you slide along, not stick).
+            if let Some(fixed) = props.resolve(p.dir, p.height, PLAYER_RADIUS, planet.radius) {
+                let push = (fixed - p.dir).normalize_or_zero();
+                p.dir = fixed;
+                if push != Vec3::ZERO {
+                    let push_t = (push - p.dir * push.dot(p.dir)).normalize_or_zero();
+                    let into = p.vel_t.dot(push_t);
+                    if into < 0.0 {
+                        p.vel_t -= push_t * into; // remove only the inward component
+                    }
+                }
+            }
 
-    // --- drive the gait by DISTANCE travelled (feet don't skate) ---
-    let speed = d.speed;
-    let stride_len = 2.1;
-    a.stride = (a.stride + speed * dt / stride_len * std::f32::consts::TAU) % std::f32::consts::TAU;
+            // ---- height. The body flies on its own radius, not on the ground's: jump off
+            // a crater's lip and the bowl drops away under you.
+            let ground = planet.surface(p.dir);
+            if p.grounded {
+                let climb = (ground - here) / dt;
+                let sliding = p.slide_timer > 0.0;
+                match lip_throw(p.climb, climb, speed, sliding, pull) {
+                    Some(throw) if !run.dead => {
+                        // the ground let go: over a lip, off a mesa, down into a bowl
+                        p.grounded = false;
+                        p.vel_r = throw;
+                        p.height = (r + throw * dt - ground).max(0.0);
+                        p.coyote = 0.12;
+                        p.rising = false;
+                        p.climb = 0.0;
+                        p.launches += 1;
+                    }
+                    _ => {
+                        p.height = 0.0;
+                        p.vel_r = 0.0;
+                        p.climb += (climb - p.climb) * (1.0 - (-dt / CLIMB_SMOOTH_SECS).exp());
+                    }
+                }
+            } else {
+                if procs.hovering {
+                    procs.hover_left -= dt;
+                    p.vel_r = 0.0;
+                    telemetry.hover_secs += dt;
+                } else {
+                    p.vel_r -= pull * dt;
+                }
+                p.height = r + p.vel_r * dt - ground;
+            }
 
-    // blend gait in/out smoothly (framerate-independent smoothing)
-    let target_amp = if d.grounded { (speed / PLAYER_RUN_SPEED).clamp(0.0, 1.15) } else { 0.0 };
-    let k = 1.0 - (-9.0 * dt).exp();
-    a.gait_amp += (target_amp - a.gait_amp) * k;
-    let amp = a.gait_amp;
+            // Mars's thorn flora (§8): wading through a bush drags you down to THORN_SLOW of
+            // your speed (`move_speed_mult`), lingering a moment after you leave it; a jump
+            // clears it.
+            if !run.dead && flora.thorn_contact(p.dir, p.height, PLAYER_RADIUS, planet.radius) {
+                if run.thorned <= 0.0 {
+                    gimmicks.thorn_snags += 1;
+                    if is_local {
+                        sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Thorns));
+                    }
+                }
+                run.thorned = THORN_LINGER;
+                gimmicks.thorn_secs += dt;
+            }
 
-    // sliding: tuck the limbs instead of walking
-    let slide = if d.sliding { 1.0 } else { 0.0 };
-    let slide_k = 1.0 - (-14.0 * dt).exp();
-    a.lean += (slide - a.lean) * slide_k;
-    let tuck = a.lean;
+            let uphill = planet.terrain.slope(p.dir, planet.radius);
+            // ---- touchdown
+            if p.height <= 0.0 && !p.grounded {
+                p.land_timer = 0.0;
+                let climb = uphill.dot(p.vel_t);
+                p.impact = (climb - p.vel_r).max(0.0);
+                p.landings = p.landings.wrapping_add(1);
+                // Skiing: come down in a slide (still held, or pressed just now) on ground
+                // that falls away, and the fall becomes speed down it.
+                let slam = tech.slam.is_some();
+                let shell = !slam && !run.dead && (p.slide_timer > 0.0 || intent.slide_held || p.slide_buf > 0.0);
+                if shell {
+                    p.vel_t = (p.vel_t + ski_kick(uphill, -p.vel_r)).clamp_length_max(hard_cap);
+                    if p.slide_timer <= 0.0 && p.vel_t.length() > SLIDE_COAST_MIN {
+                        p.slide_age = SLIDE_TIME;
+                        p.slide_timer = 0.1;
+                    }
+                }
+                // a Slam's dive ends in its shockwave (`techs::slam_shockwave`, host)
+                if let Some(bank) = tech.slam.take() {
+                    tech.slam_landed = Some(bank);
+                    tech.slams += 1;
+                }
+                p.climb = uphill.dot(p.vel_t);
+                p.grounded = true;
+            }
+            if p.grounded {
+                p.height = 0.0;
+                p.vel_r = 0.0;
+                p.rising = false;
+                p.jumps_used = 0;
+                p.coyote = 0.12;
+                procs.hover_left = ANTIGRAV_HOVER_SECS;
+            }
 
-    // landing squash timer [R5]
-    a.squash += dt;
-    let squash_scale = if a.squash < 0.25 && a.squash_amt > 0.0 {
-        let s = a.squash;
-        if s < 0.07 {
-            1.0 - a.squash_amt * (s / 0.07)
+            // Slope-boost (§4 "slide accelerates downhill"): a slide rides the fall line —
+            // faster down a crater wall, slower up the far rim — and keeps going as long as
+            // the ground falls away ahead or the key is held. Walking never feels the slope;
+            // this is the slide's alone.
+            if p.grounded && p.slide_timer > 0.0 {
+                let grade = uphill.length();
+                if grade > 1e-4 {
+                    let fall = -uphill / grade;
+                    let sin = grade / (1.0 + grade * grade).sqrt();
+                    p.vel_t = (p.vel_t + fall * PLAYER_GRAVITY * sin * SLIDE_SLOPE_GAIN * dt).clamp_length_max(hard_cap);
+                    let heading_down = p.vel_t.normalize_or_zero().dot(fall);
+                    if grade * heading_down > SLIDE_SUSTAIN_SLOPE {
+                        p.slide_timer = p.slide_timer.max(0.1);
+                    }
+                }
+                if p.slide_age >= SLIDE_TIME {
+                    p.vel_t *= (-SLIDE_COAST_DRAG * dt).exp();
+                }
+                if intent.slide_held && p.vel_t.length() > SLIDE_COAST_MIN {
+                    p.slide_timer = p.slide_timer.max(0.1);
+                }
+            }
+
+            // Catch a Grind-Line: slide onto a spine (or come down onto one holding slide).
+            if tech.grind.is_none()
+                && tech.grind_cd <= 0.0
+                && tech.slam.is_none()
+                && !run.dead
+                && (p.slide_timer > 0.0 || intent.slide_held)
+                && p.height <= GRIND_CATCH_HEIGHT
+                && p.vel_r <= 0.0
+            {
+                if let Some(heading) = p.vel_t.try_normalize() {
+                    if let Some((spine, s, sign)) = lines.catch(p.dir, heading) {
+                        let mut g = crate::techs::Grind { spine, s, sign, speed: p.vel_t.length() };
+                        // on the rail from this very frame, so the tuck and the footing agree
+                        crate::techs::ride_rail(p, &mut g, &lines, run.move_speed_mult(), 0.0);
+                        tech.grind = Some(g);
+                        tech.grinds += 1;
+                        if is_local {
+                            sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Grind));
+                        }
+                    }
+                }
+            }
+        }
+
+        run.airborne = !p.grounded;
+        if run.airborne {
+            telemetry.airborne_secs += dt;
+        }
+        // altitude above the core, so a crater slope and a fall both count as descent
+        run.descent_m = procs.track_descent(planet.surface(p.dir) + p.height, dt);
+        telemetry.max_descent = telemetry.max_descent.max(run.descent_m);
+        run.thorned = (run.thorned - dt).max(0.0);
+        // Tome of Nightfall reads the side of the planet we stand on (the one sun, `daynight`)…
+        run.night = sun.is_night(p.dir);
+        // …and Tome of Momentum how long we have kept moving (airborne counts: a bunny-hop
+        // chain is the purest momentum there is)
+        run.momentum = if p.vel_t.length() >= MOMENTUM_MIN_SPEED && !run.dead {
+            (run.momentum + dt).min(MOMENTUM_RAMP_SECS)
         } else {
-            let e = (s - 0.07) / 0.18;
-            // ease-out-back: overshoot slightly past 1.0 then settle
-            let c1 = 1.70158;
-            let c3 = c1 + 1.0;
-            let eb = 1.0 + c3 * (e - 1.0).powi(3) + c1 * (e - 1.0).powi(2);
-            1.0 - a.squash_amt * (1.0 - eb)
-        }
-    } else {
-        1.0
-    };
+            (run.momentum - dt * MOMENTUM_DRAIN).max(0.0)
+        };
 
-    // airborne stretch: lengthen along the fall/rise axis
-    let air_stretch = if !d.grounded { 1.0 + (d.vel_r.abs() * 0.012).min(0.14) } else { 1.0 };
-
-    let lp = a.stride; // left phase
-    let rp = a.stride + std::f32::consts::PI; // right (anti-phase)
-    let breath = (t * 2.1).sin();
-
-    for child in children.iter() {
-        let Ok((joint, mut tf)) = q_joints.get_mut(child) else { continue };
-        // ALWAYS start from rest
-        *tf = joint.rest;
-        match joint.limb {
-            Limb::LegL | Limb::LegR => {
-                let ph = if joint.limb == Limb::LegL { lp } else { rp };
-                // swing fore-aft; tuck up when sliding
-                tf.rotation *= Quat::from_rotation_x(ph.sin() * 0.85 * amp - tuck * 0.9);
-                // lift only during the swing half of the cycle
-                tf.translation.y += ph.sin().max(0.0) * 0.15 * amp;
-            }
-            Limb::ArmL | Limb::ArmR => {
-                // arms swing ANTI-phase to the leg on the same side
-                let ph = if joint.limb == Limb::ArmL { rp } else { lp };
-                tf.rotation *= Quat::from_rotation_x(ph.sin() * 0.62 * amp + tuck * 0.5);
-                // subtle idle sway when standing still
-                tf.rotation *= Quat::from_rotation_z((t * 1.3).sin() * 0.03 * (1.0 - amp));
-            }
-            Limb::Body => {
-                // bob twice per cycle (lowest at each footfall) + waddle roll
-                tf.translation.y += (1.0 - lp.sin().abs()) * 0.09 * amp;
-                tf.rotation *= Quat::from_rotation_z((a.stride * 0.5).sin() * 0.075 * amp);
-                // lean forward into the run, deeper while sliding
-                tf.rotation *= Quat::from_rotation_x(-0.12 * amp - tuck * 0.5);
-                // breathing [R1] + landing squash [R5] + air stretch, volume-ish preserved
-                let sy = squash_scale * air_stretch * (1.0 + breath * 0.02 * (1.0 - amp));
-                tf.scale = Vec3::new(1.0 / sy.sqrt(), sy, 1.0 / sy.sqrt());
-            }
-            Limb::Head => {
-                // counter-bob so the helmet stays steadier than the body (drag layer)
-                tf.translation.y += (1.0 - lp.sin().abs()) * 0.02 * amp;
-                tf.rotation *= Quat::from_rotation_x(0.06 * amp + tuck * 0.35);
-                // slow idle scan when standing still — a model at rest is a statue
-                tf.rotation *= Quat::from_rotation_y((t * 0.55).sin() * 0.22 * (1.0 - amp));
-            }
-        }
+        let up = p.dir;
+        p.look = turn_after(p.look, p.facing, up, PLAYER_TURN_EASE, dt);
+        tf.translation = planet.surface_point(up) + up * (p.height + PLAYER_HEIGHT * 0.5);
+        // The root only says where he stands and which way he is turned; every lean, tuck and
+        // tumble is the rig's (`milo`), so the flashlight and the aim stay level through them.
+        tf.rotation = sphere::frame_quat(up, p.look);
     }
 }
 
-/// The astronaut animator — the code-art-animation skill made real.
-/// Layered per the rig rule: start from each joint's REST pose, then add
-/// (1) breathing idle [R1], (2) the distance-driven walk cycle [R2],
-/// (3) lean-into-acceleration [R3], (4) landing squash [R5], (5) head drag.
-/// Never accumulates onto live transforms.
-pub fn animate_player(
-    time: Res<Time>,
-    mut q_player: Query<(&mut Player, &Children)>,
-    mut q_joints: Query<(&mut Joint, &mut Transform)>,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
+/// The gravity a body feels, m/s². `rising` is a jump the key still holds up or cuts short;
+/// `fall` is the build's own fall speed; `speed` over a world `r` from its core is lift.
+fn gravity(vel_r: f32, rising: bool, held: bool, fall: f32, speed: f32, r: f32) -> f32 {
+    let mut g = PLAYER_GRAVITY;
+    if rising && held && vel_r.abs() < PLAYER_APEX_SPEED {
+        g *= PLAYER_APEX_GRAVITY;
+    } else if vel_r < 0.0 {
+        g *= PLAYER_FALL_GRAVITY * fall;
+    } else if rising && !held {
+        g *= PLAYER_JUMP_CUT;
     }
-    let t = time.elapsed_secs();
-    for (mut p, children) in &mut q_player {
-        let mut a = RigAnim {
-            stride: p.stride,
-            gait_amp: p.gait_amp,
-            squash: p.squash,
-            squash_amt: p.squash_amt,
-            lean: p.lean,
-        };
-        let d = RigDrive {
-            speed: p.vel_t.length(),
-            grounded: p.grounded,
-            sliding: p.slide_timer > 0.0,
-            vel_r: p.vel_r,
-        };
-        animate_rig(&mut a, d, children, &mut q_joints, dt, t);
-        // squash_amt is read-only to the animator; the impact systems own it.
-        p.stride = a.stride;
-        p.gait_amp = a.gait_amp;
-        p.squash = a.squash;
-        p.lean = a.lean;
+    (g - speed * speed / r.max(1.0)).max(ORBIT_MIN_GRAVITY)
+}
+
+/// Does the ground let go of a body running over it? `was` is how fast it has been climbing
+/// (m/s, smoothed), `now` how fast the ground climbs this frame. Yes, with the vertical speed
+/// it leaves at, when the ground drops away faster than `pull` can follow by more than the
+/// footing holds: a slide's hardly does, a run's does over anything short of an edge.
+fn lip_throw(was: f32, now: f32, speed: f32, sliding: bool, pull: f32) -> Option<f32> {
+    let stick = if sliding { LIP_SLIDE } else { LIP_RUN };
+    // (a hill that curves away exactly as fast as a body falls lags the smoothed climb by
+    // pull × the smoothing time: that much is still footing, not a lip)
+    let gap = was - now - pull * CLIMB_SMOOTH_SECS;
+    (speed >= LIP_MIN_SPEED && gap > stick).then(|| was.min(LIP_MAX_THROW))
+}
+
+/// The speed a landing in a slide takes from its fall: down the fall line of the ground it
+/// hits, nothing on the flat.
+fn ski_kick(uphill: Vec3, fall_speed: f32) -> Vec3 {
+    let grade = uphill.length();
+    if grade < 1e-3 {
+        return Vec3::ZERO;
     }
+    let sin = grade / (1.0 + grade * grade).sqrt();
+    -uphill / grade * fall_speed.max(0.0) * sin * SKI_GAIN
+}
+
+/// Turn a tangent heading after another about `up`, easing at `rate` per second; a dead
+/// reversal always goes the same way round.
+pub(crate) fn turn_after(look: Vec3, want: Vec3, up: Vec3, rate: f32, dt: f32) -> Vec3 {
+    let flat = |v: Vec3| (v - up * v.dot(up)).try_normalize();
+    let Some(want) = flat(want) else { return look };
+    let Some(look) = flat(look) else { return want };
+    let angle = up.dot(look.cross(want)).atan2(look.dot(want));
+    (Quat::from_axis_angle(up, angle * (1.0 - (-rate * dt).exp())) * look).normalize()
+}
+
+/// Where the chase camera stands and what it looks at, for a body at `focus`. Milo stands a
+/// little below the middle of the frame and the horizon runs a third of the way down it: the
+/// top of the picture is sky, the rest is ground with things coming over it.
+pub fn chase_pose(focus: Vec3, up: Vec3, fwd: Vec3, dist: f32, pitch: f32) -> (Vec3, Vec3) {
+    let eye = focus - fwd * (dist * pitch.cos()) + up * (dist * pitch.sin() + CAM_LIFT);
+    (eye, focus + up * CAM_AIM_UP + fwd * CAM_AIM_AHEAD)
 }
 
 /// Mouse-orbit chase camera aligned to the local vertical.
@@ -1292,14 +910,17 @@ pub fn camera_rig(
     let Ok(mut cam) = q_cam.single_mut() else { return };
     let dt = time.delta_secs();
 
-    // FOV punch while sliding — speed you can feel
+    // Speed you can feel: past a run the lens opens and the boom lengthens, all the way to
+    // the redline. Height does the same for the boom, so a leap shows you the landing.
+    let run_speed = PLAYER_RUN_SPEED * ps.move_speed_mult();
+    let rush = ((p.vel_t.length() / run_speed - 1.0) / (SPEED_HARD_CAP - 1.0)).clamp(0.0, 1.0);
+    let ease = 1.0 - (-CAM_SPEED_EASE * dt).exp();
+    // (it opens faster than it settles: a slide's kick should land with the slide)
+    rig.rush += (rush - rig.rush) * if rush > rig.rush { (ease * 2.2).min(1.0) } else { ease };
+    rig.loft += (p.height - rig.loft) * ease;
     if let Ok(mut proj) = q_proj.single_mut() {
         if let Projection::Perspective(pp) = &mut *proj {
-            let base = CAM_FOV_DEG.to_radians();
-            // (a rail rides on the slide's timer, so a grind punches it too)
-            let target = if p.slide_timer > 0.0 { base * 1.09 } else { base };
-            let k = 1.0 - (-10.0 * time.delta_secs()).exp();
-            pp.fov += (target - pp.fov) * k;
+            pp.fov = (CAM_FOV_DEG + CAM_FOV_SPEED_DEG * rig.rush).to_radians();
         }
     }
 
@@ -1336,6 +957,9 @@ pub fn camera_rig(
             rig.focus = body;
             rig.glide = None;
             rig.unshaken = None;
+            rig.lead = Vec3::ZERO;
+            rig.dip = (0.0, 0.0);
+            rig.landings = p.landings;
         }
     }
     rig.last_body = Some((pe, body));
@@ -1377,13 +1001,31 @@ pub fn camera_rig(
     }
     rig.forward = fwd;
 
-    let dist = CAM_DISTANCE;
-    let back = -fwd * (dist * rig.pitch.cos());
-    let lift = up * (dist * rig.pitch.sin() + CAM_HEIGHT * 0.4);
+    // a landing with weight in it sinks the camera, on a spring
+    if rig.landings != p.landings {
+        rig.landings = p.landings;
+        rig.dip.1 += (p.impact * CAM_DIP_PER_MS).min(CAM_DIP_MAX) * CAM_DIP_SPRING * 2.0 * save.shake_scale.min(1.0);
+    }
+    let (x, v) = rig.dip;
+    let accel = -CAM_DIP_SPRING * CAM_DIP_SPRING * x - 1.5 * CAM_DIP_SPRING * v;
+    let step = dt.min(1.0 / 30.0);
+    let v = v + accel * step;
+    rig.dip = (x + v * step, v);
+
+    // the view leads the way the body is going, so there is more to see ahead than behind
+    let lead_k = 1.0 - (-CAM_LEAD_EASE * dt).exp();
+    let vel = if rig.glide.is_some() || ps.claimed { Vec3::ZERO } else { p.vel_t };
+    rig.lead = rig.lead + (vel - rig.lead) * lead_k;
+    // (less of it straight ahead, or the body sinks down the screen as it runs)
+    let lead = (rig.lead - up * rig.lead.dot(up)) * CAM_LEAD_SECS;
+    let lead = lead - fwd * lead.dot(fwd) * (1.0 - CAM_LEAD_AHEAD);
+    let focus = focus + lead - up * rig.dip.0;
+
+    let dist = CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX);
+    let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist, rig.pitch);
 
     // Clamp the TARGET above terrain (pre-lerp) so ground clearance is smoothed by the
     // easing instead of popping the final position.
-    let mut target_pos = focus + back + lift;
     let tdir = target_pos.normalize_or_zero();
     if tdir != Vec3::ZERO {
         let min_r = planet.surface(tdir) + 1.2;
@@ -1399,7 +1041,6 @@ pub fn camera_rig(
     // Aim from the UNSHAKEN position so shake never becomes rotational jitter,
     // and never re-aim across a degenerate (near-zero) look vector.
     cam.translation = pos;
-    let look_at = focus + up * 1.2 + fwd * 2.0;
     if (look_at - pos).length_squared() > 0.25 {
         cam.look_at(look_at, up);
     }
@@ -1424,44 +1065,6 @@ pub fn cursor_control(
     if c.grab_mode != desired {
         c.grab_mode = desired;
         c.visible = !lock;
-    }
-}
-
-/// Every machine: light or dark each drawn astronaut's flashlight from its switch — a body
-/// this machine moves reads its own intent (the local switch, or a joiner's on the host,
-/// from its input packets); a joiner's teammates read the replicated `NetTransform`. Only a
-/// change is written, since a lens is a material edit. The beam's switch is recorded on
-/// `FlashlightBeam::on`; the spotlight's intensity is written by `tomes::apply_flashlights`
-/// (after this), which folds the switch into the Tome of Nightfall strength so one system
-/// owns the number.
-#[allow(clippy::type_complexity)]
-pub fn sync_flashlights(
-    bodies: Query<(Option<&InputIntent>, Option<&crate::net::NetTransform>)>,
-    mut beams: Query<(&ChildOf, &mut FlashlightBeam)>,
-    mut lenses: Query<(&ChildOf, &mut FlashlightLens)>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let lit = |owner: Entity| match bodies.get(owner) {
-        Ok((Some(intent), _)) => intent.light,
-        Ok((None, Some(net))) => net.light,
-        _ => true,
-    };
-    for (parent, mut beam) in &mut beams {
-        let on = lit(parent.parent());
-        if beam.on != on {
-            beam.on = on;
-        }
-    }
-    for (parent, mut lens) in &mut lenses {
-        let on = lit(parent.parent());
-        if lens.on != on {
-            lens.on = on;
-            if let Some(m) = materials.get_mut(&lens.mat) {
-                // unlit: the base colour IS the glow, so a dark lens is a dark base
-                m.base_color = if on { Color::srgb(1.0, 0.97, 0.85) } else { Color::srgb(0.18, 0.18, 0.2) };
-                m.emissive = if on { LinearRgba::rgb(6.0, 5.6, 4.6) } else { LinearRgba::BLACK };
-            }
-        }
     }
 }
 

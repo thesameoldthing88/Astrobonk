@@ -1,4 +1,5 @@
 mod affixes;
+mod armory;
 mod arsenal;
 mod audio;
 mod bestiary;
@@ -13,6 +14,7 @@ mod duos;
 mod enemies;
 mod events_world;
 mod fx;
+mod gallery;
 mod gimmicks;
 mod ground;
 mod headless;
@@ -20,6 +22,7 @@ mod interact;
 mod items;
 mod meshkit;
 mod messages;
+mod milo;
 mod music;
 mod net;
 mod photo;
@@ -136,6 +139,7 @@ fn main() {
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin))
+        .add_plugins(gallery::GalleryPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
@@ -186,6 +190,7 @@ fn main() {
         .init_resource::<arsenal::RecentKills>()
         .init_resource::<arsenal::Fanfare>()
         .add_message::<arsenal::WeaponFxMsg>()
+        .add_message::<armory::WeaponFired>()
         .init_resource::<bestiary::BestiaryTelemetry>()
         .add_message::<bestiary::BestiaryFxMsg>()
         .add_message::<bestiary::RefundMsg>()
@@ -712,7 +717,7 @@ fn main() {
                 techs::grind_sparks,
                 techs::grind_hint,
                 techs::animate_tech_fx,
-                player::sync_flashlights,
+                milo::sync_flashlights,
             )
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
@@ -756,8 +761,7 @@ fn main() {
                 enemies::enemy_flash,
                 // after this frame's jump/slide presses are applied, never before (L3)
                 player::player_physics.after(player::player_input),
-                player::refit_astronaut_rigs,
-                player::animate_player,
+                milo::refit,
                 // Regen, i-frames, shield recharge and powerup decay are all host-owned
                 // per-player state. A client adopts its own hp from the replicated
                 // PlayerVitals (net::adopt_my_vitals) instead of regenerating locally.
@@ -779,6 +783,18 @@ fn main() {
                 director::snapshot_local_sheet,
             )
                 .run_if(in_state(AppState::InRun)),
+        )
+        // Every Milo on screen, in a run or on a menu's stage: after whatever moved the bodies
+        // and said a weapon went off, so a swing and its hit are the same frame.
+        .add_systems(
+            Update,
+            milo::animate
+                .after(player::player_physics)
+                .after(remote::drive_remote_transforms)
+                .after(coop::tumble_pose)
+                .after(combat::weapon_fire)
+                .after(milo::refit)
+                .after(suits::dress_mannequin),
         )
         // ------------- in-run UI
         .add_systems(
@@ -811,7 +827,7 @@ fn main() {
         .add_systems(
             Update,
             tomes::apply_flashlights
-                .after(player::sync_flashlights)
+                .after(milo::sync_flashlights)
                 .run_if(in_state(AppState::InRun)),
         )
         .add_systems(

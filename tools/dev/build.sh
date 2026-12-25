@@ -16,7 +16,10 @@ flock 9
 LASTF=$CARGO_TARGET_DIR/.astrobonk-last-src
 if [ "$(cat "$LASTF" 2>/dev/null)" != "$PWD" ]; then rm -rf "$CARGO_TARGET_DIR"/debug/.fingerprint/astrobonk-*; fi
 LOG=$(mktemp)
-cargo build --message-format=short > "$LOG" 2>&1
+# QUICK=1: our own crate unoptimised and with line numbers only, for looking at art and layout.
+# (The horde simulates several times slower; use a normal build for the smoke and for feel.)
+FLAGS=(); [ -n "$QUICK" ] && FLAGS=(--config 'profile.dev.package.astrobonk.opt-level=0' --config 'profile.dev.package.astrobonk.debug="line-tables-only"')
+cargo build "${FLAGS[@]}" --message-format=short > "$LOG" 2>&1
 rc=$?
 echo "$PWD" > "$LASTF"
 if [ "$1" = "-v" ]; then grep -vE "^\s+(Compiling|Checking|Downloaded|Downloading)" "$LOG" | tail -n 150

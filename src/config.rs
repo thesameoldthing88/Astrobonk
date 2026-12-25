@@ -1,8 +1,17 @@
 //! Central tuning constants. Change numbers here, not in systems.
 
 pub const PLAYER_RUN_SPEED: f32 = 8.5;
-pub const PLAYER_ACCEL: f32 = 55.0;
-pub const PLAYER_FRICTION: f32 = 38.0;
+pub const PLAYER_ACCEL: f32 = 60.0;
+/// Reversing on the ground digs in: the share of ground acceleration ADDED when the wish
+/// runs straight against the momentum (scaled down to nothing at a right angle), so a
+/// turn-around reads as a plant and a push rather than a drift.
+pub const PLAYER_TURN_BITE: f32 = 0.9;
+/// The drawn body turns after the aim at this rate (per second): quick, but a turn.
+pub const PLAYER_TURN_EASE: f32 = 15.0;
+pub const PLAYER_FRICTION: f32 = 42.0;
+/// Speed above what the ground gives you (a slide that ended, a landing out of a bhop chain)
+/// is walked off at this many m/s per second, not cut in one frame.
+pub const PLAYER_OVERSPEED_DRAG: f32 = 20.0;
 /// Air control, §4 table: "~60% authority — curve over a crater lip, not cheese a full
 /// 180". The share of ground acceleration a wish gets in the air...
 pub const PLAYER_AIR_CONTROL: f32 = 0.6;
@@ -10,15 +19,56 @@ pub const PLAYER_AIR_CONTROL: f32 = 0.6;
 /// whole 60%; braking gets a third of it, so a run-speed hop can be slowed but never turned
 /// round before it lands. Neither ever ADDS speed past your run (or slide) speed — see
 /// `player::steer`: speed above it is only banked (a slide, a slope, a rail) and kept.
-pub const PLAYER_AIR_BRAKE: f32 = 0.35;
-pub const PLAYER_JUMP_VEL: f32 = 8.0;
-pub const PLAYER_GRAVITY: f32 = 22.0;
+pub const PLAYER_AIR_BRAKE: f32 = 0.20;
+/// The jump. Held, it rises about 3 m and hangs; tapped, it is a hop. Falling pulls harder
+/// than rising (a leap that floats up and lands with weight), and the top of a held jump
+/// hangs for a moment: that is the window the air builds shoot from, and the moment a player
+/// looks for a landing spot on the far side of a crowd.
+pub const PLAYER_JUMP_VEL: f32 = 11.2;
+pub const PLAYER_GRAVITY: f32 = 20.5;
+pub const PLAYER_FALL_GRAVITY: f32 = 1.45;
+/// Let go of the key while still rising and gravity multiplies by this until you are not.
+pub const PLAYER_JUMP_CUT: f32 = 2.7;
+/// With the key held, |vertical speed| under this hangs at this share of gravity.
+pub const PLAYER_APEX_SPEED: f32 = 2.2;
+pub const PLAYER_APEX_GRAVITY: f32 = 0.55;
+/// A jump (or a slide) pressed this long before landing still happens on landing.
+pub const INPUT_BUFFER_SECS: f32 = 0.14;
+/// Speed is lift. A world this small turns away under a fast body: v²/r comes off gravity,
+/// for real. A sprint barely notices, a redline floats, and a build with double move speed
+/// all but orbits, which is why there is a floor: everyone comes down in the end.
+pub const ORBIT_MIN_GRAVITY: f32 = 4.5;
+
+// ── Lips and ramps ───────────────────────────────────────────────────────────
+/// The ground lets go of you when it drops away faster than you can fall. How much faster
+/// (m/s) it must be before it does: a slide leaves the lip almost at once, a run sticks to
+/// everything short of a real edge (walking over a rise must not become a hop).
+pub const LIP_SLIDE: f32 = 0.35;
+pub const LIP_RUN: f32 = 2.4;
+/// The climb a lip throws you with is the ground's over about this long.
+pub const CLIMB_SMOOTH_SECS: f32 = 0.06;
+/// Never from slower than this, and never thrown up faster than this.
+pub const LIP_MIN_SPEED: f32 = 5.0;
+pub const LIP_MAX_THROW: f32 = 12.5;
+/// A jump off rising ground keeps this share of the climb on top of the jump.
+pub const RAMP_JUMP_KEEP: f32 = 0.7;
+/// Landing in a slide on ground that falls away turns this share of the fall into speed
+/// down the slope: read the hills, land on the far side of them.
+pub const SKI_GAIN: f32 = 0.75;
 pub const PLAYER_HEIGHT: f32 = 1.7;
+/// Mercy after a hit lands on an astronaut (seconds).
+pub const HIT_IFRAMES: f32 = 0.4;
 pub const PLAYER_RADIUS: f32 = 0.45;
 
 pub const SLIDE_BOOST: f32 = 1.65; // multiplier over run speed
 pub const SLIDE_TIME: f32 = 0.85;
+/// Before the next slide KICKS. Pressing sooner still puts you on your back at the speed
+/// you have; it just doesn't add any.
 pub const SLIDE_COOLDOWN: f32 = 1.1;
+/// Held past its kick, a slide coasts: it loses this share of its speed per second on the
+/// flat (hills do the rest) and you get up once it is slower than this.
+pub const SLIDE_COAST_DRAG: f32 = 0.42;
+pub const SLIDE_COAST_MIN: f32 = 5.5;
 pub const BHOP_WINDOW: f32 = 0.16; // seconds after landing to keep slide speed
 pub const SPEED_HARD_CAP: f32 = 2.1; // × run speed, bhop chains can't exceed
 
@@ -100,7 +150,7 @@ pub const GRIND_INTERACT_CLEARANCE: f32 = 2.5;
 pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
 /// Great-circle metres around the drop point (`Vec3::Y`, where every stage starts) kept free
 /// of props, so the first view of a planet is never from inside a boulder (the chase camera
-/// sits 7.5 m back and avoids terrain, not props).
+/// sits CAM_DISTANCE back and avoids terrain, not props).
 pub const START_CLEAR_ARC: f32 = 12.0;
 /// Within this arc of a spine (it must be inside the rail lookup's reach, ~4 m), a player
 /// who has not ridden one yet this run is told how.
@@ -123,12 +173,34 @@ pub const ANTIPODE_THIN: u32 = 3;
 pub const ANTIPODE_CROWDED: u32 = 10;
 pub const ANTIPODE_WALL: u32 = 25;
 
-/// Vertical field of view at a standstill, and how much wider it opens by the redline.
+/// Vertical field of view up to a run, and how much wider it opens by the redline.
 pub const CAM_FOV_DEG: f32 = 58.0;
 pub const CAM_FOV_SPEED_DEG: f32 = 13.0;
-pub const CAM_DISTANCE: f32 = 7.5;
-pub const CAM_HEIGHT: f32 = 3.2;
+/// The boom: its length at a run, what the redline adds, and what each metre of height over
+/// the ground adds (up to a limit), so a big jump shows you where you are going to land.
+pub const CAM_DISTANCE: f32 = 7.8;
+pub const CAM_DISTANCE_SPEED: f32 = 1.8;
+pub const CAM_DISTANCE_AIR: f32 = 0.28;
+pub const CAM_DISTANCE_AIR_MAX: f32 = 4.0;
+/// How the chase camera frames him (`player::chase_pose`): the tilt a run starts at, the
+/// extra height of the lens, and the point over and ahead of him it looks at (metres).
+pub const CAM_PITCH: f32 = 0.55;
+pub const CAM_LIFT: f32 = 1.0;
+pub const CAM_AIM_UP: f32 = 0.8;
+pub const CAM_AIM_AHEAD: f32 = 0.5;
 pub const CAM_STIFFNESS: f32 = 14.0;
+/// The boom and the lens ease toward those at this rate: slowly enough to feel like the
+/// world stretching, never like a cut.
+pub const CAM_SPEED_EASE: f32 = 3.2;
+/// How far the view leads the way you are moving, seconds of travel, and the rate it swings.
+pub const CAM_LEAD_SECS: f32 = 0.13;
+pub const CAM_LEAD_AHEAD: f32 = 0.4;
+pub const CAM_LEAD_EASE: f32 = 3.0;
+/// A hard landing sinks the camera this much per m/s of fall (metres, up to a limit) on a
+/// spring this stiff.
+pub const CAM_DIP_PER_MS: f32 = 0.028;
+pub const CAM_DIP_MAX: f32 = 0.42;
+pub const CAM_DIP_SPRING: f32 = 15.0;
 /// Arc metres the local body may jump in one frame (beyond what its speed covers) before
 /// the camera treats it as a teleport — a Tether rewind, a blink — and glides across.
 pub const CAM_TELEPORT_ARC: f32 = 3.0;
@@ -500,6 +572,8 @@ pub const HORIZON_HANDOFF_ARC: f32 = 2.5;
 /// multiplies the intensity by its Flashlight stat and the reach by half as much again (a 2×
 /// beam throws 1.5× as far).
 pub const FLASHLIGHT_INTENSITY: f32 = 6_000_000.0;
+/// How much of the beam full daylight washes out.
+pub const FLASHLIGHT_DAY_DIM: f32 = 0.93;
 pub const FLASHLIGHT_RANGE: f32 = 55.0;
 
 pub const XP_BASE: f32 = 6.0;

@@ -58,6 +58,9 @@ pub struct WeaponProcs {
 pub struct NetWeaponVis {
     /// The Yo-Yo combo, whole stacks.
     pub combo: u8,
+    /// What this astronaut carries, slot by slot (`WeaponKind::code` + 1; 0 = nothing), so a
+    /// teammate's build is in their hand and round their head on every screen.
+    pub arms: [u8; crate::milo::ARMS],
 }
 
 /// What the new weapons did — the headless probe reads it (`--weapons`).
@@ -1271,7 +1274,11 @@ pub fn yoyo_combo(
             }
             tm.max_combo = tm.max_combo.max(procs.combo);
         }
-        let next = NetWeaponVis { combo: procs.combo.floor() as u8 };
+        let mut arms = [0; crate::milo::ARMS];
+        for (slot, w) in arms.iter_mut().zip(&ps.weapons) {
+            *slot = w.kind.code() + 1;
+        }
+        let next = NetWeaponVis { combo: procs.combo.floor() as u8, arms };
         if *vis != next {
             *vis = next;
         }

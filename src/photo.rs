@@ -177,9 +177,8 @@ impl Scene<'_> {
     fn game_view(&self, dir: Vec3, fwd: Vec3, pitch: f32, sun_phase: f32) -> Pose {
         let fwd = (fwd - dir * fwd.dot(dir)).normalize_or(sphere::tangent_frame(dir).0);
         let focus = self.planet.surface_point(dir) + dir * PLAYER_HEIGHT;
-        let mut eye = focus - fwd * (CAM_DISTANCE * pitch.cos()) + dir * (CAM_DISTANCE * pitch.sin() + CAM_HEIGHT * 0.4);
-        eye = self.clear_of_ground(eye, 1.2);
-        Pose { eye, look: focus + dir * 1.2 + fwd * 2.0, up: dir, fov_deg: CAM_FOV_DEG, hero: Some((dir, fwd)), sun_phase }
+        let (eye, look) = crate::player::chase_pose(focus, dir, fwd, CAM_DISTANCE, pitch);
+        Pose { eye: self.clear_of_ground(eye, 1.2), look, up: dir, fov_deg: CAM_FOV_DEG, hero: Some((dir, fwd)), sun_phase }
     }
 
     fn clear_of_ground(&self, eye: Vec3, by: f32) -> Vec3 {
@@ -243,7 +242,7 @@ impl Scene<'_> {
             "crash" => {
                 // the first frame of the stage; `crash:DEG` turns round
                 let p = when.map(|_| phase(Vec3::Y, 0.8)).unwrap_or(0.0);
-                self.game_view(Vec3::Y, Quat::from_axis_angle(Vec3::Y, -num(0.0).to_radians()) * Vec3::NEG_Z, 0.5, p)
+                self.game_view(Vec3::Y, Quat::from_axis_angle(Vec3::Y, -num(0.0).to_radians()) * Vec3::NEG_Z, CAM_PITCH, p)
             }
             "crashlow" => {
                 let p = phase(Vec3::Y, 0.6);
@@ -257,13 +256,13 @@ impl Scene<'_> {
                 };
                 let across = sphere::tangent_frame(sun_now).0;
                 let dir = (sun_now * up + across * (1.0f32 - up * up).sqrt()).normalize();
-                self.game_view(dir, dir * sun_now.dot(dir) - sun_now, 0.42, self.run.sun_phase)
+                self.game_view(dir, dir * sun_now.dot(dir) - sun_now, CAM_PITCH, self.run.sun_phase)
             }
             "play" => {
                 let n = num(0.0) as usize;
                 let dir = sphere::fib_sphere(24).nth(n % 24).unwrap_or(Vec3::Y);
                 let heading = Quat::from_axis_angle(dir, n as f32 * 2.4) * sphere::tangent_frame(dir).0;
-                self.game_view(dir, heading, 0.34 + 0.08 * (n % 3) as f32, phase(dir, 0.7))
+                self.game_view(dir, heading, CAM_PITCH - 0.10 * (n % 3) as f32, phase(dir, 0.7))
             }
             "earth" | "sun" => {
                 // stand where the body hangs 14 degrees up, and look at it over the horizon
@@ -282,7 +281,7 @@ impl Scene<'_> {
                 let v: Vec<f32> = arg.unwrap_or("0/1/0").split('/').filter_map(|x| x.parse().ok()).collect();
                 let dir = Vec3::new(*v.first()?, *v.get(1)?, *v.get(2)?).normalize_or(Vec3::Y);
                 let h = v.get(3).copied().unwrap_or(0.0).to_radians();
-                self.game_view(dir, Quat::from_axis_angle(dir, h) * sphere::tangent_frame(dir).0, 0.42, phase(dir, 0.7))
+                self.game_view(dir, Quat::from_axis_angle(dir, h) * sphere::tangent_frame(dir).0, CAM_PITCH, phase(dir, 0.7))
             }
             "look" => {
                 // `look:NAME[/SIDE]`: SIDE degrees round from the lit side
