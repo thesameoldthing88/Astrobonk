@@ -719,10 +719,18 @@ impl Mixer {
                 self.blow = 1.0;
             } else {
                 self.blow = self.blow.max(if bite { 0.35 } else { 0.6 });
-                level -= if bite { 3.0 } else { 1.5 };
+                level -= if bite { 3.0 } else { 1.0 };
             }
             let loud = sfx::HURT_NEWS.min(any);
             (first, any) = if news || loud == any { (0, loud) } else { (loud, any - loud) };
+        }
+        // A boss that strikes every two seconds roars every two seconds, and if the band stepped
+        // back for each of them he would never be heard fighting to it. The first one stops the
+        // room. After that he has said so: a little quieter, and over the music, not instead of it.
+        let mut duck = row.duck;
+        if c.sfx == Sfx::BossRoar && since < len(6.0) as u64 {
+            level -= 2.5;
+            duck *= 0.4;
         }
         let take = c.take.map_or_else(
             || {
@@ -733,8 +741,8 @@ impl Mixer {
             |t| t as usize % (to - from),
         );
         self.lately[i] = take;
-        if row.duck > 0.0 {
-            self.duck_want = self.duck_want.max(row.duck);
+        if duck > 0.0 {
+            self.duck_want = self.duck_want.max(duck);
             self.duck_hold = self.duck_hold.max((takes.clips[from + take].said() as f32 / SR).min(3.5) + c.late);
         }
         self.sing(What::Take(i, from + take), row, pitch, db(level), c.pan, len(c.late));

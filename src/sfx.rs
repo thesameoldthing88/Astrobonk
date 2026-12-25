@@ -144,7 +144,7 @@ rows! {
     // ---- the fight ----
     Hit        ["hit"]           6,     -28.5, 0.9,   0.045, 5,    1,   0.0,  0.30, 0.00, false, |v, _| hit(v);
     Crit       ["crit"]          5,     -17.0, 0.6,   0.060, 3,    6,   1.5,  0.45, 0.06, false, |v, _| crit(v);
-    Hurt       ["hurt"]          8,     -15.0, 0.3,   0.120, 2,    9,   6.0,  0.05, 0.00, false, |v, _| hurt(v);
+    Hurt       ["hurt"]          8,     -15.0, 0.3,   0.120, 2,    9,   7.0,  0.05, 0.00, false, |v, _| hurt(v);
     Pot        ["pot"]           4,     -24.0, 0.8,   0.040, 3,    3,   0.0,  0.35, 0.02, false, |v, _| pot(v);
     BossRoar   ["roar_worm" "roar_jr" "roar_rover" "roar_judge" "roar_elite"]
                                  3,     -16.0, 0.4,   0.250, 2,    9,   5.0,  0.10, 0.22, false, |v, _| roar(v);

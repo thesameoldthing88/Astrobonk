@@ -229,7 +229,7 @@ def main():
     sheet(os.path.join(where, "12_fights.png"), "A run in two minutes: calm, horde, boss at 46 s, calm at 62, The Static at 90, death at 114", fights, 122, 1, size=(20, 2.6), floor=-80, ceil=-26)
     riot = [(bare(f), full(f)) for f in here if f.startswith("riot")]
     if riot:
-        cues = "hurt, hurt again, whine, tag, roar, spore, chomp, slam, comet, The Static, a boss, a level, a prize"
+        cues = "hurt, hurt again, whine, tag, roar, roar again, spore, chomp, slam, comet, The Static, a boss, a level, a prize"
         sheet(os.path.join(where, "13_a_riot.png"), f"The maddest crowd on record, without The Static and with it, and from 8 s on, every 3.7 s, what is about him: {cues}", riot, 56, 1, size=(20, 6), floor=-80, ceil=-26)
 
 

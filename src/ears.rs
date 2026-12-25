@@ -783,7 +783,7 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     ];
     let gun = |s: Sfx| matches!(s, Pew | Rivet | Thwip | Zap | Rocket | Drone | Twang | Frost);
     // (hurt twice over: the second time in a beating, where there is no alarm in it)
-    let cues = [Hurt, Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, Comet, StaticRise, BossArrive, LevelUp, ChestPop];
+    let cues = [Hurt, Hurt, Whine, Tag, BossRoar, BossRoar, SporePop, Chomp, Slam, Comet, StaticRise, BossArrive, LevelUp, ChestPop];
     const ROUNDS: usize = 3;
     // (in sixtieths of a second: some of them take their time, and are loudest at the end)
     let (lead, every) = (480, 222);
