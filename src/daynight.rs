@@ -15,8 +15,8 @@
 //! so both machines light the same sky and agree on where night is. The lighting is each
 //! machine's own presentation from those two numbers and its own astronaut.
 //!
-//! The Moon's EARTHSIDE/FARSIDE (§8) is a second, FIXED divide — the hemisphere facing the
-//! Earth — and lives here too, next to the light it changes: Earthside gets the Earth's
+//! The Moon's EARTHSIDE/FARSIDE (§8) is a second, FIXED divide — whether the Earth is above
+//! the horizon — and lives here too, next to the light it changes: Earthside gets the Earth's
 //! cyan fill, Farside loses it (ambient drops), its gems glow brighter and its elite roll is
 //! likelier (`farside_elite_mult`).
 
@@ -129,20 +129,31 @@ pub fn sun_rate(stage: usize) -> f32 {
 // ---------------------------------------------------------------------------------------
 // Earthside / Farside (the Moon)
 
-/// Where the Earth hangs over the Moon, fixed (a soft "north", §8).
+/// Where the Earth hangs over the Moon, fixed (a soft "north", §8): low over the horizon the
+/// crash site looks out on, a little to the right. From behind his shoulder the ground of so
+/// small a world falls away twenty-odd degrees before it ends, so a planet eleven degrees
+/// "below" level still stands well clear of it: whole, in the first frame anyone sees.
 pub fn earth_dir() -> Vec3 {
-    Vec3::new(0.5, 0.62, 0.35).normalize()
+    Vec3::new(0.29, -0.2, -0.951).normalize()
 }
+
+/// The Earth has set where it stands this far under level (as a dot product): its middle is then
+/// just touching the ground you see. Farside is everywhere you cannot see home from.
+const EARTH_SET: f32 = -0.42;
+
+/// The longitude the turtle lives at (radians; the light `sky.wgsl` draws on the Earth): it
+/// faces the Moon as each stage opens.
+pub const EARTH_HOME_LON: f32 = -0.489;
 
 /// Does this world have an Earthside/Farside divide (the Moon, under its Earthrise)?
 pub fn has_farside(kind: PlanetKind) -> bool {
     kind.def().has_earthrise
 }
 
-/// `dir` is on the hemisphere facing away from the Earth. Pass `has_farside` in, so a
+/// `dir` is out of the Earth's sight. Pass `has_farside` in, so a
 /// per-gem or per-anchor loop does not rebuild the planet table each time.
 pub fn is_farside(has_farside: bool, dir: Vec3) -> bool {
-    has_farside && dir.dot(earth_dir()) < 0.0
+    has_farside && dir.dot(earth_dir()) < EARTH_SET
 }
 
 /// §8 Farside: the elite roll's multiplier, for the share of the spawn anchors (astronauts)
@@ -354,7 +365,7 @@ pub fn farside_gems(
     for (p, mut mat) in &mut q {
         let PickupKind::Xp(v) = p.kind else { continue };
         let far = is_farside(far_world, p.dir);
-        let want = match (v >= 10.0, far) {
+        let want = match (v >= BIG_GEM_XP, far) {
             (false, false) => &assets.gem_mat,
             (true, false) => &assets.big_gem_mat,
             (false, true) => &assets.gem_far_mat,
@@ -367,31 +378,24 @@ pub fn farside_gems(
 }
 
 /// Every machine: §4 "The Static is near-invisible at night — you hear it before you see
-/// it". A ghost of The Static on the night side wears the faint material, by day the usual
-/// one. Two shared materials swapped by handle (`BaseMat` too, so the hit-flash restores the
-/// right one); a client's proxies have no `BaseMat` and just wear it.
+/// it". A ghost of The Static on the night side wears the faint material, by day the one the
+/// whole horde shares. Two shared materials swapped by handle.
 pub fn night_static(
     run: Res<RunState>,
     assets: Res<crate::enemies::EnemyAssets>,
-    mut q: Query<(&crate::enemies::Enemy, &Transform, &mut MeshMaterial3d<StandardMaterial>, Option<&mut crate::enemies::BaseMat>)>,
+    mut q: Query<(&crate::enemies::Enemy, &Transform, &mut MeshMaterial3d<crate::horde::HordeMat>)>,
 ) {
     if !run.static_active {
         return;
     }
     let sun = Sun::of(&run);
     let day_mat = &assets.mats[&crate::content::enemies::EnemyKind::Ghost];
-    for (e, tf, mut mat, base) in &mut q {
+    for (e, tf, mut mat) in &mut q {
         if e.kind != crate::content::enemies::EnemyKind::Ghost || e.elite {
             continue;
         }
         let want = if sun.is_night(tf.translation.normalize_or_zero()) { &assets.ghost_night_mat } else { day_mat };
-        if let Some(mut base) = base {
-            if base.0 != *want {
-                base.0 = want.clone();
-            }
-        }
-        // never over the hit-flash: it hands back to `BaseMat` when it ends
-        if mat.0 != *want && (mat.0 == *day_mat || mat.0 == assets.ghost_night_mat) {
+        if mat.0 != *want {
             mat.0 = want.clone();
         }
     }

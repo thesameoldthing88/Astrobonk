@@ -39,6 +39,18 @@ fn normal_at(p: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
     return textureLoad(normal_texture, clamp_px(p, dims), 0).xyz * 2.0 - vec3<f32>(1.0);
 }
 
+// Smoke and dust are drawn without a normal (`bits::cloud`): soft things, that take no crease,
+// give none to what they are in front of, and are outlined in a deeper shade of themselves.
+fn soft(n: vec3<f32>) -> bool {
+    return dot(n, n) < 0.25;
+}
+
+// How far the surface turns between here and the neighbour at `p`.
+fn turned(nc: vec3<f32>, p: vec2<i32>, dims: vec2<i32>) -> f32 {
+    let n = normal_at(p, dims);
+    return select(1.0 - dot(nc, n), 0.0, soft(n));
+}
+
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let color = textureSample(screen_texture, screen_sampler, in.uv);
@@ -76,11 +88,14 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // barely jumps) reads as a line as bold as a silhouette's.
     let nc = normal_at(p, dims);
     // a neighbour that is sky (depth 0) has no normal to compare — the silhouette covers it
+    if soft(nc) {
+        return vec4<f32>(mix(color.rgb, color.rgb * vec3<f32>(0.50, 0.50, 0.66), silhouette * fade), color.a);
+    }
     var turn = 0.0;
-    if l > 0.0 { turn = max(turn, 1.0 - dot(nc, normal_at(p - vec2<i32>(w, 0), dims))); }
-    if r > 0.0 { turn = max(turn, 1.0 - dot(nc, normal_at(p + vec2<i32>(w, 0), dims))); }
-    if u > 0.0 { turn = max(turn, 1.0 - dot(nc, normal_at(p - vec2<i32>(0, w), dims))); }
-    if d > 0.0 { turn = max(turn, 1.0 - dot(nc, normal_at(p + vec2<i32>(0, w), dims))); }
+    if l > 0.0 { turn = max(turn, turned(nc, p - vec2<i32>(w, 0), dims)); }
+    if r > 0.0 { turn = max(turn, turned(nc, p + vec2<i32>(w, 0), dims)); }
+    if u > 0.0 { turn = max(turn, turned(nc, p - vec2<i32>(0, w), dims)); }
+    if d > 0.0 { turn = max(turn, turned(nc, p + vec2<i32>(0, w), dims)); }
     let n = ink.params.y;
     let crease = smoothstep(n, n + 0.2, turn) * ink.fade.z;
 

@@ -64,7 +64,7 @@ use std::time::{Duration, SystemTime};
 // EnemyStateMsg lane (`n_affix`) and five appended hazard events (AffixWell, AffixSplit,
 // AffixShieldBreak, AffixSlam, AffixCursed) -> _E.
 // P38: `NetWeaponVis` carries the weapons each astronaut holds -> _F.
-pub const PROTOCOL_ID: u64 = 0xA570B0_F;
+pub const PROTOCOL_ID: u64 = 0xA570B0_10;
 pub const DEFAULT_PORT: u16 = 5011;
 pub const MAX_PLAYERS: usize = 4;
 
