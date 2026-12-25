@@ -5,7 +5,7 @@
 //! What the buttons do is `menus::main_menu_input`; the address is typed in
 //! `menus::join_addr_input`.
 
-use super::front::{chalk, page};
+use super::front::{chalk, page, parts, slip_words};
 use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD};
 use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
@@ -108,9 +108,7 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
         kit.button(p, Tape::Sky, None, "JOIN CO-OP", 20.0).insert(MenuBtn::JoinCoop);
         // what came of it. Beside, so that nothing jumps when it turns up; without it a failed
         // host (port already in use) or a bad address is completely silent
-        p.spawn((Slip, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Percent(100.0), bottom: Val::Px(-6.0), margin: UiRect::left(Val::Px(14.0)), width: Val::Px(330.0), padding: SHEET_PAD, display: Display::None, ..column(0.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| {
-            p.spawn((CoopNoteText, kit.print("", 15.0, INK)));
-        });
+        p.spawn((Slip, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(330.0), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
     });
     let done = QuestKind::ALL.iter().filter(|q| save.quests_done.contains(q)).count();
     shelf(p, 0.008, late + 0.13, |p| {
@@ -136,16 +134,22 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
 #[derive(Component)]
 pub(super) struct Slip;
 
-pub(super) fn slip(note: Res<CoopNote>, open: Res<JoinOpen>, mut slips: Query<(&mut Node, &mut Motion), With<Slip>>, mut words: Query<&mut Text, With<CoopNoteText>>) {
-    for mut t in &mut words {
-        if t.0 != note.0 {
-            say(&mut t, &note.0);
-            for (_, mut m) in &mut slips {
-                m.replay();
-            }
+pub(super) fn slip(note: Res<CoopNote>, open: Res<JoinOpen>, mut slips: Query<(&mut Node, &mut Motion), With<Slip>>, mut words: Query<(&CoopNoteText, &mut Text, &mut Node), Without<Slip>>) {
+    let parts = parts(&note.0);
+    let mut news = false;
+    for (part, mut t, mut n) in &mut words {
+        let want = parts[part.0];
+        news |= t.0 != want;
+        say(&mut t, want);
+        let d = if want.is_empty() { Display::None } else { Display::Flex };
+        if n.display != d {
+            n.display = d;
         }
     }
-    for (mut n, _) in &mut slips {
+    for (mut n, mut m) in &mut slips {
+        if news {
+            m.replay();
+        }
         // (while an address is being typed it is said there instead)
         let d = if note.0.is_empty() || open.0 { Display::None } else { Display::Flex };
         if n.display != d {

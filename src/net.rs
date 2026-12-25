@@ -2036,9 +2036,10 @@ pub fn local_ip() -> String {
 }
 
 /// The menu's "you are hosting" line: the address a machine on the SAME NETWORK must type.
-/// Without it the other player has to go find ipconfig.
+/// Without it the other player has to go find ipconfig. (On a line of its own: the menus print
+/// such a line large, it is going to be read out to somebody.)
 pub fn hosting_note(port: u16) -> String {
-    format!("HOSTING: tell the other player to join  {}   (port {port}). STOP HOSTING on the title screen ends it.", local_ip())
+    format!("{}\nHOSTING at this address (port {port}): the other player types it under JOIN CO-OP. STOP HOSTING on the title screen ends it.", local_ip())
 }
 
 /// Start hosting on `port`. The host keeps simulating locally — it's a listen server,

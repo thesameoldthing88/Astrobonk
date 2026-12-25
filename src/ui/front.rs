@@ -18,7 +18,7 @@
 
 use super::kit::{column, Kit, Motion, Nest, Tape, CREAM, INK, SHEET_PAD};
 use super::logo::{Cuttings, Logo, Thud};
-use super::menus::CoopNote;
+use super::menus::{CoopNote, CoopNoteText};
 use super::peel::Peel;
 use super::scraps::Scraps;
 use super::{console, dark, logo, peel, receipt, route, settings, shelf, title};
@@ -64,6 +64,31 @@ pub fn heading(p: &mut Nest, kit: &Kit, tape: Tape, words: &str) {
     kit.tape(p, tape, words, 30.0, -0.022);
 }
 
+/// A note in three: what it says before an address, the address, and the rest of it. (An address
+/// has a line to itself. Most notes have none.)
+pub fn parts(note: &str) -> [&str; 3] {
+    let mut at = 0;
+    for line in note.split_inclusive('\n') {
+        if line.trim().parse::<std::net::IpAddr>().is_ok() {
+            return [note[..at].trim_end(), line.trim(), &note[at + line.len()..]];
+        }
+        at += line.len();
+    }
+    [note, "", ""]
+}
+
+/// A co-op note on a slip of paper, the address in figures that can be read out over a bad line.
+pub fn slip_words(p: &mut Nest, kit: &Kit, note: &str) {
+    for (i, words) in parts(note).into_iter().enumerate() {
+        let part = (CoopNoteText(i), Node { display: if words.is_empty() { Display::None } else { Display::Flex }, ..default() });
+        if i == 1 {
+            p.spawn((part, Text::new(words), kit.font(&kit.display, 32.0), TextColor(INK)));
+        } else {
+            p.spawn((part, kit.print(words, 14.0, INK)));
+        }
+    }
+}
+
 /// While this machine is open to somebody, the address they need is on every page the host
 /// walks through (M20: it used to go with the title, the same frame it was written).
 pub fn hosting_slip(p: &mut Nest, kit: &Kit, role: &NetRole, note: &CoopNote, at: UiRect) {
@@ -75,7 +100,5 @@ pub fn hosting_slip(p: &mut Nest, kit: &Kit, role: &NetRole, note: &CoopNote, at
         Motion::from(Vec2::new(0.0, -200.0), 0.15).leaning(-0.012),
         ZIndex(5),
     ))
-    .with_children(|p| {
-        p.spawn(kit.print(note.0.clone(), 14.0, INK));
-    });
+    .with_children(|p| slip_words(p, kit, &note.0));
 }

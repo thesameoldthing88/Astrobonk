@@ -250,7 +250,7 @@ impl Hands {
 #[allow(clippy::too_many_arguments)]
 pub fn settings_panel(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut open: ResMut<SettingsOpen>,
     mut tab: ResMut<SettingsTab>,
     mut hands: ResMut<Hands>,
@@ -279,7 +279,8 @@ pub fn settings_panel(
         console::open(&mut commands, &kit, &scraps, *tab, &save);
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) || closes.iter().any(|i| *i == Interaction::Pressed) {
+    // (used up: the same key takes down whatever they were opened over, and one is enough)
+    if keys.clear_just_pressed(KeyCode::Escape) || closes.iter().any(|i| *i == Interaction::Pressed) {
         open.0 = false;
         save.save();
         return;

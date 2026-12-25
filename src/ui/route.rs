@@ -91,7 +91,7 @@ pub fn spawn_planet_select(mut commands: Commands, save: Res<MetaSave>, selected
             p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(4.0), bottom: Val::Px(2.0), ..default() }).with_children(|p| {
                 kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(BackBtn);
             });
-            hosting_slip(p, &kit, &role, &note, UiRect { right: Val::Px(0.0), bottom: Val::Px(0.0), ..default() });
+            hosting_slip(p, &kit, &role, &note, UiRect { right: Val::Px(0.0), bottom: Val::Px(0.0), ..UiRect::AUTO });
             });
         });
     });

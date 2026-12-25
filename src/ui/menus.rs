@@ -57,13 +57,14 @@ pub enum MenuBtn {
 #[derive(Resource, Default)]
 pub struct JoinOpen(pub bool);
 
-/// A line of feedback under the co-op buttons — "HOSTING on port 5011", "JOIN FAILED: ...".
+/// A line of feedback beside the co-op buttons: "HOSTING at this address", "JOIN FAILED: ...".
 /// Without this, a failed host (port already taken) is completely silent to the player.
 #[derive(Resource, Default)]
 pub struct CoopNote(pub String);
 
+/// One of the three parts it is printed in (`front::parts`).
 #[derive(Component)]
-pub struct CoopNoteText;
+pub struct CoopNoteText(pub usize);
 
 /// The address-entry overlay shown after JOIN CO-OP.
 #[derive(Component)]
@@ -457,29 +458,40 @@ pub fn try_join(
 /// simpler than validating a mess later, and it makes a typo impossible to submit.
 pub fn join_addr_input(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut open: ResMut<JoinOpen>,
     mut addr: ResMut<JoinAddr>,
     mut note: ResMut<CoopNote>,
     channels: Res<bevy_replicon::prelude::RepliconChannels>,
     role: Res<crate::net::NetRole>,
     mut selected: ResMut<Selected>,
+    mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
 ) {
     if !open.0 {
+        typed.clear();
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) {
+    // (whatever answers here is used up: with the card gone, the same ENTER was LAUNCH, and put the
+    // joiner in the wardrobe while he waited for the host's world)
+    if keys.clear_just_pressed(KeyCode::Escape) {
         open.0 = false;
         selected.joining = false;
         return;
     }
-    if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
-        let a = addr.0.clone();
-        try_join(&mut commands, &channels, &a, selected.character, &mut note, &mut open, *role);
-        return;
-    }
-    for k in keys.get_just_pressed() {
-        let ch = match k {
+    // One by one, in the order they were struck: the set of keys that went down this frame has no
+    // order, and an address typed quickly on a slow machine came out shuffled.
+    for k in typed.read().filter(|k| k.state.is_pressed()) {
+        // (held down, it eats the rest of the line, as everywhere)
+        if k.key_code == KeyCode::Backspace {
+            addr.0.pop();
+        }
+        if k.repeat || addr.0.len() >= 15 {
+            continue;
+        }
+        // what the keyboard says it wrote; where that is no use (the French have their digits on
+        // SHIFT), what is printed on the key elsewhere
+        let wrote = k.text.as_deref().and_then(|t| t.chars().find(|c| c.is_ascii_digit() || *c == '.'));
+        addr.0.extend(wrote.or(match k.key_code {
             KeyCode::Digit0 | KeyCode::Numpad0 => Some('0'),
             KeyCode::Digit1 | KeyCode::Numpad1 => Some('1'),
             KeyCode::Digit2 | KeyCode::Numpad2 => Some('2'),
@@ -492,14 +504,10 @@ pub fn join_addr_input(
             KeyCode::Digit9 | KeyCode::Numpad9 => Some('9'),
             KeyCode::Period | KeyCode::NumpadDecimal => Some('.'),
             _ => None,
-        };
-        if let Some(c) = ch {
-            if addr.0.len() < 15 {
-                addr.0.push(c);
-            }
-        }
-        if matches!(k, KeyCode::Backspace) {
-            addr.0.pop();
-        }
+        }));
+    }
+    if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {
+        let a = addr.0.clone();
+        try_join(&mut commands, &channels, &a, selected.character, &mut note, &mut open, *role);
     }
 }
