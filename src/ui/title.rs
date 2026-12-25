@@ -304,6 +304,8 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
             GlobalZIndex(30),
             // nothing on the menu underneath may take a click meant for this
             bevy::ui::FocusPolicy::Block,
+            // (whatever takes us off the title takes it along: what puts it away only runs there)
+            DespawnOnExit(crate::AppState::MainMenu),
         ))
         .with_children(|p| {
             p.spawn(menu_column()).with_children(|p| {
