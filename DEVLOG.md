@@ -25,6 +25,10 @@
   above the picture, or behind the clock, for the whole of the fight. Now he goes down on his haunches and
   leans over whoever stands before him, as one does to look at a beetle, with the scales held out of the
   dust and his light coming out of the lens he looks through. He gets up only to bring the gavel down.
+- **Something the size of a house moves without steps.** A tag has few bits, and every step of the Judge's
+  turn threw his scales six pixels in one frame; no still showed it, consecutive frames did. A body now
+  carries what its tag rounds off in its own scale, a thousandth of it at most. Turns, wind-ups and the bow
+  glide, and nothing has left its batch.
 - **Costs**, a thousand bodies on the Moon at noon in the software renderer, CPU a frame, mean of two
   interleaved rounds: in view 1424 ms (1723 before this round, 1080 with the old blobs), behind the
   camera 1111 (1339, 1067), on a nearly empty planet 613 (712, 648). Whoever is outside the picture wears

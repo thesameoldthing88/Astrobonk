@@ -539,35 +539,54 @@ pub struct Act {
     pub fate: Fate,
     /// 0 nobody, 1 a plain elite, 2.. `Affix::ALL`.
     pub aura: u32,
-    /// Which individual this is, 0..127 (an elite keeps the low 3 bits). There is one Judge
-    /// Anubot, and his says how far he is leaning over his bench (`Act::over_the_bench`).
+    /// Which individual this is, 0..127 (an elite keeps the low 3 bits).
     pub seed: u32,
+    /// How far a judge is leaning over his bench: 0 he stands up straight, 1 he is bent right over
+    /// you. There is one Judge Anubot, so in his tag this is where another's seed is.
+    pub bow: f32,
 }
 
 impl Act {
-    /// What goes for the Judge's `seed`: 0 he stands up straight, 1 he is bent right over you.
-    pub fn over_the_bench(bow: f32) -> u32 {
-        (bow.clamp(0.0, 1.0) * 127.0).round() as u32
+    /// Its bite or its wind-up, whichever it is (1), as the tag counts it.
+    fn doing(self) -> (u32, f32) {
+        let (wind, amount) = if self.heat > 0.02 { (1, self.heat) } else { (0, self.bite) };
+        (wind, amount.clamp(0.0, 1.0) * 31.0)
+    }
+
+    /// The scale of a body this big. A tag has few bits, and on something the size of a house every
+    /// step of them shows: one step of the Judge's turn is ten centimetres at his shoulders. So
+    /// what the tag rounds off goes along in the scale, a thousandth of it at most: across for the
+    /// turn (which is really `turn`), along for the bite or the wind-up, or for the bow of somebody
+    /// who is doing neither. An even scale says nothing, so whoever else places a body need not know.
+    pub fn scale(self, size: f32, turn: f32) -> Vec3 {
+        let (doing, bow) = (self.doing().1, self.bow * 127.0);
+        let along = if doing.round() > 0.0 { doing - doing.round() } else { bow - bow.round() };
+        let rest = |x: f32| 1.0 + REST * x.clamp(-1.0, 1.0);
+        Vec3::new(rest((turn - self.turn) * 7.0), 1.0, rest(along)) * size
     }
 
     pub fn tag(self) -> MeshTag {
-        let q = |x: f32, top: f32| (x.clamp(0.0, 1.0) * top).round() as u32;
-        let (wind, amount) = if self.heat > 0.02 { (1, self.heat) } else { (0, self.bite) };
-        let (elite, high) = if self.aura > 0 { (1, self.aura.min(9)) } else { (0, (self.seed >> 3) & 15) };
+        let (wind, amount) = self.doing();
+        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.seed };
+        let (elite, high) = if self.aura > 0 { (1, self.aura.min(9)) } else { (0, (own >> 3) & 15) };
         MeshTag(
             ((self.phase.rem_euclid(1.0) * 128.0) as u32 & 127)
                 | (((self.go * 5.0).round().clamp(0.0, 7.0) as u32) << 7)
                 | (((self.turn.clamp(-1.0, 1.0) * 7.0).round() as i32 as u32 & 15) << 10)
                 | (self.hit.min(3) << 14)
-                | (q(amount, 31.0) << 16)
+                | ((amount.round() as u32) << 16)
                 | (wind << 21)
                 | ((self.fate as u32) << 22)
-                | ((self.seed & 7) << 24)
+                | ((own & 7) << 24)
                 | (elite << 27)
                 | (high << 28),
         )
     }
 }
+
+/// How much of its scale a body gives away for the rest of its tag (`Act::scale`; `horde.wgsl` has
+/// the same number).
+const REST: f32 = 0.001;
 
 /// The tag of a dead body: crosses for eyes, a slack jaw, limbs flailing. `seed` picks which
 /// individual it was and how it flails.
@@ -783,6 +802,9 @@ pub fn self_check() -> Result<String, String> {
     }
     if Body::Boss(BossKind::Anubot).row() != 19 {
         return Err("the shader's JUDGE is somebody else".into());
+    }
+    if !include_str!("horde.wgsl").contains(&format!("const REST: f32 = {REST};")) {
+        return Err("a body and the shader do not agree on what a scale leaves over".into());
     }
     let [over, back, hands, hips] = bosses::BOW;
     if !include_str!("horde.wgsl").contains(&format!("const BOW: vec4<f32> = vec4<f32>({over:.2}, {back:.2}, {hands:.2}, {hips:.2});")) {

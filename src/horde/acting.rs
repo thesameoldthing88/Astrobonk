@@ -114,7 +114,7 @@ pub fn act(
         (
             Entity,
             &Enemy,
-            &Transform,
+            &mut Transform,
             &mut Acting,
             &mut MeshTag,
             (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>),
@@ -140,7 +140,7 @@ pub fn act(
     marks.extend(there.iter().map(|r| (r.dir, planet.surface_point(r.dir) + r.dir * 0.6)));
     let mut heads: HashMap<Entity, Act> = HashMap::new();
 
-    for (id, e, tf, mut a, mut tag, (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
+    for (id, e, mut tf, mut a, mut tag, (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
         let up = e.dir;
         let mark = marks.iter().max_by(|x, y| x.0.dot(up).total_cmp(&y.0.dot(up)));
         let state = vis.map_or(0, |v| v.state);
@@ -254,7 +254,7 @@ pub fn act(
             };
             let rate = if want < a.bow { RISES.0 } else { RISES.1 };
             a.bow = if a.met { a.bow + (want - a.bow) * (1.0 - (-rate * dt).exp()) } else { want };
-            act.seed = Act::over_the_bench(a.bow);
+            (act.seed, act.bow) = (0, a.bow);
         }
 
         // ---- the bite
@@ -317,6 +317,7 @@ pub fn act(
         }
         a.met = true;
         let new = act.tag();
+        tf.scale = act.scale(tf.scale.y, a.look);
         if let (Some(mut t), true) = (a.edge.and_then(|x| edges.get_mut(x).ok()), act.aura > 0) {
             t.set_if_neq(new.clone());
         } else if let Some(x) = a.edge.take() {
