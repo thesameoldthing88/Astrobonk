@@ -17,6 +17,8 @@
 //!   blinks by himself; [`Turtle`] is what to ask him for the rest.
 //! - [`Knock`] goes out whenever his head meets the glass.
 //!
+//! Somebody will tap on the glass. He puts up with it, up to a point.
+//!
 //! Presentation only: not registered in `headless.rs`.
 
 pub mod body;
@@ -41,7 +43,7 @@ impl Plugin for TurtlePlugin {
         app.init_resource::<Art>()
             .init_resource::<TankCam>()
             .add_message::<Knock>()
-            .add_systems(Update, (keep_house, live, animate, knocks).chain());
+            .add_systems(Update, (keep_house, tap, live, animate, knocks).chain());
     }
 }
 
@@ -60,6 +62,8 @@ pub struct TankCam {
     pub jolt: f32,
     /// Nobody can see anything (1).
     pub lost: f32,
+    /// There was a finger on it, a moment ago.
+    tapped: bool,
     /// `--visit`: how long a frame is said to be, whatever it was.
     pace: Option<f32>,
 }
@@ -94,7 +98,7 @@ const STAGE: Vec3 = Vec3::new(0.0, -3000.0, 0.0);
 
 impl FromWorld for TankCam {
     fn from_world(world: &mut World) -> Self {
-        Self { picture: sets::screen(&mut world.resource_mut::<Assets<Image>>(), PICTURE.0, PICTURE.1), jolt: 0.0, lost: 1.0, pace: None }
+        Self { picture: sets::screen(&mut world.resource_mut::<Assets<Image>>(), PICTURE.0, PICTURE.1), jolt: 0.0, lost: 1.0, tapped: false, pace: None }
     }
 }
 
@@ -375,6 +379,8 @@ struct Tank {
     at: f32,
     rounds: u32,
     dice: Dice,
+    /// How much of the tapping he has had, in taps. It wears off.
+    fuss: f32,
     /// Nobody has been looking for this long.
     alone: f32,
 }
@@ -392,6 +398,8 @@ enum Beat {
     Bump,
     /// One eye open.
     Doze(f32),
+    /// Not in.
+    In(f32),
     /// The signal goes, and when it comes back he is somewhere else.
     Cut,
 }
@@ -453,7 +461,7 @@ fn keep_house(mut commands: Commands, time: Res<Time<Real>>, art: Res<Art>, mut 
     let mut plan = round_of(0, &mut dice);
     let beat = plan.pop_front().unwrap_or(Beat::You(1.0));
     commands
-        .spawn((Tank { him, plan, beat, at: 0.0, rounds: 1, dice, alone: 0.0 }, OnSet(TANK), Transform::from_translation(STAGE), Visibility::default()))
+        .spawn((Tank { him, plan, beat, at: 0.0, rounds: 1, dice, fuss: 0.0, alone: 0.0 }, OnSet(TANK), Transform::from_translation(STAGE), Visibility::default()))
         .with_children(|p| {
             p.spawn((Mesh3d(art.kitchen.0.clone()), MeshMaterial3d(art.paint.clone())));
             p.spawn((Mesh3d(art.kitchen.1.clone()), MeshMaterial3d(art.glow.clone()), bevy::light::NotShadowCaster));
@@ -497,6 +505,14 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
     for mut tank in &mut tanks {
         let tank = &mut *tank;
         let Ok((mut him, mut tf)) = turtles.get_mut(tank.him) else { continue };
+        tank.fuss = (tank.fuss - dt * 0.35).max(0.0);
+        if std::mem::take(&mut cam.tapped) {
+            tank.fuss += 1.0;
+            // (he finishes what he is doing with his feet, and with his head)
+            if !him.walking() && !matches!(tank.beat, Beat::Cut | Beat::Bump) {
+                (tank.beat, tank.at) = (if tank.fuss > 3.0 { Beat::In(4.2) } else { Beat::You(2.6) }, 0.0);
+            }
+        }
         let (was, at) = (tank.at, tank.at + dt);
         tank.at = at;
         let past = |t: f32| was < t && at >= t;
@@ -565,6 +581,16 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
                 him.lids = [1.0 - t, 1.0 - 0.52 * t];
                 at > long
             }
+            Beat::In(long) => {
+                him.look = Vec2::new(0.0, -0.12);
+                // and then one eye, to see whether that is over
+                (him.reach, him.haste, him.lids) = match long - at {
+                    left if left > 1.6 => (-1.0, 4.0, [0.0; 2]),
+                    left if left > 0.6 => (-0.8, 1.2, [0.9, 0.0]),
+                    _ => (-0.3, 1.0, [1.0; 2]),
+                };
+                at > long
+            }
             Beat::Cut => {
                 lost = 1.0 - ((at - 0.45).abs() - 0.25).clamp(0.0, 0.25) * 4.0;
                 if past(0.45) {
@@ -586,6 +612,17 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
             }
             tank.beat = tank.plan.pop_front().unwrap_or(Beat::You(2.0));
             tank.at = 0.0;
+        }
+    }
+}
+
+/// A finger on the glass. It is the wrong glass, but it is as near as anybody gets.
+fn tap(desk: Option<Res<crate::audio::Desk>>, mut cam: ResMut<TankCam>, glass: Query<&Interaction, (Changed<Interaction>, With<tube::Glass>)>) {
+    use crate::mixer::{Cmd, Cue};
+    if glass.iter().any(|i| *i == Interaction::Pressed) {
+        (cam.tapped, cam.jolt) = (true, cam.jolt.max(0.5));
+        if let Some(desk) = &desk {
+            desk.say(Cmd::Play(Cue { db: -9.0, pitch: 6.0, pan: 0.34, ..Cue::new(crate::messages::Sfx::Tank) }));
         }
     }
 }

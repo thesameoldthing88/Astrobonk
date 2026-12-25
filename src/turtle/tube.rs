@@ -37,6 +37,10 @@ pub struct Tube {
     pub clear: f32,
 }
 
+/// The glass of a whole set, where a finger can get at it.
+#[derive(Component)]
+pub struct Glass;
+
 pub(super) fn plug_in(app: &mut App) {
     crate::toon::our_shader(app, &CRT_SHADER, "crt.wgsl", include_str!("../crt.wgsl"));
     app.add_plugins(UiMaterialPlugin::<CrtMaterial>::default()).init_resource::<Cabinet>().add_systems(PostUpdate, (switch_on, tune).chain());
@@ -169,7 +173,7 @@ pub fn television<'a>(p: &'a mut Nest, kit: &Kit, cabinet: &Cabinet, wide: f32, 
         p.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, kit.picture(&cabinet.0, Color::WHITE)));
         let (c, h) = SCREEN;
         let corner = c - h + SET * 0.5;
-        p.spawn((Tube { clear }, Node { position_type: PositionType::Absolute, left: px(corner.x), top: px(corner.y), width: px(h.x * 2.0), height: px(h.y * 2.0), ..default() }));
+        p.spawn((Tube { clear }, Glass, Interaction::default(), Node { position_type: PositionType::Absolute, left: px(corner.x), top: px(corner.y), width: px(h.x * 2.0), height: px(h.y * 2.0), ..default() }));
         // what it is
         p.spawn(Node { position_type: PositionType::Absolute, left: px(16.0), top: px(88.0), ..default() }).with_children(|p| {
             kit.tape(p, Tape::Cream, "TANK CAM", 17.0 * k, -0.045);
