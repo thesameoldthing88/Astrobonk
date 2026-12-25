@@ -32,7 +32,8 @@
 - **Costs**, a thousand bodies on the Moon at noon in the software renderer, CPU a frame, mean of two
   interleaved rounds: in view 1424 ms (1723 before this round, 1080 with the old blobs), behind the
   camera 1111 (1339, 1067), on a nearly empty planet 613 (712, 648). Whoever is outside the picture wears
-  the far mesh now. Nothing is ever drawn alone.
+  the far mesh now. Nothing is ever drawn alone. (What a body carries in its scale costs nothing that can
+  be measured: 1154 ms with it, 1148 without, four interleaved rounds.)
 - **Not verified:** none of it has run on a real graphics card.
 
 ## 2026-12-25 — The game has a face on the task bar
