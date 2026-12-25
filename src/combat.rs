@@ -179,7 +179,6 @@ fn fire_volley(
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
-    sfx: &mut MessageWriter<SfxMsg>,
     arced: &mut MessageWriter<Arced>,
     forces: &mut MessageWriter<crate::coop::FriendlyForce>,
     ax: &mut arsenal::ArsenalCx,
@@ -424,13 +423,13 @@ fn fire_volley(
             arsenal::fire_disc(v, speed, bounces, link, stats, commands, ax);
         }
         Behavior::Cone { arc_deg, range } => {
-            arsenal::fire_cone(v, arc_deg, range, stats, enemies, pots, commands, hits, sfx, ax, rng);
+            arsenal::fire_cone(v, arc_deg, range, stats, enemies, pots, commands, hits, ax, rng);
         }
         Behavior::Repulsor { radius } => {
-            arsenal::fire_repulsor(v, radius, commands, sfx, ax);
+            arsenal::fire_repulsor(v, radius, commands, ax);
         }
         Behavior::Toll { radius, wisps } => {
-            arsenal::fire_toll(v, v.pid, radius, wisps, stats, enemies, pots, commands, hits, sfx, ax, rng);
+            arsenal::fire_toll(v, v.pid, radius, wisps, stats, enemies, pots, commands, hits, ax, rng);
         }
         Behavior::Orbit { .. } | Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Tether { .. } => {}
     }
@@ -480,9 +479,8 @@ pub fn weapon_fire(
     enemies: Foes,
     q_pots: Query<(), With<Pot>>,
     (q_drones, q_discs): (Query<(Entity, &Drone)>, Query<&arsenal::Disc>),
-    (mut hits, mut sfx, mut weapon_fx, mut forces, mut fired, mut arced): (
+    (mut hits, mut weapon_fx, mut forces, mut fired, mut arced): (
         MessageWriter<HitMsg>,
-        MessageWriter<SfxMsg>,
         MessageWriter<arsenal::WeaponFxMsg>,
         MessageWriter<crate::coop::FriendlyForce>,
         MessageWriter<WeaponFired>,
@@ -605,7 +603,7 @@ pub fn weapon_fire(
                         wprocs.discharge = 0.0;
                         arsenal::discharge_nova(
                             pe, wi.kind, ptf.translation, nova * size, dmg, crit_ch, &stats, &enemies, &q_pots, &planet,
-                            &mut commands, &mut hits, &mut sfx, ax.tm, &mut rng,
+                            &mut commands, &mut hits, ax.tm, &mut rng,
                         );
                     }
                 }
@@ -661,7 +659,7 @@ pub fn weapon_fire(
             ghost: false,
             crit_ch,
         };
-        fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut arced, &mut forces, &mut ax, &mut rng);
+        fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut arced, &mut forces, &mut ax, &mut rng);
         let reach = if let Behavior::MeleeArc { range, .. } = def.behavior { range * size } else { 0.0 };
         fired.write(WeaponFired { owner: pe, kind: wi.kind, aim, reach, ring });
         if ax.tolled {
@@ -713,7 +711,7 @@ pub fn weapon_fire(
                 ghost: true,
                 crit_ch,
             };
-            fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut sfx, &mut arced, &mut forces, &mut ax, &mut rng);
+            fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut arced, &mut forces, &mut ax, &mut rng);
             ax.tolled = false;
             telemetry.ghost_volleys += 1;
         }
@@ -985,7 +983,7 @@ fn explode(
     // (a shot flies 0.9 m up; the blast it makes is on the ground, over the ground it hurts)
     let (ground, heat) = (pos - up * 0.8, crate::bits::lin(weapon.def().color));
     fx::draw(commands, move |b| b.boom(ground, up, aoe, heat));
-    commands.write_message(crate::messages::SfxAt::new(Sfx::Boom, ground));
+    commands.write_message(SfxAt::of(owner, Sfx::Boom, ground));
 }
 
 /// Drones orbit and bonk what they touch.
@@ -1127,7 +1125,6 @@ pub fn apply_hits(
     mut pots: Query<(&mut Pot, &Transform)>,
     mut kills: MessageWriter<KillMsg>,
     mut numbers: MessageWriter<NumberMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
     // (§9) where a hit's shooter stands — the Aegis Drone's shield reads the line of it —
     // and a dead Mimic's swallowed gold, back to whoever paid it; (§6) the arsenal's tallies
     (shooters, mut refunds, mut telemetry, mut tm): (
@@ -1153,6 +1150,8 @@ pub fn apply_hits(
 
     for msg in reader.read() {
         let shooter = msg.source.and_then(|s| q_ps.get(s).ok()).map(|(_, pid)| pid.0);
+        // what it sounds like, from where it landed (and a friend's is a friend's)
+        let heard = |sfx: Sfx, at: Vec3| SfxAt { by: msg.source, ..SfxAt::new(sfx, at) };
         // Pots first: they piggyback on the enemy hash but die as pots.
         if let Ok((mut pot, tf)) = pots.get_mut(msg.target) {
             if pot.broken {
@@ -1171,7 +1170,7 @@ pub fn apply_hits(
                 affixes: Default::default(),
                 by: msg.source,
             });
-            sfx.write(SfxMsg(Sfx::Pot));
+            commands.write_message(heard(Sfx::Pot, tf.translation));
             commands.entity(msg.target).despawn();
             continue;
         }
@@ -1207,6 +1206,7 @@ pub fn apply_hits(
                     if sh.block_fx <= 0.0 {
                         sh.block_fx = AEGIS_BLOCK_FX_SECS;
                         numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Block });
+                        commands.write_message(heard(Sfx::Shield, tf.translation));
                     }
                 } else {
                     telemetry.aegis_open_hits += 1;
@@ -1222,6 +1222,7 @@ pub fn apply_hits(
                         affix_tm.immune += 1;
                         if core.as_deref_mut().is_some_and(|c| c.readout_ready()) {
                             numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Immune });
+                            commands.write_message(SfxAt { pitch: 3.0, ..heard(Sfx::Shield, tf.translation) });
                         }
                         continue;
                     }
@@ -1235,6 +1236,7 @@ pub fn apply_hits(
                             blocked = true;
                             if core.as_deref_mut().is_some_and(|c| c.readout_ready()) {
                                 numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Block });
+                                commands.write_message(heard(Sfx::Shield, tf.translation));
                             }
                         }
                     }
@@ -1286,8 +1288,8 @@ pub fn apply_hits(
                     kind: if crit { NumKind::Crit } else { NumKind::Hit },
                 });
             }
-            if crit {
-                sfx.write(SfxMsg(Sfx::Crit));
+            if crit && !blocked {
+                commands.write_message(heard(Sfx::Crit, tf.translation));
             }
             // what the blow looks like: a star where it landed, on the side it came from
             let tint = msg.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color));
@@ -1413,7 +1415,7 @@ pub fn apply_player_hits(
     mut shake: ResMut<Shake>,
     mut hits: MessageWriter<HitMsg>,
     mut numbers: MessageWriter<NumberMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
+    (mut sfx, mut placed): (MessageWriter<SfxMsg>, MessageWriter<SfxAt>),
     (mut item_fx, mut tech_fx): (MessageWriter<crate::items::ItemFxMsg>, MessageWriter<crate::techs::TechFxMsg>),
     (mut telemetry, mut tech_telemetry, mut arsenal_tm): (
         ResMut<crate::items::ItemTelemetry>,
@@ -1517,7 +1519,7 @@ pub fn apply_player_hits(
                         if is_local {
                             banners.write(BannerMsg("ONE MORE CHANCE!".into()));
                         }
-                        sfx.write(SfxMsg(Sfx::Shrine));
+                        placed.write(SfxAt::of(msg.victim, Sfx::Shrine, ptf.translation));
                         info!("revive token spent (hp -> {:.0})", run_ps.hp);
                     } else {
                         // down: a Tumbling Beacon (§11; solo, the end of the run)

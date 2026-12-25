@@ -21,7 +21,7 @@
 use crate::config::*;
 use crate::content::planets::{FloraStyle, PlanetKind};
 use crate::enemies::{SpatialHash, Telegraph};
-use crate::messages::{HitBy, HitMsg, PlayerHitMsg, Sfx, SfxMsg};
+use crate::messages::{HitBy, HitMsg, PlayerHitMsg, Sfx, SfxAt};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::{LocalPlayer, Player};
 use crate::run::scaling::Scaling;
@@ -262,7 +262,7 @@ pub fn spore_visuals(
     bursts: Query<(Entity, &SporeBurst, &Children)>,
     mut plants: Query<&mut Transform, (Without<SporeCloud>, Without<SporeBurst>)>,
     mut domes: Query<(&mut Transform, &mut Visibility), (With<SporeCloud>, Without<SporeBurst>)>,
-    mut sfx: MessageWriter<SfxMsg>,
+    mut sfx: MessageWriter<SfxAt>,
     mut popped: Local<Vec<Entity>>,
 ) {
     let near_me = |dir: Vec3| local.iter().any(|p| sphere::arc_dist(p.dir, dir, planet.radius) < SPORE_TRIGGER * 4.0);
@@ -278,7 +278,7 @@ pub fn spore_visuals(
             ));
         });
         if near_me(b.dir) {
-            sfx.write(SfxMsg(Sfx::Spore));
+            sfx.write(SfxAt::new(Sfx::Spore, planet.surface_point(b.dir)));
         }
     }
     let t = time.elapsed_secs();
@@ -305,7 +305,7 @@ pub fn spore_visuals(
         if since.is_some() && !popped.contains(&e) {
             popped.push(e);
             if near_me(b.dir) {
-                sfx.write(SfxMsg(Sfx::SporePop));
+                sfx.write(SfxAt::new(Sfx::SporePop, planet.surface_point(b.dir)));
             }
         }
         // the cloud: billows out fast, holds, thins away

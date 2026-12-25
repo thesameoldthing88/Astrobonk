@@ -275,13 +275,39 @@ fn note_recording(rack: Res<Rack>, mut noted: Local<bool>) {
 // What happens in the game
 // ---------------------------------------------------------------------------------------------
 
+/// What `play_sfx` is in the middle of.
+#[derive(Default)]
+pub struct Told {
+    said: Vec<(Sfx, u32)>,
+    /// A lid is up, and has creaked, and has not popped yet.
+    lid: bool,
+    /// The last level he was congratulated on.
+    level: u32,
+}
+
 /// Everything the game says out loud.
-pub fn play_sfx(desk: Res<Desk>, phase: Res<RunPhase>, mut said: Local<Vec<(Sfx, u32)>>, mut reader: MessageReader<SfxMsg>) {
+pub fn play_sfx(
+    desk: Res<Desk>,
+    phase: Res<RunPhase>,
+    me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
+    mut told: Local<Told>,
+    mut reader: MessageReader<SfxMsg>,
+) {
+    let Told { said, lid, level } = &mut *told;
+    let body = me.iter().next().map(|(p, _)| p);
+    let now = me.iter().next().map_or(0, |(_, ps)| ps.level);
+    *level = (*level).min(now).max(1);
     for SfxMsg(s) in reader.read() {
         let s = match s {
             // A chest says the same thing twice: when the lid opens on a panel, and when the
             // panel closes on what was inside.
             Sfx::Chest if *phase == RunPhase::Playing => Sfx::ChestPop,
+            // The fanfare is for a level. Somebody else's cage coming open is a present.
+            Sfx::LevelUp if *phase != RunPhase::LevelUp && now <= *level => Sfx::Boon,
+            // A host moves everybody's boots, and is told about all of them. He is only wearing
+            // two: it is his, if it is what he has just done
+            Sfx::Slide if body.is_none_or(|p| p.slide_timer <= 0.0 || p.slide_age > 0.15) => continue,
+            Sfx::Bhop if body.is_none_or(|p| !p.rising || p.height > 1.5) => continue,
             s => *s,
         };
         match said.iter_mut().find(|(x, _)| *x == s) {
@@ -289,16 +315,27 @@ pub fn play_sfx(desk: Res<Desk>, phase: Res<RunPhase>, mut said: Local<Vec<(Sfx,
             None => said.push((s, 1)),
         }
     }
+    let heard = |s: Sfx| said.iter().any(|(x, _)| *x == s);
+    let was_up = std::mem::replace(lid, (*lid && *phase == RunPhase::Modal) || heard(Sfx::Chest));
+    if was_up && !*lid && heard(Sfx::Pick) {
+        // (a miniboss's cache says it only once, and it is the bigger box: so here is the rest)
+        said.push((Sfx::ChestPop, 1));
+    }
     for (s, n) in said.drain(..) {
-        if s == Sfx::Pickup {
+        // ten at once are not ten sounds, they are a bigger one
+        let more = (1.4 * (n as f32).log2()).min(5.0);
+        let cue = Cue { db: more, ..Cue::new(s) };
+        match s {
             // each gem is a note of its own
-            for _ in 0..n.min(12) {
-                desk.say(Cmd::Gem { pan: 0.0 });
+            Sfx::Pickup => (0..n.min(12)).for_each(|_| desk.say(Cmd::Gem { pan: 0.0 })),
+            // One floor up from the last one (`stings::FLOORS`), and the higher the prouder. It
+            // is the thing he hears most of all that is not a blow, so it starts out modest.
+            Sfx::LevelUp => {
+                *level = now;
+                let floor = now.saturating_sub(2) % 4;
+                desk.say(Cmd::Play(Cue { db: [-2.0, -1.5, -1.0, 0.5][floor as usize], take: Some(floor as u8), ..cue }));
             }
-        } else {
-            // ten at once are not ten sounds, they are a bigger one
-            let more = (1.4 * (n as f32).log2()).min(5.0);
-            desk.say(Cmd::Play(Cue { db: more, ..Cue::new(s) }));
+            _ => desk.say(Cmd::Play(cue)),
         }
     }
 }
@@ -318,6 +355,13 @@ impl Ear<'_, '_> {
             (d.dot(*cam.right()) / (0.6 * d.length() + 4.0)).clamp(-0.8, 0.8)
         });
         (pan, -((self.far(pos) - 5.0).max(0.0) * 0.3).min(14.0))
+    }
+
+    /// The same for something an astronaut did there. A friend's is a friend's: it is quieter
+    /// than your own would be, or nobody could tell whose crit that was.
+    pub fn place_by(&self, who: Option<Entity>, pos: Vec3) -> (f32, f32) {
+        let (pan, db) = self.place(pos);
+        (pan, if who.is_none_or(|e| self.me.contains(e)) { db } else { db - 5.0 })
     }
 
     /// Metres from him to there.
@@ -504,7 +548,7 @@ pub fn hear_the_wire(
             say(Sfx::Coin);
         }
         if ps.powerups.len() > powerups {
-            say(Sfx::LevelUp);
+            say(Sfx::Boon);
         }
         if !ps.dead && ps.hp < hp - 0.5 {
             say(Sfx::Hurt);
@@ -646,10 +690,14 @@ pub fn hear_body(
 // Proof
 // ---------------------------------------------------------------------------------------------
 
-/// Two things the smoke's bot never does are jumping and being a joiner. So: a world with next
-/// to nothing in it, one thing at a time happens there, and somebody listens.
+/// Things the smoke's bot never does are jumping, opening a box, and being a joiner. So: a world
+/// with next to nothing in it, one thing at a time happens there, and somebody listens.
 pub fn self_check() -> Result<(), String> {
+    use crate::armory::{Arced, WeaponFired};
+    use crate::content::weapons::WeaponKind;
+    use crate::messages::{HitBy, HitMsg, SfxAt};
     use crate::planet::{PropCollider, PropColliders};
+    use bevy::time::TimeUpdateStrategy::ManualDuration;
     let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
     // this many metres round from the pole, where he stands
     let at = move |arc: f32| Quat::from_rotation_z(-arc / planet.radius) * Vec3::Y;
@@ -673,14 +721,20 @@ pub fn self_check() -> Result<(), String> {
     let (desk, line) = sync_channel(LINE);
     let mut app = App::new();
     app.add_plugins(bevy::time::TimePlugin)
-        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
+        .insert_resource(ManualDuration(Duration::from_millis(16)))
         .insert_resource(Desk(desk))
         .insert_resource(planet)
         .init_resource::<PropColliders>()
         .init_resource::<RunPhase>()
         .init_resource::<NetRole>()
         .add_message::<Gone>()
-        .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body));
+        .add_message::<SfxMsg>()
+        .add_message::<SfxAt>()
+        .add_message::<HitMsg>()
+        .add_message::<WeaponFired>()
+        .add_message::<Arced>()
+        .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
+        .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons));
     let world = app.world_mut();
     let sheet = PlayerState::new(crate::content::characters::SuitKind::Buzz, &crate::save::MetaSave::default());
     let body = (Player::standing(Vec3::Y, Vec3::X), sheet, crate::techs::MoveTech::default(), put(0.0), LocalPlayer);
@@ -704,6 +758,7 @@ pub fn self_check() -> Result<(), String> {
         stride: 0.0,
     };
     let foe = world.spawn((foe, put(8.0))).id();
+    let friend = world.spawn((Player::standing(at(60.0), Vec3::X), put(60.0))).id();
     let (mine, theirs) = (world.spawn(gem(1.0)).id(), world.spawn(gem(20.0)).id());
 
     let mut step = |what: &str, want: &str, happen: &mut dyn FnMut(&mut World)| {
@@ -712,6 +767,7 @@ pub fn self_check() -> Result<(), String> {
         let mut heard: Vec<String> = line
             .try_iter()
             .map(|cmd| match cmd {
+                Cmd::Play(cue) if cue.db < -12.0 => format!("{:?} a long way off", cue.sfx),
                 Cmd::Play(cue) => format!("{:?}", cue.sfx),
                 Cmd::Gem { .. } => "gem".into(),
                 Cmd::Hold(h, level, _) => format!("{h:?} {}", if level > 0.0 { "on" } else { "off" }),
@@ -754,12 +810,66 @@ pub fn self_check() -> Result<(), String> {
     step("a snack", "Heal", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp += 30.0))?;
     step("and nothing at all", "", &mut |_| {})?;
 
+    // ---- boxes, and presents
+    let say = |w: &mut World, phase: RunPhase, s: Sfx| {
+        w.insert_resource(phase);
+        w.write_message(SfxMsg(s));
+    };
+    step("a chest", "Chest", &mut |w| say(w, RunPhase::Modal, Sfx::Chest))?;
+    step("and what was in it", "ChestPop", &mut |w| say(w, RunPhase::Playing, Sfx::Chest))?;
+    step("another", "Chest", &mut |w| say(w, RunPhase::Modal, Sfx::Chest))?;
+    step("which he leaves where it is", "Click", &mut |w| say(w, RunPhase::Playing, Sfx::Click))?;
+    step("a miniboss's cache", "Chest", &mut |w| say(w, RunPhase::Modal, Sfx::Chest))?;
+    step("and the card he took out of it", "ChestPop, Pick", &mut |w| say(w, RunPhase::Playing, Sfx::Pick))?;
+    step("a level", "LevelUp", &mut |w| {
+        on::<PlayerState>(w, me, |ps| ps.level += 1);
+        say(w, RunPhase::LevelUp, Sfx::LevelUp);
+    })?;
+    step("a card", "Pick", &mut |w| say(w, RunPhase::Playing, Sfx::Pick))?;
+    step("a cage", "Boon", &mut |w| say(w, RunPhase::Playing, Sfx::LevelUp))?;
+
+    // ---- whose was that?
+    step("his kunai", "Thwip", &mut |w| {
+        w.write_message(WeaponFired { owner: me, kind: WeaponKind::Kunai, aim: Vec3::X, reach: 0.0, ring: false });
+    })?;
+    step("a friend's, round the bend", "Thwip a long way off", &mut |w| {
+        w.write_message(WeaponFired { owner: friend, kind: WeaponKind::Kunai, aim: Vec3::X, reach: 0.0, ring: false });
+    })?;
+    step("his own crit, and his own bell", "Crit, Toll", &mut |w| {
+        w.write_message(SfxAt::of(me, Sfx::Crit, put(8.0).translation));
+        w.write_message(SfxAt::of(me, Sfx::Toll, put(0.0).translation));
+    })?;
+    step("a friend's", "Crit a long way off, Toll a long way off", &mut |w| {
+        w.write_message(SfxAt::of(friend, Sfx::Crit, put(52.0).translation));
+        w.write_message(SfxAt::of(friend, Sfx::Toll, put(60.0).translation));
+    })?;
+    let blow = |target: Entity, by: WeaponKind| HitMsg { source: Some(me), target, amount: 1.0, crit: true, knock: Vec3::ZERO, by: HitBy::Weapon(by) };
+    step("his yo-yo, on a machine that is told what it did", "Yoyo", &mut |w| {
+        w.write_message(blow(foe, WeaponKind::YoYo));
+    })?;
+    step("and as a joiner, who is not", "Crit, Yoyo", &mut |w| {
+        w.insert_resource(NetRole::Client);
+        w.write_message(blow(foe, WeaponKind::YoYo));
+    })?;
+
+    step("a friend throws himself on his shell, and hops off again", "", &mut |w| {
+        w.write_message(SfxMsg(Sfx::Slide));
+        w.write_message(SfxMsg(Sfx::Bhop));
+    })?;
+    step("a friend's crit right beside him, and something that dives at him from over there", "Crit, Whine", &mut |w| {
+        w.write_message(SfxAt::of(friend, Sfx::Crit, put(4.0).translation));
+        w.write_message(SfxAt::new(Sfx::Whine, put(38.0).translation));
+    })?;
+
     // ---- a body, read from outside
     step("a jump", "Jump", &mut |w| on::<Player>(w, me, |p| p.rising = true))?;
     step("a second one off thin air", "Jump, Whoosh", &mut |w| on::<Player>(w, me, |p| p.air_jumps += 1))?;
     step("a lip that throws him", "Whoosh", &mut |w| on::<Player>(w, me, |p| (p.rising, p.launches) = (false, 1)))?;
     step("the ground", "Land", &mut |w| on::<Player>(w, me, |p| (p.landings, p.impact) = (1, 9.0)))?;
-    step("the shell", "Slide on", &mut |w| on::<Player>(w, me, |p| (p.slide_timer, p.vel_t) = (0.5, Vec3::X * 12.0)))?;
+    step("the shell", "Slide, Slide on", &mut |w| {
+        on::<Player>(w, me, |p| (p.slide_timer, p.slide_age, p.vel_t) = (0.5, 0.016, Vec3::X * 12.0));
+        w.write_message(SfxMsg(Sfx::Slide));
+    })?;
     step("up off it", "Slide off", &mut |w| on::<Player>(w, me, |p| p.slide_timer = 0.0))?;
     step("a sudden stop in the open", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X))?;
     step("off again", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * 12.0))?;

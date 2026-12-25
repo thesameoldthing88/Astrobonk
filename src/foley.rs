@@ -15,8 +15,10 @@ use crate::content::enemies::BossKind;
 use crate::content::weapons::WeaponKind;
 use crate::bestiary::TelegraphOwner;
 use crate::enemies::{AnubotBeam, Boss, Enemy, Telegraph};
+use crate::interact::Pot;
 use crate::messages::{HitBy, HitMsg, Sfx, SfxAt};
-use crate::mixer::{Cmd, Cue};
+use crate::mixer::{Cmd, Cue, FRONT};
+use crate::net::NetRole;
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player};
 use crate::run::{PlayerState, RunPhase, RunState};
@@ -37,24 +39,43 @@ pub fn throat(kind: BossKind) -> u8 {
     }
 }
 
-/// Said by somebody who only knew that it happened and where.
-pub fn play_placed(desk: Res<Desk>, ear: Ear, mut reader: MessageReader<SfxAt>, mut said: Local<Vec<(SfxAt, u32)>>) {
-    for s in reader.read() {
-        match said.iter_mut().find(|(x, _)| x.sfx == s.sfx) {
-            // the nearest of them speaks for the rest
-            Some((x, n)) => {
-                *n += 1;
-                if ear.far(s.pos) < ear.far(x.pos) {
-                    *x = *s;
+/// The same thing happening all over the place in one frame. The loudest of it speaks for the
+/// rest, and the rest are only how sure of itself it sounds.
+#[derive(Clone, Copy)]
+pub struct Several {
+    cue: Cue,
+    n: u32,
+}
+
+impl Several {
+    fn add(list: &mut Vec<Several>, cue: Cue) {
+        match list.iter_mut().find(|s| s.cue.sfx == cue.sfx) {
+            Some(s) => {
+                s.n += 1;
+                if cue.db > s.cue.db {
+                    s.cue = cue;
                 }
             }
-            None => said.push((*s, 1)),
+            None => list.push(Several { cue, n: 1 }),
         }
     }
-    for (s, n) in said.drain(..) {
-        let (pan, away) = ear.place(s.pos);
-        let more = (1.4 * (n as f32).log2()).min(5.0);
-        desk.say(Cmd::Play(Cue { db: s.db + away + more, pitch: s.pitch, pan, ..Cue::new(s.sfx) }));
+
+    fn say(self, desk: &Desk, db: f32) {
+        let more = (1.4 * (self.n as f32).log2()).min(5.0);
+        desk.say(Cmd::Play(Cue { db: self.cue.db + more + db, ..self.cue }));
+    }
+}
+
+/// Said by somebody who only knew that it happened, and where, and whose fault it was. (What is
+/// about to hurt him is never as far away as it looks.)
+pub fn play_placed(desk: Res<Desk>, ear: Ear, mut reader: MessageReader<SfxAt>, mut said: Local<Vec<Several>>) {
+    for s in reader.read() {
+        let (pan, away) = ear.place_by(s.by, s.pos);
+        let away = if crate::sfx::row(s.sfx).rank >= FRONT { 0.5 * away } else { away };
+        Several::add(&mut said, Cue { db: s.db + away, pitch: s.pitch, pan, ..Cue::new(s.sfx) });
+    }
+    for s in said.drain(..) {
+        s.say(&desk, 0.0);
     }
 }
 
@@ -104,28 +125,42 @@ impl Worn {
     }
 }
 
+/// The ones that say nothing until they touch somebody, and what they say then.
+fn touch(by: HitBy) -> Option<(Sfx, f32, f32)> {
+    use WeaponKind::*;
+    let HitBy::Weapon(kind) = by else { return None };
+    Some(match kind {
+        Drones => (Sfx::Drone, 0.0, 0.0),
+        DroneSwarm => (Sfx::Drone, 1.0, -2.0),
+        CryoVent => (Sfx::Frost, -1.0, 0.0),
+        AbsoluteZero => (Sfx::Frost, 0.5, -3.0),
+        YoYo => (Sfx::Yoyo, 0.0, 0.0),
+        SwordYo => (Sfx::Yoyo, 1.5, -4.0),
+        _ => return None,
+    })
+}
+
 /// Everything his weapons, and his friends', say.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn hear_the_weapons(
     desk: Res<Desk>,
     time: Res<Time<Real>>,
+    role: Res<NetRole>,
     ear: Ear,
     me: Query<Entity, With<LocalPlayer>>,
-    at: Query<&Transform, With<Player>>,
+    at: Query<&Transform, Or<(With<Player>, (With<Enemy>, Without<Pot>))>>,
     (mut fired, mut arced, mut hits): (MessageReader<WeaponFired>, MessageReader<Arced>, MessageReader<HitMsg>),
     beams: Query<&Beam>,
     mut worn: Local<Worn>,
     mut held: Local<(f32, f32)>,
+    mut said: Local<Vec<Several>>,
 ) {
     let now = time.elapsed_secs();
     let me = me.iter().next();
     // his own are in his hands; a friend's are over there, and none of his business
     let place = |owner: Entity| match at.get(owner) {
         _ if Some(owner) == me => (0.0, 0.0),
-        Ok(tf) => {
-            let (pan, db) = ear.place(tf.translation);
-            (pan, db - 5.0)
-        }
+        Ok(tf) => ear.place_by(Some(owner), tf.translation),
         Err(_) => (0.0, -8.0),
     };
     for f in fired.read() {
@@ -146,22 +181,25 @@ pub fn hear_the_weapons(
         let theirs = if Some(a.owner) == me { 0.0 } else { -4.0 };
         desk.say(Cmd::Play(Cue { db: db + more + theirs + 0.6 * away + worn.tire(Sfx::Zap, now), pitch, pan, ..Cue::new(Sfx::Zap) }));
     }
-    // the ones that say nothing until they touch somebody
-    let (mut stings, mut chills) = (0u32, 0u32);
     for h in hits.read() {
-        match h.by {
-            HitBy::Weapon(WeaponKind::Drones | WeaponKind::DroneSwarm) => stings += 1,
-            HitBy::Weapon(WeaponKind::CryoVent | WeaponKind::AbsoluteZero) => chills += 1,
-            _ => {}
+        let mut heard = |(sfx, db, pitch): (Sfx, f32, f32)| {
+            // (whoever it was may be gone already, but then the one who did it is still there)
+            let spot = at.get(h.target).ok().or_else(|| h.source.and_then(|s| at.get(s).ok()));
+            let (pan, away) = spot.map_or((0.0, 0.0), |tf| ear.place_by(h.source, tf.translation));
+            Several::add(&mut said, Cue { db: db + away, pitch, pan, ..Cue::new(sfx) });
+        };
+        if let Some(t) = touch(h.by) {
+            heard(t);
+        }
+        // The host is the one who knows what a blow did (`combat::apply_hits`), and nobody tells
+        // a joiner. But he throws the same dice at the same foes, and his are as good.
+        if h.crit && *role == NetRole::Client && at.contains(h.target) {
+            heard((Sfx::Crit, 0.0, 0.0));
         }
     }
-    let side = rand::random::<f32>() - 0.5;
-    if stings > 0 {
-        desk.say(Cmd::Play(Cue { db: worn.tire(Sfx::Drone, now), pan: side, ..Cue::new(Sfx::Drone) }));
-    }
-    if chills > 0 {
-        let more = (chills as f32).log2().min(3.0) - 2.0;
-        desk.say(Cmd::Play(Cue { db: more + worn.tire(Sfx::Frost, now), pan: 0.3 * side, ..Cue::new(Sfx::Frost) }));
+    for s in said.drain(..) {
+        let tired = if s.cue.sfx == Sfx::Crit { 0.0 } else { worn.tire(s.cue.sfx, now) };
+        s.say(&desk, tired);
     }
     // a beam is on for as long as it is on
     let mut want = (0.0f32, 1.0f32);

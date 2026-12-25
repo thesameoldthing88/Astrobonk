@@ -268,7 +268,6 @@ pub fn lob_update(
     enemies: Query<&Enemy>,
     mut q: Query<(Entity, &mut Meatball, &mut Transform)>,
     mut hits: MessageWriter<HitMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
 ) {
     let dt = time.delta_secs();
@@ -329,7 +328,7 @@ pub fn lob_update(
                 b.splat(pos, up, aoe * 0.86, SPLAT_SECS, SAUCE);
                 b.dust(pos, up, Vec3::ZERO, 5, aoe * 1.7, 0.34);
             });
-            sfx.write(SfxMsg(Sfx::Splat));
+            commands.write_message(SfxAt::of(m.owner, Sfx::Splat, pos));
             commands.entity(e).despawn();
             continue;
         }
@@ -413,7 +412,6 @@ pub fn discharge_nova(
     planet: &CurrentPlanet,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
-    sfx: &mut MessageWriter<SfxMsg>,
     tm: &mut ArsenalTelemetry,
     rng: &mut impl Rng,
 ) {
@@ -439,7 +437,7 @@ pub fn discharge_nova(
     tm.novas += 1;
     let (ground, tint) = (planet.surface_point(here), lin(kind.def().color));
     fx::draw(commands, move |b| shots::nova(b, ground, here, radius, tint));
-    sfx.write(SfxMsg(Sfx::Discharge));
+    commands.write_message(SfxAt::of(owner, Sfx::Discharge, ground));
 }
 
 // ─── the Whoopee cone and the Brown Note's ring ──────────────────────────────
@@ -456,7 +454,6 @@ pub fn fire_cone(
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
-    sfx: &mut MessageWriter<SfxMsg>,
     ax: &mut ArsenalCx,
     rng: &mut impl Rng,
 ) {
@@ -487,7 +484,7 @@ pub fn fire_cone(
     ax.tm.cones += 1;
     let (at, up, aim) = (v.center, v.up, v.aim);
     fx::draw(commands, move |b| shots::whoopee(b, at, up, aim, r, arc_deg.to_radians()));
-    sfx.write(SfxMsg(Sfx::Whoopee));
+    commands.write_message(SfxAt::of(v.owner, Sfx::Whoopee, at));
 }
 
 /// THE BROWN NOTE's repulsor ring: rolls out from where it went off, hitting each foe once
@@ -504,7 +501,7 @@ pub struct Repulsor {
     pub hit: HashSet<Entity>,
 }
 
-pub fn fire_repulsor(v: &Volley, radius: f32, commands: &mut Commands, sfx: &mut MessageWriter<SfxMsg>, ax: &mut ArsenalCx) {
+pub fn fire_repulsor(v: &Volley, radius: f32, commands: &mut Commands, ax: &mut ArsenalCx) {
     let here = v.center.normalize_or_zero();
     commands.spawn((
         Repulsor {
@@ -520,7 +517,7 @@ pub fn fire_repulsor(v: &Volley, radius: f32, commands: &mut Commands, sfx: &mut
         StageScoped,
     ));
     ax.tm.repulsors += 1;
-    sfx.write(SfxMsg(Sfx::Whoopee));
+    commands.write_message(SfxAt::of(v.owner, Sfx::Whoopee, v.center));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -763,7 +760,7 @@ pub fn disc_update(
                         b.glint(pos, 0.75, 0.16, tint * 2.6);
                         b.ring(pos - up * 0.9, up, 1.3, 0.2, 0.16, tint);
                     });
-                    commands.write_message(crate::messages::SfxAt::new(Sfx::Ping, pos));
+                    commands.write_message(SfxAt::of(d.owner, Sfx::Ping, pos));
                 }
                 // nobody left to skip to: roll on round the planet
                 None => d.target = None,
@@ -821,7 +818,6 @@ pub fn fire_toll(
     pots: &Query<(), With<Pot>>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
-    sfx: &mut MessageWriter<SfxMsg>,
     ax: &mut ArsenalCx,
     rng: &mut impl Rng,
 ) {
@@ -850,7 +846,7 @@ pub fn fire_toll(
     fx::draw(commands, move |b| shots::toll(b, ground, here, r, tint));
     ax.tm.tolls += 1;
     ax.tolled = true;
-    sfx.write(SfxMsg(Sfx::Toll));
+    commands.write_message(SfxAt::of(v.owner, Sfx::Toll, ground));
 
     // THE ANGELUS: raise the freshest dead near the bell (each corpse only once). Host
     // only: the wisps reach every machine — this one included — as WeaponFx.

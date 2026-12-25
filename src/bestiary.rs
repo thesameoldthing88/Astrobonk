@@ -829,7 +829,6 @@ pub fn tick_latch(
     q_ticks: Query<(Entity, &Enemy, &Transform), (Without<Buried>, Without<crate::enemies::Stunned>)>,
     mut q_astro: Query<(Entity, &PlayerState, &PlayerId, &Transform, Option<&mut Tracked>), Without<Enemy>>,
     mut fx_out: MessageWriter<BestiaryFxMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
     mut telemetry: ResMut<BestiaryTelemetry>,
 ) {
     let bodies: Vec<(Entity, u8, Vec3)> = q_astro
@@ -869,7 +868,6 @@ pub fn tick_latch(
             }
         }
         fx_out.write(BestiaryFxMsg { fx: BestiaryFx::Tracked { owner: pid, secs: TRACKER_SECS }, from_wire: false });
-        sfx.write(SfxMsg(Sfx::Tag));
     }
 }
 
@@ -897,7 +895,6 @@ pub fn mimic_spring(
     q_party: Query<(), With<Player>>,
     mut fx_out: MessageWriter<BestiaryFxMsg>,
     mut banners: MessageWriter<BannerMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
     mut telemetry: ResMut<BestiaryTelemetry>,
 ) {
     let mut rng = rand::thread_rng();
@@ -917,7 +914,6 @@ pub fn mimic_spring(
         }
         fx_out.write(BestiaryFxMsg { fx: BestiaryFx::MimicSprung { dir }, from_wire: false });
         banners.write(BannerMsg(format!("IT'S A MIMIC! IT ATE {} GOLD — CATCH IT!", sprung.paid)));
-        sfx.write(SfxMsg(Sfx::Chomp));
         telemetry.mimic_springs += 1;
     }
 }
@@ -1369,21 +1365,21 @@ pub fn skimmer_shadows(
 /// you hear it before you see it (§9).
 pub fn skimmer_whine(
     planet: Option<Res<CurrentPlanet>>,
-    q: Query<(Entity, &Enemy, &EnemyVis)>,
+    q: Query<(Entity, &Enemy, &EnemyVis, &Transform)>,
     me: Query<&Player, With<LocalPlayer>>,
     mut diving: Local<HashSet<Entity>>,
-    mut sfx: MessageWriter<SfxMsg>,
+    mut sfx: MessageWriter<SfxAt>,
 ) {
     let Some(planet) = planet else { return };
     let mine = me.iter().next().map(|p| p.dir);
     let mut now: HashSet<Entity> = HashSet::new();
-    for (e, en, vis) in &q {
+    for (e, en, vis, tf) in &q {
         if en.kind != EnemyKind::Sunskimmer || vis.state != EnemyVis::DIVE {
             continue;
         }
         now.insert(e);
         if !diving.contains(&e) && mine.is_some_and(|d| sphere::arc_dist(d, en.dir, planet.radius) < SKIM_WHINE_ARC) {
-            sfx.write(SfxMsg(Sfx::Whine));
+            sfx.write(SfxAt::new(Sfx::Whine, tf.translation));
         }
     }
     *diving = now;
@@ -1408,7 +1404,9 @@ pub fn mimic_tells(time: Res<Time>, mut q: Query<&mut MimicDisguise>) {
 
 /// The new kinds' one-shots, drawn on every machine (the host's local messages, a client's
 /// from the hazard lane): the uppercut's burst and — for a joiner it caught — the launch
-/// of its own predicted body; the tracker beacon; a disguised chest a client must drop.
+/// of its own predicted body; the tracker beacon; a disguised chest a client must drop. And
+/// heard here, because every machine is told, and told whose it was: the host used to hear a
+/// friend being tagged as if it were him, and the friend heard nothing.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn bestiary_fx_presentation(
     mut commands: Commands,
@@ -1459,10 +1457,12 @@ pub fn bestiary_fx_presentation(
                     ));
                 }
                 if me.single().is_ok_and(|(_, pid)| pid.0 == owner) {
+                    commands.write_message(SfxMsg(Sfx::Tag));
                     banners.write(BannerMsg(format!("A BEACON TICK TAGGED YOU — THE HORDE KNOWS WHERE YOU ARE ({secs:.0}s)")));
                 }
             }
             BestiaryFx::MimicSprung { dir } => {
+                commands.write_message(SfxAt::new(Sfx::Chomp, planet.surface_point(dir)));
                 if !m.from_wire {
                     continue; // the host despawned its own chest when it sprang
                 }

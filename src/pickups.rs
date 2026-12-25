@@ -676,7 +676,7 @@ fn collect(
                 banners.write(BannerMsg(name.into()));
             }
             if is_local {
-                sfx.write(SfxMsg(Sfx::LevelUp));
+                sfx.write(SfxMsg(Sfx::Boon));
             }
         }
     }
@@ -689,7 +689,6 @@ pub fn kill_drops(
     assets: Res<PickupAssets>,
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
-    mut sfx: MessageWriter<SfxMsg>,
 ) {
     let mut rng = rand::thread_rng();
     // §4 night reward: kills on the night side drop +25% Gold (pots are not kills)
@@ -759,7 +758,6 @@ pub fn kill_drops(
         }
 
         if msg.is_boss {
-            sfx.write(SfxMsg(Sfx::BigKill));
             for _ in 0..14 {
                 let n = rng.gen_range(8..20);
                 toss_pickup(&mut commands, &assets, &planet, msg.dir, gold(n, &mut rng), rng.gen_range(1.2..4.8));

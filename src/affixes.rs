@@ -739,12 +739,15 @@ pub fn affix_fx_presentation(
                     spawn_well(&mut commands, dir, secs, 0.0);
                 }
                 burst(&mut commands, dir, Pcolor::Gold, 14, 5.0);
-                sfx.write(SfxMsg(Sfx::Slam));
+                commands.write_message(SfxAt::new(Sfx::Slam, planet.surface_point(dir)));
             }
             AffixFx::Split { dir } => burst(&mut commands, dir, Pcolor::Green, 12, 6.0),
             AffixFx::ShieldBreak { dir } => {
                 burst(&mut commands, dir, Pcolor::Cyan, 14, 7.0);
-                sfx.write(SfxMsg(Sfx::Crit));
+                // the last knock it takes, and then it is all over the ground
+                let at = planet.surface_point(dir);
+                commands.write_message(SfxAt { db: 5.0, pitch: -4.0, ..SfxAt::new(Sfx::Shield, at) });
+                commands.write_message(SfxAt { pitch: 5.0, ..SfxAt::new(Sfx::Pot, at) });
             }
             AffixFx::Slam { dir } => {
                 let near = me
@@ -756,7 +759,7 @@ pub fn affix_fx_presentation(
                     shake.add(SHAKE_ENEMY_SLAM_MAX * near);
                 }
                 if near > 0.0 {
-                    sfx.write(SfxMsg(Sfx::Slam));
+                    commands.write_message(SfxAt::new(Sfx::Slam, planet.surface_point(dir)));
                 }
             }
             AffixFx::Cursed { dir, owner } => {
@@ -779,7 +782,7 @@ pub fn affix_fx_presentation(
                         banners.write(BannerMsg(format!("CURSED-TOUCHED LOOT: +{CURSED_LEGENDARY_GOLD} GOLD")));
                     }
                 }
-                sfx.write(SfxMsg(Sfx::LevelUp));
+                sfx.write(SfxMsg(Sfx::Boon));
             }
         }
     }
