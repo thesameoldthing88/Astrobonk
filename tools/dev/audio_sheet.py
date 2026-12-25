@@ -221,7 +221,7 @@ def main():
     riot = [(bare(f), full(f)) for f in here if f == "riot.wav"]
     if riot:
         cues = "hurt, hurt again, whine, tag, roar, spore, chomp, slam, comet, The Static, a boss, a level, a prize"
-        sheet(os.path.join(where, "10_a_riot.png"), f"The maddest crowd on record, and from 8 s on, every 1.7 s, what is about him: {cues}", riot, 30, 1, size=(20, 6), floor=-80, ceil=-26)
+        sheet(os.path.join(where, "10_a_riot.png"), f"The maddest crowd on record, and from 8 s on, every 3.7 s, what is about him: {cues}", riot, 56, 1, size=(20, 6), floor=-80, ceil=-26)
 
 
 if __name__ == "__main__":

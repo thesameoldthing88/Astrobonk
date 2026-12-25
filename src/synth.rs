@@ -622,6 +622,15 @@ impl Take {
         self.l.iter().chain(&self.r).fold(0.0f32, |m, x| m.max(x.abs()))
     }
 
+    /// Seconds until it has said what it has to say: the last moment it is within 14 dB of its
+    /// loudest. A knock is done at once, however long it rings; a swell is not done until it is.
+    pub fn speaks(&self) -> f32 {
+        let power = |(l, r): (&[f32], &[f32])| l.iter().chain(r).map(|x| x * x).sum::<f32>();
+        let loud: Vec<f32> = self.l.chunks(len(0.01)).zip(self.r.chunks(len(0.01))).map(power).collect();
+        let most = loud.iter().fold(0.0f32, |m, x| m.max(*x));
+        loud.iter().rposition(|p| *p > most * 0.04).map_or(0.0, |i| (i + 1) as f32 * 0.01)
+    }
+
     /// How loud it SOUNDS, in decibels: the loudest tenth of a second through the curve
     /// broadcasters use for an ear (BS.1770's K weighting). Peaks lie: a click and a chord
     /// that touch the same peak are twenty decibels apart to anybody listening.
@@ -707,8 +716,9 @@ pub fn pan_gains(pan: f32) -> (f32, f32) {
 pub struct Clip {
     reels: Vec<Reel>,
     wide: bool,
-    /// Frames as played.
+    /// Frames as played, and how many of them it speaks for (`Take::speaks`).
     frames: u32,
+    said: u32,
     gain: f32,
     /// For a note that can be held for ever: having reached the second, go back to the first.
     turn: Option<(u32, u32)>,
@@ -803,11 +813,15 @@ impl Clip {
                 Reel { from: from as u32, to: to as u32, step, pcm }
             })
             .collect();
-        Clip { reels, wide, frames: n as u32, gain: 1.0 / g, turn }
+        Clip { reels, wide, frames: n as u32, said: len(t.speaks()) as u32, gain: 1.0 / g, turn }
     }
 
     pub fn frames(&self) -> usize {
         self.frames as usize
+    }
+
+    pub fn said(&self) -> usize {
+        self.said as usize
     }
 
     /// Whether somebody has to let go of it.

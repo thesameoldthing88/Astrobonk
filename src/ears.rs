@@ -647,10 +647,11 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
         (Heal, 0.5),
         (Discharge, 0.4),
     ];
-    // (twice hurt: the second blow of a beating has no alarm in it)
+    // (hurt twice over: the second time in a beating, where there is no alarm in it)
     let cues = [Hurt, Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, Comet, StaticRise, BossArrive, LevelUp, ChestPop];
     const ROUNDS: usize = 3;
-    let (lead, every) = (480, 100);
+    // (in sixtieths of a second: some of them take their time, and are loudest at the end)
+    let (lead, every) = (480, 222);
     let play = |aloud: bool| {
         let (mut b, mut r, mut out) = (Booth::new(studio), Rand::new(4), Take::default());
         b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
@@ -662,9 +663,15 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
                     b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch, db: level, ..Cue::new(s) }));
                 }
             }
-            if i >= lead && (i - lead) % every == 0 {
-                let level = if aloud { 0.0 } else { -200.0 };
-                b.tell(Cmd::Play(Cue { db: level, ..Cue::new(cues[(i - lead) / every % cues.len()]) }));
+            if i >= lead {
+                let (which, tick) = ((i - lead) / every % cues.len(), (i - lead) % every);
+                let beating = which == 1;
+                if tick == 0 && beating {
+                    b.tell(Cmd::Play(Cue { db: -200.0, ..Cue::new(Hurt) }));
+                }
+                if tick == if beating { 30 } else { 0 } {
+                    b.tell(Cmd::Play(Cue { db: if aloud { 0.0 } else { -200.0 }, ..Cue::new(cues[which]) }));
+                }
             }
             b.run(1.0 / 60.0, &mut out);
         }
@@ -678,15 +685,17 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     for (i, s) in cues.iter().enumerate() {
         let mut heard = [0.0f32; ROUNDS];
         for (n, h) in heard.iter_mut().enumerate() {
-            // tenths of a second, and a little over one second of them
-            let from = (lead + every * (n * cues.len() + i)) / 6;
+            // in tenths of a second: each stretch of pitch at the moment the cue is loudest
+            // there, against the crowd in the second around it
+            let (from, to) = ((lead + every * (n * cues.len() + i)) / 6, (lead + every * (n * cues.len() + i + 1)) / 6);
             let mut clear: Vec<f32> = cue
                 .iter()
                 .zip(&bed)
                 .map(|(c, b)| {
-                    let mut b = b[from..from + 12].to_vec();
+                    let (at, most) = (from..to).fold((from, 0.0f32), |m, i| if c[i] > m.1 { (i, c[i]) } else { m });
+                    let mut b = b[at.saturating_sub(5).max(from)..(at + 7).min(to)].to_vec();
                     b.sort_by(f32::total_cmp);
-                    10.0 * (c[from..from + 12].iter().copied().fold(0.0f32, f32::max) / b[8].max(1e-12) + 1e-9).log10()
+                    10.0 * (most / b[b.len() * 3 / 4].max(1e-12) + 1e-9).log10()
                 })
                 .collect();
             clear.sort_by(|a, b| b.total_cmp(a));
@@ -703,7 +712,8 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     let alone = Take { l: without.l[len(2.0)..len(8.0)].to_vec(), r: without.r[len(2.0)..len(8.0)].to_vec() };
     let loud = programme(&alone);
     rep.check(loud < -14.0, format!("which by itself is {loud:.1} LUFS, peaks at {:.3}, and has the limiter leaning {:.1} dB", with.peak(), to_db(lean)));
-    wav(&root.join("riot.wav"), &with);
+    let once = lead * len(1.0) / 60 + every * cues.len() * len(1.0) / 60;
+    wav(&root.join("riot.wav"), &Take { l: with.l[..once].to_vec(), r: with.r[..once].to_vec() });
 }
 
 /// A run on each world in two minutes: nobody about, then everybody, then the boss, then The

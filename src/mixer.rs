@@ -702,7 +702,7 @@ impl Mixer {
         }
         if row.duck > 0.0 {
             self.duck_want = self.duck_want.max(row.duck);
-            self.duck_hold = self.duck_hold.max((takes[take].frames() as f32 / SR * 0.55).min(2.2) + c.late);
+            self.duck_hold = self.duck_hold.max((takes[take].said() as f32 / SR).min(3.5) + c.late);
         }
         if c.sfx == Sfx::Hurt {
             // The alarm in the suit is for news. In the middle of a beating it holds its tongue,
@@ -863,7 +863,7 @@ impl Mixer {
                 // (for as long as he speaks and not while he fades, and the heart is only felt)
                 if matches!(v.what, What::Heart(..)) {
                     ahead = ahead.max(STEP_BACK.0 * 0.5);
-                } else if v.pos < clip.frames() as f64 * 0.55 {
+                } else if v.pos < clip.said() as f64 {
                     ahead = ahead.max(STEP_BACK.0 + STEP_BACK.1 * (v.row.rank - FRONT) as f32);
                 }
                 (&mut front, 1.0)
