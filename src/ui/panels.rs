@@ -410,12 +410,10 @@ fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut Run
 
 /// The key that closes a panel has done its work. Left where it lies, whoever looks next this
 /// frame finds the world running again and a key just pressed: E would open the shop straight
-/// back up, Escape would put the pause menu where the chest was (L50), and the 1 that takes what
-/// is in it would take the first card of a level-up that was waiting behind it (L75).
+/// back up, and Escape would put the pause menu where the chest was (L50).
 fn put_away(keys: &mut ButtonInput<KeyCode>) {
-    for k in [KeyCode::KeyE, KeyCode::Escape, KeyCode::Digit1, KeyCode::Digit2] {
-        keys.clear_just_pressed(k);
-    }
+    keys.clear_just_pressed(KeyCode::KeyE);
+    keys.clear_just_pressed(KeyCode::Escape);
 }
 
 /// Chest reveal panel lifecycle.
