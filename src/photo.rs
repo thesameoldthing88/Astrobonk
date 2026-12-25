@@ -10,7 +10,7 @@
 //!
 //! | shot | what it frames |
 //! |---|---|
-//! | `space[:DEG]` | the whole planet, seen DEG degrees round from the sun (30 lit, 90 half, 165 the backlit halo) |
+//! | `space[:DEG]` | the whole planet, DEG degrees round from its face, always in the best light the sun gives that side; `space@dusk` is half lit, `space@night` the halo |
 //! | `crash` / `crashlow` | the crash site from the game's camera / from a low tripod |
 //! | `noon` `dusk` `night` | the game's camera where the sun stands high / on the terminator / deep below |
 //! | `play:N` | the game's camera at the Nth of 24 spots spread over the world: random gameplay frames |
@@ -20,6 +20,7 @@
 //! | `rail` | the nearest end of a Grind-Line |
 //! | `plant` | the nearest thorn bush or spore cap; `plant:near` with somebody standing too close to it |
 //! | `crawl[:60%]` | The Static under the crust, that far on (Dark Moon; whole: erupting) |
+//! | `storm[:M]` | a dust storm, from M metres off the middle of it (Mars; 36: outside, 8: in it) |
 //! | `at:X/Y/Z[/HEADING]` | the game's camera at that direction from the core |
 //! | `all` / `walk` | the contact sheet: a bit of everything / eight `play` frames over the day |
 //!
@@ -45,6 +46,8 @@ use std::f32::consts::TAU;
 /// new time of day, so the settle has to outlast that at the few fps software rendering runs.
 const SETTLE_FRAMES: u32 = 12;
 const TIMED_FRAMES: u32 = 6;
+/// The same for `--photo-quick`: enough for the light to get there, too few to time anything by.
+const QUICK_FRAMES: (u32, u32) = (6, 1);
 /// The first shot also waits out pipeline compilation (a material draws nothing until then).
 const WARMUP_SECS: f32 = 5.0;
 
@@ -61,6 +64,7 @@ impl Plugin for PhotoPlugin {
         }
         app.insert_resource(PhotoRoll::from_args())
             .init_resource::<crate::planet::Landmarks>()
+            .add_systems(Startup, cut_the_paper)
             .add_systems(Update, (hush_world, stage_props.after(crate::gimmicks::crawl_sim).before(crate::gimmicks::crawl_visuals)).run_if(in_state(crate::AppState::InRun)))
             .add_systems(
                 PostUpdate,
@@ -87,6 +91,9 @@ struct PhotoRoll {
     pose: Option<Pose>,
     wall: f32,
     cpu0: f64,
+    /// Frames to settle and frames to time, and what the first shot waits for on top.
+    frames: (u32, u32),
+    warmup: f32,
 }
 
 /// Where one shot stands: the camera, and the astronaut in it (if they are in it).
@@ -127,7 +134,8 @@ impl PhotoRoll {
             format!("{dir}/photo")
         });
         info!("PHOTO roll of {}: {}", shots.len(), shots.join(" "));
-        Self { shots, out, at: 0, frame: 0, waited: 0.0, pose: None, wall: 0.0, cpu0: 0.0 }
+        let (frames, warmup) = if args.iter().any(|a| a == "--photo-quick") { (QUICK_FRAMES, 1.0) } else { ((SETTLE_FRAMES, TIMED_FRAMES), WARMUP_SECS) };
+        Self { shots, out, at: 0, frame: 0, waited: 0.0, pose: None, wall: 0.0, cpu0: 0.0, frames, warmup }
     }
 }
 
@@ -162,21 +170,33 @@ fn hush_world(
     }
 }
 
+/// `--photo-size WxH`: thumbnails for a contact sheet, or something to hang on a wall.
+fn cut_the_paper(mut window: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
+    let args: Vec<String> = std::env::args().collect();
+    let size = args.iter().position(|a| a == "--photo-size").and_then(|i| args.get(i + 1)).and_then(|s| s.split_once('x'));
+    if let (Some((Ok(w), Ok(h))), Ok(mut window)) = (size.map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())), window.single_mut()) {
+        window.resolution.set(w.clamp(160.0, 7680.0), h.clamp(90.0, 4320.0));
+    }
+}
+
 /// Things as they are while or after somebody uses them, for their portraits (`chest:open`,
 /// `cage:spent`, `charge:60%`): the rules' side of it is faked, and the look follows.
 fn stage_props(
     roll: Res<PhotoRoll>,
     planet: Res<CurrentPlanet>,
+    props: Option<Res<crate::planet::PropColliders>>,
     mut run: ResMut<RunState>,
     mut things: Query<(Entity, &Transform, &mut crate::interact::Interactable)>,
     mut rings: Query<&mut crate::interact::ChargeShrine>,
     mut panel: ResMut<crate::interact::ChestPanel>,
-    mut crawl: ResMut<crate::gimmicks::Crawl>,
+    (mut crawl, mut storm): (ResMut<crate::gimmicks::Crawl>, ResMut<crate::events_world::DustStorm>),
 ) {
     // the two that only turn up late in a stage
     let wanted = |name: &str| roll.shots.iter().any(|s| s.starts_with(name));
     if run.teleporter_dir.is_none() && wanted("teleporter") {
-        run.teleporter_dir = Some(sphere::offset_dir(Vec3::Y, Vec3::X, 22.0, planet.radius));
+        // (by the game's own rule, or the picture says nothing about the game)
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(run.run_seed);
+        run.teleporter_dir = Some(crate::interact::teleporter_spot(&planet, props.as_deref(), Vec3::Y, &mut rng));
     }
     if run.reward_chest.is_none() && wanted("cache") {
         run.reward_chest = Some(sphere::offset_dir(Vec3::Y, Vec3::Z, 22.0, planet.radius));
@@ -187,6 +207,8 @@ fn stage_props(
     for (_, _, mut it) in &mut things {
         if it.used != (how == "spent") {
             it.used = how == "spent";
+            // (his is spent when his stock is)
+            it.stock.iter_mut().for_each(|s| s.3 = how == "spent");
         }
     }
     let near = |look: Vec3| things.iter().min_by(|a, b| a.1.translation.distance_squared(look).total_cmp(&b.1.translation.distance_squared(look))).map(|t| t.0);
@@ -199,6 +221,15 @@ fn stage_props(
     if shot.starts_with("crawl") {
         crawl.sites = vec![crate::gimmicks::CrawlSite { dir: crawl_spot(&planet), mass: if full > 0.0 { full } else { 1.1 } }];
     }
+    if shot.starts_with("storm") && planet.kind == crate::content::planets::PlanetKind::Mars {
+        let dir = storm_spot(&planet);
+        *storm = crate::events_world::DustStorm { active: true, dir, radius: 24.0, heading: sphere::tangent_frame(dir).0, timer: 9.0, primed: true, spawned_vis: true, ..default() };
+    }
+}
+
+/// Where the photographs want a dust storm: out in the open, past the gate.
+fn storm_spot(planet: &CurrentPlanet) -> Vec3 {
+    sphere::offset_dir(Vec3::Y, Vec3::new(0.5, 0.0, -0.8).normalize(), 58.0, planet.radius)
 }
 
 /// Where the photographs want The Static: out ahead of the crash site.
@@ -361,6 +392,11 @@ impl Scene<'_> {
                 let back = sphere::offset_dir(d, Vec3::Z - d * d.z, 7.5, self.planet.radius);
                 self.game_view(back, d - back, CAM_PITCH, phase(d, 0.12))
             }
+            "storm" => {
+                let d = storm_spot(self.planet);
+                let back = sphere::offset_dir(d, (Vec3::Y - d * d.y).normalize_or(Vec3::X), num(36.0), self.planet.radius);
+                self.game_view(back, d - back, CAM_PITCH - 0.12, phase(d, 0.6))
+            }
             "at" => {
                 let v: Vec<f32> = arg.unwrap_or("0/1/0").split('/').filter_map(|x| x.parse().ok()).collect();
                 let dir = Vec3::new(*v.first()?, *v.get(1)?, *v.get(2)?).normalize_or(Vec3::Y);
@@ -481,9 +517,10 @@ fn take_photos(
             pp.fov = pose.fov_deg.to_radians();
         }
     }
-    let settle = if roll.at == 0 { SETTLE_FRAMES + 20 } else { SETTLE_FRAMES };
-    if roll.at == 0 && roll.waited < WARMUP_SECS {
-        roll.frame = roll.frame.clamp(1, SETTLE_FRAMES);
+    let (hold, timed) = roll.frames;
+    let settle = if roll.at == 0 { hold + (roll.warmup * 4.0) as u32 } else { hold };
+    if roll.at == 0 && roll.waited < roll.warmup {
+        roll.frame = roll.frame.clamp(1, hold);
         return;
     }
     roll.frame += 1;
@@ -493,8 +530,8 @@ fn take_photos(
     } else if roll.frame > settle {
         roll.wall += dt;
     }
-    if roll.frame >= settle + TIMED_FRAMES {
-        let n = TIMED_FRAMES as f32;
+    if roll.frame >= settle + timed {
+        let n = timed as f32;
         let (seen, all) = (meshes.iter().filter(|v| v.get()).count(), meshes.iter().count());
         info!(
             "PHOTO {shot} wall_ms={:.0} cpu_ms={:.0} meshes={seen}/{all}",

@@ -43,11 +43,9 @@ pub struct PlanetDef {
     pub radius: f32,
     pub seed: u32,
     pub ground: Color,
-    pub ground_low: Color,
     pub ground_high: Color,
     pub sky: Color,
     pub sun: Color,
-    pub enemy_tint: Color,
     pub pots: usize,
     /// The plants the rules know about, and how many.
     pub flora: Option<(FloraStyle, usize)>,
@@ -64,10 +62,14 @@ pub struct PlanetDef {
 pub struct ToonLook {
     /// Ink outline color: a deep shade of the world, never pure black, never danger red.
     pub ink: Color,
-    /// The night side's only light (the global ambient): tint and brightness. Dark enough
-    /// that the flashlight cone is THE read at night, cold enough to feel like dread.
+    /// The night side's only light (the global ambient): tint and brightness. It is what falls
+    /// on him, on the horde and on whatever was made: cold enough to feel like dread, bright
+    /// enough that nobody ever turns into a hole in the picture.
     pub night: Color,
     pub night_brightness: f32,
+    /// How much of that the ground and the rocks keep. A night is dark because the GROUND is,
+    /// so that the flashlight cone is THE read, and so that whoever stands there stands off it.
+    pub night_ground: f32,
     /// Color grading: post-tonemap saturation, so the flat cel colors pop...
     pub saturation: f32,
     /// ...and exposure (EV): cel bands light a face fully or not at all, so a bright world
@@ -125,7 +127,7 @@ pub struct GroundTones {
     pub pit: u32,
     /// What glows out of it, and how strongly.
     pub glow: (u32, f32),
-    /// How much its dark patches shine like something wet, 0..1.
+    /// How much of the air its standing water shows, 0..1 (0: a dry world).
     pub wet: f32,
 }
 
@@ -142,11 +144,9 @@ impl PlanetKind {
                 radius: 64.0,
                 seed: 7,
                 ground: Color::srgb(0.54, 0.55, 0.63),
-                ground_low: Color::srgb(0.3, 0.31, 0.43),
                 ground_high: Color::srgb(0.78, 0.79, 0.88),
                 sky: Color::srgb(0.016, 0.022, 0.06),
                 sun: Color::srgb(1.0, 0.958, 0.76),
-                enemy_tint: Color::srgb(0.5, 0.9, 0.6),
                 pots: 60,
                 flora: None,
                 has_earthrise: true,
@@ -168,11 +168,9 @@ impl PlanetKind {
                 radius: 76.0,
                 seed: 23,
                 ground: Color::srgb(0.74, 0.46, 0.30),
-                ground_low: Color::srgb(0.44, 0.27, 0.21),
                 ground_high: Color::srgb(0.88, 0.66, 0.46),
                 sky: Color::srgb(0.04, 0.02, 0.045),
                 sun: Color::srgb(1.0, 0.99, 0.87),
-                enemy_tint: Color::srgb(0.95, 0.55, 0.35),
                 pots: 68,
                 flora: Some((FloraStyle::Thorns, 64)),
                 has_earthrise: false,
@@ -194,11 +192,9 @@ impl PlanetKind {
                 radius: 54.0,
                 seed: 66,
                 ground: Color::srgb(0.20, 0.16, 0.28),
-                ground_low: Color::srgb(0.09, 0.07, 0.15),
                 ground_high: Color::srgb(0.36, 0.28, 0.46),
                 sky: Color::srgb(0.03, 0.008, 0.055),
                 sun: Color::srgb(0.94, 0.92, 1.0),
-                enemy_tint: Color::srgb(0.8, 0.5, 1.0),
                 pots: 38,
                 flora: Some((FloraStyle::GlowShrooms, 55)),
                 has_earthrise: false,
@@ -223,21 +219,24 @@ impl PlanetKind {
             Moon => ToonLook {
                 ink: Color::srgb(0.05, 0.06, 0.15),
                 night: Color::srgb(0.68, 0.76, 1.0),
-                night_brightness: 600.0,
+                night_brightness: 1_450.0,
+                night_ground: 0.42,
                 saturation: 1.1,
                 exposure: -0.7,
             },
             Mars => ToonLook {
                 ink: Color::srgb(0.13, 0.05, 0.05),
                 night: Color::srgb(0.80, 0.68, 1.0),
-                night_brightness: 760.0,
+                night_brightness: 1_150.0,
+                night_ground: 0.60,
                 saturation: 1.0,
                 exposure: -0.25,
             },
             DarkMoon => ToonLook {
                 ink: Color::srgb(0.06, 0.02, 0.1),
                 night: Color::srgb(0.735, 0.634, 1.0),
-                night_brightness: 600.0,
+                night_brightness: 1_050.0,
+                night_ground: 0.52,
                 saturation: 1.05,
                 exposure: -0.15,
             },

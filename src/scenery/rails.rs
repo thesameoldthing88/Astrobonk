@@ -12,15 +12,19 @@ use crate::content::planets::PlanetKind;
 use crate::meshkit::{at, MeshData};
 use crate::planet::CurrentPlanet;
 use crate::sphere;
+use crate::techs::Spine;
 use bevy::prelude::*;
+use std::ops::RangeInclusive;
 
 /// Half the bar's thickness, metres.
 const BAR: f32 = 0.075;
-/// The middle of it over the ground: a rider's boots are on top of it.
-const HIGH: f32 = GRIND_RAIL_LIFT - BAR + 0.02;
+/// The middle of it under a rider's boots, and so over level ground.
+const UNDER: f32 = BAR - 0.02;
+const HIGH: f32 = GRIND_RAIL_LIFT - UNDER;
 
-/// What holds the bar down, every step of the line: x across, z along, the bar through (0, HIGH).
-pub fn tie(p: &Paints, kind: PlanetKind, n: usize) -> MeshData {
+/// What holds the bar down, every step of the line: x across, z along, the bar through (0, HIGH),
+/// or `more` than that where it goes over a dip.
+pub fn tie(p: &Paints, kind: PlanetKind, n: usize, more: f32) -> MeshData {
     let mut m = MeshData::new();
     match kind {
         PlanetKind::Moon => {
@@ -42,12 +46,12 @@ pub fn tie(p: &Paints, kind: PlanetKind, n: usize) -> MeshData {
             m.paint_since(k, |q, _, c| dim.lerp(c, (q.y / 0.13).clamp(0.0, 1.0)));
         }
         PlanetKind::DarkMoon => {
-            // two fingers of root, holding on
+            // two fingers of root, holding on (or reaching up for it)
             let (root, nail) = (v3(p.lit(0x584868)), v3(p.lit(0xB7A6CE)));
             let s = if n % 2 == 0 { 1.0 } else { -1.0 };
             for (s, z) in [(s, 0.11f32), (-s, -0.13)] {
                 let k = m.mark();
-                let via = [Vec3::new(0.46 * s, -0.08, z * 1.5), Vec3::new(0.37 * s, 0.17, z), Vec3::new(0.18 * s, 0.285, z * 0.8), Vec3::new(-0.05 * s, 0.265, z * 0.5)];
+                let via = [Vec3::new(0.46 * s, -0.08, z * 1.5), Vec3::new(0.37 * s, 0.17 + more * 0.8, z), Vec3::new(0.18 * s, 0.285 + more, z * 0.8), Vec3::new(-0.05 * s, 0.265 + more, z * 0.5)];
                 m.add_tube(&through(&via, 2), &[0.085, 0.078, 0.070, 0.062, 0.054, 0.046, 0.018], 6, Transform::IDENTITY, p.lit(0x584868));
                 m.paint_since(k, |q, _, _| root.lerp(nail, ((0.06 - q.x * s) / 0.10).clamp(0.0, 1.0)));
             }
@@ -56,29 +60,27 @@ pub fn tie(p: &Paints, kind: PlanetKind, n: usize) -> MeshData {
     m
 }
 
-/// One length of a line, `pts` of it; `ends` says which of them are where the line itself stops.
-pub fn lay(p: &Paints, planet: &CurrentPlanet, pts: &[Vec3], ends: [bool; 2], open: impl Fn(Vec3) -> bool, into: &mut Piece) {
+/// One length of a line: from one of its points to another.
+pub fn lay(p: &Paints, planet: &CurrentPlanet, line: &Spine, part: RangeInclusive<usize>, open: impl Fn(Vec3) -> bool, into: &mut Piece) {
+    let (from, to) = (*part.start(), *part.end());
+    let (pts, last) = (&line.pts[from..=to], to - from);
     let run = |i: usize| {
-        let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(pts.len() - 1)]);
+        let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(last)]);
         ((b - a) - pts[i] * (b - a).dot(pts[i])).normalize_or(sphere::tangent_frame(pts[i]).0)
     };
     let ground = |d: Vec3, h: f32| planet.surface_point(d) + d * h;
-    // (between two points of the line the ground has its own ideas: ask it there as well)
-    let mut path: Vec<Vec3> = Vec::new();
-    for (i, d) in pts.iter().enumerate() {
-        if i > 0 {
-            path.push(ground((pts[i - 1] + *d).normalize(), HIGH));
-        }
-        path.push(ground(*d, HIGH));
-    }
-    let last = pts.len() - 1;
-    for (end, i, out) in [(ends[0], 0, -1.0), (ends[1], last, 1.0)] {
+    // how much further off the ground than usual the bar is, at one of the points
+    let more = |i: usize| line.height(line.at[from + i]).0 - GRIND_RAIL_LIFT - planet.terrain.relief.elevation(pts[i]);
+    // (it bends between two points of the line as well)
+    let half = |i: usize| (line.at[from + i / 2] + line.at[from + i.div_ceil(2)]) * 0.5;
+    let mut path: Vec<Vec3> = (0..=2 * last).map(|i| line.sample(half(i)).0 * (planet.radius + line.height(half(i)).0 - UNDER)).collect();
+    for (end, i, out) in [(from == 0, 0, -1.0), (to == line.pts.len() - 1, last, 1.0)] {
         if !end {
             continue;
         }
         let way = run(i) * out;
         let on = |m: f32| sphere::offset_dir(pts[i], way, m, planet.radius);
-        let mut dive = [(0.35, 0.96), (0.62, 0.66), (0.80, 0.12), (0.92, -0.75)].map(|(m, h)| ground(on(m), HIGH * h));
+        let mut dive = [(0.35, 0.96), (0.62, 0.66), (0.80, 0.12), (0.92, -0.75)].map(|(m, h)| ground(on(m), (HIGH + more(i)) * h));
         if i == 0 {
             dive.reverse();
             path.splice(0..0, dive);
@@ -124,8 +126,8 @@ pub fn lay(p: &Paints, planet: &CurrentPlanet, pts: &[Vec3], ends: [bool; 2], op
         }
         into.solid.push(&v, &n, &t, Transform::IDENTITY, p.glow(c, Glow::Steady));
     }
-    for (i, d) in pts.iter().enumerate().skip(usize::from(!ends[0])) {
-        into.solid.append(&tie(p, planet.kind, i), at(ground(*d, 0.0)).with_rotation(sphere::frame_quat(*d, -run(i))));
+    for (i, d) in pts.iter().enumerate().skip(usize::from(from > 0)) {
+        into.solid.append(&tie(p, planet.kind, i, more(i)), at(ground(*d, 0.0)).with_rotation(sphere::frame_quat(*d, -run(i))));
     }
 }
 

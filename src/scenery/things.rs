@@ -139,12 +139,12 @@ pub fn chest(p: &Paints, royal: bool) -> Chest {
         // a crown, pushed back a little
         let k = lid.mark();
         let ring = |a: f32, y: f32, r: f32| Vec3::new(a.cos() * r, y, a.sin() * r);
-        lid.add_lathe(&[(0.20, 0.0), (0.235, 0.0), (0.235, 0.07), (0.20, 0.07)], 20, HERE, p.lit(GOLD));
+        lid.add_lathe(&[(0.20, 0.0), (0.235, 0.0), (0.235, 0.07), (0.20, 0.07), (0.20, 0.0)], 20, HERE, p.lit(GOLD));
         for i in 0..5 {
             let (a, half) = (i as f32 / 5.0 * TAU + 0.3, PI / 5.0);
             let tip = ring(a, 0.26, 0.27);
             lid.add_facet([ring(a + half, 0.05, 0.225), ring(a - half, 0.05, 0.225), tip], p.lit(GOLD));
-            lid.add_facet([ring(a - half, 0.05, 0.205), ring(a + half, 0.05, 0.205), tip], p.lit(GOLD_DEEP));
+            lid.add_facet([ring(a - half, 0.05, 0.225), ring(a + half, 0.05, 0.225), tip], p.lit(GOLD_DEEP));
             lid.add_sphere(0.036, 1, at(tip), p.lit(CREAM));
         }
         set(&mut lid, k, put(0.05, 1.27, -0.02, turn_x(-12.0) * turn_z(9.0)));
@@ -283,17 +283,8 @@ fn suitcase(m: &mut MeshData, p: &Paints) {
         m.add_squircle(Vec3::new(0.05, 0.045, 0.025), 4.0, 1, at(Vec3::new(x * 0.27, 0.02, 0.35)), brass);
     }
     cable(m, &[Vec3::new(-0.13, 0.0, 0.34), Vec3::new(-0.10, -0.02, 0.43), Vec3::new(0.10, -0.02, 0.43), Vec3::new(0.13, 0.0, 0.34)], 0.028, dark);
-    // the goods. Nobody asks where they are from.
-    let y = 0.10;
-    let potion = at(Vec3::new(-0.36, y, -0.06));
-    m.add_lathe(&[(0.0, 0.0), (0.07, 0.0), (0.10, 0.05), (0.10, 0.12), (0.05, 0.17), (0.05, 0.21), (0.0, 0.21)], 12, potion, p.glow(0x7FE3FF, Glow::Breathe));
-    m.add_lathe(&[(0.055, 0.20), (0.055, 0.25), (0.0, 0.26)], 10, potion, p.lit(0xA87A4E));
-    coin(m, p, 0.10, put(-0.13, y + 0.01, 0.14, turn_x(12.0)));
-    coin(m, p, 0.10, put(-0.05, y + 0.035, 0.08, turn_x(20.0) * turn_z(16.0)));
-    crystal(m, 0.055, 0.24, put(0.09, y, -0.10, turn_z(-10.0)), p.lit(0x9B62E0), p.lit(0xE9CFFF));
-    crystal(m, 0.045, 0.17, put(0.16, y, -0.04, turn_z(-34.0)), p.lit(0x9B62E0), p.lit(0xE9CFFF));
     // a very small turtle, with a key in it; not for sale
-    let t = Vec3::new(0.35, y, 0.05);
+    let t = Vec3::new(0.35, 0.10, 0.05);
     let (shell, skin) = (p.lit(0x59B257), p.lit(0xA9D574));
     m.add_ball(Vec3::new(0.115, 0.085, 0.13), 12, 7, at(t + Vec3::Y * 0.05), shell);
     m.add_ellipsoid(Vec3::new(0.05, 0.05, 0.055), 1, at(t + Vec3::new(0.0, 0.06, 0.155)), skin);
@@ -302,22 +293,58 @@ fn suitcase(m: &mut MeshData, p: &Paints) {
     }
     strut(m, t + Vec3::new(0.0, 0.12, -0.03), t + Vec3::new(0.0, 0.18, -0.05), 0.010, brass);
     m.add_torus(0.032, 0.011, 8, 5, put(t.x, t.y + 0.205, t.z - 0.055, turn_x(80.0)), brass);
-    set(m, kb, put(0.0, 0.66, 0.0, turn_x(13.0)));
-    // the lid, stood open behind it, three watches pinned in it
+    set(m, kb, tray());
+    // the lid, stood open behind it, straps in it for three watches
     let kl = m.mark();
     m.add_extrude(&card(1.12, 0.62, 0.09), 0.10, 0.03, at(Vec3::new(0.0, 0.31, -0.03)), leather);
     m.add_extrude(&card(1.00, 0.50, 0.06), 0.02, 0.0, at(Vec3::new(0.0, 0.31, 0.022)), lining);
-    for (x, c) in [(-0.32, GOLD), (0.0, 0xDCE4F4), (0.32, GOLD)] {
-        let q = Vec3::new(x, 0.31, 0.045);
+    for q in WATCHES {
         m.add_extrude(&card(0.055, 0.40, 0.02), 0.012, 0.0, at(q - Vec3::Z * 0.005), dark);
-        boss(m, q, &[(0.085, 0.0), (0.085, 0.03), (0.066, 0.03), (0.062, 0.022), (0.0, 0.022)], 14, p.lit(c));
-        boss(m, q, &[(0.062, 0.024), (0.0, 0.026)], 14, p.lit(0xFFF9E8));
-        for hand in [Vec3::new(0.028, 0.025, 0.029), Vec3::new(-0.01, 0.045, 0.029)] {
-            strut(m, q + Vec3::Z * 0.029, q + hand, 0.008, p.lit(DARK));
+    }
+    set(m, kl, lid());
+    set(m, k, CASE);
+}
+
+/// Where the case stands, and in it the tray and the inside of the lid.
+const CASE: Transform = Transform::from_xyz(0.0, 0.0, 0.42);
+const WATCHES: [Vec3; 3] = [Vec3::new(-0.32, 0.31, 0.045), Vec3::new(0.0, 0.31, 0.045), Vec3::new(0.32, 0.31, 0.045)];
+fn tray() -> Transform {
+    put(0.0, 0.66, 0.0, turn_x(13.0))
+}
+fn lid() -> Transform {
+    put(0.0, 0.79, -0.33, turn_x(-16.0))
+}
+
+/// The goods. Nobody asks where they are from. One lot for each of his offers, and it goes when
+/// the offer does, until there is only the turtle.
+pub fn shady_goods(p: &Paints, lot: usize) -> MeshData {
+    let mut m = MeshData::new();
+    let y = 0.10;
+    match lot {
+        0 => {
+            let potion = at(Vec3::new(-0.36, y, -0.06));
+            m.add_lathe(&[(0.0, 0.0), (0.07, 0.0), (0.10, 0.05), (0.10, 0.12), (0.05, 0.17), (0.05, 0.21), (0.0, 0.21)], 12, potion, p.glow(0x7FE3FF, Glow::Breathe));
+            m.add_lathe(&[(0.055, 0.20), (0.055, 0.25), (0.0, 0.26)], 10, potion, p.lit(0xA87A4E));
+        }
+        1 => {
+            coin(&mut m, p, 0.10, put(-0.13, y + 0.01, 0.14, turn_x(12.0)));
+            coin(&mut m, p, 0.10, put(-0.05, y + 0.035, 0.08, turn_x(20.0) * turn_z(16.0)));
+        }
+        _ => {
+            crystal(&mut m, 0.055, 0.24, put(0.09, y, -0.10, turn_z(-10.0)), p.lit(0x9B62E0), p.lit(0xE9CFFF));
+            crystal(&mut m, 0.045, 0.17, put(0.16, y, -0.04, turn_z(-34.0)), p.lit(0x9B62E0), p.lit(0xE9CFFF));
         }
     }
-    set(m, kl, put(0.0, 0.79, -0.33, turn_x(-16.0)));
-    set(m, k, at(Vec3::Z * 0.42));
+    set(&mut m, 0, tray());
+    let (k, q) = (m.mark(), WATCHES[lot % 3]);
+    boss(&mut m, q, &[(0.085, 0.0), (0.085, 0.03), (0.066, 0.03), (0.062, 0.022), (0.0, 0.022)], 14, p.lit(if lot == 1 { 0xDCE4F4 } else { GOLD }));
+    boss(&mut m, q, &[(0.062, 0.024), (0.0, 0.026)], 14, p.lit(0xFFF9E8));
+    for hand in [Vec3::new(0.028, 0.025, 0.029), Vec3::new(-0.01, 0.045, 0.029)] {
+        strut(&mut m, q + Vec3::Z * 0.029, q + hand, 0.008, p.lit(DARK));
+    }
+    set(&mut m, k, lid());
+    set(&mut m, 0, CASE);
+    m
 }
 
 /// His head: a hat, and under it the dark with two eyes and a smile in it. The hat is the
@@ -714,7 +741,7 @@ pub fn microwave(p: &Paints) -> MeshData {
     set(&mut m, 0, microwave_lie());
 
     // the crater it made for itself, and the socket in the rock
-    let soil = p.lit(0x8E8BB0);
+    let soil = p.rubble();
     let mut d = Dice::new(23);
     for i in 0..9 {
         let a = i as f32 / 9.0 * TAU + 0.2;
@@ -950,7 +977,7 @@ pub fn pad_ring(p: &Paints) -> MeshData {
 pub fn post(p: &Paints, lit: bool) -> MeshData {
     let mut m = MeshData::new();
     m.add_lathe(&[(0.0, -0.4), (0.27, -0.4), (0.25, 0.10), (0.17, 0.30), (0.20, 0.36), (0.20, 0.42), (0.0, 0.42)], 8, HERE, p.lit(0x8E88B4));
-    m.add_lathe(&[(0.205, 0.36), (0.225, 0.37), (0.225, 0.41), (0.205, 0.42)], 8, HERE, p.lit(0x55507C));
+    m.add_lathe(&[(0.19, 0.36), (0.225, 0.37), (0.225, 0.41), (0.19, 0.42)], 8, HERE, p.lit(0x55507C));
     let glass = if lit { p.glow(0xC8FFF2, Glow::Steady) } else { p.lit(0x2F5F74) };
     m.add_lathe(&[(0.0, 0.40), (0.13, 0.42), (0.155, 0.52), (0.10, 0.64), (0.0, 0.68)], 10, HERE, glass);
     if !lit {
@@ -1011,7 +1038,7 @@ pub fn jar(p: &Paints) -> MeshData {
     o.extend(arc(0.5, -0.5, 8).map(|a| Vec2::new(-0.042 + a.cos() * 0.088, a.sin() * 0.096)));
     m.add_extrude(&o, 0.02, 0.0, at(Vec3::new(0.0, 0.33, 0.342)), p.lit(0x6F7BC8));
     let k = m.mark();
-    m.add_lathe(&[(0.31, 0.50), (0.24, 0.575), (0.205, 0.59), (0.23, 0.63), (0.20, 0.685), (0.0, 0.70)], 24, HERE, p.lit(0x7E8FE0));
+    m.add_lathe(&[(0.23, 0.54), (0.31, 0.50), (0.24, 0.575), (0.205, 0.59), (0.23, 0.63), (0.20, 0.685), (0.0, 0.70)], 24, HERE, p.lit(0x7E8FE0));
     m.deform_since(k, |q| {
         // the skirt of the cloth, in frills
         let a = q.z.atan2(q.x) * 6.0;
@@ -1068,8 +1095,9 @@ pub fn shaft(c: Color, r: f32, h: f32) -> MeshData {
     let rings = [0.0f32, 0.06, 0.2, 0.38, 0.6, 0.8, 1.0];
     let out = |i: usize| Vec3::new((i as f32 / ROUND as f32 * TAU).cos(), 0.0, (i as f32 / ROUND as f32 * TAU).sin());
     let on = |t: f32, i: usize| out(i) * r * (1.0 + 0.35 * t) + Vec3::Y * h * t;
-    // up quickly, down slowly
-    let bright = |t: f32| (t / 0.06).min(1.0) * (1.0 - t).powf(2.2);
+    // up quickly, and most of it gone by half way: a tall one is seen over the horizon by its foot,
+    // and its head is only in the way of the sky
+    let bright = |t: f32| (t / 0.06).min(1.0) * (1.0 - t).powf(3.2);
     for w in rings.windows(2) {
         for i in 0..ROUND {
             let k = m.mark();
@@ -1096,7 +1124,7 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("chest", whole(vec![(a.hull, HERE), (a.lid, HERE), (a.seam, HERE)])),
         ("opened", whole(vec![(b.hull, HERE), (b.lid, ajar), (treasure(p), HERE)])),
         ("cache", whole(vec![(c.hull, HERE), (c.lid, HERE), (c.seam, HERE)])),
-        ("shady", whole(vec![(shady(p), HERE), (shady_head(p, p.lit(GOLD)), at(SHADY_NECK))])),
+        ("shady", whole(vec![(shady(p), HERE), (shady_head(p, p.lit(GOLD)), at(SHADY_NECK)), (shady_goods(p, 0), HERE), (shady_goods(p, 1), HERE), (shady_goods(p, 2), HERE)])),
         ("greed", whole(vec![(greed(p), HERE), (greed_paw(p), at(PAW)), (greed_live(p), HERE)])),
         ("magnet", whole(vec![(magnet(p), HERE), (magnet_live(p), HERE), (magnet_swarm(p), HERE)])),
         ("moai", whole(vec![(moai(p), HERE), (moai_live(p), HERE)])),

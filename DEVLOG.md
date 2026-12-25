@@ -1,5 +1,35 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Act I, lane I-A: three grey domes become three places
+- **Sky** (`sky.rs`): one painted dome for all of it. Gouache nebulae, three sizes of star, a toon
+  sun that `daynight` can still shrink and eat, air that hugs the limb and lights up along the
+  terminator, Mars's two moons, and eyes that open far away over the Dark Moon. The Moon's has the
+  Earth in it, turning, with a real day and night, over the crash site.
+- **Ground** (`relief.rs`, `ground.rs`): laid out to be moved over instead of scattered. Bowls to
+  surf with lips that throw you, a half-pipe, mesas with a ramp up one side, canyons, tilted plates.
+  From space each world is a face. Painted per pixel in four flat tones, and so is the water on the
+  Dark Moon; drawn as patches, the ones behind the horizon not at all.
+- **What stands on it** (`scenery/`): about four hundred things a world, landmarks by hand and the
+  rest strewn from the seed, with a four-metre lane between any two. `plan` is rules and runs
+  everywhere; the models bake into a hundred meshes or so. The Dark Moon's rocks watch you, and its
+  giants are lamps: you run from one pool of light to the next. (`--rules` now walks round every
+  model and fails it if you can see into it. Half a dozen things had faces that were never there.)
+- **Rails** (`techs::Spine`): the bar runs where a big wheel would roll along the crest, over the
+  cracks instead of into them. The worst kick for a rider went from about 50 g to about 2, and he
+  carries the bar's climb now, so a rail that goes up throws him.
+- **What you walk up to** (`scenery/things.rs`, `dress.rs`): real models and small performances for
+  every interactable, pot and plant, a quiet shaft over each so it can be found over the horizon,
+  twelve lamps round a charge ring that fill as it does, and a Shady Guy whose case empties as you
+  buy. The Mimic is that same chest.
+- **Photo mode** (`photo.rs`, `--dev --photo LIST`): the game poses its own pictures.
+- **Co-op:** the layout is still a pure function of the seed on every machine; no wire change. A
+  joiner's ring lamps stay dark, because ring progress never crossed the wire (L55).
+- **Verified:** smoke 6/6 five times running, RULES and FEEL OK, `--techs` 12 of 12, unit tests 5 of
+  5, 13 warnings; host and client count the same props and the same `layout_sum` on all three worlds;
+  random places, headings and hours photographed on each, and into the sun. A frame costs 5 to 19%
+  more CPU in the software renderer than the grey domes did, everybody's Act I work included. Not
+  seen on a real GPU yet, and that is where the sky's budget has to be measured.
+
 ## 2026-12-25 — The horde, after a stranger had looked at it
 - **An independent review** went through the lane with a camera and wrote down what was wrong. This is what
   came of it.

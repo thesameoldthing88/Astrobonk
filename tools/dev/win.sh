@@ -8,7 +8,8 @@
 # PHOTO MODE: to look at the WORLD, let the game pose its own pictures (no HUD, no horde):
 #   win.sh 60 <shot_prefix> --dev --autodrop --photo LIST [--planet mars|darkmoon] [--seed N]
 # LIST is comma-separated shots, NAME[:ARG][@noon|morning|dusk|night]:
-#   space[:DEG]     the whole planet, DEG degrees round from the sun (30 lit, 90 half, 165 halo)
+#   space[:DEG]     the whole planet, DEG degrees round from its face, that side in its best light
+#                   (space@dusk: half lit; space@night: against the sun, with its halo)
 #   crash crashlow  the crash site: the game's camera / a low tripod
 #   noon dusk night the game's camera under that light;   play:0..23  spots all over the world
 #   earth sun       a low horizon with the Earth / the sun over it
@@ -16,10 +17,13 @@
 #   chest mimic cache shady greed magnet moai microwave cage charge pot silver teleporter  close-ups
 #                   (:DEG round from the lit side, or :open, :spent, :60% for a ring that far on)
 #   rail plant[:near] crawl[:60%]  the end of a grind rail / a plant with opinions / The Crawl
+#   storm[:M]       Mars's dust storm, from M metres off its middle (36 outside it, 8 inside)
 #   at:X/Y/Z[/DEG]  any direction from the core;   all, walk  ready-made rolls
 # Pictures land at <shot_prefix>-NN-<shot>.png and the run ends itself after the last one. Each
 # shot logs "PHOTO <name> wall_ms= cpu_ms= meshes=": cpu_ms (per frame, all threads) is the
 # number to compare between two builds, wall_ms depends on who else is using the machine.
+# --photo-size 640x360 for thumbnails (1920x1080 for a wall), --photo-quick for a contact sheet of
+# many shots in a minute (its timings mean nothing).
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
 PHOTO=; case " $* " in *" --photo "*) PHOTO=1; EVERY=1; set -- "$@" --photo-out "$PFX";; esac

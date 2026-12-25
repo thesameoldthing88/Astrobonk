@@ -1649,7 +1649,7 @@ fn tech_probe(
                 }
                 if let Some(g) = tech.grind {
                     let off = lines.closest(p.dir).map_or(f32::MAX, |c| c.0);
-                    if off > 0.05 || p.height != GRIND_RAIL_LIFT {
+                    if off > 0.05 || p.height != lines.over_ground(g.spine, g.s).0 {
                         probe.fail.push(format!("{who}: grinding {off:.3} m off the rail at height {:.2}", p.height));
                     }
                     let target = run_speed * ps.move_speed_mult() * GRIND_SPEED_MULT;
@@ -2574,7 +2574,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::items::self_check(&MetaSave::default()))
         .and_then(|_| crate::save::settings_self_check())
         .and_then(|_| crate::save::format_self_check())
-        .and_then(|_| crate::meshkit::winding_self_check())
+        .and_then(|_| crate::meshkit::winding_self_check().and_then(|_| crate::scenery::self_check()))
         .and_then(|_| crate::enemies::spatial_hash_self_check().map(|r| println!("  spatial hash probes (radius probed/old cube): {r}")))
         .and_then(|_| crate::fx::flash_gate_self_check())
         .and_then(|_| crate::fx::hitstop_self_check())

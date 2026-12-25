@@ -1,10 +1,11 @@
 // ASTROBONK toon ink (locked direction #7) — see src/toon.rs.
 //
 // One fullscreen pass after tonemapping: ink where the depth prepass jumps (silhouettes) and
-// where the normal prepass turns (creases), and a lit rim just inside every silhouette that
-// faces the sun. Screen-space, so its cost is the same for one enemy or twelve hundred, and
-// every mesh any system spawns gets it with no per-material work. (A rim in the lighting
-// shader would light every grazing stretch of ground too — here it only finds real edges.)
+// where the normal prepass turns (creases), a lit rim just inside every silhouette that faces
+// the sun, and by night a cold one along the top of whatever stands on the ground. Screen-space,
+// so its cost is the same for one enemy or twelve hundred, and every mesh any system spawns gets
+// it with no per-material work. (A rim in the lighting shader would light every grazing stretch
+// of ground too — here it only finds real edges.)
 
 #import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput
 
@@ -19,6 +20,10 @@ struct ToonInk {
     rim: vec4<f32>,
     // rgb = the sun's color
     rim_color: vec4<f32>,
+    // rgb = the light along an edge by night, w = how much of a night it is
+    night: vec4<f32>,
+    // xyz = up, where he stands
+    up: vec4<f32>,
 }
 
 @group(0) @binding(0) var screen_texture: texture_2d<f32>;
@@ -86,7 +91,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Crease: normals turning between this pixel and a neighbour. Both sides of the turn
     // ink, so a crease (and the foot of a body standing on the ground, where the depth
     // barely jumps) reads as a line as bold as a silhouette's.
-    let nc = normal_at(p, dims);
+    let here = textureLoad(normal_texture, p, 0);
+    let nc = here.xyz * 2.0 - vec3<f32>(1.0);
     // a neighbour that is sky (depth 0) has no normal to compare — the silhouette covers it
     if soft(nc) {
         return vec4<f32>(mix(color.rgb, color.rgb * vec3<f32>(0.50, 0.50, 0.66), silhouette * fade), color.a);
@@ -102,7 +108,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Rim: within a few line widths of a silhouette (a much farther pixel nearby), on
     // surfaces turned toward the sun. The night side's normals face away — no rim there.
     var rim = 0.0;
-    if ink.rim.w > 0.0 {
+    var cold = 0.0;
+    // (what the normal carries beside itself: 1, or 0 for the ground and a third for rock)
+    let night = ink.night.w * here.w;
+    if ink.rim.w > 0.0 || night > 0.0 {
         var jump = 0.0;
         for (var k = 2; k <= 3; k++) {
             let o = w * k;
@@ -114,8 +123,14 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let edge = smoothstep(0.08, 0.16, jump / dc);
         let sunward = smoothstep(0.1, 0.35, dot(nc, ink.rim.xyz));
         rim = edge * sunward * ink.rim.w * fade;
+        // By night the light there is comes off the sky, so it lies along the tops of things:
+        // the only thing that tells a dark enemy from dark ground. Never on the ground itself,
+        // or every rise in it would shout as loud as what is coming over it.
+        if night > 0.0 {
+            cold = edge * smoothstep(-0.30, 0.35, dot(nc, ink.up.xyz)) * here.w * fade * (1.0 - 0.6 * smoothstep(20.0, 65.0, dist));
+        }
     }
-    let lit = color.rgb * (1.0 + rim) + ink.rim_color.rgb * (rim * 0.25);
+    let lit = color.rgb * (1.0 + rim) + ink.rim_color.rgb * (rim * 0.25) + ink.night.rgb * cold;
 
     let a = max(silhouette, crease) * fade;
     return vec4<f32>(mix(lit, ink.color.rgb, a), color.a);

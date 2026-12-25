@@ -131,7 +131,8 @@ pub const GRIND_CATCH_HEIGHT: f32 = 0.9;
 pub const GRIND_ALIGN_MIN: f32 = 0.5;
 /// After leaving a rail (jumped, ran off its end) it can't catch you again for this long.
 pub const GRIND_RECATCH_SECS: f32 = 0.4;
-/// The rail stands this far above the crest, and a grinder's boots ride on it.
+/// The rail stands this far above the crest (more where it goes straight over a dip:
+/// `techs::Spine`), and a grinder's boots ride on it.
 pub const GRIND_RAIL_LIFT: f32 = 0.22;
 /// Spine extraction (`relief::Terrain::ridge_spines`): the ridge term a crest must hold to
 /// carry a rail, the shortest rail worth laying, the trace's step, the sharpest turn per
@@ -148,6 +149,8 @@ pub const GRIND_PROP_CLEARANCE: f32 = 0.6;
 pub const GRIND_INTERACT_CLEARANCE: f32 = 2.5;
 /// Metres an interactable (pot, chest, shrine…) keeps clear of a solid prop's rim (L7).
 pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
+/// ...and whatever has a front to be read from (the Shady Guy's open case, a shrine, the Moai).
+pub const FRONT_PROP_CLEARANCE: f32 = 2.5;
 /// ...and a charge ring, which is 4.2 m of ground you have to stand on; and the landing pad.
 pub const RING_PROP_CLEARANCE: f32 = 4.6;
 pub const TELEPORTER_CLEARANCE: f32 = 3.2;
@@ -776,9 +779,9 @@ pub const AMBIENT_EASE: f32 = 1.2;
 // ── World gimmicks (GDD §8) ───────────────────────────────────────────────────
 /// The Moon's Earthlight: a cyan fill from the fixed Earth on the Earthside hemisphere.
 pub const EARTHLIGHT_LUX: f32 = 420.0;
-/// Farside (the hemisphere facing away from the Earth): ambient drops by this share, gems
-/// glow brighter, and the elite roll is this much likelier (scaled by the share of the
-/// party standing on Farside).
+/// Farside (the hemisphere facing away from the Earth): the DAY's ambient drops by this share
+/// (its night is as bright as any), gems glow brighter, and the elite roll is this much
+/// likelier (scaled by the share of the party standing on Farside).
 pub const FARSIDE_AMBIENT_DROP: f32 = 0.45;
 pub const FARSIDE_ELITE_BONUS: f32 = 0.2;
 pub const FARSIDE_GEM_GLOW: f32 = 2.6;
@@ -1113,6 +1116,10 @@ pub const TOON_BAND_SOFT: f32 = 0.035;
 /// only real edges get it, never a grazing stretch of ground): brightens the surface by this
 /// share. Scales with the sun (a shrunken sun, a lower rim); the night side never has one.
 pub const TOON_RIM_STRENGTH: f32 = 0.35;
+/// By night the sky does the same in the colour of the world's night fill, along the top edge of
+/// whatever stands on the ground (never the ground itself): added light, so a dark thing gets
+/// as much of it as a pale one, and that is what tells a dark thing from dark ground.
+pub const TOON_NIGHT_RIM: f32 = 0.34;
 /// Specular turns into a hard cel highlight: glossy parts (visors) keep a crisp spot above
 /// this brightness, rough ones (rock, dust, cloth) lose their soft sheen.
 pub const TOON_SPEC_EDGE: (f32, f32) = (0.08, 0.14);

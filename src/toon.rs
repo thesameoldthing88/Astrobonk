@@ -60,16 +60,19 @@ use crate::config::*;
 use crate::planet::CurrentPlanet;
 use crate::save::MetaSave;
 
+const INK_SHADER: Handle<Shader> = bevy::asset::uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0008");
+
 pub struct ToonPlugin;
 
 impl Plugin for ToonPlugin {
     fn build(&self, app: &mut App) {
-        bevy::asset::embedded_asset!(app, "toon_outline.wgsl");
+        our_shader(app, &INK_SHADER, "toon_outline.wgsl", include_str!("toon_outline.wgsl"));
         app.add_plugins((
             ExtractComponentPlugin::<ToonInk>::default(),
             UniformComponentPlugin::<ToonInk>::default(),
         ))
         .init_resource::<LightingPatch>()
+        .init_resource::<crate::daynight::NightHere>()
         .add_systems(
             Update,
             (
@@ -245,6 +248,10 @@ pub struct ToonInk {
     pub rim: Vec4,
     /// rgb = the sun's color
     pub rim_color: Vec4,
+    /// rgb = the light along the top edge of things by night, w = how much of a night it is
+    pub night: Vec4,
+    /// xyz = up, where the local astronaut stands
+    pub up: Vec4,
 }
 
 impl Default for ToonInk {
@@ -256,6 +263,8 @@ impl Default for ToonInk {
             fade: Vec4::new(TOON_INK_FADE.0, TOON_INK_FADE.1, TOON_INK_CREASE_ALPHA, 0.0),
             rim: Vec4::ZERO,
             rim_color: Vec4::ONE,
+            night: Vec4::ZERO,
+            up: Vec4::Y,
         }
     }
 }
@@ -330,7 +339,6 @@ struct InkPipeline {
 fn init_ink_pipeline(
     mut commands: Commands,
     device: Res<RenderDevice>,
-    assets: Res<AssetServer>,
     fullscreen: Res<FullscreenShader>,
     cache: Res<PipelineCache>,
 ) {
@@ -348,13 +356,12 @@ fn init_ink_pipeline(
         ),
     );
     let sampler = device.create_sampler(&SamplerDescriptor::default());
-    let shader = bevy::asset::load_embedded_asset!(assets.as_ref(), "toon_outline.wgsl");
     let id = cache.queue_render_pipeline(RenderPipelineDescriptor {
         label: Some("toon_ink_pipeline".into()),
         layout: vec![layout.clone()],
         vertex: fullscreen.to_vertex_state(),
         fragment: Some(FragmentState {
-            shader,
+            shader: INK_SHADER,
             targets: vec![Some(ColorTargetState {
                 format: ViewTarget::TEXTURE_FORMAT_HDR,
                 blend: None,
@@ -461,28 +468,29 @@ fn apply_ink_settings(save: Option<Res<MetaSave>>, mut cams: Query<&mut ToonInk>
 }
 
 /// The rim follows the stage's sun wherever it points (P07's day/night cycle turns it) and
-/// dims with it (the Devoured Sun Shard); no sun (menus, between stages) means no rim.
+/// dims with it (the Devoured Sun Shard); as he walks into the night the sky's own cold one
+/// comes up instead. No sun (menus, between stages) means neither.
 fn track_sun(
     suns: Query<(&DirectionalLight, &GlobalTransform), With<crate::daynight::SunLight>>,
     planet: Option<Res<CurrentPlanet>>,
+    here: Res<crate::daynight::NightHere>,
     mut cams: Query<&mut ToonInk>,
 ) {
-    // the share of this world's full sun still burning (daynight::apply_sky dims it as the
-    // Devoured Sun Shard / Cursed Δ eat the day)
-    let full = planet.map(|p| p.kind.def().light.sun_lux).unwrap_or(1.0).max(1.0);
-    let (rim, color) = match suns.iter().next() {
-        Some((light, tf)) => {
-            let toward = -tf.forward().as_vec3();
-            let share = (light.illuminance / full).clamp(0.0, 1.0);
-            let c = light.color.to_linear();
-            (toward.extend(TOON_RIM_STRENGTH * share), Vec4::new(c.red, c.green, c.blue, 1.0))
-        }
-        None => (Vec4::ZERO, Vec4::ONE),
-    };
+    let mut want = ToonInk::default();
+    if let (Some((light, tf)), Some(planet)) = (suns.iter().next(), planet) {
+        // the share of this world's full sun still burning (daynight::apply_sky dims it as the
+        // Devoured Sun Shard / Cursed Δ eat the day)
+        let share = (light.illuminance / planet.kind.def().light.sun_lux.max(1.0)).clamp(0.0, 1.0);
+        let c = light.color.to_linear();
+        want.rim = (-tf.forward().as_vec3()).extend(TOON_RIM_STRENGTH * share);
+        want.rim_color = Vec4::new(c.red, c.green, c.blue, 1.0);
+        let n = planet.kind.look().night.to_linear();
+        want.night = (Vec3::new(n.red, n.green, n.blue) * TOON_NIGHT_RIM * here.deep).extend(here.deep);
+        want.up = here.up.extend(0.0);
+    }
     for mut toon in &mut cams {
-        if toon.rim != rim || toon.rim_color != color {
-            toon.rim = rim;
-            toon.rim_color = color;
+        if toon.rim != want.rim || toon.rim_color != want.rim_color || toon.night != want.night || toon.up != want.up {
+            (toon.rim, toon.rim_color, toon.night, toon.up) = (want.rim, want.rim_color, want.night, want.up);
         }
     }
 }

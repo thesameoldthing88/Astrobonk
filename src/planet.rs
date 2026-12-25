@@ -256,7 +256,7 @@ fn grind_lines(planet: &CurrentPlanet, colliders: &[PropCollider], spines: Vec<V
             out.push(run);
         }
     }
-    crate::techs::GrindLines::new(out, planet.radius)
+    crate::techs::GrindLines::new(out, &planet.terrain, planet.radius)
 }
 
 /// Outside the drop zone every stage starts in (see `START_CLEAR_ARC`). A pure function of

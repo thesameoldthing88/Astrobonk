@@ -91,6 +91,98 @@ pub fn slabs(p: &Paints, big: f32, seed: u32) -> MeshData {
     m
 }
 
+/// A fin: a wave of banded rock the wind has been sharpening since before there was anybody to cut,
+/// with an eye worn through it. A sail from one side and a blade from the other, so it is never
+/// the same shape twice as you run round it. `h` metres to its tip; it leans toward +X.
+pub fn fin(p: &Paints, h: f32, seed: u32) -> MeshData {
+    let mut m = MeshData::new();
+    let mut d = Dice::new(seed);
+    // round its edge, foot to tip to foot, in heights
+    let (broad, bow, tip) = (d.range(0.90, 1.12), d.range(0.7, 1.3), d.range(-0.05, 0.05));
+    let edge = [
+        (0.40, -0.12), (0.41, 0.04), (0.31, 0.24), (0.23, 0.48), (0.24, 0.74), (0.35 + tip, 0.95), (0.33 + tip, 1.0), (0.17, 0.93),
+        (-0.03, 0.78), (-0.17, 0.58), (-0.26, 0.38), (-0.36, 0.17), (-0.50, 0.03), (-0.52, -0.12), (-0.05, -0.14),
+    ];
+    let n = edge.len();
+    let at_edge = |u: f32| {
+        // (a smooth closed line through them)
+        let k = u.rem_euclid(1.0) * n as f32;
+        let (i, t) = (k as usize % n, k.fract());
+        let q = |j: usize| Vec2::from(edge[(i + j + n - 1) % n]);
+        let (a, b, c, e) = (q(0), q(1), q(2), q(3));
+        let v = 0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - e) * t * t + (3.0 * b - a - 3.0 * c + e) * t * t * t);
+        // hard beds stand out of the soft ones all the way round it
+        let ledge = 0.016 * (v.y * h * 2.9 + seed as f32).sin().signum() * (v.y * 9.0).clamp(0.0, 1.0);
+        Vec2::new(v.x * broad + ledge * v.x.signum(), v.y) * h
+    };
+    let (eye, wide) = (Vec2::new(0.015 * broad, d.range(0.36, 0.44)) * h, h * d.range(0.075, 0.125));
+    let round = |v: f32| {
+        // the section through it: nearly a slab, with its edges gone
+        let a = v * TAU;
+        (a.cos().signum() * a.cos().abs().powf(0.62), a.sin().signum() * a.sin().abs().powf(0.62))
+    };
+    let k = m.mark();
+    m.add_patch(
+        44,
+        14,
+        |u, v| {
+            let out = at_edge(u);
+            let way = (out - eye).normalize_or(Vec2::X);
+            let inner = eye + way * wide * Vec2::new(0.92, 1.18);
+            let (r, z) = round(v);
+            let q = (inner + out) * 0.5 + (out - inner) * 0.5 * r;
+            let thick = h * (0.088 - 0.056 * (q.y / h).clamp(0.0, 1.0));
+            // it has been leaning into the same wind all along its length
+            Vec3::new(q.x, q.y, z * thick + bow * h * 0.10 * (q.x / (h * 0.5)).powi(2) - 0.06 * bow * q.y * (q.y / h))
+        },
+        Transform::IDENTITY,
+        p.banded(1.0),
+    );
+    let s = seed as f32;
+    m.deform_since(k, |q| q + Vec3::new(wobble(q * 0.8 + Vec3::splat(s)), 0.6 * wobble(q.zxy() * 1.2), wobble(q.yzx() * 0.9 + Vec3::splat(2.0))) * 0.012 * h);
+    for i in 0..4 {
+        let r = h * d.range(0.028, 0.062);
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        stone(&mut m, Vec3::new(r * 1.2, r * 0.7, r), 9, 0.68, seed * 7 + i, put(h * d.range(-0.42, 0.36), r * 0.3, side * h * d.range(0.13, 0.20), turn_y(d.range(0.0, 360.0))), p.rock(RUST_DEEP));
+    }
+    ground_shade(&mut m, 0, 1.5, 0.42);
+    m
+}
+
+/// A table nobody has cleared: the wind took everything but the leg, and then went for the leg.
+/// `h` metres to the top; there is room to run under it.
+pub fn table(p: &Paints, h: f32, seed: u32) -> MeshData {
+    let mut m = MeshData::new();
+    let mut d = Dice::new(seed);
+    let r = h * d.range(0.15, 0.18);
+    let k = m.mark();
+    m.add_lathe(&[(0.0, -0.8), (r * 1.7, -0.8), (r * 1.45, 0.05), (r * 0.95, h * 0.20), (r * 0.70, h * 0.44), (r * 0.82, h * 0.60), (r * 1.5, h * 0.74), (0.0, h * 0.76)], 14, Transform::IDENTITY, p.banded(0.94));
+    let s = seed as f32;
+    let (lean, turn) = (d.range(-0.08, 0.08), d.range(0.0, 360.0));
+    m.deform_since(k, |q| {
+        let a = q.z.atan2(q.x);
+        let swell = 1.0 + 0.10 * (a * 3.0 + s).sin() + 0.07 * (q.y * 3.1 + s).sin();
+        Vec3::new(q.x * swell + lean * q.y, q.y, q.z * swell)
+    });
+    // the top: one wide flat stone, a thinner pale one under its edge, and what is left on it
+    let big = h * d.range(0.60, 0.72);
+    let tilt = turn_y(turn) * turn_z(d.range(3.0, 7.0));
+    let x = lean * h * 0.8;
+    stone(&mut m, Vec3::new(big * 0.80, h * 0.075, big * 0.66), 16, 0.80, seed * 3 + 1, put(x, h * 0.755, 0.0, tilt), p.rock(CREAM));
+    stone(&mut m, Vec3::new(big, h * 0.15, big * 0.84), 18, 0.80, seed * 3 + 2, put(x, h * 0.87, 0.0, tilt), p.rock(RUST_DEEP));
+    for i in 0..2 {
+        let (a, q) = (d.range(0.0, TAU), h * d.range(0.045, 0.10));
+        let on = tilt * Vec3::new(a.cos() * big * 0.42, h * 0.13 + q * 0.6, a.sin() * big * 0.36);
+        stone(&mut m, Vec3::new(q * 1.2, q, q), 10, 0.72, seed * 5 + i, put(x + on.x, h * 0.87 + on.y, on.z, turn_y(a * 50.0)), p.rock(if i == 0 { BASALT } else { RUST_MID }));
+    }
+    for i in 0..3 {
+        let (a, q) = (d.range(0.0, TAU), h * d.range(0.05, 0.09));
+        stone(&mut m, Vec3::new(q * 1.2, q * 0.7, q), 9, 0.70, seed * 9 + i, put(a.cos() * r * 2.6, q * 0.3, a.sin() * r * 2.6, turn_y(a * 40.0)), p.rock(RUST));
+    }
+    ground_shade(&mut m, 0, 1.3, 0.42);
+    m
+}
+
 /// The colossal Anubot, up to its chin in the desert. One ear has come off. One eye has not.
 /// Faces +Z; about 9 m to the tip of the good ear.
 pub fn idol(p: &Paints) -> MeshData {
@@ -144,7 +236,7 @@ pub fn idol(p: &Paints) -> MeshData {
     });
     let (g, l) = (v3(gold), v3(lapis));
     m.paint_faces_since(k, |c, _, col| if col.x + col.y + col.z < 0.09 { col } else if ((4.55 - c.y) / 0.70).fract() < 0.5 { l } else { g });
-    m.add_lathe(&[(1.96, 4.30), (2.10, 4.36), (2.12, 4.62), (1.98, 4.70), (1.2, 4.98), (0.0, 5.10)], 26, id, gold);
+    m.add_lathe(&[(1.30, 4.36), (1.96, 4.30), (2.10, 4.36), (2.12, 4.62), (1.98, 4.70), (1.2, 4.98), (0.0, 5.10)], 26, id, gold);
     // ears
     let ear = |m: &mut MeshData, keep: f32| {
         let path: Vec<Vec3> = (0..=8).map(|i| i as f32 / 8.0 * keep).map(|t| Vec3::new(0.10 * (t * 2.4).sin(), t * 4.2, -0.35 * t * t)).collect();
@@ -241,11 +333,12 @@ pub fn worm_skull(p: &Paints) -> MeshData {
 }
 
 /// The thorn bush, the one thing on Mars that is this colour: a knot of hoops with hooks on,
-/// that fills the metre round its root. Going through it is a bad idea, and looks like one.
+/// that fills the metre round its root. Going through it is a bad idea, and looks like one; at
+/// night too, so the hooks have a light of their own.
 pub fn thorns(p: &Paints, seed: u32) -> MeshData {
     let mut m = MeshData::new();
     let mut d = Dice::new(seed);
-    let (body, deep, tip) = (p.lit(THORN), v3(p.lit(THORN_DEEP)), p.lit(THORN_TIP));
+    let (body, deep, tip) = (p.lit(THORN), v3(p.lit(THORN_DEEP)), p.glow(THORN_TIP, Glow::Steady));
     let hooks = |m: &mut MeshData, path: &[Vec3], r: f32, every: usize| {
         for i in (1..path.len() - 1).step_by(every) {
             let along = (path[i + 1] - path[i - 1]).normalize();
@@ -511,6 +604,10 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("hoodoo", hoodoo(p, 6.5, 2)),
         ("hoodoo2", hoodoo(p, 4.2, 5)),
         ("hoodoo3", hoodoo(p, 8.0, 9)),
+        ("fin", fin(p, 8.0, 1)),
+        ("fin2", fin(p, 5.0, 4)),
+        ("table", table(p, 4.4, 1)),
+        ("table2", table(p, 2.6, 6)),
         ("slabs", slabs(p, 3.4, 2)),
         ("slabs2", slabs(p, 2.2, 6)),
         ("thorns", thorns(p, 1)),

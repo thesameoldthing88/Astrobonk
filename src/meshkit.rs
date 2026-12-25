@@ -218,6 +218,24 @@ impl MeshData {
         }
     }
 
+    /// `n` points spread evenly over the whole surface, and the radius of what each stands for.
+    pub fn dots(&self, n: usize) -> (Vec<Vec3>, f32) {
+        let face = |t: &[u32]| {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(self.pos[t[k] as usize]));
+            ((b - a).cross(c - a).length() * 0.5, (a + b + c) / 3.0)
+        };
+        let each = self.idx.chunks_exact(3).map(|t| face(t).0).sum::<f32>() / n as f32;
+        let (mut out, mut owed) = (Vec::with_capacity(n + 1), each * 0.5);
+        for (area, mid) in self.idx.chunks_exact(3).map(face) {
+            owed += area;
+            while owed >= each && out.len() <= n {
+                out.push(mid);
+                owed -= each;
+            }
+        }
+        (out, (each / std::f32::consts::PI).sqrt())
+    }
+
     /// Copy everything added since `mark` to the other side (x -> -x), wound the right way out.
     /// Limb joints mirror too, and left limbs become right ones.
     pub fn mirror_x_since(&mut self, mark: usize) {
@@ -283,6 +301,54 @@ impl MeshData {
             self.limb.push(self.tag);
         }
         self.idx.extend(tris.iter().map(|i| base + i));
+    }
+
+    /// How much of its outline one would look INTO instead of at, from the worst of thirty-two
+    /// places to stand, and which one that is (degrees round, degrees up). A profile turned from
+    /// the top down, or an edge nobody closed, draws nothing at all on the one side that is seen,
+    /// and only somebody who walks round there will ever know. It stands on the ground at y = 0.
+    pub fn looked_into(&self) -> (f32, i32, i32) {
+        const N: usize = 72;
+        let (lo, hi) = self.pos.iter().map(|p| Vec3::from(*p)).fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
+        let (mid, r) = ((lo + hi) * 0.5, (hi - lo).length() * 0.5 + 1e-3);
+        let (k, half) = (N as f32 * 0.5 / r, Vec2::splat(N as f32 * 0.5));
+        let mut worst = (0.0, 0, 0);
+        for (up, round) in [-22i32, 6, 35, 72].into_iter().flat_map(|u| (0..360).step_by(45).map(move |a| (u, a))) {
+            let (a, b) = ((round as f32).to_radians(), (up as f32).to_radians());
+            let out = Vec3::new(a.sin() * b.cos(), b.sin(), a.cos() * b.cos());
+            let x = Vec3::Y.cross(out).normalize();
+            let y = out.cross(x);
+            // the ground hides what is under it; from below, only a hole that is overhead counts
+            let floor = if up < 0 { 1.8 } else { 0.02 };
+            // the nearest face under each dot that is the right way round, and that is not
+            let mut near = vec![[f32::MIN; 2]; N * N];
+            for t in self.idx.chunks_exact(3) {
+                let v = [0, 1, 2].map(|i| Vec3::from(self.pos[t[i] as usize]) - mid);
+                let q = v.map(|p| Vec2::new(p.dot(x), p.dot(y)) * k + half);
+                let area = (q[1] - q[0]).perp_dot(q[2] - q[0]);
+                if area.abs() < 1e-6 {
+                    continue;
+                }
+                let from = q[0].min(q[1]).min(q[2]).floor().max(Vec2::ZERO).as_uvec2();
+                let to = q[0].max(q[1]).max(q[2]).ceil().min(Vec2::splat(N as f32)).as_uvec2();
+                for (i, j) in (from.y..to.y).flat_map(|j| (from.x..to.x).map(move |i| (i, j))) {
+                    let p = Vec2::new(i as f32, j as f32) + 0.5;
+                    let w = [(1, 2), (2, 0), (0, 1)].map(|(a, b)| (q[a] - p).perp_dot(q[b] - p) / area);
+                    let at = v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+                    let back = area < 0.0;
+                    if w.iter().all(|w| *w >= 0.0) && (!back || at.y + mid.y > floor) {
+                        let z = &mut near[j as usize * N + i as usize][usize::from(back)];
+                        *z = z.max(at.dot(out));
+                    }
+                }
+            }
+            let all = near.iter().filter(|z| z[0].max(z[1]) > f32::MIN).count();
+            let open = near.iter().filter(|z| z[1] > z[0].max(-1e9) + r * 0.004).count();
+            if all > 40 && open as f32 / all as f32 > worst.0 {
+                worst = (open as f32 / all as f32, round, up);
+            }
+        }
+        worst
     }
 
     /// Turn a profile round +Y. `profile` is (radius, height) from the bottom up; a corner

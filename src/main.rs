@@ -181,7 +181,7 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
-        .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
+        .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin, bits::BitsPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         // the hole in the dark that every change of scene is made behind

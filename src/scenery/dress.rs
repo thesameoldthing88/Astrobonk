@@ -106,6 +106,8 @@ struct Stand {
 enum Part {
     /// Lit for as long as there is something in it for you.
     Live,
+    /// One of the Shady Guy's lots, there until somebody buys it.
+    Goods(usize),
     /// A chest's lid (degrees open, and how fast), the loot under it, and the light round it.
     Lid(f32, f32),
     Loot,
@@ -149,9 +151,13 @@ fn beacon(kind: InteractKind) -> u32 {
 }
 
 /// A shaft's light: mostly white, a breath of the colour, and not much of either. Twenty of
-/// them stand on a world and none may shout.
+/// them stand on a world and none may shout, so they are all given the SAME amount of light: a
+/// Moai's near-white would otherwise be three times as loud as the Shady Guy's violet.
 fn veil(p: &Paints, hex: u32) -> Vec3 {
-    v3(p.glow(hex, Glow::Steady)).lerp(v3(p.glow(0xFFFFFF, Glow::Steady)), 0.3) * 0.075
+    const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+    let white = v3(p.glow(0xFFFFFF, Glow::Steady));
+    let c = v3(p.glow(hex, Glow::Steady)).lerp(white, 0.2);
+    c * (0.026 * white.dot(LUMA) / c.dot(LUMA))
 }
 
 /// How a model stands on its root.
@@ -229,6 +235,9 @@ fn dress_things(
             }
             K::ShadyGuy => {
                 parts.push((get("shady", &things::shady), id, None, None));
+                for (lot, name) in ["shady potion", "shady coins", "shady crystals"].into_iter().enumerate() {
+                    parts.push((get(name, &|p| things::shady_goods(p, lot)), id, Some(Part::Goods(lot)), None));
+                }
             }
             K::GreedShrine => {
                 parts.push((get("greed", &things::greed), id, None, None));
@@ -485,6 +494,7 @@ fn perform(
         };
         match &mut *part {
             Part::Live => show(!spent),
+            Part::Goods(lot) => show(it.is_some_and(|it| it.stock.iter().skip(*lot).step_by(3).any(|s| !s.3))),
             Part::Loot => show(open && !spent),
             Part::Seam => show(!open),
             Part::Lid(deg, speed) => {
