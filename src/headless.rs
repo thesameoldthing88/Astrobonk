@@ -1490,7 +1490,7 @@ fn tech_probe(
     mut commands: Commands,
     mut probe: ResMut<TechProbe>,
     lines: Res<crate::techs::GrindLines>,
-    planet: Res<CurrentPlanet>,
+    (planet, props): (Res<CurrentPlanet>, Option<Res<crate::planet::PropColliders>>),
     assets: Res<crate::enemies::EnemyAssets>,
     save: Res<MetaSave>,
     global: Res<RunState>,
@@ -1517,6 +1517,12 @@ fn tech_probe(
     let r = planet.radius;
     let stage = |commands: &mut Commands, kind: EnemyKind, dir: Vec3, rng: &mut rand::rngs::ThreadRng| {
         crate::enemies::spawn_enemy(commands, &assets, &planet, kind, dir, false, 1.0, 1.0, rng);
+    };
+    // A slide into a spire says nothing about slides, and some seeds stand one in the way.
+    let open = |from: Vec3, way: Vec3, far: i32| {
+        props.as_ref().is_none_or(|p| {
+            (0..=far).map(|m| sphere::offset_dir(from, way, m as f32, r)).all(|at| p.0.iter().all(|c| sphere::arc_dist(c.dir, at, r) > c.radius + PLAYER_RADIUS + 0.3))
+        })
     };
     let run_speed = PLAYER_RUN_SPEED;
     if t == TECH_GRANT {
@@ -1603,7 +1609,10 @@ fn tech_probe(
                 p.height = 0.0;
                 p.vel_r = 0.0;
                 p.grounded = true;
-                let fwd = p.facing;
+                let (tx, bx) = sphere::tangent_frame(p.dir);
+                let round = |k: i32| (k as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
+                let fwd = (0..16).map(round).map(|(s, c)| tx * c + bx * s).find(|f| open(p.dir, *f, 9)).unwrap_or(p.facing);
+                p.facing = fwd;
                 p.vel_t = fwd * run_speed * SLIDE_BOOST;
                 p.slide_timer = SLIDE_TIME;
                 for k in 0..6 {
@@ -1703,11 +1712,20 @@ fn tech_probe(
                 probe.holding = false;
             }
             TECH_SLOPE_DOWN | TECH_SLOPE_UP if pid.0 == 0 => {
-                // the steepest ground on the world, slid down (then up) it from run speed
+                // the steepest hillside on the world, slid down (then up) it from run speed. (A
+                // side: as steep two metres on as here, or it is only the wall of a crack.)
                 let steep = sphere::fib_sphere(6000)
                     .map(|d| (d, planet.terrain.slope(d, r)))
-                    .max_by(|a, b| a.1.length().total_cmp(&b.1.length()));
-                let Some((d, up)) = steep else { continue };
+                    .filter_map(|(d, up)| {
+                        let way = up.try_normalize()?;
+                        let least = [-2.0f32, -1.0, 1.0, 2.0].iter().map(|m| planet.terrain.slope(sphere::offset_dir(d, way, *m, r), r).dot(way)).fold(up.length(), f32::min);
+                        (least > 0.1 && open(d, way, 3) && open(d, -way, 3)).then_some((d, up, least))
+                    })
+                    .max_by(|a, b| a.2.total_cmp(&b.2));
+                let Some((d, up, _)) = steep else {
+                    probe.fail.push(format!("{who}: no open hillside on this world"));
+                    continue;
+                };
                 let fall = -up.normalize();
                 probe.holding = true;
                 p.dir = d;
