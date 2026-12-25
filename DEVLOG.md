@@ -1,5 +1,28 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Act I, lane I-A: three grey domes become three places
+- **Sky** (`sky.rs`): one painted dome for all of it. Gouache nebulae, three sizes of star, a toon
+  sun that `daynight` can still shrink and eat, air that hugs the limb and lights up along the
+  terminator, Mars's two moons, and eyes that open far away over the Dark Moon. The Moon's has the
+  Earth in it, turning, with a real day and night, over the crash site.
+- **Ground** (`relief.rs`, `ground.rs`): laid out to be moved over instead of scattered. Bowls to
+  surf with lips that throw you, a half-pipe, mesas with a ramp up one side, canyons, tilted plates.
+  From space each world is a face. Painted per pixel in four flat tones; drawn as patches, the ones
+  behind the horizon not at all.
+- **What stands on it** (`scenery/`): about four hundred things a world, landmarks by hand and the
+  rest strewn from the seed, with a four-metre lane between any two. `plan` is rules and runs
+  everywhere; the models bake into a hundred meshes or so. The Dark Moon's rocks watch you.
+- **Rails** (`techs::Spine`): the bar runs where a big wheel would roll along the crest, over the
+  cracks instead of into them. The worst kick for a rider went from about 50 g to about 2, and he
+  carries the bar's climb now, so a rail that goes up throws him.
+- **What you walk up to** (`scenery/things.rs`, `dress.rs`): real models and small performances for
+  every interactable, pot and plant, a quiet shaft over each so it can be found over the horizon,
+  twelve lamps round a charge ring that fill as it does, and a Shady Guy whose case empties as you
+  buy. The Mimic is that same chest.
+- **Photo mode** (`photo.rs`, `--dev --photo LIST`): the game poses its own pictures.
+- **Co-op:** the layout is still a pure function of the seed on every machine; no wire change. A
+  joiner's ring lamps stay dark, because ring progress never crossed the wire (L55).
+
 ## 2026-12-25 — Act I: the horde gets faces
 - **Who they are:** the junk that used to call out to somebody, got no answer, and grew legs. All
   sixteen kinds, the four bosses and the Craterpillar's twelve helmets are characters now

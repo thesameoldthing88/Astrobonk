@@ -970,7 +970,7 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 
 One function describes the ground; the drawn mesh, the player's ground contact, and every placement sample it, and so does every enemy every frame. `relief::Relief::elevation(dir)` is metres over the datum and `Terrain::surface(dir, R)` the radius, a pure function of the direction made of:
 
-- **rolling ground**, a handful of sines, and a few ridged ranges whose crests carry the Grind-Lines;
+- **rolling ground**, a handful of sines, and a few ridged ranges whose crests carry the Grind-Lines (which keep a height of their own, `techs::Spine::height`: what a 10 m wheel would do rolling along the crest, so straight over a crack and down into a valley);
 - **marks**: shapes laid out by hand per world (`Bowl`, `Basin`, `Dimple`, `Mound`, `Mesa`, `Eye`, and trenches built of `Leg`s), each with a hard edge to its reach. A bucket grid laid round the sphere means a point only looks at the two or three that can touch it;
 - on the Dark Moon, **plates**: slabs of crust with a tilt each, and a cracked seam where two meet.
 
@@ -1793,9 +1793,10 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | Light | Settings | Where |
 |---|---|---|
 | Ambient | `GlobalAmbientLight`: the night side's only light, re-graded per world from `PlanetKind::look()` (`night`, `night_brightness` 60-70) by `toon::apply_world_look`; dim on purpose so the night side is dark and the flashlight is the read | `src/content/planets.rs`, `src/toon.rs` |
-| Sun | One `DirectionalLight` per stage, planet `sun` colour, 9,000 lux, shadows on, from a **fixed** direction (-0.55, 0.35, -0.75); there is no day/night rotation. A visible unlit sun disc sits 1600 m away | `src/planet.rs:477-500` |
+| Sun | One `DirectionalLight` per stage, in the planet's `sun` colour at its `light.sun_lux`, shadows on in two cascades (18 and 66 m: nothing is further off than the horizon). `daynight::apply_sky` turns it round the world with the run's clock and dims it as it is eaten; `sky.rs` draws its disc | `src/planet.rs`, `src/daynight.rs` |
+| Earthlight | On the Moon a second `DirectionalLight` (`EarthFill`, `EARTHLIGHT_LUX`, no shadows) from where the Earth hangs, so the near side's nights are blue and the far side's are not | `src/planet.rs` |
 | Flashlight | Every astronaut rig (local, host-side peers, and client teammate rigs) carries a `SpotLight`: warm white, intensity 6,000,000, range 55 m, inner 0.22 rad, outer 0.55 rad, **shadows on** | `src/player.rs:297-311` |
-| Emissive glow | Visors, crystals, beacon lights, pickups, projectiles, telegraphs, particles, stars, Earth and the sun rely on emissive colour plus bloom | Section 16.5 |
+| Emissive glow | Visors, pickups, projectiles, telegraphs, lamps, veins and rails rely on emissive colour plus bloom | Section 16.5 |
 
 ### 16.4 `meshkit`: the mesh compositor
 
@@ -1836,10 +1837,9 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | Weapons | Per weapon: unlit, alpha-blend, emissive 3× its colour. Aura bubble: alpha 0.12, emissive 0.6×, double-sided, no culling | `src/combat.rs:71-94` |
 | Pickups | Unlit emissive: gem green (big gem blue), coin gold, silver pale blue, food red, powerup purple | `src/pickups.rs:53-70` |
 | Particles | 7 unlit emissive colours (×2.5) | `src/fx.rs:103-129` |
-| Terrain | White base, roughness 0.95, vertex colours in `TOON_TERRAIN_BANDS` flat height steps; shading normals leaned toward the radial (`TOON_TERRAIN_NORMAL_DETAIL`) so the cel bands follow the planet's curve | `planet_mesh`, `toon_height_band`, `toon_terrain_normals` in `src/planet.rs` |
-| Scenery | Rocks (`ground_low`, darker variant), emissive crystals in the planet's `enemy_tint`, metallic wrecks and beacons, unlit red beacon lights, flora pairs per style (GlowShrooms emissive), unlit stars, emissive Earth, unlit sun | `src/planet.rs:172-500` |
+| Ground | `GroundMaterial` (`ExtendedMaterial<StandardMaterial, ..>`), one a world: `ground.wgsl` picks one of four flat tones per pixel from the paint map (`ground/bake.rs`: rims, rays, eyes, seams) and the shared cube of noise, then draws the small things (craterlets, grit, cracks, strata, veins) in cells round the planet. Nothing smaller than a pixel is drawn. The light on it is the same toon light as on everything else | `src/ground.rs`, `src/ground.wgsl` |
+| Scenery, and all you walk up to | One set of `SceneryMaterial`s for the session (`scenery::Tins`), everything else in the vertex colours: `Paints::lit(0xRRGGBB)` is the paint that LOOKS like that in full sun, and the paint's alpha says what it does (rock, strata, steady light, blink, flicker, breathe, an eye). Shafts, pools and sparks are `LightMaterial`: added to whatever is behind them, never in the prepass, so never inked | `src/scenery.rs`, `src/scenery/kit.rs`, `src/scenery.wgsl`, `src/scenery/light.wgsl` |
 | Astronaut | Per rig: suit (roughness 0.7), emissive visor, backpack, metallic tool, unlit lens (5 materials) | `src/player.rs:191-296` |
-| Interactables | Per spawn: an emissive shape material and a darker pedestal material in the kind's colour; teleporter unlit alpha-blend; charge rings unlit alpha-blend cyan | `src/interact.rs:198-233,275-282,310-317` |
 | Storm dome | Dusty orange, alpha 0.16, unlit, double-sided | `src/events_world.rs:63-71` |
 
 ### 16.6 The astronaut rig and animation
@@ -1918,7 +1918,7 @@ Locked direction #7. Two central mechanisms in `src/toon.rs` (`ToonPlugin`, wind
 | Cel lighting | `patch_pbr_lighting` rewrites bevy_pbr's `bevy_pbr::lighting` shader module in `Assets<Shader>` once it has loaded (Bevy's hot-reload path recompiles every pipeline that imports it). Three anchored lines: the sun's and point/spot lights' N·L go through `toon_band` (none / mid / full), specular through `toon_spec` (a hard highlight or none), the spot cone through `toon_cone` (outer ring + core). Each anchor must match exactly once or nothing is patched and a `TOON lighting NOT applied` warning is logged; success logs `TOON lighting: bevy_pbr::lighting patched (3 sites)`. Unlit materials never run it. Pure fragment ALU: crowd enemies stay one instanced draw per kind | `TOON_BAND_*`, `TOON_SPEC_EDGE`, `TOON_CONE_*` in `config.rs` |
 | Ink + rim | `InkNode`, a fullscreen render-graph pass between `Node3d::Tonemapping` and `Node3d::Fxaa` (`src/toon_outline.wgsl`, embedded). Silhouettes: second difference of reverse-Z depth relative to the pixel's depth (≈0 on any plane, however grazing). Creases: normal-prepass turn against the four neighbours. Rim: pixels within 2-3 line widths inside a silhouette whose normal faces the sun (`track_sun` feeds the sun direction, colour and Devoured-Sun dimming). Faded out between `TOON_INK_FADE` metres, so the starfield and sun disc never ink. Line width scales with window height; ×`TOON_INK_HIGH_CONTRAST` in the §13 high-contrast mode | `TOON_INK_*`, `TOON_RIM_STRENGTH` |
 | Per-world grade | `PlanetKind::look()` → `ToonLook { ink, night, night_brightness, saturation, exposure }`; `apply_world_look` applies it with `PlanetDef.sky` as the clear colour whenever `CurrentPlanet` changes (enter_run, every stage transition, host and client alike). Exhaustive match: a new planet must pick a look | `src/content/planets.rs` |
-| Terrain | Height colours in flat steps; shading normals leaned toward the radial (16.5) | `TOON_TERRAIN_*` |
+| Terrain | Four flat tones a world, chosen per pixel (16.5); normals straight from the relief, so the bands follow the lie of the land and not the triangles | `PlanetKind::ground_paint` |
 
 Windowed checks: `--dev --warp noon|dusk|night` sets the local astronaut (host/solo) down under a high sun, just inside the terminator, or deep in the night, facing away from the sun (`dev_warp` in `src/main.rs`).
 
