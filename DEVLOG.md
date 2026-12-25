@@ -14,6 +14,10 @@
 - **Rules, prices, odds and keys are as they were.** One fix on the way: the key that closes a
   chest or the shop no longer also opens the next thing (L50).
 - **Tools**: `--dev --sheet` photographs the kit, `--autodrop --dev --tour` any state of a run.
+- **Verified:** smoke 6/6, RULES OK; every state of a run looked at at 1280x720 and the main ones
+  at 1080p, a level-up at 4K, UI scale 75% and 150%, the deuteranopia palette; keys and mouse
+  driven by hand; a two-window run with a joiner put down and brought back over the wire. **Still
+  in the old layout** (but the new type): `menus.rs` and the settings overlay.
 
 ## 2026-09-27 — P18 lands: the §11 co-op rules
 - **P18:** a downed astronaut becomes a **Tumbling Beacon** — it rolls down the terrain's fall
