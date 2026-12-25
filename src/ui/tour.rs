@@ -3,7 +3,8 @@
 //! be looked at in one short run instead of being waited for. Nothing here fakes a screen: it
 //! sets the same resources play sets (an open chest is `ChestPanel::open`), and the real systems
 //! do the rest. To add a stop, add a line to [`pose`]. `lost`, `won` and `abandoned` end the run
-//! and photograph the results: one of them, and last.
+//! and photograph the results: one of them, and last. With `--reel` every stop is filmed instead
+//! (`reel.rs`).
 //!
 //! `--dev --uistats` counts instead: how many texts and nodes were written since the last frame,
 //! averaged and logged every five seconds, with the worst offender by name. A screen where
@@ -35,6 +36,7 @@ impl Plugin for TourPlugin {
                 Update,
                 tail.after(crate::comet::comet_presentation).before(super::chips::update_comet_hud).run_if(in_state(AppState::InRun)),
             );
+            super::reel::load(app);
         }
         if crate::dev_flag("--uistats") {
             app.add_systems(PostUpdate, count_writes.after(bevy::ui::UiSystems::Layout));
@@ -80,8 +82,11 @@ fn walk(world: &mut World) {
     if !world.resource::<crate::curtain::Curtain>().is_gone() {
         return;
     }
-    // (software rendering makes a frame of a fifth of a second: let things settle in a few)
-    world.resource_mut::<super::kit::Feel>().step = 0.2;
+    let filming = world.contains_resource::<super::reel::Reel>();
+    if !filming {
+        // (software rendering makes a frame of a fifth of a second: let things settle in a few)
+        world.resource_mut::<super::kit::Feel>().step = 0.2;
+    }
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.2);
     let (name, posed) = {
         let mut t = world.resource_mut::<Tour>();
@@ -114,8 +119,14 @@ fn walk(world: &mut World) {
         (t.here, t.frames) = (0.0, 0);
     }
     pose(world, &name, !posed);
+    super::reel::roll(world);
     let mut t = world.resource_mut::<Tour>();
-    if t.here >= stay && t.frames >= 6 && !t.shot {
+    if filming {
+        if t.here >= stay {
+            t.at += 1;
+            (t.here, t.frames, t.posed) = (0.0, 0, false);
+        }
+    } else if t.here >= stay && t.frames >= 6 && !t.shot {
         t.shot = true;
         let file = format!("{}-{:02}-{}.png", t.out, t.at + 1, name);
         info!("TOUR {name} -> {file}");

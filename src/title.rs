@@ -465,8 +465,10 @@ pub struct Mood {
     whim: (Whim, f32),
     /// Till he would wave again.
     shy: f32,
-    /// How far off his rock he is, and how fast that is changing: they are heavy letters.
+    /// How far off his rock he is, and how fast that is changing: they are heavy letters. And
+    /// how far coming down again has folded him up.
     hop: Vec2,
+    sag: Vec2,
     dice: crate::scenery::kit::Dice,
     clock: f32,
 }
@@ -493,6 +495,7 @@ impl Default for Mood {
             whim: (Whim::Home, 5.0),
             shy: 3.0,
             hop: Vec2::ZERO,
+            sag: Vec2::ZERO,
             dice: crate::scenery::kit::Dice::new(rand::random::<u32>() | 1),
             clock: 0.0,
         }
@@ -528,26 +531,41 @@ fn mind(
 ) {
     /// This long without anybody, and his chin goes down.
     const NODS_OFF: f32 = 26.0;
-    /// What pulls him back onto the rock.
-    const DOWN: f32 = 9.0;
+    /// What pulls him back onto the rock. (More than a moon has. With less he hung over it from
+    /// the first letter to the last, like something on a string.)
+    const DOWN: f32 = 19.0;
     let dt = time.delta_secs().min(0.1);
-    // (a small one for each of them, and a proper one for the last)
-    let kick = thuds.read().map(|t| if t.last { 2.0 } else { 1.05 }).fold(0.0, f32::max);
+    // a rattle for each of the small ones, a hop for the big ones, and the last throws him
+    let thud = thuds.read().last().map(|t| (if t.last { 3.9 } else if t.heavy { 2.0 } else { 1.1 }, t.last));
     let (Ok(w), Ok((cam, eye))) = (window.single(), eye.single()) else { return };
     for (mut s, mut pup, tf) in &mut him {
         let m = &mut s.mood;
         m.clock += dt;
         m.shy -= dt;
         m.whim.1 -= dt;
-        if kick > 0.0 {
-            m.hop.y = m.hop.y.max(0.0) + kick;
+        if let Some((kick, last)) = thud {
+            // (it comes to him through the rock, so it only finds him while he is sitting on it)
+            if m.hop.x <= 0.0 || last {
+                m.hop.y = m.hop.y.max(kick);
+            }
             m.whim = (Whim::Letters, 1.3);
         }
         if m.hop != Vec2::ZERO {
-            m.hop.x += m.hop.y * dt;
             m.hop.y -= DOWN * dt;
+            m.hop.x += m.hop.y * dt;
             if m.hop.x <= 0.0 {
-                m.hop = Vec2::new(0.0, if m.hop.y < -1.2 { m.hop.y * -0.28 } else { 0.0 });
+                m.sag.y -= m.hop.y * 0.75;
+                m.hop = Vec2::new(0.0, if m.hop.y < -2.5 { m.hop.y * -0.30 } else { 0.0 });
+            }
+        }
+        if m.sag != Vec2::ZERO {
+            let n = (dt / 0.017).ceil().max(1.0);
+            for _ in 0..n as u32 {
+                m.sag.y -= (m.sag.x * 400.0 + m.sag.y * 21.0) * dt / n;
+                m.sag.x += m.sag.y * dt / n;
+            }
+            if m.sag.x.abs() < 1e-3 && m.sag.y.abs() < 1e-2 {
+                m.sag = Vec2::ZERO;
             }
         }
         let (_, facing, head) = tf.to_scale_rotation_translation();
@@ -670,7 +688,8 @@ fn sit(mut him: Query<(&mut Sitter, &Children)>, kids: Query<&Children>, kinds: 
         let Ok(was) = parts.get(l.body).copied() else { continue };
         // (his hands let go of the rock last, and his boots have further to go)
         let hop = m.hop.x;
-        let now = Transform::from_translation(hip + torso * -hip + Vec3::Y * hop).with_rotation(torso);
+        let sag = m.sag.x.clamp(-0.10, 0.16);
+        let now = Transform::from_translation(hip + torso * -hip + Vec3::Y * (hop - 0.40 * sag)).with_rotation(torso).with_scale(Vec3::new(1.0 + 0.5 * sag, 1.0 - sag, 1.0 + 0.5 * sag));
         // from where a thing on his torso was to where it is
         let moved = now.to_matrix() * was.to_matrix().inverse();
         let carry = |tf: Transform| Transform::from_matrix(moved * tf.to_matrix());

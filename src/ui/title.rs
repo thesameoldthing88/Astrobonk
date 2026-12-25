@@ -79,6 +79,15 @@ pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, siz
     e
 }
 
+/// The last letter is heavy enough to be felt all over the page.
+pub fn jolted(mut thud: MessageReader<super::logo::Thud>, mut strips: Query<&mut Motion, With<TapeStrip>>) {
+    if thud.read().any(|t| t.last) {
+        for mut m in &mut strips {
+            m.punch(0.24);
+        }
+    }
+}
+
 /// A line of the menu.
 fn shelf(p: &mut Nest, tilt: f32, delay: f32, f: impl FnOnce(&mut Nest)) {
     p.spawn((Node { flex_shrink: 0.0, ..row(12.0) }, Motion::from(Vec2::new(-420.0, 0.0), delay).leaning(tilt))).with_children(f);

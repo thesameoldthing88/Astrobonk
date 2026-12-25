@@ -71,10 +71,14 @@ const CUTS: [Cut; 9] = [
     Cut { at: Vec2::new(167.0, 42.0), high: 136.0, turn: 0.09, wide: 95.0, lit: GOLD, low: 0xE08F1E, rings: K },
 ];
 
-/// When each comes down, and when they have all come down.
-const DOWN: [f32; 9] = [0.10, 0.20, 0.30, 0.40, 0.50, 0.78, 0.93, 1.08, 1.30];
+/// When each comes down, and when they have all come down. The big ones take their time, and the
+/// last keeps everybody waiting.
+const DOWN: [f32; 9] = [0.0, 0.10, 0.20, 0.30, 0.40, 0.70, 0.88, 1.06, 1.36];
 const FALL: f32 = 0.24;
-pub const SETTLED: f32 = 1.30 + FALL + 0.5;
+pub const SETTLED: f32 = 1.36 + FALL + 0.5;
+/// The lights go up from the middle of the picture, and his name is in the corner: this long
+/// before the first of it falls, or half of it has landed before anybody can see.
+const LIGHTS: f32 = 0.72;
 
 fn letter(c: &Cut) -> Board {
     let k = c.high / 100.0;
@@ -234,7 +238,7 @@ pub struct Lodger;
 /// Set it on a page. `fresh` drops it there; otherwise it has been there all along.
 pub fn logo<'a>(p: &'a mut Nest, kit: &Kit, cut: &Cuttings, fresh: bool) -> EntityCommands<'a> {
     let mut e = p.spawn((
-        Logo { at: if fresh { -0.15 } else { 60.0 }, landed: if fresh { 0 } else { CUTS.len() }, out: 0.0, peek: 14.0 },
+        Logo { at: if fresh { -LIGHTS } else { 60.0 }, landed: if fresh { 0 } else { CUTS.len() }, out: 0.0, peek: 14.0 },
         Node { width: Val::Px(SIZE.x), height: Val::Px(SIZE.y), flex_shrink: 0.0, ..default() },
     ));
     let place = |mid: Vec2, size: Vec2| {
@@ -265,6 +269,8 @@ pub fn logo<'a>(p: &'a mut Nest, kit: &Kit, cut: &Cuttings, fresh: bool) -> Enti
 /// A letter has met the page.
 #[derive(Message, Clone, Copy)]
 pub struct Thud {
+    /// One of the big ones.
+    pub heavy: bool,
     pub last: bool,
 }
 
@@ -293,7 +299,7 @@ pub(super) fn drop_letters(
         let t = l.at;
         while l.landed < CUTS.len() && t >= DOWN[l.landed] + FALL {
             l.landed += 1;
-            thud.write(Thud { last: l.landed == CUTS.len() });
+            thud.write(Thud { heavy: l.landed > 5, last: l.landed == CUTS.len() });
         }
         // ---- the lodger: when it has been quiet for long enough
         l.peek -= dt;

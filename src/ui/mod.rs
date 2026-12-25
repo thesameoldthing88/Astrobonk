@@ -19,6 +19,7 @@ pub mod patches;
 pub mod peel;
 pub mod radio;
 pub mod receipt;
+pub mod reel;
 pub mod route;
 pub mod scraps;
 pub mod settings;

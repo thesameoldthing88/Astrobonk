@@ -2,6 +2,7 @@
 //! [--photo-out PREFIX]`): the tour's other half. Walks round the front of house, one screen
 //! after another, photographs each and quits. `name/3` stays three seconds, `name:arg` says
 //! which (`dark/3`: the curtain shut, for as long). To add a stop, add a line to [`pose`].
+//! With `--reel` every stop is filmed instead (`reel.rs`).
 //!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
@@ -16,6 +17,7 @@ impl Plugin for VisitPlugin {
     fn build(&self, app: &mut App) {
         if crate::dev_flag("--visit") {
             app.insert_resource(Visit::from_args()).add_systems(PreUpdate, walk);
+            super::reel::load(app);
         }
     }
 }
@@ -57,14 +59,18 @@ impl Visit {
 fn walk(world: &mut World) {
     let v = world.resource::<Visit>();
     let dark = v.posed && v.stops.get(v.at).is_some_and(|s| s.starts_with("dark"));
+    let filming = world.contains_resource::<super::reel::Reel>();
+    let curtain = world.resource::<crate::curtain::Curtain>();
     if dark {
         // (it would open at once: there is nothing left to wait for)
         world.resource_mut::<crate::curtain::Curtain>().slam();
-    } else if !world.resource::<crate::curtain::Curtain>().is_gone() {
+    } else if if filming { curtain.is_dark() } else { !curtain.is_gone() } {
         return;
     }
-    // (software rendering makes a frame of half a second: let things settle in a few)
-    world.resource_mut::<super::kit::Feel>().step = 0.2;
+    if !filming {
+        // (software rendering makes a frame of half a second: let things settle in a few)
+        world.resource_mut::<super::kit::Feel>().step = 0.2;
+    }
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.25);
     let (stop, posed) = {
         let mut v = world.resource_mut::<Visit>();
@@ -93,8 +99,14 @@ fn walk(world: &mut World) {
         info!("VISIT {name} {arg}");
         pose(world, &name, &arg);
     }
+    super::reel::roll(world);
     let mut v = world.resource_mut::<Visit>();
-    if v.here >= stay && v.frames >= 5 && !v.shot {
+    if filming {
+        if v.here >= stay {
+            v.at += 1;
+            (v.here, v.frames, v.posed) = (0.0, 0, false);
+        }
+    } else if v.here >= stay && v.frames >= 5 && !v.shot {
         v.shot = true;
         let file = format!("{}-{:02}-{}{}.png", v.out, v.at + 1, name, if arg.is_empty() { arg } else { format!("-{arg}") });
         (v.here, v.frames) = (stay, 0);
