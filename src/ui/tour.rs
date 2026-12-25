@@ -15,7 +15,7 @@ use crate::content::items::ItemKind;
 use crate::content::weapons::WeaponKind;
 use crate::content::Rarity;
 use crate::interact::{ChestPanel, InteractKind, Interactable, ShopPanel};
-use crate::messages::{BannerMsg, NumKind, NumberMsg};
+use crate::messages::{BannerMsg, NumKind, NumberMsg, PlayerHitMsg};
 use crate::net::{hero_code, NetHero, PlayerVitals, VITALS_CLAIMED};
 use crate::player::{LocalPlayer, Player, PlayerId};
 use crate::run::{ChoicePanel, PlayerState, PowerupKind, RunPhase, RunState, UpgradeOption, WeaponInstance};
@@ -331,6 +331,20 @@ fn pose(world: &mut World, name: &str, first: bool) {
                 (ps.hp, ps.dead, ps.claimed) = (0.0, true, name == "claimed");
                 (ps.static_meter, ps.revive) = if ps.claimed { (1.0, 0.0) } else { (0.46, 0.62) };
             });
+        }
+        "matedown" => {
+            // co-op, on the host: puts the first joiner down through the real hit path, over the
+            // wire and back, and waits here until there is a joiner to do it to
+            let mut mates = world.query_filtered::<(Entity, &PlayerState), (With<Player>, Without<LocalPlayer>)>();
+            let mate = mates.iter(world).next().map(|(e, ps)| (e, ps.dead));
+            let mut t = world.resource_mut::<Tour>();
+            match mate {
+                None => (t.here, t.frames) = (0.0, 0),
+                Some((victim, false)) if t.here < 1.0 => {
+                    world.write_message(PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+                }
+                _ => {}
+            }
         }
         "squad" | "rescue" if first => {
             // three cardboard teammates: one fighting, one down (beside us, for "rescue"), one gone

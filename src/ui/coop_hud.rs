@@ -6,7 +6,7 @@
 //! over the horizon is one more thing to point at: `markers.rs` does that.
 
 use super::hud::RIM;
-use super::kit::{column, row, Feel, Kit, Meter, Motion, Sticker, Tape, CREAM, GOLD, MINT, SKY, VIOLET};
+use super::kit::{column, legible, row, Feel, Kit, Meter, Motion, Sticker, Tape, CREAM, GOLD, MINT, SKY, VIOLET};
 use super::visor::Visor;
 use crate::config::*;
 use crate::content::characters::AstronautKind;
@@ -94,7 +94,7 @@ pub fn spawn_coop_hud(mut commands: Commands, kit: Res<Kit>) {
             }
             p.spawn((CascadeLine, Node { display: Display::None, align_items: AlignItems::FlexStart, ..column(2.0) })).with_children(|p| {
                 p.spawn(Sticker::new("STATIC CASCADE", 14.0, VIOLET.mix(&Color::WHITE, 0.3)));
-                kit.lit_meter(p, Node { width: Val::Px(190.0), ..default() }, 13.0, VIOLET, 0.0).insert(CascadeTube);
+                kit.bright_meter(p, Node { width: Val::Px(190.0), ..default() }, 13.0, VIOLET, 0.0).insert(CascadeTube);
             });
             p.spawn((StatusLine, Sticker::small("", 14.0, MINT).wrapped(Justify::Left)));
         });
@@ -113,14 +113,14 @@ pub fn spawn_coop_hud(mut commands: Commands, kit: Res<Kit>) {
                     p.spawn(Node { width: Val::Px(112.0), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|p| {
                         kit.tape(p, tape, words, 14.0, -0.012);
                     });
-                    kit.lit_meter(p, Node { width: Val::Px(270.0), ..default() }, 20.0, color, 0.0).insert(DownTube(tube));
+                    kit.bright_meter(p, Node { width: Val::Px(270.0), ..default() }, 20.0, color, 0.0).insert(DownTube(tube));
                 });
             }
         });
         // the revive we are giving, just above the prompt
         root.spawn((RescueLine, Node { position_type: PositionType::Absolute, bottom: Val::Px(150.0), width: Val::Percent(100.0), align_items: AlignItems::Center, ..column(4.0) }, Visibility::Hidden, Pickable::IGNORE)).with_children(|p| {
             p.spawn((RescueLine, Sticker::new("", 22.0, MINT)));
-            kit.lit_meter(p, Node { width: Val::Px(250.0), ..default() }, 20.0, MINT, 0.0).insert(RescueTube);
+            kit.bright_meter(p, Node { width: Val::Px(250.0), ..default() }, 20.0, MINT, 0.0).insert(RescueTube);
         });
     });
 }
@@ -347,7 +347,7 @@ pub fn update_down_panel(
     let standing = mates.iter().filter(|m| !m.v.down).count();
     if let Ok(mut s) = title.single_mut() {
         Sticker::say(&mut s, if ps.claimed { "THE STATIC HAS YOU" } else { "YOU'RE DOWN" });
-        Sticker::paint(&mut s, if ps.claimed { VIOLET.mix(&Color::WHITE, 0.3) } else { save.accessibility.palette.danger() });
+        Sticker::paint(&mut s, if ps.claimed { VIOLET.mix(&Color::WHITE, 0.3) } else { legible(save.accessibility.palette.danger(), 4.5) });
     }
     if let Ok(mut s) = hint.single_mut() {
         Sticker::say(

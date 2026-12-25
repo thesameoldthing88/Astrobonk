@@ -59,7 +59,8 @@
 //! when the value is the same. [`say`] and [`set`] compare first; use them in every per-frame
 //! system.
 //!
-//! **Colour.** The palette is below. `palette.danger()` is for danger and nothing else.
+//! **Colour.** The palette is below. `palette.danger()` is for danger and nothing else; on
+//! anything dark put it through `legible`, because not every player's danger is a bright red.
 
 use super::patches::{self, hue, Patch, Sheet};
 use super::stock::{self, Trim};
@@ -81,6 +82,16 @@ pub type Nest<'a> = RelatedSpawnerCommands<'a, ChildOf>;
 /// `0xRRGGBB` as a colour.
 pub const fn hex(c: u32) -> Color {
     Color::srgb(((c >> 16) & 0xFF) as f32 / 255.0, ((c >> 8) & 0xFF) as f32 / 255.0, (c & 0xFF) as f32 / 255.0)
+}
+
+/// A colour, lightened only as far as it takes to stand `times` to one against ink: 3 for a
+/// shape, 5 for lettering. The red of danger is bright enough as it comes; the blue that
+/// red-green colour-blind players get in its place is two to one, and a clock written in it at
+/// night is no clock at all.
+pub fn legible(c: Color, times: f32) -> Color {
+    let ink = INK.to_linear().luminance() + 0.05;
+    let stands = |c: &Color| (c.to_linear().luminance() + 0.05) / ink >= times;
+    (0..20).map(|i| c.mix(&CREAM, i as f32 * 0.05)).find(stands).unwrap_or(CREAM)
 }
 
 pub const INK: Color = hex(hue::INK);
@@ -374,15 +385,21 @@ impl Kit {
 
     /// A tube with something in it. Returns the tube; pour with [`Meter::to`].
     pub fn meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
-        self.tube(p, node, height, color, level, false)
+        self.tube(p, node, height, color, level, Light::None)
     }
 
-    /// The same, but what is in it glows: it throws light upwards and has a bright end.
+    /// The same with a bright end, for one that is filled while you watch.
+    pub fn bright_meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
+        self.tube(p, node, height, color, level, Light::Tip)
+    }
+
+    /// The same, and it lights what is above it: for one that runs off both edges of the glass,
+    /// or the light would have corners.
     pub fn lit_meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
-        self.tube(p, node, height, color, level, true)
+        self.tube(p, node, height, color, level, Light::Flood)
     }
 
-    fn tube<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32, lit: bool) -> EntityCommands<'a> {
+    fn tube<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32, lit: Light) -> EntityCommands<'a> {
         let edge = (height * 0.14).clamp(2.0, 4.0);
         let round = BorderRadius::MAX;
         let mut fill = Entity::PLACEHOLDER;
@@ -393,15 +410,17 @@ impl Kit {
             BorderColor::all(INK),
         ));
         e.with_children(|p| {
-            let layer = |z: f32| Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Percent(level * 100.0), border_radius: round, min_width: Val::Px(z), ..default() };
-            ghost = p.spawn((layer(0.0), BackgroundColor(CREAM))).id();
+            let layer = || Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Percent(level * 100.0), border_radius: round, display: wet(level), ..default() };
+            ghost = p.spawn((layer(), BackgroundColor(CREAM))).id();
             fill = p
-                .spawn((layer(0.0), BackgroundColor(color), liquid(color)))
+                .spawn((layer(), BackgroundColor(color), liquid(color)))
                 .with_children(|p| {
-                    if lit {
+                    if lit == Light::Flood {
                         let light = LinearGradient::to_top(vec![ColorStop::new(color.with_alpha(0.42), Val::Percent(0.0)), ColorStop::new(color.with_alpha(0.0), Val::Percent(100.0))]);
                         p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Percent(100.0), height: Val::Px(height * 1.5), ..default() }, BackgroundGradient::from(light)));
-                        let r = height * 1.7;
+                    }
+                    if lit != Light::None {
+                        let r = (height * 1.7).min(20.0);
                         p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(-r), top: Val::Px(height * 0.4 - r), width: Val::Px(r * 2.0), height: Val::Px(r * 2.0), ..default() }, self.picture(&self.glow, color.mix(&Color::WHITE, 0.65))));
                     }
                 })
@@ -415,6 +434,14 @@ impl Kit {
         e.insert(Meter { to: level, shown: level, ghosted: level, fill, ghost });
         e
     }
+}
+
+/// How much of a tube's own light gets out of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Light {
+    None,
+    Tip,
+    Flood,
 }
 
 const CREAM_WHITE: Color = Color::WHITE;
@@ -855,6 +882,11 @@ impl Meter {
     }
 }
 
+/// An empty tube has nothing in it to glow.
+fn wet(level: f32) -> Display {
+    if level > 0.0 { Display::Flex } else { Display::None }
+}
+
 fn pour(time: Res<Time<Real>>, mut q: Query<&mut Meter>, mut nodes: Query<&mut Node>) {
     let dt = time.delta_secs().min(0.05);
     for mut m in &mut q {
@@ -875,9 +907,9 @@ fn pour(time: Res<Time<Real>>, mut q: Query<&mut Meter>, mut nodes: Query<&mut N
         }
         for (e, level) in [(m.fill, m.shown), (m.ghost, m.ghosted)] {
             if let Ok(mut n) = nodes.get_mut(e) {
-                let w = Val::Percent((level * 1000.0).round() * 0.1);
-                if n.width != w {
-                    n.width = w;
+                let (w, d) = (Val::Percent((level * 1000.0).round() * 0.1), wet(level));
+                if n.width != w || n.display != d {
+                    (n.width, n.display) = (w, d);
                 }
             }
         }

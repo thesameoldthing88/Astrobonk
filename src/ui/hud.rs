@@ -14,7 +14,7 @@
 //!
 //! None of it simulates anything, and none of it writes a value that has not changed.
 
-use super::kit::{hex, liquid, row, set, Entrance, Feel, Kit, Meter, Motion, Nest, Rolling, Sticker, Tape, CREAM, GOLD, INK, MINT, PINK, SKY};
+use super::kit::{hex, legible, liquid, row, set, Entrance, Feel, Kit, Meter, Motion, Nest, Rolling, Sticker, Tape, CREAM, GOLD, INK, MINT, PINK, SKY};
 use super::patches::{Patch, Sign};
 use super::visor::Visor;
 use super::{chips, kit, markers, radio, tray};
@@ -328,7 +328,7 @@ pub fn update_clock(
             continue;
         }
         Sticker::say(&mut s, &text);
-        Sticker::paint(&mut s, if hour == Hour::Fine { CREAM } else { danger.mix(&CREAM, 0.16) });
+        Sticker::paint(&mut s, if hour == Hour::Fine { CREAM } else { legible(danger.mix(&CREAM, 0.16), 5.0) });
         let tick = left as u32;
         let m = m.bypass_change_detection();
         let near = 1.0 - (run.timer / 60.0).clamp(0.0, 1.0);
@@ -368,7 +368,7 @@ pub fn update_clock(
     let on = if hour == Hour::Static { 0 } else { signal };
     for (bar, mut bg) in &mut bars {
         let c = match () {
-            _ if bar.0 < on && hour == Hour::Late => danger,
+            _ if bar.0 < on && hour == Hour::Late => legible(danger, 3.0),
             _ if bar.0 < on => MINT,
             _ => hex(0x5A5A86),
         };
@@ -564,7 +564,7 @@ pub fn update_vitals(
         if p.shade != shade {
             if let Ok((mut bg, mut body)) = liquids.get_mut(tube.fill()) {
                 p.shade = shade;
-                let c = SKY.mix(&danger, (shade as f32 / 12.0 * 2.0).min(1.0));
+                let c = SKY.mix(&legible(danger, 3.0), (shade as f32 / 12.0 * 2.0).min(1.0));
                 (bg.0, *body) = (c, liquid(c));
             }
         }
@@ -616,9 +616,9 @@ pub fn update_vitals(
     // and the edges of the glass
     if let Ok(mut img) = wash.single_mut() {
         let (peak, pulse) = if feel.flash {
-            (HURT_TINT_PEAK, 0.34 + 0.36 * heartbeat(t * beat))
+            (HURT_TINT_PEAK, 0.25 + 0.33 * heartbeat(t * beat))
         } else {
-            (HURT_TINT_PEAK_REDUCED, 0.34)
+            (HURT_TINT_PEAK_REDUCED, 0.28)
         };
         // only the edges are painted, so it takes more of it to be felt
         let hit = 3.2 * peak * p.hurt / HURT_TINT_SECS;
@@ -667,7 +667,7 @@ pub fn update_boss_bar(
         m.replay();
     }
     // the colours are the player's own, so they are read, not baked
-    let danger = save.accessibility.palette.danger();
+    let danger = legible(save.accessibility.palette.danger(), 3.0);
     if *painted != Some((tube.fill(), danger)) {
         if let Ok((mut bg, mut body)) = liquids.get_mut(tube.fill()) {
             (bg.0, *body) = (danger, liquid(danger));

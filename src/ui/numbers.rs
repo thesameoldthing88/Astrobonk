@@ -144,6 +144,19 @@ pub fn claim_numbers(
         if !shown {
             continue;
         }
+        // A word said again where it is still hanging is the same word, knocking: a shield
+        // that is being hammered reads BLOCK once. Healing by the drop adds up the same way.
+        if !damage {
+            let near = q.iter_mut().find(|dn| dn.active && dn.kind == msg.kind && dn.world.distance_squared(msg.pos) < NUMBER_MERGE_RADIUS * NUMBER_MERGE_RADIUS);
+            if let Some(mut dn) = near {
+                dn.value += msg.amount;
+                dn.world = (dn.world + msg.pos) / 2.0;
+                dn.life = dn.life.max(NUM_LIFE * 0.6);
+                dn.grew = 0.0;
+                style_number(&mut dn, size, &mut words, &mut bursts);
+                continue;
+            }
+        }
         // Damage merging: fold this hit into a live nearby number of the same family —
         // any live one in reach for Merged/Crits-only (and a crowded Full screen), only a
         // fresh one within 0.3 m / 0.1 s otherwise.

@@ -69,7 +69,8 @@ pub fn update_tray(mut commands: Commands, kit: Res<Kit>, save: Res<MetaSave>, q
     let arriving = |is_new: bool| if is_new && before.is_some() { Motion::slap(0.0, 0.0) } else { Motion::default() };
     commands.entity(tray).despawn_related::<Children>().with_children(|p| {
         if !now.items.is_empty() {
-            p.spawn(Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::FlexEnd, row_gap: Val::Px(4.0), ..row(5.0) }).with_children(|p| {
+            // it grows upwards: what he has had longest stays where it was, next to the weapons
+            p.spawn(Node { flex_wrap: FlexWrap::WrapReverse, justify_content: JustifyContent::FlexEnd, row_gap: Val::Px(4.0), ..row(5.0) }).with_children(|p| {
                 for (kind, n, best) in &now.items {
                     let had = before.as_ref().and_then(|b| b.items.iter().find(|i| i.0 == *kind)).is_some_and(|i| i.1 >= *n && i.2 == *best);
                     let spent = *kind == ItemKind::DeadMansTether && now.tether_spent;

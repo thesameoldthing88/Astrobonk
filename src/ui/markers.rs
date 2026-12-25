@@ -7,7 +7,7 @@
 //! full of chests is not information.
 
 use super::hud::RIM;
-use super::kit::{Kit, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
+use super::kit::{legible, Kit, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
 use super::patches::{Patch, Sign};
 use crate::config::EDGE_MARKER_OCCLUDER_INSET;
 use crate::interact::InteractKind;
@@ -98,7 +98,7 @@ pub fn update_edge_markers(
 ) {
     let (Ok((cam, cam_tf)), Ok((me, ps))) = (camera.single(), me.single()) else { return };
     let Some(size) = cam.logical_viewport_size() else { return };
-    let danger = save.accessibility.palette.danger();
+    let danger = legible(save.accessibility.palette.danger(), 3.0);
     // The planet hides what is over its limb even when it projects inside the viewport (a
     // boss or teleporter 40-200 m ahead does): that is the marker's main job (M22).
     let eye = cam_tf.translation();
@@ -146,7 +146,8 @@ pub fn update_edge_markers(
     // back up, rather than being read through it.
     let strips = news.current.is_some() as u32 + radio.control.is_some() as u32;
     let want = 74.0 + if strips > 0 { 12.0 } else { 0.0 } + if boss_bar.iter().any(|v| *v != Visibility::Hidden) { 52.0 } else { 0.0 } + 54.0 * strips as f32;
-    *top = if *top == 0.0 || (want - *top).abs() < 0.5 { want } else { *top + (want - *top) * (time.delta_secs() * 9.0).min(1.0) };
+    let haste = if want > *top { 26.0 } else { 9.0 };
+    *top = if *top == 0.0 || (want - *top).abs() < 0.5 { want } else { *top + (want - *top) * (time.delta_secs() * haste).min(1.0) };
 
     let inv = cam_tf.affine().inverse();
     let room = size / ui;
@@ -206,7 +207,7 @@ pub fn update_edge_markers(
     }
 
     // and draw them, writing only what is different
-    let now: [Drawn; POOL] = std::array::from_fn(|i| out.get(i).map(|o| Drawn { sign: Some(o.t.sign), name: o.t.name, danger: o.t.color == danger, metres: o.t.walk.round() as i32 }).unwrap_or_default());
+    let now: [Drawn; POOL] = std::array::from_fn(|i| out.get(i).map(|o| Drawn { sign: Some(o.t.sign), name: o.t.name, danger: o.t.color == danger, metres: paces(o.t.walk) }).unwrap_or_default());
     let was = std::mem::replace(&mut *drawn, now);
     let repaint = |i: usize| (was[i].sign, was[i].name, was[i].danger) != (now[i].sign, now[i].name, now[i].danger);
     for (m, mut tf, mut vis) in &mut markers {
@@ -243,7 +244,7 @@ pub fn update_edge_markers(
         if repaint(m.0) || was[m.0].metres != now[m.0].metres {
             let far = format!("{} m", now[m.0].metres.max(1));
             Sticker::say(&mut s, if o.t.name.is_empty() { far } else { format!("{} {far}", o.t.name) });
-            Sticker::paint(&mut s, if now[m.0].danger { danger.mix(&CREAM, 0.35) } else { CREAM });
+            Sticker::paint(&mut s, if now[m.0].danger { legible(danger.mix(&CREAM, 0.35), 5.0) } else { CREAM });
         }
         // the words go on the side of the patch that is away from the edge of the glass
         let y = if o.at.y > room.y * 0.5 { -(o.half + 9.0) } else { o.half + 9.0 };
@@ -263,6 +264,18 @@ struct Placed {
     at: Vec2,
     way: Vec2,
     half: f32,
+}
+
+/// How far, as somebody would say it: to the metre when it is close, in fives and tens further
+/// off. (Every metre of every marker, written out as he runs, is also a text laid out again on
+/// most frames of the run.)
+fn paces(walk: f32) -> i32 {
+    let step = match walk {
+        w if w < 30.0 => 1.0,
+        w if w < 100.0 => 5.0,
+        _ => 10.0,
+    };
+    ((walk / step).round() * step) as i32
 }
 
 /// Where on the rim: out along `way` to an ellipse that keeps clear of what is already in the

@@ -6,7 +6,7 @@
 //! he is dragging, the ANTIPODE he could blink to, and the ASSISTS he is flying with.
 
 use super::hud::{MidHud, RIM};
-use super::kit::{column, hex, row, Feel, Kit, Motion, Nest, Sticker, Sweep, Tape, CREAM, GOLD, MINT, SKY};
+use super::kit::{column, hex, legible, row, Feel, Kit, Motion, Nest, Sticker, Sweep, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
 use crate::config::*;
 use crate::content::items::ItemKind;
@@ -60,7 +60,7 @@ pub struct AssistBox;
 
 pub fn spawn(root: &mut Nest, kit: &Kit) {
     // over the oxygen, growing upwards
-    root.spawn((MidHud, Node { position_type: PositionType::Absolute, left: Val::Px(RIM + 118.0), bottom: Val::Px(88.0), width: Val::Px(390.0), flex_wrap: FlexWrap::WrapReverse, align_items: AlignItems::FlexEnd, row_gap: Val::Px(4.0), ..row(8.0) })).with_children(|p| {
+    root.spawn((MidHud, Node { position_type: PositionType::Absolute, left: Val::Px(RIM + 118.0), bottom: Val::Px(95.0), width: Val::Px(390.0), flex_wrap: FlexWrap::WrapReverse, align_items: AlignItems::FlexEnd, row_gap: Val::Px(4.0), ..row(8.0) })).with_children(|p| {
         for i in 0..POOL {
             p.spawn((Chip(i), Node { min_width: Val::Px(PATCH), align_items: AlignItems::Center, display: Display::None, flex_shrink: 0.0, ..column(-9.0) }, Motion::default())).with_children(|p| {
                 p.spawn(Node { width: Val::Px(PATCH), height: Val::Px(PATCH), ..default() }).with_children(|p| {
@@ -264,7 +264,7 @@ pub fn update_chips(
         Sticker::paint(&mut w, match s.mood {
             Mood::Good => MINT.mix(&CREAM, 0.35),
             Mood::Plain => CREAM,
-            Mood::Bad => danger.mix(&CREAM, 0.3),
+            Mood::Bad => legible(danger.mix(&CREAM, 0.3), 5.0),
             Mood::Spent => hex(0xB9B9CC),
         });
     }
@@ -347,7 +347,7 @@ pub fn update_antipode_dial(
     if !on {
         return;
     }
-    let danger = save.accessibility.palette.danger();
+    let danger = legible(save.accessibility.palette.danger(), 3.0);
     let count = net.antipode as u32;
     let band = AntipodeBand::of(count);
     let (label, color) = if net.flags & ITEMVIS_ANTIPODE_STATIC != 0 {
@@ -374,7 +374,7 @@ pub fn update_antipode_dial(
     }
     if let Ok(mut s) = words.p1().single_mut() {
         Sticker::say(&mut s, label);
-        Sticker::paint(&mut s, color.mix(&CREAM, 0.35));
+        Sticker::paint(&mut s, legible(color.mix(&CREAM, 0.35), 5.0));
     }
     let charged = net.blink_cd == 0;
     let policy = match (insured, net.flags & ITEMVIS_INSURED != 0) {

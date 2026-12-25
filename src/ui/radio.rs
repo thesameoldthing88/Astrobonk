@@ -7,7 +7,7 @@
 //! screen: under the clock, or, while a panel has that place, just over the XP line.
 
 use super::hud::{across, BossBar};
-use super::kit::{column, row, Kit, Motion, Tape, CREAM, GOLD, MINT, SKY};
+use super::kit::{column, legible, row, Kit, Motion, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
@@ -227,7 +227,7 @@ pub fn update_banners(
                 if p.0 == strip.channel {
                     *img = kit.patch_image(if strip.channel == Channel::Control { Patch::Sign(Sign::Radio) } else { about(line) });
                     if strip.channel == Channel::News && matches!(about(line), Patch::Sign(Sign::Boss | Sign::Elite)) {
-                        img.color = save.accessibility.palette.danger();
+                        img.color = legible(save.accessibility.palette.danger(), 3.0);
                     }
                 }
             }
@@ -245,7 +245,7 @@ pub fn update_banners(
                     super::kit::say(&mut t, now);
                     let ink = match strip.channel {
                         Channel::Control => CREAM,
-                        Channel::News if grim(&strip.line) => save.accessibility.palette.danger().mix(&CREAM, 0.38),
+                        Channel::News if grim(&strip.line) => legible(save.accessibility.palette.danger().mix(&CREAM, 0.38), 5.0),
                         Channel::News => GOLD,
                     };
                     super::kit::set(&mut c, TextColor(ink));

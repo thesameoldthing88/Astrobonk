@@ -132,7 +132,7 @@ impl CardSpec {
                 grade: Rarity::Common,
                 power: 1.0,
                 tag: Tag::None,
-                words: "In the pocket, now. Chests, shops and refreshes take it.".into(),
+                words: "In the pocket, now. For chests, shops and refreshes.".into(),
                 changes,
                 hint: None,
                 aside: "for the parking".into(),
