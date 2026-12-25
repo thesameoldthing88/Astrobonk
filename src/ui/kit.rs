@@ -971,6 +971,7 @@ impl Plugin for KitPlugin {
         let kit = make(world);
         world.insert_resource(kit);
         app.init_resource::<Feel>()
+            .init_resource::<super::LastFit>()
             .add_systems(PreUpdate, read_feel)
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen

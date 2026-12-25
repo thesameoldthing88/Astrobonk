@@ -139,10 +139,22 @@ impl Default for MenuFit {
     }
 }
 
+/// What the in-run panel on screen was last scaled to.
+#[derive(Resource)]
+pub struct LastFit(pub f32);
+
+impl Default for LastFit {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// The column an in-run panel stacks its content in. Hidden until its first fit (the frame
-/// after it is laid out), so an oversized panel never shows at full size first.
-pub fn fit_column() -> impl Bundle {
-    (FitToScreen::Panel, Visibility::Hidden, fit_column_node())
+/// after it is laid out), so an oversized panel never shows at full size first. A panel laid
+/// out `again` (a card banished, something sold) takes over the last one's fit and is there
+/// from its first frame: to be gone for one would be a flicker.
+pub fn fit_column(again: Option<f32>) -> impl Bundle {
+    (FitToScreen::Panel, if again.is_some() { Visibility::Inherited } else { Visibility::Hidden }, UiTransform::from_scale(Vec2::splat(again.unwrap_or(1.0))), fit_column_node())
 }
 
 /// The column a menu screen stacks its content in. Bounded in height too, so a scroll list
@@ -191,9 +203,11 @@ fn fit_ratio(node: &ComputedNode, style: &Node, parent: &ComputedNode, kids: Opt
     (need.min_element() > 0.0 && room.min_element() > 0.0).then(|| (room / need).min_element())
 }
 
+#[allow(clippy::type_complexity)]
 pub fn fit_panels(
     mut q: Query<(&FitToScreen, &ComputedNode, &Node, &ChildOf, Option<&Children>, &mut UiTransform, &mut Visibility)>,
     sizes: Query<&ComputedNode>,
+    mut last: ResMut<LastFit>,
 ) {
     for (kind, node, style, child_of, kids, mut tf, mut vis) in &mut q {
         if *kind != FitToScreen::Panel {
@@ -205,6 +219,7 @@ pub fn fit_panels(
         if (tf.scale.x - s).abs() > 0.004 {
             tf.scale = Vec2::splat(s);
         }
+        last.0 = tf.scale.x;
         if *vis == Visibility::Hidden {
             *vis = Visibility::Inherited;
         }

@@ -76,9 +76,9 @@ fn whereabouts(at: &UiGlobalTransform, node: &ComputedNode) -> (Vec2, f32) {
     (mid * node.inverse_scale_factor, size.x)
 }
 
-/// The dark that comes up behind a panel.
-fn backdrop(alpha: f32) -> impl Bundle {
-    (run_overlay_root(), BackgroundColor(INK.with_alpha(0.0)), kit::Dim(alpha))
+/// The dark that comes up behind a panel; there already if the panel was.
+fn backdrop(alpha: f32, fresh: bool) -> impl Bundle {
+    (run_overlay_root(), BackgroundColor(INK.with_alpha(if fresh { 0.0 } else { alpha })), kit::Dim(alpha))
 }
 
 /// The words over a panel: big lettering, a picture if there is one, a strip of tape under it
@@ -173,6 +173,7 @@ pub fn sync_choice_panel(
     global: Res<RunState>,
     kit: Res<Kit>,
     mut hand: ResMut<Hand>,
+    fit: Res<super::LastFit>,
 ) {
     let palette = save.accessibility.palette;
     let should_show = matches!(*phase, RunPhase::LevelUp) || (matches!(*phase, RunPhase::Modal) && !panel.options.is_empty());
@@ -186,13 +187,14 @@ pub fn sync_choice_panel(
         return;
     }
     let Ok(run) = q_run.single() else { return };
-    let fresh = std::mem::take(&mut hand.fresh) || q_root.is_empty();
+    let first = q_root.is_empty();
+    let fresh = std::mem::take(&mut hand.fresh) || first;
     for e in &q_root {
         commands.entity(e).despawn();
     }
 
-    commands.spawn((ChoiceRoot, backdrop(0.56), GlobalZIndex(10))).with_children(|overlay| {
-        overlay.spawn(fit_column()).with_children(|root| {
+    commands.spawn((ChoiceRoot, backdrop(0.56, first), GlobalZIndex(10))).with_children(|overlay| {
+        overlay.spawn(fit_column((!first).then_some(fit.0))).with_children(|root| {
             let (patch, color, note) = if panel.is_levelup { (None, GOLD, NOTES[run.level as usize % NOTES.len()]) } else { occasion(&panel.title) };
             heading(
                 root,
@@ -448,8 +450,8 @@ pub fn chest_panel(
             Rarity::Legendary => ("NO WAY.", "I am telling everyone. (there is no one.)"),
             Rarity::Cursed => ("OH NO.", "it was warm when I picked it up."),
         };
-        commands.spawn((ChestRoot, backdrop(0.56), GlobalZIndex(10))).with_children(|overlay| {
-            overlay.spawn(fit_column()).with_children(|root| {
+        commands.spawn((ChestRoot, backdrop(0.56, true), GlobalZIndex(10))).with_children(|overlay| {
+            overlay.spawn(fit_column(None)).with_children(|root| {
                 let color = grade.color(palette).mix(&Color::WHITE, 0.12);
                 heading(root, &kit, Heading { patch: Some(Patch::Sign(Sign::Chest)), words, color, tape: None, note, fresh: true });
                 cards::deal(root, &kit, palette, CARD_GAP, &[(spec, Laid { at: Some(0.05), ..default() })], |_, e| {
@@ -566,6 +568,7 @@ pub fn shop_panel(
     mut rebuild: Local<bool>,
     kit: Res<Kit>,
     placed: Placed<ShopBuy>,
+    fit: Res<super::LastFit>,
 ) {
     if !shop.open {
         for e in &q_root {
@@ -595,8 +598,8 @@ pub fn shop_panel(
             })
             .collect();
         let says = patter(&shop.offers, run.gold, bought);
-        commands.spawn((ShopRoot, backdrop(0.56), GlobalZIndex(10))).with_children(|overlay| {
-            overlay.spawn(fit_column()).with_children(|root| {
+        commands.spawn((ShopRoot, backdrop(0.56, !bought), GlobalZIndex(10))).with_children(|overlay| {
+            overlay.spawn(fit_column(bought.then_some(fit.0))).with_children(|root| {
                 root.spawn(Node { flex_shrink: 0.0, ..row(20.0) }).with_children(|p| {
                     // himself, and what he says
                     p.spawn(Node { width: Val::Px(214.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
@@ -767,8 +770,8 @@ pub fn pause_panel(
         RunPhase::Paused => {
             if q_root.is_empty() {
                 let Ok(ps) = q_ps.single() else { return };
-                commands.spawn((PauseRoot, backdrop(0.66), GlobalZIndex(20))).with_children(|overlay| {
-                    overlay.spawn(fit_column()).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role));
+                commands.spawn((PauseRoot, backdrop(0.66, true), GlobalZIndex(20))).with_children(|overlay| {
+                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role));
                 });
             }
             let mut do_resume = keys.just_pressed(KeyCode::Escape);

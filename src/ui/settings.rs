@@ -487,12 +487,25 @@ pub fn full_ui_scale(setting: f32, window: Option<&Window>) -> f32 {
 /// (and, on a menu screen, as far as that screen fits — `MenuFit`), times the size of the
 /// screen. Every Val::Px in the game scales with it; the world-projected overlays (damage
 /// numbers, edge markers) divide it back out of their screen positions.
+///
+/// Every new scale is every letter drawn again at a new size, into atlases that are never given
+/// back, and a window being dragged by its corner is a new scale every frame. So it waits until
+/// the window has been let go.
 pub fn apply_ui_scale(
+    time: Res<Time<Real>>,
     save: Res<MetaSave>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     menu_fit: Res<MenuFit>,
     mut ui_scale: ResMut<UiScale>,
+    mut held: Local<Option<(Vec2, f32)>>,
 ) {
+    let size = windows.iter().next().map_or(Vec2::ZERO, |w| w.size());
+    let (last, still) = held.unwrap_or((size, f32::MAX));
+    let still = if last == size { still + time.delta_secs() } else { 0.0 };
+    *held = Some((size, still));
+    if still < 0.15 {
+        return;
+    }
     let want = full_ui_scale(save.accessibility.ui_scale, windows.iter().next()) * menu_fit.0;
     if (ui_scale.0 - want).abs() > 1e-4 {
         ui_scale.0 = want;

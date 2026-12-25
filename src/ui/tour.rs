@@ -98,6 +98,7 @@ fn walk(world: &mut World) {
     };
     if !posed {
         clear(world);
+        info!("TOUR at {name}");
     }
     pose(world, &name, !posed);
     let mut t = world.resource_mut::<Tour>();
