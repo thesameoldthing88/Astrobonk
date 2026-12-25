@@ -235,7 +235,7 @@ marked *headless* do nothing in a window.
 | Networking | None. `NetRole` does not exist; the co-op code paths are exercised only through `--coop2`'s second astronaut. Of the net module's types only the local `GrantOut` message is registered, because `pickup_update` writes it (`:238`) | Full `NetPlugin` |
 | Save | `MetaSave::default()`, never loaded or written (`:203`) | Loaded at boot, written at results |
 | State | `insert_state(AppState::InRun)` directly (`:304`); `headless_enter` runs at `Startup` and builds the world (`:361-382`) | Menus and `enter_run` |
-| System list | A hand-maintained duplicate of the simulation (`:246-301`) with these differences: no `gather_local_input`/`player_input` (the bot writes `vel_t` directly), no `aura_follow`, `enemy_flash`, `animate_player`, `interact_system`, `gem_merge`, `death_watch`, `bank_results`, UI, camera or net systems; the enemy chain and the combat chain are gated only on `playing` (no `AppState` check, no role gates); `charge_shrines`, `pickup_update`, `run_clock`, `levelup_trigger`, `comet_system` and `dust_storm_system` join the combat chain | Section 7 |
+| System list | A hand-maintained duplicate of the simulation (`:246-301`) with these differences: no `gather_local_input`/`player_input` (the bot writes `vel_t` directly), no `aura_follow`, `animate_player`, `interact_system`, `gem_merge`, `death_watch`, `bank_results`, UI, camera or net systems; the enemy chain and the combat chain are gated only on `playing` (no `AppState` check, no role gates); `charge_shrines`, `pickup_update`, `run_clock`, `levelup_trigger`, `comet_system` and `dust_storm_system` join the combat chain | Section 7 |
 | Pause model | No `phase_time_control`, so virtual time never pauses. The bot resolves any `LevelUp`/`Modal` phase the next time `bot_drive` runs (usually the following tick, since `bot_drive` is unordered relative to `levelup_trigger`) | Section 6.3 |
 | Assets | `Assets<Mesh>` and `Assets<StandardMaterial>` exist so spawn code runs unchanged; nothing renders | |
 
@@ -594,7 +594,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `kill_drops` | `src/pickups.rs:296` | sim | Reads `KillMsg`: kill and pot counters, loot rolls |
 | `fader_update` | `src/combat.rs:857` | all | Shrinks and despawns `Fader` visuals (melee sweeps, chain zaps) |
 | `horde::overhear` | `src/horde/acting.rs` | client | A shot appeared: the nearest body of that kind fired it, so its proxy kicks and starts counting its cooldown |
-| `horde::act` | `src/horde/acting.rs` | all | Last of all, for every body: what it is doing right now, packed into its `MeshTag` (16.7). Also the photosensitivity limit on hit flashes, and the edge light an elite wears |
+| `horde::act` | `src/horde/acting.rs` | all | Last of all, for every body: what it is doing right now, packed into its `MeshTag` (16.7). Also the ration of hit flashes, and the light an elite wears |
 | `player_physics` | `src/player.rs:523` | all | Gravity, sphere integration, prop collision, terrain contact, transform |
 | `animate_player` | `src/player.rs:713` | all | Runs `animate_rig` for every `Player` |
 | `player_upkeep` | `src/player.rs:842` | sim | Party difficulty, regen, i-frame/shield/powerup timers |
@@ -794,7 +794,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `EnemyProjectile` | `dir`, `heading`, `speed`, `damage`, `life`, `hover` | `src/enemies.rs:132-140` |
 | `Telegraph` | `timer`, `max`, `radius`, `damage`, `dir`, `ring` (true = only the edge band hurts) | `src/enemies.rs:145-153` |
 | `horde::Acting` | What a body has in mind that its other components do not say: its eased turn, how far along a snap or a wind-up is, when it last flashed. Every machine works it out for itself | `src/horde/acting.rs` |
-| `horde::EdgeLight` | Marker on the child an elite wears: its own mesh inside out, swollen, in its affix colour | `src/horde.rs` |
+| `horde::EdgeLight` | Marker on the child an elite wears: the light round it, cut from its own body (`Body::edge_mesh`, 16.7) | `src/horde.rs` |
 | `Projectile` | `owner: Entity` (shooter); `dir`, `heading`; `speed`; `damage`; `pierce: i32`; `life`; `size`; `kind: ProjKind` (Straight, Seek, Boomerang{age, out_time}, Rocket{aoe}); `hit_cd: HashMap<Entity, f32>` per-target re-hit cooldown (0.5 s) | `src/combat.rs:107-130` |
 | `Drone` | `owner`, `weapon`, `idx`, `count`, `damage`, `radius`, `deg_per_sec`, `tick` (0.3 s after a hit) | `src/combat.rs:132-145` |
 | `Beam` | `owner`, `heading`, `range`, `width`, `damage`, `ticks_left`, `tick_cd` (0.12 s) | `src/combat.rs:147-159` |
@@ -848,7 +848,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `ParticleAssets` | `mesh`, `mats: Vec<(Pcolor, Handle)>` | `src/fx.rs:74-88` | `setup_particles` |
 | `SpatialHash` | `map: HashMap<IVec3, Vec<(Entity, Vec3)>>` of enemies in 2.2 m world cells | `src/enemies.rs:180-205` | `src/main.rs:96` |
 | `Director` | `spawn_bank` fractional spawns owed; `elite_timer` (45 s, then 40 s); `tick` batch timer | `src/enemies.rs:207-218` | `src/main.rs:97`, reset per stage |
-| `EnemyAssets` | Per-kind `meshes`, `coarse_meshes` and `mats` maps (every `mats` entry is the same `horde_mat`); `boss_meshes` by `BossKind`, `bead_meshes` by segment; `horde_mat`, `ghost_night_mat`, `edge_mat`; `beam_charge_mat`, `beam_fire_mat`; `proj_mesh`, `proj_mat`; `ring_mesh`, `ring_mat` | `src/enemies.rs:155-174` | `setup_enemy_assets` |
+| `EnemyAssets` | Per-kind `meshes`, `coarse_meshes`, `edge_meshes` (an elite's light) and `mats` maps (every `mats` entry is the same `horde_mat`); `boss_meshes` by `BossKind`, `bead_meshes` by segment; `horde_mat`, `ghost_night_mat`, `edge_mat`; `beam_charge_mat`, `beam_fire_mat`; `proj_mesh`, `proj_mat`; `ring_mesh`, `ring_mat` | `src/enemies.rs:155-174` | `setup_enemy_assets` |
 | `WeaponAssets` | `proj_mesh`, `drone_mesh`, `beam_mesh`, `sweep_mesh`, `aura_mesh`; `mats` and `aura_mats` per `WeaponKind` | `src/combat.rs:18-28` | `setup_weapon_assets` |
 | `PickupAssets` | Gem, coin, food and powerup meshes; `gem_mat`, `big_gem_mat` (value >= 10), `coin_mat`, `silver_mat`, `food_mat`, `power_mat` | `src/pickups.rs:34-46` | `setup_pickup_assets` |
 | `PendingStage(Option<usize>)` | Requested stage index; `>= chain.len()` means victory | `src/director.rs:17-19` | `src/main.rs:98` |
@@ -1876,7 +1876,7 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 |---|---|---|
 | The horde: every kind, boss and segment | ONE `HordeMat` (`ExtendedMaterial<StandardMaterial, HordeSkin>`): white, roughness 0.62, paint in the vertex colours, eyes and lamps drawn by the shader, everything individual in the `MeshTag`. Written only when a setting changes | `horde::material` |
 | The Static after dark | The same, `AlphaMode::Blend` at `GHOST_NIGHT_ALPHA` | `horde::night_material` |
-| An elite's edge light | The same, front faces culled, `AlphaMode::Blend` so it stays out of the prepass and the ink lies between body and light | `horde::edge_material` |
+| An elite's edge light | The same table and tag in a pipeline of its own (`EDGE_LIGHT`): premultiplied, so it stays out of the prepass and the ink lies between body and light; writes depth, nearest wins | `horde::edge_material` |
 | Anubot beam | Charging: translucent unlit orange; firing: unlit red-orange, emissive 4 | `src/enemies.rs:441-454` |
 | Enemy projectiles, rings | Unlit magenta emissive 2.4; unlit alpha-blended red-orange rings (also the railbolt) | `src/enemies.rs:455-469` |
 | Weapons | Per weapon: unlit, alpha-blend, emissive 3× its colour. Aura bubble: alpha 0.12, emissive 0.6×, double-sided, no culling | `src/combat.rs:71-94` |
@@ -1923,31 +1923,34 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 | Part | How |
 |---|---|
 | A model | One `Mesh` a kind (`horde/cast.rs`, `horde/bosses.rs`), built from `meshkit` shapes: feet at y = -0.6, facing -Z, +X its right hand. Each vertex carries its paint, the joint it swings about and a code in `ATTRIBUTE_LIMB.w`: `limb + 32·kind + 1024·outward` (which `LimbTag`, whose row of the material's table, and the way out of the body in 14 octahedral bits) |
-| A face | Eyes, lenses, dials, visors, lamps, television snow are flat discs whose UVs say which `Part` they are and where on it; the fragment stage draws them. What is on them at any moment comes from the tag: blinks and glances from a hash of the individual, crosses for the dead, spirals for the stunned |
+| A face | Eyes, lenses, dials, visors, lamps, television snow are flat discs whose UVs say which `Part` they are and where on it; the fragment stage draws them. What is on them at any moment comes from the tag: blinks and glances from a hash of the individual, crosses for the dead, spirals for the stunned. The Static has no eyes, only two holes in the snow of its visor, and the crosses in them are of snow too |
+| One of many | Size, hue and lightness from a hash of the seed. The Shambler, nearly half of any crowd, has more: the big eye on either side with the tooth and the aerial (`other_way`), one of three tempers of lid, and ten degrees of green each way |
 | How a kind carries itself | A `Manner`: strides, duty, lean, waddle, squash, jaw, lids, temper, pupil. One readable row each beside its model, uploaded once as the material's table |
 | What one body is doing | `Act`, packed into its 32-bit `MeshTag`: gait phase 7 bits, speed 3, turn 4, hit 2, bite or wind-up 5+1, fate 2 (alive, stunned, dead, baked), seed 3, elite 1, aura or more seed 4. `horde::act` writes it last thing every frame, only when it changed (`Changed<MeshTag>` re-extracts that one instance and keeps its batch) |
 | The pose | `pose()` in `src/horde.wgsl`. The same vertex stage runs in the main pass, the depth/normal prepass (the ink outline reads that) and the shadow maps, so a line or a shadow cannot come away from a body. `HordeSkin::specialize` gives all three the same vertex buffer |
 | Where it stands | `enemies::animate_crowd`, on the CPU, for host and joiner alike: position, hop, facing. The hop is part of the simulation's position (shots are measured from there), so it stays; the shader takes it out of the picture again (`Hop`) and gives the body the bounce its own legs earn |
-| Danger | A wind-up is `Act::heat`, a bite `Act::bite`; whatever is an eye, a lens or a `Part::Hot` patch goes to the palette's danger colour with it, and nothing wears that colour at rest |
-| An elite | A child with the same mesh, front faces culled, swollen along the outward direction by a hand's breadth, but never thinner than 2.6 or thicker than 5 pixels of a 720-line picture (`EdgeLight`), in the affix's aura colour or gold. It tears and flickers now and then; not in calm mode |
+| Danger | A wind-up is `Act::heat`, a bite `Act::bite`; whatever is an eye, a lens or a `Part::Hot` patch goes to the palette's danger colour with it, and nothing wears that colour at rest. It is a colour on the SCREEN and not a paint: `on_screen` works it back through the world's exposure, grading and tone curve, so an eye at noon is the same red as the ring on the ground and the sun cannot wash it to salmon. A boss's comes from his own slam ring (it begins under his feet and is signed by nobody), his own burst timer or his beam |
+| An elite | A child (`EdgeLight`) whose mesh is the body twelve times over, innermost first (`Body::edge_mesh`; which shell a vertex is of is its colour's alpha). The first is the body as it stands: it draws nothing and keeps its pixels, so no light ever falls between an arm and the belly behind it. Nine more swell outward, near-white where they leave the body, then the affix's aura colour (gold without one), then nothing, about 14 pixels of a 720-line picture all told; each pixel is lit by the first shell that reaches it. The light breathes. `light_of` has the colours: Leaden is an ember, Cursed-Touched a darkness with gold running in it. The body keeps its own paint but for the last sliver of its outline, and thin things (`Part::Paint` 1) keep even that |
+| A bad signal | Now and then an elite's picture comes apart for a few frames: whole level slices of it are cut out of the body and its light, and the last two shells stand in for them, one pink and one blue, a little to either side. The mesh is never bent. Not in calm mode |
+| A hit | White for a blow, all of it, in 0.17 s; the tick of a field or a beam (`enemies::BLINK`) only makes a body flinch. A boss, who is the size of a house and is hit all the time, only pales: by less than a fifth, for 60 ms, never his face, and not again within 150 ms. In photosensitivity mode everybody does it a boss's way, and the whole screen has one budget of flashes (`fx::FlashGate`) |
 | Room in front of the lens | `give_room` in `src/horde.wgsl`: a body nearer to the camera than 2.2 times its size (a boss: 1.4) is drawn smaller the nearer it is. The horde comes up from behind Milo, where the camera is. In the main pass and the prepass, not in the shadow maps |
 | The Static after dark | Its own see-through material (`horde::night_material`, `GHOST_NIGHT_ALPHA`), swapped by `daynight::night_static`. Now and then a band of it comes through (not in calm mode), and as it bites the rims of its eyes and mouth burn in full |
-| Level of detail | `horde::detail`: a body under about 40 px tall wears `coarse_meshes[&kind]`, the same model function run with every shape cut half as fine (`cast::coarsely`). Elites and bosses never do |
-| Settings | `horde::Taste` paints the palette's danger colour, a grey flash (flash reduction) and calm snow (either mode) into the material. `horde::act` limits how often one body may START a white flash in photosensitivity mode |
-| On a joiner | The same `act`: proxies have no weapon timers, so `overhear` starts a body's cooldown when its shot appears, and bites come from being close enough |
+| Level of detail | `horde::detail`: a body under about 40 px tall wears `coarse_meshes[&kind]`, the same model function run with every shape cut half as fine (`cast::coarsely`), and so does one well outside the picture, which is in the shadow maps still. Elites and bosses never do |
+| Settings | `horde::Taste` paints the palette's danger colour, a grey flash (flash reduction) and calm snow, lamps and light (either mode) into the material |
+| On a joiner | The same `act`: proxies have no weapon timers, so `overhear` starts a body's cooldown when its shot appears (a boss's when his dozen does), and bites come from being close enough |
 
 **The dead.** `dead_tag(seed)` or `killed(tag)` on any body with a kind's mesh and `HordeMat`: crosses for eyes, slack jaw, flailing limbs; whoever owns the entity tumbles it. `baked_tag()` is for a mesh many bodies were merged into (no posing).
 
 Bosses use the same material and tag. The Craterpillar's segments ripple (`sin(3.9t - 0.8i)`, lift `0.40·scale`, roll, yaw a quarter-phase later, squash) and walk on their head's phase, each a step behind; the Judge rears while the Verdict Beam charges and shudders while it fires. The beam itself is a tube laid along the ground (`horde::bosses::verdict_beam`), 0.45 m either side of its line.
 
-**Looking at them:** `--dev --gallery horde` and its sisters (the table at the top of `src/horde/sheets.rs`: side, back, cut-outs, in the dark, elites, dead, run and bite strips, bosses). **Timing them:** `--dev --autodrop --autopick --warp noon --crowd 1000 --bench 60 --photo-out out/crowd` stands a fixed crowd in front of the camera, times it and logs the draw counts off the render phases (`src/horde/crowd.rs`; `--crowd-watch` turns the camera to them, `--crowd-boss anubot` walks a boss in with them and keeps the camera on it, `--bench-step 50 --bench-every 8` takes pictures along the way). `horde::self_check` (headless RULES) holds every body to its triangle budget, its feet to the ground, and the tag to its layout.
+**Looking at them:** `--dev --gallery horde` and its sisters (the table at the top of `src/horde/sheets.rs`: side, back, cut-outs, in the dark, elites, every light an elite can wear, moods, eighteen of a kind, dead, run and bite strips, bosses). With `ASTROBONK_WGSL=$PWD/src` the shader is read from disk, and a face can be painted without a rebuild. **Timing them:** `--dev --autodrop --autopick --warp noon --crowd 1000 --bench 60 --photo-out out/crowd` stands a fixed crowd in front of the camera, times it and logs the draw counts off the render phases (`src/horde/crowd.rs`; `--crowd-watch` turns the camera to them, `--crowd-boss anubot` walks a boss in with them and keeps the camera on it, `--bench-step 50 --bench-every 8` takes pictures along the way). `horde::self_check` (headless RULES) holds every body to its triangle budget, its feet to the ground, and the tag to its layout.
 
 ### 16.8 Effects
 
 | Effect | Implementation | Where |
 |---|---|---|
 | Particles | `fx::burst` spawns `count` small cubes (not pooled, despite the module comment) with random velocity plus an up-kick, life 0.35-0.7 s, gravity 18 m/s² toward the core, shrinking; `StageScoped` | `src/fx.rs:132-186` |
-| Hit flash | Two bits of the body's tag (16.7) | `horde::act`, `horde.wgsl` |
+| Hit flash | Two bits of the body's tag (16.7), rationed for bosses and for photosensitive viewers | `horde::act`, `horde.wgsl` |
 | Faders | Melee sweeps (0.14 s) and chain zaps (0.12 s) shrink and despawn | `src/combat.rs:857-872` |
 | Telegraphs | Torus rings scaled from 0.1 to the radius over the timer | `src/enemies.rs:1608-1626` |
 | Hitstop | Virtual time at 6% for 0.18-0.25 s | `src/fx.rs:27-44` |
@@ -2160,8 +2163,8 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 
 | Area | Cost | Where |
 |---|---|---|
-| Enemy rendering | One mesh per kind and ONE material for all of them; hit flashes, elites and wind-ups are bits in the `MeshTag`, so nothing ever leaves its batch. In software rendering a 1,000-strong crowd is 6 multi-draw sets, 0 meshes drawn alone (`--bench`) | Section 16.7 |
-| Crowd animation | In the vertex stage, which runs once per pass a body is in: main, prepass, the sun's two cascades and the flashlight. Far bodies wear a mesh with a third of the triangles | `pose()` in `src/horde.wgsl`; `horde::detail` |
+| Enemy rendering | One mesh per kind and ONE material for all of them; hit flashes, elites and wind-ups are bits in the `MeshTag`, so nothing ever leaves its batch. With a crowd of 1,000 the whole picture, world and all, is 10 multi-draw sets, and no mesh is drawn alone (`--bench`) | Section 16.7 |
+| Crowd animation | In the vertex stage, which runs once per pass a body is in: main, prepass, the sun's two cascades and the flashlight. Far bodies, and those outside the picture, wear a mesh with fewer than half of the triangles | `pose()` in `src/horde.wgsl`; `horde::detail` |
 | Spatial hash | Rebuilt every frame from every `Enemy` transform. `near()` probes a full cube of cells: 27 for separation (×1,200 enemies), 3,375 for each homing projectile, rocket and comet tail query (radius 14), 9,261 for a comet cash-out (radius 22). Clients pay this for cosmetic weapons too | `src/enemies.rs:180-205,473-481`; `src/combat.rs:610`; `src/comet.rs:62,97` |
 | Weapon targeting | `nearest_enemy` scans every enemy per weapon per shot (40 m); chains scan per link; auras, melee and beams scan every enemy per tick | `src/combat.rs:177-194,432-451,259-281,305-325,823-835` |
 | Enemy AI | Per enemy: nearest astronaut over all players, one `step_toward`, separation | `src/enemies.rs:1019-1121` |

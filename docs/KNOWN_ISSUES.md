@@ -1786,7 +1786,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 - **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Partly fixed (0486601, P02): the smoke still registers its own hand-copied system list
 - **Where:**
-  - `src/headless.rs:190-301`: a hand-copied system list with no `NetPlugin`, no `NetRole`, no `phase_time_control`, no `gather_local_input` or `player_input`, and no `aura_follow`, `enemy_flash`, `gem_merge`, `interact_system` or `death_watch`.
+  - `src/headless.rs:190-301`: a hand-copied system list with no `NetPlugin`, no `NetRole`, no `phase_time_control`, no `gather_local_input` or `player_input`, and no `aura_follow`, `gem_merge`, `interact_system` or `death_watch`.
   - `src/headless.rs:105-106`: the bot writes `vel_t` directly.
   - `src/headless.rs:317`: the summary reads `world.query::<&PlayerState>().iter(world).next()`, with no `LocalPlayer` filter.
   - `src/headless.rs:342`: the "XP pipeline dead" check uses that value.
