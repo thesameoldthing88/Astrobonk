@@ -1,5 +1,29 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — The sound goes back to its maker, and comes out braver
+- **A review with instruments** of lane I-D found what a report that only asks its own questions cannot.
+  Everything in it was looked at again, and the report asks those questions now.
+- **The hardest moment of a run has music of its own.** When The Static found the boss, the band fell
+  away to a drone. Now the riff limps on, half a step out of true and with teeth missing, and somewhere
+  behind it a rusty box plays scraps of the tune. The recorded bosses get their tape chewed instead.
+- **The Dark Moon is afraid.** Five times a minute everything stops, the heart and the wind too, and one
+  small thing happens in the hole. The music box down there is up to half a semitone flat and does not hold
+  still.
+- **Every weapon, every button and every card has a voice in a bare checkout as well.** A clone without
+  the recordings used to fire eleven weapons in silence; 72 of the 80 effects have a recipe now, and the
+  other eight are Milo's own grunts, which nobody can synthesise.
+- **A sound is somewhere, and somebody's** (`SfxAt::of`). A co-op host heard his friend's crits, bells
+  and slides from across the planet as if they were his own; now they come from where they are, and a
+  friend's are quieter. A joiner hears his own weapons, his own crits, and the tick that sits down on him.
+- **A bite is a bite, to the ear too.** The alarm in the suit is for a tenth of him or more.
+- **Small rewards:** the level-up fanfare climbs through four floors, one a level; power-ups and cages got
+  a smaller sound of their own; the cache of a miniboss finally pops.
+- **A plain hit is heard everywhere.** On Mars it lay under the bass, and under The Static nobody could
+  have told whether he was hitting anything. The desk now keeps a hollow in the music, and a deeper one
+  in the noise, exactly where a wooden knock is.
+- **Not verified:** still nobody has listened to any of it. It was judged by measurement and by looking
+  at pictures of it.
+
 ## 2026-12-25 — It stays smooth on a slow machine, and a bite is a bite
 - **The world can be painted with fewer pixels than the page** (`src/picture.rs`). A thin laptop with a
   big screen spends nearly all of a frame on the world, and the letters cost it next to nothing. So the
