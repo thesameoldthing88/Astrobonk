@@ -104,15 +104,15 @@ pub struct Milo {
 }
 
 impl Milo {
-    /// The model in his hand.
-    pub fn holding(&self) -> Option<WeaponKind> {
-        self.mounted[0]
-    }
-
     /// Where his run cycle is, 0..1: his left boot comes down at 0 and his right at a half,
     /// which is where `audio::hear_body` puts the footsteps.
     pub fn stride(&self) -> f32 {
         self.anim.phase
+    }
+
+    /// The model in his hand.
+    pub fn holding(&self) -> Option<WeaponKind> {
+        self.mounted[0]
     }
 }
 

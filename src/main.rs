@@ -35,9 +35,9 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod sphere;
 mod score;
 mod sfx;
-mod sphere;
 mod stats;
 mod suits;
 mod synth;
@@ -144,12 +144,12 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
+        .add_plugins(audio::SoundPlugin)
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins(playlog::PlayLogPlugin)
-        .add_plugins(audio::SoundPlugin)
         .init_state::<AppState>()
         .init_resource::<run::RunPhase>()
         .init_resource::<run::ChoicePanel>()
