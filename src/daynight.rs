@@ -130,16 +130,16 @@ pub fn sun_rate(stage: usize) -> f32 {
 // Earthside / Farside (the Moon)
 
 /// Where the Earth hangs over the Moon, fixed (a soft "north", §8): low over the horizon the
-/// crash site looks out on, a little to the right. The ground of so small a world falls away
-/// twenty degrees before it ends, so a planet a few degrees "below" level stands well clear of
-/// it, and it is the first thing anyone sees.
+/// crash site looks out on, a little to the right. From behind his shoulder the ground of so
+/// small a world falls away twenty-odd degrees before it ends, so a planet eleven degrees
+/// "below" level still stands well clear of it: whole, in the first frame anyone sees.
 pub fn earth_dir() -> Vec3 {
-    Vec3::new(0.29, -0.105, -0.951).normalize()
+    Vec3::new(0.29, -0.2, -0.951).normalize()
 }
 
 /// The Earth has set where it stands this far under level (as a dot product): its middle is then
 /// just touching the ground you see. Farside is everywhere you cannot see home from.
-const EARTH_SET: f32 = -0.30;
+const EARTH_SET: f32 = -0.42;
 
 /// The longitude the turtle lives at (radians; the light `sky.wgsl` draws on the Earth): it
 /// faces the Moon as each stage opens.

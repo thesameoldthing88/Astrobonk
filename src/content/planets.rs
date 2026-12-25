@@ -8,14 +8,12 @@ pub enum PlanetKind {
     DarkMoon,
 }
 
-/// What grows (or pretends to grow) on a world.
+/// What grows on a world and has opinions about you. (What only stands there is scenery.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FloraStyle {
-    /// Pale mineral spires — lifeless worlds.
-    Spires,
-    /// Rust-red thorn shrubs.
+    /// Turquoise hoops of thorn: they snag you (`gimmicks`).
     Thorns,
-    /// Bioluminescent fungus trees.
+    /// Pale caps with something orange under the skin: they go off (`gimmicks`).
     GlowShrooms,
 }
 
@@ -50,11 +48,9 @@ pub struct PlanetDef {
     pub sky: Color,
     pub sun: Color,
     pub enemy_tint: Color,
-    pub rocks: usize,
-    pub crystals: usize,
     pub pots: usize,
-    pub flora: usize,
-    pub flora_style: FloraStyle,
+    /// The plants the rules know about, and how many.
+    pub flora: Option<(FloraStyle, usize)>,
     pub has_earthrise: bool,
     pub meteor_showers: bool,
     /// The §3 planet multiplier `T` on enemy HP and damage — "hotter/weirder deeper" (§8),
@@ -151,11 +147,8 @@ impl PlanetKind {
                 sky: Color::srgb(0.016, 0.022, 0.06),
                 sun: Color::srgb(1.0, 0.958, 0.76),
                 enemy_tint: Color::srgb(0.5, 0.9, 0.6),
-                rocks: 200,
-                crystals: 42,
                 pots: 60,
-                flora: 40,
-                flora_style: FloraStyle::Spires,
+                flora: None,
                 has_earthrise: true,
                 meteor_showers: true,
                 threat: 1.0,
@@ -180,11 +173,8 @@ impl PlanetKind {
                 sky: Color::srgb(0.04, 0.02, 0.045),
                 sun: Color::srgb(1.0, 0.99, 0.87),
                 enemy_tint: Color::srgb(0.95, 0.55, 0.35),
-                rocks: 250,
-                crystals: 52,
                 pots: 68,
-                flora: 64,
-                flora_style: FloraStyle::Thorns,
+                flora: Some((FloraStyle::Thorns, 64)),
                 has_earthrise: false,
                 meteor_showers: true,
                 threat: 1.1,
@@ -209,11 +199,8 @@ impl PlanetKind {
                 sky: Color::srgb(0.03, 0.008, 0.055),
                 sun: Color::srgb(0.94, 0.92, 1.0),
                 enemy_tint: Color::srgb(0.8, 0.5, 1.0),
-                rocks: 120,
-                crystals: 85,
                 pots: 38,
-                flora: 55,
-                flora_style: FloraStyle::GlowShrooms,
+                flora: Some((FloraStyle::GlowShrooms, 55)),
                 has_earthrise: false,
                 meteor_showers: false,
                 threat: 1.25,
@@ -254,6 +241,18 @@ impl PlanetKind {
                 saturation: 1.05,
                 exposure: -0.15,
             },
+        }
+    }
+
+    /// What a white surface facing the sun sends the camera, before the tone curve: the sun and
+    /// the day's ambient together, measured in a photo. Whoever mixes paint for this world
+    /// (`scenery`) divides by it, so change it with `SkyDef`. Exhaustive on purpose.
+    pub fn daylight(&self) -> Vec3 {
+        use PlanetKind::*;
+        match self {
+            Moon => Vec3::new(2.0, 1.92, 1.80),
+            Mars => Vec3::new(1.60, 1.46, 1.30),
+            DarkMoon => Vec3::new(1.05, 0.92, 1.40),
         }
     }
 

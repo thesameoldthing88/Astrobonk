@@ -34,6 +34,7 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod scenery;
 mod relief;
 mod sky;
 mod sphere;
@@ -138,7 +139,7 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
-        .add_plugins((sky::SkyPlugin, ground::GroundPlugin))
+        .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)

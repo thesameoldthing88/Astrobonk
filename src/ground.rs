@@ -1,7 +1,8 @@
 //! The ground you see, and only the ground: `relief` decides its shape, this draws it.
 //!
 //! The planet's skin is eighty patches, cut fine only where the ground bends (`ground/bake.rs`),
-//! so the ones over the horizon cost nothing. The paint is `ground.wgsl`, an extension of the
+//! so the ones over the horizon cost nothing. (The night side still has to be dark, so a plain
+//! ball just under the lowest ground stands in for them where only the sun can see it.) The paint is `ground.wgsl`, an extension of the
 //! standard material: it decides colour and glow, and the light on it stays the toon light, so
 //! shadows, the flashlight's cone and the ink treat the ground like everything else.
 //!
@@ -17,6 +18,7 @@ use crate::player::PlayerRig;
 use crate::sky::Painted;
 use bake::{Land, PAINT_SIZE};
 use bevy::asset::{uuid_handle, RenderAssetUsages};
+use bevy::camera::visibility::RenderLayers;
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -52,6 +54,10 @@ pub struct Regional {
     pub reach: f32,
     pub tall: f32,
 }
+
+/// The render layer of things that throw a shadow and are never drawn. The sun looks at it; no
+/// camera does.
+pub const SHADE_LAYER: usize = 7;
 
 #[derive(Clone, Copy, ShaderType)]
 pub struct GroundUniform {
@@ -138,7 +144,26 @@ fn lay_ground(
                 ChildOf(root),
             ));
         }
+        // the planet's own shadow
+        commands.spawn((
+            Mesh3d(meshes.add(ballast(*kind))),
+            MeshMaterial3d(material.clone()),
+            Transform::IDENTITY,
+            RenderLayers::layer(SHADE_LAYER),
+            ChildOf(root),
+        ));
     }
+}
+
+/// A ball a hand's breadth under the deepest place on the world.
+fn ballast(kind: PlanetKind) -> Mesh {
+    let planet = CurrentPlanet::from_kind(kind);
+    let deep = crate::sphere::fib_sphere(6000).map(|d| planet.surface(d)).fold(planet.radius, f32::min) - 0.6;
+    let (v, idx) = crate::meshkit::icosphere(3);
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, v.iter().map(|d| (*d * deep).to_array()).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, v.iter().map(|d| d.to_array()).collect::<Vec<_>>())
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 fn paint_map(land: &Land) -> Image {
