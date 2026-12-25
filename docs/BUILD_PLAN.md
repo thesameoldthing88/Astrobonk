@@ -58,18 +58,18 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P06 Movement techs + Antipode Blink | ✅ wave 3. Gaps: Antipode Blink mastery/quest ladder is P21/P26 (MoveTech counts slams/grinds/blinks for them); antipode tell is a HUD dial until P24's threat ring; no gamepad binds (P27); §4 jump hang ~0.73 s vs GDD ~1.2 s left for a playtest; slam/rail/blink numbers not playtested; `CLAUDE.md` module map lacks `techs` and `tomes` |
 | P07 Day/night cycle, world gimmicks, diegetic difficulty | ✅ (landed by the lead after the weekly agent limit, no independent review). One turning sun (`daynight::Sun`), night rules, Earthside/Farside, thorns, spore caps, The Crawl; sun phase + shrink on RunSnapMsg. Fixed on landing: toon rim/ambient reconciled with P36, the Crawl lagging the clock by a frame per level-up. Gaps: night/day balance not playtested (P08's custom movers were wired to `Sun::enemy_speed` when P08 landed) |
 | P08 New enemies batch 1 | ✅ (landed by the lead after the weekly agent limit, no independent review). Rollo, Trencher, Aegis Drone, Sunskimmer, Beacon Tick, Mimic Chest (14% of chests), Longshot Beamer Prime; per-world spawn tables; kind codes 9-15, an enemy-state lane, five hazard events; `--bestiary`/`--dev --enemies` probes. Fixed on landing: the custom movers take P07's night pace; P12 stuns hold every new attacker (a stunned Sunskimmer mid-dive fizzles). Gaps: spawn weights/caps not playtested; the UI font lacks the em dash (L66) |
-| P09 Planetary events (2 per world) | ☐ not built. A first attempt was lost with its container and left nothing to recover |
+| P09 Planetary events (2 per world) | ◐ being built (Act II, lane-events, backup branch `…-P09`). Brief: `ACT_TWO.md` §1 |
 | P10 Glitched elite affixes | ✅ (salvaged from its backup branch, landed by the lead). Eight affixes, one to three to an elite, scaling with time and depth; auras, shields and altitude reach joiners. Drawn as a light round the edge since P39. Gaps: numbers not playtested |
-| P11 New enemies batch 2 | ☐ not built. A first attempt was lost with its container |
+| P11 New enemies batch 2 | ◐ being built (Act II, lane-neighbours, backup branch `…-P11`). Brief: `ACT_TWO.md` §2 |
 | P12 Weapon depth, evolution fanfare, hitstop canon | ✅ (landed by the lead after the weekly agent limit, no independent review). Six Tier-1 weapons with their own behaviours (arsenal.rs), fanfare, sparse hitstop, stuns. Fixed on landing: slab-shaped melee swing → crescent; one cryo-slow path; fanfare relative to the toon grade. Gaps: teammates' Tier-1 weapon visuals are not streamed to other machines; numbers not playtested |
-| P13 Bosses: Hollow Cosmonaut + canon phases | ☐ not built. A first attempt was lost with its container |
-| P14 Co-op peer interactables + loot split | ☐ not built. A first attempt was lost with its container |
+| P13 Bosses: Hollow Cosmonaut + canon phases | ◐ being built with P20 (Act II, lane-bosses, backup branch `…-P13`). Brief: `ACT_TWO.md` §3 and §4 |
+| P14 Co-op peer interactables + loot split | ✅ (by the lead). Everything you walk up to answers to every player (`interact::Thing`, `guests.rs`); a card for everybody and +1 Luck for whoever opened it; a joiner's sheet, purse and share are his own. `--headless 2400 --coop2 --guests` |
 | P15 World 4: PEBBLE + THE HAND | ☐ |
 | P16 Interactables & lore objects | ☐ |
 | P17 World 5: BRRRR-9 + THE ZAMBONI | ☐ |
 | P18 Co-op revive, scaling, drop-in, co-op ultimates | ✅ (landed by the lead after the weekly agent limit, no independent review). Tumbling Beacon + 3 s revive + Hero's Adrenaline, Static Meter/claim/rejoin, §11 party HP table, friendly physics, drop-in at half the squad's level with autopilot, STATIC CASCADE, three named duos; squad HUD. Closed M15, L17-L20, L39; D10 settled. Fixed on landing: Beacons no longer lifesteal, regen or take hits; P12's and P18's hit attribution merged into one `HitBy`. Gaps: 3-4 player balance not playtested; only three duos exist (§11 lists more) |
 | P19 Branching campaign & tiers | ↪ superseded by P33 (planets are the levels) |
-| P20 Bespoke minibosses (2 per world) | ☐ |
+| P20 Bespoke minibosses (2 per world) | ◐ being built with P13 |
 | P21 Quests ~50 + mission wall + unlock gating | ☐ |
 | P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D). A synthesiser, a recipe for each of 72 effects (all but Milo's own voice), five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Reviewed and finished. The sound itself has been replaced by P42; what P22 plays it on has not, and a checkout without the recordings plays P22 all the way. Gaps: a joiner hears no pots, which on his machine do not break (L41); teammates' bodies are silent; nobody has listened to it yet |
 | P23 Ascension Depth I–X, weekly mutator, endless | ☐ |
@@ -79,16 +79,16 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P27 Gamepad parity, remapping, rumble, aim assist | ☐ |
 | P28 Performance, robustness, dev gating | ☐ |
 | P30 Known issues sweep — solo, save, world, combat | ✅ (landed by the lead after the weekly agent limit hit, before an independent review ran). Closed H1-H3, M12-M14, M16-M20, M22, L1, L3-L9, L14-L16, L24-L30 (see KNOWN_ISSUES). Gaps: overflow/cap numbers not human-playtested; the wrench sweep visual is an opaque flash (P12/P24) |
-| P31 Known issues sweep — co-op | ◐ first part (salvaged from its backup branch): the world runs on behind a player's panel (D6), H6, M1, M3, M4, M6, L23. The rest of the co-op list is being re-checked |
+| P31 Known issues sweep — co-op | ✅ the world runs on behind a player's panel (D6), and with P14 the rest of the co-op list; what is left has a number in `KNOWN_ISSUES.md` |
 | P32 One hero, twelve suits | ✅ (salvaged from its backup branch, landed by the lead). MILO, twelve suits with their weapons, passives and helmets, the Suit Wardrobe, save migration. His body was made again by P38 |
 | P33 The Journey: planets as levels, crash site, Hades-style persistence | ☐ |
 | P34 Suit upgrades you can see | ☐ |
 | P35 Story, the turtle, and the cartoon-spooky tone | ☐ |
 | P36 Toon art style | ✅ (landed by the lead after the weekly agent limit, no independent review). Cel lighting via a patch of bevy_pbr's lighting module + one ink/rim post pass; per-world ToonLook. Also fixed on landing: upright charge-shrine rings, props in the drop zone. Gaps: flash-reduction/photosensitivity interplay with bloom only eyeballed; relies on bevy_pbr 0.18.1's lighting anchors (the patch refuses whole and logs if they move) |
-| P37 The World (Act I, lane I-A) | ◐ joined, one more round of building and a review to come. Relief you can surf, painted ground and sky, an Earth, furnished worlds, models for everything you walk up to |
+| P37 The World (Act I, lane I-A) | ✅ built, reviewed, finished. Relief you can surf, painted ground and sky, an Earth, furnished worlds, models for everything you walk up to |
 | P38 Milo and movement (lane I-B) | ✅ Body, face, weapon in hand, swings, floating arsenal, shell slide; jump buffer, coyote time, variable jump, turn weight, speed as lift; `--feel` |
-| P39 The Horde (lane I-F) | ◐ joined, a review to come. Sixteen enemies and four bosses with faces and gaits, posed on the GPU; light round an elite |
-| P40 The face of the game (lane I-E) | ◐ the kit, the HUD, the cards, chest and shop are joined; title, menus, wardrobe and results are being built |
+| P39 The Horde (lane I-F) | ✅ built, reviewed, finished. Sixteen enemies and four bosses with faces and gaits, posed on the GPU; light round an elite; the Judge leans over his bench |
+| P40 The face of the game (lane I-E) | ◐ built and joined: the kit, the HUD, cards, chest, shop, pause; title, TANK CAM, wardrobe, chart, shelf, settings, receipt. The review of the front of house is under way |
 | P41 The kill (lane I-C) | ✅ Orbit and ring, particles, shots, ground paint, the last picture, the curtain, the film camera |
 | P42 Recorded sound and voices | ✅ 560 recordings with ElevenLabs, a cast, an arranger, captions (`docs/SOUND.md`). Gaps: no person has listened yet; the list of what to record again first is in section 5 there |
 | P29 Final audit + docs | ☐ |

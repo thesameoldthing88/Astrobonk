@@ -12,14 +12,14 @@
 ## 0. The short version
 
 1. **Act I of the director's cut is built and joined**: small round planets, a hero with a face, a horde with faces,
-   the kill that goes into orbit, a typeface and cards of its own, and recorded sound and voices. The title
-   screen, the character select and the results page are still in the old layout; their replacement is being built.
+   the kill that goes into orbit, recorded sound and voices, and a face of its own from the title to the receipt: a
+   small moon with Milo on the edge of it, a turtle on a bad television, a wardrobe inside the capsule, a drawn map.
 2. **The game is playable from the menu to the end of a three-planet chain**, alone or with up to four players on a
    network. Three planets, twelve suits, 16 weapons with 16 evolutions, 39 items, 23 tomes, 16 enemies, 8 elite kinds,
    4 bosses.
-3. **What is missing for the whole game** (Acts II to IV): the journey as a place (crash site, home, the turtle), two more
-   worlds, planet events, most of the bosses, visible suit upgrades, about 35 quests, difficulty beyond the
-   three tiers, the codex, New Game+, a gamepad, and chests, shops and shrines for players who join. See section 5.
+3. **What is missing for the whole game** (Acts II to IV): planet events, the second batch of enemies and most of the
+   bosses (being built now), the journey as a place (crash site, home), two more worlds, visible suit upgrades,
+   about 35 quests, difficulty beyond the three tiers, the codex, New Game+ and a gamepad. See section 5.
 4. **Nobody has play-tested the new build yet.** Everything below was verified by automated runs, films and photographs
    made on a virtual display, and measurements. How it feels in the hand and in the ear is for a person to say.
 
@@ -49,7 +49,7 @@ Where `GDD.md` or `DESIGN.md` conflicts with this section, **this section wins.*
 | # | Direction | Where it stands |
 |---|---|---|
 | 1 | **Improve on Megabonk's addictive traits in every way.** | The loop is complete. Chests that gamble, quests and difficulty are Act IV. |
-| 2 | **The planets are the levels**, a journey and not a map picked from a menu. | Runs chain Moon, Mars, Dark Moon. The menu still offers planets and tiers (P33). |
+| 2 | **The planets are the levels**, a journey and not a map picked from a menu. | Runs chain Moon, Mars, Dark Moon, and the map is a line drawn home. It still offers planets and tiers; the brief for one road over six worlds is `docs/ACT_THREE.md` (P33). |
 | 3 | **ONE astronaut is trying to get home to his PET TURTLE.** His suit **visibly upgrades from planet to planet.** | He is Milo, he has a face, and Dot talks to him about the turtle. The turtle himself, the way home and the visible upgrades are Act III (P33 to P35). |
 | 4 | **The 12 astronauts are 12 SUITS**, with their signature weapons and passives. | Done (P32). |
 | 5 | **Death sends you back to the crash site.** Suit upgrades and story persist, Hades-style. | He wakes at a crash site on every planet. The place you walk around in between runs is P33. |
@@ -95,12 +95,12 @@ the sound, `--dev --tour full` photographs every panel. The smoke runs are not d
 A host plays and serves (UDP 5011, up to four players); joiners type its address. It has been run on one machine over
 loopback, never on two real ones.
 
-- **Works for a joiner:** moving, fighting, levelling up and picking cards without stopping anybody else, his own suit, the
-  comet combo, The Tumbling Beacon and being revived, following the host through stages and into his next run,
-  every enemy, boss and warning, and most of the sound.
-- **Missing for a joiner:** chests, shops, shrines and the other things you walk up to (P14); seeing the shots of his
-  teammates; the results page and the last picture; progress of his own (the host's save banks it).
-- Both programs must be the same build. A wrong one is refused.
+- **A joiner has the whole game:** moving, fighting, levelling up and picking cards without stopping anybody else, chests,
+  rings, shops and the way out, every enemy, boss and warning, his friends' weapons on his screen and in his
+  ear, being revived, the last picture and the receipt. He is paid his own share into his own save, may change his
+  suit between two runs, and follows the host into the next one.
+- **Missing for a joiner:** the boots and bodies of his friends make no sound; two computers have never tried it.
+- Both programs must be the same build: the six letters beside QUIT on the title have to match. A wrong one is refused.
 
 ---
 
@@ -108,10 +108,10 @@ loopback, never on two real ones.
 
 | Act | What | Packages |
 |---|---|---|
-| **I, being finished** | the title screen, the menus, the results page; reviews of the world, the sound, the horde and the interface | P37, P39, P40, P22 |
-| **II. The horde** | two events for every planet, the second batch of enemies, the Hollow Cosmonaut and proper boss phases, mini-bosses of their own | P09, P11, P13, P20 |
-| **III. The journey** | the crash site as a place, planets as levels, suit pieces you can see, the turtle and the way home, the worlds Pebble and Brrrr-9, things to find | P33, P34, P35, P15, P17, P16 |
-| **IV. One more run** | chests, shops and shrines for guests, about 50 quests, difficulty beyond the tiers, codex, New Game+, gamepad, performance, a last audit | P14, P21, P23 to P29 |
+| **I, being finished** | the independent review of the title and the menus, and what it finds | P40 |
+| **II. The horde, being built** | two events for every planet, the second batch of enemies, the Hollow Cosmonaut and three fights in every boss, mini-bosses of their own (`docs/ACT_TWO.md`) | P09, P11, P13, P20 |
+| **III. The way home** | one road over six worlds, a door with a bell, the crash site as a place, suit pieces you can see, Pebble and Brrrr-9, the turtle (`docs/ACT_THREE.md`) | P33, P34, P35, P15, P17, P16 |
+| **IV. One more run** | about 50 quests, harder runs, codex, New Game+, gamepad, performance, a last audit | P21, P23 to P29 |
 
 Open defects, with stable numbers: `docs/KNOWN_ISSUES.md`.
 
@@ -122,8 +122,8 @@ Open defects, with stable numbers: `docs/KNOWN_ISSUES.md`.
 1. **The recordings.** This repository is public and the licence does not allow handing the recordings out as files. They are
    kept out of it, so whoever builds from a fresh clone gets the synthesised sound. Making the repository private would
    let them live in it.
-2. **Does a joiner's progress count?** Today only the host's save grows.
-3. **Balance.** Every number was tuned against bots. It wants an evening with a person.
+2. **Balance.** Every number was tuned against bots. It wants an evening with a person.
+3. **A licence for the code.** There is no LICENSE file, so for now nobody else may use it.
 
 ---
 
