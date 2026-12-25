@@ -484,7 +484,6 @@ pub struct Mixer {
 
     out: Vec<(f32, f32)>,
     read: usize,
-    ear: usize,
 }
 
 impl Mixer {
@@ -523,27 +522,19 @@ impl Mixer {
             limiter: Limiter::new(0.89, 110.0),
             out: vec![(0.0, 0.0); BLOCK],
             read: BLOCK,
-            ear: 0,
         }
     }
 
-    /// The next sample, left then right then left.
-    pub fn sample(&mut self) -> f32 {
+    /// The next frame, left and right.
+    pub fn frame(&mut self) -> (f32, f32) {
         if self.read == BLOCK {
             let mut out = std::mem::take(&mut self.out);
             self.block(&mut out);
             self.out = out;
             self.read = 0;
         }
-        let (l, r) = self.out[self.read];
-        if self.ear == 0 {
-            self.ear = 1;
-            l
-        } else {
-            self.ear = 0;
-            self.read += 1;
-            r
-        }
+        self.read += 1;
+        self.out[self.read - 1]
     }
 
     fn obey(&mut self, cmd: Cmd) {

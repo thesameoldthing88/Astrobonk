@@ -17,6 +17,7 @@ use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::run::{PlayerState, RunPhase};
 use crate::sfx::Hold;
+use crate::synth::Door;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -98,8 +99,13 @@ impl Plugin for SoundPlugin {
 #[derive(Asset, TypePath, Clone)]
 pub struct Broadcast(Rack);
 
-/// The desk, on the audio thread.
-pub struct OnAir(Option<Box<Mixer>>);
+/// The desk, on the audio thread, and the door its sound leaves by.
+pub struct OnAir {
+    desk: Option<Box<Mixer>>,
+    door: Door,
+    /// The right half of the frame the last sample was the left of.
+    right: Option<f32>,
+}
 
 impl Decodable for Broadcast {
     type DecoderItem = f32;
@@ -109,7 +115,7 @@ impl Decodable for Broadcast {
     fn decoder(&self) -> OnAir {
         let desk = self.0.sit_down();
         crate::playlog::line(if desk.is_some() { "SOUND on air" } else { "SOUND the desk is taken" });
-        OnAir(desk)
+        OnAir { desk, door: Door::new(), right: None }
     }
 }
 
@@ -117,22 +123,28 @@ impl Iterator for OnAir {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        self.0.as_mut().map(|m| m.sample())
+        if let Some(r) = self.right.take() {
+            return Some(r);
+        }
+        let desk = self.desk.as_mut()?;
+        let (l, r) = self.door.next(|| desk.frame());
+        self.right = Some(r);
+        Some(l)
     }
 }
 
 impl Source for OnAir {
     /// rodio starts its resampler afresh every this many samples, and left to itself that is
-    /// every 512: a buzz. 16,317 frames is a whole number of the blocks it converts in, whether
-    /// to 48 kHz (147 at a time) or to 16 (441), so the joins fall where nothing is being bent.
+    /// every 512: a buzz. Twenty-five turns of the door's pattern is a whole number of its
+    /// steps for every card there is, so nothing is bent across a join.
     fn current_frame_len(&self) -> Option<usize> {
-        Some(16_317 * 2)
+        Some(Door::OUT * 25 * 2)
     }
     fn channels(&self) -> u16 {
         2
     }
     fn sample_rate(&self) -> u32 {
-        crate::synth::SR as u32
+        Door::RATE
     }
     fn total_duration(&self) -> Option<Duration> {
         None
@@ -163,7 +175,8 @@ fn roll_tape(rack: &Rack) {
             std::thread::sleep(Duration::from_millis(10));
             let due = (start.elapsed().as_secs_f64() * crate::synth::SR as f64) as u64;
             while done < due {
-                tape.write(mixer.sample(), mixer.sample());
+                let (l, r) = mixer.frame();
+                tape.write(l, r);
                 done += 1;
             }
             // whoever is running this will pull the plug, not say goodbye

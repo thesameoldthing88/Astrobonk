@@ -1146,3 +1146,61 @@ impl Limiter {
         y
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Out of the door
+// ---------------------------------------------------------------------------------------------
+
+/// Points of the curve drawn through the samples, for each sample that leaves.
+const TAPS: usize = 24;
+
+/// From the 44.1 kHz everything is made in to whatever the sound card runs at. The library
+/// under Bevy would do it, but by drawing straight lines from sample to sample (which takes
+/// the shine off a music box) and with a tick at the seams on some cards. This draws the curve
+/// that was there, at 192 kHz: four samples for every one of a 48 kHz card, two for a 96, one
+/// for a 192, so all the library has left to do is to pick every so-manieth.
+pub struct Door {
+    /// The filter at each of the places a new sample can fall between two old ones.
+    bank: Vec<[f32; TAPS]>,
+    past: [(f32, f32); TAPS],
+    at: usize,
+}
+
+impl Door {
+    pub const RATE: u32 = 192_000;
+    /// 147 frames in make 640 out, and then the pattern starts again.
+    const IN: usize = 147;
+    pub const OUT: usize = 640;
+
+    pub fn new() -> Self {
+        // a sinc that shuts at 20.5 kHz, under a Blackman window
+        let shut = 20_500.0 / SR;
+        let bank = (0..Self::OUT)
+            .map(|p| {
+                let frac = p as f32 / Self::OUT as f32;
+                let mut row = [0.0f32; TAPS];
+                for (k, c) in row.iter_mut().enumerate() {
+                    // (the newest sample is the last one)
+                    let x = k as f32 - (TAPS / 2 - 1) as f32 - frac;
+                    let sinc = if x.abs() < 1e-5 { 2.0 * shut } else { (TAU * shut * x).sin() / (std::f32::consts::PI * x) };
+                    let w = (x / (TAPS / 2) as f32).clamp(-1.0, 1.0) * std::f32::consts::PI;
+                    *c = sinc * (0.42 + 0.5 * w.cos() + 0.08 * (2.0 * w).cos());
+                }
+                // every place lets the same amount through, or a held note would hum
+                let sum: f32 = row.iter().sum();
+                row.map(|c| c / sum)
+            })
+            .collect();
+        Door { bank, past: [(0.0, 0.0); TAPS], at: 0 }
+    }
+
+    pub fn next(&mut self, mut feed: impl FnMut() -> (f32, f32)) -> (f32, f32) {
+        self.at += Self::IN;
+        if self.at >= Self::OUT {
+            self.at -= Self::OUT;
+            self.past.copy_within(1.., 0);
+            self.past[TAPS - 1] = feed();
+        }
+        self.bank[self.at].iter().zip(&self.past).fold((0.0, 0.0), |(l, r), (c, x)| (l + c * x.0, r + c * x.1))
+    }
+}

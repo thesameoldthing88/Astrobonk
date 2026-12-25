@@ -277,8 +277,9 @@ impl Booth {
 
     fn run(&mut self, secs: f32, into: &mut Take) {
         for i in 0..len(secs) {
-            into.l.push(self.mixer.sample());
-            into.r.push(self.mixer.sample());
+            let (l, r) = self.mixer.frame();
+            into.l.push(l);
+            into.r.push(r);
             if i % 256 == 0 {
                 let (voices, gain, _) = self.mixer.peek();
                 self.lean = self.lean.min(gain);
@@ -682,6 +683,7 @@ fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Repor
 fn crowd(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     let mut b = Booth::new(studio);
     let mut out = Take::default();
+    let t0 = std::time::Instant::now();
     b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
     b.tell(Cmd::Song(Some(Tune::Moon), 0.0));
     b.run(3.0, &mut out);
@@ -696,8 +698,11 @@ fn crowd(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
         b.run(1.0, &mut out);
     }
     b.run(2.0, &mut out);
+    // it has to be done before the card asks for more, in a debug build and on a tired laptop
+    let cost = t0.elapsed().as_secs_f32() / (out.frames() as f32 / SR);
     let peak = out.peak();
     rep.check(peak < 0.95, format!("{} things at once peak at {peak:.3}, the limiter leaning {:.1} dB, {} voices", sfx::ALL.len() + 20, to_db(b.lean), b.busiest));
+    rep.check(cost < 0.25, format!("and take {:.1} % of one core", cost * 100.0));
     wav(&root.join("crowd.wav"), &out);
 }
 
