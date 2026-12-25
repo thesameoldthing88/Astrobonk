@@ -1,5 +1,29 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Act I: the horde gets faces
+- **Who they are:** the junk that used to call out to somebody, got no answer, and grew legs. All
+  sixteen kinds, the four bosses and the Craterpillar's twelve helmets are characters now
+  (`src/horde/cast.rs`, `bosses.rs`): an alarm clock on two frantic legs, a boombox with fists, a
+  gramophone toad, a grumpy pilot in a saucer, an astronaut made of television snow. Each reads as
+  a black cut-out, everything has eyes, and nothing wears the danger colour until it means it.
+- **How they move:** one material and one draw a kind however many there are. What a body is doing
+  (stride, turn, bite, wind-up, hit, stunned, dead, whose elite light it wears) is 32 bits in its
+  `MeshTag`, and one vertex stage poses it in the picture, the ink and the shadows alike. Feet
+  match the ground, eyes lead the turn, they rear back before they bite and glow before they
+  shoot. A joiner works it all out from what it already hears; nothing new is on the wire.
+- **Elites** keep their own paint and wear a light round their edge in the affix's colour (gold
+  without one), seen from across the planet. No more recoloured blobs, no more material swaps.
+- **The dead:** `horde::dead_tag` / `killed` give any body crosses for eyes and limp limbs, for
+  the orbit.
+- **The Static** after dark is all but gone, until it bites: two rims and a mouth, and nobody
+  round them.
+- **Costs:** a crowd of a thousand takes about 14% more CPU a frame in the software renderer than
+  the old blobs did (1160 to 1320 ms), with batching intact (every body in a batch, none drawn
+  alone). Of that thousand, 638 stand far enough off to wear a mesh with about 40% of the
+  triangles.
+- **To look at it:** `--dev --gallery horde` and its sisters (`src/horde/sheets.rs`), and
+  `--dev --autodrop --crowd 300 --crowd-kinds all --crowd-watch --bench 24 --photo-out out/crowd`.
+
 ## 2026-12-25 — P22 lands: a score, and a sound for everything
 - **The scores:** one old tune, "My Bonnie Lies over the Ocean", in four costumes and always one
   note short: a music box running down (title); a heart and a lonely synth that the horde turns
