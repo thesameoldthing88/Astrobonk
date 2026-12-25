@@ -440,6 +440,8 @@ pub struct Pulse {
     pool: f32,
     level: u32,
     hurt: f32,
+    /// How much of him the blow took that he is still feeling (`sting`).
+    sting: f32,
     glee: f32,
     shot: f32,
     still: f32,
@@ -453,6 +455,13 @@ fn heartbeat(t: f32) -> f32 {
     let u = t.fract();
     let bump = |at: f32, w: f32| (1.0 - ((u - at) / w).abs()).max(0.0);
     (bump(0.12, 0.12) + 0.65 * bump(0.38, 0.14)).min(1.0)
+}
+
+/// How red a blow turns the edges of the glass, by the share it took of what he had left: a
+/// bite is a breath of it, and he is bitten twice a second in a crowd; a quarter of him is all
+/// of it. (So the same bite reads louder and louder on the way down.)
+fn sting(took: f32, had: f32) -> f32 {
+    0.15 + 0.85 * (took / had.max(1.0) / 0.25).clamp(0.0, 1.0)
 }
 
 /// The face for this moment: the same reading of him that `milo::Milo::face` makes.
@@ -507,6 +516,8 @@ pub fn update_vitals(
     // gets it from the vitals the host streams, and a revive (HP going up) never tints.
     let struck = pool < p.pool - 0.01;
     if struck {
+        // (a bite does not wipe out the blow before it)
+        p.sting = sting(p.pool - pool, p.pool).max(p.sting * p.hurt / HURT_TINT_SECS);
         p.hurt = HURT_TINT_SECS;
     }
     let levelled = ps.level > p.level;
@@ -620,7 +631,7 @@ pub fn update_vitals(
             (HURT_TINT_PEAK_REDUCED, 0.28)
         };
         // only the edges are painted, so it takes more of it to be felt
-        let hit = 3.2 * peak * p.hurt / HURT_TINT_SECS;
+        let hit = 3.2 * peak * p.sting * p.hurt / HURT_TINT_SECS;
         let a = ((low * pulse).max(hit) * 100.0).round() / 100.0;
         let c = danger.with_alpha(a);
         if img.color != c {

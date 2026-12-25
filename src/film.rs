@@ -125,7 +125,7 @@ fn shoot(
     state: Res<State<AppState>>,
     phase: Option<Res<RunPhase>>,
     curtain: Res<crate::curtain::Curtain>,
-    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if !reel.hud {

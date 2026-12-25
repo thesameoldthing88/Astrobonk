@@ -241,6 +241,10 @@ pub struct MetaSave {
     pub sensitivity: f32, // camera-sensitivity multiplier
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
     pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
+    /// How many pixels the world is painted with, as a share of the screen's side: 0 leaves it to
+    /// the clock (`picture.rs`), which keeps where it ended up next to it.
+    pub picture: f32,
+    pub picture_auto: f32,
     pub accessibility: Accessibility,
     pub assist: AssistOptions,
     // --- daily seeded planet ---
@@ -297,6 +301,8 @@ impl Default for MetaSave {
             sensitivity: 1.0,
             shake_scale: 1.0,
             fullscreen: true,
+            picture: crate::picture::AUTO,
+            picture_auto: 1.0,
             accessibility: Accessibility::default(),
             assist: AssistOptions::default(),
             daily_day: 0,
@@ -369,6 +375,12 @@ impl MetaSave {
         // The shake slider was 0–150% before §13 pinned it to 0–100% (100% is the canon
         // budget that keeps the camera inside its 1.8° clamp).
         self.shake_scale = if self.shake_scale.is_finite() { self.shake_scale.clamp(0.0, 1.0) } else { 1.0 };
+        if !(0.25..=1.0).contains(&self.picture) {
+            self.picture = crate::picture::AUTO;
+        }
+        if !(0.25..=1.0).contains(&self.picture_auto) {
+            self.picture_auto = 1.0;
+        }
         let a = &mut self.accessibility;
         a.ui_scale = if a.ui_scale.is_finite() { a.ui_scale.clamp(config::UI_SCALE_MIN, config::UI_SCALE_MAX) } else { 1.0 };
         a.number_size = if a.number_size.is_finite() {

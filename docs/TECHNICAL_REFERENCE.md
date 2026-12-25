@@ -167,6 +167,7 @@ marked *headless* do nothing in a window.
 |---|---|---|
 | `--dev` | windowed | turns on the developer flags, `--seed` in a window, T (shows the first-run radio lines again) and the `CURTAIN late` log |
 | `--fullscreen` | windowed | with any other argument the game opens in a window; this asks for the whole screen anyway |
+| `--picture 0.72`, `--picture auto` | windowed | how many pixels the world is painted with, as a share of the window's side (`src/picture.rs`). Without it a game started with arguments paints all of them, and one that was double-clicked goes by SETTINGS > DISPLAY |
 | `--suit NAME`, `--peer-suit NAME` | both | the suit to wear (`--hero` still works); the second astronaut's, with `--coop2` |
 | `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
 | `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
@@ -310,6 +311,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/sphere.rs` | 176 | Spherical math and the analytic terrain | `hills` `:26-37`; `hash_dir` `:59-68`; `Terrain` `:72-111`; `tangent_frame` `:114-119`; `frame_quat` `:122-126`; `step_toward` `:130-137`; `advance` `:141-151`; `arc_dist` `:154-156`; `offset_dir` `:159-165`; `fib_sphere` `:168-176` |
 | `src/planet.rs` | 517 | Stage world: `StageScoped`, prop colliders, `CurrentPlanet`, the terrain mesh, prop/flora/sky/sun spawning | `PropColliders::resolve` `:33-55`; `CurrentPlanet` `:59-89`; `despawn_stage` `:91-95`; `planet_mesh` `:98-130`; `spawn_stage` `:143-503`; `random_dir` `:505-517` |
 | `src/toon.rs` | 440 | The toon look (P36): `ToonPlugin`, the bevy_pbr lighting patch, the ink/rim render-graph pass (`src/toon_outline.wgsl`), per-world grading, the camera bundle | Section 16.9 |
+| `src/picture.rs`, `src/picture.wgsl` | | How many pixels the world is painted with. Below 100% the player's camera paints an image, and a second camera hangs it in the window and draws the page over it. AUTO watches a usual frame: longer than 20 ms, and the image gets smaller; if that does not help, it goes back | `Easel::judge`; `hang` |
 | `src/meshkit.rs` | | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`), limb tags for GPU animation, and `icosphere()` | `MeshData`; `LimbTag`; `ATTRIBUTE_LIMB`; `icosphere` |
 | `src/horde.rs`, `src/horde/` | | What every enemy and boss looks like and how it moves: models (`cast.rs`, `bosses.rs`), the shared material, the per-body tag, who is doing what (`acting.rs`), contact sheets (`sheets.rs`), a crowd to time (`crowd.rs`). Presentation only | Section 16.7; `HordeMat`; `Body`; `Act`; `act`; `dead_tag` |
 | `src/horde.wgsl` | | The horde's vertex stage (main pass, prepass and shadows alike) and everything drawn on a face | Section 16.7 |
