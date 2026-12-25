@@ -39,6 +39,15 @@ pub struct HudRoot;
 #[derive(Component)]
 pub struct MidHud;
 
+/// Along the bottom (Milo, the level, the tray): steps aside only when there is not room for a
+/// panel as well.
+#[derive(Component)]
+pub struct LowHud;
+
+/// The corner the tallies are kept in.
+#[derive(Component)]
+pub struct Purse;
+
 /// Which words these are.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Says {
@@ -103,6 +112,10 @@ const HEAD: f32 = 108.0;
 const CHEEK: f32 = HEAD - 17.0;
 const STEELY: Color = hex(0xDCE4F6);
 
+/// What happens to the glass itself, dust and hurt and snow: behind the damage numbers (-1)
+/// and every instrument, whichever root they hang from.
+pub const ON_THE_GLASS: GlobalZIndex = GlobalZIndex(-2);
+
 fn whole_screen() -> Node {
     Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }
 }
@@ -116,9 +129,9 @@ pub fn spawn_hud(mut commands: Commands, kit: Res<Kit>, run: Res<RunState>, q_ps
     let kit = &*kit;
     let suit = q_ps.iter().next().map(|p| p.character).unwrap_or(run.character);
     commands.spawn((HudRoot, whole_screen(), Pickable::IGNORE)).with_children(|root| {
-        root.spawn((DustOverlay, whole_screen(), kit.picture(&kit.edges, Color::NONE), BackgroundColor(Color::NONE), Pickable::IGNORE));
-        root.spawn((Wash, whole_screen(), kit.picture(&kit.edges, Color::NONE), Pickable::IGNORE));
-        root.spawn((Snow, whole_screen(), kit.picture(&kit.snow[0], Color::NONE), Visibility::Hidden, Pickable::IGNORE));
+        root.spawn((DustOverlay, whole_screen(), kit.picture(&kit.edges, Color::NONE), BackgroundColor(Color::NONE), ON_THE_GLASS, Pickable::IGNORE));
+        root.spawn((Wash, whole_screen(), kit.picture(&kit.edges, Color::NONE), ON_THE_GLASS, Pickable::IGNORE));
+        root.spawn((Snow, whole_screen(), kit.picture(&kit.snow[0], Color::NONE), Visibility::Hidden, ON_THE_GLASS, Pickable::IGNORE));
         markers::spawn(root, kit);
         clock(root, kit);
         boss_bar(root, kit);
@@ -208,7 +221,7 @@ fn boss_bar(root: &mut Nest, kit: &Kit) {
 }
 
 fn tally(root: &mut Nest, kit: &Kit) {
-    root.spawn(Node { position_type: PositionType::Absolute, top: Val::Px(10.0), right: Val::Px(RIM), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(1.0), ..default() }).with_children(|c| {
+    root.spawn((Purse, Node { position_type: PositionType::Absolute, top: Val::Px(10.0), right: Val::Px(RIM), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(1.0), ..default() })).with_children(|c| {
         let mut line = |which: Tally, sign: Sign, patch: f32, size: f32, color: Color, write: fn(i64) -> String| {
             c.spawn(row(8.0)).with_children(|c| {
                 c.spawn((which, Sticker::new(write(0), size, color), Rolling::new(0.0, write), Motion::default()));
@@ -225,7 +238,7 @@ fn tally(root: &mut Nest, kit: &Kit) {
 }
 
 fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) {
-    root.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(6.0), bottom: Val::Px(16.0), width: Val::Px(HEAD + TUBE_W), height: Val::Px(HEAD), ..default() }).with_children(|c| {
+    root.spawn((LowHud, Node { position_type: PositionType::Absolute, left: Val::Px(6.0), bottom: Val::Px(16.0), width: Val::Px(HEAD + TUBE_W), height: Val::Px(HEAD), ..default() })).with_children(|c| {
         // the shield is a second tube of glass round the first
         c.spawn((
             Glass,
@@ -257,7 +270,7 @@ fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) 
 fn level(root: &mut Nest, kit: &Kit) {
     // wider than the screen, so its round ends are out of sight and it reads as a line of light
     kit.lit_meter(root, Node { position_type: PositionType::Absolute, left: Val::Px(-12.0), right: Val::Px(-12.0), bottom: Val::Px(-4.0), ..default() }, 15.0, MINT, 0.0).insert(XpTube);
-    root.spawn(across(Node { bottom: Val::Px(2.0), ..default() })).with_children(|c| {
+    root.spawn((LowHud, across(Node { bottom: Val::Px(2.0), ..default() }))).with_children(|c| {
         c.spawn((LevelPatch, Node { width: Val::Px(62.0), height: Val::Px(62.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, Motion::default())).with_children(|c| {
             c.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(7.0), right: Val::Px(7.0), top: Val::Px(7.0), bottom: Val::Px(7.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(hex(0x2C2C5C))));
             let (mut n, mut hoop) = kit.patch(Patch::Sign(Sign::Hoop), 62.0);
@@ -729,13 +742,30 @@ pub fn update_prompt(mut commands: Commands, kit: Res<Kit>, prompt: Res<Interact
 
 // ------------------------------------------------------------------ manners
 
-/// While a panel is up, whatever sits where its cards go steps aside. The tray only does when it
-/// has been emptied out onto the table (`table.rs`).
+/// Shorter than this in UI units (the writing made large, in a small window), a screen cannot
+/// hold a hand of cards and the HUD under it both. Whoever asked for large writing wants to read
+/// the cards.
+const ROOM_FOR_BOTH: f32 = 600.0;
+
+fn cramped(ui: &UiScale, windows: &Query<&Window, With<bevy::window::PrimaryWindow>>) -> bool {
+    windows.iter().next().is_some_and(|w| w.height() / ui.0.max(0.01) < ROOM_FOR_BOTH)
+}
+
+/// While a panel is up, whatever sits where its cards go steps aside: the middle always, the
+/// bottom when there is not room for both, and the tray also when it has been emptied out onto
+/// the table (`table.rs`), which in a cramped place wants the purse's corner too.
 #[allow(clippy::type_complexity)]
-pub fn hide_mid_hud_under_panels(phase: Res<RunPhase>, mut q: Query<(&mut Visibility, Has<tray::Tray>), Or<(With<MidHud>, With<tray::Tray>)>>) {
-    let panel = matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
-    for (mut v, tray) in &mut q {
-        let away = if tray { *phase == RunPhase::Paused } else { panel };
+pub fn hide_mid_hud_under_panels(
+    phase: Res<RunPhase>,
+    ui: Res<UiScale>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut q: Query<(&mut Visibility, Has<MidHud>, Has<tray::Tray>, Has<Purse>), Or<(With<MidHud>, With<LowHud>, With<Purse>)>>,
+) {
+    let paused = *phase == RunPhase::Paused;
+    let panel = paused || matches!(*phase, RunPhase::LevelUp | RunPhase::Modal);
+    let cramped = panel && cramped(&ui, &windows);
+    for (mut v, mid, tray, purse) in &mut q {
+        let away = if purse { cramped && paused } else { (mid && panel) || cramped || (tray && paused) };
         v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
@@ -743,21 +773,37 @@ pub fn hide_mid_hud_under_panels(phase: Res<RunPhase>, mut q: Query<(&mut Visibi
 /// Keep the in-run panels' bands clear of the HUD: the top band grows while a boss bar is
 /// showing, so a level-up or the pause menu never prints over a boss's name, and the bottom
 /// band grows with the tray, whose items wrap onto more rows as a build fills out (P03), so a
-/// card or a button never lands on one.
-pub fn keep_panels_clear_of_hud(phase: Res<RunPhase>, boss_bar: Query<&Visibility, With<BossBar>>, tray: Query<&ComputedNode, With<tray::Tray>>, mut q: Query<&mut Node, With<super::RunOverlay>>) {
+/// card or a button never lands on one. The table is wide enough to reach the tally, so it
+/// starts under it, and has the tray's room.
+pub fn keep_panels_clear_of_hud(
+    phase: Res<RunPhase>,
+    ui: Res<UiScale>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    boss_bar: Query<&Visibility, With<BossBar>>,
+    tray: Query<&ComputedNode, With<tray::Tray>>,
+    mut q: Query<&mut Node, With<super::RunOverlay>>,
+) {
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
-    let top = Val::Px(if boss { crate::config::HUD_TOP_BAND_BOSS } else { crate::config::HUD_TOP_BAND });
+    let paused = *phase == RunPhase::Paused;
+    let top = match () {
+        _ if boss => crate::config::HUD_TOP_BAND_BOSS,
+        _ if paused => 84.0,
+        _ => crate::config::HUD_TOP_BAND,
+    };
     // ComputedNode sizes are physical pixels; × inverse_scale_factor gives the UI units
     // Val::Px is written in (the same units at every UI scale). Whole units, so layout
     // jitter of a fraction of a pixel never re-lays the panel.
-    let room = tray.iter().next().filter(|_| *phase != RunPhase::Paused).map_or(0.0, |c| (c.size().y * c.inverse_scale_factor()).ceil() + tray::LIFT + 8.0);
-    let bottom = Val::Px(crate::config::HUD_BOTTOM_BAND.max(room));
+    let bottom = match () {
+        _ if cramped(&ui, &windows) => 16.0,
+        _ if paused => 74.0,
+        _ => crate::config::HUD_BOTTOM_BAND.max(tray.iter().next().map_or(0.0, |c| (c.size().y * c.inverse_scale_factor()).ceil() + tray::LIFT + 8.0)),
+    };
     for mut n in &mut q {
-        if n.padding.top != top {
-            n.padding.top = top;
+        if n.padding.top != Val::Px(top) {
+            n.padding.top = Val::Px(top);
         }
-        if n.padding.bottom != bottom {
-            n.padding.bottom = bottom;
+        if n.padding.bottom != Val::Px(bottom) {
+            n.padding.bottom = Val::Px(bottom);
         }
     }
 }

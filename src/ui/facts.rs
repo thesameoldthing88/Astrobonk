@@ -123,18 +123,19 @@ pub fn between(a: &Stats, b: &Stats) -> Vec<Change> {
 }
 
 /// The lines worth reading on a build sheet: the ones everybody asks after, then whatever
-/// else this build has moved.
-pub fn readout(s: &Stats) -> Vec<(Patch, &'static str, String, bool)> {
+/// else this build has moved. The last part is whether that was good news, if it moved.
+pub fn readout(s: &Stats) -> Vec<(Patch, &'static str, String, Option<bool>)> {
     use StatKind::*;
     const ALWAYS: [StatKind; 8] = [MaxHp, Damage, AttackSpeed, CritChance, MoveSpeed, Armor, Evasion, Luck];
     let plain = sheet(&Stats::default());
     let mine = sheet(s);
     let line = |i: usize| {
-        let (kind, what, v, how, _) = mine[i];
-        (Patch::Stat(kind), what, how.write(v), (v - plain[i].2).abs() > 1e-4)
+        let (kind, what, v, how, more_is_good) = mine[i];
+        let was = plain[i].2;
+        (Patch::Stat(kind), what, how.write(v), ((v - was).abs() > 1e-4).then_some((v > was) == more_is_good))
     };
     let mut out: Vec<_> = ALWAYS.iter().filter_map(|k| mine.iter().position(|m| m.0 == *k)).map(line).collect();
-    out.extend((0..mine.len()).filter(|i| !ALWAYS.contains(&mine[*i].0)).map(line).filter(|l| l.3));
+    out.extend((0..mine.len()).filter(|i| !ALWAYS.contains(&mine[*i].0)).map(line).filter(|l| l.3.is_some()));
     out
 }
 

@@ -169,6 +169,7 @@ fn sheet(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, palette: Pal
     p.spawn(Node { margin: UiRect { top: Val::Px(-26.0), left: Val::Px(-6.0), ..default() }, ..default() }).with_children(|p| {
         kit.tape(p, Tape::Mint, "HOW I AM", 18.0, -0.03);
     });
+    let danger = palette.danger().mix(&INK, 0.28);
     let lines = facts::readout(&ps.stats);
     // one column to read, two when there is a lot of him; spread over however much paper there is
     let two = lines.len() > 9;
@@ -178,13 +179,12 @@ fn sheet(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, palette: Pal
                 p.spawn(kit.patch(patch, 24.0));
                 p.spawn((kit.print(what, 14.0, INK), TextLayout::new_with_no_wrap()));
                 p.spawn(Node { flex_grow: 1.0, ..default() });
-                p.spawn((Text::new(value), kit.font(&kit.display, 16.0), TextColor(if moved { LEAF } else { FADED }), TextLayout::new_with_no_wrap()));
+                p.spawn((Text::new(value), kit.font(&kit.display, 16.0), TextColor(moved.map_or(FADED, |good| if good { LEAF } else { danger })), TextLayout::new_with_no_wrap()));
             });
         }
     });
     // The §3 model made visible: what the horde is scaled to right now.
     let sc = scaling::Scaling::for_run(run, 1);
-    let danger = palette.danger().mix(&INK, 0.28);
     p.spawn(Node { margin: UiRect::left(Val::Px(-6.0)), ..default() }).with_children(|p| {
         kit.tape(p, Tape::Ink, "HOW THEY ARE", 14.0, 0.02);
     });
