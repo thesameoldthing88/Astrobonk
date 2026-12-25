@@ -6,7 +6,7 @@
 //! `menus::join_addr_input`.
 
 use super::front::{chalk, figures, page, parts, slip_words, SLIP};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD};
+use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
@@ -321,6 +321,11 @@ fn punched(kit: &Kit, addr: &str) -> f32 {
     kit.fitting(Script::Label, addr, 40.0, 480.0)
 }
 
+/// Marked, as everywhere, is what goes when something is typed.
+fn marked(addr: &JoinAddr) -> BackgroundColor {
+    BackgroundColor(if addr.1 { VIOLET.with_alpha(0.55) } else { Color::NONE })
+}
+
 /// The card the address is typed on. `menus::join_panel_sync` puts it up and takes it down.
 pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: &JoinAddr) {
     commands
@@ -348,8 +353,8 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                             p.spawn(kit.print("Type the address on the host's screen.", 16.0, FADED));
                         });
                     });
-                    p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(74.0), justify_content: JustifyContent::Center, ..row(5.0) }, kit.strip(Tape::Ink), UiTransform::from_rotation(Rot2::radians(0.010)))).with_children(|p| {
-                        p.spawn((JoinAddrText, kit.punched(Tape::Ink, addr.0.clone(), punched(kit, &addr.0))));
+                    p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(74.0), justify_content: JustifyContent::Center, ..row(0.0) }, kit.strip(Tape::Ink), UiTransform::from_rotation(Rot2::radians(0.010)))).with_children(|p| {
+                        p.spawn((JoinAddrText, kit.punched(Tape::Ink, addr.0.clone(), punched(kit, &addr.0)), marked(addr), Node { padding: UiRect::horizontal(Val::Px(5.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..default() }));
                         p.spawn((Caret, Node { width: Val::Px(4.0), height: Val::Px(38.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() }, BackgroundColor(CREAM)));
                     });
                     p.spawn((JoinSaid, kit.print("", 15.0, INK), TextLayout::new_with_justify(Justify::Center), Node { display: Display::None, ..default() }));
@@ -366,8 +371,8 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
         });
 }
 
-pub(super) fn caret(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<&mut Visibility, With<Caret>>) {
-    let on = !feel.flash || (time.elapsed_secs() * 1.7).fract() < 0.6;
+pub(super) fn caret(time: Res<Time<Real>>, feel: Res<Feel>, addr: Res<JoinAddr>, mut q: Query<&mut Visibility, With<Caret>>) {
+    let on = !addr.1 && (!feel.flash || (time.elapsed_secs() * 1.7).fract() < 0.6);
     for mut v in &mut q {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -375,8 +380,9 @@ pub(super) fn caret(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<&mut Vi
 
 /// Keep the card in step with what has been typed and what came of it.
 #[allow(clippy::type_complexity)]
-pub fn join_said(kit: &Kit, addr: &JoinAddr, note: &CoopNote, addr_text: &mut Query<(&mut Text, &mut TextFont), (With<JoinAddrText>, Without<JoinSaid>)>, said: &mut Query<(&mut Text, &mut Node), With<JoinSaid>>) {
-    for (mut t, mut font) in addr_text.iter_mut() {
+pub fn join_said(kit: &Kit, addr: &JoinAddr, note: &CoopNote, addr_text: &mut Query<(&mut Text, &mut TextFont, &mut BackgroundColor), (With<JoinAddrText>, Without<JoinSaid>)>, said: &mut Query<(&mut Text, &mut Node), With<JoinSaid>>) {
+    for (mut t, mut font, mut mark) in addr_text.iter_mut() {
+        mark.set_if_neq(marked(addr));
         if t.0 != addr.0 {
             say(&mut t, &addr.0);
             font.font_size = punched(kit, &addr.0);

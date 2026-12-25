@@ -20,7 +20,8 @@
 - **Every button, key, rule and price is as it was.** Put right on the way: L53, L54, L73, a click on the
   chart that made a new run every frame it was held, the ENTER of CONNECT that was LAUNCH as well, an
   address typed quickly on a slow machine that came out shuffled, and a key or a click in the dark before
-  the first picture, which pressed a button nobody could see. The host's own address is printed large.
+  the first picture, which pressed a button nobody could see. The host's own address is printed large, and
+  the first thing a friend types takes the place of the address that was there.
 - **The HUD is painted on the inside of a helmet:** it goes on as the lights go up on a run, and when the
   run is over the camera leaves it behind with him, so nothing is written on the last picture.
 - **Damage numbers in a crowd** are added up where they would touch on the glass, not where they are near
