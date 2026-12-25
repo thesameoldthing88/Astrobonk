@@ -117,7 +117,18 @@ struct Row {
     skin: Vec4,
 }
 
-const ROWS: usize = 24;
+/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of.
+const ROWS: usize = 64;
+const BOSSES: usize = 32;
+
+/// What a vertex says of itself in one float: its limb (5 bits), whose it is, and the way out of
+/// the body (14, `outward`). That and half a row is all the whole numbers a float has, so whoever
+/// is in the lower half of the table is written below nought, one down, for nought has no sign.
+/// `horde.wgsl` reads it back (`spelled`).
+fn code(limb: u32, row: usize, out: u32) -> f32 {
+    let v = (limb + 32 * (row % BOSSES) as u32 + 1024 * out) as f32;
+    if row < BOSSES { v } else { -1.0 - v }
+}
 
 impl MaterialExtension for HordeSkin {
     fn vertex_shader() -> ShaderRef {
@@ -278,14 +289,16 @@ impl Body {
         cast::coarsely(|| self.mesh())
     }
 
+    /// Whose row of the shader's table it reads. (A new kind has one already; a new boss takes the
+    /// next.)
     fn row(self) -> usize {
         match self {
             Body::Crowd(k) => k.index(),
-            Body::Boss(BossKind::CraterpillarJr) => 16,
-            Body::Boss(BossKind::RoverGoneWrong) => 17,
-            Body::Boss(BossKind::Craterpillar) => 18,
-            Body::Boss(BossKind::Anubot) => 19,
-            Body::Bead(_) => 20,
+            Body::Boss(BossKind::CraterpillarJr) => BOSSES,
+            Body::Boss(BossKind::RoverGoneWrong) => BOSSES + 1,
+            Body::Boss(BossKind::Craterpillar) => BOSSES + 2,
+            Body::Boss(BossKind::Anubot) => BOSSES + 3,
+            Body::Bead(_) => ROWS - 1,
         }
     }
 
@@ -322,10 +335,10 @@ impl Body {
         clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
         clay.weld();
         let mut mesh = clay.build();
-        let (row, out) = (self.row() as u32, outward(&mesh));
+        let (row, out) = (self.row(), outward(&mesh));
         if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
             for (v, out) in l.iter_mut().zip(out) {
-                v[3] = (v[3] as u32 + 32 * row + 1024 * out) as f32;
+                v[3] = code(v[3] as u32, row, out);
             }
         }
         mesh
@@ -780,7 +793,9 @@ pub fn self_check() -> Result<String, String> {
         if pos.iter().flatten().chain(limb.iter().flatten()).any(|x| !x.is_finite()) {
             return Err(format!("{b:?} has a vertex that is nowhere"));
         }
-        if limb.iter().map(|l| l[3] as u32).any(|c| (c >> 5 & 31) as usize != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
+        // (as `spelled`, `which_limb` and `which_kind` have it)
+        let read = |c: f32| if c < 0.0 { ((-1.0 - c) as u32, BOSSES) } else { (c as u32, 0) };
+        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
         let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
@@ -800,8 +815,20 @@ pub fn self_check() -> Result<String, String> {
     if Body::Crowd(EnemyKind::Shambler).row() != 0 {
         return Err("the shader's SHAMBLER is somebody else".into());
     }
-    if Body::Boss(BossKind::Anubot).row() != 19 {
-        return Err("the shader's JUDGE is somebody else".into());
+    // and it counts the table as it is counted here
+    let judge = Body::Boss(BossKind::Anubot).row();
+    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;")];
+    if let Some(line) = counted.iter().find(|line| !include_str!("horde.wgsl").contains(*line)) {
+        return Err(format!("the shader's table of the horde is not the one it is given: no `{line}` in it"));
+    }
+    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).collect();
+    rows.sort_unstable();
+    if EnemyKind::ALL.len() > BOSSES || rows.windows(2).any(|w| w[0] == w[1]) {
+        return Err("two of the horde read the same row of the shader's table".into());
+    }
+    // (the furthest a float has to reach: the last limb of the last row, pointing the last way)
+    if code(31, ROWS - 1, 16383) != -16_777_216.0 || code(30, ROWS - 1, 16383) != -16_777_215.0 {
+        return Err("a vertex has more to say than a float can hold".into());
     }
     if !include_str!("horde.wgsl").contains(&format!("const REST: f32 = {REST};")) {
         return Err("a body and the shader do not agree on what a scale leaves over".into());

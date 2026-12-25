@@ -65,7 +65,7 @@ struct Look {
     // with the colour running in it
     aura: array<vec4<f32>, 10>,
     heart: array<vec4<f32>, 10>,
-    kinds: array<Kind, 24>,
+    kinds: array<Kind, 64>,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> look: Look;
@@ -75,9 +75,13 @@ struct Look {
 // They are nearly half of any crowd, so there is more than one way to be one (horde::self_check
 // holds it to this row of the table).
 const SHAMBLER: u32 = 0u;
+// The table has the crowd from the top, everybody there is only one of from here on, and the
+// Craterpillar's beads at the very end (horde::Body::row).
+const BOSSES: u32 = 32u;
+const BEAD: u32 = 63u;
 // And there is one of him, so his tag need not say which: where another's seed is, his says how
 // far he is leaning over his bench.
-const JUDGE: u32 = 19u;
+const JUDGE: u32 = 35u;
 
 const ALIVE: u32 = 0u;
 const STUNNED: u32 = 1u;
@@ -136,7 +140,7 @@ fn decode(tag: u32, kind: u32) -> Act {
 const REST: f32 = 0.001;
 
 fn unrounded(coarse: Act, kind: u32, m: mat4x4<f32>) -> Act {
-    if kind >= 20u { return coarse; }
+    if kind == BEAD { return coarse; }
     var a = coarse;
     let across = vec2<f32>(length(m[0].xyz), length(m[2].xyz)) / body_size(m) - 1.0;
     let rest = clamp(across / REST, vec2<f32>(-1.0), vec2<f32>(1.0));
@@ -163,13 +167,15 @@ struct Vertex {
     @location(8) limb: vec4<f32>,
 }
 
-fn which_limb(code: f32) -> u32 { return u32(code) & 31u; }
-fn which_kind(code: f32) -> u32 { return (u32(code) >> 5u) & 31u; }
+// (horde::code: the lower half of the table is written below nought)
+fn spelled(code: f32) -> u32 { return u32(select(code, -1.0 - code, code < 0.0)); }
+fn which_limb(code: f32) -> u32 { return spelled(code) & 31u; }
+fn which_kind(code: f32) -> u32 { return ((spelled(code) >> 5u) & 31u) + select(0u, 32u, code < 0.0); }
 
 // Away from the body, the same for every vertex at a corner (horde::outward): normals would tear
 // a swollen box open at its edges.
 fn outward(code: f32) -> vec3<f32> {
-    let c = u32(code) >> 10u;
+    let c = spelled(code) >> 10u;
     let e = vec2<f32>(f32(c & 127u), f32((c >> 7u) & 127u)) / 63.5 - 1.0;
     var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
     let t = max(-n.z, 0.0);
@@ -458,8 +464,8 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
 // nearer it is, so an elite the size of a shed never fills the picture (a boss may, nearly). Not
 // in the shadow maps, whose view is a lamp's; and the Craterpillar's beads stay strung together.
 fn give_room(p: vec3<f32>, kind: u32, size: f32, centre: vec3<f32>) -> vec3<f32> {
-    if kind >= 20u { return p; }
-    let near = distance(view.world_position.xyz, centre) / (select(2.2, 1.4, kind >= 16u) * size);
+    if kind == BEAD { return p; }
+    let near = distance(view.world_position.xyz, centre) / (select(2.2, 1.4, kind >= BOSSES) * size);
     let feet = vec3<f32>(0.0, select(GROUND, 0.0, look.kinds[kind].body.w < 0.5), 0.0);
     return feet + (p - feet) * clamp(near * sqrt(near), 0.35, 1.0);
 }
@@ -1181,7 +1187,7 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     let param = i32(floor((in.uv.y + 2.0) * 0.25));
     let q = in.uv - 4.0 * vec2<f32>(f32(part), f32(param));
     var a = decode(in.who.y, in.who.x);
-    if in.who.x >= 16u {
+    if in.who.x >= BOSSES {
         // (nobody smaller has an eye so big that you could see it move in steps)
         a = unrounded(a, in.who.x, mesh_functions::get_world_from_local(in.instance_index));
     }
@@ -1436,7 +1442,7 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     // light is a third of the way to white, to an eye), because white from hat to wheels for as
     // long as anybody is shooting at it is not a boss but a statue of one. Nor does anybody who
     // asked for fewer flashes get more than that from the crowd.
-    let whole = in.who.x < 16u && look.flash.w < 0.5;
+    let whole = in.who.x < BOSSES && look.flash.w < 0.5;
     let white = select(0.0, select(0.55, 1.0, a.hit > 0.9), a.hit > 0.5) * select(0.18, 1.0, whole) * (1.0 - paint.face * select(1.0, 0.7, whole));
     paint.base = mix(paint.base, look.flash.rgb, white);
     paint.glow = mix(paint.glow, look.flash.rgb * select(0.3, 1.4, whole), white);
