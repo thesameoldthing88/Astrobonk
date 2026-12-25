@@ -7,8 +7,8 @@
   Earth in it, turning, with a real day and night, over the crash site.
 - **Ground** (`relief.rs`, `ground.rs`): laid out to be moved over instead of scattered. Bowls to
   surf with lips that throw you, a half-pipe, mesas with a ramp up one side, canyons, tilted plates.
-  From space each world is a face. Painted per pixel in four flat tones; drawn as patches, the ones
-  behind the horizon not at all.
+  From space each world is a face. Painted per pixel in four flat tones, and so is the water on the
+  Dark Moon; drawn as patches, the ones behind the horizon not at all.
 - **What stands on it** (`scenery/`): about four hundred things a world, landmarks by hand and the
   rest strewn from the seed, with a four-metre lane between any two. `plan` is rules and runs
   everywhere; the models bake into a hundred meshes or so. The Dark Moon's rocks watch you, and its
@@ -24,6 +24,11 @@
 - **Photo mode** (`photo.rs`, `--dev --photo LIST`): the game poses its own pictures.
 - **Co-op:** the layout is still a pure function of the seed on every machine; no wire change. A
   joiner's ring lamps stay dark, because ring progress never crossed the wire (L55).
+- **Verified:** smoke 6/6 five times running, RULES and FEEL OK, `--techs` 12 of 12, unit tests 5 of
+  5, 13 warnings; host and client count the same props and the same `layout_sum` on all three worlds;
+  random places, headings and hours photographed on each, and into the sun. A frame costs 5 to 19%
+  more CPU in the software renderer than the grey domes did, everybody's Act I work included. Not
+  seen on a real GPU yet, and that is where the sky's budget has to be measured.
 
 ## 2026-12-25 — Act I: the horde gets faces
 - **Who they are:** the junk that used to call out to somebody, got no answer, and grew legs. All
