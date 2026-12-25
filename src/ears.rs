@@ -258,11 +258,21 @@ impl Tape {
         if self.frames - self.told < SR as u32 {
             return Ok(());
         }
+        self.finish()
+    }
+
+    fn finish(&mut self) -> std::io::Result<()> {
         self.told = self.frames;
         self.file.seek(SeekFrom::Start(0))?;
         self.file.write_all(&front_page(self.frames))?;
         self.file.seek(SeekFrom::End(0))?;
         self.file.flush()
+    }
+}
+
+impl Drop for Tape {
+    fn drop(&mut self) {
+        let _ = self.finish();
     }
 }
 
@@ -651,7 +661,7 @@ fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Repor
         let mut mood = Mood::default();
         let step = 1.0 / 60.0;
         let mut now = 0.0f32;
-        let mut next_hit = 2.0f32;
+        let mut next_swing = 2.0f32;
         while now < 122.0 {
             let was = now;
             now += step;
@@ -669,13 +679,18 @@ fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Repor
             }
             b.tell(Cmd::Mood(mood));
             let fighting = now < 114.0 && mood.hush == 0.0;
-            if fighting && now > next_hit {
-                next_hit += 0.34 - 0.20 * heat;
-                b.tell(Cmd::Play(Cue::new(Sfx::Hit)));
+            // (as a real run goes: a swing hits nothing, then something, then three things at once)
+            if fighting && now > next_swing {
+                next_swing += 0.75 - 0.35 * heat;
+                b.tell(Cmd::Play(Cue { db: -5.0, pitch: 3.0, ..Cue::new(Sfx::Whoosh) }));
+            }
+            if fighting && r.unit() < (1.0 + 12.0 * heat) * step {
+                b.tell(Cmd::Play(Cue { pan: r.noise() * 0.5, pitch: r.range(-4.0, 2.0), db: r.range(-4.0, 4.0), ..Cue::new(Sfx::Hit) }));
             }
             let kills = heat * heat * 16.0 + 0.7;
             if fighting && r.unit() < kills * step {
                 b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch: r.range(-4.0, 4.0), db: r.range(-6.0, 0.0), ..Cue::new(Sfx::Kill) }));
+                b.tell(Cmd::Play(Cue { pan: r.noise() * 0.4, late: 0.965, ..Cue::new(Sfx::Twinkle) }));
             }
             if fighting && r.unit() < kills * 0.8 * step {
                 b.tell(Cmd::Gem { pan: r.noise() * 0.5 });
@@ -840,8 +855,9 @@ impl Heard {
         let checks = [
             (self.songs.contains(&tune), format!("{world:?} never put on {tune:?} ({:?})", self.songs)),
             (n(Sfx::Step) > 0, "he walks without a sound".into()),
-            (run.kills < 30 || kills > 0, format!("{} kills and not one was heard", run.kills)),
+            (run.kills < 30 || (kills > 0 && n(Sfx::Hit) > 0), format!("{} kills, and {kills} of them and {} blows were heard", run.kills, n(Sfx::Hit))),
             (!run.boss_spawned || (n(Sfx::BossArrive) == 1 && self.boss), "a boss came and the band did not notice".into()),
+            (!run.boss_dead || n(Sfx::BossDown) == 1, format!("the boss fell {} times", n(Sfx::BossDown))),
             (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),
         ];
         match checks.into_iter().find(|(ok, _)| !ok) {

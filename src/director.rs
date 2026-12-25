@@ -88,6 +88,7 @@ pub fn run_clock(
     mut meshes: ResMut<Assets<Mesh>>,
     enemy_assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
+    props: Option<Res<crate::planet::PropColliders>>,
     q_player: Query<(&Player, &PlayerState)>,
     mut telemetry: ResMut<crate::items::ItemTelemetry>,
     mut banners: MessageWriter<BannerMsg>,
@@ -157,7 +158,7 @@ pub fn run_clock(
     if let (true, false, Some(anchor)) = (run.boss_dead, run.teleporter_open, anchor) {
         run.teleporter_open = true;
         // raised by `interact::sync_teleporter`, here and (from RunSnapMsg) on every joiner
-        run.teleporter_dir = Some(interact::teleporter_spot(&planet, anchor, &mut rand::thread_rng()));
+        run.teleporter_dir = Some(interact::teleporter_spot(&planet, props.as_deref(), anchor, &mut rand::thread_rng()));
         banners.write(BannerMsg(TELEPORTER_BANNER.into()));
     }
 
@@ -283,7 +284,7 @@ pub fn stage_transition(
     game_rng.reseed(stage_seed);
 
     let planet = CurrentPlanet::from_kind(run.planet());
-    let (props, rails) = planet::spawn_stage(&mut commands, &mut meshes, &mut materials, &planet, stage_seed);
+    let (props, rails) = planet::spawn_stage(&mut commands, &planet, stage_seed);
     let ps_snapshot = carried
         .iter()
         .find(|(_, _, local)| *local)
@@ -299,7 +300,7 @@ pub fn stage_transition(
             );
         }
     }
-    interact::spawn_interactables(&mut commands, &mut meshes, &mut materials, &planet, &run, &ps_snapshot, &save, &rails, &props, Vec3::Y);
+    interact::spawn_interactables(&mut commands, &planet, &run, &ps_snapshot, &save, &rails, &props, Vec3::Y);
     commands.insert_resource(props);
     commands.insert_resource(rails);
     commands.insert_resource(planet);

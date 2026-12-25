@@ -599,10 +599,6 @@ pub struct TechAssets {
     pub flare_mat: Handle<StandardMaterial>,
 }
 
-/// The Grind-Line colour: cyan, the game's "movement toy" colour (the bhop sparks, the
-/// hover pad) — never red, which §12 keeps for danger.
-pub const RAIL_COLOR: Color = Color::srgb(0.55, 1.0, 1.0);
-
 pub fn setup_tech_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,

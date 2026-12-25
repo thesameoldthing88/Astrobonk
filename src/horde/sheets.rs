@@ -5,6 +5,7 @@
 //! | `horde` `horde-side` `horde-back` | the sixteen, front three-quarter / side / back |
 //! | `horde-cut` | the same as black paper: can you still tell who is who? |
 //! | `horde-dark` | the same after the sun has gone: only what glows |
+//! | `horde-far` | their coarse meshes, much closer than anybody will ever see them |
 //! | `horde-elites` | the sixteen as elites, one light each |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
 //! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
@@ -15,7 +16,7 @@
 
 use super::*;
 use crate::gallery::{Lens, OnSheet, STAGE};
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 /// Who is meant by `A+B` (nobody named: all sixteen).
 fn cast(names: &str) -> Vec<Body> {
@@ -54,6 +55,7 @@ struct Exhibit {
     scale: f32,
     tilt: Quat,
     tag: MeshTag,
+    elite: bool,
 }
 
 /// Put a sheet's exhibits on the stage and say how to look at them.
@@ -61,10 +63,21 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
     let (kind, arg) = name.split_once(':').unwrap_or((name, ""));
     let who = cast(arg);
     let mut show: Vec<Exhibit> = Vec::new();
+    // what the simulation adds to a body's height, and the shader takes away again
+    let bob = |b: Body, act: &Act| {
+        let g = (act.phase * TAU).sin();
+        let go = (act.go * 5.0).round() / 5.0;
+        match row_of(b).hop {
+            Hop::Crowd => (1.0 - g.abs()) * 0.20 * go,
+            Hop::Bound => (g * 2.0).sin().max(0.0) * 0.55 * go,
+            Hop::Stomp => (1.0 - g.abs()) * 0.12 * go,
+            Hop::Air | Hop::Still => 0.0,
+        }
+    };
     let mut put = |body: Body, x: f32, z: f32, turn: f32, scale: f32, act: Act| {
-        let float = if hovers(body) { 0.3 * scale } else { 0.0 };
+        let float = scale * if hovers(body) { 0.3 } else { bob(body, &act) };
         let at = STAGE + Vec3::new(x, crate::milo::GROUND + body.stands() * scale + float, z);
-        show.push(Exhibit { body, at, turn, scale, tilt: Quat::IDENTITY, tag: act.tag() });
+        show.push(Exhibit { body, at, turn, scale, tilt: Quat::IDENTITY, tag: act.tag(), elite: act.aura > 0 });
     };
     let seeded = |i: usize| Act { seed: (i as u32 * 29 + 11) & 127, ..default() };
     let quarter = 0.55;
@@ -91,11 +104,11 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                     } else {
                         act.bite = [0.0, 0.12, 0.26, 0.38, 0.44, 0.52, 0.70, 0.90][i];
                     }
-                    let (x, z) = ((i as f32 - 3.5) * 1.75, (r as f32 - (rows as f32 - 1.0) * 0.5) * 3.3);
-                    put(b, x, z, if kind == "horde-run" { PI * 0.5 } else { PI * 0.5 - 0.35 }, 1.0, act);
+                    let (x, z) = ((i as f32 - 3.5) * 1.9, (r as f32 - (rows as f32 - 1.0) * 0.5) * 3.6);
+                    put(b, x, z, if kind == "horde-run" { PI * 0.5 - 0.5 } else { PI * 0.5 - 0.35 }, 1.0, act);
                 }
             }
-            lens(14.2, 0.52, 0.0)
+            Lens { fov: 10.0, ..lens(16.2, 0.45, 0.1) }
         }
         "horde" if !arg.is_empty() => {
             let n = who.len();
@@ -110,7 +123,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
         }
         "horde-boss" | "horde-boss-back" | "horde-boss-dead" => {
             for (i, b) in Body::BOSSES.into_iter().enumerate() {
-                let x = [-10.6, -5.0, 1.4, 9.0][i];
+                let x = [-11.2, -5.6, 0.8, 8.0][i];
                 let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
                 put(Body::Boss(b), x, 0.0, if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, ..seeded(i) });
             }
@@ -119,7 +132,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
         "horde-beads" => {
             for i in 0..BEADS {
                 let (c, r) = (i % 6, i / 6);
-                put(Body::Bead(i), (c as f32 - 2.5) * 1.6, (r as f32 - 0.5) * 2.6, 0.5 + if i % 2 == 0 { 1.1 } else { -1.3 }, 1.0, seeded(i));
+                put(Body::Bead(i), (c as f32 - 2.5) * 1.6, (r as f32 - 0.5) * 2.6, 0.5 + if i % 2 == 0 { -1.3 } else { 1.1 }, 1.0, seeded(i));
             }
             lens(10.6, 0.40, 0.0)
         }
@@ -137,9 +150,10 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                     scale: k,
                     tilt: Quat::IDENTITY,
                     tag: Act { phase: 1.0 - 0.13 * i as f32, go: 0.6, seed: i as u32 * 5 + 3, ..default() }.tag(),
+                    elite: false,
                 });
             }
-            Lens { aim: STAGE + Vec3::new(-0.6, 1.5, 0.0), ..lens(21.0, 0.34, 1.4) }
+            Lens { aim: STAGE + Vec3::new(-1.6, 1.7, 0.0), ..lens(24.0, 0.34, 1.4) }
         }
         _ => {
             let turn = match kind {
@@ -174,13 +188,17 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             e.at.y += 0.5;
         }
     }
-    let (cut, dark) = (kind == "horde-cut", kind == "horde-dark");
+    let (cut, dark, far) = (kind == "horde-cut", kind == "horde-dark", kind == "horde-far");
     commands.queue(move |w: &mut World| {
         light(w, dark);
         let mat = w.resource_mut::<Assets<HordeMat>>().add(if cut { cutout_material() } else { material() });
+        let edge = w.resource_mut::<Assets<HordeMat>>().add(edge_material());
         for e in show {
-            let mesh = w.resource_mut::<Assets<Mesh>>().add(e.body.mesh());
+            let mesh = w.resource_mut::<Assets<Mesh>>().add(if far { e.body.coarse_mesh() } else { e.body.mesh() });
             let tf = Transform::from_translation(e.at).with_rotation(Quat::from_rotation_y(PI - e.turn) * e.tilt).with_scale(Vec3::splat(e.scale));
+            if e.elite {
+                w.spawn((OnSheet, Mesh3d(mesh.clone()), MeshMaterial3d(edge.clone()), e.tag.clone(), tf));
+            }
             w.spawn((OnSheet, Mesh3d(mesh), MeshMaterial3d(mat.clone()), e.tag, tf));
         }
     });

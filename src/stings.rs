@@ -156,6 +156,48 @@ pub fn complete(minor: bool) -> Option<Take> {
     })
 }
 
+/// The end of a boss. He was recorded falling over at home: whatever keeps him up goes out of
+/// him, and then his head hits the floor (`hit`). Out here he gets the floor first, all of it at
+/// once; hangs in the air for as long as the picture holds him there (`gone`), working it out;
+/// and only then does everything go out of him, like a balloon somebody let go of, on his way to
+/// being a star.
+pub fn boss_down(whole: &Take, hit: f32, gone: f32) -> Take {
+    let cut = len(hit).min(whole.frames());
+    let part = |from: usize, to: usize| Take { l: whole.l[from..to].to_vec(), r: whole.r[from..to].to_vec() };
+    let floor = part(cut, whole.frames()).fade(0.002, 0.3);
+    // smaller and smaller, and the pitch goes with the distance
+    let wind = part(0, cut);
+    let mut away = Take::new(1.7);
+    let mut at = 0.0f32;
+    for i in 0..away.frames() {
+        let t = i as f32 / SR;
+        let k = at as usize;
+        if k + 3 >= wind.frames() {
+            break;
+        }
+        let g = 2.6 * ramp(t, 0.012) * fall(t, 2.3) * (1.0 - ramp(t - 1.2, 0.5));
+        for (to, from) in [(&mut away.l, &wind.l), (&mut away.r, &wind.r)] {
+            to[i] = hermite(from[k.max(1) - 1], from[k], from[k + 1], from[k + 2], at.fract()) * g;
+        }
+        at += 1.22 - 0.62 * ramp(t, 1.4);
+    }
+    let mut t = Take::new(gone + 2.6);
+    t.lay(&floor, 0.0, 1.0);
+    t.lay(&away, gone, 1.0);
+    t.fade(0.0, 0.3)
+}
+
+/// The joke's last word: the thing you hit is a star now. Two of the smallest teeth in the music
+/// box and the rim of a glass, so high and so far off that you may have imagined them. (G, C and
+/// D: they agree with every world, the happy ones and the others.)
+pub fn twinkle(v: u32) -> Option<Take> {
+    let (n, up) = [(103.0, 7.0), (108.0, 7.0), (110.0, 5.0)][v as usize % 3];
+    let mut p = Page::new(1.1);
+    p.put(Some(struck("i_box", n, 0.9, v)?), 0.0, -20.0, -0.3);
+    p.hit("i_glock", 0.060, n + up, 0.9, -23.0, 0.3);
+    Some(p.done(0.5))
+}
+
 /// The first four notes, G, E, D, C, each a good deal later than the last: the music box running
 /// out underneath him. The fourth one hardly makes it.
 pub fn death(minor: bool) -> Option<Take> {

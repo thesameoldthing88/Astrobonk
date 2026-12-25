@@ -9,6 +9,7 @@ use super::{Hop, Manner, Part};
 use crate::content::enemies::EnemyKind;
 use crate::meshkit::{at, tone, LimbTag, MeshData};
 use bevy::prelude::*;
+use std::cell::Cell;
 use std::f32::consts::{PI, TAU};
 use LimbTag::{ArmL, ArmR, Drill, Gape, Jaw, LegL, LegR, Lid, Peek, Rattle, Roll, Sheet, Slide, Spin, Sway, Swell, Thump, Unfold, WingL, WingR};
 
@@ -38,8 +39,65 @@ pub(super) fn linear(c: Color) -> Vec3 {
 
 // ─── the few shapes everything is made of ───────────────────────────────────
 
+thread_local! {
+    /// Is a far-off copy being built? The models are plain functions, called once each at load;
+    /// the copy is the same function with every shape below cut half as fine (`coarsely`).
+    static COARSE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whatever `f` builds, for a body a few dozen pixels tall.
+pub(super) fn coarsely<T>(f: impl FnOnce() -> T) -> T {
+    COARSE.set(true);
+    let out = f();
+    COARSE.set(false);
+    out
+}
+
+/// `n` pieces, or half as many (never fewer than `least`) in a coarse copy.
+fn cut(n: usize, least: usize) -> usize {
+    if COARSE.get() { n.div_ceil(2).max(least.min(n)) } else { n }
+}
+
+/// A profile without the points a coarse copy would not show: whatever lies within 3 cm of the
+/// line between its neighbours.
+fn plain(profile: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let n = profile.len();
+    if !COARSE.get() || n < 3 {
+        return profile.to_vec();
+    }
+    let v2 = |p: (f32, f32)| Vec2::new(p.0, p.1);
+    let (a, b) = (v2(profile[0]), v2(profile[n - 1]));
+    let off = |p: (f32, f32)| {
+        let t = ((v2(p) - a).dot(b - a) / (b - a).length_squared().max(1e-9)).clamp(0.0, 1.0);
+        v2(p).distance(a.lerp(b, t))
+    };
+    let (i, far) = (1..n - 1).map(|i| (i, off(profile[i]))).max_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((1, 0.0));
+    if far < 0.03 {
+        return vec![profile[0], profile[n - 1]];
+    }
+    let mut out = plain(&profile[..=i]);
+    out.pop();
+    out.extend(plain(&profile[i..]));
+    out
+}
+
 pub(super) fn ball(m: &mut MeshData, c: Vec3, r: Vec3, seg: usize, rings: usize, color: Color) {
-    m.add_ball(r, seg, rings, at(c), color);
+    m.add_ball(r, cut(seg, 4), cut(rings, 2), at(c), color);
+}
+
+/// Through `path`, `radii` thick at each point of it.
+pub(super) fn tube(m: &mut MeshData, path: &[Vec3], radii: &[f32], seg: usize, color: Color) {
+    m.add_tube(path, radii, cut(seg, 3), Transform::IDENTITY, color);
+}
+
+/// A sheet over (0..1, 0..1), seen from the side d/du x d/dv points to.
+pub(super) fn sheet(m: &mut MeshData, nu: usize, nv: usize, f: impl Fn(f32, f32) -> Vec3, color: Color) {
+    m.add_patch(cut(nu, 2), cut(nv, 1), f, Transform::IDENTITY, color);
+}
+
+/// A pillow: a soft-cornered box, the harder the squarer.
+pub(super) fn pillow(m: &mut MeshData, c: Vec3, half: Vec3, hard: f32, color: Color) {
+    m.add_squircle(half, hard, cut(1, 0) as u32, at(c), color);
 }
 
 /// Stands +Y along `dir`.
@@ -49,7 +107,7 @@ pub(super) fn along(p: Vec3, dir: Vec3) -> Transform {
 
 /// A profile (radius, how far along `dir`) turned about the line from `p` along `dir`.
 pub(super) fn turned(m: &mut MeshData, p: Vec3, dir: Vec3, profile: &[(f32, f32)], seg: usize, color: Color) {
-    m.add_lathe(profile, seg, along(p, dir), color);
+    m.add_lathe(&plain(profile), cut(seg, 3), along(p, dir), color);
 }
 
 /// A straight rod, open at both ends (they are always inside something).
@@ -79,11 +137,9 @@ pub(super) fn disc(m: &mut MeshData, p: Vec3, out: Vec3, r: f32, bulge: f32, seg
     let right = out.cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X);
     let up = right.cross(out);
     let mark = m.mark();
-    if bulge > 0.0 {
-        turned(m, p, out, &[(r, 0.0), (0.70 * r, 0.52 * bulge), (0.0, bulge)], seg, color);
-    } else {
-        turned(m, p, out, &[(r, 0.0), (0.0, 0.0)], seg, color);
-    }
+    // (cut fine even in a coarse copy: it is a face)
+    let dome: &[(f32, f32)] = if bulge > 0.0 && !COARSE.get() { &[(r, 0.0), (0.70 * r, 0.52 * bulge), (0.0, bulge)] } else { &[(r, 0.0), (0.0, bulge)] };
+    m.add_lathe(dome, cut(seg, 8), along(p, out), color);
     m.uv_since(mark, |_, q| part.uv(param, Vec2::new((q - p).dot(right), (q - p).dot(up)) / r));
 }
 
@@ -117,10 +173,10 @@ pub(super) struct Pot<'a> {
 
 impl Pot<'_> {
     pub fn add(&self, m: &mut MeshData, seg: usize, color: Color) {
-        let mark = m.mark();
+        let (mark, seg) = (m.mark(), cut(seg, 6));
         // a flat side to the front, or the middle of the face would be an edge
         let q = Quat::from_rotation_y(PI / seg as f32 + PI * 0.5);
-        m.add_lathe(self.profile, seg, Transform::from_rotation(q), color);
+        m.add_lathe(&plain(self.profile), seg, Transform::from_rotation(q), color);
         let (c, w, d) = (self.at, self.wide, self.deep);
         m.deform_since(mark, |p| c + p * Vec3::new(w, 1.0, d));
     }
@@ -137,6 +193,21 @@ impl Pot<'_> {
         (p, n.normalize())
     }
 
+    /// Where a line from its middle comes out, and which way is out there.
+    pub fn toward(&self, dir: Vec3) -> (Vec3, Vec3) {
+        let ring = |y: f32| {
+            let w = self.profile.windows(2).find(|w| y >= w[0].1 && y <= w[1].1)?;
+            Some(w[0].0 + (w[1].0 - w[0].0) * ((y - w[0].1) / (w[1].1 - w[0].1).max(1e-4)))
+        };
+        let within = |t: f32| ring(dir.y * t).is_some_and(|r| Vec2::new(dir.x / self.wide, dir.z / self.deep).length() * t < r);
+        let (mut a, mut b) = (0.0, 2.0);
+        for _ in 0..18 {
+            let t = (a + b) * 0.5;
+            if within(t) { a = t } else { b = t }
+        }
+        (self.at + dir * a, dir.normalize())
+    }
+
     /// Paint a patch on it: an oval `half` (radians, height) round `centre`.
     pub fn patch(&self, m: &mut MeshData, centre: (f32, f32), half: (f32, f32), seg: usize, color: Color) {
         self.patch_as(m, centre, half, seg, 0.014, color);
@@ -148,7 +219,7 @@ impl Pot<'_> {
             let (p, n) = self.on(centre.0 + half.0 * k * a.cos(), centre.1 + half.1 * k * a.sin());
             p + n * lift
         };
-        m.add_patch(seg, 2, f, Transform::IDENTITY, color);
+        m.add_patch(cut(seg, 6), cut(2, 1), f, Transform::IDENTITY, color);
     }
 
     /// An eye set into it, turned half way from the skin toward whoever it is facing.
@@ -192,7 +263,7 @@ pub(super) fn manner(kind: EnemyKind) -> Manner {
     let m = Manner::default();
     match kind {
         // half asleep, and pleased to have found somebody
-        Shambler => Manner { steps: 5.0, lift: 0.08, bounce: 0.025, lean: 0.14, waddle: 0.20, arms: 0.14, jaw: -0.62, lid: 0.30, temper: -0.22, pupil: 0.40, eye: rgb(1.0, 0.97, 0.78), skin: rgb(0.24, 0.60, 0.42), ..m },
+        Shambler => Manner { steps: 5.0, lift: 0.13, bounce: 0.025, lean: 0.14, waddle: 0.20, arms: 0.14, jaw: -0.62, lid: 0.30, temper: -0.22, pupil: 0.40, eye: rgb(1.0, 0.97, 0.78), skin: rgb(0.24, 0.60, 0.42), ..m },
         Sprinter => Manner { steps: 2.0, duty: 0.36, lift: 0.24, bounce: 0.07, lean: 0.40, waddle: 0.05, squash: 0.16, hop: Hop::Bound, arms: 1.05, eye: rgb(0.80, 1.0, 0.66), ..m },
         Bruiser => Manner { steps: 3.4, duty: 0.70, lift: 0.13, bounce: 0.05, lean: 0.12, waddle: 0.15, squash: 0.13, hop: Hop::Stomp, arms: 0.30, jaw: -0.75, lid: 0.20, temper: 0.42, pupil: 0.30, eye: rgb(1.0, 0.92, 0.74), skin: rgb(0.20, 0.17, 0.24), loose: 0.8, ..m },
         Spitter => Manner { steps: 4.4, duty: 0.66, lift: 0.09, bounce: 0.05, lean: 0.10, waddle: 0.12, ripple: 1.4, spin: 3.4, lid: 0.22, temper: 0.10, pupil: 0.44, eye: rgb(1.0, 0.94, 0.62), skin: rgb(0.40, 0.25, 0.66), ..m },
@@ -215,38 +286,39 @@ pub(super) fn manner(kind: EnemyKind) -> Manner {
 
 pub(super) fn model(kind: EnemyKind) -> MeshData {
     use EnemyKind::*;
+    let own = kind.def().color;
     match kind {
-        Shambler => shambler(),
-        Sprinter => sprinter(),
-        Bruiser => bruiser(),
-        Spitter => spitter(),
-        Ufo => ufo(),
-        Burrower => burrower(),
-        Beamer => beamer(),
-        Lobber => lobber(),
-        Ghost => ghost(),
-        Rollo => rollo(),
-        Trencher => trencher(),
-        AegisDrone => aegis_drone(),
-        Sunskimmer => sunskimmer(),
-        BeaconTick => beacon_tick(),
+        Shambler => shambler(own),
+        Sprinter => sprinter(own),
+        Bruiser => bruiser(own),
+        Spitter => spitter(own),
+        Ufo => ufo(own),
+        Burrower => burrower(own),
+        Beamer => beamer(own),
+        Lobber => lobber(own),
+        Ghost => ghost(own),
+        Rollo => rollo(own),
+        Trencher => trencher(own),
+        AegisDrone => aegis_drone(own),
+        Sunskimmer => sunskimmer(own),
+        BeaconTick => beacon_tick(own),
         Mimic => mimic(),
-        BeamerPrime => beamer_prime(),
+        BeamerPrime => beamer_prime(own),
     }
 }
 
 /// A gumdrop that sleepwalks.
-fn shambler() -> MeshData {
-    let (mint, pale, deep) = (rgb(0.34, 0.80, 0.54), rgb(0.84, 0.97, 0.76), rgb(0.18, 0.54, 0.40));
+fn shambler(mint: Color) -> MeshData {
+    let (pale, deep) = (rgb(0.84, 0.97, 0.76), rgb(0.18, 0.54, 0.40));
     let mut m = MeshData::new();
     let body = Pot {
         at: Vec3::ZERO,
         wide: 1.0,
         deep: 0.94,
-        profile: &[(0.0, -0.37), (0.34, -0.36), (0.440, -0.27), (0.455, -0.13), (0.415, 0.09), (0.335, 0.34), (0.195, 0.54), (0.0, 0.62)],
+        profile: &[(0.0, -0.33), (0.34, -0.32), (0.440, -0.24), (0.455, -0.11), (0.415, 0.09), (0.335, 0.34), (0.195, 0.54), (0.0, 0.62)],
     };
     body.add(&mut m, 12, mint);
-    body.patch(&mut m, (0.0, -0.18), (0.72, 0.165), 11, pale);
+    body.patch(&mut m, (0.0, -0.155), (0.72, 0.155), 11, pale);
     body.patch(&mut m, (0.0, 0.065), (0.46, 0.085), 8, MAW);
     shade(&mut m, 0);
     // two eyes that came off different things
@@ -264,9 +336,9 @@ fn shambler() -> MeshData {
         m.set_limb(arm, v(0.38 * s, -0.04, -0.10));
         // (thin out of the shoulder and thick at the mitten)
         let path = [v(0.33 * s, -0.05, 0.06), v(0.41 * s, 0.00, -0.38), v(0.37 * s, -0.09, -0.62)];
-        m.add_tube(&path, &[0.0, 0.074, 0.100], 6, Transform::IDENTITY, mint);
+        tube(&mut m, &path, &[0.0, 0.074, 0.100], 6, mint);
         m.paint_since(mark, |p, _, c| if p.z < -0.53 { c.lerp(linear(deep), 0.8) } else { c });
-        stub(&mut m, leg, v(0.17 * s, -0.30, 0.0), v(0.18 * s, -0.53, 0.0), 0.105, v(0.13, 0.07, 0.17), deep, deep);
+        stub(&mut m, leg, v(0.18 * s, -0.27, 0.0), v(0.20 * s, -0.525, 0.0), 0.100, v(0.145, 0.078, 0.205), deep, pale);
         shade(&mut m, mark);
     }
     // the bent aerial it was calling with
@@ -279,8 +351,8 @@ fn shambler() -> MeshData {
 }
 
 /// An alarm clock nobody turned off.
-fn sprinter() -> MeshData {
-    let (tin, deep, dark) = (rgb(1.0, 0.82, 0.14), rgb(0.86, 0.58, 0.10), rgb(0.27, 0.19, 0.16));
+fn sprinter(tin: Color) -> MeshData {
+    let (deep, dark) = (rgb(0.86, 0.58, 0.10), rgb(0.27, 0.19, 0.16));
     let mut m = MeshData::new();
     let y = 0.10;
     turned(&mut m, v(0.0, y, 0.16), Vec3::NEG_Z, &[(0.0, 0.0), (0.27, 0.005), (0.375, 0.08), (0.385, 0.24)], 14, deep);
@@ -317,8 +389,8 @@ fn sprinter() -> MeshData {
 }
 
 /// A boombox with fists.
-fn bruiser() -> MeshData {
-    let (brick, dark, chrome) = (rgb(0.62, 0.20, 0.20), rgb(0.33, 0.10, 0.13), rgb(0.78, 0.78, 0.84));
+fn bruiser(brick: Color) -> MeshData {
+    let (dark, chrome) = (rgb(0.33, 0.10, 0.13), rgb(0.78, 0.78, 0.84));
     let mut m = MeshData::new();
     let y = 0.12;
     let shell = round_rect(1.26, 0.84, 0.15, 2);
@@ -369,7 +441,7 @@ fn bruiser() -> MeshData {
         ball(&mut m, shoulder + v(0.05 * s, 0.0, 0.0), v(0.15, 0.17, 0.17), 7, 4, dark);
         let fist = v(0.88 * s, -0.33, -0.10);
         wire(&mut m, &[shoulder + v(0.06 * s, -0.04, 0.0), v(0.93 * s, -0.02, 0.05), fist], 0.085, 0.14, 7, brick);
-        m.add_squircle(v(0.19, 0.18, 0.21), 3.2, 1, at(fist + v(0.0, -0.05, 0.0)), chrome);
+        pillow(&mut m, fist + v(0.0, -0.05, 0.0), v(0.19, 0.18, 0.21), 3.2, chrome);
         ball(&mut m, fist + v(-0.15 * s, -0.03, -0.12), v(0.075, 0.07, 0.11), 5, 3, chrome);
         // and very small shoes
         stub(&mut m, leg, v(0.27 * s, -0.26, 0.0), v(0.28 * s, -0.53, 0.0), 0.10, v(0.15, 0.07, 0.20), dark, RUBBER);
@@ -379,8 +451,8 @@ fn bruiser() -> MeshData {
 }
 
 /// A toad that swallowed a gramophone.
-fn spitter() -> MeshData {
-    let (hide, pale, deep) = (rgb(0.55, 0.36, 0.88), rgb(0.88, 0.80, 1.0), rgb(0.35, 0.21, 0.62));
+fn spitter(hide: Color) -> MeshData {
+    let (pale, deep) = (rgb(0.88, 0.80, 1.0), rgb(0.35, 0.21, 0.62));
     let mut m = MeshData::new();
     let body = Pot {
         at: v(0.0, -0.18, 0.06),
@@ -441,8 +513,8 @@ fn spitter() -> MeshData {
 }
 
 /// One bored pilot, one saucer.
-fn ufo() -> MeshData {
-    let (hull, under, trim) = (rgb(0.46, 0.84, 0.94), rgb(0.20, 0.46, 0.62), rgb(0.94, 0.97, 0.98));
+fn ufo(hull: Color) -> MeshData {
+    let (under, trim) = (rgb(0.20, 0.46, 0.62), rgb(0.94, 0.97, 0.98));
     let mut m = MeshData::new();
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.0, -0.25), (0.17, -0.25), (0.26, -0.19), (0.46, -0.13), (0.655, -0.045)], 18, under);
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.655, 0.050), (0.56, 0.090), (0.44, 0.115)], 18, hull);
@@ -454,7 +526,7 @@ fn ufo() -> MeshData {
         let a = -u * TAU;
         v(a.cos() * 0.665, -0.045 + 0.095 * h, a.sin() * 0.665)
     };
-    m.add_patch(18, 1, band, Transform::IDENTITY, under);
+    sheet(&mut m, 18, 1, band, under);
     m.uv_since(mark, |i, _| Part::Lamps.uv(0, Vec2::new((i % 19) as f32 / 8.0 - 1.125, (i / 19) as f32 * 2.0 - 1.0)));
     // the glass, and whoever is behind it (the shader draws him)
     let mark = m.mark();
@@ -470,8 +542,8 @@ fn ufo() -> MeshData {
 }
 
 /// A mole in welding goggles.
-fn burrower() -> MeshData {
-    let (fur, pale, pink) = (rgb(0.78, 0.56, 0.34), rgb(0.96, 0.84, 0.62), rgb(0.90, 0.62, 0.66));
+fn burrower(fur: Color) -> MeshData {
+    let (pale, pink) = (rgb(0.96, 0.84, 0.62), rgb(0.90, 0.62, 0.66));
     let mut m = MeshData::new();
     let body = Pot {
         at: v(0.0, -0.06, 0.05),
@@ -494,7 +566,7 @@ fn burrower() -> MeshData {
         root + v(a.cos() * r, a.sin() * r, -0.05 - 0.56 * h)
     };
     let mark = m.mark();
-    m.add_patch(12, 5, bit, Transform::IDENTITY, STEEL);
+    sheet(&mut m, 12, 5, bit, STEEL);
     m.uv_since(mark, |i, _| Part::Shine.uv(1, Vec2::new((i % 13) as f32 / 6.0 - 1.0, (i / 13) as f32 * 0.4 - 1.0)));
     // goggles, pushed as close together as they go
     m.set_limb(LimbTag::Body, Vec3::ZERO);
@@ -503,7 +575,7 @@ fn burrower() -> MeshData {
         let r = 0.420 - 0.055 * h;
         v(a.cos() * r * 1.03, 0.145 + 0.10 * h, 0.05 + a.sin() * r)
     };
-    m.add_patch(12, 1, strap, Transform::IDENTITY, rgb(0.30, 0.20, 0.15));
+    sheet(&mut m, 12, 1, strap, rgb(0.30, 0.20, 0.15));
     for s in [-1.0, 1.0] {
         let (p, out) = (v(0.170 * s, 0.215, -0.265), v(0.20 * s, 0.20, -1.0));
         turned(&mut m, p, out, &[(0.160, 0.0), (0.176, 0.05), (0.172, 0.105), (0.142, 0.115)], 10, RUBBER);
@@ -528,8 +600,8 @@ fn burrower() -> MeshData {
 }
 
 /// A satellite dish on stilts.
-fn beamer() -> MeshData {
-    let (rose, blush, deep) = (rgb(1.0, 0.40, 0.66), rgb(1.0, 0.80, 0.90), rgb(0.55, 0.16, 0.40));
+fn beamer(rose: Color) -> MeshData {
+    let (blush, deep) = (rgb(1.0, 0.80, 0.90), rgb(0.55, 0.16, 0.40));
     let mut m = MeshData::new();
     let c = v(0.0, 0.62, -0.04);
     let out = v(0.0, 0.06, -1.0).normalize();
@@ -548,7 +620,7 @@ fn beamer() -> MeshData {
     let mark = m.mark();
     rod(&mut m, hub, c + v(0.0, -0.08, 0.17), 0.07, 0.10, 7, deep);
     ball(&mut m, hub, v(0.18, 0.13, 0.18), 9, 5, rose);
-    m.add_squircle(v(0.13, 0.11, 0.09), 5.0, 1, at(c + v(0.0, 0.0, 0.24)), deep);
+    pillow(&mut m, c + v(0.0, 0.0, 0.24), v(0.13, 0.11, 0.09), 5.0, deep);
     for (tag, x, z) in [(LegL, -0.50, -0.30), (LegR, 0.50, -0.30), (LegL, 0.0, 0.66)] {
         let hip = hub + v(x * 0.25, 0.0, (z - hub.z) * 0.25);
         m.set_limb(tag, hip);
@@ -562,8 +634,8 @@ fn beamer() -> MeshData {
 }
 
 /// A hermit crab living in a mortar.
-fn lobber() -> MeshData {
-    let (olive, dark, shell) = (rgb(0.52, 0.58, 0.24), rgb(0.27, 0.31, 0.14), rgb(0.96, 0.76, 0.56));
+fn lobber(olive: Color) -> MeshData {
+    let (dark, shell) = (rgb(0.27, 0.31, 0.14), rgb(0.96, 0.76, 0.56));
     let mut m = MeshData::new();
     // the barrel, sitting on the crab like a house
     let axis = v(0.0, 1.0, -0.22).normalize();
@@ -613,8 +685,8 @@ fn lobber() -> MeshData {
 }
 
 /// Nobody, in a spacesuit made of static.
-fn ghost() -> MeshData {
-    let (snow, dim) = (rgb(0.84, 0.93, 1.0), rgb(0.42, 0.54, 0.90));
+fn ghost(snow: Color) -> MeshData {
+    let dim = rgb(0.42, 0.54, 0.90);
     let mut m = MeshData::new();
     // band by band, each its own scan line (the joint's x), so a bad signal can pull it apart
     let head = v(0.0, 0.47, -0.04);
@@ -686,8 +758,8 @@ fn ghost() -> MeshData {
 }
 
 /// An armadillo of armour plate, rolling.
-fn rollo() -> MeshData {
-    let (slate, light, pale, dark) = (rgb(0.33, 0.48, 0.68), rgb(0.52, 0.68, 0.84), rgb(0.86, 0.93, 0.98), rgb(0.14, 0.18, 0.29));
+fn rollo(slate: Color) -> MeshData {
+    let (light, pale, dark) = (rgb(0.52, 0.68, 0.84), rgb(0.86, 0.93, 0.98), rgb(0.14, 0.18, 0.29));
     let mut m = MeshData::new();
     // (`bestiary_pose` puts the middle of the ball at the origin)
     let c = Vec3::ZERO;
@@ -702,10 +774,10 @@ fn rollo() -> MeshData {
             let r = 0.435 + 0.095 * w;
             c + v(lat.sin() * 0.50, lat.cos() * a.sin() * r, -lat.cos() * a.cos() * r)
         };
-        m.add_patch(6, 2, |u, w| f(u, w * 0.84), Transform::IDENTITY, if i % 2 == 0 { slate } else { light });
-        m.add_patch(6, 1, |u, w| f(u, 0.84 + 0.16 * w), Transform::IDENTITY, pale);
+        sheet(&mut m, 6, 2, |u, w| f(u, w * 0.84), if i % 2 == 0 { slate } else { light });
+        sheet(&mut m, 6, 1, |u, w| f(u, 0.84 + 0.16 * w), pale);
         // the step down to the next one
-        m.add_patch(6, 1, |u, w| f(u, 1.0) * (1.0 - w) + (c + (f(u, 1.0) - c) * 0.86) * w, Transform::IDENTITY, dark);
+        sheet(&mut m, 6, 1, |u, w| f(u, 1.0) * (1.0 - w) + (c + (f(u, 1.0) - c) * 0.86) * w, dark);
     }
     // hubs, and the eyes that look out of them and never go round with it
     for (s, _, _) in SIDES {
@@ -729,8 +801,8 @@ fn rollo() -> MeshData {
 }
 
 /// A mole-cricket with a shark's back.
-fn trencher() -> MeshData {
-    let (hide, dark, bone) = (rgb(0.54, 0.35, 0.23), rgb(0.29, 0.18, 0.14), rgb(0.93, 0.80, 0.58));
+fn trencher(hide: Color) -> MeshData {
+    let (dark, bone) = (rgb(0.29, 0.18, 0.14), rgb(0.93, 0.80, 0.58));
     let mut m = MeshData::new();
     // tail first: rings of abdomen, then a big saddle of a thorax, then the head
     let spine = |z: f32| -0.12 + 0.05 * (z * 2.2).cos() - 0.10 * (z - 0.3).max(0.0);
@@ -771,7 +843,7 @@ fn trencher() -> MeshData {
         let wrist = v(0.50 * s, -0.22, -0.50);
         rod(&mut m, shoulder, wrist, 0.095, 0.12, 6, dark);
         let palm = v(0.53 * s, -0.27, -0.60);
-        m.add_ball(v(0.165, 0.080, 0.165), 8, 4, at(palm).with_rotation(Quat::from_rotation_y(-0.25 * s)), hide);
+        ball(&mut m, palm, v(0.165, 0.080, 0.165), 8, 4, hide);
         for (i, x) in [-0.115, -0.038, 0.038, 0.115].into_iter().enumerate() {
             let k = 1.0 - 0.12 * (i as f32 - 1.5).abs();
             spike(&mut m, palm + v(x, 0.0, -0.11), v(x * 1.6, -0.25, -1.0), 0.042, 0.23 * k, 4, bone);
@@ -787,8 +859,8 @@ fn trencher() -> MeshData {
 }
 
 /// One nervous eye behind a shield.
-fn aegis_drone() -> MeshData {
-    let (steel, pale, dark) = (rgb(0.50, 0.56, 0.68), rgb(0.82, 0.86, 0.94), rgb(0.20, 0.23, 0.32));
+fn aegis_drone(steel: Color) -> MeshData {
+    let (pale, dark) = (rgb(0.82, 0.86, 0.94), rgb(0.20, 0.23, 0.32));
     let ice = rgb(0.50, 0.90, 1.0);
     let mut m = MeshData::new();
     // a riot shield, bent round, as wide as the thing that is hiding is not
@@ -864,8 +936,8 @@ fn aegis_drone() -> MeshData {
 }
 
 /// A moth that caught a light bulb.
-fn sunskimmer() -> MeshData {
-    let (amber, cream, umber) = (rgb(0.97, 0.60, 0.20), rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15));
+fn sunskimmer(amber: Color) -> MeshData {
+    let (cream, umber) = (rgb(1.0, 0.91, 0.68), rgb(0.40, 0.22, 0.15));
     let mut m = MeshData::new();
     // a ruff of fur, a head that is mostly eyes
     ball(&mut m, v(0.0, 0.03, -0.08), v(0.205, 0.195, 0.20), 9, 5, cream);
@@ -910,8 +982,8 @@ fn sunskimmer() -> MeshData {
                 let flip = (s < 0.0) == top;
                 let g = |u: f32, w: f32| f(if flip { 1.0 - u } else { u }, w) + v(0.0, if top { 0.008 } else { -0.008 }, 0.0);
                 let k = if top { 1.0 } else { 0.74 };
-                m.add_patch(n, 2, |u, w| g(u, w * 0.84), Transform::IDENTITY, tone(color, k));
-                m.add_patch(n, 1, |u, w| g(u, 0.84 + 0.16 * w), Transform::IDENTITY, tone(cream, k));
+                sheet(&mut m, n, 2, |u, w| g(u, w * 0.84), tone(color, k));
+                sheet(&mut m, n, 1, |u, w| g(u, 0.84 + 0.16 * w), tone(cream, k));
             }
             let p = f(spot.0, spot.1) + v(0.0, 0.022, 0.0);
             for (r, c) in [(size, umber), (size * 0.62, rgb(0.42, 0.72, 0.90)), (size * 0.30, BONE)] {
@@ -925,8 +997,8 @@ fn sunskimmer() -> MeshData {
 }
 
 /// A fat tick with a tracker.
-fn beacon_tick() -> MeshData {
-    let (plum, pale, dark) = (rgb(0.30, 0.27, 0.40), rgb(0.52, 0.48, 0.66), rgb(0.15, 0.13, 0.21));
+fn beacon_tick(plum: Color) -> MeshData {
+    let (pale, dark) = (rgb(0.52, 0.48, 0.66), rgb(0.15, 0.13, 0.21));
     let mut m = MeshData::new();
     let body = Pot {
         at: v(0.0, -0.10, 0.10),
@@ -965,32 +1037,19 @@ fn beacon_tick() -> MeshData {
     m
 }
 
-/// The game's chest, shut: the box, the lid, and where the lid is hinged. When the world's
-/// chest has a model of its own, return that here and the Mimic is that chest.
+/// The world's own chest (`scenery::things`), shut: the box, the lid, and where the lid is
+/// hinged; as big, once `EnemyDef::scale` has had its way, as the one that was standing there.
 fn chest() -> (MeshData, MeshData, Vec3) {
-    let (gold, wood, iron) = (rgb(0.90, 0.64, 0.20), rgb(0.52, 0.30, 0.18), rgb(0.34, 0.30, 0.36));
-    let (w, d) = (1.0, 0.70);
-    let (floor, seam) = (-0.36, 0.06);
-    let mut base = MeshData::new();
-    base.add_extrude(&round_rect(w, d, 0.07, 1), seam - floor, 0.025, at(v(0.0, (seam + floor) * 0.5, 0.0)).with_rotation(Quat::from_rotation_x(-PI * 0.5)), wood);
-    for x in [-0.40, 0.40] {
-        base.add_box(v(0.12, seam - floor + 0.02, d + 0.03), at(v(x, (seam + floor) * 0.5, 0.0)), gold);
-    }
-    base.add_box(v(w + 0.02, 0.07, d + 0.02), at(v(0.0, seam - 0.035, 0.0)), gold);
-    shade(&mut base, 0);
-    let mut lid = MeshData::new();
-    // half a barrel
-    let arch: Vec<Vec2> = (0..=6).map(|i| { let a = i as f32 / 6.0 * PI; Vec2::new(a.cos() * d * 0.5, a.sin() * 0.30) }).collect();
-    let q = Quat::from_rotation_y(PI * 0.5);
-    lid.add_extrude(&arch, w, 0.02, at(v(0.0, seam, 0.0)).with_rotation(q), wood);
-    for x in [-0.40, 0.40] {
-        let band: Vec<Vec2> = arch.iter().map(|p| *p * 1.055).collect();
-        lid.add_extrude(&band, 0.12, 0.012, at(v(x, seam, 0.0)).with_rotation(q), gold);
-    }
-    shade(&mut lid, 0);
-    lid.add_box(v(0.17, 0.19, 0.07), at(v(0.0, seam + 0.01, -d * 0.5 - 0.02)), iron);
-    disc(&mut lid, v(0.0, seam + 0.015, -d * 0.5 - 0.057), Vec3::NEG_Z, 0.032, 0.004, 6, Part::Paint, 0, MAW);
-    (base, lid, v(0.0, seam, d * 0.5))
+    use crate::scenery::{paints, things};
+    let c = things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    // (that one has its feet at 0 and faces the other way)
+    let here = at(v(0.0, -0.36, 0.0)).with_rotation(Quat::from_rotation_y(PI)).with_scale(Vec3::splat(1.0 / EnemyKind::Mimic.def().scale));
+    let moved = |m: &MeshData| {
+        let mut out = MeshData::new();
+        out.append(m, here);
+        out
+    };
+    (moved(&c.hull), moved(&c.lid), here.transform_point(things::HINGE))
 }
 
 /// The chest that was waiting for you.
@@ -1000,48 +1059,56 @@ fn mimic() -> MeshData {
     // it stands on what the chest stood on nothing for: lift it onto its legs (and
     // `bestiary_pose` holds it 0.5 over the ground, not 0.6)
     let up = v(0.0, 0.20, 0.0);
-    let (seam, front) = (hinge.y + up.y, -hinge.z);
-    m.append(&base, at(up));
-    // the dark, the tongue, and a jaw full of teeth
-    m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.004, 0.0)), MAW);
-    for (i, x) in [-0.38, -0.19, 0.0, 0.19, 0.38].into_iter().enumerate() {
-        spike(&mut m, v(x, seam - 0.01, front + 0.045), v(0.0, 1.0, -0.12), 0.066, if i % 2 == 0 { 0.17 } else { 0.13 }, 4, BONE);
-    }
-    m.set_limb(Sway, v(0.05, seam + 0.02, front + 0.10));
-    let tongue = |u: f32, w: f32| {
-        let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
-        v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
-    };
-    m.add_patch(3, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
-    m.add_patch(3, 5, |u, w| tongue(1.0 - u, w) - v(0.0, 0.045, 0.0), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
-    // the lid, and the two of them in the shadow under it
     let j = hinge + up;
+    m.append(&base, at(up));
     m.set_limb(Jaw, j);
     m.append(&lid, at(up));
-    m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
-    for (i, x) in [-0.285, -0.095, 0.095, 0.285].into_iter().enumerate() {
-        spike(&mut m, v(x, seam + 0.02, front + 0.045), v(0.0, -1.0, -0.12), 0.062, if i % 2 == 0 { 0.13 } else { 0.16 }, 4, BONE);
-    }
-    m.set_limb(LimbTag::Body, Vec3::ZERO);
-    for s in [-1.0, 1.0] {
-        eye(&mut m, v(0.19 * s, seam + 0.17, 0.02), v(0.0, 0.12, -1.0), 0.105, rgb(1.0, 0.92, 0.45));
-        let mark = m.mark();
-        ball(&mut m, v(0.19 * s, seam + 0.165, 0.055), v(0.108, 0.108, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
-        shade(&mut m, mark);
-    }
-    for (s, leg, _) in SIDES {
-        for (z, k) in [(-0.22, 0.0), (0.22, 1.0)] {
+    // the rest of it is made for a chest a metre wide with its seam here, and brought to size
+    let (seam, front) = (0.26, -0.33);
+    let to_size = at(v(0.0, j.y - seam * 1.3, 0.0)).with_scale(Vec3::splat(1.3));
+    let own = {
+        let mut m = MeshData::new();
+        // the dark, the tongue, and a jaw full of teeth
+        m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.004, 0.0)), MAW);
+        for (i, x) in [-0.38, -0.19, 0.0, 0.19, 0.38].into_iter().enumerate() {
+            spike(&mut m, v(x, seam - 0.01, front + 0.045), v(0.0, 1.0, -0.12), 0.066, if i % 2 == 0 { 0.17 } else { 0.13 }, 4, BONE);
+        }
+        m.set_limb(Sway, v(0.05, seam + 0.02, front + 0.10));
+        let tongue = |u: f32, w: f32| {
+            let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
+            v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
+        };
+        m.add_patch(3, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
+        m.add_patch(3, 5, |u, w| tongue(1.0 - u, w) - v(0.0, 0.045, 0.0), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
+        // what hangs from the lid, and the two of them in the shadow under it
+        m.set_limb(Jaw, v(0.0, seam, j.z / 1.3));
+        m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
+        for (i, x) in [-0.285, -0.095, 0.095, 0.285].into_iter().enumerate() {
+            spike(&mut m, v(x, seam + 0.02, front + 0.045), v(0.0, -1.0, -0.12), 0.062, if i % 2 == 0 { 0.13 } else { 0.16 }, 4, BONE);
+        }
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        for s in [-1.0, 1.0] {
+            eye(&mut m, v(0.19 * s, seam + 0.17, 0.02), v(0.0, 0.12, -1.0), 0.105, rgb(1.0, 0.92, 0.45));
             let mark = m.mark();
-            stub(&mut m, leg, v(0.33 * s, -0.14, z), v(0.35 * s, -0.435, z + 0.03 * k), 0.06, v(0.10, 0.065, 0.15), rgb(0.70, 0.26, 0.46), rgb(0.52, 0.16, 0.36));
+            ball(&mut m, v(0.19 * s, seam + 0.165, 0.055), v(0.108, 0.108, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
             shade(&mut m, mark);
         }
-    }
+        for (s, leg, _) in SIDES {
+            for (z, k) in [(-0.22, 0.0), (0.22, 1.0)] {
+                let mark = m.mark();
+                stub(&mut m, leg, v(0.33 * s, -0.14, z), v(0.35 * s, -0.435, z + 0.03 * k), 0.06, v(0.10, 0.065, 0.15), rgb(0.70, 0.26, 0.46), rgb(0.52, 0.16, 0.36));
+                shade(&mut m, mark);
+            }
+        }
+        m
+    };
+    m.append(&own, to_size);
     m
 }
 
 /// An old brass telescope on spider legs.
-fn beamer_prime() -> MeshData {
-    let (brass, magenta, dark) = (rgb(0.88, 0.64, 0.30), rgb(0.74, 0.12, 0.52), rgb(0.26, 0.08, 0.24));
+fn beamer_prime(magenta: Color) -> MeshData {
+    let (brass, dark) = (rgb(0.88, 0.64, 0.30), rgb(0.26, 0.08, 0.24));
     let mut m = MeshData::new();
     let y = 0.34;
     let f = Vec3::NEG_Z;

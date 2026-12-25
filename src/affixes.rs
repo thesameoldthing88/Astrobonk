@@ -1046,18 +1046,26 @@ fn ring_mesh(segments: u32, crown: bool) -> Mesh {
 /// facing), a little taller than wide.
 fn shield_mesh() -> Mesh {
     let mut m = crate::meshkit::MeshData::new();
-    let pieces = 9;
     let half = WARDEN_SHIELD_HALF;
-    for i in 0..pieces {
-        let a = -half + 2.0 * half * (i as f32 + 0.5) / pieces as f32;
-        // around -Z: a = 0 is straight ahead
-        let (x, z) = (a.sin(), -a.cos());
-        let len = 2.0 * (half / pieces as f32).sin() * 1.04;
-        m.add_box(
-            Vec3::new(len, 1.2, 0.07),
-            Transform::from_translation(Vec3::new(x, 0.6, z)).with_rotation(Quat::from_rotation_y(-a)),
-            Color::WHITE,
-        );
+    // a pane of light bent round it, between two radians round and two heights. Around -Z: 0 is
+    // straight ahead
+    let mut pane = |from: f32, to: f32, low: f32, high: f32, alpha: f32| {
+        let f = move |u: f32, w: f32| {
+            let a = from + (to - from) * u;
+            let lean = 1.0 + 0.10 * w; // it flares out toward the top
+            Vec3::new(a.sin() * lean, low + (high - low) * w, -a.cos() * lean)
+        };
+        let pieces = ((to - from) * 9.0).ceil().max(1.0) as usize;
+        m.add_patch(pieces, 1, f, Transform::IDENTITY, Color::WHITE.with_alpha(alpha));
+    };
+    pane(-half, half, 0.05, 1.20, 0.20);
+    // framed, and ruled like a page: which way it faces must read at a glance
+    for (low, high, alpha) in [(0.0, 0.07, 1.0), (1.18, 1.25, 1.0), (0.38, 0.41, 0.45), (0.78, 0.81, 0.45)] {
+        pane(-half, half, low, high, alpha);
+    }
+    for s in [-1.0, 1.0] {
+        let edge = half * s;
+        pane(edge - 0.045, edge + 0.045, 0.0, 1.25, 1.0);
     }
     m.build()
 }
@@ -1104,7 +1112,7 @@ pub fn setup_affix_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh
         ring_mats,
         shield_mesh: meshes.add(shield_mesh()),
         shield_mat: materials.add(StandardMaterial {
-            base_color: warden.with_alpha(0.42),
+            base_color: warden,
             emissive: warden.to_linear() * 1.6,
             unlit: true,
             alpha_mode: AlphaMode::Blend,

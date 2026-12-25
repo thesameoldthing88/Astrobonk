@@ -631,7 +631,8 @@ impl Mixer {
         let i = place(c.sfx);
         let row = sfx::row(c.sfx);
         let start = self.now + len(c.late) as u64;
-        if start < self.last[i] + len(row.gap) as u64 {
+        // (a thing may be asked for ahead of time, and must not hold up what happens before it)
+        if start.abs_diff(self.last[i]) < len(row.gap) as u64 {
             return;
         }
         let studio = self.studio.clone();
@@ -647,7 +648,7 @@ impl Mixer {
         if from == to {
             return;
         }
-        let since = start - std::mem::replace(&mut self.last[i], start);
+        let since = start.saturating_sub(std::mem::replace(&mut self.last[i], start));
         let (mut pitch, mut level) = (c.pitch, c.db);
         let mut take = if let Some(t) = c.take {
             t as usize % (to - from)

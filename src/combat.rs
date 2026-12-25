@@ -221,7 +221,8 @@ fn fire_volley(
                 kind: crate::coop::ForceKind::Shove(FRIENDLY_SWING_SHOVE * stats.knockback.clamp(0.5, 2.0), 0.0),
             });
             // (the swoosh over exactly the arc and reach that just hit is drawn by the arm that
-            // swings it: `milo::animate`, off `WeaponFired`, and so is what it sounds like: `foley`)
+            // swings it: `milo::animate`, off `WeaponFired`, and so is what it sounds like: `foley`.
+            // What it hits is heard when it is hit, `audio::hear_the_blows`)
         }
         Behavior::Shot { speed, pierce, spread_deg } => {
             let headings: Vec<Vec3> = if v.ring {

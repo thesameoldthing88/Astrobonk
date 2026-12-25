@@ -250,6 +250,8 @@ pub struct EnemyAssets {
     /// wears — each kind maps to the same handle, so a kind is one draw however many of it are
     /// flashing, burning or elite.
     pub meshes: HashMap<EnemyKind, Handle<Mesh>>,
+    /// The same bodies for when they are far away (`horde::detail`).
+    pub coarse_meshes: HashMap<EnemyKind, Handle<Mesh>>,
     pub mats: HashMap<EnemyKind, Handle<HordeMat>>,
     pub boss_meshes: HashMap<BossKind, Handle<Mesh>>,
     /// The Craterpillar's segments, by index: a different helmet each.
@@ -259,6 +261,8 @@ pub struct EnemyAssets {
     /// §4 "The Static is near-invisible at night": a ghost of The Static standing in the
     /// night wears this faint copy of its material (`daynight::night_static`).
     pub ghost_night_mat: Handle<HordeMat>,
+    /// The light an elite wears round its edge (`horde::EdgeLight`).
+    pub edge_mat: Handle<HordeMat>,
     pub beam_charge_mat: Handle<StandardMaterial>,
     pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
@@ -492,11 +496,13 @@ pub fn setup_enemy_assets(
     let horde_mat = bodies.add(horde::material());
     commands.insert_resource(EnemyAssets {
         meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).mesh()))).collect(),
+        coarse_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).coarse_mesh()))).collect(),
         mats: EnemyKind::ALL.into_iter().map(|k| (k, horde_mat.clone())).collect(),
         boss_meshes: Body::BOSSES.into_iter().map(|b| (b, meshes.add(Body::Boss(b).mesh()))).collect(),
         bead_meshes: (0..WORM_SEGMENTS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
         horde_mat,
         ghost_night_mat: bodies.add(horde::night_material()),
+        edge_mat: bodies.add(horde::edge_material()),
         beam_charge_mat: materials.add(StandardMaterial {
             base_color: Color::srgba(1.0, 0.7, 0.2, 0.35),
             emissive: LinearRgba::rgb(1.2, 0.7, 0.1),
@@ -2260,7 +2266,7 @@ pub fn apply_danger_palette(
             m.base_color = base;
         }
     }
-    for handle in [&assets.horde_mat, &assets.ghost_night_mat] {
+    for handle in [&assets.horde_mat, &assets.ghost_night_mat, &assets.edge_mat] {
         if let Some(m) = bodies.get_mut(handle) {
             want.paint(m);
         }

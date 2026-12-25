@@ -1,5 +1,8 @@
 //! World interactables: pots, chests, the Shady Guy, shrines, the cage,
 //! the microwave, moai heads, and the stage teleporter.
+//!
+//! What they are and what they do. What they look like hangs on them where there is a screen
+//! (`scenery::dress`), so the roots spawned here are bare: a place, and what the rules know.
 
 use crate::config::*;
 use crate::content::items::ItemKind;
@@ -21,6 +24,8 @@ use rand::{Rng, SeedableRng};
 #[derive(Component)]
 pub struct Pot {
     pub broken: bool,
+    /// One in ten. So far it only looks it.
+    pub silver: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,9 +57,6 @@ pub struct ChargeShrine {
     pub done: bool,
 }
 
-#[derive(Component)]
-pub struct ShrineRing;
-
 /// "Press E" prompt contents for the HUD.
 #[derive(Resource, Default)]
 pub struct InteractPrompt(pub Option<String>);
@@ -74,23 +76,6 @@ pub struct ShopPanel {
     pub open: bool,
     pub vendor: Option<Entity>,
     pub offers: Vec<(ItemKind, Rarity, u64, bool)>,
-}
-
-pub struct InteractDefs;
-impl InteractDefs {
-    pub fn color(kind: InteractKind) -> Color {
-        match kind {
-            InteractKind::Chest => Color::srgb(0.85, 0.6, 0.2),
-            InteractKind::ShadyGuy => Color::srgb(0.4, 0.35, 0.5),
-            InteractKind::GreedShrine => Color::srgb(1.0, 0.75, 0.1),
-            InteractKind::MagnetShrine => Color::srgb(0.3, 0.7, 1.0),
-            InteractKind::Moai => Color::srgb(0.6, 0.62, 0.66),
-            InteractKind::Microwave => Color::srgb(0.9, 0.9, 0.95),
-            InteractKind::Cage => Color::srgb(0.5, 0.4, 0.3),
-            InteractKind::Teleporter => Color::srgb(0.3, 1.0, 0.8),
-            InteractKind::RewardChest => Color::srgb(1.0, 0.78, 0.2),
-        }
-    }
 }
 
 /// The miniboss cache's hand: `REWARD_CACHE_CHOICES` DISTINCT items rolled at bonus luck.
@@ -141,8 +126,6 @@ pub fn sync_reward_cache(
     mut commands: Commands,
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     q: Query<(Entity, &Transform, &RewardCache)>,
     particles: Option<Res<ParticleAssets>>,
     role: Option<Res<crate::net::NetRole>>,
@@ -151,7 +134,11 @@ pub fn sync_reward_cache(
     let existing = q.iter().next();
     match (run.reward_chest, existing) {
         (Some(dir), None) => {
-            spawn_reward_cache(&mut commands, &mut meshes, &mut materials, &planet, dir, run.stage);
+            commands.spawn((
+                RewardCache { stage: run.stage },
+                Interactable { kind: InteractKind::RewardChest, used: false, chest_item: None, stock: Vec::new() },
+                stood(&planet, dir, 0.25),
+            ));
             info!("REWARD miniboss cache up at {:.2?}", dir);
             // Only the host's astronaut can open it until peers get interact requests (P14),
             // so a client's banner must not promise a pick it can't take.
@@ -176,65 +163,14 @@ pub fn sync_reward_cache(
     }
 }
 
-/// A gold chest on a pedestal under a tall light column — the column is what makes it
-/// readable from over the horizon, where it usually lands after a running miniboss fight.
-fn spawn_reward_cache(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    planet: &CurrentPlanet,
-    dir: Vec3,
-    stage: usize,
-) {
-    let c = InteractDefs::color(InteractKind::RewardChest);
-    let gold = materials.add(StandardMaterial {
-        base_color: c,
-        emissive: c.to_linear() * 2.2,
-        metallic: 0.6,
-        perceptual_roughness: 0.35,
-        ..default()
-    });
-    let base_mat = materials.add(StandardMaterial {
-        base_color: c.darker(0.35),
-        perceptual_roughness: 0.9,
-        ..default()
-    });
-    let beam = materials.add(StandardMaterial {
-        base_color: c.with_alpha(0.35),
-        emissive: c.to_linear() * 2.5,
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
-        ..default()
-    });
-    let pos = planet.surface_point(dir);
-    let rot = sphere::frame_quat(dir, sphere::tangent_frame(dir).0);
-    commands
-        .spawn((
-            Interactable { kind: InteractKind::RewardChest, used: false, chest_item: None, stock: Vec::new() },
-            RewardCache { stage },
-            Mesh3d(meshes.add(Mesh::from(Cylinder::new(0.95, 0.5)))),
-            MeshMaterial3d(base_mat),
-            Transform::from_translation(pos + dir * 0.25).with_rotation(rot),
-            StageScoped,
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Mesh3d(meshes.add(Mesh::from(Cuboid::new(1.3, 0.8, 0.85)))),
-                MeshMaterial3d(gold.clone()),
-                Transform::from_xyz(0.0, 0.8, 0.0),
-            ));
-            // domed lid, slightly proud of the box so the silhouette reads "chest"
-            p.spawn((
-                Mesh3d(meshes.add(Mesh::from(Cylinder::new(0.43, 1.34)))),
-                MeshMaterial3d(gold),
-                Transform::from_xyz(0.0, 1.2, 0.0).with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-            ));
-            p.spawn((
-                Mesh3d(meshes.add(Mesh::from(Cylinder::new(0.35, 40.0)))),
-                MeshMaterial3d(beam),
-                Transform::from_xyz(0.0, 20.0, 0.0),
-            ));
-        });
+/// The root of a thing to walk up to: where it is, and nothing to look at yet. It floats `over`
+/// the ground because that is where distances to it are measured from.
+fn stood(planet: &CurrentPlanet, dir: Vec3, over: f32) -> impl Bundle {
+    (
+        Transform::from_translation(planet.surface_point(dir) + dir * over).with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0)),
+        Visibility::default(),
+        StageScoped,
+    )
 }
 
 /// Shady Guy price by the grade the item was ROLLED at — a Legendary-grade Borgar costs
@@ -260,11 +196,11 @@ pub struct Keepout<'a> {
 }
 
 impl Keepout<'_> {
-    fn clear(&self, d: Vec3, planet: &CurrentPlanet) -> bool {
+    fn clear(&self, d: Vec3, planet: &CurrentPlanet, by: f32) -> bool {
         self.rails.closest(d).is_none_or(|(arc, ..)| arc > GRIND_INTERACT_CLEARANCE)
             && self.props.0.iter().all(|c| {
                 // compare cosines: no acos per prop per try
-                let reach = (c.radius + INTERACT_PROP_CLEARANCE) / planet.radius;
+                let reach = (c.radius + by) / planet.radius;
                 reach >= std::f32::consts::PI || d.dot(c.dir) < reach.cos()
             })
     }
@@ -273,23 +209,27 @@ impl Keepout<'_> {
 /// A random direction at least `min_arc` meters (great-circle) from `avoid` and clear of
 /// the `Keepout`.
 fn place_dir(rng: &mut impl Rng, planet: &CurrentPlanet, keep: &Keepout, avoid: Vec3, min_arc: f32) -> Vec3 {
+    place_clear(rng, planet, keep, avoid, min_arc, INTERACT_PROP_CLEARANCE)
+}
+
+/// `place_dir`, this far from anything solid.
+fn place_clear(rng: &mut impl Rng, planet: &CurrentPlanet, keep: &Keepout, avoid: Vec3, min_arc: f32, by: f32) -> Vec3 {
     for _ in 0..40 {
         let d = random_dir(rng);
-        if sphere::arc_dist(d, avoid, planet.radius) > min_arc && keep.clear(d, planet) {
+        if sphere::arc_dist(d, avoid, planet.radius) > min_arc && keep.clear(d, planet, by) {
             return d;
         }
     }
     random_dir(rng)
 }
 
-/// Scatter all interactables for the current stage.
 /// Separates the vendor-stock stream from the layout stream of the same stage seed (M1).
 const SHOP_STOCK_SEED_SALT: u64 = 0x5709_C4A5_E5EE_D001;
 
+/// Scatter all interactables for the current stage.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_interactables(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     planet: &CurrentPlanet,
     run: &RunState,
     ps: &PlayerState,
@@ -311,22 +251,11 @@ pub fn spawn_interactables(
     let mut stock_rng = StdRng::seed_from_u64(layout_seed ^ SHOP_STOCK_SEED_SALT);
 
     // Pots
-    let pot_mesh = meshes.add(Mesh::from(Cylinder::new(0.32, 0.55)));
-    let pot_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.75, 0.55, 0.35),
-        perceptual_roughness: 0.9,
-        ..default()
-    });
-    let silver_pot_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.75, 0.85, 1.0),
-        emissive: LinearRgba::rgb(0.4, 0.6, 1.2),
-        ..default()
-    });
     for _ in 0..def.pots {
         let dir = place_dir(&mut rng, planet, &keep, player_dir, 8.0);
-        let silverish = rng.gen_bool(0.1);
+        let silver = rng.gen_bool(0.1);
         commands.spawn((
-            Pot { broken: false },
+            Pot { broken: false, silver },
             crate::enemies::Enemy {
                 // Pots piggyback on the enemy hash for weapon collisions? No —
                 // they are their own query; this marker keeps them hittable
@@ -348,53 +277,12 @@ pub fn spawn_interactables(
                 wobble: 0.0,
                 stride: 0.0,
             },
-            Mesh3d(pot_mesh.clone()),
-            MeshMaterial3d(if silverish { silver_pot_mat.clone() } else { pot_mat.clone() }),
-            Transform::from_translation(planet.surface_point(dir) + dir * 0.3)
-                .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0)),
-            StageScoped,
+            stood(planet, dir, 0.3),
         ));
     }
 
-    let pedestal = meshes.add(Mesh::from(Cylinder::new(0.8, 0.5)));
-    let icon = meshes.add(Mesh::from(Sphere::new(0.4)));
-
-    let mut spawn_simple = |commands: &mut Commands, kind: InteractKind, dir: Vec3, extra_stock: Vec<(ItemKind, Rarity, u64, bool)>, chest_item: Option<(ItemKind, Rarity)>| -> Entity {
-        let c = InteractDefs::color(kind);
-        let mat = materials.add(StandardMaterial {
-            base_color: c,
-            emissive: c.to_linear() * 1.4,
-            perceptual_roughness: 0.5,
-            ..default()
-        });
-        let base_mat = materials.add(StandardMaterial {
-            base_color: c.darker(0.15),
-            perceptual_roughness: 0.9,
-            ..default()
-        });
-        let pos = planet.surface_point(dir);
-        let rot = sphere::frame_quat(dir, sphere::tangent_frame(dir).0);
-        commands
-            .spawn((
-                Interactable { kind, used: false, chest_item, stock: extra_stock },
-                Mesh3d(pedestal.clone()),
-                MeshMaterial3d(base_mat),
-                Transform::from_translation(pos + dir * 0.25).with_rotation(rot),
-                StageScoped,
-            ))
-            .with_children(|p| {
-                let shape = match kind {
-                    InteractKind::Chest => Mesh3d(meshes.add(Mesh::from(Cuboid::new(1.0, 0.7, 0.7)))),
-                    InteractKind::ShadyGuy => Mesh3d(meshes.add(Mesh::from(Capsule3d::new(0.4, 0.8)))),
-                    InteractKind::Cage => Mesh3d(meshes.add(Mesh::from(Cuboid::new(1.2, 1.4, 1.2)))),
-                    InteractKind::Microwave => Mesh3d(meshes.add(Mesh::from(Cuboid::new(0.9, 0.6, 0.6)))),
-                    InteractKind::Moai => Mesh3d(meshes.add(Mesh::from(Cuboid::new(0.7, 1.6, 0.6)))),
-                    InteractKind::Teleporter => Mesh3d(meshes.add(Mesh::from(Torus::new(1.2, 1.5)))),
-                    _ => Mesh3d(icon.clone()),
-                };
-                p.spawn((shape, MeshMaterial3d(mat), Transform::from_xyz(0.0, 1.0, 0.0)));
-            })
-            .id()
+    let spawn_simple = |commands: &mut Commands, kind: InteractKind, dir: Vec3, stock: Vec<(ItemKind, Rarity, u64, bool)>| -> Entity {
+        commands.spawn((Interactable { kind, used: false, chest_item: None, stock }, stood(planet, dir, 0.25))).id()
     };
 
     // Chests — some of them Mimics (§9). The roll is drawn for every chest from the layout
@@ -403,7 +291,7 @@ pub fn spawn_interactables(
     for _ in 0..7 {
         let dir = place_dir(&mut rng, planet, &keep, player_dir, 12.0);
         let mimic = rng.gen_bool(MIMIC_CHEST_CHANCE);
-        let chest = spawn_simple(commands, InteractKind::Chest, dir, Vec::new(), None);
+        let chest = spawn_simple(commands, InteractKind::Chest, dir, Vec::new());
         if mimic {
             let first = MIMIC_TELL_SECS.0 + (dir.x * 43.7 + dir.y * 9.1).fract().abs() * (MIMIC_TELL_SECS.1 - MIMIC_TELL_SECS.0);
             commands.entity(chest).insert(crate::bestiary::MimicDisguise { tell: first, breath: 0.0 });
@@ -417,21 +305,21 @@ pub fn spawn_interactables(
             stock.push((item, grade, price(grade, ps.stats.chest_discount), false));
         }
         let dir = place_dir(&mut rng, planet, &keep, player_dir, 15.0);
-        spawn_simple(commands, InteractKind::ShadyGuy, dir, stock, None);
+        spawn_simple(commands, InteractKind::ShadyGuy, dir, stock);
     }
     // Shrines
     for _ in 0..2 {
         let dir = place_dir(&mut rng, planet, &keep, player_dir, 15.0);
-        spawn_simple(commands, InteractKind::GreedShrine, dir, Vec::new(), None);
+        spawn_simple(commands, InteractKind::GreedShrine, dir, Vec::new());
     }
     for _ in 0..2 {
         let dir = place_dir(&mut rng, planet, &keep, player_dir, 15.0);
-        spawn_simple(commands, InteractKind::MagnetShrine, dir, Vec::new(), None);
+        spawn_simple(commands, InteractKind::MagnetShrine, dir, Vec::new());
     }
     let dir = place_dir(&mut rng, planet, &keep, player_dir, 20.0);
-    spawn_simple(commands, InteractKind::Moai, dir, Vec::new(), None);
+    spawn_simple(commands, InteractKind::Moai, dir, Vec::new());
     let dir = place_dir(&mut rng, planet, &keep, player_dir, 20.0);
-    spawn_simple(commands, InteractKind::Microwave, dir, Vec::new(), None);
+    spawn_simple(commands, InteractKind::Microwave, dir, Vec::new());
     // The draw happens UNCONDITIONALLY even though the cage itself is conditional.
     // `place_dir` consumes a variable number of rng draws (it retries up to 40 times), so
     // skipping it shifts every later draw — which moved all five charge shrines. Two players
@@ -440,33 +328,13 @@ pub fn spawn_interactables(
     // (it is a per-machine unlock); only the rng stream is made machine-independent.
     let cage_dir = place_dir(&mut rng, planet, &keep, player_dir, 25.0);
     if planet.kind == crate::content::planets::PlanetKind::Moon && !save.counters.chimp_freed {
-        spawn_simple(commands, InteractKind::Cage, cage_dir, Vec::new(), None);
+        spawn_simple(commands, InteractKind::Cage, cage_dir, Vec::new());
     }
 
-    // Charge shrines (stand in the ring). Bevy's Torus lies in its local XZ plane and
-    // frame_quat maps local Y to the surface normal, so the ring lies flat on the ground and
-    // outlines the 4.2 m charge zone. (It used to take an extra quarter-turn about X, which
-    // stood it on its edge like an arch — the zone you stand in was never drawn.)
-    let ring_mesh = meshes.add(Mesh::from(Torus::new(3.6, 3.9)));
-    let ring_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.4, 1.0, 0.9),
-        emissive: LinearRgba::rgb(0.4, 1.6, 1.4),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        ..default()
-    });
+    // Charge shrines (stand in the ring)
     for _ in 0..5 {
-        let dir = place_dir(&mut rng, planet, &keep, player_dir, 18.0);
-        let pos = planet.surface_point(dir);
-        commands.spawn((
-            ChargeShrine { progress: 0.0, done: false },
-            ShrineRing,
-            Mesh3d(ring_mesh.clone()),
-            MeshMaterial3d(ring_mat.clone()),
-            Transform::from_translation(pos + dir * 0.2)
-                .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0)),
-            StageScoped,
-        ));
+        let dir = place_clear(&mut rng, planet, &keep, player_dir, 18.0, RING_PROP_CLEARANCE);
+        commands.spawn((ChargeShrine { progress: 0.0, done: false }, stood(planet, dir, 0.2)));
     }
 }
 
@@ -475,11 +343,16 @@ pub fn spawn_interactables(
 pub struct Teleporter;
 
 /// Where the exit teleporter opens once the boss falls: 18 m from the squad's centroid, at a
-/// random bearing. HOST-rolled — the spot then rides `RunState::teleporter_dir`.
-pub fn teleporter_spot(planet: &CurrentPlanet, anchor: Vec3, rng: &mut impl Rng) -> Vec3 {
+/// random bearing — one with nothing solid standing in the ring, while there is one. HOST-rolled
+/// — the spot then rides `RunState::teleporter_dir`.
+pub fn teleporter_spot(planet: &CurrentPlanet, props: Option<&PropColliders>, anchor: Vec3, rng: &mut impl Rng) -> Vec3 {
     let (t, b) = sphere::tangent_frame(anchor);
-    let a = rng.gen_range(0.0..std::f32::consts::TAU);
-    sphere::offset_dir(anchor, t * a.cos() + b * a.sin(), 18.0, planet.radius)
+    let mut spot = || {
+        let a = rng.gen_range(0.0..std::f32::consts::TAU);
+        sphere::offset_dir(anchor, t * a.cos() + b * a.sin(), 18.0, planet.radius)
+    };
+    let clear = |d: &Vec3| props.is_none_or(|p| p.0.iter().all(|c| sphere::arc_dist(c.dir, *d, planet.radius) > c.radius + TELEPORTER_CLEARANCE));
+    (0..24).map(|_| spot()).find(clear).unwrap_or_else(spot)
 }
 
 /// Keep the exit teleporter in step with `RunState::teleporter_dir`, on host AND client —
@@ -490,15 +363,17 @@ pub fn sync_teleporter(
     mut commands: Commands,
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     q: Query<Entity, With<Teleporter>>,
     role: Option<Res<crate::net::NetRole>>,
     mut banners: MessageWriter<BannerMsg>,
 ) {
     match (run.teleporter_dir, q.iter().next()) {
         (Some(dir), None) => {
-            spawn_teleporter(&mut commands, &mut meshes, &mut materials, &planet, dir);
+            commands.spawn((
+                Teleporter,
+                Interactable { kind: InteractKind::Teleporter, used: false, chest_item: None, stock: Vec::new() },
+                stood(&planet, dir, 2.0),
+            ));
             // the host's clock announced it; a joiner hears it here
             if role.is_some_and(|r| matches!(*r, crate::net::NetRole::Client)) {
                 banners.write(BannerMsg(crate::director::TELEPORTER_BANNER.into()));
@@ -513,42 +388,6 @@ pub fn sync_teleporter(
     }
 }
 
-/// The exit teleporter at `dir`: a ring on a pedestal under a planet-high column.
-fn spawn_teleporter(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    planet: &CurrentPlanet,
-    dir: Vec3,
-) {
-    let c = InteractDefs::color(InteractKind::Teleporter);
-    let mat = materials.add(StandardMaterial {
-        base_color: c,
-        emissive: c.to_linear() * 3.0,
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
-        ..default()
-    });
-    let pos = planet.surface_point(dir);
-    let rot = sphere::frame_quat(dir, sphere::tangent_frame(dir).0);
-    commands
-        .spawn((
-            Interactable { kind: InteractKind::Teleporter, used: false, chest_item: None, stock: Vec::new() },
-            Teleporter,
-            Mesh3d(meshes.add(Mesh::from(Torus::new(1.4, 1.7)))),
-            MeshMaterial3d(mat.clone()),
-            Transform::from_translation(pos + dir * 2.0).with_rotation(rot),
-            StageScoped,
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Mesh3d(meshes.add(Mesh::from(Cylinder::new(0.5, 60.0)))),
-                MeshMaterial3d(mat),
-                Transform::from_xyz(0.0, 20.0, 0.0),
-            ));
-        });
-}
-
 /// Charge shrines fill while the player stands inside; done => loot choice.
 pub fn charge_shrines(
     time: Res<Time>,
@@ -558,7 +397,7 @@ pub fn charge_shrines(
     mut panel: ResMut<ChoicePanel>,
     save: Res<MetaSave>,
     q_player: Query<(&Transform, &PlayerState), With<Player>>,
-    mut q: Query<(&mut ChargeShrine, &mut Transform), Without<Player>>,
+    mut q: Query<(&mut ChargeShrine, &Transform), Without<Player>>,
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
 ) {
@@ -569,7 +408,7 @@ pub fn charge_shrines(
     // only astronauts standing charge a ring: not a Beacon rolling through it (L19)
     let ppos: Vec<Vec3> = q_player.iter().filter(|(_, ps)| !ps.dead).map(|(t, _)| t.translation).collect();
     let mut rng = rand::thread_rng();
-    for (mut s, mut tf) in &mut q {
+    for (mut s, tf) in &mut q {
         if s.done {
             continue;
         }
@@ -581,8 +420,6 @@ pub fn charge_shrines(
         } else {
             s.progress = (s.progress - dt / 16.0).max(0.0);
         }
-        let pulse = 1.0 + s.progress * 0.35;
-        tf.scale = Vec3::splat(pulse);
         // In co-op the rings keep charging behind the host's panel (`crate::world_live`);
         // a full one waits there for its blessing panel until the host's current one closes.
         // (Whose blessing it is — the chargers', not the host's — is P14's peer loot.)
