@@ -22,10 +22,11 @@
 //! breaking, a slam, a Cursed death) ride the hazard lane as `AffixFxMsg`. Everything that
 //! hurts is the host's.
 //!
-//! Crowd rules hold: the body is the kind's own mesh with one shared material per affix
-//! (`EnemyAssets::affix_mats`), and the dressing — aura rings, a shield plate, a leap's
-//! shadow — is loose entities sharing one mesh and material per affix. Elites are a handful
-//! at a time, never the 1,200.
+//! Crowd rules hold: the body is the kind's own, in the material the whole horde shares and in
+//! its own colours; the light round its edge is its primary affix's, picked by four bits of its
+//! tag (`horde::aura_of`). The dressing — aura rings, a shield plate, a leap's shadow — is loose
+//! entities sharing one mesh and material per affix. Elites are a handful at a time, never the
+//! 1,200.
 
 use crate::bestiary::{self, SelfSteered, TelegraphOwner};
 use crate::config::*;
@@ -1123,19 +1124,6 @@ pub fn setup_affix_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh
             ..default()
         }),
     });
-}
-
-/// The body material of an elite whose primary affix is `a` (one per affix, every kind
-/// shares it — `EnemyAssets::affix_mats`). Cursed-Touched is black lit gold from within.
-pub fn body_material(a: Affix) -> StandardMaterial {
-    let aura = a.def().aura;
-    let (base, glow) = match a {
-        Affix::CursedTouched => (Color::srgb(0.10, 0.08, 0.05), 0.55),
-        // white would read as the hit-flash: keep Overclocked's body a cool grey that glows
-        Affix::Overclocked => (Color::srgb(0.78, 0.82, 0.9), 0.35),
-        _ => (aura, AFFIX_BODY_GLOW),
-    };
-    StandardMaterial { base_color: base, emissive: aura.to_linear() * glow, perceptual_roughness: 0.5, ..default() }
 }
 
 // ─── self-check ─────────────────────────────────────────────────────────────

@@ -1,0 +1,79 @@
+# ASTROBONK: how the picture is made
+
+Everything between "the simulation decided" and "the player saw it". Each module explains itself
+in its own header; this page says which module owns what, what may talk to what, and the rules
+that keep it looking like one game. What it should *look* like is `docs/DIRECTORS_CUT.md`.
+
+## The one rule
+
+**The picture reads the simulation. The simulation never reads the picture.** Nothing on this
+page is registered in `headless.rs`, nothing here is gated on the net role, and nothing here
+rolls the seeded RNG. A joiner's machine draws the same things from what the host streams.
+
+If a simulation system wants something drawn it does not take a renderer resource (headless has
+none). It writes a message, or it hands over a closure:
+
+```rust
+crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); // no-op in headless
+```
+
+## Who owns what
+
+| Module | Owns | Told by |
+|---|---|---|
+| `toon` | Light in bands, ink, rim, each world's colour grade. A patch of Bevy's own lighting, so every lit thing is toon without asking | the planet |
+| `milo` | The body every suit dresses, its poses, its face, `Milo.gait` (what his boots are doing) | `Player`, or a `Puppet` |
+| `armory` | One model per weapon, how it is held, where its barrel ends (`muzzle`) | `WeaponFired` |
+| `shots` | A weapon's work once it has left the hand: what flies, its ribbon, beams, lightning, fields, swings | `Projectile`, `Beam`, `Arced`, `WeaponFired` ... |
+| `bits` | Every puff, spark, star, chip, ring and stroke, in three meshes | anybody |
+| `orbit` | The dead: the hold, the launch, the twinkle, and the ring they make | `Gone` |
+| `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
+| `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
+| `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
+| `film`, `gallery` | Dev cameras: see "Looking at it" | flags |
+
+## Rules of the look, in code
+
+1. **Colour law.** What you do is cream, gold and the weapon's own colour. The warm red-orange
+   (`Bits.danger`, from the palette) means *this will hurt you* and nothing friendly wears it.
+   Enemy shots are magenta. Both follow the colour-blind setting, so never write the numbers.
+2. **Paint does not fade.** Shapes swell, thin and vanish; they do not go transparent. Edges are
+   hard. If something needs a glow, give it a second flat band, not a gradient.
+3. **Ink is for things.** Lit and opaque gets a black outline for free. Smoke, dust and splashes
+   are opaque with a zero normal, which the ink pass reads as *soft*: outlined in a darker shade
+   of their own colour. Light (`BitSheet::Glow`) gets none.
+4. **An unlit colour of 1.0 is not white.** The grade lands it near 175 of 255. Near-white wants
+   about 1.7. `bits::{CREAM, WHITE_HOT, GOLD}` already account for it.
+5. **Hitstop belongs to the body, not the game.** A body holds before it flies (`orbit`); the
+   clock only stops for bosses and evolutions (`fx::Hitstop`).
+6. **Photosensitivity.** `Bits.calm` means nothing may flicker, strobe or flash more than the
+   shared gate (`fx::FlashGate`) allows. Check it before adding anything that repeats.
+7. **Budgets.** `MAX_BITS`, `MAX_STROKES`, 900 prints, one mesh each. Decorative bits are
+   `.filler()`, which gives way first when the sky is full.
+
+## Drawing something new
+
+- Something that happens once: `Bit::new(shape, pos, up, size, life, colour)` with `.vel`, `.to`
+  (colour at the end), `.after` (a delay), `.falls`, `.drag`, `.spin`. Ask for what you mean
+  first: `hit`, `star`, `leave`, `puff`, `smoke`, `chip`, `shatter`, `ring`, `glint`, `zap`,
+  `dust`, `cheer`, `boom`, `splat`.
+- Something that is there while it is there: a stroke, drawn again every frame after
+  `bits::step`: `ribbon`, `beam`, `cord`, `band` (the edge of a field on the ground), `shaft`.
+- Something with a body: build it with `meshkit::MeshData`, share it with `milo::shared(key)`,
+  paint it in its vertices and give it `milo::paint()`, so it costs no new material.
+- Anything stage-scoped that should still be there behind the results is also `Keepsake`.
+
+## Looking at it
+
+A picture nobody looked at is not done. All of these work on a software renderer.
+
+```bash
+QUICK=1 tools/dev/build.sh                          # a minute; for looks, not for feel or speed
+tools/dev/film.sh kill  /tmp/shots/kill --seed 7    # the real game at a fixed 30 fps -> mp4 + sheet
+tools/dev/film.sh arms  /tmp/shots/bell --arms "cosmonautsbell"
+LIMIT=400 tools/dev/film.sh death /tmp/shots/death --seed 7 --every 8
+tools/dev/win.sh 60 /tmp/shots/run --dev --autodrop --botinput --autopick
+./.astrobonk-bin --dev --gallery suits,faces,arms --photo-out /tmp/shots/g
+```
+
+`film.rs` lists the scenes and `gallery.rs` the sheets. A new effect gets a scene.

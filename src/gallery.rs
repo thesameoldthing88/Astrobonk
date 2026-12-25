@@ -16,6 +16,7 @@
 //! | `models` | every weapon on its own |
 //! | `film:NAME` | eight frames of one weapon being used (`film:Wrench`) |
 //! | `hero` | one Milo, large, from three sides |
+//! | `horde` `horde-…` | every enemy and boss: see `horde/sheets.rs` |
 //!
 //! Dev-only, menus only, presentation only: not registered in `headless.rs`.
 
@@ -28,7 +29,7 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use std::f32::consts::PI;
 
 /// Far from anything a menu draws.
-const STAGE: Vec3 = Vec3::new(0.0, 600.0, 0.0);
+pub(crate) const STAGE: Vec3 = Vec3::new(0.0, 600.0, 0.0);
 /// Frames a sheet stands before it is taken (springs and eases have to come to rest), and the
 /// first one also waits out pipeline compilation.
 const SETTLE_FRAMES: u32 = 14;
@@ -69,16 +70,16 @@ impl Roll {
 }
 
 #[derive(Component)]
-struct OnSheet;
+pub(crate) struct OnSheet;
 
 /// How the camera stands to a sheet: the point it looks at, how far round and how high it is,
 /// how much of the world is across the frame, and its field of view.
-struct Lens {
-    aim: Vec3,
-    yaw: f32,
-    pitch: f32,
-    width: f32,
-    fov: f32,
+pub(crate) struct Lens {
+    pub aim: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub width: f32,
+    pub fov: f32,
 }
 
 /// Daylight on the Moon.
@@ -181,6 +182,9 @@ fn moments() -> Vec<(&'static str, Drive, Still)> {
 
 /// Put a sheet's exhibits on the stage and say how to look at them.
 fn hang(name: &str, commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) -> Lens {
+    if name.starts_with("horde") {
+        return crate::horde::sheets::hang(name, commands);
+    }
     let (kind, arg) = name.split_once(':').unwrap_or((name, ""));
     // exhibits stand in rows, first row at the back; `turn` 0 faces the camera
     let mut puppet = |look, pup: Puppet, x: f32, z: f32, turn: f32| {

@@ -92,6 +92,17 @@ impl Plugin for ToonPlugin {
     }
 }
 
+/// Register one of our own WGSL files under `handle`. With `--dev` it is read from
+/// `$ASTROBONK_WGSL/<name>` when that is set, so a look can be painted without a rebuild.
+pub fn our_shader(app: &mut App, handle: &Handle<Shader>, name: &'static str, built_in: &'static str) {
+    let live = std::env::var("ASTROBONK_WGSL")
+        .ok()
+        .filter(|_| crate::dev_mode())
+        .and_then(|dir| std::fs::read_to_string(format!("{dir}/{name}")).ok());
+    let source = live.unwrap_or_else(|| built_in.to_string());
+    let _ = app.world_mut().resource_mut::<Assets<Shader>>().insert(handle, Shader::from_wgsl(source, name));
+}
+
 // ---------------------------------------------------------------- 1. toon lighting
 
 /// Whether bevy_pbr's lighting module has been rewritten yet (it loads asynchronously).
@@ -369,6 +380,41 @@ fn grading(saturation: f32, exposure: f32) -> ColorGrading {
     }
 }
 
+/// Luma, and the two mixes either side of Bevy's ACES curve (`tonemapping_shared.wgsl`).
+const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+const RRT_IN: Mat3 = Mat3::from_cols_array(&[0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777]);
+const ODT_OUT: Mat3 = Mat3::from_cols_array(&[1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602]);
+
+/// How much colour the sectional grade keeps at this brightness.
+fn section_saturation(scene: Vec3) -> f32 {
+    let level = (scene.x + scene.y + scene.z) / 3.0;
+    let into = |at: f32| ((level - at) / 0.2 + 0.5).clamp(0.0, 1.0);
+    let (mid, high) = (into(0.2), into(0.7));
+    TOON_SHADOW_SATURATION * (1.0 - mid) + TOON_MIDTONE_SATURATION * (mid - high).max(0.0) + high
+}
+
+/// The scene colour that lands on the screen as `display` once this world's grade and the ACES
+/// curve have had it: the tone curve, run backwards. A painter picks what should be SEEN;
+/// without this every palette is a guess that moves whenever an exposure does. (`sky.wgsl`
+/// does the same sum per pixel. A colour the curve cannot reach comes out as near as it gets.)
+pub fn scene_color(display: Color, look: &crate::content::planets::ToonLook) -> LinearRgba {
+    let want = display.to_linear().to_vec3();
+    let l = want.dot(LUMA);
+    let f = (ODT_OUT.inverse() * (Vec3::splat(l) + (want - l) / look.saturation)).clamp(Vec3::ZERO, Vec3::splat(0.992));
+    let q = Vec3::splat(0.0245786) - f * 0.4329510;
+    let k = Vec3::ONE - f * 0.983729;
+    let under = q * q + 4.0 * k * (Vec3::splat(0.000090537) + f * 0.238081);
+    let r = (-q + under.map(f32::sqrt)) / (2.0 * k);
+    let v = (RRT_IN.inverse() * r).max(Vec3::ZERO) / 2f32.powf(look.exposure);
+    // the shadows' saturation depends on the answer: a few rounds settle it
+    let l = v.dot(LUMA);
+    let mut x = v;
+    for _ in 0..12 {
+        x = (Vec3::splat(l) + (v - l) / section_saturation(x)).max(Vec3::ZERO);
+    }
+    LinearRgba::from_vec3(x)
+}
+
 /// Whenever the stage's planet changes (every `enter_run` and stage transition inserts a
 /// fresh `CurrentPlanet`, on the host and on every client): its ink, its night-side fill,
 /// its space backdrop and its grade. Also when the camera is (re)spawned.
@@ -471,6 +517,34 @@ mod tests {
         }
         for name in ["fn toon_band(", "fn toon_spec(", "fn toon_cone(", PATCH_MARK] {
             assert!(out.contains(name), "{name} missing");
+        }
+    }
+
+    /// The grade and the curve, forwards: what `scene_color` has to undo.
+    fn shown(scene: Vec3, look: &crate::content::planets::ToonLook) -> Vec3 {
+        let l = scene.dot(LUMA);
+        let v = (Vec3::splat(l) + (scene - l) * section_saturation(scene)).max(Vec3::ZERO) * 2f32.powf(look.exposure);
+        let r = RRT_IN * v;
+        let fit = (r * (r + 0.0245786) - 0.000090537) / (r * (0.983729 * r + 0.4329510) + 0.238081);
+        let out = (ODT_OUT * fit).clamp(Vec3::ZERO, Vec3::ONE);
+        let l = out.dot(LUMA);
+        Vec3::splat(l) + (out - l) * look.saturation
+    }
+
+    /// Every sky colour comes out of the grade as the painter picked it.
+    #[test]
+    fn scene_colors_survive_the_grade() {
+        use crate::content::planets::PlanetKind;
+        for kind in PlanetKind::ALL {
+            let look = kind.look();
+            let p = kind.paint();
+            for hex in [p.ink, p.nebula[1].0, p.nebula[2].0, p.air_day, p.air_low, p.air_dusk, p.air_night] {
+                let c = Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+                let got = shown(scene_color(c, &look).to_vec3(), &look);
+                let want = c.to_linear().to_vec3();
+                let off = (got.map(|v| v.max(0.0).powf(1.0 / 2.2)) - want.map(|v| v.powf(1.0 / 2.2))).abs().max_element();
+                assert!(off < 0.02, "{kind:?} {hex:06X}: off by {off:.3}");
+            }
         }
     }
 

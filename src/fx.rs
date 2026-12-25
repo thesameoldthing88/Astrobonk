@@ -1,13 +1,12 @@
-//! Juice: screenshake, hitstop, a tiny pooled particle system — and the §13 guards on all
-//! of it: the evolution screen flash (gone under flash reduction), the bloom clamp, and the
-//! photosensitivity gate that keeps anything strobing under three flashes a second.
+//! Juice: screenshake, hitstop, the way in to the effects engine (`bits`) — and the §13 guards
+//! on all of it: the evolution screen flash (gone under flash reduction), the bloom clamp, and
+//! the photosensitivity gate that keeps anything strobing under three flashes a second.
 
+use crate::bits::{self, Bits};
 use crate::config::*;
-use crate::planet::StageScoped;
 use crate::save::MetaSave;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use rand::Rng;
 
 #[derive(Resource, Default)]
 pub struct Shake {
@@ -320,17 +319,9 @@ pub fn update_screen_flash(
 }
 
 /// Flash reduction (and photosensitivity mode, whose "softens Death Ray bloom" is the same
-/// clamp) turns the camera's bloom down; flash reduction also dims the particles, and the
-/// palette retints the danger-colored sparks. The particle materials are unlit — they draw
-/// their base color only — so dimming means darkening that color. Shared material handles
-/// and one camera, so a settings change costs a handful of writes.
-pub fn apply_fx_settings(
-    save: Res<MetaSave>,
-    particles: Option<Res<ParticleAssets>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut blooms: Query<&mut Bloom>,
-    mut applied: Local<Option<(bool, crate::content::palettes::Palette)>>,
-) {
+/// clamp) turns the camera's bloom down; flash reduction also dims every effect that glows, and
+/// the palette retints the danger-coloured ones.
+pub fn apply_fx_settings(save: Res<MetaSave>, bits: Option<ResMut<Bits>>, mut blooms: Query<&mut Bloom>) {
     let a = &save.accessibility;
     let bloom = if a.flash_reduction || a.photosensitive { BLOOM_INTENSITY_REDUCED } else { BLOOM_INTENSITY };
     // (the camera is respawned with every run, so its bloom is checked, not remembered)
@@ -339,20 +330,12 @@ pub fn apply_fx_settings(
             b.intensity = bloom;
         }
     }
-    let want = (a.flash_reduction, a.palette);
-    if *applied == Some(want) {
-        return;
+    let Some(mut bits) = bits else { return };
+    let want = (if a.flash_reduction { PARTICLE_BRIGHTNESS_REDUCED } else { 1.0 }, bits::lin(a.palette.danger()), bits::lin(a.palette.danger_shot()));
+    if (bits.dim, bits.danger, bits.foe) != want || bits.calm != a.photosensitive {
+        (bits.dim, bits.danger, bits.foe) = want;
+        bits.calm = a.photosensitive;
     }
-    let Some(pa) = particles else { return };
-    let k = if want.0 { PARTICLE_BRIGHTNESS_REDUCED } else { 1.0 };
-    for (kind, handle) in &pa.mats {
-        let base = if *kind == Pcolor::Danger { want.1.danger() } else { kind.color() };
-        if let Some(m) = materials.get_mut(handle) {
-            let l = base.to_linear();
-            m.base_color = LinearRgba::rgb(l.red * k, l.green * k, l.blue * k).into();
-        }
-    }
-    *applied = Some(want);
 }
 
 /// Pause/unpause virtual time when the phase changes.
@@ -367,10 +350,10 @@ pub fn phase_time_control(
     }
     // A networked machine never stops its clock for one player's panel (`crate::world_live`,
     // KNOWN_ISSUES M4): on the host it is the squad's world, on a joiner the streamed horde
-    // and teammates it draws. Solo pauses for any panel, as ever.
+    // and teammates it draws. Solo pauses for any panel, as ever. Once the run is over nothing
+    // simulates (`crate::world_live`), so the clock is free to run for the last picture.
     let hold = match *phase {
-        RunPhase::Playing => false,
-        RunPhase::Dead => true,
+        RunPhase::Playing | RunPhase::Dead => false,
         _ => !role.is_networked(),
     };
     if hold {
@@ -397,19 +380,8 @@ pub enum Pcolor {
 }
 
 impl Pcolor {
-    const ALL: [Pcolor; 8] = [
-        Pcolor::White,
-        Pcolor::Gold,
-        Pcolor::Green,
-        Pcolor::Red,
-        Pcolor::Blue,
-        Pcolor::Purple,
-        Pcolor::Cyan,
-        Pcolor::Danger,
-    ];
-
-    /// Canon color (Danger's is the Standard palette's; `apply_fx_settings` retints it).
-    fn color(&self) -> Color {
+    /// Canon color (Danger's is the Standard palette's; `Bits::danger` is what is drawn).
+    pub fn color(&self) -> Color {
         match self {
             Pcolor::White => Color::srgb(1.0, 1.0, 1.0),
             Pcolor::Gold => Color::srgb(1.0, 0.85, 0.2),
@@ -423,108 +395,25 @@ impl Pcolor {
     }
 }
 
+/// "There is a picture to draw on": present on every machine with a window, absent headless.
+/// (It used to hold the cube every effect was made of; `bits` draws them now.)
 #[derive(Resource)]
-pub struct ParticleAssets {
-    pub mesh: Handle<Mesh>,
-    pub mats: Vec<(Pcolor, Handle<StandardMaterial>)>,
+pub struct ParticleAssets;
+
+pub fn setup_particles(mut commands: Commands) {
+    commands.insert_resource(ParticleAssets);
 }
 
-impl ParticleAssets {
-    pub fn mat(&self, c: Pcolor) -> Handle<StandardMaterial> {
-        self.mats
-            .iter()
-            .find(|(k, _)| *k == c)
-            .map(|(_, h)| h.clone())
-            .unwrap_or_else(|| self.mats[0].1.clone())
-    }
-}
-
-#[derive(Component)]
-pub struct Particle {
-    pub vel: Vec3,
-    pub life: f32,
-    pub max_life: f32,
-    pub gravity: Vec3,
-}
-
-pub fn setup_particles(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let mats = Pcolor::ALL
-        .iter()
-        .map(|k| {
-            let c = k.color();
-            (
-                *k,
-                materials.add(StandardMaterial {
-                    base_color: c,
-                    emissive: c.to_linear() * 2.5,
-                    unlit: true,
-                    ..default()
-                }),
-            )
-        })
-        .collect();
-    commands.insert_resource(ParticleAssets {
-        mesh: meshes.add(Mesh::from(Cuboid::new(0.16, 0.16, 0.16))),
-        mats,
+/// Draw something with the effects engine once this system's commands run (nothing, headless).
+pub fn draw(commands: &mut Commands, f: impl FnOnce(&mut Bits) + Send + 'static) {
+    commands.queue(move |world: &mut World| {
+        if let Some(mut bits) = world.get_resource_mut::<Bits>() {
+            f(&mut bits);
+        }
     });
 }
 
-pub fn burst(
-    commands: &mut Commands,
-    assets: &ParticleAssets,
-    pos: Vec3,
-    up: Vec3,
-    color: Pcolor,
-    count: usize,
-    speed: f32,
-) {
-    let mut rng = rand::thread_rng();
-    let mat = assets.mat(color);
-    for _ in 0..count {
-        let v = Vec3::new(
-            rng.gen_range(-1.0..1.0),
-            rng.gen_range(-1.0..1.0),
-            rng.gen_range(-1.0..1.0),
-        )
-        .normalize_or_zero()
-            * speed
-            * rng.gen_range(0.5..1.3)
-            + up * speed * 0.7;
-        let life = rng.gen_range(0.35..0.7);
-        commands.spawn((
-            Mesh3d(assets.mesh.clone()),
-            MeshMaterial3d(mat.clone()),
-            Transform::from_translation(pos).with_scale(Vec3::splat(rng.gen_range(0.7..1.4))),
-            Particle { vel: v, life, max_life: life, gravity: -up * 18.0 },
-            StageScoped,
-        ));
-    }
-}
-
-pub fn update_particles(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut q: Query<(Entity, &mut Particle, &mut Transform)>,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    for (e, mut p, mut tf) in &mut q {
-        p.life -= dt;
-        if p.life <= 0.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let vel = p.vel;
-        let grav = p.gravity;
-        p.vel = vel + grav * dt;
-        tf.translation += p.vel * dt;
-        let s = (p.life / p.max_life).max(0.05);
-        tf.scale = Vec3::splat(s * 0.9);
-    }
+/// A burst of what `color` stands for (`bits::recipe`), about `count` strong, thrown at `speed`.
+pub fn burst(commands: &mut Commands, _assets: &ParticleAssets, pos: Vec3, up: Vec3, color: Pcolor, count: usize, speed: f32) {
+    draw(commands, move |bits| bits::recipe(bits, pos, up, color, count, speed));
 }

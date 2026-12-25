@@ -274,23 +274,6 @@ impl EnemyKind {
         EnemyKind::ALL.iter().position(|k| *k == self).unwrap_or(0)
     }
 
-    /// The one emissive accent a kind's silhouette carries (a lens, a core, a shield edge),
-    /// drawn from the SAME material through an emissive mask — the crowd stays one draw call
-    /// per kind. The built eight predate the mask and glow faintly all over instead.
-    pub fn accent(self) -> Option<Color> {
-        use EnemyKind::*;
-        match self {
-            Rollo => Some(Color::srgb(1.0, 0.55, 0.15)),      // the eye peeking out of the curl
-            Trencher => Some(Color::srgb(1.0, 0.72, 0.20)),   // hot claw tips
-            AegisDrone => Some(Color::srgb(0.30, 0.90, 1.0)), // the shield's lit edge
-            Sunskimmer => Some(Color::srgb(1.0, 0.88, 0.40)), // the little sun it burns on
-            BeaconTick => Some(Color::srgb(1.0, 0.12, 0.10)), // the tracker bulb
-            Mimic => Some(Color::srgb(1.0, 0.95, 0.35)),      // eyes in the dark of the lid
-            BeamerPrime => Some(Color::srgb(1.0, 0.55, 0.90)), // the scope lens
-            _ => None,
-        }
-    }
-
     /// Kills that pay elite-grade loot without the elite affix (and its ×8 HP): the sniper
     /// the GDD calls an elite, and a mimic coughing up what it swallowed.
     pub fn elite_loot(self) -> bool {
