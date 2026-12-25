@@ -150,7 +150,7 @@ pub const GRIND_INTERACT_CLEARANCE: f32 = 2.5;
 pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
 /// Great-circle metres around the drop point (`Vec3::Y`, where every stage starts) kept free
 /// of props, so the first view of a planet is never from inside a boulder (the chase camera
-/// sits 7.5 m back and avoids terrain, not props).
+/// sits CAM_DISTANCE back and avoids terrain, not props).
 pub const START_CLEAR_ARC: f32 = 12.0;
 /// Within this arc of a spine (it must be inside the rail lookup's reach, ~4 m), a player
 /// who has not ridden one yet this run is told how.
@@ -178,17 +178,23 @@ pub const CAM_FOV_DEG: f32 = 58.0;
 pub const CAM_FOV_SPEED_DEG: f32 = 13.0;
 /// The boom: its length at a run, what the redline adds, and what each metre of height over
 /// the ground adds (up to a limit), so a big jump shows you where you are going to land.
-pub const CAM_DISTANCE: f32 = 8.4;
+pub const CAM_DISTANCE: f32 = 7.8;
 pub const CAM_DISTANCE_SPEED: f32 = 1.8;
 pub const CAM_DISTANCE_AIR: f32 = 0.28;
 pub const CAM_DISTANCE_AIR_MAX: f32 = 4.0;
-pub const CAM_HEIGHT: f32 = 3.2;
+/// How the chase camera frames him (`player::chase_pose`): the tilt a run starts at, the
+/// extra height of the lens, and the point over and ahead of him it looks at (metres).
+pub const CAM_PITCH: f32 = 0.55;
+pub const CAM_LIFT: f32 = 1.0;
+pub const CAM_AIM_UP: f32 = 0.8;
+pub const CAM_AIM_AHEAD: f32 = 0.5;
 pub const CAM_STIFFNESS: f32 = 14.0;
 /// The boom and the lens ease toward those at this rate: slowly enough to feel like the
 /// world stretching, never like a cut.
 pub const CAM_SPEED_EASE: f32 = 3.2;
 /// How far the view leads the way you are moving, seconds of travel, and the rate it swings.
-pub const CAM_LEAD_SECS: f32 = 0.16;
+pub const CAM_LEAD_SECS: f32 = 0.13;
+pub const CAM_LEAD_AHEAD: f32 = 0.4;
 pub const CAM_LEAD_EASE: f32 = 3.0;
 /// A hard landing sinks the camera this much per m/s of fall (metres, up to a limit) on a
 /// spring this stiff.

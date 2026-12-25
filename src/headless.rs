@@ -18,6 +18,7 @@ use bevy::time::TimeUpdateStrategy;
 use std::collections::HashMap;
 use std::time::Duration;
 
+mod feel;
 mod world_probe;
 
 /// `--choices`: what the bot's scripted level-up economy has exercised so far.
@@ -2543,6 +2544,9 @@ fn bot_watchdog(
 }
 
 pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kind: PlanetKind, seed: Option<u64>) {
+    if std::env::args().any(|a| a == "--feel") {
+        std::process::exit(if feel::run(planet_kind) { 0 } else { 1 });
+    }
     println!(
         "ASTROBONK headless smoke: {ticks} ticks @33ms{} hero={} planet={:?} seed={:?}",
         if fast_boss { " (fast-boss)" } else { "" },

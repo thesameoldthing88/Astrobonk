@@ -200,7 +200,7 @@ impl Default for CamRig {
     fn default() -> Self {
         Self {
             forward: Vec3::NEG_Z,
-            pitch: 0.5,
+            pitch: CAM_PITCH,
             last_body: None,
             focus: Vec3::ZERO,
             glide: None,
@@ -880,6 +880,14 @@ pub(crate) fn turn_after(look: Vec3, want: Vec3, up: Vec3, rate: f32, dt: f32) -
     (Quat::from_axis_angle(up, angle * (1.0 - (-rate * dt).exp())) * look).normalize()
 }
 
+/// Where the chase camera stands and what it looks at, for a body at `focus`. Milo stands a
+/// little below the middle of the frame and the horizon runs a third of the way down it: the
+/// top of the picture is sky, the rest is ground with things coming over it.
+pub fn chase_pose(focus: Vec3, up: Vec3, fwd: Vec3, dist: f32, pitch: f32) -> (Vec3, Vec3) {
+    let eye = focus - fwd * (dist * pitch.cos()) + up * (dist * pitch.sin() + CAM_LIFT);
+    (eye, focus + up * CAM_AIM_UP + fwd * CAM_AIM_AHEAD)
+}
+
 /// Mouse-orbit chase camera aligned to the local vertical.
 pub fn camera_rig(
     time: Res<Time<Real>>,
@@ -1008,16 +1016,16 @@ pub fn camera_rig(
     let lead_k = 1.0 - (-CAM_LEAD_EASE * dt).exp();
     let vel = if rig.glide.is_some() || ps.claimed { Vec3::ZERO } else { p.vel_t };
     rig.lead = rig.lead + (vel - rig.lead) * lead_k;
+    // (less of it straight ahead, or the body sinks down the screen as it runs)
     let lead = (rig.lead - up * rig.lead.dot(up)) * CAM_LEAD_SECS;
+    let lead = lead - fwd * lead.dot(fwd) * (1.0 - CAM_LEAD_AHEAD);
     let focus = focus + lead - up * rig.dip.0;
 
     let dist = CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX);
-    let back = -fwd * (dist * rig.pitch.cos());
-    let lift = up * (dist * rig.pitch.sin() + CAM_HEIGHT * 0.4);
+    let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist, rig.pitch);
 
     // Clamp the TARGET above terrain (pre-lerp) so ground clearance is smoothed by the
     // easing instead of popping the final position.
-    let mut target_pos = focus + back + lift;
     let tdir = target_pos.normalize_or_zero();
     if tdir != Vec3::ZERO {
         let min_r = planet.surface(tdir) + 1.2;
@@ -1033,7 +1041,6 @@ pub fn camera_rig(
     // Aim from the UNSHAKEN position so shake never becomes rotational jitter,
     // and never re-aim across a degenerate (near-zero) look vector.
     cam.translation = pos;
-    let look_at = focus + up * 1.2 + fwd * 2.0;
     if (look_at - pos).length_squared() > 0.25 {
         cam.look_at(look_at, up);
     }
