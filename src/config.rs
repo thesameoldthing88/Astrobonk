@@ -1123,8 +1123,9 @@ pub const TOON_INK_FADE: (f32, f32) = (180.0, 320.0);
 pub const HIT_FLASH_GREY_REDUCED: f32 = 0.62;
 /// Particle brightness under flash reduction (share of the canon color).
 pub const PARTICLE_BRIGHTNESS_REDUCED: f32 = 0.55;
-/// The full-screen hurt tint: peak alpha when a hit takes HP (or shield), and under flash
-/// reduction, fading out over HURT_TINT_SECS.
+/// The full-screen hurt tint: peak alpha when a hit takes a quarter of the HP and shield that
+/// were left (a smaller one shows less, `ui::hud::sting`), and under flash reduction, fading out
+/// over HURT_TINT_SECS.
 pub const HURT_TINT_PEAK: f32 = 0.22;
 pub const HURT_TINT_PEAK_REDUCED: f32 = 0.12;
 pub const HURT_TINT_SECS: f32 = 0.4;

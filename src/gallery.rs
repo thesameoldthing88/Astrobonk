@@ -109,7 +109,7 @@ fn take_sheets(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut lens: Local<Option<Lens>>,
     mut cams: Query<(&mut Transform, &mut Projection), With<crate::player::PlayerRig>>,
-    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>,
     old: Query<Entity, With<OnSheet>>,
     mut exit: MessageWriter<AppExit>,
 ) {

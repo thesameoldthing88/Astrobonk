@@ -15,14 +15,18 @@ Shift or Ctrl  slide (press it in the air to slam)
 E              use chests, shops and shrines
 F              flashlight
 Q              blink, once you own the item for it
-1 2 3          pick a card (R deals again, B bans one, S skips)
+1 2 3          pick a card (R deals again, B bans one, X skips)
 Esc            pause and settings
 F11            full screen, or a window
 
 Your weapons fire by themselves. You steer.
 To go fast: slide down into a crater and jump on the way out.
 
-IF IT RUNS SLOWLY OR SOMETHING BOTHERS YOU
+IF IT RUNS SLOWLY
+The game watches this itself and draws the 3D picture a little softer when the
+computer cannot keep up. To choose by hand: Esc, Settings, DISPLAY, 3D RESOLUTION.
+
+IF SOMETHING BOTHERS YOU
 Esc, then Settings: screen shake, flashes, captions, volume, text size.
 
 IF IT DOES NOT START OR LOOKS WRONG
