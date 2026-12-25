@@ -1,5 +1,82 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Act I: the horde gets faces
+- **Who they are:** the junk that used to call out to somebody, got no answer, and grew legs. All
+  sixteen kinds, the four bosses and the Craterpillar's twelve helmets are characters now
+  (`src/horde/cast.rs`, `bosses.rs`): an alarm clock on two frantic legs, a boombox with fists, a
+  gramophone toad, a grumpy pilot in a saucer, an astronaut made of television snow. Each reads as
+  a black cut-out, everything has eyes, and nothing wears the danger colour until it means it.
+- **How they move:** one material and one draw a kind however many there are. What a body is doing
+  (stride, turn, bite, wind-up, hit, stunned, dead, whose elite light it wears) is 32 bits in its
+  `MeshTag`, and one vertex stage poses it in the picture, the ink and the shadows alike. Feet
+  match the ground, eyes lead the turn, they rear back before they bite and glow before they
+  shoot. A joiner works it all out from what it already hears; nothing new is on the wire.
+- **Elites** keep their own paint and wear a light round their edge in the affix's colour (gold
+  without one), seen from across the planet. No more recoloured blobs, no more material swaps.
+- **The dead:** `horde::dead_tag` / `killed` give any body crosses for eyes and limp limbs, for
+  the orbit.
+- **The Static** after dark is all but gone, until it bites: two rims and a mouth, and nobody
+  round them.
+- **Costs:** a crowd of a thousand takes about 14% more CPU a frame in the software renderer than
+  the old blobs did (1160 to 1320 ms), with batching intact (every body in a batch, none drawn
+  alone). Of that thousand, 638 stand far enough off to wear a mesh with about 40% of the
+  triangles.
+- **To look at it:** `--dev --gallery horde` and its sisters (`src/horde/sheets.rs`), and
+  `--dev --autodrop --crowd 300 --crowd-kinds all --crowd-watch --bench 24 --photo-out out/crowd`.
+
+## 2026-12-25 — P22 lands: a score, and a sound for everything
+- **The scores:** one old tune, "My Bonnie Lies over the Ocean", in four costumes and always one
+  note short: a music box running down (title); a heart and a lonely synth that the horde turns
+  into a groove and the boss into a riff (Moon); a western that lost its horse (Mars); the same
+  music box in a cellar with a tooth missing (Dark Moon). `Tune::Home`, the fifth, plays the last
+  note, then one small bonk, and waits for its level. All stems run off one playhead, so nothing drifts.
+  The Static drags the tape, eats notes and breathes. A new world is a function in `score.rs`
+  and a row in `music::world_tune`.
+- **The effects:** 46 codes, a row and a recipe each in `sfx.rs` (four used to be silent). A hit
+  is heard when and where it lands, on every machine; a kill pops, a crit has a frying pan
+  behind it, a hurt is low and behind a wall, and gems climb the world's scale and then ring its
+  chorus. What leaves the planet glints a second later, and now you can hear the star. The first
+  of the four notes that end a lost run is Milo's own.
+- **The desk** (`mixer.rs`): one mixer on the audio thread, with 40 ranked voices, ducking, a
+  room, a hall and a limiter. The crowd steps back while something that is about him speaks (a
+  hurt, a boss, a warning), or a riot buries it. Everything is recorded in the background (about
+  10 s on four cores, 74 MB, the title first), and not at all on a machine without a sound card.
+- **Ears:** `--render-audio <dir>` writes every sound and score to WAV with a report that fails
+  on clicks, clipping, seams, silence and sounds too much alike; `--tape <wav>` records a smoke,
+  a windowed run or a film (`SOUND=1 tools/dev/film.sh`); `tools/dev/audio_sheet.py` draws it
+  all; every smoke ends with `SOUND OK`.
+- **Verified:** the report is clean: hit, crit, kill, gem and hurt are at least 13.7 dB apart
+  where they are closest (two takes of one sound: 6.1 at most), the danger cues are heard over
+  every world in every state and in a riot (where the first desk lost eight of thirteen; a hurt
+  now stands 12 dB clear), and 66 things in one frame peak at -1 dBFS. A pitch tracker that
+  has never seen the score finds 28 of the verse's 32 notes in the title, 31 on the Moon, 29 on
+  Mars, all 32 at Home, and all 16 that the Dark Moon's box has left, in order. Smoke 6/6 twice
+  running on the last build. Taped bot runs sit near -25 LUFS at the default volume. In a window: Mars on
+  its own score, and a host with a joiner, without a sound card.
+- **Not verified:** nobody has listened to it; all of it was made by looking at spectrograms and
+  measurements. That a joiner hears blows and kills is proven by a self-check and not by a
+  networked fight. He still hears no crits, pots or boss-attack roars (M23), and teammates'
+  bodies are silent.
+
+## 2026-12-25 — Lane I-E: the face of the game (the kit, and everything in the run)
+- **The kit** (`src/ui/kit.rs`, start at its header): three materials and nothing else, all made
+  in code at boot. A **typeface** of our own: chunky display, open reading and handwritten faces
+  drawn as pen strokes and written out as TrueType, with ink cuts for sticker lettering (L66).
+  199 embroidered **patches**, the weapons and suits photographed from their real models.
+  **Paper, tape and card**, with motion built in (`Motion`), and accessibility built into that.
+- **In the run**: a living visor beside an oxygen tube, one lit XP tube, a clock that gets
+  frightening, a tray with cooldown sweeps, a radio strip for everything anybody announces,
+  markers that name what is over the horizon, the squad as helmets. Level-ups, chests and Shady
+  Guy deal cards that say what would really change; pausing lays the build out on a table;
+  damage numbers pop, settle and merge sooner.
+- **Rules, prices, odds and keys are as they were.** One fix on the way: the key that closes a
+  chest or the shop no longer also opens the next thing (L50).
+- **Tools**: `--dev --sheet` photographs the kit, `--autodrop --dev --tour` any state of a run.
+- **Verified:** smoke 6/6, RULES OK; every state of a run looked at at 1280x720 and the main ones
+  at 1080p, a level-up at 4K, UI scale 75% and 150%, the deuteranopia palette; keys and mouse
+  driven by hand; a two-window run with a joiner put down and brought back over the wire. **Still
+  in the old layout** (but the new type): `menus.rs` and the settings overlay.
+
 ## 2026-09-27 — P18 lands: the §11 co-op rules
 - **P18:** a downed astronaut becomes a **Tumbling Beacon** — it rolls down the terrain's fall
   line under a planet-high flare (faded near the camera) while its **Static Meter** fills; a

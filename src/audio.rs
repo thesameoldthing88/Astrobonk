@@ -4,24 +4,32 @@
 //! sound card, or it was pulled out), so a word never waits, and a lost one costs nothing.
 //!
 //! All of it is PRESENTATION and runs on every machine from what that machine can see for
-//! itself: the simulation's own messages where there is a simulation, the streamed world on a
-//! joiner (`hear_the_wire`), and the body of its own astronaut on both (`hear_body`). The music
-//! has a conductor of its own (`music.rs`).
+//! itself: blows as they land (`hear_the_blows`), the dead as they leave (`hear_the_fallen`),
+//! the body of its own astronaut (`hear_body`), and on a joiner, who has no simulation to tell
+//! him, what the streamed world gives away (`hear_the_wire`). The music has a conductor of its
+//! own (`music.rs`).
 
+use crate::config::{ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::enemies::Enemy;
-use crate::messages::{KillMsg, Sfx, SfxMsg};
+use crate::foley;
+use crate::interact::Pot;
+use crate::messages::{Sfx, SfxMsg};
 use crate::mixer::{Cmd, Cue, Mixer, Studio};
-use crate::netenemy::NetEnemy;
+use crate::net::NetRole;
+use crate::orbit::{Gone, Heft};
 use crate::pickups::{Pickup, PickupKind};
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player, PlayerRig};
+use crate::content::planets::PlanetKind;
 use crate::run::{PlayerState, RunPhase};
-use crate::sfx::Hold;
+use crate::sfx::{Hold, LETS_GO, STANDSTILL};
 use crate::synth::Door;
+use crate::voice;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use std::collections::{HashMap, HashSet};
+use bevy::render::view::screenshot::Screenshot;
+use std::collections::HashSet;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -54,6 +62,18 @@ impl Rack {
         self.line.lock().ok()?.take()
     }
 
+    /// The line, and a tape to put on it (`--tape <file.wav>`), if both can be had.
+    fn thread_a_tape(&self) -> Option<(Receiver<Cmd>, crate::ears::Tape)> {
+        let path = std::env::args().skip_while(|a| a != "--tape").nth(1)?;
+        match (crate::ears::Tape::new(&path), self.listen()) {
+            (Ok(tape), Some(line)) => Some((line, tape)),
+            _ => {
+                warn!("--tape: cannot write {path}");
+                None
+            }
+        }
+    }
+
     /// Sit down at the desk and start recording. Only now, because this is called by whoever
     /// has a sound card in his hand: a machine without one should not spend ten seconds of its
     /// processor on a band that nobody will hear.
@@ -64,6 +84,7 @@ impl Rack {
     fn open_up(&self, line: Receiver<Cmd>) -> Box<Mixer> {
         let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
         self.studio.open(hands);
+        crate::reels::reels().open();
         Box::new(Mixer::new(self.studio.clone(), line))
     }
 }
@@ -81,15 +102,23 @@ impl Plugin for SoundPlugin {
                 PostUpdate,
                 (
                     play_sfx,
-                    hear_kills.run_if(crate::net::is_simulating),
+                    hear_the_blows,
+                    hear_the_fallen,
                     hear_the_wire.run_if(crate::net::is_client),
                     hear_body,
                     crate::music::conduct,
                 ),
-            );
+            )
+            .init_resource::<foley::Mic>()
+            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_milo))
+            .init_resource::<voice::Control>()
+            .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
             app.add_audio_source::<Broadcast>().add_systems(Startup, go_on_air).add_systems(Update, note_recording);
+            if crate::dev_flag("--tape") && crate::dev_flag("--film") {
+                sound_film(app);
+            }
         }
     }
 }
@@ -156,7 +185,7 @@ impl Source for OnAir {
 
 /// One player for the whole game, never despawned: scenes come and go under it.
 fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Broadcast>>) {
-    if crate::dev_flag("--tape") {
+    if crate::dev_flag("--tape") && !crate::dev_flag("--film") {
         roll_tape(&rack);
     }
     commands.spawn((Name::new("The desk"), AudioPlayer(air.add(Broadcast(rack.clone()))), PlaybackSettings::ONCE));
@@ -167,11 +196,7 @@ fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Bro
 /// and keeps time by the clock on the wall, so it needs no sound card, which is what the
 /// machine this is developed on does not have.
 fn roll_tape(rack: &Rack) {
-    let Some(path) = std::env::args().skip_while(|a| a != "--tape").nth(1) else { return };
-    let (Some(line), Ok(mut tape)) = (rack.listen(), crate::ears::Tape::new(&path)) else {
-        warn!("--tape: cannot write {path}");
-        return;
-    };
+    let Some((line, mut tape)) = rack.thread_a_tape() else { return };
     let (say, inbox) = sync_channel(LINE);
     let mut mixer = rack.open_up(inbox);
     let mut heard = crate::ears::Heard::default();
@@ -201,7 +226,34 @@ fn roll_tape(rack: &Rack) {
         }
     };
     let _ = std::thread::Builder::new().name("tape".into()).spawn(run);
-    info!("SOUND taping to {path}");
+    info!("SOUND taping");
+}
+
+/// `--dev --film SCENE --tape <file.wav>`: the sound of a film (`film.rs`), which has a clock of
+/// its own: a thirtieth of a second per picture, however long the picture took. It begins with
+/// the first picture that is kept. (`SOUND=1 tools/dev/film.sh` puts the two together.)
+fn sound_film(app: &mut App) {
+    let rack = app.world().resource::<Rack>().clone();
+    let Some((line, tape)) = rack.thread_a_tape() else { return };
+    // the clapper waits for the band: nothing may be missing from the first second
+    let hands = std::thread::available_parallelism().map_or(2, |n| n.get());
+    rack.studio.open(hands).into_iter().for_each(|h| drop(h.join()));
+    // (neither may be shared, only owned, and a system has to be both; so, a lock nobody takes)
+    let mut reel = Mutex::new((Mixer::new(rack.studio.clone(), line), tape));
+    let (mut done, mut rolling) = (0u64, false);
+    app.add_systems(Last, move |time: Res<Time<Real>>, pictures: Query<(), Added<Screenshot>>| {
+        let Ok((mixer, tape)) = reel.get_mut() else { return };
+        rolling |= !pictures.is_empty();
+        let due = (time.elapsed_secs_f64() * crate::synth::SR as f64).round() as u64;
+        while done < due {
+            let (l, r) = mixer.frame();
+            if rolling {
+                tape.write(l, r);
+            }
+            done += 1;
+        }
+        let _ = tape.catch_up();
+    });
 }
 
 /// One line in the session log when the last recording is in: how long it took and what it
@@ -245,7 +297,8 @@ pub fn play_sfx(desk: Res<Desk>, phase: Res<RunPhase>, mut said: Local<Vec<(Sfx,
             }
         } else {
             // ten at once are not ten sounds, they are a bigger one
-            desk.say(Cmd::Play(Cue { db: (1.4 * (n as f32).log2()).min(5.0), ..Cue::new(s) }));
+            let more = (1.4 * (n as f32).log2()).min(5.0);
+            desk.say(Cmd::Play(Cue { db: more, ..Cue::new(s) }));
         }
     }
 }
@@ -259,24 +312,63 @@ pub struct Ear<'w, 's> {
 
 impl Ear<'_, '_> {
     /// How far to the side it is, and the decibels it loses on the way from there to him.
-    fn place(&self, pos: Vec3) -> (f32, f32) {
+    pub fn place(&self, pos: Vec3) -> (f32, f32) {
         let pan = self.cam.iter().next().map_or(0.0, |cam| {
             let d = pos - cam.translation();
             (d.dot(*cam.right()) / (0.6 * d.length() + 4.0)).clamp(-0.8, 0.8)
         });
-        let far = self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos));
-        (pan, -((far - 5.0).max(0.0) * 0.3).min(14.0))
+        (pan, -((self.far(pos) - 5.0).max(0.0) * 0.3).min(14.0))
+    }
+
+    /// Metres from him to there.
+    pub fn far(&self, pos: Vec3) -> f32 {
+        self.me.iter().next().map_or(0.0, |me| me.translation.distance(pos))
+    }
+}
+
+/// Blows, where and when they land, whatever dealt them: a foe that has been hit turns white
+/// (`Enemy::flash`, which a joiner is sent), and that is the moment. The tick of a field or a
+/// beam only makes it blink, and says nothing: three of those a second are weather, not blows.
+pub fn hear_the_blows(desk: Res<Desk>, ear: Ear, foes: Query<(Entity, &Enemy, &Transform), Without<Pot>>, mut white: Local<[HashSet<Entity>; 2]>) {
+    let [was, now] = &mut *white;
+    std::mem::swap(was, now);
+    now.clear();
+    let (mut n, mut near) = (0u32, (0.0, f32::MIN, 1.0f32));
+    for (e, foe, tf) in &foes {
+        if foe.flash < 0.5 {
+            continue;
+        }
+        now.insert(e);
+        if !was.contains(&e) {
+            n += 1;
+            let (pan, db) = ear.place(tf.translation);
+            if db > near.1 {
+                near = (pan, db, foe.scale);
+            }
+        }
+    }
+    if n > 0 {
+        // a swing through five of them is one blow, and a heavier one
+        let more = (1.5 * (n as f32).log2()).min(4.0);
+        let pitch = (-4.0 * near.2.max(0.2).log2()).clamp(-5.0, 4.0) - 0.5 * more;
+        desk.say(Cmd::Play(Cue { db: near.1 + more, pitch, pan: near.0, ..Cue::new(Sfx::Hit) }));
     }
 }
 
 /// One death, as far as the ears are concerned.
 #[derive(Clone, Copy)]
-struct Fall {
+pub struct Fall {
     pan: f32,
     db: f32,
     /// How big it was, 1 being a Shambler.
     size: f32,
     big: bool,
+}
+
+/// Seconds after the blow at which a body has gone far enough to glint (`orbit` holds it for a
+/// moment first, and a big one for longer).
+fn star(heft: Heft) -> f32 {
+    ORBIT_HOLD[heft as usize] + ORBIT_TWINKLE_AT
 }
 
 /// Play the deaths of one frame. A dozen at once is one crunch with a few stragglers and not a
@@ -290,6 +382,7 @@ fn play_falls(desk: &Desk, falls: &mut [Fall]) {
         let pitch = (-8.0 * f.size.max(0.2).log2()).clamp(-6.0, 6.0);
         if f.big {
             desk.say(Cmd::Play(Cue { db: f.db * 0.5, pitch: pitch * 0.5, pan: f.pan * 0.6, ..Cue::new(Sfx::BigKill) }));
+            desk.say(Cmd::Play(Cue { db: 5.0, pan: f.pan * 0.4, late: star(Heft::Elite), ..Cue::new(Sfx::Twinkle) }));
             continue;
         }
         if told == 4 {
@@ -303,25 +396,77 @@ fn play_falls(desk: &Desk, falls: &mut [Fall]) {
             late: 0.031 * told as f32,
             ..Cue::new(Sfx::Kill)
         }));
+        if told == 0 {
+            // one star will do for all of them
+            desk.say(Cmd::Play(Cue { pan: f.pan * 0.5, late: star(Heft::Crowd), ..Cue::new(Sfx::Twinkle) }));
+        }
         told += 1;
     }
 }
 
-/// Kills, where they are simulated. (Pots have a voice of their own, and the stage boss's end
-/// belongs to the conductor.)
-pub fn hear_kills(desk: Res<Desk>, ear: Ear, mut kills: MessageReader<KillMsg>) {
-    let mut falls: Vec<Fall> = Vec::new();
-    for k in kills.read() {
-        if k.is_pot || k.is_boss {
-            continue;
+/// Everything you bonk leaves, and this is what it sounds like. The host's own dead and the
+/// ones a joiner is told about go up the same way, so everybody hears them from here. (A pot
+/// does not go anywhere. It has a voice of its own.)
+#[allow(clippy::too_many_arguments)]
+pub fn hear_the_fallen(
+    desk: Res<Desk>,
+    role: Res<NetRole>,
+    time: Res<Time<Real>>,
+    planet: Option<Res<CurrentPlanet>>,
+    ear: Ear,
+    mut gone: MessageReader<Gone>,
+    mut falls: Local<Vec<Fall>>,
+    (mut bosses, mut heard, mut hush): (Local<u8>, Local<u32>, Local<f32>),
+) {
+    let alone = crate::fx::freezes(&role);
+    let still = if alone { STANDSTILL } else { 0.0 };
+    for g in gone.read() {
+        let (pan, db) = ear.place(g.pos);
+        match g.heft {
+            // the beads of a worm, pulled up after its head one by one, each a little higher
+            _ if g.wait > 0.0 => {
+                desk.say(Cmd::Play(Cue { db: db - 3.0, pitch: 9.0 * g.wait - 7.0, pan, late: g.wait + still, ..Cue::new(Sfx::Kill) }));
+            }
+            // the stage boss, held in the air for as long as the picture holds it
+            Heft::Boss => {
+                let clock = usize::from(g.crit) + usize::from(alone);
+                *bosses = bosses.wrapping_add(1);
+                let of = planet.as_ref().map_or(0, |p| crate::music::boss_of(p.kind));
+                let take = clock as u8 + LETS_GO.len() as u8 * (*bosses % 4);
+                desk.say(Cmd::Play(Cue { pan: pan * 0.4, of, take: Some(take), ..Cue::new(Sfx::BossDown) }));
+                desk.say(Cmd::Play(Cue { db: 8.0, pan: pan * 0.4, late: LETS_GO[clock] + ORBIT_TWINKLE_AT, ..Cue::new(Sfx::Twinkle) }));
+                *hush = 2.5;
+            }
+            heft => falls.push(Fall { pan, db, size: g.scale, big: heft == Heft::Elite }),
         }
-        let (pan, db) = ear.place(k.pos);
-        let size = k.kind.map_or(1.8, |e| e.def().scale);
-        falls.push(Fall { pan, db, size, big: k.elite || k.is_miniboss });
     }
-    if !falls.is_empty() {
-        play_falls(&desk, &mut falls);
+    *hush -= time.delta_secs();
+    if falls.is_empty() {
+        return;
     }
+    // Somebody going up, telling everybody: not every time, or it would stop being funny. The
+    // small ones are the highest, an elite always has something to say, and when a crowd goes
+    // there are two of them at it.
+    let most = falls.iter().map(|f| f.db).fold(f32::MIN, f32::max);
+    if *hush <= 0.0 {
+        let n = falls.len();
+        let loud = falls.iter().find(|f| f.big).or_else(|| falls.iter().find(|f| f.db == most));
+        // (as good as a coin with 45 in a hundred, and the smoke can count on it)
+        let coin = (*heard as f32 * 0.618).fract() < 0.45;
+        *heard = heard.wrapping_add(1);
+        if let Some(f) = loud.filter(|f| f.big || n >= 4 || coin) {
+            let pitch = if f.big { -5.0 } else { (-7.0 * f.size.max(0.2).log2()).clamp(-6.0, 4.0) };
+            let late = ORBIT_HOLD[if f.big { Heft::Elite } else { Heft::Crowd } as usize];
+            let one = Cue { db: f.db * 0.6 + if f.big { 2.5 } else { 0.0 }, pitch, pan: f.pan, late, ..Cue::new(Sfx::Wheee) };
+            desk.say(Cmd::Play(one));
+            if n >= 4 {
+                desk.say(Cmd::Play(Cue { db: one.db - 2.0, pitch: pitch + 4.0, pan: -f.pan * 0.6, late: late + 0.31, ..one }));
+            }
+            *hush = 1.1;
+        }
+    }
+    play_falls(&desk, &mut falls);
+    falls.clear();
 }
 
 /// What a joiner remembers of the last frame.
@@ -329,48 +474,26 @@ pub fn hear_kills(desk: Res<Desk>, ear: Ear, mut kills: MessageReader<KillMsg>) 
 pub struct Wire {
     /// His purse, his health and his powerups, once he has been seen.
     sheet: Option<(u64, f32, usize)>,
-    crowd: HashMap<Entity, (Vec3, f32, bool)>,
     /// Gems close enough to be on their way into his suit.
     gems: HashSet<Entity>,
 }
 
-/// A joiner's world has no hits, kills or pickups in it, only their results: health that went
-/// down, gold that went up, a body that is not there any more. Told apart by where it was: the
-/// host stops streaming a foe at the edge of sight, so one that vanishes well inside it died,
-/// and a gem that vanishes at your feet is yours.
-#[allow(clippy::type_complexity)]
+/// A joiner's world has no hits and no pickups in it, only their results: health that went
+/// down, gold that went up. And a gem that vanishes at your feet is yours.
 pub fn hear_the_wire(
     desk: Res<Desk>,
-    ear: Ear,
-    planet: Option<Res<CurrentPlanet>>,
     me: Query<(&PlayerState, &Transform), With<LocalPlayer>>,
-    foes: Query<(Entity, &Enemy, &Transform), With<NetEnemy>>,
     loot: Query<(Entity, &Pickup, &Transform)>,
-    (mut fallen, mut taken): (RemovedComponents<NetEnemy>, RemovedComponents<Pickup>),
+    mut taken: RemovedComponents<Pickup>,
     mut was: Local<Wire>,
 ) {
-    let (Ok((ps, at)), Some(planet)) = (me.single(), planet) else {
-        // between two worlds everything vanishes at once, and none of it died
+    let Ok((ps, at)) = me.single() else {
+        // between two worlds everything vanishes at once, and nobody picked it up
         *was = Wire::default();
-        fallen.clear();
         taken.clear();
         return;
     };
     let was = &mut *was;
-    let sight = crate::config::NET_ENEMY_INTEREST_IN.iter().copied().fold(f32::MAX, f32::min) * 0.8;
-    let here = at.translation.normalize_or_zero();
-    let mut falls: Vec<Fall> = fallen
-        .read()
-        .filter_map(|e| was.crowd.remove(&e))
-        .filter(|(pos, ..)| crate::sphere::arc_dist(pos.normalize_or_zero(), here, planet.radius) < sight)
-        .map(|(pos, size, big)| {
-            let (pan, db) = ear.place(pos);
-            Fall { pan, db, size, big }
-        })
-        .collect();
-    if !falls.is_empty() {
-        play_falls(&desk, &mut falls);
-    }
     let gems = taken.read().filter(|e| was.gems.remove(e)).count();
     for _ in 0..gems.min(12) {
         desk.say(Cmd::Gem { pan: 0.0 });
@@ -390,8 +513,6 @@ pub fn hear_the_wire(
         }
     }
     was.sheet = Some((ps.gold, ps.hp, ps.powerups.len()));
-    was.crowd.clear();
-    was.crowd.extend(foes.iter().map(|(e, en, tf)| (e, (tf.translation, en.scale, en.elite))));
     was.gems.clear();
     let mine = |p: &Pickup, tf: &Transform| matches!(p.kind, PickupKind::Xp(_)) && tf.translation.distance(at.translation) < 3.5;
     was.gems.extend(loot.iter().filter(|(_, p, tf)| mine(p, tf)).map(|(e, ..)| e));
@@ -429,6 +550,12 @@ pub fn hear_body(
 ) {
     let dt = time.delta_secs();
     let mut hold = [(0.0, 1.0); 2];
+    // what it is that he is walking on
+    let ground = planet.as_ref().map_or(0, |p| match p.kind {
+        PlanetKind::Moon => 0,
+        PlanetKind::Mars => 1,
+        PlanetKind::DarkMoon => 2,
+    });
     if let Ok((p, ps, tech, milo)) = me.single() {
         let speed = p.vel_t.length();
         let sliding = p.slide_timer > 0.0 && p.grounded;
@@ -448,7 +575,7 @@ pub fn hear_body(
         let w = was.unwrap_or(now);
         now.since_bonk = w.since_bonk + dt;
         if *phase == RunPhase::Playing && dt > 0.0 && !ps.dead {
-            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, ..Cue::new(sfx) }));
+            let play = |sfx: Sfx, db: f32, pitch: f32, pan: f32| desk.say(Cmd::Play(Cue { db, pitch, pan, of: ground, ..Cue::new(sfx) }));
             let rate = 0.8 + 0.25 * pace.min(2.0);
             if sliding {
                 hold[0] = ((pace * 0.7).clamp(0.25, 1.0), rate);
@@ -494,6 +621,10 @@ pub fn hear_body(
                 if planet.is_some_and(|planet| rocks.resolve(p.dir, p.height, reach, planet.radius).is_some()) {
                     now.since_bonk = 0.0;
                     play(Sfx::Bonk, (w.speed - 10.0) * 0.5, 0.0, 0.0);
+                    if now.air_jumps % 2 == now.landings % 2 {
+                        // (as good as tossing a coin, and the smoke can count on it)
+                        desk.say(Cmd::Play(Cue { late: 0.14, ..Cue::new(Sfx::Oof) }));
+                    }
                 }
             }
         }
@@ -518,32 +649,24 @@ pub fn hear_body(
 /// Two things the smoke's bot never does are jumping and being a joiner. So: a world with next
 /// to nothing in it, one thing at a time happens there, and somebody listens.
 pub fn self_check() -> Result<(), String> {
-    use crate::content::enemies::EnemyKind;
     use crate::planet::{PropCollider, PropColliders};
     let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
     // this many metres round from the pole, where he stands
     let at = move |arc: f32| Quat::from_rotation_z(-arc / planet.radius) * Vec3::Y;
     let put = move |arc: f32| Transform::from_translation(at(arc) * planet.radius);
-    let foe = |arc: f32, elite: bool| {
-        let enemy = Enemy {
-            kind: EnemyKind::Shambler,
-            dir: at(arc),
-            hover: 0.0,
-            speed: 0.0,
-            damage: 0.0,
-            xp: 0.0,
-            hp: 1.0,
-            max_hp: 1.0,
-            elite,
-            contact_cd: 0.0,
-            slow: 0.0,
-            knock: Vec3::ZERO,
-            flash: 0.0,
-            scale: 1.0,
-            wobble: 0.0,
-            stride: 0.0,
-        };
-        (enemy, NetEnemy { target: at(arc), shown: at(arc), speed: 0.0, last_seen: 0.0 }, put(arc))
+    let gone = |arc: f32, heft: Heft, wait: f32| Gone {
+        mesh: Handle::default(),
+        mat: Handle::default(),
+        tag: default(),
+        pos: at(arc) * planet.radius,
+        scale: 1.0,
+        way: Vec3::ZERO,
+        heft,
+        crit: false,
+        tint: Vec3::ZERO,
+        body: Vec3::ONE,
+        wait,
+        net: None,
     };
     let gem = |arc: f32| (Pickup::new(PickupKind::Xp(1.0), at(arc), 0.0), put(arc));
 
@@ -555,12 +678,32 @@ pub fn self_check() -> Result<(), String> {
         .insert_resource(planet)
         .init_resource::<PropColliders>()
         .init_resource::<RunPhase>()
-        .add_systems(Update, (hear_the_wire, hear_body));
+        .init_resource::<NetRole>()
+        .add_message::<Gone>()
+        .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body));
     let world = app.world_mut();
     let sheet = PlayerState::new(crate::content::characters::SuitKind::Buzz, &crate::save::MetaSave::default());
     let body = (Player::standing(Vec3::Y, Vec3::X), sheet, crate::techs::MoveTech::default(), put(0.0), LocalPlayer);
     let me = world.spawn(body).id();
-    let (near, brute, leaving) = (world.spawn(foe(8.0, false)).id(), world.spawn(foe(10.0, true)).id(), world.spawn(foe(65.0, false)).id());
+    let foe = Enemy {
+        kind: crate::content::enemies::EnemyKind::Shambler,
+        dir: at(8.0),
+        hover: 0.0,
+        speed: 0.0,
+        damage: 0.0,
+        xp: 0.0,
+        hp: 1.0,
+        max_hp: 1.0,
+        elite: false,
+        contact_cd: 0.0,
+        slow: 0.0,
+        knock: Vec3::ZERO,
+        flash: 0.0,
+        scale: 1.0,
+        wobble: 0.0,
+        stride: 0.0,
+    };
+    let foe = world.spawn((foe, put(8.0))).id();
     let (mine, theirs) = (world.spawn(gem(1.0)).id(), world.spawn(gem(20.0)).id());
 
     let mut step = |what: &str, want: &str, happen: &mut dyn FnMut(&mut World)| {
@@ -585,13 +728,21 @@ pub fn self_check() -> Result<(), String> {
         }
     }
 
-    // ---- a joiner, who is only ever told how things turned out
-    step("a joiner looks round", "", &mut |_| {})?;
-    step("two foes die and one walks out of sight", "BigKill, Kill", &mut |w| {
-        for e in [near, brute, leaving] {
-            w.despawn(e);
+    // ---- what anybody hears
+    step("a foe stands there", "", &mut |_| {})?;
+    step("a blow lands on it", "Hit", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 1.0))?;
+    step("and it is still white", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 0.6))?;
+    step("something cold ticks", "", &mut |w| on::<Enemy>(w, foe, |f| f.flash = 0.3))?;
+    step("two foes and an elite leave", "BigKill, Kill, Kill, Twinkle, Twinkle, Wheee", &mut |w| {
+        for (arc, heft) in [(8.0, Heft::Crowd), (10.0, Heft::Elite), (12.0, Heft::Crowd)] {
+            w.write_message(gone(arc, heft, 0.0));
         }
     })?;
+    step("a boss, and what it trails", "BossDown, Kill, Twinkle", &mut |w| {
+        w.write_message(gone(20.0, Heft::Boss, 0.0));
+        w.write_message(gone(21.0, Heft::Elite, 0.4));
+    })?;
+    // ---- a joiner, who is only ever told how things turned out
     step("his gem, and a friend's across the field", "gem", &mut |w| {
         w.despawn(mine);
         w.despawn(theirs);
@@ -610,7 +761,7 @@ pub fn self_check() -> Result<(), String> {
     step("up off it", "Slide off", &mut |w| on::<Player>(w, me, |p| p.slide_timer = 0.0))?;
     step("a sudden stop in the open", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X))?;
     step("off again", "", &mut |w| on::<Player>(w, me, |p| p.vel_t = Vec3::X * 12.0))?;
-    step("his head on a rock", "Bonk", &mut |w| {
+    step("his head on a rock, and what he has to say about it", "Bonk, Oof", &mut |w| {
         w.resource_mut::<PropColliders>().0.push(PropCollider { dir: at(1.2), radius: 0.8, height: 3.0 });
         on::<Player>(w, me, |p| p.vel_t = Vec3::X);
     })

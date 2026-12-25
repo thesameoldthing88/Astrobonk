@@ -140,7 +140,7 @@ pub enum Sfx {
     /// A Beacon Tick plants its tracker.
     Tag,
     // ---- P22: the sounds the game never had (`sfx.rs` has a row for every code) ----
-    /// Something small comes apart. `audio::hear_kills` plays it, sized to the enemy.
+    /// Something small comes apart. `audio::hear_the_fallen` plays it, sized to the enemy.
     Kill,
     /// An elite or a miniboss does.
     BigKill,
@@ -168,7 +168,69 @@ pub enum Sfx {
     Complete,
     /// The first four notes, slowing down.
     Death,
+    /// Something you bonked is far enough away to be a star.
+    Twinkle,
+    // ---- the recording session: every weapon, every button and every creature its own ----
+    /// The Judge's stone gavel.
+    Gavel,
+    /// A blow that a shield took.
+    Shield,
+    /// Something small, on its way to space, telling everybody (`orbit.rs`).
+    Wheee,
+    // A weapon speaks when it fires (`audio::hear_weapons`): laser, rivets, kunai, antenna,
+    // drones, lightning, a rocket and where it lands, cold air, the bouncing disc.
+    Pew,
+    Rivet,
+    Thwip,
+    Twang,
+    Drone,
+    Zap,
+    Rocket,
+    Boom,
+    Frost,
+    Ping,
+    // The inside of the visor: something under the pointer, a card dealt, a card taken, no, a
+    // number counting up, a stamp, a panel opening and closing.
+    Hover,
+    Deal,
+    Pick,
+    Deny,
+    Tally,
+    Stamp,
+    Open,
+    Close,
+    /// Mission Control picks up the microphone, and puts it down.
+    RadioOn,
+    RadioOff,
+    /// A small knock on the inside of a tank, a very long way away.
+    Tank,
+    // Milo, who has no words.
+    Hup,
+    Oof,
+    Whoa,
+    Laugh,
+    Gasp,
+    Sigh,
+    Shiver,
+    Yelp,
 }
 
 #[derive(Message)]
 pub struct SfxMsg(pub Sfx);
+
+/// The same, from somewhere: it leans to the side it comes from, and fades on the way
+/// (`foley::play_placed`). Commands can send one, so nobody needs a writer for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SfxAt {
+    pub sfx: Sfx,
+    pub pos: Vec3,
+    /// Decibels and semitones on top of its row.
+    pub db: f32,
+    pub pitch: f32,
+}
+
+impl SfxAt {
+    pub fn new(sfx: Sfx, pos: Vec3) -> Self {
+        SfxAt { sfx, pos, db: 0.0, pitch: 0.0 }
+    }
+}

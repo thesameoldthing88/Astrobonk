@@ -49,8 +49,8 @@ impl SettingsTab {
 
     fn settings(&self) -> &'static [Setting] {
         match self {
-            SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Sensitivity, Setting::Shake],
-            SettingsTab::Display => &[Setting::UiScale, Setting::Numbers, Setting::NumberSize],
+            SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Voices, Setting::Sensitivity, Setting::Shake],
+            SettingsTab::Display => &[Setting::UiScale, Setting::Captions, Setting::Numbers, Setting::NumberSize],
             SettingsTab::Vision => &[Setting::Palette, Setting::HighContrast, Setting::FlashReduction, Setting::Photosensitive],
             SettingsTab::Assist => &[Setting::Density, Setting::EnemyDamage, Setting::ReviveToken],
         }
@@ -62,9 +62,11 @@ pub enum Setting {
     Master,
     Music,
     Sfx,
+    Voices,
     Sensitivity,
     Shake,
     UiScale,
+    Captions,
     Numbers,
     NumberSize,
     Palette,
@@ -91,9 +93,11 @@ impl Setting {
             Setting::Master => "MASTER VOLUME",
             Setting::Music => "MUSIC",
             Setting::Sfx => "SOUND FX",
+            Setting::Voices => "VOICES",
             Setting::Sensitivity => "MOUSE SENSITIVITY",
             Setting::Shake => "SCREEN SHAKE",
             Setting::UiScale => "UI SCALE",
+            Setting::Captions => "CAPTIONS",
             Setting::Numbers => "DAMAGE NUMBERS",
             Setting::NumberSize => "NUMBER SIZE",
             Setting::Palette => "COLOR PALETTE",
@@ -107,7 +111,7 @@ impl Setting {
     }
     fn kind(&self) -> Kind {
         match self {
-            Setting::Master | Setting::Music | Setting::Sfx => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
+            Setting::Master | Setting::Music | Setting::Sfx | Setting::Voices => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
             Setting::Sensitivity => Kind::Slider { min: 0.25, max: 3.0, step: 0.15 },
             // §13: 0–100%, where 100% is the canon budget that respects the 1.8° clamp
             Setting::Shake => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
@@ -117,7 +121,7 @@ impl Setting {
             Setting::EnemyDamage => Kind::Slider { min: ASSIST_DAMAGE_MIN, max: 1.0, step: 0.05 },
             Setting::Numbers => Kind::Choice(NumberMode::ALL.len()),
             Setting::Palette => Kind::Choice(Palette::ALL.len()),
-            Setting::HighContrast | Setting::FlashReduction | Setting::Photosensitive | Setting::ReviveToken => Kind::Toggle,
+            Setting::Captions | Setting::HighContrast | Setting::FlashReduction | Setting::Photosensitive | Setting::ReviveToken => Kind::Toggle,
         }
     }
     fn get(&self, s: &MetaSave) -> f32 {
@@ -127,9 +131,11 @@ impl Setting {
             Setting::Master => s.volume,
             Setting::Music => s.music_volume,
             Setting::Sfx => s.sfx_volume,
+            Setting::Voices => s.voice_volume,
             Setting::Sensitivity => s.sensitivity,
             Setting::Shake => s.shake_scale,
             Setting::UiScale => a.ui_scale,
+            Setting::Captions => flag(a.captions),
             Setting::Numbers => NumberMode::ALL.iter().position(|m| *m == a.numbers).unwrap_or(0) as f32,
             Setting::NumberSize => a.number_size,
             Setting::Palette => Palette::ALL.iter().position(|p| *p == a.palette).unwrap_or(0) as f32,
@@ -149,9 +155,11 @@ impl Setting {
             Setting::Master => s.volume = v,
             Setting::Music => s.music_volume = v,
             Setting::Sfx => s.sfx_volume = v,
+            Setting::Voices => s.voice_volume = v,
             Setting::Sensitivity => s.sensitivity = v,
             Setting::Shake => s.shake_scale = v,
             Setting::UiScale => a.ui_scale = v,
+            Setting::Captions => a.captions = on,
             Setting::Numbers => a.numbers = NumberMode::ALL[idx % NumberMode::ALL.len()],
             Setting::NumberSize => a.number_size = v,
             Setting::Palette => a.palette = Palette::ALL[idx % Palette::ALL.len()],
@@ -308,6 +316,7 @@ pub fn settings_panel(
     commands
         .spawn((
             SettingsRoot,
+            super::clicks::Opens,
             overlay_root(),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
             GlobalZIndex(50),
@@ -469,17 +478,44 @@ pub fn effective_ui_scale(setting: f32, window: Option<&Window>) -> f32 {
     if fit.is_finite() && fit > 0.0 { want.min(fit) } else { want }
 }
 
+/// How much bigger than the 1280x720 every screen is laid out for this window is. Without it a
+/// 4K monitor got the same number of pixels of HUD as a laptop: a third of the size.
+pub fn screen_scale(window: Option<&Window>) -> f32 {
+    let Some(w) = window else { return 1.0 };
+    let k = (w.width() / 1280.0).min(w.height() / 720.0);
+    if k.is_finite() { k.clamp(1.0, 4.0) } else { 1.0 }
+}
+
+/// The UI scale before any one screen is fitted: the player's setting, as far as this window
+/// can hold it, on a screen this size.
+pub fn full_ui_scale(setting: f32, window: Option<&Window>) -> f32 {
+    effective_ui_scale(setting, window) * screen_scale(window)
+}
+
 /// Keep Bevy's `UiScale` on the setting (§13: UI scale 75–150%), as far as the window allows
-/// (and, on a menu screen, as far as that screen fits — `MenuFit`).
-/// Every Val::Px in the game scales with it; the two world-projected overlays (damage
+/// (and, on a menu screen, as far as that screen fits — `MenuFit`), times the size of the
+/// screen. Every Val::Px in the game scales with it; the world-projected overlays (damage
 /// numbers, edge markers) divide it back out of their screen positions.
+///
+/// Every new scale is every letter drawn again at a new size, into atlases that are never given
+/// back, and a window being dragged by its corner is a new scale every frame. So it waits until
+/// the window has been let go.
 pub fn apply_ui_scale(
+    time: Res<Time<Real>>,
     save: Res<MetaSave>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     menu_fit: Res<MenuFit>,
     mut ui_scale: ResMut<UiScale>,
+    mut held: Local<Option<(Vec2, f32)>>,
 ) {
-    let want = effective_ui_scale(save.accessibility.ui_scale, windows.iter().next()) * menu_fit.0;
+    let size = windows.iter().next().map_or(Vec2::ZERO, |w| w.size());
+    let (last, still) = held.unwrap_or((size, f32::MAX));
+    let still = if last == size { still + time.delta_secs() } else { 0.0 };
+    *held = Some((size, still));
+    if still < 0.15 {
+        return;
+    }
+    let want = full_ui_scale(save.accessibility.ui_scale, windows.iter().next()) * menu_fit.0;
     if (ui_scale.0 - want).abs() > 1e-4 {
         ui_scale.0 = want;
     }
@@ -508,6 +544,14 @@ pub fn ui_scale_self_check() -> Result<(), String> {
         || (effective_ui_scale(1.25, None) - 1.25).abs() > 1e-4
     {
         return Err("the window fit raised or ignored the setting".into());
+    }
+    // the same picture on every screen: 1080p is one and a half times 720p, 4K three times, an
+    // ultrawide no bigger than its height, and nothing is ever drawn below its design size
+    for (w, h, want) in [(1280.0, 720.0, 1.0), (1920.0, 1080.0, 1.5), (3840.0, 2160.0, 3.0), (3440.0, 1440.0, 2.0), (1024.0, 576.0, 1.0)] {
+        let got = screen_scale(Some(&window(w, h)));
+        if (got - want).abs() > 1e-3 {
+            return Err(format!("the UI on {w}x{h} should be drawn {want} times its design size, got {got}"));
+        }
     }
     Ok(())
 }

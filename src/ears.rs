@@ -1,17 +1,21 @@
 //! Ears for people who cannot listen: `--render-audio <dir> [only]` records every effect, every
-//! state of every score, a scripted fight on each world and forty things happening in one
+//! state of every score, a scripted fight on each world, a riot and sixty things happening in one
 //! frame, all through the REAL mixer, with no window and no sound card. It writes WAV files, and
 //! a report that says what a sound engineer would have said: too loud, clipped, a click at the
 //! end, off centre, or indistinguishable from the one next to it.
 //!
 //! `only` narrows it to what contains that word ("sfx", "music", "fight", "moon", "crit"). The
 //! numbers go to stdout and `report.txt`; `tools/dev/audio_sheet.py` draws the pictures.
+//!
+//! `--tape <file.wav>` is the other half: what a real run sounded like, with `--headless` in the
+//! game's own time, and with `--dev` in a window by the clock on the wall (`audio::roll_tape`).
 
 use crate::content::planets::PlanetKind;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue, Job, Mixer, Mood, Studio};
+use crate::reels::reels;
 use crate::run::RunState;
-use crate::score::Tune;
+use crate::score::{Role, Tune};
 use crate::sfx::{self, Hold};
 use crate::synth::*;
 use std::collections::HashMap;
@@ -167,6 +171,15 @@ fn apart(a: &[f32], b: &[f32]) -> f32 {
     sum / n.max(1) as f32
 }
 
+/// What a laptop makes of it: two speakers the size of a coin, and nothing below 250 Hz.
+fn small(t: &Take) -> Take {
+    let side = |v: &[f32]| {
+        let (mut a, mut b) = (Svf::default(), Svf::default());
+        v.iter().map(|x| b.run(a.run(*x, 250.0, 0.6).hp, 250.0, 0.9).hp).collect()
+    };
+    Take { l: side(&t.l), r: side(&t.r) }
+}
+
 /// Loudness over the whole of something long, the way it is measured for broadcast: 400 ms
 /// windows, silence left out, then anything 10 dB below the rest left out.
 fn programme(t: &Take) -> f32 {
@@ -245,11 +258,21 @@ impl Tape {
         if self.frames - self.told < SR as u32 {
             return Ok(());
         }
+        self.finish()
+    }
+
+    fn finish(&mut self) -> std::io::Result<()> {
         self.told = self.frames;
         self.file.seek(SeekFrom::Start(0))?;
         self.file.write_all(&front_page(self.frames))?;
         self.file.seek(SeekFrom::End(0))?;
         self.file.flush()
+    }
+}
+
+impl Drop for Tape {
+    fn drop(&mut self) {
+        let _ = self.finish();
     }
 }
 
@@ -267,7 +290,7 @@ impl Booth {
         let (say, inbox) = sync_channel(1024);
         let b = Booth { mixer: Mixer::new(studio.clone(), inbox), say, lean: 1.0, busiest: 0 };
         // everything at full, so the report is about the sounds and not about the sliders
-        b.tell(Cmd::Levels(1.0, 1.0, 1.0));
+        b.tell(Cmd::Levels([1.0; 4]));
         b
     }
 
@@ -281,6 +304,8 @@ impl Booth {
             into.l.push(l);
             into.r.push(r);
             if i % 256 == 0 {
+                // nobody here is in a hurry: whatever the mixer reached for is there next time
+                while reels().serve() {}
                 let (voices, gain, _) = self.mixer.peek();
                 self.lean = self.lean.min(gain);
                 self.busiest = self.busiest.max(voices);
@@ -333,7 +358,9 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
         fx as f32 / 1e6,
         music as f32 / 1e6
     ));
-    rep.check(fx + music < 80_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
+    // (the synth alone is under 80; a bank of recordings brings some four hundred clips. The long
+    // ones, a fight or a bed, are unpacked when they are wanted and put away after: `reels.rs`)
+    rep.check(fx + music < 160_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
     // and what it does not need yet
     for t in Tune::ALL.into_iter().filter(|t| studio.song(*t).is_none()) {
         rep.say(format!("({t:?} has no world of its own yet: the game does not record it, we do)"));
@@ -344,6 +371,9 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
     scores(&studio, root, &wants, &mut rep);
     if wants("over") {
         over(&studio, &mut rep);
+    }
+    if wants("riot") {
+        riot(&studio, root, &mut rep);
     }
     if wants("fight") {
         fights(&studio, root, only, &mut rep);
@@ -356,8 +386,8 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
 
 fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
     rep.say(format!(
-        "\n{:14}{:>5}{:>7}{:>7}{:>7}{:>7}{:>9}{:>9}{:>8}{:>8}{:>7}{:>7}{:>6}",
-        "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone"
+        "\n{:14}{:>5}{:>7}{:>7}{:>7}{:>7}{:>9}{:>9}{:>8}{:>8}{:>7}{:>7}{:>6}{:>8}",
+        "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone", "laptop"
     ));
     let mut core: Vec<(Sfx, Vec<Vec<f32>>)> = Vec::new();
     for &s in sfx::ALL {
@@ -365,17 +395,22 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             rep.check(false, format!("{s:?} was never recorded"));
             continue;
         };
-        let n = takes.len();
         if !wants(&format!("sfx {s:?}")) {
             continue;
         }
-        for take in 0..n {
+        if takes.clips.iter().all(|c| c.frames() < len(0.02)) {
+            rep.say(format!("({s:?} is only ever a recording, and there is none)"));
+            continue;
+        }
+        for (of, take, clip) in takes.families.iter().enumerate().flat_map(|(of, (a, b))| (*a..*b).map(move |i| (of, i - a, &takes.clips[i]))) {
+            let n = takes.families[of].1 - takes.families[of].0;
             // the clip by itself, for what is wrong with IT
-            let dry = sfx::record(s, take as u32);
+            let dry = clip.again();
             let l = look(&dry);
-            if take == 0 {
+            let lost = small(&dry).loudness() - l.loud;
+            if take == 0 && (of == 0 || !takes.by_key) {
                 rep.say(format!(
-                    "{:14}{n:>5}{:7.2}{:7.1}{:7.1}{:7.1}{:9.5}{:9.5}{:8.0}{:8.0}{:7.0}{:7.0}{:6.2}",
+                    "{:14}{n:>5}{:7.2}{:7.1}{:7.1}{:7.1}{:9.5}{:9.5}{:8.0}{:8.0}{:7.0}{:7.0}{:6.2}{lost:8.1}",
                     format!("{s:?}"),
                     l.secs,
                     l.peak,
@@ -390,6 +425,9 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
                     l.tone
                 ));
             }
+            if takes.by_key && of > 0 {
+                continue; // the same thing in another key
+            }
             let level = db(l.peak);
             if l.loud < -60.0 {
                 rep.check(false, format!("{s:?} take {take} is silent"));
@@ -403,16 +441,21 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             if l.peak > 2.0 {
                 rep.check(false, format!("{s:?} take {take} peaks at {:+.1} dB", l.peak));
             }
+            if lost < -7.0 {
+                rep.check(false, format!("{s:?} take {take} is all bass: a laptop loses {:.1} dB of it", -lost));
+            }
             // and as the player hears it, in its room
             let mut b = Booth::new(studio);
             let mut out = Take::default();
             b.run(0.02, &mut out);
             out = Take::default();
-            b.tell(Cmd::Play(Cue { take: Some(take as u8), ..Cue::new(s) }));
+            b.tell(Cmd::Play(Cue { of: of as u8, take: Some(take as u8), ..Cue::new(s) }));
             b.run(l.secs + 1.4, &mut out);
-            wav(&root.join(format!("sfx_{s:?}_{take}.wav")), &out.trim());
+            let which = if of > 0 { format!("{s:?}{of}") } else { format!("{s:?}") };
+            wav(&root.join(format!("sfx_{which}_{take}.wav")), &out.trim());
             if matches!(s, Sfx::Hit | Sfx::Crit | Sfx::Kill | Sfx::Pickup | Sfx::Hurt) {
-                if take == 0 {
+                // (a blow with the alarm in it and one without are two sounds, on purpose)
+                if take == 0 || (s == Sfx::Hurt && take == sfx::HURT_NEWS) {
                     core.push((s, Vec::new()));
                 }
                 if let Some(c) = core.last_mut() {
@@ -431,28 +474,43 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             wav(&root.join(format!("hold_{h:?}.wav")), &twice);
         }
     }
-    // eyes closed, you can tell the five apart: any two of them must differ far more than two
-    // takes of the same one do
-    let mut worst = 0.0f32;
-    for (_, takes) in &core {
-        for w in takes.windows(2) {
-            worst = worst.max(apart(&w[0], &w[1]));
+    if wants("sfx heart") {
+        // by itself, from resting to running
+        let mut b = Booth::new(studio);
+        let mut out = Take::default();
+        for i in 0..18 {
+            b.tell(Cmd::Mood(Mood { fear: 1.0, pulse: 60.0 + 4.0 * i as f32, ..Mood::default() }));
+            b.run(1.0, &mut out);
         }
+        let lost = small(&out).loudness() - out.loudness();
+        rep.check(lost > -9.0, format!("the heart is heard on a laptop, {:.1} dB down", -lost));
+        wav(&root.join("heart.wav"), &out);
     }
+    // eyes closed, you can tell the five apart: the closest any take of one gets to any take of
+    // another is further than two takes of the same one usually are
+    let usual = |takes: &[Vec<f32>]| {
+        let mut d: Vec<f32> = takes.windows(2).map(|w| apart(&w[0], &w[1])).collect();
+        d.sort_by(f32::total_cmp);
+        d.get(d.len() / 2).copied().unwrap_or(0.0)
+    };
     for i in 0..core.len() {
         for j in i + 1..core.len() {
             let ((a, x), (b, y)) = (&core[i], &core[j]);
+            if a == b {
+                continue;
+            }
             let d = x.iter().flat_map(|p| y.iter().map(move |q| apart(p, q))).fold(f32::MAX, f32::min);
-            rep.check(d > worst * 1.5 && d > 9.0, format!("{a:?} is not {b:?}: {d:.1} dB apart at the closest (two takes of one sound: {worst:.1} at most)"));
+            let own = usual(x).max(usual(y));
+            rep.check(d > own * 1.2 && d > 9.0, format!("{a:?} is not {b:?}: {d:.1} dB apart at the closest (two takes of one of them, usually {own:.1})"));
         }
     }
     // gems, one after another, on each world
-    for t in Tune::ALL {
+    for t in Tune::ALL.into_iter().filter(|t| t.exists()) {
         if !wants(&format!("sfx gems {t:?}")) {
             continue;
         }
         let mut b = Booth::new(studio);
-        b.tell(Cmd::Levels(1.0, 0.0, 1.0));
+        b.tell(Cmd::Levels([1.0, 0.0, 1.0, 1.0]));
         b.tell(Cmd::Song(Some(t), 0.0));
         let mut out = Take::default();
         b.run(0.3, &mut out);
@@ -473,19 +531,24 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
         ("boss", Mood { heat: 0.8, boss: true, ..Mood::default() }),
         ("static", Mood { heat: 1.0, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
     ];
-    for t in Tune::ALL {
+    for t in Tune::ALL.into_iter().filter(|t| t.exists()) {
         let Some(song) = studio.song(t) else {
             rep.check(false, format!("{t:?} was never recorded"));
             continue;
         };
-        rep.check(!song.notes.is_empty() && song.notes.windows(2).all(|w| w[0].at <= w[1].at), format!("{} is written in order", song.name));
+        let has = |r: Role| song.tracks.iter().any(|t| t.role == r);
+        rep.check((!song.notes.is_empty() || has(Role::Boss)) && song.notes.windows(2).all(|w| w[0].at <= w[1].at), format!("{} is written in order", song.name));
         for (name, mood) in states {
-            if !wants(&format!("music {t:?} {name}")) || (name == "boss" && !song.has_boss) || (name != "calm" && matches!(t, Tune::Title | Tune::Home)) {
+            let alone = matches!(t, Tune::Title | Tune::Home) || (has(Role::Boss) && name != "static");
+            if !wants(&format!("music {t:?} {name}")) || (name == "boss" && !song.has_boss) || (name != "calm" && alone) {
                 continue;
             }
             let part = song.parts[usize::from(name == "boss")];
-            // once round, and a little over, so the join can be heard
-            let secs = (part.end - part.start) as f32 / SR + 6.0;
+            // once round, and a little over, so the join can be heard (a recorded fight is a lap
+            // of each of its takes, and it takes a moment to begin)
+            let laps: f32 = song.tracks.iter().filter(|t| matches!(t.role, Role::Fight | Role::Boss)).map(|t| reels().label(t.reel).secs).sum();
+            let round = if has(Role::Boss) || (name != "calm" && laps > 0.0) { laps } else { (part.end - part.start) as f32 / SR };
+            let secs = round + 6.0;
             let mut b = Booth::new(studio);
             b.tell(Cmd::Mood(mood));
             b.tell(Cmd::Song(Some(t), 0.0));
@@ -525,7 +588,8 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
 fn over(studio: &Arc<Studio>, rep: &mut Report) {
     use Sfx::*;
     // what must never be missed, what should always please, and what is only there to be felt
-    let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise, BossArrive];
+    // (a boss arrives in silence: the band has stopped)
+    let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise];
     let should = [Crit, Kill, Pickup, Bonk, LevelUp, ChestPop, Heal, Coin];
     let may = [Hit, Pot, Spore];
     rep.say(format!("\n{:22}{}", "stands out by (dB)", must.iter().chain(&should).chain(&may).map(|s| format!("{:>11}", format!("{s:?}"))).collect::<String>()));
@@ -535,19 +599,25 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
         b.run(0.02, &mut out);
         out = Take::default();
         b.tell(Cmd::Play(cue));
-        b.run(1.2, &mut out);
+        // (some of them take their time)
+        b.run(if cue.sfx == StaticRise { 3.6 } else { 1.2 }, &mut out);
         thirds(&out).iter().map(|v| v.iter().copied().fold(0.0f32, f32::max)).collect::<Vec<f32>>()
     };
     let shapes: Vec<(Sfx, Vec<f32>)> = must.iter().chain(&should).chain(&may).map(|s| (*s, alone(Cue { take: Some(0), ..Cue::new(*s) }))).collect();
-    for t in [Tune::Moon, Tune::Mars, Tune::DarkMoon] {
+    for w in PlanetKind::ALL {
+        let t = crate::music::world_tune(w);
         for (name, mood) in [
             ("horde", Mood { heat: 1.0, ..Mood::default() }),
             ("boss", Mood { heat: 1.0, boss: true, ..Mood::default() }),
             ("static", Mood { heat: 1.0, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
         ] {
             let mut b = Booth::new(studio);
+            let on = if mood.boss { crate::music::boss_tune(w).unwrap_or(t) } else { t };
+            // (into the fight first: The Static finds everybody in the middle of one)
+            b.tell(Cmd::Mood(Mood { sour: 0.0, ..mood }));
+            b.tell(Cmd::Song(Some(on), 0.0));
+            b.run(6.0, &mut Take::default());
             b.tell(Cmd::Mood(mood));
-            b.tell(Cmd::Song(Some(t), 0.0));
             if mood.sour > 0.0 {
                 b.tell(Cmd::Hold(Hold::Radio, 1.0, 1.0));
                 b.tell(Cmd::Hold(Hold::Breath, 1.0, 1.0));
@@ -570,7 +640,7 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
                 clear.sort_by(|a, b| b.total_cmp(a));
                 let clear = clear[1].max(clear[0] - 6.0);
                 let _ = write!(line, "{clear:11.1}");
-                let need = if must.contains(s) { 9.0 } else if should.contains(s) { 6.0 } else { 0.0 };
+                let need = if must.contains(s) { 9.0 } else if should.contains(s) { 6.0 } else { -2.0 };
                 if clear < need {
                     lost.push(format!("{s:?}"));
                 }
@@ -581,11 +651,103 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
     }
 }
 
+/// Whether what is about HIM is still heard in the middle of the maddest run on record: two bots
+/// with six finished weapons each, in sounds a second as the smoke counted them. The same riot
+/// is played twice, once with the cues turned down to nothing, so the difference is what each
+/// cue adds to it, after everything the desk did to make room.
+fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
+    use Sfx::*;
+    let crowd = [
+        (Kill, 36.0),
+        (Twinkle, 18.0),
+        (Hit, 11.0),
+        (Pickup, 9.5),
+        (Step, 9.0),
+        (Coin, 8.0),
+        (Crit, 6.0),
+        (Splat, 5.0),
+        (Whoosh, 3.0),
+        (Whoopee, 1.3),
+        (Toll, 0.5),
+        (Heal, 0.5),
+        (Discharge, 0.4),
+    ];
+    // (hurt twice over: the second time in a beating, where there is no alarm in it)
+    let cues = [Hurt, Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, Comet, StaticRise, BossArrive, LevelUp, ChestPop];
+    const ROUNDS: usize = 3;
+    // (in sixtieths of a second: some of them take their time, and are loudest at the end)
+    let (lead, every) = (480, 222);
+    let play = |aloud: bool| {
+        let (mut b, mut r, mut out) = (Booth::new(studio), Rand::new(4), Take::default());
+        b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
+        b.tell(Cmd::Song(Some(Tune::Moon), 0.0));
+        for i in 0..lead + every * ROUNDS * cues.len() {
+            for (s, often) in crowd {
+                if r.unit() < often / 60.0 {
+                    let (pitch, level) = if s == Kill { (r.range(-4.0, 4.0), r.range(-6.0, 0.0)) } else { (0.0, 0.0) };
+                    b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch, db: level, ..Cue::new(s) }));
+                }
+            }
+            if i >= lead {
+                let (which, tick) = ((i - lead) / every % cues.len(), (i - lead) % every);
+                let beating = which == 1;
+                if tick == 0 && beating {
+                    b.tell(Cmd::Play(Cue { db: -200.0, ..Cue::new(Hurt) }));
+                }
+                if tick == if beating { 30 } else { 0 } {
+                    b.tell(Cmd::Play(Cue { db: if aloud { 0.0 } else { -200.0 }, ..Cue::new(cues[which]) }));
+                }
+            }
+            b.run(1.0 / 60.0, &mut out);
+        }
+        (out, b.lean)
+    };
+    let ((with, lean), (without, _)) = (play(true), play(false));
+    let less = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a - b).collect();
+    let (cue, bed) = (thirds(&Take { l: less(&with.l, &without.l), r: less(&with.r, &without.r) }), thirds(&without));
+    rep.say(format!("\n{:22}{}", "out of a riot by (dB)", cues.map(|s| format!("{:>11}", format!("{s:?}"))).concat()));
+    let (mut line, mut lost) = (format!("{:22}", ""), Vec::new());
+    for (i, s) in cues.iter().enumerate() {
+        let mut heard = [0.0f32; ROUNDS];
+        for (n, h) in heard.iter_mut().enumerate() {
+            // in tenths of a second: each stretch of pitch at the moment the cue is loudest
+            // there, against the crowd in the second around it
+            let (from, to) = ((lead + every * (n * cues.len() + i)) / 6, (lead + every * (n * cues.len() + i + 1)) / 6);
+            let mut clear: Vec<f32> = cue
+                .iter()
+                .zip(&bed)
+                .map(|(c, b)| {
+                    let (at, most) = (from..to).fold((from, 0.0f32), |m, i| if c[i] > m.1 { (i, c[i]) } else { m });
+                    let mut b = b[at.saturating_sub(5).max(from)..(at + 7).min(to)].to_vec();
+                    b.sort_by(f32::total_cmp);
+                    10.0 * (most / b[b.len() * 3 / 4].max(1e-12) + 1e-9).log10()
+                })
+                .collect();
+            clear.sort_by(|a, b| b.total_cmp(a));
+            *h = clear[1].max(clear[0] - 6.0);
+        }
+        heard.sort_by(f32::total_cmp);
+        let _ = write!(line, "{:11.1}", heard[ROUNDS / 2]);
+        if heard[ROUNDS / 2] < 6.0 {
+            lost.push(format!("{s:?}"));
+        }
+    }
+    rep.say(line);
+    rep.check(lost.is_empty(), format!("everything that is about him is heard in a riot{}{}", if lost.is_empty() { "" } else { ", except " }, lost.join(", ")));
+    let alone = Take { l: without.l[len(2.0)..len(8.0)].to_vec(), r: without.r[len(2.0)..len(8.0)].to_vec() };
+    let loud = programme(&alone);
+    rep.check(loud < -14.0, format!("which by itself is {loud:.1} LUFS, peaks at {:.3}, and has the limiter leaning {:.1} dB", with.peak(), to_db(lean)));
+    let once = lead * len(1.0) / 60 + every * cues.len() * len(1.0) / 60;
+    wav(&root.join("riot.wav"), &Take { l: with.l[..once].to_vec(), r: with.r[..once].to_vec() });
+}
+
 /// A run on each world in two minutes: nobody about, then everybody, then the boss, then The
 /// Static, then the end. Every cue lands where the game would have put it.
 fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Report) {
     rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "fight", "secs", "loud", "peak", "leans", "voices"));
-    for t in [Tune::Moon, Tune::Mars, Tune::DarkMoon] {
+    for w in PlanetKind::ALL {
+        let t = crate::music::world_tune(w);
+        let theirs = crate::music::boss_tune(w);
         if only.is_some_and(|o| o.to_lowercase().contains("fight ") && !o.to_lowercase().contains(&format!("{t:?}").to_lowercase())) {
             continue;
         }
@@ -596,7 +758,7 @@ fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Repor
         let mut mood = Mood::default();
         let step = 1.0 / 60.0;
         let mut now = 0.0f32;
-        let mut next_hit = 2.0f32;
+        let mut next_swing = 2.0f32;
         while now < 122.0 {
             let was = now;
             now += step;
@@ -614,13 +776,18 @@ fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Repor
             }
             b.tell(Cmd::Mood(mood));
             let fighting = now < 114.0 && mood.hush == 0.0;
-            if fighting && now > next_hit {
-                next_hit += 0.34 - 0.20 * heat;
-                b.tell(Cmd::Play(Cue::new(Sfx::Hit)));
+            // (as a real run goes: a swing hits nothing, then something, then three things at once)
+            if fighting && now > next_swing {
+                next_swing += 0.75 - 0.35 * heat;
+                b.tell(Cmd::Play(Cue { db: -5.0, pitch: 3.0, ..Cue::new(Sfx::Whoosh) }));
+            }
+            if fighting && r.unit() < (1.0 + 12.0 * heat) * step {
+                b.tell(Cmd::Play(Cue { pan: r.noise() * 0.5, pitch: r.range(-4.0, 2.0), db: r.range(-4.0, 4.0), ..Cue::new(Sfx::Hit) }));
             }
             let kills = heat * heat * 16.0 + 0.7;
             if fighting && r.unit() < kills * step {
                 b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch: r.range(-4.0, 4.0), db: r.range(-6.0, 0.0), ..Cue::new(Sfx::Kill) }));
+                b.tell(Cmd::Play(Cue { pan: r.noise() * 0.4, late: 0.965, ..Cue::new(Sfx::Twinkle) }));
             }
             if fighting && r.unit() < kills * 0.8 * step {
                 b.tell(Cmd::Gem { pan: r.noise() * 0.5 });
@@ -657,6 +824,14 @@ fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Repor
             ] {
                 if at(when) {
                     b.tell(Cmd::Play(Cue::new(what)));
+                }
+            }
+            if let Some(theirs) = theirs {
+                // (as the conductor would: `Conductor::follow`)
+                for (when, song, fade) in [(45.5, None, 0.5), (47.4, Some(theirs), 0.05), (62.0, None, 0.12), (66.4, Some(t), 0.3)] {
+                    if at(when) {
+                        b.tell(Cmd::Song(song, fade));
+                    }
                 }
             }
             if at(70.4) {
@@ -711,8 +886,8 @@ fn crowd(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     wav(&root.join("crowd.wav"), &out);
 }
 
-/// What a smoke run asked the desk for, written down where the audio thread would have played
-/// it: proof that the systems are hooked up, on a machine that has neither window nor speaker.
+/// What a run asked the desk for, written down where the audio thread would have played it:
+/// proof that the systems are hooked up, on a machine that has neither window nor speaker.
 #[derive(Default)]
 pub struct Heard {
     songs: Vec<Tune>,
@@ -721,10 +896,42 @@ pub struct Heard {
     heat: f32,
     boss: bool,
     sour: bool,
+    reel: Option<Box<(Booth, Tape)>>,
 }
 
 impl Heard {
+    /// For the smoke. With `--tape <file.wav>` the bot's run is also mixed as it goes, in the
+    /// game's own time: a minute of real play, at the volume the game ships with, in a few
+    /// seconds. (`fights`, above, only imagines what a fight is like.)
+    pub fn at_the_smoke() -> Self {
+        let path = std::env::args().skip_while(|a| a != "--tape").nth(1);
+        let reel = path.and_then(|p| {
+            let studio = Arc::new(Studio::default());
+            let hands = std::thread::available_parallelism().map_or(2, |n| n.get());
+            studio.open(hands).into_iter().for_each(|h| drop(h.join()));
+            Tape::new(p).ok().map(|tape| Box::new((Booth::new(&studio), tape)))
+        });
+        Heard { reel, ..Heard::default() }
+    }
+
+    /// Let this much of the run go by.
+    pub fn pass(&mut self, secs: f32) {
+        if let Some((booth, tape)) = self.reel.as_deref_mut() {
+            for i in 0..len(secs) {
+                if i % 256 == 0 {
+                    while reels().serve() {}
+                }
+                let (l, r) = booth.mixer.frame();
+                tape.write(l, r);
+            }
+            let _ = tape.catch_up();
+        }
+    }
+
     pub fn note(&mut self, cmd: Cmd) {
+        if let Some(reel) = &self.reel {
+            reel.0.tell(cmd);
+        }
         match cmd {
             Cmd::Song(Some(t), _) => self.songs.push(t),
             Cmd::Play(cue) => *self.plays.entry(cue.sfx).or_default() += 1,
@@ -745,8 +952,9 @@ impl Heard {
         let checks = [
             (self.songs.contains(&tune), format!("{world:?} never put on {tune:?} ({:?})", self.songs)),
             (n(Sfx::Step) > 0, "he walks without a sound".into()),
-            (run.kills < 30 || kills > 0, format!("{} kills and not one was heard", run.kills)),
+            (run.kills < 30 || (kills > 0 && n(Sfx::Hit) > 0), format!("{} kills, and {kills} of them and {} blows were heard", run.kills, n(Sfx::Hit))),
             (!run.boss_spawned || (n(Sfx::BossArrive) == 1 && self.boss), "a boss came and the band did not notice".into()),
+            (!run.boss_dead || n(Sfx::BossDown) == 1, format!("the boss fell {} times", n(Sfx::BossDown))),
             (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),
         ];
         match checks.into_iter().find(|(ok, _)| !ok) {

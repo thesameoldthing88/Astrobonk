@@ -277,7 +277,7 @@ pub(super) fn manner(kind: EnemyKind) -> Manner {
         AegisDrone => Manner { hop: Hop::Air, lean: 0.10, waddle: 0.0, squash: 0.0, bounce: 0.0, spin: 23.0, lid: 0.0, temper: -0.35, pupil: 0.26, eye: rgb(1.0, 0.98, 0.90), skin: rgb(0.44, 0.48, 0.58), ..m },
         Sunskimmer => Manner { hop: Hop::Air, lean: 0.0, waddle: 0.0, squash: 0.0, bounce: 0.0, lid: 0.06, temper: 0.0, pupil: 0.58, eye: rgb(1.0, 0.96, 0.80), skin: rgb(0.72, 0.42, 0.18), ..m },
         BeaconTick => Manner { steps: 7.0, duty: 0.56, lift: 0.12, bounce: 0.03, lean: 0.06, waddle: 0.10, squash: 0.08, ripple: 1.2, lid: 0.0, pupil: 0.36, eye: rgb(0.96, 0.98, 1.0), skin: rgb(0.24, 0.22, 0.32), loose: 1.6, ..m },
-        Mimic => Manner { steps: 1.0, duty: 0.40, lift: 0.18, bounce: 0.0, hop: Hop::Still, lean: 0.0, waddle: 0.10, squash: 0.14, jaw: 1.20, lid: 0.0, temper: 0.55, pupil: 0.22, glow: 1.6, eye: rgb(1.0, 0.92, 0.45), skin: rgb(0.10, 0.05, 0.08), ripple: 0.9, ..m },
+        Mimic => Manner { steps: 1.0, duty: 0.40, lift: 0.18, bounce: 0.0, hop: Hop::Still, lean: 0.0, waddle: 0.10, squash: 0.14, jaw: 1.20, lid: 0.0, temper: 0.55, pupil: 0.30, glow: 1.6, eye: rgb(1.0, 0.92, 0.45), skin: rgb(0.10, 0.05, 0.08), ripple: 0.9, ..m },
         BeamerPrime => Manner { steps: 6.0, duty: 0.66, lift: 0.14, bounce: 0.02, lean: 0.04, waddle: 0.05, squash: 0.03, ripple: 1.15, pupil: 0.20, eye: rgb(1.0, 0.66, 0.94), glow: 1.0, ..m },
     }
 }
@@ -1078,8 +1078,10 @@ fn mimic() -> MeshData {
             let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
             v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
         };
-        m.add_patch(3, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
-        m.add_patch(3, 5, |u, w| tongue(1.0 - u, w) - v(0.0, 0.045, 0.0), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
+        m.add_patch(4, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
+        // (the two sides meet all round: seen on edge, a gap between them draws a line of its own)
+        let thick = |u: f32, w: f32| v(0.0, 0.055 * (u * PI).sin() * (1.0 - w * w), 0.0);
+        m.add_patch(4, 5, |u, w| tongue(1.0 - u, w) - thick(u, w), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
         // what hangs from the lid, and the two of them in the shadow under it
         m.set_limb(Jaw, v(0.0, seam, j.z / 1.3));
         m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
@@ -1087,10 +1089,11 @@ fn mimic() -> MeshData {
             spike(&mut m, v(x, seam + 0.02, front + 0.045), v(0.0, -1.0, -0.12), 0.062, if i % 2 == 0 { 0.13 } else { 0.16 }, 4, BONE);
         }
         m.set_limb(LimbTag::Body, Vec3::ZERO);
+        // (one either side of the lock, which makes a nose)
         for s in [-1.0, 1.0] {
-            eye(&mut m, v(0.19 * s, seam + 0.17, 0.02), v(0.0, 0.12, -1.0), 0.105, rgb(1.0, 0.92, 0.45));
+            eye(&mut m, v(0.265 * s, seam + 0.135, -0.155), v(0.0, 0.30, -1.0), 0.115, rgb(1.0, 0.92, 0.45));
             let mark = m.mark();
-            ball(&mut m, v(0.19 * s, seam + 0.165, 0.055), v(0.108, 0.108, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
+            ball(&mut m, v(0.265 * s, seam + 0.120, -0.115), v(0.118, 0.118, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
             shade(&mut m, mark);
         }
         for (s, leg, _) in SIDES {

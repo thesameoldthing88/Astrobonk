@@ -12,10 +12,13 @@
 //! with no audio device nobody ever takes the mixer out of its box, the queue fills up, and
 //! further commands fall on the floor: silence, and nothing else.
 
+use crate::bank::bank;
 use crate::content::planets::PlanetKind;
+use crate::deck::Deck;
 use crate::messages::Sfx;
+use crate::reels::{reels, ReelId};
 use crate::score::{Song, Tune};
-use crate::sfx::{self, Hold};
+use crate::sfx::{self, Hold, Takes};
 use crate::synth::*;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,28 +29,49 @@ use std::time::Instant;
 /// Frames mixed at a time: commands are obeyed this often, which is faster than anyone can
 /// press a button.
 pub const BLOCK: usize = 256;
-type Bus = [(f32, f32); BLOCK];
-const SILENCE: Bus = [(0.0, 0.0); BLOCK];
+pub type Bus = [(f32, f32); BLOCK];
+pub const SILENCE: Bus = [(0.0, 0.0); BLOCK];
 
 /// Effects that may sound at once. Past this the least important one gives up its place.
 const VOICES: usize = 40;
 
+/// The master slider ships at 0.7, and this puts THAT where a game should be: a real run comes
+/// to about -24 LUFS and the band alone to 5 below it, with room above for who wants more. (The
+/// loop this game was once told off for playing too loudly sat at -20 all by itself.)
+const MAKEUP: f32 = 1.41;
+
+/// From this rank up a sound does not stand in the crowd but in front of it: what is about HIM,
+/// and what only happens once.
+const FRONT: u8 = 7;
+/// Decibels the crowd steps back while one of those speaks, and how many more for every rank it
+/// has above that.
+const STEP_BACK: (f32, f32) = (4.0, 1.5);
+/// What the crowd may come to before it leans on itself, and what those in front of it may.
+const LEAN: [f32; 2] = [0.24, 0.30];
+/// A crowd that has been leaning this many decibels for a while is a riot. It settles back by so
+/// many more, and is thinned out below so many hertz.
+const RIOT: (f32, f32, f32) = (1.3, 4.0, 400.0);
+
 /// The gems' own keyboard: one clip per semitone from here up.
-const GEM_LOW: u8 = 86;
-const GEMS: usize = 24;
+const GEM_LOW: u8 = 85;
+const GEMS: usize = 25;
 
 // ---------------------------------------------------------------------------------------------
 // What has been recorded so far
 // ---------------------------------------------------------------------------------------------
 
-/// Every recording in the game. It starts empty and fills up in the background; whatever is
-/// not in it yet is simply silent, so nobody ever has to wait for it.
+/// Every short recording in the game, cut to size. (The long ones are `reels`.) It starts empty
+/// and fills up in the background; whatever is not in it yet is simply silent, so nobody ever
+/// has to wait for it.
 pub struct Studio {
-    takes: Vec<OnceLock<Vec<Clip>>>,
+    takes: Vec<OnceLock<Takes>>,
     gems: OnceLock<Vec<Clip>>,
     holds: Vec<OnceLock<Clip>>,
-    heart: OnceLock<[Clip; 2]>,
+    /// Lub, and dub, each as many ways as there are.
+    heart: OnceLock<[Vec<Clip>; 2]>,
     songs: Vec<OnceLock<Song>>,
+    /// Every key there is a score in: a fanfare is recorded once in each.
+    keys: Vec<(f32, bool)>,
     /// Seconds it took to record all of the above, once it is.
     took: OnceLock<f32>,
 }
@@ -64,7 +88,14 @@ pub enum Job {
 
 impl Default for Studio {
     fn default() -> Self {
+        let mut keys: Vec<(f32, bool)> = Vec::new();
+        for t in Self::repertoire() {
+            if !keys.contains(&t.key()) {
+                keys.push(t.key());
+            }
+        }
         Studio {
+            keys,
             takes: sfx::ALL.iter().map(|_| OnceLock::new()).collect(),
             gems: OnceLock::new(),
             holds: Hold::ALL.iter().map(|_| OnceLock::new()).collect(),
@@ -81,24 +112,39 @@ fn place(s: Sfx) -> usize {
 }
 
 impl Studio {
+    /// Every score something in the game can put on. One that no world plays yet is not on the
+    /// list, and costs nothing until a world does.
+    pub fn repertoire() -> Vec<Tune> {
+        let mut all = vec![Tune::Title];
+        for p in PlanetKind::ALL {
+            for t in [Some(crate::music::world_tune(p)), crate::music::boss_tune(p)].into_iter().flatten() {
+                if !all.contains(&t) {
+                    all.push(t);
+                }
+            }
+        }
+        all
+    }
+
     /// Everything the game needs recorded, in the order it will be missed: the music on the
-    /// title screen and the click of its buttons first, the far side of the Moon last. A score
-    /// that no world plays yet is not on the list, and costs nothing until one does.
+    /// title screen and the click of its buttons first, the far side of the Moon last.
     pub fn schedule() -> Vec<Job> {
-        let mut jobs = vec![Job::Score(Tune::Title), Job::Effect(Sfx::Click), Job::Effect(Sfx::Teleport)];
-        let worlds: Vec<Job> = PlanetKind::ALL.iter().map(|p| Job::Score(crate::music::world_tune(*p))).collect();
-        jobs.push(worlds[0]);
+        const FIRST: [Sfx; 6] = [Sfx::Click, Sfx::Hover, Sfx::Open, Sfx::Close, Sfx::Tank, Sfx::Teleport];
+        let scores: Vec<Job> = Self::repertoire().into_iter().map(Job::Score).collect();
+        let mut jobs = vec![scores[0]];
+        jobs.extend(FIRST.map(Job::Effect));
+        jobs.push(scores[1]);
         jobs.extend([Job::Gems, Job::Heart]);
-        jobs.extend(sfx::ALL.iter().filter(|s| !matches!(s, Sfx::Click | Sfx::Teleport)).map(|s| Job::Effect(*s)));
+        jobs.extend(sfx::ALL.iter().filter(|s| !FIRST.contains(s)).map(|s| Job::Effect(*s)));
         jobs.extend((0..Hold::ALL.len()).map(Job::Held));
-        jobs.extend(&worlds[1..]);
+        jobs.extend(&scores[2..]);
         jobs
     }
 
     pub fn perform(&self, job: Job) {
         match job {
             Job::Effect(s) => {
-                let _ = self.takes[place(s)].set((0..sfx::row(s).takes).map(|v| Clip::new(&sfx::record(s, v))).collect());
+                let _ = self.takes[place(s)].set(sfx::record(s, &self.keys));
             }
             Job::Gems => {
                 // softer towards the top, where an ear is at its most ticklish
@@ -106,11 +152,12 @@ impl Studio {
                 let _ = self.gems.set((0..GEMS).map(|i| Clip::new(&sfx::gem(GEM_LOW as f32 + i as f32).loud(at(i)))).collect());
             }
             Job::Held(i) => {
-                let _ = self.holds[i].set(Clip::new(&Hold::ALL[i].record()));
+                let _ = self.holds[i].set(Clip::looped(&Hold::ALL[i].record()));
             }
             Job::Heart => {
-                let beat = |x: Vec<f32>, at: f32| Clip::new(&Take::mono(x).trim().loud(at));
-                let _ = self.heart.set([beat(sfx::lub(), -20.0), beat(sfx::dub(), -23.5)]);
+                let [lub, dub] = sfx::heartbeat();
+                let beat = |v: Vec<Take>, at: f32| v.into_iter().map(|t| Clip::new(&t.trim().loud(at))).collect();
+                let _ = self.heart.set([beat(lub, -20.0), beat(dub, -23.5)]);
             }
             Job::Score(t) => {
                 let _ = self.songs[t as usize].set(t.write());
@@ -134,6 +181,7 @@ impl Studio {
                             me.perform(*job);
                             if done.fetch_add(1, Ordering::Relaxed) + 1 == jobs.len() {
                                 let _ = me.took.set(began.elapsed().as_secs_f32());
+                                bank().put_away();
                             }
                         }
                     })
@@ -147,8 +195,8 @@ impl Studio {
         self.took.get().copied()
     }
 
-    pub fn effect(&self, s: Sfx) -> Option<&[Clip]> {
-        self.takes[place(s)].get().map(|v| v.as_slice())
+    pub fn effect(&self, s: Sfx) -> Option<&Takes> {
+        self.takes[place(s)].get()
     }
 
     pub fn song(&self, t: Tune) -> Option<&Song> {
@@ -158,9 +206,9 @@ impl Studio {
     /// Bytes of recordings held (effects, scores).
     pub fn weight(&self) -> (usize, usize) {
         let sum = |v: &[Clip]| v.iter().map(|c| c.bytes()).sum::<usize>();
-        let fx = self.takes.iter().filter_map(|t| t.get()).map(|v| sum(v)).sum::<usize>()
+        let fx = self.takes.iter().filter_map(|t| t.get()).map(|v| sum(&v.clips)).sum::<usize>()
             + self.gems.get().map_or(0, |v| sum(v))
-            + self.heart.get().map_or(0, |v| sum(v))
+            + self.heart.get().map_or(0, |v| sum(&v[0]) + sum(&v[1]))
             + self.holds.iter().filter_map(|h| h.get()).map(|c| c.bytes()).sum::<usize>();
         (fx, self.songs.iter().filter_map(|s| s.get()).map(|s| sum(&s.clips)).sum())
     }
@@ -197,14 +245,28 @@ pub struct Cue {
     pub pan: f32,
     /// Seconds from now.
     pub late: f32,
+    /// Which family of it: the roar of which boss, the boot on which ground.
+    pub of: u8,
     /// Which recording, for anybody who minds (only the ears do).
     pub take: Option<u8>,
 }
 
 impl Cue {
     pub fn new(sfx: Sfx) -> Self {
-        Cue { sfx, db: 0.0, pitch: 0.0, pan: 0.0, late: 0.0, take: None }
+        Cue { sfx, db: 0.0, pitch: 0.0, pan: 0.0, late: 0.0, of: 0, take: None }
     }
+}
+
+/// Something somebody says.
+#[derive(Clone, Copy, Debug)]
+pub struct Line {
+    pub reel: ReelId,
+    pub db: f32,
+    pub pan: f32,
+    /// Seconds from now.
+    pub late: f32,
+    /// Over the radio, and so with the click of somebody picking it up and putting it down.
+    pub radio: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -219,172 +281,14 @@ pub enum Cmd {
     Mood(Mood),
     /// The tape is grabbed and winds down to nothing over this many seconds.
     TapeStop(f32),
-    /// The three sliders: master, music, effects.
-    Levels(f32, f32, f32),
-}
-
-// ---------------------------------------------------------------------------------------------
-// The band
-// ---------------------------------------------------------------------------------------------
-
-/// A note that is sounding.
-struct Ringing {
-    clip: u16,
-    stem: u8,
-    /// Tape time at which it was struck, at which it is let go, and at which it is gone.
-    start: f64,
-    until: f64,
-    gone: f64,
-    gain: (f32, f32),
-}
-
-/// One score on the machine. All its stems hang off `at`, the one playhead.
-struct Deck {
-    tune: Tune,
-    /// Tape time since the score went on; never wraps, so a note may ring across the loop.
-    at: f64,
-    /// Which part is playing and the tape time this pass through it began.
-    part: usize,
-    lap: f64,
-    next: usize,
-    ringing: Vec<Ringing>,
-    gains: Vec<f32>,
-    desk: Vec<Bus>,
-    fade: f32,
-    fade_v: f32,
-    fresh: bool,
-}
-
-impl Deck {
-    fn new(tune: Tune, song: &Song) -> Self {
-        Deck {
-            tune,
-            at: 0.0,
-            part: 0,
-            lap: 0.0,
-            next: 0,
-            ringing: Vec::with_capacity(64),
-            gains: vec![0.0; song.stems.len()],
-            desk: vec![SILENCE; song.stems.len()],
-            fade: 1.0,
-            fade_v: 0.0,
-            fresh: true,
-        }
-    }
-
-    /// Start whatever begins before tape time `to`, turning the page when a part runs out. A
-    /// change of part waits for the next bar line, and everything still ringing rings on over
-    /// the join, which is all a seamless loop is.
-    fn read(&mut self, song: &Song, to: f64, want: usize, drop: impl Fn(u8, &mut Rand) -> bool, rng: &mut Rand) {
-        loop {
-            let part = &song.parts[self.part];
-            let mut end = self.lap + (part.end - part.start) as f64;
-            let mut then = part.next;
-            if want != self.part && want < song.parts.len() {
-                let bar = song.bar as f64;
-                let cut = self.lap + ((self.at - self.lap) / bar).ceil() * bar;
-                if cut < end {
-                    end = cut;
-                }
-                then = want;
-            }
-            while let Some(n) = song.notes.get(self.next) {
-                let start = self.lap + (n.at as f64 - part.start as f64);
-                if n.at >= part.end || start >= to || start >= end {
-                    break;
-                }
-                self.next += 1;
-                if !drop(n.stem, rng) {
-                    let (l, r) = pan_gains(n.pan);
-                    let clip = &song.clips[n.clip as usize];
-                    let over = if clip.is_held() { f64::INFINITY } else { start + clip.frames() as f64 };
-                    let until = if n.hold > 0 { start + n.hold as f64 } else { over };
-                    let gone = if n.hold > 0 { (until + n.release as f64).min(over) } else { over };
-                    self.ringing.push(Ringing { clip: n.clip, stem: n.stem, start, until, gone, gain: (n.gain * l, n.gain * r) });
-                }
-            }
-            if to < end {
-                return;
-            }
-            self.lap = end;
-            self.part = then;
-            self.next = song.notes.partition_point(|n| n.at < song.parts[then].start);
-        }
-    }
-
-    fn play(&mut self, song: &Song, speed: f64, mood: &Felt, rng: &mut Rand, music: &mut Bus, hall: &mut Bus) {
-        let to = self.at + speed * BLOCK as f64;
-        let want = if song.has_boss { usize::from(mood.boss > 0.5) } else { self.part };
-        // The Static eats notes. Never the drums of the heart: something has to keep walking.
-        let hunger = 0.34 * mood.sour;
-        self.read(song, to, want, |stem, r| hunger > 0.0 && song.stems[stem as usize].frail && r.unit() < hunger, rng);
-
-        for d in &mut self.desk {
-            *d = SILENCE;
-        }
-        let from = self.at;
-        let quiet: Vec<bool> = song.stems.iter().zip(&self.gains).map(|(s, g)| *g < 1e-4 && s.level(mood) < 1e-4).collect();
-        self.ringing.retain(|v| {
-            let k = if v.start > from { ((v.start - from) / speed).ceil() as usize } else { 0 };
-            if k < BLOCK && !quiet[v.stem as usize] {
-                let pos = from + k as f64 * speed - v.start;
-                // a held note let go falls away as a square, which is near enough a real release
-                let left = |t: f64| if t <= v.until { 1.0 } else { ((v.gone - t) / (v.gone - v.until).max(1.0)).clamp(0.0, 1.0) as f32 };
-                let (a, b) = (left(from).powi(2), left(to).powi(2));
-                let desk = &mut self.desk[v.stem as usize][k..];
-                song.clips[v.clip as usize].mix(desk, pos.max(0.0), speed, (v.gain.0 * a, v.gain.1 * a), (v.gain.0 * b, v.gain.1 * b));
-            }
-            to < v.gone
-        });
-
-        let fade0 = self.fade;
-        self.fade = (self.fade + self.fade_v * BLOCK as f32).clamp(0.0, 1.0);
-        let step = 1.0 / BLOCK as f32;
-        let trim = db(song.trim);
-        let kick = self.gains.get(song.kick).copied().unwrap_or(0.0);
-        let beat = song.beat as f64;
-        // what a compressor does when the kick lands: down just ahead of it, back by the offbeat
-        const LEAN: f32 = 0.012;
-        let early = 1.0 - LEAN * SR / song.beat;
-        let pump = |j: usize| {
-            let p = (((from - self.lap + j as f64 * speed) / beat).rem_euclid(1.0)) as f32;
-            if p > early {
-                (p - early) / (1.0 - early)
-            } else {
-                (1.0 - p / 0.62).max(0.0).powi(2)
-            }
-        };
-        for (i, s) in song.stems.iter().enumerate() {
-            let target = s.level(mood);
-            // a stem slides in over a beat or so; the first block of a score just is
-            let g0 = if self.fresh { target } else { self.gains[i] };
-            let g1 = g0 + (target - g0) * if self.fresh { 1.0 } else { 0.012 };
-            self.gains[i] = g1;
-            if g0 < 1e-4 && g1 < 1e-4 {
-                continue;
-            }
-            let dip = s.pump * kick;
-            for (j, x) in self.desk[i].iter().enumerate() {
-                let t = j as f32 * step;
-                let mut g = lerp(g0, g1, t) * lerp(fade0, self.fade, t) * trim;
-                if dip > 0.01 {
-                    g *= 1.0 - dip * pump(j);
-                }
-                music[j].0 += x.0 * g;
-                music[j].1 += x.1 * g;
-                hall[j].0 += x.0 * g * s.hall;
-                hall[j].1 += x.1 * g * s.hall;
-            }
-        }
-        self.fresh = false;
-        self.at = to;
-    }
-
-    /// Frames until the band next lands on a subdivision of `grid` frames.
-    fn until(&self, grid: f64) -> f64 {
-        let x = (self.at - self.lap) / grid;
-        (x.ceil() - x) * grid
-    }
+    /// Somebody's shop is open, and he has his own music on.
+    Shop(bool),
+    /// Say it. Whoever was talking stops.
+    Say(Line),
+    /// Stop talking.
+    Quiet,
+    /// The four sliders: master, music, effects, voices.
+    Levels([f32; 4]),
 }
 
 /// The mood as the band feels it: everything arrives a little late, the way it does for people.
@@ -393,7 +297,7 @@ pub struct Felt {
     pub heat: f32,
     pub boss: f32,
     pub sour: f32,
-    hush: f32,
+    pub hush: f32,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -410,13 +314,15 @@ struct Voice {
     wait: usize,
     /// Fading out because somebody more important needs the place.
     leaving: bool,
+    /// Out of somebody's mouth, and so on the slider for that.
+    spoken: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum What {
     Take(usize, usize),
     Gem(usize),
-    Heart(usize),
+    Heart(usize, usize),
 }
 
 #[derive(Default)]
@@ -436,6 +342,58 @@ struct Gems {
     streak: usize,
     last: u64,
     ready: u64,
+}
+
+/// Something long that goes round by itself behind everything else: the air of a place, the
+/// noise of a crowd, somebody's shop.
+#[derive(Default)]
+struct Round {
+    /// What it is playing, and what it should be playing once that has gone quiet.
+    reel: Option<ReelId>,
+    next: Option<ReelId>,
+    tape: Option<Arc<Clip>>,
+    pos: f64,
+    level: f32,
+}
+
+impl Round {
+    /// One block of it into `out`, on its way to `want` with `glide` a block.
+    fn play(&mut self, out: &mut Bus, want: f32, glide: f32) {
+        let want = if self.next == self.reel { want } else { 0.0 };
+        if self.reel != self.next && self.level < 1e-3 {
+            (self.reel, self.tape, self.pos, self.level) = (self.next, None, 0.0, 0.0);
+        }
+        let Some(id) = self.reel else { return };
+        if self.tape.is_none() {
+            self.tape = reels().ask(id);
+        }
+        let Some(tape) = &self.tape else { return };
+        reels().keep(id);
+        let next = self.level + (want - self.level) * glide;
+        if next > 1e-4 {
+            self.pos = tape.mix(out, self.pos, 1.0, (self.level, self.level), (next, next)) % tape.lap() as f64;
+        }
+        self.level = next;
+    }
+}
+
+/// How loud those are: the air, the crowd at its thickest, The Static's own noise, the shop.
+const AIR: f32 = -41.0;
+const MURMUR: f32 = -38.0;
+const DREAD: f32 = -30.0;
+const SHOP: f32 = -29.0;
+/// And whoever is talking.
+const SPEECH: f32 = -20.5;
+
+/// Somebody saying something.
+struct Speaker {
+    line: Line,
+    tape: Option<Arc<Clip>>,
+    /// Frames until the first word.
+    wait: usize,
+    pos: f64,
+    level: f32,
+    leaving: bool,
 }
 
 /// A streak is forgotten after this long without a gem.
@@ -468,18 +426,41 @@ pub struct Mixer {
 
     voices: Vec<Voice>,
     last: Vec<u64>,
+    /// When the suit's alarm last went off.
+    alarm: u64,
     gems: Gems,
     held: [Held; Hold::ALL.len()],
     beat: f32,
+    /// Which take of each effect was played last, so that nobody hears it twice running.
+    lately: Vec<usize>,
 
-    levels: [f32; 3],
-    levels_now: [f32; 3],
+    /// The air of every place that has any, and what its crowd sounds like all at once.
+    grounds: [(Tune, Option<ReelId>, Option<ReelId>); 4],
+    air: Round,
+    murmur: Round,
+    dread: Round,
+    shop: Round,
+    shopping: bool,
+    /// 1 while the band has been told to be quiet so somebody can sell something.
+    away: f32,
+    /// Whoever is talking, and whoever they interrupted.
+    speakers: [Option<Speaker>; 2],
+    /// 1 while somebody is talking: everybody else takes half a step back.
+    talk: f32,
+
+    levels: [f32; 4],
+    levels_now: [f32; 4],
     duck: f32,
     duck_want: f32,
     duck_hold: f32,
     blow: f32,
+    /// Decibels the crowd has stepped back.
     front: f32,
-    press: f32,
+    /// How hard the crowd is pressing, and how hard those in front of it are.
+    press: [f32; 2],
+    /// How much of a riot it has been lately, 0 to 1, and what thins it.
+    riot: f32,
+    thin: [Svf; 2],
     lid: [Svf; 2],
     room: Room,
     hall: Hall,
@@ -490,8 +471,21 @@ pub struct Mixer {
     read: usize,
 }
 
+/// How far to turn down whatever comes to this much: not at all up to `free`, and then six
+/// tenths of every decibel over it.
+fn lean_on(press: &mut f32, x: (f32, f32), free: f32) -> f32 {
+    let hot = x.0.abs().max(x.1.abs());
+    *press += (hot - *press) * if hot > *press { 0.006 } else { 0.000_16 };
+    if *press > free {
+        (free / *press).powf(0.62)
+    } else {
+        1.0
+    }
+}
+
 impl Mixer {
     pub fn new(studio: Arc<Studio>, inbox: Receiver<Cmd>) -> Self {
+        let always = |name: &str| Round { next: reels().find(name, 0), ..Round::default() };
         Mixer {
             studio,
             inbox,
@@ -508,17 +502,31 @@ impl Mixer {
             snag: 0.0,
             voices: Vec::with_capacity(VOICES + 8),
             last: vec![0; sfx::ALL.len()],
+            alarm: 0,
             gems: Gems::default(),
             held: Default::default(),
             beat: 0.0,
-            levels: [0.7, 1.0, 1.0],
-            levels_now: [0.7, 1.0, 1.0],
+            lately: vec![usize::MAX; sfx::ALL.len()],
+            grounds: [(Tune::Title, "title"), (Tune::Moon, "moon"), (Tune::Mars, "mars"), (Tune::DarkMoon, "dark")]
+                .map(|(t, p)| (t, reels().find(&format!("air_{p}"), 0), reels().find(&format!("murmur_{p}"), 0))),
+            air: Round::default(),
+            murmur: Round::default(),
+            dread: always("static"),
+            shop: always("shop"),
+            shopping: false,
+            away: 0.0,
+            speakers: [None, None],
+            talk: 0.0,
+            levels: [0.7, 1.0, 1.0, 1.0],
+            levels_now: [0.7, 1.0, 1.0, 1.0],
             duck: 0.0,
             duck_want: 0.0,
             duck_hold: 0.0,
             blow: 0.0,
             front: 0.0,
-            press: 0.0,
+            press: [0.0; 2],
+            riot: 0.0,
+            thin: Default::default(),
             lid: Default::default(),
             room: Room::new(5.5, 0.34, 4800.0, 4.0),
             hall: Hall::new(31.0, 2.6, 4200.0, 24.0),
@@ -557,7 +565,17 @@ impl Mixer {
             Cmd::Song(tune, fade) => self.wanted = Some((tune, fade)),
             Cmd::Mood(m) => self.mood = m,
             Cmd::TapeStop(secs) => self.stopping = Some(secs.max(0.05)),
-            Cmd::Levels(master, music, effects) => self.levels = [master, music, effects].map(|x| x.clamp(0.0, 1.0)),
+            Cmd::Levels(all) => self.levels = all.map(|x| x.clamp(0.0, 1.0)),
+            Cmd::Shop(open) => self.shopping = open,
+            Cmd::Say(line) => {
+                let new = Speaker { line, tape: None, wait: len(line.late), pos: 0.0, level: 1.0, leaving: false };
+                self.speakers[1] = self.speakers[0].replace(new).filter(|s| s.pos > 0.0).map(|s| Speaker { leaving: true, ..s });
+            }
+            Cmd::Quiet => {
+                if let Some(s) = &mut self.speakers[0] {
+                    s.leaving = true;
+                }
+            }
         }
     }
 
@@ -575,7 +593,7 @@ impl Mixer {
         }
         let next = match want {
             None => None,
-            Some(t) => match self.studio.songs[t as usize].get() {
+            Some(t) => match self.studio.songs[t as usize].get().filter(|s| Deck::ready(s)) {
                 Some(song) => Some(Deck::new(t, song)),
                 None => return, // still being recorded: keep asking
             },
@@ -590,6 +608,11 @@ impl Mixer {
             self.decks.clear();
         }
         if let Some(d) = next {
+            // a boss brings music, but not a planet
+            if !matches!(d.tune, Tune::Worm | Tune::Judge) {
+                let here = self.grounds.iter().find(|g| g.0 == d.tune);
+                (self.air.next, self.murmur.next) = here.map_or((None, None), |g| (g.1, g.2));
+            }
             self.speed = 1.0;
             self.decks.push(d);
         }
@@ -639,41 +662,66 @@ impl Mixer {
         let i = place(c.sfx);
         let row = sfx::row(c.sfx);
         let start = self.now + len(c.late) as u64;
-        if start < self.last[i] + len(row.gap) as u64 {
+        // (a thing may be asked for ahead of time, and must not hold up what happens before it)
+        if start.abs_diff(self.last[i]) < len(row.gap) as u64 {
             return;
         }
         let studio = self.studio.clone();
-        let Some(takes) = studio.takes[i].get().filter(|t| !t.is_empty()) else { return };
-        self.last[i] = start;
-        let song = self.decks.last().and_then(|d| studio.songs[d.tune as usize].get());
-        let (key, minor) = song.map_or((0.0, false), |s| (s.key, s.minor));
-        let (mut take, mut pitch, mut level) = (self.rng.bits() as usize % takes.len(), c.pitch, c.db);
-        if let Some(t) = c.take {
-            take = t as usize % takes.len();
-        } else if row.tuned {
-            pitch += key;
-            if sfx::two_moods(c.sfx) {
-                take = usize::from(minor).min(takes.len() - 1);
-            }
+        let Some(takes) = studio.takes[i].get() else { return };
+        // which family: the key the band is in, or whatever kind of thing it is
+        let family = if takes.by_key {
+            let key = self.decks.last().and_then(|d| studio.songs[d.tune as usize].get()).map(|s| (s.key, s.minor));
+            studio.keys.iter().position(|k| Some(*k) == key).unwrap_or(0)
         } else {
+            c.of as usize
+        };
+        let Some(&(from, to)) = takes.families.get(family % takes.families.len().max(1)) else { return };
+        if from == to {
+            return;
+        }
+        let since = start.saturating_sub(std::mem::replace(&mut self.last[i], start));
+        let (mut pitch, mut level) = (c.pitch, c.db);
+        let mut take = if let Some(t) = c.take {
+            t as usize % (to - from)
+        } else {
+            // any of them but the one we have just heard
+            let (n, was) = (to - from, self.lately[i]);
+            let k = self.rng.bits() as usize;
+            if n > 1 && was < n { (was + 1 + k % (n - 1)) % n } else { k % n }
+        };
+        if c.take.is_none() && !takes.by_key {
             pitch += self.rng.noise() * row.stray;
             level += self.rng.noise() * 1.2;
         }
         if row.duck > 0.0 {
             self.duck_want = self.duck_want.max(row.duck);
-            self.duck_hold = self.duck_hold.max((takes[take].frames() as f32 / SR * 0.55).min(2.2) + c.late);
+            self.duck_hold = self.duck_hold.max((takes.clips[from + take].said() as f32 / SR).min(3.5) + c.late);
         }
         if c.sfx == Sfx::Hurt {
-            self.blow = 1.0;
+            // The alarm in the suit is for news. In the middle of a beating it holds its tongue,
+            // or it would be a car alarm: then there are only the blows, and the wall the band
+            // goes behind is a thinner one.
+            let news = since > len(2.0) as u64 || start > self.alarm + len(6.0) as u64;
+            if news {
+                self.alarm = start;
+                self.blow = 1.0;
+            } else {
+                self.blow = self.blow.max(0.6);
+                level -= 3.0;
+            }
+            if c.take.is_none() {
+                take = take % sfx::HURT_NEWS + if news { 0 } else { sfx::HURT_NEWS };
+            }
         }
-        self.sing(What::Take(i, take), row, pitch, db(level), c.pan, len(c.late));
+        self.lately[i] = take;
+        self.sing(What::Take(i, from + take), row, pitch, db(level), c.pan, len(c.late));
     }
 
     fn sing(&mut self, what: What, row: sfx::Row, pitch: f32, level: f32, pan: f32, wait: usize) {
         // its own crowd first: the oldest of the same kind makes room for the newest
         let same = |v: &Voice| match (v.what, what) {
             (What::Take(a, _), What::Take(b, _)) => a == b,
-            (What::Gem(_), What::Gem(_)) | (What::Heart(_), What::Heart(_)) => true,
+            (What::Gem(_), What::Gem(_)) | (What::Heart(..), What::Heart(..)) => true,
             _ => false,
         };
         if self.voices.iter().filter(|v| !v.leaving && same(v)).count() >= row.crowd {
@@ -689,7 +737,8 @@ impl Mixer {
             }
         }
         let (l, r) = pan_gains(pan);
-        self.voices.push(Voice { what, row, pos: 0.0, rate: (pitch / 12.0).exp2() as f64, gain: (level * l, level * r), wait, leaving: false });
+        let spoken = matches!(what, What::Take(i, _) if sfx::spoken(sfx::ALL[i]));
+        self.voices.push(Voice { what, row, pos: 0.0, rate: (pitch / 12.0).exp2() as f64, gain: (level * l, level * r), wait, leaving: false, spoken });
     }
 
     /// Ring the next gem if its time has come. The first of a streak rings at once. After that
@@ -743,10 +792,66 @@ impl Mixer {
         let second = (0.30 * self.mood.pulse / 60.0).min(0.42);
         if was == 0.0 || self.beat >= 1.0 {
             self.beat = self.beat.fract();
-            self.sing(What::Heart(0), row, 0.0, level, 0.0, 0);
+            let v = self.rng.bits() as usize;
+            self.sing(What::Heart(0, v), row, 0.0, level, 0.0, 0);
         } else if was < second && self.beat >= second {
-            self.sing(What::Heart(1), row, 0.0, level, 0.0, 0);
+            let v = self.rng.bits() as usize;
+            self.sing(What::Heart(1, v), row, 0.0, level, 0.0, 0);
         }
+    }
+
+    // ---- whoever is talking ---------------------------------------------------------------
+
+    fn speak(&mut self, room: &mut Bus) -> Bus {
+        let mut out = SILENCE;
+        let dt = BLOCK as f32 / SR;
+        let (click, vg) = (len(0.11), self.levels_now[3]);
+        let mut talking = false;
+        for who in 0..self.speakers.len() {
+            let Some(mut s) = self.speakers[who].take() else { continue };
+            // (nobody starts before the tape is in, and a line that will not play is not said)
+            s.tape = s.tape.or_else(|| reels().ask(s.line.reel));
+            let Some(tape) = &s.tape else {
+                if !reels().hopeless(s.line.reel) && !s.leaving {
+                    self.speakers[who] = Some(s);
+                }
+                continue;
+            };
+            reels().keep(s.line.reel);
+            if s.pos == 0.0 && s.level == 1.0 && s.line.radio && s.wait <= click {
+                // the finger on the button comes first
+                s.level = 0.999;
+                s.wait = click;
+                self.cue(Cue { db: s.line.db, pan: s.line.pan, ..Cue::new(Sfx::RadioOn) });
+            }
+            talking |= !s.leaving && s.wait <= click;
+            if s.wait >= BLOCK {
+                s.wait -= BLOCK;
+                self.speakers[who] = Some(s);
+                continue;
+            }
+            let k = std::mem::take(&mut s.wait);
+            let (l, r) = pan_gains(s.line.pan);
+            let g = db(SPEECH - crate::reels::EVEN + s.line.db);
+            let (a, b) = (s.level, if s.leaving { (s.level - dt / 0.06).max(0.0) } else { s.level });
+            let mut dry = SILENCE;
+            s.pos = tape.mix(&mut dry[k..], s.pos, 1.0, (g * l * a, g * r * a), (g * l * b, g * r * b));
+            s.level = b;
+            // somebody who is standing here is standing in a room
+            let near = if s.line.radio { 0.0 } else { 0.10 * vg };
+            for (j, x) in dry.iter().enumerate() {
+                out[j] = (out[j].0 + x.0, out[j].1 + x.1);
+                room[j] = (room[j].0 + near * x.0, room[j].1 + near * x.1);
+            }
+            if s.pos < tape.frames() as f64 && s.level > 0.0 {
+                self.speakers[who] = Some(s);
+            } else if s.line.radio && who == 0 {
+                self.cue(Cue { db: s.line.db, pan: s.line.pan, late: 0.03, ..Cue::new(Sfx::RadioOff) });
+            }
+        }
+        let over = if talking { 0.05 } else { 0.35 };
+        self.talk += (f32::from(u8::from(talking)) - self.talk) * (1.0 - (-dt / over).exp());
+        out
     }
 
     // ---- the desk -------------------------------------------------------------------------
@@ -764,6 +869,7 @@ impl Mixer {
         self.felt.sour += (m.sour - self.felt.sour) * glide(1.4);
         self.felt.hush += (m.hush - self.felt.hush) * glide(0.12);
 
+        reels().tick(self.now);
         let studio = self.studio.clone();
         let (mut music, mut hall) = (SILENCE, SILENCE);
         let speed = self.wind();
@@ -784,19 +890,20 @@ impl Mixer {
 
         // the crowd, and whoever needs to be heard over it
         let (mut crowd, mut front, mut room) = (SILENCE, SILENCE, SILENCE);
-        let mut fx_hall = SILENCE;
+        let (mut fx_hall, mut mouth) = (SILENCE, SILENCE);
+        let vg = self.levels_now[3];
         self.ring_gems();
         self.beat_heart();
-        let mut speaking = false;
+        let (mut ahead, stepped) = (0.0f32, db(-self.front));
         self.voices.retain_mut(|v| {
             if v.wait >= BLOCK {
                 v.wait -= BLOCK;
                 return !v.leaving;
             }
             let clip = match v.what {
-                What::Take(i, t) => studio.takes[i].get().and_then(|c| c.get(t)),
+                What::Take(i, t) => studio.takes[i].get().and_then(|c| c.clips.get(t)),
                 What::Gem(i) => studio.gems.get().and_then(|c| c.get(i)),
-                What::Heart(i) => studio.heart.get().and_then(|c| c.get(i)),
+                What::Heart(half, v) => studio.heart.get().and_then(|c| c[half].get(v % c[half].len().max(1))),
             };
             let Some(clip) = clip else { return false };
             let k = std::mem::take(&mut v.wait);
@@ -804,15 +911,31 @@ impl Mixer {
             let b = if v.leaving { (0.0, 0.0) } else { a };
             let mut dry = SILENCE;
             v.pos = clip.mix(&mut dry[k..], v.pos, v.rate, a, b);
-            let bus = if v.row.rank >= 6 { &mut front } else { &mut crowd };
-            speaking |= v.row.rank >= 7;
+            // (for as long as he speaks and not while he fades, and the heart is only felt)
+            if v.row.rank >= FRONT {
+                if matches!(v.what, What::Heart(..)) {
+                    ahead = ahead.max(STEP_BACK.0 * 0.5);
+                } else if v.pos < clip.said() as f64 {
+                    ahead = ahead.max(STEP_BACK.0 + STEP_BACK.1 * (v.row.rank - FRONT) as f32);
+                }
+            }
+            // (the rooms belong to the effects: nobody who has been told to be quiet may echo, and
+            // whoever steps back takes his echoes with him)
+            let (bus, echo) = if v.spoken {
+                (&mut mouth, vg)
+            } else if v.row.rank >= FRONT {
+                (&mut front, 1.0)
+            } else {
+                (&mut crowd, stepped)
+            };
+            let (near, far) = (v.row.room * echo, v.row.hall * echo);
             for (j, x) in dry.iter().enumerate() {
                 bus[j].0 += x.0;
                 bus[j].1 += x.1;
-                room[j].0 += x.0 * v.row.room;
-                room[j].1 += x.1 * v.row.room;
-                fx_hall[j].0 += x.0 * v.row.hall;
-                fx_hall[j].1 += x.1 * v.row.hall;
+                room[j].0 += x.0 * near;
+                room[j].1 += x.1 * near;
+                fx_hall[j].0 += x.0 * far;
+                fx_hall[j].1 += x.1 * far;
             }
             !v.leaving && v.pos < clip.frames() as f64
         });
@@ -824,42 +947,49 @@ impl Mixer {
                 h.level = 0.0;
                 continue;
             }
-            let (mut j, n) = (0, clip.frames() as f64);
             // The Static stays for minutes and its recordings are seconds long. Nothing about
             // it may be regular but the heart, so the reception wanders and never comes back
             // to the same place at the same time.
             let hour = (self.now % (SR as u64 * 3600)) as f32 / SR;
-            let adrift = if Hold::ALL[i] == Hold::Radio { 0.075 * (hour * 0.137).sin() + 0.055 * (hour * 0.0593 + 1.0).sin() } else { 0.0 };
-            let faint = if Hold::ALL[i] == Hold::Radio { 0.76 + 0.24 * (hour * 0.211 + 2.0).sin() } else { 1.0 };
+            let radio = Hold::ALL[i] == Hold::Radio;
+            let adrift = if radio { 0.075 * (hour * 0.137).sin() + 0.055 * (hour * 0.0593 + 1.0).sin() } else { 0.0 };
+            let faint = if radio { 0.76 + 0.24 * (hour * 0.211 + 2.0).sin() } else { 1.0 };
             let rate = (h.rate.max(0.25) * (1.0 + adrift)) as f64;
-            let level = |j: usize| lerp(h.level, next, j as f32 / BLOCK as f32) * faint;
-            while j < BLOCK {
-                // walk up to the seam, then start again from the top
-                let left = ((n - h.pos) / rate).ceil().max(1.0) as usize;
-                let k = left.min(BLOCK - j);
-                let (a, b) = (level(j), level(j + k));
-                h.pos = clip.mix(&mut crowd[j..j + k], h.pos, rate, (a, a), (b, b));
-                if h.pos >= n {
-                    h.pos -= n;
-                }
-                j += k;
-            }
+            let (a, b) = (h.level * faint, next * faint);
+            h.pos = clip.mix(&mut crowd, h.pos, rate, (a, a), (b, b)) % clip.lap() as f64;
             h.level = next;
         }
+        // the place itself, and how many of them there are
+        let mut around = SILENCE;
+        self.air.play(&mut around, db(AIR - crate::reels::EVEN), glide(1.2));
+        self.murmur.play(&mut around, db(MURMUR - crate::reels::EVEN) * self.felt.heat.powf(1.3), glide(0.8));
+        // what is on somebody else's radio is not on our tape
+        let mut other = SILENCE;
+        self.dread.play(&mut other, db(DREAD - crate::reels::EVEN) * self.felt.sour, glide(1.0));
+        let shop = f32::from(u8::from(self.shopping));
+        self.shop.play(&mut other, db(SHOP - crate::reels::EVEN) * shop, glide(0.25));
+        if !self.shopping && self.shop.level < 1e-3 {
+            // he always starts it from the top
+            self.shop.pos = 0.0;
+        }
+        let was_away = self.away;
+        self.away += (if self.shop.level > 1e-3 { shop } else { 0.0 } - self.away) * glide(0.25);
+        let talk0 = self.talk;
+        let speech = self.speak(&mut room);
 
         // ducking: down quickly, hold while it speaks, back up without anyone noticing
         self.duck_hold = (self.duck_hold - dt).max(0.0);
         if self.duck_hold == 0.0 {
             self.duck_want = 0.0;
         }
-        let duck0 = self.duck;
+        let (duck0, away0) = (self.duck, db(-60.0 * was_away));
         self.duck += (self.duck_want - self.duck) * glide(if self.duck_want > self.duck { 0.015 } else { 0.55 });
         self.blow = (self.blow - dt / 0.55).max(0.0);
         let front0 = self.front;
-        self.front += (f32::from(u8::from(speaking)) - self.front) * glide(if speaking { 0.02 } else { 0.25 });
+        self.front += (ahead - self.front) * glide(if ahead > self.front { 0.02 } else { 0.25 });
 
         let lv0 = self.levels_now;
-        for i in 0..3 {
+        for i in 0..4 {
             self.levels_now[i] += (self.levels[i] - self.levels_now[i]) * glide(0.05);
         }
         // behind a panel, or for a moment after a blow, the band is on the other side of a wall
@@ -869,34 +999,51 @@ impl Mixer {
         let shut = wall > 0.003;
         // decibels are worked out at the ends of the block; between them a straight line will do
         let back = db(-7.0 * self.felt.hush);
-        let (m0, m1) = (lv0[1] * db(-duck0) * back, self.levels_now[1] * db(-self.duck) * back);
-        // the ones that matter push the crowd back a step, not out of the door
-        let (c0, c1) = (db(-3.5 * front0), db(-3.5 * self.front));
+        let (m0, m1) = (lv0[1] * db(-duck0 - 5.0 * talk0), self.levels_now[1] * db(-self.duck - 5.0 * self.talk));
+        let (b0, b1) = (back * away0, back * db(-60.0 * self.away));
+        // The ones that matter push the crowd back a step, not out of the door. A riot has
+        // settled back by itself, and is thinner: a hundred small thumps are one enormous one,
+        // and it lies exactly where a hurt does, and a heart, and the bass. So it crackles.
+        let settled = RIOT.1 * self.riot;
+        let (c0, c1) = (db(-front0 - settled - 2.5 * talk0), db(-self.front - settled - 2.5 * self.talk));
+        let floor = cutoff(25.0 * (RIOT.2 / 25.0).powf(self.riot));
+        let mut lean = 1.0;
         let step = 1.0 / BLOCK as f32;
         for j in 0..BLOCK {
             let t = j as f32 * step;
             let mg = lerp(m0, m1, t);
             let eg = lerp(lv0[2], self.levels_now[2], t);
+            let vg = lerp(lv0[3], self.levels_now[3], t);
             let mut mu = music[j];
             if shut {
                 mu.0 = self.lid[0].run_g(mu.0, g, 1.35).lp;
                 mu.1 = self.lid[1].run_g(mu.1, g, 1.35).lp;
             }
+            // our band behind its wall, and whatever else is on, which is on this side of it
+            let bg = lerp(b0, b1, t);
+            mu = (mu.0 * bg + other[j].0, mu.1 * bg + other[j].1);
             let (rl, rr) = self.room.run(room[j].0, room[j].1);
             let cg = lerp(c0, c1, t);
-            let mut fx = (crowd[j].0 * cg + front[j].0 + rl, crowd[j].1 * cg + front[j].1 + rr);
-            // too many at once: lean on all of them, evenly, before the limiter has to
-            let hot = fx.0.abs().max(fx.1.abs());
-            self.press += (hot - self.press) * if hot > self.press { 0.006 } else { 0.000_16 };
-            let lean = if self.press > 0.24 { (0.24 / self.press).powf(0.62) } else { 1.0 };
-            fx.0 *= lean;
-            fx.1 *= lean;
-            let send = (hall[j].0 * mg + fx_hall[j].0 * eg * lean, hall[j].1 * mg + fx_hall[j].1 * eg * lean);
+            // Too many at once: the crowd leans on itself, all of it evenly, before the limiter
+            // has to. Whoever stands in front of it is not part of that. (They were, once, and
+            // the bigger the riot, the smaller the one sound in it that was about him.) It is
+            // measured before anybody steps back, or a leaning crowd would take most of it back.
+            lean = lean_on(&mut self.press[0], (crowd[j].0 + rl, crowd[j].1 + rr), LEAN[0]);
+            let own = lean_on(&mut self.press[1], front[j], LEAN[1]);
+            let many = (
+                self.thin[0].run_g(crowd[j].0 * cg + rl, floor, 1.41).hp * lean + around[j].0 * cg,
+                self.thin[1].run_g(crowd[j].1 * cg + rr, floor, 1.41).hp * lean + around[j].1 * cg,
+            );
+            let fx = (many.0 + front[j].0 * own, many.1 + front[j].1 * own);
+            let echo = eg * lean.min(own);
+            let send = (hall[j].0 * mg * bg + fx_hall[j].0 * echo, hall[j].1 * mg * bg + fx_hall[j].1 * echo);
             let (hl, hr) = self.hall.run(send.0, send.1);
-            let master = lerp(lv0[0], self.levels_now[0], t);
-            let x = ((mu.0 * mg + fx.0 * eg + hl) * master, (mu.1 * mg + fx.1 * eg + hr) * master);
+            let master = MAKEUP * lerp(lv0[0], self.levels_now[0], t);
+            let said = ((speech[j].0 + mouth[j].0) * vg, (speech[j].1 + mouth[j].1) * vg);
+            let x = ((mu.0 * mg + fx.0 * eg + said.0 + hl) * master, (mu.1 * mg + fx.1 * eg + said.1 + hr) * master);
             out[j] = self.limiter.run(x);
         }
+        self.riot += ((-20.0 * lean.log10() / RIOT.0).min(1.0) - self.riot) * glide(0.5);
         self.now += BLOCK as u64;
     }
 

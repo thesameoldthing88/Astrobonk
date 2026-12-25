@@ -526,6 +526,7 @@ pub fn interact_system(
         InteractKind::Chest => {
             if ps.gold < cost_now {
                 banners.write(BannerMsg("NOT ENOUGH GOLD".into()));
+                sfx.write(SfxMsg(Sfx::Deny));
                 return;
             }
             if is_mimic {
@@ -553,7 +554,7 @@ pub fn interact_system(
         InteractKind::ShadyGuy => {
             *panels.1 = ShopPanel { open: true, vendor: Some(entity), offers: inter.stock.clone() };
             *phase = RunPhase::Modal;
-            sfx.write(SfxMsg(Sfx::Click));
+            sfx.write(SfxMsg(Sfx::Open));
         }
         InteractKind::GreedShrine => {
             inter.used = true;
@@ -608,6 +609,7 @@ pub fn interact_system(
             if opts.is_empty() {
                 // nothing to put in: the use is not spent
                 banners.write(BannerMsg("NOTHING FITS IN THE MICROWAVE".into()));
+                sfx.write(SfxMsg(Sfx::Deny));
                 return;
             }
             if free {
@@ -617,7 +619,7 @@ pub fn interact_system(
             }
             *panel = ChoicePanel { title: "MICROWAVE: DUPLICATE".into(), options: opts, banishing: false, is_levelup: false };
             *phase = RunPhase::Modal;
-            sfx.write(SfxMsg(Sfx::Click));
+            sfx.write(SfxMsg(Sfx::Open));
         }
         InteractKind::Cage => {
             inter.used = true;

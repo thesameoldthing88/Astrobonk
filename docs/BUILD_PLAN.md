@@ -30,7 +30,7 @@ Recorded in `PROJECT_STATUS.md` §2. Where the 2026-07 GDD conflicts with it, **
 5. **Roguelite journey:** death sends you back to the **crash site**; suit upgrades and story
    **persist, Hades-style**.
 6. **Cartoon-spooky tone** — funny AND frightening, E10+.
-7. **Toon art style** (still zero external assets).
+7. **Toon art style** (still made entirely in code; sound is recorded since 2026-12-25, `docs/SOUND.md`).
 Carries over unchanged: tiny-planet sphere mechanics, movement as the skill, the horde + boss arc
 per stage, co-op as a pillar. Packages P32–P36 implement the direction; P19 is superseded by P33.
 Defects verified by the 2026-09-26 audit live in `docs/KNOWN_ISSUES.md` (stable IDs H*/M*/L*);
@@ -71,7 +71,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P19 Branching campaign & tiers | ↪ superseded by P33 (planets are the levels) |
 | P20 Bespoke minibosses (2 per world) | ☐ |
 | P21 Quests ~50 + mission wall + unlock gating | ☐ |
-| P22 Audio: per-world music + meme SFX | ☐ rebuilding — the first build was lost when the container was wiped before it was pushed |
+| P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D; judged by its spectrograms, never yet by an ear). A synthesiser, 46 effects, five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Gaps: a joiner hears no crits, pots or boss-attack roars (M23); teammates' bodies are silent; `Tune::Home` waits for its level; no per-suit quips and no Shady-Guy jingle |
 | P23 Ascension Depth I–X, weekly mutator, endless | ☐ |
 | P24 VFX & HUD pass | ☐ |
 | P25 NG+ "The Copy" + the Static as your dead runs | ☐ |
@@ -311,7 +311,8 @@ Music per world (Moon synthwave exists; Mars desert-rock/industrial; Dark Moon d
 dungeon-synth; Pebble; Brrrr-9) with the adaptive stem system; boss/miniboss combat layer;
 Static heartbeat sub-bass. SFX: hero quip-blip on spawn, cartoon BONK on Buzz wrench crit,
 Shady-Guy jingle, "ba-DUMP" level-up, 4-note evolution brass sting, rarity riser; voice cap +
-priority ducking. All synthesized in code.
+priority ducking. All synthesized in code. **Superseded 2026-12-25:** the user asked for all sound to be
+remade with ElevenLabs; the synthesised set stays as the fallback (`docs/SOUND.md`).
 
 ### P23 — Ascension Depth I–X, weekly mutator, endless (GDD §10)
 Ascension Depth I–X stacking (Thin Air, Long Night, Hungry Horizon, Iron Ghosts, Shrinking World,
@@ -417,7 +418,7 @@ replicates to co-op clients (teammates see your upgrades), cached meshes/materia
 ### P35 — Story, the turtle, and the cartoon-spooky tone (direction #3, #5, #6)
 The narrative spine: a lone astronaut crashes far from home and fights planet by planet to get back
 to his **pet turtle**. Story beats per planet (Mission Control / the turtle cam / radio logs /
-diegetic text — no voice), delivered at the crash site and on arrival/boss/teleporter moments, with
+diegetic text; since 2026-12-25 Mission Control has a voice, `src/voice.rs`), delivered at the crash site and on arrival/boss/teleporter moments, with
 progress that **persists across deaths** Hades-style (new lines after deaths, reactions to how you
 died). An ending: reaching home and the turtle reunion. Tone pass over player-facing text (names,
 banners, lore, tutorial, results) to **cartoon-spooky, funny AND frightening, E10+** — no gore, dread

@@ -611,7 +611,6 @@ pub fn fire_disc(
     link: f32,
     stats: &crate::stats::Stats,
     commands: &mut Commands,
-    sfx: &mut MessageWriter<SfxMsg>,
     ax: &mut ArsenalCx,
 ) {
     let live = ax.live_discs.get(&v.owner).copied().unwrap_or(0);
@@ -653,7 +652,6 @@ pub fn fire_disc(
         ));
         ax.tm.discs += 1;
     }
-    sfx.write(SfxMsg(Sfx::Hit));
 }
 
 /// Fly the discs: onto their bounce target, else straight on round the planet; on a hit,
@@ -765,6 +763,7 @@ pub fn disc_update(
                         b.glint(pos, 0.75, 0.16, tint * 2.6);
                         b.ring(pos - up * 0.9, up, 1.3, 0.2, 0.16, tint);
                     });
+                    commands.write_message(crate::messages::SfxAt::new(Sfx::Ping, pos));
                 }
                 // nobody left to skip to: roll on round the planet
                 None => d.target = None,

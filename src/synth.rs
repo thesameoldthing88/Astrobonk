@@ -1,5 +1,5 @@
-//! The synthesiser. There is no audio file anywhere in this game: every knock, bell, breath
-//! and trombone is grown here out of arithmetic at 44.1 kHz.
+//! The synthesiser. Every knock, bell, breath and trombone in the game can be grown here out of
+//! arithmetic at 44.1 kHz, and is, wherever the `bank` has no recording of it.
 //!
 //! Two kinds of thing live here. The first is baked: oscillators, plucked strings, struck
 //! wood, noise and filters that `sfx.rs` and `score.rs` turn into short clips on a background
@@ -41,9 +41,30 @@ pub fn sine(p: f32) -> f32 {
     x * (1.0 - y * (0.166_666_67 - y * (0.008_333_333 - y * (0.000_198_412_7 - y * 0.000_002_755_7))))
 }
 
-/// MIDI note number to hertz (69 is the A everyone tunes to). Fractions are welcome.
+thread_local! {
+    /// Semitones by which everybody who plays on this thread has been asked to transpose.
+    static CAPO: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// How far this thread's players are transposing.
+pub fn capo() -> f32 {
+    CAPO.get()
+}
+
+/// Have everything that `play` records played this many semitones higher. The sheet stays as it
+/// is written, so nothing that depends on which note it is (which tooth is missing, which one is
+/// bent) moves with it.
+pub fn transposed<T>(semitones: f32, play: impl FnOnce() -> T) -> T {
+    let was = CAPO.replace(semitones);
+    let t = play();
+    CAPO.set(was);
+    t
+}
+
+/// MIDI note number to hertz (69 is the A everyone tunes to), by way of whatever `transposed`
+/// asked for. Fractions are welcome.
 pub fn hz(note: f32) -> f32 {
-    440.0 * exp2((note - 69.0) / 12.0)
+    440.0 * exp2((note + capo() - 69.0) / 12.0)
 }
 
 /// Decibels to a plain gain.
@@ -582,6 +603,12 @@ impl Take {
         self.each(|_, l, r| (l * g, r * g))
     }
 
+    /// The whole of it leaned over to one side.
+    pub fn swung(self, pan: f32) -> Self {
+        let (a, b) = pan_gains(pan);
+        self.each(|_, l, r| (l * a, r * b))
+    }
+
     /// Two slowly wandering copies of itself, a few milliseconds behind: one string section
     /// out of one string.
     pub fn chorus(self, depth_ms: f32, rate: f32, mix: f32) -> Self {
@@ -620,6 +647,15 @@ impl Take {
 
     pub fn peak(&self) -> f32 {
         self.l.iter().chain(&self.r).fold(0.0f32, |m, x| m.max(x.abs()))
+    }
+
+    /// Seconds until it has said what it has to say: the last moment it is within 14 dB of its
+    /// loudest. A knock is done at once, however long it rings; a swell is not done until it is.
+    pub fn speaks(&self) -> f32 {
+        let power = |(l, r): (&[f32], &[f32])| l.iter().chain(r).map(|x| x * x).sum::<f32>();
+        let loud: Vec<f32> = self.l.chunks(len(0.01)).zip(self.r.chunks(len(0.01))).map(power).collect();
+        let most = loud.iter().fold(0.0f32, |m, x| m.max(*x));
+        loud.iter().rposition(|p| *p > most * 0.04).map_or(0.0, |i| (i + 1) as f32 * 0.01)
     }
 
     /// How loud it SOUNDS, in decibels: the loudest tenth of a second through the curve
@@ -707,8 +743,9 @@ pub fn pan_gains(pan: f32) -> (f32, f32) {
 pub struct Clip {
     reels: Vec<Reel>,
     wide: bool,
-    /// Frames as played.
+    /// Frames as played, and how many of them it speaks for (`Take::speaks`).
     frames: u32,
+    said: u32,
     gain: f32,
     /// For a note that can be held for ever: having reached the second, go back to the first.
     turn: Option<(u32, u32)>,
@@ -749,6 +786,42 @@ impl Clip {
             y
         };
         Self::cut(&Take { l: ear(&t.l), r: ear(&t.r) }, Some((from as u32, end as u32)))
+    }
+
+    /// A whole piece that goes round: after its last frame comes its first. It has to have been
+    /// recorded that way, for nothing is blended here.
+    pub fn looped(t: &Take) -> Self {
+        let n = t.frames();
+        // and a little of the beginning again, for whoever reads between samples at the join
+        let ear = |e: &[f32]| [e, &e[..n.min(96)]].concat();
+        Self::cut(&Take { l: ear(&t.l), r: ear(&t.r) }, Some((0, n as u32)))
+    }
+
+    /// Minutes of a whole band, or somebody talking: nothing in it is worth weighing, and
+    /// somebody is waiting. Played `gain` times as loud as it was recorded.
+    pub fn long(t: &Take, round: bool, gain: f32) -> Self {
+        let peak = t.peak().max(1e-6);
+        let n = t.frames();
+        let wide = t.l.iter().zip(&t.r).any(|(a, b)| (a - b).abs() > peak * 1e-3);
+        let g = 32_000.0 / peak;
+        let kept = PAD + n + 96;
+        let mut pcm = Vec::with_capacity(kept * if wide { 2 } else { 1 });
+        for i in 0..kept {
+            // a little of the end before the beginning, and of the beginning after the end
+            let at = match i {
+                _ if i < PAD => round.then(|| n - PAD + i),
+                _ if i - PAD < n => Some(i - PAD),
+                _ => round.then(|| (i - PAD - n) % n),
+            };
+            let q = |e: &[f32]| at.map_or(0, |k| (e[k] * g).round() as i16);
+            pcm.push(q(&t.l));
+            if wide {
+                pcm.push(q(&t.r));
+            }
+        }
+        let frames = if round { n + 90 } else { n } as u32;
+        let reel = Reel { from: 0, to: frames, step: 1, pcm: pcm.into() };
+        Clip { reels: vec![reel], wide, frames, said: frames, gain: gain / g, turn: round.then_some((0, n as u32)) }
     }
 
     fn cut(t: &Take, turn: Option<(u32, u32)>) -> Self {
@@ -803,16 +876,32 @@ impl Clip {
                 Reel { from: from as u32, to: to as u32, step, pcm }
             })
             .collect();
-        Clip { reels, wide, frames: n as u32, gain: 1.0 / g, turn }
+        Clip { reels, wide, frames: n as u32, said: len(t.speaks()) as u32, gain: 1.0 / g, turn }
     }
 
     pub fn frames(&self) -> usize {
         self.frames as usize
     }
 
+    pub fn said(&self) -> usize {
+        self.said as usize
+    }
+
+    /// Frames of the stretch that goes round; all of it, if none does.
+    pub fn lap(&self) -> usize {
+        self.turn.map_or(self.frames(), |(from, end)| (end - from) as usize)
+    }
+
     /// Whether somebody has to let go of it.
     pub fn is_held(&self) -> bool {
         self.turn.is_some()
+    }
+
+    /// All of it once, as it will be heard.
+    pub fn again(&self) -> Take {
+        let mut out = vec![(0.0, 0.0); self.lap().max(self.frames().min(self.lap()))];
+        self.mix(&mut out, 0.0, 1.0, (1.0, 1.0), (1.0, 1.0));
+        Take { l: out.iter().map(|x| x.0).collect(), r: out.iter().map(|x| x.1).collect() }
     }
 
     pub fn bytes(&self) -> usize {

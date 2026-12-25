@@ -597,7 +597,7 @@ pub fn recipe(bits: &mut Bits, pos: Vec3, up: Vec3, color: crate::fx::Pcolor, co
             // the bigger the old burst, the bigger the bang it stood for
             bits.boom(pos, up, (count as f32 / 9.0).clamp(0.8, 2.4), c);
         }
-        Green | Blue | Purple | Cyan => {
+        Green | Purple | Cyan => {
             let c = lin(color.color());
             sparks(bits, count / 2 + 1, c, &mut rng);
             for _ in 0..(count / 3).max(1) {
@@ -1103,9 +1103,10 @@ fn draw_stroke(k: &Stroke, pts: &[Vec3], eye: &Eye, dim: f32, wave: Option<f32>,
             glow.strip(first, 6, n as u32 - 1);
         }
         Stuff::Beam => {
-            // three flat bands with hard edges inside a line of its own ink, and a round end
-            let (ink, hot) = (k.col * 0.30, k.col.lerp(WHITE_HOT, 0.45));
-            let half = [(1.0, ink), (0.84, ink), (0.84, k.col), (0.58, k.col), (0.58, hot), (0.38, hot), (0.38, WHITE_HOT)];
+            // three flat bands with hard edges inside a line of its own ink, and a round end; from
+            // the wire outward it cools the way embers do (a yellow that is only made darker is mud)
+            let (ink, sheath, hot) = (embers(k.col, 4.0) * 0.32, embers(k.col, 1.9) * 1.25, k.col.lerp(WHITE_HOT, 0.40));
+            let half = [(1.0, ink), (0.87, ink), (0.87, sheath), (0.62, sheath), (0.62, hot), (0.40, hot), (0.40, WHITE_HOT)];
             let first = glow.pos.len() as u32;
             let row = |p: Vec3, s: Vec3, glow: &mut Sheet| {
                 for (x, c) in half.iter().copied().chain(half.iter().rev().map(|(x, c)| (-x, *c))) {
@@ -1136,6 +1137,13 @@ fn draw_stroke(k: &Stroke, pts: &[Vec3], eye: &Eye, dim: f32, wave: Option<f32>,
             sticker.strip(first, 2, n as u32 - 1);
         }
     }
+}
+
+/// The same light, `cooler` times over: its strongest colour stays as strong and the others fall
+/// away, so yellow goes by orange to red, and a pale blue to a deep one.
+fn embers(col: Vec3, cooler: f32) -> Vec3 {
+    let top = col.max_element().max(1e-4);
+    (col / top).max(Vec3::ZERO).powf(cooler) * top
 }
 
 fn draw_band(b: &Band, planet: &CurrentPlanet, dim: f32, glow: &mut Sheet) {

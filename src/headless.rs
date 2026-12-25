@@ -2571,6 +2571,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::fx::shake_self_check())
         .and_then(|_| crate::arsenal::self_check())
         .and_then(|_| crate::ui::settings::ui_scale_self_check())
+        .and_then(|_| crate::ui::kit::self_check())
         .and_then(|_| crate::tomes::self_check())
         .and_then(|_| crate::techs::self_check())
         .and_then(|_| crate::net::edge_presses_self_check())
@@ -2585,6 +2586,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::suits::self_check())
         .and_then(|_| crate::music::self_check())
         .and_then(|_| crate::audio::self_check())
+        .and_then(|_| crate::bank::self_check())
+        .and_then(|_| crate::voice::self_check())
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
@@ -2594,7 +2597,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2760,6 +2763,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
+        .add_message::<crate::messages::SfxAt>()
         .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::bestiary::setup_bestiary_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,
@@ -2800,6 +2804,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::director::levelup_trigger,
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
+                crate::events_world::raise_the_dome,
                 crate::events_world::dust_storm_sim,
                 storm_peer_pin.run_if(|p: Res<CoopProbe>| p.storm_peer),
                 crate::events_world::dust_storm_visuals,
@@ -3190,17 +3195,19 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     // it here, but somebody writes down what was asked for.
     app.add_plugins(crate::audio::SoundPlugin);
     let line = app.world().resource::<crate::audio::Rack>().listen();
-    let mut heard = crate::ears::Heard::default();
+    let mut heard = crate::ears::Heard::at_the_smoke();
 
     for _ in 0..ticks {
         app.update();
         line.iter().flat_map(|l| l.try_iter()).for_each(|cmd| heard.note(cmd));
+        heard.pass(0.033);
         // stop early on death
         let phase = *app.world().resource::<RunPhase>();
         if phase == RunPhase::Dead {
             break;
         }
     }
+    heard.pass(7.0); // (what was still ringing)
 
     let world = app.world_mut();
     let run = world.resource::<RunState>().clone();
@@ -3768,7 +3775,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("FAIL: {} crowd-kill hitstops in {played:.0}s (cap {crowd_cap}) — not sparse", hs.granted[0]);
             ok = false;
         }
-        if run.kills >= 30 && local_kills == 0 {
+        // (in company somebody else may have done all of it, after this one went down)
+        if run.kills >= 30 && local_kills == 0 && peers.len() < 2 {
             println!("FAIL: {} kills and not one asked for a hitstop (§13: your kills freeze)", run.kills);
             ok = false;
         }
