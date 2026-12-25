@@ -21,7 +21,6 @@ const BLUE: u32 = 0x3B6FD4;
 const STONE: u32 = 0xA9A8C8;
 const STONE_PALE: u32 = 0xC9C8DE;
 const STONE_DEEP: u32 = 0x77769E;
-const MINT: u32 = 0x9CF5DA;
 
 /// The capsule's outline: radius at a height on its own axis.
 fn hull_r(y: f32) -> f32 {

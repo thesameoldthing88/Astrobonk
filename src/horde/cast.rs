@@ -1037,32 +1037,19 @@ fn beacon_tick(plum: Color) -> MeshData {
     m
 }
 
-/// The game's chest, shut: the box, the lid, and where the lid is hinged. When the world's
-/// chest has a model of its own, return that here and the Mimic is that chest.
+/// The world's own chest (`scenery::things`), shut: the box, the lid, and where the lid is
+/// hinged; as big, once `EnemyDef::scale` has had its way, as the one that was standing there.
 fn chest() -> (MeshData, MeshData, Vec3) {
-    let (gold, wood, iron) = (rgb(0.90, 0.64, 0.20), rgb(0.52, 0.30, 0.18), rgb(0.34, 0.30, 0.36));
-    let (w, d) = (1.0, 0.70);
-    let (floor, seam) = (-0.36, 0.06);
-    let mut base = MeshData::new();
-    base.add_extrude(&round_rect(w, d, 0.07, 1), seam - floor, 0.025, at(v(0.0, (seam + floor) * 0.5, 0.0)).with_rotation(Quat::from_rotation_x(-PI * 0.5)), wood);
-    for x in [-0.40, 0.40] {
-        base.add_box(v(0.12, seam - floor + 0.02, d + 0.03), at(v(x, (seam + floor) * 0.5, 0.0)), gold);
-    }
-    base.add_box(v(w + 0.02, 0.07, d + 0.02), at(v(0.0, seam - 0.035, 0.0)), gold);
-    shade(&mut base, 0);
-    let mut lid = MeshData::new();
-    // half a barrel
-    let arch: Vec<Vec2> = (0..=6).map(|i| { let a = i as f32 / 6.0 * PI; Vec2::new(a.cos() * d * 0.5, a.sin() * 0.30) }).collect();
-    let q = Quat::from_rotation_y(PI * 0.5);
-    lid.add_extrude(&arch, w, 0.02, at(v(0.0, seam, 0.0)).with_rotation(q), wood);
-    for x in [-0.40, 0.40] {
-        let band: Vec<Vec2> = arch.iter().map(|p| *p * 1.055).collect();
-        lid.add_extrude(&band, 0.12, 0.012, at(v(x, seam, 0.0)).with_rotation(q), gold);
-    }
-    shade(&mut lid, 0);
-    lid.add_box(v(0.17, 0.19, 0.07), at(v(0.0, seam + 0.01, -d * 0.5 - 0.02)), iron);
-    disc(&mut lid, v(0.0, seam + 0.015, -d * 0.5 - 0.057), Vec3::NEG_Z, 0.032, 0.004, 6, Part::Paint, 0, MAW);
-    (base, lid, v(0.0, seam, d * 0.5))
+    use crate::scenery::{paints, things};
+    let c = things::chest(&paints(crate::content::planets::PlanetKind::Moon), false);
+    // (that one has its feet at 0 and faces the other way)
+    let here = at(v(0.0, -0.36, 0.0)).with_rotation(Quat::from_rotation_y(PI)).with_scale(Vec3::splat(1.0 / EnemyKind::Mimic.def().scale));
+    let moved = |m: &MeshData| {
+        let mut out = MeshData::new();
+        out.append(m, here);
+        out
+    };
+    (moved(&c.hull), moved(&c.lid), here.transform_point(things::HINGE))
 }
 
 /// The chest that was waiting for you.
@@ -1072,42 +1059,50 @@ fn mimic() -> MeshData {
     // it stands on what the chest stood on nothing for: lift it onto its legs (and
     // `bestiary_pose` holds it 0.5 over the ground, not 0.6)
     let up = v(0.0, 0.20, 0.0);
-    let (seam, front) = (hinge.y + up.y, -hinge.z);
-    m.append(&base, at(up));
-    // the dark, the tongue, and a jaw full of teeth
-    m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.004, 0.0)), MAW);
-    for (i, x) in [-0.38, -0.19, 0.0, 0.19, 0.38].into_iter().enumerate() {
-        spike(&mut m, v(x, seam - 0.01, front + 0.045), v(0.0, 1.0, -0.12), 0.066, if i % 2 == 0 { 0.17 } else { 0.13 }, 4, BONE);
-    }
-    m.set_limb(Sway, v(0.05, seam + 0.02, front + 0.10));
-    let tongue = |u: f32, w: f32| {
-        let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
-        v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
-    };
-    m.add_patch(3, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
-    m.add_patch(3, 5, |u, w| tongue(1.0 - u, w) - v(0.0, 0.045, 0.0), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
-    // the lid, and the two of them in the shadow under it
     let j = hinge + up;
+    m.append(&base, at(up));
     m.set_limb(Jaw, j);
     m.append(&lid, at(up));
-    m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
-    for (i, x) in [-0.285, -0.095, 0.095, 0.285].into_iter().enumerate() {
-        spike(&mut m, v(x, seam + 0.02, front + 0.045), v(0.0, -1.0, -0.12), 0.062, if i % 2 == 0 { 0.13 } else { 0.16 }, 4, BONE);
-    }
-    m.set_limb(LimbTag::Body, Vec3::ZERO);
-    for s in [-1.0, 1.0] {
-        eye(&mut m, v(0.19 * s, seam + 0.17, 0.02), v(0.0, 0.12, -1.0), 0.105, rgb(1.0, 0.92, 0.45));
-        let mark = m.mark();
-        ball(&mut m, v(0.19 * s, seam + 0.165, 0.055), v(0.108, 0.108, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
-        shade(&mut m, mark);
-    }
-    for (s, leg, _) in SIDES {
-        for (z, k) in [(-0.22, 0.0), (0.22, 1.0)] {
+    // the rest of it is made for a chest a metre wide with its seam here, and brought to size
+    let (seam, front) = (0.26, -0.33);
+    let to_size = at(v(0.0, j.y - seam * 1.3, 0.0)).with_scale(Vec3::splat(1.3));
+    let own = {
+        let mut m = MeshData::new();
+        // the dark, the tongue, and a jaw full of teeth
+        m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.004, 0.0)), MAW);
+        for (i, x) in [-0.38, -0.19, 0.0, 0.19, 0.38].into_iter().enumerate() {
+            spike(&mut m, v(x, seam - 0.01, front + 0.045), v(0.0, 1.0, -0.12), 0.066, if i % 2 == 0 { 0.17 } else { 0.13 }, 4, BONE);
+        }
+        m.set_limb(Sway, v(0.05, seam + 0.02, front + 0.10));
+        let tongue = |u: f32, w: f32| {
+            let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
+            v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
+        };
+        m.add_patch(3, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
+        m.add_patch(3, 5, |u, w| tongue(1.0 - u, w) - v(0.0, 0.045, 0.0), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
+        // what hangs from the lid, and the two of them in the shadow under it
+        m.set_limb(Jaw, v(0.0, seam, j.z / 1.3));
+        m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
+        for (i, x) in [-0.285, -0.095, 0.095, 0.285].into_iter().enumerate() {
+            spike(&mut m, v(x, seam + 0.02, front + 0.045), v(0.0, -1.0, -0.12), 0.062, if i % 2 == 0 { 0.13 } else { 0.16 }, 4, BONE);
+        }
+        m.set_limb(LimbTag::Body, Vec3::ZERO);
+        for s in [-1.0, 1.0] {
+            eye(&mut m, v(0.19 * s, seam + 0.17, 0.02), v(0.0, 0.12, -1.0), 0.105, rgb(1.0, 0.92, 0.45));
             let mark = m.mark();
-            stub(&mut m, leg, v(0.33 * s, -0.14, z), v(0.35 * s, -0.435, z + 0.03 * k), 0.06, v(0.10, 0.065, 0.15), rgb(0.70, 0.26, 0.46), rgb(0.52, 0.16, 0.36));
+            ball(&mut m, v(0.19 * s, seam + 0.165, 0.055), v(0.108, 0.108, 0.07), 7, 4, rgb(0.22, 0.09, 0.16));
             shade(&mut m, mark);
         }
-    }
+        for (s, leg, _) in SIDES {
+            for (z, k) in [(-0.22, 0.0), (0.22, 1.0)] {
+                let mark = m.mark();
+                stub(&mut m, leg, v(0.33 * s, -0.14, z), v(0.35 * s, -0.435, z + 0.03 * k), 0.06, v(0.10, 0.065, 0.15), rgb(0.70, 0.26, 0.46), rgb(0.52, 0.16, 0.36));
+                shade(&mut m, mark);
+            }
+        }
+        m
+    };
+    m.append(&own, to_size);
     m
 }
 
