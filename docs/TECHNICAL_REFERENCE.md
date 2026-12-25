@@ -62,8 +62,8 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Netcode | Host-authoritative listen server, bevy_replicon 0.40.4 + bevy_replicon_renet 0.16.0, renet netcode over UDP, direct IP, port 5011 | `src/net.rs:21-38` |
 | Simulation clock | Variable `dt` in `Update`; there is no `FixedUpdate` simulation | `src/main.rs:184-333` |
 | Enemy cap | 1200 per party-size factor (1200 solo, up to 3600 at 4 players) | `src/config.rs:30`, `src/enemies.rs:568,592` |
-| Save | JSON at `%APPDATA%/astrobonk/save.json` | `src/save.rs:107-112`, `src/config.rs:65-66` |
-| Session logs | `%APPDATA%/astrobonk/logs/session-<unix-seconds>.log` | `src/playlog.rs:33-38,56-60` |
+| Save | JSON at `%APPDATA%/astrobonk/save.json` | `src/save.rs:107-112`, `src/config.rs:65-66` (the folder on every system: `src/home.rs`) |
+| Session logs | `%APPDATA%/astrobonk/logs/session-<unix-seconds>.log` (the newest twenty) | `src/playlog.rs:33-38,56-60` |
 | Tests | No unit or integration tests; the headless smoke harness (section 4) is the only automated check | `src/headless.rs` |
 
 ---
@@ -75,7 +75,7 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Item | Requirement / observed | Notes |
 |---|---|---|
 | Rust | Stable. The dev machine builds with `rustc 1.96.0` on `stable-x86_64-pc-windows-msvc` | There is no `rust-toolchain.toml`; any recent stable that Bevy 0.18.1 accepts works |
-| Target | Developed and played on Windows x86_64 (MSVC). Nothing in the code is Windows-only except the `%APPDATA%` lookup, which falls back to `.` when the variable is unset (`src/save.rs:108-110`, `src/playlog.rs:34-36`) | Linux and macOS builds are untested |
+| Target | Developed and played on Windows x86_64 (MSVC). What is Windows-only is in `src/home.rs` (no console beside the game, a message box after a crash). The same file finds the folder for saves and logs on every system | Linux and macOS builds are untested |
 | C/C++ toolchain | MSVC build tools (Visual Studio Build Tools) on Windows, as for any Bevy project | |
 | Cargo features | `bevy` with default features plus `wav` (`Cargo.toml:7`). Nothing needs `wav` any more: the game's sound is one `Decodable` (section 17.1) | |
 
@@ -1367,12 +1367,12 @@ A death still pays out. Quests are checked only here.
 
 | Item | Value | Where |
 |---|---|---|
-| Path | `%APPDATA%/astrobonk/save.json`; `./astrobonk/save.json` when `APPDATA` is unset | `src/save.rs:107-112`; `src/config.rs:65-66` |
+| Path | `%APPDATA%/astrobonk/save.json`; without `APPDATA` the system's own data folder. Beside it `save.json.last`, the copy from the last start, and `save.json.bak-<secs>`, one that could not be read | `src/home.rs`; `src/save.rs`; `src/config.rs` |
 | Format | Pretty-printed JSON (`serde_json::to_string_pretty`) | `src/save.rs:152` |
-| Write | `std::fs::write` of the whole file: not atomic, no backup | `src/save.rs:147-160` |
-| Load | Missing file: `MetaSave::default()`. Parse error: `warn!("save corrupt ...")` and `MetaSave::default()`; **the next write overwrites the old file** | `src/save.rs:115-126` |
+| Write | The whole file beside it (`save.json.tmp`), then a rename over the old one | `save::MetaSave::save_to` |
+| Load | Missing file: `MetaSave::default()`. One that cannot be read is set aside, and play goes on from `save.json.last`. One that can be neither read nor moved is never written over | `save::MetaSave::load_from` |
 | Loaded | Once, in `boot` | `src/main.rs:380` |
-| Written | `bank_results` at the end of a run (host/solo only) (`src/director.rs:331`); every settings change and on closing settings (`src/ui/settings.rs:113,125`); tome purchase and tome loadout toggle (`src/ui/menus.rs:325,338`) | |
+| Written | `bank_results` at the end of a run, on every machine into its own save (`src/director.rs`); every settings change and on closing settings (`src/ui/settings.rs:113,125`); tome purchase and tome loadout toggle (`src/ui/menus.rs:325,338`) | |
 
 ### 13.2 `MetaSave` schema
 
@@ -1764,7 +1764,7 @@ It deliberately mirrors only the teardown and rebuild half of `stage_transition`
 
 | Item | Value | Where |
 |---|---|---|
-| File | `%APPDATA%/astrobonk/logs/session-<unix seconds>.log` (`./astrobonk/logs/...` without `APPDATA`); the directory is created if needed | `src/playlog.rs:33-38,54-60` |
+| File | `%APPDATA%/astrobonk/logs/session-<unix seconds>.log` (see `src/home.rs` for other systems); the directory is created if needed, and the newest twenty stay | `src/playlog.rs:33-38,54-60` |
 | Opened | In `PlayLogPlugin::build`, before the app runs. The headless harness does not add the plugin, so smokes write no log | `src/playlog.rs:52-83` |
 | Writes | `playlog::line(msg)` opens the file in append mode for every line, so a crash never loses a buffered tail. The path lives in a global `Mutex<Option<PathBuf>>`, so any code (and the panic hook) can log | `src/playlog.rs:31,42-48` |
 | Collision | The name has one-second resolution: two instances started in the same second on one machine append to the **same** file | |
@@ -2023,12 +2023,13 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 |---|---|---|
 | `hear_the_blows` | every machine | `Hit`, when and where a blow lands, whatever dealt it: a foe that has been hit turns white (`Enemy::flash`, one bit of which is streamed). The ticks of fields and beams only make it blink and are not heard |
 | `hear_the_fallen` | every machine | Everything that leaves the planet (`orbit::Gone`): `Kill`, placed left to right and by distance, pitched by the size of the enemy, a dozen at once merged into one crunch and three stragglers; `BigKill` for elites and minibosses; `BossDown`, in the take that lets go when the picture does (a crit holds the body longer, and so does the clock when it stops); the beads of a worm one by one; and a second later, when the body has become a star, a `Twinkle` |
-| `hear_the_wire` | client | What a joiner is not told: a gem that vanishes at his feet is his, gold up is `Coin`, health down is `Hurt`, health up is `Heal` |
+| `hear_the_wire` | client | What a joiner is not told: a gem that vanishes at his feet is his, gold up is `Coin`, health up is `Heal`. (Blows are counted for him, and each is a `Hurt` like any other: `net::adopt_my_vitals`) |
 | `hear_body` | every machine, local astronaut only | `Step` (from `Milo::stride`), `Jump`, `Whoosh`, `Land` (by impact), `Bonk` (a rock at a run), and the held `Slide` and `Grind` |
-| `foley::hear_the_weapons` | every machine | One quiet voice per weapon as it goes off (`armory::WeaponFired`), and for those that never "fire" (the drones, the cold, the yo-yo) one at each foe they touch. On a joiner's machine also his own `Crit`, which the host cannot send him (he knows his own blows), and a friend's weapons as his arm goes off on the screen (`armory::Mimed`, by the weapon's own clock: nobody streams a friend's shots) |
+| `foley::hear_the_weapons` | every machine | One quiet voice per weapon as it goes off (`armory::WeaponFired`), and for those that never "fire" (the drones, the cold, the yo-yo) one at each foe they touch. On a joiner's machine also a friend's weapons as his arm goes off on the screen (`armory::Mimed`, by the weapon's own clock: nobody streams a friend's shots). His own crits are foreseen with the rest of his blows (`combat::foresee_hits`) |
+| `foley::hear_the_misses` | every machine | What came to nothing, read off the word that hangs there (`NumberMsg`): BLOCK and IMMUNE are a `Shield`, DODGE is the air of it |
 | `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
 
-Three things are put right on the way through `play_sfx`, so that those who say them need not know. `Chest` becomes `ChestPop` when it is said as the panel closes, and a miniboss's cache, which nobody says it for, pops when his hand closes on a card (`Told::lid`). `LevelUp` is the fanfare only when there was a level: it has four floors and climbs one with every level (`stings::FLOORS`), and anything else that says it gets `Boon`, which is smaller. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
+Three things are put right on the way through `play_sfx`, so that those who say them need not know. `Chest` becomes `ChestPop` when it is said as the panel closes, and a miniboss's cache, which nobody says it for, pops when his hand closes on a card. (`Lid` remembers how far the box is: a joiner's creaks a moment before his host has dealt him what is in it.) `LevelUp` is the fanfare only when there was a level: it has four floors and climbs one with every level (`stings::FLOORS`), and anything else that says it gets `Boon`, which is smaller. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
 
 ### 17.4 The scores
 

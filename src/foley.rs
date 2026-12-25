@@ -16,9 +16,8 @@ use crate::content::weapons::WeaponKind;
 use crate::bestiary::TelegraphOwner;
 use crate::enemies::{AnubotBeam, Boss, Enemy, Telegraph};
 use crate::interact::Pot;
-use crate::messages::{HitBy, HitMsg, Sfx, SfxAt};
+use crate::messages::{HitBy, HitMsg, NumKind, NumberMsg, Sfx, SfxAt};
 use crate::mixer::{Cmd, Cue, FRONT};
-use crate::net::NetRole;
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player};
 use crate::remote::RemoteAstronaut;
@@ -147,7 +146,6 @@ fn touch(by: HitBy) -> Option<(Sfx, f32, f32)> {
 pub fn hear_the_weapons(
     desk: Res<Desk>,
     time: Res<Time<Real>>,
-    role: Res<NetRole>,
     ear: Ear,
     me: Query<Entity, With<LocalPlayer>>,
     at: Query<&Transform, Or<(With<Player>, With<RemoteAstronaut>, (With<Enemy>, Without<Pot>))>>,
@@ -187,24 +185,14 @@ pub fn hear_the_weapons(
         desk.say(Cmd::Play(Cue { db: db + more + theirs + 0.6 * away + tired, pitch, pan, ..Cue::new(Sfx::Zap) }));
     }
     for h in hits.read() {
-        let mut heard = |(sfx, db, pitch): (Sfx, f32, f32)| {
-            // (whoever it was may be gone already, but then the one who did it is still there)
-            let spot = at.get(h.target).ok().or_else(|| h.source.and_then(|s| at.get(s).ok()));
-            let (pan, away) = spot.map_or((0.0, 0.0), |tf| ear.place_by(h.source, tf.translation));
-            Several::add(&mut said, Cue { db: db + away, pitch, pan, ..Cue::new(sfx) });
-        };
-        if let Some(t) = touch(h.by) {
-            heard(t);
-        }
-        // The host is the one who knows what a blow did (`combat::apply_hits`), and nobody tells
-        // a joiner. But he throws the same dice at the same foes, and his are as good.
-        if h.crit && *role == NetRole::Client && at.contains(h.target) {
-            heard((Sfx::Crit, 0.0, 0.0));
-        }
+        let Some((sfx, db, pitch)) = touch(h.by) else { continue };
+        // (whoever it was may be gone already, but then the one who did it is still there)
+        let spot = at.get(h.target).ok().or_else(|| h.source.and_then(|s| at.get(s).ok()));
+        let (pan, away) = spot.map_or((0.0, 0.0), |tf| ear.place_by(h.source, tf.translation));
+        Several::add(&mut said, Cue { db: db + away, pitch, pan, ..Cue::new(sfx) });
     }
     for s in said.drain(..) {
-        let tired = if s.cue.sfx == Sfx::Crit { 0.0 } else { worn.tire(s.cue.sfx, true, now) };
-        s.say(&desk, tired);
+        s.say(&desk, worn.tire(s.cue.sfx, true, now));
     }
     // a beam is on for as long as it is on
     let mut want = (0.0f32, 1.0f32);
@@ -215,6 +203,34 @@ pub fn hear_the_weapons(
         }
     }
     say_held(&desk, Hold::Beam, want, &mut held);
+}
+
+/// The blows that came to nothing: on a shield, on something that is not to be hurt by day, or
+/// past his ear. (They are read off the word that hangs there, which every machine writes itself.)
+///
+/// A beam on a shield is stopped eight times a second, and a joiner's machine writes the word
+/// every time: it is said once, and then not again for a while.
+pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, time: Res<Time<Real>>, mut words: MessageReader<NumberMsg>, mut quiet: Local<[f32; 3]>) {
+    let mut near = [None::<(f32, f32)>; 3];
+    let now = time.elapsed_secs();
+    for w in words.read() {
+        let k = match w.kind {
+            NumKind::Block => 0,
+            NumKind::Immune => 1,
+            NumKind::Dodge => 2,
+            _ => continue,
+        };
+        let (pan, db) = ear.place(w.pos);
+        if near[k].is_none_or(|n| db > n.1) {
+            near[k] = Some((pan, db));
+        }
+    }
+    for (k, (sfx, db, pitch)) in [(Sfx::Shield, 0.0, 0.0), (Sfx::Shield, -3.0, -7.0), (Sfx::Whoosh, -4.0, 6.0)].into_iter().enumerate() {
+        if let Some((pan, away)) = near[k].filter(|_| now >= quiet[k]) {
+            quiet[k] = now + [0.35, 0.4, 0.15][k];
+            desk.say(Cmd::Play(Cue { db: db + away, pitch, pan, ..Cue::new(sfx) }));
+        }
+    }
 }
 
 /// A held sound is only spoken about when something about it changes.

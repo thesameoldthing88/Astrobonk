@@ -129,9 +129,9 @@ fn same_pool_entry(a: &UpgradeOption, b: &UpgradeOption) -> bool {
 /// Some of these tests build a scene of their own out of the first seconds of a stage: they are
 /// to find it empty, with nobody there to receive them (`enemies::receive`).
 fn staged() -> bool {
-    const SCENES: [&str; 17] = [
+    const SCENES: [&str; 18] = [
         "--weapons", "--tomes", "--items", "--suits", "--techs", "--bestiary", "--overflow", "--enemydist", "--deathsave",
-        "--assist", "--daynight", "--hazards", "--comet-peer", "--storm-peer", "--revive", "--cascade", "--duos",
+        "--assist", "--daynight", "--hazards", "--comet-peer", "--storm-peer", "--revive", "--cascade", "--duos", "--guests",
     ];
     std::env::args().any(|a| SCENES.contains(&a.as_str()))
 }
@@ -2589,6 +2589,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::gimmicks::self_check())
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
+        .and_then(|_| crate::guests::self_check())
+        .and_then(|_| crate::net::addresses_self_check())
+        .and_then(|_| crate::net::silence_self_check().and_then(|_| crate::net::kept_self_check()))
+        .and_then(|_| crate::home::self_check())
         .and_then(|_| crate::affixes::self_check())
         .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, triangles/vertices: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
@@ -2704,6 +2708,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .init_resource::<crate::interact::InteractPrompt>()
         .init_resource::<crate::interact::ChestPanel>()
         .init_resource::<crate::interact::ShopPanel>()
+        .init_resource::<crate::interact::Hands>()
+        .init_resource::<crate::interact::Ledger>()
+        .add_message::<crate::interact::Use>()
+        .add_message::<crate::interact::Deal>()
+        .add_message::<crate::interact::Gift>()
         .init_resource::<crate::comet::Comet>()
         .init_resource::<crate::run::GameRng>()
         .init_resource::<crate::planet::PropColliders>()
@@ -2773,6 +2782,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::orbit::Gone>()
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
+        .add_message::<crate::messages::Everybody>()
+        .add_systems(Update, crate::guests::take_word)
         .add_message::<crate::messages::SfxMsg>()
         .add_message::<crate::messages::SfxAt>()
         .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::bestiary::setup_bestiary_assets, crate::orbit::setup, headless_enter))
@@ -2878,7 +2889,24 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .before(crate::bestiary::bestiary_pose)
                 .run_if(crate::playing),
         )
-        .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::interact_system).run_if(crate::playing))
+        .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::resolve_uses).run_if(crate::playing))
+        // what comes of a hand on a thing: the host's half as main.rs runs it (`--guests` lends
+        // a peer's hands to it)
+        .add_systems(
+            Update,
+            (crate::interact::resolve_uses, crate::interact::take_deals, crate::interact::take_shares, crate::interact::too_late)
+                .chain()
+                .after(crate::interact::interact_system)
+                .before(crate::director::stage_transition),
+        )
+        .add_systems(
+            Update,
+            crate::interact::open_hands
+                .after(crate::interact::take_deals)
+                .before(crate::director::levelup_trigger)
+                .run_if(crate::playing),
+        )
+        .add_systems(PostUpdate, crate::interact::take_stock)
         .add_systems(Update, crate::bestiary::pay_refunds.after(crate::combat::apply_hits))
         .add_systems(
             Update,
@@ -2992,7 +3020,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::techs::antipode_blink,
-                crate::techs::consume_edge_intents,
+                crate::techs::consume_edge_intents.after(crate::interact::interact_system),
             )
                 .chain()
                 .run_if(crate::playing),
@@ -3167,11 +3195,18 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                     .before(crate::player::player_physics)
                     .run_if(|p: Res<CoopProbe18>| p.cascade),
                 duos_probe.run_if(|p: Res<CoopProbe18>| p.duos),
+                guests_probe
+                    .after(bot_drive)
+                    .before(crate::player::player_physics)
+                    .before(crate::interact::charge_shrines)
+                    .run_if(|p: Res<CoopProbe18>| p.guests),
                 dropin_probe.after(bot_drive).run_if(|p: Res<CoopProbe18>| p.dropin),
                 party_probe.run_if(|p: Res<CoopProbe18>| p.coop4),
             )
                 .run_if(crate::playing),
         )
+        .init_resource::<GuestEars>()
+        .add_systems(PostUpdate, guests_ears)
         // `--dropin`: the drop-in is driven through its intent, as a joiner's body is on a
         // host — the host's autopilot writes that intent while its player is idle
         .add_systems(
@@ -3912,12 +3947,15 @@ fn silver_self_check() -> Result<(), String> {
 ///     a solo "combo" nor one past the window counts.
 ///   * `--dropin`: a peer seated mid-run lands from orbit at half the squad's level, and
 ///     the autopilot fights for it through its grace — then stops.
+///   * `--guests`: the peer lays his hands on everything the squad has between them, from the
+///     greed shrine to the way out, and each of them gets what he should.
 ///   * `--coop4`:  a party of four: the §11 HP scale on every crowd spawn and the boss.
 #[derive(Resource, Default)]
 struct CoopProbe18 {
     revive: bool,
     cascade: bool,
     duos: bool,
+    guests: bool,
     dropin: bool,
     coop4: bool,
     ticks: u32,
@@ -3959,13 +3997,14 @@ impl CoopProbe18 {
             revive: peer && has("--revive"),
             cascade: peer && has("--cascade"),
             duos: peer && has("--duos"),
+            guests: peer && has("--guests"),
             dropin: has("--dropin") && !has("--coop2") && !has("--coop4"),
             coop4: has("--coop4"),
             ..default()
         }
     }
     fn any(&self) -> bool {
-        self.revive || self.cascade || self.duos || self.dropin || self.coop4
+        self.revive || self.cascade || self.duos || self.guests || self.dropin || self.coop4
     }
     fn fail(&mut self, why: impl Into<String>) {
         let why = why.into();
@@ -4008,6 +4047,223 @@ fn pin(p: &mut Player, dir: Vec3) {
     p.vel_r = 0.0;
     p.height = 0.0;
     p.grounded = true;
+}
+
+/// What the guests' probe has overheard. The game's own listeners are never behind a panel, and
+/// neither are these: while a host who has just been blessed is choosing his card nothing staged
+/// runs, and that is exactly when the word of it goes round.
+#[derive(Resource, Default)]
+struct GuestEars {
+    deals: Vec<(u8, crate::interact::Owed, u8)>,
+    refunds: Vec<(Entity, u64)>,
+}
+
+fn guests_ears(mut ears: ResMut<GuestEars>, mut deals: MessageReader<crate::interact::Deal>, mut refunds: MessageReader<crate::bestiary::RefundMsg>) {
+    ears.deals.extend(deals.read().map(|d| (d.to, d.what, d.from)));
+    ears.refunds.extend(refunds.read().map(|r| (r.payer, r.gold)));
+}
+
+/// What the guests' probe remembers from one scene to the next.
+#[derive(Default)]
+struct GuestScene {
+    /// (to, what, from) since the scene opened; and (gold) paid back to (player).
+    deals: Vec<(u8, crate::interact::Owed, u8)>,
+    refunds: Vec<(Entity, u64)>,
+    greed: u32,
+    opens: u32,
+    host_items: u32,
+    chest: Option<(Entity, crate::interact::Thing)>,
+    mimic: Option<(Entity, crate::interact::Thing)>,
+    ring: Option<(Entity, usize)>,
+}
+
+/// `--guests`: see `CoopProbe18`. The peer's hands, as `guests::hear_uses` writes them.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn guests_probe(
+    mut commands: Commands,
+    mut probe: ResMut<CoopProbe18>,
+    mut seen: Local<GuestScene>,
+    mut run: ResMut<RunState>,
+    planet: Res<CurrentPlanet>,
+    ledger: Res<crate::interact::Ledger>,
+    mut q: Query<(Entity, &crate::player::PlayerId, &mut Player, &mut PlayerState)>,
+    things: Query<(Entity, &crate::interact::Thing, &crate::interact::Interactable, &Transform, Has<crate::bestiary::MimicDisguise>), Without<Player>>,
+    mut rings: Query<(Entity, &mut crate::interact::ChargeShrine, &Transform), Without<Player>>,
+    mimics: Query<&crate::bestiary::Mimic>,
+    mut ears: ResMut<GuestEars>,
+    mut uses: MessageWriter<crate::interact::Use>,
+) {
+    use crate::interact::{InteractKind as K, Owed, Thing, Use};
+    if probe.done {
+        return;
+    }
+    probe.ticks += 1;
+    let tick = probe.ticks;
+    seen.deals.append(&mut ears.deals);
+    seen.refunds.append(&mut ears.refunds);
+    // nobody dies in here, and the host's bot stands where it is put
+    let (mut host, mut peer) = (None, None);
+    let home = offset(Vec3::Y, 0.4, 14.0, planet.radius);
+    let inside = seen.ring.filter(|_| probe.stage == 5 || probe.stage == 6);
+    for (e, id, mut p, mut ps) in &mut q {
+        ps.hp = ps.stats.max_hp;
+        let items = ps.items.iter().map(|i| i.count()).sum::<u32>();
+        *(if id.0 == 0 { &mut host } else { &mut peer }) = Some((e, items));
+        let ring = inside.filter(|(_, n)| (id.0 as usize) >= 2 - n).and_then(|(r, _)| rings.get(r).ok());
+        let at = ring.map_or(offset(home, id.0 as f32, 6.0 * id.0 as f32, planet.radius), |(_, _, tf)| tf.translation.normalize_or_zero());
+        pin(&mut p, at);
+    }
+    let (Some((host_e, host_items)), Some((peer_e, _))) = (host, peer) else { return };
+    let count = |seen: &GuestScene, what: Owed, to: u8| seen.deals.iter().filter(|d| **d == (to, what, 1)).count();
+    let mut by = |by: u8, thing: Thing, paid: u64| {
+        uses.write(Use { by, thing, paid });
+    };
+    let waited = probe.ticks - probe.t0;
+    if probe.stage > 0 && waited > 400 {
+        let s = probe.stage;
+        probe.fail(format!("guests probe stuck in stage {s}"));
+        return;
+    }
+    let listed = |t: Thing| ledger.left.fresh & (1 << t.0) != 0;
+    match probe.stage {
+        0 if tick >= 45 => {
+            // two worlds, so the way out leads somewhere
+            let next = if planet.kind == PlanetKind::Mars { PlanetKind::Moon } else { PlanetKind::Mars };
+            run.chain = vec![run.chain[0], next];
+            run.tier = 2;
+            let mut chests = things.iter().filter(|(_, _, i, _, mimic)| i.kind == K::Chest && !i.used && !mimic).map(|(e, t, ..)| (e, *t));
+            (seen.chest, seen.mimic) = (chests.next(), chests.next());
+            let greed = things.iter().find(|(_, _, i, ..)| i.kind == K::GreedShrine && !i.used).map(|(_, t, ..)| *t);
+            let (Some(greed), Some(_), Some((second, _))) = (greed, seen.chest, seen.mimic) else {
+                probe.fail("not enough on this world to lay hands on");
+                return;
+            };
+            if !listed(greed) || ledger.of != Some((run.run_seed, run.stage)) {
+                probe.fail(format!("the ledger does not know the world: {ledger:?}"));
+                return;
+            }
+            commands.entity(second).insert(crate::bestiary::MimicDisguise { tell: 3.0, breath: 0.0 });
+            (seen.greed, seen.opens) = (run.greed_stacks, run.chest_opens);
+            seen.deals.clear();
+            // both of them, and the guest is quicker
+            by(1, greed, 0);
+            by(0, greed, 0);
+            probe.next();
+        }
+        1 if waited >= 3 => {
+            let told = [0, 1].map(|to| count(&seen, Owed::Greed, to));
+            if run.greed_stacks != seen.greed + 1 || told != [1, 1] {
+                let stacks = run.greed_stacks - seen.greed;
+                probe.fail(format!("one greed shrine under two hands: {stacks} stacks, told {told:?}"));
+                return;
+            }
+            probe.notes.push("a guest was greedy for everybody, once".into());
+            seen.deals.clear();
+            seen.refunds.clear();
+            seen.host_items = host_items;
+            if let Some((_, chest)) = seen.chest {
+                by(1, chest, 25);
+                by(0, chest, 30);
+            }
+            probe.next();
+        }
+        2 if waited >= 3 => {
+            let Some((chest, thing)) = seen.chest else { return };
+            let shares = [0, 1].map(|to| count(&seen, Owed::Share, to));
+            let shut = things.get(chest).is_ok_and(|(_, _, i, ..)| !i.used);
+            let got = host_items - seen.host_items;
+            if run.chest_opens != seen.opens + 1 || shares != [1, 0] || got != 1 || shut || listed(thing) || !seen.refunds.is_empty() {
+                let (opens, refunds) = (run.chest_opens - seen.opens, seen.refunds.len());
+                probe.fail(format!("a guest's chest: opened {opens} times, shares {shares:?}, the host got {got} items, shut {shut}, refunds {refunds}"));
+                return;
+            }
+            probe.notes.push("a guest opened a chest, and there was something in it for the host".into());
+            seen.deals.clear();
+            if let Some((_, mimic)) = seen.mimic {
+                by(1, mimic, 20);
+            }
+            probe.next();
+        }
+        3 if waited >= 3 => {
+            let Some((chest, thing)) = seen.mimic else { return };
+            let ate = mimics.iter().filter(|m| m.payer == Some(peer_e) && m.paid == 20).count();
+            if ate != 1 || things.get(chest).is_ok() || run.chest_opens != seen.opens + 1 || !seen.deals.is_empty() {
+                let deals = seen.deals.len();
+                probe.fail(format!("a guest's Mimic: {ate} ate his gold, {deals} deals"));
+                return;
+            }
+            by(0, thing, 20);
+            probe.next();
+        }
+        4 if waited >= 3 => {
+            if seen.refunds != [(host_e, 20)] {
+                let r = seen.refunds.clone();
+                probe.fail(format!("the host paid for a Mimic that was gone, and got back {r:?}"));
+                return;
+            }
+            probe.notes.push("a Mimic ate a guest's gold; whoever came late got his back".into());
+            // a ring with both of them in it
+            let Some((e, mut ring, _)) = rings.iter_mut().find(|(_, r, _)| !r.done) else {
+                probe.fail("no ring to stand in");
+                return;
+            };
+            ring.progress = 0.97;
+            seen.ring = Some((e, 2));
+            seen.deals.clear();
+            probe.next();
+        }
+        // ...then one with only the guest in it
+        5 | 6 => {
+            let Some((e, inside)) = seen.ring else { return };
+            let Ok((_, ring, _)) = rings.get(e) else { return };
+            if !ring.done || waited < 3 {
+                return;
+            }
+            let blessed = [0u8, 1].map(|to| seen.deals.iter().filter(|d| d.0 == to && d.1 == Owed::Blessing).count());
+            if blessed != [inside - 1, 1] || ledger.left.rings[ring.nth as usize] != 255 {
+                probe.fail(format!("a ring with {inside} in it blessed {blessed:?}"));
+                return;
+            }
+            seen.deals.clear();
+            if inside == 2 {
+                let Some((e, mut ring, _)) = rings.iter_mut().find(|(_, r, _)| !r.done) else {
+                    probe.fail("no second ring to stand in");
+                    return;
+                };
+                ring.progress = 0.97;
+                seen.ring = Some((e, 1));
+            } else {
+                probe.notes.push("the rings blessed whoever stood in them, and nobody else".into());
+                run.reward_chest = Some(offset(home, 3.0, 40.0, planet.radius));
+            }
+            probe.next();
+        }
+        7 if waited == 3 => by(1, Thing::CACHE, 0),
+        7 if waited >= 6 => {
+            let told = [0, 1].map(|to| count(&seen, Owed::Cache, to));
+            if run.reward_chest.is_some() || told != [1, 1] {
+                let there = run.reward_chest.is_some();
+                probe.fail(format!("a guest opened the cache: still there {there}, told {told:?}"));
+                return;
+            }
+            probe.notes.push("a guest opened the cache for everybody".into());
+            run.boss_spawned = true;
+            run.boss_dead = true;
+            probe.next();
+        }
+        8 if waited == 4 => by(1, Thing::WAY_OUT, 0),
+        8 if waited >= 9 => {
+            let whole = things.iter().all(|(_, t, i, ..)| !crate::interact::listed(*t, i.kind) || listed(*t));
+            if run.stage != 1 || ledger.of != Some((run.run_seed, 1)) || !whole {
+                let (stage, of) = (run.stage, ledger.of);
+                probe.fail(format!("a guest took the way out: on stage {stage}, the ledger is of {of:?}, and whole {whole}"));
+                return;
+            }
+            probe.notes.push("a guest took everybody to the next world, and nothing there is used".into());
+            probe.done = true;
+        }
+        _ => {}
+    }
 }
 
 /// `--revive`: see `CoopProbe18`. Runs after the bot, before the physics.
@@ -4647,6 +4903,7 @@ fn coop_probe_report(world: &mut World) -> bool {
         (probe.revive, "REVIVE"),
         (probe.cascade, "CASCADE"),
         (probe.duos, "DUOS"),
+        (probe.guests, "GUESTS"),
         (probe.dropin, "DROPIN"),
     ];
     for (on, name) in staged {

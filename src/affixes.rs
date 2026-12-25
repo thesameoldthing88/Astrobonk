@@ -32,7 +32,7 @@ use crate::bestiary::{self, SelfSteered, TelegraphOwner};
 use crate::config::*;
 use crate::content::enemies::{Affix, AffixSet, EnemyKind};
 use crate::enemies::{self, Beamer, Boss, Buried, Enemy, EnemyAssets, Lobber, Spitter, Stunned, Telegraph};
-use crate::fx::{self, ParticleAssets, Pcolor, Shake};
+use crate::fx::{self, ParticleAssets, Pcolor};
 use crate::messages::*;
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::{LocalPlayer, Player, PlayerId};
@@ -714,7 +714,7 @@ pub fn affix_fx_presentation(
     mut reader: MessageReader<AffixFxMsg>,
     planet: Option<Res<CurrentPlanet>>,
     particles: Option<Res<ParticleAssets>>,
-    (mut shake, run, save): (ResMut<Shake>, Res<RunState>, Res<crate::save::MetaSave>),
+    (run, save): (Res<RunState>, Res<crate::save::MetaSave>),
     mut me: Query<(&Player, &mut PlayerState, &PlayerId), With<LocalPlayer>>,
     mut banners: MessageWriter<BannerMsg>,
     mut sfx: MessageWriter<SfxMsg>,
@@ -753,11 +753,7 @@ pub fn affix_fx_presentation(
                 let near = me
                     .single()
                     .map_or(0.0, |(p, ..)| (1.0 - sphere::arc_dist(p.dir, dir, planet.radius) / SHAKE_ENEMY_SLAM_FALLOFF).clamp(0.0, 1.0));
-                // the host's ring already burst and shook as it resolved (`enemies::telegraphs`)
-                if m.from_wire {
-                    burst(&mut commands, dir, Pcolor::Danger, 18, 9.0);
-                    shake.add(SHAKE_ENEMY_SLAM_MAX * near);
-                }
+                // (its ring bursts and shakes as it runs out, on every machine: `enemies::telegraphs`)
                 if near > 0.0 {
                     commands.write_message(SfxAt::new(Sfx::Slam, planet.surface_point(dir)));
                 }

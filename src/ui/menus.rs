@@ -1308,8 +1308,8 @@ pub fn try_join(
         open.0 = false;
         return;
     }
-    match addr.trim().parse::<std::net::IpAddr>() {
-        Ok(ip) => match crate::net::start_join(commands, channels, ip, crate::net::DEFAULT_PORT, hero) {
+    match crate::net::parse_address(addr) {
+        Some((ip, port)) => match crate::net::start_join(commands, channels, ip, port, hero) {
             Ok(()) => {
                 // Deliberately NO state change: a client must not build a world from its own
                 // seed. `client_follow_host_run` enters the run once the host's snapshot lands.
@@ -1318,7 +1318,7 @@ pub fn try_join(
             }
             Err(e) => note.0 = format!("JOIN FAILED: {e}"),
         },
-        Err(_) => note.0 = format!("'{}' is not a valid IP address", addr.trim()),
+        None => note.0 = format!("'{}' is not a valid IP address", addr.trim()),
     }
 }
 
@@ -1360,10 +1360,12 @@ pub fn join_addr_input(
             KeyCode::Digit8 | KeyCode::Numpad8 => Some('8'),
             KeyCode::Digit9 | KeyCode::Numpad9 => Some('9'),
             KeyCode::Period | KeyCode::NumpadDecimal => Some('.'),
+            // (a host on another port reads it out behind a colon)
+            KeyCode::Semicolon => Some(':'),
             _ => None,
         };
         if let Some(c) = ch {
-            if addr.0.len() < 15 {
+            if addr.0.len() < 21 {
                 addr.0.push(c);
             }
         }

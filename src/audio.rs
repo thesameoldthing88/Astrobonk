@@ -115,7 +115,7 @@ impl Plugin for SoundPlugin {
                 ),
             )
             .init_resource::<foley::Mic>()
-            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_milo))
+            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_the_misses, foley::hear_milo))
             .init_resource::<voice::Control>()
             .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
@@ -284,12 +284,23 @@ fn note_recording(rack: Res<Rack>, mut noted: Local<bool>) {
 #[derive(Default)]
 pub struct Told {
     said: Vec<(Sfx, u32)>,
-    /// A lid is up, and has creaked, and has not popped yet.
-    lid: bool,
+    lid: Lid,
     /// The last level he was congratulated on.
     level: u32,
     /// What was left of him a frame ago (`left`).
     had: f32,
+}
+
+/// The box he is bent over.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Lid {
+    #[default]
+    Shut,
+    /// It has creaked, and there is nothing to see in it yet, and there had better be in this
+    /// many seconds: what a squad has between them is his host's to deal, and that takes a moment.
+    Creaking(f32),
+    /// He is looking at what is in it.
+    Open,
 }
 
 /// What a blow has to go through before he is down.
@@ -301,11 +312,13 @@ fn left(ps: &PlayerState) -> f32 {
 pub fn play_sfx(
     desk: Res<Desk>,
     phase: Res<RunPhase>,
+    time: Res<Time<Real>>,
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
     mut told: Local<Told>,
     mut reader: MessageReader<SfxMsg>,
 ) {
     let Told { said, lid, level, had } = &mut *told;
+    let (was, looking) = (*lid, *phase == RunPhase::Modal);
     let (body, sheet) = me.iter().next().unzip();
     let now = sheet.map_or(0, |ps| ps.level);
     *level = (*level).min(now).max(1);
@@ -315,7 +328,7 @@ pub fn play_sfx(
         let s = match s {
             // A chest says the same thing twice: when the lid opens on a panel, and when the
             // panel closes on what was inside.
-            Sfx::Chest if *phase == RunPhase::Playing => Sfx::ChestPop,
+            Sfx::Chest if was == Lid::Open && !looking => Sfx::ChestPop,
             // The fanfare is for a level. Somebody else's cage coming open is a present.
             Sfx::LevelUp if *phase != RunPhase::LevelUp && now <= *level => Sfx::Boon,
             // A host moves everybody's boots, and is told about all of them. He is only wearing
@@ -330,8 +343,13 @@ pub fn play_sfx(
         }
     }
     let heard = |s: Sfx| said.iter().any(|(x, _)| *x == s);
-    let was_up = std::mem::replace(lid, (*lid && *phase == RunPhase::Modal) || heard(Sfx::Chest));
-    if was_up && !*lid && heard(Sfx::Pick) {
+    *lid = match if heard(Sfx::Chest) { Lid::Creaking(2.0) } else { was } {
+        Lid::Creaking(_) | Lid::Open if looking => Lid::Open,
+        // (a hand of cards that came up in between is not the box's fault)
+        Lid::Creaking(t) if t > 0.0 => Lid::Creaking(if *phase == RunPhase::Playing { t - time.delta_secs() } else { t }),
+        _ => Lid::Shut,
+    };
+    if was == Lid::Open && *lid == Lid::Shut && heard(Sfx::Pick) && !heard(Sfx::ChestPop) {
         // (a miniboss's cache says it only once, and it is the bigger box: so here is the rest)
         said.push((Sfx::ChestPop, 1));
     }
@@ -539,14 +557,15 @@ pub fn hear_the_fallen(
 /// What a joiner remembers of the last frame.
 #[derive(Default)]
 pub struct Wire {
-    /// His purse, his health and his powerups, once he has been seen.
+    /// His purse, his health and his powerups, once he has been seen. (Blows are counted for him:
+    /// `net::PlayerVitals::blows`.)
     sheet: Option<(u64, f32, usize)>,
     /// Gems close enough to be on their way into his suit.
     gems: HashSet<Entity>,
 }
 
-/// A joiner's world has no hits and no pickups in it, only their results: health that went
-/// down, gold that went up. And a gem that vanishes at your feet is yours.
+/// A joiner's world has no pickups in it, only their results: gold and health that went up. And a
+/// gem that vanishes at your feet is yours.
 pub fn hear_the_wire(
     desk: Res<Desk>,
     me: Query<(&PlayerState, &Transform), With<LocalPlayer>>,
@@ -573,9 +592,7 @@ pub fn hear_the_wire(
         if ps.powerups.len() > powerups {
             say(Sfx::Boon);
         }
-        if !ps.dead && ps.hp < hp - 0.5 {
-            desk.say(Cmd::Play(sting(hp - ps.hp, hp)));
-        } else if ps.hp > hp + ps.stats.max_hp * 0.15 {
+        if ps.hp > hp + ps.stats.max_hp * 0.15 {
             say(Sfx::Heal);
         }
     }
@@ -719,7 +736,7 @@ pub fn hear_body(
 pub fn self_check() -> Result<(), String> {
     use crate::armory::{Arced, Mimed, WeaponFired};
     use crate::content::weapons::WeaponKind;
-    use crate::messages::{HitBy, HitMsg, SfxAt};
+    use crate::messages::{HitBy, HitMsg, NumKind, NumberMsg, SfxAt};
     use crate::planet::{PropCollider, PropColliders};
     use bevy::time::TimeUpdateStrategy::ManualDuration;
     let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
@@ -755,11 +772,12 @@ pub fn self_check() -> Result<(), String> {
         .add_message::<SfxMsg>()
         .add_message::<SfxAt>()
         .add_message::<HitMsg>()
+        .add_message::<NumberMsg>()
         .add_message::<WeaponFired>()
         .add_message::<Mimed>()
         .add_message::<Arced>()
         .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
-        .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons));
+        .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons, foley::hear_the_misses));
     let world = app.world_mut();
     let sheet = PlayerState::new(crate::content::characters::SuitKind::Buzz, &crate::save::MetaSave::default());
     let body = (Player::standing(Vec3::Y, Vec3::X), sheet, crate::techs::MoveTech::default(), put(0.0), LocalPlayer);
@@ -822,6 +840,15 @@ pub fn self_check() -> Result<(), String> {
             w.write_message(gone(arc, heft, 0.0));
         }
     })?;
+    let word = |w: &mut World, arc: f32, kind: NumKind| {
+        w.write_message(NumberMsg { pos: put(arc).translation, amount: 0.0, kind });
+    };
+    step("a beam on two shields", "Shield", &mut |w| {
+        word(w, 6.0, NumKind::Block);
+        word(w, 9.0, NumKind::Block);
+    })?;
+    step("that does not let go", "", &mut |w| word(w, 6.0, NumKind::Block))?;
+    step("something that goes past his ear", "Whoosh", &mut |w| word(w, 0.0, NumKind::Dodge))?;
     step("a boss, and what it trails", "BossDown, Kill, Twinkle", &mut |w| {
         w.write_message(gone(20.0, Heft::Boss, 0.0));
         w.write_message(gone(21.0, Heft::Elite, 0.4));
@@ -832,8 +859,7 @@ pub fn self_check() -> Result<(), String> {
         w.despawn(theirs);
     })?;
     step("gold", "Coin", &mut |w| on::<PlayerState>(w, me, |ps| ps.gold += 5))?;
-    step("a blow", "Hurt", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 40.0))?;
-    step("a bite", "a bite", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 3.0))?;
+    step("his oxygen leaks", "", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 40.0))?;
     step("a snack", "Heal", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp += 30.0))?;
     step("and nothing at all", "", &mut |_| {})?;
 
@@ -858,6 +884,10 @@ pub fn self_check() -> Result<(), String> {
     step("which he leaves where it is", "Click", &mut |w| say(w, RunPhase::Playing, Sfx::Click))?;
     step("a miniboss's cache", "Chest", &mut |w| say(w, RunPhase::Modal, Sfx::Chest))?;
     step("and the card he took out of it", "ChestPop, Pick", &mut |w| say(w, RunPhase::Playing, Sfx::Pick))?;
+    step("the same as a joiner, whose host has to deal it first", "Chest", &mut |w| say(w, RunPhase::Playing, Sfx::Chest))?;
+    step("which takes a moment", "", &mut |_| {})?;
+    step("and there it is", "", &mut |w| w.insert_resource(RunPhase::Modal))?;
+    step("and what he took", "ChestPop, Pick", &mut |w| say(w, RunPhase::Playing, Sfx::Pick))?;
     step("a level", "LevelUp", &mut |w| {
         on::<PlayerState>(w, me, |ps| ps.level += 1);
         say(w, RunPhase::LevelUp, Sfx::LevelUp);
@@ -881,11 +911,7 @@ pub fn self_check() -> Result<(), String> {
         w.write_message(SfxAt::of(friend, Sfx::Toll, put(60.0).translation));
     })?;
     let blow = |target: Entity, by: WeaponKind| HitMsg { source: Some(me), target, amount: 1.0, crit: true, knock: Vec3::ZERO, by: HitBy::Weapon(by) };
-    step("his yo-yo, on a machine that is told what it did", "Yoyo", &mut |w| {
-        w.write_message(blow(foe, WeaponKind::YoYo));
-    })?;
-    step("and as a joiner, who is not", "Crit, Yoyo", &mut |w| {
-        w.insert_resource(NetRole::Client);
+    step("his yo-yo, whoever settles what it did", "Yoyo", &mut |w| {
         w.write_message(blow(foe, WeaponKind::YoYo));
     })?;
     step("his friend's rockets, which go off on his screen and nowhere else", "Rocket a long way off", &mut |w| {

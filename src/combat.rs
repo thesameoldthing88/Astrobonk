@@ -7,6 +7,7 @@ use crate::armory::{Arced, WeaponFired};
 use crate::arsenal;
 use crate::enemies::{Boss, Buried, Enemy, SpatialHash};
 use crate::fx::{self, Hitstop, Pcolor, ParticleAssets, Shake};
+use crate::netenemy::{NetBoss, NetEnemy, FORESEEN_SECS};
 use crate::interact::Pot;
 use crate::messages::*;
 use crate::planet::{CurrentPlanet, StageScoped};
@@ -1104,7 +1105,7 @@ pub fn apply_hits(
     mut run: ResMut<RunState>,
     mut q_ps: Query<(&mut PlayerState, &crate::player::PlayerId)>,
     q_local: Query<(), With<crate::player::LocalPlayer>>,
-    (mut shake, mut hitstop, time, role): (ResMut<Shake>, ResMut<Hitstop>, Res<Time>, Res<crate::net::NetRole>),
+    (mut everybody, mut hitstop, time, role): (MessageWriter<Everybody>, ResMut<Hitstop>, Res<Time>, Res<crate::net::NetRole>),
     (mut ledger, mut duos): (ResMut<crate::duos::DuoLedger>, MessageWriter<crate::duos::DuoMsg>),
     mut enemies: Query<
         (
@@ -1206,7 +1207,6 @@ pub fn apply_hits(
                     if sh.block_fx <= 0.0 {
                         sh.block_fx = AEGIS_BLOCK_FX_SECS;
                         numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Block });
-                        commands.write_message(heard(Sfx::Shield, tf.translation));
                     }
                 } else {
                     telemetry.aegis_open_hits += 1;
@@ -1222,7 +1222,6 @@ pub fn apply_hits(
                         affix_tm.immune += 1;
                         if core.as_deref_mut().is_some_and(|c| c.readout_ready()) {
                             numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Immune });
-                            commands.write_message(SfxAt { pitch: 3.0, ..heard(Sfx::Shield, tf.translation) });
                         }
                         continue;
                     }
@@ -1236,7 +1235,6 @@ pub fn apply_hits(
                             blocked = true;
                             if core.as_deref_mut().is_some_and(|c| c.readout_ready()) {
                                 numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Block });
-                                commands.write_message(heard(Sfx::Shield, tf.translation));
                             }
                         }
                     }
@@ -1244,9 +1242,7 @@ pub fn apply_hits(
                 }
             }
             e.hp -= amount;
-            // a blow turns it white; the tick of a field or a beam only makes it blink (three or
-            // four of those a second would have the whole crowd white half the time)
-            let lands = !msg.weapon().is_some_and(|w| matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
+            let lands = lands(msg);
             if !blocked {
                 e.flash = e.flash.max(if lands || crit { 1.0 } else { crate::enemies::BLINK });
             }
@@ -1291,21 +1287,10 @@ pub fn apply_hits(
             if crit && !blocked {
                 commands.write_message(heard(Sfx::Crit, tf.translation));
             }
-            // what the blow looks like: a star where it landed, on the side it came from
-            let tint = msg.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color));
             if let Some(bits) = bits.as_deref_mut() {
-                if e.hp > 0.0 && !blocked && (lands || crit) && stars < 12 {
+                if e.hp > 0.0 && !blocked && (lands || crit) && stars < STARS {
                     stars += 1;
-                    let from = msg.knock.normalize_or_zero();
-                    bits.hit(&crate::bits::Blow {
-                        pos: tf.translation + e.dir * 0.15 - from * 0.35 * e.scale,
-                        up: e.dir,
-                        way: msg.knock,
-                        tint,
-                        body: tint,
-                        weight: if boss.is_some() { 2.4 } else if e.elite { 1.5 } else { 1.0 },
-                        crit,
-                    });
+                    star(bits, &e, tf.translation, msg, crit, boss.is_some());
                 }
             }
             // lifesteal: chance to heal 1 — heals the SHOOTER, not an arbitrary player
@@ -1345,7 +1330,7 @@ pub fn apply_hits(
                 if is_boss {
                     run.boss_dead = true;
                     run.boss_kills += 1;
-                    shake.add(0.8);
+                    everybody.write(Everybody::feels(0.8));
                 }
                 // §13 hitstop: only on YOUR killing blow (never a teammate's, never chip)
                 if fx::freezes(&role) && msg.source.is_some_and(|s| q_local.contains(s)) {
@@ -1375,7 +1360,7 @@ pub fn apply_hits(
                             crate::orbit::Heft::Crowd
                         },
                         crit,
-                        tint,
+                        tint: tint(msg),
                         body: crate::bits::lin(boss.map_or_else(|| e.kind.def().color, |b| b.kind.def().color)),
                         wait: 0.0,
                         net: net.map(|n| n.0),
@@ -1383,6 +1368,109 @@ pub fn apply_hits(
                 }
                 commands.entity(msg.target).despawn();
             }
+        }
+    }
+}
+
+/// Blows drawn in one frame, at most.
+const STARS: u32 = 12;
+
+/// Does it land like a blow, and turn its foe white? The tick of a field or a beam only makes one
+/// blink: three or four of those a second would have the whole crowd white half the time.
+fn lands(hit: &HitMsg) -> bool {
+    !hit.weapon().is_some_and(|w| matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }))
+}
+
+fn tint(hit: &HitMsg) -> Vec3 {
+    hit.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color))
+}
+
+/// What a blow looks like: a star where it landed, on the side it came from.
+fn star(bits: &mut crate::bits::Bits, e: &Enemy, at: Vec3, hit: &HitMsg, crit: bool, boss: bool) {
+    let from = hit.knock.normalize_or_zero();
+    bits.hit(&crate::bits::Blow {
+        pos: at + e.dir * 0.15 - from * 0.35 * e.scale,
+        up: e.dir,
+        way: hit.knock,
+        tint: tint(hit),
+        body: tint(hit),
+        weight: if boss { 2.4 } else if e.elite { 1.5 } else { 1.0 },
+        crit,
+    });
+}
+
+/// CLIENT: what a joiner's own blows look like, the moment they land on HIS screen. What they do
+/// is the host's to settle (`apply_hits`) and comes back over the wire; a number that waited for
+/// that would hang where the foe stood a tenth of a second ago. So it is worked out here, off the
+/// same sheet, and whatever a shield or broad daylight stops there is stopped here.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn foresee_hits(
+    mut hits: MessageReader<HitMsg>,
+    time: Res<Time>,
+    run: Res<RunState>,
+    shooters: Query<(&Player, &PlayerState)>,
+    mut foes: Query<
+        (
+            &mut Enemy,
+            &Transform,
+            Has<Boss>,
+            Has<arsenal::BellMark>,
+            Option<&crate::bestiary::EnemyVis>,
+            (Option<&crate::affixes::Affixes>, Option<&crate::affixes::AffixVis>),
+            (Option<&mut NetEnemy>, Option<&mut NetBoss>),
+        ),
+        Without<Pot>,
+    >,
+    mut bits: Option<ResMut<crate::bits::Bits>>,
+    mut numbers: MessageWriter<NumberMsg>,
+    mut sfx: MessageWriter<SfxAt>,
+) {
+    use crate::content::enemies::{Affix, EnemyKind};
+    let mut rng = rand::thread_rng();
+    let sun = crate::daynight::Sun::of(&run);
+    let mut stars = 0;
+    for hit in hits.read() {
+        let Ok((mut e, tf, boss, marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
+        let shooter = hit.source.and_then(|s| shooters.get(s).ok());
+        let from = shooter.map(|(p, _)| p.dir);
+        let (mut amount, mut crit) = (hit.amount, hit.crit);
+        if marked && !crit && rng.gen_bool(BELL_MARK_CRIT as f64) {
+            amount *= shooter.map_or(2.0, |(_, ps)| ps.crit_damage());
+            crit = true;
+        }
+        let set = affixes.map(|a| a.0).unwrap_or_default();
+        let drone = e.kind == EnemyKind::AegisDrone && vis.is_some_and(|v| crate::bestiary::shield_blocks(e.dir, v.heading, hit.knock, from));
+        let warden = dress.is_some_and(|d| d.shield > 0.0 && crate::bestiary::cone_blocks(e.dir, d.heading, hit.knock, from, WARDEN_SHIELD_HALF));
+        let stopped = if set.has(Affix::Nightborne) && !sun.is_night(e.dir) {
+            Some(NumKind::Immune)
+        } else if drone || warden {
+            Some(NumKind::Block)
+        } else {
+            None
+        };
+        if let Some(kind) = stopped {
+            numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind });
+            continue;
+        }
+        numbers.write(NumberMsg { pos: tf.translation, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
+        if crit {
+            sfx.write(SfxAt { by: hit.source, ..SfxAt::new(Sfx::Crit, tf.translation) });
+        }
+        let lands = lands(hit) || crit;
+        e.flash = e.flash.max(if lands { 1.0 } else { crate::enemies::BLINK });
+        // the wire will say so again in a moment, and by then it is not news
+        if lands {
+            let told = time.elapsed_secs() + FORESEEN_SECS;
+            if let Some(mut n) = one {
+                n.told = told;
+            }
+            if let Some(mut n) = big {
+                n.told = told;
+            }
+        }
+        if let Some(bits) = bits.as_deref_mut().filter(|_| lands && stars < STARS) {
+            stars += 1;
+            star(bits, &e, tf.translation, hit, crit, boss);
         }
     }
 }
@@ -1449,6 +1537,7 @@ pub fn apply_player_hits(
         }
         // evasion
         if rng.gen_bool(run_ps.effective_evasion_fraction() as f64) {
+            run_ps.dodges = run_ps.dodges.wrapping_add(1);
             numbers.write(NumberMsg { pos: ptf.translation, amount: 0.0, kind: NumKind::Dodge });
             continue;
         }
@@ -1475,6 +1564,7 @@ pub fn apply_player_hits(
         run_ps.shield_cd = 5.0;
         run_ps.hp -= amount;
         run_ps.iframes = HIT_IFRAMES;
+        run_ps.blows = run_ps.blows.wrapping_add(1);
         // a hit that lands (shield or not — a dodge is not a hit) breaks the Yo-Yo combo
         if wprocs.combo >= 1.0 {
             arsenal_tm.combo_breaks += 1;
