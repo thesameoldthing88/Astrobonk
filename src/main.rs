@@ -136,7 +136,7 @@ fn main() {
         .add_plugins(toon::ToonPlugin)
         .add_plugins(gallery::GalleryPlugin)
         // type, icons and materials, before anything is laid out in them
-        .add_plugins((ui::kit::KitPlugin, ui::sheet::SheetPlugin))
+        .add_plugins((ui::kit::KitPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
@@ -167,6 +167,8 @@ fn main() {
         .init_resource::<ui::menus::Selected>()
         .init_resource::<ui::menus::MenuTab>()
         .init_resource::<ui::hud::BannerQueue>()
+        .init_resource::<ui::radio::Radio>()
+        .init_resource::<ui::panels::Hand>()
         .init_resource::<audio::SfxThrottle>()
         .init_resource::<items::ItemTelemetry>()
         .init_resource::<techs::GrindLines>()
@@ -668,7 +670,6 @@ fn main() {
                 ui::coop_hud::update_squad_hud,
                 ui::coop_hud::update_down_panel,
                 ui::coop_hud::update_rescue_line,
-                ui::coop_hud::update_beacon_markers,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -795,19 +796,19 @@ fn main() {
         .add_systems(
             Update,
             (
-                ui::hud::update_hud,
-                ui::hud::update_weapon_row,
+                ui::hud::update_clock,
+                ui::hud::update_tally,
+                ui::hud::update_vitals,
                 ui::hud::update_boss_bar,
-                ui::hud::update_comet_hud,
-                ui::hud::update_item_status,
-                ui::hud::update_dust_overlay,
-                ui::hud::update_edge_markers,
-                ui::hud::update_assist_hud,
-                ui::hud::update_antipode_dial,
+                ui::hud::update_prompt,
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
-                tutorial::tutorial_system.run_if(playing),
-                ui::hud::update_banners,
+                ui::hud::update_dust_overlay,
+                (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
+                (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
+                ui::markers::update_edge_markers,
+                (tutorial::tutorial_system.run_if(playing), ui::radio::update_banners).chain(),
+                ui::visor::animate_visors,
                 ui::panels::sync_choice_panel,
                 ui::panels::choice_input,
                 ui::panels::chest_panel,

@@ -27,9 +27,6 @@ const LINES: [&str; 6] = [
     "Big one inbound. Kite it, don't trade. It'll drop a chest.",
 ];
 
-#[derive(Component)]
-pub struct TutorialText;
-
 pub fn tutorial_system(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -39,7 +36,7 @@ pub fn tutorial_system(
     q_enemies: Query<(), (With<Enemy>, Without<crate::interact::Pot>)>,
     // a boss or miniboss on the field — the host's, or a joiner's streamed proxy
     q_boss: Query<(), With<crate::enemies::Boss>>,
-    mut q_text: Query<(&mut Text, &mut TextColor), With<TutorialText>>,
+    mut radio: ResMut<crate::ui::radio::Radio>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     // DEV (`--dev` only): press T to replay the first-run tutorial (veterans have it marked
@@ -47,10 +44,9 @@ pub fn tutorial_system(
     if crate::dev_mode() && keys.just_pressed(KeyCode::KeyT) {
         *tut = Tutorial { active: true, step: 0, timer: 0.0 };
     }
-    let Ok((mut text, mut color)) = q_text.single_mut() else { return };
     if !tut.active {
-        if !text.0.is_empty() {
-            text.0.clear();
+        if radio.control.is_some() {
+            radio.control = None;
         }
         return;
     }
@@ -59,10 +55,8 @@ pub fn tutorial_system(
     // A line is currently on screen: hold it, then clear.
     if tut.timer > 0.0 {
         tut.timer -= dt;
-        let a = (tut.timer / 0.6).min(1.0).min(((HOLD - tut.timer) / 0.3).max(0.0));
-        color.0 = Color::srgb(0.55, 0.95, 1.0).with_alpha(a.clamp(0.0, 1.0));
         if tut.timer <= 0.0 {
-            text.0.clear();
+            radio.control = None;
         }
         return;
     }
@@ -85,9 +79,8 @@ pub fn tutorial_system(
         _ => false,
     };
     if ready {
-        // (no phone glyph: the UI font has none, and it drew as an empty box)
-        text.0 = format!("MISSION CONTROL:  {}", LINES[tut.step]);
-        color.0 = Color::srgb(0.55, 0.95, 1.0).with_alpha(0.0);
+        // the radio strip prints it (`ui/radio.rs`)
+        radio.control = Some(LINES[tut.step]);
         tut.timer = HOLD;
         tut.step += 1;
         sfx.write(SfxMsg(Sfx::Click));
