@@ -37,7 +37,12 @@ plt.rcParams.update({
 # what the game calls them, in the order one would want to hear them
 SHORT = ["Hit", "Crit", "Kill", "Pickup", "Hurt", "Bonk", "Step", "Jump", "Land", "Bhop", "Slide", "Whoosh", "Blink", "Twinkle",
          "Click", "Coin", "Pot", "Thorns", "Tag", "Flashlight", "Discharge", "Splat", "Whoopee", "SporePop", "Slam"]
-LONG = ["BigKill", "BossRoar", "BossArrive", "BossDown", "StaticRise", "Chest", "ChestPop", "LevelUp", "Evolve", "Shrine",
+# what he hits them with, and what the shield says to that
+ARMS = ["Pew", "Rivet", "Thwip", "Twang", "Drone", "Zap", "Rocket", "Boom", "Frost", "Ping", "Yoyo", "Shield", "Gavel"]
+# the inside of the visor, and the man in it
+VISOR = ["Hover", "Deal", "Pick", "Deny", "Tally", "Stamp", "Open", "Close", "RadioOn", "RadioOff", "Tank", "Wheee",
+         "Hup", "Oof", "Whoa", "Laugh", "Gasp", "Sigh", "Shiver", "Yelp"]
+LONG = ["BigKill", "BossRoar", "BossArrive", "BossDown", "StaticRise", "Chest", "ChestPop", "LevelUp", "Boon", "Evolve", "Shrine",
         "Heal", "Teleport", "Rewind", "Complete", "Death", "Comet", "Toll", "Whine", "Chomp", "Spore", "Grind"]
 
 
@@ -205,23 +210,27 @@ def main():
 
     first = lambda names: [(n, full(f"sfx_{n}_0.wav")) for n in names if f"sfx_{n}_0.wav" in here]
     # (a sound added since is drawn as well, at the end of the long ones)
-    news = [f[4:-6] for f in here if fnmatch.fnmatch(f, "sfx_*_0.wav") and f[4:-6] not in SHORT + LONG]
+    news = [f[4:-6] for f in here if fnmatch.fnmatch(f, "sfx_*_0.wav") and f[4:-6] not in SHORT + ARMS + VISOR + LONG]
     five = [(bare(f), full(f)) for n in ["Hit", "Crit", "Kill", "Pickup", "Hurt", "Bonk"] for f in here if fnmatch.fnmatch(f, f"sfx_{n}_[0-2].wav")]
     sheet(os.path.join(where, "1_the_five_and_the_bonk.png"), "Eyes closed: hit, crit, kill, gem, hurt, and the bonk. Three takes of each (a gem has one, and is moved to pitch).", five, 0.9, 4)
     sheet(os.path.join(where, "2_quick.png"), "The quick ones, take 1, all on one clock", first(SHORT), 0.8, 6)
-    sheet(os.path.join(where, "3_long.png"), "The long ones, take 1, all on one clock", first(LONG + news), 4.6, 6)
+    sheet(os.path.join(where, "3_arms.png"), "What he hits them with, take 1, all on one clock", first(ARMS), 0.9, 5)
+    sheet(os.path.join(where, "4_visor.png"), "The inside of the visor, and the man in it", first(VISOR), 0.7, 5)
+    sheet(os.path.join(where, "5_long.png"), "The long ones, take 1, all on one clock", first(LONG + news), 4.6, 6)
+    prizes = [(bare(f), full(f)) for n in ["LevelUp", "Boon"] for f in here if fnmatch.fnmatch(f, f"sfx_{n}_?.wav")]
+    sheet(os.path.join(where, "6_a_level_and_a_present.png"), "A level, on each of its four floors, and something nice that is not a level", prizes, 2.2, 4)
     gems = [(bare(f), full(f)) for f in here if f.startswith("gems_")]
-    rolls(os.path.join(where, "4_gems.png"), "Forty-six gems in a row on each world: up its own scale, then round and round the chorus", gems, 72, 112)
-    order = [f"music_{t}_{s}.wav" for t in ["Title", "Moon", "Mars", "DarkMoon", "Home"] for s in ["calm", "horde", "boss", "static"]]
-    for group, name in ((["Title", "Home"], "5_title_and_home"), (["Moon"], "6_the_moon"), (["Mars"], "7_mars"), (["DarkMoon"], "8_the_dark_moon")):
+    rolls(os.path.join(where, "7_gems.png"), "Forty-six gems in a row on each world: up its own scale, then round and round the chorus", gems, 72, 112)
+    order = [f"music_{t}_{s}.wav" for t in ["Title", "Moon", "Mars", "DarkMoon", "Home"] for s in ["calm", "horde", "boss", "static", "boss_static"]]
+    for group, name in ((["Title", "Home"], "8_title_and_home"), (["Moon"], "9_the_moon"), (["Mars"], "10_mars"), (["DarkMoon"], "11_the_dark_moon")):
         rolls(os.path.join(where, f"{name}.png"), "Once round, and six seconds into the second time, so the join shows",
               [(bare(f), full(f)) for f in order if f in here and f.split("_")[1] in group])
     fights = [(bare(f), full(f)) for f in here if f.startswith("fight_") or f == "crowd.wav"]
-    sheet(os.path.join(where, "9_fights.png"), "A run in two minutes: calm, horde, boss at 46 s, calm at 62, The Static at 90, death at 114", fights, 122, 1, size=(20, 2.6), floor=-80, ceil=-26)
-    riot = [(bare(f), full(f)) for f in here if f == "riot.wav"]
+    sheet(os.path.join(where, "12_fights.png"), "A run in two minutes: calm, horde, boss at 46 s, calm at 62, The Static at 90, death at 114", fights, 122, 1, size=(20, 2.6), floor=-80, ceil=-26)
+    riot = [(bare(f), full(f)) for f in here if f.startswith("riot")]
     if riot:
         cues = "hurt, hurt again, whine, tag, roar, spore, chomp, slam, comet, The Static, a boss, a level, a prize"
-        sheet(os.path.join(where, "10_a_riot.png"), f"The maddest crowd on record, and from 8 s on, every 3.7 s, what is about him: {cues}", riot, 56, 1, size=(20, 6), floor=-80, ceil=-26)
+        sheet(os.path.join(where, "13_a_riot.png"), f"The maddest crowd on record, without The Static and with it, and from 8 s on, every 3.7 s, what is about him: {cues}", riot, 56, 1, size=(20, 6), floor=-80, ceil=-26)
 
 
 if __name__ == "__main__":

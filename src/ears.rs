@@ -276,6 +276,31 @@ impl Drop for Tape {
     }
 }
 
+/// The seconds of it spent more than `under` decibels below how loud it is as a whole: all of
+/// them, and the longest stretch at a time. (Rests, that is; or a hole, where none was meant.)
+fn rests(t: &Take, under: f32) -> (f32, f32) {
+    let (win, least) = (len(0.1), programme(t) - under);
+    let (mut all, mut run, mut longest) = (0, 0, 0);
+    for i in (0..t.frames().saturating_sub(win)).step_by(win) {
+        let part = Take { l: t.l[i..i + win].to_vec(), r: t.r[i..i + win].to_vec() };
+        run = if part.loudness() < least { run + 1 } else { 0 };
+        all += usize::from(run > 0);
+        longest = longest.max(run);
+    }
+    (all as f32 * 0.1, longest as f32 * 0.1)
+}
+
+/// The same recording twice, as against two that are only alike.
+fn same(a: &Take, b: &Take) -> bool {
+    let n = a.frames().min(b.frames());
+    let (mut odd, mut all) = (0.0f32, 1e-12f32);
+    for i in 0..n {
+        odd += (a.l[i] - b.l[i]).powi(2) + (a.r[i] - b.r[i]).powi(2);
+        all += a.l[i].powi(2) + a.r[i].powi(2);
+    }
+    a.frames().abs_diff(b.frames()) < len(0.05) && odd < all * 1e-3
+}
+
 /// A mixer with nobody attached, and the other end of its queue.
 struct Booth {
     mixer: Mixer,
@@ -390,6 +415,7 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
         "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone", "laptop"
     ));
     let mut core: Vec<(Sfx, Vec<Vec<f32>>)> = Vec::new();
+    let mut cast: Vec<(Sfx, Vec<f32>)> = Vec::new();
     for &s in sfx::ALL {
         let Some(takes) = studio.effect(s) else {
             rep.check(false, format!("{s:?} was never recorded"));
@@ -444,6 +470,13 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             if lost < -7.0 {
                 rep.check(false, format!("{s:?} take {take} is all bass: a laptop loses {:.1} dB of it", -lost));
             }
+            let from = takes.families[of].0;
+            if let Some(i) = (0..take).find(|i| same(&takes.clips[from + i].again(), &dry)) {
+                rep.check(false, format!("{s:?} takes {i} and {take} are one and the same"));
+            }
+            if of == 0 && take == 0 {
+                cast.push((s, image(&dry)));
+            }
             // and as the player hears it, in its room
             let mut b = Booth::new(studio);
             let mut out = Take::default();
@@ -485,6 +518,18 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
         let lost = small(&out).loudness() - out.loudness();
         rep.check(lost > -9.0, format!("the heart is heard on a laptop, {:.1} dB down", -lost));
         wav(&root.join("heart.wav"), &out);
+    }
+    // Nobody in the cast may be somebody else in a hat: a row that has been given a neighbour's
+    // recipe until it gets one of its own has a way of never getting it. (Two of them did sound
+    // alike to begin with; these are the twelve that are closest.)
+    let mut pairs: Vec<(f32, Sfx, Sfx)> = Vec::new();
+    for (i, (a, x)) in cast.iter().enumerate() {
+        pairs.extend(cast[..i].iter().map(|(b, y)| (apart(x, y), *a, *b)));
+    }
+    if !pairs.is_empty() {
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let alike: Vec<String> = pairs.iter().take(12).map(|(d, a, b)| format!("{a:?} and {b:?} {d:.1}")).collect();
+        rep.check(pairs[0].0 > 3.0, format!("{} sounds are {} different sounds (dB apart: {})", cast.len(), cast.len(), alike.join(", ")));
     }
     // eyes closed, you can tell the five apart: the closest any take of one gets to any take of
     // another is further than two takes of the same one usually are
@@ -530,6 +575,7 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
         ("horde", Mood { heat: 1.0, ..Mood::default() }),
         ("boss", Mood { heat: 0.8, boss: true, ..Mood::default() }),
         ("static", Mood { heat: 1.0, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
+        ("boss_static", Mood { heat: 1.0, boss: true, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
     ];
     for t in Tune::ALL.into_iter().filter(|t| t.exists()) {
         let Some(song) = studio.song(t) else {
@@ -540,10 +586,11 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
         rep.check((!song.notes.is_empty() || has(Role::Boss)) && song.notes.windows(2).all(|w| w[0].at <= w[1].at), format!("{} is written in order", song.name));
         for (name, mood) in states {
             let alone = matches!(t, Tune::Title | Tune::Home) || (has(Role::Boss) && name != "static");
-            if !wants(&format!("music {t:?} {name}")) || (name == "boss" && !song.has_boss) || (name != "calm" && alone) {
+            if !wants(&format!("music {t:?} {name}")) || (mood.boss && !song.has_boss) || (name != "calm" && alone) {
                 continue;
             }
-            let part = song.parts[usize::from(name == "boss")];
+            let page = usize::from(mood.boss) + usize::from(mood.boss && mood.sour > 0.0);
+            let part = song.parts[page.min(song.parts.len() - 1)];
             // once round, and a little over, so the join can be heard (a recorded fight is a lap
             // of each of its takes, and it takes a moment to begin)
             let laps: f32 = song.tracks.iter().filter(|t| matches!(t.role, Role::Fight | Role::Boss)).map(|t| reels().label(t.reel).secs).sum();
@@ -557,7 +604,7 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
                 b.tell(Cmd::Hold(Hold::Breath, 1.0, 1.0));
             }
             let mut out = Take::default();
-            if name == "boss" {
+            if mood.boss {
                 // let it turn the page first
                 b.run(song.bar / SR + 0.05, &mut out);
                 out = Take::default();
@@ -575,8 +622,30 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
             if to_db(b.lean) < -1.0 {
                 rep.check(false, format!("{} {name} leans on the limiter by itself", song.name));
             }
+            if t == Tune::DarkMoon && name == "calm" {
+                // what frightens you in a cellar is that it stops
+                let (all, longest) = rests(&out, 15.0);
+                rep.check(all >= 6.0 && longest >= 1.5, format!("the Dark Moon holds its breath: {all:.1} s of {secs:.0}, up to {longest:.1} at a time"));
+            }
             wav(&root.join(format!("music_{t:?}_{name}.wav")), &out);
         }
+    }
+    // The worst moment of a run is the boss and The Static at once, and it has to have a band in
+    // it: not the radio and not the heart, which are there anyway, but somebody playing. (Once
+    // there was nobody. Each of the two had been told that the other had the tune.)
+    for w in PlanetKind::ALL.into_iter().filter(|w| wants(&format!("music {:?} boss_static", crate::music::world_tune(*w)))) {
+        let on = crate::music::boss_tune(w).unwrap_or_else(|| crate::music::world_tune(w));
+        let mut b = Booth::new(studio);
+        let (mut before, mut after) = (Take::default(), Take::default());
+        b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
+        b.tell(Cmd::Song(Some(on), 0.0));
+        b.run(4.0, &mut Take::default());
+        b.run(30.0, &mut before);
+        b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, sour: 1.0, ..Mood::default() }));
+        b.run(4.0, &mut Take::default());
+        b.run(60.0, &mut after);
+        let (was, is, hole) = (programme(&before), programme(&after), rests(&after, 20.0).1);
+        rep.check(is > was - 5.0 && hole < 2.5, format!("when The Static finds the boss on {w:?} somebody plays on: {is:.1} LUFS after {was:.1}, no hole longer than {hole:.1} s"));
     }
 }
 
@@ -590,7 +659,7 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
     // what must never be missed, what should always please, and what is only there to be felt
     // (a boss arrives in silence: the band has stopped)
     let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise];
-    let should = [Crit, Kill, Pickup, Bonk, LevelUp, ChestPop, Heal, Coin];
+    let should = [Crit, Kill, Pickup, Bonk, LevelUp, Boon, Shield, ChestPop, Heal, Coin];
     let may = [Hit, Pot, Spore];
     rep.say(format!("\n{:22}{}", "stands out by (dB)", must.iter().chain(&should).chain(&may).map(|s| format!("{:>11}", format!("{s:?}"))).collect::<String>()));
     let alone = |cue: Cue| {
@@ -603,13 +672,16 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
         b.run(if cue.sfx == StaticRise { 3.6 } else { 1.2 }, &mut out);
         thirds(&out).iter().map(|v| v.iter().copied().fold(0.0f32, f32::max)).collect::<Vec<f32>>()
     };
-    let shapes: Vec<(Sfx, Vec<f32>)> = must.iter().chain(&should).chain(&may).map(|s| (*s, alone(Cue { take: Some(0), ..Cue::new(*s) }))).collect();
+    // (the first floor of a level-up is the humblest: `audio::play_sfx`)
+    let shape = |s: Sfx| alone(Cue { take: Some(0), db: if s == LevelUp { -2.0 } else { 0.0 }, ..Cue::new(s) });
+    let shapes: Vec<(Sfx, Vec<f32>)> = must.iter().chain(&should).chain(&may).map(|s| (*s, shape(*s))).collect();
     for w in PlanetKind::ALL {
         let t = crate::music::world_tune(w);
         for (name, mood) in [
             ("horde", Mood { heat: 1.0, ..Mood::default() }),
             ("boss", Mood { heat: 1.0, boss: true, ..Mood::default() }),
             ("static", Mood { heat: 1.0, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
+            ("boss + static", Mood { heat: 1.0, boss: true, sour: 1.0, pulse: 84.0, fear: 1.0, ..Mood::default() }),
         ] {
             let mut b = Booth::new(studio);
             let on = if mood.boss { crate::music::boss_tune(w).unwrap_or(t) } else { t };
@@ -640,7 +712,9 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
                 clear.sort_by(|a, b| b.total_cmp(a));
                 let clear = clear[1].max(clear[0] - 6.0);
                 let _ = write!(line, "{clear:11.1}");
-                let need = if must.contains(s) { 9.0 } else if should.contains(s) { 6.0 } else { -2.0 };
+                // (With both of them here everybody stands closer together, and the desk makes the
+                // room: `riot`. A hit is small and polite, but it is the answer to every swing.)
+                let need = if must.contains(s) { if mood.boss && mood.sour > 0.0 { 7.5 } else { 9.0 } } else if should.contains(s) { 6.0 } else if *s == Hit { 4.0 } else { -2.0 };
                 if clear < need {
                     lost.push(format!("{s:?}"));
                 }
@@ -654,7 +728,8 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
 /// Whether what is about HIM is still heard in the middle of the maddest run on record: two bots
 /// with six finished weapons each, in sounds a second as the smoke counted them. The same riot
 /// is played twice, once with the cues turned down to nothing, so the difference is what each
-/// cue adds to it, after everything the desk did to make room.
+/// cue adds to it, after everything the desk did to make room. And then all of it again with The
+/// Static in the room, on the world that leaves the least.
 fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
     use Sfx::*;
     let crowd = [
@@ -671,20 +746,33 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
         (Toll, 0.5),
         (Heal, 0.5),
         (Discharge, 0.4),
+        // (and the guns, which are worn by then: `foley::Worn`)
+        (Pew, 5.0),
+        (Rivet, 3.5),
+        (Thwip, 4.0),
+        (Zap, 2.0),
+        (Rocket, 1.5),
+        (Boom, 2.5),
+        (Drone, 2.0),
+        (Twang, 1.0),
+        (Frost, 0.8),
     ];
+    let gun = |s: Sfx| matches!(s, Pew | Rivet | Thwip | Zap | Rocket | Drone | Twang | Frost);
     // (hurt twice over: the second time in a beating, where there is no alarm in it)
     let cues = [Hurt, Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, Comet, StaticRise, BossArrive, LevelUp, ChestPop];
     const ROUNDS: usize = 3;
     // (in sixtieths of a second: some of them take their time, and are loudest at the end)
     let (lead, every) = (480, 222);
-    let play = |aloud: bool| {
+    let play = |aloud: bool, world: PlanetKind, sour: f32| {
         let (mut b, mut r, mut out) = (Booth::new(studio), Rand::new(4), Take::default());
-        b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
-        b.tell(Cmd::Song(Some(Tune::Moon), 0.0));
+        b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, sour, pulse: 84.0 * sour, fear: sour, ..Mood::default() }));
+        b.tell(Cmd::Song(Some(crate::music::boss_tune(world).unwrap_or_else(|| crate::music::world_tune(world))), 0.0));
+        b.tell(Cmd::Hold(Hold::Radio, sour, 1.0));
+        b.tell(Cmd::Hold(Hold::Breath, sour, 1.0));
         for i in 0..lead + every * ROUNDS * cues.len() {
             for (s, often) in crowd {
                 if r.unit() < often / 60.0 {
-                    let (pitch, level) = if s == Kill { (r.range(-4.0, 4.0), r.range(-6.0, 0.0)) } else { (0.0, 0.0) };
+                    let (pitch, level) = if s == Kill { (r.range(-4.0, 4.0), r.range(-6.0, 0.0)) } else { (0.0, if gun(s) { -5.0 } else { 0.0 }) };
                     b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch, db: level, ..Cue::new(s) }));
                 }
             }
@@ -702,43 +790,45 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
         }
         (out, b.lean)
     };
-    let ((with, lean), (without, _)) = (play(true), play(false));
     let less = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a - b).collect();
-    let (cue, bed) = (thirds(&Take { l: less(&with.l, &without.l), r: less(&with.r, &without.r) }), thirds(&without));
     rep.say(format!("\n{:22}{}", "out of a riot by (dB)", cues.map(|s| format!("{:>11}", format!("{s:?}"))).concat()));
-    let (mut line, mut lost) = (format!("{:22}", ""), Vec::new());
-    for (i, s) in cues.iter().enumerate() {
-        let mut heard = [0.0f32; ROUNDS];
-        for (n, h) in heard.iter_mut().enumerate() {
-            // in tenths of a second: each stretch of pitch at the moment the cue is loudest
-            // there, against the crowd in the second around it
-            let (from, to) = ((lead + every * (n * cues.len() + i)) / 6, (lead + every * (n * cues.len() + i + 1)) / 6);
-            let mut clear: Vec<f32> = cue
-                .iter()
-                .zip(&bed)
-                .map(|(c, b)| {
-                    let (at, most) = (from..to).fold((from, 0.0f32), |m, i| if c[i] > m.1 { (i, c[i]) } else { m });
-                    let mut b = b[at.saturating_sub(5).max(from)..(at + 7).min(to)].to_vec();
-                    b.sort_by(f32::total_cmp);
-                    10.0 * (most / b[b.len() * 3 / 4].max(1e-12) + 1e-9).log10()
-                })
-                .collect();
-            clear.sort_by(|a, b| b.total_cmp(a));
-            *h = clear[1].max(clear[0] - 6.0);
+    for (name, world, sour) in [("riot", PlanetKind::Moon, 0.0), ("riot_in_the_static", PlanetKind::DarkMoon, 1.0)] {
+        let ((with, lean), (without, _)) = (play(true, world, sour), play(false, world, sour));
+        let (cue, bed) = (thirds(&Take { l: less(&with.l, &without.l), r: less(&with.r, &without.r) }), thirds(&without));
+        let (mut line, mut lost) = (format!("{:22}", format!("{world:?}{}", if sour > 0.0 { " + static" } else { "" })), Vec::new());
+        for (i, s) in cues.iter().enumerate() {
+            let mut heard = [0.0f32; ROUNDS];
+            for (n, h) in heard.iter_mut().enumerate() {
+                // in tenths of a second: each stretch of pitch at the moment the cue is loudest
+                // there, against the crowd in the second around it
+                let (from, to) = ((lead + every * (n * cues.len() + i)) / 6, (lead + every * (n * cues.len() + i + 1)) / 6);
+                let mut clear: Vec<f32> = cue
+                    .iter()
+                    .zip(&bed)
+                    .map(|(c, b)| {
+                        let (at, most) = (from..to).fold((from, 0.0f32), |m, i| if c[i] > m.1 { (i, c[i]) } else { m });
+                        let mut b = b[at.saturating_sub(5).max(from)..(at + 7).min(to)].to_vec();
+                        b.sort_by(f32::total_cmp);
+                        10.0 * (most / b[b.len() * 3 / 4].max(1e-12) + 1e-9).log10()
+                    })
+                    .collect();
+                clear.sort_by(|a, b| b.total_cmp(a));
+                *h = clear[1].max(clear[0] - 6.0);
+            }
+            heard.sort_by(f32::total_cmp);
+            let _ = write!(line, "{:11.1}", heard[ROUNDS / 2]);
+            if heard[ROUNDS / 2] < 6.0 {
+                lost.push(format!("{s:?}"));
+            }
         }
-        heard.sort_by(f32::total_cmp);
-        let _ = write!(line, "{:11.1}", heard[ROUNDS / 2]);
-        if heard[ROUNDS / 2] < 6.0 {
-            lost.push(format!("{s:?}"));
-        }
+        rep.say(line);
+        rep.check(lost.is_empty(), format!("everything that is about him is heard in a {}{}{}", name.replace('_', " "), if lost.is_empty() { "" } else { ", except " }, lost.join(", ")));
+        let alone = Take { l: without.l[len(2.0)..len(8.0)].to_vec(), r: without.r[len(2.0)..len(8.0)].to_vec() };
+        let loud = programme(&alone);
+        rep.check(loud < -14.0, format!("which by itself is {loud:.1} LUFS, peaks at {:.3}, and has the limiter leaning {:.1} dB", with.peak(), to_db(lean)));
+        let once = lead * len(1.0) / 60 + every * cues.len() * len(1.0) / 60;
+        wav(&root.join(format!("{name}.wav")), &Take { l: with.l[..once].to_vec(), r: with.r[..once].to_vec() });
     }
-    rep.say(line);
-    rep.check(lost.is_empty(), format!("everything that is about him is heard in a riot{}{}", if lost.is_empty() { "" } else { ", except " }, lost.join(", ")));
-    let alone = Take { l: without.l[len(2.0)..len(8.0)].to_vec(), r: without.r[len(2.0)..len(8.0)].to_vec() };
-    let loud = programme(&alone);
-    rep.check(loud < -14.0, format!("which by itself is {loud:.1} LUFS, peaks at {:.3}, and has the limiter leaning {:.1} dB", with.peak(), to_db(lean)));
-    let once = lead * len(1.0) / 60 + every * cues.len() * len(1.0) / 60;
-    wav(&root.join("riot.wav"), &Take { l: with.l[..once].to_vec(), r: with.r[..once].to_vec() });
 }
 
 /// A run on each world in two minutes: nobody about, then everybody, then the boss, then The
