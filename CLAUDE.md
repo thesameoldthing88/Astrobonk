@@ -79,7 +79,12 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
 10. Dev-only keys/flags must not ship active in a normal build (gate behind `--dev`).
 
 ## Module map
-`sphere` math · `planet` worldgen/props/lighting · `player` controller+camera+rig ·
+`sphere` math · `relief` the lay of the land (`Terrain::surface`: the mesh AND the collision, so
+cheap and pure) · `planet` stands a stage up: solid props, rails, plants, sun · `ground` the painted
+skin over the relief · `sky` all that is beyond it: nebula, stars, sun, Earth, air · `scenery/` what
+stands on it: `plan` says WHERE (part of the rules: every machine, headless too), the rest is looks,
+with `things`+`dress` for every interactable · `photo` dev photo mode (`--dev --photo LIST`, see
+`tools/dev/win.sh`) · `player` controller+camera+rig ·
 `enemies` horde/bosses/hazards · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
 cursed levers, the one death-save resolver) · `coop` §11 Tumbling Beacon/revive/drop-in/friendly

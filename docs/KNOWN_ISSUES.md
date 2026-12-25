@@ -965,7 +965,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** Every planet's space backdrop is Bevy's default clear colour `srgb_u8(43,44,47)`, a mid gray after tonemapping, not the near-black per-planet sky. There is no meteor system.
 - **Root cause:** The fields were defined but never wired up. The build's `dead_code` warning at `src/content/planets.rs:23` flags them.
 - **Suggested fix:** Insert `ClearColor(planet.sky)` in `enter_run` and at stage changes (host and client). Track meteor showers as content (§7).
-- **Resolution:** `planet::spawn_stage` sets `ClearColor(def.sky)` on every machine. `meteor_showers` stays unread until P09 builds the Moon's METEOR SHOWER event.
+- **Resolution:** `planet::spawn_stage` sets `ClearColor(def.sky)` on every machine. `meteor_showers` stays unread until P09 builds the Moon's METEOR SHOWER event. (Act I, lane I-A: each world's sky is painted by `sky.rs` now, from `PlanetKind::paint`; `def.sky` is only what shows until it is.)
 
 #### L7. Interactables can spawn inside large boulders
 
@@ -979,7 +979,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Root cause:** No overlap check between props and interactables.
 - **Repro:** Rare; the frequency is unknown (U6).
 - **Suggested fix:** Pass `PropColliders` into `spawn_interactables` and retry placements that fall inside a collider. The extra draws must stay deterministic, so see M1 first.
-- **Resolution:** `interact::place_dir` keeps every pot and interactable `INTERACT_PROP_CLEARANCE` off each solid prop (a machine-independent stream: props come from the stage seed); the headless summary fails if any is inside one. U6 moot.
+- **Resolution:** `interact::place_dir` keeps every pot and interactable `INTERACT_PROP_CLEARANCE` off each solid prop (a machine-independent stream: props come from the stage seed); the headless summary fails if any is inside one. U6 moot. (Act I, lane I-A: charge rings keep `RING_PROP_CLEARANCE` and the landing pad `TELEPORTER_CLEARANCE`, so nobody fights a rock for standing room either.)
 
 #### L8. Terrain mesh is rebuilt synchronously on every stage entry
 
@@ -988,7 +988,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** Each stage entry, on host and client, builds 163,842 vertices and 327,680 triangles with a HashMap midpoint cache. That includes `Terrain::height` per vertex (about 23 `sin` calls plus crater terms) and `compute_smooth_normals`. Expect a hitch at stage transitions.
 - **Root cause:** Synchronous generation inside a system.
 - **Suggested fix:** Cache the mesh per planet kind, since terrain comes from a constant `PlanetDef` seed rather than the run seed. Or build it on `AsyncComputeTaskPool` during the transition.
-- **Resolution:** The terrain mesh is cached per session under a `Handle::Uuid` keyed by the terrain constants, so re-entering a world (every retry, every later chain) reuses it. The first visit per world per session still builds synchronously.
+- **Resolution:** The terrain mesh is cached per session under a `Handle::Uuid` keyed by the terrain constants, so re-entering a world (every retry, every later chain) reuses it. The first visit per world per session still builds synchronously. (Act I, lane I-A: no longer. All three worlds' ground is made once, on a side thread, as the game starts, and is kept for the session (`ground::warm_up`). What stands on it differs with the seed, so that is still modelled on stage entry, by every core the machine has: `SCENERY ... in N ms` in the log.)
 
 #### L9. Every astronaut rig allocates its own meshes, materials and a shadowed spotlight
 
@@ -1448,7 +1448,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - `src/ui/hud.rs:464-481`: markers are drawn for interactables that are not `used` and for rings that are not `done`.
   - `src/interact.rs:371`: `ChargeShrine.done` is set only by the host-only `charge_shrines`.
   - The client has no teleporter entity (M3), and its chest `used` flags are per machine.
-- **Symptom:** On the joiner, completed rings keep their markers, there is never a teleporter marker, and chests the host opened keep theirs.
+- **Symptom:** On the joiner, completed rings keep their markers and their posts never light (Act I gave the ring twelve that fill as it charges), there is never a teleporter marker, and chests the host opened keep theirs.
 - **Suggested fix:** Replicate ring completion and chest use (planned as out of scope for the playtest; see §8), and add the teleporter via docket item 4.
 
 #### L66. The UI font has no em dash (or other non-ASCII glyphs)

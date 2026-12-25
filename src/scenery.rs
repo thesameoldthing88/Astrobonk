@@ -38,8 +38,9 @@ use plan::{Item, Plan, TrailKind, What};
 const SCENERY_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0003");
 const LIGHT_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0004");
 
-/// How many pieces a world's furniture is baked into.
-const REGIONS: usize = 48;
+/// How many pieces a world's furniture is baked into. More of them is more draws, fewer is more
+/// that has to be drawn for the sake of the corner of it that is in the picture.
+const REGIONS: usize = 72;
 
 pub struct SceneryPlugin;
 
@@ -187,8 +188,9 @@ pub fn paints(kind: PlanetKind) -> Paints {
     Paints::new(kind.daylight(), move |v| crate::toon::scene_color(Color::LinearRgba(LinearRgba::from_vec3(v)), &look).to_vec3())
 }
 
-/// A finished model, without what only the crowd needs.
-pub fn mesh(m: MeshData) -> Mesh {
+/// A finished model, its seams welded, without what only the crowd needs.
+pub fn mesh(mut m: MeshData) -> Mesh {
+    m.weld();
     let mut mesh = m.build();
     mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0);
     mesh
@@ -322,10 +324,11 @@ fn bearing(site: &Site, way: Vec3) -> f32 {
     v.x.atan2(v.z)
 }
 
-/// A suit's helmet, its glass dark, painted for this world's sun.
+/// A suit's helmet, its glass dark, painted for this world's sun. (Made to be looked at from a
+/// foot away in the wardrobe; there are twenty-odd in a graveyard.)
 fn helmet_of(p: &Paints, kind: crate::content::characters::SuitKind) -> MeshData {
     let mut m = MeshData::new();
-    m.append(&crate::suits::helmet_model(kind.look()).solid, Transform::IDENTITY);
+    m.append(&crate::meshkit::coarsely(|| crate::suits::helmet_model(kind.look())).solid, Transform::IDENTITY);
     let k = 1.0 / p.white();
     m.paint_since(0, |_, _, c| c * k);
     m
@@ -382,7 +385,7 @@ fn decal(m: &mut MeshData, planet: &CurrentPlanet, d: Vec3, ahead: Vec3, outline
     let on = |v: Vec2| {
         let way = right * v.x + ahead * v.y;
         let q = (d * planet.radius + way).normalize();
-        // (the ground is drawn to within two centimetres of where it is)
+        // (the ground is drawn to within three centimetres of where it is)
         planet.surface_point(q) + q * 0.035
     };
     let mut pts = vec![on(outline.iter().sum::<Vec2>() / outline.len() as f32)];
@@ -459,12 +462,35 @@ struct Piece {
     light: MeshData,
 }
 
+/// The same, ready to draw: how far (radians) it reaches from the region's middle, and how high.
+struct Baked {
+    mesh: Mesh,
+    reach: f32,
+    tall: f32,
+    tris: usize,
+}
+
+impl Baked {
+    fn new(m: MeshData, mid: Vec3, radius: f32) -> Option<Self> {
+        if m.is_empty() {
+            return None;
+        }
+        let (mut reach, mut tall) = (0.0f32, 0.0f32);
+        for q in m.points() {
+            let l = q.length();
+            reach = reach.max((q / l).angle_between(mid));
+            tall = tall.max(l - radius);
+        }
+        Some(Self { reach, tall, tris: m.tris(), mesh: mesh(m) })
+    }
+}
+
 /// Steps of a Grind-Line that are laid as one length, with whatever region they are in.
 const RAIL_LENGTH: usize = 9;
 
-/// Cut the plan into regions and model each; the regions are independent, so every core the
-/// machine has takes a share.
-fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, Piece)> {
+/// Cut the plan into regions and model each (what is solid, what is flat, what is light); the
+/// regions are independent, so every core the machine has takes a share.
+fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [Option<Baked>; 3])> {
     let mids: Vec<Vec3> = sphere::fib_sphere(REGIONS).collect();
     let region = |d: Vec3| (0..REGIONS).max_by(|a, b| d.dot(mids[*a]).total_cmp(&d.dot(mids[*b]))).unwrap_or(0);
     let mut lots: Vec<Vec<&Item>> = vec![Vec::new(); REGIONS];
@@ -505,7 +531,8 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, P
                         let open = |d: Vec3| plan.solids.iter().all(|c| sphere::arc_dist(d, c.dir, planet.radius) > c.radius + 0.7);
                         rails::lay(&p, planet, &line[*from..=*to], [*from == 0, *to == line.len() - 1], open, &mut piece);
                     }
-                    done.lock().unwrap().push((mids[r], piece));
+                    let baked = [piece.solid, piece.flat, piece.light].map(|m| Baked::new(m, mids[r], planet.radius));
+                    done.lock().unwrap().push((mids[r], baked));
                 }
             });
         }
@@ -552,19 +579,10 @@ fn furnish(
         let slot = PlanetKind::ALL.iter().position(|k| *k == planet.kind).unwrap_or(0);
         let (mut draws, mut tris) = (0, 0);
         for (mid, piece) in bake(&planet, plan, &lines) {
-            for (n, m) in [piece.solid, piece.flat, piece.light].into_iter().enumerate() {
-                if m.is_empty() {
-                    continue;
-                }
-                let (mut reach, mut tall) = (0.0f32, 0.0f32);
-                for q in m.points() {
-                    let l = q.length();
-                    reach = reach.max((q / l).angle_between(mid));
-                    tall = tall.max(l - planet.radius);
-                }
-                tris += m.tris();
+            for (n, Baked { mesh, reach, tall, tris: t }) in piece.into_iter().enumerate().filter_map(|(n, b)| Some((n, b?))) {
+                tris += t;
                 draws += 1;
-                let e = commands.spawn((Mesh3d(meshes.add(mesh(m))), Transform::IDENTITY, Regional { mid, reach, tall }, ChildOf(root))).id();
+                let e = commands.spawn((Mesh3d(meshes.add(mesh)), Transform::IDENTITY, Regional { mid, reach, tall }, ChildOf(root))).id();
                 match n {
                     0 => commands.entity(e).insert(MeshMaterial3d(tins.rock[slot].clone())),
                     1 => commands.entity(e).insert((MeshMaterial3d(tins.flat.clone()), NotShadowCaster)),

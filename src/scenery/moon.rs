@@ -67,8 +67,8 @@ pub fn capsule(p: &Paints, old: bool) -> MeshData {
         m.paint_since(k, |p, _, c| if c.x < 0.05 { c } else { hot.lerp(warm, (p.distance(mid) / 0.9).clamp(0.0, 1.0)) });
     }
     let seat = inside(gap.0, 0.98, 1.52);
-    m.add_squircle(Vec3::new(0.30, 0.50, 0.12), 4.0, 2, Transform::from_translation(seat).with_rotation(Quat::from_rotation_y(gap.0) * turn_x(-14.0)), p.lit(0x4C5B9E));
-    m.add_squircle(Vec3::new(0.19, 0.15, 0.13), 3.0, 2, Transform::from_translation(seat + Vec3::Y * 0.55).with_rotation(Quat::from_rotation_y(gap.0)), p.lit(0x4C5B9E));
+    m.add_pillow(Vec3::new(0.30, 0.50, 0.12), 4.0, 4, Transform::from_translation(seat).with_rotation(Quat::from_rotation_y(gap.0) * turn_x(-14.0)), p.lit(0x4C5B9E));
+    m.add_pillow(Vec3::new(0.19, 0.15, 0.13), 3.0, 4, Transform::from_translation(seat + Vec3::Y * 0.55).with_rotation(Quat::from_rotation_y(gap.0)), p.lit(0x4C5B9E));
 
     // the hull: one skin with a ragged mouth in it
     let torn = |v: f32| 0.13 * (v * 21.0).sin() + 0.10 * (v * 37.0 + 1.0).sin() - 0.55 * (2.0 * v - 0.9).powi(2);
@@ -136,7 +136,7 @@ pub fn capsule(p: &Paints, old: bool) -> MeshData {
         // a thruster block and its two little bells
         let tf = on(deg, 1.98, 0.06);
         let k = m.mark();
-        m.add_squircle(Vec3::new(0.18, 0.15, 0.12), 5.0, 2, ident, steel);
+        m.add_pillow(Vec3::new(0.18, 0.15, 0.12), 5.0, 4, ident, steel);
         for s in [-1.0, 1.0] {
             m.add_lathe(&[(0.05, 0.0), (0.06, 0.05), (0.12, 0.17), (0.09, 0.17), (0.0, 0.08)], 10, put(0.16 * s, 0.0, 0.04, turn_z(-90.0 * s)), p.lit(CHAR));
         }
@@ -188,9 +188,9 @@ pub fn debris(p: &Paints) -> MeshData {
     for (x, z, s, yaw, c) in [(0.45, -0.35, 0.36, 18.0, 0x4E7FD8), (0.95, 0.42, 0.27, -34.0, 0xE9E4D6)] {
         let tf = put(x, s * 0.86, z, turn_y(yaw) * turn_z(if s < 0.3 { 14.0 } else { 0.0 }));
         let k = m.mark();
-        m.add_squircle(Vec3::new(s * 1.25, s, s), 7.0, 2, Transform::IDENTITY, p.lit(c));
+        m.add_pillow(Vec3::new(s * 1.25, s, s), 7.0, 4, Transform::IDENTITY, p.lit(c));
         for x in [-0.55, 0.55] {
-            m.add_squircle(Vec3::new(0.05, s * 1.04, s * 1.04), 8.0, 2, at(Vec3::new(x * s, 0.0, 0.0)), steel);
+            m.add_pillow(Vec3::new(0.05, s * 1.04, s * 1.04), 8.0, 4, at(Vec3::new(x * s, 0.0, 0.0)), steel);
         }
         m.add_squircle(Vec3::new(0.09, 0.06, 0.03), 5.0, 1, at(Vec3::new(0.0, s * 0.35, s)), p.lit(GOLD));
         m.deform_since(k, |q| tf.transform_point(q));
@@ -267,10 +267,10 @@ pub fn lander(p: &Paints) -> MeshData {
     }
     // the ascent stage: a big lopsided head
     let k = m.mark();
-    m.add_squircle(Vec3::new(1.12, 0.86, 0.95), 3.6, 3, at(Vec3::new(0.0, 3.35, 0.0)), hull);
+    m.add_pillow(Vec3::new(1.12, 0.86, 0.95), 3.6, 6, at(Vec3::new(0.0, 3.35, 0.0)), hull);
     m.deform_since(k, |q| Vec3::new(q.x * (1.0 + 0.10 * (3.35 - q.y)), q.y, q.z));
-    m.add_ellipsoid(Vec3::new(0.44, 0.54, 0.62), 3, at(Vec3::new(1.12, 3.05, -0.05)), gold);
-    m.add_ellipsoid(Vec3::new(0.36, 0.46, 0.52), 3, at(Vec3::new(-1.10, 3.12, -0.05)), p.lit(0xC9C9D8));
+    m.add_ball(Vec3::new(0.44, 0.54, 0.62), 20, 10, at(Vec3::new(1.12, 3.05, -0.05)), gold);
+    m.add_ball(Vec3::new(0.36, 0.46, 0.52), 20, 10, at(Vec3::new(-1.10, 3.12, -0.05)), p.lit(0xC9C9D8));
     // two windows cut like worried eyes, and the hatch it is saying "oh" with
     for s in [-1.0f32, 1.0] {
         let eye = mirrored(&[Vec2::new(-0.27, -0.20), Vec2::new(0.24, -0.16), Vec2::new(0.20, 0.26)], s);
@@ -356,13 +356,13 @@ pub fn rover(p: &Paints) -> MeshData {
     // the body sits down on the corner that has no wheel
     let lean = Transform::from_translation(Vec3::new(0.0, 0.78, 0.0)).with_rotation(turn_z(-6.5) * turn_x(5.0));
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.78, 0.10, 1.55), 7.0, 3, Transform::IDENTITY, frame);
-    m.add_squircle(Vec3::new(0.62, 0.17, 0.40), 5.0, 2, at(Vec3::new(0.0, 0.22, 1.12)), p.lit(0xC9CAD8));
+    m.add_pillow(Vec3::new(0.78, 0.10, 1.55), 7.0, 6, Transform::IDENTITY, frame);
+    m.add_pillow(Vec3::new(0.62, 0.17, 0.40), 5.0, 4, at(Vec3::new(0.0, 0.22, 1.12)), p.lit(0xC9CAD8));
     // two seats, one belt done up
     for s in [-1.0, 1.0] {
         let c = p.lit(0x5B7BD0);
-        m.add_squircle(Vec3::new(0.27, 0.07, 0.29), 4.5, 2, put(0.36 * s, 0.32, -0.08, turn_x(-6.0)), c);
-        m.add_squircle(Vec3::new(0.27, 0.36, 0.065), 4.5, 2, put(0.36 * s, 0.64, -0.40, turn_x(-14.0)), c);
+        m.add_pillow(Vec3::new(0.27, 0.07, 0.29), 4.5, 4, put(0.36 * s, 0.32, -0.08, turn_x(-6.0)), c);
+        m.add_pillow(Vec3::new(0.27, 0.36, 0.065), 4.5, 4, put(0.36 * s, 0.64, -0.40, turn_x(-14.0)), c);
         for y in [0.50, 0.70] {
             m.add_squircle(Vec3::new(0.28, 0.02, 0.07), 6.0, 1, put(0.36 * s, y, -0.35 - (y - 0.5) * 0.26, turn_x(-14.0)), p.lit(0x3C56A4));
         }
@@ -371,7 +371,7 @@ pub fn rover(p: &Paints) -> MeshData {
     strut(&mut m, Vec3::new(0.0, 0.10, 0.35), Vec3::new(0.0, 0.62, 0.30), 0.035, steel);
     m.add_sphere(0.075, 1, at(Vec3::new(0.0, 0.66, 0.30)), dark);
     strut(&mut m, Vec3::new(-0.45, 0.3, 1.25), Vec3::new(-0.45, 0.98, 1.30), 0.04, steel);
-    m.add_squircle(Vec3::new(0.21, 0.16, 0.25), 5.0, 2, put(-0.45, 1.12, 1.30, turn_y(-14.0) * turn_x(12.0)), frame);
+    m.add_pillow(Vec3::new(0.21, 0.16, 0.25), 5.0, 4, put(-0.45, 1.12, 1.30, turn_y(-14.0) * turn_x(12.0)), frame);
     m.add_lathe(&[(0.0, 0.0), (0.12, 0.0), (0.13, 0.12), (0.09, 0.14), (0.0, 0.11)], 12, put(-0.51, 1.08, 1.53, turn_y(-14.0) * turn_x(102.0)), dark);
     m.add_sphere(0.045, 1, at(Vec3::new(-0.56, 1.13, 1.67)), p.lit(SHINE));
     // the umbrella dish, inside out
@@ -392,7 +392,7 @@ pub fn rover(p: &Paints) -> MeshData {
             Vec3::new(x + (t - 0.5) * 0.40 * -1.0, -0.12 + a.sin() * 0.62, z + a.cos() * 0.62)
         });
     }
-    m.add_squircle(Vec3::new(0.60, 0.26, 0.24), 4.0, 2, at(Vec3::new(0.0, 0.32, -1.18)), p.lit(0xD8CBAE));
+    m.add_pillow(Vec3::new(0.60, 0.26, 0.24), 4.0, 4, at(Vec3::new(0.0, 0.32, -1.18)), p.lit(0xD8CBAE));
     for (x, l) in [(-0.34, 0.85), (-0.10, 0.62), (0.22, 0.74)] {
         strut(&mut m, Vec3::new(x, 0.35, -1.25), Vec3::new(x * 1.3, 0.35 + l, -1.38), 0.028, steel);
         m.add_squircle(Vec3::new(0.10, 0.06, 0.03), 4.0, 1, at(Vec3::new(x * 1.3, 0.38 + l, -1.38)), dark);
@@ -503,7 +503,7 @@ pub fn golf_tee(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let steel = p.lit(0xD6D7E2);
     // a square of lawn, brought all this way
-    m.add_squircle(Vec3::new(0.95, 0.06, 0.75), 7.0, 3, put(0.0, 0.03, 0.0, turn_y(12.0)), p.lit(0x6FB45E));
+    m.add_pillow(Vec3::new(0.95, 0.06, 0.75), 7.0, 6, put(0.0, 0.03, 0.0, turn_y(12.0)), p.lit(0x6FB45E));
     strut(&mut m, Vec3::new(0.35, 0.05, 0.1), Vec3::new(0.35, 0.18, 0.1), 0.03, p.lit(0xF4F2E8));
     // the bag leans on its own stand
     let q = put(-1.35, 0.0, -0.25, turn_z(13.0) * turn_y(20.0));
@@ -511,16 +511,16 @@ pub fn golf_tee(p: &Paints) -> MeshData {
     m.add_lathe(&[(0.0, 0.0), (0.26, 0.0), (0.28, 0.08), (0.26, 0.5), (0.29, 1.0), (0.27, 1.12), (0.22, 1.12), (0.0, 0.95)], 16, Transform::IDENTITY, p.lit(0x3F62C0));
     m.add_torus(0.285, 0.035, 18, 6, at(Vec3::Y * 0.98), p.lit(CREAM));
     m.add_torus(0.27, 0.035, 18, 6, at(Vec3::Y * 0.32), p.lit(CREAM));
-    m.add_squircle(Vec3::new(0.16, 0.22, 0.08), 4.0, 2, at(Vec3::new(0.0, 0.62, 0.27)), p.lit(0x5F82D8));
+    m.add_pillow(Vec3::new(0.16, 0.22, 0.08), 4.0, 4, at(Vec3::new(0.0, 0.62, 0.27)), p.lit(0x5F82D8));
     for (i, (x, z, h)) in [(-0.10, 0.04, 1.62), (0.08, 0.08, 1.50), (0.02, -0.10, 1.72)].into_iter().enumerate() {
         strut(&mut m, Vec3::new(x, 0.9, z), Vec3::new(x * 1.7, h, z * 1.7), 0.02, steel);
-        m.add_squircle(Vec3::new(0.14, 0.05, 0.06), 3.0, 2, put(x * 1.7 + 0.07, h, z * 1.7, turn_y(i as f32 * 70.0)), if i == 1 { p.lit(0x8F6B4A) } else { steel });
+        m.add_pillow(Vec3::new(0.14, 0.05, 0.06), 3.0, 4, put(x * 1.7 + 0.07, h, z * 1.7, turn_y(i as f32 * 70.0)), if i == 1 { p.lit(0x8F6B4A) } else { steel });
     }
     m.deform_since(k, |v| q.transform_point(v));
     // one club left standing in the dust, mid-thought
     strut(&mut m, Vec3::new(0.95, 0.0, 0.35), Vec3::new(1.20, 1.15, 0.45), 0.024, steel);
     m.add_tube(&[Vec3::new(1.17, 1.02, 0.44), Vec3::new(1.23, 1.30, 0.465)], &[0.035, 0.04], 7, Transform::IDENTITY, p.lit(0x474360));
-    m.add_squircle(Vec3::new(0.17, 0.07, 0.07), 3.0, 2, put(0.84, 0.06, 0.32, turn_y(15.0)), steel);
+    m.add_pillow(Vec3::new(0.17, 0.07, 0.07), 3.0, 4, put(0.84, 0.06, 0.32, turn_y(15.0)), steel);
     ground_shade(&mut m, 0, 0.3, 0.3);
     m
 }
@@ -578,10 +578,10 @@ pub fn deck_chair(p: &Paints) -> MeshData {
     let blue = v3(p.lit(0x4E86DC));
     m.paint_faces_since(k, |c, _, col| if (((c.x + 0.38) / 0.76 * 5.0) as i32) % 2 == 0 { blue } else { col });
     // a box for a table, a cup with a straw in it, and whatever was on the radio
-    m.add_squircle(Vec3::new(0.32, 0.27, 0.28), 7.0, 2, put(0.98, 0.25, -0.10, turn_y(14.0)), p.lit(0xB98A58));
+    m.add_pillow(Vec3::new(0.32, 0.27, 0.28), 7.0, 4, put(0.98, 0.25, -0.10, turn_y(14.0)), p.lit(0xB98A58));
     m.add_lathe(&[(0.0, 0.52), (0.09, 0.52), (0.12, 0.76), (0.10, 0.76), (0.0, 0.70)], 12, at(Vec3::new(0.86, 0.0, 0.0)), p.lit(0xF4F2E8));
     strut(&mut m, Vec3::new(0.86, 0.60, 0.0), Vec3::new(0.95, 1.0, 0.04), 0.018, p.lit(0x4E86DC));
-    m.add_squircle(Vec3::new(0.17, 0.11, 0.07), 5.0, 2, put(1.10, 0.63, -0.18, turn_y(14.0)), p.lit(0x62B0A4));
+    m.add_pillow(Vec3::new(0.17, 0.11, 0.07), 5.0, 4, put(1.10, 0.63, -0.18, turn_y(14.0)), p.lit(0x62B0A4));
     strut(&mut m, Vec3::new(1.22, 0.72, -0.2), Vec3::new(1.42, 1.12, -0.25), 0.012, pole);
     ground_shade(&mut m, 0, 0.4, 0.3);
     m
@@ -626,7 +626,7 @@ pub fn satellite(p: &Paints) -> MeshData {
     let (gold, steel) = (p.lit(GOLD), p.lit(STEEL));
     let q = put(0.0, 0.75, 0.0, turn_z(27.0) * turn_x(-12.0));
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.72, 0.62, 0.62), 7.0, 3, Transform::IDENTITY, gold);
+    m.add_pillow(Vec3::new(0.72, 0.62, 0.62), 7.0, 6, Transform::IDENTITY, gold);
     let deep = v3(p.lit(GOLD_DEEP));
     m.paint_faces_since(k, |c, n, col| if wobble(c * 5.0 + n * 4.0) > 0.32 { deep } else { col });
     // (the wings are turned flat to the sun, or they would be two lines from most sides)
@@ -668,7 +668,7 @@ pub fn lost_helmet(p: &Paints, shell: impl Fn(&mut MeshData, Transform)) -> Mesh
     shell(&mut m, tf);
     let eye = p.glow(0x9CF3E0, Glow::Eye);
     for s in [-1.0, 1.0] {
-        m.add_ellipsoid(Vec3::new(0.045, 0.07, 0.02), 2, tf * at(Vec3::new(0.13 * s, 0.02, -0.425)), eye);
+        m.add_ball(Vec3::new(0.045, 0.07, 0.02), 12, 7, tf * at(Vec3::new(0.13 * s, 0.02, -0.425)), eye);
     }
     for (i, (x, z, r)) in [(0.62, 0.2, 0.16), (-0.55, -0.25, 0.2), (0.2, -0.62, 0.13)].into_iter().enumerate() {
         stone(&mut m, Vec3::new(r, r * 0.7, r), 7, 0.7, 300 + i as u32, at(Vec3::new(x, r * 0.4, z)), p.rock(STONE_DEEP));
@@ -699,8 +699,8 @@ pub fn litter(p: &Paints, seed: u32) -> MeshData {
 #[allow(dead_code)]
 pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
     let fake = |p: &Paints, m: &mut MeshData, tf: Transform| {
-        m.add_squircle(Vec3::splat(0.41), 2.3, 3, tf, p.lit(0xF4F2EC));
-        m.add_ellipsoid(Vec3::new(0.33, 0.26, 0.10), 3, tf * at(Vec3::new(0.0, 0.0, -0.33)), p.lit(0x1B2244));
+        m.add_pillow(Vec3::splat(0.41), 2.3, 6, tf, p.lit(0xF4F2EC));
+        m.add_ball(Vec3::new(0.33, 0.26, 0.10), 20, 10, tf * at(Vec3::new(0.0, 0.0, -0.33)), p.lit(0x1B2244));
     };
     vec![
         ("capsule", capsule(p, false)),

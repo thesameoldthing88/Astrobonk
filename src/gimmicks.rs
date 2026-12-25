@@ -220,7 +220,7 @@ pub fn setup_gimmick_assets(
     tins: Res<crate::scenery::Tins>,
 ) {
     commands.insert_resource(GimmickAssets {
-        cloud_mesh: meshes.add(crate::scenery::mesh(crate::scenery::darkmoon::spore_cloud(&crate::scenery::paints(PlanetKind::DarkMoon)))),
+        cloud_mesh: meshes.reserve_handle(),
         cloud_mat: tins.made.clone(),
         crawl_mesh: meshes.add(crate::scenery::darkmoon::crawl().build()),
         crawl_mat: xray.add(ExtendedMaterial {
@@ -234,6 +234,16 @@ pub fn setup_gimmick_assets(
             extension: XRay {},
         }),
     });
+}
+
+/// The spores are in the danger colour, so they are remade when the viewer's palette moves it.
+pub fn paint_spores(save: Res<crate::save::MetaSave>, assets: Res<GimmickAssets>, mut meshes: ResMut<Assets<Mesh>>, mut was: Local<Option<crate::content::palettes::Palette>>) {
+    use crate::scenery::{darkmoon, mesh, paints};
+    let palette = save.accessibility.palette;
+    if *was != Some(palette) {
+        *was = Some(palette);
+        let _ = meshes.insert(&assets.cloud_mesh, mesh(darkmoon::spore_cloud(&paints(PlanetKind::DarkMoon), palette.danger())));
+    }
 }
 
 /// Every machine: the cap swells and throbs through its fuse, bursts flat, and regrows; the

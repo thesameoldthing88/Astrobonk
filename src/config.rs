@@ -133,7 +133,7 @@ pub const GRIND_ALIGN_MIN: f32 = 0.5;
 pub const GRIND_RECATCH_SECS: f32 = 0.4;
 /// The rail stands this far above the crest, and a grinder's boots ride on it.
 pub const GRIND_RAIL_LIFT: f32 = 0.22;
-/// Spine extraction (`sphere::Terrain::ridge_spines`): the ridge term a crest must hold to
+/// Spine extraction (`relief::Terrain::ridge_spines`): the ridge term a crest must hold to
 /// carry a rail, the shortest rail worth laying, the trace's step, the sharpest turn per
 /// step, and how many seed points cover the sphere.
 pub const GRIND_CREST_MIN: f32 = 0.1;

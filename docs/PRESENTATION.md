@@ -22,6 +22,9 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | Module | Owns | Told by |
 |---|---|---|
 | `toon` | Light in bands, ink, rim, each world's colour grade. A patch of Bevy's own lighting, so every lit thing is toon without asking | the planet |
+| `sky` | Everything past the horizon, on a dome round the camera: nebula, stars, sun, Earth, the air that hugs the world. Reads the run's sun; paints every pixel itself | `daynight`'s `SunDisc` |
+| `ground` | The planet's skin: eighty patches of mesh over `relief`, painted per pixel in flat tones. Patches behind the horizon are not drawn (`Regional`) | `GroundRoot` |
+| `scenery` | What stands on it, baked into a few dozen regional meshes; the grind rails; the looks and small performances of everything you walk up to (`dress`) | `SceneryRoot`, `Interactable`, `Pot`, `ChargeShrine` |
 | `milo` | The body every suit dresses, its poses, its face, `Milo.gait` (what his boots are doing) | `Player`, or a `Puppet` |
 | `armory` | One model per weapon, how it is held, where its barrel ends (`muzzle`) | `WeaponFired` |
 | `shots` | A weapon's work once it has left the hand: what flies, its ribbon, beams, lightning, fields, swings | `Projectile`, `Beam`, `Arced`, `WeaponFired` ... |
@@ -51,6 +54,10 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 7. **Budgets.** `MAX_BITS`, `MAX_STROKES`, 900 prints, one mesh each. Decorative bits are
    `.filler()`, which gives way first when the sky is full.
 
+8. **Pick the colour the screen should show.** The sun, the exposure and the tone curve are undone
+   for you: `scenery::paints(world).lit(0xRRGGBB)` is the paint that looks like that in full sun,
+   `.glow(0xRRGGBB, how)` a light that looks like that day or night (`toon::scene_color`).
+
 ## Drawing something new
 
 - Something that happens once: `Bit::new(shape, pos, up, size, life, colour)` with `.vel`, `.to`
@@ -59,6 +66,8 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
   `dust`, `cheer`, `boom`, `splat`.
 - Something that is there while it is there: a stroke, drawn again every frame after
   `bits::step`: `ribbon`, `beam`, `cord`, `band` (the edge of a field on the ground), `shaft`.
+- Something that stands on a world: model it in `scenery/` (y = 0 is the ground, +Z its front),
+  give it a `What`, a footprint and a height in `scenery/plan.rs`, and place or strew it there.
 - Something with a body: build it with `meshkit::MeshData`, share it with `milo::shared(key)`,
   paint it in its vertices and give it `milo::paint()`, so it costs no new material.
 - Anything stage-scoped that should still be there behind the results is also `Keepsake`.
@@ -77,3 +86,12 @@ tools/dev/win.sh 60 /tmp/shots/run --dev --autodrop --botinput --autopick
 ```
 
 `film.rs` lists the scenes and `gallery.rs` the sheets. A new effect gets a scene.
+
+For the world itself there is photo mode, which poses the camera, the hero and the sun and hides
+the rest. `photo.rs` lists the shots:
+
+```bash
+tools/dev/win.sh 60 /tmp/shots/moon --dev --autodrop --seed 7 --photo space,crash,play:7@dusk
+tools/dev/win.sh 60 /tmp/shots/mars --dev --autodrop --planet mars --photo chest:open,look:idol
+ASTROBONK_WGSL=$PWD/src ./.astrobonk-bin --dev ...   # the world's shaders from disk, no rebuild
+```

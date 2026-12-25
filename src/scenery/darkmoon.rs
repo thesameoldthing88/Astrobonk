@@ -24,6 +24,11 @@ const IRON: u32 = 0x453C5C;
 /// Lamplight: the one kind thing out here.
 const LAMP: u32 = 0xFFD98C;
 
+/// Standing at `foot`, its top a metre up gone `way`.
+fn at_leaning(foot: Vec3, way: Vec3) -> Transform {
+    Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + way).normalize()))
+}
+
 /// A fungus the size of a house: `h` to the top of the cap. One leg to walk round, a roof to
 /// run under, and light in its gills.
 pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
@@ -37,12 +42,12 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
     // nobody stands under a small one
     let fine = |n: usize| if h > 5.0 { n } else { n * 2 / 3 };
     // the stem: swollen at the root, waisted, bent under its own hat
-    let n = 11;
+    let n = 9;
     let spine = |t: f32| lean * (bow * (t * PI * 0.8).sin() + bow * 0.5 * t * t) + Vec3::Y * (h * 0.80 * t - 0.4 * (1.0 - t));
     let path: Vec<Vec3> = (0..=n).map(|i| spine(i as f32 / n as f32)).collect();
     let radii: Vec<f32> = (0..=n).map(|i| i as f32 / n as f32).map(|t| girth * (0.62 + 1.15 * (1.0 - t).powi(4) + 0.18 * t * t)).collect();
     let k = m.mark();
-    m.add_tube(&path, &radii, fine(13), Transform::IDENTITY, p.lit(STEM));
+    m.add_tube(&path, &radii, fine(12), Transform::IDENTITY, p.lit(STEM));
     let (stem, deep) = (v3(p.lit(STEM)), v3(p.lit(STEM_DEEP)));
     m.paint_since(k, |q, _, _| deep.lerp(stem, (q.y / (h * 0.45)).clamp(0.0, 1.0)));
     let top = spine(1.0);
@@ -50,7 +55,7 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
     // a torn skirt round its neck
     let s = spine(0.80);
     let sk = girth * d.range(1.5, 1.9);
-    m.add_sheet((fine(26), 3), Transform::from_translation(s).with_rotation(tilt), p.lit(0xC9B7E2), p.lit(STEM_DEEP), |u, v| {
+    m.add_sheet((fine(24), 2), Transform::from_translation(s).with_rotation(tilt), p.lit(0xC9B7E2), p.lit(STEM_DEEP), |u, v| {
         let a = -u * TAU;
         let r = girth * 0.62 + (sk - girth * 0.62) * v * (1.0 + 0.10 * (a * 5.0).sin());
         Vec3::new(a.cos() * r, 0.10 * h * 0.12 - v * v * (0.26 + 0.12 * (a * 7.0 + 1.0).sin()) * girth * 1.7, a.sin() * r)
@@ -66,12 +71,11 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
     let roof = |q: f32| hi * (1.0 - q.powf(if kind == 1 { 1.7 } else { 2.5 })).max(0.0) - lip * q.powi(3);
     let waver = |a: f32| 1.0 + 0.045 * (a * 3.0 + seed as f32).sin() + 0.03 * (a * 7.0 + 1.0).sin();
     let k = m.mark();
-    let prof: Vec<(f32, f32)> = (0..=9).map(|i| 1.0 - i as f32 / 9.0).map(|q| (r * q, roof(q))).collect();
-    let mut prof = prof;
+    let mut prof: Vec<(f32, f32)> = [1.0, 0.92, 0.80, 0.64, 0.44, 0.22, 0.0].map(|q: f32| (r * q, roof(q))).to_vec();
     // rolled under at the rim, or its edge is a knife
     prof.insert(0, (r * 0.93, roof(1.0) - r * 0.085));
     prof.insert(1, (r * 1.0, roof(1.0) - r * 0.050));
-    m.add_lathe(&prof, fine(30), Transform::IDENTITY, p.lit(CAP));
+    m.add_lathe(&prof, fine(28), Transform::IDENTITY, p.lit(CAP));
     let (c0, c1) = (v3(p.lit(CAP)), v3(p.lit(CAP_DEEP)));
     m.paint_since(k, |q, _, _| {
         let t = ((q.x * q.x + q.z * q.z).sqrt() / r).clamp(0.0, 1.0);
@@ -85,22 +89,20 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
         let n = Vec2::new((roof(q - e) - roof(q + e)) / (2.0 * e * r), 1.0).normalize();
         let out = Vec3::new(a.cos() * n.x, n.y, a.sin() * n.x);
         let s = r * d.range(0.07, 0.17) * (1.15 - 0.5 * q);
-        m.add_lathe(&[(s, -0.12 * s), (s * 0.92, 0.12 * s), (s * 0.55, 0.28 * s), (0.0, 0.34 * s)], fine(11), Transform::from_xyz(a.cos() * r * q, roof(q), a.sin() * r * q).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), p.lit(SPOT));
+        m.add_lathe(&[(s, -0.12 * s), (s * 0.80, 0.18 * s), (0.0, 0.34 * s)], fine(11), Transform::from_xyz(a.cos() * r * q, roof(q), a.sin() * r * q).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), p.lit(SPOT));
     }
     // the gills underneath, every other one alight
     let g = m.mark();
     let under = |q: f32| roof(1.0) - r * 0.085 + r * 0.30 * (1.0 - q * q);
-    let gills = fine(48);
-    m.add_sheet((gills, 3), Transform::IDENTITY, p.glow(0xFF7CCB, Glow::Breathe), p.lit(CAP_DEEP), |u, v| {
+    let gills = fine(42);
+    let gill = |u: f32, v: f32| {
         let a = u * TAU;
         let q = 0.14 + 0.80 * v;
         Vec3::new(a.cos() * r * q, under(q), a.sin() * r * q)
-    });
+    };
+    m.add_patch(gills, 2, gill, Transform::IDENTITY, p.glow(0xFF7CCB, Glow::Breathe));
     let dim = v3(p.glow(0x8E1C74, Glow::Breathe));
-    m.paint_faces_since(g, |c, n, col| {
-        if n.y > 0.0 {
-            return col;
-        }
+    m.paint_faces_since(g, |c, _, col| {
         let a = c.z.atan2(c.x) / TAU * gills as f32 * 0.5;
         if (a.rem_euclid(1.0)) < 0.5 { col } else { dim }
     });
@@ -113,8 +115,8 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
         let a = turn + 1.5 + i as f32 * 1.9 + d.range(-0.4, 0.4);
         let s = d.range(0.45, 0.95);
         let at = Vec3::new(a.cos(), 0.0, a.sin()) * (girth * 1.7 + s * 0.35);
-        m.add_tube(&[at - Vec3::Y * 0.1, at + Vec3::Y * s * 0.6, at + Vec3::Y * s + lean * 0.06], &[s * 0.17, s * 0.10, s * 0.11], 8, Transform::IDENTITY, p.lit(STEM));
-        m.add_lathe(&[(0.0, 0.0), (s * 0.40, -0.02 * s), (s * 0.44, s * 0.06), (s * 0.34, s * 0.24), (s * 0.15, s * 0.34), (0.0, s * 0.36)], 14, Transform::from_translation(at + Vec3::Y * s * 0.92 + lean * 0.06), p.lit(CAP));
+        m.add_lathe(&[(s * 0.17, -0.1), (s * 0.10, s * 0.5), (s * 0.11, s * 0.95)], 7, at_leaning(at, lean * 0.06), p.lit(STEM));
+        m.add_lathe(&[(0.0, 0.0), (s * 0.42, 0.0), (s * 0.43, s * 0.08), (s * 0.30, s * 0.27), (0.0, s * 0.36)], 12, Transform::from_translation(at + Vec3::Y * s * 0.92 + lean * 0.06), p.lit(CAP));
     }
     ground_shade(&mut m, 0, 1.0, 0.5);
     m
@@ -127,7 +129,7 @@ pub fn spore_cap(p: &Paints) -> MeshData {
     let id = Transform::IDENTITY;
     m.add_lathe(&[(0.0, -0.1), (0.40, -0.1), (0.36, 0.08), (0.24, 0.24), (0.27, 0.42), (0.0, 0.5)], 14, id, p.lit(0x8C84A6));
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.62, 0.50, 0.62), 2.3, 3, at(Vec3::Y * 0.84), p.lit(0xDDD6C4));
+    m.add_pillow(Vec3::new(0.62, 0.50, 0.62), 2.3, 7, at(Vec3::Y * 0.84), p.lit(0xDDD6C4));
     let lumpy = |q: Vec3| {
         let a = q.z.atan2(q.x);
         let y = q.y - 0.84;
@@ -144,24 +146,26 @@ pub fn spore_cap(p: &Paints) -> MeshData {
         let (c, n) = on_squircle(Vec3::new(0.62, 0.50, 0.62), 2.3, Vec3::new(r * a.cos(), y, r * a.sin()));
         let s = 0.13 + 0.045 * (i as f32 * 1.9).sin();
         let tf = Transform::from_translation(lumpy(c + Vec3::Y * 0.84)).with_rotation(Quat::from_rotation_arc(Vec3::Y, n));
-        m.add_lathe(&[(s * 1.02, 0.0), (s * 0.78, s * 0.42), (0.0, s * 0.62)], 12, tf, p.glow(0xFF7A2E, Glow::Breathe));
-        m.add_lathe(&[(s * 1.42, -s * 0.55), (s * 1.24, s * 0.20), (s * 0.92, s * 0.20)], 12, tf, p.lit(0xB9A08E));
+        m.add_lathe(&[(s * 1.02, 0.0), (s * 0.78, s * 0.42), (0.0, s * 0.62)], 11, tf, p.glow(0xFF7A2E, Glow::Breathe));
+        m.add_lathe(&[(s * 1.42, -s * 0.55), (s * 1.24, s * 0.20), (s * 0.92, s * 0.20)], 11, tf, p.lit(0xB9A08E));
     }
     // the puckered mouth it will do it through
-    m.add_torus(0.15, 0.065, 12, 6, at(Vec3::Y * 1.27), p.lit(0xB9A08E));
+    m.add_torus(0.15, 0.065, 11, 5, at(Vec3::Y * 1.27), p.lit(0xB9A08E));
     m.add_lathe(&[(0.14, 0.0), (0.0, 0.02)], 10, at(Vec3::Y * 1.29), p.glow(0xFFB45A, Glow::Breathe));
     ground_shade(&mut m, 0, 0.3, 0.4);
     m
 }
 
 /// What the cap leaves hanging, one unit across from its middle: a low wall of puffs you can
-/// see over and into, because somebody may be standing in it. In the colour that means it hurts.
-pub fn spore_cloud(p: &Paints) -> MeshData {
+/// see over and into, because somebody may be standing in it. All of it in `danger`, whatever
+/// colour that is to whoever is looking.
+pub fn spore_cloud(p: &Paints, danger: Color) -> MeshData {
     let mut m = MeshData::new();
     let mut d = Dice::new(41);
     // three sizes heaped up the way a comic draws smoke: each heap one flat colour, warmer and
     // smaller the higher it goes, with only a crescent of the next colour down for a belly
-    let tones = [0x701C1C, 0xB4341F, 0xE4602C, 0xFF9C50];
+    let (night, fire) = (Color::srgb_u8(26, 16, 36), Color::srgb_u8(255, 226, 160));
+    let tones = [(night, 0.62), (night, 0.32), (fire, 0.16), (fire, 0.50)].map(|(to, by)| v3(danger.mix(&to, by)));
     for (n, out, low, high, small, big, tone) in [(18, 0.80, 0.02, 0.07, 0.15f32, 0.21f32, 1), (16, 0.77, 0.12, 0.20, 0.09, 0.15, 2), (10, 0.76, 0.23, 0.29, 0.05, 0.085, 3), (5, 0.36, 0.0, 0.03, 0.06, 0.11, 2)] {
         for i in 0..n {
             let a = (i as f32 + d.range(-0.25, 0.25)) / n as f32 * TAU + tone as f32;
@@ -169,7 +173,7 @@ pub fn spore_cloud(p: &Paints) -> MeshData {
             let up = Quat::from_rotation_arc(Vec3::Y, Vec3::new(d.range(-0.2, 0.6), 0.9, d.range(-0.2, 0.6)).normalize());
             let tf = put(a.cos() * r, d.range(low, high), a.sin() * r, up);
             for (c, bands) in [(tones[tone - 1], [160.0f32, 140.0, 118.0]), (tones[tone], [118.0, 88.0, 58.0]), (tones[tone], [58.0, 28.0, 0.0])] {
-                m.add_lathe(&bands.map(|b| (b.to_radians().sin() * s, b.to_radians().cos() * s)), 12, tf, p.glow(c, Glow::Steady));
+                m.add_lathe(&bands.map(|b| (b.to_radians().sin() * s, b.to_radians().cos() * s)), 12, tf, p.glow_of(c, Glow::Steady));
             }
         }
     }
@@ -273,7 +277,7 @@ pub fn grave(p: &Paints, style: u32, seed: u32) -> MeshData {
     m.deform_since(k, |q| lean * q - Vec3::Y * 0.12);
     // the heap in front of it, not quite long enough
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.62, 0.30, 0.98), 2.4, 3, at(Vec3::new(0.0, 0.0, 1.15)), p.rock(BASALT));
+    m.add_pillow(Vec3::new(0.62, 0.30, 0.98), 2.4, 6, at(Vec3::new(0.0, 0.0, 1.15)), p.rock(BASALT));
     m.deform_since(k, |q| q + Vec3::Y * 0.06 * wobble(q * 3.0));
     for i in 0..3 {
         let r = d.range(0.09, 0.17);
@@ -300,7 +304,7 @@ pub fn finger(m: &mut MeshData, p: &Paints, foot: Vec3, h: f32, curl: Vec3, thic
     let k1 = foot + Vec3::Y * h * 0.40 - curl * h * 0.16;
     let k2 = foot + Vec3::Y * h * 0.80 - curl * h * 0.05;
     let end = foot + Vec3::Y * h * 0.98 + curl * h * 0.34;
-    let path = through(&[foot - Vec3::Y * 0.6, foot + Vec3::Y * h * 0.12, k1, k2, end], 4);
+    let path = through(&[foot - Vec3::Y * 0.6, foot + Vec3::Y * h * 0.12, k1, k2, end], 3);
     let n = path.len() - 1;
     let radii: Vec<f32> = (0..=n)
         .map(|i| {
@@ -310,14 +314,14 @@ pub fn finger(m: &mut MeshData, p: &Paints, foot: Vec3, h: f32, curl: Vec3, thic
         })
         .collect();
     let k = m.mark();
-    m.add_tube(&path, &radii, 10, Transform::IDENTITY, p.lit(ROOT));
+    m.add_tube(&path, &radii, 9, Transform::IDENTITY, p.lit(ROOT));
     // bark, in long twisted strips
     m.deform_since(k, |q| q + Vec3::new((q.y * 5.0 + q.z * 9.0).sin(), 0.0, (q.y * 4.0 + q.x * 9.0).cos()) * thick * 0.07);
     let deep = v3(p.lit(ROOT_DEEP));
     let s = d.range(0.0, 6.0);
     m.paint_faces_since(k, |c, _, col| if ((c.x - foot.x).atan2(c.z - foot.z) * 2.0 + c.y * 1.6 + s).sin() > 0.35 { deep } else { col });
     let dir = (path[n] - path[n - 1]).normalize();
-    m.add_tube(&[path[n - 1] + dir * thick * 0.15, end + dir * thick * 0.9, end + dir * thick * 2.1 + Vec3::Y * -0.2 * thick], &[thick * 0.44, thick * 0.34, 0.01], 9, Transform::IDENTITY, p.lit(NAIL));
+    m.add_tube(&[path[n - 1] + dir * thick * 0.15, end + dir * thick * 0.9, end + dir * thick * 2.1 + Vec3::Y * -0.2 * thick], &[thick * 0.44, thick * 0.34, 0.01], 7, Transform::IDENTITY, p.lit(NAIL));
 }
 
 /// A hand's worth of them, reaching up out of a crack. `h` = the longest finger.
@@ -438,7 +442,7 @@ pub fn graveyard_gate(p: &Paints) -> MeshData {
         m.add_extrude(&card(0.68, 0.68, 0.07), 2.7, 0.0, put(0.0, 1.2, 0.0, turn_x(-90.0)), c);
         m.add_extrude(&card(0.92, 0.92, 0.10), 0.24, 0.05, put(0.0, 2.58, 0.0, turn_x(-90.0)), p.lit(GRAVE));
         // a helmet knob on each: a visor each way
-        m.add_squircle(Vec3::splat(0.32), 2.3, 2, at(Vec3::Y * 2.96), p.lit(GRAVE));
+        m.add_pillow(Vec3::splat(0.32), 2.3, 4, at(Vec3::Y * 2.96), p.lit(GRAVE));
         for z in [-1.0, 1.0] {
             m.add_ellipsoid(Vec3::new(0.24, 0.17, 0.08), 1, at(Vec3::new(0.0, 2.97, 0.27 * z)), p.lit(BASALT_DEEP));
         }
@@ -490,7 +494,7 @@ pub fn railing(p: &Paints, n: usize, seed: u32) -> MeshData {
 pub fn grin_helmet(p: &Paints, seed: u32) -> MeshData {
     let mut m = MeshData::new();
     let shell = [0xE7E1EE, 0xE3B94E, 0x7FB9C9][seed as usize % 3];
-    m.add_squircle(Vec3::new(0.52, 0.49, 0.50), 2.5, 3, at(Vec3::Y * 0.44), p.lit(shell));
+    m.add_pillow(Vec3::new(0.52, 0.49, 0.50), 2.5, 6, at(Vec3::Y * 0.44), p.lit(shell));
     m.add_torus(0.36, 0.065, 18, 6, at(Vec3::Y * 0.05), p.lit(IRON));
     let k = m.mark();
     let fire = p.glow(0xFFC24D, Glow::Flicker);
@@ -518,7 +522,7 @@ pub fn watcher(p: &Paints, r: f32, seed: u32) -> MeshData {
     let tone = p.rock([0x564A74, 0x4A3F66][seed as usize % 2]);
     stone(&mut m, Vec3::new(r, r * 1.02, r * 0.86), 15, 0.76, seed, put(0.0, r * 0.62, 0.0, turn_z(d.range(-6.0, 6.0))), tone);
     // the brow that makes it a face
-    m.add_squircle(Vec3::new(r * 0.66, r * 0.15, r * 0.22), 3.0, 3, put(0.0, r * 1.22, r * 0.56, turn_x(18.0) * turn_z(d.range(-5.0, 5.0))), tone);
+    m.add_pillow(Vec3::new(r * 0.66, r * 0.15, r * 0.22), 3.0, 6, put(0.0, r * 1.22, r * 0.56, turn_x(18.0) * turn_z(d.range(-5.0, 5.0))), tone);
     for s in [-1.0, 1.0] {
         let e = watcher_eye(r, s);
         m.add_lathe(&[(r * 0.17, -0.02), (r * 0.27, 0.0), (r * 0.26, r * 0.07), (r * 0.19, r * 0.09)], 14, Transform::from_translation(e - Vec3::Z * r * 0.03).with_rotation(turn_x(90.0)), p.lit(BASALT_DEEP));
@@ -537,10 +541,11 @@ pub fn watcher_eye(r: f32, side: f32) -> Vec3 {
 /// An eyeball of radius 1 looking along +Z.
 pub fn eyeball(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
-    let k = m.mark();
-    m.add_sphere(1.0, 3, Transform::IDENTITY, p.glow(0xE9F2B6, Glow::Steady));
-    let (white, iris, pupil) = (v3(p.glow(0xE9F2B6, Glow::Steady)), v3(p.glow(0xD23C9C, Glow::Steady)), v3(p.glow(0x14081E, Glow::Steady)));
-    m.paint_since(k, |q, _, _| if q.z > 0.90 { pupil } else if q.z > 0.70 { iris } else { white });
+    // ring by ring, so that each colour ends where the next begins; the back of it is never seen
+    for (from, to, n, c) in [(-0.35f32, 0.70f32, 5, 0xE9F2B6), (0.70, 0.90, 2, 0xD23C9C), (0.90, 1.0, 2, 0x14081E)] {
+        let ring: Vec<(f32, f32)> = (0..=n).map(|i| from.asin() + (to.asin() - from.asin()) * i as f32 / n as f32).map(|a| (a.cos().max(0.0), a.sin())).collect();
+        m.add_lathe(&ring, 22, Transform::from_rotation(turn_x(90.0)), p.glow(c, Glow::Steady));
+    }
     m
 }
 
@@ -549,7 +554,7 @@ pub fn eyeball(p: &Paints) -> MeshData {
 pub fn eyelid(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let c = p.lit(0x5F5380);
-    m.add_sheet((14, 6), Transform::IDENTITY, c, c, |u, v| {
+    m.add_sheet((12, 4), Transform::IDENTITY, c, c, |u, v| {
         let (a, b) = ((u - 0.5) * PI, v * PI * 0.5);
         Vec3::new(a.sin() * b.cos(), b.sin(), a.cos() * b.cos()) * 1.09
     });
@@ -566,8 +571,8 @@ pub fn litter(p: &Paints, seed: u32) -> MeshData {
         let at = Vec3::new(a.cos() * r, 0.0, a.sin() * r);
         if caps {
             let s = d.range(0.16, 0.42);
-            m.add_tube(&[at - Vec3::Y * 0.05, at + Vec3::Y * s], &[s * 0.17, s * 0.11], 6, Transform::IDENTITY, p.lit(STEM));
-            m.add_lathe(&[(0.0, 0.0), (s * 0.42, 0.0), (s * 0.40, s * 0.16), (s * 0.2, s * 0.32), (0.0, s * 0.36)], 9, Transform::from_translation(at + Vec3::Y * s * 0.9), p.lit(CAP));
+            m.add_lathe(&[(s * 0.17, -0.05), (s * 0.11, s)], 5, Transform::from_translation(at), p.lit(STEM));
+            m.add_lathe(&[(0.0, 0.0), (s * 0.42, 0.0), (s * 0.34, s * 0.22), (0.0, s * 0.36)], 9, Transform::from_translation(at + Vec3::Y * s * 0.9), p.lit(CAP));
         } else {
             let s = d.range(0.09, 0.26);
             stone(&mut m, Vec3::new(s, s * 0.7, s), 7, 0.68, seed + i, Transform::from_translation(at + Vec3::Y * s * 0.3).with_rotation(turn_y(a * 90.0)), p.rock([BASALT, BASALT_PALE][i as usize % 2]));
@@ -593,7 +598,7 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("fungus1", fungus(p, 6.0, 4)),
         ("fungus2", fungus(p, 9.0, 5)),
         ("spore", spore_cap(p)),
-        ("cloud", spore_cloud(p)),
+        ("cloud", spore_cloud(p, Color::srgb(1.0, 0.25, 0.10))),
         ("grave0", grave(p, 0, 1)),
         ("grave1", grave(p, 1, 2)),
         ("grave2", grave(p, 2, 3)),
