@@ -159,6 +159,16 @@ pub struct MimicDisguise {
     pub breath: f32,
 }
 
+/// How long the lid takes over one breath.
+const MIMIC_BREATH_SECS: f32 = 0.6;
+
+impl MimicDisguise {
+    /// How far through a breath the lid is lifted, 0 to 1 (`scenery::dress` lifts it).
+    pub fn lift(&self) -> f32 {
+        if self.breath <= 0.0 { 0.0 } else { (std::f32::consts::PI * (1.0 - self.breath / MIMIC_BREATH_SECS).clamp(0.0, 1.0)).sin() }
+    }
+}
+
 /// Set on a disguised chest by `interact::interact_system` when someone tries its lid and
 /// pays: `mimic_spring` turns it into the monster.
 #[derive(Component)]
@@ -1407,29 +1417,19 @@ pub fn skimmer_whine(
 }
 
 /// A disguised Mimic breathes now and then — its lid lifts a hair. The one tell.
-pub fn mimic_tells(time: Res<Time>, mut q: Query<(&mut MimicDisguise, &Children)>, mut parts: Query<&mut Transform>) {
+pub fn mimic_tells(time: Res<Time>, mut q: Query<&mut MimicDisguise>) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
     let mut rng = rand::thread_rng();
-    for (mut d, children) in &mut q {
+    for mut d in &mut q {
         d.tell -= dt;
         if d.tell <= 0.0 && d.breath <= 0.0 {
-            d.breath = 0.6;
+            d.breath = MIMIC_BREATH_SECS;
             d.tell = rng.gen_range(MIMIC_TELL_SECS.0..MIMIC_TELL_SECS.1);
         }
-        let s = if d.breath > 0.0 {
-            d.breath -= dt;
-            1.0 + 0.14 * (std::f32::consts::PI * (1.0 - d.breath / 0.6).clamp(0.0, 1.0)).sin()
-        } else {
-            1.0
-        };
-        for c in children.iter() {
-            if let Ok(mut tf) = parts.get_mut(c) {
-                tf.scale = Vec3::new(1.0, s, 1.0);
-            }
-        }
+        d.breath = (d.breath - dt).max(0.0);
     }
 }
 

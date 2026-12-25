@@ -22,21 +22,8 @@ const HILL_WAVES: [(Vec3, f32, f32); 13] = [
     (Vec3::new(-0.408, 0.816, -0.408), 43.0, 1.1),
 ];
 
-/// Smooth height field in [-1, 1] over the unit sphere. `seed` de-correlates planets.
-pub fn hills(dir: Vec3, seed: u32) -> f32 {
-    let s = seed as f32 * 1.618;
-    let mut h = 0.0;
-    let mut amp = 1.0;
-    let mut total = 0.0;
-    for (i, (v, f, p)) in HILL_WAVES.iter().enumerate() {
-        h += amp * (f * dir.dot(*v) + p + s * (i as f32 + 1.0)).sin();
-        total += amp;
-        amp *= 0.75;
-    }
-    h / total
-}
-
-/// Cheaper hill variant using only the first `n` waves (for masks).
+/// Smooth height field in [-1, 1] over the unit sphere, from the first `n` waves. `seed`
+/// de-correlates planets.
 pub fn hills_n(dir: Vec3, seed: u32, n: usize) -> f32 {
     let s = seed as f32 * 1.618;
     let mut h = 0.0;

@@ -148,6 +148,9 @@ pub const GRIND_PROP_CLEARANCE: f32 = 0.6;
 pub const GRIND_INTERACT_CLEARANCE: f32 = 2.5;
 /// Metres an interactable (pot, chest, shrine…) keeps clear of a solid prop's rim (L7).
 pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
+/// ...and a charge ring, which is 4.2 m of ground you have to stand on; and the landing pad.
+pub const RING_PROP_CLEARANCE: f32 = 4.6;
+pub const TELEPORTER_CLEARANCE: f32 = 3.2;
 /// Great-circle metres around the drop point (`Vec3::Y`, where every stage starts) kept free
 /// of props, so the first view of a planet is never from inside a boulder (the chase camera
 /// sits CAM_DISTANCE back and avoids terrain, not props).

@@ -3817,7 +3817,7 @@ fn headless_enter(
             crate::player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, id, run_state.character, false, None);
         }
     }
-    crate::interact::spawn_interactables(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &PlayerState::new(run_state.character, &save), &save, &rails, &props, Vec3::Y);
+    crate::interact::spawn_interactables(&mut commands, &planet, &run_state, &PlayerState::new(run_state.character, &save), &save, &rails, &props, Vec3::Y);
     commands.insert_resource(props);
     commands.insert_resource(rails);
     commands.insert_resource(planet);

@@ -1450,8 +1450,6 @@ fn client_stage_transition(
     );
     crate::interact::spawn_interactables(
         &mut commands,
-        &mut meshes,
-        &mut materials,
         &planet,
         &run,
         &crate::run::PlayerState::new(run.character, &save),

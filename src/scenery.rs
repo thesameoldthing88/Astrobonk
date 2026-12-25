@@ -11,11 +11,11 @@
 
 mod darkmoon;
 pub mod dress;
-mod kit;
+pub mod kit;
 mod mars;
 mod moon;
 pub mod plan;
-mod things;
+pub mod things;
 
 use crate::content::planets::PlanetKind;
 use crate::ground::Regional;
@@ -93,7 +93,8 @@ pub type SceneryMaterial = ExtendedMaterial<StandardMaterial, SceneryPaint>;
 /// ground. The vertex paint is the light; its alpha is how much of it.
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct LightMaterial {
-    /// x = 1 for a hollow shaft (it thins toward its edges), 0 for light lying flat.
+    /// x = what it is: 0 light lying flat, 1 a hollow shaft (thin toward its edges), 2 a twinkle,
+    /// 3 a spark; y = how much of a shaft is gone by the time you have come up to it.
     #[uniform(0)]
     pub how: Vec4,
 }
@@ -131,8 +132,12 @@ pub struct Tins {
     pub made: Handle<SceneryMaterial>,
     /// Marks on the ground: `made`, held a hair in front of it.
     flat: Handle<SceneryMaterial>,
-    pub shaft: Handle<LightMaterial>,
     pub pool: Handle<LightMaterial>,
+    /// A shaft that says where something is, and one that is still there when you get to it.
+    pub sign: Handle<LightMaterial>,
+    pub shaft: Handle<LightMaterial>,
+    pub twinkle: Handle<LightMaterial>,
+    pub spark: Handle<LightMaterial>,
 }
 
 impl FromWorld for Tins {
@@ -169,13 +174,8 @@ impl FromWorld for Tins {
         let mut tins = world.resource_mut::<Assets<SceneryMaterial>>();
         let (rock, made, flat) = (rock.map(|m| tins.add(m)), tins.add(made), tins.add(flat));
         let mut lights = world.resource_mut::<Assets<LightMaterial>>();
-        Self {
-            rock,
-            made,
-            flat,
-            shaft: lights.add(LightMaterial { how: Vec4::X }),
-            pool: lights.add(LightMaterial { how: Vec4::ZERO }),
-        }
+        let mut light = |what: f32, fades: f32| lights.add(LightMaterial { how: Vec4::new(what, fades, 0.0, 0.0) });
+        Self { rock, made, flat, pool: light(0.0, 0.0), sign: light(1.0, 1.0), shaft: light(1.0, 0.6), twinkle: light(2.0, 0.0), spark: light(3.0, 0.0) }
     }
 }
 
@@ -500,8 +500,9 @@ fn bake(planet: &CurrentPlanet, plan: &Plan) -> Vec<(Vec3, Piece)> {
 /// the lamp to 0 at the edge; `light.wgsl` cuts it into flat steps.
 fn pool(p: &Paints, planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
     const ROUND: usize = 28;
-    // paler than the flame: on violet ground anything warmer looks like a warning
-    let c = p.glow(0xFFE9A8, Glow::Steady);
+    // moth-white, nothing like the flame: on violet ground anything warmer turns the colour of
+    // a warning, and this is the one place on this world that is not one
+    let c = p.glow(0xE6F2D2, Glow::Steady);
     let d = sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius);
     let (t, b) = sphere::tangent_frame(d);
     let on = |r: f32, k: usize| {

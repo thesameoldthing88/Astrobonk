@@ -1070,8 +1070,6 @@ fn enter_run(
     player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, my_slot, run_state.character, true, None);
     interact::spawn_interactables(
         &mut commands,
-        &mut meshes,
-        &mut materials,
         &planet,
         &run_state,
         &run::PlayerState::new(run_state.character, &save),

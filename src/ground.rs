@@ -38,7 +38,7 @@ impl Plugin for GroundPlugin {
             .init_resource::<Laid>()
             .add_systems(Startup, warm_up)
             .add_systems(Update, lay_ground)
-            .add_systems(PostUpdate, over_the_horizon.after(crate::player::camera_rig).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+            .add_systems(PostUpdate, over_the_horizon.after(crate::player::camera_rig).after(crate::photo::Posing).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
     }
 }
 
@@ -210,7 +210,7 @@ fn material(kind: PlanetKind, paint: Handle<Image>, noise: Handle<Image>) -> Gro
 
 /// How far (radians) round the planet something `tall` metres high can still show its head to
 /// an eye at `eye` metres from the core. `low` = the lowest ground between them.
-fn seen_from(eye: f32, radius: f32, tall: f32) -> f32 {
+pub fn seen_from(eye: f32, radius: f32, tall: f32) -> f32 {
     let low = radius - 3.0;
     (low / eye.max(low + 0.1)).acos() + (low / (radius + tall)).acos()
 }
