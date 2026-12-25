@@ -1080,22 +1080,5 @@ pub fn self_check() -> Result<(), String> {
 }
 
 fn test_body(dir: Vec3, vel: Vec3) -> Player {
-    Player {
-        dir,
-        height: 0.0,
-        vel_t: vel,
-        vel_r: 0.0,
-        grounded: true,
-        facing: vel.normalize_or_zero(),
-        jumps_used: 0,
-        slide_timer: 0.0,
-        slide_cd: 0.0,
-        land_timer: 10.0,
-        coyote: 0.0,
-        stride: 0.0,
-        gait_amp: 0.0,
-        squash: 1.0,
-        squash_amt: 0.0,
-        lean: 0.0,
-    }
+    Player { vel_t: vel, ..Player::standing(dir, vel) }
 }

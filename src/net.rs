@@ -63,7 +63,8 @@ use std::time::{Duration, SystemTime};
 // P10: an elite's affix byte on its crowd spawn descriptor, affix-state records on the
 // EnemyStateMsg lane (`n_affix`) and five appended hazard events (AffixWell, AffixSplit,
 // AffixShieldBreak, AffixSlam, AffixCursed) -> _E.
-pub const PROTOCOL_ID: u64 = 0xA570B0_E;
+// P38: `NetWeaponVis` carries the weapons each astronaut holds -> _F.
+pub const PROTOCOL_ID: u64 = 0xA570B0_F;
 pub const DEFAULT_PORT: u16 = 5011;
 pub const MAX_PLAYERS: usize = 4;
 
@@ -420,7 +421,7 @@ pub struct PlayerBuildMsg {
     /// NOT cosmetic: the character gates hero branches the host evaluates every frame
     /// (Nova's sprint attack-speed bonus, etc.). The connect token already seated the peer
     /// as this hero; the heartbeat keeps it so, and would correct the sheet, the host-side
-    /// rig (`refit_astronaut_rigs`) and, through NetHero, every client's view of it.
+    /// rig (`milo::refit`) and, through NetHero, every client's view of it.
     pub character: crate::content::characters::AstronautKind,
     pub level: u32,
     pub stats: crate::stats::Stats,
@@ -804,7 +805,7 @@ impl PeerSlots {
     }
     /// The hero to embody this slot as. The fallback (the host's own pick) only covers a
     /// token that named no hero; the peer's first build heartbeat would then re-suit it
-    /// through `refit_astronaut_rigs`.
+    /// through `milo::refit`.
     fn hero_for(&self, id: u8, fallback: crate::content::characters::AstronautKind) -> crate::content::characters::AstronautKind {
         self.heroes.get(&id).copied().unwrap_or(fallback)
     }
@@ -1495,7 +1496,7 @@ fn apply_player_build(
         let Some(pid) = slots.player_id(client) else { continue };
         // Remember the hero per slot: a stage change re-embodies peers, and they must come
         // back as themselves. The astronaut's rig follows `ps.character` via
-        // `refit_astronaut_rigs`, and every client follows via the replicated NetHero.
+        // `milo::refit`, and every client follows via the replicated NetHero.
         slots.heroes.insert(pid, message.character);
         for (id, mut ps) in &mut q {
             if id.0 != pid {
@@ -2509,7 +2510,7 @@ fn reset_after_session(
 //
 // 2b. REMOTE PLAYER VISUALS — DONE (see remote.rs). A client draws each teammate with the
 //    real astronaut rig, eased toward the replicated pose and animated by the same
-//    `animate_rig` the local player uses. Verified: client draws exactly ONE rig (the
+//    `milo::animate` the local player uses. Verified: client draws exactly ONE rig (the
 //    host's, not its own server-side copy), and its derived speed matches the host's
 //    authoritative |vel_t| within 0.5% — which matters because gait amplitude is
 //    speed/PLAYER_RUN_SPEED, so a wrong speed means skating feet.

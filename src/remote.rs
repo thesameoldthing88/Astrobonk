@@ -4,7 +4,7 @@
 //! A client receives those as bare entities — `PlayerId`, `NetTransform`, `PlayerVitals`,
 //! `NetHero`, `NetComet` and nothing else — so by default nothing is drawn. This module
 //! gives each one the astronaut rig in its own suit and drives it from the
-//! replicated pose (tucking through slides like the local astronaut does).
+//! replicated pose; `milo::animate` then moves it exactly as it moves the local astronaut.
 //!
 //! THE CENTRAL RULE: a remote astronaut never gets a `Player` or `PlayerState` component.
 //! Two reasons, both load-bearing:
@@ -22,7 +22,7 @@
 use crate::config::{PLAYER_HEIGHT, REMOTE_SMOOTH_RATE, REMOTE_SNAP_ARC};
 use crate::content::characters::AstronautKind;
 use crate::planet::CurrentPlanet;
-use crate::player::{Joint, Player, RigAnim, RigDrive};
+use crate::player::Player;
 use crate::sphere;
 use bevy::prelude::*;
 
@@ -40,9 +40,11 @@ pub struct RemoteAstronaut {
     pub grounded: bool,
     /// Mid-slide on the host — the rig tucks exactly as the local astronaut's does.
     pub sliding: bool,
+    /// Touchdowns seen, and how hard the last one was (m/s): the landing squash.
+    pub landings: u32,
+    pub impact: f32,
     /// The suit this rig wears; rebuilt if the replicated NetHero changes.
     pub hero: AstronautKind,
-    pub anim: RigAnim,
 }
 
 pub struct RemoteVisualsPlugin;
@@ -51,7 +53,7 @@ impl Plugin for RemoteVisualsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (spawn_remote_rigs, refit_remote_rigs, drive_remote_transforms, animate_remote_rigs)
+            (spawn_remote_rigs, refit_remote_rigs, drive_remote_transforms)
                 .chain()
                 .run_if(in_state(crate::AppState::InRun))
                 .run_if(crate::net::is_client),
@@ -105,8 +107,9 @@ fn spawn_remote_rigs(
                 vel_r: 0.0,
                 grounded: true,
                 sliding: nt.sliding,
+                landings: 0,
+                impact: 0.0,
                 hero,
-                anim: RigAnim::default(),
             },
             tf,
             Visibility::default(),
@@ -114,7 +117,7 @@ fn spawn_remote_rigs(
         // No StageScoped: this entity belongs to the server. Letting despawn_stage reap it
         // would pull a replicated entity out from under replicon.
         // a teammate's flashlight lights the ground but casts no shadow (L9)
-        crate::player::build_astronaut_rig(&mut commands, e, &mut meshes, &mut materials, def.look(), false);
+        crate::milo::build(&mut commands, e, &mut meshes, &mut materials, def.look(), crate::milo::Beam::Plain);
         info!("NET remote visual: built rig for player {}", pid.0);
     }
 }
@@ -137,7 +140,7 @@ fn refit_remote_rigs(
         let def = want.def();
         commands.entity(e).despawn_related::<Children>();
         // a teammate's flashlight lights the ground but casts no shadow (L9)
-        crate::player::build_astronaut_rig(&mut commands, e, &mut meshes, &mut materials, def.look(), false);
+        crate::milo::build(&mut commands, e, &mut meshes, &mut materials, def.look(), crate::milo::Beam::Plain);
         info!("NET remote visual: re-suited a teammate in the {} suit", def.name);
     }
 }
@@ -190,36 +193,17 @@ pub(crate) fn drive_remote_transforms(
         let local_r = planet.surface(r.dir) + r.height;
         r.speed += ((r.dir - prev).length() * local_r / dt - r.speed) * ka;
         r.vel_r += ((r.height - prev_h) / dt - r.vel_r) * ka;
-        r.grounded = nt.height <= 0.02;
+        let grounded = nt.height <= 0.02;
+        if grounded && !r.grounded {
+            r.landings = r.landings.wrapping_add(1);
+            r.impact = (-r.vel_r).max(0.0);
+        }
+        r.grounded = grounded;
         r.sliding = nt.sliding;
 
         let up = r.dir;
         tf.translation = planet.surface_point(up) + up * (r.height + PLAYER_HEIGHT * 0.5);
         tf.rotation = sphere::frame_quat(up, r.facing);
-    }
-}
-
-/// Run remote rigs through the SAME animator the local astronaut uses, so teammates have
-/// the game's signature walk instead of sliding around frozen.
-fn animate_remote_rigs(
-    time: Res<Time>,
-    mut q: Query<(&mut RemoteAstronaut, &Children)>,
-    mut q_joints: Query<(&mut Joint, &mut Transform)>,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    let t = time.elapsed_secs();
-    for (mut r, children) in &mut q {
-        // Build the drive from immutable reads BEFORE borrowing anim mutably.
-        let d = RigDrive {
-            speed: r.speed,
-            grounded: r.grounded,
-            sliding: r.sliding,
-            vel_r: r.vel_r,
-        };
-        crate::player::animate_rig(&mut r.anim, d, children, &mut q_joints, dt, t);
     }
 }
 
@@ -234,7 +218,7 @@ fn despawn_remote_rigs(mut commands: Commands, q: Query<(Entity, &Children), Wit
         }
         commands
             .entity(root)
-            .remove::<RemoteAstronaut>()
+            .remove::<(RemoteAstronaut, crate::milo::Milo)>()
             .remove::<Children>();
     }
 }

@@ -1,7 +1,7 @@
 //! The Suit Wardrobe (locked direction #3/#4): ONE astronaut, MILO, trying to get home to
 //! his pet turtle, and the twelve suits he can wear. Each suit is a kit (signature weapon +
 //! passive) and a look (palette, trim, helmet); the body inside, his proportions and the
-//! turtle-shell patch on his backpack, never changes (`player::build_astronaut_rig`).
+//! painted turtle shell on his back, never changes (`milo::build`).
 //!
 //! Staged rename: the twelve were once twelve heroes, and `AstronautKind` is kept as an
 //! alias of `SuitKind` so code that other packages are still writing keeps compiling. New code
@@ -13,10 +13,10 @@ use serde::{Deserialize, Serialize};
 
 /// The protagonist's name, everywhere a player-facing line needs him (PROJECT_STATUS §2).
 pub const PROTAGONIST: &str = "MILO";
-/// The turtle-shell patch on his backpack: the one mark every suit keeps (and the first
-/// thing the chase camera sees).
-pub const TURTLE_SHELL: Color = Color::srgb(0.30, 0.62, 0.30);
-pub const TURTLE_SCUTES: Color = Color::srgb(0.16, 0.36, 0.18);
+/// The turtle shell on his back: the one mark every suit keeps, and what the chase camera
+/// looks at all game. The scutes, the dark between them, and the turtle's own skin.
+pub const TURTLE_SHELL: Color = Color::srgb(0.36, 0.70, 0.34);
+pub const TURTLE_SCUTES: Color = Color::srgb(0.13, 0.27, 0.17);
 pub const TURTLE_SKIN: Color = Color::srgb(0.62, 0.80, 0.42);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -111,9 +111,11 @@ pub struct SuitLook {
     pub suit: Color,
     /// The visor and whatever else on the helmet glows.
     pub visor: Color,
-    /// Collar, belt, cuffs, boots and the helmet's detail.
+    /// Collar, belt, gloves, boots and the helmet's detail.
     pub trim: Color,
     pub helmet: Helmet,
+    /// Nobody is wearing it: no eyes in the glass (a suit still locked in the wardrobe).
+    pub empty: bool,
 }
 
 impl SuitLook {
@@ -124,6 +126,7 @@ impl SuitLook {
             visor: Color::srgb(0.16, 0.17, 0.22),
             trim: Color::srgb(0.11, 0.11, 0.14),
             helmet: self.helmet,
+            empty: true,
         }
     }
 }
@@ -147,7 +150,7 @@ pub struct SuitDef {
 
 impl SuitDef {
     pub fn look(&self) -> SuitLook {
-        SuitLook { suit: self.suit, visor: self.visor, trim: self.trim, helmet: self.helmet }
+        SuitLook { suit: self.suit, visor: self.visor, trim: self.trim, helmet: self.helmet, empty: false }
     }
 }
 

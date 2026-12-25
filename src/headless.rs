@@ -1703,6 +1703,8 @@ fn tech_probe(
                 tech.grind = None;
                 tech.grind_cd = 10.0; // no rail may catch this slide
                 p.vel_t = if t == TECH_SLOPE_DOWN { fall } else { -fall } * run_speed;
+                // already on this face: a body with a flat-ground history would be thrown off it
+                p.climb = up.dot(p.vel_t);
                 p.slide_timer = SLIDE_TIME;
                 probe.slope_v0 = run_speed;
             }
@@ -2573,6 +2575,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())
+        .and_then(|_| crate::armory::self_check())
+        .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, co-op rules, suit wardrobe + migration)"),
@@ -2719,6 +2723,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .insert_resource(CoopProbe18::from_args())
         .insert_resource(save)
         .insert_resource(run)
+        .add_message::<crate::armory::WeaponFired>()
         .add_message::<crate::net::GrantOut>()
         .add_message::<crate::coop::FriendlyForce>()
         .add_message::<crate::coop::CoopFxMsg>()
@@ -3038,9 +3043,20 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 comet_peer_stage.run_if(|p: Res<CoopProbe>| p.comet_peer),
                 peer_hero_swap.run_if(|p: Res<CoopProbe>| p.peer_hero.is_some()),
                 crate::suits::suits_probe
-                    .before(crate::player::refit_astronaut_rigs)
+                    .before(crate::milo::refit)
                     .run_if(|p: Res<crate::suits::SuitsProbe>| p.on),
             )
+                .run_if(crate::playing),
+        )
+        // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or
+        // a NaN in it must not wait for a window to be found.
+        .add_systems(
+            Update,
+            crate::milo::animate
+                .after(crate::player::player_physics)
+                .after(crate::combat::weapon_fire)
+                .after(crate::coop::tumble_pose)
+                .after(crate::milo::refit)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -3054,7 +3070,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::pickups::kill_drops,
                 crate::combat::fader_update,
                 crate::player::player_physics,
-                crate::player::refit_astronaut_rigs,
+                crate::milo::refit,
                 crate::net::push_net_hero,
                 crate::player::player_upkeep,
                 crate::fx::update_particles,
@@ -3180,11 +3196,19 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .iter(world)
         .filter(|p| matches!(p.kind, crate::pickups::PickupKind::Xp(_)))
         .count();
-    let peers: Vec<(u8, crate::content::characters::AstronautKind, crate::player::RigHero, crate::net::NetHero, u32, crate::net::NetComet)> = world
-        .query::<(&crate::player::PlayerId, &PlayerState, &crate::player::RigHero, &crate::net::NetHero, &crate::comet::CometState, &crate::net::NetComet)>()
+    let peers: Vec<(u8, crate::content::characters::AstronautKind, crate::milo::RigHero, crate::net::NetHero, u32, crate::net::NetComet)> = world
+        .query::<(&crate::player::PlayerId, &PlayerState, &crate::milo::RigHero, &crate::net::NetHero, &crate::comet::CometState, &crate::net::NetComet)>()
         .iter(world)
         .map(|(id, ps, rig, nh, c, nc)| (id.0, ps.character, *rig, *nh, c.fires, *nc))
         .collect();
+    // every piece of every astronaut is where a piece could be, and the weapon is in his hand
+    let rigs = world.query::<&crate::milo::Milo>().iter(world).filter(|m| m.holding().is_some()).count();
+    let torn = world
+        .query::<(&crate::milo::MiloPart, &Transform)>()
+        .iter(world)
+        .filter(|(_, tf)| !(tf.is_finite() && tf.translation.length() < 3.0 && tf.rotation.is_normalized()))
+        .map(|(part, tf)| format!("{part:?} at {:?}", tf.translation))
+        .next();
     let enemies = world.query_filtered::<(), With<Enemy>>().iter(world).count();
     let phase = *world.resource::<RunPhase>();
     let comet_fires = world.resource::<crate::comet::Comet>().fires;
@@ -3239,6 +3263,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     println!("silver={} [{}] chests_opened={} boss_kills={}", silver.total, lines.join(", "), run.chests_opened, run.boss_kills);
 
     let mut ok = true;
+    if rigs == 0 || torn.is_some() {
+        println!("FAIL: the astronauts' bodies: {rigs} holding a weapon, torn piece: {torn:?}");
+        ok = false;
+    }
     if std::env::args().any(|a| a == "--overflow") {
         let o = world.resource::<OverflowProbe>();
         let line = format!(

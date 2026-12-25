@@ -18,8 +18,11 @@ if x86_64-w64-mingw32-objdump -p "$EXE" | grep -iE "DLL Name: (libgcc|libstdc|li
   echo "exe needs a mingw runtime DLL Windows does not ship"; exit 1
 fi
 if command -v wine >/dev/null; then
-  W=$(mktemp -d); export WINEPREFIX=$W/prefix WINEDEBUG=-all APPDATA="$W"
-  timeout 300 wine "$EXE" --headless 900 > "$W/smoke.log" 2>&1 || true
+  W=$(mktemp -d)
+  # a clean environment: wine 9's loader aborts on some of a cloud shell's variables, and the
+  # game must see Windows' own %APPDATA% (inside the prefix), not this machine's
+  WINE=(env -i HOME="$W" PATH=/usr/bin:/bin WINEPREFIX="$W/prefix" WINEDEBUG=-all)
+  timeout 300 "${WINE[@]}" wine "$EXE" --headless 900 > "$W/smoke.log" 2>&1 || true
   grep -E "SMOKE (OK|FAIL)" "$W/smoke.log" || { echo "no smoke verdict under wine:"; tail -20 "$W/smoke.log"; exit 1; }
   grep -q "SMOKE OK" "$W/smoke.log"
 else echo "wine not installed: exe NOT run"; fi
