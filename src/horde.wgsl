@@ -572,11 +572,12 @@ fn vertex(v: Vertex) -> Glow {
         at += view.world_from_view[0].xyz * far;
         out.lit = vec4<f32>(on_screen(select(vec3<f32>(0.02, 0.16, 0.90), vec3<f32>(0.80, 0.04, 0.34), shell > 10.5) * 0.85), 0.85);
     } else {
-        // hot where it leaves the body, its own colour, nothing
+        // hot where it leaves the body, then its own colour for as long as that will hold (by day it
+        // has the whole sky against it), then nothing
         let k = (shell - 1.0) / 8.0;
         // (a dark heart is a wider one, or the light would eat it)
         let c = mix(heart.rgb, aura.rgb, smoothstep(0.0, 0.30, k - 0.40 * heart.w));
-        let cover = pow(1.0 - 0.93 * k, 1.15 / aura.a) * (0.82 + 0.18 * breath);
+        let cover = pow(1.0 - smoothstep(0.15, 1.20, k), 1.0 / aura.a) * (0.86 + 0.14 * breath);
         // (thinned before the curve, not after it: half of a bright gold's scene colour is orange)
         out.lit = vec4<f32>(on_screen(c * cover) * (1.0 + 0.5 * (1.0 - k)), cover);
     }

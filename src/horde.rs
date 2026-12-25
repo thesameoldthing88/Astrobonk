@@ -649,6 +649,8 @@ fn light_of(affix: Option<Affix>) -> (Vec4, Vec4) {
         // the one light that is a darkness, with gold running in it
         Some(Affix::CursedTouched) => (lit(c, 1.0), lit(Color::srgb(0.03, 0.02, 0.05), 1.0)),
         Some(Affix::Nightborne) => (lit(c, 1.3), hot(0.55)),
+        // (white shows against anything, and as heavy as the others it is a card and not a light)
+        Some(Affix::Overclocked) => (lit(c, 0.6), hot(0.75)),
         _ => (lit(c, 1.0), hot(0.75)),
     }
 }
