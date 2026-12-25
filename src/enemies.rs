@@ -879,7 +879,7 @@ pub fn setup_enemy_assets(
             unlit: true,
             ..default()
         }),
-        proj_mesh: meshes.add(Mesh::from(Sphere::new(0.28))),
+        proj_mesh: meshes.add(barb()),
         proj_mat: materials.add(StandardMaterial {
             base_color: Color::srgb(0.9, 0.3, 0.9),
             emissive: LinearRgba::rgb(2.4, 0.5, 2.4),
@@ -2636,6 +2636,17 @@ pub fn animate_hazard_decor(
             };
         }
     }
+}
+
+/// What the horde throws: a ball that would like to be a burr. (White: the palette colours it.)
+fn barb() -> Mesh {
+    let mut m = crate::meshkit::MeshData::new();
+    m.add_ellipsoid(Vec3::splat(0.21), 2, Transform::IDENTITY, Color::srgb(0.80, 0.80, 0.80));
+    for d in sphere::fib_sphere(9) {
+        let up = Quat::from_rotation_arc(Vec3::Y, d);
+        m.add_cone(0.085, 0.20, 7, Transform::from_translation(d * 0.27).with_rotation(up), Color::WHITE);
+    }
+    m.build()
 }
 
 /// PRESENTATION: put the danger materials in the viewer's palette, and the hit-flash at the

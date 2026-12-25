@@ -855,7 +855,7 @@ fn main() {
         // ...and what a weapon looks like once it has left the hand
         .add_systems(
             Update,
-            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::assembly, pickups::loot_light)
+            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::theirs, shots::assembly, pickups::loot_light)
                 .chain()
                 .after(bits::step)
                 .after(combat::beam_update)

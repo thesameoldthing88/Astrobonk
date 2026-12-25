@@ -69,6 +69,8 @@ pub enum Shape {
     Arc { from: Vec3, sweep: f32, width: f32 },
     /// Something spilt: an uneven patch on the ground, wet edge and lit middle.
     Blot,
+    /// Ice: a crystal up out of the ground in a snap, leaning `lean` off the vertical.
+    Spike { lean: Vec3 },
     /// A jagged bolt to a point (relative to `pos`), redrawn as it lives.
     Zap { to: Vec3 },
     /// The path of a swing round `up`: from `from` through `sweep` radians, `inner`..1 of
@@ -163,7 +165,7 @@ impl Bit {
 /// What a stroke is made of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stuff {
-    /// Light: bright at its first point, thinning and fading to nothing at its last.
+    /// Light in flat paint: bright at its first point, coming to a point at its last.
     Ribbon,
     /// Light, the same all the way along: white-hot inside a coloured sheath.
     Beam,
@@ -192,6 +194,8 @@ pub struct Band {
     pub inner: f32,
     pub col: Vec3,
     pub alpha: f32,
+    /// How much of it is washed over everything inside (0..1 of `alpha`).
+    pub wash: f32,
     /// Teeth of frost reaching inward (0 = a clean edge), and how far round they are turned.
     pub teeth: u32,
     pub turn: f32,
@@ -223,8 +227,10 @@ pub struct Bits {
     shafts: Vec<(Vec3, f32, f32, Vec3, f32)>,
     /// Flash reduction dims everything that glows.
     pub dim: f32,
-    /// The palette's danger colour (`apply_fx_settings` keeps it).
+    /// The palette's colours for danger and for what the horde shoots (`apply_fx_settings`
+    /// keeps them).
     pub danger: Vec3,
+    pub foe: Vec3,
     /// The world's dust, and its sun (smoke is flat, so it has to be told where the light is).
     pub dust: Vec3,
     /// ...and what is left of the ground after an explosion.
@@ -232,6 +238,8 @@ pub struct Bits {
     pub sun: Option<crate::daynight::Sun>,
     /// Photosensitivity mode: nothing in here may flicker.
     pub calm: bool,
+    /// The game's own clock, for whatever moves along a stroke.
+    clock: f32,
     /// Killing blows and bodies leaving so far this frame.
     fresh: (u32, u32),
     /// Asked for and turned away because the sky was full.
@@ -908,6 +916,30 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
                 }
             }
         }
+        Shape::Spike { lean } => {
+            let k = (t * 9.0).min(1.0);
+            let s = b.size * k * (1.0 + 0.45 * (PI * k).sin()) * (1.0 - ((t - 0.72) / 0.28).max(0.0).powi(2));
+            if s < 0.02 {
+                return;
+            }
+            let axis = (b.up + lean).normalize_or(b.up);
+            let u = axis.any_orthonormal_vector();
+            let v = axis.cross(u);
+            let (foot, tip) = (b.pos - axis * s * 0.12, b.pos + axis * s);
+            let on = |i: u32, h: f32, r: f32| {
+                let (sin, cos) = (b.turn + (i % 5) as f32 / 5.0 * TAU).sin_cos();
+                foot.lerp(tip, h) + (u * cos + v * sin) * s * r * (0.8 + 0.4 * hash(b.seed, i % 5))
+            };
+            let (deep, pale) = (col, col.lerp(Vec3::ONE, 0.65));
+            for i in 0..5 {
+                let (a0, a1, b0, b1) = (on(i, 0.0, 0.15), on(i + 1, 0.0, 0.15), on(i, 0.58, 0.21), on(i + 1, 0.58, 0.21));
+                for (p, c) in [([a0, a1, b1], [deep, deep, deep]), ([a0, b1, b0], [deep, deep, deep]), ([b0, b1, tip], [pale, pale, pale])] {
+                    let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(axis);
+                    let q = [0, 1, 2].map(|j: usize| solid.vert(p[j], n, c[j], 1.0));
+                    solid.tri(q[0], q[1], q[2]);
+                }
+            }
+        }
         Shape::Zap { to } => {
             let len = to.length();
             if len < 0.05 {
@@ -1003,7 +1035,7 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
     }
 }
 
-fn draw_stroke(k: &Stroke, pts: &[Vec3], eye: &Eye, dim: f32, sticker: &mut Sheet, glow: &mut Sheet) {
+fn draw_stroke(k: &Stroke, pts: &[Vec3], eye: &Eye, dim: f32, wave: Option<f32>, sticker: &mut Sheet, glow: &mut Sheet) {
     let n = pts.len();
     let side = |i: usize| {
         let along = pts[(i + 1).min(n - 1)] - pts[i.saturating_sub(1)];
@@ -1011,38 +1043,42 @@ fn draw_stroke(k: &Stroke, pts: &[Vec3], eye: &Eye, dim: f32, sticker: &mut Shee
     };
     match k.stuff {
         Stuff::Ribbon => {
+            // it ends because it comes to a point, not because it fades: paint does not fade
             let first = glow.pos.len() as u32;
             for (i, p) in pts.iter().enumerate() {
                 let f = i as f32 / (n - 1) as f32;
-                let s = side(i) * (1.0 - f).powf(0.7);
-                let a = k.alpha * (1.0 - f).powf(1.3);
-                let hot = k.col * (1.0 + 0.8 * (1.0 - f).powi(3)) * dim;
-                glow.vert(*p + s, eye.back, hot, 0.0);
-                glow.vert(*p + s * 0.45, eye.back, hot, a);
-                glow.vert(*p - s * 0.45, eye.back, hot, a);
-                glow.vert(*p - s, eye.back, hot, 0.0);
-            }
-            glow.strip(first, 4, n as u32 - 1);
-        }
-        Stuff::Beam => {
-            // a soft skirt, a sheath of its colour, and a white-hot heart
-            let first = glow.pos.len() as u32;
-            for (i, p) in pts.iter().enumerate() {
-                let s = side(i);
-                for (x, c, a) in [
-                    (1.0, k.col, 0.0),
-                    (0.52, k.col, 0.42),
-                    (0.34, k.col * 1.6, 0.95),
-                    (0.20, WHITE_HOT, 1.0),
-                    (-0.20, WHITE_HOT, 1.0),
-                    (-0.34, k.col * 1.6, 0.95),
-                    (-0.52, k.col, 0.42),
-                    (-1.0, k.col, 0.0),
-                ] {
-                    glow.vert(*p + s * x, eye.back, c * dim, a * k.alpha);
+                let s = side(i) * (1.0 - f).powf(0.8);
+                let (edge, heart) = (k.col * dim, k.col.lerp(WHITE_HOT, 0.55) * dim);
+                let core = 0.46 * (1.0 - f * 1.6).max(0.0);
+                for (x, c) in [(1.0, edge), (core, edge), (core, heart), (-core, heart), (-core, edge), (-1.0, edge)] {
+                    glow.vert(*p + s * x, eye.back, c, k.alpha * (1.0 - 0.5 * f * f));
                 }
             }
-            glow.strip(first, 8, n as u32 - 1);
+            glow.strip(first, 6, n as u32 - 1);
+        }
+        Stuff::Beam => {
+            // three flat bands with hard edges inside a line of its own ink, and a round end
+            let (ink, hot) = (k.col * 0.30, k.col.lerp(WHITE_HOT, 0.45));
+            let half = [(1.0, ink), (0.84, ink), (0.84, k.col), (0.58, k.col), (0.58, hot), (0.38, hot), (0.38, WHITE_HOT)];
+            let first = glow.pos.len() as u32;
+            let row = |p: Vec3, s: Vec3, glow: &mut Sheet| {
+                for (x, c) in half.iter().copied().chain(half.iter().rev().map(|(x, c)| (-x, *c))) {
+                    glow.solid(p + s * x, eye.back, c * dim, k.alpha);
+                }
+            };
+            let mut gone = 0.0;
+            for (i, p) in pts.iter().enumerate() {
+                gone += if i > 0 { p.distance(pts[i - 1]) } else { 0.0 };
+                // power goes down it in lumps
+                row(*p, side(i) * wave.map_or(1.0, |t| 1.0 + 0.11 * (gone * 2.6 - t * 46.0).sin()), glow);
+            }
+            let (end, s) = (pts[n - 1], side(n - 1));
+            let on = (end - pts[n - 2]).normalize_or_zero() * s.length();
+            for j in 1..=5 {
+                let (sin, cos) = (j as f32 / 5.0 * std::f32::consts::FRAC_PI_2).sin_cos();
+                row(end + on * sin, s * cos, glow);
+            }
+            glow.strip(first, 14, n as u32 + 4);
         }
         Stuff::Cord => {
             let first = sticker.pos.len() as u32;
@@ -1062,18 +1098,26 @@ fn draw_band(b: &Band, planet: &CurrentPlanet, dim: f32, glow: &mut Sheet) {
     let n = if b.teeth > 0 { b.teeth * 2 } else { (16.0 + b.radius * 6.0).min(72.0) as u32 };
     let first = glow.pos.len() as u32;
     let r = b.radius;
+    // the line, the paint just inside it (with a ragged edge if it is frost), and a wash over the rest
+    let (line, paint, wash) = (b.alpha, b.alpha * 0.40, b.alpha * b.wash);
+    let bright = b.col.lerp(WHITE_HOT, 0.35) * dim;
+    let mid = up * (planet.surface(up) + 0.09);
     for i in 0..=n {
         let a = b.turn + i as f32 / n as f32 * TAU;
         let out = tx * a.cos() + bx * a.sin();
-        let on = |rr: f32| sphere::offset_dir(up, out, rr.max(0.0), planet.radius);
-        let high = planet.surface(on(r)) + 0.09;
-        // frost: every other spoke of light reaches in, no two as far
+        let on = |rr: f32| {
+            let d = sphere::offset_dir(up, out, rr.max(0.0), planet.radius);
+            d * (planet.surface(d) + 0.09)
+        };
+        // no two teeth as long
         let reach = if b.teeth > 0 { b.inner * if i % 2 == 0 { 0.25 } else { 0.55 + 0.75 * hash(977, i % n) } } else { b.inner };
-        for (rr, alpha) in [(r + b.line * 0.5, 0.0), (r + b.line * 0.3, 1.0), (r - b.line * 0.5, 1.0), (r - b.line * 0.8, 0.34), (r - reach, 0.0)] {
-            glow.vert(on(rr) * high, up, b.col * dim, alpha * b.alpha);
+        let (rim, edge) = (on(r), on(r - reach));
+        let thick = (on(r + b.line * 0.5) - rim, on(r - b.line * 0.5) - rim);
+        for (p, c, alpha) in [(rim + thick.0, bright, line), (rim + thick.1, bright, line), (rim + thick.1, b.col * dim, paint), (edge, b.col * dim, paint), (edge, b.col * dim, wash), (edge.lerp(mid, 0.5) + up * 0.03, b.col * dim, wash), (mid, b.col * dim, wash)] {
+            glow.vert(p, up, c, alpha);
         }
     }
-    glow.strip(first, 5, n);
+    glow.strip(first, 7, n);
 }
 
 fn draw_shaft(&(foot, height, width, col, alpha): &(Vec3, f32, f32, Vec3, f32), eye: &Eye, dim: f32, glow: &mut Sheet) {
@@ -1097,7 +1141,7 @@ pub enum BitSheet {
 }
 
 pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    commands.insert_resource(Bits { dim: 1.0, danger: lin(crate::content::palettes::Palette::Standard.danger()), dust: CREAM * 0.7, ..default() });
+    commands.insert_resource(Bits { dim: 1.0, danger: lin(crate::content::palettes::Palette::Standard.danger()), foe: lin(crate::content::palettes::Palette::Standard.danger_shot()), dust: CREAM * 0.7, ..default() });
     let blank = || {
         let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         // (one speck at the centre of the world: an empty vertex buffer is not a legal mesh)
@@ -1145,6 +1189,7 @@ pub fn weather(planet: Option<Res<CurrentPlanet>>, run: Option<Res<crate::run::R
 pub fn step(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut bits: ResMut<Bits>) {
     bits.fresh = (0, 0);
     let dt = time.delta_secs();
+    bits.clock = time.elapsed_secs_wrapped();
     if dt <= 0.0 || bits.list.is_empty() {
         return;
     }
@@ -1204,16 +1249,17 @@ pub fn paint(
     for b in bits.list.iter().filter(|b| b.wait <= 0.0) {
         draw(b, &eye, dim, planet, &mut solid, &mut sticker, &mut glow);
     }
+    let wave = (!bits.calm).then_some(bits.clock);
     for k in &bits.strokes {
-        draw_stroke(k, &bits.pts[k.first..k.first + k.n], &eye, dim, &mut sticker, &mut glow);
+        draw_stroke(k, &bits.pts[k.first..k.first + k.n], &eye, dim, wave, &mut sticker, &mut glow);
     }
     for &(head, tail, width, col, alpha) in &bits.streaks {
         let way = head - tail;
         let side = way.cross(head - eye.pos).normalize_or(eye.right) * width * 0.5;
         let hot = col * dim;
-        let end = glow.vert(tail, eye.back, hot * 0.6, 0.0);
+        let end = glow.vert(tail, eye.back, hot * 0.8, alpha * 0.30);
         let mid = head - way * 0.30;
-        let (l, r) = (glow.vert(mid + side * 0.72, eye.back, hot, alpha * 0.55), glow.vert(mid - side * 0.72, eye.back, hot, alpha * 0.55));
+        let (l, r) = (glow.vert(mid + side * 0.72, eye.back, hot, alpha * 0.75), glow.vert(mid - side * 0.72, eye.back, hot, alpha * 0.75));
         let (hl, hr) = (glow.vert(head + side, eye.back, hot * 1.3, alpha), glow.vert(head - side, eye.back, hot * 1.3, alpha));
         glow.idx.extend([end, r, l, l, r, hr, l, hr, hl]);
     }
@@ -1263,6 +1309,7 @@ pub fn self_check() -> Result<(), String> {
         Shape::Ring { width: 0.15 },
         Shape::Arc { from: Vec3::X, sweep: 1.4, width: 0.12 },
         Shape::Blot,
+        Shape::Spike { lean: Vec3::X * 0.3 },
         Shape::Zap { to: Vec3::new(4.0, 0.5, 1.0) },
         Shape::Swoosh { from: Vec3::X, sweep: 2.4, inner: 0.5 },
     ] {
@@ -1293,11 +1340,11 @@ pub fn self_check() -> Result<(), String> {
     }
     let (mut c, mut g) = (Sheet::default(), Sheet::of_light());
     for k in &bits.strokes {
-        draw_stroke(k, &bits.pts[k.first..k.first + k.n], &eye, 1.0, &mut c, &mut g);
+        draw_stroke(k, &bits.pts[k.first..k.first + k.n], &eye, 1.0, Some(0.3), &mut c, &mut g);
     }
     let moon = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
     for teeth in [0, 26] {
-        draw_band(&Band { dir: up, radius: 4.0, line: 0.15, inner: 1.0, col: CREAM, alpha: 1.0, teeth, turn: 0.3 }, &moon, 1.0, &mut g);
+        draw_band(&Band { dir: up, radius: 4.0, line: 0.15, inner: 1.0, col: CREAM, alpha: 1.0, wash: 0.2, teeth, turn: 0.3 }, &moon, 1.0, &mut g);
     }
     draw_shaft(&(Vec3::Y * 64.0, 9.0, 0.6, GOLD, 0.5), &eye, 1.0, &mut g);
     if whole(&c, "a cord")? == 0 || whole(&g, "the light")? == 0 {

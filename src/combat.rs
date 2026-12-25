@@ -1233,8 +1233,11 @@ pub fn apply_hits(
                 }
             }
             e.hp -= amount;
+            // a blow turns it white; the tick of a field or a beam only makes it blink (three or
+            // four of those a second would have the whole crowd white half the time)
+            let lands = !msg.weapon().is_some_and(|w| matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
             if !blocked {
-                e.flash = 1.0;
+                e.flash = e.flash.max(if lands || crit { 1.0 } else { 0.3 });
             }
             // Contagious buds at each HP threshold a hit it survives crosses (burst, don't chip)
             if set.has(crate::content::enemies::Affix::Contagious) && e.hp > 0.0 {
@@ -1280,7 +1283,6 @@ pub fn apply_hits(
             // what the blow looks like: a star where it landed, on the side it came from
             let tint = msg.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color));
             if let Some(bits) = bits.as_deref_mut() {
-                let lands = msg.weapon().is_some_and(|w| !matches!(w.def().behavior, Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Beam { .. }));
                 if e.hp > 0.0 && !blocked && (lands || crit) && stars < 12 {
                     stars += 1;
                     let from = msg.knock.normalize_or_zero();

@@ -182,7 +182,7 @@ fn stage(
     // a level-up would stop the world in the middle of the take
     if reel.scene != "play" {
         for mut ps in &mut party {
-            ps.xp = 0.0;
+            ps.xp = -1.0e5;
         }
     }
     let mut rng = rand::thread_rng();

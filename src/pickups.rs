@@ -589,7 +589,7 @@ pub fn loot_light(time: Res<Time>, mut bits: ResMut<Bits>, cam: Query<&Transform
             let foot = at - p.dir * 0.42;
             let k = (p.age * 2.0 - 0.6).clamp(0.0, 1.0);
             bits.shaft(foot, 17.0 * k, 0.62 + 0.05 * (t * 3.0 + p.bob).sin(), col, 0.55);
-            bits.band(bits::Band { dir: p.dir, radius: 0.95 * k + 0.05, line: 0.07, inner: 0.5, col, alpha: 0.7, teeth: 0, turn: 0.0 });
+            bits.band(bits::Band { dir: p.dir, radius: 0.95 * k + 0.05, line: 0.07, inner: 0.5, col, alpha: 0.7, wash: 0.25, teeth: 0, turn: 0.0 });
             continue;
         }
         // on this side of the world, and near enough to make out

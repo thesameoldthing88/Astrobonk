@@ -18,7 +18,7 @@ use crate::bits::{lin, Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
 use crate::combat::{Beam, Drone, Projectile};
 use crate::config::*;
 use crate::content::weapons::{Behavior, WeaponKind};
-use crate::enemies::Enemy;
+use crate::enemies::{Enemy, EnemyProjectile, MortarShell};
 use crate::meshkit::{at, mix, tone, MeshData};
 use crate::milo::{self, Milo};
 use crate::planet::CurrentPlanet;
@@ -59,8 +59,8 @@ fn look(kind: WeaponKind) -> Look {
         Riveter9000 => Look { size: 1.45, axis: Vec3::Z, rate: 26.0, width: 0.18, length: 2.2, ..still },
         Kunai => Look { size: 1.5, axis: Vec3::Z, rate: 9.0, width: 0.15, length: 2.6, alpha: 0.7, ..still },
         BladeStorm => Look { size: 1.75, axis: Vec3::Z, rate: 13.0, width: 0.24, length: 3.8, alpha: 0.9, ..still },
-        Boomerang => Look { size: 1.9, rate: 19.0, tips: WINGTIPS, width: 0.13, length: 2.6, alpha: 0.6, ..still },
-        SatelliteArray => Look { size: 1.8, rate: 15.0, tips: WINGTIPS, width: 0.17, length: 3.6, alpha: 0.8, ..still },
+        Boomerang => Look { size: 1.9, rate: 19.0, tips: WINGTIPS, width: 0.24, length: 2.6, alpha: 0.85, ..still },
+        SatelliteArray => Look { size: 1.8, rate: 15.0, tips: WINGTIPS, width: 0.30, length: 3.6, alpha: 0.95, ..still },
         RicochetDisc => Look { size: 1.9, rate: 24.0, width: 0.66, length: 6.0, alpha: 0.50, ..still },
         Omnidisc => Look { size: 2.1, rate: 28.0, width: 0.86, length: 9.0, alpha: 0.62, ..still },
         RocketPod | MirvPod => Look { size: if kind == MirvPod { 0.95 } else { 1.25 }, axis: Vec3::Z, rate: 2.4, width: 0.26, length: 1.3, ..still },
@@ -423,6 +423,34 @@ pub fn follow(
     }
 }
 
+// ------------------------------------------------------------------ theirs
+
+/// What the horde throws back. Never mistaken for anything of yours: one colour for all of it, a
+/// tail that says which way it is going, and a cold star turning in the middle.
+#[allow(clippy::type_complexity)]
+pub fn theirs(
+    time: Res<Time>,
+    mut bits: ResMut<Bits>,
+    mut shots: Query<(&mut Transform, Option<&EnemyProjectile>, Option<&MortarShell>), Or<(With<EnemyProjectile>, With<MortarShell>)>>,
+) {
+    let t = time.elapsed_secs_wrapped();
+    let foe = bits.foe;
+    for (mut tf, shot, shell) in &mut shots {
+        let (at, up) = (tf.translation, tf.translation.normalize_or(Vec3::Y));
+        // each keeps its own time
+        let own = at.x * 0.7 + at.z * 0.9;
+        let size = if shell.is_some() { 1.5 } else { 1.0 };
+        if !bits.calm {
+            tf.scale = Vec3::splat(size * (1.0 + 0.10 * (t * 13.0 + own).sin()));
+        }
+        tf.rotation = Quat::from_axis_angle(up, t * 5.0) * Quat::from_axis_angle(Vec3::X, t * 3.1);
+        let way = shot.map_or(Vec3::ZERO, |s| s.heading * s.speed);
+        let back = if shell.is_some() { up * 1.6 } else { -way.normalize_or_zero() * (way.length() * 0.13).clamp(0.6, 2.0) };
+        bits.streak(at, at + back, 0.50 * size, foe * 1.25, 0.85);
+        bits.add(Bit::new(Shape::Glint, at + up * 0.02, up, 0.36 * size, 1.0, foe.lerp(WHITE_HOT, 0.75)).spin(t * 4.0, 0.0).held());
+    }
+}
+
 // ------------------------------------------------------------------ swings
 
 /// How long the light of a swing hangs in the air.
@@ -469,8 +497,8 @@ pub fn lightning(
             continue;
         }
         let col = lin(a.kind.def().color);
-        let big = if a.held { 1.0 } else { 0.55 };
-        let (width, life) = if bits.calm { (0.035 * big, PHOTO_ZAP_SECS) } else { (0.052 * big, 0.17) };
+        let big = if a.held { 1.0 } else { 0.75 };
+        let (width, life) = if bits.calm { (0.035 * big, PHOTO_ZAP_SECS) } else { (0.074 * big, 0.23) };
         let hand = a
             .held
             .then(|| rigs.get(a.owner).ok().and_then(|m| m.arm(a.kind)).and_then(|s| places.get(s).ok()))
@@ -541,7 +569,7 @@ pub fn beams(
         let photo = if bits.calm && b.weapon == WeaponKind::DeathRay { PHOTO_WEAPON_ALPHA } else { 1.0 };
         let width = b.width * 2.1 * open * shut * shiver;
         let tint = lin(b.weapon.def().color);
-        bits.beam(pts.iter().copied(), width.max(0.02), tint * 1.25, photo);
+        bits.beam(finer(&pts, 4), width.max(0.02) * 0.78, tint * 1.25, photo);
 
         let end = *pts.last().unwrap_or(&from);
         let end_up = end.normalize_or(up);
@@ -559,6 +587,16 @@ pub fn beams(
             bits.puff(planet.surface_point(d), d, d * rng.gen_range(0.6..1.6) + ball(&mut rng), rng.gen_range(0.14..0.26), rng.gen_range(0.35..0.6));
         }
     }
+}
+
+/// A smooth line through `pts`, `k` steps to every one of theirs.
+fn finer(pts: &[Vec3], k: usize) -> impl Iterator<Item = Vec3> + '_ {
+    let at = |i: isize| pts[i.clamp(0, pts.len() as isize - 1) as usize];
+    (0..=(pts.len() - 1) * k).map(move |j| {
+        let (i, t) = ((j / k) as isize, (j % k) as f32 / k as f32);
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        0.5 * (b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * t * t + (b * 3.0 - a - c * 3.0 + d) * t * t * t)
+    })
 }
 
 /// `x` on average, in whole ones.
@@ -605,27 +643,34 @@ pub fn fields(
                     let r = radius * size;
                     let zero = kind == WeaponKind::AbsoluteZero;
                     let breath = 1.0 + 0.02 * (t * 2.3).sin();
-                    bits.band(Band { dir, radius: r * breath, line: 0.13, inner: 1.25 + 0.1 * r, col: col * 1.15, alpha: 0.80, teeth: (r * 5.0) as u32, turn: t * 0.10 });
+                    bits.band(Band { dir, radius: r * breath, line: 0.12, inner: 1.1 + 0.12 * r, col: col * 1.7, alpha: 0.85, wash: if zero { 0.30 } else { 0.20 }, teeth: (r * 5.0) as u32, turn: t * 0.10 });
                     if zero {
-                        bits.band(Band { dir, radius: r * 0.62 * breath, line: 0.08, inner: 0.9, col, alpha: 0.45, teeth: (r * 3.0) as u32, turn: -t * 0.16 });
+                        bits.band(Band { dir, radius: r * 0.62 * breath, line: 0.08, inner: 0.9, col: col * 1.7, alpha: 0.6, wash: 0.0, teeth: (r * 3.0) as u32, turn: -t * 0.16 });
                     }
-                    // mist creeping along the rim, snow in the air
-                    for _ in 0..chance(&mut rng, (2.2 * r) * dt) {
+                    // the edge of it: breath rolling round, and ice coming up out of the ground
+                    let frost = col.lerp(Vec3::ONE, 0.7) * 1.7;
+                    for _ in 0..chance(&mut rng, (1.3 * r) * dt) {
                         let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
-                        let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.78..1.0), planet.radius);
-                        let v = out.cross(dir) * rng.gen_range(0.8..1.8) + d * 0.2;
-                        bits.smoke(planet.surface_point(d), d, v, rng.gen_range(0.16..0.30), rng.gen_range(0.6..1.0), col.lerp(Vec3::ONE, 0.55), col.lerp(Vec3::ONE, 0.35) * 0.9);
+                        let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.82..1.0), planet.radius);
+                        let v = out.cross(dir) * rng.gen_range(1.0..2.2) + d * 0.2;
+                        bits.smoke(planet.surface_point(d), d, v, rng.gen_range(0.24..0.46), rng.gen_range(0.7..1.2), frost, frost * 0.85);
+                    }
+                    for _ in 0..chance(&mut rng, (if zero { 1.7 } else { 0.9 } * r) * dt) {
+                        let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
+                        let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.90..1.02), planet.radius);
+                        let ice = Bit::new(Shape::Spike { lean: out * rng.gen_range(0.1..0.6) + ball(&mut rng) * 0.15 }, planet.surface_point(d), d, rng.gen_range(0.35..0.85), rng.gen_range(0.9..1.6), col.lerp(Vec3::ONE, 0.35));
+                        bits.add(ice.spin(rng.gen_range(0.0..TAU), 0.0).filler());
                     }
                     for _ in 0..chance(&mut rng, (3.6 * r) * dt) {
                         let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
                         let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.05f32..1.0).sqrt(), planet.radius);
                         let p = planet.surface_point(d) + d * rng.gen_range(0.6..2.4);
-                        bits.add(Bit::new(Shape::Glint, p, d, rng.gen_range(0.07..0.16), rng.gen_range(0.5..1.1), col * 2.0).vel(-d * 0.7 + out.cross(dir) * 0.8).spin(rng.gen_range(0.0..1.5), 1.2).filler());
+                        bits.add(Bit::new(Shape::Glint, p, d, rng.gen_range(0.09..0.20), rng.gen_range(0.5..1.1), col * 2.0).vel(-d * 0.7 + out.cross(dir) * 0.8).spin(rng.gen_range(0.0..1.5), 1.2).filler());
                     }
                 }
                 Behavior::Hug { radius, .. } => {
                     let r = radius * size;
-                    bits.band(Band { dir, radius: r, line: 0.05, inner: 0.7, col, alpha: 0.34, teeth: 0, turn: 0.0 });
+                    bits.band(Band { dir, radius: r, line: 0.05, inner: 0.35, col: col * 1.3, alpha: 0.5, wash: 0.10, teeth: 0, turn: 0.0 });
                     // sparks that run round the edge looking for something to hold
                     if !bits.calm {
                         for _ in 0..chance(&mut rng, 11.0 * dt) {
@@ -646,7 +691,7 @@ pub fn fields(
     for n in &notes {
         let col = lin(n.weapon.def().color);
         let k = 1.0 - n.radius / n.max.max(0.1);
-        bits.band(Band { dir: n.dir, radius: n.radius, line: 0.30 + 0.35 * k, inner: 2.6, col: col * 1.8, alpha: 0.35 + 0.6 * k, teeth: 0, turn: 0.0 });
+        bits.band(Band { dir: n.dir, radius: n.radius, line: 0.30 + 0.35 * k, inner: 2.6, col: col * 1.8, alpha: 0.35 + 0.6 * k, wash: 0.0, teeth: 0, turn: 0.0 });
         // the ground does not want to be there either
         for _ in 0..chance(&mut rng, 90.0 * dt) {
             let out = Quat::from_axis_angle(n.dir, rng.gen_range(0.0..TAU)) * sphere::tangent_frame(n.dir).0;

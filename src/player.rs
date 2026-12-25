@@ -422,7 +422,6 @@ pub fn steer(vel: Vec3, wish: Vec3, grounded: bool, drive: f32, dt: f32) -> Vec3
 pub fn player_input(
     mut commands: Commands,
     time: Res<Time>,
-    particles: Option<Res<crate::fx::ParticleAssets>>,
     mut sfx: MessageWriter<crate::messages::SfxMsg>,
     mut q: Query<(&mut Player, &mut PlayerState, &Transform, &InputIntent, &mut crate::techs::MoveTech)>,
 ) {
