@@ -55,7 +55,7 @@ impl Pickup {
 
     /// One frame of lying about: it is thrown out, bounces once, and then turns and bobs where
     /// it came to rest. The host and a client both draw it with this.
-    pub fn rest(&mut self, planet: &CurrentPlanet, t: f32, dt: f32) -> (Vec3, Quat, f32) {
+    pub fn rest(&mut self, planet: &CurrentPlanet, t: f32, dt: f32) -> (Vec3, Quat) {
         self.age += dt;
         let up = self.dir;
         let k = (self.age / LOOT_POP_SECS).min(1.0);
@@ -80,7 +80,7 @@ impl Pickup {
         // it tumbles in the air and spins on the ground
         let turn = t * 1.9 + self.bob + (1.0 - k) * 9.0;
         let rot = crate::sphere::frame_quat(d, tx) * Quat::from_rotation_y(turn) * Quat::from_rotation_x((1.0 - k) * 2.4);
-        (pos, rot, 0.25 + 0.75 * (self.age / 0.12).min(1.0))
+        (pos, rot)
     }
 
     /// Something has hold of it: it draws back a little first, and then it comes.
@@ -403,7 +403,7 @@ pub fn toss_pickup(
     let mut p = Pickup::new(kind, dir, a);
     p.hop = far;
     let (mesh, mat, scale) = assets.look(kind);
-    let (pos, rot, _) = p.rest(planet, 0.0, 0.0);
+    let (pos, rot) = p.rest(planet, 0.0, 0.0);
     commands
         .spawn((p, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(scale)), StageScoped))
         .id()
@@ -522,7 +522,7 @@ pub fn pickup_update(
                 continue;
             }
         } else {
-            (tf.translation, tf.rotation, _) = p.rest(&planet, t_now, dt);
+            (tf.translation, tf.rotation) = p.rest(&planet, t_now, dt);
         }
     }
 
@@ -580,11 +580,31 @@ pub fn got(commands: &mut Commands, kind: PickupKind, at: Vec3, up: Vec3, nth: u
     }
 }
 
+/// Presentation, on every machine: how big loot is drawn. It grows out of whatever had it, and
+/// what flies home past the lens, to him or to a teammate, never fills the picture.
+pub fn loot_size(
+    assets: Option<Res<PickupAssets>>,
+    cam: Query<&Transform, With<crate::player::PlayerRig>>,
+    mut q: Query<(&Pickup, &mut Transform), Without<crate::player::PlayerRig>>,
+) {
+    let (Some(assets), Ok(eye)) = (assets, cam.single()) else { return };
+    for (p, mut tf) in &mut q {
+        let grown = if p.flying { 1.0 } else { 0.25 + 0.75 * (p.age / 0.12).min(1.0) };
+        let room = ((tf.translation.distance(eye.translation) - 0.9) / 3.2).clamp(0.02, 1.0);
+        tf.scale = Vec3::splat(assets.look(p.kind).2 * grown * room);
+    }
+}
+
 /// Presentation, on every machine: the light loot gives off. A pulled thing leaves a streak, a
 /// powerup stands in a beam that can be seen from over the horizon, and anything lying in sight
 /// winks now and then. After `bits::step`.
-pub fn loot_light(time: Res<Time>, mut bits: ResMut<Bits>, cam: Query<&Transform, With<Camera3d>>, q: Query<(&Pickup, &Transform), Without<Camera3d>>) {
-    let Some(eye) = cam.iter().next().map(|c| c.translation) else { return };
+pub fn loot_light(
+    time: Res<Time>,
+    mut bits: ResMut<Bits>,
+    cam: Query<&Transform, With<crate::player::PlayerRig>>,
+    q: Query<(&Pickup, &Transform), Without<crate::player::PlayerRig>>,
+) {
+    let Ok(eye) = cam.single().map(|c| c.translation) else { return };
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     for (p, tf) in &q {
         let at = tf.translation;

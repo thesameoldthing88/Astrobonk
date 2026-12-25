@@ -70,7 +70,8 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
      iterates ALL astronauts; enemies target the nearest astronaut by great-circle arc
      (`player::nearest_astronaut`). Never use `.single()` on `Player`/`PlayerState` in
      simulation code — it silently fails with 2+ players.
-   - Remote astronauts on a client NEVER get `Player`/`PlayerState` (see `remote.rs` header).
+   - Remote astronauts on a client NEVER get `Player`/`PlayerState` (see `remote.rs` header). What a
+     client knows of a teammate's sheet is his `echo::Echo`; whose shot something is, ask `echo::Sheets`.
    - Things indexed by planet (`PlanetKind::ALL`, `NET_ENEMY_INTEREST_IN/OUT`, `planet_code`,
      `netenemy::planet_index`) must all be extended together when a planet is added.
    - Everybody's save is his own. `bank_results` runs on every machine, off its own player's sheet
@@ -104,7 +105,8 @@ you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbli
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
 data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
-streaming · `remote` teammate rigs · `playlog` session log · `headless` smoke bot.
+streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
+fires everybody's · `playlog` session log · `headless` smoke bot.
 
 What you see (presentation: it reads the game and never changes it, and only what has a self-check or
 sends a message is registered in `headless`): `toon` the toon look (cel-lighting

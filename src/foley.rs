@@ -7,7 +7,7 @@
 //! (`armory::WeaponFired`), at what is painted on the ground, at a boss's own state. So a joiner,
 //! whose world has the pictures and not the reasons, hears what the host hears.
 
-use crate::armory::{Arced, Mimed, WeaponFired};
+use crate::armory::{Arced, WeaponFired};
 use crate::audio::{Desk, Ear};
 use crate::combat::Beam;
 use crate::config::{SKIM_BLAST_RADIUS, SPORE_RADIUS};
@@ -149,7 +149,7 @@ pub fn hear_the_weapons(
     ear: Ear,
     me: Query<Entity, With<LocalPlayer>>,
     at: Query<&Transform, Or<(With<Player>, With<RemoteAstronaut>, (With<Enemy>, Without<Pot>))>>,
-    (mut fired, mut mimed, mut arced, mut hits): (MessageReader<WeaponFired>, MessageReader<Mimed>, MessageReader<Arced>, MessageReader<HitMsg>),
+    (mut fired, mut arced, mut hits): (MessageReader<WeaponFired>, MessageReader<Arced>, MessageReader<HitMsg>),
     beams: Query<&Beam>,
     mut worn: Local<Worn>,
     mut held: Local<(f32, f32)>,
@@ -163,8 +163,7 @@ pub fn hear_the_weapons(
         Ok(tf) => ear.place_by(Some(owner), tf.translation),
         Err(_) => (0.0, -8.0),
     };
-    // (a joiner's friend fires nothing on this machine, but his arm goes off, and that will do)
-    for (owner, kind) in fired.read().map(|f| (f.owner, f.kind)).chain(mimed.read().map(|m| (m.owner, m.kind))) {
+    for &WeaponFired { owner, kind, .. } in fired.read() {
         let Some((sfx, db, pitch)) = voice(kind) else { continue };
         let (pan, away) = place(owner);
         let tired = worn.tire(sfx, Some(owner) == me, now);

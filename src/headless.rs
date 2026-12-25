@@ -2580,6 +2580,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::fx::hitstop_self_check())
         .and_then(|_| crate::fx::shake_self_check())
         .and_then(|_| crate::arsenal::self_check())
+        .and_then(|_| crate::echo::self_check())
         .and_then(|_| crate::ui::settings::ui_scale_self_check())
         .and_then(|_| crate::ui::kit::self_check())
         .and_then(|_| crate::tomes::self_check())
@@ -2762,7 +2763,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .insert_resource(save)
         .insert_resource(run)
         .add_message::<crate::armory::WeaponFired>()
-        .add_message::<crate::armory::Mimed>()
         .add_message::<crate::armory::Arced>()
         .add_message::<crate::net::GrantOut>()
         .add_message::<crate::coop::FriendlyForce>()
@@ -2841,6 +2841,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::arsenal::yoyo_combo,
+                crate::echo::tell,
                 crate::arsenal::tether_update,
                 crate::arsenal::lob_update,
                 crate::arsenal::disc_update,

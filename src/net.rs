@@ -1060,7 +1060,8 @@ impl Plugin for NetPlugin {
             .replicate::<NetHero>()
             .replicate::<NetComet>()
             .replicate::<NetItemVis>()
-            .replicate::<crate::arsenal::NetWeaponVis>()
+            .replicate::<crate::echo::NetWeaponVis>()
+            .replicate::<crate::echo::NetVolleys>()
             // client -> host intent
             .add_client_message::<PlayerInputMsg>(Channel::Unreliable)
             .add_client_message::<PlayerBuildMsg>(Channel::Ordered)
@@ -3126,8 +3127,7 @@ fn reset_after_session(
 //    ignition, death-save) as hazard-lane events that a client turns back into the same
 //    local `items::ItemFxMsg` the host's systems write — presented even behind a card
 //    panel. A client snaps its own predicted body on a Tether rewind (the camera glides).
-//    Still open: a teammate's WEAPON fire is not streamed at all, so a teammate's ghost
-//    co-pilot and Anti-Grav ring volleys are drawn without their shots. Repro / evidence:
+//    (A teammate's ghost co-pilot and Anti-Grav ring volleys: 2n.) Repro / evidence:
 //        headless: --items new [--coop2] | --deathsave [--coop2]
 //        windowed: coop.sh … --dev --items orbitalyoyo,comettail,secondastronaut,littleblackhole
 //                  and compare the two sides' ITEMFX lines (a joiner's `wire=` counts events).
@@ -3238,6 +3238,19 @@ fn reset_after_session(
 //    (`HazardEvent::Telegraph::bites` -> `enemies::Thud`). Whatever happens to the world, and
 //    not to one man, is said to `messages::Everybody` and to nobody else.
 //
+// 2n. A TEAMMATE'S WEAPONS (see echo.rs) — no shot is streamed. A joiner is told what each
+//    teammate carries (`NetWeaponVis`: weapons, levels, and what his sheet makes of them) and
+//    how often each of it has gone off (`NetVolleys`, a wrapping count per slot, one for FULL
+//    DISCHARGE's nova and one for the ghost), and out of that his machine keeps an `Echo` on
+//    every teammate's body: a stand-in sheet that the ordinary firing code fires, whenever the
+//    count goes up. So everything that comes of a weapon (projectiles, beams, drones, yo-yos,
+//    discs, swings, the sounds) is drawn by the code that draws it for its owner, and a new
+//    weapon needs nothing here. The host decides what is hit, as ever: an echo's hit is a star.
+//    Whoever looks up the owner of a shot asks `echo::Sheets`, never `Player` alone.
+//    Repro: windowed
+//        HOST_ARGS="--dev --give rocketpod,cosmonautsbell,ricochetdisc" coop.sh 90 /tmp/x
+//    and compare the two sides' VOLLEYS lines: p0's counts go up together.
+//
 // 3. ENEMY STREAMING — DONE (see netenemy.rs): compact quantized records with interest
 //    management, the near band at full rate, the far one in turns. An enemy's description is
 //    told again every twenty snapshots (`NET_ENEMY_RETELL`), so a lost one heals.
@@ -3245,6 +3258,6 @@ fn reset_after_session(
 // 4. CO-OP RULES: shared XP grant on gem pickup, per-player gold, and (P18, 2k) revives
 //    (the Tumbling Beacon), enemy scaling by player count, drop-in, friendly physics.
 //
-// STILL OPEN: a teammate's shots are not drawn on a joiner's screen (2f); rewind-and-replay of
-//    unacknowledged input, once there is more than a LAN between two players (2e).
+// STILL OPEN: rewind-and-replay of unacknowledged input, once there is more than a LAN between
+//    two players (2e).
 // ─────────────────────────────────────────────────────────────────────────────

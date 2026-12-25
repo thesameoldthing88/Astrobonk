@@ -21,6 +21,7 @@ mod deck;
 mod director;
 mod duos;
 mod ears;
+mod echo;
 mod enemies;
 mod events_world;
 mod farewell;
@@ -245,7 +246,6 @@ fn main() {
         .init_resource::<arsenal::Fanfare>()
         .add_message::<arsenal::WeaponFxMsg>()
         .add_message::<armory::WeaponFired>()
-        .add_message::<armory::Mimed>()
         .add_message::<armory::Arced>()
         .init_resource::<bestiary::BestiaryTelemetry>()
         .add_message::<bestiary::BestiaryFxMsg>()
@@ -546,6 +546,7 @@ fn main() {
             Update,
             (
                 arsenal::yoyo_combo.run_if(net::is_simulating),
+                echo::tell.run_if(net::is_simulating),
                 arsenal::adopt_my_weapon_vis.run_if(net::is_client),
                 arsenal::tether_update,
                 arsenal::lob_update,
@@ -950,7 +951,7 @@ fn main() {
         // ...and what a weapon looks like once it has left the hand
         .add_systems(
             Update,
-            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::theirs, shots::assembly, pickups::loot_light)
+            (shots::dress, shots::lightning, shots::follow, shots::beams, shots::fields, shots::halos, shots::theirs, shots::assembly, pickups::loot_size, pickups::loot_light)
                 .chain()
                 .after(bits::step)
                 .after(combat::beam_update)

@@ -15,13 +15,15 @@
 //! damage — a Whoopee's stun, a bell mark's crit — is resolved host-side in
 //! `combat::apply_hits`, keyed off `HitMsg::weapon`. What a joiner cannot predict rides the
 //! wire: the Yo-Yo combo (`NetWeaponVis`, replicated), THE ANGELUS's wisps and every
-//! evolution's fanfare (`WeaponFx`, on the hazard event lane).
+//! evolution's fanfare (`WeaponFx`, on the hazard event lane). A teammate's weapons fire here
+//! too, for his echo (`echo.rs`).
 
 use crate::armory::Arced;
 use crate::bits::{lin, GOLD};
 use crate::combat::{Foes, Volley};
 use crate::config::*;
 use crate::content::weapons::{Behavior, WeaponKind};
+use crate::echo::{Echo, NetWeaponVis, Sheets, SHOTS};
 use crate::enemies::{Enemy, SpatialHash};
 use crate::fx;
 use crate::interact::Pot;
@@ -33,7 +35,6 @@ use crate::run::PlayerState;
 use crate::sphere;
 use bevy::prelude::*;
 use rand::Rng;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 // ─── per-astronaut state ─────────────────────────────────────────────────────
@@ -50,19 +51,17 @@ pub struct WeaponProcs {
     pub payout: f32,
     /// FULL DISCHARGE: seconds of charge toward the next nova.
     pub discharge: f32,
-    /// Virtual time of the last bell toll (the bell over your shoulder swings from it).
-    pub last_toll: f32,
+    /// How often each of them has gone off, for whoever is watching from another machine
+    /// (`echo::NetVolleys`).
+    pub volleys: [u8; SHOTS],
 }
 
-/// The weapon state a joiner cannot predict, replicated per astronaut. HOST-written, only on
-/// change (`push_net_weapon_vis`).
-#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NetWeaponVis {
-    /// The Yo-Yo combo, whole stacks.
-    pub combo: u8,
-    /// What this astronaut carries, slot by slot (`WeaponKind::code` + 1; 0 = nothing), so a
-    /// teammate's build is in their hand and round their head on every screen.
-    pub arms: [u8; crate::milo::ARMS],
+impl WeaponProcs {
+    pub fn went_off(&mut self, slot: usize) {
+        if let Some(n) = self.volleys.get_mut(slot) {
+            *n = n.wrapping_add(1);
+        }
+    }
 }
 
 /// What the new weapons did — the headless probe reads it (`--weapons`).
@@ -141,8 +140,6 @@ pub struct ArsenalCx<'a, 'w> {
     pub now: f32,
     /// Live discs per owner (DISC_MAX_LIVE).
     pub live_discs: &'a HashMap<Entity, usize>,
-    /// Set by a toll, so the caller can swing the owner's bell.
-    pub tolled: bool,
 }
 
 /// How long a hit from `w` stuns (Sonic Whoopee, THE BROWN NOTE); `None` for the rest.
@@ -264,7 +261,7 @@ pub fn lob_update(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    q_ps: Query<&PlayerState>,
+    sheets: Sheets,
     enemies: Query<&Enemy>,
     mut q: Query<(Entity, &mut Meatball, &mut Transform)>,
     mut hits: MessageWriter<HitMsg>,
@@ -299,7 +296,7 @@ pub fn lob_update(
         }
         if m.t >= 1.0 {
             let pos = planet.surface_point(m.to);
-            let owner = q_ps.get(m.owner).ok();
+            let owner = sheets.get(m.owner).map(|(_, ps)| ps);
             let mut n = 0;
             for (te, tpos) in hash.near(pos, m.aoe + 1.5) {
                 let Ok(en) = enemies.get(te) else { continue };
@@ -526,7 +523,7 @@ pub fn repulsor_update(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    q_ps: Query<&PlayerState>,
+    sheets: Sheets,
     enemies: Query<&Enemy>,
     pots: Query<(), With<Pot>>,
     mut q: Query<(Entity, &mut Repulsor)>,
@@ -541,7 +538,7 @@ pub fn repulsor_update(
     for (e, mut rp) in &mut q {
         rp.radius = (rp.radius + BROWN_NOTE_SPEED * dt).min(rp.max);
         let center = planet.surface_point(rp.dir);
-        let owner = q_ps.get(rp.owner).ok();
+        let owner = sheets.get(rp.owner).map(|(_, ps)| ps);
         let (knock_k, crit_dmg, elite_k) =
             owner.map(|ps| (ps.stats.knockback, ps.crit_damage(), ps.stats.elite_damage)).unwrap_or((1.0, 2.0, 1.0));
         let here = rp.dir;
@@ -659,7 +656,7 @@ pub fn disc_update(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    q_ps: Query<&PlayerState>,
+    sheets: Sheets,
     enemies: Query<(&Enemy, &Transform)>,
     pots: Query<(), With<Pot>>,
     mut q: Query<(Entity, &mut Disc, &mut Transform), Without<Enemy>>,
@@ -673,7 +670,7 @@ pub fn disc_update(
     let mut rng = rand::thread_rng();
     for (e, mut d, mut tf) in &mut q {
         d.life -= dt;
-        let Ok(ps) = q_ps.get(d.owner) else {
+        let Some((_, ps)) = sheets.get(d.owner) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -845,7 +842,6 @@ pub fn fire_toll(
     let (ground, tint) = (ax.planet.surface_point(here), lin(v.kind.def().color));
     fx::draw(commands, move |b| shots::toll(b, ground, here, r, tint));
     ax.tm.tolls += 1;
-    ax.tolled = true;
     commands.write_message(SfxAt::of(v.owner, Sfx::Toll, ground));
 
     // THE ANGELUS: raise the freshest dead near the bell (each corpse only once). Host
@@ -994,17 +990,17 @@ pub fn combo_mult(combo: f32) -> f32 {
 }
 
 /// HOST: build every Yo-Yo carrier's combo from metres moved; standing still bleeds it (a
-/// hit clears it — `combat::apply_player_hits`). Mirrored to `NetWeaponVis` for joiners.
+/// hit clears it — `combat::apply_player_hits`). `echo::tell` tells the joiners.
 pub fn yoyo_combo(
     time: Res<Time>,
-    mut q: Query<(&Player, &PlayerState, &mut WeaponProcs, &mut NetWeaponVis)>,
+    mut q: Query<(&Player, &PlayerState, &mut WeaponProcs)>,
     mut tm: ResMut<ArsenalTelemetry>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    for (p, ps, mut procs, mut vis) in &mut q {
+    for (p, ps, mut procs) in &mut q {
         let carries = ps.weapons.iter().any(|w| matches!(w.kind.def().behavior, Behavior::Tether { .. }));
         if !carries || ps.dead {
             procs.combo = 0.0;
@@ -1022,14 +1018,6 @@ pub fn yoyo_combo(
                 procs.combo_m = 0.0;
             }
             tm.max_combo = tm.max_combo.max(procs.combo);
-        }
-        let mut arms = [0; crate::milo::ARMS];
-        for (slot, w) in arms.iter_mut().zip(&ps.weapons) {
-            *slot = w.kind.code() + 1;
-        }
-        let next = NetWeaponVis { combo: procs.combo.floor() as u8, arms };
-        if *vis != next {
-            *vis = next;
         }
     }
 }
@@ -1055,7 +1043,10 @@ pub fn tether_update(
     mut commands: Commands,
     time: Res<Time>,
     hash: Res<SpatialHash>,
-    mut q_player: Query<(Entity, &Player, &PlayerState, &mut WeaponProcs, &Transform), Without<YoYoBody>>,
+    (mut q_player, mut q_echo): (
+        Query<(Entity, &Player, &PlayerState, &mut WeaponProcs, &Transform), Without<YoYoBody>>,
+        Query<(Entity, &mut Echo, &Transform), Without<YoYoBody>>,
+    ),
     enemies: Query<&Enemy>,
     mut bodies: Query<(Entity, &mut YoYoBody, &mut Transform), Without<Player>>,
     mut hits: MessageWriter<HitMsg>,
@@ -1065,9 +1056,17 @@ pub fn tether_update(
     let t = time.elapsed_secs();
     let mut rng = rand::thread_rng();
 
+    // everybody who may have one in the air: (who, up, sheet, procs, place)
+    let men = q_player.iter_mut().map(|(e, p, ps, procs, tf)| (e, p.dir, ps, procs.into_inner(), tf));
+    let echoes = q_echo.iter_mut().map(|(e, echo, tf)| {
+        let echo = echo.into_inner();
+        (e, echo.dir, &echo.sheet, &mut echo.wprocs, tf)
+    });
+    let mut party: Vec<(Entity, Vec3, &PlayerState, &mut WeaponProcs, &Transform)> = men.chain(echoes).collect();
+
     // what each carrier wants in the air: (owner, weapon, count, radius, dps, garrote, dmg)
     let mut want: Vec<(Entity, WeaponKind, usize, f32, f32, bool, f32)> = Vec::new();
-    for (pe, _, ps, mut procs, _) in &mut q_player {
+    for (pe, _, ps, procs, _) in &mut party {
         let mut garrote_carried = false;
         if !ps.dead {
             let stats = ps.live_stats();
@@ -1075,7 +1074,7 @@ pub fn tether_update(
                 let Behavior::Tether { radius, deg_per_sec, garrote } = wi.kind.def().behavior else { continue };
                 let (dmg, count, size) = crate::combat::weapon_numbers(ps, &stats, wi);
                 let reach = radius * size * stats.orbit * (1.0 + YOYO_COMBO_REACH * procs.combo);
-                want.push((pe, wi.kind, count as usize, reach, deg_per_sec * stats.orbit, garrote, dmg * combo_mult(procs.combo)));
+                want.push((*pe, wi.kind, count as usize, reach, deg_per_sec * stats.orbit, garrote, dmg * combo_mult(procs.combo)));
                 garrote_carried |= garrote;
             }
         }
@@ -1102,7 +1101,7 @@ pub fn tether_update(
             if have.contains(&(owner, weapon, idx)) {
                 continue;
             }
-            let Ok((_, _, _, _, ptf)) = q_player.get(owner) else { continue };
+            let Some((.., ptf)) = party.iter().find(|m| m.0 == owner) else { continue };
             commands.spawn((
                 YoYoBody { owner, weapon, idx, tick: 0.0, cut_cd: HashMap::new() },
                 Transform::from_translation(ptf.translation),
@@ -1119,8 +1118,8 @@ pub fn tether_update(
         else {
             continue;
         };
-        let Ok((_, p, ps, procs, ptf)) = q_player.get(owner) else { continue };
-        let up = p.dir;
+        let Some((_, up, ps, procs, ptf)) = party.iter().find(|m| m.0 == owner) else { continue };
+        let up = *up;
         let hand = ptf.translation + up * 0.5;
         let (tan, bit) = sphere::tangent_frame(up);
         let ang = t * dps.to_radians() + body.idx as f32 / count.max(1) as f32 * std::f32::consts::TAU;
@@ -1453,8 +1452,9 @@ pub fn self_check() -> Result<(), String> {
 }
 
 /// `--netlog`: every 5 s, the weapon one-shots this machine saw (evolutions by owner, wisps;
-/// how many came off the wire) and what it draws — how a two-instance run proves a joiner's
-/// evolution fanfare and THE ANGELUS's wisps crossed the lane both ways.
+/// how many came off the wire), what it draws, and how often everybody's weapons have gone off
+/// here — how a two-instance run proves a joiner's evolution fanfare and THE ANGELUS's wisps
+/// crossed the lane both ways, and that an echo fires whenever its man does.
 #[allow(clippy::type_complexity)]
 pub fn log_weapon_fx(
     time: Res<Time>,
@@ -1463,9 +1463,16 @@ pub fn log_weapon_fx(
     wisps: Query<(), With<Wisp>>,
     yoyos: Query<(), With<YoYoBody>>,
     combos: Query<(&PlayerId, &NetWeaponVis)>,
+    (mut fired, ids): (MessageReader<crate::armory::WeaponFired>, Query<&PlayerId>),
     mut tally: Local<(Vec<(u8, bool)>, u32, u32)>,
+    mut volleys: Local<std::collections::BTreeMap<(u8, u8), u32>>,
     mut next: Local<f32>,
 ) {
+    for f in fired.read() {
+        if let Ok(pid) = ids.get(f.owner) {
+            *volleys.entry((pid.0, f.kind.code())).or_default() += 1;
+        }
+    }
     for m in msgs.read() {
         match m.fx {
             WeaponFx::Evolve { owner, .. } => tally.0.push((owner, m.from_wire)),
@@ -1491,4 +1498,6 @@ pub fn log_weapon_fx(
         yoyos.iter().count(),
         combo.join(" ")
     );
+    let volleys: Vec<String> = volleys.iter().map(|((pid, k), n)| format!("p{pid} {:?} {n}", WeaponKind::from_code(*k))).collect();
+    info!("VOLLEYS[{:?}] {}", *role, volleys.join(" | "));
 }

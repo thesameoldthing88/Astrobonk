@@ -5,6 +5,7 @@ use crate::config::*;
 use crate::content::weapons::{Behavior, WeaponKind};
 use crate::armory::{Arced, WeaponFired};
 use crate::arsenal;
+use crate::echo::{Due, Echo, Sheets, GHOST, NOVA};
 use crate::enemies::{Boss, Buried, Enemy, SpatialHash};
 use crate::fx::{self, Hitstop, Pcolor, ParticleAssets, Shake};
 use crate::netenemy::{NetBoss, NetEnemy, FORESEEN_SECS};
@@ -455,12 +456,27 @@ fn aim_from(
     if aim == Vec3::ZERO { facing } else { aim }
 }
 
+/// Somebody whose weapons go off on this machine: an astronaut whose sheet it has, or a
+/// teammate's echo.
+struct Shooter<'a> {
+    who: Entity,
+    pid: u8,
+    dir: Vec3,
+    facing: Vec3,
+    sheet: &'a mut PlayerState,
+    procs: &'a mut crate::items::ItemProcs,
+    wprocs: &'a mut arsenal::WeaponProcs,
+    tf: &'a Transform,
+    /// An echo's: it goes off when the host says he did.
+    due: Option<&'a mut Due>,
+}
+
 /// Tick weapon cooldowns and fire.
 ///
 /// Runs on every machine for every astronaut it has a sheet for — authoritative on the
 /// host, the owner's cosmetic prediction on a client — so the §7 firing rules live here
 /// too: The Overheat's jam, Anti-Grav Boots' airborne 360° ring, and Second Astronaut's
-/// ghost volley.
+/// ghost volley. On a client it also fires for the echoes of his teammates (`echo.rs`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn weapon_fire(
     mut commands: Commands,
@@ -468,15 +484,18 @@ pub fn weapon_fire(
     particles: Option<Res<ParticleAssets>>,
     (mut telemetry, mut arsenal_tm): (ResMut<crate::items::ItemTelemetry>, ResMut<arsenal::ArsenalTelemetry>),
     mut recent_kills: ResMut<arsenal::RecentKills>,
-    mut q_player: Query<(
-        Entity,
-        &Player,
-        &crate::player::PlayerId,
-        &mut PlayerState,
-        &mut crate::items::ItemProcs,
-        &mut arsenal::WeaponProcs,
-        &Transform,
-    )>,
+    (mut q_player, mut q_echo): (
+        Query<(
+            Entity,
+            &Player,
+            &crate::player::PlayerId,
+            &mut PlayerState,
+            &mut crate::items::ItemProcs,
+            &mut arsenal::WeaponProcs,
+            &Transform,
+        )>,
+        Query<(Entity, &crate::player::PlayerId, &mut Echo, &Transform)>,
+    ),
     enemies: Foes,
     q_pots: Query<(), With<Pot>>,
     (q_drones, q_discs): (Query<(Entity, &Drone)>, Query<&arsenal::Disc>),
@@ -511,14 +530,28 @@ pub fn weapon_fire(
         simulating,
         now: t_now,
         live_discs: &live_discs,
-        tolled: false,
     };
 
     // Reconcile the drones with owned weapons — keyed by (owner, weapon).
     let mut want_drones: HashMap<(Entity, WeaponKind), (usize, f32, f32, f32, f32)> = HashMap::new();
     let mut player_pos: Vec<(Entity, Vec3)> = Vec::new();
 
-    for (pe, player, pid, mut run, mut procs, mut wprocs, ptf) in &mut q_player {
+    let men = q_player.iter_mut().map(|(who, p, pid, sheet, procs, wprocs, tf)| Shooter {
+        who,
+        pid: pid.0,
+        dir: p.dir,
+        facing: p.facing,
+        sheet: sheet.into_inner(),
+        procs: procs.into_inner(),
+        wprocs: wprocs.into_inner(),
+        tf,
+        due: None,
+    });
+    let echoes = q_echo.iter_mut().map(|(who, pid, echo, tf)| {
+        let Echo { dir, facing, sheet, procs, wprocs, due, .. } = echo.into_inner();
+        Shooter { who, pid: pid.0, dir: *dir, facing: *facing, sheet, procs, wprocs, tf, due: Some(due) }
+    });
+    for Shooter { who: pe, pid, dir: up, facing, sheet: run, procs, wprocs, tf: ptf, mut due } in men.chain(echoes) {
     if run.dead {
         continue; // a downed astronaut stops firing
     }
@@ -531,11 +564,10 @@ pub fn weapon_fire(
     let ring = run.airborne && run.has_item(ItemKind::AntiGravBoots);
     procs.jam = (procs.jam - dt).max(0.0);
     let jammed = procs.jam > 0.0;
-    let up = player.dir;
     let origin = ptf.translation + up * 0.4;
-    let numbers: Vec<(f32, u32, f32)> = run.weapons.iter().map(|wi| weapon_numbers(&run, &stats, wi)).collect();
+    let numbers: Vec<(f32, u32, f32)> = run.weapons.iter().map(|wi| weapon_numbers(run, &stats, wi)).collect();
 
-    for (wi, &(dmg, count, size)) in run.weapons.iter_mut().zip(&numbers) {
+    for (slot, (wi, &(dmg, count, size))) in run.weapons.iter_mut().zip(&numbers).enumerate() {
         let def = wi.kind.def();
 
         match def.behavior {
@@ -600,8 +632,9 @@ pub fn weapon_fire(
                 // FULL DISCHARGE: the field stores charge and lets it all go at once
                 if nova > 0.0 {
                     wprocs.discharge += dt * atk_speed;
-                    if wprocs.discharge >= FULL_DISCHARGE_SECS {
+                    if due.as_mut().map_or(wprocs.discharge >= FULL_DISCHARGE_SECS, |d| d.take(NOVA)) {
                         wprocs.discharge = 0.0;
+                        wprocs.went_off(NOVA);
                         arsenal::discharge_nova(
                             pe, wi.kind, ptf.translation, nova * size, dmg, crit_ch, &stats, &enemies, &q_pots, &planet,
                             &mut commands, &mut hits, ax.tm, &mut rng,
@@ -616,38 +649,47 @@ pub fn weapon_fire(
         if jammed {
             continue;
         }
-        // Sonic Whoopee is the panic button: mobbed, it recharges several times faster
-        let panic = matches!(def.behavior, Behavior::Cone { .. } | Behavior::Repulsor { .. })
-            && hash
-                .near(ptf.translation, WHOOPEE_PANIC_RADIUS)
-                .filter(|(e, p)| {
-                    p.distance_squared(ptf.translation) < WHOOPEE_PANIC_RADIUS * WHOOPEE_PANIC_RADIUS
-                        && enemies.get(*e).is_ok_and(|(_, _, en)| en.speed > 0.0)
-                })
-                .count()
-                >= WHOOPEE_PANIC_CROWD;
-        if panic {
-            ax.tm.panic_secs += dt;
-        }
-        wi.cd -= dt * atk_speed * if panic { WHOOPEE_PANIC_RATE } else { 1.0 };
-        if wi.cd > 0.0 {
-            continue;
-        }
-        // A swing waits for somebody to hit. On a beat of its own the blow came up to a second
-        // after the contact it was for: whoever ran past was bitten and did not get to answer.
-        if let Behavior::MeleeArc { range, .. } = def.behavior {
-            let r = range * size;
-            if !enemies.iter().any(|(_, tf, _)| tf.translation.distance_squared(ptf.translation) < r * r) {
-                wi.cd = 0.0;
+        if let Some(due) = &mut due {
+            // (his arm winds up for it by the clock: `milo::animate`)
+            wi.cd = (wi.cd - dt * atk_speed).max(0.0);
+            if !due.take(slot) {
                 continue;
+            }
+        } else {
+            // Sonic Whoopee is the panic button: mobbed, it recharges several times faster
+            let panic = matches!(def.behavior, Behavior::Cone { .. } | Behavior::Repulsor { .. })
+                && hash
+                    .near(ptf.translation, WHOOPEE_PANIC_RADIUS)
+                    .filter(|(e, p)| {
+                        p.distance_squared(ptf.translation) < WHOOPEE_PANIC_RADIUS * WHOOPEE_PANIC_RADIUS
+                            && enemies.get(*e).is_ok_and(|(_, _, en)| en.speed > 0.0)
+                    })
+                    .count()
+                    >= WHOOPEE_PANIC_CROWD;
+            if panic {
+                ax.tm.panic_secs += dt;
+            }
+            wi.cd -= dt * atk_speed * if panic { WHOOPEE_PANIC_RATE } else { 1.0 };
+            if wi.cd > 0.0 {
+                continue;
+            }
+            // A swing waits for somebody to hit. On a beat of its own the blow came up to a second
+            // after the contact it was for: whoever ran past was bitten and did not get to answer.
+            if let Behavior::MeleeArc { range, .. } = def.behavior {
+                let r = range * size;
+                if !enemies.iter().any(|(_, tf, _)| tf.translation.distance_squared(ptf.translation) < r * r) {
+                    wi.cd = 0.0;
+                    continue;
+                }
             }
         }
         wi.cd = def.cooldown;
+        wprocs.went_off(slot);
 
-        let aim = aim_from(ptf.translation, up, player.facing, &enemies, &q_pots);
+        let aim = aim_from(ptf.translation, up, facing, &enemies, &q_pots);
         let v = Volley {
             owner: pe,
-            pid: pid.0,
+            pid,
             kind: wi.kind,
             dmg,
             count,
@@ -663,10 +705,6 @@ pub fn weapon_fire(
         fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut arced, &mut forces, &mut ax, &mut rng);
         let reach = if let Behavior::MeleeArc { range, .. } = def.behavior { range * size } else { 0.0 };
         fired.write(WeaponFired { owner: pe, kind: wi.kind, aim, reach, ring });
-        if ax.tolled {
-            ax.tolled = false;
-            wprocs.last_toll = t_now;
-        }
         if ring {
             telemetry.ring_volleys += 1;
         }
@@ -692,14 +730,15 @@ pub fn weapon_fire(
     let mirrored = run.ghost_weapon.and_then(|g| run.weapons.iter().find(|w| w.kind == g).cloned());
     if let (true, Some(wi), false) = (ghost_power > 0.0, mirrored, procs.jam > 0.0) {
         procs.ghost_cd -= dt * atk_speed;
-        if procs.ghost_cd <= 0.0 {
+        if due.as_mut().map_or(procs.ghost_cd <= 0.0, |d| d.take(GHOST)) {
             procs.ghost_cd = wi.kind.def().cooldown;
-            let (dmg, count, size) = weapon_numbers(&run, &stats, &wi);
+            wprocs.went_off(GHOST);
+            let (dmg, count, size) = weapon_numbers(run, &stats, &wi);
             let gpos = crate::items::ghost_anchor(ptf, t_now);
             let gup = gpos.normalize_or_zero();
             let v = Volley {
                 owner: pe,
-                pid: pid.0,
+                pid,
                 kind: wi.kind,
                 dmg: dmg * GHOST_MIRROR * ghost_power,
                 count,
@@ -707,13 +746,12 @@ pub fn weapon_fire(
                 center: gpos,
                 origin: gpos,
                 up: gup,
-                aim: aim_from(gpos, gup, player.facing, &enemies, &q_pots),
+                aim: aim_from(gpos, gup, facing, &enemies, &q_pots),
                 ring: false,
                 ghost: true,
                 crit_ch,
             };
             fire_volley(&v, &stats, &enemies, &q_pots, &mut commands, &mut hits, &mut arced, &mut forces, &mut ax, &mut rng);
-            ax.tolled = false;
             telemetry.ghost_volleys += 1;
         }
     }
@@ -778,7 +816,7 @@ pub fn projectile_move(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    q_player: Query<(&Player, &PlayerState, &Transform), Without<Projectile>>,
+    (sheets, bodies): (Sheets, Query<&Transform, (Or<(With<Player>, With<Echo>)>, Without<Projectile>)>),
     enemies: Query<&Enemy>,
     q_pots: Query<(), With<Pot>>,
     mut q: Query<(Entity, &mut Projectile, &mut Transform), Without<Player>>,
@@ -800,7 +838,7 @@ pub fn projectile_move(
         .collect();
 
     for (pe, mut p, mut tf) in &mut q {
-        let Ok((_, run, ptf)) = q_player.get(p.owner) else {
+        let (Some((_, run)), Ok(ptf)) = (sheets.get(p.owner), bodies.get(p.owner)) else {
             commands.entity(pe).despawn();
             continue;
         };
@@ -879,7 +917,7 @@ pub fn projectile_move(
         }
         if p.life <= 0.0 {
             if let ProjKind::Rocket { aoe } = p.kind {
-                explode(&mut commands, &hash, &enemies, &run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, p.dir, &mut rng);
+                explode(&mut commands, &hash, &enemies, run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, p.dir, &mut rng);
             }
             commands.entity(pe).despawn();
             continue;
@@ -919,7 +957,7 @@ pub fn projectile_move(
             let reach = hit_r + en.scale * 0.5;
             if tpos.distance_squared(tf.translation) < reach * reach {
                 if let ProjKind::Rocket { aoe } = p.kind {
-                    explode(&mut commands, &hash, &enemies, &run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, p.dir, &mut rng);
+                    explode(&mut commands, &hash, &enemies, run, (p.owner, p.weapon), tf.translation, aoe, p.damage, &mut hits, &mut forces, p.dir, &mut rng);
                     exploded = true;
                     break;
                 }
@@ -991,7 +1029,7 @@ fn explode(
 pub fn drone_update(
     time: Res<Time>,
     hash: Res<SpatialHash>,
-    q_player: Query<(&Player, &PlayerState, &Transform), Without<Drone>>,
+    (sheets, bodies): (Sheets, Query<&Transform, (Or<(With<Player>, With<Echo>)>, Without<Drone>)>),
     enemies: Query<&Enemy>,
     mut q: Query<(&mut Drone, &mut Transform), Without<Player>>,
     mut hits: MessageWriter<HitMsg>,
@@ -1004,10 +1042,9 @@ pub fn drone_update(
     let t = time.elapsed_secs();
 
     for (mut d, mut tf) in &mut q {
-        let Ok((player, run, ptf)) = q_player.get(d.owner) else { continue };
+        let (Some((up, run)), Ok(ptf)) = (sheets.get(d.owner), bodies.get(d.owner)) else { continue };
         d.tick = (d.tick - dt).max(0.0);
         let base = t * d.deg_per_sec.to_radians() + d.idx as f32 / d.count.max(1) as f32 * std::f32::consts::TAU;
-        let up = player.dir;
         let (tan, bit) = sphere::tangent_frame(up);
         let offset = (tan * base.cos() + bit * base.sin()) * d.radius;
         tf.translation = ptf.translation + offset + up * 0.6;
@@ -1045,7 +1082,7 @@ pub fn drone_update(
 pub fn beam_update(
     mut commands: Commands,
     time: Res<Time>,
-    q_player: Query<(&Player, &PlayerState, &Transform), Without<Beam>>,
+    (sheets, bodies): (Sheets, Query<&Transform, Or<(With<Player>, With<Echo>)>>),
     enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<Beam>, Without<Player>)>,
     mut q: Query<(Entity, &mut Beam)>,
     mut hits: MessageWriter<HitMsg>,
@@ -1057,13 +1094,12 @@ pub fn beam_update(
     let mut rng = rand::thread_rng();
 
     for (e, mut beam) in &mut q {
-        let Ok((player, run, ptf)) = q_player.get(beam.owner) else {
+        let (Some((up, run)), Ok(ptf)) = (sheets.get(beam.owner), bodies.get(beam.owner)) else {
             commands.entity(e).despawn();
             continue;
         };
         beam.tick_cd -= dt;
         beam.age += dt;
-        let up = player.dir;
         let origin = if beam.ghost {
             crate::items::ghost_anchor(ptf, time.elapsed_secs())
         } else {
@@ -1151,7 +1187,8 @@ pub fn apply_hits(
 
     for msg in reader.read() {
         let shooter = msg.source.and_then(|s| q_ps.get(s).ok()).map(|(_, pid)| pid.0);
-        // what it sounds like, from where it landed (and a friend's is a friend's)
+        // what it sounds like, from where it landed (and a friend's is a friend's). What comes to
+        // nothing is heard off the word that hangs there: `foley::hear_the_misses`
         let heard = |sfx: Sfx, at: Vec3| SfxAt { by: msg.source, ..SfxAt::new(sfx, at) };
         // Pots first: they piggyback on the enemy hash but die as pots.
         if let Ok((mut pot, tf)) = pots.get_mut(msg.target) {
@@ -1402,13 +1439,15 @@ fn star(bits: &mut crate::bits::Bits, e: &Enemy, at: Vec3, hit: &HitMsg, crit: b
 /// CLIENT: what a joiner's own blows look like, the moment they land on HIS screen. What they do
 /// is the host's to settle (`apply_hits`) and comes back over the wire; a number that waited for
 /// that would hang where the foe stood a tenth of a second ago. So it is worked out here, off the
-/// same sheet, and whatever a shield or broad daylight stops there is stopped here.
+/// same sheet, and whatever a shield or broad daylight stops there is stopped here. (Of a
+/// teammate's, off his echo, only the star: the foe turns white when the host says so, and what
+/// it cost is between the two of them.)
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn foresee_hits(
     mut hits: MessageReader<HitMsg>,
     time: Res<Time>,
     run: Res<RunState>,
-    shooters: Query<(&Player, &PlayerState)>,
+    shooters: Sheets,
     mut foes: Query<
         (
             &mut Enemy,
@@ -1431,8 +1470,9 @@ pub fn foresee_hits(
     let mut stars = 0;
     for hit in hits.read() {
         let Ok((mut e, tf, boss, marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
-        let shooter = hit.source.and_then(|s| shooters.get(s).ok());
-        let from = shooter.map(|(p, _)| p.dir);
+        let shooter = hit.source.and_then(|s| shooters.get(s));
+        let from = shooter.map(|(dir, _)| dir);
+        let his = !hit.source.is_some_and(|s| shooters.echo(s));
         let (mut amount, mut crit) = (hit.amount, hit.crit);
         if marked && !crit && rng.gen_bool(BELL_MARK_CRIT as f64) {
             amount *= shooter.map_or(2.0, |(_, ps)| ps.crit_damage());
@@ -1449,17 +1489,23 @@ pub fn foresee_hits(
             None
         };
         if let Some(kind) = stopped {
-            numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind });
+            if his {
+                numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind });
+            }
             continue;
         }
-        numbers.write(NumberMsg { pos: tf.translation, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
+        if his {
+            numbers.write(NumberMsg { pos: tf.translation, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
+        }
         if crit {
             sfx.write(SfxAt { by: hit.source, ..SfxAt::new(Sfx::Crit, tf.translation) });
         }
         let lands = lands(hit) || crit;
-        e.flash = e.flash.max(if lands { 1.0 } else { crate::enemies::BLINK });
+        if his {
+            e.flash = e.flash.max(if lands { 1.0 } else { crate::enemies::BLINK });
+        }
         // the wire will say so again in a moment, and by then it is not news
-        if lands {
+        if lands && his {
             let told = time.elapsed_secs() + FORESEEN_SECS;
             if let Some(mut n) = one {
                 n.told = told;

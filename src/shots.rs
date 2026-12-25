@@ -13,7 +13,8 @@
 //! Presentation only: every machine with a picture runs it, headless never does.
 
 use crate::armory::{self, Arced, Model};
-use crate::arsenal::{BellMark, Disc, EvolvePop, Meatball, NetWeaponVis, Repulsor, Wisp, YoYoBody};
+use crate::arsenal::{BellMark, Disc, EvolvePop, Meatball, Repulsor, Wisp, YoYoBody};
+use crate::echo::Echo;
 use crate::bits::{lin, Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
 use crate::combat::{Beam, Drone, Projectile};
 use crate::config::*;
@@ -23,7 +24,6 @@ use crate::meshkit::{at, mix, tone, MeshData};
 use crate::milo::{self, Milo};
 use crate::planet::CurrentPlanet;
 use crate::player::Player;
-use crate::remote::RemoteAstronaut;
 use crate::run::PlayerState;
 use crate::sphere;
 use crate::suits::{CREAM as PAINT, GOLD as GILT, RUBBER, STEEL};
@@ -329,7 +329,7 @@ pub fn follow(
     mut bodies: Query<(&mut Wake, &Transform, Option<&YoYoBody>), Without<Skin>>,
     mut skins: Query<&mut Transform, With<Skin>>,
     owners: Query<(&Transform, &Milo), (Without<Skin>, Without<Wake>)>,
-    pay: Query<&crate::arsenal::WeaponProcs>,
+    (pay, echoes): (Query<&crate::arsenal::WeaponProcs>, Query<&Echo>),
     places: Query<&GlobalTransform>,
 ) {
     let dt = time.delta_secs();
@@ -411,7 +411,7 @@ pub fn follow(
         if let Some(y) = yoyo {
             let Ok((body, rig)) = owners.get(y.owner) else { continue };
             let hand = rig.arm(y.weapon).and_then(|s| places.get(s).ok()).map_or(body.translation, |g| g.translation());
-            let taut = pay.get(y.owner).map_or(0.0, |p| p.payout);
+            let taut = pay.get(y.owner).ok().or_else(|| echoes.get(y.owner).ok().map(|e| &e.wprocs)).map_or(0.0, |p| p.payout);
             let c = if taut > 0.95 { WHITE_HOT.lerp(col, 0.4) } else { CREAM };
             // slack, it hangs; paid out for the garrote, it is a bar of light
             let mid = hand.lerp(pos, 0.5) - up * 0.35 * (1.0 - taut);
@@ -541,7 +541,7 @@ pub fn beams(
     planet: Option<Res<CurrentPlanet>>,
     mut bits: ResMut<Bits>,
     q: Query<&Beam>,
-    owners: Query<(&Transform, Option<&Milo>), With<Player>>,
+    owners: Query<(&Transform, Option<&Milo>), Or<(With<Player>, With<Echo>)>>,
     places: Query<&GlobalTransform>,
 ) {
     let Some(planet) = planet else { return };
@@ -631,23 +631,15 @@ pub fn fields(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
     mut bits: ResMut<Bits>,
-    who: Query<(&Transform, Option<&PlayerState>, Option<&NetWeaponVis>), Or<(With<Player>, With<RemoteAstronaut>)>>,
+    who: Query<(&Transform, Option<&PlayerState>, Option<&Echo>), Or<(With<Player>, With<Echo>)>>,
     notes: Query<&Repulsor>,
 ) {
     let Some(planet) = planet else { return };
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     let mut rng = rand::thread_rng();
-    for (tf, sheet, vis) in &who {
-        if sheet.is_some_and(|s| s.dead) {
-            continue;
-        }
-        // our own sheet, or for a teammate on a joiner's screen what the host says they carry
-        let mut carried: Vec<(WeaponKind, f32)> = Vec::new();
-        match (sheet, vis) {
-            (Some(s), _) => carried.extend(s.weapons.iter().map(|w| (w.kind, w.kind.level_scaling(w.level).2 * s.stats.size * s.aura_scale()))),
-            (None, Some(v)) => carried.extend(v.arms.iter().filter_map(|c| c.checked_sub(1)).filter_map(WeaponKind::from_code).map(|k| (k, 1.0))),
-            _ => {}
-        }
+    for (tf, sheet, echo) in &who {
+        let Some(s) = sheet.or(echo.map(|e| &e.sheet)).filter(|s| !s.dead) else { continue };
+        let carried = s.weapons.iter().map(|w| (w.kind, w.kind.level_scaling(w.level).2 * s.live_stats().size * s.aura_scale()));
         let dir = tf.translation.normalize_or(Vec3::Y);
         let (tx, bx) = sphere::tangent_frame(dir);
         for (kind, size) in carried {

@@ -1396,7 +1396,8 @@ fn animate_net_pickups(
     mut commands: Commands,
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
-    q_players: Query<(&Player, &crate::run::PlayerState, &Transform), Without<Pickup>>,
+    q_players: Query<(&crate::run::PlayerState, &Transform), (With<Player>, Without<Pickup>)>,
+    friends: Query<(&crate::echo::Echo, &Transform), Without<Pickup>>,
     bodies: Query<
         (&PlayerId, &Transform, Option<&crate::run::PlayerState>, Option<&crate::net::PlayerVitals>),
         (Or<(With<Player>, With<crate::remote::RemoteAstronaut>)>, Without<Pickup>),
@@ -1409,10 +1410,11 @@ fn animate_net_pickups(
         return;
     }
     let t_now = time.elapsed_secs();
-    let attractors: Vec<(Vec3, f32)> = q_players
-        .iter()
-        .filter(|(_, ps, _)| !ps.dead)
-        .map(|(_, ps, tf)| (tf.translation, ps.pickup_range()))
+    let men = q_players.iter().map(|(ps, tf)| (ps, tf, ps.pickup_range()));
+    let attractors: Vec<(Vec3, f32)> = men
+        .chain(friends.iter().map(|(echo, tf)| (&echo.sheet, tf, echo.pull)))
+        .filter(|(ps, ..)| !ps.dead)
+        .map(|(_, tf, range)| (tf.translation, range))
         .collect();
 
     for (e, mut p, mut tf, called) in &mut q {
@@ -1450,7 +1452,7 @@ fn animate_net_pickups(
             p.pull();
             tf.translation = p.magnet_step(tf.translation, pos, dt);
         } else {
-            (tf.translation, tf.rotation, _) = p.rest(&planet, t_now, dt);
+            (tf.translation, tf.rotation) = p.rest(&planet, t_now, dt);
         }
     }
 }

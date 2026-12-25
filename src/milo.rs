@@ -17,11 +17,11 @@
 //! transform stays the controller's. Meshes are built once per look and shared (L9), painted
 //! in their vertices, so every astronaut in the game draws with the same three materials.
 
-use crate::arsenal::NetWeaponVis;
 use crate::armory::{self, Grip, WeaponFired};
 use crate::config::*;
 use crate::content::characters::{Helmet, SuitLook, TURTLE_SCUTES, TURTLE_SHELL, TURTLE_SKIN};
-use crate::content::weapons::{Behavior, WeaponKind};
+use crate::content::weapons::WeaponKind;
+use crate::echo::Echo;
 use crate::meshkit::{at, mix, tone, MeshData};
 use crate::player::Player;
 use crate::remote::RemoteAstronaut;
@@ -1437,6 +1437,16 @@ fn reach(a: Vec3, b: Vec3) -> Transform {
     Transform::from_translation(a).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Y, d / len)).with_scale(Vec3::new(1.0, len, 1.0))
 }
 
+/// What a sheet puts in his hands and round his head, and when each of it is due.
+fn load(ps: &PlayerState, arms: &mut [Option<WeaponKind>; ARMS], shots: &mut [Shot; ARMS]) {
+    let rate = ps.attack_speed().max(0.05);
+    for ((arm, shot), w) in arms.iter_mut().zip(shots).zip(&ps.weapons) {
+        *arm = Some(w.kind);
+        shot.every = (w.kind.def().cooldown / rate).max(0.05);
+        shot.due = w.cd / rate;
+    }
+}
+
 /// Pose every astronaut drawn on this machine. After the controller and the replicated poses
 /// have moved the roots, before anything reads the rig.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -1458,12 +1468,11 @@ pub fn animate(
         Option<&RemoteAstronaut>,
         Option<&crate::net::NetTransform>,
         Option<&crate::net::PlayerVitals>,
-        Option<&NetWeaponVis>,
+        Option<&Echo>,
         Option<&Puppet>,
     )>,
     mut parts: Query<&mut Transform, (With<MiloPart>, Without<Milo>)>,
     mut skins: Query<&mut Mesh3d, With<MiloPart>>,
-    foes: Query<&Transform, (With<crate::enemies::Enemy>, Without<crate::interact::Pot>, Without<MiloPart>)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -1471,7 +1480,7 @@ pub fn animate(
     }
     let t = time.elapsed_secs_wrapped();
     let shots: Vec<WeaponFired> = fired.read().copied().collect();
-    for (e, mut milo, root, player, sheet, tech, procs, remote, net, vitals, arsenal, puppet) in &mut q {
+    for (e, mut milo, root, player, sheet, tech, procs, remote, net, vitals, echo, puppet) in &mut q {
         let milo = &mut *milo;
         let (up, look) = (root.rotation * Vec3::Y, root.rotation * Vec3::NEG_Z);
         let right = root.rotation * Vec3::X;
@@ -1511,14 +1520,7 @@ pub fn animate(
             } else {
                 Stance::Foot
             };
-            for (slot, w) in arms.iter_mut().zip(&ps.weapons) {
-                *slot = Some(w.kind);
-            }
-            let rate = ps.attack_speed().max(0.05);
-            for (shot, w) in milo.anim.shots.iter_mut().zip(&ps.weapons) {
-                shot.every = (w.kind.def().cooldown / rate).max(0.05);
-                shot.due = w.cd / rate;
-            }
+            load(ps, &mut arms, &mut milo.anim.shots);
         } else if let (Some(r), Some(nt)) = (remote, net) {
             d.vel = Vec2::new(0.0, r.speed);
             d.vel_r = r.vel_r;
@@ -1540,19 +1542,14 @@ pub fn animate(
             } else {
                 Stance::Foot
             };
-            match arsenal {
-                Some(a) if a.arms[0] != 0 => {
-                    for (slot, c) in arms.iter_mut().zip(a.arms) {
-                        *slot = c.checked_sub(1).and_then(WeaponKind::from_code);
-                    }
-                }
-                _ => arms[0] = Some(r.hero.def().weapon),
+            arms[0] = Some(r.hero.def().weapon);
+            if let Some(echo) = echo {
+                load(&echo.sheet, &mut arms, &mut milo.anim.shots);
             }
         }
 
-        // ---- who fired. A teammate drawn on a joiner's screen has no sheet here to fire
-        // from, and a puppet has no fight: theirs go off on the weapon's own clock.
-        let clockwork = (sheet.is_none() || puppet.is_some_and(|p| p.fires)) && d.stance != Stance::Down;
+        // ---- who fired. A puppet has no fight: his go off on the weapon's own clock.
+        let clockwork = puppet.is_some_and(|p| p.fires) && d.stance != Stance::Down;
         for (i, kind) in arms.iter().enumerate() {
             let Some(kind) = kind else { continue };
             let shot = &mut milo.anim.shots[i];
@@ -1565,25 +1562,15 @@ pub fn animate(
                 if let Some(b) = &mut bits {
                     crate::shots::swing(b, root.translation, up, f.aim, *kind, f.reach, f.ring, shot.side());
                 }
-            } else if clockwork && (puppet.is_none() || puppet.is_some_and(|p| p.fires)) {
+            } else if clockwork {
                 shot.every = kind.def().cooldown.max(0.25);
                 shot.due = (shot.every - shot.age).max(0.0);
-                // (a swing waits for somebody to hit, as it does where it counts: `combat::weapon_fire`)
-                let waits = match kind.def().behavior {
-                    Behavior::MeleeArc { range, .. } if puppet.is_none() => {
-                        !foes.iter().any(|f| f.translation.distance_squared(root.translation) < range * range)
-                    }
-                    _ => false,
-                };
-                if shot.age >= shot.every && !waits {
+                if shot.age >= shot.every {
                     shot.age = 0.0;
                     shot.aim = Vec3::NEG_Z;
                     shot.count += 1;
                     if let Some(b) = &mut bits {
                         crate::shots::swing(b, root.translation, up, look, *kind, 0.0, false, shot.side());
-                    }
-                    if puppet.is_none() {
-                        commands.write_message(armory::Mimed { owner: e, kind: *kind });
                     }
                 }
             }

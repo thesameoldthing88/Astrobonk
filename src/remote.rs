@@ -4,7 +4,8 @@
 //! A client receives those as bare entities — `PlayerId`, `NetTransform`, `PlayerVitals`,
 //! `NetHero`, `NetComet` and nothing else — so by default nothing is drawn. This module
 //! gives each one the astronaut rig in its own suit and drives it from the
-//! replicated pose; `milo::animate` then moves it exactly as it moves the local astronaut.
+//! replicated pose; `milo::animate` then moves it exactly as it moves the local astronaut, and
+//! `echo.rs` fires its weapons.
 //!
 //! THE CENTRAL RULE: a remote astronaut never gets a `Player` or `PlayerState` component.
 //! Two reasons, both load-bearing:
@@ -53,8 +54,9 @@ impl Plugin for RemoteVisualsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (spawn_remote_rigs, refit_remote_rigs, drive_remote_transforms)
+            (spawn_remote_rigs, refit_remote_rigs, drive_remote_transforms, crate::echo::keep)
                 .chain()
+                .before(crate::combat::weapon_fire)
                 .run_if(in_state(crate::AppState::InRun))
                 .run_if(crate::net::is_client),
         )
@@ -218,7 +220,7 @@ fn despawn_remote_rigs(mut commands: Commands, q: Query<(Entity, &Children), Wit
         }
         commands
             .entity(root)
-            .remove::<(RemoteAstronaut, crate::milo::Milo)>()
+            .remove::<(RemoteAstronaut, crate::echo::Echo, crate::milo::Milo)>()
             .remove::<Children>();
     }
 }

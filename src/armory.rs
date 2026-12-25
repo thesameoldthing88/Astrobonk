@@ -27,14 +27,6 @@ pub struct WeaponFired {
     pub ring: bool,
 }
 
-/// A friend's weapon went off on a joiner's screen. Nobody there fires it: his arm goes through the
-/// motions on the weapon's own clock (`milo::animate`), and this is for whoever listens.
-#[derive(Message, Clone, Copy)]
-pub struct Mimed {
-    pub owner: Entity,
-    pub kind: WeaponKind,
-}
-
 /// Lightning jumped from `owner` along `path` (the first point is where they stand). `held`: out
 /// of the weapon itself, wherever that is being held up.
 #[derive(Message, Clone)]

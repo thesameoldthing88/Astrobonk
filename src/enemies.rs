@@ -1867,6 +1867,7 @@ pub fn enemy_projectiles(
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
     q_player: Query<(Entity, &Transform, &crate::run::PlayerState), With<Player>>,
+    friends: Query<(&Transform, &crate::echo::Echo), Without<EnemyProjectile>>,
     mut q: Query<(Entity, &mut EnemyProjectile, &mut Transform, Option<&mut crate::bestiary::CurveShot>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
     particles: Option<Res<ParticleAssets>>,
@@ -1878,6 +1879,8 @@ pub fn enemy_projectiles(
     }
     // a Beacon is no bullet shield: shots pass over the downed (L18)
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().filter(|(_, _, ps)| !ps.dead).map(|(e, t, _)| (e, t.translation)).collect();
+    // (what it did to a joiner's friend is the host's to say, but it goes no further than him)
+    let friends: Vec<Vec3> = friends.iter().filter(|(_, echo)| !echo.sheet.dead).map(|(t, _)| t.translation).collect();
     for (e, mut p, mut tf, curve) in &mut q {
         p.life -= dt;
         if p.life <= 0.0 {
@@ -1919,6 +1922,8 @@ pub fn enemy_projectiles(
             .find(|(_, pp)| tf.translation.distance_squared(*pp) < 1.1)
         {
             writer.write(PlayerHitMsg { victim: pe, amount: p.damage, from: tf.translation, attacker: None });
+            commands.entity(e).despawn();
+        } else if friends.iter().any(|f| tf.translation.distance_squared(*f) < 1.1) {
             commands.entity(e).despawn();
         }
     }

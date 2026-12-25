@@ -734,7 +734,7 @@ pub fn hear_body(
 /// Things the smoke's bot never does are jumping, opening a box, and being a joiner. So: a world
 /// with next to nothing in it, one thing at a time happens there, and somebody listens.
 pub fn self_check() -> Result<(), String> {
-    use crate::armory::{Arced, Mimed, WeaponFired};
+    use crate::armory::{Arced, WeaponFired};
     use crate::content::weapons::WeaponKind;
     use crate::messages::{HitBy, HitMsg, NumKind, NumberMsg, SfxAt};
     use crate::planet::{PropCollider, PropColliders};
@@ -774,7 +774,6 @@ pub fn self_check() -> Result<(), String> {
         .add_message::<HitMsg>()
         .add_message::<NumberMsg>()
         .add_message::<WeaponFired>()
-        .add_message::<Mimed>()
         .add_message::<Arced>()
         .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
         .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons, foley::hear_the_misses));
@@ -914,8 +913,8 @@ pub fn self_check() -> Result<(), String> {
     step("his yo-yo, whoever settles what it did", "Yoyo", &mut |w| {
         w.write_message(blow(foe, WeaponKind::YoYo));
     })?;
-    step("his friend's rockets, which go off on his screen and nowhere else", "Rocket a long way off", &mut |w| {
-        w.write_message(Mimed { owner: friend, kind: WeaponKind::RocketPod });
+    step("a friend's rockets, for a joiner", "Rocket a long way off", &mut |w| {
+        w.write_message(WeaponFired { owner: friend, kind: WeaponKind::RocketPod, aim: Vec3::X, reach: 0.0, ring: false });
     })?;
 
     step("a friend throws himself on his shell, and hops off again", "", &mut |w| {
