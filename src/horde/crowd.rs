@@ -7,6 +7,7 @@
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
 //! | `--crowd-watch` | the camera keeps looking where they came from (it is left alone otherwise, so that two timings are of the same view) |
+//! | `--crowd-pitch RAD` | how steeply the camera looks down (0.12 to 1.25, as the mouse allows; a run starts at 0.55): a boss is looked in the face from about 0.2 |
 //! | `--crowd-static` | The Static has risen already (its ghosts fade after dark) |
 //! | `--bench FRAMES` | step the game exactly 1/60 s a frame, let the crowd stand until its pipelines are built, then time FRAMES frames, log them with the draw counts, take a picture (`--photo-out PREFIX`) and quit |
 //! | `--bench-step MS` `--bench-every N` | another step, and a picture of every Nth frame (`PREFIX-0001.png`): to watch, not to time |
@@ -94,6 +95,7 @@ struct Bench {
     boss: Option<Entity>,
     /// Where on the planet the camera is to look, when nobody in particular is the subject.
     stage: Option<Vec3>,
+    pitch: Option<f32>,
 }
 
 /// What a crowd is made of six minutes in, give or take: mostly shamblers.
@@ -175,6 +177,7 @@ fn walk_in(
     if std::env::args().any(|a| a == "--crowd-watch") {
         bench.stage = Some(sphere::offset_dir(p.dir, ahead, 15.0, planet.radius));
     }
+    bench.pitch = arg("--crowd-pitch").and_then(|s| s.parse::<f32>().ok()).map(|r| r.clamp(0.12, 1.25));
     if let Some(kind) = boss() {
         let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));
         let e = enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
@@ -189,6 +192,9 @@ fn walk_in(
 /// There is only one thing to look at when a boss is on the screen.
 fn watch_them(bench: Res<Bench>, bosses: Query<&enemies::Enemy>, me: Query<&Player, With<LocalPlayer>>, mut rig: ResMut<CamRig>) {
     let boss = bench.boss.and_then(|b| bosses.get(b).ok()).map(|e| e.dir);
+    if let Some(pitch) = bench.pitch {
+        rig.pitch = pitch;
+    }
     let (Some(to), Ok(p)) = (boss.or(bench.stage), me.single()) else { return };
     rig.forward = (to - p.dir * to.dot(p.dir)).try_normalize().unwrap_or(rig.forward);
 }

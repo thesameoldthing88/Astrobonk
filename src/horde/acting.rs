@@ -28,6 +28,15 @@ const MORTAR_LEAD: f32 = 1.0;
 /// A boss's twelve shots at once (`enemies::boss_attacks`): warning, seconds between two of them,
 /// and how fast they leave, which is how a joiner knows them.
 const BURST: (f32, f32, f32) = (0.6, 9.0, 9.0);
+/// The Judge goes down to look at whoever has come before him: all the way within so many metres,
+/// and from so many on only as far as he stoops anyway (`STOOP`).
+const BENCH: (f32, f32) = (9.0, 20.0);
+pub(super) const STOOP: f32 = 0.45;
+/// Within the second of these he straightens up again, down to that share of it when they all but
+/// touch: his head would be between Milo and the camera.
+const TOO_CLOSE: (f32, f32, f32) = (2.5, 4.5, 0.62);
+/// He gets up quickly, and takes his time going down.
+const RISES: (f32, f32) = (7.0, 2.6);
 
 /// Something the size of a house whitens for this long, and not again for that long after it
 /// began: under four weapons it would otherwise never be seen at all.
@@ -60,6 +69,8 @@ pub struct Acting {
     ring: Option<Entity>,
     /// Under the ground when last seen.
     under: bool,
+    /// How far over his bench a judge is leaning.
+    bow: f32,
     /// Its `EdgeLight`, while it wears one.
     edge: Option<Entity>,
 }
@@ -229,6 +240,22 @@ pub fn act(
         }
         // rising is a wind-up; falling is letting go, all at once
         a.heat = if heat > a.heat { (a.heat + 3.5 * dt).min(heat) } else { heat };
+        if let Some(beam) = beam {
+            // he bends to his light before it comes on, and stays there; for the gavel he gets up,
+            // and comes down with it
+            let want = if beam.state > 0 || beam.timer < 0.5 {
+                bosses::LAMP_BOW
+            } else if a.heat > 0.0 || stunned {
+                0.35
+            } else {
+                let far = ((arc - BENCH.0) / (BENCH.1 - BENCH.0)).clamp(0.0, 1.0);
+                let room = ((arc - TOO_CLOSE.0) / (TOO_CLOSE.1 - TOO_CLOSE.0)).clamp(0.0, 1.0);
+                (1.0 - (1.0 - STOOP) * far) * (TOO_CLOSE.2 + (1.0 - TOO_CLOSE.2) * room)
+            };
+            let rate = if want < a.bow { RISES.0 } else { RISES.1 };
+            a.bow = if a.met { a.bow + (want - a.bow) * (1.0 - (-rate * dt).exp()) } else { want };
+            act.seed = Act::over_the_bench(a.bow);
+        }
 
         // ---- the bite
         let mut teeth = e.contact_cd;

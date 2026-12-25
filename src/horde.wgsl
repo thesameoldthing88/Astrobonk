@@ -75,6 +75,9 @@ struct Look {
 // They are nearly half of any crowd, so there is more than one way to be one (horde::self_check
 // holds it to this row of the table).
 const SHAMBLER: u32 = 0u;
+// And there is one of him, so his tag need not say which: where another's seed is, his says how
+// far he is leaning over his bench.
+const JUDGE: u32 = 19u;
 
 const ALIVE: u32 = 0u;
 const STUNNED: u32 = 1u;
@@ -92,6 +95,7 @@ struct Act {
     aura: u32,
     seed: f32,
     seed2: f32,
+    bow: f32,
 }
 
 fn hash(p: f32) -> f32 {
@@ -116,7 +120,9 @@ fn decode(tag: u32, kind: u32) -> Act {
     let elite = ((tag >> 27u) & 1u) == 1u;
     let hi = (tag >> 28u) & 15u;
     a.aura = select(0u, hi, elite);
-    let id = f32(((tag >> 24u) & 7u) + select(hi * 8u, 0u, elite)) + f32(kind) * 7.0;
+    let own = ((tag >> 24u) & 7u) + select(hi * 8u, 0u, elite);
+    a.bow = select(0.0, f32(own) / 127.0, kind == JUDGE);
+    let id = f32(select(own, 0u, kind == JUDGE)) + f32(kind) * 7.0;
     a.seed = hash(id + 3.0);
     a.seed2 = hash(id * 1.7 + 41.0);
     return a;
@@ -165,6 +171,22 @@ fn turn_about(v: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
     let y = vec3<f32>(v.x * c.y + v.z * s.y, v.y, v.z * c.y - v.x * s.y);
     let z = vec3<f32>(y.x * c.z - y.y * s.z, y.x * s.z + y.y * c.z, y.z);
     return vec3<f32>(z.x, z.y * c.x - z.z * s.x, z.y * s.x + z.z * c.x);
+}
+
+// He leans over his bench to see who it is, as one does to see a beetle: down on his haunches,
+// everything above the belt forward about it, the head up again to keep looking and his hands up
+// out of the dust. (`bosses::leant` is this for the lamp he carries, and the numbers are
+// `bosses::BOW`: how far over, head back, hands up, hips down. The sines in `tip` are done by hand:
+// the whole crowd walks past here.)
+const BOW: vec4<f32> = vec4<f32>(1.15, 0.95, 0.60, 0.17);
+const BELT: vec3<f32> = vec3<f32>(0.0, -0.06, 0.02);
+const NAPE: vec3<f32> = vec3<f32>(0.0, 0.40, 0.02);
+
+fn tip(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let w = a * a;
+    let s = a * (1.0 - w * (1.0 - w / 20.0) / 6.0);
+    let c = 1.0 - w * (1.0 - w / 12.0) * 0.5;
+    return vec3<f32>(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
 }
 
 // Where a foot is, (forward/back, up), `u` of the way through its stride: down for `duty` of it
@@ -237,7 +259,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     let limper = sin(slack * 0.7 + 1.0);
 
     // the body as a whole
-    var lean = -k.body.x * go + rear * 0.42 - snap * 0.62 + wound * 0.20 + flinch * 0.30 + bounce * 0.05;
+    var lean = -k.body.x * go + rear * 0.42 - snap * 0.62 * (1.0 - 0.7 * a.bow) + wound * 0.20 + flinch * 0.30 + bounce * 0.05;
     var roll = stride * k.body.y + a.turn * 0.16 * go + sin(t * 61.0 + sd) * 0.02 * smoothstep(0.6, 1.0, a.heat);
     let twist = a.turn * 0.42;
     var tall = 1.0 - k.body.z * 0.5 * bounce + 0.018 * breath * (1.0 - on);
@@ -333,7 +355,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
             q = pos + j * (smoothstep(0.0, 0.9, a.heat) - 0.75 * snap);
         }
         case 18u: { // hanging: keeps plumb while the body leans, and swings after it
-            ang = vec3<f32>(-lean + 0.10 * idle + 0.20 * late, 0.0, -roll - 0.45 * a.turn + 0.08 * breath);
+            ang = vec3<f32>(a.bow * (BOW.x - BOW.z) - lean + 0.10 * idle + 0.20 * late, 0.0, -roll - 0.45 * a.turn + 0.08 * breath);
         }
         case 19u: { // cloth of static: it ripples below the joint, and every band of it (the
             // joint's x) is a scan line that will not quite stay where it belongs
@@ -358,6 +380,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
         }
         case 22u: { // a gavel: up, and up, and down
             ang.x = swing * k.limb.x * 0.5 + idle * 0.04 + rear * 1.7 + smoothstep(0.0, 0.85, a.heat) * 2.3 - snap * 0.95 + flinch * 0.15;
+            ang.x += a.bow;
             if helpless {
                 ang = vec3<f32>(limp * select(0.3, 0.9, dead) - select(0.4, 0.0, dead), 0.0, limper * 0.5);
             }
@@ -370,7 +393,22 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     }
     // (these two read the joint as a way to go, not as a point)
     var p = turn_about(q, ang) + select(j, vec3<f32>(0.0), tag == 17u || tag == 21u);
-    let n = turn_about(nrm, ang);
+    var n = turn_about(nrm, ang);
+
+    if a.bow > 0.0 {
+        // (how far up his spine a thing hangs: a limb by its joint, and what is stiff by the one it
+        // was given for this; cloth and belly by themselves. Far out to the side is an arm)
+        let high = select(pos.y, j.y, j.y > 0.0);
+        let hold = select(0.0, a.bow * BOW.z, abs(j.x) > 0.4);
+        let nod = a.bow * BOW.y * smoothstep(0.30, 0.50, high) * step(hold, 0.0);
+        let over = -a.bow * BOW.x * smoothstep(-0.10, 0.08, high);
+        let about = select(NAPE, vec3<f32>(0.0, 0.33, 0.0), hold > 0.0);
+        p = tip(tip(p - about, nod + hold) + about - BELT, over) + BELT;
+        n = tip(tip(n, nod + hold), over);
+        // his knees come forward and apart
+        let knee = 4.0 * planted * (1.0 - planted) * a.bow;
+        p += vec3<f32>(sign(j.x) * 0.07 * knee, -BOW.w * a.bow * (1.0 - planted), -0.10 * knee);
+    }
 
     // ---- the body about its feet
     p.y -= simulated_bob(k.body.w, a.phase, a.go);
@@ -740,7 +778,7 @@ fn blink(a: Act, t: f32) -> f32 {
 fn gaze(a: Act, t: f32) -> vec2<f32> {
     let glance = hash(floor(t * 0.7 + a.seed * 31.0) + a.seed * 57.0);
     let idle = select(0.0, (glance - 0.5) * 6.0, abs(glance - 0.5) < 0.09);
-    return vec2<f32>(clamp(-a.turn * 0.9 + idle * (1.0 - abs(a.turn)), -0.8, 0.8), -0.10 + 0.25 * snap_forward(a.bite));
+    return vec2<f32>(clamp(-a.turn * 0.9 + idle * (1.0 - abs(a.turn)), -0.8, 0.8), -0.10 + 0.25 * snap_forward(a.bite) - 0.28 * a.bow);
 }
 
 // Above 0 is behind the lid: down from the top, slanted by its temper.

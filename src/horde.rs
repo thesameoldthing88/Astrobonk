@@ -539,11 +539,17 @@ pub struct Act {
     pub fate: Fate,
     /// 0 nobody, 1 a plain elite, 2.. `Affix::ALL`.
     pub aura: u32,
-    /// Which individual this is, 0..127 (an elite keeps the low 3 bits).
+    /// Which individual this is, 0..127 (an elite keeps the low 3 bits). There is one Judge
+    /// Anubot, and his says how far he is leaning over his bench (`Act::over_the_bench`).
     pub seed: u32,
 }
 
 impl Act {
+    /// What goes for the Judge's `seed`: 0 he stands up straight, 1 he is bent right over you.
+    pub fn over_the_bench(bow: f32) -> u32 {
+        (bow.clamp(0.0, 1.0) * 127.0).round() as u32
+    }
+
     pub fn tag(self) -> MeshTag {
         let q = |x: f32, top: f32| (x.clamp(0.0, 1.0) * top).round() as u32;
         let (wind, amount) = if self.heat > 0.02 { (1, self.heat) } else { (0, self.bite) };
@@ -774,6 +780,13 @@ pub fn self_check() -> Result<String, String> {
     }
     if Body::Crowd(EnemyKind::Shambler).row() != 0 {
         return Err("the shader's SHAMBLER is somebody else".into());
+    }
+    if Body::Boss(BossKind::Anubot).row() != 19 {
+        return Err("the shader's JUDGE is somebody else".into());
+    }
+    let [over, back, hands, hips] = bosses::BOW;
+    if !include_str!("horde.wgsl").contains(&format!("const BOW: vec4<f32> = vec4<f32>({over:.2}, {back:.2}, {hands:.2}, {hips:.2});")) {
+        return Err("the Judge bows one way and his light comes out of another".into());
     }
     // the tag: what goes in comes out where the shader looks for it
     let t = Act { phase: 0.5, go: 1.0, turn: -1.0, hit: 2, bite: 1.0, seed: 0b101_1010, ..default() }.tag().0;
