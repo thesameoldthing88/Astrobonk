@@ -22,6 +22,9 @@
   address typed quickly on a slow machine that came out shuffled. The host's own address is printed large.
 - **The HUD is painted on the inside of a helmet:** it goes on as the lights go up on a run, and when the
   run is over the camera leaves it behind with him, so nothing is written on the last picture.
+- **Damage numbers in a crowd** are added up where they would touch on the glass, not where they are near
+  each other on the ground: one blast in a horde used to be thirty numbers on top of one another. Long
+  ones are shortened (12.4K), and a hit round the back of the world shows none.
 - **Tools:** `--dev --visit title,wardrobe:locked,where:all,dark/3,...` photographs the front of house, the
   tour's last stops (`lost`, `won`, `abandoned`) the end of a run, and `--hurry` lets the motion keep up
   with a hand on a machine that draws three frames a second. `tools/dev/reel.sh <prefix> --visit title/5`
