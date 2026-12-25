@@ -591,6 +591,8 @@ pub fn self_check() -> Result<String, String> {
         let budget = match b {
             // (they come by the hundred)
             Body::Crowd(EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Ghost) => 540,
+            // one at a time, and it has to be the world's own chest to the last rivet
+            Body::Crowd(EnemyKind::Mimic) => 5200,
             Body::Crowd(_) => 1000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,

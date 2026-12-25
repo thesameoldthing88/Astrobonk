@@ -85,12 +85,13 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
         let n = Vec2::new((roof(q - e) - roof(q + e)) / (2.0 * e * r), 1.0).normalize();
         let out = Vec3::new(a.cos() * n.x, n.y, a.sin() * n.x);
         let s = r * d.range(0.07, 0.17) * (1.15 - 0.5 * q);
-        m.add_lathe(&[(s, -0.12 * s), (s * 0.92, 0.12 * s), (s * 0.55, 0.28 * s), (0.0, 0.34 * s)], 11, Transform::from_xyz(a.cos() * r * q, roof(q), a.sin() * r * q).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), p.lit(SPOT));
+        m.add_lathe(&[(s, -0.12 * s), (s * 0.92, 0.12 * s), (s * 0.55, 0.28 * s), (0.0, 0.34 * s)], fine(11), Transform::from_xyz(a.cos() * r * q, roof(q), a.sin() * r * q).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), p.lit(SPOT));
     }
     // the gills underneath, every other one alight
     let g = m.mark();
     let under = |q: f32| roof(1.0) - r * 0.085 + r * 0.30 * (1.0 - q * q);
-    m.add_sheet((48, 3), Transform::IDENTITY, p.glow(0xFF7CCB, Glow::Breathe), p.lit(CAP_DEEP), |u, v| {
+    let gills = fine(48);
+    m.add_sheet((gills, 3), Transform::IDENTITY, p.glow(0xFF7CCB, Glow::Breathe), p.lit(CAP_DEEP), |u, v| {
         let a = u * TAU;
         let q = 0.14 + 0.80 * v;
         Vec3::new(a.cos() * r * q, under(q), a.sin() * r * q)
@@ -100,7 +101,7 @@ pub fn fungus(p: &Paints, h: f32, seed: u32) -> MeshData {
         if n.y > 0.0 {
             return col;
         }
-        let a = c.z.atan2(c.x) / TAU * 24.0;
+        let a = c.z.atan2(c.x) / TAU * gills as f32 * 0.5;
         if (a.rem_euclid(1.0)) < 0.5 { col } else { dim }
     });
     m.deform_since(k, |q| {
@@ -127,11 +128,12 @@ pub fn spore_cap(p: &Paints) -> MeshData {
     m.add_lathe(&[(0.0, -0.1), (0.40, -0.1), (0.36, 0.08), (0.24, 0.24), (0.27, 0.42), (0.0, 0.5)], 14, id, p.lit(0x8C84A6));
     let k = m.mark();
     m.add_squircle(Vec3::new(0.62, 0.50, 0.62), 2.3, 3, at(Vec3::Y * 0.84), p.lit(0xDDD6C4));
-    m.deform_since(k, |q| {
+    let lumpy = |q: Vec3| {
         let a = q.z.atan2(q.x);
         let y = q.y - 0.84;
         Vec3::new(q.x * (1.0 + 0.05 * (a * 5.0).sin()), q.y - 0.10 * (1.0 - (q.x * q.x + q.z * q.z) / 0.05).max(0.0) * if y > 0.0 { 1.0 } else { 0.0 }, q.z * (1.0 + 0.05 * (a * 5.0).sin()))
-    });
+    };
+    m.deform_since(k, lumpy);
     let shade = v3(p.lit(0x9A86A8));
     m.paint_since(k, |q, _, c| shade.lerp(c, ((q.y - 0.45) / 0.45).clamp(0.0, 1.0)));
     // blisters, lit from inside
@@ -141,14 +143,90 @@ pub fn spore_cap(p: &Paints) -> MeshData {
         let r = (1.0 - y * y).max(0.0).sqrt();
         let (c, n) = on_squircle(Vec3::new(0.62, 0.50, 0.62), 2.3, Vec3::new(r * a.cos(), y, r * a.sin()));
         let s = 0.13 + 0.045 * (i as f32 * 1.9).sin();
-        let tf = Transform::from_translation(c + Vec3::Y * 0.84 + n * 0.01).with_rotation(Quat::from_rotation_arc(Vec3::Y, n));
-        m.add_lathe(&[(s * 1.02, 0.0), (s * 0.78, s * 0.42), (0.0, s * 0.62)], 9, tf, p.glow(0xFF7A2E, Glow::Breathe));
-        m.add_lathe(&[(s * 1.32, -s * 0.10), (s * 1.20, s * 0.22), (s * 0.92, s * 0.20)], 9, tf, p.lit(0xB9A08E));
+        let tf = Transform::from_translation(lumpy(c + Vec3::Y * 0.84)).with_rotation(Quat::from_rotation_arc(Vec3::Y, n));
+        m.add_lathe(&[(s * 1.02, 0.0), (s * 0.78, s * 0.42), (0.0, s * 0.62)], 12, tf, p.glow(0xFF7A2E, Glow::Breathe));
+        m.add_lathe(&[(s * 1.42, -s * 0.55), (s * 1.24, s * 0.20), (s * 0.92, s * 0.20)], 12, tf, p.lit(0xB9A08E));
     }
     // the puckered mouth it will do it through
     m.add_torus(0.15, 0.065, 12, 6, at(Vec3::Y * 1.27), p.lit(0xB9A08E));
     m.add_lathe(&[(0.14, 0.0), (0.0, 0.02)], 10, at(Vec3::Y * 1.29), p.glow(0xFFB45A, Glow::Breathe));
     ground_shade(&mut m, 0, 0.3, 0.4);
+    m
+}
+
+/// What the cap leaves hanging, one unit across from its middle: a low wall of puffs you can
+/// see over and into, because somebody may be standing in it. In the colour that means it hurts.
+pub fn spore_cloud(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let mut d = Dice::new(41);
+    // three sizes heaped up the way a comic draws smoke: each heap one flat colour, warmer and
+    // smaller the higher it goes, with only a crescent of the next colour down for a belly
+    let tones = [0x701C1C, 0xB4341F, 0xE4602C, 0xFF9C50];
+    for (n, out, low, high, small, big, tone) in [(18, 0.80, 0.02, 0.07, 0.15f32, 0.21f32, 1), (16, 0.77, 0.12, 0.20, 0.09, 0.15, 2), (10, 0.76, 0.23, 0.29, 0.05, 0.085, 3), (5, 0.36, 0.0, 0.03, 0.06, 0.11, 2)] {
+        for i in 0..n {
+            let a = (i as f32 + d.range(-0.25, 0.25)) / n as f32 * TAU + tone as f32;
+            let (r, s) = (out + d.range(-0.07, 0.07), d.range(small, big));
+            let up = Quat::from_rotation_arc(Vec3::Y, Vec3::new(d.range(-0.2, 0.6), 0.9, d.range(-0.2, 0.6)).normalize());
+            let tf = put(a.cos() * r, d.range(low, high), a.sin() * r, up);
+            for (c, bands) in [(tones[tone - 1], [160.0f32, 140.0, 118.0]), (tones[tone], [118.0, 88.0, 58.0]), (tones[tone], [58.0, 28.0, 0.0])] {
+                m.add_lathe(&bands.map(|b| (b.to_radians().sin() * s, b.to_radians().cos() * s)), 12, tf, p.glow(c, Glow::Steady));
+            }
+        }
+    }
+    // and the spores themselves, going up
+    for i in 0..18 {
+        let (a, r) = (i as f32 * 2.399, 0.85 * ((i as f32 + 0.5) / 18.0).sqrt());
+        m.add_sphere(d.range(0.009, 0.017), 1, at(Vec3::new(a.cos() * r, d.range(0.26, 0.52), a.sin() * r)), p.glow(0xFFD79A, Glow::Flicker));
+    }
+    m
+}
+
+/// Which way is up to the face of `crawl`, which lies back in the ground looking at you.
+pub const CRAWL_UP: Vec3 = Vec3::new(0.0, 0.66, 0.7512);
+
+/// The Static, where it is massing under the crust: a face, in what lines of a picture still get
+/// through, about a metre either way and looking along +Z. It is drawn through the ground, in
+/// light alone, so what is not there is the only dark it has: the eyes are where lines are missing.
+pub fn crawl() -> MeshData {
+    let mut m = MeshData::new();
+    let mut d = Dice::new(7);
+    let half = [0.52f32, 0.80, 0.95, 1.0, 1.0, 0.96, 0.84, 0.70, 0.62, 0.44];
+    let holes: [&[(f32, f32)]; 10] = [
+        &[],
+        &[(-0.62, -0.30)],
+        &[(-0.78, -0.16), (0.30, 0.66)],
+        &[(-0.84, -0.12), (0.18, 0.78)],
+        &[(-0.80, -0.14), (0.16, 0.78)],
+        &[(-0.64, -0.26), (0.24, 0.68)],
+        &[(-0.07, 0.06)],
+        &[(-0.60, -0.38), (0.40, 0.62)],
+        &[(-0.54, -0.20), (-0.10, 0.14), (0.24, 0.54)],
+        &[(-0.26, 0.20)],
+    ];
+    for (row, (h, gone)) in half.iter().zip(holes).enumerate() {
+        let y = 1.08 - 0.24 * row as f32;
+        // no two lines quite line up, and one has slipped altogether
+        let slip = if row == 6 { 0.24 } else { d.range(-0.05, 0.05) };
+        let mut from = -h;
+        for (a, b) in gone.iter().copied().chain([(*h, *h)]) {
+            if a - from > 0.03 {
+                m.add_box(Vec3::new(a - from, 0.15, 0.05), at(Vec3::new((a + from) * 0.5 + slip, y, 0.0)), Color::WHITE);
+            }
+            from = b;
+        }
+    }
+    // something in each eye, and that comes through loud and clear
+    for (x, y, s) in [(-0.46, 0.26, 0.22), (0.47, 0.20, 0.15)] {
+        m.add_box(Vec3::new(s, s, 0.05), at(Vec3::new(x, y, 0.06)), Color::linear_rgb(4.0, 7.0, 4.0));
+    }
+    // the bits that have come away
+    for _ in 0..11 {
+        let a = d.range(0.0, TAU);
+        let r = d.range(1.12, 1.6);
+        m.add_box(Vec3::new(d.range(0.07, 0.26), 0.07, 0.04), at(Vec3::new(a.cos() * r, a.sin() * r * 1.1, d.range(-0.1, 0.3))), Color::WHITE);
+    }
+    // and the thread it is coming up on, tall enough to be seen from the far side
+    m.add_cylinder(0.05, 6.0, 6, Transform::from_translation(CRAWL_UP * 3.6).with_rotation(Quat::from_rotation_arc(Vec3::Y, CRAWL_UP)), Color::WHITE);
     m
 }
 
@@ -515,6 +593,7 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("fungus1", fungus(p, 6.0, 4)),
         ("fungus2", fungus(p, 9.0, 5)),
         ("spore", spore_cap(p)),
+        ("cloud", spore_cloud(p)),
         ("grave0", grave(p, 0, 1)),
         ("grave1", grave(p, 1, 2)),
         ("grave2", grave(p, 2, 3)),
