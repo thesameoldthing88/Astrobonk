@@ -6,6 +6,7 @@ mod band;
 mod bank;
 mod bestiary;
 mod bits;
+mod cabin;
 mod combat;
 mod comet;
 mod config;
@@ -55,17 +56,21 @@ mod shots;
 mod sky;
 mod sphere;
 mod score;
+mod sets;
 mod sfx;
 mod stats;
 mod stings;
 mod suits;
 mod synth;
 mod techs;
+mod title;
 mod tomes;
 mod toon;
+mod turtle;
 mod tutorial;
 mod ui;
 mod voice;
+mod worlds;
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -174,6 +179,8 @@ fn main() {
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
         .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
+        // the front of house
+        .add_plugins((sets::SetsPlugin, turtle::TurtlePlugin, title::TitlePlugin, cabin::CabinPlugin, worlds::WorldsPlugin, ui::front::FrontPlugin, ui::visit::VisitPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
@@ -939,7 +946,6 @@ fn main() {
                 fx::phase_time_control,
                 // runs after pause_panel so a single ESC closes settings without also resuming
                 ui::settings::settings_panel.after(ui::panels::pause_panel),
-                ui::button_hover,
                 // (somebody may be talking on the title, and over the results)
                 ui::radio::update_banners.after(tutorial::tutorial_system),
                 ui::settings::apply_ui_scale,

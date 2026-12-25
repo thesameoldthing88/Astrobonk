@@ -954,7 +954,7 @@ fn sweep(mut q: Query<(&Sweep, &mut BackgroundGradient), Changed<Sweep>>) {
 // ------------------------------------------------------------------ notes that follow the pointer
 
 /// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
-#[derive(Component, Clone)]
+#[derive(Component, Clone, Default)]
 #[require(Interaction)]
 pub struct Tip {
     pub head: String,

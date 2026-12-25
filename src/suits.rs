@@ -6,14 +6,12 @@
 //! A helmet has to say which suit this is from BEHIND, where the chase camera lives, so each
 //! one carries its idea over the crown and round the back, not only on the visor.
 //!
-//! The mannequin is Milo in the hovered suit, turning slowly in the wardrobe: a small
-//! camera renders him into the wardrobe's viewport node, from a stage far away from any
-//! world (the menus have none).
+//! The mannequin is Milo in the hovered suit, turning slowly under the lamp in what is left of
+//! his ship (`cabin.rs`), a long way from any world.
 
 use crate::content::characters::{Helmet, SuitKind, SuitLook};
 use crate::meshkit::{at, mix, tone, MeshData};
 use crate::milo::{Drive, Milo, MiloPart, Puppet};
-use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -462,7 +460,7 @@ pub fn helmet_model(look: SuitLook) -> HelmetModel {
 
 /// Where the wardrobe stages Milo: far from any world, so the mannequin camera sees him
 /// alone (and nothing else ever wanders into its shot).
-const STAGE: Vec3 = Vec3::new(0.0, 5000.0, 0.0);
+pub const STAGE: Vec3 = Vec3::new(0.0, 5000.0, 0.0);
 
 /// Everything spawned for the wardrobe preview, torn down when the wardrobe closes.
 #[derive(Component)]
@@ -475,6 +473,16 @@ pub struct Mannequin {
     since: f32,
 }
 
+impl Mannequin {
+    /// Half way into a new one.
+    pub fn in_the_air(&self) -> bool {
+        self.wearing.is_some_and(|w| w.1) && self.since < HOP
+    }
+}
+
+/// How long he is off the ground, seconds.
+const HOP: f32 = 0.42;
+
 /// The suit the wardrobe is showing: the card under the pointer, else the one picked last.
 #[derive(Resource, Clone, Copy, PartialEq)]
 pub struct WardrobeFocus {
@@ -486,44 +494,6 @@ impl Default for WardrobeFocus {
     fn default() -> Self {
         Self { suit: SuitKind::Buzz, unlocked: true }
     }
-}
-
-/// Stage the mannequin, its lights and the camera that renders him; returns the camera for
-/// the wardrobe's `ViewportNode` (which sizes the camera's image to the node).
-pub fn spawn_wardrobe_scene(commands: &mut Commands, images: &mut Assets<Image>) -> Entity {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::render::render_resource::{TextureDimension, TextureFormat, TextureUsages};
-    let mut image = Image::new_uninit(default(), TextureDimension::D2, TextureFormat::Bgra8UnormSrgb, RenderAssetUsages::all());
-    image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
-    let image = images.add(image);
-    let look_at = STAGE + Vec3::new(0.0, crate::config::WARDROBE_CAM_AIM_Y, 0.0);
-    let cam = commands
-        .spawn((
-            WardrobeScene,
-            Camera3d::default(),
-            // before the game camera, which draws the UI this image lands in
-            Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::srgb(0.05, 0.06, 0.1)), ..default() },
-            RenderTarget::Image(image.into()),
-            bevy::render::view::Hdr,
-            bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted,
-            // the same toon look as the game camera (ink, cel bands, grade)
-            crate::toon::camera_bundle(),
-            Transform::from_translation(STAGE + crate::config::WARDROBE_CAM_OFFSET).looking_at(look_at, Vec3::Y),
-        ))
-        .id();
-    // a warm key light from the front, a cool rim from behind (the turtle patch reads too)
-    for (offset, color, lumens) in [
-        (Vec3::new(1.6, 1.8, -2.4), Color::srgb(1.0, 0.95, 0.88), crate::config::WARDROBE_KEY_LUMENS),
-        (Vec3::new(-1.8, 1.4, 2.2), Color::srgb(0.6, 0.75, 1.0), crate::config::WARDROBE_RIM_LUMENS),
-    ] {
-        commands.spawn((
-            WardrobeScene,
-            PointLight { color, intensity: lumens, range: 12.0, shadows_enabled: false, ..default() },
-            Transform::from_translation(STAGE + offset),
-        ));
-    }
-    commands.spawn((WardrobeScene, Mannequin::default(), Transform::from_translation(STAGE), Visibility::default()));
-    cam
 }
 
 pub fn despawn_wardrobe_scene(mut commands: Commands, q: Query<Entity, With<WardrobeScene>>) {
@@ -561,7 +531,6 @@ pub fn dress_mannequin(
         m.since += dt;
         let Some(mut pup) = puppet else { continue };
         // the hop
-        const HOP: f32 = 0.42;
         let (u, high) = (m.since / HOP, 0.34);
         let airborne = u < 1.0 && focus.unlocked;
         if pup.drive.grounded == airborne {

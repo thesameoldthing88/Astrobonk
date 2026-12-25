@@ -2038,7 +2038,7 @@ pub fn local_ip() -> String {
 /// The menu's "you are hosting" line: the address a machine on the SAME NETWORK must type.
 /// Without it the other player has to go find ipconfig.
 pub fn hosting_note(port: u16) -> String {
-    format!("HOSTING: tell the other player to join  {}   (port {port})   HOST CO-OP again stops", local_ip())
+    format!("HOSTING: tell the other player to join  {}   (port {port}). STOP HOSTING on the title screen ends it.", local_ip())
 }
 
 /// Start hosting on `port`. The host keeps simulating locally — it's a listen server,
@@ -2290,13 +2290,13 @@ fn receive_run_over(
         return; // we are already in a newer run
     }
     let why = match m.reason {
-        RUN_OVER_VICTORY => "PLANET SAVED!",
-        RUN_OVER_ABANDONED => "the host abandoned the run.",
-        _ => "the squad got BONKED.",
+        RUN_OVER_VICTORY => "SIGNAL CLEARED!",
+        RUN_OVER_ABANDONED => "REWOUND: the host called it a day.",
+        _ => "REWOUND, the whole squad.",
     };
     // §11: the squad's callouts, as the host's results screen names them
     let squad: String = crate::director::squad_lines(&run.feats).iter().take(4).map(|l| format!("\n{l}")).collect();
-    note.0 = format!("RUN OVER: {why}{squad}\nWaiting for the host's next run...   JOIN CO-OP again leaves the session");
+    note.0 = format!("{why}{squad}\nWaiting for the host's next run... or LEAVE SESSION.");
     // Forget the run outright: nothing of it may seed the next world.
     *sync = RunSync { min_gen: m.run_gen + 1, ..default() };
     // A panel or the pause menu may be up; the menu must not inherit a stopped clock.
