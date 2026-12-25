@@ -10,7 +10,7 @@
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
 //! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
 //! | `horde-beads` `horde-worm` | what the Craterpillar is strung from, and strung together |
-//! | `horde:A+B+C` | those kinds, large, from the front, the side and the back |
+//! | `horde:A+B+C` `horde-elites:A+B+C` | those kinds, large, from the front, the side and the back |
 //! | `horde-run:A+B` | eight moments of a run |
 //! | `horde-bite:A+B` | eight moments of an attack (a wind-up for the ones that shoot) |
 
@@ -110,15 +110,18 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             }
             Lens { fov: 10.0, ..lens(16.2, 0.45, 0.1) }
         }
-        "horde" if !arg.is_empty() => {
+        "horde" | "horde-elites" if !arg.is_empty() => {
             let n = who.len();
             for (c, b) in who.into_iter().enumerate() {
+                let aura = if kind == "horde-elites" { 1 + c as u32 % 9 } else { 0 };
                 for (r, turn) in [quarter, PI * 0.5, PI - 0.5].into_iter().enumerate() {
                     let (x, z) = ((c as f32 - (n as f32 - 1.0) * 0.5) * 2.3, (r as f32 - 1.0) * -3.6);
-                    put(b, x, z, turn, 1.0, seeded(c));
+                    // (somebody alone has the stage: side by side and close up)
+                    let (x, z) = if n == 1 { ((r as f32 - 1.0) * 1.9, 0.0) } else { (x, z) };
+                    put(b, x, z, turn, 1.0, Act { aura, ..seeded(c) });
                 }
             }
-            let l = lens((n as f32 * 2.3 + 0.4).max(9.6), 0.42, 0.1);
+            let l = lens(if n == 1 { 5.8 } else { (n as f32 * 2.3 + 0.4).max(9.6) }, 0.42, 0.1);
             Lens { fov: 10.0, ..l }
         }
         "horde-boss" | "horde-boss-back" | "horde-boss-dead" => {

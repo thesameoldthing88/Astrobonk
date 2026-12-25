@@ -349,8 +349,12 @@ fn shambler(mint: Color) -> MeshData {
     body.patch(&mut m, (0.0, -0.155), (0.72, 0.155), 11, pale);
     body.patch(&mut m, (0.0, 0.065), (0.46, 0.085), 8, MAW);
     shade(&mut m, 0);
-    // two eyes that came off different things
+    // two eyes that came off different things (the big one sticks out past the side of its head, so
+    // it has a back to it)
     body.eye(&mut m, -0.44, 0.285, 0.185, 0.012, BONE);
+    let (p, n) = body.on(-0.44, 0.285);
+    let out = (n + v(0.0, 0.05, -1.1)).normalize();
+    turned(&mut m, p + n * 0.012, -out, &[(0.185, 0.0), (0.0, 0.10)], 10, tone(BONE, 0.72));
     body.eye(&mut m, 0.48, 0.30, 0.128, 0.012, BONE);
     // an underbite, one tooth to its name
     let mark = m.mark();
@@ -547,7 +551,7 @@ fn ufo(hull: Color) -> MeshData {
     let mut m = MeshData::new();
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.0, -0.25), (0.17, -0.25), (0.26, -0.19), (0.46, -0.13), (0.655, -0.045)], 18, under);
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.655, 0.050), (0.56, 0.090), (0.44, 0.115)], 18, hull);
-    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.44, 0.115), (0.44, 0.145), (0.385, 0.150)], 18, trim);
+    turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.44, 0.095), (0.44, 0.145), (0.385, 0.150)], 18, trim);
     shade(&mut m, 0);
     // running lights: eighteen panes, one lamp each, so none is cut by a seam
     let mark = m.mark();
@@ -750,9 +754,12 @@ fn ghost(snow: Color) -> MeshData {
     let cuts = [0.0, 0.22, 0.46, 0.72, 1.0];
     for (i, c) in cuts.windows(2).enumerate() {
         m.set_limb(Sheet, v(7.0 + i as f32, 0.12, 0.0));
-        m.add_patch(12, 1, |u, w| rag(1.0 - u, c[0] + (c[1] - c[0]) * w), Transform::IDENTITY, snow);
+        let strip = |u: f32, w: f32| rag(1.0 - u, c[0] + (c[1] - c[0]) * w);
+        // (only the hem shows its lining)
         if i > 2 {
-            m.add_patch(12, 1, |u, w| rag(u, c[0] + (c[1] - c[0]) * w), Transform::IDENTITY, dim);
+            m.add_sheet((12, 1), Transform::IDENTITY, snow, dim, strip);
+        } else {
+            m.add_patch(12, 1, strip, Transform::IDENTITY, snow);
         }
     }
     // sleeves with nobody in them, and the fingers of nobody

@@ -331,21 +331,55 @@ fn detail(
 /// Which way is away from the body at each vertex, in 14 bits: one answer for all the vertices
 /// that meet at a corner, whose own normals point apart (`EdgeLight` swells the mesh by it).
 fn outward(mesh: &Mesh) -> Vec<u32> {
-    let (Some(Float32x3(pos)), Some(Float32x3(nrm)), Some(Float32x4(limb))) =
-        (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_NORMAL), mesh.attribute(ATTRIBUTE_LIMB))
+    let (Some(Float32x3(pos)), Some(Float32x3(nrm)), Some(Float32x4(limb)), Some(tris)) =
+        (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_NORMAL), mesh.attribute(ATTRIBUTE_LIMB), mesh.indices())
     else {
         return Vec::new();
     };
-    let corner = |i: usize| (pos[i].map(|x| (x * 1.0e3).round() as i32), limb[i].map(|x| (x * 1.0e3).round() as i32));
-    let mut met: HashMap<_, Vec3> = HashMap::new();
+    let (at, up) = (|i: usize| Vec3::from(pos[i]), |i: usize| Vec3::from(nrm[i]));
+    let place = |i: usize| pos[i].map(|x| (x * 1.0e3).round() as i32);
+    let whose = |i: usize| limb[i].map(|x| (x * 1.0e3).round() as i32);
+    let cell = |p: Vec3| (p / HAIR).floor().as_ivec3();
+    let mut met: HashMap<_, Vec<usize>> = HashMap::new();
+    let mut near: HashMap<IVec3, Vec<usize>> = HashMap::new();
     for i in 0..pos.len() {
-        *met.entry(corner(i)).or_default() += Vec3::from(nrm[i]);
+        met.entry((place(i), whose(i))).or_default().push(i);
+        near.entry(cell(at(i))).or_default().push(i);
     }
+    // where cloth ends: an edge whose faces all lie to the same side of it, and the way past it
+    let tris: Vec<usize> = tris.iter().collect();
+    let mut edges: HashMap<_, Vec<Vec3>> = HashMap::new();
+    for t in tris.chunks_exact(3) {
+        for k in 0..3 {
+            let (i, j, l) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let into = (at(l) - at(i)).reject_from(at(j) - at(i)).normalize_or_zero();
+            edges.entry((place(i).min(place(j)), place(i).max(place(j)))).or_default().push(into);
+        }
+    }
+    let mut hem: HashMap<_, Vec3> = HashMap::new();
+    for ((a, b), into) in &edges {
+        if into.iter().all(|v| v.dot(into[0]) > 0.3) {
+            *hem.entry(*a).or_default() -= into[0];
+            *hem.entry(*b).or_default() -= into[0];
+        }
+    }
+    let away = |i: usize| {
+        let (p, me) = (at(i), up(i));
+        let here = &met[&(place(i), whose(i))];
+        let behind = |&j: &usize| up(j).dot(me) < -0.9 && at(j).distance(p) < HAIR && whose(j) == whose(i);
+        let cloth = here.iter().all(|&j| up(j).dot(me).abs() > 0.7)
+            && (0..27).any(|c| near.get(&(cell(p) + IVec3::new(c % 3 - 1, c / 3 % 3 - 1, c / 9 - 1))).is_some_and(|v| v.iter().any(behind)));
+        // the two sides of a cloth are a hair apart and would swell through one another: each goes
+        // its own way, and where it ends both go on past the end (leaning to their own side, for
+        // a hem that turns a corner is in nobody's plane)
+        match hem.get(&place(i)) {
+            Some(past) if cloth => (past.reject_from_normalized(me).normalize_or_zero() + me * 0.5).normalize(),
+            _ => here.iter().map(|&j| up(j)).filter(|n| !cloth || n.dot(me) > 0.0).sum::<Vec3>().normalize_or(me),
+        }
+    };
     (0..pos.len())
         .map(|i| {
-            let (sum, p) = (met[&corner(i)], Vec3::from(pos[i]));
-            // the two sides of a sheet cancel out: away from the middle, then
-            let n = if sum.length() > 0.5 { sum } else { Vec3::new(p.x, p.y * 0.3, p.z) }.normalize_or(Vec3::from(nrm[i]));
+            let n = away(i);
             // octahedral, 7 bits an axis
             let n = n / (n.x.abs() + n.y.abs() + n.z.abs());
             let fold = |a: f32, b: f32| (1.0 - b.abs()) * if a >= 0.0 { 1.0 } else { -1.0 };
@@ -355,6 +389,9 @@ fn outward(mesh: &Mesh) -> Vec<u32> {
         })
         .collect()
 }
+
+/// Two sides of the same cloth are no further apart than this.
+const HAIR: f32 = 0.02;
 
 /// What `horde.wgsl` draws on a patch of a body, four units of `uv.x` apiece (`uv.y` carries a
 /// parameter the same way, and -1..1 inside each is the patch's own face).
