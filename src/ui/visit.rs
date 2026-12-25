@@ -1,7 +1,7 @@
 //! THE VISIT (`--dev --visit title,tank,wardrobe:buzz,where,tomes,quests,settings,join,lost,won
 //! [--photo-out PREFIX]`): the tour's other half. Walks round the front of house, one screen
 //! after another, photographs each and quits. `name/3` stays three seconds, `name:arg` says
-//! which. To add a stop, add a line to [`pose`].
+//! which (`dark/3`: the curtain shut, for as long). To add a stop, add a line to [`pose`].
 //!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
@@ -55,7 +55,12 @@ impl Visit {
 }
 
 fn walk(world: &mut World) {
-    if !world.resource::<crate::curtain::Curtain>().is_gone() {
+    let v = world.resource::<Visit>();
+    let dark = v.posed && v.stops.get(v.at).is_some_and(|s| s.starts_with("dark"));
+    if dark {
+        // (it would open at once: there is nothing left to wait for)
+        world.resource_mut::<crate::curtain::Curtain>().slam();
+    } else if !world.resource::<crate::curtain::Curtain>().is_gone() {
         return;
     }
     // (software rendering makes a frame of half a second: let things settle in a few)
@@ -193,6 +198,8 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             }
             go(world, AppState::Results);
         }
+        // the curtain shut, and who walks about in front of it (`dark.rs`)
+        "dark" => {}
         // `peel:0.5`: half way to the wardrobe
         "peel" => world.resource_mut::<super::peel::Peel>().hold(Some((arg.parse().unwrap_or(1.0), AppState::CharSelect))),
         // his own picture as large as it goes, and the set it is shown on at two sizes.
