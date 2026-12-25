@@ -6,6 +6,7 @@
 //! | `--crowd-kinds a,b` | which kinds (`all`, or names as the game prints them); default a mid-run mix |
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
+//! | `--crowd-watch` | the camera keeps looking where they came from (it is left alone otherwise, so that two timings are of the same view) |
 //! | `--crowd-static` | The Static has risen already (its ghosts fade after dark) |
 //! | `--bench FRAMES` | step the game exactly 1/60 s a frame, let the crowd stand until its pipelines are built, then time FRAMES frames, log them with the draw counts, take a picture (`--photo-out PREFIX`) and quit |
 //! | `--bench-step MS` `--bench-every N` | another step, and a picture of every Nth frame (`PREFIX-0001.png`): to watch, not to time |
@@ -63,7 +64,7 @@ impl Plugin for CrowdPlugin {
             .add_systems(OnExit(crate::AppState::Boot), fix_the_world)
             .add_systems(
                 Update,
-                (walk_in, watch_the_boss).chain().run_if(crate::net::is_simulating).run_if(in_state(crate::AppState::InRun).and(crate::world_live)),
+                (walk_in, watch_them).chain().run_if(crate::net::is_simulating).run_if(in_state(crate::AppState::InRun).and(crate::world_live)),
             );
         if !crate::dev_flag("--bench") {
             return;
@@ -91,6 +92,8 @@ struct Bench {
     cpu0: f64,
     done: u32,
     boss: Option<Entity>,
+    /// Where on the planet the camera is to look, when nobody in particular is the subject.
+    stage: Option<Vec3>,
 }
 
 /// What a crowd is made of six minutes in, give or take: mostly shamblers.
@@ -169,6 +172,9 @@ fn walk_in(
     if std::env::args().any(|a| a == "--crowd-static") {
         run.static_active = true;
     }
+    if std::env::args().any(|a| a == "--crowd-watch") {
+        bench.stage = Some(sphere::offset_dir(p.dir, ahead, 15.0, planet.radius));
+    }
     if let Some(kind) = boss() {
         let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));
         let e = enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
@@ -181,9 +187,10 @@ fn walk_in(
 }
 
 /// There is only one thing to look at when a boss is on the screen.
-fn watch_the_boss(bench: Res<Bench>, bosses: Query<&enemies::Enemy>, me: Query<&Player, With<LocalPlayer>>, mut rig: ResMut<CamRig>) {
-    let (Some(Ok(e)), Ok(p)) = (bench.boss.map(|b| bosses.get(b)), me.single()) else { return };
-    rig.forward = (e.dir - p.dir * e.dir.dot(p.dir)).try_normalize().unwrap_or(rig.forward);
+fn watch_them(bench: Res<Bench>, bosses: Query<&enemies::Enemy>, me: Query<&Player, With<LocalPlayer>>, mut rig: ResMut<CamRig>) {
+    let boss = bench.boss.and_then(|b| bosses.get(b).ok()).map(|e| e.dir);
+    let (Some(to), Ok(p)) = (boss.or(bench.stage), me.single()) else { return };
+    rig.forward = (to - p.dir * to.dot(p.dir)).try_normalize().unwrap_or(rig.forward);
 }
 
 /// This process's CPU seconds so far, all threads (Linux; 0 elsewhere).
@@ -199,8 +206,9 @@ fn time_frames(
     mut commands: Commands,
     mut bench: ResMut<Bench>,
     mut step: ResMut<TimeUpdateStrategy>,
-    crowd: Query<&enemies::Enemy, Without<crate::interact::Pot>>,
+    crowd: Query<(&enemies::Enemy, &Mesh3d), Without<crate::interact::Pot>>,
     seen: Query<&ViewVisibility, With<enemies::Enemy>>,
+    assets: Res<EnemyAssets>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if !bench.staged {
@@ -236,10 +244,11 @@ fn time_frames(
         f.sort_by(f32::total_cmp);
         let mean = f.iter().sum::<f32>() / f.len() as f32;
         info!(
-            "BENCH {want} frames: wall mean {mean:.1} ms, median {:.1}, best tenth {:.1}; cpu {cpu:.1} ms a frame; {} enemies, {} on screen",
+            "BENCH {want} frames: wall mean {mean:.1} ms, median {:.1}, best tenth {:.1}; cpu {cpu:.1} ms a frame; {} enemies ({} in their far mesh), {} on screen",
             f[f.len() / 2],
             f[f.len() / 10],
             crowd.iter().count(),
+            crowd.iter().filter(|(e, m)| assets.coarse_meshes.get(&e.kind) == Some(&m.0)).count(),
             seen.iter().filter(|v| v.get()).count(),
         );
         if let Some(out) = arg("--photo-out") {
