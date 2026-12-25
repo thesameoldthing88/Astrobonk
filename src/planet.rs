@@ -57,6 +57,19 @@ impl PropColliders {
     }
 }
 
+/// Something on this world worth walking to, by name: what the scenery put where. Photo mode
+/// frames them; nothing in the rules reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct Landmark {
+    pub name: &'static str,
+    pub dir: Vec3,
+    /// Roughly how tall it stands, in metres.
+    pub size: f32,
+}
+
+#[derive(Resource, Default)]
+pub struct Landmarks(pub Vec<Landmark>);
+
 /// The active planet parameters, sampled by every system that touches the ground.
 #[derive(Resource, Clone, Copy)]
 pub struct CurrentPlanet {
