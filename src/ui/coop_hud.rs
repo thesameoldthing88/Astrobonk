@@ -64,6 +64,8 @@ pub struct DownTube(Tube);
 pub struct DownTint;
 /// The revive we are giving, while we stand in a teammate's ring.
 #[derive(Component)]
+pub struct DownRow;
+#[derive(Component)]
 pub struct RescueLine;
 #[derive(Component)]
 pub struct RescueTube;
@@ -75,7 +77,7 @@ pub fn spawn_coop_hud(mut commands: Commands, kit: Res<Kit>) {
     let kit = &*kit;
     let whole = || Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
     commands.spawn((CoopHudRoot, whole(), Pickable::IGNORE)).with_children(|root| {
-        root.spawn((DownTint, whole(), kit.picture(&kit.edges, Color::NONE), Pickable::IGNORE));
+        root.spawn((DownTint, whole(), kit.picture(&kit.edges, Color::NONE), super::hud::ON_THE_GLASS, Pickable::IGNORE));
         // the squad, the cascade's link and our own status, top left
         root.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(RIM), top: Val::Px(RIM - 2.0), align_items: AlignItems::FlexStart, ..column(6.0) }).with_children(|p| {
             for i in 0..MAX_MATES {
@@ -96,10 +98,10 @@ pub fn spawn_coop_hud(mut commands: Commands, kit: Res<Kit>) {
             });
             p.spawn((StatusLine, Sticker::small("", 14.0, MINT).wrapped(Justify::Left)));
         });
-        // us, down: under the radio, and out of the way of a hand of cards
+        // us, down: under our feet, so the sky is clear to look for whoever is coming
         root.spawn((
             DownPanel,
-            Node { position_type: PositionType::Absolute, top: Val::Px(150.0), left: Val::Percent(25.0), width: Val::Percent(50.0), align_items: AlignItems::Center, ..column(7.0) },
+            Node { position_type: PositionType::Absolute, bottom: Val::Px(84.0), left: Val::Percent(25.0), width: Val::Percent(50.0), align_items: AlignItems::Center, ..column(6.0) },
             Visibility::Hidden,
             Pickable::IGNORE,
         ))
@@ -107,7 +109,7 @@ pub fn spawn_coop_hud(mut commands: Commands, kit: Res<Kit>) {
             p.spawn((DownTitle, Sticker::new("YOU'RE DOWN", 46.0, GOLD), Motion::default().throbbing(0.05, 0.6)));
             p.spawn((DownHint, Sticker::small("", 16.0, CREAM).wrapped(Justify::Center)));
             for (tube, words, tape, color) in [(Tube::Static, "THE STATIC", Tape::Violet, VIOLET), (Tube::Revive, "REVIVE", Tape::Mint, MINT)] {
-                p.spawn(row(8.0)).with_children(|p| {
+                p.spawn((DownRow, row(8.0))).with_children(|p| {
                     p.spawn(Node { width: Val::Px(112.0), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|p| {
                         kit.tape(p, tape, words, 14.0, -0.012);
                     });
@@ -312,6 +314,7 @@ pub fn update_down_panel(
     mut title: Query<&mut Sticker, (With<DownTitle>, Without<DownHint>)>,
     mut hint: Query<&mut Sticker, With<DownHint>>,
     mut tubes: Query<(&DownTube, &mut Meter)>,
+    mut rows: Query<&mut Node, With<DownRow>>,
     mut tint: Query<&mut ImageNode, With<DownTint>>,
 ) {
     let Ok(ps) = q_me.single() else { return };
@@ -360,6 +363,13 @@ pub fn update_down_panel(
     }
     for (t, mut m) in &mut tubes {
         pour(&mut m, if t.0 == Tube::Static { ps.static_meter } else { ps.revive });
+    }
+    // claimed, neither of them means anything any more
+    let display = if ps.claimed { Display::None } else { Display::Flex };
+    for mut n in &mut rows {
+        if n.display != display {
+            n.display = display;
+        }
     }
 }
 

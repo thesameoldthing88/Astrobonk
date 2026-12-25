@@ -164,7 +164,17 @@ fn clear(world: &mut World) {
     world.resource_mut::<ChestPanel>().open = false;
     world.resource_mut::<ShopPanel>().open = false;
     *world.resource_mut::<RunPhase>() = RunPhase::Playing;
+    world.resource_mut::<RunState>().result = None;
+    with_me(world, |ps| (ps.dead, ps.claimed, ps.static_meter, ps.revive) = (false, false, 0.0, 0.0));
+    let mates: Vec<Entity> = world.query_filtered::<Entity, With<Cardboard>>().iter(world).collect();
+    for e in mates {
+        world.despawn(e);
+    }
 }
+
+/// A teammate who is only there to be drawn.
+#[derive(Component)]
+struct Cardboard;
 
 /// A long, lucky run's worth of stuff.
 fn kit_out(world: &mut World) {
@@ -297,6 +307,19 @@ fn pose(world: &mut World, name: &str, first: bool) {
             *world.resource_mut::<RunPhase>() = RunPhase::Modal;
         }
         "pause" if first => *world.resource_mut::<RunPhase>() = RunPhase::Paused,
+        "fallen" | "claimed" => {
+            if first {
+                let mut me = world.query_filtered::<&Transform, (With<Player>, With<LocalPlayer>)>();
+                let Ok(at) = me.single(world).map(|t| t.translation) else { return };
+                world.spawn((Cardboard, PlayerId(1), PlayerVitals { hp: 61.0, max_hp: 100.0, level: 12, ..default() }, NetHero(hero_code(AstronautKind::Yuki)), Transform::from_translation(-at)));
+                // (already over, as far as the director knows: it does not end it again)
+                world.resource_mut::<RunState>().result = Some(crate::run::RunResult::Death);
+            }
+            with_me(world, |ps| {
+                (ps.hp, ps.dead, ps.claimed) = (0.0, true, name == "claimed");
+                (ps.static_meter, ps.revive) = if ps.claimed { (1.0, 0.0) } else { (0.46, 0.62) };
+            });
+        }
         "squad" | "rescue" if first => {
             // three cardboard teammates: one fighting, one down (beside us, for "rescue"), one gone
             let mut me = world.query_filtered::<&Transform, (With<Player>, With<LocalPlayer>)>();
@@ -305,7 +328,7 @@ fn pose(world: &mut World, name: &str, first: bool) {
             let down = PlayerVitals { hp: 0.0, max_hp: 100.0, level: 14, down: true, static_meter: 120, revive: 88, ..default() };
             let gone = PlayerVitals { status: VITALS_CLAIMED, static_meter: 255, revive: 0, ..down };
             for (i, (hero, v, pos)) in [(AstronautKind::Yuki, well, -at), (AstronautKind::Ironclad, down, if name == "squad" { -at } else { at }), (AstronautKind::Fortuna, gone, -at)].into_iter().enumerate() {
-                world.spawn((PlayerId(i as u8 + 1), v, NetHero(hero_code(hero)), Transform::from_translation(pos)));
+                world.spawn((Cardboard, PlayerId(i as u8 + 1), v, NetHero(hero_code(hero)), Transform::from_translation(pos)));
             }
         }
         _ => {}

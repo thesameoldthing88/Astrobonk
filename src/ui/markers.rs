@@ -81,7 +81,7 @@ pub struct Drawn {
 pub fn update_edge_markers(
     (ui_scale, save, kit, phase): (Res<UiScale>, Res<crate::save::MetaSave>, Res<Kit>, Res<crate::run::RunPhase>),
     camera: Query<(&Camera, &GlobalTransform), With<PlayerRig>>,
-    me: Query<&Player, With<LocalPlayer>>,
+    me: Query<(&Player, &crate::run::PlayerState), With<LocalPlayer>>,
     q_boss: Query<(&Transform, &crate::enemies::Boss)>,
     q_inter: Query<(&Transform, &crate::interact::Interactable)>,
     q_charge: Query<(&Transform, &crate::interact::ChargeShrine)>,
@@ -96,7 +96,7 @@ pub fn update_edge_markers(
     mut drawn: Local<[Drawn; POOL]>,
     mut top: Local<f32>,
 ) {
-    let (Ok((cam, cam_tf)), Ok(me)) = (camera.single(), me.single()) else { return };
+    let (Ok((cam, cam_tf)), Ok((me, ps))) = (camera.single(), me.single()) else { return };
     let Some(size) = cam.logical_viewport_size() else { return };
     let danger = save.accessibility.palette.danger();
     // The planet hides what is over its limb even when it projects inside the viewport (a
@@ -121,8 +121,10 @@ pub fn update_edge_markers(
         targets.push(Target { at, sign: Sign::Sos, name: ["P1 DOWN", "P2 DOWN", "P3 DOWN", "P4 DOWN"][m.pid.min(3) as usize], color: GOLD, big: true, walk: walk(at) });
     }
     let mut small: Vec<Target> = Vec::new();
+    // (and nothing to walk to it with)
+    let idle = reading || ps.dead;
     for (tf, inter) in &q_inter {
-        if inter.used || reading {
+        if inter.used || idle {
             continue;
         }
         let (sign, name, color, big) = match inter.kind {
@@ -137,7 +139,7 @@ pub fn update_edge_markers(
         let t = Target { at, sign, name, color, big, walk: walk(at) };
         if big { &mut targets } else { &mut small }.push(t);
     }
-    small.extend(q_charge.iter().filter(|(_, s)| !s.done && !reading).map(|(tf, _)| Target { at: tf.translation, sign: Sign::Shrine, name: "", color: SKY, big: false, walk: walk(tf.translation) }));
+    small.extend(q_charge.iter().filter(|(_, s)| !s.done && !idle).map(|(tf, _)| Target { at: tf.translation, sign: Sign::Shrine, name: "", color: SKY, big: false, walk: walk(tf.translation) }));
     small.sort_by(|a, b| a.walk.total_cmp(&b.walk));
 
     // What hangs under the clock comes and goes: the markers are pushed down by it, and drift
@@ -160,8 +162,8 @@ pub fn update_edge_markers(
         Rect::new(room.x - 150.0, 0.0, room.x, 116.0),
         // the clock, and whatever is under it
         Rect::new(room.x * 0.5 - 330.0, 0.0, room.x * 0.5 + 330.0, *top),
-        // the level
-        Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y),
+        // the level, or what it says there while we are down
+        if ps.dead { Rect::new(room.x * 0.5 - 280.0, room.y - 240.0, room.x * 0.5 + 280.0, room.y) } else { Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y) },
         // the squad
         Rect::new(0.0, 0.0, if mates.is_empty() { 0.0 } else { 210.0 }, 14.0 + 56.0 * mates.len() as f32),
     ];

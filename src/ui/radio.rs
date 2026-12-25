@@ -9,9 +9,13 @@
 use super::hud::{across, BossBar};
 use super::kit::{column, row, Kit, Motion, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
+use crate::content::items::ItemKind;
+use crate::content::tomes::TomeKind;
+use crate::content::weapons::WeaponKind;
 use crate::messages::BannerMsg;
 use crate::run::RunPhase;
 use crate::save::MetaSave;
+use crate::stats::StatKind;
 use bevy::prelude::*;
 
 /// How long one line of news stays up.
@@ -105,29 +109,49 @@ pub fn spawn(commands: &mut Commands, kit: &Kit) {
 
 /// Is this bad news? Those lines, and nothing friendly, are printed in the danger colour.
 fn grim(line: &str) -> bool {
-    const BAD: [&str; 14] = ["STATIC", "RISES", "APPROACHES", "MIMIC!", "ELITE:", "TAGGED", "IS DOWN", "CLAIMED", "SUMMONED", "SUN ", "FARSIDE", "NIGHTFALL", "HANGING ON", "ENDED"];
+    const BAD: [&str; 15] = ["STATIC", "RISES", "APPROACHES", "MIMIC!", "ELITE:", "TAGGED", "IS DOWN", "RE DOWN", "CLAIMED", "SUMMONED", "SUN ", "FARSIDE", "NIGHTFALL", "HANGING ON", "ENDED"];
     BAD.iter().any(|b| line.contains(b)) && !line.starts_with("STATIC CASCADE")
 }
 
-/// The patch beside a line: a picture of what it is about.
+/// The patch beside a line: a picture of what it is about. The first that fits wins, so the
+/// particular come before the general (every other line mentions gold somewhere).
 fn about(line: &str) -> Patch {
     let of = |w: &str| line.contains(w);
-    Patch::Sign(match () {
-        _ if of("STATIC CASCADE") || of("DUO:") => Sign::Evolution,
-        _ if of("STATIC") => Sign::Static,
-        _ if of("COMET") => Sign::Comet,
-        _ if of("RISES") || of("APPROACHES") || of("SUMMONED") => Sign::Boss,
-        _ if of("ELITE") || of("TAGGED") => Sign::Elite,
-        _ if of("TELEPORTER") => Sign::Portal,
-        _ if of("EVOLVED") => Sign::Evolution,
-        _ if of("GOLD") => Sign::Gold,
-        _ if of("SHRINE") => Sign::Shrine,
-        _ if of("GREED") => Sign::Greed,
-        _ if of("CAGE") => Sign::Cage,
-        _ if of("STAGE") => Sign::Flag,
-        _ if of("REVIVED") || of("DOWN") || of("FEET") => Sign::Sos,
-        _ => Sign::Radio,
-    })
+    // named after a thing he has: the thing itself
+    if of("EVOLVED") {
+        if let Some(kind) = (0..=u8::MAX).map_while(WeaponKind::from_code).find(|k| line.ends_with(k.def().name)) {
+            return Patch::Weapon(kind);
+        }
+    }
+    if let Some(kind) = ItemKind::ALL.into_iter().find(|k| line.contains(&k.def().name.to_ascii_uppercase())) {
+        return Patch::Item(kind);
+    }
+    match () {
+        _ if of("NIGHTFALL") => Patch::Tome(TomeKind::Nightfall),
+        _ if of("FARSIDE") => Patch::Tome(TomeKind::Horizon),
+        _ if of("SUN ") => Patch::Item(ItemKind::DevouredSunShard),
+        _ if of("CHANCE") => Patch::Stat(StatKind::MaxHp),
+        _ => Patch::Sign(match () {
+            _ if of("STATIC CASCADE") || of("DUO:") || of("EVOLVED") => Sign::Evolution,
+            _ if of("STATIC") => Sign::Static,
+            _ if of("COMET") => Sign::Comet,
+            _ if of("MIMIC") => Sign::Chest,
+            _ if of("RISES") || of("APPROACHES") || of("SUMMONED") => Sign::Boss,
+            _ if of("ELITE:") || of("TAGGED") => Sign::Elite,
+            _ if of("TELEPORTER") => Sign::Portal,
+            _ if of("CACHE") => Sign::Cache,
+            _ if of("LOOT") => Sign::Chest,
+            _ if of("SHRINE") => Sign::Shrine,
+            _ if of("GREED") => Sign::Greed,
+            _ if of("PLANET GIVES") => Sign::Moai,
+            _ if of("MICROWAVE") => Sign::Microwave,
+            _ if of("CAGE") => Sign::Cage,
+            _ if of("STAGE") => Sign::Flag,
+            _ if of("REVIVED") || of("DOWN") || of("FEET") => Sign::Sos,
+            _ if of("GOLD") => Sign::Gold,
+            _ => Sign::Radio,
+        }),
+    }
 }
 
 /// Read out the news, print what Mission Control says, and keep the strips where they are not
