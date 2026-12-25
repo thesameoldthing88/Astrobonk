@@ -149,7 +149,11 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
         } else {
             ["he blinked. that is all he noticed.", "nothing has happened yet. it is this morning again.", "same crater. same morning. better wrench.", "the tape goes back. I don't have to.", "he is on the strawberry. take your time."][nth % 5]
         };
-        p.spawn((chalk(kit, line, 21.0), Node { margin: UiRect { left: Val::Px(6.0), bottom: Val::Px(6.0), ..default() }, ..default() }, Motion::pop(0.30)));
+        // (on paper. The picture behind it can be as pale as he is, and chalk was lost on it)
+        let size = (20.0 * (WORD - 44.0) / kit.measure(Script::Hand, line, 20.0)).min(20.0);
+        p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(6.0), bottom: Val::Px(10.0) }, margin: UiRect::left(Val::Px(8.0)), ..default() }), Motion::pop(0.30).leaning(0.012))).with_children(|p| {
+            p.spawn(kit.scrawl(line, size));
+        });
         big_button(p, kit, "AGAIN", Patch::Sign(Sign::Rocket), 46.0, Some("ENTER")).insert((ResultsBtn::Again, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
         p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
             kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
