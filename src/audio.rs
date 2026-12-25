@@ -777,7 +777,7 @@ pub fn self_check() -> Result<(), String> {
         .add_message::<Mimed>()
         .add_message::<Arced>()
         .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
-        .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons, foley::hear_the_misses));
+        .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons, foley::hear_the_bosses, foley::hear_the_misses));
     let world = app.world_mut();
     let sheet = PlayerState::new(crate::content::characters::SuitKind::Buzz, &crate::save::MetaSave::default());
     let body = (Player::standing(Vec3::Y, Vec3::X), sheet, crate::techs::MoveTech::default(), put(0.0), LocalPlayer);
@@ -925,6 +925,43 @@ pub fn self_check() -> Result<(), String> {
     step("a friend's crit right beside him, and something that dives at him from over there", "Crit, Whine", &mut |w| {
         w.write_message(SfxAt::of(friend, Sfx::Crit, put(4.0).translation));
         w.write_message(SfxAt::new(Sfx::Whine, put(38.0).translation));
+    })?;
+
+    // ---- lights that have a voice, which is held for as long as they are on
+    let mut laser = Entity::PLACEHOLDER;
+    step("his laser", "Beam on", &mut |w| {
+        laser = w
+            .spawn(crate::combat::Beam {
+                owner: me,
+                weapon: WeaponKind::MiningLaser,
+                heading: Vec3::X,
+                range: 20.0,
+                width: 1.0,
+                damage: 1.0,
+                ticks_left: 9,
+                tick_cd: 0.1,
+                ghost: false,
+                age: 0.0,
+            })
+            .id();
+    })?;
+    step("a hand of cards, and the world stops with the laser on", "Beam off", &mut |w| w.insert_resource(RunPhase::LevelUp))?;
+    step("he takes one", "Beam on", &mut |w| w.insert_resource(RunPhase::Playing))?;
+    step("another, in a world that waits for nobody", "", &mut |w| {
+        w.insert_resource(RunPhase::LevelUp);
+        w.insert_resource(NetRole::Host);
+    })?;
+    step("and there is the Judge, looking for him", "Verdict on", &mut |w| {
+        let judge = crate::enemies::Boss { kind: crate::content::enemies::BossKind::Anubot, attack_timer: 9.0, burst_timer: 9.0, phase: 0 };
+        w.entity_mut(foe).insert((judge, crate::enemies::AnubotBeam { angle: 0.0, state: 2, timer: 3.0 }));
+        on::<Enemy>(w, foe, |f| f.hp = 1000.0);
+    })?;
+    step("and finding him: whatever was on is still on, and nobody hears it", "Beam off, Verdict off", &mut |w| w.insert_resource(RunPhase::Dead))?;
+    step("somebody sweeps up", "", &mut |w| {
+        w.despawn(laser);
+        w.entity_mut(foe).remove::<(crate::enemies::Boss, crate::enemies::AnubotBeam)>();
+        w.insert_resource(RunPhase::Playing);
+        w.insert_resource(NetRole::Solo);
     })?;
 
     // ---- a body, read from outside

@@ -23,6 +23,7 @@ use crate::player::{LocalPlayer, Player};
 use crate::remote::RemoteAstronaut;
 use crate::run::{PlayerState, RunPhase, RunState};
 use crate::sfx::Hold;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::collections::HashMap;
 
@@ -36,6 +37,22 @@ pub fn throat(kind: BossKind) -> u8 {
         BossKind::CraterpillarJr => 1,
         BossKind::RoverGoneWrong => 2,
         BossKind::Anubot => 3,
+    }
+}
+
+/// Whether the world is going on (`crate::world_live`). A world that has stopped keeps its lights
+/// on and its paint on the ground, and whoever only looks at those would hold the note of a laser
+/// through every hand of cards, and the Judge's through the last four notes of a run.
+#[derive(SystemParam)]
+pub struct Going<'w> {
+    phase: Res<'w, RunPhase>,
+    role: Res<'w, crate::net::NetRole>,
+    curtain: Option<Res<'w, crate::curtain::Curtain>>,
+}
+
+impl Going<'_> {
+    fn on(&self) -> bool {
+        crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }
 
@@ -154,6 +171,7 @@ pub fn hear_the_weapons(
     mut worn: Local<Worn>,
     mut held: Local<(f32, f32)>,
     mut said: Local<Vec<Several>>,
+    going: Going,
 ) {
     let now = time.elapsed_secs();
     let me = me.iter().next();
@@ -194,9 +212,10 @@ pub fn hear_the_weapons(
     for s in said.drain(..) {
         s.say(&desk, worn.tire(s.cue.sfx, true, now));
     }
-    // a beam is on for as long as it is on
+    // a beam is on for as long as it is on, and as there is anything for it to burn
     let mut want = (0.0f32, 1.0f32);
-    for b in &beams {
+    let going = going.on();
+    for b in beams.iter().filter(|_| going) {
         let level = if Some(b.owner) == me && !b.ghost { 1.0 } else { 0.4 };
         if level > want.0 {
             want = (level, if b.weapon == WeaponKind::DeathRay { 0.74 } else { 1.0 });
@@ -269,12 +288,17 @@ pub fn hear_the_ground(
     planet: Option<Res<CurrentPlanet>>,
     drawn: Query<(Entity, &Telegraph, Has<TelegraphOwner>)>,
     bosses: Query<(Entity, &Boss, &Enemy, &Transform, Option<&AnubotBeam>)>,
-    mut was: Local<HashMap<Entity, Drawn>>,
+    going: Going,
+    (mut was, mut went): (Local<HashMap<Entity, Drawn>>, Local<bool>),
 ) {
-    let Some(planet) = planet else {
+    // (Nothing comes down in a world that has stopped. But what stopped it may have been the last
+    // one that did.)
+    let going = going.on();
+    let Some(planet) = planet.filter(|_| going || *went) else {
         was.clear();
         return;
     };
+    *went = going;
     let say = |sfx: Sfx, db: f32, pitch: f32, pos: Vec3| {
         let (pan, away) = ear.place(pos);
         desk.say(Cmd::Play(Cue { db: db + away, pitch, pan, ..Cue::new(sfx) }));
@@ -322,6 +346,7 @@ pub fn hear_the_bosses(
     me: Query<&Transform, With<LocalPlayer>>,
     bosses: Query<(Entity, &Boss, &Enemy, &Transform, Option<&AnubotBeam>)>,
     painted: Query<&Telegraph, (Added<Telegraph>, Without<TelegraphOwner>)>,
+    going: Going,
     mut was: Local<HashMap<Entity, u8>>,
     mut held: Local<(f32, f32)>,
 ) {
@@ -331,6 +356,7 @@ pub fn hear_the_bosses(
         desk.say(Cmd::Play(Cue { db: db + 0.5 * away, pitch, pan: 0.7 * pan, of: throat(kind), ..Cue::new(Sfx::BossRoar) }));
     };
     was.retain(|e, _| bosses.contains(*e));
+    let going = going.on();
     let mut light = (0.0f32, 1.0f32);
     for (e, boss, enemy, tf, beam) in &bosses {
         let small = matches!(boss.kind, BossKind::CraterpillarJr | BossKind::RoverGoneWrong);
@@ -339,7 +365,7 @@ pub fn hear_the_bosses(
             Some(phase) if boss.phase > phase => roar(boss.kind, 2.0, 1.0, enemy.dir, Some(tf.translation)),
             _ => {}
         }
-        let Some(beam) = beam.filter(|b| b.state > 0 && enemy.hp > 0.0) else { continue };
+        let Some(beam) = beam.filter(|b| going && b.state > 0 && enemy.hp > 0.0) else { continue };
         // it swells while he looks for you, and is loudest as it goes by
         let up = tf.translation.normalize_or_zero();
         let you = me.iter().next().map_or(Vec3::ZERO, |m| m.translation - tf.translation);

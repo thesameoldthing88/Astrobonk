@@ -1987,7 +1987,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | Piece | What it is |
 |---|---|
 | `src/synth.rs` | The DSP and nothing else: band-limited oscillators, FM, Karplus-Strong strings, modal resonators (`Strike`), noise, envelopes, a state-variable and a ladder filter, formants, saturation, chorus, a small room and a large hall, the look-ahead limiter, `Take` (stereo audio being built) and `Clip` (16-bit, ready to play), and `Door` |
-| `src/sfx.rs` | One row of behaviour and one recipe per `Sfx` (the `rows!` table), and the four held sounds (`Hold`) |
+| `src/sfx.rs` | One row of behaviour and one recipe per `Sfx` (the `rows!` table), and the held sounds (`Hold`) |
 | `src/band.rs` | The instruments: music box, pads, basses, whistle, twang, drums, choir, organ, birds |
 | `src/score.rs` | The compositions, as notes over short recordings in stems (17.4) |
 | `src/mixer.rs` | `Studio` (what has been recorded so far) and `Mixer` (the desk). Knows nothing about Bevy |
@@ -2027,7 +2027,10 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | `hear_body` | every machine, local astronaut only | `Step` (from `Milo::stride`), `Jump`, `Whoosh`, `Land` (by impact), `Bonk` (a rock at a run), and the held `Slide` and `Grind` |
 | `foley::hear_the_weapons` | every machine | One quiet voice per weapon as it goes off (`armory::WeaponFired`), and for those that never "fire" (the drones, the cold, the yo-yo) one at each foe they touch. On a joiner's machine also a friend's weapons as his arm goes off on the screen (`armory::Mimed`, by the weapon's own clock: nobody streams a friend's shots). His own crits are foreseen with the rest of his blows (`combat::foresee_hits`) |
 | `foley::hear_the_misses` | every machine | What came to nothing, read off the word that hangs there (`NumberMsg`): BLOCK and IMMUNE are a `Shield`, DODGE is the air of it |
+| `foley::hear_the_ground`, `hear_the_bosses` | every machine | What was painted on the ground, as it comes down (`Slam`, `Boom`, `Gavel`); every roar; and the Judge's light, held for as long as it is on |
 | `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
+
+A note that is held needs a world that goes on (`foley::Going`, which is `world_live`). One that has stopped keeps its lights on and its paint on the ground: the laser would hum through a lone player's cards, and the Judge's light through the last four notes of a run.
 
 Three things are put right on the way through `play_sfx`, so that those who say them need not know. `Chest` becomes `ChestPop` when it is said as the panel closes, and a miniboss's cache, which nobody says it for, pops when his hand closes on a card. (`Lid` remembers how far the box is: a joiner's creaks a moment before his host has dealt him what is in it.) `LevelUp` is the fanfare only when there was a level: it has four floors and climbs one with every level (`stings::FLOORS`), and anything else that says it gets `Boon`, which is smaller. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
 
