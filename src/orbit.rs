@@ -17,12 +17,13 @@
 use crate::bits::{self, Bits, Blow};
 use crate::config::*;
 use crate::planet::{CurrentPlanet, Keepsake, StageScoped};
+use crate::horde::HordeMat;
 use crate::player::PlayerRig;
 use crate::sphere;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use rand::Rng;
 use std::collections::{HashMap, VecDeque};
@@ -46,9 +47,10 @@ impl Heft {
 /// Something was hit hard enough to leave the planet.
 #[derive(Message, Clone)]
 pub struct Gone {
-    /// What it looked like (its own mesh and material, not whatever flash it was wearing).
+    /// What it looked like, and which one it was (`horde::killed` keeps the individual).
     pub mesh: Handle<Mesh>,
-    pub mat: Handle<StandardMaterial>,
+    pub mat: Handle<HordeMat>,
+    pub tag: MeshTag,
     pub pos: Vec3,
     pub scale: f32,
     /// The way the blow pushed it. Zero = nobody can say: away from the nearest astronaut.
@@ -339,6 +341,7 @@ pub fn launch(
             },
             Mesh3d(g.mesh.clone()),
             MeshMaterial3d(g.mat.clone()),
+            crate::horde::killed(g.tag.clone()),
             Transform::from_translation(g.pos).with_rotation(sphere::frame_quat(up, -flat)).with_scale(Vec3::splat(g.scale)),
             NotShadowCaster,
             StageScoped,
@@ -383,7 +386,7 @@ pub fn fly(
     mut orbit: ResMut<Orbit>,
     mut bits: Option<ResMut<Bits>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut q: Query<(Entity, &mut Flier, &mut Transform, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut q: Query<(Entity, &mut Flier, &mut Transform, &mut Mesh3d)>,
     mut riders: Query<(&mut Rider, &mut Transform), Without<Flier>>,
     mut dust: Query<(&mut Transform, &mut Visibility), (With<RingDust>, Without<Flier>, Without<Rider>)>,
 ) {
@@ -395,7 +398,7 @@ pub fn fly(
     let mut rng = rand::thread_rng();
     orbit.turned = (orbit.turned + ORBIT_TURN * dt) % std::f32::consts::TAU;
 
-    for (e, mut f, mut tf, mut mesh, mut mat) in &mut q {
+    for (e, mut f, mut tf, mut mesh) in &mut q {
         if f.wait > 0.0 {
             f.wait -= dt;
             continue;
@@ -467,7 +470,7 @@ pub fn fly(
                 };
                 if let Some(h) = far {
                     mesh.0 = h;
-                    mat.0 = orbit.paint.clone();
+                    commands.entity(e).remove::<(MeshMaterial3d<HordeMat>, MeshTag)>().insert(MeshMaterial3d(orbit.paint.clone()));
                 }
             }
         }

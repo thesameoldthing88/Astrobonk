@@ -7,6 +7,7 @@ use crate::content::enemies::{AffixSet, BossKind, EliteMods, EnemyKind};
 use crate::content::palettes::Palette;
 use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
+use crate::horde::{self, Body, HordeMat, Taste};
 use crate::messages::*;
 use crate::planet::{random_dir, CurrentPlanet, StageScoped};
 use crate::player::Player;
@@ -132,11 +133,18 @@ impl AnubotBeam {
         let base = sphere::tangent_frame(up).0;
         (Quat::from_axis_angle(up, self.angle) * base).normalize_or_zero()
     }
+    /// What the body behind it turns to, standing at `from`: whoever it is after, or down its
+    /// own light while that is lit (the light comes out of its eye).
+    pub fn faces(&self, up: Vec3, from: Vec3, quarry: Vec3) -> Vec3 {
+        if self.state == 0 { quarry } else { from + self.heading(up) * BEAM_LENGTH }
+    }
 }
 
 #[derive(Component)]
 pub struct AnubotBeamVis {
     pub boss: Entity,
+    /// Its outline, for high contrast (bent to the world like the light itself).
+    hull: Handle<Mesh>,
 }
 
 const BEAM_LENGTH: f32 = 34.0;
@@ -238,23 +246,19 @@ pub struct Telegraph {
 
 #[derive(Resource)]
 pub struct EnemyAssets {
+    /// Who they are (`horde.rs`): a mesh a kind, and the ONE material every body on the planet
+    /// wears — each kind maps to the same handle, so a kind is one draw however many of it are
+    /// flashing, burning or elite.
     pub meshes: HashMap<EnemyKind, Handle<Mesh>>,
-    pub mats: HashMap<EnemyKind, Handle<StandardMaterial>>,
-    pub elite_mat: Handle<StandardMaterial>,
-    /// §9 Glitched elites (P10): the body of an elite whose primary affix is
-    /// `Affix::ALL[i]` — one material per affix, shared by every kind.
-    pub affix_mats: Vec<Handle<StandardMaterial>>,
-    pub flash_mat: Handle<StandardMaterial>,
-    pub boss_mat: Handle<StandardMaterial>,
-    pub worm_head_mesh: Handle<Mesh>,
-    pub worm_seg_mesh: Handle<Mesh>,
-    pub worm_mat: Handle<StandardMaterial>,
-    pub anubot_mesh: Handle<Mesh>,
-    pub anubot_mat: Handle<StandardMaterial>,
+    pub mats: HashMap<EnemyKind, Handle<HordeMat>>,
+    pub boss_meshes: HashMap<BossKind, Handle<Mesh>>,
+    /// The Craterpillar's segments, by index: a different helmet each.
+    pub bead_meshes: Vec<Handle<Mesh>>,
+    /// The same material again, for whoever is not a kind (bosses and beads).
+    pub horde_mat: Handle<HordeMat>,
     /// §4 "The Static is near-invisible at night": a ghost of The Static standing in the
     /// night wears this faint copy of its material (`daynight::night_static`).
-    pub ghost_night_mat: Handle<StandardMaterial>,
-    pub beam_mesh: Handle<Mesh>,
+    pub ghost_night_mat: Handle<HordeMat>,
     pub beam_charge_mat: Handle<StandardMaterial>,
     pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
@@ -277,10 +281,6 @@ pub struct EnemyAssets {
     /// side shows — a white rim around the shape (the inverted-hull outline).
     pub outline_mat: Handle<StandardMaterial>,
 }
-
-/// Original material to restore after a hit-flash.
-#[derive(Component)]
-pub struct BaseMat(pub Handle<StandardMaterial>);
 
 #[derive(Resource)]
 pub struct SpatialHash {
@@ -424,305 +424,6 @@ impl Default for Director {
     }
 }
 
-/// Body parts show the material color (WHITE multiplier); accents are darker.
-const BODY: Color = Color::WHITE;
-const DARK: Color = Color::srgb(0.34, 0.34, 0.40);
-const MID: Color = Color::srgb(0.68, 0.68, 0.74);
-
-/// Compose a detailed single mesh per enemy kind (still one instanced draw call).
-fn enemy_mesh(kind: EnemyKind) -> Mesh {
-    use crate::meshkit::at;
-    use EnemyKind::*;
-    let mut m = crate::meshkit::MeshData::new();
-    match kind {
-        Shambler => {
-            m.add_capsule(0.32, 0.5, at(Vec3::new(0.0, 0.05, 0.0)), BODY);
-            m.add_sphere(0.25, 1, at(Vec3::new(0.0, 0.52, 0.0)), BODY);
-            m.add_box(Vec3::new(0.28, 0.14, 0.08), at(Vec3::new(0.0, 0.52, -0.2)), DARK); // visor
-            for s in [-1.0, 1.0] {
-                m.add_cylinder(0.09, 0.42, 6, Transform::from_translation(Vec3::new(0.34 * s, 0.08, 0.0)).with_rotation(Quat::from_rotation_z(0.5 * s)), MID); // arm
-                m.add_cylinder(0.11, 0.42, 6, at(Vec3::new(0.15 * s, -0.42, 0.0)), MID); // leg
-            }
-        }
-        Sprinter => {
-            m.add_cone(0.32, 0.95, 8, at(Vec3::new(0.0, 0.0, 0.0)), BODY);
-            m.add_sphere(0.17, 1, at(Vec3::new(0.0, 0.5, 0.0)), BODY);
-            for s in [-1.0, 1.0] {
-                m.add_box(Vec3::new(0.05, 0.5, 0.22), Transform::from_translation(Vec3::new(0.22 * s, 0.05, 0.15)).with_rotation(Quat::from_rotation_y(0.6 * s)), DARK); // swept fin
-            }
-        }
-        Bruiser => {
-            m.add_box(Vec3::new(0.78, 0.9, 0.66), at(Vec3::new(0.0, 0.02, 0.0)), BODY);
-            m.add_sphere(0.2, 1, at(Vec3::new(0.0, 0.56, 0.0)), DARK); // small head
-            for s in [-1.0, 1.0] {
-                m.add_box(Vec3::new(0.28, 0.26, 0.5), at(Vec3::new(0.5 * s, 0.34, 0.0)), MID); // shoulder plate
-                m.add_sphere(0.27, 1, at(Vec3::new(0.62 * s, -0.12, 0.0)), BODY); // fist
-            }
-        }
-        Spitter => {
-            m.add_ellipsoid(Vec3::new(0.5, 0.44, 0.5), 1, at(Vec3::ZERO), BODY);
-            m.add_cylinder(0.22, 0.12, 8, Transform::from_translation(Vec3::new(0.0, -0.02, -0.42)).with_rotation(Quat::from_rotation_x(1.57)), DARK); // mouth
-            for s in [-1.0, 1.0] {
-                m.add_sphere(0.2, 1, at(Vec3::new(0.24 * s, 0.28, 0.28)), MID); // back sac
-            }
-        }
-        Ufo => {
-            m.add_ellipsoid(Vec3::new(0.62, 0.2, 0.62), 1, at(Vec3::ZERO), BODY);
-            m.add_ellipsoid(Vec3::new(0.3, 0.28, 0.3), 1, at(Vec3::new(0.0, 0.2, 0.0)), MID); // dome
-            m.add_cylinder(0.5, 0.06, 12, at(Vec3::new(0.0, -0.14, 0.0)), DARK); // underside ring
-            for i in 0..3 {
-                let a = i as f32 / 3.0 * std::f32::consts::TAU;
-                m.add_sphere(0.07, 0, at(Vec3::new(a.cos() * 0.42, -0.16, a.sin() * 0.42)), DARK); // lights
-            }
-        }
-        Burrower => {
-            m.add_cone(0.4, 0.5, 6, at(Vec3::new(0.0, -0.28, 0.0)), MID);
-            m.add_cone(0.3, 0.45, 6, at(Vec3::new(0.0, 0.05, 0.0)), BODY);
-            m.add_cone(0.19, 0.45, 6, at(Vec3::new(0.0, 0.42, 0.0)), DARK); // drill tip
-        }
-        Beamer => {
-            m.add_cone(0.28, 1.4, 5, at(Vec3::new(0.0, 0.0, 0.0)), BODY); // main crystal
-            m.add_sphere(0.15, 1, at(Vec3::new(0.0, 0.12, 0.0)), DARK); // core
-            for s in [-1.0, 1.0] {
-                m.add_cone(0.12, 0.7, 4, Transform::from_translation(Vec3::new(0.2 * s, -0.15, 0.0)).with_rotation(Quat::from_rotation_z(0.5 * s)), MID); // shard
-            }
-        }
-        Lobber => {
-            m.add_ellipsoid(Vec3::new(0.58, 0.4, 0.58), 1, at(Vec3::new(0.0, -0.1, 0.0)), BODY); // dome
-            m.add_cylinder(0.16, 0.7, 8, Transform::from_translation(Vec3::new(0.0, 0.18, 0.12)).with_rotation(Quat::from_rotation_x(-0.6)), DARK); // barrel
-            for i in 0..3 {
-                let a = i as f32 / 3.0 * std::f32::consts::TAU;
-                m.add_cylinder(0.07, 0.4, 5, Transform::from_translation(Vec3::new(a.cos() * 0.4, -0.35, a.sin() * 0.4)).with_rotation(Quat::from_rotation_z(a.cos() * 0.3)), MID); // leg
-            }
-        }
-        Ghost => {
-            m.add_cone(0.42, 1.1, 8, at(Vec3::new(0.0, 0.0, 0.0)), BODY);
-            m.add_sphere(0.22, 1, at(Vec3::new(0.0, 0.48, 0.0)), BODY);
-            m.add_box(Vec3::new(0.24, 0.12, 0.08), at(Vec3::new(0.0, 0.48, -0.18)), DARK); // visor
-        }
-        // ---- batch 1 (P08): each a silhouette you can name at a glance, one glowing
-        // accent (`set_glow`), front at local -Z like the rest ----
-        Rollo => {
-            // a curled armadillo: a ball banded with plates around its roll axis (local X)
-            m.add_sphere(0.52, 2, at(Vec3::ZERO), BODY);
-            for i in 0..6 {
-                let a = i as f32 / 6.0 * std::f32::consts::TAU;
-                m.add_box(
-                    Vec3::new(1.12, 0.1, 0.34),
-                    Transform::from_translation(Vec3::new(0.0, a.cos() * 0.5, a.sin() * 0.5)).with_rotation(Quat::from_rotation_x(a)),
-                    MID,
-                ); // armour band
-            }
-            m.add_sphere(0.2, 1, at(Vec3::new(0.0, -0.18, -0.46)), DARK); // tucked snout
-            for s in [-1.0, 1.0] {
-                m.add_cone(0.08, 0.22, 4, at(Vec3::new(0.16 * s, 0.56, -0.1)), DARK); // ear
-                m.set_glow(true);
-                m.add_sphere(0.065, 0, at(Vec3::new(0.11 * s, -0.08, -0.6)), BODY); // eye in the curl
-                m.set_glow(false);
-            }
-        }
-        Trencher => {
-            // a low digging beast: wide body, a finned spine (all that shows under the
-            // crust), shovel claws with glowing tips
-            m.add_ellipsoid(Vec3::new(0.58, 0.36, 0.74), 1, at(Vec3::new(0.0, -0.06, 0.0)), BODY);
-            for (z, h) in [(-0.34, 0.38), (0.02, 0.46), (0.38, 0.32)] {
-                m.add_box(Vec3::new(0.1, h, 0.3), at(Vec3::new(0.0, 0.28 + h * 0.4, z)), MID); // spine fin
-            }
-            m.add_cone(0.16, 0.4, 5, Transform::from_translation(Vec3::new(0.0, -0.04, -0.82)).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)), DARK); // snout
-            for s in [-1.0, 1.0] {
-                m.add_box(
-                    Vec3::new(0.3, 0.08, 0.42),
-                    Transform::from_translation(Vec3::new(0.34 * s, -0.26, -0.66)).with_rotation(Quat::from_rotation_y(0.25 * s)),
-                    DARK,
-                ); // shovel claw
-                m.set_glow(true);
-                for c in [-0.08, 0.08] {
-                    m.add_cone(
-                        0.05,
-                        0.2,
-                        4,
-                        Transform::from_translation(Vec3::new(0.34 * s + c - 0.06 * s, -0.26, -0.94)).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
-                        BODY,
-                    ); // hot claw tip
-                }
-                m.set_glow(false);
-                m.add_cylinder(0.08, 0.32, 5, at(Vec3::new(0.32 * s, -0.38, 0.3)), MID); // hind leg
-            }
-        }
-        AegisDrone => {
-            // a drone core behind a curved shield wall whose rim glows: the side it faces
-            // is the side you cannot hurt
-            m.add_sphere(0.34, 1, at(Vec3::new(0.0, 0.0, 0.14)), BODY);
-            m.add_box(Vec3::new(0.86, 0.96, 0.08), at(Vec3::new(0.0, 0.0, -0.4)), MID); // shield face
-            for s in [-1.0, 1.0] {
-                m.add_box(
-                    Vec3::new(0.42, 0.9, 0.08),
-                    Transform::from_translation(Vec3::new(0.56 * s, 0.0, -0.26)).with_rotation(Quat::from_rotation_y(-0.6 * s)),
-                    MID,
-                ); // shield wing
-                m.add_box(Vec3::new(0.06, 0.32, 0.26), at(Vec3::new(0.26 * s, 0.0, 0.46)), DARK); // stabilizer
-            }
-            m.add_cylinder(0.025, 0.4, 4, at(Vec3::new(0.0, 0.5, 0.18)), DARK); // antenna
-            m.set_glow(true);
-            m.add_box(Vec3::new(0.92, 0.06, 0.12), at(Vec3::new(0.0, 0.5, -0.42)), BODY); // lit rim
-            m.add_box(Vec3::new(0.92, 0.06, 0.12), at(Vec3::new(0.0, -0.5, -0.42)), BODY);
-            for s in [-1.0, 1.0] {
-                m.add_box(
-                    Vec3::new(0.06, 0.9, 0.12),
-                    Transform::from_translation(Vec3::new(0.76 * s, 0.0, -0.13)).with_rotation(Quat::from_rotation_y(-0.6 * s)),
-                    BODY,
-                );
-            }
-            m.set_glow(false);
-        }
-        Sunskimmer => {
-            // a swept manta dart burning a little sun under its belly
-            m.add_ellipsoid(Vec3::new(0.24, 0.15, 0.68), 1, at(Vec3::ZERO), BODY);
-            for s in [-1.0, 1.0] {
-                m.add_box(
-                    Vec3::new(0.95, 0.05, 0.42),
-                    Transform::from_translation(Vec3::new(0.56 * s, 0.02, 0.12))
-                        .with_rotation(Quat::from_rotation_y(0.4 * s) * Quat::from_rotation_z(0.14 * s)),
-                    MID,
-                ); // swept wing
-            }
-            m.add_cone(0.1, 0.7, 5, Transform::from_translation(Vec3::new(0.0, 0.0, 0.78)).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), DARK); // tail
-            m.add_cone(0.13, 0.4, 5, Transform::from_translation(Vec3::new(0.0, 0.0, -0.78)).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)), DARK); // nose
-            m.set_glow(true);
-            m.add_sphere(0.19, 1, at(Vec3::new(0.0, -0.13, 0.04)), BODY); // the sun core
-            m.set_glow(false);
-        }
-        BeaconTick => {
-            // a bloated little tick with a tall antenna and a red tracker bulb
-            m.add_ellipsoid(Vec3::new(0.44, 0.32, 0.54), 1, at(Vec3::new(0.0, 0.0, 0.1)), BODY);
-            m.add_sphere(0.19, 1, at(Vec3::new(0.0, -0.04, -0.44)), DARK); // head
-            for s in [-1.0, 1.0] {
-                for z in [-0.25, 0.05, 0.35] {
-                    m.add_cylinder(0.04, 0.5, 4, Transform::from_translation(Vec3::new(0.46 * s, -0.18, z)).with_rotation(Quat::from_rotation_z(1.0 * s)), MID); // leg
-                }
-            }
-            m.add_cylinder(0.03, 0.62, 4, at(Vec3::new(0.0, 0.58, 0.06)), MID); // antenna
-            m.set_glow(true);
-            m.add_sphere(0.13, 1, at(Vec3::new(0.0, 0.92, 0.06)), BODY); // tracker bulb
-            m.set_glow(false);
-        }
-        Mimic => {
-            // the chest, lid up, teeth out, eyes in the dark — on stubby running legs
-            m.add_box(Vec3::new(1.0, 0.52, 0.7), at(Vec3::new(0.0, -0.1, 0.0)), BODY); // box
-            m.add_box(
-                Vec3::new(1.04, 0.2, 0.74),
-                Transform::from_translation(Vec3::new(0.0, 0.34, 0.14)).with_rotation(Quat::from_rotation_x(0.55)),
-                BODY,
-            ); // gaping lid
-            for x in [-0.36, -0.12, 0.12, 0.36] {
-                m.add_cone(0.07, 0.2, 4, at(Vec3::new(x, 0.24, -0.33)), BODY); // lower teeth
-                m.add_cone(
-                    0.07,
-                    0.2,
-                    4,
-                    Transform::from_translation(Vec3::new(x + 0.12, 0.45, -0.22)).with_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
-                    BODY,
-                ); // upper teeth
-            }
-            m.add_box(Vec3::new(0.3, 0.06, 0.45), Transform::from_translation(Vec3::new(0.0, 0.18, -0.45)).with_rotation(Quat::from_rotation_x(0.35)), Color::srgb(0.75, 0.15, 0.15)); // tongue
-            m.add_box(Vec3::new(1.03, 0.08, 0.73), at(Vec3::new(0.0, -0.2, 0.0)), DARK); // iron band
-            for (x, z) in [(-0.38, -0.24), (0.38, -0.24), (-0.38, 0.24), (0.38, 0.24)] {
-                m.add_cylinder(0.08, 0.26, 5, at(Vec3::new(x, -0.44, z)), DARK); // stubby leg
-            }
-            m.set_glow(true);
-            for s in [-1.0, 1.0] {
-                m.add_sphere(0.075, 0, at(Vec3::new(0.2 * s, 0.34, -0.02)), BODY); // eye
-            }
-            m.set_glow(false);
-        }
-        BeamerPrime => {
-            // the Beamer's crystal grown into a sniper: tripod, twin crystal, a long barrel
-            // and a glowing scope lens at its tip
-            m.add_cone(0.3, 1.5, 5, at(Vec3::new(0.0, 0.1, 0.1)), BODY); // main crystal
-            m.add_cone(0.2, 0.9, 5, Transform::from_translation(Vec3::new(0.0, -0.35, 0.1)).with_rotation(Quat::from_rotation_x(std::f32::consts::PI)), BODY); // keel
-            m.add_sphere(0.16, 1, at(Vec3::new(0.0, 0.28, 0.05)), DARK); // core
-            m.add_cylinder(0.065, 1.3, 6, Transform::from_translation(Vec3::new(0.0, 0.3, -0.62)).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), DARK); // barrel
-            for i in 0..3 {
-                let a = i as f32 / 3.0 * std::f32::consts::TAU + 0.5;
-                m.add_cylinder(0.05, 0.7, 4, Transform::from_translation(Vec3::new(a.cos() * 0.34, -0.5, a.sin() * 0.34 + 0.1)).with_rotation(Quat::from_rotation_z(a.cos() * 0.4) * Quat::from_rotation_x(-a.sin() * 0.4)), MID); // tripod leg
-            }
-            for s in [-1.0, 1.0] {
-                m.add_cone(0.1, 0.6, 4, Transform::from_translation(Vec3::new(0.24 * s, 0.35, 0.15)).with_rotation(Quat::from_rotation_z(-0.45 * s)), MID); // shard
-            }
-            m.set_glow(true);
-            m.add_sphere(0.12, 1, at(Vec3::new(0.0, 0.3, -1.3)), BODY); // scope lens
-            m.set_glow(false);
-        }
-    }
-    m.build()
-}
-
-/// The Craterpillar's armored head: mandibles, ridge plates, dark eye sockets.
-fn worm_head_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_ellipsoid(Vec3::new(0.8, 0.75, 0.95), 2, at(Vec3::ZERO), BODY); // head
-    m.add_box(Vec3::new(0.5, 0.18, 0.5), at(Vec3::new(0.0, 0.55, 0.05)), MID); // crest plate
-    for s in [-1.0, 1.0] {
-        m.add_cone(0.16, 0.7, 5, Transform::from_translation(Vec3::new(0.4 * s, -0.2, -0.7)).with_rotation(Quat::from_rotation_x(1.4) * Quat::from_rotation_z(0.3 * s)), DARK); // mandible
-        m.add_sphere(0.13, 1, at(Vec3::new(0.32 * s, 0.15, -0.62)), DARK); // eye socket
-        m.add_box(Vec3::new(0.14, 0.3, 0.5), at(Vec3::new(0.66 * s, 0.1, 0.1)), MID); // cheek plate
-    }
-    m.build()
-}
-
-/// One armored body chunk of the Craterpillar.
-fn worm_seg_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_sphere(0.7, 1, at(Vec3::ZERO), BODY);
-    m.add_box(Vec3::new(0.42, 0.28, 0.7), at(Vec3::new(0.0, 0.5, 0.0)), MID); // dorsal ridge
-    for s in [-1.0, 1.0] {
-        m.add_cone(0.1, 0.4, 4, Transform::from_translation(Vec3::new(0.6 * s, 0.15, 0.0)).with_rotation(Quat::from_rotation_z(1.4 * s)), DARK); // side spike
-    }
-    m.build()
-}
-
-/// Judge Anubot — a jackal-headed rover-god: tracked rover body, riser neck, an
-/// elongated jackal head with a snout and tall pointed ears, glowing eyes.
-fn anubot_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    // rover chassis + treads
-    m.add_box(Vec3::new(1.3, 0.55, 1.5), at(Vec3::new(0.0, 0.0, 0.0)), BODY);
-    for s in [-1.0, 1.0] {
-        m.add_box(Vec3::new(0.34, 0.42, 1.65), at(Vec3::new(0.72 * s, -0.18, 0.0)), DARK); // tread
-    }
-    // riser + jackal head
-    m.add_box(Vec3::new(0.5, 0.7, 0.5), at(Vec3::new(0.0, 0.55, -0.35)), MID); // neck
-    m.add_box(Vec3::new(0.55, 0.55, 0.85), at(Vec3::new(0.0, 1.0, -0.55)), BODY); // head
-    m.add_box(Vec3::new(0.34, 0.34, 0.5), at(Vec3::new(0.0, 0.9, -1.05)), MID); // snout
-    for s in [-1.0, 1.0] {
-        m.add_cone(0.13, 0.7, 4, at(Vec3::new(0.2 * s, 1.5, -0.4)), DARK); // pointed ear
-        m.add_sphere(0.08, 1, at(Vec3::new(0.16 * s, 1.05, -0.92)), DARK); // eye socket
-    }
-    m.build()
-}
-
-/// A hulking generic boss silhouette: heavy body, plated shoulders, horned head,
-/// back spikes. Low-count so detail is free. (Per-boss unique meshes are future work.)
-pub fn boss_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_ellipsoid(Vec3::new(0.75, 0.85, 0.7), 2, at(Vec3::new(0.0, 0.0, 0.0)), BODY); // torso
-    m.add_sphere(0.34, 1, at(Vec3::new(0.0, 0.75, 0.0)), DARK); // head
-    for s in [-1.0, 1.0] {
-        m.add_box(Vec3::new(0.34, 0.34, 0.6), at(Vec3::new(0.62 * s, 0.5, 0.0)), MID); // shoulder plate
-        m.add_cone(0.14, 0.5, 5, Transform::from_translation(Vec3::new(0.18 * s, 1.0, 0.0)).with_rotation(Quat::from_rotation_z(0.3 * s)), MID); // horn
-        m.add_sphere(0.3, 1, at(Vec3::new(0.7 * s, -0.2, 0.0)), BODY); // fist
-    }
-    for i in 0..5 {
-        let x = (i as f32 / 4.0 - 0.5) * 0.7;
-        m.add_cone(0.1, 0.4, 4, at(Vec3::new(x, 0.3, 0.55)), DARK); // back spikes
-    }
-    m.build()
-}
-
 /// A Beamer's aim line: AIM_DASHES dashes along local -Z (the `frame_quat` forward) over one
 /// unit of length, unit cross-section — the transform stretches it to the line's length and
 /// thickness, and slides it forward by the march phase. `pad` fattens every dash for the
@@ -786,86 +487,16 @@ pub fn setup_enemy_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    // absent headless (no renderer): the accents then simply don't glow
-    images: Option<ResMut<Assets<Image>>>,
+    mut bodies: ResMut<Assets<HordeMat>>,
 ) {
-    let mut mesh_map = HashMap::new();
-    let mut mat_map = HashMap::new();
-    let glow_mask = images.map(|mut i| i.add(crate::meshkit::glow_mask_image()));
-    for kind in EnemyKind::ALL {
-        let def = kind.def();
-        mesh_map.insert(kind, meshes.add(enemy_mesh(kind)));
-        let ghost = kind == EnemyKind::Ghost;
-        // A kind with an accent glows ONLY there (the mask's white texel), bright enough
-        // to read on the night side; the built eight keep their faint all-over glow.
-        let (emissive, emissive_texture) = match (kind.accent(), &glow_mask) {
-            (Some(accent), Some(mask)) => (accent.to_linear() * ENEMY_ACCENT_GLOW, Some(mask.clone())),
-            _ if ghost => (def.color.to_linear() * 1.8, None),
-            _ => (def.color.to_linear() * 0.15, None),
-        };
-        mat_map.insert(
-            kind,
-            materials.add(StandardMaterial {
-                base_color: if ghost { def.color.with_alpha(0.55) } else { def.color },
-                emissive,
-                emissive_texture,
-                alpha_mode: if ghost { AlphaMode::Blend } else { AlphaMode::Opaque },
-                perceptual_roughness: 0.8,
-                ..default()
-            }),
-        );
-    }
-
-    let ghost = EnemyKind::Ghost.def().color;
-    let ghost_night_mat = materials.add(StandardMaterial {
-        base_color: ghost.with_alpha(GHOST_NIGHT_ALPHA),
-        emissive: ghost.to_linear() * 0.6,
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.8,
-        ..default()
-    });
-    let affix_mats = crate::content::enemies::Affix::ALL.iter().map(|a| materials.add(crate::affixes::body_material(*a))).collect();
+    let horde_mat = bodies.add(horde::material());
     commands.insert_resource(EnemyAssets {
-        ghost_night_mat,
-        affix_mats,
-        meshes: mesh_map,
-        mats: mat_map,
-        elite_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.55, 0.1),
-            emissive: LinearRgba::rgb(1.6, 0.7, 0.05),
-            perceptual_roughness: 0.5,
-            ..default()
-        }),
-        flash_mat: materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            emissive: LinearRgba::rgb(4.0, 4.0, 4.0),
-            unlit: true,
-            ..default()
-        }),
-        boss_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.55, 0.2, 0.6),
-            emissive: LinearRgba::rgb(0.8, 0.15, 0.9),
-            perceptual_roughness: 0.4,
-            ..default()
-        }),
-        worm_head_mesh: meshes.add(worm_head_mesh()),
-        worm_seg_mesh: meshes.add(worm_seg_mesh()),
-        worm_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.52, 0.54, 0.60),
-            emissive: LinearRgba::rgb(0.06, 0.06, 0.09),
-            perceptual_roughness: 0.55,
-            metallic: 0.25,
-            ..default()
-        }),
-        anubot_mesh: meshes.add(anubot_mesh()),
-        anubot_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.85, 0.66, 0.28), // sandstone gold
-            emissive: LinearRgba::rgb(0.10, 0.07, 0.02),
-            perceptual_roughness: 0.5,
-            metallic: 0.35,
-            ..default()
-        }),
-        beam_mesh: meshes.add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
+        meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).mesh()))).collect(),
+        mats: EnemyKind::ALL.into_iter().map(|k| (k, horde_mat.clone())).collect(),
+        boss_meshes: Body::BOSSES.into_iter().map(|b| (b, meshes.add(Body::Boss(b).mesh()))).collect(),
+        bead_meshes: (0..WORM_SEGMENTS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
+        horde_mat,
+        ghost_night_mat: bodies.add(horde::night_material()),
         beam_charge_mat: materials.add(StandardMaterial {
             base_color: Color::srgba(1.0, 0.7, 0.2, 0.35),
             emissive: LinearRgba::rgb(1.2, 0.7, 0.1),
@@ -1001,8 +632,9 @@ pub fn spawn_enemy(
     spawn_enemy_affixed(commands, assets, planet, kind, dir, elite, hp_mult, dmg_mult, AffixSet::EMPTY, rng)
 }
 
-/// `spawn_enemy`, wearing `affixes` (§9 Glitched elites): their numbers (`affixes::stat_mods`),
-/// the primary affix's body, and what each needs to act (`affixes::attach`).
+/// `spawn_enemy`, wearing `affixes` (§9 Glitched elites): their numbers (`affixes::stat_mods`)
+/// and what each needs to act (`affixes::attach`). The light it wears for them is
+/// `horde::aura_of`.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_enemy_affixed(
     commands: &mut Commands,
@@ -1020,11 +652,6 @@ pub fn spawn_enemy_affixed(
     let (affix_hp, affix_speed, affix_dmg) = crate::affixes::stat_mods(affixes);
     let scale = def.scale * if elite { EliteMods::SCALE } else { 1.0 } * rng.gen_range(0.92..1.1);
     let hp = def.hp * hp_mult * if elite { EliteMods::HP } else { 1.0 } * affix_hp;
-    let mat = match affixes.primary() {
-        Some(a) => assets.affix_mats[a.index()].clone(),
-        None if elite => assets.elite_mat.clone(),
-        None => assets.mats[&kind].clone(),
-    };
     let pos = planet.surface_point(dir) + dir * (def.hover + scale * 0.6);
     let enemy = Enemy {
         kind,
@@ -1045,9 +672,7 @@ pub fn spawn_enemy_affixed(
         stride: rng.gen_range(0.0..6.28),
     };
     let mut cmd = commands.spawn((
-        Mesh3d(assets.meshes[&kind].clone()),
-        MeshMaterial3d(mat.clone()),
-        BaseMat(mat),
+        horde::body(assets.meshes[&kind].clone(), assets.mats[&kind].clone()),
         Transform::from_translation(pos).with_scale(Vec3::splat(scale)),
         StageScoped,
     ));
@@ -1305,13 +930,6 @@ pub fn spawn_boss(
     let pos = planet.surface_point(dir) + dir * def.scale * 0.8;
     let is_worm = kind == BossKind::Craterpillar;
     let is_anubot = kind == BossKind::Anubot;
-    let (mesh, mat) = if is_worm {
-        (assets.worm_head_mesh.clone(), assets.worm_mat.clone())
-    } else if is_anubot {
-        (assets.anubot_mesh.clone(), assets.anubot_mat.clone())
-    } else {
-        (meshes.add(boss_mesh()), assets.boss_mat.clone())
-    };
     let contact_dmg = def.damage * sc.boss_dmg;
     let head = commands
         .spawn((
@@ -1334,9 +952,7 @@ pub fn spawn_boss(
                 stride: 0.0,
             },
             Boss { kind, attack_timer: 4.0, burst_timer: 7.0, phase: 0 },
-            Mesh3d(mesh),
-            MeshMaterial3d(mat.clone()),
-            BaseMat(mat),
+            horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
             Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
             StageScoped,
         ))
@@ -1351,8 +967,7 @@ pub fn spawn_boss(
             let seg_scale = def.scale * (0.85 - 0.03 * i as f32).max(0.4);
             commands.spawn((
                 CraterpillarSegment { head, idx: i, damage: contact_dmg * 0.7, scale: seg_scale },
-                Mesh3d(assets.worm_seg_mesh.clone()),
-                MeshMaterial3d(assets.worm_mat.clone()),
+                horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
                 Transform::from_translation(pos).with_scale(Vec3::splat(seg_scale)),
                 StageScoped,
             ));
@@ -1361,7 +976,7 @@ pub fn spawn_boss(
 
     if is_anubot {
         commands.entity(head).insert(AnubotBeam::default());
-        spawn_anubot_beam_vis(commands, assets, head, pos);
+        spawn_anubot_beam_vis(commands, meshes, assets, planet, head);
     }
     head
 }
@@ -1508,50 +1123,40 @@ pub fn anubot_beam_system(
     }
 }
 
-/// The Verdict Beam as everyone SEES it: the boss's charge-up pose plus the beam slab.
-/// Runs on host and client alike — on a client the boss is a streamed proxy whose
-/// `AnubotBeam` is kept in step from BossRec — so a joiner gets the same dodge tell the
-/// host does. Must run after whatever placed the boss this frame (enemy_move on the host,
-/// drive_boss_proxies on a client): the pose layers on top of that transform.
+/// The Verdict Beam as everyone SEES it: the light, and the body that turns to look down it
+/// (how he rears up behind it is his tag's: `horde::act`). Runs on host and client alike — on a
+/// client the boss is a streamed proxy whose `AnubotBeam` is kept in step from BossRec — so a
+/// joiner gets the same dodge tell the host does. Must run after whatever placed the boss this
+/// frame (enemy_move on the host, drive_boss_proxies on a client).
 #[allow(clippy::type_complexity)]
 pub fn anubot_beam_visuals(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<EnemyAssets>,
-    mut q_boss: Query<(Entity, &mut Transform, &Boss, &AnubotBeam)>,
+    planet: Res<CurrentPlanet>,
+    mut q_boss: Query<(Entity, &Enemy, &mut Transform, &Boss, &AnubotBeam)>,
     mut q_vis: Query<
         (Entity, &AnubotBeamVis, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>),
         Without<AnubotBeam>,
     >,
 ) {
-    let t_now = time.elapsed_secs();
-    let mut snap: HashMap<Entity, (Vec3, Vec3, u8)> = HashMap::new();
-    for (e, mut tf, boss, beam) in &mut q_boss {
-        let up = tf.translation.normalize_or_zero();
-        // Hero-tier body tell (code-art-animation skill): the boss's POSE announces the
-        // attack, not just the light — anticipation while charging, follow-through firing.
-        match beam.state {
-            1 => {
-                // rear up as the charge builds (anticipation)
-                let full = AnubotBeam::state_secs(1, boss.phase).max(0.2);
-                let wind = 1.0 - (beam.timer / full).clamp(0.0, 1.0);
-                tf.rotation *= Quat::from_rotation_x(0.24 * wind);
-                tf.scale.y *= 1.0 + 0.07 * wind;
-            }
-            2 => {
-                // lurch into the sweep + a high-frequency shudder while it fires
-                tf.rotation *= Quat::from_rotation_x(-0.14);
-                tf.rotation *= Quat::from_rotation_z((t_now * 34.0).sin() * 0.022);
-            }
-            _ => {}
+    let mut lit: HashMap<Entity, (Vec3, Vec3, u8, f32)> = HashMap::new();
+    for (e, enemy, mut tf, boss, beam) in &mut q_boss {
+        let up = enemy.dir;
+        let heading = beam.heading(up);
+        if beam.state > 0 {
+            // he comes round to it while it gathers, and may not lag behind it once it burns
+            let weight = if beam.state == 2 { 0.6 } else { 2.4 };
+            tf.rotation = horde::come_round(tf.rotation, up, heading, weight, time.delta_secs());
         }
-        snap.insert(e, (tf.translation, beam.heading(up), beam.state));
+        let since = AnubotBeam::state_secs(beam.state, boss.phase) - beam.timer;
+        lit.insert(e, (up, heading, beam.state, since));
     }
 
-    // place / colour / show the beam slabs
+    // place / colour / show the light
     for (ve, vis, mut tf, mut visibility, mut mat) in &mut q_vis {
-        let Some((bpos, heading, state)) = snap.get(&vis.boss).copied() else {
-            // Its boss is gone (dead, or a client's proxy reaped): the slab goes with it.
+        let Some((up, heading, state, since)) = lit.get(&vis.boss).copied() else {
+            // Its boss is gone (dead, or a client's proxy reaped): the light goes with it.
             commands.entity(ve).try_despawn();
             continue;
         };
@@ -1560,11 +1165,11 @@ pub fn anubot_beam_visuals(
             continue;
         }
         *visibility = Visibility::Visible;
-        let up = bpos.normalize_or_zero();
-        let width = if state == 2 { BEAM_WIDTH * 2.0 } else { BEAM_WIDTH * 0.6 };
-        tf.translation = bpos + heading * (BEAM_LENGTH * 0.5) + up * 0.8;
+        // a third as wide while it only warns; it bursts open as it fires
+        let wide = if state == 2 { 0.3 + 0.7 * (since / 0.12).clamp(0.0, 1.0) } else { 0.3 };
+        tf.translation = planet.surface_point(up);
         tf.rotation = sphere::frame_quat(up, heading);
-        tf.scale = Vec3::new(width, 0.3, BEAM_LENGTH);
+        tf.scale = Vec3::new(wide, 1.0, 1.0);
         let want = if state == 2 { &assets.beam_fire_mat } else { &assets.beam_charge_mat };
         if mat.0 != *want {
             mat.0 = want.clone();
@@ -1572,14 +1177,15 @@ pub fn anubot_beam_visuals(
     }
 }
 
-/// Spawn the (hidden) beam slab that `anubot_beam_visuals` drives for `boss`. Shared by the
-/// host's `spawn_boss` and the client's boss proxy, so both build the identical visual.
-pub fn spawn_anubot_beam_vis(commands: &mut Commands, assets: &EnemyAssets, boss: Entity, pos: Vec3) {
+/// Spawn the (hidden) light that `anubot_beam_visuals` drives for `boss`. Shared by the host's
+/// `spawn_boss` and the client's boss proxy, so both build the identical visual.
+pub fn spawn_anubot_beam_vis(commands: &mut Commands, meshes: &mut Assets<Mesh>, assets: &EnemyAssets, planet: &CurrentPlanet, boss: Entity) {
+    let mut light = |fat| meshes.add(horde::bosses::verdict_beam(planet.radius, BEAM_LENGTH, BEAM_WIDTH, fat));
     commands.spawn((
-        AnubotBeamVis { boss },
-        Mesh3d(assets.beam_mesh.clone()),
+        AnubotBeamVis { boss, hull: light(0.14) },
+        Mesh3d(light(0.0)),
         MeshMaterial3d(assets.beam_charge_mat.clone()),
-        Transform::from_translation(pos),
+        Transform::default(),
         Visibility::Hidden,
         StageScoped,
     ));
@@ -1624,7 +1230,7 @@ pub fn craterpillar_update(
     q_player: Query<(Entity, &Transform), (With<Player>, Without<CraterpillarSegment>, Without<CraterpillarHead>)>,
     mut set: ParamSet<(
         Query<(Entity, &Transform, &mut CraterpillarHead)>,
-        Query<(Entity, &CraterpillarSegment, &mut Transform, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
+        Query<(Entity, &CraterpillarSegment, &mut Transform, &Mesh3d, &MeshMaterial3d<HordeMat>, &bevy::mesh::MeshTag)>,
     )>,
     mut writer: MessageWriter<PlayerHitMsg>,
     mut gone: MessageWriter<crate::orbit::Gone>,
@@ -1648,12 +1254,13 @@ pub fn craterpillar_update(
 
     // 2) place segments along their head's trail + contact damage
     let ptf: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (se, seg, mut stf, mesh, mat) in &mut set.p1() {
+    for (se, seg, mut stf, mesh, mat, tag) in &mut set.p1() {
         let Some(trail) = snapshots.get(&seg.head) else {
             // The head is gone, so the worm goes: pulled up after it bead by bead.
             gone.write(crate::orbit::Gone {
                 mesh: mesh.0.clone(),
                 mat: mat.0.clone(),
+                tag: tag.clone(),
                 pos: stf.translation,
                 scale: seg.scale,
                 way: Vec3::ZERO,
@@ -1735,7 +1342,7 @@ pub fn enemy_move(
     run: Res<RunState>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform, Has<crate::bestiary::Tracked>), Without<Enemy>>,
     mut q: Query<
-        (Entity, &mut Enemy, &mut Transform, Has<Stunned>, Has<Boss>),
+        (Entity, &mut Enemy, &mut Transform, Has<Stunned>, Has<Boss>, Option<&AnubotBeam>),
         (Without<Buried>, Without<crate::interact::Pot>, Without<crate::bestiary::SelfSteered>),
     >,
 ) {
@@ -1764,7 +1371,7 @@ pub fn enemy_move(
     // §4 night risk: the horde is faster on the night side (bosses keep their authored pace)
     let sun = crate::daynight::Sun::of(&run);
 
-    for (entity, mut e, mut tf, stunned, is_boss) in &mut q {
+    for (entity, mut e, mut tf, stunned, is_boss, beam) in &mut q {
         // Each enemy chases whoever is closest ALONG THE SURFACE (as the lure reads it).
         let pick = chase_target(e.dir, &snaps, &lure, planet.radius);
         let target = snaps[pick];
@@ -1838,9 +1445,8 @@ pub fn enemy_move(
         }
 
         e.dir = new_dir;
-        let up = e.dir;
-
-        animate_crowd(&mut e, &mut tf, &planet, player_pos, eff_speed, dt, t_now);
+        let look = beam.map_or(player_pos, |b| b.faces(new_dir, tf.translation, player_pos));
+        animate_crowd(&mut e, &mut tf, &planet, look, eff_speed, dt, t_now);
     }
 }
 
@@ -1853,9 +1459,9 @@ pub fn tick_enemy(e: &mut Enemy, dt: f32) {
     e.knock *= (1.0 - 7.0 * dt).max(0.0);
 }
 
-/// Crowd-tier animation, shared by the host's simulated horde and a client's streamed
-/// proxies so both wear exactly the same gait. Whole-transform only — 1200 enemies still
-/// batch into one draw call per kind.
+/// Where a crowd body is and which way it faces, shared by the host's simulated horde and a
+/// client's streamed proxies so both wear exactly the same gait. Its limbs, its lean and its
+/// face are the shader's (`horde::act` reads the `stride` and the facing kept here).
 ///
 /// `eff_speed` is the enemy's current surface speed: integrated locally on the host,
 /// finite-differenced from interpolated network positions on a client.
@@ -1869,16 +1475,14 @@ pub fn animate_crowd(
     t_now: f32,
 ) {
     let up = e.dir;
-    // ---- crowd-tier animation (code-art-animation skill: whole-transform only,
-    // so 1200 enemies still batch into one draw call per kind) ----
-    // gait advances by DISTANCE travelled, so the waddle always matches real motion
-    let moved = eff_speed * dt;
-    e.stride = (e.stride + moved * 2.3) % std::f32::consts::TAU;
+    // the gait advances by DISTANCE travelled, so feet always match real motion
+    e.stride = (e.stride + eff_speed * dt * horde::STRIDE_RATE) % std::f32::consts::TAU;
     let gait = (e.stride + e.wobble).sin();
     let speed_frac = (eff_speed / 6.0).clamp(0.0, 1.4);
-    // just-attacked lunge, decaying — the follow-through of a contact hit
-    let lunge = (e.contact_cd / CONTACT_TICK).clamp(0.0, 1.0);
 
+    // Shots and bites are measured from here, so this hop is part of the simulation. (On
+    // screen the shader takes it back out and gives a body the bounce its own legs earn:
+    // `horde::Hop` must say the same as this.)
     let bob = if e.hover > 0.0 {
         // fliers: stacked sines never visibly loop
         (t_now * 2.2 + e.wobble).sin() * 0.45 + (t_now * 3.7 + e.wobble * 2.0).sin() * 0.16
@@ -1894,35 +1498,9 @@ pub fn animate_crowd(
     };
     let pos = planet.surface_point(up) + up * (e.hover + bob + e.scale * 0.6);
     tf.translation = pos;
-
-    let face = (player_pos - pos).normalize_or_zero();
-    let mut rot = sphere::frame_quat(up, face);
-    if e.hover > 0.0 {
-        // fliers bank hard into their drift instead of walking
-        rot *= Quat::from_rotation_z((t_now * 1.9 + e.wobble).sin() * 0.22);
-        rot *= Quat::from_rotation_x(-0.22 * speed_frac);
-    } else {
-        // waddle roll + lean into the chase + lunge pitch on a fresh hit
-        let waddle = match e.kind {
-            EnemyKind::Bruiser => 0.34, // heavy things rock hard
-            EnemyKind::Sprinter => 0.12,
-            _ => 0.26,
-        };
-        rot *= Quat::from_rotation_z(gait * waddle * speed_frac);
-        // forward-back nod on the gait as well as the constant chase-lean
-        rot *= Quat::from_rotation_x(
-            -0.30 * speed_frac + (gait * 2.0).cos() * 0.10 * speed_frac - lunge * 0.70,
-        );
-    }
-    tf.rotation = rot;
-
-    // squash & stretch: compress hard on the lunge, stretch at speed.
-    // volume-preserved so nothing looks like it's melting.
-    let flash_pulse = 1.0 + e.flash * 0.25;
-    let sy = (1.0 + gait.abs() * 0.11 * speed_frac - lunge * 0.22).max(0.6);
-    let sxz = 1.0 / sy.sqrt();
-    tf.scale = Vec3::new(e.scale * sxz, e.scale * sy, e.scale * sxz) * flash_pulse;
-
+    // the eyes are on its quarry at once; the body takes a moment to come round
+    tf.rotation = horde::come_round(tf.rotation, up, player_pos - pos, e.scale, dt);
+    tf.scale = Vec3::splat(e.scale);
 }
 
 /// Buried burrowers erupt after their telegraph.
@@ -1947,6 +1525,11 @@ pub fn burrower_emerge(
         // rumble under the surface
         let depth = (b.timer / BURROW_SECS).clamp(0.0, 1.0);
         tf.translation = planet.surface_point(enemy.dir) - enemy.dir * (depth * 1.2);
+        // drill first: it stands on its tail until it is nearly through, then tips over the edge
+        // toward whoever is up there
+        let near = ppos.iter().map(|p| p.1).min_by(|x, y| x.distance_squared(tf.translation).total_cmp(&y.distance_squared(tf.translation)));
+        let level = horde::come_round(Quat::IDENTITY, enemy.dir, near.unwrap_or(Vec3::ZERO) - tf.translation, 1.0, dt);
+        tf.rotation = level * Quat::from_rotation_x(1.45 * (depth / 0.45).min(1.0));
         if b.timer <= 0.0 {
             commands.entity(e).remove::<Buried>();
             // eruption damage to anyone standing on top of it
@@ -2003,6 +1586,13 @@ pub fn enemy_contact(
     }
 }
 
+/// (range m, cooldown s, speed m/s) of the Spitter's glob, the UFO's zap (faster, harder to dodge,
+/// from above) and the Lobber's shell (its flight time instead of a speed). `horde::act` reads
+/// them too: a body winds up before it shoots.
+pub const SPIT: (f32, f32, f32) = (20.0, 2.8, 11.0);
+pub const ZAP: (f32, f32, f32) = (15.0, 2.2, 16.0);
+pub const MORTAR: (f32, f32, f32) = (24.0, 4.5, 1.6);
+
 /// Spitters lob shots when in range.
 pub fn spitter_attack(
     mut commands: Commands,
@@ -2034,12 +1624,7 @@ pub fn spitter_attack(
         }
         let Some(player) = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius) else { continue };
         let arc = sphere::arc_dist(e.dir, player.dir, planet.radius);
-        // UFOs zap faster, harder-to-dodge bolts from above
-        let (range, cooldown, speed) = if e.kind == crate::content::enemies::EnemyKind::Ufo {
-            (15.0, 2.2, 16.0)
-        } else {
-            (20.0, 2.8, 11.0)
-        };
+        let (range, cooldown, speed) = if e.kind == crate::content::enemies::EnemyKind::Ufo { ZAP } else { SPIT };
         if arc < range {
             s.cd = cooldown;
             let to = (player.dir - e.dir * player.dir.dot(e.dir)).normalize_or_zero();
@@ -2192,10 +1777,16 @@ pub fn beamer_attack(
 pub fn aim_line_visuals(
     mut commands: Commands,
     time: Res<Time>,
-    q: Query<(&Enemy, &Beamer, &Transform)>,
+    mut q: Query<(&Enemy, &Beamer, &mut Transform)>,
     mut q_lines: Query<(Entity, &mut AimLine, &mut Transform), Without<Enemy>>,
 ) {
     let dt = time.delta_secs();
+    // the dish looks where the shot will go, not at whoever has just stepped out of its way
+    for (e, b, mut tf) in &mut q {
+        if b.charging > 0.0 && b.aim != Vec3::ZERO {
+            tf.rotation = sphere::frame_quat(e.dir, b.aim);
+        }
+    }
     for (le, mut line, mut ltf) in &mut q_lines {
         let Ok((e, b, tf)) = q.get(line.owner) else {
             commands.entity(le).try_despawn();
@@ -2254,10 +1845,10 @@ pub fn lobber_attack(
         }
         let Some(player) = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius) else { continue };
         let arc = sphere::arc_dist(e.dir, player.dir, planet.radius);
-        if arc < 24.0 {
-            l.cd = 4.5;
+        let (range, cooldown, flight) = MORTAR;
+        if arc < range {
+            l.cd = cooldown;
             let target = player.dir;
-            let flight = 1.6;
             commands.spawn(telegraph_bundle(
                 &assets,
                 &planet,
@@ -2594,7 +2185,7 @@ pub fn decorate_hazards(
     if !hc {
         return;
     }
-    let beam_hull = Transform::from_scale(Vec3::new(1.08, 1.6, 1.004));
+    let beams: Vec<(Entity, bool, Handle<Mesh>)> = beams.iter().map(|(e, r)| (e, r.is_added(), r.hull.clone())).collect();
     let hulls = lines
         .iter()
         .map(|(e, r)| (e, r.is_added(), &assets.aim_outline_mesh, Transform::IDENTITY))
@@ -2603,7 +2194,7 @@ pub fn decorate_hazards(
             let added = p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added());
             (e, added, &assets.proj_outline_mesh, Transform::IDENTITY)
         }))
-        .chain(beams.iter().map(|(e, r)| (e, r.is_added(), &assets.beam_mesh, beam_hull)));
+        .chain(beams.iter().map(|(e, added, hull)| (*e, *added, hull, Transform::IDENTITY)));
     for (e, added, mesh, tf) in hulls {
         if !wants_outline(added) {
             continue;
@@ -2649,66 +2240,33 @@ fn barb() -> Mesh {
     m.build()
 }
 
-/// PRESENTATION: put the danger materials in the viewer's palette, and the hit-flash at the
-/// flash-reduction setting. The materials are shared handles, so recoloring every telegraph,
-/// shot and beam on the planet is a handful of asset writes — no per-entity work. All of
-/// them are unlit, so it is the base color that carries both the hue and the brightness.
+/// PRESENTATION: put the danger materials in the viewer's palette, and the horde's own paint
+/// (what glows red as it winds up, how white a hit flashes) at the viewer's settings. The
+/// materials are shared handles, so recoloring every telegraph, shot and beam on the planet is a
+/// handful of asset writes — no per-entity work. The hazards are unlit, so it is the base color
+/// that carries both the hue and the brightness.
 pub fn apply_danger_palette(
     save: Res<crate::save::MetaSave>,
     assets: Option<Res<EnemyAssets>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut applied: Local<Option<(Palette, bool)>>,
+    mut bodies: ResMut<Assets<HordeMat>>,
+    mut applied: Local<Option<Taste>>,
 ) {
-    let want = (save.accessibility.palette, save.accessibility.flash_reduction);
+    let want = Taste::of(&save);
     if *applied == Some(want) {
         return;
     }
     let Some(assets) = assets else { return };
     let targets = [&assets.ring_mat, &assets.ring_fill_mat, &assets.proj_mat, &assets.beam_charge_mat, &assets.beam_fire_mat];
-    for (handle, base) in targets.into_iter().zip(danger_looks(want.0)) {
+    for (handle, base) in targets.into_iter().zip(danger_looks(want.palette)) {
         if let Some(m) = materials.get_mut(handle) {
             m.base_color = base;
         }
     }
-    if let Some(m) = materials.get_mut(&assets.flash_mat) {
-        let g = if want.1 { HIT_FLASH_GREY_REDUCED } else { 1.0 };
-        m.base_color = Color::srgb(g, g, g);
-    }
-    *applied = Some(want);
-}
-
-/// Swap the hit-flash material in and out. In photosensitivity mode an enemy may START a
-/// flash at most once per PHOTO_MIN_FLASH_INTERVAL: a crowd under an aura otherwise strobes
-/// white at the aura's tick rate. A held flash (hits landing faster than it fades) stays
-/// steadily white, which is not a flash at all.
-pub fn enemy_flash(
-    time: Res<Time<Real>>,
-    save: Res<crate::save::MetaSave>,
-    assets: Res<EnemyAssets>,
-    mut q: Query<(Entity, &Enemy, &BaseMat, &mut MeshMaterial3d<StandardMaterial>), Changed<Enemy>>,
-    // enemy -> when its current flash began; only enemies flashed in the last interval
-    mut recent: Local<HashMap<Entity, f32>>,
-) {
-    let photo = save.accessibility.photosensitive;
-    let now = time.elapsed_secs();
-    if photo {
-        recent.retain(|_, t| now - *t < PHOTO_MIN_FLASH_INTERVAL);
-    } else if !recent.is_empty() {
-        recent.clear();
-    }
-    for (entity, e, base, mut mat) in &mut q {
-        if e.flash > 0.0 {
-            if mat.0 != assets.flash_mat {
-                if photo {
-                    if recent.contains_key(&entity) {
-                        continue;
-                    }
-                    recent.insert(entity, now);
-                }
-                mat.0 = assets.flash_mat.clone();
-            }
-        } else if mat.0 != base.0 {
-            mat.0 = base.0.clone();
+    for handle in [&assets.horde_mat, &assets.ghost_night_mat] {
+        if let Some(m) = bodies.get_mut(handle) {
+            want.paint(m);
         }
     }
+    *applied = Some(want);
 }

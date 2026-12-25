@@ -27,12 +27,11 @@ pub struct MeshData {
     pos: Vec<[f32; 3]>,
     nrm: Vec<[f32; 3]>,
     col: Vec<[f32; 4]>,
-    /// Emissive mask coordinate per vertex: `GLOW_UV` for accent parts, `BODY_UV` otherwise.
+    /// `PAINT_UV` unless `uv_since` said otherwise: only a shader that draws on a part reads it.
     uv: Vec<[f32; 2]>,
     /// Per vertex: the joint it swings about (xyz) and which `LimbTag` it belongs to (w).
     limb: Vec<[f32; 4]>,
     idx: Vec<u32>,
-    glow: bool,
     tag: [f32; 4],
     tagged: bool,
 }
@@ -53,6 +52,39 @@ pub enum LimbTag {
     Sway = 6,
     /// Rotors, rings, orbiting bits: turn about the joint's up axis.
     Spin = 7,
+    /// Wheels, treads, a curled shell: turn about the joint's sideways axis by the ground
+    /// covered.
+    Roll = 8,
+    /// Drills: turn about the joint's forward axis, always.
+    Drill = 9,
+    /// Shaken from side to side about the joint: the hammer between two bells.
+    Rattle = 10,
+    /// Puffs up about the joint as a wind-up builds: cheeks, a glowing belly.
+    Swell = 11,
+    /// Punched out from the joint on every footfall: speaker cones.
+    Thump = 12,
+    /// Beat about the joint's forward axis.
+    WingL = 13,
+    WingR = 14,
+    /// Bobs up over whatever it hides behind, and ducks.
+    Peek = 15,
+    /// A cap or a flap that flips up about the joint as a wind-up builds.
+    Lid = 16,
+    /// Slides forward as a wind-up builds and kicks back when it lets go (a barrel, a scope).
+    Slide = 17,
+    /// Hangs from the joint and swings behind the body: pans, lanterns, tassels.
+    Hang = 18,
+    /// Cloth: ripples more the further it hangs from the joint's height.
+    Sheet = 19,
+    /// Folded away to nothing about the joint until its owner is stunned or dead: the legs of
+    /// a thing that rolls, the stars round a head.
+    Unfold = 20,
+    /// Stretches down by the joint read as an offset (not a point), as `uv.y` says: a mouth
+    /// that opens too far.
+    Gape = 21,
+    /// Raised high about the joint as a wind-up builds, and brought down when it lets go: a
+    /// gavel, an axe.
+    Strike = 22,
 }
 
 /// Joint (xyz, model space) and `LimbTag` code (w) of a vertex. Only on meshes that tagged a
@@ -60,36 +92,12 @@ pub enum LimbTag {
 pub const ATTRIBUTE_LIMB: bevy::mesh::MeshVertexAttribute =
     bevy::mesh::MeshVertexAttribute::new("Vertex_Limb", 0xB0_4B_11_4B, bevy::mesh::VertexFormat::Float32x4);
 
-/// UVs into `glow_mask_image`, a 2×1 texture: left texel black, right texel white. A
-/// material that uses it as its `emissive_texture` lights only the accent parts, so one
-/// material (one draw call per kind) can carry one glowing detail.
-pub const BODY_UV: [f32; 2] = [0.25, 0.5];
-pub const GLOW_UV: [f32; 2] = [0.75, 0.5];
-
-/// The 2×1 emissive mask the `GLOW_UV`/`BODY_UV` coordinates sample (nearest filtering, so
-/// the two texels never bleed into each other).
-pub fn glow_mask_image() -> Image {
-    use bevy::image::ImageSampler;
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let mut img = Image::new(
-        Extent3d { width: 2, height: 1, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        vec![0, 0, 0, 255, 255, 255, 255, 255],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    img.sampler = ImageSampler::nearest();
-    img
-}
+/// Plain paint: nothing is drawn on this part but its vertex colours.
+const PAINT_UV: [f32; 2] = [0.25, 0.5];
 
 impl MeshData {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Shapes added while this is on are the model's emissive accent (see `GLOW_UV`).
-    pub fn set_glow(&mut self, on: bool) {
-        self.glow = on;
     }
 
     /// Parts added from here on swing about `joint` as `tag` (until the next call).
@@ -185,6 +193,14 @@ impl MeshData {
         self.limb.extend(limb);
     }
 
+    /// Texture coordinates for everything added since `mark`: `f(how many vertices after it,
+    /// position) -> uv`. For parts a shader draws on: a face, a dial, a lens (`crate::horde`).
+    pub fn uv_since(&mut self, mark: usize, f: impl Fn(usize, Vec3) -> Vec2) {
+        for i in mark..self.pos.len() {
+            self.uv[i] = f(i - mark, Vec3::from(self.pos[i])).to_array();
+        }
+    }
+
     /// Copy everything added since `mark` to the other side (x -> -x), wound the right way out.
     /// Limb joints mirror too, and left limbs become right ones.
     pub fn mirror_x_since(&mut self, mark: usize) {
@@ -201,6 +217,8 @@ impl MeshData {
                 2 => 1.0,
                 3 => 4.0,
                 4 => 3.0,
+                13 => 14.0,
+                14 => 13.0,
                 _ => l[3],
             };
             self.limb.push([-l[0], l[1], l[2], other]);
@@ -227,7 +245,7 @@ impl MeshData {
             self.uv.push(other.uv[i]);
             let l = other.limb[i];
             let j = tf.transform_point(Vec3::new(l[0], l[1], l[2]));
-            self.limb.push([j.x, j.y, j.z, l[3]]);
+            self.limb.push(if other.tagged { [j.x, j.y, j.z, l[3]] } else { self.tag });
         }
         self.idx.extend(other.idx.iter().map(|i| base + i));
         self.tagged |= other.tagged;
@@ -244,7 +262,7 @@ impl MeshData {
             self.pos.push([p.x, p.y, p.z]);
             self.nrm.push([nn.x, nn.y, nn.z]);
             self.col.push(ca);
-            self.uv.push(if self.glow { GLOW_UV } else { BODY_UV });
+            self.uv.push(PAINT_UV);
             self.limb.push(self.tag);
         }
         self.idx.extend(tris.iter().map(|i| base + i));
@@ -473,6 +491,65 @@ impl MeshData {
         self.push(&verts, &norms, &tris, tf, color);
         let (norms, tris): (Vec<Vec3>, Vec<u32>) = (norms.iter().map(|n| -*n).collect(), tris.chunks(3).flat_map(|t| [t[0], t[2], t[1]]).collect());
         self.push(&verts, &norms, &tris, tf, back);
+    }
+
+    /// A curved sheet `f(u, v)` over the unit square, smooth, seen from the side d/du x d/dv
+    /// points to. Shell plates, wings, shields, cloth.
+    pub fn add_patch(&mut self, nu: usize, nv: usize, f: impl Fn(f32, f32) -> Vec3, tf: Transform, color: Color) {
+        const E: f32 = 2e-3;
+        let (nu, nv) = (nu.max(1), nv.max(1));
+        let (mut verts, mut norms, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+        for j in 0..=nv {
+            for i in 0..=nu {
+                let (u, v) = (i as f32 / nu as f32, j as f32 / nv as f32);
+                verts.push(f(u, v));
+                // a hair inside the edge, so a sheet gathered to a point still has a slope there
+                let (a, b) = (u.clamp(E * 2.0, 1.0 - E * 2.0), v.clamp(E * 2.0, 1.0 - E * 2.0));
+                norms.push((f(a + E, b) - f(a - E, b)).cross(f(a, b + E) - f(a, b - E)).normalize_or(Vec3::Y));
+            }
+        }
+        let w = nu as u32 + 1;
+        for j in 0..nv as u32 {
+            for i in 0..nu as u32 {
+                let a = j * w + i;
+                for t in [[a, a + 1, a + w], [a + 1, a + w + 1, a + w]] {
+                    // where a sheet is gathered to a point, half of them have nothing to cover
+                    let [p, q, r] = t.map(|k| verts[k as usize]);
+                    if (q - p).cross(r - p).length_squared() > 1e-12 {
+                        tris.extend(t);
+                    }
+                }
+            }
+        }
+        self.push(&verts, &norms, &tris, tf, color);
+    }
+
+    /// An ellipsoid by latitude and longitude: `seg` round, `rings` from pole to pole. Cheaper
+    /// than an icosphere for the small round things a crowd model has dozens of.
+    pub fn add_ball(&mut self, radii: Vec3, seg: usize, rings: usize, tf: Transform, color: Color) {
+        let (seg, rings) = (seg.max(3), rings.max(2));
+        let dir = |i: usize, j: usize| {
+            let (a, b) = (i as f32 / seg as f32 * std::f32::consts::TAU, j as f32 / rings as f32 * std::f32::consts::PI);
+            Vec3::new(b.sin() * a.cos(), -b.cos(), b.sin() * a.sin())
+        };
+        let mut dirs = vec![Vec3::NEG_Y];
+        for j in 1..rings {
+            dirs.extend((0..seg).map(|i| dir(i, j)));
+        }
+        dirs.push(Vec3::Y);
+        let id = |i: usize, j: usize| (1 + (j - 1) * seg + i % seg) as u32;
+        let top = dirs.len() as u32 - 1;
+        let mut tris = Vec::new();
+        for i in 0..seg {
+            tris.extend([0, id(i, 1), id(i + 1, 1)]);
+            for j in 1..rings - 1 {
+                tris.extend([id(i, j), id(i, j + 1), id(i + 1, j), id(i + 1, j), id(i, j + 1), id(i + 1, j + 1)]);
+            }
+            tris.extend([id(i, rings - 1), top, id(i + 1, rings - 1)]);
+        }
+        let verts: Vec<Vec3> = dirs.iter().map(|d| *d * radii).collect();
+        let norms: Vec<Vec3> = dirs.iter().map(|d| (*d / radii.max(Vec3::splat(1e-3))).normalize()).collect();
+        self.push(&verts, &norms, &tris, tf, color);
     }
 
     /// Axis-aligned box of full extents `size`, faceted (per-face normals).
@@ -756,7 +833,7 @@ pub fn icosphere(subdiv: u32) -> (Vec<Vec3>, Vec<u32>) {
 pub fn winding_self_check() -> Result<(), String> {
     let tf = Transform::from_translation(Vec3::new(0.3, -1.2, 2.0))
         .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.7, -1.1, 0.4));
-    let shapes: [(&str, fn(&mut MeshData, Transform)); 14] = [
+    let shapes: [(&str, fn(&mut MeshData, Transform)); 16] = [
         ("box", |m, tf| m.add_box(Vec3::new(0.8, 1.3, 0.5), tf, Color::WHITE)),
         ("cylinder", |m, tf| m.add_cylinder(0.4, 1.1, 9, tf, Color::WHITE)),
         ("cone", |m, tf| m.add_cone(0.5, 0.9, 7, tf, Color::WHITE)),
@@ -786,6 +863,10 @@ pub fn winding_self_check() -> Result<(), String> {
             let mark = m.mark();
             m.add_capsule(0.3, 0.9, tf, Color::WHITE);
             m.deform_since(mark, |p| Quat::from_rotation_z(p.y * 0.4) * (p * Vec3::new(1.0, 1.2, 1.0)))
+        }),
+        ("ball", |m, tf| m.add_ball(Vec3::new(0.5, 0.3, 0.7), 7, 4, tf, Color::WHITE)),
+        ("patch", |m, tf| {
+            m.add_patch(5, 4, |u, v| Vec3::new(u - 0.5, 0.3 * (u * 3.0).sin() * v, -v), tf, Color::WHITE)
         }),
         ("append", |m, tf| {
             let mut part = MeshData::new();

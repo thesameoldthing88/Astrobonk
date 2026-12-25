@@ -247,7 +247,7 @@ pub fn world_probe_watch(
     fresh: Query<&Enemy, (Added<Enemy>, Without<crate::enemies::Boss>, Without<crate::interact::Pot>)>,
     coins: Query<&crate::pickups::Pickup, Added<crate::pickups::Pickup>>,
     (gems, enemy_assets): (Query<&MeshMaterial3d<StandardMaterial>>, Res<crate::enemies::EnemyAssets>),
-    ghosts: Query<(Ref<Enemy>, &Transform, &MeshMaterial3d<StandardMaterial>)>,
+    ghosts: Query<(Ref<Enemy>, &Transform, &MeshMaterial3d<crate::horde::HordeMat>)>,
     mut last: Local<HashMap<Entity, Vec3>>,
 ) {
     let dt = time.delta_secs();
@@ -371,7 +371,7 @@ pub fn world_probe_watch(
             // §4: a ghost in the night wears the near-invisible material, by day the usual
             for (en, tf, mat) in &ghosts {
                 // a ghost spawned this frame has not met `night_static` yet
-                if en.is_added() || en.kind != EnemyKind::Ghost || en.elite || en.flash > 0.0 || mat.0 == enemy_assets.flash_mat {
+                if en.is_added() || en.kind != EnemyKind::Ghost || en.elite {
                     continue;
                 }
                 let night = sun.is_night(tf.translation.normalize_or_zero());

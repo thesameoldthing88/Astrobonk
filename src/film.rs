@@ -306,6 +306,7 @@ fn stage(
                     gone.write(Gone {
                         mesh: assets.meshes[&k].clone(),
                         mat: assets.mats[&k].clone(),
+                        tag: crate::horde::dead_tag(reel.frame * 6 + i as u32),
                         pos: planet.surface_point(dir) + dir,
                         scale: k.def().scale,
                         way: Vec3::ZERO,

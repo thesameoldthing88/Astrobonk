@@ -21,6 +21,7 @@ mod gallery;
 mod gimmicks;
 mod ground;
 mod headless;
+mod horde;
 mod interact;
 mod items;
 mod meshkit;
@@ -148,6 +149,7 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        .add_plugins(horde::HordePlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
@@ -605,7 +607,7 @@ fn main() {
                 daynight::apply_sky,
                 daynight::sky_notices,
                 daynight::farside_gems,
-                daynight::night_static.after(enemies::enemy_flash),
+                daynight::night_static,
                 gimmicks::spore_visuals.after(gimmicks::spore_clock),
                 gimmicks::crawl_visuals,
             )
@@ -764,7 +766,6 @@ fn main() {
                 // Loot is rolled by the host (it owns run.kills and the luck roll) and
                 // reaches clients as PickupEvent spawns.
                 pickups::kill_drops.run_if(net::is_simulating),
-                enemies::enemy_flash,
                 // after this frame's jump/slide presses are applied, never before (L3)
                 player::player_physics.after(player::player_input),
                 milo::refit,
@@ -787,6 +788,19 @@ fn main() {
                 // what Results banks, kept on RunState: the astronaut is gone by then (H1)
                 director::snapshot_local_sheet,
             )
+                .run_if(in_state(AppState::InRun)),
+        )
+        // The horde acting: after whatever moved, hit, stunned or streamed a body this frame, its
+        // tag is written once, last (behind a card panel too: they are still standing there).
+        .add_systems(
+            Update,
+            (horde::overhear.run_if(net::is_client), horde::act)
+                .chain()
+                .after(combat::apply_hits)
+                .after(enemies::telegraphs)
+                .after(bestiary::bestiary_pose)
+                .after(affixes::meteor_leaps)
+                .after(netenemy::drive_net_aim_lines)
                 .run_if(in_state(AppState::InRun)),
         )
         // Every Milo on screen, in a run or on a menu's stage: after whatever moved the bodies

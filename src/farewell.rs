@@ -365,13 +365,13 @@ pub fn direct(
 pub fn statues(
     mut commands: Commands,
     farewell: Res<Farewell>,
-    horde: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &GlobalTransform), With<crate::enemies::Enemy>>,
+    horde: Query<(&Mesh3d, &MeshMaterial3d<crate::horde::HordeMat>, &bevy::mesh::MeshTag, &GlobalTransform), With<crate::enemies::Enemy>>,
 ) {
     if farewell.0.as_ref().is_none_or(|t| t.shot != Shot::Bonked) {
         return;
     }
-    for (mesh, mat, at) in &horde {
-        commands.spawn((mesh.clone(), mat.clone(), at.compute_transform(), StageScoped, Keepsake));
+    for (mesh, mat, tag, at) in &horde {
+        commands.spawn((mesh.clone(), mat.clone(), tag.clone(), at.compute_transform(), StageScoped, Keepsake));
     }
 }
 

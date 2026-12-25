@@ -1111,7 +1111,7 @@ pub fn apply_hits(
             // §9 Glitched affixes (P10): Nightborne, the Warden's shield, Contagious buds
             (Option<&crate::affixes::Affixes>, Option<&mut crate::affixes::AffixCore>, Option<&mut crate::affixes::WardenShield>),
             // what leaves the planet when it dies (`orbit`): its body, and its name on the wire
-            (Option<&Mesh3d>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&crate::enemies::BaseMat>, Option<&crate::netenemy::NetId>),
+            (Option<&Mesh3d>, Option<&MeshMaterial3d<crate::horde::HordeMat>>, Option<&bevy::mesh::MeshTag>, Option<&crate::netenemy::NetId>),
         ),
         Without<Pot>,
     >,
@@ -1166,7 +1166,7 @@ pub fn apply_hits(
             commands.entity(msg.target).despawn();
             continue;
         }
-        if let Ok((mut e, tf, boss, slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, base, net))) = enemies.get_mut(msg.target) {
+        if let Ok((mut e, tf, boss, slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
                 continue;
             }
@@ -1351,8 +1351,8 @@ pub fn apply_hits(
                 if let (Some(mesh), Some(mat)) = (mesh, mat) {
                     gone.write(crate::orbit::Gone {
                         mesh: mesh.0.clone(),
-                        // its own skin, not the white of the flash it is wearing
-                        mat: base.map_or_else(|| mat.0.clone(), |b| b.0.clone()),
+                        mat: mat.0.clone(),
+                        tag: tag.cloned().unwrap_or_default(),
                         pos: tf.translation,
                         scale: e.scale,
                         way: msg.knock,
