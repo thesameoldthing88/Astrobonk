@@ -3,7 +3,9 @@
 //!
 //! Every system here is two halves. The first lays the panel out, from the kit and from
 //! `cards.rs`; the second reads the keys and the clicks and does what they do. The second half
-//! never waits for the first: a card can be picked while it is still in the air.
+//! does not wait for the first to finish: a card can be picked while it is still in the air. Only
+//! for the blink it takes to see that there are cards at all (`BLINK`) is a key not an answer: he
+//! was running a moment ago, and his fingers do not know yet.
 
 use super::cards::{self, CardSpec, Fate, Home, Laid};
 use super::kit::{self, column, commas, row, Kit, Motion, Nest, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
@@ -60,6 +62,8 @@ const CARD_GAP: f32 = 18.0;
 /// One card after another, seconds.
 const DEAL_STEP: f32 = 0.075;
 const KEYS: [&str; 4] = ["1", "2", "3", "4"];
+/// Real seconds a new hand lies there before it can be answered.
+const BLINK: f32 = 0.3;
 
 /// What the hand on screen still owes the eye. The input knows what just happened to it, the
 /// layout only what it holds now.
@@ -67,6 +71,15 @@ const KEYS: [&str; 4] = ["1", "2", "3", "4"];
 pub struct Hand {
     /// Deal it, card backs and all, rather than lay it out again as it was.
     fresh: bool,
+    /// When that was, in real seconds.
+    dealt: f32,
+}
+
+impl Hand {
+    /// He has had the time to see it.
+    fn seen(&self, now: f32) -> bool {
+        !self.fresh && now - self.dealt >= BLINK
+    }
 }
 
 /// Where a card is and how big it is drawn, for the copy of it that is stamped.
@@ -175,6 +188,7 @@ pub fn sync_choice_panel(
     kit: Res<Kit>,
     mut hand: ResMut<Hand>,
     fit: Res<super::LastFit>,
+    time: Res<Time<Real>>,
 ) {
     let palette = save.accessibility.palette;
     let should_show = matches!(*phase, RunPhase::LevelUp) || (matches!(*phase, RunPhase::Modal) && !panel.options.is_empty());
@@ -190,13 +204,16 @@ pub fn sync_choice_panel(
     let Ok(run) = q_run.single() else { return };
     let first = q_root.is_empty();
     let fresh = std::mem::take(&mut hand.fresh) || first;
+    if fresh {
+        hand.dealt = time.elapsed_secs();
+    }
     for e in &q_root {
         commands.entity(e).despawn();
     }
 
     commands.spawn((ChoiceRoot, backdrop(0.56, first), GlobalZIndex(10))).with_children(|overlay| {
         overlay.spawn(fit_column((!first).then_some(fit.0))).with_children(|root| {
-            let (patch, color, note) = if panel.is_levelup { (None, GOLD, NOTES[run.level as usize % NOTES.len()]) } else { occasion(&panel.title) };
+            let (patch, color, note) = if panel.is_levelup { (None, GOLD, NOTES[run.hand_level() as usize % NOTES.len()]) } else { occasion(&panel.title) };
             heading(
                 root,
                 &kit,
@@ -238,7 +255,7 @@ pub fn sync_choice_panel(
                     } else {
                         kit.button_with(p, if can_banish { Tape::Pink } else { Tape::Dull }, Some("B"), "BANISH", 20.0, |p| count(p, &kit, &run.banishes.to_string(), None)).insert(BanishBtn);
                     }
-                    kit.button_with(p, Tape::Cream, Some("S"), "SKIP", 20.0, |p| {
+                    kit.button_with(p, Tape::Cream, Some("X"), "SKIP", 20.0, |p| {
                         count(p, &kit, &format!("+{}", commas(skip_gold as i64)), gold);
                         count(p, &kit, "+XP", None);
                     })
@@ -272,8 +289,12 @@ pub fn choice_input(
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
     (kit, mut hand, placed): (Res<Kit>, ResMut<Hand>, Placed<ChoiceCard>),
+    (time, table): (Res<Time<Real>>, Query<(), With<ChoiceRoot>>),
 ) {
     if !matches!(*phase, RunPhase::LevelUp | RunPhase::Modal) || panel.options.is_empty() {
+        return;
+    }
+    if table.is_empty() || !hand.seen(time.elapsed_secs()) {
         return;
     }
     let Ok(mut run) = q_run.single_mut() else { return };
@@ -309,7 +330,8 @@ pub fn choice_input(
             do_banish = true;
         }
     }
-    let mut do_skip = keys.just_pressed(KeyCode::KeyS);
+    // (not S: that is how he walks away from things, and the cards come up while he does)
+    let mut do_skip = keys.just_pressed(KeyCode::KeyX);
     for i in &skip {
         if *i == Interaction::Pressed {
             do_skip = true;
@@ -399,7 +421,7 @@ fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut Run
             let mut rng = rand::thread_rng();
             run.open_level_hand();
             panel.options = roll_upgrades(run, save, &mut rng);
-            panel.title = format!("LEVEL {}", run.level);
+            panel.title = format!("LEVEL {}", run.hand_level());
             hand.fresh = true;
             return;
         }
@@ -410,10 +432,12 @@ fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut Run
 
 /// The key that closes a panel has done its work. Left where it lies, whoever looks next this
 /// frame finds the world running again and a key just pressed: E would open the shop straight
-/// back up, and Escape would put the pause menu where the chest was (L50).
+/// back up, Escape would put the pause menu where the chest was (L50), and the number would take
+/// a card of whatever hand was waiting behind it (L75).
 fn put_away(keys: &mut ButtonInput<KeyCode>) {
-    keys.clear_just_pressed(KeyCode::KeyE);
-    keys.clear_just_pressed(KeyCode::Escape);
+    for key in [KeyCode::KeyE, KeyCode::Escape, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3] {
+        keys.clear_just_pressed(key);
+    }
 }
 
 /// Chest reveal panel lifecycle.
