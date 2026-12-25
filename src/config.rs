@@ -332,8 +332,6 @@ pub const PRIME_BOLT_CLEARANCE: f32 = 0.25;
 /// The enemy-state lane (`netenemy::stream_enemy_states`): what a client cannot derive of
 /// the new kinds (under-crust, dive height, shield facing, sniper aim), per second.
 pub const NET_ENEMY_STATE_HZ: f32 = 10.0;
-/// Emissive strength of a new kind's accent (lens, core, rim) over its accent colour.
-pub const ENEMY_ACCENT_GLOW: f32 = 4.0;
 
 // ── Glitched elite affixes (GDD §9, P10; `affixes.rs`, `content::enemies::Affix`) ────────
 /// How many an elite stacks: always one; a second at `Scaling::affix_extra` — §3's shape
@@ -423,9 +421,8 @@ pub const AFFIX_POWERUP_PER_EXTRA: f32 = 0.65;
 /// banner (its affixes and the counterplay), at most once per GAP seconds.
 pub const AFFIX_CALLOUT_ARC: f32 = 45.0;
 pub const AFFIX_CALLOUT_GAP: f32 = 12.0;
-/// Emissive strength of an affix's aura ring and body glow over its aura colour.
+/// Emissive strength of an affix's aura ring over its aura colour.
 pub const AFFIX_RING_GLOW: f32 = 3.2;
-pub const AFFIX_BODY_GLOW: f32 = 1.1;
 
 pub const GEM_CAP: usize = 550;
 pub const PICKUP_BASE_RANGE: f32 = 3.2;

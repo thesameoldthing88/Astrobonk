@@ -2576,6 +2576,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::affixes::self_check())
+        .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, in triangles: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())
@@ -2583,7 +2584,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2600,6 +2601,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(33)))
     .init_asset::<Mesh>()
     .init_asset::<StandardMaterial>()
+    .init_asset::<crate::horde::HordeMat>()
     .init_resource::<Assets<Mesh>>()
     .init_resource::<Assets<StandardMaterial>>();
 
@@ -2865,6 +2867,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::bestiary::reap_owned_telegraphs,
             )
                 .run_if(crate::playing),
+        )
+        // what every body is doing, packed into its tag: nothing here draws it, but every probe
+        // and every smoke drives it through every kind, boss and affix there is
+        .add_systems(
+            Update,
+            crate::horde::act.after(crate::combat::apply_hits).after(crate::enemies::telegraphs).after(crate::bestiary::bestiary_pose).run_if(crate::playing),
         )
         .add_systems(
             Update,

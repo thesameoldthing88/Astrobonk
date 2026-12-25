@@ -141,6 +141,8 @@ pub struct NetEnemyIndex(HashMap<u16, Entity>);
 pub struct NetBoss {
     pub target: Vec3,
     pub shown: Vec3,
+    /// Smoothed surface speed, finite-differenced like a crowd proxy's: it walks, too.
+    pub speed: f32,
     pub last_seen: f32,
 }
 
@@ -1545,6 +1547,10 @@ fn receive_bosses(
                 if let Ok((mut e, mut b, mut nb, beam)) = q.get_mut(ent) {
                     nb.target = dir;
                     nb.last_seen = now;
+                    // nobody streams a boss's hits: losing health is how a joiner sees one
+                    if r.hp_frac < e.hp {
+                        e.flash = 1.0;
+                    }
                     e.hp = r.hp_frac;
                     b.phase = r.phase;
                     if let Some(mut beam) = beam {
@@ -1564,13 +1570,6 @@ fn receive_bosses(
             // Bruiser and selects the real look from BossKind, so trusting the crowd path
             // here would draw THE CRATERPILLAR as a grunt.
             let def = kind.def();
-            let (mesh, mat) = match kind {
-                BossKind::Craterpillar | BossKind::CraterpillarJr => {
-                    (assets.worm_head_mesh.clone(), assets.worm_mat.clone())
-                }
-                BossKind::Anubot => (assets.anubot_mesh.clone(), assets.anubot_mat.clone()),
-                _ => (meshes.add(crate::enemies::boss_mesh()), assets.boss_mat.clone()),
-            };
             let pos = planet.surface_point(dir) + dir * def.scale * 0.8;
             let ent = commands
                 .spawn((
@@ -1595,10 +1594,9 @@ fn receive_bosses(
                     // INERT timers: 0.0 would make `boss_attacks` fire every frame on the client.
                     // The host owns attack scheduling; the proxy only wears the marker.
                     Boss { kind, attack_timer: f32::INFINITY, burst_timer: f32::INFINITY, phase: r.phase },
-                    NetBoss { target: dir, shown: dir, last_seen: now },
+                    NetBoss { target: dir, shown: dir, speed: 0.0, last_seen: now },
                     NetId(r.id),
-                    Mesh3d(mesh),
-                    MeshMaterial3d(mat),
+                    crate::horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
                     Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
                     crate::planet::StageScoped,
                 ))
@@ -1621,23 +1619,22 @@ fn receive_bosses(
                             damage: 0.0, // visual only - the host resolves contact damage
                             scale: seg_scale,
                         },
-                        Mesh3d(assets.worm_seg_mesh.clone()),
-                        MeshMaterial3d(assets.worm_mat.clone()),
+                        crate::horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
                         Transform::from_translation(pos).with_scale(Vec3::splat(seg_scale)),
                         crate::planet::StageScoped,
                     ));
                 }
             }
             // THE VERDICT BEAM rides the boss record (angle + state), not the hazard lane:
-            // it is continuous, and a proxy wearing a real AnubotBeam gets the shared
-            // anubot_beam_visuals — pose tell and slab — for free.
+            // it is continuous, and a proxy wearing a real AnubotBeam gets the shared pose
+            // (horde::act) and light (anubot_beam_visuals) for free.
             if kind == BossKind::Anubot {
                 commands.entity(ent).insert(AnubotBeam {
                     angle: r.beam_angle,
                     state: r.beam_state,
                     timer: AnubotBeam::state_secs(r.beam_state, r.phase),
                 });
-                crate::enemies::spawn_anubot_beam_vis(&mut commands, &assets, ent, pos);
+                crate::enemies::spawn_anubot_beam_vis(&mut commands, &mut meshes, &assets, &planet, ent);
             }
             index.0.insert(r.id, ent);
             info!("NET boss proxy spawned: {:?} (id {})", kind, r.id);
@@ -1653,11 +1650,24 @@ fn receive_bosses(
     }
 }
 
-/// CLIENT: ease boss proxies toward their streamed position, and keep Anubot's beam
-/// sweeping between snapshots.
+/// Everyone a joiner's streamed enemies may be after: our own predicted astronaut, and the
+/// replicated teammates. (Facing is derived, not sent: an enemy looks at the nearest of them.)
+fn quarry<'a>(
+    planet: &CurrentPlanet,
+    here: impl Iterator<Item = (&'a Player, &'a Transform)>,
+    there: impl Iterator<Item = &'a crate::remote::RemoteAstronaut>,
+) -> Vec<crate::player::AstronautSnap> {
+    let snap = |dir, pos| crate::player::AstronautSnap { entity: Entity::PLACEHOLDER, dir, pos };
+    here.map(|(p, tf)| snap(p.dir, tf.translation)).chain(there.map(|r| snap(r.dir, planet.surface_point(r.dir)))).collect()
+}
+
+/// CLIENT: ease boss proxies toward their streamed position, walk them there exactly as the
+/// host's walk (`enemies::animate_crowd`), and keep Anubot's beam sweeping between snapshots.
 pub fn drive_boss_proxies(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
+    q_players: Query<(&Player, &Transform), Without<NetBoss>>,
+    q_remote: Query<&crate::remote::RemoteAstronaut>,
     mut q: Query<(&mut Enemy, &mut NetBoss, &mut Transform, &Boss, Option<&mut AnubotBeam>)>,
 ) {
     let Some(planet) = planet else { return };
@@ -1665,12 +1675,15 @@ pub fn drive_boss_proxies(
     if dt <= 0.0 {
         return;
     }
+    let now = time.elapsed_secs();
     let k = 1.0 - (-NET_ENEMY_SMOOTH_RATE * dt).exp();
-    for (mut e, mut nb, mut tf, b, beam) in &mut q {
-        if let Some(mut beam) = beam {
+    let snaps = quarry(&planet, q_players.iter(), q_remote.iter());
+    for (mut e, mut nb, mut tf, b, mut beam) in &mut q {
+        if let Some(beam) = &mut beam {
             beam.angle = (beam.angle + AnubotBeam::spin(beam.state, b.phase) * dt) % std::f32::consts::TAU;
             beam.timer = (beam.timer - dt).max(0.0);
         }
+        let prev = nb.shown;
         let ang = nb.shown.angle_between(nb.target);
         nb.shown = if ang * planet.radius > NET_ENEMY_SNAP_ARC {
             nb.target
@@ -1678,14 +1691,12 @@ pub fn drive_boss_proxies(
             sphere::step_toward(nb.shown, nb.target, ang * k)
         };
         e.dir = nb.shown;
-        let up = nb.shown;
-        let def = b.kind.def();
-        tf.translation = planet.surface_point(up) + up * def.scale * 0.8;
-        tf.rotation = sphere::frame_quat(up, sphere::tangent_frame(up).0);
-        // Re-set every frame, as enemy_move does on the host: the beam's charge-up pose
-        // multiplies onto scale, and without a reset it would compound until the proxy
-        // towered over the planet.
-        tf.scale = Vec3::splat(def.scale);
+        let inst = (nb.shown - prev).length() * planet.surface(nb.shown) / dt;
+        nb.speed += (inst - nb.speed) * (1.0 - (-9.0 * dt).exp());
+        e.flash = (e.flash - dt * 6.0).max(0.0);
+        let after = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius).map_or(Vec3::ZERO, |s| s.pos);
+        let look = beam.map_or(after, |b| b.faces(e.dir, tf.translation, after));
+        crate::enemies::animate_crowd(&mut e, &mut tf, &planet, look, nb.speed, dt, now);
     }
 }
 
@@ -1812,11 +1823,6 @@ fn receive_enemies(
                 continue;
             }
             let def = kind.def();
-            let mat = match affixes.primary() {
-                Some(a) => assets.affix_mats[a.index()].clone(),
-                None if elite => assets.elite_mat.clone(),
-                None => assets.mats[&kind].clone(),
-            };
             let e = commands
                 .spawn((
                     Enemy {
@@ -1840,8 +1846,7 @@ fn receive_enemies(
                     },
                     NetEnemy { target: dir, shown: dir, speed: 0.0, last_seen: now },
                     NetId(id),
-                    Mesh3d(assets.meshes[&kind].clone()),
-                    MeshMaterial3d(mat),
+                    crate::horde::body(assets.meshes[&kind].clone(), assets.mats[&kind].clone()),
                     Transform::from_translation(planet.surface_point(dir)).with_scale(Vec3::splat(scale)),
                     crate::planet::StageScoped,
                 ))
@@ -1914,19 +1919,7 @@ pub fn drive_proxies(
     let now = time.elapsed_secs();
     let k = 1.0 - (-NET_ENEMY_SMOOTH_RATE * dt).exp();
 
-    // Facing is derived, not sent: enemies look at the nearest astronaut, and we know where
-    // every astronaut is (our own predicted one, plus replicated teammates).
-    let mut snaps: Vec<crate::player::AstronautSnap> = q_players
-        .iter()
-        .map(|(p, tf)| crate::player::AstronautSnap { entity: Entity::PLACEHOLDER, dir: p.dir, pos: tf.translation })
-        .collect();
-    for r in &q_remote {
-        snaps.push(crate::player::AstronautSnap {
-            entity: Entity::PLACEHOLDER,
-            dir: r.dir,
-            pos: planet.surface_point(r.dir),
-        });
-    }
+    let snaps = quarry(&planet, q_players.iter(), q_remote.iter());
 
     for (ent, nid, mut en, mut ne, mut tf) in &mut q {
         if now - ne.last_seen > NET_ENEMY_GRACE {
