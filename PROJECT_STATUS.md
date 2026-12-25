@@ -78,7 +78,7 @@ The program opens in full screen; F11 or Alt+Enter gives a window. A fresh clone
 | Shift, Ctrl or C | slide; in the air, slam |
 | E | chests, shops, shrines, the way to the next planet |
 | F, Q | flashlight; blink to the other side of the planet, with the item for it |
-| 1 to 4, R, B, S | cards: pick, deal again, ban, skip |
+| 1 to 4, R, B, X | cards: pick, deal again, ban, skip |
 | Esc | pause and settings |
 
 **Tests.** `tools/dev/` has everything: `build.sh`, `smoke.sh` (six runs without a window), `win.sh` (the real game on a virtual
