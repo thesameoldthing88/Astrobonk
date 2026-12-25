@@ -1,5 +1,29 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — Lane I-E: the front of house
+- **The title** (`src/title.rs`): Milo sits on the edge of a small moon beside what is left of his ship,
+  kicking his feet and looking at home. He waves at a pointer that comes near, looks at his boots, and
+  nods off when nobody has touched anything for half a minute. The letters of the name are heavy: each
+  one that lands bounces him on his rock. The moon, its props and its sky are the game's own, so the
+  title gets better whenever the world does.
+- **The turtle** (`src/turtle.rs`): in the corner a television held together with tape, and a bad signal
+  from a kitchen counter at night: a tank, a plastic palm, a castle, and him. He blinks, looks round,
+  walks to the glass and sometimes bumps it with his head. Tap it and he notices; go on tapping and he
+  goes in. `turtle::tube::television` puts the set on any page and `clear` says how good the picture is.
+  His name is covered with tape, and written nowhere a player can see it.
+- **The pages:** the wardrobe is the inside of the capsule, with Milo trying on whatever is pointed at;
+  WHERE TO is his own drawing of the way home with the real worlds turning on it; the tomes are books
+  strapped to a shelf, the quests a list pinned up with tape, the settings a control panel that shows what
+  a setting does while it is changed. A run ends as REWOUND or SIGNAL CLEARED and a receipt that prints
+  line by line beside the last picture, and ENTER goes again at once. Strips of tape cover the join from
+  one page to the next, and while the graphics card learns to draw the game he walks along in the dark.
+- **Every button, key, rule and price is as it was.** Put right on the way: L53, L54, L73, a click on the
+  chart that made a new run every frame it was held, the ENTER of CONNECT that was LAUNCH as well, and an
+  address typed quickly on a slow machine that came out shuffled. The host's own address is printed large.
+- **Tools:** `--dev --visit title,wardrobe:locked,where:all,dark/3,...` photographs the front of house, the
+  tour's last stops (`lost`, `won`, `abandoned`) the end of a run, and `--hurry` lets the motion keep up
+  with a hand on a machine that draws three frames a second.
+
 ## 2026-12-25 — It stays smooth on a slow machine, and a bite is a bite
 - **The world can be painted with fewer pixels than the page** (`src/picture.rs`). A thin laptop with a
   big screen spends nearly all of a frame on the world, and the letters cost it next to nothing. So the

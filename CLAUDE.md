@@ -137,7 +137,7 @@ set, `console` the panel it is set on · `scraps` small drawings nobody's icon �
 between two pages · `dark` somebody to look at while the curtain is shut.
 Looking: `sheet` (`--dev --sheet ...`) photographs the kit, `tour` (`--autodrop --dev --tour ...`) any state of
 a live run and its end (`lost`, `won`, `abandoned`), `visit` (`--dev --visit title,wardrobe:locked,where:all,...`)
-the front of house.
+the front of house; `--hurry` lets the motion keep up with a hand (`xdotool`) where a frame takes half a second.
 
 ## Git
 Work on the branch you are told to. Commit messages: imperative subject, a body explaining
