@@ -314,7 +314,7 @@ pub use super::route::spawn_planet_select;
 
 pub fn planet_select_input(
     keys: Res<ButtonInput<KeyCode>>,
-    cards: Query<(&Interaction, &PlanetCard)>,
+    cards: Query<(Ref<Interaction>, &PlanetCard)>,
     back: Query<&Interaction, (Changed<Interaction>, With<BackBtn>)>,
     mut selected: ResMut<Selected>,
     save: Res<MetaSave>,
@@ -325,7 +325,8 @@ pub fn planet_select_input(
 ) {
     // the big keys mean the tier with the big button (there is one card for every open tier)
     let big = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
-    let clicked = cards.iter().find(|(i, _)| **i == Interaction::Pressed);
+    // (once, not for as long as the button is down: every time is another world)
+    let clicked = cards.iter().find(|(i, _)| i.is_changed() && **i == Interaction::Pressed);
     let meant = clicked.or_else(|| cards.iter().find(|(_, c)| big && (c.0, c.1) == (selected.planet, selected.tier)));
     if let Some((_, c)) = meant {
         if *role == crate::net::NetRole::Client {
