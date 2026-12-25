@@ -197,7 +197,7 @@ marked *headless* do nothing in a window.
 | `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
 | `reel.sh PREFIX --visit title/5` or `--autodrop --tour cards:3` | the same of any page or any state of a run (`ui/reel.rs`); `--hands 2:Digit2,3:click@230x414` presses keys on the way |
 | `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
-| `windows.sh OUT.zip` | a Windows build that can be double-clicked, smoke-tested under wine |
+| `windows.sh OUT.zip` | a Windows build that can be double-clicked: built afresh, with its icon and without a console, smoke-tested under wine. `windows.sh --check` only compiles, for whatever stands under `#[cfg(windows)]` |
 | `audio_sheet.py DIR` | pictures of what `--render-audio` made |
 | `setup.sh` | the system packages all of this needs, on a bare Linux machine |
 

@@ -31,6 +31,8 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
   puts several bots' runs side by side; `win.sh <secs> <prefix> [args]` runs the
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
   runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
+- What stands under `#[cfg(windows)]` is compiled by nobody here: after touching it, or a crate it calls,
+  run `tools/dev/windows.sh --check` (two minutes).
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.
 - Set `APPDATA` to a temp dir when running tests (any system), or logs and saves land in the real
   profile (`home.rs`: `~/.local/share/astrobonk` on Linux).

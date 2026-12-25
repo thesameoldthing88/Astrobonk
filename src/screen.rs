@@ -40,7 +40,7 @@ fn hang_the_badge(_main: NonSendMarker, window: Query<Entity, With<PrimaryWindow
         let badge = |px: u32| winit::window::Icon::from_rgba(crate::ui::badge::draw(px as usize).bytes(crate::ui::patches::hue::INK), px, px).ok();
         window.set_window_icon(badge(32));
         #[cfg(windows)]
-        winit::platform::windows::WindowExtWindows::set_taskbar_icon(&***window, badge(64));
+        winit::platform::windows::WindowExtWindows::set_taskbar_icon(&**window, badge(64));
     });
 }
 
