@@ -144,45 +144,31 @@ struct Posed {
     n: vec3<f32>,
 }
 
-fn rx(v: vec3<f32>, a: f32) -> vec3<f32> {
+// About Y, then Z, then X: a body twists before it rolls and rolls before it leans.
+fn turn_about(v: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
     let s = sin(a);
     let c = cos(a);
-    return vec3<f32>(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
-}
-
-fn ry(v: vec3<f32>, a: f32) -> vec3<f32> {
-    let s = sin(a);
-    let c = cos(a);
-    return vec3<f32>(v.x * c + v.z * s, v.y, v.z * c - v.x * s);
-}
-
-fn rz(v: vec3<f32>, a: f32) -> vec3<f32> {
-    let s = sin(a);
-    let c = cos(a);
-    return vec3<f32>(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+    let y = vec3<f32>(v.x * c.y + v.z * s.y, v.y, v.z * c.y - v.x * s.y);
+    let z = vec3<f32>(y.x * c.z - y.y * s.z, y.x * s.z + y.y * c.z, y.z);
+    return vec3<f32>(z.x, z.y * c.x - z.z * s.x, z.y * s.x + z.z * c.x);
 }
 
 // Where a foot is, (forward/back, up), `u` of the way through its stride: down for `duty` of it
 // and carried back exactly as fast as the ground goes by, then lifted and swung forward.
 fn foot(u: f32, duty: f32, reach: f32, lift: f32) -> vec2<f32> {
-    if u < duty {
-        return vec2<f32>((u / duty - 0.5) * reach, 0.0);
-    }
-    let s = (u - duty) / (1.0 - duty);
+    let s = clamp((u - duty) / (1.0 - duty), 0.0, 1.0);
     let e = s * s * (3.0 - 2.0 * s);
-    return vec2<f32>((0.5 - e) * reach, sin(s * PI) * lift);
+    return vec2<f32>(select(0.5 - e, u / duty - 0.5, u < duty) * reach, 4.0 * s * (1.0 - s) * lift);
 }
 
 // The hop the simulation put into the body's position (enemies::animate_crowd), in body units.
 // Shots and bites are measured from there, so it stays; the picture takes it back out and gives
 // the body the bounce its own legs earn.
 fn simulated_bob(style: f32, phase: f32, go: f32) -> f32 {
+    if style < 0.5 || style > 3.5 { return 0.0; }
     let g = sin(phase * TAU);
-    if style < 0.5 { return 0.0; }
-    if style < 1.5 { return (1.0 - abs(g)) * 0.20 * go; }
-    if style < 2.5 { return max(sin(g * 2.0), 0.0) * 0.55 * go; }
-    if style < 3.5 { return (1.0 - abs(g)) * 0.12 * go; }
-    return 0.0;
+    if style > 1.5 && style < 2.5 { return max(sin(g * 2.0), 0.0) * 0.55 * go; }
+    return (1.0 - abs(g)) * select(0.12, 0.20, style < 1.5) * go;
 }
 
 // A bite, 0..1: rearing back, the snap forward, the follow-through.
@@ -199,9 +185,11 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     let t = globals.time;
     let tag = which_limb(limb.w);
     let j = limb.xyz;
+    let left = tag == 1u || tag == 3u || tag == 13u;
     let awake = a.state == ALIVE;
     let dizzy = a.state == STUNNED;
     let dead = a.state == DEAD;
+    let helpless = dizzy || dead;
     let go = select(0.0, a.go, awake);
     let on = smoothstep(0.0, 0.2, go);
     let hovers = k.body.w < 0.5;
@@ -216,18 +204,29 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     let rear = rear_back(a.bite);
     let snap = snap_forward(a.bite);
     let wound = a.heat * a.heat;
-    let shiver = sin(t * 61.0 + sd) * 0.02 * smoothstep(0.6, 1.0, a.heat);
+    let bright = smoothstep(0.05, 0.5, a.heat);
+
+    // The waves everything below is made of. They are few and shared on purpose: this runs six
+    // times a frame for every corner of every body, and some machines walk through all of a
+    // switch whichever case they need.
+    let stride = sin(beat) * on;
+    let swing = select(-stride, stride, left);
+    let bounce = cos(beat * 2.0) * on;
+    let late = sin(beat * 2.0 - 1.2) * on;
+    let breath = sin(t * 2.1 + sd);
+    let idle = sin(t * 1.7 + sd * 2.0 + select(1.4, 0.0, left) + j.x);
+    let slack = t * (2.6 + a.seed * 1.4) + sd * 3.0 + f32(tag) * 2.3;
+    let limp = sin(slack);
+    let limper = sin(slack * 0.7 + 1.0);
 
     // the body as a whole
-    var lean = -k.body.x * go + rear * 0.42 - snap * 0.62 + wound * 0.20 + a.hit * 0.30;
-    lean += (cos(beat * 2.0) * 0.05) * on;
-    var roll = sin(beat) * k.body.y * on + a.turn * 0.16 * go + shiver;
+    var lean = -k.body.x * go + rear * 0.42 - snap * 0.62 + wound * 0.20 + a.hit * 0.30 + bounce * 0.05;
+    var roll = stride * k.body.y + a.turn * 0.16 * go + sin(t * 61.0 + sd) * 0.02 * smoothstep(0.6, 1.0, a.heat);
     let twist = a.turn * 0.42;
-    var tall = 1.0 + k.body.z * cos(beat * 2.0 + PI) * 0.5 * on;
-    tall += 0.018 * sin(t * 2.1 + sd) * (1.0 - on);
+    var tall = 1.0 - k.body.z * 0.5 * bounce + 0.018 * breath * (1.0 - on);
     tall += snap * 0.16 - rear * 0.16 - wound * 0.12 - a.hit * 0.20;
     if hovers {
-        roll += a.turn * 0.42 + sin(t * 1.9 + sd) * 0.10;
+        roll += a.turn * 0.42 + breath * 0.10;
     }
     if dizzy {
         lean += cos(t * 4.6 + sd) * 0.17;
@@ -235,117 +234,82 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
         tall -= 0.05;
     }
 
-    // ---- the limb about its joint
+    // ---- the limb about its joint: how far it turns about each axis, and what else it does
     var q = pos - j;
-    var n = nrm;
+    var ang = vec3<f32>(0.0);
     // how much of the body's own motion a vertex is spared: a planted foot stays planted
     var planted = 0.0;
-    let left = tag == 1u || tag == 3u || tag == 13u;
-    let limp = t * (2.6 + a.seed * 1.4) + sd * 3.0 + f32(tag) * 2.3;
 
     switch tag {
         case 1u, 2u: { // legs
             if dead {
-                let ax = sin(limp * 1.3) * 0.75;
-                let az = sin(limp) * 0.35;
-                q = rx(rz(q, az), ax);
-                n = rx(rz(n, az), ax);
+                ang = vec3<f32>(limper * 0.75, 0.0, limp * 0.35);
             } else {
                 let w = clamp((j.y - pos.y) / max(j.y - GROUND, 0.05), 0.0, 1.0);
                 let u = fract(step + select(0.5, 0.0, left) + j.z * k.limb.z);
                 let f = foot(u, k.gait.y, STRIDE * k.gait.y / (cadence * size), k.gait.z);
-                q.z += f.x * w * on;
-                q.y += f.y * w * on;
+                q += vec3<f32>(0.0, f.y, f.x) * w * on;
                 planted = w * w * (3.0 - 2.0 * w);
             }
         }
         case 3u, 4u: { // arms, swinging against the legs; up as it rears, down as it bites
-            var ax = sin(beat + select(PI, 0.0, left)) * k.limb.x * on;
-            ax += sin(t * 1.7 + sd + select(1.4, 0.0, left)) * 0.05;
-            ax += rear * 0.75 - snap * 0.85 + wound * 0.35 + a.hit * 0.4;
-            var az = 0.0;
-            if dead || dizzy {
-                ax = sin(limp) * select(0.35, 0.95, dead) - select(0.6, 0.0, dead);
-                az = sin(limp * 0.7 + 1.0) * 0.5;
+            ang.x = swing * k.limb.x + idle * 0.05 + rear * 0.75 - snap * 0.85 + wound * 0.35 + a.hit * 0.4;
+            if helpless {
+                ang = vec3<f32>(limp * select(0.35, 0.95, dead) - select(0.6, 0.0, dead), 0.0, limper * 0.5);
             }
-            q = rx(rz(q, az), ax);
-            n = rx(rz(n, az), ax);
         }
         case 5u: { // jaw
-            var open = 0.10 + 0.08 * sin(t * 2.3 + sd) + 0.10 * abs(sin(beat)) * on;
-            open += rear * 0.95 - snap * 0.25 + wound * 0.55 + a.hit * 0.35;
+            var open = 0.10 + 0.08 * breath + 0.10 * abs(stride) + rear * 0.95 - snap * 0.25 + wound * 0.55 + a.hit * 0.35;
             // a lid that has nothing left to hide flaps as it runs
-            if k.limb.y > 0.0 { open += 0.42 + 0.34 * abs(sin(beat)) * on; }
-            open = select(clamp(open, 0.0, 1.0), select(0.45, 0.80 + 0.12 * sin(limp), dead), dead || dizzy);
-            q = rx(q, k.limb.y * open);
-            n = rx(n, k.limb.y * open);
+            if k.limb.y > 0.0 { open += 0.42 + 0.34 * abs(stride); }
+            open = select(clamp(open, 0.0, 1.0), select(0.45, 0.80 + 0.12 * limp, dead), helpless);
+            ang.x = k.limb.y * open;
         }
         case 6u: { // antennae, tails: bend more the further out, always a little late
-            let w = length(q) * k.white.w;
-            var ax = 0.30 * go + 0.34 * sin(beat * 2.0 - 1.3) * on + 0.10 * sin(t * 2.3 + sd);
-            ax += rear * 0.7 - snap * 1.3 + a.hit * 1.2 + wound * 0.3;
-            var az = -0.75 * a.turn + 0.12 * sin(t * 1.7 + sd * 2.0) - roll * 0.8;
-            if dead || dizzy {
-                ax = sin(limp) * 0.8;
-                az = sin(limp * 0.8 + 2.0) * 0.8;
-            }
-            q = ry(rz(rx(q, ax * w), az * w), -0.6 * a.turn * w);
-            n = ry(rz(rx(n, ax * w), az * w), -0.6 * a.turn * w);
+            ang = vec3<f32>(0.30 * go + 0.34 * late + 0.10 * breath, -0.6 * a.turn, -0.75 * a.turn + 0.12 * idle - roll * 0.8);
+            ang.x += rear * 0.7 - snap * 1.3 + a.hit * 1.2 + wound * 0.3;
+            if helpless { ang = vec3<f32>(limp, 0.0, limper) * 0.8; }
+            ang *= length(q) * k.white.w;
         }
         case 7u: { // rotors
-            let r = t * k.limb.w * select(1.0, 0.12, dead) + sd;
-            q = ry(q, r);
-            n = ry(n, r);
+            ang.y = t * k.limb.w * select(1.0, 0.12, dead) + sd;
         }
         case 8u: { // wheels, a curled shell
-            q = rx(q, -a.phase * cadence * TAU);
-            n = rx(n, -a.phase * cadence * TAU);
+            ang.x = -beat;
         }
         case 9u: { // drills
-            let r = t * select(11.0, 1.0, dead || dizzy) + sd;
-            q = rz(q, r);
-            n = rz(n, r);
+            ang.z = t * select(11.0, 1.0, helpless) + sd;
         }
         case 10u: { // the hammer between two bells
-            let r = sin(t * 47.0 + sd) * select(0.10 + 0.42 * on + 0.5 * rear, 0.0, dead || dizzy);
-            q = rz(q, r);
-            n = rz(n, r);
+            ang.z = sin(t * 47.0 + sd) * select(0.10 + 0.42 * on + 0.5 * rear, 0.0, helpless);
         }
         case 11u: { // cheeks
-            q *= 1.0 + wound * 0.75 - snap * 0.18 + 0.03 * sin(t * 2.6 + sd) + a.hit * 0.15;
+            q *= 1.0 + wound * 0.75 - snap * 0.18 + 0.03 * breath + a.hit * 0.15;
         }
-        case 12u: { // speaker cones
-            let thud = select(pow(0.5 + 0.5 * cos(t * 6.6 + sd), 6.0), pow(0.5 + 0.5 * cos(beat * 2.0), 3.0), on > 0.5);
+        case 12u: { // speaker cones: with its feet, or with whatever it is still playing
+            var thud = 0.5 + 0.5 * select(cos(t * 6.6 + sd), bounce, on > 0.5);
+            thud *= thud * thud;
             q *= 1.0 + select(0.13 * thud + rear * 0.12, 0.0, dead);
         }
         case 13u, 14u: { // wings: a big soft beat, folded back in a dive
-            var flap = sin(t * 13.0 + sd) * mix(0.62, 0.10, smoothstep(0.05, 0.5, a.heat)) + 0.12;
-            flap += smoothstep(0.05, 0.5, a.heat) * 0.65;
-            if dead || dizzy { flap = 0.35 * sin(limp) - 0.35; }
+            var flap = sin(t * 13.0 + sd) * mix(0.62, 0.10, bright) + 0.12 + bright * 0.65;
+            if helpless { flap = 0.35 * limp - 0.35; }
             // the tip is later than the root
-            let r = select(flap, -flap, left) * (0.75 + 0.45 * length(q.xz));
-            q = rz(q, r);
-            n = rz(n, r);
+            ang.z = select(flap, -flap, left) * (0.75 + 0.45 * length(q.xz));
         }
         case 15u: { // peeking over a shield
-            let nerve = sin(t * 1.3 + sd) + 0.6 * sin(t * 3.1 + sd * 2.0);
-            let up = smoothstep(-0.7, 0.2, nerve) * (1.0 - a.hit) * (1.0 - 0.6 * snap);
+            let up = smoothstep(-0.7, 0.2, idle + 0.6 * breath) * (1.0 - a.hit) * (1.0 - 0.6 * snap);
             q.y -= select(0.30 * (1.0 - up), 0.12, dead);
-            q.x += 0.05 * sin(t * 0.9 + sd);
+            q.x += 0.05 * limper;
         }
         case 16u: { // a cap that flips up
-            let r = select(2.0 * smoothstep(0.02, 0.22, a.heat), 1.2 + 0.4 * sin(limp), dead);
-            q = rx(q, r);
-            n = rx(n, r);
+            ang.x = select(2.0 * smoothstep(0.02, 0.22, a.heat), 1.2 + 0.4 * limp, dead);
         }
         case 17u: { // drawn out by a wind-up, kicked back when it lets go (the joint is the travel)
             q = pos + j * (smoothstep(0.0, 0.9, a.heat) - 0.75 * snap);
         }
         case 18u: { // hanging: keeps plumb while the body leans, and swings after it
-            let ax = -lean + 0.10 * sin(t * 1.9 + sd + j.x) + 0.20 * sin(beat * 2.0 - 1.0) * on;
-            let az = -roll - 0.45 * a.turn + 0.08 * sin(t * 1.5 + sd);
-            q = rx(rz(q, az), ax);
-            n = rx(rz(n, az), ax);
+            ang = vec3<f32>(-lean + 0.10 * idle + 0.20 * late, 0.0, -roll - 0.45 * a.turn + 0.08 * breath);
         }
         case 19u: { // cloth of static: it ripples below the joint, and every band of it (the
             // joint's x) is a scan line that will not quite stay where it belongs
@@ -360,13 +324,8 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
             q.x += slip * (0.035 + 0.30 * min(torn, 1.0) * step(0.22, abs(slip))) * (1.0 - 0.7 * look.flash.w);
         }
         case 20u: { // folded away until it is stunned or dead
-            if dizzy || dead {
-                let r = sin(t * 13.0 + j.x * 17.0 + j.z * 23.0) * 0.5;
-                q = rx(q, r);
-                n = rx(n, r);
-            } else {
-                q = vec3<f32>(0.0);
-            }
+            q *= select(0.0, 1.0, helpless);
+            ang.x = sin(t * 13.0 + j.x * 17.0 + j.z * 23.0) * 0.5;
         }
         case 21u: { // a mouth that opens too far (the joint is how far)
             let w = 0.5 - 0.5 * clamp(uv.y - 4.0 * floor((uv.y + 2.0) / 4.0), -1.0, 1.0);
@@ -374,20 +333,16 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
             q = pos + j * w * clamp(gape, 0.0, 1.0);
         }
         case 22u: { // a gavel: up, and up, and down
-            var ax = sin(beat + select(PI, 0.0, left)) * k.limb.x * 0.5 * on + sin(t * 1.4 + sd) * 0.04;
-            ax += rear * 1.7 + smoothstep(0.0, 0.85, a.heat) * 2.3 - snap * 0.95 + a.hit * 0.15;
-            var az = 0.0;
-            if dead || dizzy {
-                ax = sin(limp) * select(0.3, 0.9, dead) - select(0.4, 0.0, dead);
-                az = sin(limp * 0.7 + 1.0) * 0.5;
+            ang.x = swing * k.limb.x * 0.5 + idle * 0.04 + rear * 1.7 + smoothstep(0.0, 0.85, a.heat) * 2.3 - snap * 0.95 + a.hit * 0.15;
+            if helpless {
+                ang = vec3<f32>(limp * select(0.3, 0.9, dead) - select(0.4, 0.0, dead), 0.0, limper * 0.5);
             }
-            q = rx(rz(q, az), ax);
-            n = rx(rz(n, az), ax);
         }
         default: {}
     }
-    // (these three read the joint as something else than a point)
-    var p = select(j + q, q, tag == 17u || tag == 21u);
+    // (these two read the joint as a way to go, not as a point)
+    var p = turn_about(q, ang) + select(j, vec3<f32>(0.0), tag == 17u || tag == 21u);
+    let n = turn_about(nrm, ang);
 
     // ---- the body about its feet
     p.y -= simulated_bob(k.body.w, a.phase, a.go);
@@ -397,15 +352,15 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     // and no two quite alike
     let girth = 1.0 + (a.seed - 0.5) * 0.16 * k.skin.w;
     let height = 1.0 + (a.seed2 - 0.5) * 0.15 * k.skin.w;
-    var v = vec3<f32>(p.x * wide * girth, (p.y - pivot) * s * height, p.z * wide * girth);
-    var m = vec3<f32>(n.x / (wide * girth), n.y / (s * height), n.z / (wide * girth));
-    let up = clamp(v.y * 1.4 + select(0.0, 0.7, hovers), 0.0, 1.0);
-    var r = rx(rz(ry(v, twist * up), roll), lean);
-    let rn = rx(rz(ry(m, twist * up), roll), lean);
+    let fit = vec3<f32>(wide * girth, s * height, wide * girth);
+    var v = (p - vec3<f32>(0.0, pivot, 0.0)) * fit;
+    var m = n / fit;
     if !dead {
-        v = mix(v, r, free);
-        m = mix(m, rn, free);
-        v.y += k.gait.w * (0.5 - 0.5 * cos(beat * 2.0)) * on * free;
+        let up = clamp(v.y * 1.4 + select(0.0, 0.7, hovers), 0.0, 1.0);
+        let whole = vec3<f32>(lean, twist * up, roll);
+        v = mix(v, turn_about(v, whole), free);
+        m = mix(m, turn_about(m, whole), free);
+        v.y += k.gait.w * 0.5 * (on - bounce) * free;
     }
 
     // a Glitched elite is a bad signal: now and then it tears into bands for a few frames
@@ -421,6 +376,17 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     out.p = vec3<f32>(v.x, v.y + pivot, v.z);
     out.n = normalize(m);
     return out;
+}
+
+// Nobody gets to stand in front of the lens. The horde comes up from behind Milo, which is where
+// the camera is: a body nearer to it than a couple of times its own height is drawn smaller the
+// nearer it is, so an elite the size of a shed never fills the picture (a boss may, nearly). Not
+// in the shadow maps, whose view is a lamp's; and the Craterpillar's beads stay strung together.
+fn give_room(p: vec3<f32>, kind: u32, size: f32, centre: vec3<f32>) -> vec3<f32> {
+    if kind >= 20u { return p; }
+    let near = distance(view.world_position.xyz, centre) / (select(2.2, 1.4, kind >= 16u) * size);
+    let feet = vec3<f32>(0.0, select(GROUND, 0.0, look.kinds[kind].body.w < 0.5), 0.0);
+    return feet + (p - feet) * clamp(near * sqrt(near), 0.35, 1.0);
 }
 
 fn body_size(world_from_local: mat4x4<f32>) -> f32 {
@@ -457,7 +423,10 @@ fn vertex(v: Vertex) -> PrepassOut {
     let kind = which_kind(v.limb.w);
     let act = decode(mesh_functions::get_tag(v.instance_index), kind);
     let size = body_size(world_from_local);
-    let posed = pose(v.position, v.normal, v.uv, v.limb, act, look.kinds[kind], size);
+    var posed = pose(v.position, v.normal, v.uv, v.limb, act, look.kinds[kind], size);
+#ifdef NORMAL_PREPASS_OR_DEFERRED_PREPASS
+    posed.p = give_room(posed.p, kind, size, world_from_local[3].xyz);
+#endif
     out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(posed.p, 1.0));
     out.position = position_world_to_clip(out.world_position.xyz);
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
@@ -511,11 +480,13 @@ fn vertex(v: Vertex) -> Out {
     let size = body_size(world_from_local);
     let edge = look.mode.y > 0.5;
     var posed = pose(v.position, select(v.normal, outward(v.limb.w), edge), v.uv, v.limb, act, look.kinds[kind], size);
+    posed.p = give_room(posed.p, kind, size, world_from_local[3].xyz);
     if edge {
-        // a hand's breadth near by, and from across the planet never less than a few pixels
+        // a hand's breadth, but from across the planet never too thin to see, nor up against the
+        // lens a wall (in 720ths of the picture, like the ink)
         let away = distance(view.world_position.xyz, world_from_local[3].xyz);
-        let pixel = 2.0 * away / (view.clip_from_view[1][1] * view.viewport.w);
-        posed.p += posed.n * max(0.045, 2.6 * pixel / size);
+        let line = 2.0 * away / (view.clip_from_view[1][1] * 720.0 * size);
+        posed.p += posed.n * clamp(0.045, 2.6 * line, 5.0 * line);
     }
     out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(posed.p, 1.0));
     out.position = position_world_to_clip(out.world_position.xyz);
@@ -791,7 +762,7 @@ fn pilot(world: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>, instance: u32, 
         let hit = p + d * (-b - sqrt(h));
         let hn = (hit - c) / rad;
         // turn the face with the eyes
-        let f = ry(hn, -a.turn * 0.9);
+        let f = turn_about(hn, vec3<f32>(0.0, -a.turn * 0.9, 0.0));
         let shade = 0.62 + 0.38 * smoothstep(-0.2, 0.1, dot(hn, normalize(vec3<f32>(-0.4, 0.8, -0.4))));
         base = k.skin.rgb * shade;
         if f.z < 0.1 {

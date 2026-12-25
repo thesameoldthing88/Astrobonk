@@ -12,7 +12,7 @@ use crate::enemies::{
     MORTAR, SPIT, ZAP,
 };
 use crate::netenemy::{NetEnemy, NetId};
-use crate::planet::{CurrentPlanet, StageScoped};
+use crate::planet::CurrentPlanet;
 use crate::player::Player;
 use crate::remote::RemoteAstronaut;
 use crate::sphere;
@@ -273,7 +273,7 @@ pub fn act(
         } else if let Some(x) = a.edge.take() {
             commands.entity(x).try_despawn();
         } else if act.aura > 0 {
-            let light = (EdgeLight, Mesh3d(mesh.0.clone()), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster, StageScoped);
+            let light = (EdgeLight, Mesh3d(mesh.0.clone()), MeshMaterial3d(assets.edge_mat.clone()), new.clone(), NotShadowCaster);
             a.edge = Some(commands.spawn((light, ChildOf(id))).id());
         }
         tag.set_if_neq(new);

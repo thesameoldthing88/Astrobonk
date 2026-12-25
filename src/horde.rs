@@ -598,7 +598,8 @@ pub fn self_check() -> Result<String, String> {
         let verts = mesh.count_vertices();
         let coarse = b.coarse_mesh();
         let far = coarse.indices().map_or(0, |i| i.len() / 3);
-        if matches!(b, Body::Crowd(_)) && far * 4 > tris * 3 {
+        // (a Mimic is whatever the world's chest is, and there is only ever one of it)
+        if matches!(b, Body::Crowd(k) if k != EnemyKind::Mimic) && far * 4 > tris * 3 {
             heavy.push(format!("{b:?} has {far} triangles far off, against {tris}"));
         }
         weights.push(match b {
