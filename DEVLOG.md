@@ -26,12 +26,12 @@
   every world in every state and in a riot (where the first desk lost eight of thirteen; a hurt
   now stands 12 dB clear), and 66 things in one frame peak at -1 dBFS. A pitch tracker that
   has never seen the score finds 28 of the verse's 32 notes in the title, 31 on the Moon, 29 on
-  Mars, all 32 at Home, and all 16 that the Dark Moon's box has left, in order. Smoke 6/6 twice
-  running on the last build. Taped bot runs sit near -25 LUFS at the default volume. In a window: Mars on
-  its own score, and a host with a joiner, without a sound card.
+  Mars, all 32 at Home, and all 16 that the Dark Moon's box has left, in order. Smoke 6/6
+  three times running. Taped bot runs sit near -25 LUFS at the default volume. In a window,
+  without a sound card: the title, the Moon turning into Mars, and a host with a joiner, who
+  hears the blows, the kills and the stars of a real fight.
 - **Not verified:** nobody has listened to it; all of it was made by looking at spectrograms and
-  measurements. That a joiner hears blows and kills is proven by a self-check and not by a
-  networked fight. He still hears no crits, pots or boss-attack roars (M23), and teammates'
+  measurements. A joiner still hears no crits, pots or boss-attack roars (M23), and teammates'
   bodies are silent.
 
 ## 2026-09-27 — P18 lands: the §11 co-op rules
