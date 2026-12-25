@@ -218,6 +218,10 @@ def main():
               [(bare(f), full(f)) for f in order if f in here and f.split("_")[1] in group])
     fights = [(bare(f), full(f)) for f in here if f.startswith("fight_") or f == "crowd.wav"]
     sheet(os.path.join(where, "9_fights.png"), "A run in two minutes: calm, horde, boss at 46 s, calm at 62, The Static at 90, death at 114", fights, 122, 1, size=(20, 2.6), floor=-80, ceil=-26)
+    riot = [(bare(f), full(f)) for f in here if f == "riot.wav"]
+    if riot:
+        cues = "hurt, hurt again, whine, tag, roar, spore, chomp, slam, comet, The Static, a boss, a level, a prize"
+        sheet(os.path.join(where, "10_a_riot.png"), f"The maddest crowd on record, and from 8 s on, every 1.7 s, what is about him: {cues}", riot, 30, 1, size=(20, 6), floor=-80, ceil=-26)
 
 
 if __name__ == "__main__":

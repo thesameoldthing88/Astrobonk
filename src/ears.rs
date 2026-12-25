@@ -1,5 +1,5 @@
 //! Ears for people who cannot listen: `--render-audio <dir> [only]` records every effect, every
-//! state of every score, a scripted fight on each world and forty things happening in one
+//! state of every score, a scripted fight on each world, a riot and sixty things happening in one
 //! frame, all through the REAL mixer, with no window and no sound card. It writes WAV files, and
 //! a report that says what a sound engineer would have said: too loud, clipped, a click at the
 //! end, off centre, or indistinguishable from the one next to it.
@@ -367,6 +367,9 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
     if wants("over") {
         over(&studio, &mut rep);
     }
+    if wants("riot") {
+        riot(&studio, root, &mut rep);
+    }
     if wants("fight") {
         fights(&studio, root, only, &mut rep);
         crowd(&studio, root, &mut rep);
@@ -621,6 +624,86 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
             rep.check(lost.is_empty(), format!("everything that matters is heard over {t:?}, {name}{}{}", if lost.is_empty() { "" } else { ", except " }, lost.join(", ")));
         }
     }
+}
+
+/// Whether what is about HIM is still heard in the middle of the maddest run on record: two bots
+/// with six finished weapons each, in sounds a second as the smoke counted them. The same riot
+/// is played twice, once with the cues turned down to nothing, so the difference is what each
+/// cue adds to it, after everything the desk did to make room.
+fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
+    use Sfx::*;
+    let crowd = [
+        (Kill, 36.0),
+        (Twinkle, 18.0),
+        (Hit, 11.0),
+        (Pickup, 9.5),
+        (Step, 9.0),
+        (Coin, 8.0),
+        (Crit, 6.0),
+        (Splat, 5.0),
+        (Whoosh, 3.0),
+        (Whoopee, 1.3),
+        (Toll, 0.5),
+        (Heal, 0.5),
+        (Discharge, 0.4),
+    ];
+    // (twice hurt: the second blow of a beating has no alarm in it)
+    let cues = [Hurt, Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, Comet, StaticRise, BossArrive, LevelUp, ChestPop];
+    const ROUNDS: usize = 3;
+    let (lead, every) = (480, 100);
+    let play = |aloud: bool| {
+        let (mut b, mut r, mut out) = (Booth::new(studio), Rand::new(4), Take::default());
+        b.tell(Cmd::Mood(Mood { heat: 1.0, boss: true, ..Mood::default() }));
+        b.tell(Cmd::Song(Some(Tune::Moon), 0.0));
+        for i in 0..lead + every * ROUNDS * cues.len() {
+            for (s, often) in crowd {
+                if r.unit() < often / 60.0 {
+                    let (pitch, level) = if s == Kill { (r.range(-4.0, 4.0), r.range(-6.0, 0.0)) } else { (0.0, 0.0) };
+                    b.tell(Cmd::Play(Cue { pan: r.noise() * 0.8, pitch, db: level, ..Cue::new(s) }));
+                }
+            }
+            if i >= lead && (i - lead) % every == 0 {
+                let level = if aloud { 0.0 } else { -200.0 };
+                b.tell(Cmd::Play(Cue { db: level, ..Cue::new(cues[(i - lead) / every % cues.len()]) }));
+            }
+            b.run(1.0 / 60.0, &mut out);
+        }
+        (out, b.lean)
+    };
+    let ((with, lean), (without, _)) = (play(true), play(false));
+    let less = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a - b).collect();
+    let (cue, bed) = (thirds(&Take { l: less(&with.l, &without.l), r: less(&with.r, &without.r) }), thirds(&without));
+    rep.say(format!("\n{:22}{}", "out of a riot by (dB)", cues.map(|s| format!("{:>11}", format!("{s:?}"))).concat()));
+    let (mut line, mut lost) = (format!("{:22}", ""), Vec::new());
+    for (i, s) in cues.iter().enumerate() {
+        let mut heard = [0.0f32; ROUNDS];
+        for (n, h) in heard.iter_mut().enumerate() {
+            // tenths of a second, and a little over one second of them
+            let from = (lead + every * (n * cues.len() + i)) / 6;
+            let mut clear: Vec<f32> = cue
+                .iter()
+                .zip(&bed)
+                .map(|(c, b)| {
+                    let mut b = b[from..from + 12].to_vec();
+                    b.sort_by(f32::total_cmp);
+                    10.0 * (c[from..from + 12].iter().copied().fold(0.0f32, f32::max) / b[8].max(1e-12) + 1e-9).log10()
+                })
+                .collect();
+            clear.sort_by(|a, b| b.total_cmp(a));
+            *h = clear[1].max(clear[0] - 6.0);
+        }
+        heard.sort_by(f32::total_cmp);
+        let _ = write!(line, "{:11.1}", heard[ROUNDS / 2]);
+        if heard[ROUNDS / 2] < 6.0 {
+            lost.push(format!("{s:?}"));
+        }
+    }
+    rep.say(line);
+    rep.check(lost.is_empty(), format!("everything that is about him is heard in a riot{}{}", if lost.is_empty() { "" } else { ", except " }, lost.join(", ")));
+    let alone = Take { l: without.l[len(2.0)..len(8.0)].to_vec(), r: without.r[len(2.0)..len(8.0)].to_vec() };
+    let loud = programme(&alone);
+    rep.check(loud < -14.0, format!("which by itself is {loud:.1} LUFS, peaks at {:.3}, and has the limiter leaning {:.1} dB", with.peak(), to_db(lean)));
+    wav(&root.join("riot.wav"), &with);
 }
 
 /// A run on each world in two minutes: nobody about, then everybody, then the boss, then The

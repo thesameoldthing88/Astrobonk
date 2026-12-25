@@ -1968,7 +1968,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 
 **One player, one mixer.** `SoundPlugin` spawns a single `AudioPlayer<Broadcast>` that never goes away. Its decoder owns the `Mixer`, which runs on the audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is there: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
 
-**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music after a second or two; everything is in after 5 to 10 s of one ordinary machine's time and weighs 73 MB. A song that is asked for before it is recorded starts when it is. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
+**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music after a second or two; everything is in after 5 to 10 s of one ordinary machine's time and weighs 74 MB. A song that is asked for before it is recorded starts when it is. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
 
 **The door.** Bevy's audio library changes sample rate by drawing straight lines, which dulls everything above a few kHz on a 48 kHz card. `synth::Door` converts to 192 kHz first with a windowed sinc (147 in, 640 out, 24 taps), and every fourth, second or single sample of that is exactly what a 48, 96 or 192 kHz card wants.
 
@@ -1978,7 +1978,8 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 
 `Mixer::cue` picks a take at random, moves its pitch and level a little, and drops the oldest of its kind or the least important voice if there is no room. Then:
 
-- **Sounds of rank 6 and up** push the rest of the effects 3.5 dB back while they speak. Many effects at once are leaned on together before the limiter has to.
+- **Sounds of rank 7 and up** stand in front of the crowd: what is about him (hurt, the danger cues) and what only happens once. While one speaks, the crowd steps back 4 dB, and 1.5 more for every rank above 7. The crowd leans on itself before the limiter has to, and those in front are not part of that.
+- **A riot** is a crowd that has been leaning for a while. It settles back another 4 dB and is thinned out from below, because a hundred small thumps lie exactly where a hurt does, and the bass. Ordinary fights do not get there.
 - **Gems** do not play a take: they queue (12 at most) and ring the notes of `Song::ladder` in time with the band, first a scale out of the score, then the chorus of the tune, round and round. 1.15 s without a gem starts again at the bottom.
 - **Hurt** has two halves. The alarm in the suit goes off for the first blow in 2 s, and at most every 6 s in a long beating; the takes in between are only the blow. The band goes behind a wall (a low-pass) for half a second.
 - **The heart** (`Mood::pulse`, `Mood::fear`) is beaten by the mixer, not by a loop, so it can quicken.
@@ -2021,7 +2022,7 @@ The three sliders are gains: master × music, master × effects, with 3 dB of ma
 
 ### 17.6 Ears
 
-- `astrobonk --render-audio <dir> [only]`: every take of every effect, every state of every score, gems, the heart, a scripted run on each world and a pile-up, through the real mixer, as WAV files, with a report (`report.txt`) and an exit code. It fails on a missing or silent sound, a click at either end, an offset, a clipped peak, a loop with a seam, two of hit/crit/kill/gem/hurt that sound alike, an effect a laptop's speakers would lose, an effect that matters and is buried by a band, and a mixer that costs more than a quarter of a core. `only` narrows it to names that contain the word.
+- `astrobonk --render-audio <dir> [only]`: every take of every effect, every state of every score, gems, the heart, a scripted run on each world, a riot and a pile-up, through the real mixer, as WAV files, with a report (`report.txt`) and an exit code. It fails on a missing or silent sound, a click at either end, an offset, a clipped peak, a loop with a seam, two of hit/crit/kill/gem/hurt that sound alike, an effect a laptop's speakers would lose, an effect that matters and is buried by a band, a danger cue that a riot swallows, and a mixer that costs more than a quarter of a core. `only` narrows it to names that contain the word.
 - `tools/dev/audio_sheet.py <dir>`: that directory as contact sheets of spectrograms and piano rolls.
 - `astrobonk --headless N --tape <file.wav>`: the smoke's run as it would have sounded, in the game's own time.
 - `astrobonk --dev --tape <file.wav>`: the same for a real run in a window, by the clock on the wall, no sound card needed, with a line in the session log every ten seconds of what was heard.

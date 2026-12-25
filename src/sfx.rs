@@ -31,7 +31,8 @@ pub struct Row {
     pub gap: f32,
     /// How many of it may ring at once.
     pub crowd: usize,
-    /// Who gives way when the voices run out: higher stays.
+    /// Who gives way when the voices run out: higher stays. From `mixer::FRONT` up it also
+    /// stands in front of the crowd, which steps back for it and cannot bury it in a riot.
     pub rank: u8,
     /// Decibels the music leans out while it speaks.
     pub duck: f32,
@@ -79,10 +80,10 @@ rows! {
     Comet        2,     -13.5, 0.2,   0.200, 2,    8,   5.0,  0.15, 0.22, false, comet;
     Thorns       3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, thorns;
     Spore        3,     -26.0, 0.6,   0.080, 2,    3,   0.0,  0.20, 0.04, false, spore;
-    SporePop     4,     -16.5, 0.7,   0.050, 3,    4,   0.0,  0.30, 0.05, false, spore_pop;
+    SporePop     4,     -16.5, 0.7,   0.050, 3,    7,   0.0,  0.30, 0.05, false, spore_pop;
     Whine        2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, whine;
     Chomp        2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, chomp;
-    Tag          2,     -21.0, 0.0,   0.100, 2,    7,   1.5,  0.15, 0.03, false, tag;
+    Tag          2,     -19.0, 0.0,   0.100, 2,    8,   2.0,  0.15, 0.03, false, tag;
     // ---- weapons with a voice of their own ----
     Toll         2,     -20.0, 0.0,   0.200, 2,    5,   2.0,  0.05, 0.30, true,  toll;
     Whoopee      5,     -20.0, 1.2,   0.080, 2,    5,   0.0,  0.45, 0.02, false, whoopee;
@@ -113,7 +114,7 @@ rows! {
     StaticRise   1,     -14.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.30, false, static_rise;
     BossArrive   1,     -14.0, 0.0,   0.500, 1,    10,  8.0,  0.05, 0.30, true,  boss_arrive;
     BossDown     3,     -15.0, 0.0,   0.500, 1,    10,  8.0,  0.10, 0.28, true,  boss_down;
-    ChestPop     2,     -19.0, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  chest_pop;
+    ChestPop     2,     -16.5, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  chest_pop;
     Heal         2,     -22.5, 0.0,   0.100, 1,    5,   0.0,  0.10, 0.15, true,  heal;
     Rewind       1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, rewind;
     Whoosh       3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, whoosh;
@@ -1318,8 +1319,8 @@ impl Hold {
         match self {
             Hold::Slide => -30.0,
             Hold::Grind => -25.0,
-            Hold::Radio => -29.0,
-            Hold::Breath => -21.0,
+            Hold::Radio => -30.5,
+            Hold::Breath => -23.0,
         }
     }
 
