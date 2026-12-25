@@ -124,9 +124,8 @@ pub struct InputIntent {
     pub forward: Vec3,
     pub jump: bool,       // edge-triggered (true only on the frame pressed)
     pub slide: bool,      // edge-triggered
-    /// Edge-triggered. Carried to the host for a joiner; the local E press is still read
-    /// straight from the keyboard by `interact::interact_system` until P14 routes the
-    /// interactables through this.
+    /// Edge-triggered: E, at whatever is in reach (`interact::interact_system`, on the machine
+    /// it was pressed on). It does not travel: what he used does (`guests`).
     pub interact: bool,
     pub jump_held: bool,  // level: jump is down this frame (Anti-Grav Boots hover)
     pub slide_held: bool, // level: slide is down (a hold in the air commits the Slam)
@@ -323,8 +322,8 @@ pub fn spawn_player(
 
 /// WASD + jump + slide, in the camera's tangent frame.
 /// Read the keyboard into the LOCAL astronaut's movement intent; movement, the techs and
-/// the joiner's input packet all consume `InputIntent`. (Panels, E at an interactable, the
-/// camera's mouse look and the `--dev` keys still read the hardware themselves.)
+/// the joiner's input packet all consume `InputIntent`. (Panels, the camera's mouse look and
+/// the `--dev` keys still read the hardware themselves.)
 pub fn gather_local_input(
     keys: Res<ButtonInput<KeyCode>>,
     rig: Res<CamRig>,

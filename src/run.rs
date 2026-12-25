@@ -131,6 +131,22 @@ impl FinalSheet {
     }
 }
 
+/// What a run has come to, as far as anybody is paid for it (`director::silver_payout`) or gets
+/// it counted toward his quests.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tally {
+    pub secs: f32,
+    pub kills: u64,
+    pub bosses: u64,
+    pub silver: u64,
+    pub static_secs: f32,
+    pub static_silver: u64,
+    pub gold: u64,
+    pub pots: u64,
+    pub chests: u64,
+    pub shrines: u64,
+}
+
 /// Run-GLOBAL state: the clock, the world chain, boss flags, shared counters.
 /// Everything here is shared by every player in the run (co-op ready).
 #[derive(Resource, Clone, Debug)]
@@ -219,6 +235,9 @@ pub struct RunState {
     /// STATIC CASCADE's link charge, 0..1, while two storm-callers stand a hemisphere apart
     /// (HUD). Host-advanced, streamed.
     pub cascade_charge: f32,
+    /// What the squad had done already when the man at this machine came in. Zero, except on a
+    /// joiner's (`joined`): he is paid for what he was there for (D5).
+    pub since: Tally,
 }
 
 /// PER-PLAYER state, attached as a component to each astronaut entity. In co-op every
@@ -239,6 +258,10 @@ pub struct PlayerState {
     pub shield: f32,
     pub shield_cd: f32,
     pub iframes: f32,
+    /// Blows that landed on him and blows that went past, counted round and round: how a joiner
+    /// is told of each (`net::PlayerVitals`), since his own machine never swings at him.
+    pub blows: u8,
+    pub dodges: u8,
     /// Banish charges left this run.
     pub banishes: u32,
     /// FREE refreshes left this run; once spent, refreshes cost Gold (`refresh_price`).
@@ -380,11 +403,92 @@ impl RunState {
             character,
             feats: Vec::new(),
             cascade_charge: 0.0,
+            since: Tally::default(),
         }
     }
 
     pub fn planet(&self) -> PlanetKind {
         self.chain[self.stage.min(self.chain.len() - 1)]
+    }
+
+    /// What the squad has done so far.
+    pub fn tally(&self) -> Tally {
+        Tally {
+            secs: self.total_elapsed,
+            kills: self.kills,
+            bosses: self.boss_kills,
+            silver: self.silver_run,
+            static_secs: self.static_secs_total,
+            static_silver: self.static_silver_found,
+            gold: self.gold_collected,
+            pots: self.pots_broken,
+            chests: self.chests_opened,
+            shrines: self.shrines_charged,
+        }
+    }
+
+    /// As much of it as the man at this machine was there for.
+    pub fn earned(&self) -> Tally {
+        let (all, was) = (self.tally(), self.since);
+        Tally {
+            secs: (all.secs - was.secs).max(0.0),
+            kills: all.kills.saturating_sub(was.kills),
+            bosses: all.bosses.saturating_sub(was.bosses),
+            silver: all.silver.saturating_sub(was.silver),
+            static_secs: (all.static_secs - was.static_secs).max(0.0),
+            static_silver: all.static_silver.saturating_sub(was.static_silver),
+            gold: all.gold.saturating_sub(was.gold),
+            pots: all.pots.saturating_sub(was.pots),
+            chests: all.chests.saturating_sub(was.chests),
+            shrines: all.shrines.saturating_sub(was.shrines),
+        }
+    }
+
+    /// CLIENT: the door of somebody else's run. What the host has said about it stays
+    /// (`net::apply_run_snapshot` wrote it here), and whatever is left over from the last run on
+    /// this machine goes: its Microwave was used, its chests were opened, it was won.
+    pub fn joined(&mut self, save: &MetaSave) {
+        let mine = Self::new(self.character, self.planet(), self.tier, save);
+        let told = self.clone();
+        *self = Self {
+            tier: told.tier,
+            chain: told.chain,
+            stage: told.stage,
+            timer: told.timer,
+            elapsed: told.elapsed,
+            total_elapsed: told.total_elapsed,
+            silver_run: told.silver_run,
+            kills: told.kills,
+            greed_stacks: told.greed_stacks,
+            boss_spawned: told.boss_spawned,
+            boss_dead: told.boss_dead,
+            static_active: told.static_active,
+            static_timer: told.static_timer,
+            teleporter_open: told.teleporter_open,
+            teleporter_dir: told.teleporter_dir,
+            run_seed: told.run_seed,
+            is_daily: told.is_daily,
+            chest_opens: told.chest_opens,
+            pots_broken: told.pots_broken,
+            chests_opened: told.chests_opened,
+            shrines_charged: told.shrines_charged,
+            gold_collected: told.gold_collected,
+            boss_kills: told.boss_kills,
+            static_secs_total: told.static_secs_total,
+            static_secs_peak: told.static_secs_peak,
+            static_silver_found: told.static_silver_found,
+            reward_chest: told.reward_chest,
+            difficulty: told.difficulty,
+            static_radio: told.static_radio,
+            sun_phase: told.sun_phase,
+            sun_shrink: told.sun_shrink,
+            assist: told.assist,
+            assisted: told.assisted,
+            feats: told.feats,
+            cascade_charge: told.cascade_charge,
+            ..mine
+        };
+        self.since = self.tally();
     }
 }
 
@@ -404,6 +508,8 @@ impl PlayerState {
             shield: 0.0,
             shield_cd: 0.0,
             iframes: 0.0,
+            blows: 0,
+            dodges: 0,
             // + Tome of Banishment's, once the sheet knows its stats (below)
             banishes: config::BANISH_CHARGES,
             refreshes: config::FREE_REFRESHES,

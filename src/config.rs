@@ -615,6 +615,13 @@ pub const XP_QUAD: f32 = 0.18;
 
 pub const CHEST_BASE_COST: u64 = 25;
 pub const CHEST_COST_GROWTH: f32 = 1.75;
+/// §11: in a squad there is a card in every chest for everybody, and whoever opens it rolls his
+/// with this much more Luck.
+pub const CHEST_OPENER_LUCK: f32 = 1.0;
+/// Metres: the circle a charge ring is, and how long one astronaut has to stand in it. More of
+/// them fill it that much faster.
+pub const RING_RADIUS: f32 = 4.2;
+pub const RING_SECS: f32 = 8.0;
 /// Luck added to the guaranteed miniboss-#1 cache roll: the first build fork should feel
 /// like a reward, not another Common.
 pub const REWARD_CACHE_LUCK: f32 = 0.35;
@@ -992,6 +999,9 @@ pub const NET_ENEMY_RANGE: f32 = 128.0;
 /// Snapshot rate. Matches NET_ENEMY_SMOOTH_RATE's time constant, so the interpolation
 /// filter is itself the reconstructor and 30 Hz would buy nothing visible.
 pub const NET_ENEMY_HZ: f32 = 15.0;
+/// Every enemy near a joiner is described to him again from scratch once in this many snapshots
+/// (1.3 s), in case the first description never reached him. Eight bytes instead of six.
+pub const NET_ENEMY_RETELL: usize = 20;
 /// Inside this arc, an enemy is sent EVERY snapshot. Comfortably covers the whole combat
 /// volume (auto-target 40 m, longest weapon 26 m, director spawn band 42–58 m).
 pub const NET_ENEMY_NEAR_ARC: f32 = 50.0;
@@ -1001,8 +1011,12 @@ pub const NET_ENEMY_NEAR_ARC: f32 = 50.0;
 /// (~45 m from the chase camera on these small worlds).
 pub const NET_ENEMY_INTEREST_IN: [f32; 3] = [72.0, 78.0, 68.0];
 pub const NET_ENEMY_INTEREST_OUT: [f32; 3] = [82.0, 88.0, 78.0];
-/// Hard ceiling on records per snapshot — the bandwidth backstop.
+/// The far tier fills a snapshot up to this many records and no further. (What is near is always
+/// sent, every time: it is the fight.)
 pub const NET_ENEMY_MAX_RECORDS: usize = 1200;
+/// So many newcomers are described to a client in one snapshot. The rest of a crowd he walks into
+/// waits for the next one, a fifteenth of a second later.
+pub const NET_ENEMY_MAX_NEW: usize = 300;
 /// Payload bytes per chunk. Under renet's SLICE_SIZE (1200) so a chunk is never
 /// auto-fragmented, which would make it all-or-nothing on an unreliable channel.
 pub const NET_ENEMY_CHUNK_BYTES: usize = 1024;

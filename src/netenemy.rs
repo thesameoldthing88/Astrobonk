@@ -24,15 +24,16 @@
 //! 80 m of a player — they spawn at 42–58 m and steer inward. So distance culling saves
 //! little for one player. The real wins are (a) each client only needs the horde near
 //! ITSELF, which is a near-linear saving as players spread out, (b) pots never crossing
-//! the wire at all, and (c) the far tier's round-robin. The 1200-record ceiling, not the
-//! interest radius, is what actually bounds the worst case.
+//! the wire at all, and (c) the far tier's round-robin. What bounds the worst case is not the
+//! interest radius: newcomers are described `NET_ENEMY_MAX_NEW` at a time, the far tier only
+//! fills what room is left (`NET_ENEMY_MAX_RECORDS`), and what is near is always sent.
 
 use crate::config::*;
 use crate::content::enemies::EnemyKind;
 use crate::enemies::{Enemy, EnemyAssets};
 use crate::content::enemies::BossKind;
 use crate::enemies::{AnubotBeam, Boss, CraterpillarHead, CraterpillarSegment, WORM_SEGMENTS};
-use crate::enemies::{AimLine, Beamer, CrackDecal, EnemyProjectile, MortarShell, Telegraph};
+use crate::enemies::{AimLine, Beamer, CrackDecal, EnemyProjectile, MortarShell, Telegraph, Thud};
 use crate::net::{
     BossRec, BossSnapMsg, EnemySnapMsg, HazardEvent, HazardEventMsg, MyPlayerId, NetRole,
     PeerSlots, PickupEvent, PickupEventMsg,
@@ -120,6 +121,10 @@ pub struct SnapClock {
 
 // ─── client side ────────────────────────────────────────────────────────────
 
+/// For this long after a joiner has seen his own blow land (`combat::foresee_hits`), the wire
+/// saying that the same foe was hit is that blow over again.
+pub const FORESEEN_SECS: f32 = 0.35;
+
 /// A streamed enemy on a client: drawn, never simulated.
 #[derive(Component)]
 pub struct NetEnemy {
@@ -129,6 +134,8 @@ pub struct NetEnemy {
     pub shown: Vec3,
     pub speed: f32,
     pub last_seen: f32,
+    /// Until then a blow from the wire is one he has seen (`FORESEEN_SECS`).
+    pub told: f32,
 }
 
 #[derive(Resource, Default)]
@@ -144,6 +151,8 @@ pub struct NetBoss {
     /// Smoothed surface speed, finite-differenced like a crowd proxy's: it walks, too.
     pub speed: f32,
     pub last_seen: f32,
+    /// As `NetEnemy::told`.
+    pub told: f32,
 }
 
 #[derive(Resource, Default)]
@@ -212,6 +221,8 @@ impl Plugin for EnemyStreamPlugin {
                     animate_net_pickups,
                 )
                     .chain()
+                    // (the last picture of a run hangs behind his results: nobody walks into it)
+                    .run_if(in_state(crate::AppState::InRun))
                     .run_if(crate::net::is_client),
             )
             // Every proxy carries StageScoped, so `despawn_stage` eats them on OnExit(InRun)
@@ -231,7 +242,7 @@ fn clear_stream_indices(
 ) {
     enemies.0.clear();
     bosses.0.clear();
-    pickups.0.clear();
+    pickups.clear();
 }
 
 fn is_networked(role: Res<NetRole>) -> bool {
@@ -346,6 +357,10 @@ fn stream_enemies(
             if !inside {
                 continue;
             }
+            // (not told of this one yet, so it is still a newcomer the next time)
+            if !was_resident && n_spawn as usize >= NET_ENEMY_MAX_NEW {
+                continue;
+            }
             seen.insert(nid.0);
 
             let cosang = e.dir.dot(anchor).clamp(-1.0, 1.0);
@@ -354,7 +369,13 @@ fn stream_enemies(
             let (u, v) = (s * tangent.dot(tan), s * tangent.dot(bit));
             let (qu, qv) = (quantize(u), quantize(v));
 
-            if !was_resident {
+            // Described again every so often, though he should know it by now: the lane loses
+            // packets, and a description that never arrived (a lost chunk, a gap in the line, a
+            // friend whose planet was not up yet) used to be an enemy he could not see for as
+            // long as it lived, and which went on hitting him (H6, M8, M24).
+            let again = (nid.0 as usize + seq as usize) % NET_ENEMY_RETELL == 0;
+            let blow = e.flash > crate::enemies::BLINK;
+            if !was_resident || again {
                 // descriptor: carries everything needed to BUILD the proxy, position included
                 let idw = nid.0 & ID_MASK | if e.elite { FLAG_BIT } else { 0 };
                 spawns.extend_from_slice(&idw.to_le_bytes());
@@ -372,12 +393,15 @@ fn stream_enemies(
                 }
                 n_spawn += 1;
                 records += 1;
-                continue;
+                // (it has no room for a blow: if this one is taking one, the line below too)
+                if !(was_resident && blow && arc <= NET_ENEMY_NEAR_ARC) {
+                    continue;
+                }
             }
 
             if arc <= NET_ENEMY_NEAR_ARC {
                 // (a blow travels, a blink does not: he would take it for a blow, three a second)
-                let idw = nid.0 & ID_MASK | if e.flash > crate::enemies::BLINK { FLAG_BIT } else { 0 };
+                let idw = nid.0 & ID_MASK | if blow { FLAG_BIT } else { 0 };
                 updates.extend_from_slice(&idw.to_le_bytes());
                 updates.extend_from_slice(&qu.to_le_bytes());
                 updates.extend_from_slice(&qv.to_le_bytes());
@@ -804,6 +828,7 @@ fn stream_hazards(
                 radius: t.radius,
                 max: t.max,
                 ring: t.ring,
+                bites: t.damage > 0.0,
             });
             continue;
         }
@@ -812,6 +837,7 @@ fn stream_hazards(
             radius: t.radius,
             max: t.max,
             ring: t.ring,
+            bites: t.damage > 0.0,
         });
     }
     for m in &added_mortar {
@@ -981,28 +1007,32 @@ fn receive_hazards(
                         shot.insert((Mesh3d(assets.proj_mesh.clone()), MeshMaterial3d(assets.proj_mat.clone())));
                     }
                 }
-                HazardEvent::Telegraph { dir, radius, max, ring } => {
+                HazardEvent::Telegraph { dir, radius, max, ring, bites } => {
                     let dir = Vec3::from(dir);
-                    commands.spawn((
+                    let mut blow = commands.spawn((
                         crate::enemies::telegraph_bundle(&planet, Telegraph { timer: max, max, radius, damage: 0.0, dir, ring }),
                         NetHazard,
                     ));
+                    if bites {
+                        blow.insert(Thud);
+                    }
                 }
                 HazardEvent::Crack { dir, dur } => {
                     let crack = crate::enemies::spawn_crack_decal(&mut commands, Vec3::from(dir), dur);
                     commands.entity(crack).insert(NetHazard);
                 }
-                HazardEvent::OwnedTelegraph { enemy, dir, radius, max, ring } => {
-                    let ring_e = commands
-                        .spawn((
-                            crate::enemies::telegraph_bundle(&planet, Telegraph { timer: max, max, radius, damage: 0.0, dir: Vec3::from(dir), ring }),
-                            NetHazard,
-                        ))
-                        .id();
+                HazardEvent::OwnedTelegraph { enemy, dir, radius, max, ring, bites } => {
+                    let mut blow = commands.spawn((
+                        crate::enemies::telegraph_bundle(&planet, Telegraph { timer: max, max, radius, damage: 0.0, dir: Vec3::from(dir), ring }),
+                        NetHazard,
+                    ));
+                    if bites {
+                        blow.insert(Thud);
+                    }
                     // tied to the proxy when we have one: `reap_owned_telegraphs` drops the
                     // ring the moment the host's despawn of its owner lands
                     if let Some(proxy) = index.0.get(&enemy).copied() {
-                        commands.entity(ring_e).insert(crate::bestiary::TelegraphOwner(proxy));
+                        blow.insert(crate::bestiary::TelegraphOwner(proxy));
                     }
                 }
                 HazardEvent::CurveBolt { dir, heading, speed, life, r0, r1, span } => {
@@ -1140,10 +1170,55 @@ pub struct PickupIds {
     next: u16,
 }
 
+/// CLIENT: the loot that lies here, by its wire id.
 #[derive(Resource, Default)]
-pub struct NetPickupIndex(HashMap<u16, Entity>);
+pub struct NetPickupIndex {
+    here: HashMap<u16, Entity>,
+    /// Gone before it came: the lane is reliable but keeps no order, and a newcomer is told of
+    /// everything at once while the squad goes on picking it up. Without these a piece whose end
+    /// overtook its beginning would lie there for ever. The last few are enough.
+    gone: VecDeque<u16>,
+}
 
-/// HOST: announce every pickup spawn and despawn.
+impl NetPickupIndex {
+    fn clear(&mut self) {
+        self.here.clear();
+        self.gone.clear();
+    }
+    fn missed(&mut self, id: u16) {
+        self.gone.push_back(id);
+        if self.gone.len() > 128 {
+            self.gone.pop_front();
+        }
+    }
+    /// Its end is known already.
+    fn over(&mut self, id: u16) -> bool {
+        let at = self.gone.iter().position(|g| *g == id);
+        at.is_some_and(|i| self.gone.remove(i).is_some())
+    }
+}
+
+/// How a piece of loot is told to a joiner.
+fn announce(id: u16, p: &Pickup) -> PickupEvent {
+    let (kind, value) = match p.kind {
+        PickupKind::Xp(v) => (0u8, v.to_bits()),
+        PickupKind::Gold(g) => (1, g as u32),
+        PickupKind::Silver(v) => (2, v as u32),
+        PickupKind::Food => (3, 0),
+        PickupKind::Powerup(k) => (
+            4,
+            match k {
+                crate::run::PowerupKind::Damage2x => 1,
+                crate::run::PowerupKind::Magnet => 2,
+                crate::run::PowerupKind::Speed => 3,
+            },
+        ),
+    };
+    PickupEvent::Spawn { id, kind, value, dir: p.dir.to_array(), bob: p.bob }
+}
+
+/// HOST: announce every pickup spawn and despawn, and to somebody who has only now set foot
+/// here everything that lies about (M25).
 ///
 /// Only the two endpoints cross the wire: an idle pickup's transform is a pure function of
 /// (dir, time, bob), and the fly-to-collector phase is derived locally, so a client can draw
@@ -1158,8 +1233,22 @@ fn stream_pickups(
     mut withdrawn: RemovedComponents<crate::pickups::HorizonBound>,
     settled: Query<(&PickupNetId, &Pickup), Without<crate::pickups::HorizonBound>>,
     called: Query<(&PickupNetId, &crate::pickups::HorizonBound), Changed<crate::pickups::HorizonBound>>,
+    lying: Query<(&PickupNetId, &Pickup, Option<&crate::pickups::HorizonBound>)>,
+    mut arrived: MessageReader<crate::net::Arrived>,
     mut out: MessageWriter<ToClients<PickupEventMsg>>,
 ) {
+    for crate::net::Arrived(client) in arrived.read() {
+        let mut all: Vec<PickupEvent> = Vec::new();
+        for (id, p, hb) in &lying {
+            all.push(announce(id.0, p));
+            all.extend(hb.map(|hb| PickupEvent::Horizon { id: id.0, owner: hb.0 }));
+        }
+        // (a piece and the call it follows stay together: a few to a packet)
+        for some in all.chunks(48) {
+            out.write(ToClients { targets: SendTargets::Single(ClientId::Client(*client)), message: PickupEventMsg { events: some.to_vec() } });
+        }
+    }
+
     let mut events: Vec<PickupEvent> = Vec::new();
     // Tome of the Horizon: the one flight a client cannot work out for itself. A withdrawn
     // call first (a gem collected or merged is despawned, fails the lookup and goes out as
@@ -1179,27 +1268,7 @@ fn stream_pickups(
         let id = ids.next;
         // try_insert: the same stage-change race as `assign_net_ids`
         commands.entity(e).try_insert(PickupNetId(id));
-        let (kind, value) = match p.kind {
-            PickupKind::Xp(v) => (0u8, v.to_bits()),
-            PickupKind::Gold(g) => (1, g as u32),
-            PickupKind::Silver(v) => (2, v as u32),
-            PickupKind::Food => (3, 0),
-            PickupKind::Powerup(k) => (
-                4,
-                match k {
-                    crate::run::PowerupKind::Damage2x => 1,
-                    crate::run::PowerupKind::Magnet => 2,
-                    crate::run::PowerupKind::Speed => 3,
-                },
-            ),
-        };
-        events.push(PickupEvent::Spawn {
-            id,
-            kind,
-            value,
-            dir: [p.dir.x, p.dir.y, p.dir.z],
-            bob: p.bob,
-        });
+        events.push(announce(id, p));
     }
 
     // Same deferred-command trap as enemy ids: track only what ACTUALLY carries the
@@ -1234,7 +1303,7 @@ fn receive_pickups(
         for ev in &m.events {
             match *ev {
                 PickupEvent::Spawn { id, kind, value, dir, bob } => {
-                    if index.0.contains_key(&id) {
+                    if index.here.contains_key(&id) || index.over(id) {
                         continue;
                     }
                     let dir = Vec3::from(dir);
@@ -1261,33 +1330,38 @@ fn receive_pickups(
                             crate::planet::StageScoped,
                         ))
                         .id();
-                    index.0.insert(id, e);
+                    index.here.insert(id, e);
                 }
                 PickupEvent::Despawn { id } => {
-                    if let Some(e) = index.0.remove(&id) {
-                        // somebody caught it (or the host merged it into its neighbour)
-                        if let Ok(p) = q_pickups.get(e) {
-                            if p.flying {
-                                caught += 1;
-                                crate::pickups::got(&mut commands, p.kind, p.was, p.was.normalize_or(p.dir), caught);
-                            }
+                    let Some(e) = index.here.remove(&id) else {
+                        index.missed(id);
+                        continue;
+                    };
+                    // somebody caught it (or the host merged it into its neighbour)
+                    if let Ok(p) = q_pickups.get(e) {
+                        if p.flying {
+                            caught += 1;
+                            crate::pickups::got(&mut commands, p.kind, p.was, p.was.normalize_or(p.dir), caught);
                         }
-                        // tolerate an entity despawn_stage already reaped
-                        if let Ok(mut ec) = commands.get_entity(e) {
-                            ec.despawn();
-                        }
+                    }
+                    // tolerate an entity despawn_stage already reaped
+                    if let Ok(mut ec) = commands.get_entity(e) {
+                        ec.despawn();
                     }
                 }
                 PickupEvent::Horizon { id, owner } => {
-                    // `animate_net_pickups` flies it home to that astronaut from here on
-                    let Some(&e) = index.0.get(&id) else { continue };
-                    if let Ok(mut p) = q_pickups.get_mut(e) {
-                        p.call_home();
-                        commands.entity(e).try_insert(crate::pickups::HorizonBound(owner));
-                    }
+                    // `animate_net_pickups` flies it home to that astronaut from here on. (Queued
+                    // behind its spawn: a newcomer hears of both in one packet.)
+                    let Some(&e) = index.here.get(&id) else { continue };
+                    commands.entity(e).queue_silenced(move |mut e: EntityWorldMut| {
+                        if let Some(mut p) = e.get_mut::<Pickup>() {
+                            p.call_home();
+                        }
+                        e.insert(crate::pickups::HorizonBound(owner));
+                    });
                 }
                 PickupEvent::HorizonSettle { id, dir } => {
-                    let Some(&e) = index.0.get(&id) else { continue };
+                    let Some(&e) = index.here.get(&id) else { continue };
                     if let Ok(mut p) = q_pickups.get_mut(e) {
                         p.settle(Vec3::from(dir));
                         commands.entity(e).remove::<crate::pickups::HorizonBound>();
@@ -1369,25 +1443,25 @@ fn animate_net_pickups(
 
 /// CLIENT: rebuild the world when the host moves to the next planet.
 ///
-/// `director::stage_transition` is unreachable on a client — its only trigger is the
-/// teleporter interaction, which is host-only — so without this the joiner keeps the entire
-/// previous planet (terrain, rocks, chests, shrines) while its HUD describes the new one,
-/// and every streamed enemy decodes against the wrong planet radius. The same rebuild
-/// covers a world built from any seed other than the host's (see `RunSync::built_for`).
+/// `director::stage_transition` never runs its course on a client: whoever has his hand on the
+/// way out, it is the host who takes the squad through it (`interact::resolve_uses`). So without
+/// this the joiner keeps the entire previous planet (terrain, rocks, chests, shrines) while its
+/// HUD describes the new one, and every streamed enemy decodes against the wrong planet radius.
+/// The same rebuild covers a world built from any seed other than the host's (see
+/// `RunSync::built_for`).
 ///
-/// This deliberately mirrors only the TEARDOWN+REBUILD half of stage_transition. The victory
-/// branch and the `save.counters.cleared` writes stay host-only: a client must never bank
-/// progress for a stage it did not simulate.
+/// This deliberately mirrors only the TEARDOWN+REBUILD half of stage_transition. A run that is
+/// won ends by `RunOverMsg` (`net::receive_run_over`).
 #[allow(clippy::too_many_arguments)]
 fn client_stage_transition(
     mut commands: Commands,
     mut sync: ResMut<crate::net::RunSync>,
-    run: Res<crate::run::RunState>,
+    mut run: ResMut<crate::run::RunState>,
     save: Res<crate::save::MetaSave>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut game_rng: ResMut<crate::run::GameRng>,
-    mut phase: ResMut<crate::run::RunPhase>,
+    mut table: crate::interact::Table,
     mut indices: (ResMut<NetEnemyIndex>, ResMut<NetBossIndex>, ResMut<NetPickupIndex>),
     scoped: Query<Entity, With<crate::planet::StageScoped>>,
     mine: Query<&crate::run::PlayerState, With<crate::player::LocalPlayer>>,
@@ -1412,6 +1486,8 @@ fn client_stage_transition(
         ps.rejoin();
     }
     sync.built_for = Some((run.run_seed, stage));
+    // his own business with a world: a new microwave
+    run.microwave_used = false;
 
     // Tear the old stage down. This eats our astronaut and every streamed proxy too —
     // they are all StageScoped — so the id maps must be cleared or `receive_*` would
@@ -1421,7 +1497,7 @@ fn client_stage_transition(
     }
     indices.0 .0.clear();
     indices.1 .0.clear();
-    indices.2 .0.clear();
+    indices.2.clear();
 
     let stage_seed = run.run_seed.wrapping_add(stage as u64);
     game_rng.reseed(stage_seed);
@@ -1453,7 +1529,7 @@ fn client_stage_transition(
     commands.insert_resource(props);
     commands.insert_resource(rails);
     commands.insert_resource(planet);
-    *phase = crate::run::RunPhase::Playing;
+    table.step_back();
     banners.write(crate::messages::BannerMsg(format!(
         "STAGE {} — {}",
         stage + 1,
@@ -1538,7 +1614,7 @@ fn receive_bosses(
                     nb.target = dir;
                     nb.last_seen = now;
                     // nobody streams a boss's hits: losing health is how a joiner sees one
-                    if r.hp_frac < e.hp {
+                    if r.hp_frac < e.hp && now > nb.told {
                         e.flash = 1.0;
                     }
                     e.hp = r.hp_frac;
@@ -1584,7 +1660,7 @@ fn receive_bosses(
                     // INERT timers: 0.0 would make `boss_attacks` fire every frame on the client.
                     // The host owns attack scheduling; the proxy only wears the marker.
                     Boss { kind, attack_timer: f32::INFINITY, burst_timer: f32::INFINITY, phase: r.phase },
-                    NetBoss { target: dir, shown: dir, speed: 0.0, last_seen: now },
+                    NetBoss { target: dir, shown: dir, speed: 0.0, last_seen: now, told: 0.0 },
                     NetId(r.id),
                     crate::horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
                     Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
@@ -1773,17 +1849,23 @@ fn receive_enemies(
     assets: Option<Res<EnemyAssets>>,
     planet: Option<Res<CurrentPlanet>>,
     time: Res<Time>,
-    mut q: Query<(&mut Enemy, &mut NetEnemy)>,
+    mut q: Query<(&mut Enemy, &mut NetEnemy, Option<&crate::affixes::Affixes>)>,
     bodies: Query<(&Transform, &Mesh3d, &MeshMaterial3d<crate::horde::HordeMat>, &bevy::mesh::MeshTag), With<NetEnemy>>,
     mut gone: MessageWriter<crate::orbit::Gone>,
 ) {
     let (Some(assets), Some(planet)) = (assets, planet) else { return };
     let now = time.elapsed_secs();
+    // Built in this very run: their entities are only queued, so nothing can be asked of them yet.
+    let mut fresh: HashSet<u16> = HashSet::new();
 
     for m in msgs.read() {
+        // Overtaken on the way here (this lane keeps no order): what it says about the living is
+        // out of date, and one it describes may already be dead. Only its dead still count. Not
+        // more than half a second's worth, so another host's lower numbers cannot look like this.
+        let overtaken = (1..=NET_ENEMY_HZ as u16 / 2).contains(&stats.last_seq.wrapping_sub(m.seq));
         stats.chunks += 1;
         stats.bytes += m.data.len() as u32 + 29;
-        if m.chunk == 0 {
+        if m.chunk == 0 && !overtaken {
             let gap = m.seq.wrapping_sub(stats.last_seq);
             if stats.last_seq != 0 && gap > 1 {
                 stats.seq_gaps += 1;
@@ -1828,10 +1910,26 @@ fn receive_enemies(
             let affixes = if elite { crate::content::enemies::AffixSet(d[off + SPAWN_RECORD_BYTES]) } else { Default::default() };
             off += SPAWN_RECORD_BYTES + usize::from(elite);
             stats.records += 1;
-
-            if index.0.contains_key(&id) {
+            if overtaken || fresh.contains(&id) {
                 continue;
             }
+
+            if let Some(&known) = index.0.get(&id) {
+                if let Ok((mut en, mut ne, worn)) = q.get_mut(known) {
+                    if (en.kind, en.elite, worn.map_or(0, |a| a.0 .0)) == (kind, elite, affixes.0) {
+                        // told again, in case the first time was lost: this is where it is now
+                        ne.target = dir;
+                        ne.last_seen = now;
+                        en.scale = scale;
+                        continue;
+                    }
+                }
+                // another enemy has its number by now, and nobody told us that the first one went
+                if let Ok(mut ec) = commands.get_entity(known) {
+                    ec.despawn();
+                }
+            }
+            fresh.insert(id);
             let def = kind.def();
             let e = commands
                 .spawn((
@@ -1854,7 +1952,7 @@ fn receive_enemies(
                         wobble: (id as f32 * 0.618_034 * std::f32::consts::TAU) % std::f32::consts::TAU,
                         stride: 0.0,
                     },
-                    NetEnemy { target: dir, shown: dir, speed: 0.0, last_seen: now },
+                    NetEnemy { target: dir, shown: dir, speed: 0.0, last_seen: now, told: 0.0 },
                     NetId(id),
                     crate::horde::body(assets.meshes[&kind].clone(), assets.mats[&kind].clone()),
                     Transform::from_translation(planet.surface_point(dir)).with_scale(Vec3::splat(scale)),
@@ -1883,11 +1981,14 @@ fn receive_enemies(
             );
             off += 6;
             stats.records += 1;
+            if overtaken {
+                continue;
+            }
             if let Some(ent) = index.0.get(&id).copied() {
-                if let Ok((mut en, mut ne)) = q.get_mut(ent) {
+                if let Ok((mut en, mut ne, _)) = q.get_mut(ent) {
                     ne.target = dir;
                     ne.last_seen = now;
-                    if flash {
+                    if flash && now > ne.told {
                         en.flash = 1.0;
                     }
                 }
@@ -1904,7 +2005,7 @@ fn receive_enemies(
             if let Some(ent) = index.0.remove(&id) {
                 // killed, not merely out of sight: it leaves the planet here too. Which way and
                 // by whose hand the wire does not say; `orbit::launch` asks the nearest astronaut.
-                if let (true, Ok((en, _)), Ok((tf, mesh, mat, tag))) = (killed, q.get(ent), bodies.get(ent)) {
+                if let (true, Ok((en, ..)), Ok((tf, mesh, mat, tag))) = (killed, q.get(ent), bodies.get(ent)) {
                     gone.write(crate::orbit::Gone {
                         mesh: mesh.0.clone(),
                         mat: mat.0.clone(),

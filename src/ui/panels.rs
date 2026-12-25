@@ -12,8 +12,9 @@ use super::kit::{self, column, commas, row, Kit, Motion, Nest, Sticker, Tape, CR
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
-use crate::interact::{ChestPanel, Interactable, ShopPanel};
+use crate::interact::{ChestPanel, Gift, Interactable, ShopPanel, Use};
 use crate::messages::{BannerMsg, Sfx, SfxMsg};
+use crate::player::PlayerId;
 use crate::run::{roll_upgrades, ChoicePanel, PlayerState, RefreshPrice, RunPhase, RunResult, RunState, UpgradeOption};
 use crate::save::MetaSave;
 use crate::voice::{Control, Who};
@@ -446,14 +447,14 @@ pub fn chest_panel(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut chest: ResMut<ChestPanel>,
-    mut q_run: Query<&mut PlayerState, With<crate::player::LocalPlayer>>,
-    mut global: ResMut<RunState>,
+    mut q_run: Query<(&PlayerId, &mut PlayerState), With<crate::player::LocalPlayer>>,
+    global: Res<RunState>,
     save: Res<MetaSave>,
     mut phase: ResMut<RunPhase>,
     q_root: Query<Entity, With<ChestRoot>>,
     take: Query<&Interaction, (Changed<Interaction>, With<ChestTake>)>,
     leave: Query<&Interaction, (Changed<Interaction>, With<ChestLeave>)>,
-    mut q_inter: Query<&mut Interactable>,
+    mut uses: MessageWriter<Use>,
     mut sfx: MessageWriter<SfxMsg>,
     kit: Res<Kit>,
     placed: Placed<Prize>,
@@ -464,7 +465,7 @@ pub fn chest_panel(
         }
         return;
     }
-    let Ok(mut run) = q_run.single_mut() else { return };
+    let Ok((id, mut run)) = q_run.single_mut() else { return };
     let palette = save.accessibility.palette;
     if q_root.is_empty() {
         let Some((item, grade)) = chest.item else { return };
@@ -518,27 +519,12 @@ pub fn chest_panel(
         put_away(&mut keys);
     }
     if do_take {
-        if let Some((item, grade)) = chest.item {
-            if run.gold >= chest.cost {
-                run.gold -= chest.cost;
-                run.add_item(item, grade);
-                let save_c = save.clone();
-                run.recompute_stats(&save_c, global.greed_stacks);
-                // Both were never advanced: chest prices never rose (CHEST_COST_GROWTH was
-                // dead) and the "Open 10 chests" quest could not complete.
-                global.chest_opens += 1;
-                global.chests_opened += 1;
-                if let Some(ent) = chest.chest {
-                    if let Ok(mut i) = q_inter.get_mut(ent) {
-                        i.used = true;
-                    }
-                }
-                for (_, spec, at, node) in &placed {
-                    let (at, size) = whereabouts(at, node);
-                    cards::stamp(&mut commands, &kit, spec, palette, at, size, Fate::Kept(Home::Tray));
-                }
-                sfx.write(SfxMsg(Sfx::Chest));
+        if chest.take(*id, &mut run, &save, global.greed_stacks, &mut uses) {
+            for (_, spec, at, node) in &placed {
+                let (at, size) = whereabouts(at, node);
+                cards::stamp(&mut commands, &kit, spec, palette, at, size, Fate::Kept(Home::Tray));
             }
+            sfx.write(SfxMsg(Sfx::Chest));
         }
         chest.open = false;
         *phase = RunPhase::Playing;
@@ -546,6 +532,28 @@ pub fn chest_panel(
         chest.open = false;
         *phase = RunPhase::Playing;
         sfx.write(SfxMsg(Sfx::Click));
+    }
+}
+
+/// Somebody else opened a chest, and this was in it for him. It is his already
+/// (`interact::take_shares`): it only has to be seen, over the tray it goes into, in the middle
+/// of whatever he is doing.
+pub fn show_gifts(
+    mut commands: Commands,
+    mut gifts: MessageReader<Gift>,
+    me: Query<&PlayerState, With<crate::player::LocalPlayer>>,
+    (global, save, kit, ui): (Res<RunState>, Res<MetaSave>, Res<Kit>, Res<UiScale>),
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut sfx: MessageWriter<SfxMsg>,
+) {
+    let Ok(ps) = me.single() else { return };
+    let room = windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height())) / ui.0.max(0.01);
+    for (n, g) in gifts.read().enumerate() {
+        let changes = facts::changes(ps, &UpgradeOption::NewItem(g.item, g.grade), &save, global.greed_stacks);
+        let spec = CardSpec::loot(g.item, g.grade, ps, changes);
+        let at = room - Vec2::new(170.0 + 120.0 * n as f32, 250.0);
+        cards::gift(&mut commands, &kit, &spec, save.accessibility.palette, at, 0.5);
+        sfx.write(SfxMsg(Sfx::Pick));
     }
 }
 

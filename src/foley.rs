@@ -15,7 +15,7 @@ use crate::content::enemies::BossKind;
 use crate::content::weapons::WeaponKind;
 use crate::bestiary::TelegraphOwner;
 use crate::enemies::{AnubotBeam, Boss, Enemy, Telegraph};
-use crate::messages::{HitBy, HitMsg, Sfx, SfxAt};
+use crate::messages::{HitBy, HitMsg, NumKind, NumberMsg, Sfx, SfxAt};
 use crate::mixer::{Cmd, Cue};
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player};
@@ -172,6 +172,29 @@ pub fn hear_the_weapons(
         }
     }
     say_held(&desk, Hold::Beam, want, &mut held);
+}
+
+/// The blows that came to nothing: on a shield, on something that is not to be hurt by day, or
+/// past his ear. (They are read off the word that hangs there, which every machine writes itself.)
+pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, mut words: MessageReader<NumberMsg>) {
+    let mut near = [None::<(f32, f32)>; 3];
+    for w in words.read() {
+        let k = match w.kind {
+            NumKind::Block => 0,
+            NumKind::Immune => 1,
+            NumKind::Dodge => 2,
+            _ => continue,
+        };
+        let (pan, db) = ear.place(w.pos);
+        if near[k].is_none_or(|n| db > n.1) {
+            near[k] = Some((pan, db));
+        }
+    }
+    for (k, (sfx, db, pitch)) in [(Sfx::Shield, 0.0, 0.0), (Sfx::Shield, -3.0, -7.0), (Sfx::Whoosh, -4.0, 6.0)].into_iter().enumerate() {
+        if let Some((pan, away)) = near[k] {
+            desk.say(Cmd::Play(Cue { db: db + away, pitch, pan, ..Cue::new(sfx) }));
+        }
+    }
 }
 
 /// A held sound is only spoken about when something about it changes.

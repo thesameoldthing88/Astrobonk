@@ -65,8 +65,9 @@ impl Plugin for PlayLogPlugin {
 
         let args: Vec<String> = std::env::args().collect();
         line(format!(
-            "=== ASTROBONK session log ===\nversion : {}\nstarted : unix {stamp}\nargs    : {}\n",
+            "=== ASTROBONK session log ===\nversion : {} ({})\nstarted : unix {stamp}\nargs    : {}\n",
             env!("CARGO_PKG_VERSION"),
+            crate::net::version(),
             args.join(" ")
         ));
 

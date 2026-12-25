@@ -26,6 +26,7 @@ mod fx;
 mod gallery;
 mod gimmicks;
 mod ground;
+mod guests;
 mod headless;
 mod horde;
 mod interact;
@@ -218,6 +219,11 @@ fn main() {
         .init_resource::<coop::CoopTelemetry>()
         .init_resource::<duos::DuoLedger>()
         .init_resource::<duos::CascadeState>()
+        .init_resource::<interact::Hands>()
+        .init_resource::<interact::Ledger>()
+        .add_message::<interact::Use>()
+        .add_message::<interact::Deal>()
+        .add_message::<interact::Gift>()
         .add_message::<coop::FriendlyForce>()
         .add_message::<coop::CoopFxMsg>()
         .add_message::<duos::DuoMsg>()
@@ -244,6 +250,7 @@ fn main() {
         .add_message::<orbit::Gone>()
         .add_message::<messages::NumberMsg>()
         .add_message::<messages::BannerMsg>()
+        .add_message::<messages::Everybody>()
         .add_message::<messages::SfxMsg>()
         .add_message::<messages::SfxAt>()
         .add_systems(
@@ -288,14 +295,9 @@ fn main() {
         )
         .add_systems(
             OnEnter(AppState::Results),
-            (
-                // A client must never bank a run it did not simulate: its RunState is
-                // adopted from the host, so this would write the HOST's kills and silver
-                // into the joiner's own save file.
-                director::bank_results.run_if(net::is_simulating),
-                ui::menus::spawn_results,
-            )
-                .chain(),
+            // (a joiner's too: what the squad did while he was there, off his own sheet, into
+            // his own save — `run::RunState::earned`)
+            (director::bank_results, ui::menus::spawn_results).chain(),
         )
         .add_systems(OnExit(AppState::Results), (ui::menus::despawn_menu, farewell::strike, bits::sweep, prints::sweep))
         .init_resource::<farewell::Farewell>()
@@ -313,6 +315,11 @@ fn main() {
             dev_give_weapons
                 .run_if(in_state(AppState::InRun))
                 .run_if(|| dev_flag("--give")),
+        )
+        .add_systems(
+            Update,
+            (dev_errands.run_if(|| dev_flag("--errands")), dev_wayout.run_if(net::is_simulating).run_if(|| dev_flag("--wayout")))
+                .run_if(in_state(AppState::InRun)),
         )
         .add_systems(
             Update,
@@ -423,7 +430,7 @@ fn main() {
         .add_systems(
             Update,
             bestiary::mimic_spring
-                .after(interact::interact_system)
+                .after(interact::resolve_uses)
                 .run_if(net::is_simulating)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
@@ -463,7 +470,7 @@ fn main() {
                 .after(enemies::enemy_move)
                 .before(combat::apply_hits)
                 .run_if(net::is_simulating)
-                .run_if(in_state(AppState::InRun).and(playing)),
+                .run_if(in_state(AppState::InRun).and(world_live)),
         )
         .add_systems(
             Update,
@@ -480,7 +487,7 @@ fn main() {
                 affixes::affix_callouts,
                 affixes::affix_census,
             )
-                .run_if(in_state(AppState::InRun).and(playing)),
+                .run_if(in_state(AppState::InRun).and(world_live)),
         )
         .add_systems(Update, affixes::affix_fx_presentation.run_if(in_state(AppState::InRun)))
         .add_systems(
@@ -534,6 +541,13 @@ fn main() {
                 .after(combat::beam_update)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // (a joiner's own blows, as he sees them land; what they do is the host's `apply_hits`)
+        .add_systems(
+            Update,
+            combat::foresee_hits.after(arsenal::bell_marks).run_if(net::is_client).run_if(in_state(AppState::InRun)),
+        )
+        // what the host has to say to all of them (`messages::Everybody`)
+        .add_systems(Update, guests::take_word.run_if(in_state(AppState::InRun)))
         // §12 the evolution fanfare (and THE ANGELUS's wisps): an evolution is picked behind
         // the level-up card, so these run behind panels too — the fanfare's clock is the
         // virtual one, so it plays out as the game resumes.
@@ -547,10 +561,9 @@ fn main() {
             Update,
             (
                 interact::charge_shrines.run_if(net::is_simulating),
-                // Interactables are host-resolved. A joiner pressing E is a no-op today —
-                // the same documented gap as a peer on the host.
-                // the local player's E: never from behind their own panel
-                interact::interact_system.run_if(net::is_simulating).run_if(playing),
+                // E, on every machine: his own hand on whatever is in reach, never from behind
+                // his own panel. What the squad has between them the host settles, just below.
+                interact::interact_system.run_if(playing),
                 // Collection and the XP grant are the host's; a client animates its
                 // streamed loot with netenemy::animate_net_pickups instead. Left ungated
                 // this would collect locally and DOUBLE the XP a joiner receives.
@@ -565,6 +578,26 @@ fn main() {
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // ------------- what comes of a hand on a thing (`interact`, `guests`): the host
+        // resolves it, the same frame a chest's panel closes over it, and each machine deals
+        // with its own man's share
+        .add_systems(
+            Update,
+            (interact::resolve_uses.run_if(net::is_simulating), interact::take_deals, interact::take_shares, interact::too_late)
+                .chain()
+                .after(interact::interact_system)
+                .after(ui::panels::chest_panel)
+                .before(director::stage_transition)
+                .run_if(in_state(AppState::InRun)),
+        )
+        .add_systems(
+            Update,
+            interact::open_hands
+                .after(interact::take_deals)
+                .before(director::levelup_trigger)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        .add_systems(PostUpdate, interact::take_stock.run_if(net::is_simulating).run_if(in_state(AppState::InRun)))
         .add_systems(
             Update,
             (
@@ -731,6 +764,7 @@ fn main() {
             Update,
             techs::consume_edge_intents
                 .after(player::player_input)
+                .after(interact::interact_system)
                 .after(techs::antipode_blink)
                 .after(techs::blink_denied_feedback)
                 .run_if(in_state(AppState::InRun)),
@@ -802,7 +836,8 @@ fn main() {
                 // Run-end is the host's call. On a client `all(dead)` is a one-element
                 // check over its own sheet and fires while the host plays on.
                 director::downed_watch.run_if(net::is_simulating),
-                director::death_watch.run_if(net::is_simulating),
+                // (a joiner is told: `net::receive_run_over`)
+                director::death_watch,
                 // what Results banks, kept on RunState: the astronaut is gone by then (H1)
                 director::snapshot_local_sheet,
             )
@@ -855,6 +890,7 @@ fn main() {
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
                 ui::panels::pause_panel,
+                ui::panels::show_gifts,
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -942,7 +978,8 @@ fn main() {
                 fx::hitstop_system,
                 fx::phase_time_control,
                 // runs after pause_panel so a single ESC closes settings without also resuming
-                ui::settings::settings_panel.after(ui::panels::pause_panel),
+                ui::settings::settings_panel.after(ui::panels::pause_panel).after(settings_need_a_table),
+                settings_need_a_table,
                 ui::button_hover,
                 // (somebody may be talking on the title, and over the results)
                 ui::radio::update_banners.after(tutorial::tutorial_system),
@@ -988,6 +1025,15 @@ fn setup_camera(mut commands: Commands) {
     ));
 }
 
+/// SETTINGS lie on the pause table or on the title screen. When a host pulls that away from under
+/// a joiner (a run that starts, a world that changes, a run that is over), the sheet goes with it:
+/// in play he has no mouse to close it with.
+fn settings_need_a_table(state: Res<State<AppState>>, phase: Res<run::RunPhase>, mut open: ResMut<ui::settings::SettingsOpen>) {
+    if open.0 && *state.get() == AppState::InRun && *phase != run::RunPhase::Paused {
+        open.0 = false;
+    }
+}
+
 /// CLIENT: don't enter the run until the host's seed has arrived.
 ///
 /// The joiner's own RunState still holds a random local seed, so building the world early
@@ -1016,11 +1062,9 @@ fn client_follow_host_run(
         }
         return;
     }
-    // Only pull IN from a menu state. Without this guard the client fights death_watch and
-    // results_input for NextState and ping-pongs between Results and a rebuilt world. The
-    // tome library counts: a joiner re-slotting tomes while the host picks a world would
-    // otherwise stay there while its server-side body stood idle in the host's run.
-    if matches!(*state.get(), AppState::MainMenu | AppState::Tomes | AppState::Boot) {
+    // From wherever he is waiting for it: the menu, the tome library, the results of the last
+    // one. His body already stands on the host's planet.
+    if matches!(*state.get(), AppState::MainMenu | AppState::Tomes | AppState::Boot | AppState::Results) {
         next.set(AppState::InRun);
     }
 }
@@ -1033,6 +1077,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     // DarkMoon, which also exercises the planet RADIUS change (140 -> 160) that would
     // otherwise decode the streamed horde at the wrong arc scale.
     let dev_tier = if std::env::args().any(|a| a == "--stagenow" || a == "curtain") { 3 } else { 1 };
+    let dev_tier = std::env::args().skip_while(|a| a != "--tier").nth(1).and_then(|n| n.parse().ok()).filter(|_| dev_mode()).unwrap_or(dev_tier);
     // Harness flags for the windowed/co-op tests, mirroring the headless ones: which hero
     // this instance plays (a joiner's own pick is what the host must seat), and which world
     // an --autodrop run lands on.
@@ -1124,19 +1169,23 @@ fn enter_run(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    run_state: Res<run::RunState>,
+    mut run_state: ResMut<run::RunState>,
     save: Res<save::MetaSave>,
     mut director_res: ResMut<enemies::Director>,
     mut phase: ResMut<run::RunPhase>,
     mut comet_res: ResMut<comet::Comet>,
     mut game_rng: ResMut<run::GameRng>,
     mut tut: ResMut<tutorial::Tutorial>,
-    role: Res<net::NetRole>,
-    mut sync: ResMut<net::RunSync>,
-    mine: Res<net::MyPlayerId>,
+    (role, mut sync, mine, mut kept): (Res<net::NetRole>, ResMut<net::RunSync>, Res<net::MyPlayerId>, ResMut<net::Kept>),
     mut storm: ResMut<events_world::DustStorm>,
     mut banners: MessageWriter<messages::BannerMsg>,
 ) {
+    // a joiner walks into somebody else's run, with the suit he left it in, if he was in it
+    let guest = *role == net::NetRole::Client;
+    if guest {
+        run_state.joined(&save);
+    }
+    let carried = if guest { kept.hand_back(&run_state, &sync) } else { None };
     // M20: the host's address, where it will be read — its own HUD, as the run opens
     if *role == net::NetRole::Host {
         banners.write(messages::BannerMsg(format!("HOSTING: TEAMMATES JOIN AT {}", net::local_ip())));
@@ -1153,13 +1202,13 @@ fn enter_run(
     sync.built_for = Some((run_state.run_seed, run_state.stage));
     // A joiner stands in its OWN slot (client_follow_host_run waits for the id), which is
     // where the host seats its server-side body.
-    let my_slot = if *role == net::NetRole::Client { mine.0.unwrap_or(0) } else { 0 };
+    let my_slot = if guest { mine.0.unwrap_or(0) } else { 0 };
     // seed the run's deterministic RNG streams from the run seed + stage
     let stage_seed = run_state.run_seed.wrapping_add(run_state.stage as u64);
     game_rng.reseed(stage_seed);
     let planet = planet::CurrentPlanet::from_kind(run_state.planet());
     let (props, rails) = planet::spawn_stage(&mut commands, &planet, stage_seed);
-    player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, my_slot, run_state.character, true, None);
+    player::spawn_player(&mut commands, &mut meshes, &mut materials, &planet, &run_state, &save, my_slot, run_state.character, true, carried);
     interact::spawn_interactables(
         &mut commands,
         &planet,
@@ -1188,12 +1237,17 @@ fn dev_autopick(
     global: Res<run::RunState>,
     mut chest: ResMut<interact::ChestPanel>,
     mut shop: ResMut<interact::ShopPanel>,
-    mut q: Query<&mut run::PlayerState, With<player::LocalPlayer>>,
+    mut q: Query<(&player::PlayerId, &mut run::PlayerState), With<player::LocalPlayer>>,
+    mut uses: MessageWriter<interact::Use>,
 ) {
     if !matches!(*phase, run::RunPhase::LevelUp | run::RunPhase::Modal) {
         return;
     }
-    if let Ok(mut ps) = q.single_mut() {
+    if let Ok((id, mut ps)) = q.single_mut() {
+        // (on errands he takes what he came for)
+        if chest.open && dev_flag("--errands") {
+            chest.take(*id, &mut ps, &save, global.greed_stacks, &mut uses);
+        }
         if !panel.options.is_empty() {
             let opt = panel.options[0].clone();
             ps.apply_upgrade(&opt, &save, global.greed_stacks);
@@ -1308,6 +1362,30 @@ fn dev_levelup_now(
     ps.gold += 60;
     *done = true;
     info!("DEV --levelupnow: {} level-ups queued", ps.pending_levelups);
+}
+
+/// `--dev --errands`: the test bots go from one thing they can use to the next
+/// (`net::Errands`; with `--autopick` they take what the chests hold). They are given the money
+/// for it, and nobody dies on the way.
+fn dev_errands(role: Res<net::NetRole>, mut q: Query<(&mut run::PlayerState, Has<player::LocalPlayer>)>, mut paid: Local<bool>) {
+    for (mut ps, local) in &mut q {
+        if role.simulates() && !ps.dead {
+            ps.hp = ps.stats.max_hp;
+        }
+        if local && !std::mem::replace(&mut *paid, true) {
+            ps.gold += 400;
+        }
+    }
+}
+
+/// `--dev --wayout SECS`: the way out opens that long after a landing, without a boss.
+fn dev_wayout(mut run: ResMut<run::RunState>) {
+    let after = std::env::args().skip_while(|a| a != "--wayout").nth(1).and_then(|n| n.parse().ok()).unwrap_or(30.0);
+    if run.elapsed > after && !run.boss_dead {
+        run.boss_spawned = true;
+        run.boss_dead = true;
+        info!("DEV --wayout: open");
+    }
 }
 
 /// `--dev --items a,b,…` (or `new` for the fifteen §7 additions): hand the LOCAL astronaut
@@ -1438,7 +1516,10 @@ fn clear_panels(
     mut shop: ResMut<interact::ShopPanel>,
     mut prompt: ResMut<interact::InteractPrompt>,
     mut banners: ResMut<ui::hud::BannerQueue>,
+    (mut hands, mut ledger): (ResMut<interact::Hands>, ResMut<interact::Ledger>),
 ) {
+    *hands = default();
+    *ledger = default();
     panel.options.clear();
     chest.open = false;
     shop.open = false;
