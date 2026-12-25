@@ -6,6 +6,14 @@
 //! for a body part (shows the material color fully) and a darker shade for accents
 //! (visors, mouths, undersides) so each kind keeps one readable signal color + detail.
 //!
+//! The modelling vocabulary beyond plain primitives (see `docs/DIRECTORS_CUT.md`, "Shape, then
+//! colour, then detail"): `add_lathe` turns a profile (helmets, bells, boots, mushrooms),
+//! `add_squircle` is a soft-cornered box, `add_tube` a bent, tapering limb (tentacles, horns,
+//! tails), `add_extrude` a bevelled flat shape (letters, scutes, stars). `mark` / `deform_since`
+//! / `paint_since` then bend and paint whatever was added since, and `set_limb` tags parts for
+//! the GPU to swing. Smooth, rounded forms read as cartoon under the ink; bare cones and boxes
+//! read as programmer art.
+//!
 //! Every shape is wound counter-clockwise seen from outside — Bevy's front face — so under
 //! default back-face culling the NEAR walls draw, lit by their own normals, and an inverted
 //! hull (front faces culled) shows the far ones. `winding_self_check` pins it.
@@ -21,9 +29,36 @@ pub struct MeshData {
     col: Vec<[f32; 4]>,
     /// Emissive mask coordinate per vertex: `GLOW_UV` for accent parts, `BODY_UV` otherwise.
     uv: Vec<[f32; 2]>,
+    /// Per vertex: the joint it swings about (xyz) and which `LimbTag` it belongs to (w).
+    limb: Vec<[f32; 4]>,
     idx: Vec<u32>,
     glow: bool,
+    tag: [f32; 4],
+    tagged: bool,
 }
+
+/// Which part of a crowd model a vertex belongs to, for GPU animation (`ATTRIBUTE_LIMB`.w).
+/// The codes are read by a shader: append, never reorder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimbTag {
+    /// Moves with the body, no swing of its own.
+    Body = 0,
+    LegL = 1,
+    LegR = 2,
+    ArmL = 3,
+    ArmR = 4,
+    /// Lower jaw or lid: opens as it closes on you.
+    Jaw = 5,
+    /// Tails, antennae, tentacles: sway more the further they are from the joint.
+    Sway = 6,
+    /// Rotors, rings, orbiting bits: turn about the joint's up axis.
+    Spin = 7,
+}
+
+/// Joint (xyz, model space) and `LimbTag` code (w) of a vertex. Only on meshes that tagged a
+/// limb, so plain props stay in the standard vertex layout.
+pub const ATTRIBUTE_LIMB: bevy::mesh::MeshVertexAttribute =
+    bevy::mesh::MeshVertexAttribute::new("Vertex_Limb", 0xB0_4B_11_4B, bevy::mesh::VertexFormat::Float32x4);
 
 /// UVs into `glow_mask_image`, a 2×1 texture: left texel black, right texel white. A
 /// material that uses it as its `emissive_texture` lights only the accent parts, so one
@@ -57,6 +92,95 @@ impl MeshData {
         self.glow = on;
     }
 
+    /// Parts added from here on swing about `joint` as `tag` (until the next call).
+    pub fn set_limb(&mut self, tag: LimbTag, joint: Vec3) {
+        self.tag = [joint.x, joint.y, joint.z, tag as i32 as f32];
+        self.tagged |= tag != LimbTag::Body;
+    }
+
+    /// A bookmark for `deform_since` / `paint_since` / `mirror_x_since`.
+    pub fn mark(&self) -> usize {
+        self.pos.len()
+    }
+
+    /// Bend, taper or twist everything added since `mark`. Normals follow the deformation
+    /// (inverse transpose of its local Jacobian), so soft and hard edges both survive.
+    /// `f` must not turn space inside out.
+    pub fn deform_since(&mut self, mark: usize, f: impl Fn(Vec3) -> Vec3) {
+        const E: f32 = 1e-3;
+        for i in mark..self.pos.len() {
+            let p = Vec3::from(self.pos[i]);
+            let j = Mat3::from_cols(
+                (f(p + Vec3::X * E) - f(p - Vec3::X * E)) / (2.0 * E),
+                (f(p + Vec3::Y * E) - f(p - Vec3::Y * E)) / (2.0 * E),
+                (f(p + Vec3::Z * E) - f(p - Vec3::Z * E)) / (2.0 * E),
+            );
+            let n = Vec3::from(self.nrm[i]);
+            // cofactor matrix x n = det(J) * J^-T x n, without dividing by a small det
+            let cof = Mat3::from_cols(j.y_axis.cross(j.z_axis), j.z_axis.cross(j.x_axis), j.x_axis.cross(j.y_axis));
+            self.nrm[i] = (cof * n).try_normalize().unwrap_or(n).to_array();
+            self.pos[i] = f(p).to_array();
+        }
+    }
+
+    /// Repaint everything added since `mark`: `f(position, normal, colour) -> colour`, all in
+    /// linear RGB. For gradients, pale bellies, stripes and painted-on shade.
+    pub fn paint_since(&mut self, mark: usize, f: impl Fn(Vec3, Vec3, Vec3) -> Vec3) {
+        for i in mark..self.pos.len() {
+            let c = self.col[i];
+            let out = f(Vec3::from(self.pos[i]), Vec3::from(self.nrm[i]), Vec3::new(c[0], c[1], c[2]));
+            self.col[i] = [out.x, out.y, out.z, c[3]];
+        }
+    }
+
+    /// Copy everything added since `mark` to the other side (x -> -x), wound the right way out.
+    /// Limb joints mirror too, and left limbs become right ones.
+    pub fn mirror_x_since(&mut self, mark: usize) {
+        let n = self.pos.len();
+        let base = n as u32;
+        for i in mark..n {
+            let (p, q, l) = (self.pos[i], self.nrm[i], self.limb[i]);
+            self.pos.push([-p[0], p[1], p[2]]);
+            self.nrm.push([-q[0], q[1], q[2]]);
+            self.col.push(self.col[i]);
+            self.uv.push(self.uv[i]);
+            let other = match l[3] as i32 {
+                1 => 2.0,
+                2 => 1.0,
+                3 => 4.0,
+                4 => 3.0,
+                _ => l[3],
+            };
+            self.limb.push([-l[0], l[1], l[2], other]);
+        }
+        let m = mark as u32;
+        let tris: Vec<u32> = self
+            .idx
+            .chunks(3)
+            .filter(|t| t.iter().all(|i| *i >= m && *i < base))
+            .flat_map(|t| [t[0], t[2], t[1]])
+            .map(|i| base + (i - m))
+            .collect();
+        self.idx.extend(tris);
+    }
+
+    /// Everything in `other`, placed by `tf` (its limb joints move with it).
+    pub fn append(&mut self, other: &MeshData, tf: Transform) {
+        let base = self.pos.len() as u32;
+        for i in 0..other.pos.len() {
+            self.pos.push(tf.transform_point(Vec3::from(other.pos[i])).to_array());
+            let n = Vec3::from(other.nrm[i]) / tf.scale;
+            self.nrm.push((tf.rotation * n).normalize_or_zero().to_array());
+            self.col.push(other.col[i]);
+            self.uv.push(other.uv[i]);
+            let l = other.limb[i];
+            let j = tf.transform_point(Vec3::new(l[0], l[1], l[2]));
+            self.limb.push([j.x, j.y, j.z, l[3]]);
+        }
+        self.idx.extend(other.idx.iter().map(|i| base + i));
+        self.tagged |= other.tagged;
+    }
+
     fn push(&mut self, verts: &[Vec3], normals: &[Vec3], tris: &[u32], tf: Transform, color: Color) {
         let base = self.pos.len() as u32;
         let c = color.to_linear();
@@ -68,8 +192,188 @@ impl MeshData {
             self.nrm.push([nn.x, nn.y, nn.z]);
             self.col.push(ca);
             self.uv.push(if self.glow { GLOW_UV } else { BODY_UV });
+            self.limb.push(self.tag);
         }
         self.idx.extend(tris.iter().map(|i| base + i));
+    }
+
+    /// Turn a profile round +Y. `profile` is (radius, height) from the bottom up; a corner
+    /// sharper than about 40 degrees stays a hard edge, anything gentler is smooth. Start and
+    /// end at radius 0 for a closed shape.
+    pub fn add_lathe(&mut self, profile: &[(f32, f32)], seg: usize, tf: Transform, color: Color) {
+        let seg = seg.max(3);
+        let segs: Vec<(Vec2, Vec2, Vec2)> = profile
+            .windows(2)
+            .filter_map(|w| {
+                let (a, b) = (Vec2::new(w[0].0, w[0].1), Vec2::new(w[1].0, w[1].1));
+                let d = (b - a).try_normalize()?;
+                Some((a, b, Vec2::new(d.y, -d.x)))
+            })
+            .collect();
+        let crease = 40f32.to_radians().cos();
+        let soft = |n: Vec2, other: Option<Vec2>| match other {
+            Some(o) if n.dot(o) > crease => (n + o).normalize(),
+            _ => n,
+        };
+        let (mut verts, mut norms, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, (a, b, n)) in segs.iter().enumerate() {
+            let na = soft(*n, k.checked_sub(1).map(|p| segs[p].2));
+            let nb = soft(*n, segs.get(k + 1).map(|s| s.2));
+            let base = verts.len() as u32;
+            for i in 0..seg {
+                let t = i as f32 / seg as f32 * std::f32::consts::TAU;
+                let (c, s) = (t.cos(), t.sin());
+                for (p, m) in [(a, na), (b, nb)] {
+                    verts.push(Vec3::new(c * p.x, p.y, s * p.x));
+                    norms.push(Vec3::new(c * m.x, m.y, s * m.x));
+                }
+            }
+            for i in 0..seg as u32 {
+                let (b0, n0) = (base + i * 2, base + ((i + 1) % seg as u32) * 2);
+                // a ring of radius 0 is a point: skip the triangle that collapses into it
+                if a.x > 1e-5 {
+                    tris.extend([b0, b0 + 1, n0]);
+                }
+                if b.x > 1e-5 {
+                    tris.extend([n0, b0 + 1, n0 + 1]);
+                }
+            }
+        }
+        self.push(&verts, &norms, &tris, tf, color);
+    }
+
+    /// A soft-cornered box of half-extents `radii`: `round` 2 is an ellipsoid, 4 a pillow,
+    /// 8 nearly a box. The workhorse of the toon look: bodies, backpacks, stones, chests.
+    pub fn add_squircle(&mut self, radii: Vec3, round: f32, subdiv: u32, tf: Transform, color: Color) {
+        let (dirs, tris) = icosphere(subdiv);
+        let e = round.max(1.2);
+        let (mut verts, mut norms) = (Vec::with_capacity(dirs.len()), Vec::with_capacity(dirs.len()));
+        for d in &dirs {
+            let a = d.abs();
+            let k = (a.x.powf(e) + a.y.powf(e) + a.z.powf(e)).powf(-1.0 / e);
+            let u = *d * k; // on the unit superellipsoid
+            verts.push(u * radii);
+            let g = Vec3::new(
+                u.x.signum() * u.x.abs().powf(e - 1.0) / radii.x.max(1e-3),
+                u.y.signum() * u.y.abs().powf(e - 1.0) / radii.y.max(1e-3),
+                u.z.signum() * u.z.abs().powf(e - 1.0) / radii.z.max(1e-3),
+            );
+            norms.push(g.normalize_or(*d));
+        }
+        self.push(&verts, &norms, &tris, tf, color);
+    }
+
+    /// A round tube along `path` with a radius at every point, ends rounded off (a radius of 0
+    /// makes a point). Tentacles, horns, tails, arms, cables, smiles.
+    pub fn add_tube(&mut self, path: &[Vec3], radii: &[f32], seg: usize, tf: Transform, color: Color) {
+        if path.len() < 2 || radii.len() != path.len() {
+            return;
+        }
+        let seg = seg.max(3);
+        let n = path.len();
+        let along = |i: usize| {
+            let (a, b) = (path[i.saturating_sub(1)], path[(i + 1).min(n - 1)]);
+            (b - a).normalize_or(Vec3::Y)
+        };
+        // the frame is carried along the path, never rebuilt, so the tube does not twist
+        let mut side = along(0).any_orthonormal_vector();
+        let mut rings: Vec<(Vec3, f32, Vec3, Vec3)> = Vec::new(); // centre, radius, side, tangent
+        for i in 0..n {
+            let t = along(i);
+            side = (side - t * side.dot(t)).normalize_or(t.any_orthonormal_vector());
+            let r = radii[i];
+            if i == 0 && r > 1e-4 {
+                for q in [0.0f32, 0.55] {
+                    rings.push((path[0] - t * r * (1.0 - q * q).sqrt(), r * q, side, t));
+                }
+            }
+            rings.push((path[i], r, side, t));
+            if i == n - 1 && r > 1e-4 {
+                for q in [0.55f32, 0.0] {
+                    rings.push((path[i] + t * r * (1.0 - q * q).sqrt(), r * q, side, t));
+                }
+            }
+        }
+        let (mut verts, mut norms, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+        let last = rings.len() - 1;
+        for (k, (c, r, s, t)) in rings.iter().enumerate() {
+            let b = t.cross(*s);
+            // how the radius changes along the tube tips the normal forward or back
+            let (p, q) = (rings[k.saturating_sub(1)], rings[(k + 1).min(last)]);
+            let run = (q.0 - p.0).length().max(1e-4);
+            let tilt = (p.1 - q.1) / run;
+            for i in 0..seg {
+                let a = i as f32 / seg as f32 * std::f32::consts::TAU;
+                let out = *s * a.cos() + b * a.sin();
+                verts.push(*c + out * *r);
+                norms.push(if k == 0 {
+                    -*t
+                } else if k == last {
+                    *t
+                } else {
+                    (out + *t * tilt).normalize_or(out)
+                });
+            }
+        }
+        for k in 0..last as u32 {
+            for i in 0..seg as u32 {
+                let j = (i + 1) % seg as u32;
+                let (a, b) = (k * seg as u32 + i, k * seg as u32 + j);
+                let (c, d) = (a + seg as u32, b + seg as u32);
+                if rings[k as usize].1 > 1e-4 {
+                    tris.extend([a, b, c]);
+                }
+                if rings[k as usize + 1].1 > 1e-4 {
+                    tris.extend([b, d, c]);
+                }
+            }
+        }
+        self.push(&verts, &norms, &tris, tf, color);
+    }
+
+    /// A flat outline (in XY, counter-clockwise, may be concave, no holes) given `depth` along
+    /// Z, front face toward +Z, with its front and back edges bevelled by `bevel`. Letters,
+    /// turtle scutes, stars, badges.
+    pub fn add_extrude(&mut self, outline: &[Vec2], depth: f32, bevel: f32, tf: Transform, color: Color) {
+        let n = outline.len();
+        if n < 3 {
+            return;
+        }
+        // the outline pulled in by the bevel, corner by corner (mitre, clamped at sharp points)
+        let inner: Vec<Vec2> = (0..n)
+            .map(|i| {
+                let (p, c, q) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
+                let (d0, d1) = ((c - p).normalize_or_zero(), (q - c).normalize_or_zero());
+                let (n0, n1) = (Vec2::new(-d0.y, d0.x), Vec2::new(-d1.y, d1.x));
+                let m = (n0 + n1).normalize_or(n0);
+                c + m * (bevel / m.dot(n0).max(0.35))
+            })
+            .collect();
+        let hz = depth * 0.5;
+        let caps = triangulate(&inner);
+        for (z, front) in [(hz, true), (-hz, false)] {
+            let verts: Vec<Vec3> = inner.iter().map(|p| p.extend(z)).collect();
+            let normal = if front { Vec3::Z } else { Vec3::NEG_Z };
+            let tris: Vec<u32> = caps.chunks(3).flat_map(|t| if front { [t[0], t[1], t[2]] } else { [t[0], t[2], t[1]] }).collect();
+            self.push(&verts, &vec![normal; n], &tris, tf, color);
+        }
+        // front bevel, side wall, back bevel: each quad flat-shaded, which is what makes a
+        // bevel catch the light as its own band
+        let bands: [(&[Vec2], f32, &[Vec2], f32); 3] =
+            [(&inner, hz, outline, hz - bevel), (outline, hz - bevel, outline, -hz + bevel), (outline, -hz + bevel, &inner, -hz)];
+        for (a, za, b, zb) in bands {
+            if (za - zb).abs() < 1e-6 {
+                continue;
+            }
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let v = [a[i].extend(za), b[i].extend(zb), b[j].extend(zb), a[j].extend(za)];
+                let normal = (v[1] - v[0]).cross(v[2] - v[0]).normalize_or_zero();
+                if normal != Vec3::ZERO {
+                    self.push(&v, &[normal; 4], &[0, 1, 2, 0, 2, 3], tf, color);
+                }
+            }
+        }
     }
 
     /// Axis-aligned box of full extents `size`, faceted (per-face normals).
@@ -237,9 +541,49 @@ impl MeshData {
         mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uv);
+        if self.tagged {
+            mesh.insert_attribute(ATTRIBUTE_LIMB, self.limb);
+        }
         mesh.insert_indices(Indices::U32(self.idx));
         mesh
     }
+}
+
+/// Ear-clip a simple counter-clockwise polygon into triangles (indices into `p`).
+pub fn triangulate(p: &[Vec2]) -> Vec<u32> {
+    let cross = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
+    let mut ring: Vec<usize> = (0..p.len()).collect();
+    let mut out = Vec::new();
+    while ring.len() > 3 {
+        let n = ring.len();
+        let ear = (0..n).find(|&i| {
+            let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+            if cross(p[a], p[b], p[c]) <= 1e-9 {
+                return false; // reflex or flat
+            }
+            ring.iter().filter(|&&k| k != a && k != b && k != c).all(|&k| {
+                let q = p[k];
+                cross(p[a], p[b], q) < 0.0 || cross(p[b], p[c], q) < 0.0 || cross(p[c], p[a], q) < 0.0
+            })
+        });
+        // a degenerate outline has no clean ear: drop its flattest corner and carry on
+        let i = ear.unwrap_or_else(|| {
+            (0..n)
+                .min_by(|&x, &y| {
+                    let f = |i: usize| cross(p[ring[(i + n - 1) % n]], p[ring[i]], p[ring[(i + 1) % n]]).abs();
+                    f(x).total_cmp(&f(y))
+                })
+                .unwrap_or(0)
+        });
+        if ear.is_some() {
+            out.extend([ring[(i + n - 1) % n] as u32, ring[i] as u32, ring[(i + 1) % n] as u32]);
+        }
+        ring.remove(i);
+    }
+    if ring.len() == 3 {
+        out.extend(ring.iter().map(|i| *i as u32));
+    }
+    out
 }
 
 /// Convenience: transform helper.
@@ -300,7 +644,7 @@ pub fn icosphere(subdiv: u32) -> (Vec<Vec3>, Vec<u32>) {
 pub fn winding_self_check() -> Result<(), String> {
     let tf = Transform::from_translation(Vec3::new(0.3, -1.2, 2.0))
         .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.7, -1.1, 0.4));
-    let shapes: [(&str, fn(&mut MeshData, Transform)); 7] = [
+    let shapes: [(&str, fn(&mut MeshData, Transform)); 14] = [
         ("box", |m, tf| m.add_box(Vec3::new(0.8, 1.3, 0.5), tf, Color::WHITE)),
         ("cylinder", |m, tf| m.add_cylinder(0.4, 1.1, 9, tf, Color::WHITE)),
         ("cone", |m, tf| m.add_cone(0.5, 0.9, 7, tf, Color::WHITE)),
@@ -308,6 +652,34 @@ pub fn winding_self_check() -> Result<(), String> {
         ("ellipsoid", |m, tf| m.add_ellipsoid(Vec3::new(0.7, 0.3, 0.5), 1, tf, Color::WHITE)),
         ("capsule", |m, tf| m.add_capsule(0.3, 0.8, tf, Color::WHITE)),
         ("torus", |m, tf| m.add_torus(0.5, 0.12, 16, 6, tf, Color::WHITE)),
+        ("lathe", |m, tf| {
+            m.add_lathe(&[(0.0, -0.5), (0.5, -0.5), (0.6, 0.0), (0.45, 0.4), (0.2, 0.55), (0.0, 0.6)], 12, tf, Color::WHITE)
+        }),
+        ("squircle", |m, tf| m.add_squircle(Vec3::new(0.7, 0.4, 0.5), 5.0, 2, tf, Color::WHITE)),
+        ("tube", |m, tf| {
+            let path = [Vec3::ZERO, Vec3::new(0.1, 0.4, 0.0), Vec3::new(0.4, 0.7, 0.1), Vec3::new(0.8, 0.8, 0.3)];
+            m.add_tube(&path, &[0.2, 0.17, 0.1, 0.0], 8, tf, Color::WHITE)
+        }),
+        ("extrude", |m, tf| {
+            // concave on purpose: an L
+            let l = [(0.0, 0.0), (0.6, 0.0), (0.6, 0.25), (0.25, 0.25), (0.25, 0.9), (0.0, 0.9)].map(|(x, y)| Vec2::new(x, y));
+            m.add_extrude(&l, 0.3, 0.04, tf, Color::WHITE)
+        }),
+        ("mirror", |m, tf| {
+            let mark = m.mark();
+            m.add_cone(0.4, 0.8, 7, tf, Color::WHITE);
+            m.mirror_x_since(mark)
+        }),
+        ("deform", |m, tf| {
+            let mark = m.mark();
+            m.add_capsule(0.3, 0.9, tf, Color::WHITE);
+            m.deform_since(mark, |p| Quat::from_rotation_z(p.y * 0.4) * (p * Vec3::new(1.0, 1.2, 1.0)))
+        }),
+        ("append", |m, tf| {
+            let mut part = MeshData::new();
+            part.add_box(Vec3::splat(0.5), Transform::default(), Color::WHITE);
+            m.append(&part, tf.with_scale(Vec3::new(1.4, 0.6, 1.0)))
+        }),
     ];
     for (name, add) in shapes {
         let mut m = MeshData::new();
