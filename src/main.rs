@@ -39,6 +39,7 @@ mod net;
 mod peril;
 mod photo;
 mod pickups;
+mod picture;
 mod planet;
 mod prints;
 mod reels;
@@ -172,7 +173,7 @@ fn main() {
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         // the hole in the dark that every change of scene is made behind
-        .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin))
+        .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
         .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))

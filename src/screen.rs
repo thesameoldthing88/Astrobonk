@@ -25,7 +25,8 @@ impl Plugin for ScreenPlugin {
     }
 }
 
-fn posed() -> bool {
+/// Started with arguments: somebody else is taking the pictures.
+pub fn posed() -> bool {
     let mut args = std::env::args().skip(1).peekable();
     args.peek().is_some() && !args.any(|a| a == "--fullscreen")
 }

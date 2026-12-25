@@ -1,5 +1,19 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — It stays smooth on a slow machine, and a bite is a bite
+- **The world can be painted with fewer pixels than the page** (`src/picture.rs`). A thin laptop with a
+  big screen spends nearly all of a frame on the world, and the letters cost it next to nothing. So the
+  world may shrink to half the screen's height, and every letter, number and card stays sharp.
+- **Nobody has to know.** On AUTO the game looks at the clock: if a usual frame takes longer than 20 ms
+  it paints smaller, looks again, and goes back if that was not what the machine was waiting for. It
+  begins the next evening where it ended, one step sharper, in case. SETTINGS > DISPLAY > 3D RESOLUTION
+  says it by hand.
+- **On film:** at 72% it takes a second look to see it, at 50% the ink is a little coarse, and the
+  moment it changes shows in no frame.
+- **The red at the edges of the glass now says how bad it was.** Every hit used to be painted at full
+  strength, so with a crowd waiting at the crash site the screen flashed red twice a second for three
+  oxygen a bite. A bite is a breath of it now, and a quarter of what he had left is all of it.
+
 ## 2026-12-25 — The first minute starts in the first second
 - **Measured:** every enemy comes from over the horizon, 14 to 19 seconds away on foot, so a run began
   with an empty field. Six bot runs on the Moon had 0 kills after ten seconds and one to four after
