@@ -878,7 +878,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Symptom:** On the joiner:
   - no damage, heal or dodge numbers;
   - no hurt vignette or shake;
-  - no crit or pot SFX (blows, hurts, kills, gems, gold and healing are heard since P22);
+  - no pot SFX, because on his machine pots never break (blows, hurts, kills, gems, gold, healing, every weapon, his own crits, a tracker planted on him and a Mimic coming up are heard since P22);
   - no miniboss, boss, teleporter or Static banners, and no roar when a boss attacks (its arrival, its fall and The Static are heard since P22).
 
   The joiner does get the boss HP bar, boss edge markers, the "THE STATIC m:ss" timer, the Static music stem and the "STAGE N" banner.
@@ -886,7 +886,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Suggested fix:**
   - Add a compact per-client feedback lane. The host already knows which hits involve the joiner: `HitMsg.source` for its shots and `PlayerHitMsg.victim` for hits on it. Batch number, SFX and banner events addressed to that client.
   - Copy `iframes` into `PlayerVitals`.
-- **Status:** Open; the ears are mostly fixed (P22: `audio.rs` listens to what is streamed: the white of a foe that was hit, `orbit::Gone` for the dead, his own health and purse), and enemies flash; the numbers and banners are not.
+- **Status:** Open; the ears are mostly fixed (P22: `audio.rs` listens to what is streamed: the white of a foe that was hit, `orbit::Gone` for the dead, his own health and purse, and `foley.rs` to his own blows), and enemies flash; the numbers and banners are not.
 
 ---
 

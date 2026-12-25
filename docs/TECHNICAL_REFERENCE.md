@@ -327,8 +327,8 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/save.rs` | 240 | `MetaSave`/`Counters`, load/migrate/save, quests | Section 13 |
 | `src/tutorial.rs` | 88 | Six Mission Control radio lines for a first run | `tutorial_system` `:32-88` |
 | `src/messages.rs` | 84 | Local (never networked) Bevy messages: `HitMsg`, `PlayerHitMsg`, `KillMsg`, `NumberMsg`, `BannerMsg`, `SfxMsg` | Section 9 |
-| `src/synth.rs`, `src/sfx.rs`, `src/band.rs`, `src/score.rs` | 4,900 | The DSP, the 46 effects, the instruments, the five scores | Section 17 |
-| `src/mixer.rs`, `src/audio.rs`, `src/music.rs`, `src/ears.rs` | 2,700 | The mixing desk, what it is told by the game, the conductor, and the tools that listen | Section 17 |
+| `src/synth.rs`, `src/sfx.rs`, `src/band.rs`, `src/score.rs` | 6,200 | The DSP, the 80 effects, the instruments, the five scores | Section 17 |
+| `src/mixer.rs`, `src/audio.rs`, `src/music.rs`, `src/ears.rs` | 3,500 | The mixing desk, what it is told by the game, the conductor, and the tools that listen | Section 17 |
 | `src/net.rs` | 1262 | Co-op core: `NetRole`, all wire types, `NetPlugin` (replicon/renet setup, channels, gates), identity, input routing, run snapshots, build sync, grant relay, seating, transport, CLI, `--netlog`; the stale NETCODE NOTES at `:1199-1262` | Section 14 |
 | `src/netenemy.rs` | 1386 | `EnemyStreamPlugin`: the crowd, boss, hazard and pickup lanes (host) and the ordered client proxy chain, including client stage-follow | Section 14 |
 | `src/remote.rs` | 209 | `RemoteVisualsPlugin`: client-side rigs for teammates driven by `NetTransform` | Section 14.15 |
@@ -963,7 +963,8 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 | `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
 | `NumberMsg` | `pos`, `amount`, `kind: NumKind` (Hit, Crit, Heal, Dodge) | `apply_hits`, `apply_player_hits` (Dodge), `collect` (Heal) | `claim_numbers` | `src/messages.rs:43-57`; `:116` |
 | `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `boss_phase_system`, `debug_spawn_boss`, `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
-| `SfxMsg(Sfx)` | One of 46 sounds | About 20 systems | `play_sfx` | `src/messages.rs:63-84`; `:118` |
+| `SfxMsg(Sfx)` | One of 80 sounds, his own or the page's: in the middle of his head | About 20 systems | `play_sfx` | `src/messages.rs`; section 17.3 |
+| `SfxAt` | The same, somewhere: `at`, how loud, and `by` (whose doing it is, if anybody's) | Weapons, bosses, gimmicks | `foley::play_placed` | `src/messages.rs`; section 17.3 |
 | `net::GrantOut` | `Xp(f32)` shared grant, or `Loot(PlayerId, PickupKind)` for a remote collector | `pickup_update` | `relay_grants` (host) | `src/net.rs:189-195`; `:369` |
 | `AppExit` (Bevy) | | `main_menu_input` (QUIT) | Bevy | Bevy |
 
@@ -1994,7 +1995,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 
 **One player, one mixer.** `SoundPlugin` spawns a single `AudioPlayer<Broadcast>` that never goes away. Its decoder owns the `Mixer`, which runs on the audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is there: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
 
-**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 35 on a crowded machine, and weighs 74 MB. A song that is asked for before it is recorded starts when it is. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
+**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 35 on a crowded machine, and weighs 91 MB (130 with the recordings, which are cut at the same sizes but come with more takes). A song that is asked for before it is recorded starts when it is. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
 
 **The door.** Bevy's audio library changes sample rate by drawing straight lines, which dulls everything above a few kHz on a 48 kHz card. `synth::Door` converts to 192 kHz first with a windowed sinc (147 in, 640 out, 24 taps), and every fourth, second or single sample of that is exactly what a 48, 96 or 192 kHz card wants.
 
@@ -2002,17 +2003,18 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 
 `sfx::row(sfx)` gives, for each code: how many takes to record, its loudness (K-weighted, like LUFS; the bands sit around -25), how far it may stray in pitch per play, the shortest gap between two of them, how many may ring at once, its rank when the 40 voices run out, how far the music ducks for it, how much of it reaches the small room and the hall, and whether it is transposed into the key of the world's score (`tuned`).
 
-`Mixer::cue` picks a take at random, moves its pitch and level a little, and drops the oldest of its kind or the least important voice if there is no room. Then:
+`Mixer::cue` picks a take at random (never the one it played last), moves its pitch and level a little, and drops the oldest of its kind or the least important voice if there is no room. Then:
 
 - **Sounds of rank 7 and up** stand in front of the crowd: what is about him (hurt, the danger cues) and what only happens once. While one speaks (`Clip::said`: until it is 14 dB under its loudest moment for good), the crowd steps back 4 dB, and 1.5 more for every rank above 7. The crowd leans on itself before the limiter has to, and those in front are not part of that.
 - **A riot** is a crowd that has been leaning for a while. It settles back another 4 dB and is thinned out from below, because a hundred small thumps lie exactly where a hurt does, and the bass. Ordinary fights do not get there.
 - **Gems** do not play a take: they queue (12 at most) and ring the notes of `Song::ladder` in time with the band, first a scale out of the score, then the chorus of the tune, round and round. 1.15 s without a gem starts again at the bottom.
 - **Hurt** has two halves. The alarm in the suit goes off for the first blow in 2 s, and at most every 6 s in a long beating; the takes in between are only the blow. The band goes behind a wall (a low-pass) for half a second.
 - **The heart** (`Mood::pulse`, `Mood::fear`) is beaten by the mixer, not by a loop, so it can quicken.
+- **The hollow** (`HOLLOW`). A plain blow is one small knock at 800 to 1000 Hz, where most tunes live too. While there is fighting the band gives up 4 dB there, so that hits lie in it like eggs in a box. The radio and the breathing of The Static live there too, for minutes on end, and they give up 10 dB: he has to know all the while whether he is hitting anything.
 
 ### 17.3 Who says what
 
-`SfxMsg(Sfx)` is still how any system makes a noise, on its own machine. `audio::play_sfx` turns a frame's worth of them into at most one `Cue` each (ten at once are one, a little bigger). On top of that:
+`SfxMsg(Sfx)` is still how any system makes a noise about HIM, on its own machine: it is played in the middle of his head. `audio::play_sfx` turns a frame's worth of them into at most one `Cue` each (ten at once are one, a little bigger). Whatever happens SOMEWHERE is an `SfxAt`, which `foley::play_placed` puts to the left or the right and further away the further it is, over the horizon included. `SfxAt::of(who, ..)` says whose doing it is as well: anything another astronaut does is 5 dB quieter than the same thing done by you, and what one astronaut does ten times in a frame is said once, by the nearest. On top of that:
 
 | System (`PostUpdate`) | Runs | Says |
 |---|---|---|
@@ -2020,9 +2022,10 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | `hear_the_fallen` | every machine | Everything that leaves the planet (`orbit::Gone`): `Kill`, placed left to right and by distance, pitched by the size of the enemy, a dozen at once merged into one crunch and three stragglers; `BigKill` for elites and minibosses; `BossDown`, in the take that lets go when the picture does (a crit holds the body longer, and so does the clock when it stops); the beads of a worm one by one; and a second later, when the body has become a star, a `Twinkle` |
 | `hear_the_wire` | client | What a joiner is not told: a gem that vanishes at his feet is his, gold up is `Coin`, health down is `Hurt`, health up is `Heal` |
 | `hear_body` | every machine, local astronaut only | `Step` (from `Milo::stride`), `Jump`, `Whoosh`, `Land` (by impact), `Bonk` (a rock at a run), and the held `Slide` and `Grind` |
+| `foley::hear_the_weapons` | every machine | One quiet voice per weapon as it goes off (`armory::Fired`), and for those that never "fire" (the drones, the cold, the yo-yo) one at each foe they touch. On a joiner's machine also his own `Crit`, which the host cannot send him: he knows his own blows |
 | `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
 
-`Chest` becomes `ChestPop` when it is said as the panel closes. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
+Three things are put right on the way through `play_sfx`, so that those who say them need not know. `Chest` becomes `ChestPop` when it is said as the panel closes, and a miniboss's cache, which nobody says it for, pops when his hand closes on a card (`Told::lid`). `LevelUp` is the fanfare only when there was a level: it has four floors and climbs one with every level (`stings::FLOORS`), and anything else that says it gets `Boon`, which is smaller. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
 
 ### 17.4 The scores
 
@@ -2033,10 +2036,12 @@ The tune is "My Bonnie Lies over the Ocean" (traditional). **Its last note is mi
 | `Title` | menus, results | 3/4, winding down from 90 to 30 BPM | 85 s | A music box is wound up in the dark, runs down before the last note, and is wound again |
 | `Moon` | the Moon | 4/4, 124 BPM, A minor | 62 s, boss 62 s | A heart, a pad and a lonely synth singing the verse at a sixteenth of its speed; the horde brings the groove, the boss turns the chorus's rising fourths into a riff |
 | `Mars` | Mars | 4/4, 132 BPM, D minor | 58 s, boss 58 s | Three hooves, a whistler, a twangy guitar and a bell; then toms, strums and a posse; then trumpets |
-| `DarkMoon` | the Dark Moon | 3/4, 72 BPM, C minor | 60 s, boss 60 s | The music box with a tooth missing, a choir that never resolves, a heart, a cellar; then low strings; then a pipe organ |
+| `DarkMoon` | the Dark Moon | 3/4, 72 BPM, C minor | 60 s, boss 60 s | The music box with a tooth missing and the rest of them rusty (30 to 60 cents flat, and never twice the same), a choir that never resolves, a heart, a cellar; and five times in the minute all of it stops, with one small thing in the hole. Then low strings; then a pipe organ |
 | `Home` | nothing yet | 3/4, 92 BPM, C major | 95 s | Nylon guitar, the music box mended, strings, birds, the whole chorus, the last note, one small bonk |
 
-A `Song` is a list of notes over a few dozen short recordings, sorted into `Stem`s. A stem has four levels (nobody about, the horde, the boss, The Static), the heat at which it starts and finishes coming in, how far back in the hall it stands, whether The Static may eat its notes, and how far it ducks for the kick. Levels move; the notes never stop, so stems cannot drift apart, and because a note rings over the end of a part the loop has no seam. A boss switches to the song's second part at the next bar line.
+A `Song` is a list of notes over a few dozen short recordings, sorted into `Stem`s. A stem has four levels (nobody about, the horde, the boss, The Static), the heat at which it starts and finishes coming in, how far back in the hall it stands, whether The Static may eat its notes, and how far it ducks for the kick. Levels move; the notes never stop, so stems cannot drift apart, and because a note rings over the end of a part the loop has no seam. A boss switches to the song's second part at the next bar line, and The Static on top of a boss to a third, which exists for nothing else: the riff a half step out of true and losing notes, the drone under it, scraps of the tune over it. (With a recorded boss piece the deck bends that instead, and the second and third parts are not written.)
+
+`Song::rests` is where on page one everybody holds his breath (only the Dark Moon does). The notes just leave the hole; whatever was recorded in one piece, the bed under the lullaby and the wind of the place, is told by the deck (`Deck::breath`: gone in a quarter of a second, back in a second and a half). With The Static in the room nobody stops for anything.
 
 `Mood` is all the conductor sends: `heat` (from how many foes are close and how many there are at all: up in 1.4 s, down in 7), `boss`, `sour`, `hush` (a panel is open, the pause menu, being down), `pulse` and `fear`. `sour` is The Static: the tape runs 5 to 8 % slow and wavers, sometimes it is caught and dragged, a third of the frail notes are missing, everything loses its top, and the radio, the breathing and the heart come in.
 
@@ -2048,7 +2053,7 @@ The three sliders are gains: master × music, master × effects, with 3 dB of ma
 
 ### 17.6 Ears
 
-- `astrobonk --render-audio <dir> [only]`: every take of every effect, every state of every score, gems, the heart, a scripted run on each world, a riot and a pile-up, through the real mixer, as WAV files, with a report (`report.txt`) and an exit code. It fails on a missing or silent sound, a click at either end, an offset, a clipped peak, a loop with a seam, two of hit/crit/kill/gem/hurt that sound alike, an effect a laptop's speakers would lose, an effect that matters and is buried by a band, a danger cue that a riot swallows, and a mixer that costs more than a quarter of a core. `only` narrows it to names that contain the word.
+- `astrobonk --render-audio <dir> [only]`: every take of every effect, every state of every score, gems, the heart, a scripted run on each world, a riot and a pile-up, through the real mixer, as WAV files, with a report (`report.txt`) and an exit code. It fails on a missing or silent sound, a click at either end, an offset, a clipped peak, a loop with a seam, two of hit/crit/kill/gem/hurt that sound alike, two takes that are the same recording, two different sounds that might be one, an effect a laptop's speakers would lose, an effect that matters and is buried by a band (a plain hit included), a danger cue that a riot swallows, with The Static in it or without, a band that falls silent when The Static finds the boss, a Dark Moon that never holds its breath, and a mixer that costs more than a quarter of a core. `only` narrows it to names that contain the word.
 - `tools/dev/audio_sheet.py <dir>`: that directory as contact sheets of spectrograms and piano rolls.
 - `astrobonk --headless N --tape <file.wav>`: the smoke's run as it would have sounded, in the game's own time.
 - `astrobonk --dev --tape <file.wav>`: the same for a real run in a window, by the clock on the wall, no sound card needed, with a line in the session log every ten seconds of what was heard.

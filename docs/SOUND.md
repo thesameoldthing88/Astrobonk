@@ -85,7 +85,7 @@ room it gets, and the recipe that plays when there is no recording. The compiler
 
 | File | What it answers to |
 |---|---|
-| `src/audio.rs` | the line to the desk: `SfxMsg` (at once), `SfxAt` (somewhere), Milo's own body, the horde's murmur |
+| `src/audio.rs` | the line to the desk: `SfxMsg` (his own, at once), `SfxAt` (somewhere, and `SfxAt::of` for whose doing it was: a friend's is quieter), Milo's own body, the horde's murmur |
 | `src/foley.rs` | weapons as they go off, blows as they land, the bosses' throats, Milo's voice |
 | `src/ui/clicks.rs` | the interface: `Rustle` ties a sound to a card, `Opens` to a panel, and buttons tick under the pointer |
 | `src/music.rs`, `src/deck.rs` | which score is on, and when the drums, the band and the silence come in |
@@ -107,8 +107,9 @@ and what is in the repository is everything needed to make it again.
 
 - **With the bank** in `assets/sound/`, `cargo build` puts it inside the program (`build.rs`). `--dev --bank <file>` tries
   another one without building.
-- **Without it** the game builds, passes its tests and plays, on the synthesised sounds it had before: every effect,
-  instrument and score still has its recipe (`src/synth.rs`).
+- **Without it** the game builds, passes its tests and plays, on synthesised sounds: every effect, instrument and
+  score has a recipe of its own (`src/sfx.rs`, `src/band.rs`, `src/score.rs`), the weapons and the buttons included.
+  Only the voices are missing. Nobody can synthesise Dot, or Milo falling off something.
 - **To make it again**: fetch the takes named in the manifest from the ElevenLabs account they were made with, run the five
   cut scripts, then `bank.py`.
 

@@ -71,7 +71,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P19 Branching campaign & tiers | ↪ superseded by P33 (planets are the levels) |
 | P20 Bespoke minibosses (2 per world) | ☐ |
 | P21 Quests ~50 + mission wall + unlock gating | ☐ |
-| P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D). A synthesiser, 46 effects, five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Under review. The sound itself has been replaced by P42; what P22 plays it on has not. Gaps: a joiner hears no crits, pots or boss-attack roars (M23); teammates' bodies are silent |
+| P22 Audio: per-world music + meme SFX | ✅ (Act I, lane I-D). A synthesiser, a recipe for each of 72 effects (all but Milo's own voice), five scores on one tune, one mixing desk, and the tools that listen (`--render-audio`, `--tape`). Reviewed and finished. The sound itself has been replaced by P42; what P22 plays it on has not, and a checkout without the recordings plays P22 all the way. Gaps: a joiner hears no pots or boss-attack roars (M23); teammates' bodies are silent; nobody has listened to it |
 | P23 Ascension Depth I–X, weekly mutator, endless | ☐ |
 | P24 VFX & HUD pass | ☐ |
 | P25 NG+ "The Copy" + the Static as your dead runs | ☐ |
