@@ -17,7 +17,7 @@
 use super::kit::{hex, legible, liquid, row, set, Entrance, Feel, Kit, Meter, Motion, Nest, Rolling, Sticker, Tape, CREAM, GOLD, INK, MINT, PINK, SKY};
 use super::patches::{Patch, Sign};
 use super::visor::Visor;
-use super::{chips, kit, markers, radio, tray};
+use super::{chips, kit, markers, tray};
 use crate::config::{HURT_TINT_PEAK, HURT_TINT_PEAK_REDUCED, HURT_TINT_SECS, STAGE_SECONDS};
 use crate::enemies::{Boss, Enemy};
 use crate::interact::InteractPrompt;
