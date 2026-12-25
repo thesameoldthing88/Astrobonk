@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 111 fixed, 27 partly fixed, 16 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 114 fixed, 26 partly fixed, 14 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -181,7 +181,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Fixed (1e77895, P14) |
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
-| L15 | The aura bubble is drawn smaller than its damage radius | Low | solo, UI | Partly fixed (ccadf44, P30): a teammate's ring on a joiner's screen, and your own with Widow's Ring at 1 HP, are still drawn too small |
+| L15 | The aura bubble is drawn smaller than its damage radius | Low | solo, UI | Fixed (4356f89, the echo) |
 | L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots |
 | L17 | Downed astronauts still anchor spawns, party scale and boss placement | Low | co-op | Fixed (773ba9a, P18) |
 | L18 | A downed astronaut's body absorbs enemy shots | Low | co-op | Fixed (773ba9a, P18) |
@@ -235,9 +235,9 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L66 | The UI font has no em dash (or other non-ASCII glyphs) | Low | UI | Fixed (200891f and 5f94728, lane I-E) |
 | L67 | Between two runs a connected joiner cannot change its suit | Low | co-op, UI | Open |
 | L68 | `gem_merge` takes gems that are already flying to a player | Low | solo, co-op | Open |
-| L69 | A teammate's loot never flies to him on a joiner's screen | Low | co-op | Open |
+| L69 | A teammate's loot never flies to him on a joiner's screen | Low | co-op | Fixed (4356f89, the echo) |
 | L70 | The host hears a friend's critical hits and broken pots from anywhere on the planet | Low | co-op | Fixed (623ec32) |
-| L71 | On a joiner's screen enemy shots fly through a teammate | Low | co-op | Open |
+| L71 | On a joiner's screen enemy shots fly through a teammate | Low | co-op | Fixed (4356f89, the echo) |
 | L72 | A friend who only ever joins hears the beginner's lesson in every run | Low | co-op, UI | Fixed (b967e72, P14) |
 | L73 | Settings left open cover the live run when the host launches or takes the teleporter | Low | co-op, UI | Fixed (b967e72, P14) |
 | L74 | The pause table names the wrong port after `--port` | Low | co-op, UI | Fixed (b967e72, P14) |
@@ -1263,14 +1263,15 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L15. The aura bubble is drawn smaller than its damage radius
 
-- **Severity:** Low · **Area:** solo, UI · **Status:** Partly fixed (ccadf44, P30): a teammate's ring on a joiner's screen, and your own with Widow's Ring at 1 HP, are still drawn too small
+- **Severity:** Low · **Area:** solo, UI · **Status:** Fixed (4356f89, the echo)
 - **Where:**
   - `src/combat.rs:252-265`: the damage radius is `radius × aura_scale × size`, where `size = (1 + 0.06 × (lvl − 1)) × stats.size`.
   - `src/combat.rs:571`, `:851`: the visual scale is `radius × aura_scale` only.
 - **Symptom:** As the weapon levels up or the Size stat grows, the bubble understates the real area. At weapon level 7 the damage area is 36% wider than drawn.
 - **Suggested fix:** Scale the visual by the same `size` factor.
 - **Resolution:** `aura_follow` scales by the weapon level's size and the Size stat, like the damage radius.
-- **Now:** `shots::fields` (`src/shots.rs:630`) draws the rings now. It reads `stats.size` (`:647`) where `weapon_fire` reads `live_stats().size`, so the 30% that Widow's Ring adds at 1 HP is not drawn. For a teammate on a joiner's screen it uses size 1.0 (`:648`), because `NetWeaponVis` carries only the weapon kinds. Read `live_stats().size`, and send each slot's size or level with `NetWeaponVis.arms` (`src/arsenal.rs:1034`), with a `PROTOCOL_ID` bump.
+- **Then:** `shots::fields` (`src/shots.rs:630`) drew the rings. It read `stats.size` (`:647`) where `weapon_fire` reads `live_stats().size`, so the 30% that Widow's Ring adds at 1 HP is not drawn. For a teammate on a joiner's screen it uses size 1.0 (`:648`), because `NetWeaponVis` carries only the weapon kinds. Read `live_stats().size`, and send each slot's size or level with `NetWeaponVis.arms` (`src/arsenal.rs:1034`), with a `PROTOCOL_ID` bump.
+- **Resolution (the rest):** The rings are drawn by the numbers the weapon hits with, `live_stats().size` and the weapon's own level, for every astronaut: a teammate's come off his echo (`src/echo.rs`), which knows both.
 
 #### L16. Pots and bosses count toward the enemy cap and the `enemies=` figure
 
@@ -1342,10 +1343,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L71. On a joiner's screen enemy shots fly through a teammate
 
-- **Severity:** Low · **Area:** co-op · **Status:** Open
+- **Severity:** Low · **Area:** co-op · **Status:** Fixed (4356f89, the echo)
 - **Where:** `src/enemies.rs:1791`: `enemy_projectiles` tests a shot only against bodies with `Player`, which on a client is only the joiner himself. `src/netenemy.rs:676`: `stream_hazards` announces a shot once and never says that it hit.
 - **Symptom:** Spit and bolts pass through his friend and fly on, although the friend has just been hit.
 - **Suggested fix:** On a client also end a drawn shot that reaches a `RemoteAstronaut` who is not down, without writing a `PlayerHitMsg`.
+- **Resolution:** Done that way: a shot goes no further than the body of a teammate who is on his feet.
 
 ### 4.4 Economy and progression
 
@@ -1643,10 +1645,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L69. A teammate's loot never flies to him on a joiner's screen
 
-- **Severity:** Low · **Area:** co-op · **Status:** Open
+- **Severity:** Low · **Area:** co-op · **Status:** Fixed (4356f89, the echo)
 - **Where:** `src/netenemy.rs:1307`: `animate_net_pickups` takes its magnets from bodies with `Player` and `PlayerState`, which on a client is only the joiner himself. `src/interact.rs:568`: the Magnet Shrine's pull is not sent at all.
 - **Symptom:** The gems and coins his friend picks up lie still and blink out, even when the friend pulls in the whole planet with a Magnet Shrine.
 - **Suggested fix:** Let `animate_net_pickups` use living teammates as well, at the base pickup range, and announce the shrine's pull the way `PickupEvent::Horizon` does.
+- **Resolution:** How far off loot comes to a man is told with what he carries (`echo::Look`), and `animate_net_pickups` flies it to teammates as well. What the Magnet Shrine calls home is announced piece by piece since P14 (`PickupEvent::Horizon`).
 
 ### 4.6 UI
 

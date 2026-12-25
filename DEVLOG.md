@@ -1,5 +1,22 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-25 — A friend's fight is on your screen too
+- **Before:** the host fires for everybody, and a joiner was told only what came of it. His friend stood
+  there swinging at the air, and round him things fell over.
+- **The echo** (`src/echo.rs`): on a joiner's machine every teammate has a stand-in for the sheet that
+  machine does not have, and the code that fires everybody's guns fires his as well. Rockets, discs,
+  drones, yo-yos, beams, novas, a ghost's volley, the sound of each: whatever a weapon does in its owner's
+  hands it does over there, and the next weapon we invent needs nothing.
+- **It keeps no time of its own.** The host counts every volley, and the echo fires when the count goes
+  up, so a friend's bell tolls when the horde flinches. (The first idea was a stand-in on its own clock.
+  After a minute it would have been ringing for nobody.)
+- **It costs a few bytes** a second for each man, and never a message per shot.
+- **Small things next door:** loot flies to a friend on a joiner's screen (L69), spit no longer passes
+  through him (L71), and the ring of a field is as wide as what it hurts, for everybody (L15). Nothing
+  that flies home fills the lens on its way past it.
+- **Seen in two windows,** side by side: after a minute and a half the host had counted 38 wrenches, 37
+  rockets, 56 discs and 21 bells for his man, and the joiner had seen every one of them.
+
 ## 2026-12-25 — The sound goes back to its maker, and comes out braver
 - **A review with instruments** of lane I-D found what a report that only asks its own questions cannot.
   Everything in it was looked at again, and the report asks those questions now.
@@ -64,8 +81,8 @@
 - **While we were at it, manners:** a save that cannot be read is set aside and the last good one taken
   (M13), only twenty session logs are kept, the Windows game brings no black console with it, and if it
   ever falls over it says so, and where the log is (`src/home.rs`).
-- **Left for later:** a teammate's shots are still not drawn on a joiner's screen, and to change his
-  suit between two runs he has to leave the session (L67).
+- **Left for later:** a teammate's shots are still not drawn on a joiner's screen (done since, see above),
+  and to change his suit between two runs he has to leave the session (L67).
 
 ## 2026-12-25 — It stays smooth on a slow machine, and a bite is a bite
 - **The world can be painted with fewer pixels than the page** (`src/picture.rs`). A thin laptop with a
