@@ -1012,7 +1012,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Symptom:** On the joiner:
   - no damage, heal or dodge numbers;
   - no hurt vignette or shake;
-  - no pot SFX, because on his machine pots never break (blows, hurts, kills, gems, gold, healing, every weapon, his own crits, a tracker planted on him and a Mimic coming up are heard since P22);
+  - no pot SFX, because on his machine pots never break (blows, hurts, kills, gems, gold, healing, his own weapons and crits, a friend's weapons going off, a tracker planted on him and a Mimic coming up are heard since P22);
   - no miniboss, boss, teleporter or Static banners, and no roar when a boss attacks (its arrival, its fall and The Static are heard since P22).
 
   The joiner does get the boss HP bar, boss edge markers, the "THE STATIC m:ss" timer, the Static music stem and the "STAGE N" banner.

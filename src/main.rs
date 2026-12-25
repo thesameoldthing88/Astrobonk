@@ -229,6 +229,7 @@ fn main() {
         .init_resource::<arsenal::Fanfare>()
         .add_message::<arsenal::WeaponFxMsg>()
         .add_message::<armory::WeaponFired>()
+        .add_message::<armory::Mimed>()
         .add_message::<armory::Arced>()
         .init_resource::<bestiary::BestiaryTelemetry>()
         .add_message::<bestiary::BestiaryFxMsg>()

@@ -712,7 +712,7 @@ pub fn hear_body(
 /// Things the smoke's bot never does are jumping, opening a box, and being a joiner. So: a world
 /// with next to nothing in it, one thing at a time happens there, and somebody listens.
 pub fn self_check() -> Result<(), String> {
-    use crate::armory::{Arced, WeaponFired};
+    use crate::armory::{Arced, Mimed, WeaponFired};
     use crate::content::weapons::WeaponKind;
     use crate::messages::{HitBy, HitMsg, SfxAt};
     use crate::planet::{PropCollider, PropColliders};
@@ -751,6 +751,7 @@ pub fn self_check() -> Result<(), String> {
         .add_message::<SfxAt>()
         .add_message::<HitMsg>()
         .add_message::<WeaponFired>()
+        .add_message::<Mimed>()
         .add_message::<Arced>()
         .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
         .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons));
@@ -890,6 +891,9 @@ pub fn self_check() -> Result<(), String> {
     step("a friend's crit right beside him, and something that dives at him from over there", "Crit, Whine", &mut |w| {
         w.write_message(SfxAt::of(friend, Sfx::Crit, put(4.0).translation));
         w.write_message(SfxAt::new(Sfx::Whine, put(38.0).translation));
+    })?;
+    step("his friend's rockets, which go off on his screen and nowhere else", "Rocket a long way off", &mut |w| {
+        w.write_message(Mimed { owner: friend, kind: WeaponKind::RocketPod });
     })?;
 
     // ---- a body, read from outside

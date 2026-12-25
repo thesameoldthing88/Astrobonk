@@ -21,7 +21,7 @@ use crate::arsenal::NetWeaponVis;
 use crate::armory::{self, Grip, WeaponFired};
 use crate::config::*;
 use crate::content::characters::{Helmet, SuitLook, TURTLE_SCUTES, TURTLE_SHELL, TURTLE_SKIN};
-use crate::content::weapons::WeaponKind;
+use crate::content::weapons::{Behavior, WeaponKind};
 use crate::meshkit::{at, mix, tone, MeshData};
 use crate::player::Player;
 use crate::remote::RemoteAstronaut;
@@ -1463,6 +1463,7 @@ pub fn animate(
     )>,
     mut parts: Query<&mut Transform, (With<MiloPart>, Without<Milo>)>,
     mut skins: Query<&mut Mesh3d, With<MiloPart>>,
+    foes: Query<&Transform, (With<crate::enemies::Enemy>, Without<crate::interact::Pot>, Without<MiloPart>)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -1566,13 +1567,23 @@ pub fn animate(
                 }
             } else if clockwork && (puppet.is_none() || puppet.is_some_and(|p| p.fires)) {
                 shot.every = kind.def().cooldown.max(0.25);
-                shot.due = shot.every - shot.age;
-                if shot.age >= shot.every {
+                shot.due = (shot.every - shot.age).max(0.0);
+                // (a swing waits for somebody to hit, as it does where it counts: `combat::weapon_fire`)
+                let waits = match kind.def().behavior {
+                    Behavior::MeleeArc { range, .. } if puppet.is_none() => {
+                        !foes.iter().any(|f| f.translation.distance_squared(root.translation) < range * range)
+                    }
+                    _ => false,
+                };
+                if shot.age >= shot.every && !waits {
                     shot.age = 0.0;
                     shot.aim = Vec3::NEG_Z;
                     shot.count += 1;
                     if let Some(b) = &mut bits {
                         crate::shots::swing(b, root.translation, up, look, *kind, 0.0, false, shot.side());
+                    }
+                    if puppet.is_none() {
+                        commands.write_message(armory::Mimed { owner: e, kind: *kind });
                     }
                 }
             }

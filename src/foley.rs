@@ -7,7 +7,7 @@
 //! (`armory::WeaponFired`), at what is painted on the ground, at a boss's own state. So a joiner,
 //! whose world has the pictures and not the reasons, hears what the host hears.
 
-use crate::armory::{Arced, WeaponFired};
+use crate::armory::{Arced, Mimed, WeaponFired};
 use crate::audio::{Desk, Ear};
 use crate::combat::Beam;
 use crate::config::{SKIM_BLAST_RADIUS, SPORE_RADIUS};
@@ -21,6 +21,7 @@ use crate::mixer::{Cmd, Cue, FRONT};
 use crate::net::NetRole;
 use crate::planet::CurrentPlanet;
 use crate::player::{LocalPlayer, Player};
+use crate::remote::RemoteAstronaut;
 use crate::run::{PlayerState, RunPhase, RunState};
 use crate::sfx::Hold;
 use bevy::prelude::*;
@@ -111,16 +112,17 @@ fn voice(kind: WeaponKind) -> Option<(Sfx, f32, f32)> {
 }
 
 /// Whatever goes on and on withdraws. A gun that has been going for five seconds is part of the
-/// furniture; the first shot after a rest is news.
+/// furniture; the first shot after a rest is news. (And nobody tires of his own because a friend
+/// has the same one.)
 #[derive(Default)]
-pub struct Worn(HashMap<Sfx, (f32, f32)>);
+pub struct Worn(HashMap<(Sfx, bool), (f32, f32)>);
 
 impl Worn {
     /// Decibels to take off this one, now.
-    fn tire(&mut self, s: Sfx, now: f32) -> f32 {
-        let (last, tired) = self.0.get(&s).copied().unwrap_or((now, 0.0));
+    fn tire(&mut self, s: Sfx, his: bool, now: f32) -> f32 {
+        let (last, tired) = self.0.get(&(s, his)).copied().unwrap_or((now, 0.0));
         let rested = tired * (-(now - last).max(0.0) / 1.3).exp();
-        self.0.insert(s, (now, (rested + 0.13).min(1.0)));
+        self.0.insert((s, his), (now, (rested + 0.13).min(1.0)));
         -7.0 * rested
     }
 }
@@ -148,8 +150,8 @@ pub fn hear_the_weapons(
     role: Res<NetRole>,
     ear: Ear,
     me: Query<Entity, With<LocalPlayer>>,
-    at: Query<&Transform, Or<(With<Player>, (With<Enemy>, Without<Pot>))>>,
-    (mut fired, mut arced, mut hits): (MessageReader<WeaponFired>, MessageReader<Arced>, MessageReader<HitMsg>),
+    at: Query<&Transform, Or<(With<Player>, With<RemoteAstronaut>, (With<Enemy>, Without<Pot>))>>,
+    (mut fired, mut mimed, mut arced, mut hits): (MessageReader<WeaponFired>, MessageReader<Mimed>, MessageReader<Arced>, MessageReader<HitMsg>),
     beams: Query<&Beam>,
     mut worn: Local<Worn>,
     mut held: Local<(f32, f32)>,
@@ -163,10 +165,12 @@ pub fn hear_the_weapons(
         Ok(tf) => ear.place_by(Some(owner), tf.translation),
         Err(_) => (0.0, -8.0),
     };
-    for f in fired.read() {
-        let Some((sfx, db, pitch)) = voice(f.kind) else { continue };
-        let (pan, away) = place(f.owner);
-        desk.say(Cmd::Play(Cue { db: db + away + worn.tire(sfx, now), pitch, pan, ..Cue::new(sfx) }));
+    // (a joiner's friend fires nothing on this machine, but his arm goes off, and that will do)
+    for (owner, kind) in fired.read().map(|f| (f.owner, f.kind)).chain(mimed.read().map(|m| (m.owner, m.kind))) {
+        let Some((sfx, db, pitch)) = voice(kind) else { continue };
+        let (pan, away) = place(owner);
+        let tired = worn.tire(sfx, Some(owner) == me, now);
+        desk.say(Cmd::Play(Cue { db: db + away + tired, pitch, pan, ..Cue::new(sfx) }));
     }
     for a in arced.read() {
         // the first is the loud one, and the rest of the chain is the same spark
@@ -178,8 +182,9 @@ pub fn hear_the_weapons(
             _ => (0.0, 0.0),
         };
         let more = (a.path.len() as f32 / 3.0).log2().clamp(-1.0, 2.0);
-        let theirs = if Some(a.owner) == me { 0.0 } else { -4.0 };
-        desk.say(Cmd::Play(Cue { db: db + more + theirs + 0.6 * away + worn.tire(Sfx::Zap, now), pitch, pan, ..Cue::new(Sfx::Zap) }));
+        let his = Some(a.owner) == me;
+        let (theirs, tired) = (if his { 0.0 } else { -4.0 }, worn.tire(Sfx::Zap, his, now));
+        desk.say(Cmd::Play(Cue { db: db + more + theirs + 0.6 * away + tired, pitch, pan, ..Cue::new(Sfx::Zap) }));
     }
     for h in hits.read() {
         let mut heard = |(sfx, db, pitch): (Sfx, f32, f32)| {
@@ -198,7 +203,7 @@ pub fn hear_the_weapons(
         }
     }
     for s in said.drain(..) {
-        let tired = if s.cue.sfx == Sfx::Crit { 0.0 } else { worn.tire(s.cue.sfx, now) };
+        let tired = if s.cue.sfx == Sfx::Crit { 0.0 } else { worn.tire(s.cue.sfx, true, now) };
         s.say(&desk, tired);
     }
     // a beam is on for as long as it is on

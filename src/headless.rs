@@ -2753,6 +2753,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .insert_resource(save)
         .insert_resource(run)
         .add_message::<crate::armory::WeaponFired>()
+        .add_message::<crate::armory::Mimed>()
         .add_message::<crate::armory::Arced>()
         .add_message::<crate::net::GrantOut>()
         .add_message::<crate::coop::FriendlyForce>()

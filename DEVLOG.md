@@ -15,7 +15,10 @@
   throat there, and his boots know powder from gravel from wet moss.
 - **A sound is somewhere, and somebody's** (`SfxAt::of`). A co-op host heard his friend's crits, bells
   and slides from across the planet as if they were his own; now they come from where they are, and a
-  friend's are quieter. A joiner hears his own weapons, his own crits, and the tick that sits down on him.
+  friend's are quieter. A joiner hears his own weapons, his own crits, the tick that sits down on him, and
+  his friend's weapons as his arm goes off (which waits for somebody to hit now, as the real one does).
+- **Nobody lands in silence.** A quick thumb on a slow machine is played in by the title's music box until
+  the band of that world has been recorded.
 - **A bite is a bite, to the ear too.** The alarm in the suit is for a tenth of him or more.
 - **Small rewards:** the level-up fanfare climbs through four floors, one a level; power-ups and cages got
   a smaller sound of their own; the cache of a miniboss finally pops.
