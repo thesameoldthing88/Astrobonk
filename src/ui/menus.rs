@@ -287,6 +287,7 @@ pub fn char_select_input(
             sfx.write(SfxMsg(Sfx::Deny));
         } else {
             selected.character = suit;
+            crate::playlog::line(format!("SUIT {}", suit.def().name));
             if *role == crate::net::NetRole::Client {
                 // Already in somebody's session: this is what he drops in next time, and the
                 // host hears of it with his first heartbeat there (`net::PlayerBuildMsg`).

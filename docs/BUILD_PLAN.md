@@ -257,6 +257,7 @@ streaming/silhouette rules as P08.
 - Headless `--coop2` bot exercises a peer opening a chest.
 
 ### P15 — World 4: PEBBLE + THE HAND (GDD §8)
+*The director's brief for this world is `docs/ACT_THREE.md` §5, and it wins.*
 Marble-tiny white-dwarf-lit world: pick a radius where the horde still reads (lap in well under
 20 s); spawning/interest/director distances must scale with radius (they assume ~140 m now).
 Gimmick: your piercing/boomerang shots lap the world and hit foes behind you. Boss THE HAND
@@ -264,6 +265,7 @@ Gimmick: your piercing/boomerang shots lap the world and hit foes behind you. Bo
 hook. Extend every planet-indexed table (see CLAUDE.md). `--planet pebble`.
 
 ### P16 — Interactables & lore objects (GDD §2, §7, DESIGN.md Megabonk-isms)
+*`docs/ACT_THREE.md` takes the door with the bell (§1) and the nine postcards (§8, instead of the lore fragments); the rest is Act IV.*
 Golden chests (Legendary-weighted), boss-curse shrine (summon a boss early for loot),
 challenge shrine (timed wave → chest), radios (looped final transmissions as text; unlock a
 music track), suspicious rock (hidden miniboss), Microwave per §7 spec (duplicate one grade lower
@@ -273,6 +275,7 @@ OR gamble an upgrade; capped Legendary blocked; Tome of Duplication free use), S
 seeded stream unconditionally (CLAUDE.md rule 5). Co-op usable (P14's request path).
 
 ### P17 — World 5: BRRRR-9 + THE ZAMBONI (GDD §8)
+*The director's brief for this world is `docs/ACT_THREE.md` §6, and it wins. (The boss is THE RESURFACER: the other word is a trademark.)*
 Cyan ice world: frictionless movement (glide, never stop — world-specific physics params, not a
 global retune), aurora sky. Boss THE ZAMBONI (resurfaces lanes, leaving slick/damaging tracks;
 3 phases). Events: AURORA CURTAIN (descending damaging light-wall) + one more. Two-world content
@@ -402,6 +405,7 @@ Content data stays in `src/content/characters.rs` (rename types only where it cl
 that breaks every other package — a type alias or staged rename is fine).
 
 ### P33 — The Journey: planets are the levels, the crash site, Hades-style persistence (direction #2, #5)
+*The director's brief is `docs/ACT_THREE.md` §1 to §3, and it wins.*
 Replace "pick a planet + tier from a menu" with ONE journey home: an ordered sequence of planet
 levels (Moon → Mars → Pebble → Brrrr-9 → Dark Moon → … home; use the worlds that exist and make it
 data-driven so P15/P17 slot in; keep the teleporter-at-boss cadence between levels; a branch choice
@@ -415,6 +419,7 @@ joiner's machine (decide per-player vs host-run outcomes and document it). Save 
 old tier/unlock data. Headless `--journey` path.
 
 ### P34 — Suit upgrades you can see (direction #3, #5)
+*The director's brief is `docs/ACT_THREE.md` §4, and it wins.*
 The suit **visibly upgrades from planet to planet**: each cleared planet (and persistent suit-upgrade
 purchases) adds a visible, procedural piece to the rig (e.g. reinforced pauldrons, antenna, jetpack
 fins, visor glow, trim lights) with a real gameplay effect, persistent across deaths (Hades-style
@@ -422,6 +427,7 @@ mirror/upgrade layer, bought with Silver or earned per planet). Works with every
 replicates to co-op clients (teammates see your upgrades), cached meshes/materials (don't regress L9).
 
 ### P35 — Story, the turtle, and the cartoon-spooky tone (direction #3, #5, #6)
+*The director's brief is `docs/ACT_THREE.md` §2, §7 and §8, and it wins.*
 The narrative spine: a lone astronaut crashes far from home and fights planet by planet to get back
 to his **pet turtle**. Story beats per planet (Mission Control / the turtle cam / radio logs /
 diegetic text; since 2026-12-25 Mission Control has a voice, `src/voice.rs`), delivered at the crash site and on arrival/boss/teleporter moments, with

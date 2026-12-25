@@ -1832,7 +1832,9 @@ fn apply_player_build(
         // Remember the hero per slot: a stage change re-embodies peers, and they must come
         // back as themselves. The astronaut's rig follows `ps.character` via
         // `milo::refit`, and every client follows via the replicated NetHero.
-        slots.heroes.insert(pid, message.character);
+        if slots.heroes.insert(pid, message.character).is_some_and(|had| had != message.character) {
+            crate::playlog::line(format!("NET player {pid} comes in another suit: {}", message.character.def().name));
+        }
         for (id, mut ps) in &mut q {
             if id.0 != pid {
                 continue;

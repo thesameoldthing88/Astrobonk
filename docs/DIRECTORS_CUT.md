@@ -116,11 +116,13 @@ faces, the bodies and the scores are done with Act I; the brief for the rest is 
 
 ### Act III. The journey
 Planets in order as a journey, the crash site as a place you walk around in, suit pieces you can
-see, the turtle cam, Pebble, Brrrr-9 and Home. (P15, P16, P17, P33, P34, P35.)
+see, the turtle cam, Pebble, Brrrr-9 and Home. (P15, P17, P33, P34, P35 and the story half of P16.)
+The brief is `docs/ACT_THREE.md`.
 
 ### Act IV. One more run
-Chests that gamble like chests, quests, difficulty, codex, New Game+, gamepad, guest rights in
-co-op, performance, and balance from the user's own playtests. (P14, P21, P23-P29.)
+Chests that gamble like chests, the rest of P16 (golden chests, the suspicious rock, the challenge shrine), quests,
+difficulty (he is telling the turtle the story, and he exaggerates), codex (a telescope at the camp), New Game+,
+gamepad, performance, and balance from the user's own playtests. (P21, P23-P29. Guest rights in co-op, P14, are done.)
 
 ## How we work
 

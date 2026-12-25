@@ -23,7 +23,8 @@ Your weapons fire by themselves. You steer.
 To go fast: slide down into a crater and jump on the way out.
 
 PLAYING WITH A FRIEND (up to four)
-You all need this same build, and to be on the same home network.
+You all need this same build (the version beside QUIT on the title screen has to be the
+same for everybody), and to be on the same home network.
 1. One of you chooses HOST CO-OP on the title screen and starts a run. If Windows asks
    about the firewall, allow it on private networks.
    The address to read out is on the title screen and in the pause menu.
@@ -32,12 +33,22 @@ You all need this same build, and to be on the same home network.
 Not on the same network? The host has to forward UDP port 5011 in the router, or all of
 you use the same VPN.
 
+After a run the friends wait for the host, who starts the next one. Meanwhile they can
+change suits: press Enter on the results page.
+
 IF IT RUNS SLOWLY
 The game watches this itself and draws the 3D picture a little softer when the
 computer cannot keep up. To choose by hand: Esc, Settings, DISPLAY, 3D RESOLUTION.
 
 IF SOMETHING BOTHERS YOU
 Esc, then Settings: screen shake, flashes, captions, volume, text size.
+
+WHAT I WOULD LOVE TO HEAR FROM YOU
+- When did you first feel fast?
+- What got you in the end, and did you see it coming?
+- Was there a moment when you did not know what to do?
+- Did any sound get on your nerves?
+- Did you press ENTER for another run, and why (or why not)?
 
 IF IT DOES NOT START OR LOOKS WRONG
 Send me the newest file in this folder (paste the line into the File Explorer address bar):
