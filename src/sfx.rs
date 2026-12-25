@@ -139,7 +139,7 @@ rows! {
     Pot        ["pot"]           4,     -24.0, 0.8,   0.040, 3,    3,   0.0,  0.35, 0.02, false, |v, _| pot(v);
     BossRoar   ["roar_worm" "roar_jr" "roar_rover" "roar_judge" "roar_elite"]
                                  3,     -16.0, 0.4,   0.250, 2,    9,   5.0,  0.10, 0.22, false, |v, _| roar(v);
-    Gavel      ["gavel"]         2,     -15.5, 0.3,   0.250, 1,    9,   5.0,  0.20, 0.30, false, |v, _| slam(v);
+    Gavel      ["gavel"]         3,     -15.5, 0.3,   0.250, 1,    9,   5.0,  0.20, 0.30, false, |v, _| gavel(v);
     Slam       ["slam"]          3,     -15.0, 0.4,   0.080, 2,    7,   4.0,  0.25, 0.12, false, |v, _| slam(v);
     Comet      []                2,     -13.5, 0.2,   0.200, 2,    8,   5.0,  0.15, 0.22, false, |v, _| comet(v);
     Thorns     ["thorns"]        3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, |v, _| thorns(v);
@@ -148,19 +148,20 @@ rows! {
     Whine      ["whine"]         2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, |v, _| whine(v);
     Chomp      ["chomp"]         2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, |v, _| chomp(v);
     Tag        ["tag"]           2,     -19.0, 0.0,   0.100, 2,    8,   2.0,  0.15, 0.03, false, |v, _| tag(v);
-    Shield     ["shield"]        2,     -23.0, 0.6,   0.060, 2,    4,   0.0,  0.25, 0.03, false, |v, _| thorns(v);
+    Shield     ["shield"]        3,     -22.5, 0.6,   0.060, 2,    4,   0.0,  0.25, 0.03, false, |v, _| shield(v);
     Wheee      ["wheee"]         3,     -25.0, 1.4,   0.280, 3,    3,   0.0,  0.04, 0.16, false, |v, _| wheee(v);
     // ---- weapons with a voice of their own ----
-    Pew        ["pew"]           2,     -33.0, 0.9,   0.050, 3,    1,   0.0,  0.20, 0.02, false, |v, _| hit(v);
-    Rivet      ["rivet"]         2,     -32.0, 0.8,   0.050, 3,    1,   0.0,  0.25, 0.00, false, |v, _| hit(v);
-    Thwip      ["thwip"]         2,     -34.0, 1.2,   0.050, 3,    1,   0.0,  0.15, 0.00, false, |v, _| whoosh(v);
-    Twang      ["twang"]         2,     -31.0, 0.9,   0.080, 2,    2,   0.0,  0.20, 0.03, false, |v, _| whoosh(v);
-    Drone      ["drone"]         2,     -36.0, 1.4,   0.060, 3,    1,   0.0,  0.15, 0.00, false, |v, _| hit(v);
-    Zap        ["zap"]           2,     -31.0, 1.0,   0.050, 3,    1,   0.0,  0.25, 0.04, false, |v, _| hit(v);
-    Rocket     ["rocket"]        2,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.20, 0.04, false, |v, _| whoosh(v);
-    Boom       ["boom"]          2,     -23.0, 0.9,   0.060, 3,    4,   0.0,  0.25, 0.10, false, |v, _| slam(v);
-    Frost      ["frost"]         2,     -31.0, 0.6,   0.150, 2,    2,   0.0,  0.10, 0.08, false, |v, _| spore(v);
-    Ping       ["ping"]          2,     -31.0, 1.2,   0.050, 3,    2,   0.0,  0.25, 0.06, false, |v, _| hit(v);
+    Pew        ["pew"]           4,     -33.0, 0.9,   0.050, 3,    1,   0.0,  0.20, 0.02, false, |v, _| pew(v);
+    Rivet      ["rivet"]         4,     -32.0, 0.8,   0.050, 3,    1,   0.0,  0.25, 0.00, false, |v, _| rivet(v);
+    Thwip      ["thwip"]         4,     -34.0, 1.2,   0.050, 3,    1,   0.0,  0.15, 0.00, false, |v, _| thwip(v);
+    Twang      ["twang"]         3,     -31.0, 0.9,   0.080, 2,    2,   0.0,  0.20, 0.03, false, |v, _| twang(v);
+    Drone      ["drone"]         4,     -36.0, 1.4,   0.060, 3,    1,   0.0,  0.15, 0.00, false, |v, _| drone(v);
+    Zap        ["zap"]           4,     -31.0, 1.0,   0.050, 3,    1,   0.0,  0.25, 0.04, false, |v, _| zap(v);
+    Rocket     ["rocket"]        3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.20, 0.04, false, |v, _| rocket(v);
+    Boom       ["boom"]          4,     -23.0, 0.9,   0.060, 3,    4,   0.0,  0.25, 0.10, false, |v, _| boom(v);
+    Frost      ["frost"]         3,     -31.0, 0.6,   0.150, 2,    2,   0.0,  0.10, 0.08, false, |v, _| frost(v);
+    Ping       ["ping"]          4,     -31.0, 1.2,   0.050, 3,    2,   0.0,  0.25, 0.06, false, |v, _| ping(v);
+    Yoyo       ["yoyo"]          4,     -34.0, 1.0,   0.070, 2,    1,   0.0,  0.20, 0.00, false, |v, _| yoyo(v);
     Toll       []                2,     -20.0, 0.0,   0.200, 2,    5,   2.0,  0.05, 0.30, true,  |v, _| stings::toll(v).unwrap_or_else(|| toll(v));
     Whoopee    ["whoopee"]       5,     -20.0, 1.2,   0.080, 2,    5,   0.0,  0.45, 0.02, false, |v, _| whoopee(v);
     Splat      ["splat"]         4,     -23.0, 1.0,   0.050, 3,    3,   0.0,  0.30, 0.02, false, |v, _| splat(v);
@@ -168,7 +169,8 @@ rows! {
     // ---- what you earn ----
     Pickup     []                1,     -24.0, 0.0,   0.000, 8,    2,   0.0,  0.20, 0.07, true,  |_, _| gem(91.0);
     Coin       []                6,     -25.0, 0.0,   0.040, 3,    3,   0.0,  0.25, 0.05, true,  |v, _| stings::coin(v).unwrap_or_else(|| coin(v));
-    LevelUp    []                1,     -18.0, 0.0,   0.200, 1,    8,   4.0,  0.10, 0.20, true,  |v, _| stings::level_up().unwrap_or_else(|| level_up(v));
+    LevelUp    []                4,     -18.0, 0.0,   0.200, 1,    8,   4.0,  0.10, 0.20, true,  |v, _| stings::level_up(v).unwrap_or_else(|| level_up(v));
+    Boon       []                4,     -21.0, 0.0,   0.150, 2,    6,   2.0,  0.12, 0.14, true,  |v, _| stings::boon(v).unwrap_or_else(|| boon(v));
     Chest      []                3,     -20.0, 0.0,   0.200, 1,    7,   3.0,  0.35, 0.08, true,  |v, _| stings::chest(v).unwrap_or_else(|| chest(v));
     ChestPop   []                3,     -16.5, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  |v, _| stings::chest_pop(v).unwrap_or_else(|| chest_pop(v));
     Heal       []                4,     -22.5, 0.0,   0.100, 1,    5,   0.0,  0.10, 0.15, true,  |v, _| stings::heal(v).unwrap_or_else(|| heal(v));
@@ -176,16 +178,16 @@ rows! {
     Shrine     []                2,     -19.0, 0.0,   0.200, 2,    6,   3.0,  0.05, 0.35, true,  |v, _| stings::shrine(v).unwrap_or_else(|| shrine(v));
     // ---- the suit, and what is printed on the inside of the visor ----
     Click      ["click"]         3,     -30.0, 0.4,   0.020, 3,    5,   0.0,  0.12, 0.00, false, |v, _| click(v);
-    Hover      ["hover"]         2,     -37.0, 0.5,   0.030, 2,    5,   0.0,  0.08, 0.00, false, |v, _| click(v);
-    Deal       ["deal"]          2,     -31.0, 0.6,   0.030, 4,    5,   0.0,  0.18, 0.00, false, |v, _| click(v);
-    Pick       ["pick"]          2,     -25.0, 0.4,   0.060, 2,    6,   0.0,  0.25, 0.02, false, |v, _| click(v);
-    Deny       ["deny"]          2,     -25.0, 0.2,   0.120, 1,    6,   0.0,  0.18, 0.00, false, |v, _| click(v);
-    Tally      ["tally"]         2,     -35.0, 0.6,   0.028, 3,    5,   0.0,  0.12, 0.00, false, |v, _| click(v);
-    Stamp      ["stamp"]         2,     -21.0, 0.3,   0.120, 2,    6,   0.0,  0.30, 0.04, false, |v, _| pot(v);
-    Open       ["open"]          2,     -28.0, 0.4,   0.080, 1,    5,   0.0,  0.18, 0.00, false, |v, _| click(v);
-    Close      ["close"]         2,     -28.0, 0.4,   0.080, 1,    5,   0.0,  0.18, 0.00, false, |v, _| click(v);
-    RadioOn    ["radio_on"]      2,     -27.0, 0.3,   0.050, 1,    6,   0.0,  0.00, 0.00, false, |v, _| click(v);
-    RadioOff   ["radio_off"]     2,     -28.0, 0.3,   0.050, 1,    6,   0.0,  0.00, 0.00, false, |v, _| click(v);
+    Hover      ["hover"]         4,     -37.0, 0.5,   0.030, 2,    5,   0.0,  0.08, 0.00, false, |v, _| hover(v);
+    Deal       ["deal"]          4,     -31.0, 0.6,   0.030, 4,    5,   0.0,  0.18, 0.00, false, |v, _| deal(v);
+    Pick       ["pick"]          3,     -25.0, 0.4,   0.060, 2,    6,   0.0,  0.25, 0.02, false, |v, _| pick(v);
+    Deny       ["deny"]          3,     -25.0, 0.2,   0.120, 1,    6,   0.0,  0.18, 0.00, false, |v, _| deny(v);
+    Tally      ["tally"]         4,     -35.0, 0.6,   0.028, 3,    5,   0.0,  0.12, 0.00, false, |v, _| tally(v);
+    Stamp      ["stamp"]         3,     -21.0, 0.3,   0.120, 2,    6,   0.0,  0.30, 0.04, false, |v, _| stamp(v);
+    Open       ["open"]          3,     -28.0, 0.4,   0.080, 1,    5,   0.0,  0.18, 0.00, false, |v, _| lid(v, true);
+    Close      ["close"]         3,     -28.0, 0.4,   0.080, 1,    5,   0.0,  0.18, 0.00, false, |v, _| lid(v, false);
+    RadioOn    ["radio_on"]      3,     -27.0, 0.3,   0.050, 1,    6,   0.0,  0.00, 0.00, false, |v, _| squelch(v, true);
+    RadioOff   ["radio_off"]     3,     -28.0, 0.3,   0.050, 1,    6,   0.0,  0.00, 0.00, false, |v, _| squelch(v, false);
     Tank       ["tank"]          3,     -25.0, 0.3,   0.200, 1,    7,   0.0,  0.25, 0.05, false, |v, _| tank(v);
     // ---- getting about ----
     Teleport   ["teleport"]      1,     -18.0, 0.0,   0.200, 2,    8,   4.0,  0.10, 0.25, true,  |v, _| teleport(v);
@@ -799,9 +801,10 @@ pub fn bell(note: f32, secs: f32) -> Take {
     t.fade(0.0, 0.25)
 }
 
-/// DONG. The second, smaller ring the weapon draws is already in the bell's own beating.
+/// Ding, dong. A bell that size swings, and says one thing on the way out and another on the way
+/// back. (The second, smaller ring the weapon draws is already in its own beating.)
 fn toll(v: u32) -> Take {
-    let mut t = bell([67.0, 67.0][v as usize % 2], 2.8);
+    let mut t = bell(stings::SWINGS[v as usize % 2], 2.8);
     t.add(&weight(0.3, 150.0, 78.0, 0.02, 0.20), 0.0, 0.35, 0.0);
     t.fade(0.0, 0.8)
 }
@@ -858,6 +861,228 @@ fn splat(v: u32) -> Take {
         t.add(&drip, 0.07 + 0.055 * i as f32 + r.range(0.0, 0.03), r.range(0.10, 0.28), r.range(-0.6, 0.6));
     }
     t
+}
+
+/// The cheapest laser in the catalogue. In the films it was somebody hitting the stay of a radio
+/// mast with a hammer: high notes run down a wire faster than low ones, so what arrives at the
+/// other end is a chirp that falls.
+fn pew(v: u32) -> Take {
+    let mut r = Rand::new(5000 + v);
+    let (top, low) = (r.range(2300.0, 2900.0), r.range(300.0, 380.0));
+    let (mut o, mut m) = (Osc::default(), Osc::default());
+    let mut t = Take::new(0.17);
+    let wire = sound(0.16, |t| {
+        let f = low + top * (-t / 0.021).exp();
+        o.bent(f, m.sine(f * 1.414) * 1.1 * fall(t, 0.07)) * thud(t, 0.0012, 0.12)
+    });
+    t.add(&wire, 0.0, 1.0, 0.0);
+    t.add(&puff(0.02, 5010 + v, |_| (3600.0, 0.9), |t| thud(t, 0.0004, 0.012)), 0.0, 0.3, 0.0);
+    t
+}
+
+/// Chk, tunk: the latch, and the stud going home, and then the hose lets go of its breath.
+fn rivet(v: u32) -> Take {
+    let mut r = Rand::new(5100 + v);
+    let mut t = Take::new(0.20);
+    t.add(&Strike { f: r.range(1900.0, 2300.0), modes: &BLOCK, mallet: 0.10, drop: 0.0, drop_ms: 1.0 }.ring(0.03), 0.0, 0.5, -0.1);
+    t.add(&puff(0.012, 5110 + v, |_| (4600.0, 1.0), |t| thud(t, 0.0004, 0.007)), 0.0, 0.35, 0.0);
+    let stud = Strike { f: r.range(520.0, 610.0), modes: &with_t60(PAN, 0.16), mallet: 0.22, drop: 0.22, drop_ms: 6.0 }.ring(0.12);
+    t.add(&stud, 0.030, 1.0, 0.0);
+    t.add(&weight(0.08, 260.0, 120.0, 0.010, 0.055), 0.030, 0.45, 0.0);
+    t.add(&puff(0.11, 5120 + v, |t| (5600.0 - 22_000.0 * t, 0.8), |t| ramp(t, 0.008) * fall(t, 0.085)), 0.042, 0.42, 0.15);
+    t
+}
+
+/// A thin stick whipped through the air, and the steel on the end of it still humming.
+fn thwip(v: u32) -> Take {
+    let mut r = Rand::new(5200 + v);
+    let mut t = Take::new(0.17);
+    let (low, top) = (r.range(1300.0, 1700.0), r.range(4200.0, 5400.0));
+    // (narrow, or it is only wind: what whistles is the stick)
+    let air = |t: f32| (low + (top - low) * (ramp(t, 0.045) - 0.72 * ramp(t - 0.045, 0.05)), 3.4);
+    t.add(&puff(0.13, 5210 + v, air, |t| ramp(t, 0.030).powi(2) * (1.0 - ramp(t - 0.042, 0.075))), 0.0, 1.0, 0.0);
+    let steel = [Mode(1.0, 1.0, 0.075), Mode(2.76, 0.5, 0.04)];
+    t.add(&Strike { f: r.range(2900.0, 3500.0), modes: &steel, mallet: 0.05, drop: 0.0, drop_ms: 1.0 }.ring(0.10), 0.040, 0.10, 0.2);
+    t
+}
+
+/// Something bent goes off spinning: a ruler on the edge of a desk, and then fwip, fwip, fwip.
+fn twang(v: u32) -> Take {
+    let mut r = Rand::new(5300 + v);
+    let mut t = Take::new(0.46);
+    let f = r.range(112.0, 138.0);
+    // the less of it hangs over the edge, the faster it rattles
+    let (mut o, mut lid) = (Osc::default(), Svf::default());
+    let ruler = sound(0.30, |t| {
+        let wag = 1.0 + 0.9 * ramp(t, 0.22) + 0.07 * (t * 82.0).sin() * fall(t, 0.4);
+        lid.run(o.pulse(f * wag, 0.20), 700.0 + 1500.0 * ramp(t, 0.2), 1.5).bp * thud(t, 0.0015, 0.26)
+    });
+    t.add(&ruler, 0.0, 1.0, 0.0);
+    for i in 0..4 {
+        let k = i as f32;
+        let fwip = puff(0.075, 5310 + v * 5 + i, |t| (900.0 + 900.0 * ramp(t, 0.035) - 140.0 * k, 1.3), |t| (t / 0.075 * std::f32::consts::PI).sin().powi(2));
+        t.add(&fwip, 0.055 + 0.088 * k, 0.9 * 0.72f32.powi(i as i32), if i % 2 == 0 { -0.45 } else { 0.45 });
+    }
+    t
+}
+
+/// Zip, tk. A motor the size of a grape, and then somebody's head.
+fn drone(v: u32) -> Take {
+    let mut r = Rand::new(5400 + v);
+    let mut t = Take::new(0.12);
+    let f = r.range(290.0, 370.0);
+    let (mut a, mut b, mut lid) = (Osc::default(), Osc::at(0.4), Svf::default());
+    let zip = sound(0.060, |t| {
+        let up = ramp(t, 0.050);
+        let x = f * (1.0 + 1.3 * up);
+        lid.run(a.saw(x) + 0.7 * b.pulse(x * 1.51, 0.3), 1700.0 + 1500.0 * up, 2.2).bp * ramp(t, 0.012) * (1.0 - ramp(t - 0.046, 0.012))
+    });
+    t.add(&zip, 0.0, 0.8, 0.0);
+    t.add(&Strike { f: r.range(1150.0, 1400.0), modes: &BLOCK, mallet: 0.25, drop: 0.2, drop_ms: 4.0 }.ring(0.05), 0.050, 0.9, 0.0);
+    t
+}
+
+/// Bzzt: a snap, and a buzz that stutters out. One spark of what `discharge` has a bottle of.
+fn zap(v: u32) -> Take {
+    let mut t = Take::new(0.20);
+    for (i, pan) in [(0u32, -0.35), (1, 0.35)] {
+        let mut r = Rand::new(5500 + v * 5 + i);
+        let (mut o, mut top) = (Osc::default(), Svf::default());
+        let (mut f, mut g, mut left) = (900.0f32, 1.0f32, 0usize);
+        // it takes hold, lets go, and takes hold again, twice, each time with less in it
+        let grip = [(0.0f32, 1.0f32), (r.range(0.042, 0.055), 0.65), (r.range(0.088, 0.108), 0.35)];
+        let arc = sound(0.17, |t| {
+            if left == 0 {
+                left = (r.range(0.0008, 0.0034) * SR) as usize;
+                f = r.range(420.0, 3600.0);
+                g = r.range(0.3, 1.0);
+            }
+            left -= 1;
+            let held = grip.iter().filter(|(at, _)| t >= *at).map(|(at, a)| a * thud(t - at, 0.0008, 0.036)).fold(0.0, f32::max);
+            top.run(o.saw(f) * g + r.noise() * 0.35 * g, 650.0, 0.8).hp * held
+        });
+        t.add(&arc, 0.0, 1.0, pan);
+    }
+    t.add(&puff(0.010, 5560 + v, |_| (5200.0, 0.8), |t| thud(t, 0.0003, 0.005)), 0.0, 1.2, 0.0);
+    // (something for a laptop to hold on to)
+    t.add(&weight(0.05, 420.0, 180.0, 0.010, 0.035), 0.0, 0.35, 0.0);
+    t
+}
+
+/// Foomp: the cork out of a length of drainpipe, and then a breath, going away and up.
+fn rocket(v: u32) -> Take {
+    let mut r = Rand::new(5600 + v);
+    let mut t = Take::new(0.62);
+    // a pipe with one end shut has only its odd harmonics
+    let pipe = [Mode(1.0, 1.0, 0.16), Mode(3.0, 0.42, 0.09), Mode(5.0, 0.18, 0.05)];
+    t.add(&Strike { f: r.range(150.0, 178.0), modes: &pipe, mallet: 0.9, drop: 0.7, drop_ms: 24.0 }.ring(0.22), 0.0, 0.9, 0.0);
+    t.add(&puff(0.05, 5610 + v, |t| (1500.0 * fall(t, 0.1), 0.7), |t| thud(t, 0.002, 0.04)), 0.0, 0.8, 0.0);
+    for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
+        let breath = puff(0.55, 5620 + v * 2 + i, |t| (800.0 + 3600.0 * ramp(t, 0.42), 0.9), |t| ramp(t, 0.07) * (1.0 - ramp(t - 0.12, 0.42)).powf(1.6));
+        t.add(&breath, 0.035, 0.75, pan);
+    }
+    t
+}
+
+/// The other end of it. A round puff that blooms, as much a paper bag as a bomb, and then
+/// whatever was standing there comes down again in crumbs.
+fn boom(v: u32) -> Take {
+    let mut r = Rand::new(5700 + v);
+    let mut t = Take::new(0.85);
+    t.add(&weight(0.55, r.range(170.0, 200.0), 42.0, 0.050, 0.40), 0.0, 0.75, 0.0);
+    t.add(&weight(0.18, 480.0, 190.0, 0.015, 0.10), 0.0, 0.75, 0.0);
+    t.add(&puff(0.04, 5710 + v, |_| (2100.0, 0.5), |t| thud(t, 0.0008, 0.024)), 0.0, 0.9, 0.0);
+    // a fireball is not one noise: it rolls over itself, slower and slower
+    for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
+        let phase = r.unit();
+        let roll = |t: f32| 0.72 + 0.28 * ((34.0 * t - 16.0 * t * t + phase) * std::f32::consts::TAU).sin();
+        t.add(&rumble(0.75, 5720 + v * 2 + i, |t| 3000.0 * fall(t, 0.36) + 230.0, |t| ramp(t, 0.012) * fall(t, 0.52) * roll(t)), 0.0, 1.35, pan);
+    }
+    for _ in 0..8 {
+        let crumb = Strike { f: r.range(600.0, 1900.0), modes: &BLOCK, mallet: 0.25, drop: 0.1, drop_ms: 4.0 }.ring(0.06);
+        t.add(&crumb, r.range(0.20, 0.66), r.range(0.04, 0.13), r.range(-0.9, 0.9));
+    }
+    t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
+}
+
+/// A gust that freezes over: a breath with no voice in it, and ice making up its mind.
+fn frost(v: u32) -> Take {
+    let mut r = Rand::new(5800 + v);
+    let mut t = Take::new(0.66);
+    for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
+        let gust = puff(0.50, 5810 + v * 2 + i, |t| (2200.0 + 3400.0 * ramp(t, 0.22), 1.1), |t| ramp(t, 0.09) * (1.0 - ramp(t - 0.16, 0.32)));
+        t.add(&gust, 0.0, 0.8, pan);
+    }
+    let ice = [Mode(1.0, 1.0, 0.034), Mode(1.72, 0.6, 0.022)];
+    let mut at = 0.06;
+    for _ in 0..11 {
+        let tick = Strike { f: r.range(2600.0, 6400.0), modes: &ice, mallet: 0.05, drop: 0.0, drop_ms: 1.0 }.ring(0.04);
+        t.add(&tick, at, r.range(0.35, 1.1), r.range(-0.8, 0.8));
+        at += r.range(0.012, 0.055);
+    }
+    t
+}
+
+/// A steel disc, ting, off a hollow helmet, and it is already somewhere else.
+fn ping(v: u32) -> Take {
+    let mut r = Rand::new(5900 + v);
+    let mut t = Take::new(0.30);
+    let f = [1480.0, 1660.0, 1560.0, 1760.0][v as usize % 4] * r.range(0.98, 1.02);
+    let disc = [Mode(1.0, 1.0, 0.20), Mode(1.004, 0.6, 0.19), Mode(2.32, 0.5, 0.11), Mode(3.87, 0.25, 0.06)];
+    t.add(&Strike { f, modes: &disc, mallet: 0.06, drop: 0.015, drop_ms: 12.0 }.ring(0.28), 0.0, 0.75, 0.0);
+    t.add(&Strike { f: r.range(430.0, 500.0), modes: &with_t60(HOLLOW, 0.4), mallet: 0.35, drop: 0.3, drop_ms: 7.0 }.ring(0.10), 0.0, 0.7, 0.0);
+    t.add(&slither(0.15, |t| f * (0.75 + 1.1 * t), |t| ramp(t, 0.02) * fall(t, 0.14)), 0.012, 0.14, 0.3);
+    t
+}
+
+/// Zzz, tok, zzz: the wheel runs out along its string, finds somebody's shin, and comes home.
+fn yoyo(v: u32) -> Take {
+    let mut r = Rand::new(6000 + v);
+    let mut t = Take::new(0.30);
+    // string over an axle is a very small ratchet
+    let string = |seed: u32, secs: f32, from: f32, to: f32| {
+        let (mut o, mut n, mut lid) = (Osc::default(), Rand::new(seed), Svf::default());
+        sound(secs, |t| {
+            let x = (t / secs).min(1.0);
+            let tooth = (0.5 - 0.5 * o.saw(lerp(from, to, x))).clamp(0.0, 1.0).powi(3);
+            lid.run(n.noise() * tooth, 2600.0, 1.6).bp * (x * std::f32::consts::PI).sin()
+        })
+    };
+    t.add(&string(6010 + v, 0.07, 130.0, 210.0), 0.0, 0.9, -0.15);
+    t.add(&Strike { f: r.range(560.0, 680.0), modes: &with_t60(HOLLOW, 0.45), mallet: 0.30, drop: 0.30, drop_ms: 7.0 }.ring(0.12), 0.062, 1.0, 0.0);
+    t.add(&string(6020 + v, 0.15, 230.0, 90.0), 0.085, 0.7, 0.15);
+    t
+}
+
+/// Not that way round. The blow stops dead in a dustbin lid with a boxing glove over it, and
+/// something electric in the lid takes offence.
+fn shield(v: u32) -> Take {
+    let mut r = Rand::new(6100 + v);
+    let mut t = Take::new(0.36);
+    let f = r.range(470.0, 530.0);
+    t.add(&Strike { f, modes: &with_t60(PAN, 0.30), mallet: 0.42, drop: 0.10, drop_ms: 9.0 }.ring(0.30), 0.0, 0.9, 0.0);
+    t.add(&weight(0.09, 0.9 * f, 0.45 * f, 0.012, 0.06), 0.0, 0.5, 0.0);
+    let (mut a, mut b, hum) = (Osc::default(), Osc::default(), r.range(2150.0, 2450.0));
+    t.add(&sound(0.28, |t| a.sine(hum) * b.sine(83.0) * ramp(t, 0.015) * fall(t, 0.22)), 0.012, 0.30, 0.0);
+    t
+}
+
+/// Order. A hardwood mallet the size of a car, and the block it comes down on is your planet.
+fn gavel(v: u32) -> Take {
+    let mut r = Rand::new(6200 + v);
+    let mut t = Take::new(1.0);
+    let f = r.range(128.0, 146.0);
+    t.add(&Strike { f, modes: &with_t60(HOLLOW, 1.9), mallet: 0.55, drop: 0.35, drop_ms: 15.0 }.ring(0.55), 0.0, 1.0, 0.0);
+    // the two faces meeting, which is the part that says "order"
+    t.add(&Strike { f: f * 4.4, modes: &with_t60(BLOCK, 1.3), mallet: 0.22, drop: 0.16, drop_ms: 5.0 }.ring(0.12), 0.0, 0.8, 0.0);
+    t.add(&weight(0.75, 120.0, 36.0, 0.050, 0.55), 0.0, 0.6, 0.0);
+    t.add(&weight(0.20, 430.0, 150.0, 0.016, 0.13), 0.0, 0.6, 0.0);
+    for (i, pan) in [(0u32, -0.6), (1, 0.6)] {
+        t.add(&rumble(0.7, 6210 + v * 2 + i, |t| 1300.0 * fall(t, 0.5) + 150.0, |t| thud(t, 0.006, 0.45)), 0.0, 0.7, pan);
+    }
+    // (it bounces)
+    t.add(&Strike { f: f * 1.06, modes: &HOLLOW, mallet: 0.6, drop: 0.2, drop_ms: 10.0 }.ring(0.25), 0.19, 0.28, 0.0);
+    t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
 
 /// Everything the capacitor was holding, at once. The pitch is thrown somewhere new two or
@@ -1018,22 +1243,48 @@ fn evolve(_: u32) -> Take {
     t.each(|_, l, r| (warm(l * 0.75), warm(r * 0.75)))
 }
 
-/// Up and to the right: G, C, D and the G above, on brass and the music box together, and the
-/// last one keeps climbing.
-fn level_up(_: u32) -> Take {
-    let mut t = Take::new(1.6);
-    let notes = [(0.0f32, 67.0f32, 0.075f32), (0.085, 72.0, 0.075), (0.17, 74.0, 0.075), (0.255, 79.0, 0.42)];
-    for (i, &(at, n, held)) in notes.iter().enumerate() {
-        t.lay(&brass(n, held, 0.75, 2200 + i as u32), at, 0.62);
+/// Up and to the right, on brass and the music box together, and what is left over keeps
+/// climbing. Which floor he has got to is in `stings::FLOORS`.
+fn level_up(v: u32) -> Take {
+    let v = v as usize % stings::FLOORS.len();
+    let (run, under, bass) = stings::FLOORS[v];
+    let stay = if v == 3 { 0.62 } else { 0.42 };
+    let mut t = Take::new(1.4 + stay);
+    for (i, n) in run.iter().enumerate() {
+        let (at, held) = (0.085 * i as f32, if i < 3 { 0.075 } else { stay });
+        t.lay(&brass(*n, held, 0.75, 2200 + i as u32), at, 0.62);
         t.lay(&brass(n - 12.0, held, 0.6, 2210 + i as u32), at, 0.36);
         t.add(&tooth(n + 12.0, 0.9), at, 0.62, [-0.4, 0.4, -0.2, 0.0][i]);
     }
-    for (i, n) in [86.0, 91.0, 96.0, 98.0, 103.0].iter().enumerate() {
+    for (i, n) in under.iter().enumerate() {
+        t.lay(&brass(*n, stay, 0.6, 2220 + i as u32), 0.255, 0.30);
+    }
+    t.lay(&brass(bass, stay, 0.7, 2225), 0.255, 0.42);
+    for (i, n) in stings::ABOVE[v..].iter().take(5).enumerate() {
         t.add(&tooth(*n, 0.7), 0.33 + 0.055 * i as f32, 0.30, [-0.7, 0.7, -0.4, 0.4, 0.0][i]);
     }
     let lift = |t: f32| (900.0 + 7000.0 * t, 1.1);
     t.add(&puff(0.42, 2230, lift, |t| ramp(t, 0.30) * (1.0 - ramp(t - 0.32, 0.09))), 0.0, 0.16, 0.0);
     t.add(&weight(0.25, 150.0, 65.0, 0.02, 0.2), 0.255, 0.45, 0.0);
+    t
+}
+
+/// Not a level, only a present: two teeth of the music box, up a fourth, and what that shakes
+/// loose. Something to put in a pocket, where the other is something to stand on.
+fn boon(v: u32) -> Take {
+    let v = v as usize % stings::PRESENTS.len();
+    let (a, b) = stings::PRESENTS[v];
+    let mut r = Rand::new(2250 + v as u32);
+    let mut t = Take::new(1.2);
+    t.add(&tooth(a, 0.5), 0.0, 0.70, -0.15);
+    t.add(&tooth(b, 1.1), 0.090, 1.0, 0.1);
+    t.add(&tooth(b + 12.0, 0.8), 0.090, 0.30, 0.3);
+    for (i, n) in stings::ABOVE.iter().filter(|n| **n > b + 2.0).take(4).enumerate() {
+        t.add(&tooth(*n, 0.5), 0.165 + 0.050 * i as f32 + r.range(0.0, 0.008), 0.20 - 0.03 * i as f32, if i % 2 == 0 { -0.6 } else { 0.6 });
+    }
+    // a small cork, so that it has a body
+    t.add(&slither(0.06, |t| 330.0 * (1.0 + 2.0 * (t / 0.05).min(1.2).powf(1.4)), |t| ramp(t, 0.002) * (1.0 - ramp(t - 0.036, 0.02))), 0.0, 0.55, 0.0);
+    t.add(&weight(0.10, 170.0, 88.0, 0.014, 0.08), 0.0, 0.40, 0.0);
     t
 }
 
@@ -1195,6 +1446,93 @@ fn click(v: u32) -> Take {
     let mut t = Take::new(0.07);
     t.add(&Strike { f, modes: &BLOCK, mallet: 0.35, drop: 0.12, drop_ms: 3.0 }.ring(0.06), 0.0, 1.0, 0.0);
     t.add(&puff(0.012, 2700 + v, |_| (3600.0, 1.0), |t| thud(t, 0.0003, 0.006)), 0.0, 0.35, 0.0);
+    t
+}
+
+/// The same box, barely touched.
+fn hover(v: u32) -> Take {
+    Take::mono(Strike { f: [1480.0, 1400.0, 1560.0, 1440.0][v as usize % 4], modes: &BLOCK, mallet: 0.9, drop: 0.05, drop_ms: 3.0 }.ring(0.05))
+}
+
+/// A card flicked down: the edge of it leaving the thumb, and a breath of wood under it.
+fn deal(v: u32) -> Take {
+    let mut r = Rand::new(6300 + v);
+    let mut t = Take::new(0.10);
+    let edge = r.range(4200.0, 5400.0);
+    t.add(&puff(0.045, 6310 + v, |t| (edge * (1.0 - 9.0 * t), 1.2), |t| ramp(t, 0.012) * (1.0 - ramp(t - 0.020, 0.022))), 0.0, 1.0, 0.0);
+    t.add(&puff(0.014, 6320 + v, |_| (2300.0, 0.8), |t| thud(t, 0.0005, 0.009)), 0.034, 1.1, 0.0);
+    t.add(&Strike { f: r.range(560.0, 660.0), modes: &BLOCK, mallet: 1.0, drop: 0.15, drop_ms: 4.0 }.ring(0.05), 0.034, 0.55, 0.0);
+    t
+}
+
+/// Mine: a slap of card over a low knock, and then, very small, up a fourth.
+fn pick(v: u32) -> Take {
+    let mut r = Rand::new(6400 + v);
+    let mut t = Take::new(0.22);
+    let f = r.range(300.0, 335.0);
+    t.add(&puff(0.022, 6410 + v, |_| (2600.0, 0.7), |t| thud(t, 0.0005, 0.013)), 0.0, 0.9, 0.0);
+    t.add(&Strike { f, modes: &with_t60(HOLLOW, 0.5), mallet: 0.45, drop: 0.3, drop_ms: 7.0 }.ring(0.14), 0.0, 1.0, 0.0);
+    t.add(&Strike { f: f * 3.0, modes: &BLOCK, mallet: 0.30, drop: 0.0, drop_ms: 1.0 }.ring(0.08), 0.040, 0.30, 0.0);
+    t.add(&Strike { f: f * 4.0, modes: &BLOCK, mallet: 0.30, drop: 0.0, drop_ms: 1.0 }.ring(0.08), 0.098, 0.40, 0.0);
+    t
+}
+
+/// Nuh-uh: two knocks on something that has been padded for the purpose, the second one lower.
+fn deny(v: u32) -> Take {
+    let k = [1.0, 1.05, 0.96][v as usize % 3];
+    let mut t = Take::new(0.34);
+    for (at, f) in [(0.0f32, 330.0f32), (0.120, 247.0)] {
+        t.add(&Strike { f: f * k, modes: &with_t60(HOLLOW, 0.55), mallet: 1.1, drop: 0.12, drop_ms: 9.0 }.ring(0.18), at, 1.0, 0.0);
+        let (mut o, mut lid) = (Osc::default(), Svf::default());
+        let buzz = sound(0.085, |t| lid.run(o.pulse(f * k * 0.5, 0.4), 900.0, 1.0).lp * ramp(t, 0.006) * (1.0 - ramp(t - 0.050, 0.030)));
+        t.add(&buzz, at, 0.40, 0.0);
+    }
+    t
+}
+
+/// One tooth of the ratchet.
+fn tally(v: u32) -> Take {
+    let mut t = Take::new(0.04);
+    t.add(&Strike { f: [2250.0, 2120.0, 2380.0, 2200.0][v as usize % 4], modes: &with_t60(BLOCK, 0.32), mallet: 0.15, drop: 0.0, drop_ms: 1.0 }.ring(0.03), 0.0, 1.0, 0.0);
+    t.add(&puff(0.006, 6510 + v, |_| (5000.0, 0.9), |t| thud(t, 0.0003, 0.003)), 0.0, 0.5, 0.0);
+    t
+}
+
+/// Ka-thunk: the spring, and then the whole weight of the office behind it.
+fn stamp(v: u32) -> Take {
+    let mut r = Rand::new(6600 + v);
+    let mut t = Take::new(0.32);
+    t.add(&Strike { f: r.range(820.0, 940.0), modes: &BLOCK, mallet: 0.35, drop: 0.1, drop_ms: 4.0 }.ring(0.05), 0.0, 0.40, 0.0);
+    t.add(&Strike { f: r.range(196.0, 222.0), modes: &with_t60(HOLLOW, 0.8), mallet: 0.8, drop: 0.35, drop_ms: 9.0 }.ring(0.2), 0.052, 1.0, 0.0);
+    t.add(&weight(0.18, 250.0, 72.0, 0.016, 0.12), 0.052, 0.8, 0.0);
+    t.add(&puff(0.05, 6610 + v, |_| (1300.0, 0.7), |t| thud(t, 0.0010, 0.030)), 0.052, 0.8, 0.0);
+    t
+}
+
+/// A panel on a wooden rail: out, and it stops; or home, with a softer knock.
+fn lid(v: u32, opens: bool) -> Take {
+    let mut r = Rand::new(6700 + v + if opens { 0 } else { 50 });
+    let secs = r.range(0.13, 0.17);
+    let mut t = Take::new(secs + 0.16);
+    let along = |t: f32| if opens { 650.0 + 2500.0 * (t / secs) } else { 2700.0 - 2000.0 * (t / secs) };
+    t.add(&puff(secs, 6710 + v, |t| (along(t), 1.1), |t| ramp(t, 0.03) * (1.0 - ramp(t - secs + 0.025, 0.025))), 0.0, 0.8, 0.0);
+    let (f, mallet, g) = if opens { (690.0, 0.45, 0.9) } else { (400.0, 1.0, 1.0) };
+    t.add(&Strike { f: f * r.range(0.96, 1.04), modes: &with_t60(HOLLOW, 0.5), mallet, drop: 0.12, drop_ms: 6.0 }.ring(0.14), secs - 0.012, g, 0.0);
+    t
+}
+
+/// The key goes down and the line crunches open; or click, and the hiss lets go.
+fn squelch(v: u32, on: bool) -> Take {
+    let mut t = Take::new(0.26);
+    let key = Strike { f: if on { 1250.0 } else { 980.0 }, modes: &BLOCK, mallet: 0.25, drop: 0.1, drop_ms: 3.0 }.ring(0.05);
+    let quiet = |_: f32| (0.0, 0.0);
+    if on {
+        t.add(&key, 0.0, 0.55, 0.0);
+        t.add(&between_stations(0.17, 6810 + v, quiet, |t| ramp(t, 0.004) * (0.35 + 0.65 * fall(t, 0.09)) * (1.0 - ramp(t - 0.10, 0.06))), 0.022, 1.0, 0.0);
+    } else {
+        t.add(&between_stations(0.20, 6850 + v, quiet, |t| ramp(t, 0.003) * fall(t, 0.16)), 0.018, 0.9, 0.0);
+        t.add(&key, 0.0, 0.8, 0.0);
+    }
     t
 }
 

@@ -63,24 +63,65 @@ fn band_is_in() -> bool {
     bank().has("i_brass") && bank().has("i_stab") && bank().has("i_box")
 }
 
-/// Ba-DUMP: two kettledrums, and G, C, D and the G above on brass and the music box together.
-/// The last one keeps climbing, on toys.
-pub fn level_up() -> Option<Take> {
+/// The floors of a level-up: the run up, what it lands among, and the bass under that. There are
+/// only ever three notes in it, G, C and D, which take no world's side; but every time he goes up
+/// it begins one of them further up, so the last word climbs with him: C, D, G, and on the fourth
+/// floor the C at the top, with everybody on it. Then it starts again from the ground, because
+/// there is always another one.
+pub const FLOORS: [([f32; 4], [f32; 2], f32); 4] = [
+    ([60.0, 62.0, 67.0, 72.0], [67.0, 60.0], 48.0),
+    ([62.0, 67.0, 72.0, 74.0], [67.0, 62.0], 43.0),
+    ([67.0, 72.0, 74.0, 79.0], [72.0, 67.0], 41.0),
+    ([72.0, 74.0, 79.0, 84.0], [79.0, 72.0], 48.0),
+];
+
+/// Where it goes on to when the brass has stopped.
+pub const ABOVE: [f32; 8] = [79.0, 84.0, 86.0, 91.0, 96.0, 98.0, 103.0, 108.0];
+
+/// Something for his pocket: up a fourth, "bring BACK", from four places on the comb.
+pub const PRESENTS: [(f32, f32); 4] = [(74.0, 79.0), (79.0, 84.0), (72.0, 77.0), (86.0, 91.0)];
+
+/// The bell on its way out, and on its way back.
+pub const SWINGS: [f32; 2] = [67.0, 62.0];
+
+/// Ba-DUMP: two kettledrums, and one floor more on brass and the music box together. The last
+/// note keeps climbing, on toys.
+pub fn level_up(v: u32) -> Option<Take> {
     band_is_in().then(|| {
-        let mut p = Page::new(1.9);
-        p.hit("i_timp", 0.17, 43.0, 0.9, -21.0, -0.1);
-        p.hit("i_timp", 0.27, 48.0, 1.4, -17.0, 0.1);
-        for (at, n, long) in [(0.0f32, 67.0f32, 0.08f32), (0.09, 72.0, 0.08), (0.18, 74.0, 0.08), (0.27, 79.0, 0.46)] {
-            p.brass(at, &[n, n - 12.0], long, if n > 78.0 { -17.0 } else { -19.5 });
+        let v = v as usize % FLOORS.len();
+        let (run, under, bass) = FLOORS[v];
+        let (top, stay) = (v == 3, if v == 3 { 0.68 } else { 0.46 });
+        let mut p = Page::new(1.45 + stay);
+        p.hit("i_timp", 0.17, if bass > 45.0 { 43.0 } else { 48.0 }, 0.9, -21.0, -0.1);
+        p.hit("i_timp", 0.27, bass, 1.4, -17.0, 0.1);
+        for (i, n) in run.iter().enumerate() {
+            let (at, long) = (0.09 * i as f32, if i < 3 { 0.08 } else { stay });
+            p.brass(at, &[*n, n - 12.0], long, if i == 3 { -17.0 } else { -19.5 });
             p.hit("i_box", at, n + 12.0, 1.2, -22.0, 0.25);
         }
         // the chord it lands on
-        p.brass(0.27, &[76.0, 72.0], 0.40, -23.0);
-        for (i, n) in [86.0, 91.0, 96.0, 98.0, 103.0].iter().enumerate() {
+        p.brass(0.27, &under, stay - 0.06, -23.0);
+        for (i, n) in ABOVE[v..].iter().take(5).enumerate() {
             p.hit("i_glock", 0.36 + 0.062 * i as f32, *n, 1.1, -26.5, [-0.7, 0.7, -0.4, 0.4, 0.0][i]);
         }
-        p.put(moment("i_cymbal", 0, 0.0), 0.27, -29.0, 0.0);
+        p.put(moment("i_cymbal", 0, 0.0), 0.27, if top { -26.0 } else { -29.0 }, 0.0);
         p.done(0.4)
+    })
+}
+
+/// A present. The music box says it, a glass agrees, and it goes in his pocket.
+pub fn boon(v: u32) -> Option<Take> {
+    band_is_in().then(|| {
+        let (a, b) = PRESENTS[v as usize % PRESENTS.len()];
+        let mut p = Page::new(1.3);
+        p.hit("i_box", 0.0, a, 0.6, -21.0, -0.15);
+        p.hit("i_box", 0.090, b, 1.2, -18.0, 0.1);
+        p.hit("i_glass", 0.090, b + 12.0, 0.9, -24.0, 0.3);
+        for (i, n) in ABOVE.iter().filter(|n| **n > b + 2.0).take(4).enumerate() {
+            p.hit("i_glock", 0.170 + 0.052 * i as f32, *n, 0.8, -28.0 - 0.8 * i as f32, if i % 2 == 0 { -0.6 } else { 0.6 });
+        }
+        p.put(any("deal", v), 0.0, -26.0, 0.0);
+        p.done(0.3)
     })
 }
 
@@ -278,8 +319,8 @@ pub fn heal(v: u32) -> Option<Take> {
     Some(p.done(0.4))
 }
 
-/// DONG. He is carrying a church bell, and he is not a large man.
+/// Ding, dong. He is carrying a church bell, and he is not a large man.
 pub fn toll(v: u32) -> Option<Take> {
     let kit = bank().kit("i_bell")?;
-    Some(kit.strike(67.0, 3.0, v as usize).fade(0.0, 0.9))
+    Some(kit.strike(SWINGS[v as usize % 2], 3.0, v as usize).fade(0.0, 0.9))
 }

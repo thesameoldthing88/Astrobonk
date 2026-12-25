@@ -213,6 +213,10 @@ pub enum Sfx {
     Sigh,
     Shiver,
     Yelp,
+    /// Something nice that is not a level: a power-up, an opened cage, a cursed elite's loot.
+    Boon,
+    /// The yo-yo finds a shin, and goes home along its string.
+    Yoyo,
 }
 
 #[derive(Message)]
@@ -227,10 +231,17 @@ pub struct SfxAt {
     /// Decibels and semitones on top of its row.
     pub db: f32,
     pub pitch: f32,
+    /// The astronaut whose doing it is, if it is one's: a friend's is quieter than your own.
+    pub by: Option<Entity>,
 }
 
 impl SfxAt {
     pub fn new(sfx: Sfx, pos: Vec3) -> Self {
-        SfxAt { sfx, pos, db: 0.0, pitch: 0.0 }
+        SfxAt { sfx, pos, db: 0.0, pitch: 0.0, by: None }
+    }
+
+    /// Something an astronaut did there.
+    pub fn of(who: Entity, sfx: Sfx, pos: Vec3) -> Self {
+        SfxAt { by: Some(who), ..SfxAt::new(sfx, pos) }
     }
 }
