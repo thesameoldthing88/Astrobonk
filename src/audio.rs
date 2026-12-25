@@ -283,6 +283,13 @@ pub struct Told {
     lid: bool,
     /// The last level he was congratulated on.
     level: u32,
+    /// What was left of him a frame ago (`left`).
+    had: f32,
+}
+
+/// What a blow has to go through before he is down.
+fn left(ps: &PlayerState) -> f32 {
+    ps.hp.max(0.0) + ps.shield.max(0.0)
 }
 
 /// Everything the game says out loud.
@@ -293,10 +300,12 @@ pub fn play_sfx(
     mut told: Local<Told>,
     mut reader: MessageReader<SfxMsg>,
 ) {
-    let Told { said, lid, level } = &mut *told;
-    let body = me.iter().next().map(|(p, _)| p);
-    let now = me.iter().next().map_or(0, |(_, ps)| ps.level);
+    let Told { said, lid, level, had } = &mut *told;
+    let (body, sheet) = me.iter().next().unzip();
+    let now = sheet.map_or(0, |ps| ps.level);
     *level = (*level).min(now).max(1);
+    let has = sheet.map_or(0.0, left);
+    let had = std::mem::replace(had, has);
     for SfxMsg(s) in reader.read() {
         let s = match s {
             // A chest says the same thing twice: when the lid opens on a panel, and when the
@@ -332,12 +341,21 @@ pub fn play_sfx(
             // is the thing he hears most of all that is not a blow, so it starts out modest.
             Sfx::LevelUp => {
                 *level = now;
-                let floor = now.saturating_sub(2) % 4;
+                let floor = sheet.map_or(0, |ps| ps.hand_level()).saturating_sub(2) % 4;
                 desk.say(Cmd::Play(Cue { db: [-2.0, -1.5, -1.0, 0.5][floor as usize], take: Some(floor as u8), ..cue }));
             }
+            Sfx::Hurt => desk.say(Cmd::Play(sting(had - has, had))),
             _ => desk.say(Cmd::Play(cue)),
         }
     }
+}
+
+/// How bad it was, by the share it took of what he had left, exactly as the edges of the glass
+/// say it (`ui::hud::sting`). In a crowd he is bitten twice a second, and a bite is a knock on
+/// the suit; the alarm in it is for a tenth of him or more.
+fn sting(took: f32, had: f32) -> Cue {
+    let share = took / had.max(1.0);
+    Cue { db: -3.0 * (1.0 - (share / 0.25).clamp(0.0, 1.0)), of: u8::from(share < 0.1), ..Cue::new(Sfx::Hurt) }
 }
 
 /// Where a thing in the world is, to somebody holding the camera.
@@ -551,7 +569,7 @@ pub fn hear_the_wire(
             say(Sfx::Boon);
         }
         if !ps.dead && ps.hp < hp - 0.5 {
-            say(Sfx::Hurt);
+            desk.say(Cmd::Play(sting(hp - ps.hp, hp)));
         } else if ps.hp > hp + ps.stats.max_hp * 0.15 {
             say(Sfx::Heal);
         }
@@ -769,6 +787,7 @@ pub fn self_check() -> Result<(), String> {
             .try_iter()
             .map(|cmd| match cmd {
                 Cmd::Play(cue) if cue.db < -12.0 => format!("{:?} a long way off", cue.sfx),
+                Cmd::Play(cue) if cue.sfx == Sfx::Hurt && cue.of > 0 => "a bite".into(),
                 Cmd::Play(cue) => format!("{:?}", cue.sfx),
                 Cmd::Gem { .. } => "gem".into(),
                 Cmd::Hold(h, level, _) => format!("{h:?} {}", if level > 0.0 { "on" } else { "off" }),
@@ -808,8 +827,19 @@ pub fn self_check() -> Result<(), String> {
     })?;
     step("gold", "Coin", &mut |w| on::<PlayerState>(w, me, |ps| ps.gold += 5))?;
     step("a blow", "Hurt", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 40.0))?;
+    step("a bite", "a bite", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 3.0))?;
     step("a snack", "Heal", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp += 30.0))?;
     step("and nothing at all", "", &mut |_| {})?;
+
+    // ---- the one whose world it is, who is told that he was hit, and looks how bad it was
+    for (what, want, lost) in [("a shield", "", -30.0), ("and what it took for him", "Hurt", 26.0), ("which was not all of it", "a bite", 4.0)] {
+        step(what, want, &mut |w| {
+            on::<PlayerState>(w, me, |ps| ps.shield -= lost);
+            if lost > 0.0 {
+                w.write_message(SfxMsg(Sfx::Hurt));
+            }
+        })?;
+    }
 
     // ---- boxes, and presents
     let say = |w: &mut World, phase: RunPhase, s: Sfx| {

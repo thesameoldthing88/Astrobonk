@@ -661,7 +661,6 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
     let must = [Hurt, Whine, Tag, BossRoar, SporePop, Chomp, Slam, StaticRise];
     let should = [Crit, Kill, Pickup, Bonk, LevelUp, Boon, Shield, ChestPop, Heal, Coin];
     let may = [Hit, Pot, Spore];
-    rep.say(format!("\n{:22}{}", "stands out by (dB)", must.iter().chain(&should).chain(&may).map(|s| format!("{:>11}", format!("{s:?}"))).collect::<String>()));
     let alone = |cue: Cue| {
         let mut b = Booth::new(studio);
         let mut out = Take::default();
@@ -673,8 +672,17 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
         thirds(&out).iter().map(|v| v.iter().copied().fold(0.0f32, f32::max)).collect::<Vec<f32>>()
     };
     // (the first floor of a level-up is the humblest: `audio::play_sfx`)
-    let shape = |s: Sfx| alone(Cue { take: Some(0), db: if s == LevelUp { -2.0 } else { 0.0 }, ..Cue::new(s) });
-    let shapes: Vec<(Sfx, Vec<f32>)> = must.iter().chain(&should).chain(&may).map(|s| (*s, shape(*s))).collect();
+    let shape = |s: &Sfx| alone(Cue { take: Some(0), db: if *s == LevelUp { -2.0 } else { 0.0 }, ..Cue::new(*s) });
+    // What it is called, how far it has to stand out, and how far with The Static and a boss both
+    // there: then everybody stands closer together, and the desk makes the room (`riot`).
+    let mut shapes: Vec<(String, [f32; 2], Vec<f32>)> = Vec::new();
+    shapes.extend(must.iter().map(|s| (format!("{s:?}"), [9.0, 7.5], shape(s))));
+    // (only a knock on the suit, but he has to know that he is being eaten)
+    shapes.push(("a bite".into(), [3.0, 1.5], alone(Cue { of: 1, db: -3.0, ..Cue::new(Hurt) })));
+    shapes.extend(should.iter().map(|s| (format!("{s:?}"), [6.0; 2], shape(s))));
+    // (a hit is small and polite, but it is the answer to every swing)
+    shapes.extend(may.iter().map(|s| (format!("{s:?}"), [if *s == Hit { 4.0 } else { -2.0 }; 2], shape(s))));
+    rep.say(format!("\n{:22}{}", "stands out by (dB)", shapes.iter().map(|(s, ..)| format!("{s:>11}")).collect::<String>()));
     for w in PlanetKind::ALL {
         let t = crate::music::world_tune(w);
         for (name, mood) in [
@@ -707,16 +715,13 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
                 .collect();
             let mut line = format!("{:22}", format!("{t:?} {name}"));
             let mut lost = Vec::new();
-            for (s, x) in &shapes {
+            for (s, need, x) in &shapes {
                 let mut clear: Vec<f32> = x.iter().zip(&loud).map(|(a, b)| 10.0 * (a / b.max(1e-12) + 1e-9).log10()).collect();
                 clear.sort_by(|a, b| b.total_cmp(a));
                 let clear = clear[1].max(clear[0] - 6.0);
                 let _ = write!(line, "{clear:11.1}");
-                // (With both of them here everybody stands closer together, and the desk makes the
-                // room: `riot`. A hit is small and polite, but it is the answer to every swing.)
-                let need = if must.contains(s) { if mood.boss && mood.sour > 0.0 { 7.5 } else { 9.0 } } else if should.contains(s) { 6.0 } else if *s == Hit { 4.0 } else { -2.0 };
-                if clear < need {
-                    lost.push(format!("{s:?}"));
+                if clear < need[usize::from(mood.boss && mood.sour > 0.0)] {
+                    lost.push(s.as_str());
                 }
             }
             rep.say(line);

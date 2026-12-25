@@ -252,7 +252,8 @@ pub struct Cue {
     pub pan: f32,
     /// Seconds from now.
     pub late: f32,
-    /// Which family of it: the roar of which boss, the boot on which ground.
+    /// Which family of it: the roar of which boss, the boot on which ground. Of a hurt, whether it
+    /// was only a bite.
     pub of: u8,
     /// Which recording, for anybody who minds (only the ears do).
     pub take: Option<u8>,
@@ -710,13 +711,14 @@ impl Mixer {
         if c.sfx == Sfx::Hurt {
             // The alarm in the suit is for news. In the middle of a beating it holds its tongue,
             // or it would be a car alarm: then there are only the blows, and the wall the band
-            // goes behind is a thinner one.
-            let news = since > len(2.0) as u64 || start > self.alarm + len(6.0) as u64;
+            // goes behind is a thinner one. A bite is never news, however long it has been.
+            let bite = c.of > 0;
+            let news = !bite && (since > len(2.0) as u64 || start > self.alarm + len(6.0) as u64);
             if news {
                 self.alarm = start;
                 self.blow = 1.0;
             } else {
-                self.blow = self.blow.max(0.6);
+                self.blow = self.blow.max(if bite { 0.35 } else { 0.6 });
                 level -= 3.0;
             }
             let loud = sfx::HURT_NEWS.min(any);
