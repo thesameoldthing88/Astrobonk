@@ -376,10 +376,10 @@ fn main() {
         .init_resource::<ui::menus::JoinOpen>()
         .init_resource::<ui::menus::CoopNote>()
         .init_resource::<suits::WardrobeFocus>()
-        .add_systems(Update, ui::menus::main_menu_input.run_if(in_state(AppState::MainMenu)))
+        .add_systems(Update, ui::menus::main_menu_input.run_if(in_state(AppState::MainMenu)).run_if(ui::front::in_sight))
         .add_systems(
             Update,
-            (ui::menus::join_panel_sync, ui::menus::join_addr_input)
+            (ui::menus::join_panel_sync, ui::menus::join_addr_input.run_if(ui::front::in_sight))
                 .run_if(in_state(AppState::MainMenu)),
         )
         .add_systems(
@@ -390,11 +390,11 @@ fn main() {
         )
         .add_systems(
             Update,
-            (ui::menus::char_select_input, ui::menus::wardrobe_focus, suits::dress_mannequin)
+            (ui::menus::char_select_input.run_if(ui::front::in_sight), ui::menus::wardrobe_focus, suits::dress_mannequin)
                 .chain()
                 .run_if(in_state(AppState::CharSelect)),
         )
-        .add_systems(Update, ui::menus::planet_select_input.run_if(in_state(AppState::PlanetSelect)))
+        .add_systems(Update, ui::menus::planet_select_input.run_if(in_state(AppState::PlanetSelect)).run_if(ui::front::in_sight))
         .add_systems(Update, ui::menus::results_input.run_if(in_state(AppState::Results)))
         // ------------- live simulation (while the world is live: see `world_live`)
         .add_systems(

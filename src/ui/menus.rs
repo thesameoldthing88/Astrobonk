@@ -73,13 +73,15 @@ pub struct JoinPanel;
 pub struct JoinAddrText;
 
 /// What the player has typed so far. Pre-filled with localhost because the overwhelmingly
-/// common first test is two instances on one machine.
+/// common first test is two instances on one machine; and whatever is there when the card goes up
+/// is only marked (the second field), so that the first thing typed takes its place. A friend with
+/// the host's address in his ear used to get it behind the old one.
 #[derive(Resource)]
-pub struct JoinAddr(pub String);
+pub struct JoinAddr(pub String, pub bool);
 
 impl Default for JoinAddr {
     fn default() -> Self {
-        Self("127.0.0.1".into())
+        Self("127.0.0.1".into(), true)
     }
 }
 #[derive(Component)]
@@ -428,15 +430,16 @@ pub fn results_input(
 pub fn join_panel_sync(
     mut commands: Commands,
     open: Res<JoinOpen>,
-    addr: Res<JoinAddr>,
+    mut addr: ResMut<JoinAddr>,
     note: Res<CoopNote>,
     selected: Res<Selected>,
     kit: Res<super::kit::Kit>,
     panel: Query<Entity, With<JoinPanel>>,
-    mut typed: Query<(&mut Text, &mut TextFont), (With<JoinAddrText>, Without<super::title::JoinSaid>)>,
+    mut typed: Query<(&mut Text, &mut TextFont, &mut BackgroundColor), (With<JoinAddrText>, Without<super::title::JoinSaid>)>,
     mut said: Query<(&mut Text, &mut Node), With<super::title::JoinSaid>>,
 ) {
     if open.0 && panel.is_empty() {
+        addr.1 = true;
         super::title::join_card(&mut commands, &kit, &selected, &addr);
     } else if !open.0 {
         for e in &panel {
@@ -508,15 +511,12 @@ pub fn join_addr_input(
         // (held down, it eats the rest of the line, as everywhere)
         if k.key_code == KeyCode::Backspace {
             addr.0.pop();
-        }
-        // (as long as an address gets with a port behind it)
-        if k.repeat || addr.0.len() >= 21 {
-            continue;
+            addr.1 = false;
         }
         // what the keyboard says it wrote; where that is no use (the French have their digits on
         // SHIFT), what is printed on the key elsewhere
         let wrote = k.text.as_deref().and_then(|t| t.chars().find(|c| c.is_ascii_digit() || matches!(c, '.' | ':')));
-        addr.0.extend(wrote.or(match k.key_code {
+        let wrote = wrote.or(match k.key_code {
             KeyCode::Digit0 | KeyCode::Numpad0 => Some('0'),
             KeyCode::Digit1 | KeyCode::Numpad1 => Some('1'),
             KeyCode::Digit2 | KeyCode::Numpad2 => Some('2'),
@@ -531,7 +531,15 @@ pub fn join_addr_input(
             // (a host on another port reads it out behind a colon)
             KeyCode::Semicolon => Some(':'),
             _ => None,
-        }));
+        });
+        let Some(wrote) = wrote.filter(|_| !k.repeat) else { continue };
+        if std::mem::take(&mut addr.1) {
+            addr.0.clear();
+        }
+        // (as long as an address gets with a port behind it)
+        if addr.0.len() < 21 {
+            addr.0.push(wrote);
+        }
     }
     if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {
         let a = addr.0.clone();
