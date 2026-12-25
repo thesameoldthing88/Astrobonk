@@ -220,7 +220,7 @@ fn boss_bar(root: &mut Nest, kit: &Kit) {
 }
 
 fn tally(root: &mut Nest, kit: &Kit) {
-    root.spawn((Purse, Node { position_type: PositionType::Absolute, top: Val::Px(10.0), right: Val::Px(RIM), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(1.0), ..default() })).with_children(|c| {
+    root.spawn((Purse, Node { position_type: PositionType::Absolute, top: Val::Px(10.0), right: Val::Px(RIM), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(1.0), column_gap: Val::Px(12.0), ..default() })).with_children(|c| {
         let mut line = |which: Tally, sign: Sign, patch: f32, size: f32, color: Color, write: fn(i64) -> String| {
             c.spawn(row(8.0)).with_children(|c| {
                 c.spawn((which, Sticker::new(write(0), size, color), Rolling::new(0.0, write), Motion::default()));
@@ -752,13 +752,16 @@ fn cramped(ui: &UiScale, windows: &Query<&Window, With<bevy::window::PrimaryWind
 
 /// While a panel is up, whatever sits where its cards go steps aside: the middle always, the
 /// bottom when there is not room for both, and the tray also when it has been emptied out onto
-/// the table (`table.rs`), which in a cramped place wants the purse's corner too.
+/// the table (`table.rs`), which in a cramped place wants the purse's corner too. Where there is
+/// room for the purse it lies down along the top: its third line would be half under the paper,
+/// and half a number is a wrong number.
 #[allow(clippy::type_complexity)]
 pub fn hide_mid_hud_under_panels(
     phase: Res<RunPhase>,
     ui: Res<UiScale>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut q: Query<(&mut Visibility, Has<MidHud>, Has<tray::Tray>, Has<Purse>), Or<(With<MidHud>, With<LowHud>, With<Purse>)>>,
+    mut purse: Query<&mut Node, With<Purse>>,
 ) {
     let paused = *phase == RunPhase::Paused;
     let panel = paused || matches!(*phase, RunPhase::LevelUp | RunPhase::Modal);
@@ -766,6 +769,13 @@ pub fn hide_mid_hud_under_panels(
     for (mut v, mid, tray, purse) in &mut q {
         let away = if purse { cramped && paused } else { (mid && panel) || cramped || (tray && paused) };
         v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
+    }
+    // (the other way round, so that the bonks stay in their corner)
+    let (lie, line_up) = if paused { (FlexDirection::RowReverse, AlignItems::Center) } else { (FlexDirection::Column, AlignItems::FlexEnd) };
+    for mut n in &mut purse {
+        if n.flex_direction != lie {
+            (n.flex_direction, n.align_items) = (lie, line_up);
+        }
     }
 }
 

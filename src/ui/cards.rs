@@ -389,13 +389,15 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
     let level = if matches!(spec.tag, Tag::Level(_)) { 21.0 + GAP } else { 0.0 };
     let room = CARD.y - bottom - 14.0 - FOOT - deep - GAP - words - hint - level;
     let n = spec.changes.len().min(3) as f32;
+    // what he thinks of it is worth a smaller number, if that is what it takes
+    let thinks = if spec.aside.is_empty() { f32::MAX } else { kit.lines(Script::Hand, &spec.aside, 16.0, 184.0) as f32 * 19.0 + GAP };
     let (size, each) = match n as u32 {
         0 => (Shape::Row, 0.0),
-        1 if room > 82.0 => (Shape::Grand, 64.0),
+        1 if room > 82.0 && (room - 64.0 >= thinks || room - 40.0 < thinks) => (Shape::Grand, 64.0),
         _ if n * 40.0 <= room => (Shape::Tall, 40.0),
         _ => (Shape::Row, 22.0),
     };
-    let aside = !spec.aside.is_empty() && room - n * each > kit.lines(Script::Hand, &spec.aside, 16.0, 184.0) as f32 * 19.0;
+    let aside = room - n * each >= thinks;
 
     p.spawn((
         Body(spec.name.clone()),
@@ -416,9 +418,14 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
                 // (a table of figures keeps clear of the stitching at both ends)
                 let clear = UiRect::horizontal(Val::Px(if size == Shape::Row { 7.0 } else { 0.0 }));
-                p.spawn(Node { width: Val::Percent(100.0), padding: clear, align_items: if size == Shape::Grand { AlignItems::Center } else { AlignItems::Stretch }, ..column(gap) }).with_children(|p| {
+                p.spawn(Node { width: Val::Percent(100.0), padding: clear, align_items: if size == Shape::Grand || n == 1.0 { AlignItems::Center } else { AlignItems::Stretch }, ..column(gap) }).with_children(|p| {
                     for c in spec.changes.iter().take(3) {
-                        change(p, kit, c, danger, size);
+                        // (one by itself is no table: it goes in the middle)
+                        if n == 1.0 && size == Shape::Tall {
+                            p.spawn(Node::default()).with_children(|p| change(p, kit, c, danger, size));
+                        } else {
+                            change(p, kit, c, danger, size);
+                        }
                     }
                 });
             }

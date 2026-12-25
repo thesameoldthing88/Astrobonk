@@ -6,8 +6,9 @@
 //! and when; this prints it, with the name of whoever it is on a strip of tape). The words
 //! arrive the way a teleprinter sends them, with a signal dancing beside them while they do.
 //! Never across the middle of the screen: under the clock, or, while a panel has that place,
-//! just over the XP line. Where there is no run there is no clock and nothing happening, but
-//! there may still be a voice in a kitchen: then the strip is at the foot of the page.
+//! just over the XP line (on it, under the table of the pause, which has buttons all the way
+//! down). Where there is no run there is no clock and nothing happening, but there may still be
+//! a voice in a kitchen: then the strip is at the foot of the page.
 
 use super::hud::{across, BossBar};
 use super::kit::{column, legible, row, Kit, Motion, Tape, CREAM, GOLD, MINT, SKY};
@@ -242,6 +243,9 @@ pub fn update_banners(
             // (the results have the foot of the page if he has the sky)
             _ if !playing && farewell.room() == Some(JustifyContent::FlexEnd) => (Val::Px(34.0), Val::Auto),
             _ if !playing => (Val::Auto, Val::Px(34.0)),
+            // (the table fills everything down to the XP line, buttons and all, and has his
+            // level written on it: the strip may have the place of the patch)
+            _ if *phase == RunPhase::Paused => (Val::Auto, Val::Px(14.0)),
             _ if panel => (Val::Auto, Val::Px(70.0)),
             _ if boss => (Val::Px(128.0), Val::Auto),
             _ => (Val::Px(76.0), Val::Auto),
