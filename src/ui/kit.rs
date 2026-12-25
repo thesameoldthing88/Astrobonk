@@ -134,6 +134,7 @@ pub struct Kit {
     pub rays: Handle<Image>,
     pub glow: Handle<Image>,
     pub snow: Handle<Image>,
+    pub edges: Handle<Image>,
 }
 
 /// Which words get which strip.
@@ -146,6 +147,8 @@ pub enum Tape {
     Violet,
     Cream,
     Ink,
+    /// Nothing doing: a button that would refuse.
+    Dull,
     /// Danger, in the player's own palette; or any colour that means something.
     Of(Color),
 }
@@ -161,6 +164,7 @@ impl Tape {
             Tape::Violet => (hex(0x7B5BE0), CREAM),
             Tape::Cream => (hex(0xFFF0D0), INK),
             Tape::Ink => (hex(0x3A3A78), CREAM),
+            Tape::Dull => (hex(0x7F7F98), hex(0xD6D3D6)),
             Tape::Of(c) => (c, if c.to_linear().luminance() > 0.42 { INK } else { CREAM }),
         }
     }
@@ -238,7 +242,7 @@ impl Kit {
     /// The words on a strip.
     pub fn punched(&self, tape: Tape, words: impl Into<String>, size: f32) -> impl Bundle {
         let (plastic, letters) = tape.colors();
-        let dark = letters == CREAM;
+        let dark = letters != INK;
         let shade = if dark { plastic.mix(&INK, 0.62) } else { plastic.mix(&Color::WHITE, 0.55) };
         (
             Text::new(words),
@@ -287,6 +291,11 @@ impl Kit {
     /// A button: a strip of tape, with its key beside the word. What is returned is the part
     /// that is clicked: it carries `Button`, holds still, and is where your marker goes.
     pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
+        self.button_with(p, tape, key, words, size, |_| {})
+    }
+
+    /// A button with something after the word: a count, a price, a patch.
+    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
         let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
         e.with_children(|p| {
             p.spawn((
@@ -300,6 +309,7 @@ impl Kit {
                     self.key(p, k, size * 0.78);
                 }
                 p.spawn((ButtonWords, self.punched(tape, words, size)));
+                more(p);
             });
         });
         e
@@ -307,6 +317,15 @@ impl Kit {
 
     /// A tube with something in it. Returns the tube; pour with [`Meter::to`].
     pub fn meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
+        self.tube(p, node, height, color, level, false)
+    }
+
+    /// The same, but what is in it glows: it throws light upwards and has a bright end.
+    pub fn lit_meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
+        self.tube(p, node, height, color, level, true)
+    }
+
+    fn tube<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32, lit: bool) -> EntityCommands<'a> {
         let edge = (height * 0.14).clamp(2.0, 4.0);
         let round = BorderRadius::MAX;
         let mut fill = Entity::PLACEHOLDER;
@@ -319,7 +338,17 @@ impl Kit {
         e.with_children(|p| {
             let layer = |z: f32| Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Percent(level * 100.0), border_radius: round, min_width: Val::Px(z), ..default() };
             ghost = p.spawn((layer(0.0), BackgroundColor(CREAM))).id();
-            fill = p.spawn((layer(0.0), BackgroundColor(color), liquid(color))).id();
+            fill = p
+                .spawn((layer(0.0), BackgroundColor(color), liquid(color)))
+                .with_children(|p| {
+                    if lit {
+                        let light = LinearGradient::to_top(vec![ColorStop::new(color.with_alpha(0.42), Val::Percent(0.0)), ColorStop::new(color.with_alpha(0.0), Val::Percent(100.0))]);
+                        p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Percent(100.0), height: Val::Px(height * 1.5), ..default() }, BackgroundGradient::from(light)));
+                        let r = height * 1.7;
+                        p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(-r), top: Val::Px(height * 0.4 - r), width: Val::Px(r * 2.0), height: Val::Px(r * 2.0), ..default() }, self.picture(&self.glow, color.mix(&Color::WHITE, 0.65))));
+                    }
+                })
+                .id();
             // the shine along the top of the glass
             p.spawn((
                 Node { position_type: PositionType::Absolute, left: Val::Px(height * 0.32), right: Val::Px(height * 0.32), top: Val::Percent(12.0), height: Val::Percent(20.0), border_radius: round, ..default() },
@@ -512,18 +541,21 @@ pub struct Feel {
     pub shake: f32,
     /// Whether anything may flash at all.
     pub flash: bool,
+    /// The most any motion gets through in one frame, seconds: a hitch must not swallow an
+    /// arrival. (The photographer's tools let it hurry.)
+    pub step: f32,
 }
 
 impl Default for Feel {
     fn default() -> Self {
-        Self { shake: 1.0, flash: true }
+        Self { shake: 1.0, flash: true, step: 0.034 }
     }
 }
 
 fn read_feel(save: Res<MetaSave>, mut feel: ResMut<Feel>) {
     if save.is_changed() {
         let a = &save.accessibility;
-        let new = Feel { shake: save.shake_scale * if a.photosensitive { 0.4 } else { 1.0 }, flash: !(a.flash_reduction || a.photosensitive) };
+        let new = Feel { shake: save.shake_scale * if a.photosensitive { 0.4 } else { 1.0 }, flash: !(a.flash_reduction || a.photosensitive), ..*feel };
         feel.set_if_neq(new);
     }
 }
@@ -550,6 +582,8 @@ const ARRIVE: f32 = 0.30;
 pub struct Motion {
     /// How crooked it sits, radians, clockwise.
     pub tilt: f32,
+    /// How big it is at rest.
+    pub size: f32,
     pub entrance: Entrance,
     /// Seconds before it turns up (nothing shows until then).
     pub delay: f32,
@@ -560,6 +594,8 @@ pub struct Motion {
     pub shiver: f32,
     /// A steady push, for whoever wants to lay it out by hand.
     pub nudge: Vec2,
+    /// How far it lifts off the page when pointed at, UI units.
+    pub rise: f32,
     /// Springs, each a place and a speed: pointed at, pressed, punched.
     lift: Vec2,
     squash: Vec2,
@@ -568,7 +604,7 @@ pub struct Motion {
 
 impl Default for Motion {
     fn default() -> Self {
-        Self { tilt: 0.0, entrance: Entrance::Already, delay: 0.0, age: 0.0, throb: (0.0, 0.0), shiver: 0.0, nudge: Vec2::ZERO, lift: Vec2::ZERO, squash: Vec2::ZERO, kick: Vec2::ZERO }
+        Self { tilt: 0.0, size: 1.0, entrance: Entrance::Already, delay: 0.0, age: 0.0, throb: (0.0, 0.0), shiver: 0.0, nudge: Vec2::ZERO, rise: 2.0, lift: Vec2::ZERO, squash: Vec2::ZERO, kick: Vec2::ZERO }
     }
 }
 
@@ -587,6 +623,21 @@ impl Motion {
 
     pub fn slap(tilt: f32, delay: f32) -> Self {
         Self { tilt, entrance: Entrance::Slap, delay, ..default() }
+    }
+
+    /// Any of the above, stuck on crooked.
+    pub fn leaning(self, tilt: f32) -> Self {
+        Self { tilt, ..self }
+    }
+
+    /// Any of the above, breathing: this much bigger, so many times a second.
+    pub fn throbbing(self, by: f32, hz: f32) -> Self {
+        Self { throb: (by, hz), ..self }
+    }
+
+    /// Any of the above, coming up further to meet the pointer.
+    pub fn rising(self, rise: f32) -> Self {
+        Self { rise, ..self }
     }
 
     /// Jump: something just happened to this. 1 is a good hard one.
@@ -615,9 +666,10 @@ pub fn ease_out(t: f32) -> f32 {
 }
 
 fn spring(s: &mut Vec2, to: f32, stiff: f32, damp: f32, dt: f32) {
-    // two half steps keep a stiff spring steady through a slow frame
-    for _ in 0..2 {
-        let h = dt * 0.5;
+    // small steps, however long the frame was: a stiff spring taken in one stride flies apart
+    let n = (dt / 0.017).ceil().max(1.0);
+    let h = dt / n;
+    for _ in 0..n as u32 {
         s.y += ((to - s.x) * stiff - s.y * damp) * h;
         s.x += s.y * h;
     }
@@ -627,7 +679,7 @@ fn spring(s: &mut Vec2, to: f32, stiff: f32, damp: f32, dt: f32) {
 }
 
 fn animate(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<(&mut Motion, &mut UiTransform, Option<&ChildOf>)>, pressed: Query<&Interaction, With<Tactile>>) {
-    let dt = time.delta_secs().min(0.034);
+    let dt = time.delta_secs().min(feel.step);
     let t = time.elapsed_secs();
     for (mut m, mut tf, parent) in &mut q {
         // none of this is news to anybody else: do not wake change detection for it
@@ -643,7 +695,7 @@ fn animate(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<(&mut Motion, &m
         spring(&mut m.squash, down, 900.0, 26.0, dt);
         spring(&mut m.kick, 0.0, 520.0, 20.0, dt);
 
-        let mut scale = Vec2::ONE;
+        let mut scale = Vec2::splat(m.size);
         let mut turn = m.tilt;
         let mut push = m.nudge;
         let u = (m.age - m.delay) / ARRIVE;
@@ -663,7 +715,7 @@ fn animate(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<(&mut Motion, &m
             scale *= 1.0 + 0.055 * m.lift.x + m.kick.x;
             scale *= Vec2::new(1.0 + 0.05 * m.squash.x, 1.0 - 0.13 * m.squash.x);
             turn += m.lift.x * if m.tilt > 0.0 { -0.022 } else { 0.022 };
-            push.y += 2.0 * m.squash.x - 2.0 * m.lift.x;
+            push.y += 2.0 * m.squash.x - m.rise * m.lift.x;
         }
         if m.throb.0 != 0.0 {
             scale *= 1.0 + m.throb.0 * (0.5 - 0.5 * (t * m.throb.1 * std::f32::consts::TAU).cos());
@@ -677,6 +729,20 @@ fn animate(time: Res<Time<Real>>, feel: Res<Feel>, mut q: Query<(&mut Motion, &m
         let new = UiTransform { translation: Val2::px(push.x, push.y), scale, rotation: Rot2::radians(turn) };
         if *tf != new {
             *tf = new;
+        }
+    }
+}
+
+/// The dark behind a panel: comes up to this much, quickly, wherever it started.
+#[derive(Component)]
+pub struct Dim(pub f32);
+
+fn dim(time: Res<Time<Real>>, mut q: Query<(&Dim, &mut BackgroundColor)>) {
+    for (d, mut c) in &mut q {
+        let a = c.0.alpha();
+        if (a - d.0).abs() > 1e-3 {
+            let step = d.0 * time.delta_secs().min(0.05) / 0.13;
+            c.0.set_alpha(if a < d.0 { (a + step).min(d.0) } else { (a - step).max(d.0) });
         }
     }
 }
@@ -725,8 +791,14 @@ pub struct Meter {
 }
 
 impl Meter {
+    /// The liquid itself, to colour it or hang something on the end of it.
     pub fn fill(&self) -> Entity {
         self.fill
+    }
+
+    /// Empty, at once and with nothing to mourn: the next tube of the same.
+    pub fn restart(&mut self) {
+        (self.shown, self.ghosted) = (0.0, 0.0);
     }
 }
 
@@ -756,6 +828,41 @@ fn pour(time: Res<Time<Real>>, mut q: Query<&mut Meter>, mut nodes: Query<&mut N
                 }
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ dials
+
+/// The shadow over a patch that is not ready yet, drawn back like the hand of a clock. Put it
+/// on a round node over the patch and set `left`: 1 is all of the wait still to come.
+#[derive(Component, Clone, Copy, PartialEq)]
+#[require(Node, BackgroundGradient)]
+pub struct Sweep {
+    pub left: f32,
+    pub shade: Color,
+}
+
+impl Sweep {
+    /// Over a patch: what is not ready is in the dark.
+    pub fn shadow() -> Self {
+        Self { left: 0.0, shade: INK.with_alpha(0.66) }
+    }
+}
+
+fn sweep(mut q: Query<(&Sweep, &mut BackgroundGradient), Changed<Sweep>>) {
+    use std::f32::consts::TAU;
+    for (s, mut g) in &mut q {
+        // sixty-four steps round: nobody can see more on something this small
+        let from = (1.0 - s.left.clamp(0.0, 1.0)) * TAU;
+        let clear = s.shade.with_alpha(0.0);
+        let stops = vec![
+            AngularColorStop::new(clear, 0.0),
+            AngularColorStop::new(clear, from),
+            AngularColorStop::new(s.shade, from),
+            AngularColorStop::new(s.shade, TAU),
+        ];
+        let new = if s.left <= 0.002 { BackgroundGradient::default() } else { BackgroundGradient::from(ConicGradient::new(UiPosition::CENTER, stops)) };
+        g.set_if_neq(new);
     }
 }
 
@@ -817,6 +924,12 @@ fn show_tips(
             n.display = d;
         }
     }
+    // (a sheet left to find its own width measures its height as if nothing in it wrapped)
+    let wide = [&tip.head, &tip.body, &tip.aside].iter().flat_map(|s| s.lines()).any(|l| l.chars().count() > 38);
+    let width = if wide { Val::Px(330.0) } else { Val::Auto };
+    if node.width != width {
+        node.width = width;
+    }
     let Some(w) = windows.iter().next() else { return };
     let Some(at) = w.cursor_position() else { return };
     let k = ui_scale.0.max(0.01);
@@ -850,7 +963,7 @@ impl Plugin for KitPlugin {
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen
             // this frame
-            .add_systems(PostUpdate, (roll_numbers, cut_stickers, pour, animate).chain().before(UiSystems::Prepare));
+            .add_systems(PostUpdate, (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
     }
 }
 
@@ -874,7 +987,6 @@ fn make(world: &mut World) -> Kit {
                 white(stock::card_back(), hue::INK),
                 white(stock::stamp(), 0xFFFFFF),
                 white(stock::burst(), hue::INK),
-                white(stock::rays(), 0xFFFFFF),
             ];
             v.extend(Trim::ALL.map(|t| white(stock::trim(t), hue::INK)));
             v
@@ -900,10 +1012,11 @@ fn make(world: &mut World) -> Kit {
         picture(sheet.width, sheet.height, sheet.data[..first].to_vec(), Some((sheet.levels, sheet.data)))
     };
     let mut next = |picture: &mut dyn FnMut(u32, u32, Vec<u8>, Option<(u32, Vec<u8>)>) -> Handle<Image>| stock.next().map(|(w, h, d)| picture(w, h, d, None)).unwrap_or_default();
-    let [paper, slate, strip, card, back, stamp, burst, rays] = std::array::from_fn(|_| next(&mut picture));
+    let [paper, slate, strip, card, back, stamp, burst] = std::array::from_fn(|_| next(&mut picture));
     let trims = std::array::from_fn(|_| next(&mut picture));
     let glow = picture(128, 128, soft_disc(), None);
     let snow = picture(128, 128, snowfall(), None);
+    let [edges, rays] = [stock::edges(), stock::rays()].map(|(w, h, d)| picture(w, h, d, None));
 
     let mut fonts = world.resource_mut::<Assets<Font>>();
     let mut add = |bytes: Vec<u8>| match Font::try_from_bytes(bytes) {
@@ -942,6 +1055,7 @@ fn make(world: &mut World) -> Kit {
         rays,
         glow,
         snow,
+        edges,
     };
     // Bevy's own font is a monospace with half the characters missing (KNOWN_ISSUES L66: an em
     // dash was a box). Ours takes its place, so nothing can fall back to it.

@@ -114,14 +114,18 @@ pub enum Sign {
     Vacuum,
     Moai,
     Microwave,
+    /// An empty rim of stitching in greys, to put round something (a face, a sweep).
+    Hoop,
+    /// Which way: a fat arrowhead pointing up, white.
+    Pointer,
 }
 
 impl Sign {
-    pub const ALL: [Sign; 31] = [
+    pub const ALL: [Sign; 33] = [
         Sign::Gold, Sign::Silver, Sign::Bonk, Sign::Xp, Sign::Oxygen, Sign::Clock, Sign::Evolution, Sign::Refresh, Sign::Banish, Sign::Skip,
         Sign::Comet, Sign::Radio, Sign::Static, Sign::Sos, Sign::Lock, Sign::Daily, Sign::Turtle, Sign::Rocket, Sign::Flag, Sign::Boss,
         Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Portal, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
-        Sign::Microwave,
+        Sign::Microwave, Sign::Hoop, Sign::Pointer,
     ];
 }
 
@@ -204,12 +208,8 @@ fn shrink(ring: &[Vec2], k: f32) -> Rings {
     vec![ring.iter().map(|p| *p * k).collect()]
 }
 
-/// The blank patch: ink edge, a rim of satin stitch in one colour, the field in another.
-fn blank(b: &mut Board, shape: Shape, rim: Rgb, field: Rgb) {
-    let ring = shape.ring();
-    b.fill(&shrink(&ring, 1.055), INK);
-    b.fill(&shrink(&ring, 0.985), rim);
-    // satin stitch: threads across the rim, leaning a little, light over dark
+/// Satin stitch: threads across the rim, leaning a little, light over dark.
+fn stitches(b: &mut Board, ring: &[Vec2], rim: Rgb) {
     let (light, dark) = (blend(rim, 0xFFFFFF, 0.42), blend(rim, INK, 0.34));
     let len: f32 = ring.windows(2).map(|w| w[0].distance(w[1])).sum();
     let n = (len / 6.6).round() as usize;
@@ -229,6 +229,14 @@ fn blank(b: &mut Board, shape: Shape, rim: Rgb, field: Rgb) {
         b.fill(&fatten(&[a, c], 1.75), dark);
         b.fill(&fatten(&[a + v(-0.7, -0.7), c + v(-0.7, -0.7)], 0.95), light);
     }
+}
+
+/// The blank patch: ink edge, a rim of satin stitch in one colour, the field in another.
+fn blank(b: &mut Board, shape: Shape, rim: Rgb, field: Rgb) {
+    let ring = shape.ring();
+    b.fill(&shrink(&ring, 1.055), INK);
+    b.fill(&shrink(&ring, 0.985), rim);
+    stitches(b, &ring, rim);
     b.fill(&shrink(&ring, 0.835), INK);
     b.solid_by(&shrink(&ring, 0.785), thread(field, -0.75), blend(field, INK, 0.30), v(-5.0, -6.0));
 }
@@ -1260,6 +1268,12 @@ fn sign(b: &mut Board, s: Sign) {
             b.line("M-9 22 L12 22", 5.0, INK);
         }),
         Sign::Microwave => bare(b, 1.14, &microwave),
+        Sign::Hoop => {
+            b.fill(&fatten(&ring_of(43.2), 6.4), INK);
+            b.fill(&fatten(&ring_of(43.4), 4.0), 0xE4E4E8);
+            stitches(b, &Shape::Round.ring(), 0xE4E4E8);
+        }
+        Sign::Pointer => b.inked(6.0, INK, |b| b.toon("M0 -30 C6 -30 9 -26 12 -20 L31 16 C35 25 28 31 20 28 L0 19 L-20 28 C-28 31 -35 25 -31 16 L-12 -20 C-9 -26 -6 -30 0 -30 Z", 0xFFFFFF, 0xC9C9D8)),
     }
 }
 

@@ -1,14 +1,18 @@
-//! SAMPLE SHEETS (`--dev --sheet type,patches,small,parts [--photo-out PREFIX]`): the kit
+//! SAMPLE SHEETS (`--dev --sheet type,patches,small,parts,cards,deck [--photo-out PREFIX]`): the kit
 //! laid out on a table and photographed, so letters, icons and materials can be judged by eye
 //! at the sizes they are used at. The gallery (`gallery.rs`) does the same for models.
 //!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
+use super::cards::{self, CardSpec, Laid};
 use super::kit::*;
 use super::patches::{Patch, Sign};
 use crate::content::items::ItemKind;
+use crate::content::palettes::Palette;
 use crate::content::weapons::WeaponKind;
 use crate::content::Rarity;
+use crate::run::{PlayerState, UpgradeOption, WeaponInstance};
+use crate::save::MetaSave;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 
@@ -47,7 +51,16 @@ impl Roll {
 struct OnSheet;
 
 #[allow(clippy::type_complexity)]
-fn lay_out(mut commands: Commands, kit: Res<Kit>, mut roll: ResMut<Roll>, old: Query<Entity, With<OnSheet>>, mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<OnSheet>)>, mut exit: MessageWriter<AppExit>) {
+fn lay_out(
+    mut commands: Commands,
+    kit: Res<Kit>,
+    mut roll: ResMut<Roll>,
+    old: Query<Entity, With<OnSheet>>,
+    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<OnSheet>)>,
+    mut exit: MessageWriter<AppExit>,
+    written: Query<(&cards::Body, &ComputedNode, &Children)>,
+    sizes: Query<&ComputedNode>,
+) {
     for mut v in &mut roots {
         v.set_if_neq(Visibility::Hidden);
     }
@@ -89,6 +102,18 @@ fn lay_out(mut commands: Commands, kit: Res<Kit>, mut roll: ResMut<Roll>, old: Q
                             });
                         });
                     }
+                    "cards" => {
+                        p.spawn((Node { padding: UiRect::all(Val::Px(10.0)), ..pane(100.0) }, ground(0x2A2C44))).with_children(|p| {
+                            deck(p, &kit, &best_hand(), 5);
+                        });
+                    }
+                    // every card there is, small: looked at for anything that does not fit
+                    "deck" | "deck2" => {
+                        let all = whole_deck();
+                        let half = all.len().div_ceil(2);
+                        let part = if name == "deck" { &all[..half] } else { &all[half..] };
+                        p.spawn((Node { padding: UiRect::all(Val::Px(4.0)), ..pane(100.0) }, ground(0x2A2C44))).with_children(|p| deck(p, &kit, part, 11));
+                    }
                     "parts" => {
                         p.spawn((pane(100.0), ground(0xC1683C))).with_children(|p| parts(p, &kit));
                     }
@@ -101,11 +126,72 @@ fn lay_out(mut commands: Commands, kit: Res<Kit>, mut roll: ResMut<Roll>, old: Q
             });
     }
     if roll.frame == warm {
+        // nothing on a card may be cut off, or run over what is under it
+        for (body, node, kids) in &written {
+            let need: f32 = kids.iter().filter_map(|k| sizes.get(k).ok()).map(|k| k.content_size.y.max(k.size.y)).sum::<f32>() + (kids.len() as f32 - 1.0) * 4.0 / node.inverse_scale_factor.max(1e-3);
+            let wide = kids.iter().filter_map(|k| sizes.get(k).ok()).map(|k| k.content_size.x.max(k.size.x)).fold(0.0, f32::max);
+            if need > node.size.y + 3.0 || wide > node.size.x + 1.0 {
+                warn!("CARD {:?} does not fit: needs {:.0}x{:.0}, has {:.0}x{:.0}", body.0, wide, need, node.size.x, node.size.y);
+            }
+        }
         let file = format!("{}-{:02}-{}.png", roll.out, roll.at + 1, name);
         info!("SHEET {name} -> {file}");
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
         roll.at += 1;
         roll.frame = 0;
+    }
+}
+
+/// A well-travelled astronaut, so that the cards have something to change.
+fn somebody() -> (PlayerState, MetaSave) {
+    let save = MetaSave::default();
+    let mut ps = PlayerState::new(crate::content::characters::SuitKind::Buzz, &save);
+    ps.weapons = [(WeaponKind::Wrench, 4), (WeaponKind::Kunai, 6)].map(|(kind, level)| WeaponInstance { kind, level, cd: 0.0 }).to_vec();
+    for (k, g) in [(ItemKind::ProteinPaste, Rarity::Rare), (ItemKind::SpaceBorgar, Rarity::Common), (ItemKind::HeavyPayload, Rarity::Epic)] {
+        ps.add_item(k, g);
+    }
+    ps.recompute_stats(&save, 0);
+    (ps, save)
+}
+
+fn specs(hand: &[UpgradeOption]) -> Vec<CardSpec> {
+    let (ps, save) = somebody();
+    hand.iter().map(|o| CardSpec::of(o, &ps, &save, 0)).collect()
+}
+
+fn best_hand() -> Vec<CardSpec> {
+    use UpgradeOption::*;
+    specs(&[
+        NewWeapon(WeaponKind::Boomerang),
+        WeaponUp(WeaponKind::Kunai),
+        ItemUp(ItemKind::ProteinPaste, Rarity::Legendary),
+        NewItem(ItemKind::SecondAstronaut, Rarity::Epic),
+        Evolve(WeaponKind::Wrench),
+        NewItem(ItemKind::CrackedHelmet, Rarity::Cursed),
+        NewItem(ItemKind::MoonCheese, Rarity::Common),
+        NewItem(ItemKind::LittleBlackHole, Rarity::Legendary),
+        GoldPile(45),
+        NewItem(ItemKind::StaticRadio, Rarity::Cursed),
+    ])
+}
+
+fn whole_deck() -> Vec<CardSpec> {
+    let mut all: Vec<UpgradeOption> = WeaponKind::BASE.into_iter().map(UpgradeOption::NewWeapon).collect();
+    all.extend(WeaponKind::BASE.into_iter().map(UpgradeOption::Evolve));
+    all.extend(ItemKind::ALL.into_iter().map(|i| UpgradeOption::NewItem(i, if i.is_cursed() { Rarity::Cursed } else { Rarity::Legendary })));
+    specs(&all)
+}
+
+fn deck(p: &mut Nest, kit: &Kit, specs: &[CardSpec], across: usize) {
+    let k = ((1280.0 - 20.0) / (across as f32 * (super::stock::CARD.x + 8.0))).min(1.0);
+    for hand in specs.chunks(across) {
+        // (a transform does not shrink the room a node takes: give it its own)
+        p.spawn(Node { height: Val::Px((super::stock::CARD.y + 8.0) * k), flex_shrink: 0.0, ..default() }).with_children(|p| {
+            p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(-(1.0 - k) * 0.5 * hand.len() as f32 * (super::stock::CARD.x + 8.0) + 4.0), top: Val::Px(-(1.0 - k) * 0.5 * super::stock::CARD.y), ..default() }, UiTransform::from_scale(Vec2::splat(k)))).with_children(|p| {
+                let laid: Vec<(CardSpec, Laid)> = hand.iter().map(|s| (s.clone(), Laid::default())).collect();
+                cards::deal(p, kit, Palette::Standard, 8.0, &laid, |_, _| {});
+            });
+        });
     }
 }
 

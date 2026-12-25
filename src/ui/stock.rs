@@ -122,8 +122,8 @@ pub fn tape() -> Board {
 }
 
 /// A card's size, UI units, and where its window sits (centre, half size) from the middle.
-pub const CARD: Vec2 = Vec2::new(236.0, 336.0);
-pub const WINDOW: (Vec2, Vec2) = (Vec2::new(0.0, -86.0), Vec2::new(90.0, 56.0));
+pub const CARD: Vec2 = Vec2::new(244.0, 372.0);
+pub const WINDOW: (Vec2, Vec2) = (Vec2::new(0.0, -102.0), Vec2::new(94.0, 58.0));
 
 /// The sheet every card is cut from: paper, with a window for the patch.
 pub fn card() -> Board {
@@ -282,8 +282,8 @@ pub fn card_back() -> Board {
     b.fill(&cloth, thread(0x2E5FA8, -0.75));
     b.within(&cloth, |b| {
         for i in 0..14 {
-            for j in 0..18 {
-                let p = v((i as f32 - 6.5) * 18.0 + if j % 2 == 0 { 9.0 } else { 0.0 }, (j as f32 - 8.5) * 19.0);
+            for j in 0..20 {
+                let p = v((i as f32 - 6.5) * 18.0 + if j % 2 == 0 { 9.0 } else { 0.0 }, (j as f32 - 9.5) * 19.0);
                 b.fill(&star(p, v(3.0, 1.2), 4, 0.0), 0x5C8FD8);
             }
         }
@@ -372,14 +372,36 @@ pub fn burst() -> Board {
 }
 
 /// Light, going out from a point. White, tinted.
-pub fn rays() -> Board {
-    let mut b = Board::new(256, 256, 100.0);
-    for i in 0..12 {
-        b.at(Vec2::ZERO, Vec2::ONE, i as f32 * 0.5236, |b| {
-            for (r, a) in [(50.0, 0.22), (42.0, 0.22), (34.0, 0.22), (26.0, 0.22)] {
-                b.fill(&[vec![Vec2::ZERO, v(-r * 0.115, -r), v(r * 0.115, -r)]], wash(0xFFFFFF, a));
-            }
-        });
+pub fn rays() -> (u32, u32, Vec<u8>) {
+    const N: usize = 320;
+    let mut out = Vec::with_capacity(N * N * 4);
+    for y in 0..N {
+        for x in 0..N {
+            let p = (v(x as f32, y as f32) + 0.5) / N as f32 * 2.0 - 1.0;
+            let r = p.length().max(1e-3);
+            // twelve of them, soft at the sides and gone before the edge of the picture
+            let u = (p.y.atan2(p.x) / 6.2832 * 12.0 + 12.0).fract();
+            let side = (0.235 - (u - 0.5).abs()) * r * 6.2832 / 12.0 * N as f32 * 0.5;
+            let k = (side * 0.5 + 0.5).clamp(0.0, 1.0) * (1.0 - r).max(0.0).powf(0.85);
+            out.extend([255, 255, 255, (k * 255.0) as u8]);
+        }
     }
-    b
+    (N as u32, N as u32, out)
+}
+
+/// Dark at the edges of the glass and clear in the middle, 16:9. White, tinted; the alpha is
+/// the picture.
+pub fn edges() -> (u32, u32, Vec<u8>) {
+    let (w, h) = (192usize, 108usize);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let p = v((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32) * 2.0 - 1.0;
+            // a visor's opening, not a television's
+            let r = (p.x.abs().powf(3.4) + p.y.abs().powf(3.4)).powf(1.0 / 3.4);
+            let k = ((r - 0.74) / 0.44).clamp(0.0, 1.0);
+            out.extend([255, 255, 255, (k * k * (3.0 - 2.0 * k) * 255.0) as u8]);
+        }
+    }
+    (w as u32, h as u32, out)
 }

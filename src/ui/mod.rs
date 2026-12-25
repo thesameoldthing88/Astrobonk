@@ -1,17 +1,26 @@
+pub mod cards;
+pub mod chips;
 pub mod coop_hud;
+pub mod facts;
 pub mod hud;
 pub mod ink;
 pub mod kit;
 pub mod lettering;
+pub mod markers;
 pub mod menus;
 pub mod numbers;
 pub mod panels;
 pub mod patches;
+pub mod radio;
 pub mod settings;
 pub mod sheet;
 pub mod still;
 pub mod stock;
+pub mod table;
+pub mod tour;
+pub mod tray;
 pub mod typeface;
+pub mod visor;
 
 use bevy::prelude::*;
 
@@ -85,9 +94,10 @@ pub fn button_node() -> Node {
     }
 }
 
-/// Standard hover tint for every UI button.
+/// Hover tint for a plain button. The kit's own (`kit::Tactile`) look after themselves.
+#[allow(clippy::type_complexity)]
 pub fn button_hover(
-    mut q: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<Button>)>,
+    mut q: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<Button>, Without<kit::Tactile>)>,
 ) {
     for (i, mut bg) in &mut q {
         bg.0 = match i {
