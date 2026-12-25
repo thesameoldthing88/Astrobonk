@@ -111,7 +111,8 @@ pub struct Song {
     pub clips: Vec<Clip>,
     pub notes: Vec<NoteAt>,
     pub stems: Vec<Stem>,
-    /// Part 0 is where it starts. If `has_boss`, part 1 is the boss's.
+    /// Part 0 is where it starts. If `has_boss`, part 1 is the boss's, and part 2 is the
+    /// boss's once The Static has the tape: the worst a run can get has music of its own.
     pub parts: Vec<Part>,
     pub has_boss: bool,
     /// Frames in a bar and in a beat.
@@ -577,7 +578,7 @@ const SECTION: Player = Player { who: "strings", make: |n, secs| strings(n, secs
 const HORN: Player = Player { who: "horn", make: |n, secs| brass(n, secs, 0.85, 20), from: 0.55, end: 1.5, join: 0.3, release: 0.13 };
 
 fn moon() -> Song {
-    const STEMS: [Stem; 12] = [
+    const STEMS: [Stem; 15] = [
         //    name     calm  horde boss  sour  comes in      hall  frail
         stem("heart", 1.00, 0.00, 0.00, 0.00, (0.30, 0.55), 0.10, false),
         stem("pad", 1.00, 0.85, 0.45, 0.90, (0.20, 0.80), 0.45, false).pumped(0.62),
@@ -591,13 +592,17 @@ fn moon() -> Song {
         stem("riff", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.06, false),
         stem("horns", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.30, false),
         stem("dread", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.50, false),
+        // (the last three only ever play when both of them are here)
+        stem("wreck", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.18, true),
+        stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.08, false),
+        stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 1.00, false),
     ];
     let mut s = Sheet::new("the Moon", 124.0, 4.0, &STEMS);
     s.song.hall = (3.0, 4000.0);
     s.song.trim = -3.5;
     s.song.has_boss = true;
     (s.song.ladder, s.song.rungs) = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
-    let [heart, pads, lead, far, arp, bass, drums, top, strs, riff, horns, dread] = std::array::from_fn(|i| i as u8);
+    let [heart, pads, lead, far, arp, bass, drums, top, strs, riff, horns, dread, wreck, limp, scrap] = std::array::from_fn(|i| i as u8);
     s.song.kick = drums as usize;
 
     // ---- the heart, and the only two people on the line ----
@@ -733,30 +738,33 @@ fn moon() -> Song {
     s.close(128.0, 0);
 
     moon_boss(&mut s, [pads, arp, bass, drums, top, strs, riff, horns]);
+    moon_wreck(&mut s, [lead, arp, strs, dread, wreck, limp, scrap]);
     s.done()
 }
 
-fn moon_boss(s: &mut Sheet, [pads, arp, bass, drums, top, strs, riff, horns]: [u8; 8]) {
-    // one letter a sixteenth: a power chord let go, one choked with the heel of the hand
-    fn chug(s: &mut Sheet, stem: u8, at: f32, root: f32, row: &str) {
-        let cells: Vec<char> = row.chars().collect();
-        for (i, c) in cells.iter().enumerate() {
-            let run = cells[i + 1..].iter().take_while(|c| **c == '-').count() as f32 + 1.0;
-            let (n, held, open, loud) = match c {
-                'X' => (root, run * 0.121 - 0.02, 3400.0, -25.0),
-                'x' => (root, 0.085, 1500.0, -29.0),
-                'o' => (root + 12.0, run * 0.121 - 0.02, 3000.0, -26.0),
-                _ => continue,
-            };
-            s.play(stem, at + i as f32 * 0.25, loud, 0.0, format!("snarl {n} {held:.2} {open}"), || snarl(n, held, open, 50));
-        }
+/// The boss's guitar, one letter a sixteenth: a power chord let go, one choked with the heel of
+/// the hand.
+fn chug(s: &mut Sheet, stem: u8, at: f32, root: f32, row: &str) {
+    let cells: Vec<char> = row.chars().collect();
+    for (i, c) in cells.iter().enumerate() {
+        let run = cells[i + 1..].iter().take_while(|c| **c == '-').count() as f32 + 1.0;
+        let (n, held, open, loud) = match c {
+            'X' => (root, run * 0.121 - 0.02, 3400.0, -25.0),
+            'x' => (root, 0.085, 1500.0, -29.0),
+            'o' => (root + 12.0, run * 0.121 - 0.02, 3000.0, -26.0),
+            _ => continue,
+        };
+        s.play(stem, at + i as f32 * 0.25, loud, 0.0, format!("snarl {n} {held:.2} {open}"), || snarl(n, held, open, 50));
     }
-    fn horn(s: &mut Sheet, stem: u8, at: f32, sheet: &str, loud: f32) {
-        s.sing(stem, at, sheet, loud, (-0.25, 0.0), &HORN);
-        // the low ones say the same thing an octave down, from the other side
-        s.sing(stem, at, &down(sheet), loud - 1.5, (0.3, 0.0), &HORN);
-    }
+}
 
+/// Horns, and the low ones saying the same thing an octave down from the other side.
+fn horn(s: &mut Sheet, stem: u8, at: f32, sheet: &str, loud: f32) {
+    s.sing(stem, at, sheet, loud, (-0.25, 0.0), &HORN);
+    s.sing(stem, at, &down(sheet), loud - 1.5, (0.3, 0.0), &HORN);
+}
+
+fn moon_boss(s: &mut Sheet, [pads, arp, bass, drums, top, strs, riff, horns]: [u8; 8]) {
     // twice: "bring BACK, bring BACK, bring back my Bonnie to ..."
     const CALL: &str = "C5:3 A4 | D5:3 B4 | B4 B4 B4:2 | B4:1.5 A4:.5 B4:2";
     horn(s, horns, 0.0, CALL, -25.5);
@@ -890,6 +898,119 @@ fn moon_boss(s: &mut Sheet, [pads, arp, bass, drums, top, strs, riff, horns]: [u
     s.close(128.0, 1);
 }
 
+/// The boss is still up, and now The Static has the tape. The machine goes on playing the boss's
+/// song and keeps losing its place in it: the riff falls over its own feet, every "BACK" slides
+/// off the note it was aiming for, and the horns stick on the last word anybody here knows,
+/// "to, to, to, to", like a needle in a scratch. The fourths climb the wall again and every one
+/// of them has gone bad. Then it jams. And in the gaps, very small, the music box has gone on
+/// without the rest of them, as far as it ever gets.
+fn moon_wreck(s: &mut Sheet, [lead, arp, strs, dread, wreck, limp, scrap]: [u8; 7]) {
+    s.sing(dread, 0.0, "A2+Bb2+E3:32 | F2+B2+E3:32 | D3+Eb3+A3:32 | E2+F3+B3:28", -34.0, (0.0, 0.5), &JUNO);
+
+    // ---- "bring BACK": they get there, and cannot stay
+    horn(s, wreck, 0.0, "C5:1.5 B4:1.5 A4 | D5:1.5 C#5:1.5 B4 | B4:.5 B4:.5 B4:.5 B4:.5 B4:.5 B4:.5 B4 | B4:.5 A4:.5 B4:.5 B4:.5 B4:.5 -:.5 G4", -24.5);
+    horn(s, wreck, 16.0, "B4:1.5 Bb4:1.5 Ab4 | C#5:1.5 C5:1.5 Bb4 | Bb4:.5 Bb4:.5 -:.5 Bb4:.5 Bb4:.5 Bb4:.5 Bb4 | Bb4:.5 Ab4:.5 Bb4:.25 Bb4:.25 Bb4:.25 Bb4:.25 Bb4:2", -24.5);
+    // and the wall. A fourth and one half step more is a tritone
+    horn(s, wreck, 63.0, "G4 | C#5:3 A4 | Eb5:3 B4 | F5:3 C#5 | G5:3 D5 | G#5:1.5 D5:.5 G#5:1.5 D5:.5 | G#5:1.5 E5:.5 G#5:1.5 E5:.5 | A5:2 G#5:2", -24.5);
+    for (bar, root, row) in [
+        (0, 33.0, "X-xxX-xxX-xxX-xx"),
+        (1, 34.0, "X-xxX-xx....X-xx"),
+        (2, 40.0, "X-xxX-xxX-x....."),
+        (3, 40.0, "....X-xxX-xxX-X-"),
+        (4, 32.0, "X-xxX-xxX-xxX-xx"),
+        (5, 33.0, "X-x.....X-xxX-xx"),
+        (6, 39.0, "X-xxX-xx..xxX-xx"),
+        (7, 39.0, "X-----X---------"),
+        // it lies down for a while, and groans
+        (8, 29.0, "X---------------"),
+        (9, 29.0, "......X-------xx"),
+        (10, 28.0, "X---------------"),
+        (11, 28.0, "......X---x-x-xx"),
+        (12, 29.0, "X-----------xxxx"),
+        (13, 29.0, "X-------X-----xx"),
+        (14, 28.0, "X---------x-x-x-"),
+        (15, 28.0, "X-x.X-x.X-xxXxXx"),
+        // and gets up
+        (16, 38.0, "x-xxX-xxX-xxX-xx"),
+        (17, 39.0, "x-xxX-xxX-xxX-xx"),
+        (18, 41.0, "x-xxX-xxX-xxX-xx"),
+        (19, 43.0, "x-xxX-xxX-xxX-xx"),
+        (20, 40.0, "xxX-xxxxxxX-xxxx"),
+        (21, 40.0, "xxX-xxxxxxX-xxxx"),
+        (22, 40.0, "XxxxXxxxXxxxXxxx"),
+        (23, 40.0, "X-X-X-X-o-------"),
+    ] {
+        chug(s, wreck, bar as f32 * 4.0, root, row);
+    }
+
+    // ---- the lonely voice, one line of it, from wherever it has got to
+    let line = "G4:2 | A4:2 D5:2 | C5:4 | B4:3 A4 | B4:9";
+    let c = s.phrase(lead, 30.0, line, -21.5, -0.12, &|l| singer(l, 0.055, 0.42, 10));
+    s.put(lead, 31.5, c, -31.0, 0.65);
+
+    // ---- glass, running, over a floor with holes in it
+    #[rustfmt::skip]
+    const TONES: [[f32; 4]; 16] = [
+        [69., 71., 76., 81.], [69., 71., 76., 81.], [68., 71., 76., 80.], [68., 71., 76., 80.],
+        [69., 71., 76., 81.], [69., 72., 76., 81.], [68., 71., 76., 80.], [68., 71., 76., 80.],
+        [69., 74., 77., 81.], [69., 74., 79., 81.], [69., 72., 77., 84.], [71., 74., 79., 84.],
+        [68., 71., 76., 80.], [68., 71., 76., 80.], [68., 72., 76., 81.], [68., 71., 76., 80.],
+    ];
+    for (i, t) in TONES.iter().enumerate() {
+        for j in 0..16 {
+            let k = [0, 1, 2, 3, 1, 2, 3, 2, 0, 1, 2, 3, 2, 3, 2, 1][j];
+            let n = t[k];
+            let c = s.rec(format!("glass {n} 2000"), || synth_pluck(n, 0.42, 2000.0));
+            // (this stem is at less than half once The Static has it)
+            s.put(arp, 32.0 + i as f32 * 4.0 + j as f32 * 0.25, c, if j % 4 == 0 { -25.5 } else { -27.5 }, if k % 2 == 0 { -0.45 } else { 0.35 });
+        }
+    }
+    // two notes that should not touch, up where it hurts
+    s.sing(strs, 64.0, "A5+B5:4 | B5+C6:4 | A5+B5:4 | B5+C6:4 | G#5+A5:4 | A5+B5:4 | B5+C6:8", -26.0, (0.0, 0.5), &SECTION);
+
+    // ---- whatever is walking has hurt its foot
+    for bar in 0..31usize {
+        let b = bar as f32 * 4.0;
+        let (k, sn, hh) = match bar {
+            3 | 7 => ("X.....x...x..x..", "........X....oxX", "x...x...x......."),
+            0..=7 => ("X.....x.........", "........X.......", "x...x.x.x...x..."),
+            15 => ("X...X...X...X...", "o.o.x.x.xxxxXXXX", "................"),
+            8..=14 => ("X.........x.....", if bar % 2 == 1 { "............X..." } else { "................" }, "x..x..x.x..x..x."),
+            16..=19 => ("X...X...X...X...", "....X.......X..o", "x.x.x.x.x.x.x.x."),
+            20 | 21 => ("X.x.X.x.X.x.X.x.", "....X.......X.X.", "x.x.x.x.x.x.x.x."),
+            22 => ("X.x.X.x.X.x.X.x.", "o.o.x.o.x.x.X.x.", "xxxxxxxxxxxxxxxx"),
+            23 => ("X...X...X.......", "xxxxXXXXX.......", "................"),
+            // jammed
+            24 | 26 => ("X..X..X.X..X..X.", "X..X..X.X..X..X.", "................"),
+            25 => ("X..X..X.........", "X..X..X.........", "................"),
+            27 => ("X..X............", "X..X............", "................"),
+            28 => ("X...............", "X...............", "................"),
+            _ => ("................", "................", "................"),
+        };
+        s.drum(limp, b, 0.25, k, -23.0, 0.0, "big kick", 1, &|_| kick(0.8));
+        s.drum(limp, b, 0.25, sn, -24.0, 0.0, "snare", 2, &gated_snare);
+        s.drum(limp, b, 0.25, hh, -39.0, -0.25, "hat", 3, &|v| hat(0.05, v));
+        if matches!(bar, 0 | 8 | 16 | 24) {
+            s.play(limp, b, -29.0, 0.0, "crash".into(), || crash(2.4, 1));
+        }
+    }
+    for (bar, root) in [33.0f32, 34.0, 28.0, 28.0, 32.0, 33.0, 39.0, 39.0, 29.0, 29.0, 28.0, 28.0, 29.0, 29.0, 28.0, 28.0, 38.0, 39.0, 29.0, 31.0, 28.0, 28.0, 28.0, 28.0].iter().enumerate() {
+        for (at, loud) in [(0.0, -26.0), (1.5, -28.5), (2.5, -28.5)] {
+            s.play(limp, bar as f32 * 4.0 + at, loud, 0.0, format!("bass {root} 2 0.75"), || synth_bass(*root, 2.0 * 0.121 - 0.034, 0.75));
+        }
+    }
+    for (bar, row) in [(24, "X--X--X-X--X--X-"), (25, "X--X--X-........"), (26, "X--X--X-X--X--X-"), (27, "X--X------......"), (28, "X-------........")] {
+        chug(s, limp, bar as f32 * 4.0, 40.0, row);
+        horn(s, limp, bar as f32 * 4.0, ["B4:.75 B4:.75 B4:.5 B4:.75 B4:.75 B4:.5", "B4:.75 B4:.75 B4:.5", "B4:.75 B4:.75 B4:.5 B4:.75 B4:.75 B4:.5", "B4:.75 B4:1.6", "B4:1.6"][bar - 24], -26.0);
+    }
+    // "bring back, bring back, oh bring back my Bonkie to"
+    for e in read("G5 C6:3 | -:4 | A5 D6:3 | B5 B5 B5 B5 | A5 B5:3") {
+        let n = e.notes[0];
+        s.play(scrap, 101.0 + e.at, -27.0, 0.25, format!("box {n}"), || music_box(n, 1.0));
+    }
+    s.close(128.0, 2);
+}
+
 // ---------------------------------------------------------------------------------------------
 // MARS
 // ---------------------------------------------------------------------------------------------
@@ -904,7 +1025,7 @@ fn moon_boss(s: &mut Sheet, [pads, arp, bass, drums, top, strs, riff, horns]: [u
 const TRUMPET: Player = Player { who: "trumpet", make: |n, secs| brass(n, secs, 1.0, 40), from: 0.55, end: 1.4, join: 0.3, release: 0.10 };
 
 fn mars() -> Song {
-    const STEMS: [Stem; 14] = [
+    const STEMS: [Stem; 17] = [
         //    name      calm  horde boss  sour  comes in      hall  frail
         stem("wind", 1.00, 0.40, 0.25, 1.00, (0.10, 0.60), 0.15, false),
         stem("hooves", 1.00, 0.55, 0.00, 0.00, (0.30, 0.70), 0.12, false),
@@ -920,6 +1041,10 @@ fn mars() -> Song {
         stem("riff", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.06, false),
         stem("horns", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.30, false),
         stem("dread", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.50, false),
+        // (the last three only ever play when both of them are here)
+        stem("wreck", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.20, true),
+        stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.10, false),
+        stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.90, false),
     ];
     let mut s = Sheet::new("Mars", 132.0, 4.0, &STEMS);
     s.song.hall = (2.7, 4600.0);
@@ -927,7 +1052,7 @@ fn mars() -> Song {
     s.song.has_boss = true;
     (s.song.key, s.song.minor) = (2.0, true);
     (s.song.ladder, s.song.rungs) = ladder(&[86, 89, 91, 93, 96, 98, 101, 103, 105, 108], 2.0, true);
-    let [wnd, hooves, whis, guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns, dread] = std::array::from_fn(|i| i as u8);
+    let [wnd, hooves, whis, guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns, dread, wreck, limp, scrap] = std::array::from_fn(|i| i as u8);
 
     // ---- the chords: sixteen bars of verse, eight of something kinder, eight of verse ----
     const DM: &[f32] = &[50., 57., 62., 65.];
@@ -1060,6 +1185,7 @@ fn mars() -> Song {
     s.close(128.0, 0);
 
     mars_boss(&mut s, [guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns]);
+    mars_wreck(&mut s, [wnd, guitar, toll, dread, wreck, limp, scrap]);
     s.done()
 }
 
@@ -1069,16 +1195,30 @@ fn name(note: f32) -> String {
     format!("{}{}", ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"][n.rem_euclid(12) as usize], n / 12 - 1)
 }
 
+/// Trumpets, and the same an octave down for whoever has run out of lip.
+fn trumpets(s: &mut Sheet, stem: u8, at: f32, sheet: &str, loud: f32) {
+    s.sing(stem, at, sheet, loud, (-0.25, 0.0), &TRUMPET);
+    s.sing(stem, at, &down(sheet), loud - 1.0, (0.3, 0.0), &TRUMPET);
+}
+
+/// The gallop as the boss's guitar plays it: one letter a sixteenth, `X` let go and `x` choked.
+fn gallop(s: &mut Sheet, stem: u8, at: f32, root: f32, row: &str) {
+    for (i, c) in row.chars().enumerate() {
+        let (held, open, loud) = match c {
+            'X' => (0.20, 3600.0, -26.0),
+            'x' => (0.085, 1700.0, -29.5),
+            _ => continue,
+        };
+        s.play(stem, at + i as f32 * 0.25, loud, 0.0, format!("snarl {root} {held:.2} {open}"), || snarl(root, held, open, 50));
+    }
+}
+
 fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns]: [u8; 10]) {
-    let horn = |s: &mut Sheet, at: f32, sheet: &str, loud: f32| {
-        s.sing(horns, at, sheet, loud, (-0.25, 0.0), &TRUMPET);
-        s.sing(horns, at, &down(sheet), loud - 1.0, (0.3, 0.0), &TRUMPET);
-    };
     // "bring BACK, bring BACK, bring back my Bonnie to me, to me"
     const CALL: &str = "D5:3 Bb4 | E5:3 C#5 | C#5 C#5 C#5:2 | C#5:1.5 Bb4:.5 C#5:2";
-    horn(s, 0.0, CALL, -25.5);
-    horn(s, 16.0, "D5:3 E5 | F5:4 | E5:1.5 F5:.5 E5 D5 | C#5:3 A4", -25.5);
-    horn(s, 32.0, CALL, -25.0);
+    trumpets(s, horns, 0.0, CALL, -25.5);
+    trumpets(s, horns, 16.0, "D5:3 E5 | F5:4 | E5:1.5 F5:.5 E5 D5 | C#5:3 A4", -25.5);
+    trumpets(s, horns, 32.0, CALL, -25.0);
     // bar thirteen: a bell, and some wind. Then a man with a jaw harp, who had not been told
     for at in [0.0, 16.0, 32.0, 48.0, 64.0, 72.0, 80.0, 88.0, 124.0] {
         s.play(toll, at, if at == 48.0 || at == 124.0 { -24.0 } else { -30.0 }, 0.3, "bell".into(), || bell(62.0, 4.2));
@@ -1098,7 +1238,7 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
     }
     s.sing(horns, 64.0, "A4+D5:4 | G4+C5:4 | F4+Bb4:4 | E4+A4:4 | A4+D5:4 | Bb4+D5:4 | A4+C#5:4 | G4+C#5:3", -34.0, (0.0, 0.6), &SECTION);
     // and then, all at once, everybody draws
-    horn(s, 96.0, "A4 D5:3 | Bb4 Eb5:3 | C5 F5:3 | D5 G5:3 | E5:.5 A5:1.5 E5:.5 A5:1.5 | F5:.5 Bb5:1.5 F5:.5 Bb5:1.5 | A5:4 | -:3 A4", -25.0);
+    trumpets(s, horns, 96.0, "A4 D5:3 | Bb4 Eb5:3 | C5 F5:3 | D5 G5:3 | E5:.5 A5:1.5 E5:.5 A5:1.5 | F5:.5 Bb5:1.5 F5:.5 Bb5:1.5 | A5:4 | -:3 A4", -25.0);
     for at in [0.0, 32.0, 56.0, 64.0, 96.0] {
         let c = s.rec("whip".into(), whip);
         s.put_late(posse, at, -0.165, c, -29.0, -0.5);
@@ -1124,16 +1264,16 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
             continue;
         }
         let duel = (16..24).contains(&bar);
-        for (i, c) in "X.xxX.xxX.xxX.xx".chars().enumerate() {
+        const ROW: &str = "X.xxX.xxX.xxX.xx";
+        if !duel {
+            gallop(s, riff, b, root, ROW);
+        }
+        for (i, c) in ROW.chars().enumerate() {
             if c == '.' {
                 continue;
             }
             let hard = i % 4 == 0;
             let at = b + i as f32 * 0.25;
-            if !duel {
-                let (n, held, open) = if hard { (root, 0.20, 3600.0) } else { (root, 0.085, 1700.0) };
-                s.play(riff, at, if hard { -26.0 } else { -29.5 }, 0.0, format!("snarl {n} {held:.2} {open}"), || snarl(n, held, open, 50));
-            }
             let n = if hard { 40.0 } else { 45.0 };
             let roll = matches!(bar, 7 | 15 | 23 | 30) && i >= 8;
             let n = if roll { 52.0 - ((i - 8) / 2) as f32 * 3.0 } else { n };
@@ -1170,6 +1310,116 @@ fn mars_boss(s: &mut Sheet, [guitar, toll, toms, bass, jaw, strums, kit, posse, 
     s.close(128.0, 1);
 }
 
+/// The boss, and The Static as well. It is noon, and the bell has been striking for some time.
+/// The gallop has gone lame, the trumpets cannot hold on to a "BACK", and the word they get
+/// stuck on is the same as everywhere. The man with the guitar plays on for whoever is left to
+/// be shot; the posse shouts in the wrong places. Then it jams, and the one who is still
+/// whistling is a long way off.
+fn mars_wreck(s: &mut Sheet, [wnd, guitar, toll, dread, wreck, limp, scrap]: [u8; 7]) {
+    s.sing(dread, 0.0, "D2+Eb3+A3:32 | A2+Bb2+E3:32 | D2+Eb3+Ab3:32 | A2+Bb2+C#4:28", -34.0, (0.0, 0.5), &JUNO);
+    let gust = s.rec("wind".into(), || wind(9.7, 260.0, 900.0, 3));
+    for i in 0..6 {
+        s.put(wnd, i as f32 * 128.0 / 6.0, gust, -42.5, 0.0);
+    }
+    // every bar, like a clock that has lost count
+    for bar in 0..32 {
+        let loud = match bar {
+            16..=23 if bar % 2 == 1 => continue,
+            31 => -23.0,
+            24..=30 => -27.0,
+            _ => -29.0,
+        };
+        s.play(toll, bar as f32 * 4.0, loud, 0.3, "bell".into(), || bell(62.0, 4.2));
+    }
+
+    // ---- "bring BACK"
+    trumpets(s, wreck, 0.0, "D5:1.5 C#5:1.5 Bb4 | E5:1.5 Eb5:1.5 C#5 | C#5:.5 C#5:.5 C#5:.5 C#5:.5 C#5:.5 C#5:.5 C#5 | C#5:.5 Bb4:.5 C#5:.5 C#5:.5 C#5:.5 -:.5 A4", -25.0);
+    trumpets(s, wreck, 16.0, "C#5:1.5 C5:1.5 A4 | Eb5:1.5 D5:1.5 C5 | C5:.5 C5:.5 -:.5 C5:.5 C5:.5 C5:.5 C5 | C5:.5 A4:.5 C5:.25 C5:.25 C5:.25 C5:.25 C5:2", -25.0);
+    trumpets(s, wreck, 63.0, "A4 | Eb5:3 Bb4 | E5:3 C5 | F#5:3 D5 | Ab5:3 E5 | Bb5:1.5 E5:.5 Bb5:1.5 E5:.5 | Bb5:1.5 F5:.5 Bb5:1.5 F5:.5 | B5:2 Bb5:2", -25.0);
+    for (bar, root, row) in [
+        (0, 38.0, "X.xxX.xxX.xxX.xx"),
+        (1, 39.0, "X.xxX.xx....X.xx"),
+        (2, 33.0, "X.xxX.xxX......."),
+        (3, 33.0, "....X.xxX.xxX.X."),
+        (4, 37.0, "X.xxX.xxX.xxX.xx"),
+        (5, 38.0, "X.x.....X.xxX.xx"),
+        (6, 32.0, "X.xxX.xx..xxX.xx"),
+        (7, 32.0, "X.....X........."),
+        (16, 38.0, "X.xxX.xxX.xxX.xx"),
+        (17, 39.0, "X.xxX.xxX.xxX.xx"),
+        (18, 41.0, "X.xxX.xxX.xxX.xx"),
+        (19, 43.0, "X.xxX.xxX.xxX.xx"),
+        (20, 33.0, "X.xxX.xxX.xxX.xx"),
+        (21, 34.0, "X.xxX.xxX.xxX.xx"),
+        (22, 33.0, "XxxxXxxxXxxxXxxx"),
+        (23, 33.0, "X.X.X.X.X......."),
+    ] {
+        gallop(s, wreck, bar as f32 * 4.0, root, row);
+    }
+
+    // ---- the man with the guitar. (Half of this is lost on the way: he was never close)
+    for e in read("F4:1.5 E4:.5 D4:2 | E4:1.5 Eb4:.5 Bb3:2 | A3:1.5 F3:1.5 Eb3 | -:3 A3 | F4:1.5 E4:.5 Eb4:2 | D4:1.5 C#4:.5 C4:2 | Bb3:1.5 A3:.5 Ab3:2 | A3:4") {
+        let n = e.notes[0];
+        let long = if e.len > 1.2 { 2.2 } else { 1.1 };
+        s.play(guitar, 32.0 + e.at, -18.5, -0.2, format!("twang {n} {long}"), || twang(n, long, 3, 1.6));
+        s.play(guitar, 32.0 + e.at + 0.02, -22.0, 0.5, format!("twang {} {long}", n - 12.0), || twang(n - 12.0, long, 3, 1.6));
+    }
+    for (i, at) in [36.0f32, 36.75, 37.5, 44.0, 44.75, 45.5, 46.25, 52.0, 52.75, 58.0, 58.5, 59.25].iter().enumerate() {
+        s.play(wreck, *at, -27.5, 0.2, format!("jaw {}", i % 3), || jaw_harp(38.0, 0.32, i as u32 % 3));
+    }
+    for (i, at) in [6.5f32, 13.5, 22.5, 29.0, 35.5, 47.5, 55.0, 64.5, 69.5, 74.5, 77.0, 79.5, 80.5, 82.5, 84.5, 86.5, 88.0, 89.0, 90.0, 91.0].iter().enumerate() {
+        s.play(wreck, *at, -29.0, if i % 2 == 0 { -0.3 } else { 0.4 }, format!("hah {}", i % 2), || shout(if i % 2 == 0 { 57.0 } else { 54.0 }, i as u32 % 2));
+    }
+
+    // ---- a horse with three legs, and the drum with nobody on it
+    for bar in 0..31usize {
+        let b = bar as f32 * 4.0;
+        let (t, k, sn) = match bar {
+            7 => ("X.xxX...XxxxXxxx", "X.......X.......", "........X..oxoxX"),
+            0..=6 => ("X.xxX...X.xx....", "X.......X.......", "....x.......X..."),
+            15 => ("X.xxX.xxXxxxXxxx", "X...X...X...X...", "o.o.x.x.xxxxXXXX"),
+            8..=14 => ("X..x........X..x", "X...............", if bar % 2 == 1 { "............x..." } else { "................" }),
+            16..=21 => ("X.xxX.xxX.xxX.xx", "X...X...X...X...", "....X..o....X.oo"),
+            22 => ("XxxxXxxxXxxxXxxx", "X.x.X.x.X.x.X.x.", "o.o.x.o.x.x.X.x."),
+            23 => ("X.X.X.X.X.......", "X...X...X.......", "xxxxXXXXX......."),
+            24 | 26 => ("X..X..X.X..X..X.", "X..X..X.X..X..X.", "X..X..X.X..X..X."),
+            25 => ("X..X..X.........", "X..X..X.........", "X..X..X........."),
+            27 => ("X..X............", "X..X............", "X..X............"),
+            28 => ("X...............", "X...............", "X..............."),
+            _ => ("................", "................", "................"),
+        };
+        for (i, c) in t.chars().enumerate().filter(|(_, c)| *c != '.') {
+            let n = if matches!(bar, 7 | 15) && i >= 8 { 52.0 - ((i - 8) / 2) as f32 * 3.0 } else if i % 4 == 0 { 40.0 } else { 45.0 };
+            s.play(limp, b + i as f32 * 0.25, if c == 'X' { -25.0 } else { -29.5 }, if i % 4 == 0 { -0.35 } else { 0.35 }, format!("tom {n}"), || tom(n, 0.30, 0.9));
+        }
+        s.drum(limp, b, 0.25, k, -23.5, 0.0, "big kick", 1, &|_| kick(0.65));
+        s.drum(limp, b, 0.25, sn, -26.0, 0.0, "snare", 2, &gated_snare);
+        if matches!(bar, 0 | 8 | 16 | 24) {
+            s.play(limp, b, -30.0, 0.0, "crash".into(), || crash(2.0, 3));
+        }
+    }
+    for (bar, root) in [38.0f32, 39.0, 33.0, 33.0, 37.0, 38.0, 32.0, 32.0, 33.0, 33.0, 34.0, 34.0, 33.0, 33.0, 32.0, 33.0, 38.0, 39.0, 41.0, 31.0, 33.0, 34.0, 33.0, 33.0].iter().enumerate() {
+        for (at, loud) in [(0.0, -26.5), (2.0, -29.0)] {
+            s.play(limp, bar as f32 * 4.0 + at, loud, 0.0, format!("low {root}"), || low_string(*root));
+        }
+    }
+    for (bar, row, call) in [
+        (24, "X..X..X.X..X..X.", "C#5:.75 C#5:.75 C#5:.5 C#5:.75 C#5:.75 C#5:.5"),
+        (25, "X..X..X.........", "C#5:.75 C#5:.75 C#5:.5"),
+        (26, "X..X..X.X..X..X.", "C#5:.75 C#5:.75 C#5:.5 C#5:.75 C#5:.75 C#5:.5"),
+        (27, "X..X............", "C#5:.75 C#5:1.6"),
+        (28, "X...............", "C#5:1.6"),
+    ] {
+        gallop(s, limp, bar as f32 * 4.0, 33.0, row);
+        trumpets(s, limp, bar as f32 * 4.0, call, -26.5);
+    }
+    // "bring back, bring back, oh bring back my Bonkie to". Then the bell, and it is noon again
+    for (at, line) in [(101.0f32, "A5 D6:2.6"), (109.0, "Bb5 E6:2.6"), (113.0, "C#6 C#6 C#6 C#6:.9 | Bb5 C#6:3.4")] {
+        s.phrase(scrap, at, line, -26.5, 0.35, &|l| whistle(l, 19));
+    }
+    s.close(128.0, 2);
+}
+
 // ---------------------------------------------------------------------------------------------
 // THE DARK MOON
 // ---------------------------------------------------------------------------------------------
@@ -1204,7 +1454,7 @@ fn grind(s: &mut Sheet, stem: u8, at: f32, sheet: &str, loud: f32) {
 }
 
 fn dark_moon() -> Song {
-    const STEMS: [Stem; 13] = [
+    const STEMS: [Stem; 16] = [
         //    name     calm  horde boss  sour  comes in      hall  frail
         stem("box", 1.00, 0.85, 0.00, 0.90, (0.00, 1.00), 1.00, true),
         stem("hum", 1.00, 0.80, 0.35, 0.90, (0.20, 0.80), 0.70, false),
@@ -1219,6 +1469,10 @@ fn dark_moon() -> Song {
         stem("pipes", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.45, false),
         stem("wail", 0.00, 0.00, 1.00, 0.00, (0.00, 1.00), 0.45, false),
         stem("dread", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.60, false),
+        // (the last three only ever play when both of them are here)
+        stem("wreck", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.45, true),
+        stem("limp", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 0.25, false),
+        stem("scrap", 0.00, 0.00, 0.00, 1.00, (0.00, 1.00), 1.00, false),
     ];
     let mut s = Sheet::new("the Dark Moon", 72.0, 3.0, &STEMS);
     s.song.hall = (5.6, 2600.0);
@@ -1226,7 +1480,7 @@ fn dark_moon() -> Song {
     s.song.has_boss = true;
     s.song.minor = true;
     (s.song.ladder, s.song.rungs) = ladder(&[87, 89, 91, 94, 96, 99, 101, 103, 106, 108], 0.0, true);
-    let [bx, hums, heart, cellar, bows, lows, ticks, drums, horns, toll, pipes, wail, dread] = std::array::from_fn(|i| i as u8);
+    let [bx, hums, heart, cellar, bows, lows, ticks, drums, horns, toll, pipes, wail, dread, wreck, limp, scrap] = std::array::from_fn(|i| i as u8);
 
     // ---- the box ----
     grind(&mut s, bx, 0.0, "Eb6 D6 C6 | D6 C6 Ab5 | G5 Eb5:2", -27.5);
@@ -1320,6 +1574,7 @@ fn dark_moon() -> Song {
     s.close(72.0, 0);
 
     dark_boss(&mut s, [heart, bows, lows, ticks, drums, toll, pipes, wail, bx]);
+    dark_wreck(&mut s, [hums, cellar, ticks, toll, dread, wreck, limp, scrap]);
     s.done()
 }
 
@@ -1411,6 +1666,102 @@ fn gust() -> Take {
         let g = ramp(t, 6.0) * (1.0 - ramp(t - 6.5, 3.0));
         (l * g, r * g)
     })
+}
+
+/// The boss, and The Static as well. Nobody is pumping the organ any more: a chord arrives, and
+/// then the air goes out of it and it sinks. It sticks where everybody sticks. Something heavy
+/// is on the stairs, and it drags one foot. Then the fourths, all of them bad, up a ladder of
+/// minor thirds that does not lead anywhere, and one last chord that will not come out.
+///
+/// And when it has stopped, somebody turns the handle of the box. Both of its C's are still
+/// missing: "bring" ... "bring BACK, bring back my Bonkie to" ...
+fn dark_wreck(s: &mut Sheet, [hums, cellar, ticks, toll, dread, wreck, limp, scrap]: [u8; 8]) {
+    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:12 | B2+C3+G3:14", -35.0, (0.0, 0.5), &JUNO);
+
+    // ---- the organ, with the wind going out of it
+    let sink = "C3+G3+C4+Eb4+G4:1.7 B2+F3+Ab3+D4+F4:1.2 -:.1 | Ab2+Eb3+C4+Eb4+Ab4+C5:1.7 G2+D3+B3+D4+G4+B4:1.2 -:.1 | \
+                F2+C3+Ab3+C4+F4+Ab4:1.7 Eb2+B2+G3+B3+Eb4+G4:1.2 -:.1 | G2+D3+B3+F4+G4+D5:1.7 Ab2+D3+B3+F4+Ab4+C5:1.2 -:.1";
+    s.sing(wreck, 0.0, sink, -34.0, (0.0, 0.35), &PIPES);
+    s.sing(wreck, 0.0, "G4:1.7 F4:1.2 -:.1 | C5:1.7 B4:1.2 -:.1 | Ab4:1.7 G4:1.2 -:.1 | D5:1.7 C5:1.2 -:.1 | B4:.8 -:.2 B4:.8 -:.2 B4:.8 -:.2 | B4:.8 -:.2 Ab4:.8 -:.2 B4:.8", -28.5, (-0.1, 0.0), &WAIL);
+    const STUCK: &str = "G2+D3+G3+D4+G4+B4";
+    for at in [12.0f32, 13.0, 14.0, 15.0, 15.5, 16.0, 17.0, 17.25, 17.5, 17.75, 18.0] {
+        s.sing(wreck, at, &format!("{STUCK}:{}", if at.fract() == 0.0 && at < 16.5 { 0.7 } else { 0.2 }), -33.5, (0.0, 0.35), &PIPES);
+    }
+    s.sing(wreck, 18.5, "Ab2+D3+F3+B3+D4+Ab4:2.4 G2+D3+F3+B3+D4+G4:3", -34.5, (0.0, 0.35), &PIPES);
+    // the hands run upstairs. (Whoever it is keeps missing one)
+    for (i, h) in [[80.0f32, 77.0, 74.0, 71.0], [83.0, 80.0, 77.0, 74.0], [86.0, 83.0, 80.0, 77.0], [89.0, 86.0, 83.0, 80.0]].iter().enumerate() {
+        for (j, k) in [3usize, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1, 2].iter().enumerate() {
+            let c = s.voice(&PIPES, h[*k]);
+            s.hold(wreck, 30.0 + i as f32 * 3.0 + j as f32 * 0.25, 0.22, 0.08, c, if j % 6 == 0 { -29.0 } else { -31.0 }, if j % 2 == 0 { -0.4 } else { 0.4 });
+        }
+    }
+    s.sing(wreck, 41.0, "D4 | Ab4:2 F4 | B4:2 Ab4 | D5:2 B4 | Eb5:3 | D5:1.5 Ab4:.5 D5", -27.5, (-0.1, 0.0), &WAIL);
+    s.sing(wreck, 42.0, "B2+F3+Ab3+D4+Ab4:3 | D3+F3+Ab3+D4+B4:3 | F3+Ab3+D4+F4+D5:3 | G2+D3+G3+B3+Eb4+Eb5:3 | Ab2+D3+Ab3+B3+F4+D5:3", -33.5, (0.0, 0.35), &PIPES);
+
+    // ---- strings, all night, and none of them together
+    #[rustfmt::skip]
+    const FIGURES: [[f32; 4]; 19] = [
+        [48., 55., 60., 63.], [44., 51., 56., 60.], [41., 48., 53., 56.], [43., 50., 53., 59.],
+        [43., 50., 55., 59.], [43., 50., 55., 59.], [44., 50., 53., 59.], [43., 50., 53., 59.],
+        [0.; 4], [0.; 4], [47., 50., 53., 56.], [47., 50., 53., 56.],
+        [50., 53., 56., 59.], [50., 53., 56., 59.], [47., 53., 56., 62.], [50., 53., 56., 59.],
+        [53., 56., 59., 62.], [43., 51., 55., 59.], [44., 50., 56., 59.],
+    ];
+    for (bar, f) in FIGURES.iter().enumerate().filter(|(_, f)| f[0] > 0.0) {
+        saw_away(s, wreck, bar as f32 * 3.0, f, if bar < 14 { 0.0 } else { 2.0 });
+    }
+    // what they hum under their breath, in the two bars when there is nobody else
+    s.sing(hums, 24.0, "C3+Db3+G3+Ab3:3 | B2+C3+F#3+G3:3", -34.0, (0.0, 0.6), &HUM);
+    s.sing(hums, 42.0, "Ab2+Ab3+B3+D4:3 | B2+Ab3+B3+F4:3 | D3+Ab3+B3+F4:3 | G2+G3+B3+Eb4:3", -37.0, (0.0, 0.6), &HUM);
+    let gust = s.rec("gust".into(), gust);
+    for at in [18.0, 36.0, 60.0] {
+        s.put(cellar, at, gust, -39.0, 0.0);
+    }
+
+    // ---- the stairs. One foot, and then the other one is brought up beside it
+    for bar in 0..24usize {
+        let b = bar as f32 * 3.0;
+        let steps: &[(f32, f32)] = match bar {
+            0..=7 => &[(0.0, -23.5), (1.5, -25.0)],
+            8 | 9 => &[(0.0, -22.5), (2.0, -23.0)],
+            10..=13 => &[(0.0, -23.5), (1.0, -25.0), (2.0, -24.0)],
+            14..=17 => &[(0.0, -23.0), (0.75, -26.5), (1.5, -24.0), (2.25, -25.5)],
+            18 => &[(0.0, -22.0), (0.75, -22.0), (1.5, -22.0)],
+            19 => &[(0.0, -21.5), (0.75, -21.5)],
+            20 => &[(0.0, -21.0)],
+            // much nearer than it was
+            23 => &[(0.0, -25.0)],
+            _ => &[],
+        };
+        for &(at, loud) in steps {
+            s.play(limp, b + at, loud, -0.2, "kettle 36".into(), || timpani(36.0));
+            s.play(limp, b + at, loud - 2.5, 0.0, "deep".into(), || tom(31.0, 0.7, 0.5));
+            if !matches!(bar, 14..=20) {
+                s.play(limp, b + at + 0.42, loud - 7.0, 0.25, "kettle 43".into(), || timpani(43.0));
+            }
+        }
+        // (at half strength, once The Static has the clock)
+        let row = match bar {
+            8 | 9 => "x.o.x.o.x.o.",
+            0..=17 => "xoooxoooxooo",
+            _ => "............",
+        };
+        s.drum(ticks, b, 0.25, row, -28.0, 0.4, "clock", 2, &clock);
+        if matches!(bar, 0 | 4 | 8 | 12 | 16 | 18 | 20) {
+            s.play(toll, b, -26.0, -0.3, "bell".into(), || bell(48.0, 5.0));
+        }
+    }
+    for i in 0..12 {
+        s.play(limp, 51.0 + i as f32 * 0.25, -33.0 + i as f32 * 0.9, 0.25, "kettle 43".into(), || timpani(43.0));
+    }
+    // the last chord, which will not come out
+    for (at, long) in [(54.0f32, 0.5), (54.75, 0.5), (55.5, 0.3), (57.0, 0.5), (57.75, 0.9), (60.0, 0.6)] {
+        s.sing(limp, at, &format!("{STUCK}:{long}"), -32.0, (0.0, 0.35), &PIPES);
+        s.sing(limp, at, &format!("B4:{long}"), -28.0, (-0.1, 0.0), &WAIL);
+    }
+    grind(s, scrap, 24.0, "B5:3 | C6:2 B5", -27.0);
+    grind(s, scrap, 62.0, "G5 | C6:2 Ab5 | D6:2 B5 | B5:.75 B5:.75 Ab5:.75 B5:1", -25.5);
+    s.close(72.0, 2);
 }
 
 // ---------------------------------------------------------------------------------------------

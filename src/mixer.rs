@@ -331,7 +331,12 @@ impl Deck {
 
     fn play(&mut self, song: &Song, speed: f64, mood: &Felt, rng: &mut Rand, music: &mut Bus, hall: &mut Bus) {
         let to = self.at + speed * BLOCK as f64;
-        let want = if song.has_boss { usize::from(mood.boss > 0.5) } else { self.part };
+        // page one is the world's, two the boss's, three the boss's when The Static is here too
+        let want = match (song.has_boss, mood.boss > 0.5) {
+            (false, _) => self.part,
+            (true, false) => 0,
+            (true, true) => (1 + usize::from(mood.sour > 0.5)).min(song.parts.len() - 1),
+        };
         // The Static eats notes. Never the drums of the heart: something has to keep walking.
         let hunger = 0.34 * mood.sour;
         self.read(song, to, want, |stem, r| hunger > 0.0 && song.stems[stem as usize].frail && r.unit() < hunger, rng);
