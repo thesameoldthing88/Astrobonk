@@ -139,6 +139,35 @@ pub enum Sfx {
     Chomp,
     /// A Beacon Tick plants its tracker.
     Tag,
+    // ---- P22: the sounds the game never had (`sfx.rs` has a row for every code) ----
+    /// Something small comes apart. `audio::hear_kills` plays it, sized to the enemy.
+    Kill,
+    /// An elite or a miniboss does.
+    BigKill,
+    /// The signature by itself: a head on glass. For anything that ought to be a joke.
+    Bonk,
+    /// A boot in regolith, a jump, both boots landing.
+    Step,
+    Jump,
+    Land,
+    /// The clock runs out and The Static finds you.
+    StaticRise,
+    /// A boss crests the horizon (`BossRoar` is the short one it attacks with).
+    BossArrive,
+    /// The stage boss goes down.
+    BossDown,
+    /// What a chest held becomes yours (`Chest` is the lid, and the waiting).
+    ChestPop,
+    /// Food, a mended suit.
+    Heal,
+    /// The tape runs backwards: what The Static does instead of killing him.
+    Rewind,
+    /// Air going past: a dash, a dive, a long fall.
+    Whoosh,
+    /// A planet done with (`music::conduct` plays both of these).
+    Complete,
+    /// The first four notes, slowing down.
+    Death,
 }
 
 #[derive(Message)]

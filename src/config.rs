@@ -152,6 +152,8 @@ pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
 /// of props, so the first view of a planet is never from inside a boulder (the chase camera
 /// sits CAM_DISTANCE back and avoids terrain, not props).
 pub const START_CLEAR_ARC: f32 = 12.0;
+/// The way through between any two solid things (m): wide enough to lead a horde by.
+pub const SCENERY_LANE: f32 = 4.2;
 /// Within this arc of a spine (it must be inside the rail lookup's reach, ~4 m), a player
 /// who has not ridden one yet this run is told how.
 pub const GRIND_HINT_ARC: f32 = 4.0;
@@ -427,6 +429,16 @@ pub const AFFIX_RING_GLOW: f32 = 3.2;
 pub const GEM_CAP: usize = 550;
 pub const PICKUP_BASE_RANGE: f32 = 3.2;
 pub const PICKUP_FLY_SPEED: f32 = 26.0;
+/// From the blow that ends a run to its results: long enough to watch him go and the world drop
+/// away (`farewell`), short enough to go again.
+pub const FAREWELL_SECS: f32 = 2.9;
+pub const FAREWELL_SKIP_AFTER: f32 = 1.2;
+/// Loot is thrown out of whatever had it, bouncing once, for this long; and when something pulls
+/// it, it starts by drawing back (m/s, away).
+pub const LOOT_POP_SECS: f32 = 0.52;
+pub const LOOT_RECOIL: f32 = -5.0;
+/// XP from here up is a big blue gem.
+pub const BIG_GEM_XP: f32 = 10.0;
 
 pub const STAGE_SECONDS: [f32; 3] = [600.0, 540.0, 480.0];
 pub const MINIBOSS_MARKS: [f32; 2] = [420.0, 120.0]; // timer values (counting down)
@@ -732,7 +744,7 @@ pub const AMBIENT_EASE: f32 = 1.2;
 
 // ── World gimmicks (GDD §8) ───────────────────────────────────────────────────
 /// The Moon's Earthlight: a cyan fill from the fixed Earth on the Earthside hemisphere.
-pub const EARTHLIGHT_LUX: f32 = 700.0;
+pub const EARTHLIGHT_LUX: f32 = 420.0;
 /// Farside (the hemisphere facing away from the Earth): ambient drops by this share, gems
 /// glow brighter, and the elite roll is this much likelier (scaled by the share of the
 /// party standing on Farside).
@@ -1060,12 +1072,6 @@ pub const TOON_RIM_STRENGTH: f32 = 0.35;
 /// Specular turns into a hard cel highlight: glossy parts (visors) keep a crisp spot above
 /// this brightness, rough ones (rock, dust, cloth) lose their soft sheen.
 pub const TOON_SPEC_EDGE: (f32, f32) = (0.08, 0.14);
-/// How much of the terrain's own bumpy normal the ground shades with (the rest is the
-/// planet's radial normal), so cel bands follow the world's curve and its big hills instead
-/// of speckling across every small bump.
-pub const TOON_TERRAIN_NORMAL_DETAIL: f32 = 0.55;
-/// The terrain's height colors (crater floor → peak) come in this many flat steps.
-pub const TOON_TERRAIN_BANDS: usize = 4;
 /// The flashlight cone in two cel steps: a dimmer outer ring at this share, the full core.
 /// Edges are in the spot's own 0..1 falloff (1 = inside the inner angle).
 pub const TOON_CONE_RING: f32 = 0.4;
@@ -1102,9 +1108,8 @@ pub const HURT_TINT_SECS: f32 = 0.4;
 pub const EVOLVE_FLASH_ALPHA: f32 = 0.75;
 pub const EVOLVE_FLASH_SECS: f32 = 0.4;
 /// Photosensitivity mode (§13 "disables Storm Core strobe, softens Death Ray bloom"): the
-/// DEATH RAY / STORM CORE / Tesla materials drop to this opacity — a dim, see-through beam
-/// instead of a saturated slab of light...
-pub const PHOTO_WEAPON_ALPHA: f32 = 0.3;
+/// DEATH RAY drops to this opacity — a dim, see-through beam instead of a bar of light...
+pub const PHOTO_WEAPON_ALPHA: f32 = 0.45;
 /// ...and a chain zap, instead of popping on for 0.12 s at the fire rate, fades in and out
 /// over this long, at most once per PHOTO_MIN_FLASH_INTERVAL on the whole screen.
 pub const PHOTO_ZAP_SECS: f32 = 0.45;
@@ -1214,12 +1219,6 @@ pub const DUO_RIVET_MULT: f32 = 1.5;
 /// At most one duo burst per this long crosses the wire (the tally always counts).
 pub const DUO_FX_MIN_INTERVAL: f32 = 0.25;
 
-/// Melee swing swoosh (combat::sweep_arc_mesh): the crescent's inner edge as a fraction of the
-/// reach, its alpha, and how far over the ground it floats (clear of the terrain's bumps).
-pub const SWEEP_INNER: f32 = 0.45;
-pub const SWEEP_ALPHA: f32 = 0.42;
-pub const SWEEP_LIFT: f32 = 0.35;
-
 /// The Suit Wardrobe's mannequin (suits.rs): where its camera stands relative to Milo (in
 /// front: he faces -Z) and the height it aims at, its key and rim lights (lumens), and how
 /// fast he turns (rad/s) so the helmet, the trim and the turtle patch on his back all show.
@@ -1228,3 +1227,32 @@ pub const WARDROBE_CAM_AIM_Y: f32 = 0.2;
 pub const WARDROBE_KEY_LUMENS: f32 = 120_000.0;
 pub const WARDROBE_RIM_LUMENS: f32 = 60_000.0;
 pub const WARDROBE_SPIN: f32 = 0.7;
+
+// ---------------------------------------------------------------- the launch and the ring
+/// How long a struck body holds, flattened, before it goes (crowd, elite, boss): hit-lag on the
+/// body, so the game itself never has to stop for it.
+pub const ORBIT_HOLD: [f32; 3] = [0.045, 0.10, 0.34];
+/// How fast it leaves, m/s, and how quickly that bleeds off (per second).
+pub const ORBIT_SPEED: [f32; 3] = [58.0, 52.0, 36.0];
+pub const ORBIT_DRAG: f32 = 0.55;
+/// Radians a second it tumbles when it goes (it slows as it climbs).
+pub const ORBIT_TUMBLE: f32 = 17.0;
+/// When it is a twinkle; when the ring begins to take it, and how long that takes.
+pub const ORBIT_TWINKLE_AT: f32 = 0.92;
+pub const ORBIT_SETTLE_AT: f32 = 0.62;
+pub const ORBIT_SETTLE_SECS: f32 = 5.0;
+/// How far the ring's plane is tipped off a world's line of sight, in radians: enough that it
+/// goes under the chin and not across the eyes.
+pub const ORBIT_COLLAR: f32 = 0.52;
+/// The ring's edges in planet radii, and its turn in radians a second.
+pub const ORBIT_NEAR: f32 = 1.50;
+pub const ORBIT_FAR: f32 = 1.84;
+pub const ORBIT_TURN: f32 = 0.035;
+/// The ring is laid down in bands from the inside out, this many bodies to a band; past the
+/// last one it starts again and thickens.
+pub const ORBIT_BANDS: usize = 24;
+pub const ORBIT_PER_BAND: u32 = 25;
+pub const ORBIT_DUST_ALPHA: f32 = 0.62;
+/// Bodies in flight at once, and bodies kept whole in the ring (older ones are its dust).
+pub const ORBIT_FLIERS: usize = 140;
+pub const ORBIT_RIDERS: usize = 420;

@@ -101,12 +101,38 @@ pub struct Milo {
     mounted: [Option<WeaponKind>; ARMS],
     face: Face,
     anim: Anim,
+    /// What his boots are up to, for whoever follows them (`prints`).
+    pub gait: Gait,
+}
+
+/// An astronaut's movement as it is drawn, in the world's own frame.
+#[derive(Clone, Copy, Default)]
+pub struct Gait {
+    pub phase: f32,
+    pub grounded: bool,
+    pub stance: Stance,
+    pub vel: Vec3,
+    pub vel_r: f32,
+    pub impact: f32,
+    pub landings: u32,
+    pub air_jumps: u32,
 }
 
 impl Milo {
     /// The model in his hand.
     pub fn holding(&self) -> Option<WeaponKind> {
         self.mounted[0]
+    }
+
+    /// Where his run cycle is, 0..1: his left boot comes down at 0 and his right at a half,
+    /// which is where `audio::hear_body` puts the footsteps.
+    pub fn stride(&self) -> f32 {
+        self.anim.phase
+    }
+
+    /// The one of his weapons that is a `kind`: in his hand, or on its way round his head.
+    pub fn arm(&self, kind: WeaponKind) -> Option<Entity> {
+        self.mounted.iter().position(|m| *m == Some(kind)).map(|i| self.parts.arms[i].solid)
     }
 }
 
@@ -152,7 +178,7 @@ pub struct Still {
 
 const ASSET_HI: u64 = 0xA570_B07E_2169_0002;
 
-fn key(part: &str, of: impl std::hash::Hash) -> bevy::asset::uuid::Uuid {
+pub(crate) fn key(part: &str, of: impl std::hash::Hash) -> bevy::asset::uuid::Uuid {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     part.hash(&mut h);
@@ -161,7 +187,7 @@ fn key(part: &str, of: impl std::hash::Hash) -> bevy::asset::uuid::Uuid {
 }
 
 /// A mesh every rig shares, built the first time anyone asks for it.
-fn shared(meshes: &mut Assets<Mesh>, id: bevy::asset::uuid::Uuid, build: impl FnOnce() -> Mesh) -> Handle<Mesh> {
+pub(crate) fn shared(meshes: &mut Assets<Mesh>, id: bevy::asset::uuid::Uuid, build: impl FnOnce() -> Mesh) -> Handle<Mesh> {
     let h = Handle::Uuid(id, default());
     let _ = meshes.get_or_insert_with(&h, build);
     h
@@ -367,6 +393,7 @@ pub fn build(
             mounted: [None; ARMS],
             face: Face::Open,
             anim: Anim::default(),
+            gait: Gait::default(),
         });
     }
 }
@@ -776,11 +803,24 @@ struct Shot {
     due: f32,
     /// The weapon's own cooldown, live.
     every: f32,
+    /// All the way round.
+    ring: bool,
+}
+
+impl Shot {
+    /// Which way this swing goes: +1 from his right hand round to his left, then back.
+    fn side(&self) -> f32 {
+        if self.count % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    }
 }
 
 impl Default for Shot {
     fn default() -> Self {
-        Self { age: 9.0, aim: Vec3::NEG_Z, count: 0, due: 9.0, every: 1.0 }
+        Self { age: 9.0, aim: Vec3::NEG_Z, count: 0, due: 9.0, every: 1.0, ring: false }
     }
 }
 
@@ -1209,6 +1249,8 @@ struct Hold {
     /// Turn of the shoulders and head toward the work (radians about up).
     twist: f32,
     gaze: f32,
+    /// Turn of the whole of him: a hammer thrower goes with the hammer.
+    whirl: f32,
 }
 
 impl Anim {
@@ -1229,9 +1271,27 @@ impl Anim {
                 // ...then through the arc, one way and back the other
                 let len = (shot.every * 0.85).clamp(0.16, 0.34);
                 let u = (shot.age / len).min(1.0);
-                let side = if shot.count % 2 == 0 { 1.0 } else { -1.0 };
+                let side = shot.side();
                 let sweep = 1.0 - (1.0 - u).powi(3);
                 let mut w = 1.0 - smooth(len, len + 0.24, shot.age);
+                if shot.ring || matches!(kind.def().behavior, crate::content::weapons::Behavior::MeleeArc { arc_deg, .. } if arc_deg >= 359.0) {
+                    // the whole way round: arms out, and hang on
+                    let cock = (1.0 - smooth(0.02, 0.17, shot.due)) * (1.0 - w);
+                    let k = w.max(cock);
+                    let at = if cock > w { -side * PI } else { side * PI * (1.0 - 2.0 * sweep) };
+                    let hand = carry.lerp(Vec3::new(0.05, -0.115, -0.40), k);
+                    let axis = Vec3::new(0.06, 0.10 + 0.14 * (1.0 - u), -1.0).normalize();
+                    let rot = stand(lean, Vec3::X).slerp(stand(axis, Vec3::X), k);
+                    return Hold {
+                        tf: Transform::from_translation(hand).with_rotation(rot),
+                        right: hand,
+                        left: (k > 0.3).then_some(hand + rot * Vec3::Y * 0.17),
+                        grip: 1.0,
+                        twist: 0.0,
+                        gaze: 0.0,
+                        whirl: -(at + yaw) * if cock > w { cock * 0.35 } else { w },
+                    };
+                }
                 let mut th = side * (1.95 - 3.7 * sweep);
                 // wind-up: when the next one is known to be coming
                 let cock = (1.0 - smooth(0.02, 0.17, shot.due)) * (1.0 - w);
@@ -1256,6 +1316,7 @@ impl Anim {
                     grip: 1.0,
                     twist: (-(yaw * 0.55 + th * 0.40) * w).clamp(-1.3, 1.3),
                     gaze: -yaw * w,
+                    whirl: 0.0,
                 }
             }
             Grip::Aim { two } => {
@@ -1280,6 +1341,7 @@ impl Anim {
                     grip: 1.0,
                     twist: (-yaw * 0.55 * ready).clamp(-1.1, 1.1),
                     gaze: -yaw * ready,
+                    whirl: 0.0,
                 }
             }
             Grip::Throw => {
@@ -1306,6 +1368,7 @@ impl Anim {
                     grip: 0.25 + 0.75 * w,
                     twist: (-yaw * 0.5 * w - 0.55 * w * (1.0 - 2.0 * sweep)).clamp(-1.1, 1.1),
                     gaze: -yaw * w,
+                    whirl: 0.0,
                 }
             }
             Grip::Raise => {
@@ -1324,6 +1387,7 @@ impl Anim {
                     grip: 0.85,
                     twist: (-yaw * 0.35 * w).clamp(-0.8, 0.8),
                     gaze: -yaw * w,
+                    whirl: 0.0,
                 }
             }
             Grip::Shoulder => {
@@ -1340,6 +1404,7 @@ impl Anim {
                     grip: 1.0,
                     twist: (-yaw * 0.45 * ready).clamp(-0.9, 0.9),
                     gaze: -yaw * ready,
+                    whirl: 0.0,
                 }
             }
         }
@@ -1384,6 +1449,7 @@ pub fn animate(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut fired: MessageReader<WeaponFired>,
+    mut bits: Option<ResMut<crate::bits::Bits>>,
     mut q: Query<(
         Entity,
         &mut Milo,
@@ -1497,6 +1563,10 @@ pub fn animate(
                 shot.aim = Vec3::new(aim.x, 0.0, aim.z).normalize_or(Vec3::NEG_Z);
                 shot.age = 0.0;
                 shot.count += 1;
+                shot.ring = f.ring;
+                if let Some(b) = &mut bits {
+                    crate::shots::swing(b, root.translation, up, f.aim, *kind, f.reach, f.ring, shot.side());
+                }
             } else if clockwork && (puppet.is_none() || puppet.is_some_and(|p| p.fires)) {
                 shot.every = kind.def().cooldown.max(0.25);
                 shot.due = shot.every - shot.age;
@@ -1504,11 +1574,24 @@ pub fn animate(
                     shot.age = 0.0;
                     shot.aim = Vec3::NEG_Z;
                     shot.count += 1;
+                    if let Some(b) = &mut bits {
+                        crate::shots::swing(b, root.translation, up, look, *kind, 0.0, false, shot.side());
+                    }
                 }
             }
         }
 
         milo.anim.step(&d, look, up, dt);
+        milo.gait = Gait {
+            phase: milo.stride(),
+            grounded: d.grounded,
+            stance: d.stance,
+            vel: right * d.vel.x + look * d.vel.y,
+            vel_r: d.vel_r,
+            impact: d.impact,
+            landings: d.landings,
+            air_jumps: d.air_jumps,
+        };
         let a = &mut milo.anim;
         if let Some(s) = puppet.and_then(|p| p.still) {
             a.phase = s.phase.unwrap_or(a.phase);
@@ -1517,7 +1600,7 @@ pub fn animate(
             a.idle = 0.0;
             a.blink = 1.0;
             if let Some((age, count, every)) = s.shot {
-                a.shots[0] = Shot { age, aim: Vec3::NEG_Z, count, due: every - age, every };
+                a.shots[0] = Shot { age, aim: Vec3::NEG_Z, count, due: every - age, every, ring: false };
             }
         }
 
@@ -1550,7 +1633,7 @@ pub fn animate(
         let mut p = a.pose(&d, t);
         let limp = a.down.max(a.slam);
         let mut hold = arms[0].map(|k| a.hold(k, p, t));
-        let (mut twist, mut gaze) = (0.0, 0.0);
+        let (mut twist, mut gaze, mut whirl) = (0.0, 0.0, 0.0);
         if let Some(h) = &mut hold {
             // on his back or side-on he still works, in the same directions
             let k = 1.0 - limp;
@@ -1570,6 +1653,7 @@ pub fn animate(
             }
             twist = h.twist * k;
             gaze = h.gaze * k;
+            whirl = h.whirl * k * (1.0 - recline);
         }
         ease(&mut a.twist, twist, 26.0, dt);
         let gaze = gaze.clamp(-1.25, 1.25);
@@ -1585,7 +1669,7 @@ pub fn animate(
         let spin = if a.flip < FLIP { -TAU * (1.0 - (1.0 - a.flip / FLIP).powi(2)) } else { 0.0 };
         let shiver = if d.fear > 0.6 { 0.016 * (t * 43.0).sin() } else { 0.0 };
         let flinch = if a.ouch < 0.22 { 0.20 * (1.0 - a.ouch / 0.22) } else { 0.0 };
-        let whole = turn(p.whole + Vec3::new(flinch * 0.6, 0.0, shiver + flinch * 0.5)) * Quat::from_rotation_x(spin * standing);
+        let whole = Quat::from_rotation_y(whirl) * turn(p.whole + Vec3::new(flinch * 0.6, 0.0, shiver + flinch * 0.5)) * Quat::from_rotation_x(spin * standing);
         let sy = 1.0 + a.squash.0;
         let sx = 1.0 / sy.max(0.4).sqrt();
         let mut pivot = Transform::from_translation(boots + lean * (middle - boots) - lean * whole * middle + Vec3::Y * p.lift);
@@ -1778,7 +1862,7 @@ pub fn self_check() -> Result<(), String> {
     for kind in WeaponKind::BASE {
         for (age, yaw) in [(0.0f32, 0.0f32), (0.05, 2.6), (0.2, -1.4), (3.0, 0.0)] {
             let mut a = Anim::default();
-            a.shots[0] = Shot { age, aim: Vec3::new(yaw.sin(), 0.0, -yaw.cos()), count: 1, due: 0.4, every: 0.8 };
+            a.shots[0] = Shot { age, aim: Vec3::new(yaw.sin(), 0.0, -yaw.cos()), count: 1, due: 0.4, every: 0.8, ring: false };
             let h = a.hold(kind, Pose::REST, 0.7);
             if !h.tf.rotation.is_normalized() || !h.right.is_finite() || h.right.length() > 0.95 {
                 return Err(format!("{kind:?} is held {:?} from his middle", h.right));

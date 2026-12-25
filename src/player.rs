@@ -422,7 +422,6 @@ pub fn steer(vel: Vec3, wish: Vec3, grounded: bool, drive: f32, dt: f32) -> Vec3
 pub fn player_input(
     mut commands: Commands,
     time: Res<Time>,
-    particles: Option<Res<crate::fx::ParticleAssets>>,
     mut sfx: MessageWriter<crate::messages::SfxMsg>,
     mut q: Query<(&mut Player, &mut PlayerState, &Transform, &InputIntent, &mut crate::techs::MoveTech)>,
 ) {
@@ -476,9 +475,9 @@ pub fn player_input(
             // successful bunny-hop: jumped inside the landing window with speed kept
             if can_ground && p.land_timer <= BHOP_WINDOW && p.vel_t.length() > run_speed * 1.05 {
                 sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Bhop));
-                if let Some(pa) = &particles {
-                    crate::fx::burst(&mut commands, pa, ptf.translation - p.dir * 0.7, p.dir, crate::fx::Pcolor::Cyan, 4, 2.5);
-                }
+                // speed kept is worth a wink (the dust is `prints::tread`'s)
+                let (at, up) = (ptf.translation - p.dir * 0.7, p.dir);
+                crate::fx::draw(&mut commands, move |b| b.ring(at, up, 1.5, 0.24, 0.13, Vec3::new(0.35, 1.0, 1.3)));
             }
             p.vel_r = PLAYER_JUMP_VEL * run.stats.jump_height.sqrt();
             if can_ground {
@@ -521,11 +520,7 @@ pub fn player_input(
                 if let Passive::SlideFrenzy { secs, .. } = run.character.def().passive {
                     run.frenzy_timer = secs;
                 }
-                // feel: whoosh + a kick of dust at the feet
                 sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Slide));
-                if let Some(pa) = &particles {
-                    crate::fx::burst(&mut commands, pa, ptf.translation - p.dir * 0.7, p.dir, crate::fx::Pcolor::White, 6, 3.0);
-                }
             } else if !sliding && v > SLIDE_COAST_MIN {
                 // pressed again before it can kick: onto the shell at the speed you have
                 p.slide_age = SLIDE_TIME;

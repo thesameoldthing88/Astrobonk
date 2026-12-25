@@ -368,7 +368,6 @@ pub struct ItemAssets {
     pub ring_mat: Handle<StandardMaterial>,
     pub ghost_mesh: Handle<Mesh>,
     pub ghost_mat: Handle<StandardMaterial>,
-    pub orb_mesh: Handle<Mesh>,
     pub glow_mesh: Handle<Mesh>,
     pub glow_mat: Handle<StandardMaterial>,
     pub halo_mat: Handle<StandardMaterial>,
@@ -421,7 +420,6 @@ pub fn setup_item_assets(
             unlit: true,
             ..default()
         }),
-        orb_mesh: meshes.add(Mesh::from(Sphere::new(0.14))),
         glow_mesh: meshes.add(Mesh::from(Cylinder::new(0.55, 0.05))),
         glow_mat: materials.add(unlit(Color::srgb(0.4, 0.9, 1.0), 3.0, 0.6)),
         // Widow's Ring: the item's own purple, worn as a halo — "one hit from gone"
@@ -1170,7 +1168,7 @@ pub fn item_visuals(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<ItemAssets>,
-    weapons: Res<crate::combat::WeaponAssets>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     bodies: Query<(Entity, &Transform, &NetItemVis), Or<(With<Player>, With<RemoteAstronaut>)>>,
     mut ghosts: Query<(Entity, &GhostCopilot, &mut Transform), (Without<Player>, Without<RemoteAstronaut>, Without<ItemGlow>)>,
     mut glows: Query<(Entity, &ItemGlow, &mut Transform), (Without<Player>, Without<RemoteAstronaut>, Without<GhostCopilot>)>,
@@ -1193,7 +1191,10 @@ pub fn item_visuals(
             continue;
         }
         let Some(kind) = WeaponKind::from_code(vis.ghost - 1) else { continue };
-        let orb = weapons.mats.get(&kind).cloned();
+        let model = |part: &str| crate::milo::key(part, kind.code());
+        let held = crate::milo::shared(&mut meshes, model("arm"), || crate::armory::model(kind).solid.build());
+        let lit = crate::milo::shared(&mut meshes, model("arm glow"), || crate::armory::model(kind).glow.build());
+        let (paint, glow) = (crate::milo::paint(&mut materials), crate::milo::glow(&mut materials));
         commands
             .spawn((
                 GhostCopilot { owner: be, weapon: vis.ghost },
@@ -1203,10 +1204,10 @@ pub fn item_visuals(
                 StageScoped,
             ))
             .with_children(|c| {
-                // the mirrored weapon, glowing in the ghost's hands
-                if let Some(mat) = orb {
-                    c.spawn((Mesh3d(assets.orb_mesh.clone()), MeshMaterial3d(mat), Transform::from_xyz(0.3, 0.15, -0.3)));
-                }
+                // the mirrored weapon, in the ghost's own hand
+                let at = Transform::from_xyz(0.42, 0.10, -0.30).with_scale(Vec3::splat(0.85));
+                c.spawn((Mesh3d(held), MeshMaterial3d(paint), at));
+                c.spawn((Mesh3d(lit), MeshMaterial3d(glow), at));
             });
     }
     // status glows: retire the stale, move the live, raise the missing

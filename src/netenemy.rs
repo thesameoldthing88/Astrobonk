@@ -293,7 +293,10 @@ fn stream_enemies(
     astronauts: Query<(&Player, &PlayerId)>,
     enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>)>,
     mut out: MessageWriter<ToClients<EnemySnapMsg>>,
+    mut slain: Local<HashSet<u16>>,
+    mut gone: MessageReader<crate::orbit::Gone>,
 ) {
+    slain.extend(gone.read().filter_map(|g| g.net));
     clock.acc += time.delta_secs();
     let period = 1.0 / NET_ENEMY_HZ;
     if clock.acc < period {
@@ -410,7 +413,8 @@ fn stream_enemies(
         let mut n_despawn = 0u16;
         for id in resident.iter().copied().collect::<Vec<_>>() {
             if !seen.contains(&id) {
-                despawns.extend_from_slice(&(id & ID_MASK).to_le_bytes());
+                // killed, or only out of sight? A joiner launches the killed (`orbit`).
+                despawns.extend_from_slice(&(id & ID_MASK | if slain.contains(&id) { FLAG_BIT } else { 0 }).to_le_bytes());
                 n_despawn += 1;
                 resident.remove(&id);
             }
@@ -481,6 +485,8 @@ fn stream_enemies(
             });
         }
     }
+    // every joiner has been told
+    slain.clear();
 }
 
 /// Bytes in one crowd spawn descriptor: id + elite flag (2), kind (1), scale (1), u (2),
@@ -1243,6 +1249,7 @@ fn receive_pickups(
     planet: Option<Res<CurrentPlanet>>,
 ) {
     let (Some(assets), Some(planet)) = (assets, planet) else { return };
+    let mut caught = 0;
     for m in msgs.read() {
         for ev in &m.events {
             match *ev {
@@ -1262,13 +1269,7 @@ fn receive_pickups(
                             _ => crate::run::PowerupKind::Speed,
                         }),
                     };
-                    let (mesh, mat, scale) = match k {
-                        PickupKind::Xp(_) => (assets.gem_mesh.clone(), assets.gem_mat.clone(), 1.0),
-                        PickupKind::Gold(_) => (assets.coin_mesh.clone(), assets.coin_mat.clone(), 1.0),
-                        PickupKind::Silver(_) => (assets.coin_mesh.clone(), assets.silver_mat.clone(), 1.0),
-                        PickupKind::Food => (assets.food_mesh.clone(), assets.food_mat.clone(), 1.0),
-                        PickupKind::Powerup(_) => (assets.power_mesh.clone(), assets.power_mat.clone(), 1.0),
-                    };
+                    let (mesh, mat, scale) = assets.look(k);
                     let e = commands
                         .spawn((
                             Pickup::new(k, dir, bob),
@@ -1284,6 +1285,13 @@ fn receive_pickups(
                 }
                 PickupEvent::Despawn { id } => {
                     if let Some(e) = index.0.remove(&id) {
+                        // somebody caught it (or the host merged it into its neighbour)
+                        if let Ok(p) = q_pickups.get(e) {
+                            if p.flying {
+                                caught += 1;
+                                crate::pickups::got(&mut commands, p.kind, p.was, p.was.normalize_or(p.dir), caught);
+                            }
+                        }
                         // tolerate an entity despawn_stage already reaped
                         if let Ok(mut ec) = commands.get_entity(e) {
                             ec.despawn();
@@ -1363,7 +1371,7 @@ fn animate_net_pickups(
         }
         let near = attractors
             .iter()
-            .filter(|(pos, range)| tf.translation.distance(*pos) < *range)
+            .filter(|(pos, range)| !p.popping() && tf.translation.distance(*pos) < *range)
             .min_by(|a, b| {
                 tf.translation
                     .distance(a.0)
@@ -1371,13 +1379,10 @@ fn animate_net_pickups(
             })
             .map(|(pos, _)| *pos);
         if let Some(pos) = near {
-            p.flying = true;
+            p.pull();
             tf.translation = p.magnet_step(tf.translation, pos, dt);
         } else {
-            let up = p.dir;
-            tf.translation =
-                planet.surface_point(up) + up * (0.35 + ((t_now * 2.0 + p.bob).sin() * 0.08));
-            tf.rotation = Quat::from_axis_angle(up, t_now * 1.5 + p.bob);
+            (tf.translation, tf.rotation, _) = p.rest(&planet, t_now, dt);
         }
     }
 }
@@ -1533,6 +1538,8 @@ fn receive_bosses(
     planet: Option<Res<CurrentPlanet>>,
     time: Res<Time>,
     mut q: Query<(&mut Enemy, &mut Boss, &mut NetBoss, Option<&mut AnubotBeam>)>,
+    looks: Query<(&Transform, &Mesh3d, &MeshMaterial3d<crate::horde::HordeMat>, &bevy::mesh::MeshTag), With<NetBoss>>,
+    mut gone_msgs: MessageWriter<crate::orbit::Gone>,
 ) {
     let (Some(assets), Some(planet)) = (assets, planet) else { return };
     let now = time.elapsed_secs();
@@ -1642,6 +1649,24 @@ fn receive_bosses(
         let gone: Vec<u16> = index.0.keys().copied().filter(|k| !seen.contains(k)).collect();
         for id in gone {
             if let Some(ent) = index.0.remove(&id) {
+                // a boss is never culled, so one that stopped arriving is one that died
+                if let (Ok((tf, mesh, mat, tag)), Ok((_, b, ..))) = (looks.get(ent), q.get(ent)) {
+                    let def = b.kind.def();
+                    gone_msgs.write(crate::orbit::Gone {
+                        mesh: mesh.0.clone(),
+                        mat: mat.0.clone(),
+                        tag: tag.clone(),
+                        pos: tf.translation,
+                        scale: def.scale,
+                        way: Vec3::ZERO,
+                        heft: if def.is_stage_boss { crate::orbit::Heft::Boss } else { crate::orbit::Heft::Elite },
+                        crit: false,
+                        tint: Vec3::ZERO,
+                        body: crate::bits::lin(def.color),
+                        wait: 0.0,
+                        net: None,
+                    });
+                }
                 if let Ok(mut ec) = commands.get_entity(ent) {
                     ec.despawn();
                 }
@@ -1766,6 +1791,8 @@ fn receive_enemies(
     planet: Option<Res<CurrentPlanet>>,
     time: Res<Time>,
     mut q: Query<(&mut Enemy, &mut NetEnemy)>,
+    bodies: Query<(&Transform, &Mesh3d, &MeshMaterial3d<crate::horde::HordeMat>, &bevy::mesh::MeshTag), With<NetEnemy>>,
+    mut gone: MessageWriter<crate::orbit::Gone>,
 ) {
     let (Some(assets), Some(planet)) = (assets, planet) else { return };
     let now = time.elapsed_secs();
@@ -1888,9 +1915,28 @@ fn receive_enemies(
             if off + 2 > d.len() {
                 break;
             }
-            let id = u16::from_le_bytes([d[off], d[off + 1]]) & ID_MASK;
+            let idw = u16::from_le_bytes([d[off], d[off + 1]]);
+            let (id, killed) = (idw & ID_MASK, idw & FLAG_BIT != 0);
             off += 2;
             if let Some(ent) = index.0.remove(&id) {
+                // killed, not merely out of sight: it leaves the planet here too. Which way and
+                // by whose hand the wire does not say; `orbit::launch` asks the nearest astronaut.
+                if let (true, Ok((en, _)), Ok((tf, mesh, mat, tag))) = (killed, q.get(ent), bodies.get(ent)) {
+                    gone.write(crate::orbit::Gone {
+                        mesh: mesh.0.clone(),
+                        mat: mat.0.clone(),
+                        tag: tag.clone(),
+                        pos: tf.translation,
+                        scale: en.scale,
+                        way: Vec3::ZERO,
+                        heft: if en.elite { crate::orbit::Heft::Elite } else { crate::orbit::Heft::Crowd },
+                        crit: false,
+                        tint: Vec3::ZERO,
+                        body: crate::bits::lin(en.kind.def().color),
+                        wait: 0.0,
+                        net: None,
+                    });
+                }
                 if let Ok(mut ec) = commands.get_entity(ent) {
                     ec.despawn();
                 }

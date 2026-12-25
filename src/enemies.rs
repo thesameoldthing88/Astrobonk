@@ -516,7 +516,7 @@ pub fn setup_enemy_assets(
             unlit: true,
             ..default()
         }),
-        proj_mesh: meshes.add(Mesh::from(Sphere::new(0.28))),
+        proj_mesh: meshes.add(barb()),
         proj_mat: materials.add(StandardMaterial {
             base_color: Color::srgb(0.9, 0.3, 0.9),
             emissive: LinearRgba::rgb(2.4, 0.5, 2.4),
@@ -1236,9 +1236,10 @@ pub fn craterpillar_update(
     q_player: Query<(Entity, &Transform), (With<Player>, Without<CraterpillarSegment>, Without<CraterpillarHead>)>,
     mut set: ParamSet<(
         Query<(Entity, &Transform, &mut CraterpillarHead)>,
-        Query<(Entity, &CraterpillarSegment, &mut Transform)>,
+        Query<(Entity, &CraterpillarSegment, &mut Transform, &Mesh3d, &MeshMaterial3d<HordeMat>, &bevy::mesh::MeshTag)>,
     )>,
     mut writer: MessageWriter<PlayerHitMsg>,
+    mut gone: MessageWriter<crate::orbit::Gone>,
 ) {
     use std::collections::HashMap;
     let t_now = time.elapsed_secs();
@@ -1259,9 +1260,24 @@ pub fn craterpillar_update(
 
     // 2) place segments along their head's trail + contact damage
     let ptf: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (se, seg, mut stf) in &mut set.p1() {
+    for (se, seg, mut stf, mesh, mat, tag) in &mut set.p1() {
         let Some(trail) = snapshots.get(&seg.head) else {
-            commands.entity(se).despawn(); // head is gone → worm dies
+            // The head is gone, so the worm goes: pulled up after it bead by bead.
+            gone.write(crate::orbit::Gone {
+                mesh: mesh.0.clone(),
+                mat: mat.0.clone(),
+                tag: tag.clone(),
+                pos: stf.translation,
+                scale: seg.scale,
+                way: Vec3::ZERO,
+                heft: crate::orbit::Heft::Elite,
+                crit: false,
+                tint: crate::bits::GOLD,
+                body: crate::bits::lin(BossKind::Craterpillar.def().color),
+                wait: ORBIT_HOLD[2] + 0.075 * (seg.idx + 1) as f32,
+                net: None,
+            });
+            commands.entity(se).despawn();
             continue;
         };
         if trail.is_empty() {
@@ -2217,6 +2233,17 @@ pub fn animate_hazard_decor(
             };
         }
     }
+}
+
+/// What the horde throws: a ball that would like to be a burr. (White: the palette colours it.)
+fn barb() -> Mesh {
+    let mut m = crate::meshkit::MeshData::new();
+    m.add_ellipsoid(Vec3::splat(0.21), 2, Transform::IDENTITY, Color::srgb(0.80, 0.80, 0.80));
+    for d in sphere::fib_sphere(9) {
+        let up = Quat::from_rotation_arc(Vec3::Y, d);
+        m.add_cone(0.085, 0.20, 7, Transform::from_translation(d * 0.27).with_rotation(up), Color::WHITE);
+    }
+    m.build()
 }
 
 /// PRESENTATION: put the danger materials in the viewer's palette, and the horde's own paint

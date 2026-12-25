@@ -21,6 +21,20 @@ pub struct WeaponFired {
     pub owner: Entity,
     pub kind: WeaponKind,
     pub aim: Vec3,
+    /// A swing: how far out it hit, metres (0 for anything else).
+    pub reach: f32,
+    /// All the way round (Anti-Grav Boots, off the ground).
+    pub ring: bool,
+}
+
+/// Lightning jumped from `owner` along `path` (the first point is where they stand). `held`: out
+/// of the weapon itself, wherever that is being held up.
+#[derive(Message, Clone)]
+pub struct Arced {
+    pub owner: Entity,
+    pub kind: WeaponKind,
+    pub path: Vec<Vec3>,
+    pub held: bool,
 }
 
 /// How a weapon is held, and so how it stands in its own frame (the hand is the origin).
@@ -47,6 +61,26 @@ pub fn grip(kind: WeaponKind) -> Grip {
         Kunai | BladeStorm | Boomerang | SatelliteArray | RicochetDisc | Omnidisc | YoYo | SwordYo => Grip::Throw,
         MeatballComet | RaguRain | Tesla | StormCore | StaticCling | FullDischarge | SonicWhoopee | CosmonautsBell | Angelus | Drones | DroneSwarm => Grip::Raise,
         RocketPod | MirvPod => Grip::Shoulder,
+    }
+}
+
+/// Where a weapon lets go of what it fires, in its grip's frame.
+pub fn muzzle(kind: WeaponKind) -> Vec3 {
+    use WeaponKind::*;
+    match kind {
+        LaserPistol | RivetGun | Riveter9000 => Vec3::new(0.0, 0.09, -0.46),
+        GatlingLaser => Vec3::new(0.0, 0.10, -0.70),
+        MiningLaser | DeathRay => Vec3::new(0.0, 0.10, -0.56),
+        CryoVent | AbsoluteZero => Vec3::new(0.0, 0.10, -0.32),
+        BrownNote => Vec3::new(0.0, 0.10, -0.40),
+        RocketPod | MirvPod => Vec3::new(0.0, 0.0, -0.46),
+        Tesla => Vec3::new(0.0, 0.55, 0.0),
+        StormCore => Vec3::new(0.0, 0.36, 0.0),
+        StaticCling => Vec3::new(0.0, 0.34, 0.0),
+        FullDischarge => Vec3::new(0.0, 0.58, 0.0),
+        MeatballComet => Vec3::new(0.0, 0.66, 0.0),
+        RaguRain => Vec3::new(0.0, 0.45, 0.0),
+        _ => Vec3::ZERO,
     }
 }
 
