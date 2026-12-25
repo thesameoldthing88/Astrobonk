@@ -143,34 +143,57 @@ fn off_face(uv: vec2<f32>, face: f32) -> vec3<f32> {
     return normalize(vec3<f32>(t.x, t.y, s));
 }
 
+// How hard this stretch of the world was hit, 0 to 1: most of it hardly, some of it over and
+// over. Slow, and smooth, so a field of craters has an edge you can run out of.
+fn hit(c: vec3<f32>) -> f32 {
+    let s = sin(dot(c, vec3<f32>(6.1, 3.3, -4.9)) + 1.7) + sin(dot(c, vec3<f32>(-3.7, 7.3, 2.9)) + 0.4) + sin(dot(c, vec3<f32>(2.1, -5.3, 6.9)) + 4.0);
+    return smoothstep(-0.7, 1.5, s);
+}
+
 // A craterlet, drawn: x = the shaded crescent under the sunward rim, y = the lit one across
-// from it and the lit lip outside, z = the floor. At most one to a cell, never cut by its edge.
-fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, keep: f32, size: f32, px: f32, wobble: f32) -> vec3<f32> {
+// from it, z = the floor, w = the pale lip outside, which only a fresh one has. At most one to a
+// cell, never cut by its edge. `few` and `most` = how many cells have one, where the ground was
+// spared and where it was not.
+fn pock(up: vec3<f32>, sun: vec3<f32>, cells: f32, few: f32, most: f32, size: f32, px: f32, wobble: f32) -> vec4<f32> {
+    // (too far off for the biggest of them)
+    if px > size * 0.6 {
+        return vec4<f32>(0.0);
+    }
     let f = face_of(up);
     let cell = floor((f.xy * 0.5 + 0.5) * cells);
-    let id = vec3<f32>(cell, f.z * 17.0 + cells);
-    let h = hash3(id + 3.1);
-    if h.z > keep {
-        return vec3<f32>(0.0);
+    let h = hash3(vec3<f32>(cell, f.z * 17.0 + cells) + 3.1);
+    if h.z > most {
+        return vec4<f32>(0.0);
     }
     let c = off_face((cell + 0.32 + 0.36 * h.xy) / cells * 2.0 - 1.0, f.z);
-    let rho = size * (0.42 + 0.58 * h.z / keep);
+    let keep = mix(few, most, hit(c));
+    if h.z > keep {
+        return vec4<f32>(0.0);
+    }
+    // small ones are the most of them
+    let big = h.z / keep;
+    let rho = size * (0.36 + 0.64 * big * big);
     let q = (up - c) * ground.world.x / rho;
     let t = length(q) * (1.0 + wobble);
     let fade = 1.0 - smoothstep(0.22, 0.6, px / rho);
     if t > 1.5 || fade <= 0.0 {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
     let w = clamp(px / rho, 0.02, 0.5);
     // how far the light leans across it (a little even at noon, half the crater near dusk)
     let across = sun - up * dot(sun, up);
     let lean = across * max(0.40, 0.17 / max(length(across), 0.02));
+    // how long ago: one in four is new, and the oldest are nearly rubbed out
+    let age = fract(h.x * 7.31 + h.y * 3.17 + 0.11);
+    let worn = 1.0 - 0.62 * smoothstep(0.35, 1.0, age);
     let inside = 1.0 - above(1.0, t, w);
-    let shade = inside * above(0.96, length(q + lean) * (1.0 + wobble), w);
-    let lit = inside * above(0.97, length(q - lean) * (1.0 + wobble), w);
+    let shade = inside * above(0.96, length(q + lean) * (1.0 + wobble), w) * worn;
+    let lit = inside * above(0.97, length(q - lean) * (1.0 + wobble), w) * worn;
+    // the lip is one stroke of a dry brush, and from further off than that it is not worth drawing
     let side = dot(q, lean) / max(t, 0.01);
-    let lip = (1.0 - inside) * (1.0 - above(1.0 + 0.62 * max(side, 0.0), t, w)) * step(0.03, side);
-    return vec3<f32>(shade, max(lit, lip), inside) * fade;
+    let fresh = step(age, 0.27) * (1.0 - smoothstep(0.05, 0.16, px / rho));
+    let lip = (1.0 - inside) * (1.0 - above(1.0 + 0.46 * max(side, 0.0), t, w)) * step(0.05, side) * fresh;
+    return vec4<f32>(shade, lit, inside * worn, lip) * fade;
 }
 
 // Standing water: how far inside its bank we are, m (below zero: dry land). Everything else on
@@ -377,15 +400,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         air *= water * day * (1.0 - flash) * (1.0 - lit_bank) * (1.0 - dark_bank);
     }
 
-    // ---- small things: craterlets in two sizes, grit, and a few cracks
+    // ---- small things: craterlets in three sizes, grit, and a few cracks
     let turn = mat3x3<f32>(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
-    let wob = (grain.g - 0.5) * 0.16;
-    var small = pock(up, sun, 19.0, 0.52, 1.15, px, wob) * step(1.0, edge);
-    small = max(small, pock(turn * up, turn * sun, 47.0, 0.42, 0.46, px, wob));
     let quiet = select(1.0, 0.0, kind > MARS);
-    col = mix(col, col * 0.90, small.z * quiet);
-    col = mix(col, ground.pit.rgb, small.x * 0.85 * quiet);
-    col = mix(col, ground.lip.rgb, small.y * 0.75 * quiet);
+    if kind <= MARS {
+        let wob = (grain.g - 0.5) * 0.16;
+        var small = pock(turn * up, turn * sun, 9.0, 0.10, 0.34, 2.5, px, (brush.g - 0.5) * 0.22 + wob * 0.4) * step(2.8, edge);
+        small = max(small, pock(up, sun, 19.0, 0.05, 0.82, 1.15, px, wob) * step(1.0, edge));
+        small = max(small, pock(turn * turn * up, turn * turn * sun, 47.0, 0.04, 0.74, 0.46, px, wob));
+        col = mix(col, col * 0.90, small.z);
+        col = mix(col, ground.pit.rgb, small.x * 0.85);
+        col = mix(col, ground.tones[3].rgb, small.y * 0.80);
+        col = mix(col, ground.lip.rgb, small.w * 0.85);
+    }
     let near = 1.0 - smoothstep(0.03, 0.10, px);
     if near > 0.0 {
         // grit gathers in drifts
