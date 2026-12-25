@@ -240,6 +240,7 @@ pub struct MetaSave {
     pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
+    pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
     pub accessibility: Accessibility,
     pub assist: AssistOptions,
     // --- daily seeded planet ---
@@ -295,6 +296,7 @@ impl Default for MetaSave {
             voice_volume: 1.0,
             sensitivity: 1.0,
             shake_scale: 1.0,
+            fullscreen: true,
             accessibility: Accessibility::default(),
             assist: AssistOptions::default(),
             daily_day: 0,
@@ -310,6 +312,14 @@ fn save_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("."));
     base.join(config::SAVE_DIR).join(config::SAVE_FILE)
+}
+
+/// `MetaSave::fullscreen`, for whoever has to know it before there is anything to load a save
+/// into. Only looks: a save that cannot be read is `load_from`'s business.
+pub fn wants_the_screen() -> bool {
+    let text = std::fs::read_to_string(save_path()).unwrap_or_default();
+    let save: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    save.get("fullscreen").and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
 impl MetaSave {

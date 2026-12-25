@@ -97,8 +97,9 @@ what stands on it, with `things`+`dress` for all you walk up to · `sky` all tha
 stars, sun, Earth, air · `milo` the man every suit dresses, and how he moves · `armory` what he carries and the word that it went off · `horde` the
 enemies' faces, on the GPU · `shots` weapons in flight · `bits` every spark, puff and star · `orbit` everything
 you bonk leaves, and the ring it makes · `peril` every warning painted on the ground, by one hand · `prints`
-his tracks · `fx` shake and hitstop · `farewell` the run's last picture · `curtain` the iris between scenes, and
-getting ready in the dark: **whatever is drawn for the first time in a fight belongs in its understudies.**
+his tracks · `fx` shake and hitstop · `farewell` the run's last picture · `screen` the window (F11, and a
+run that waits when you look away) · `curtain` the iris between scenes, and getting ready in the dark:
+**whatever is drawn for the first time in a fight belongs in its understudies.**
 Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`).
 
 What you hear: `bank` the recordings by name · `reels` the long ones · `sfx` one row per effect · `band`,
