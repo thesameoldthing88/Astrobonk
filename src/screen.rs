@@ -51,10 +51,23 @@ fn switch(mut keys: ResMut<ButtonInput<KeyCode>>, mut save: ResMut<MetaSave>) {
     }
 }
 
-fn follow(save: Res<MetaSave>, mut window: Query<&mut Window, With<PrimaryWindow>>) {
+/// The window F11 gives back.
+const WINDOW: Vec2 = Vec2::new(1280.0, 720.0);
+/// Seconds a desktop is given to let go of a window before it is told how big it was.
+const LET_GO: f32 = 0.3;
+
+fn follow(time: Res<Time<Real>>, save: Res<MetaSave>, mut window: Query<&mut Window, With<PrimaryWindow>>, mut letting_go: Local<f32>) {
     let Ok(mut window) = window.single_mut() else { return };
     if save.fullscreen == (window.mode == WindowMode::Windowed) {
         window.mode = whole(MonitorSelection::Current, save.fullscreen);
+        *letting_go = if save.fullscreen { 0.0 } else { LET_GO };
+    } else if *letting_go > 0.0 {
+        *letting_go -= time.delta_secs();
+        if *letting_go <= 0.0 {
+            // born with the whole screen it never had another size, and a desktop gives it a small one
+            window.resolution.set(WINDOW.x, WINDOW.y);
+            window.position = WindowPosition::Centered(MonitorSelection::Current);
+        }
     }
 }
 
