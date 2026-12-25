@@ -56,7 +56,7 @@ This is the engineering manual for the ASTROBONK codebase: how to build it, how 
 | Genre | Third-person 3D survivors roguelite on tiny spherical planets | `GDD.md` |
 | Language / engine | Rust 2021 edition, Bevy 0.18.1 | `Cargo.toml:4,7` |
 | Source size | 16,042 lines across 40 `.rs` files (26 in `src/`, 8 in `src/content/`, 6 in `src/ui/`) | `src/` |
-| External assets | None. Every mesh is built in code, every sound and the music are synthesized in code, in the background, once the game is up | `src/meshkit.rs`, `src/synth.rs`, `src/sfx.rs`, `src/score.rs` |
+| External assets | None for the eye: every mesh, texture and letter is built in code. For the ear, one sealed file of recordings that is not in the repository (`docs/SOUND.md`); without it every sound is synthesized in code, in the background, once the game is up | `src/meshkit.rs`, `src/bank.rs`, `src/synth.rs`, `src/sfx.rs`, `src/score.rs` |
 | Binary | One crate, one binary `astrobonk` (windowed game and headless smoke test in the same exe) | `src/main.rs:51-70` |
 | Players | Solo, or co-op for up to 4 (`MAX_PLAYERS`); only 2 have ever been tested, and only on one PC | `src/net.rs:38` |
 | Netcode | Host-authoritative listen server, bevy_replicon 0.40.4 + bevy_replicon_renet 0.16.0, renet netcode over UDP, direct IP, port 5011 | `src/net.rs:21-38` |
@@ -1942,7 +1942,7 @@ Windowed checks: `--dev --warp noon|dusk|night` sets the local astronaut (host/s
 
 ## 17. Audio and music synthesis
 
-Everything is synthesized in code when the game starts; there is not one recording in the repository. What it should feel like is in `docs/DIRECTORS_CUT.md`; why each sound and score is the way it is, is in the comments over its recipe in `src/sfx.rs` and `src/score.rs`.
+**Recorded first, synthesized second.** With `assets/sound/astrobonk.bank` built in (it is not in the repository: `docs/SOUND.md`), effects, instruments, bands and voices are recordings, found by name in `src/bank.rs`; the long ones stay packed until the desk reaches for them (`src/reels.rs`). Where a recording is missing, the recipe described below is used instead, so a bare checkout sounds complete. Four things exist only on top of that: `src/deck.rs` (when the drums, the band and the silence come in), `src/stings.rs` (the fanfares for a recorded band), `src/foley.rs` (weapons, blows and throats, each where it happens) and `src/voice.rs` (who speaks, when, and the captions). The interface's own sounds are tied to what makes them by `src/ui/clicks.rs`. What it should feel like is in `docs/DIRECTORS_CUT.md`; why each sound and score is the way it is, is in the comments over its recipe in `src/sfx.rs` and `src/score.rs`.
 
 ### 17.1 The path of a sound
 

@@ -1,15 +1,20 @@
 # ASTROBONK — working notes for Claude
 
-Megabonk-style 3D survivors roguelite on tiny spherical planets. Rust + **Bevy 0.18.1**, zero
-external assets (procedural meshes in `meshkit.rs`, in-code WAV synth in `audio.rs`/`music.rs`).
+Megabonk-style 3D survivors roguelite on tiny spherical planets. Rust + **Bevy 0.18.1**. Everything
+you SEE is made in code (procedural meshes in `meshkit.rs`). Everything you HEAR is recorded with
+ElevenLabs (the user's decision, 2026-12-25) and sealed into `assets/sound/astrobonk.bank`, which is NOT
+in this public repository; without it every sound falls back to its synthesised recipe. `docs/SOUND.md`.
 Design bible: `GDD.md` (§15 Canon Ledger wins on conflicts). Build plan: `docs/BUILD_PLAN.md`.
 Status/history: `PROJECT_STATUS.md`, `DEVLOG.md`, and the NETCODE NOTES at the bottom of `src/net.rs`.
 
 **Creative direction (locked by the user 2026-09-26, wins over the 2026-07 GDD):** one astronaut going
 home to his pet turtle; the 12 astronauts are 12 suits; the planets are the levels; death returns you
 to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon art style. See
-`PROJECT_STATUS.md` §2 and `docs/BUILD_PLAN.md`. Verified defects with stable IDs: `docs/KNOWN_ISSUES.md`
-(mark an item fixed there when you fix it). How the code works: `docs/TECHNICAL_REFERENCE.md`.
+`PROJECT_STATUS.md` §2 and `docs/BUILD_PLAN.md`. **The plan being built now is the director's cut:
+`docs/DIRECTORS_CUT.md`** (four acts; the lanes of Act I), with how things look and move in
+`docs/PRESENTATION.md` and how they sound in `docs/SOUND.md`. Verified defects with stable IDs:
+`docs/KNOWN_ISSUES.md` (mark an item fixed there when you fix it). How the code works:
+`docs/TECHNICAL_REFERENCE.md`.
 
 ## Build & verify
 - `cargo build` — must stay free of **errors**; don't add new warnings in code you touch.
@@ -80,13 +85,29 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
 cursed levers, the one death-save resolver) · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
-data tables · `save` meta save · `ui/` see below · `fx` shake/hitstop/
-particles · `toon` the toon look (cel-lighting patch of bevy_pbr, ink/rim pass, per-world grade) · `audio`/`music` synth · `net` transport/replication · `netenemy` horde/boss/hazard/
-pickup streaming · `remote` teammate rigs · `playlog` session log · `headless` smoke bot.
+data tables · `save` meta save · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
+streaming · `remote` teammate rigs · `playlog` session log · `headless` smoke bot.
+
+What you see (presentation: it reads the game and never changes it, and only what has a self-check or
+sends a message is registered in `headless`): `toon` the toon look (cel-lighting
+patch of bevy_pbr, ink/rim pass, per-world grade) · `relief` the lay of the land, which is also the
+collision · `ground` how it is drawn · `scenery` what stands on it · `sky` the painted sky · `milo` the man
+every suit dresses, and how he moves · `armory` what he carries and the word that it went off · `horde` the
+enemies' faces, on the GPU · `shots` weapons in flight · `bits` every spark, puff and star · `orbit` everything
+you bonk leaves, and the ring it makes · `peril` every warning painted on the ground, by one hand · `prints`
+his tracks · `fx` shake and hitstop · `farewell` the run's last picture · `curtain` the iris between scenes, and
+getting ready in the dark: **whatever is drawn for the first time in a fight belongs in its understudies.**
+Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`).
+
+What you hear: `bank` the recordings by name · `reels` the long ones · `sfx` one row per effect · `band`,
+`score`, `stings` players, scores, fanfares · `deck` when the band comes in · `music` which score is on ·
+`mixer` the desk, on the audio thread, which must never wait · `audio` the line to it · `foley` weapons, blows
+and throats where they happen · `voice` who speaks, and when nobody should · `synth` the recipes underneath ·
+`ears` (`--render-audio`) for those who cannot listen.
 
 `ui/`, front to back. **`kit` is the way in: read its header before building any screen.**
 Making: `lettering` the pen strokes of every letter · `typeface` strokes to TrueType, in memory ·
-`ink` a CPU drawing board · `patches` every icon, and the atlas · `still` CPU photographs of
+`ink` a CPU drawing board · `patches` every icon, and the atlas · `clicks` its sounds, tied to what makes them · `still` CPU photographs of
 models, for icons · `stock` paper, tape, card, bursts · `kit` fonts, patches and materials as
 functions, plus motion (`Motion`), stickers, meters, tooltips.
 In the run: `hud` portrait/oxygen/XP/clock/tally/boss/prompt · `visor` a living helmet · `tray`

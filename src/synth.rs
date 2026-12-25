@@ -1,5 +1,5 @@
-//! The synthesiser. There is no audio file anywhere in this game: every knock, bell, breath
-//! and trombone is grown here out of arithmetic at 44.1 kHz.
+//! The synthesiser. Every knock, bell, breath and trombone in the game can be grown here out of
+//! arithmetic at 44.1 kHz, and is, wherever the `bank` has no recording of it.
 //!
 //! Two kinds of thing live here. The first is baked: oscillators, plucked strings, struck
 //! wood, noise and filters that `sfx.rs` and `score.rs` turn into short clips on a background
