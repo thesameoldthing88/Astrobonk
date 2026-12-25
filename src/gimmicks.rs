@@ -205,7 +205,7 @@ pub fn spore_sim(
 #[derive(Resource)]
 pub struct GimmickAssets {
     pub cloud_mesh: Handle<Mesh>,
-    pub cloud_mat: Handle<StandardMaterial>,
+    pub cloud_mat: Handle<crate::scenery::SceneryMaterial>,
     pub crawl_mesh: Handle<Mesh>,
     pub crawl_mat: Handle<XRayMaterial>,
 }
@@ -220,8 +220,8 @@ pub struct SporeCloudPart {
 pub fn setup_gimmick_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut xray: ResMut<Assets<XRayMaterial>>,
+    tins: Res<crate::scenery::Tins>,
 ) {
     use crate::meshkit::{at, MeshData};
     // The Crawl: a knot of static "pixels" around a thin column — The Static as a glitch in
@@ -235,16 +235,8 @@ pub fn setup_gimmick_assets(
     }
     m.add_cylinder(0.12, 6.0, 6, at(Vec3::new(0.0, 3.0, 0.0)), Color::WHITE);
     commands.insert_resource(GimmickAssets {
-        cloud_mesh: meshes.add(Mesh::from(Sphere::new(1.0))),
-        cloud_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.62, 0.95, 0.55, 0.22),
-            emissive: LinearRgba::rgb(0.5, 0.9, 0.45),
-            alpha_mode: AlphaMode::Blend,
-            unlit: true,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
-        }),
+        cloud_mesh: meshes.add(crate::scenery::mesh(crate::scenery::darkmoon::spore_cloud(&crate::scenery::paints(PlanetKind::DarkMoon)))),
+        cloud_mat: tins.made.clone(),
         crawl_mesh: meshes.add(m.build()),
         crawl_mat: xray.add(ExtendedMaterial {
             base: StandardMaterial {
@@ -342,9 +334,10 @@ pub fn spore_visuals(
             }
             let Some(c) = cloud else { continue };
             if part.dome {
-                let billow = 1.0 + 0.05 * (t * 1.7 + b.plant as f32).sin();
-                tf.scale = Vec3::new(1.0, 0.62, 1.0) * SPORE_CLOUD_RADIUS * c * billow;
-                tf.translation = Vec3::Y * 0.6;
+                // (it boils: out and up take turns)
+                let billow = 0.05 * (t * 2.3 + b.plant as f32).sin();
+                tf.scale = Vec3::new(1.0 + billow, 1.0 - 2.0 * billow, 1.0 + billow) * SPORE_CLOUD_RADIUS * c;
+                tf.rotation = Quat::from_rotation_y(t * 0.35);
             } else {
                 tf.scale = Vec3::splat(SPORE_CLOUD_RADIUS * c.max(0.05));
             }

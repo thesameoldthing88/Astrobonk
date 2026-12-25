@@ -17,6 +17,7 @@
 //! | `earth` / `sun` | a low horizon with the Earth / the sun standing over it |
 //! | `look:NAME` | a landmark (`planet::Landmarks`) by name prefix; `look:?` logs the names |
 //! | `chest` `mimic` `cache` `shady` `greed` `magnet` `moai` `microwave` `cage` `charge` `pot` `silver` `teleporter` | the nearest one of those, close up. `:ARG` is degrees round from the lit side, or how it is: `open`, `spent`, `60%` (a ring filling) |
+//! | `plant` | the nearest thorn bush or spore cap; `plant:near` with somebody standing too close to it |
 //! | `at:X/Y/Z[/HEADING]` | the game's camera at that direction from the core |
 //! | `all` / `walk` | the contact sheet: a bit of everything / eight `play` frames over the day |
 //!
@@ -368,7 +369,7 @@ impl Scene<'_> {
                     .filter(|t| t.0 == other)
                     .max_by(|a, b| a.1.y.total_cmp(&b.1.y))
                     .copied()?;
-                self.close_up(dir, tall, tall * 1.3 + 2.4, phase(dir, 0.6), num(30.0).to_radians(), false)
+                self.close_up(dir, tall, tall * 1.3 + 2.4, phase(dir, 0.6), num(30.0).to_radians(), arg == Some("near"))
             }
         })
     }
@@ -387,6 +388,7 @@ fn take_photos(
     things: Query<(&Transform, Option<&crate::interact::Interactable>, Option<&crate::interact::Pot>, Has<crate::interact::ChargeShrine>, Has<crate::bestiary::MimicDisguise>), Without<PlayerRig>>,
     meshes: Query<&ViewVisibility, With<Mesh3d>>,
     capturing: Query<(), With<Screenshot>>,
+    flora: Option<Res<crate::gimmicks::WorldFlora>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = time.delta_secs();
@@ -427,6 +429,7 @@ fn take_photos(
                 };
                 Some((what.0, tf.translation.normalize_or(Vec3::Y), what.1))
             })
+            .chain(flora.iter().flat_map(|f| &f.plants).map(|p| ("plant", p.dir, 1.6)))
             .collect();
         let scene = Scene { planet: &planet, run: &run, marks: &marks, things: standing };
         roll.pose = scene.pose(&shot);

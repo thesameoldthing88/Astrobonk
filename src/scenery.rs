@@ -9,7 +9,7 @@
 //! the horizon is none. The paint's alpha carries what `scenery.wgsl` does with it: weathered
 //! rock, strata, or a light and how it behaves.
 
-mod darkmoon;
+pub mod darkmoon;
 pub mod dress;
 pub mod kit;
 mod mars;
@@ -482,7 +482,7 @@ fn bake(planet: &CurrentPlanet, plan: &Plan) -> Vec<(Vec3, Piece)> {
                     for i in &lots[r] {
                         stand(&p, planet, i, &mut piece.solid);
                         if i.what == What::Lantern {
-                            pool(&p, planet, i, &mut piece.light);
+                            pool(planet, i, &mut piece.light);
                         }
                     }
                     for t in plan.trails.iter().filter(|t| region(t.line[t.line.len() / 2]) == r) {
@@ -498,11 +498,11 @@ fn bake(planet: &CurrentPlanet, plan: &Plan) -> Vec<(Vec3, Piece)> {
 
 /// A lamp's light on the ground, laid over it ring by ring. The paint's alpha runs from 1 under
 /// the lamp to 0 at the edge; `light.wgsl` cuts it into flat steps.
-fn pool(p: &Paints, planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
+fn pool(planet: &CurrentPlanet, i: &Item, m: &mut MeshData) {
     const ROUND: usize = 28;
-    // moth-white, nothing like the flame: on violet ground anything warmer turns the colour of
-    // a warning, and this is the one place on this world that is not one
-    let c = p.glow(0xE6F2D2, Glow::Steady);
+    // solved for, not picked: on violet ground a flame's own colour turns into that of a
+    // warning, and this is the one place on this world that is not one
+    let c = Color::linear_rgb(1.0, 0.70, 0.36);
     let d = sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius);
     let (t, b) = sphere::tangent_frame(d);
     let on = |r: f32, k: usize| {

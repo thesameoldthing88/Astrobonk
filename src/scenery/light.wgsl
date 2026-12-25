@@ -24,7 +24,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let p = in.world_position.xyz;
         let edge = 0.035 * (sin(p.x * 2.3 + p.z * 1.1) + sin(p.y * 1.9 - p.z * 2.7) + sin(p.x * 1.3 - p.y * 3.1));
         let a = k + edge * (1.0 - k) + 0.012 * sin(t * 5.3) * sin(t * 3.1);
-        k = 0.034 * smoothstep(0.10, 0.12, a) + 0.050 * smoothstep(0.50, 0.52, a);
+        k = 0.22 * smoothstep(0.10, 0.12, a) + 0.26 * smoothstep(0.50, 0.52, a);
     } else {
         // a shaft is brightest through its middle: two flat steps with a brush's edge, and the
         // dust in it drifting up

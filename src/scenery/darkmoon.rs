@@ -127,11 +127,12 @@ pub fn spore_cap(p: &Paints) -> MeshData {
     m.add_lathe(&[(0.0, -0.1), (0.40, -0.1), (0.36, 0.08), (0.24, 0.24), (0.27, 0.42), (0.0, 0.5)], 14, id, p.lit(0x8C84A6));
     let k = m.mark();
     m.add_squircle(Vec3::new(0.62, 0.50, 0.62), 2.3, 3, at(Vec3::Y * 0.84), p.lit(0xDDD6C4));
-    m.deform_since(k, |q| {
+    let lumpy = |q: Vec3| {
         let a = q.z.atan2(q.x);
         let y = q.y - 0.84;
         Vec3::new(q.x * (1.0 + 0.05 * (a * 5.0).sin()), q.y - 0.10 * (1.0 - (q.x * q.x + q.z * q.z) / 0.05).max(0.0) * if y > 0.0 { 1.0 } else { 0.0 }, q.z * (1.0 + 0.05 * (a * 5.0).sin()))
-    });
+    };
+    m.deform_since(k, lumpy);
     let shade = v3(p.lit(0x9A86A8));
     m.paint_since(k, |q, _, c| shade.lerp(c, ((q.y - 0.45) / 0.45).clamp(0.0, 1.0)));
     // blisters, lit from inside
@@ -141,14 +142,41 @@ pub fn spore_cap(p: &Paints) -> MeshData {
         let r = (1.0 - y * y).max(0.0).sqrt();
         let (c, n) = on_squircle(Vec3::new(0.62, 0.50, 0.62), 2.3, Vec3::new(r * a.cos(), y, r * a.sin()));
         let s = 0.13 + 0.045 * (i as f32 * 1.9).sin();
-        let tf = Transform::from_translation(c + Vec3::Y * 0.84 + n * 0.01).with_rotation(Quat::from_rotation_arc(Vec3::Y, n));
-        m.add_lathe(&[(s * 1.02, 0.0), (s * 0.78, s * 0.42), (0.0, s * 0.62)], 9, tf, p.glow(0xFF7A2E, Glow::Breathe));
-        m.add_lathe(&[(s * 1.32, -s * 0.10), (s * 1.20, s * 0.22), (s * 0.92, s * 0.20)], 9, tf, p.lit(0xB9A08E));
+        let tf = Transform::from_translation(lumpy(c + Vec3::Y * 0.84)).with_rotation(Quat::from_rotation_arc(Vec3::Y, n));
+        m.add_lathe(&[(s * 1.02, 0.0), (s * 0.78, s * 0.42), (0.0, s * 0.62)], 12, tf, p.glow(0xFF7A2E, Glow::Breathe));
+        m.add_lathe(&[(s * 1.42, -s * 0.55), (s * 1.24, s * 0.20), (s * 0.92, s * 0.20)], 12, tf, p.lit(0xB9A08E));
     }
     // the puckered mouth it will do it through
     m.add_torus(0.15, 0.065, 12, 6, at(Vec3::Y * 1.27), p.lit(0xB9A08E));
     m.add_lathe(&[(0.14, 0.0), (0.0, 0.02)], 10, at(Vec3::Y * 1.29), p.glow(0xFFB45A, Glow::Breathe));
     ground_shade(&mut m, 0, 0.3, 0.4);
+    m
+}
+
+/// What the cap leaves hanging, one unit across from its middle: a low wall of puffs you can
+/// see over and into, because somebody may be standing in it. In the colour that means it hurts.
+pub fn spore_cloud(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let mut d = Dice::new(41);
+    // three sizes heaped up the way a comic draws smoke: each heap one flat colour, warmer and
+    // smaller the higher it goes, with only a crescent of the next colour down for a belly
+    let tones = [0x701C1C, 0xB4341F, 0xE4602C, 0xFF9C50];
+    for (n, out, low, high, small, big, tone) in [(18, 0.80, 0.02, 0.07, 0.15f32, 0.21f32, 1), (16, 0.77, 0.12, 0.20, 0.09, 0.15, 2), (10, 0.76, 0.23, 0.29, 0.05, 0.085, 3), (5, 0.36, 0.0, 0.03, 0.06, 0.11, 2)] {
+        for i in 0..n {
+            let a = (i as f32 + d.range(-0.25, 0.25)) / n as f32 * TAU + tone as f32;
+            let (r, s) = (out + d.range(-0.07, 0.07), d.range(small, big));
+            let up = Quat::from_rotation_arc(Vec3::Y, Vec3::new(d.range(-0.2, 0.6), 0.9, d.range(-0.2, 0.6)).normalize());
+            let tf = put(a.cos() * r, d.range(low, high), a.sin() * r, up);
+            for (c, bands) in [(tones[tone - 1], [160.0f32, 140.0, 118.0]), (tones[tone], [118.0, 88.0, 58.0]), (tones[tone], [58.0, 28.0, 0.0])] {
+                m.add_lathe(&bands.map(|b| (b.to_radians().sin() * s, b.to_radians().cos() * s)), 12, tf, p.glow(c, Glow::Steady));
+            }
+        }
+    }
+    // and the spores themselves, going up
+    for i in 0..18 {
+        let (a, r) = (i as f32 * 2.399, 0.85 * ((i as f32 + 0.5) / 18.0).sqrt());
+        m.add_sphere(d.range(0.009, 0.017), 1, at(Vec3::new(a.cos() * r, d.range(0.26, 0.52), a.sin() * r)), p.glow(0xFFD79A, Glow::Flicker));
+    }
     m
 }
 
@@ -515,6 +543,7 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("fungus1", fungus(p, 6.0, 4)),
         ("fungus2", fungus(p, 9.0, 5)),
         ("spore", spore_cap(p)),
+        ("cloud", spore_cloud(p)),
         ("grave0", grave(p, 0, 1)),
         ("grave1", grave(p, 1, 2)),
         ("grave2", grave(p, 2, 3)),
