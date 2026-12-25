@@ -146,13 +146,16 @@ fn put_up(commands: &mut Commands, kit: &Kit, to: AppState, size: Vec2, long: f3
         root.insert((Dusk, BackgroundColor(INK.with_alpha(0.0))));
         return;
     }
+    /// How much of a strip is under the next one, or off the glass: its edge is not a ruler's.
+    const LAP: f32 = 30.0;
     // (as long as the screen is wide, and enough of them to cover it lying crooked)
-    let tall = (size.y * TILT.cos() + size.x * TILT.sin().abs()) / STRIPS as f32 + 8.0;
+    let step = (size.y * TILT.cos() + size.x * TILT.sin().abs() + LAP) / STRIPS as f32;
+    let tall = step + LAP;
     let (words, tape) = sign(to);
     root.with_children(|p| {
         for i in 0..STRIPS {
             let middle = i == STRIPS / 2;
-            let off = (i as f32 - (STRIPS - 1) as f32 * 0.5) * (tall - 8.0);
+            let off = (i as f32 - (STRIPS - 1) as f32 * 0.5) * step;
             let c = size * 0.5 + Rot2::radians(TILT) * Vec2::new(0.0, off);
             let tape = if middle { tape } else { Tape::Ink };
             p.spawn((
@@ -173,7 +176,7 @@ fn put_up(commands: &mut Commands, kit: &Kit, to: AppState, size: Vec2, long: f3
             ))
             .with_children(|p| {
                 if middle {
-                    p.spawn(kit.punched(tape, words, tall * 0.52));
+                    p.spawn(kit.punched(tape, words, step * 0.52));
                 }
             });
         }
