@@ -49,6 +49,8 @@ pub enum What {
     Rib,
     RedArch,
     Hoodoo,
+    Fin,
+    Table,
     Slabs,
     Obelisk,
     BrokenObelisk,
@@ -140,6 +142,8 @@ impl What {
             What::WormSkull => vec![(0.0, -0.2, 2.7 * s, 4.4 * s)],
             What::Rib => vec![(0.0, 0.0, 0.09 * s, 0.9 * s)],
             What::Hoodoo => vec![(0.0, 0.0, 0.55 + 0.115 * s, s + 1.0)],
+            What::Fin => [-0.34, -0.03, 0.26].map(|x| (x * s, 0.0, 0.17 * s, 0.7 * s)).to_vec(),
+            What::Table => vec![(0.0, 0.0, 0.22 * s, 0.7 * s)],
             What::Slabs => vec![(0.0, 0.0, 0.50 * s, 0.5 * s)],
             What::Obelisk => vec![(0.0, 0.0, 0.17 * s, s)],
             What::BrokenObelisk => vec![(0.0, 0.0, 0.17 * s, 0.6 * s)],
@@ -182,9 +186,10 @@ impl What {
             What::Slabs => 0.62 * s,
             What::Boulders => 0.95 * s,
             What::Hoodoo => s + 1.2,
+            What::Table => 1.12 * s,
             What::Hand => 1.1 * s,
             What::Watcher => 1.7 * s,
-            What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib => s,
+            What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib | What::Fin => s,
             What::Grave | What::Railing => 1.7,
             What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => 0.8,
         }
@@ -383,7 +388,8 @@ impl Layout<'_> {
         self.name("chair", chair, 2.4);
         let flag = self.set(What::Flag, (13.2, 17.6), 28.0, 1.0, 1);
         self.name("flag", flag, 5.0);
-        let sign = self.set(What::Signpost, (-3.2, 15.4), 0.0, 1.0, 1);
+        // (in the gap between the capsule and the lander, with nothing but sky behind it)
+        let sign = self.set(What::Signpost, (-7.0, 13.6), 0.0, 1.0, 1);
         self.name("signpost", sign, 3.6);
         // whoever was here before him, and what they drove
         let lander = self.set(What::Lander, (-7.5, 32.5), -18.0, 1.25, 1);
@@ -445,7 +451,8 @@ impl Layout<'_> {
         self.set(What::BrokenObelisk, (-12.6, 16.8), -20.0, 7.0, 2);
         let idol = self.set(What::Idol, (-14.5, 43.5), 14.0, 1.35, 1);
         self.name("idol", idol, 12.6);
-        let rover = self.set(What::BirthdayRover, (15.4, 7.6), 20.0, 1.0, 1);
+        // (far enough round to be whole in the first picture he sees)
+        let rover = self.set(What::BirthdayRover, (12.6, 9.0), 20.0, 1.0, 1);
         self.name("birthday", rover, 3.7);
         // the worm: it got this far
         let spine: Vec<(f32, f32)> = vec![(18.5, -2.4), (25.0, -2.2), (31.0, -1.0), (37.0, 0.9), (43.0, 2.4), (49.5, 2.8), (56.0, 1.6), (62.0, -1.6)];
@@ -480,17 +487,31 @@ impl Layout<'_> {
         for (i, (x, y, turn, size)) in [(-26.0, 44.0, 40.0, 6.0), (62.0, 30.0, -20.0, 6.6), (-64.0, -26.0, 60.0, 6.2), (20.0, -96.0, 30.0, 6.8), (-96.0, 74.0, 0.0, 6.4), (110.0, -60.0, 50.0, 6.4)].into_iter().enumerate() {
             self.set(What::RedArch, (x, y), turn, size, i as u32 + 11);
         }
-        for (i, (x, y, size)) in [(-21.5, 24.0, 8.2), (25.0, 40.0, 7.4), (-18.5, -15.5, 6.4), (12.0, 62.0, 8.0)].into_iter().enumerate() {
+        for (i, (x, y, size)) in [(-21.5, 24.0, 8.2), (12.0, 62.0, 8.0)].into_iter().enumerate() {
             let at = self.set(What::Hoodoo, (x, y), 0.0, size, i as u32 * 5 + 2);
             if i == 0 {
                 self.name("hoodoos", at, size + 1.0);
             }
         }
+        let fin = self.set(What::Fin, (25.0, 40.0), 24.0, 9.4, 1);
+        self.name("fin", fin, 9.4);
+        let table = self.set(What::Table, (-18.5, -15.5), 0.0, 4.6, 1);
+        self.name("table", table, 5.0);
         for (x, y, turn, whole) in [(92.0, 96.0, 0.0, true), (-40.0, -110.0, 30.0, true), (-130.0, -20.0, 60.0, false)] {
             self.set(if whole { What::Obelisk } else { What::BrokenObelisk }, (x, y), turn, 8.0, 3);
         }
-        self.strew(42, &[sort(What::Hoodoo, 5.4, 9.6, 5.0), sort(What::Slabs, 5.0, 7.0, 1.6)], 3, |i| i.what.tall(i.size) > 4.4);
-        self.strew(46, &[sort(What::Slabs, 2.4, 4.4, 4.0), sort(What::Hoodoo, 2.8, 4.4, 2.0)], 1, |i| i.what.tall(i.size) > 1.2);
+        // six outlines on the skyline, no two alike: columns, sails, tables, stacks, what is left of
+        // a town, and what is left of another worm
+        let tall = [
+            sort(What::Hoodoo, 5.4, 9.6, 2.6),
+            sort(What::Fin, 6.4, 10.0, 1.9),
+            sort(What::Table, 3.8, 5.0, 1.3),
+            sort(What::Slabs, 5.0, 7.0, 1.2),
+            sort(What::Obelisk, 5.6, 8.0, 0.7),
+            sort(What::Rib, 5.2, 7.6, 0.8),
+        ];
+        self.strew(42, &tall, 3, |i| i.what.tall(i.size) > 4.4);
+        self.strew(46, &[sort(What::Slabs, 2.4, 4.4, 4.0), sort(What::Hoodoo, 2.8, 4.4, 1.1), sort(What::Table, 1.9, 2.8, 0.9)], 1, |i| i.what.tall(i.size) > 1.2);
         self.hide(What::SmallBones, 9, (0.9, 1.4), 18.0);
         self.litter(260);
     }
