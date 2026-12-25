@@ -145,8 +145,8 @@ rows! {
     Thorns     ["thorns"]        3,     -23.0, 0.7,   0.060, 2,    3,   0.0,  0.30, 0.00, false, |v, _| thorns(v);
     Spore      ["spore"]         3,     -26.0, 0.6,   0.080, 2,    3,   0.0,  0.20, 0.04, false, |v, _| spore(v);
     SporePop   ["sporepop"]      4,     -15.0, 0.7,   0.050, 3,    7,   0.0,  0.30, 0.05, false, |v, _| spore_pop(v);
-    Whine      ["whine"]         2,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, |v, _| whine(v);
-    Chomp      ["chomp"]         2,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, |v, _| chomp(v);
+    Whine      ["whine"]         3,     -21.0, 0.4,   0.300, 2,    8,   2.0,  0.05, 0.10, false, |v, _| whine(v);
+    Chomp      ["chomp"]         3,     -17.0, 0.3,   0.100, 2,    8,   3.0,  0.35, 0.05, false, |v, _| chomp(v);
     Tag        ["tag"]           2,     -19.0, 0.0,   0.100, 2,    8,   2.0,  0.15, 0.03, false, |v, _| tag(v);
     Shield     ["shield"]        3,     -22.5, 0.6,   0.060, 2,    4,   0.0,  0.25, 0.03, false, |v, _| shield(v);
     Wheee      ["wheee"]         3,     -25.0, 1.4,   0.280, 3,    3,   0.0,  0.04, 0.16, false, |v, _| wheee(v);
@@ -716,7 +716,7 @@ fn twinkle(v: u32) -> Take {
 fn whine(v: u32) -> Take {
     let mut o = Osc::default();
     let (mut m, mut lid) = (Osc::default(), Svf::default());
-    let base = [520.0, 560.0][v as usize % 2];
+    let base = [520.0, 560.0, 485.0][v as usize % 3];
     let voice = sound(0.95, |t| {
         let climb = ramp(t, 0.80);
         let f = base * (1.0 + 1.35 * climb) * (1.0 + 0.018 * (t * (24.0 + 26.0 * climb)).sin());

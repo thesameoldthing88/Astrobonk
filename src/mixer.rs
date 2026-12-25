@@ -719,7 +719,7 @@ impl Mixer {
                 self.blow = 1.0;
             } else {
                 self.blow = self.blow.max(if bite { 0.35 } else { 0.6 });
-                level -= 3.0;
+                level -= if bite { 3.0 } else { 1.5 };
             }
             let loud = sfx::HURT_NEWS.min(any);
             (first, any) = if news || loud == any { (0, loud) } else { (loud, any - loud) };
