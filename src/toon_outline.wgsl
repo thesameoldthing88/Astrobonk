@@ -111,7 +111,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var cold = 0.0;
     // (what the normal carries beside itself: 1, or 0 for the ground and a third for rock)
     let night = ink.night.w * here.w;
-    if ink.rim.w > 0.0 || night > 0.0 {
+    let sunward = smoothstep(0.1, 0.35, dot(nc, ink.rim.xyz)) * ink.rim.w;
+    if sunward > 0.0 || night > 0.0 {
         var jump = 0.0;
         for (var k = 2; k <= 3; k++) {
             let o = w * k;
@@ -121,8 +122,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             jump = max(jump, dc - depth_at(p + vec2<i32>(0, o), dims));
         }
         let edge = smoothstep(0.08, 0.16, jump / dc);
-        let sunward = smoothstep(0.1, 0.35, dot(nc, ink.rim.xyz));
-        rim = edge * sunward * ink.rim.w * fade;
+        rim = edge * sunward * fade;
         // By night the light there is comes off the sky, so it lies along the tops of things:
         // the only thing that tells a dark enemy from dark ground. Never on the ground itself,
         // or every rise in it would shout as loud as what is coming over it.

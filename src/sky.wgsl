@@ -166,7 +166,13 @@ fn star_layer(d: vec3<f32>, face: vec3<f32>, cells: f32, keep: f32, r: f32, big:
     if h.z > keep {
         return vec3<f32>(0.0);
     }
-    let uv = (cell + 0.22 + 0.56 * h.xy) / cells * 2.0 - 1.0;
+    // the sky is mostly not a star: is there one of any size this close? (No stretch of a face is
+    // drawn smaller than six tenths of what its middle is, and a glint is nine dots long.)
+    let at = 0.22 + 0.56 * h.xy;
+    if length(g - cell - at) * 0.94 / cells > r * select(1.6, 9.1, big) {
+        return vec3<f32>(0.0);
+    }
+    let uv = (cell + at) / cells * 2.0 - 1.0;
     let off = d - off_face(uv, face.z);
     let k = hash3(id.zxy + 9.1);
     let beat = 0.5 + 0.5 * sin(globals.time * (0.5 + 1.3 * k.x) + k.y * 6.2831);

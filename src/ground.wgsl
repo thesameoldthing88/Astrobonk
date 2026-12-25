@@ -231,6 +231,16 @@ fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32, px: f32) -> f32 {
     return rho - length(v) / lobes;
 }
 
+// What stars there are where the water looks: a few round ones, each going at its own pace.
+fn mirrored(d: vec3<f32>) -> f32 {
+    let f = face_of(d);
+    let g = (f.xy * 0.5 + 0.5) * 24.0;
+    let h = hash3(vec3<f32>(floor(g), f.z * 11.0) + 5.3);
+    let size = 0.05 + 0.07 * h.z * h.z;
+    let off = length(fract(g) - 0.25 - 0.5 * h.xy);
+    return step(fract(h.z * 7.7), 0.55) * (1.0 - smoothstep(size * 0.5, size, off)) * (0.65 + 0.35 * sin(globals.time * (0.8 + 1.7 * h.x) + h.y * 6.2832));
+}
+
 // The direction through the middle of `d`'s texel, on a cube of `n` to a side: what to ask for,
 // where a mixture of two texels means nothing.
 fn middle(d: vec3<f32>, n: f32) -> vec3<f32> {
@@ -406,10 +416,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             bed = mix(bed, ground.lip.rgb, max(above(0.986, sunny, wsun), lit_bank));
             bed = mix(bed, ground.pit.rgb * 0.5, dark_bank);
             col = mix(col, bed, water);
-            let day = 0.22 + 0.78 * smoothstep(-0.25, 0.35, dot(sun, up));
+            let day = burning * smoothstep(-0.25, 0.35, dot(sun, up));
             air = ground.lip.rgb * vec3<f32>(0.36, 0.085, 0.42) * mix(0.62, 1.0, above(0.66, low, wl));
-            air = mix(air, ground.lip.rgb * vec3<f32>(0.55, 0.42, 0.62), gleam);
-            air *= water * day * (1.0 - flash) * (1.0 - lit_bank) * (1.0 - dark_bank);
+            air = mix(air, ground.lip.rgb * vec3<f32>(0.55, 0.42, 0.62), gleam) * mix(0.40, 1.0, day);
+            // (and by night the stars are in it)
+            air += ground.lip.rgb * mirrored(reflect(-eye, normalize(up + (brush.rgb - 0.5) * 0.02))) * (1.0 - smoothstep(0.0, 0.25, day));
+            air *= water * (1.0 - flash) * (1.0 - lit_bank) * (1.0 - dark_bank);
         }
     }
 
