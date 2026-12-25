@@ -1103,11 +1103,19 @@ pub fn planet_select_input(
 
 // ------------------------------------------------------------- results
 
-pub fn spawn_results(mut commands: Commands, data: Res<ResultsData>) {
+pub fn spawn_results(mut commands: Commands, data: Res<ResultsData>, farewell: Res<crate::farewell::Farewell>) {
+    // over the run's last picture (`farewell`) the page is glass, and keeps to the end of the
+    // screen with nobody in it. A run left before one was taken has no picture.
+    let room = farewell.room();
+    let root = Node { justify_content: room.unwrap_or(JustifyContent::Center), ..overlay_root() };
+    let (behind, pane) = match room {
+        Some(_) => (Color::NONE, Color::srgba(0.02, 0.02, 0.05, 0.62)),
+        None => (Color::srgb(0.02, 0.02, 0.05), Color::NONE),
+    };
     commands
-        .spawn((MenuRoot, overlay_root(), BackgroundColor(Color::srgb(0.02, 0.02, 0.05))))
+        .spawn((MenuRoot, root, BackgroundColor(behind)))
         .with_children(|overlay| {
-            overlay.spawn(menu_column()).with_children(|root| {
+            overlay.spawn((menu_column(), BackgroundColor(pane))).with_children(|root| {
                 if data.victory {
                     root.spawn(txt("PLANET SAVED", 56.0, Color::srgb(0.4, 1.0, 0.6)));
                 } else {

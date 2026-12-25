@@ -41,7 +41,6 @@ use crate::sphere;
 use bevy::ecs::system::EntityCommands;
 use bevy::prelude::*;
 use rand::Rng;
-use std::collections::HashMap;
 
 // ─── components ─────────────────────────────────────────────────────────────
 
@@ -136,34 +135,6 @@ pub struct GravityWell {
 /// An elite already named on this machine's callout banner.
 #[derive(Component)]
 pub struct AffixCalled;
-
-/// One loose piece of an affixed elite's dressing, drawn on every machine.
-#[derive(Component, Clone, Copy, Debug)]
-pub struct AffixDress {
-    pub owner: Entity,
-    pub part: DressPart,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum DressPart {
-    /// The `slot`-th aura ring (inner first), in `affix`'s colour and shape.
-    Ring { slot: u8, affix: Affix },
-    /// A Warden's front shield plate.
-    Shield,
-    /// A Meteoric's shadow while it is in the air.
-    Shadow,
-}
-
-#[derive(Resource)]
-pub struct AffixAssets {
-    /// Per `Affix::index`: its aura ring (segmented by `ring_segments`) and glow material.
-    pub rings: Vec<Handle<Mesh>>,
-    pub ring_mats: Vec<Handle<StandardMaterial>>,
-    pub shield_mesh: Handle<Mesh>,
-    pub shield_mat: Handle<StandardMaterial>,
-    pub well_mesh: Handle<Mesh>,
-    pub well_mat: Handle<StandardMaterial>,
-}
 
 /// Counters for the headless probe and `--netlog`.
 #[derive(Resource, Default, Debug)]
@@ -446,7 +417,6 @@ pub fn meteor_leaps(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<EnemyAssets>,
     q_player: Query<(&Player, &PlayerState), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &mut Transform, &mut MeteorLeap, &mut AffixVis, &Affixes, Has<Stunned>, Has<Buried>)>,
     mut fx_out: MessageWriter<AffixFxMsg>,
@@ -505,7 +475,6 @@ pub fn meteor_leaps(
         commands.entity(entity).insert(SelfSteered);
         commands.spawn((
             enemies::telegraph_bundle(
-                &assets,
                 &planet,
                 Telegraph {
                     timer: METEOR_AIR_SECS,
@@ -530,7 +499,6 @@ pub fn affix_deaths(
     mut commands: Commands,
     mut kills: MessageReader<KillMsg>,
     assets: Res<EnemyAssets>,
-    affix_assets: Res<AffixAssets>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
     q_ps: Query<(Entity, &Player, &PlayerState, &PlayerId)>,
@@ -546,7 +514,7 @@ pub fn affix_deaths(
         let sc = *sc.get_or_insert_with(|| crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(q_ps.iter().map(|(_, _, ps, _)| ps))));
         if k.affixes.has(Affix::Leaden) {
             let bite = k.kind.map_or(10.0, |kind| kind.def().damage) * crate::content::enemies::EliteMods::DMG * sc.dmg;
-            spawn_well(&mut commands, &affix_assets, &assets, &planet, k.dir, LEADEN_WELL_SECS, bite * LEADEN_WELL_CRUSH);
+            spawn_well(&mut commands, k.dir, LEADEN_WELL_SECS, bite * LEADEN_WELL_CRUSH);
             tele.wells += 1;
             fx_out.write(AffixFxMsg { fx: AffixFx::Well { dir: k.dir, secs: LEADEN_WELL_SECS }, from_wire: false });
         }
@@ -604,23 +572,8 @@ pub fn contagious_splits(
 }
 
 /// Open a Leaden well at `dir` (host with its crush, a client's copy with none).
-pub fn spawn_well(commands: &mut Commands, assets: &AffixAssets, enemy_assets: &EnemyAssets, planet: &CurrentPlanet, dir: Vec3, secs: f32, crush: f32) {
-    commands
-        .spawn((
-            GravityWell { dir, left: secs, max: secs, crush, tick: CONTACT_TICK },
-            Mesh3d(assets.well_mesh.clone()),
-            MeshMaterial3d(assets.well_mat.clone()),
-            enemies::ground_decal(planet, dir, 0.07).with_scale(Vec3::splat(LEADEN_WELL_RADIUS)),
-            StageScoped,
-        ))
-        .with_children(|c| {
-            // the crushing core is danger: the palette's telegraph red (§13), not the well's brown
-            c.spawn((
-                Mesh3d(enemy_assets.ring_mesh.clone()),
-                MeshMaterial3d(enemy_assets.ring_mat.clone()),
-                Transform::from_translation(Vec3::Y * 0.02).with_scale(Vec3::splat(LEADEN_WELL_CORE / LEADEN_WELL_RADIUS)),
-            ));
-        });
+pub fn spawn_well(commands: &mut Commands, dir: Vec3, secs: f32, crush: f32) {
+    commands.spawn((GravityWell { dir, left: secs, max: secs, crush, tick: CONTACT_TICK }, StageScoped));
 }
 
 /// Every machine: each gravity well drags the astronauts THIS machine moves toward its core
@@ -633,7 +586,7 @@ pub fn gravity_wells(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
     hash: Res<enemies::SpatialHash>,
-    mut wells: Query<(Entity, &mut GravityWell, &mut Transform)>,
+    mut wells: Query<(Entity, &mut GravityWell)>,
     mut bodies: Query<(Entity, &mut Player, &PlayerState, &Transform), Without<GravityWell>>,
     mut horde: Query<&mut Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
     mut hits: MessageWriter<PlayerHitMsg>,
@@ -645,7 +598,7 @@ pub fn gravity_wells(
         return;
     }
     let r = planet.radius;
-    for (we, mut w, mut tf) in &mut wells {
+    for (we, mut w) in &mut wells {
         w.left -= dt;
         if w.left <= 0.0 {
             commands.entity(we).despawn();
@@ -688,13 +641,6 @@ pub fn gravity_wells(
                 }
             }
         }
-        // the spiral winds inward, and the well shrinks shut over its last half second
-        let close = (w.left / 0.5).min(1.0);
-        let open = ((w.max - w.left) / 0.25).min(1.0);
-        let mut t = enemies::ground_decal(&planet, w.dir, 0.07);
-        t.rotation *= Quat::from_rotation_y(-(w.max - w.left) * 2.4);
-        t.scale = Vec3::splat(LEADEN_WELL_RADIUS * close * open);
-        *tf = t;
     }
 }
 
@@ -711,123 +657,10 @@ pub fn affix_lift(mut q: Query<(&AffixVis, &Enemy, &mut Transform), With<crate::
 }
 
 /// Is an elite out of sight (a Burrower under the ground, a Trencher tunnelling)?
-fn hidden(e: &Enemy, buried: bool, vis: Option<&bestiary::EnemyVis>) -> bool {
+pub fn hidden(e: &Enemy, buried: bool, vis: Option<&bestiary::EnemyVis>) -> bool {
     buried
         || (e.kind == EnemyKind::Trencher
             && vis.is_some_and(|v| matches!(v.state, bestiary::EnemyVis::SINKING | bestiary::EnemyVis::TUNNEL)))
-}
-
-/// The aura on every machine: a ring per affix round the elite's feet (inner = primary),
-/// each its own colour AND shape, spinning (an Overclocked one fast; a Nightborne one
-/// breathing while the day keeps it untouchable); a Warden's shield plate where the
-/// shield faces, thinning as it drains and gone while broken; a Meteoric's shadow under it
-/// in the air. Loose entities, reaped with their elite.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn affix_dress(
-    mut commands: Commands,
-    time: Res<Time>,
-    run: Res<RunState>,
-    planet: Option<Res<CurrentPlanet>>,
-    assets: Option<Res<AffixAssets>>,
-    shadows: Option<Res<bestiary::BestiaryAssets>>,
-    q: Query<(Entity, &Enemy, &Affixes, Option<&AffixVis>, Has<Buried>, Option<&bestiary::EnemyVis>)>,
-    mut dress: Query<(Entity, &AffixDress, &mut Transform, &mut Visibility), Without<Enemy>>,
-    mut have: Local<std::collections::HashSet<Entity>>,
-) {
-    let (Some(planet), Some(assets), Some(shadows)) = (planet, assets, shadows) else { return };
-    let t_now = time.elapsed_secs();
-    let sun = crate::daynight::Sun::of(&run);
-    struct Look {
-        dir: Vec3,
-        scale: f32,
-        vis: AffixVis,
-        hidden: bool,
-    }
-    let mut live: HashMap<Entity, (AffixSet, Look)> = HashMap::new();
-    for (e, en, aff, vis, buried, evis) in &q {
-        let look = Look { dir: en.dir, scale: en.scale, vis: vis.copied().unwrap_or_default(), hidden: hidden(en, buried, evis) };
-        live.insert(e, (aff.0, look));
-    }
-    for (de, d, mut tf, mut shown) in &mut dress {
-        let Some((_, look)) = live.get(&d.owner) else {
-            commands.entity(de).try_despawn();
-            continue;
-        };
-        let up = look.dir;
-        let base = sphere::frame_quat(up, sphere::tangent_frame(up).0);
-        let show = match d.part {
-            DressPart::Ring { slot, affix } => {
-                let dirn = if slot % 2 == 0 { 1.0 } else { -1.0 };
-                let spin = if affix == Affix::Overclocked { 4.5 } else { 0.8 };
-                let mut radius = look.scale * 0.8 + 0.45 + 0.4 * slot as f32;
-                if affix == Affix::Nightborne {
-                    radius *= if sun.is_night(up) { 1.12 } else { 1.0 + 0.07 * (t_now * 7.0).sin() };
-                }
-                *tf = Transform::from_translation(planet.surface_point(up) + up * (0.1 + 0.02 * slot as f32))
-                    .with_rotation(base * Quat::from_rotation_y(dirn * spin * t_now + slot as f32))
-                    .with_scale(Vec3::new(radius, 1.0, radius));
-                !look.hidden
-            }
-            DressPart::Shield => {
-                let facing = (look.vis.heading - up * look.vis.heading.dot(up)).normalize_or_zero();
-                let s = look.scale * 0.85 + 0.35;
-                let strength = look.vis.shield.clamp(0.0, 1.0);
-                *tf = Transform::from_translation(planet.surface_point(up) + up * 0.05)
-                    .with_rotation(sphere::frame_quat(up, if facing == Vec3::ZERO { sphere::tangent_frame(up).0 } else { facing }))
-                    .with_scale(Vec3::new(s, look.scale * (0.55 + 0.6 * strength), s));
-                // lifted with its bearer mid-leap
-                tf.translation += up * look.vis.alt;
-                !look.hidden && strength > 0.02
-            }
-            DressPart::Shadow => {
-                let k = 0.55 + 0.6 * (1.0 - look.vis.alt / METEOR_APEX).clamp(0.0, 1.0);
-                let mut t = enemies::ground_decal(&planet, up, 0.08);
-                t.scale = Vec3::splat(look.scale * k);
-                *tf = t;
-                look.vis.alt > 0.25
-            }
-        };
-        *shown = if show { Visibility::Visible } else { Visibility::Hidden };
-    }
-    have.retain(|owner| live.contains_key(owner));
-    for (owner, (set, look)) in &live {
-        if have.contains(owner) {
-            continue;
-        }
-        have.insert(*owner);
-        let at = enemies::ground_decal(&planet, look.dir, 0.1).with_scale(Vec3::ZERO);
-        for (slot, affix) in set.iter().enumerate() {
-            commands.spawn((
-                AffixDress { owner: *owner, part: DressPart::Ring { slot: slot as u8, affix } },
-                Mesh3d(assets.rings[affix.index()].clone()),
-                MeshMaterial3d(assets.ring_mats[affix.index()].clone()),
-                at,
-                Visibility::Hidden,
-                StageScoped,
-            ));
-        }
-        if set.has(Affix::Warden) {
-            commands.spawn((
-                AffixDress { owner: *owner, part: DressPart::Shield },
-                Mesh3d(assets.shield_mesh.clone()),
-                MeshMaterial3d(assets.shield_mat.clone()),
-                at,
-                Visibility::Hidden,
-                bevy::light::NotShadowCaster,
-                StageScoped,
-            ));
-        }
-        if set.has(Affix::Meteoric) {
-            commands.spawn((
-                AffixDress { owner: *owner, part: DressPart::Shadow },
-                Mesh3d(shadows.shadow_mesh.clone()),
-                MeshMaterial3d(shadows.shadow_mat.clone()),
-                at,
-                Visibility::Hidden,
-                StageScoped,
-            ));
-        }
-    }
 }
 
 /// The callout: an elite coming within `AFFIX_CALLOUT_ARC` of THIS machine's astronaut is
@@ -880,14 +713,14 @@ pub fn affix_fx_presentation(
     mut commands: Commands,
     mut reader: MessageReader<AffixFxMsg>,
     planet: Option<Res<CurrentPlanet>>,
-    (assets, enemy_assets, particles): (Option<Res<AffixAssets>>, Option<Res<EnemyAssets>>, Option<Res<ParticleAssets>>),
+    particles: Option<Res<ParticleAssets>>,
     (mut shake, run, save): (ResMut<Shake>, Res<RunState>, Res<crate::save::MetaSave>),
     mut me: Query<(&Player, &mut PlayerState, &PlayerId), With<LocalPlayer>>,
     mut banners: MessageWriter<BannerMsg>,
     mut sfx: MessageWriter<SfxMsg>,
     mut tele: ResMut<AffixTelemetry>,
 ) {
-    let (Some(planet), Some(assets), Some(enemy_assets)) = (planet, assets, enemy_assets) else {
+    let Some(planet) = planet else {
         reader.clear();
         return;
     };
@@ -903,7 +736,7 @@ pub fn affix_fx_presentation(
         match m.fx {
             AffixFx::Well { dir, secs } => {
                 if m.from_wire {
-                    spawn_well(&mut commands, &assets, &enemy_assets, &planet, dir, secs, 0.0);
+                    spawn_well(&mut commands, dir, secs, 0.0);
                 }
                 burst(&mut commands, dir, Pcolor::Gold, 14, 5.0);
                 sfx.write(SfxMsg(Sfx::Slam));
@@ -964,12 +797,11 @@ pub fn affix_census(q: Query<&Affixes, Added<Affixes>>, mut tele: ResMut<AffixTe
 }
 
 /// `--netlog`: once a second, the Glitched elites on this machine (both sides; a joiner's
-/// `fx_seen` counts one-shots that crossed the wire, `dressed` the aura pieces it draws).
+/// `fx_seen` counts one-shots that crossed the wire).
 pub fn log_affixes(
     time: Res<Time>,
     tele: Res<AffixTelemetry>,
     q: Query<(&Affixes, Option<&AffixVis>)>,
-    dress: Query<&AffixDress>,
     mut next: Local<f32>,
 ) {
     if time.elapsed_secs() < *next {
@@ -984,10 +816,9 @@ pub fn log_affixes(
         })
         .collect();
     info!(
-        "AFFIX live={} [{}] dressed={} rolled={:?} stacks={:?} immune={} blocks={} breaks={} splits={} bends={} leaps={} slams={} wells={} dragged={:.1}m crushes={} mini_static={} legendaries={} callouts={} fx_seen={}",
+        "AFFIX live={} [{}] rolled={:?} stacks={:?} immune={} blocks={} breaks={} splits={} bends={} leaps={} slams={} wells={} dragged={:.1}m crushes={} mini_static={} legendaries={} callouts={} fx_seen={}",
         live.len(),
         live.join(" "),
-        dress.iter().count(),
         tele.rolled,
         &tele.stacks[1..],
         tele.immune,
@@ -1005,133 +836,6 @@ pub fn log_affixes(
         tele.callouts,
         tele.fx_seen
     );
-}
-
-// ─── assets ─────────────────────────────────────────────────────────────────
-
-/// One aura ring of radius 1 in the XZ plane, cut into `segments` arcs (1 = whole) — and
-/// Cursed-Touched's crown of teeth. The affix reads by shape as well as colour (§13).
-fn ring_mesh(segments: u32, crown: bool) -> Mesh {
-    let mut m = crate::meshkit::MeshData::new();
-    let n = segments.max(1);
-    // each segment spans 62% of its share of the circle (all of it when whole)
-    let span = if n == 1 { std::f32::consts::TAU } else { std::f32::consts::TAU / n as f32 * 0.62 };
-    let pieces = if n == 1 { 28 } else { (28 / n).max(3) };
-    let piece = span / pieces as f32;
-    let (w, h) = (0.085, 0.05);
-    for s in 0..n {
-        let a0 = std::f32::consts::TAU * s as f32 / n as f32;
-        for p in 0..pieces {
-            let a = a0 + piece * (p as f32 + 0.5);
-            let len = 2.0 * (piece * 0.5).sin() * 1.02 + 0.01;
-            m.add_box(
-                Vec3::new(w, h, len),
-                Transform::from_translation(Vec3::new(a.cos(), 0.0, a.sin())).with_rotation(Quat::from_rotation_y(-a)),
-                Color::WHITE,
-            );
-        }
-        if crown {
-            let a = a0 + span * 0.5;
-            m.add_box(
-                Vec3::new(0.07, 0.34, 0.07),
-                Transform::from_translation(Vec3::new(a.cos(), 0.17, a.sin())).with_rotation(Quat::from_rotation_y(-a)),
-                Color::WHITE,
-            );
-        }
-    }
-    m.build()
-}
-
-/// A Warden's shield: a curved plate of the cone it guards, radius 1 around local -Z (the
-/// facing), a little taller than wide.
-fn shield_mesh() -> Mesh {
-    let mut m = crate::meshkit::MeshData::new();
-    let half = WARDEN_SHIELD_HALF;
-    // a pane of light bent round it, between two radians round and two heights. Around -Z: 0 is
-    // straight ahead
-    let mut pane = |from: f32, to: f32, low: f32, high: f32, alpha: f32| {
-        let f = move |u: f32, w: f32| {
-            let a = from + (to - from) * u;
-            let lean = 1.0 + 0.10 * w; // it flares out toward the top
-            Vec3::new(a.sin() * lean, low + (high - low) * w, -a.cos() * lean)
-        };
-        let pieces = ((to - from) * 9.0).ceil().max(1.0) as usize;
-        m.add_patch(pieces, 1, f, Transform::IDENTITY, Color::WHITE.with_alpha(alpha));
-    };
-    pane(-half, half, 0.05, 1.20, 0.20);
-    // framed, and ruled like a page: which way it faces must read at a glance
-    for (low, high, alpha) in [(0.0, 0.07, 1.0), (1.18, 1.25, 1.0), (0.38, 0.41, 0.45), (0.78, 0.81, 0.45)] {
-        pane(-half, half, low, high, alpha);
-    }
-    for s in [-1.0, 1.0] {
-        let edge = half * s;
-        pane(edge - 0.045, edge + 0.045, 0.0, 1.25, 1.0);
-    }
-    m.build()
-}
-
-/// The well: three spiral arms winding into the centre (the spin reads as a pull).
-fn well_mesh() -> Mesh {
-    let mut m = crate::meshkit::MeshData::new();
-    for arm in 0..3 {
-        let a0 = std::f32::consts::TAU * arm as f32 / 3.0;
-        let steps = 16;
-        for i in 0..steps {
-            let f = i as f32 / steps as f32;
-            let r = 1.0 - 0.85 * f;
-            let a = a0 + f * 3.4;
-            let w = 0.16 * r + 0.03;
-            m.add_box(
-                Vec3::new(w, 0.02, 0.2),
-                Transform::from_translation(Vec3::new(a.cos() * r, 0.0, a.sin() * r)).with_rotation(Quat::from_rotation_y(-a + 0.9)),
-                Color::WHITE,
-            );
-        }
-    }
-    m.add_cylinder(0.14, 0.02, 10, crate::meshkit::at(Vec3::ZERO), Color::srgb(0.4, 0.4, 0.4));
-    m.build()
-}
-
-pub fn setup_affix_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mut rings = Vec::new();
-    let mut ring_mats = Vec::new();
-    for a in Affix::ALL {
-        let d = a.def();
-        rings.push(meshes.add(ring_mesh(d.ring_segments, a == Affix::CursedTouched)));
-        ring_mats.push(materials.add(StandardMaterial {
-            base_color: d.aura,
-            emissive: d.aura.to_linear() * AFFIX_RING_GLOW,
-            unlit: true,
-            ..default()
-        }));
-    }
-    let warden = Affix::Warden.def().aura;
-    let leaden = Affix::Leaden.def().aura;
-    commands.insert_resource(AffixAssets {
-        rings,
-        ring_mats,
-        shield_mesh: meshes.add(shield_mesh()),
-        shield_mat: materials.add(StandardMaterial {
-            base_color: warden,
-            emissive: warden.to_linear() * 1.6,
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
-        }),
-        well_mesh: meshes.add(well_mesh()),
-        well_mat: materials.add(StandardMaterial {
-            base_color: leaden.with_alpha(0.75),
-            emissive: leaden.to_linear() * 0.9,
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            double_sided: true,
-            cull_mode: None,
-            depth_bias: 10.0,
-            ..default()
-        }),
-    });
 }
 
 // ─── self-check ─────────────────────────────────────────────────────────────

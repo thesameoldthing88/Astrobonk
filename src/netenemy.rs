@@ -791,7 +791,7 @@ fn stream_hazards(
             speed: p.speed,
             life: p.life,
             // the railbolt is the fast one, and it wears a different material
-            style: if p.speed > 30.0 { 1 } else { 0 },
+            style: p.bolt() as u8,
         });
     }
     for (t, owner) in &added_tel {
@@ -953,16 +953,8 @@ fn receive_hazards(
                         Beamer { cd: f32::INFINITY, charging: charge, aim: Vec3::ZERO, target: None },
                         NetAimTarget(target),
                     ));
-                    commands.spawn((
-                        AimLine { owner: proxy, march: 0.0 },
-                        NetHazard,
-                        Mesh3d(assets.aim_mesh.clone()),
-                        MeshMaterial3d(assets.ring_mat.clone()),
-                        // zero-scaled: the proxy's aim is unknown until drive_net_aim_lines
-                        // sweeps it, and a unit-sized line would sit at the pole meanwhile
-                        Transform::from_translation(planet.surface_point(Vec3::Y)).with_scale(Vec3::ZERO),
-                        crate::planet::StageScoped,
-                    ));
+                    // (not painted until drive_net_aim_lines has given the proxy its aim)
+                    commands.spawn((AimLine { owner: proxy, march: 0.0 }, NetHazard, crate::planet::StageScoped));
                 }
                 HazardEvent::AimLineEnd { enemy } => {
                     let Some(proxy) = index.0.get(&enemy).copied() else { continue };
@@ -970,12 +962,7 @@ fn receive_hazards(
                 }
                 HazardEvent::Projectile { dir, heading, speed, life, style } => {
                     let dir = Vec3::from(dir);
-                    let mat = if style == 1 { assets.ring_mat.clone() } else { assets.proj_mat.clone() };
-                    let mut tf = Transform::from_translation(planet.surface_point(dir) + dir * 1.0);
-                    if style == 1 {
-                        tf = tf.with_scale(Vec3::new(0.5, 0.5, 2.2));
-                    }
-                    commands.spawn((
+                    let mut shot = commands.spawn((
                         EnemyProjectile {
                             dir,
                             heading: Vec3::from(heading),
@@ -985,35 +972,29 @@ fn receive_hazards(
                             hover: 1.0,
                         },
                         NetHazard,
-                        Mesh3d(assets.proj_mesh.clone()),
-                        MeshMaterial3d(mat),
-                        tf,
+                        Transform::from_translation(planet.surface_point(dir) + dir * 1.0),
                         crate::planet::StageScoped,
                     ));
+                    // (a Beamer's bolt is all light: `shots::theirs`)
+                    if style == 0 {
+                        shot.insert((Mesh3d(assets.proj_mesh.clone()), MeshMaterial3d(assets.proj_mat.clone())));
+                    }
                 }
                 HazardEvent::Telegraph { dir, radius, max, ring } => {
                     let dir = Vec3::from(dir);
                     commands.spawn((
-                        crate::enemies::telegraph_bundle(
-                            &assets,
-                            &planet,
-                            Telegraph { timer: max, max, radius, damage: 0.0, dir, ring },
-                        ),
+                        crate::enemies::telegraph_bundle(&planet, Telegraph { timer: max, max, radius, damage: 0.0, dir, ring }),
                         NetHazard,
                     ));
                 }
                 HazardEvent::Crack { dir, dur } => {
-                    let crack = crate::enemies::spawn_crack_decal(&mut commands, &assets, &planet, Vec3::from(dir), dur);
+                    let crack = crate::enemies::spawn_crack_decal(&mut commands, Vec3::from(dir), dur);
                     commands.entity(crack).insert(NetHazard);
                 }
                 HazardEvent::OwnedTelegraph { enemy, dir, radius, max, ring } => {
                     let ring_e = commands
                         .spawn((
-                            crate::enemies::telegraph_bundle(
-                                &assets,
-                                &planet,
-                                Telegraph { timer: max, max, radius, damage: 0.0, dir: Vec3::from(dir), ring },
-                            ),
+                            crate::enemies::telegraph_bundle(&planet, Telegraph { timer: max, max, radius, damage: 0.0, dir: Vec3::from(dir), ring }),
                             NetHazard,
                         ))
                         .id();
@@ -1029,9 +1010,7 @@ fn receive_hazards(
                         EnemyProjectile { dir, heading: Vec3::from(heading), speed, damage: 0.0, life, hover: 1.0 },
                         crate::bestiary::CurveShot { r0, r1, span, flown: 0.0 },
                         NetHazard,
-                        Mesh3d(assets.proj_mesh.clone()),
-                        MeshMaterial3d(assets.ring_mat.clone()),
-                        Transform::from_translation(dir * r0).with_scale(Vec3::new(0.5, 0.5, 3.0)),
+                        Transform::from_translation(dir * r0),
                         crate::planet::StageScoped,
                     ));
                 }
@@ -1413,8 +1392,13 @@ fn client_stage_transition(
     mine: Query<&crate::run::PlayerState, With<crate::player::LocalPlayer>>,
     my_id: Res<MyPlayerId>,
     mut banners: MessageWriter<crate::messages::BannerMsg>,
+    curtain: Option<ResMut<crate::curtain::Curtain>>,
 ) {
     let Some(stage) = sync.pending_stage.take() else { return };
+    // the host is there already: a cut, not a curtain
+    if let Some(mut c) = curtain {
+        c.slam();
+    }
 
     // Carry our build across, exactly as the host carries every player's — but only into
     // the next stage of the SAME run. A world from another seed means another run, and a

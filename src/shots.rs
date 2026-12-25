@@ -432,6 +432,7 @@ pub fn follow(
 #[allow(clippy::type_complexity)]
 pub fn theirs(
     time: Res<Time>,
+    save: Res<crate::save::MetaSave>,
     mut bits: ResMut<Bits>,
     mut shots: Query<(&mut Transform, Option<&EnemyProjectile>, Option<&MortarShell>), Or<(With<EnemyProjectile>, With<MortarShell>)>>,
 ) {
@@ -439,6 +440,17 @@ pub fn theirs(
     let foe = bits.foe;
     for (mut tf, shot, shell) in &mut shots {
         let (at, up) = (tf.translation, tf.translation.normalize_or(Vec3::Y));
+        if let Some(s) = shot.filter(|s| s.bolt()) {
+            // a Beamer's: nothing but light, as long as it is fast
+            let back = at - s.heading.normalize_or_zero() * 4.2;
+            if save.accessibility.high_contrast {
+                bits.beam([back, at], 0.95, Vec3::ONE * 1.6, 1.0);
+            }
+            let hot = bits.danger * 1.75;
+            bits.beam([back, back.lerp(at, 0.5), at], 0.55, hot, 1.0);
+            bits.add(Bit::new(Shape::Glint, at, up, 0.85, 1.0, hot.lerp(WHITE_HOT, 0.7)).spin(t * 9.0, 0.0).held());
+            continue;
+        }
         // each keeps its own time
         let own = at.x * 0.7 + at.z * 0.9;
         let size = if shell.is_some() { 1.5 } else { 1.0 };

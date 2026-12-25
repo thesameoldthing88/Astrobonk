@@ -10,6 +10,7 @@ mod comet;
 mod config;
 mod content;
 mod coop;
+mod curtain;
 mod daynight;
 mod director;
 mod duos;
@@ -32,6 +33,7 @@ mod milo;
 mod mixer;
 mod music;
 mod net;
+mod peril;
 mod photo;
 mod pickups;
 mod planet;
@@ -92,9 +94,11 @@ pub fn playing(phase: Res<run::RunPhase>) -> bool {
 /// player's hitch", and a host's cards used to freeze every teammate (and, past 2 s, blank
 /// their horde). The astronaut of a player behind a panel fights on autopilot
 /// (`coop::autopilot_local`). Only the wipe/abandon beat (`Dead`) holds everyone.
-pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>) -> bool {
+///
+/// And nothing happens to a player on his own who cannot see it yet (`curtain.rs`).
+pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>, curtain: Option<Res<curtain::Curtain>>) -> bool {
     match *phase {
-        run::RunPhase::Playing => true,
+        run::RunPhase::Playing => role.is_networked() || curtain.is_none_or(|c| !c.holds_the_world()),
         run::RunPhase::Dead => false,
         _ => role.is_networked(),
     }
@@ -159,6 +163,8 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        // the hole in the dark that every change of scene is made behind
+        .add_plugins(curtain::CurtainPlugin)
         .add_plugins(horde::HordePlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
@@ -236,11 +242,8 @@ fn main() {
                 enemies::setup_enemy_assets,
                 pickups::setup_pickup_assets,
                 items::setup_item_assets,
-                techs::setup_tech_assets,
-                coop::setup_coop_assets,
                 gimmicks::setup_gimmick_assets,
                 bestiary::setup_bestiary_assets,
-                affixes::setup_affix_assets,
                 ui::numbers::spawn_number_pool,
                 fx::spawn_screen_flash,
                 boot,
@@ -380,8 +383,6 @@ fn main() {
                 enemies::enemy_projectiles,
                 enemies::boss_attacks.run_if(net::is_simulating),
                 enemies::telegraphs,
-                // PRESENTATION (§13): the readable-without-color parts of every hazard.
-                enemies::animate_hazard_decor,
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -463,11 +464,6 @@ fn main() {
             (
                 affixes::gravity_wells.before(player::player_physics).after(affixes::affix_fx_presentation),
                 affixes::affix_lift.after(netenemy::drive_proxies).run_if(net::is_client),
-                affixes::affix_dress
-                    .after(affixes::affix_lift)
-                    .after(affixes::meteor_leaps)
-                    .after(enemies::enemy_move)
-                    .after(bestiary::bestiary_pose),
                 affixes::affix_callouts,
                 affixes::affix_census,
             )
@@ -484,9 +480,9 @@ fn main() {
         .add_systems(
             Update,
             (
-                // Presentation only, on every machine: children for new hazards, and the
+                // Presentation only, on every machine: white hulls in high-contrast mode, and the
                 // viewer's palette / flash settings on the shared hazard materials.
-                enemies::decorate_hazards,
+                enemies::outline_hazards,
                 enemies::apply_danger_palette,
             )
                 .run_if(in_state(AppState::InRun)),
@@ -682,7 +678,7 @@ fn main() {
                 coop::adopt_drop_in.run_if(net::is_client),
                 coop::tumble_pose.after(player::player_physics).after(remote::drive_remote_transforms),
                 coop::hide_claimed,
-                coop::beacon_flares,
+                coop::beacon_flares.after(bits::step),
                 // presented behind a card panel too, like the item/tech one-shots
                 coop::coop_fx_presentation,
                 duos::animate_cascade_belts,
@@ -782,7 +778,7 @@ fn main() {
                 player::player_upkeep.run_if(net::is_simulating),
                 // ...but every machine runs its sheets' powerup and i-frame clocks (M6)
                 player::tick_player_timers,
-                director::stage_transition,
+                director::stage_transition.run_if(curtain::dark_enough),
                 // Host AND client: spawns/pops the miniboss cache from RunState, which a
                 // client adopts from RunSnapMsg.
                 interact::sync_reward_cache.before(director::stage_transition),
@@ -891,6 +887,22 @@ fn main() {
                 .after(arsenal::bell_marks)
                 .after(arsenal::animate_fanfare)
                 .after(milo::animate)
+                .run_if(in_state(AppState::InRun)),
+        )
+        // ...and what is painted on the ground: where it is going to hurt, who is an elite, what
+        // of his is burning down there (`coop::beacon_flares` paints where to stand)
+        .add_systems(
+            Update,
+            (peril::danger, peril::elites, peril::friendly)
+                .chain()
+                .after(bits::step)
+                .after(enemies::telegraphs)
+                .after(enemies::aim_line_visuals)
+                .after(affixes::affix_lift)
+                .after(affixes::meteor_leaps)
+                .after(bestiary::bestiary_pose)
+                .after(items::trail_patches)
+                .after(techs::animate_tech_fx)
                 .run_if(in_state(AppState::InRun)),
         )
         .add_systems(
@@ -1003,7 +1015,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     // advancing from it hits the victory branch instead. Tier 3 gives Moon -> Mars ->
     // DarkMoon, which also exercises the planet RADIUS change (140 -> 160) that would
     // otherwise decode the streamed horde at the wrong arc scale.
-    let dev_tier = if std::env::args().any(|a| a == "--stagenow") { 3 } else { 1 };
+    let dev_tier = if std::env::args().any(|a| a == "--stagenow" || a == "curtain") { 3 } else { 1 };
     // Harness flags for the windowed/co-op tests, mirroring the headless ones: which hero
     // this instance plays (a joiner's own pick is what the host must seat), and which world
     // an --autodrop run lands on.
