@@ -22,6 +22,7 @@
 //! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
+//! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
 
@@ -41,8 +42,8 @@ use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
 pub const FPS: f32 = 30.0;
-/// Seconds of real frames drawn before the clapper: pipelines compile, the drop settles.
-const LEADER: u32 = 40;
+/// Frames drawn before the clapper, once the curtain is up: the drop settles.
+const LEADER: u32 = 30;
 
 pub struct FilmPlugin;
 
@@ -92,10 +93,12 @@ impl Reel {
             "loot" => (0.2, 4.0),
             "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
+            "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),
             _ => (0.0, 10.0),
         };
+        let leader = if scene == "curtain" { 1 } else { LEADER };
         Self {
             out: arg("--photo-out").unwrap_or_else(|| "film".into()),
             from: num("--from").unwrap_or(from),
@@ -103,7 +106,7 @@ impl Reel {
             every: num("--every").map_or(1, |n| n.max(1.0) as u32),
             hud: args.iter().any(|a| a == "--hud"),
             scene,
-            leader: LEADER,
+            leader,
             frame: 0,
             kept: 0,
             after: 0,
@@ -120,6 +123,7 @@ fn shoot(
     mut reel: ResMut<Reel>,
     state: Res<State<AppState>>,
     phase: Option<Res<RunPhase>>,
+    curtain: Res<crate::curtain::Curtain>,
     mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -132,8 +136,10 @@ fn shoot(
         return;
     }
     if reel.leader > 0 {
-        // (nothing is staged while a panel is open, so nothing is counted either)
-        if phase.is_none_or(|p| *p == RunPhase::Playing) {
+        // (nothing is staged behind a curtain or while a panel is open, so nothing is counted
+        // either)
+        let up = if reel.scene == "curtain" { !curtain.is_dark() } else { curtain.is_gone() };
+        if up && phase.is_none_or(|p| *p == RunPhase::Playing) {
             reel.leader -= 1;
         }
         return;
@@ -222,6 +228,11 @@ fn stage(
                 if let Ok(mut en) = commands.get_entity(*e) {
                     en.entry::<Enemy>().and_modify(|mut en| en.hp = 1.0e7);
                 }
+            }
+        }
+        "curtain" => {
+            if cue(&reel, 2.4) {
+                win.0 = Some(run.stage + 1);
             }
         }
         "kill" => {

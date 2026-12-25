@@ -583,7 +583,8 @@ pub const HORIZON_HANDOFF_ARC: f32 = 2.5;
 /// beam throws 1.5× as far).
 pub const FLASHLIGHT_INTENSITY: f32 = 6_000_000.0;
 /// How much of the beam full daylight washes out.
-pub const FLASHLIGHT_DAY_DIM: f32 = 0.93;
+// (all of it: a fourteenth part was still a pale disc on the ground at noon)
+pub const FLASHLIGHT_DAY_DIM: f32 = 1.0;
 pub const FLASHLIGHT_RANGE: f32 = 55.0;
 
 pub const XP_BASE: f32 = 6.0;

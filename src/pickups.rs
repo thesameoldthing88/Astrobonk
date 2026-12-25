@@ -203,6 +203,18 @@ impl PickupAssets {
             PickupKind::Powerup(k) => (self.power[k as usize].clone(), self.paint.clone(), 1.0),
         }
     }
+
+    /// One of everything, as it is drawn (`curtain.rs` shows it to the renderer beforehand).
+    pub fn shelf(&self) -> [(&Handle<Mesh>, &Handle<StandardMaterial>); 6] {
+        [
+            (&self.gem, &self.gem_mat),
+            (&self.gem, &self.gem_far_mat),
+            (&self.coin, &self.paint),
+            (&self.silver, &self.paint),
+            (&self.food, &self.paint),
+            (&self.power[0], &self.paint),
+        ]
+    }
 }
 
 /// Loot makes its own light, so it cannot catch any: the shading is painted on, from above.

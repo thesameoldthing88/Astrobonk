@@ -1392,8 +1392,13 @@ fn client_stage_transition(
     mine: Query<&crate::run::PlayerState, With<crate::player::LocalPlayer>>,
     my_id: Res<MyPlayerId>,
     mut banners: MessageWriter<crate::messages::BannerMsg>,
+    curtain: Option<ResMut<crate::curtain::Curtain>>,
 ) {
     let Some(stage) = sync.pending_stage.take() else { return };
+    // the host is there already: a cut, not a curtain
+    if let Some(mut c) = curtain {
+        c.slam();
+    }
 
     // Carry our build across, exactly as the host carries every player's — but only into
     // the next stage of the SAME run. A world from another seed means another run, and a

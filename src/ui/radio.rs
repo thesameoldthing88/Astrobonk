@@ -197,7 +197,7 @@ fn face_of(who: Who) -> Patch {
 pub fn update_banners(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (kit, save, control, phase, state, shop): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>),
+    (kit, save, control, phase, state, shop, farewell): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>),
     mut queue: ResMut<BannerQueue>,
     mut reader: MessageReader<BannerMsg>,
     boss_bar: Query<&Visibility, (With<BossBar>, Without<RadioRoot>)>,
@@ -237,6 +237,8 @@ pub fn update_banners(
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
     if let Ok(mut n) = root.single_mut() {
         let (top, bottom) = match () {
+            // (the results have the foot of the page if he has the sky)
+            _ if !playing && farewell.room() == Some(JustifyContent::FlexEnd) => (Val::Px(34.0), Val::Auto),
             _ if !playing => (Val::Auto, Val::Px(34.0)),
             _ if panel => (Val::Auto, Val::Px(70.0)),
             _ if boss => (Val::Px(128.0), Val::Auto),
