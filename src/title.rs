@@ -465,6 +465,8 @@ pub struct Mood {
     whim: (Whim, f32),
     /// Till he would wave again.
     shy: f32,
+    /// How far off his rock he is, and how fast that is changing: they are heavy letters.
+    hop: Vec2,
     dice: crate::scenery::kit::Dice,
     clock: f32,
 }
@@ -477,6 +479,8 @@ enum Whim {
     Boots,
     Ship,
     Wave,
+    /// Something enormous is coming down over there, one piece at a time.
+    Letters,
 }
 
 impl Default for Mood {
@@ -488,6 +492,7 @@ impl Default for Mood {
             gaze: Vec2::new(-0.4, 0.4),
             whim: (Whim::Home, 5.0),
             shy: 3.0,
+            hop: Vec2::ZERO,
             dice: crate::scenery::kit::Dice::new(rand::random::<u32>() | 1),
             clock: 0.0,
         }
@@ -518,17 +523,33 @@ fn mind(
     quiet: Res<Restless>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     eye: Query<(&Camera, &GlobalTransform), With<MoonEye>>,
+    mut thuds: MessageReader<crate::ui::logo::Thud>,
     mut him: Query<(&mut Sitter, &mut Puppet, &GlobalTransform)>,
 ) {
     /// This long without anybody, and his chin goes down.
     const NODS_OFF: f32 = 26.0;
+    /// What pulls him back onto the rock.
+    const DOWN: f32 = 9.0;
     let dt = time.delta_secs().min(0.1);
+    // (a small one for each of them, and a proper one for the last)
+    let kick = thuds.read().map(|t| if t.last { 2.0 } else { 1.05 }).fold(0.0, f32::max);
     let (Ok(w), Ok((cam, eye))) = (window.single(), eye.single()) else { return };
     for (mut s, mut pup, tf) in &mut him {
         let m = &mut s.mood;
         m.clock += dt;
         m.shy -= dt;
         m.whim.1 -= dt;
+        if kick > 0.0 {
+            m.hop.y = m.hop.y.max(0.0) + kick;
+            m.whim = (Whim::Letters, 1.3);
+        }
+        if m.hop != Vec2::ZERO {
+            m.hop.x += m.hop.y * dt;
+            m.hop.y -= DOWN * dt;
+            if m.hop.x <= 0.0 {
+                m.hop = Vec2::new(0.0, if m.hop.y < -1.2 { m.hop.y * -0.28 } else { 0.0 });
+            }
+        }
         let (_, facing, head) = tf.to_scale_rotation_translation();
         let head = head + facing * Vec3::Y * 0.4 * HIM;
         // the cursor, on a sheet of glass a little in front of him
@@ -544,7 +565,10 @@ fn mind(
             m.whim = (Whim::Wave, 2.4);
             m.shy = 11.0;
         } else if m.whim.1 <= 0.0 {
-            m.whim = if m.whim.0 != Whim::Home {
+            m.whim = if m.whim.0 == Whim::Letters {
+                // did you see that
+                (Whim::You, 2.6)
+            } else if m.whim.0 != Whim::Home {
                 // it always comes back to that
                 (Whim::Home, m.dice.range(5.0, 11.0))
             } else {
@@ -567,9 +591,10 @@ fn mind(
             Whim::You | Whim::Wave => cursor.map_or(to(eye.translation()), |(p, _)| to(p)),
             Whim::Boots => Vec2::new(0.12, -0.75),
             Whim::Ship => Vec2::new(1.15, 0.05),
+            Whim::Letters => to(head + eye.rotation() * Vec3::new(-0.86, 0.34, 0.42) * 100.0),
         };
         let want = if asleep { Vec2::new(-0.18, -0.52) } else { want.clamp(Vec2::new(-1.2, -0.8), Vec2::new(1.2, 0.62)) };
-        let quick = if asleep { 0.9 } else { 4.2 };
+        let quick = if asleep { 0.9 } else if m.whim.0 == Whim::Letters { 11.0 } else { 4.2 };
         let g = m.gaze;
         m.gaze += (want - g) * (1.0 - (-quick * dt).exp());
         let ease = |x: &mut f32, to: f32, rate: f32| *x += (to - *x) * (1.0 - (-rate * dt).exp());
@@ -580,6 +605,8 @@ fn mind(
             Face::Sleepy
         } else if m.wave > 0.5 {
             Face::Glee
+        } else if m.whim.0 == Whim::Letters {
+            Face::Fear
         } else {
             Face::Open
         };
@@ -596,6 +623,7 @@ pub fn ask(world: &mut World, mood: &str) {
         "waving" => Whim::Wave,
         "boots" => Whim::Boots,
         "ship" => Whim::Ship,
+        "letters" => Whim::Letters,
         _ => return,
     };
     for mut s in world.query::<&mut Sitter>().iter_mut(world) {
@@ -640,7 +668,9 @@ fn sit(mut him: Query<(&mut Sitter, &Children)>, kids: Query<&Children>, kinds: 
         let torso = euler(Vec3::new(pitch, 0.22 * m.gaze.x.clamp(-1.0, 1.0), 0.03 * (t * 0.6).sin() + 0.10 * m.doze));
         let hip = Vec3::new(0.0, -0.40, 0.0);
         let Ok(was) = parts.get(l.body).copied() else { continue };
-        let now = Transform::from_translation(hip + torso * -hip).with_rotation(torso);
+        // (his hands let go of the rock last, and his boots have further to go)
+        let hop = m.hop.x;
+        let now = Transform::from_translation(hip + torso * -hip + Vec3::Y * hop).with_rotation(torso);
         // from where a thing on his torso was to where it is
         let moved = now.to_matrix() * was.to_matrix().inverse();
         let carry = |tf: Transform| Transform::from_matrix(moved * tf.to_matrix());
@@ -665,7 +695,7 @@ fn sit(mut him: Query<(&mut Sitter, &Children)>, kids: Query<&Children>, kinds: 
             let back = Vec3::new(0.40 * side, -0.475, 0.235);
             let lap = Vec3::new(0.13 * side, -0.33, -0.30 - 0.02 * side);
             let knee = Vec3::new(0.21 * side, -0.36, -0.22);
-            let mut hand = back.lerp(lap, m.doze).lerp(knee, m.down * (1.0 - m.doze));
+            let mut hand = back.lerp(lap, m.doze).lerp(knee, m.down * (1.0 - m.doze)) + Vec3::Y * hop * 0.45;
             if i == 1 {
                 let hi = Vec3::new(0.60 + 0.13 * (t * 11.0).sin(), 0.30 + 0.02 * (t * 22.0).cos(), -0.12);
                 hand = hand.lerp(hi, m.wave);
@@ -678,8 +708,8 @@ fn sit(mut him: Query<(&mut Sitter, &Children)>, kids: Query<&Children>, kinds: 
             // his boots go on swinging whatever the rest of him is doing
             let beat = t * 2.1 + i as f32 * 2.6;
             let swing = (beat.sin() * 0.115 + 0.02) * (1.0 - 0.75 * m.doze);
-            let foot = Vec3::new(0.145 * side, -0.775 + 0.05 * swing.abs(), -0.30 - swing);
-            put(l.legs[i], &|tf| limb(tf.translation.with_y(-0.42), foot + Vec3::Y * 0.03));
+            let foot = Vec3::new(0.145 * side, -0.775 + 0.05 * swing.abs() + hop * 1.35, -0.30 - swing - hop * 0.6);
+            put(l.legs[i], &|tf| limb(tf.translation.with_y(-0.42 + hop), foot + Vec3::Y * 0.03));
             put(l.boots[i], &|_| Transform::from_translation(foot).with_rotation(euler(Vec3::new(0.30 + swing * 2.2, -0.16 * side, 0.0))));
         }
     }
