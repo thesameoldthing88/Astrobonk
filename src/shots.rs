@@ -204,6 +204,8 @@ pub fn craft(kind: WeaponKind) -> Model {
 #[derive(Component)]
 pub struct Wake {
     kind: WeaponKind,
+    /// Whose it is (a friend's leaves a quieter trail).
+    owner: Option<Entity>,
     skin: Entity,
     light: Entity,
     /// From the body to the end of the weapon that let it go.
@@ -234,7 +236,7 @@ pub fn dress(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut bits: ResMut<Bits>,
     bare: Query<
-        (Entity, &Transform, Option<&Projectile>, Option<&Drone>, Option<&Disc>, Option<&Meatball>, Option<&YoYoBody>),
+        (Entity, &Transform, Option<&Projectile>, Option<&Drone>, Option<&Disc>, Option<&Meatball>, Option<&YoYoBody>, Option<&Wisp>),
         (AnyBody, Without<Wake>),
     >,
     rigs: Query<&Milo>,
@@ -244,7 +246,8 @@ pub fn dress(
         return;
     }
     let (paint, glow) = (milo::paint(&mut materials), milo::glow(&mut materials));
-    for (e, tf, shot, drone, disc, ball, yoyo) in &bare {
+    for (e, tf, shot, drone, disc, ball, yoyo, wisp) in &bare {
+        let owner = shot.map(|p| p.owner).or(drone.map(|d| d.owner)).or(disc.map(|d| d.owner)).or(ball.map(|b| b.owner)).or(yoyo.map(|y| y.owner)).or(wisp.and_then(|w| w.owner));
         let (kind, from) = match (shot, drone, disc, ball, yoyo) {
             (Some(p), ..) => (p.weapon, Some(p.owner)),
             (_, Some(d), ..) => (d.weapon, None),
@@ -259,8 +262,8 @@ pub fn dress(
             .and_then(|slot| places.get(slot).ok())
             .map(|g| g.transform_point(armory::muzzle(kind)))
             .filter(|m| m.distance(tf.translation) < 2.2);
-        if let (Some(m), Some(_)) = (mouth, shot) {
-            muzzle(&mut bits, kind, m);
+        if let (Some(m), Some(p)) = (mouth, shot) {
+            bits.of(p.owner, |b| muzzle(b, kind, m));
         }
         let id = |part: &str| milo::key(part, kind.code());
         let mut model = None;
@@ -281,6 +284,7 @@ pub fn dress(
         }
         commands.entity(e).insert(Wake {
             kind,
+            owner,
             skin,
             light,
             off: mouth.map_or(Vec3::ZERO, |m| m - tf.translation),
@@ -370,7 +374,7 @@ pub fn follow(
             if line.len() >= 2 && l.width > 0.0 {
                 // (a long way between points shows as corners, on what goes round in a ring)
                 let pts: Vec<Vec3> = std::iter::once(p).chain(line.iter().skip(1).copied()).collect();
-                bits.ribbon(finer(&pts, if gap > 0.3 { 3 } else { 1 }), l.width * tf.scale.x.max(0.4), col, l.alpha);
+                bits.of(w.owner, |b| b.ribbon(finer(&pts, if gap > 0.3 { 3 } else { 1 }), l.width * tf.scale.x.max(0.4), col, l.alpha));
             }
         }
 
@@ -519,16 +523,18 @@ pub fn lightning(
             .flatten()
             .map(|g| g.transform_point(armory::muzzle(a.kind)));
         let mut from = hand.or(a.path.first().copied()).unwrap_or_default();
-        for (i, to) in a.path.iter().skip(1).enumerate() {
-            // it can be seen to jump: each link a frame or two behind the last
-            let wait = if bits.calm { 0.0 } else { 0.022 * i as f32 };
-            let up = to.normalize_or(Vec3::Y);
-            bits.add(Bit::new(Shape::Zap { to: *to - from }, from, up, width, life, col * 2.4).to(col).after(wait));
-            if a.held {
-                bits.add(Bit::new(Shape::Glint, *to, up, 0.75, life, WHITE_HOT.lerp(col, 0.3)).spin(i as f32, 2.0).after(wait).filler());
+        bits.of(a.owner, |bits| {
+            for (i, to) in a.path.iter().skip(1).enumerate() {
+                // it can be seen to jump: each link a frame or two behind the last
+                let wait = if bits.calm { 0.0 } else { 0.022 * i as f32 };
+                let up = to.normalize_or(Vec3::Y);
+                bits.add(Bit::new(Shape::Zap { to: *to - from }, from, up, width, life, col * 2.4).to(col).after(wait));
+                if a.held {
+                    bits.add(Bit::new(Shape::Glint, *to, up, 0.75, life, WHITE_HOT.lerp(col, 0.3)).spin(i as f32, 2.0).after(wait).filler());
+                }
+                from = *to;
             }
-            from = *to;
-        }
+        });
     }
 }
 
@@ -581,25 +587,29 @@ pub fn beams(
         let shut = smooth(0.0, 0.12, left);
         let shiver = if bits.calm { 1.0 } else { 1.0 + 0.09 * (t * 71.0).sin() };
         let photo = if bits.calm && b.weapon == WeaponKind::DeathRay { PHOTO_WEAPON_ALPHA } else { 1.0 };
-        let width = b.width * 2.1 * open * shut * shiver;
+        // (out to the edge of its glow it hurts)
+        let width = b.width * 2.0 * open * shut * shiver;
         let tint = lin(b.weapon.def().color);
-        bits.beam(finer(&pts, 4), width.max(0.02) * 0.78, tint * 1.25, photo);
+        bits.of(b.owner, |bits| {
+            bits.wash(dirs.iter().map(|d| planet.surface_point(*d) + *d * 0.12), b.width * 4.4 * shut, tint, 0.42 * photo);
+            bits.laser(finer(&pts, 4), width.max(0.02), tint * 1.25, photo);
 
-        let end = *pts.last().unwrap_or(&from);
-        let end_up = end.normalize_or(up);
-        bits.add(Bit::new(Shape::Glint, end, end_up, b.width * 1.5 * shut, 1.0, tint.lerp(WHITE_HOT, 0.5) * photo).spin(t * 9.0, 0.0).held());
-        bits.add(Bit::new(Shape::Glint, from, up, b.width * 0.75 * shut, 1.0, WHITE_HOT * photo).spin(-t * 7.0, 0.0).held());
-        let back = (pts[n - 1] - end).normalize_or(-b.heading);
-        for _ in 0..chance(&mut rng, 46.0 * dt) {
-            let v = (back * rng.gen_range(0.2..1.0) + end_up * rng.gen_range(0.2..1.1) + ball(&mut rng) * 0.7) * rng.gen_range(5.0..12.0);
-            bits.add(Bit::new(Shape::Spark, end, end_up, 0.09, rng.gen_range(0.2..0.4), WHITE_HOT).to(tint).vel(v).drag(2.0).falls(16.0).filler());
-        }
-        // the ground smokes where it passed
-        for _ in 0..chance(&mut rng, 30.0 * dt) {
-            let i = rng.gen_range(1..=n);
-            let d = dirs[i];
-            bits.puff(planet.surface_point(d), d, d * rng.gen_range(0.6..1.6) + ball(&mut rng), rng.gen_range(0.14..0.26), rng.gen_range(0.35..0.6));
-        }
+            let end = *pts.last().unwrap_or(&from);
+            let end_up = end.normalize_or(up);
+            bits.add(Bit::new(Shape::Glint, end, end_up, b.width * 1.5 * shut, 1.0, tint.lerp(WHITE_HOT, 0.5) * photo).spin(t * 9.0, 0.0).held());
+            bits.add(Bit::new(Shape::Glint, from, up, b.width * 0.75 * shut, 1.0, WHITE_HOT * photo).spin(-t * 7.0, 0.0).held());
+            let back = (pts[n - 1] - end).normalize_or(-b.heading);
+            for _ in 0..chance(&mut rng, 46.0 * dt) {
+                let v = (back * rng.gen_range(0.2..1.0) + end_up * rng.gen_range(0.2..1.1) + ball(&mut rng) * 0.7) * rng.gen_range(5.0..12.0);
+                bits.add(Bit::new(Shape::Spark, end, end_up, 0.09, rng.gen_range(0.2..0.4), WHITE_HOT).to(tint).vel(v).drag(2.0).falls(16.0).filler());
+            }
+            // the ground smokes where it passed
+            for _ in 0..chance(&mut rng, 30.0 * dt) {
+                let i = rng.gen_range(1..=n);
+                let d = dirs[i];
+                bits.puff(planet.surface_point(d), d, d * rng.gen_range(0.6..1.6) + ball(&mut rng), rng.gen_range(0.14..0.26), rng.gen_range(0.35..0.6));
+            }
+        });
     }
 }
 
@@ -631,84 +641,94 @@ pub fn fields(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
     mut bits: ResMut<Bits>,
-    who: Query<(&Transform, Option<&PlayerState>, Option<&Echo>), Or<(With<Player>, With<Echo>)>>,
+    who: Query<(Entity, &Transform, Option<&PlayerState>, Option<&Echo>), Or<(With<Player>, With<Echo>)>>,
     notes: Query<&Repulsor>,
 ) {
     let Some(planet) = planet else { return };
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     let mut rng = rand::thread_rng();
-    for (tf, sheet, echo) in &who {
+    for (e, tf, sheet, echo) in &who {
         let Some(s) = sheet.or(echo.map(|e| &e.sheet)).filter(|s| !s.dead) else { continue };
-        let carried = s.weapons.iter().map(|w| (w.kind, w.kind.level_scaling(w.level).2 * s.live_stats().size * s.aura_scale()));
         let dir = tf.translation.normalize_or(Vec3::Y);
-        let (tx, bx) = sphere::tangent_frame(dir);
-        for (kind, size) in carried {
-            let col = lin(kind.def().color);
-            match kind.def().behavior {
-                Behavior::Aura { radius, .. } => {
-                    let r = radius * size;
-                    let zero = kind == WeaponKind::AbsoluteZero;
-                    let breath = 1.0 + 0.02 * (t * 2.3).sin();
-                    bits.band(Band { dir, radius: r * breath, line: 0.12, inner: 1.1 + 0.12 * r, col: col * 1.7, alpha: 0.85, wash: if zero { 0.30 } else { 0.20 }, teeth: (r * 5.0) as u32, turn: t * 0.10 });
-                    if zero {
-                        bits.band(Band { dir, radius: r * 0.62 * breath, line: 0.08, inner: 0.9, col: col * 1.7, alpha: 0.6, wash: 0.0, teeth: (r * 3.0) as u32, turn: -t * 0.16 });
-                    }
-                    // the edge of it: breath rolling round, and ice coming up out of the ground
-                    let frost = col.lerp(Vec3::ONE, 0.7) * 1.7;
-                    for _ in 0..chance(&mut rng, (1.3 * r) * dt) {
-                        let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
-                        let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.82..1.0), planet.radius);
-                        let v = out.cross(dir) * rng.gen_range(1.0..2.2) + d * 0.2;
-                        bits.smoke(planet.surface_point(d), d, v, rng.gen_range(0.24..0.46), rng.gen_range(0.7..1.2), frost, frost * 0.85);
-                    }
-                    for _ in 0..chance(&mut rng, (if zero { 1.7 } else { 0.9 } * r) * dt) {
-                        let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
-                        let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.90..1.02), planet.radius);
-                        let ice = Bit::new(Shape::Spike { lean: out * rng.gen_range(0.1..0.6) + ball(&mut rng) * 0.15 }, planet.surface_point(d), d, rng.gen_range(0.35..0.85), rng.gen_range(0.9..1.6), col.lerp(Vec3::ONE, 0.35));
-                        bits.add(ice.spin(rng.gen_range(0.0..TAU), 0.0).filler());
-                    }
-                    for _ in 0..chance(&mut rng, (3.6 * r) * dt) {
-                        let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
-                        let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.05f32..1.0).sqrt(), planet.radius);
-                        let p = planet.surface_point(d) + d * rng.gen_range(0.6..2.4);
-                        bits.add(Bit::new(Shape::Glint, p, d, rng.gen_range(0.09..0.20), rng.gen_range(0.5..1.1), col * 2.0).vel(-d * 0.7 + out.cross(dir) * 0.8).spin(rng.gen_range(0.0..1.5), 1.2).filler());
-                    }
-                }
-                Behavior::Hug { radius, .. } => {
-                    let r = radius * size;
-                    bits.band(Band { dir, radius: r, line: 0.05, inner: 0.35, col: col * 1.3, alpha: 0.5, wash: 0.10, teeth: 0, turn: 0.0 });
-                    // sparks that run round the edge looking for something to hold
-                    if !bits.calm {
-                        for _ in 0..chance(&mut rng, 11.0 * dt) {
-                            let a = rng.gen_range(0.0..TAU);
-                            let at = |a: f32, h: f32| {
-                                let d = sphere::offset_dir(dir, tx * a.cos() + bx * a.sin(), r * rng_free(a), planet.radius);
-                                planet.surface_point(d) + d * h
-                            };
-                            let (p, q) = (at(a, 0.25), at(a + rng.gen_range(0.35..0.8), rng.gen_range(0.2..1.1)));
-                            bits.zap(p, q, 0.028, 0.10, col);
-                        }
-                    }
-                }
-                _ => {}
+        bits.of(e, |bits| {
+            for w in &s.weapons {
+                let size = w.kind.level_scaling(w.level).2 * s.live_stats().size * s.aura_scale();
+                field(bits, &planet, w.kind, size, dir, t, dt);
             }
-        }
+        });
     }
     for n in &notes {
-        let col = lin(n.weapon.def().color);
-        let k = 1.0 - n.radius / n.max.max(0.1);
-        bits.band(Band { dir: n.dir, radius: n.radius, line: 0.30 + 0.35 * k, inner: 2.6, col: col * 1.8, alpha: 0.35 + 0.6 * k, wash: 0.0, teeth: 0, turn: 0.0 });
-        // the ground does not want to be there either
-        for _ in 0..chance(&mut rng, 90.0 * dt) {
-            let out = Quat::from_axis_angle(n.dir, rng.gen_range(0.0..TAU)) * sphere::tangent_frame(n.dir).0;
-            let d = sphere::offset_dir(n.dir, out, n.radius, planet.radius);
-            let v = out * 7.0 + d * rng.gen_range(1.0..3.0);
-            if rng.gen_bool(0.5) {
-                bits.puff(planet.surface_point(d), d, v, rng.gen_range(0.28..0.5), rng.gen_range(0.35..0.6));
-            } else {
-                stink(&mut bits, planet.surface_point(d) + d * 0.3, d, v, rng.gen_range(0.24..0.42), rng.gen_range(0.4..0.7));
+        bits.of(n.owner, |bits| {
+            let col = lin(n.weapon.def().color);
+            let k = 1.0 - n.radius / n.max.max(0.1);
+            bits.band(Band { dir: n.dir, radius: n.radius, line: 0.30 + 0.35 * k, inner: 2.6, col: col * 1.8, alpha: 0.35 + 0.6 * k, wash: 0.0, teeth: 0, turn: 0.0 });
+            // the ground does not want to be there either
+            for _ in 0..chance(&mut rng, 90.0 * dt) {
+                let out = Quat::from_axis_angle(n.dir, rng.gen_range(0.0..TAU)) * sphere::tangent_frame(n.dir).0;
+                let d = sphere::offset_dir(n.dir, out, n.radius, planet.radius);
+                let v = out * 7.0 + d * rng.gen_range(1.0..3.0);
+                if rng.gen_bool(0.5) {
+                    bits.puff(planet.surface_point(d), d, v, rng.gen_range(0.28..0.5), rng.gen_range(0.35..0.6));
+                } else {
+                    stink(bits, planet.surface_point(d) + d * 0.3, d, v, rng.gen_range(0.24..0.42), rng.gen_range(0.4..0.7));
+                }
+            }
+        });
+    }
+}
+
+/// One weapon's field round `dir`, this frame's worth of it.
+fn field(bits: &mut Bits, planet: &CurrentPlanet, kind: WeaponKind, size: f32, dir: Vec3, t: f32, dt: f32) {
+    let mut rng = rand::thread_rng();
+    let (tx, bx) = sphere::tangent_frame(dir);
+    let col = lin(kind.def().color);
+    match kind.def().behavior {
+        Behavior::Aura { radius, .. } => {
+            let r = radius * size;
+            let zero = kind == WeaponKind::AbsoluteZero;
+            let breath = 1.0 + 0.02 * (t * 2.3).sin();
+            bits.band(Band { dir, radius: r * breath, line: 0.12, inner: 1.1 + 0.12 * r, col: col * 1.7, alpha: 0.85, wash: if zero { 0.30 } else { 0.20 }, teeth: (r * 5.0) as u32, turn: t * 0.10 });
+            if zero {
+                bits.band(Band { dir, radius: r * 0.62 * breath, line: 0.08, inner: 0.9, col: col * 1.7, alpha: 0.6, wash: 0.0, teeth: (r * 3.0) as u32, turn: -t * 0.16 });
+            }
+            // the edge of it: breath rolling round, and ice coming up out of the ground
+            let frost = col.lerp(Vec3::ONE, 0.7) * 1.7;
+            for _ in 0..chance(&mut rng, (1.3 * r) * dt) {
+                let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
+                let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.82..1.0), planet.radius);
+                let v = out.cross(dir) * rng.gen_range(1.0..2.2) + d * 0.2;
+                bits.smoke(planet.surface_point(d), d, v, rng.gen_range(0.24..0.46), rng.gen_range(0.7..1.2), frost, frost * 0.85);
+            }
+            for _ in 0..chance(&mut rng, (if zero { 1.7 } else { 0.9 } * r) * dt) {
+                let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
+                let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.90..1.02), planet.radius);
+                let ice = Bit::new(Shape::Spike { lean: out * rng.gen_range(0.1..0.6) + ball(&mut rng) * 0.15 }, planet.surface_point(d), d, rng.gen_range(0.35..0.85), rng.gen_range(0.9..1.6), col.lerp(Vec3::ONE, 0.35));
+                bits.add(ice.spin(rng.gen_range(0.0..TAU), 0.0).filler());
+            }
+            for _ in 0..chance(&mut rng, (3.6 * r) * dt) {
+                let out = Quat::from_axis_angle(dir, rng.gen_range(0.0..TAU)) * tx;
+                let d = sphere::offset_dir(dir, out, r * rng.gen_range(0.05f32..1.0).sqrt(), planet.radius);
+                let p = planet.surface_point(d) + d * rng.gen_range(0.6..2.4);
+                bits.add(Bit::new(Shape::Glint, p, d, rng.gen_range(0.09..0.20), rng.gen_range(0.5..1.1), col * 2.0).vel(-d * 0.7 + out.cross(dir) * 0.8).spin(rng.gen_range(0.0..1.5), 1.2).filler());
             }
         }
+        Behavior::Hug { radius, .. } => {
+            let r = radius * size;
+            bits.band(Band { dir, radius: r, line: 0.05, inner: 0.35, col: col * 1.3, alpha: 0.5, wash: 0.10, teeth: 0, turn: 0.0 });
+            // sparks that run round the edge looking for something to hold
+            if !bits.calm {
+                for _ in 0..chance(&mut rng, 11.0 * dt) {
+                    let a = rng.gen_range(0.0..TAU);
+                    let at = |a: f32, h: f32| {
+                        let d = sphere::offset_dir(dir, tx * a.cos() + bx * a.sin(), r * rng_free(a), planet.radius);
+                        planet.surface_point(d) + d * h
+                    };
+                    let (p, q) = (at(a, 0.25), at(a + rng.gen_range(0.35..0.8), rng.gen_range(0.2..1.1)));
+                    bits.zap(p, q, 0.028, 0.10, col);
+                }
+            }
+        }
+        _ => {}
     }
 }
 

@@ -433,7 +433,7 @@ pub fn discharge_nova(
     }
     tm.novas += 1;
     let (ground, tint) = (planet.surface_point(here), lin(kind.def().color));
-    fx::draw(commands, move |b| shots::nova(b, ground, here, radius, tint));
+    fx::draw(commands, move |b| b.of(owner, |b| shots::nova(b, ground, here, radius, tint)));
     commands.write_message(SfxAt::of(owner, Sfx::Discharge, ground));
 }
 
@@ -479,8 +479,8 @@ pub fn fire_cone(
         ax.tm.cone_hits += 1;
     }
     ax.tm.cones += 1;
-    let (at, up, aim) = (v.center, v.up, v.aim);
-    fx::draw(commands, move |b| shots::whoopee(b, at, up, aim, r, arc_deg.to_radians()));
+    let (owner, at, up, aim) = (v.owner, v.center, v.up, v.aim);
+    fx::draw(commands, move |b| b.of(owner, |b| shots::whoopee(b, at, up, aim, r, arc_deg.to_radians())));
     commands.write_message(SfxAt::of(v.owner, Sfx::Whoopee, at));
 }
 
@@ -839,8 +839,8 @@ pub fn fire_toll(
         commands.entity(e).try_insert(BellMark { secs: BELL_MARK_SECS });
         ax.tm.marks += 1;
     }
-    let (ground, tint) = (ax.planet.surface_point(here), lin(v.kind.def().color));
-    fx::draw(commands, move |b| shots::toll(b, ground, here, r, tint));
+    let (owner, ground, tint) = (v.owner, ax.planet.surface_point(here), lin(v.kind.def().color));
+    fx::draw(commands, move |b| b.of(owner, |b| shots::toll(b, ground, here, r, tint)));
     ax.tm.tolls += 1;
     commands.write_message(SfxAt::of(v.owner, Sfx::Toll, ground));
 

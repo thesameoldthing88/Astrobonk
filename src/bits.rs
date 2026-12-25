@@ -39,6 +39,11 @@ pub const MAX_BITS: usize = 900;
 const MAX_FLOOR: u32 = 60_000;
 /// ...and the most strokes in one frame.
 const MAX_STROKES: usize = 420;
+/// How much quieter a friend's light is than your own.
+const FRIEND: f32 = 0.5;
+/// The most of the picture a laser may take to either side of its wire, however near the lens it
+/// passes (metres of glow to a metre of distance).
+const LASER_SHARE: f32 = 0.11;
 
 /// Colours, linear and allowed over one: what is brighter than white blooms.
 pub const CREAM: Vec3 = Vec3::new(1.0, 0.90, 0.72);
@@ -104,6 +109,8 @@ pub struct Bit {
     pub to: Vec3,
     /// May be turned away when the sky is already full.
     pub filler: bool,
+    /// How much less there is of it than of your own (`Bits::of`).
+    thin: f32,
 }
 
 impl Bit {
@@ -125,6 +132,7 @@ impl Bit {
             from: col,
             to: col,
             filler: false,
+            thin: 0.0,
         }
     }
     pub fn vel(mut self, v: Vec3) -> Self {
@@ -169,8 +177,12 @@ impl Bit {
 enum Stuff {
     /// Light in flat paint: bright at its first point, coming to a point at its last.
     Ribbon,
-    /// Light, the same all the way along: white-hot inside a coloured sheath.
+    /// A bolt in flat paint, the same all the way along: hard bands inside a line of its own ink.
     Beam,
+    /// Light: a white-hot wire in a sheath of its colour, and a glow that is gone at the edge.
+    Laser,
+    /// What light leaves on the ground it passes over.
+    Wash,
     /// A thing: opaque, inked, even.
     Cord,
 }
@@ -242,6 +254,10 @@ pub struct Bits {
     pub sun: Option<crate::daynight::Sun>,
     /// Photosensitivity mode: nothing in here may flicker.
     pub calm: bool,
+    /// The astronaut this screen belongs to (`step` keeps it), and how much quieter than his
+    /// whatever is being drawn just now is.
+    me: Option<Entity>,
+    aside: f32,
     /// The game's own clock, for whatever moves along a stroke.
     clock: f32,
     /// Killing blows and bodies leaving so far this frame.
@@ -283,7 +299,23 @@ impl Bits {
         self.floor = Sheet::default();
     }
 
-    pub fn add(&mut self, b: Bit) {
+    /// What `f` draws is `who`'s doing. If that is a friend it is all there, and quieter: four
+    /// people's fireworks in one place, and you can still tell which of them are yours.
+    pub fn of(&mut self, who: impl Into<Option<Entity>>, f: impl FnOnce(&mut Bits)) {
+        let was = self.aside;
+        self.aside = if self.me.zip(who.into()).is_some_and(|(me, who)| me != who) { FRIEND } else { 0.0 };
+        f(self);
+        self.aside = was;
+    }
+
+    pub fn add(&mut self, mut b: Bit) {
+        if self.aside > 0.0 {
+            b.thin = self.aside;
+            if matches!(b.shape, Shape::Burst { .. } | Shape::Star) {
+                // (paint has no thin coat: it is a smaller star)
+                b.size *= 1.0 - 0.5 * self.aside;
+            }
+        }
         let full = self.list.len() >= if b.filler { MAX_BITS * 3 / 4 } else { MAX_BITS };
         if full || !b.pos.is_finite() || !b.vel.is_finite() {
             self.refused += 1;
@@ -383,7 +415,7 @@ impl Bits {
             self.pts.truncate(first);
             return;
         }
-        self.strokes.push(Stroke { stuff, first, n, width, col, alpha });
+        self.strokes.push(Stroke { stuff, first, n, width, col, alpha: alpha * (1.0 - self.aside) });
     }
 
     /// For this frame only: light trailing along `pts`, the newest first.
@@ -396,13 +428,25 @@ impl Bits {
         self.stroke(Stuff::Beam, pts, width, col, alpha);
     }
 
+    /// For this frame only: a laser along `pts`, `width` metres across to where its glow ends.
+    /// However close to the lens it passes, it never takes more than its share of the picture.
+    pub fn laser(&mut self, pts: impl IntoIterator<Item = Vec3>, width: f32, col: Vec3, alpha: f32) {
+        self.stroke(Stuff::Laser, pts, width, col, alpha);
+    }
+
+    /// For this frame only: light lying on the ground along `pts`.
+    pub fn wash(&mut self, pts: impl IntoIterator<Item = Vec3>, width: f32, col: Vec3, alpha: f32) {
+        self.stroke(Stuff::Wash, pts, width, col, alpha);
+    }
+
     /// For this frame only: a cord along `pts`.
     pub fn cord(&mut self, pts: impl IntoIterator<Item = Vec3>, width: f32, col: Vec3) {
         self.stroke(Stuff::Cord, pts, width, col, 1.0);
     }
 
     /// For this frame only: the edge of a field on the ground.
-    pub fn band(&mut self, b: Band) {
+    pub fn band(&mut self, mut b: Band) {
+        b.alpha *= 1.0 - self.aside;
         if self.bands.len() < 48 && b.dir.is_finite() && b.radius > 0.02 {
             self.bands.push(b);
         }
@@ -625,6 +669,8 @@ struct Sheet {
     idx: Vec<u32>,
     /// Drawn premultiplied, `COVER` of the way from light to paint.
     light: bool,
+    /// How much thinner than asked for everything goes on (`Bit::thin`).
+    thin: f32,
 }
 
 impl Sheet {
@@ -643,11 +689,20 @@ impl Sheet {
     fn vert(&mut self, p: Vec3, n: Vec3, c: Vec3, a: f32) -> u32 {
         self.pos.push(p.to_array());
         self.nrm.push(n.to_array());
+        let a = if self.light { a * (1.0 - self.thin) } else { a };
         self.col.push(if self.light { [c.x * a, c.y * a, c.z * a, a * COVER] } else { [c.x, c.y, c.z, a] });
+        self.pos.len() as u32 - 1
+    }
+    /// Nothing but light: it adds to what is there and hides none of it.
+    fn shine(&mut self, p: Vec3, n: Vec3, c: Vec3, a: f32) -> u32 {
+        self.pos.push(p.to_array());
+        self.nrm.push(n.to_array());
+        self.col.push([c.x * a, c.y * a, c.z * a, 0.0]);
         self.pos.len() as u32 - 1
     }
     /// Light laid on like paint: at full strength nothing shows through it.
     fn solid(&mut self, p: Vec3, n: Vec3, c: Vec3, a: f32) -> u32 {
+        let a = a * (1.0 - self.thin);
         self.pos.push(p.to_array());
         self.nrm.push(n.to_array());
         self.col.push([c.x * a, c.y * a, c.z * a, a]);
@@ -1127,6 +1182,64 @@ fn draw_stroke(k: &Stroke, pts: &[Vec3], eye: &Eye, dim: f32, wave: Option<f32>,
             }
             glow.strip(first, 14, n as u32 + 4);
         }
+        Stuff::Laser => {
+            // from outside in: a glow, the only soft thing in it, then its colour cooled the way
+            // embers cool, then its colour, then the wire. Each with where it ends.
+            let (ember, sheath, hot) = (embers(k.col, 1.5) * 0.62, embers(k.col, 1.9) * 1.25, embers(k.col, 0.85) * 2.1);
+            const COATS: [f32; 4] = [1.0, 0.46, 0.33, 0.14];
+            let half = [(COATS[0], Vec3::ZERO, true), (COATS[1], ember, true), (COATS[1], sheath, false), (COATS[2], sheath, false), (COATS[2], hot, false), (COATS[3], hot, false), (COATS[3], WHITE_HOT, false)];
+            let first = glow.pos.len() as u32;
+            // (`on` is how far past `p` the round end of the whole of it has got here)
+            let row = |p: Vec3, s: Vec3, on: Vec3, glow: &mut Sheet| {
+                for (x, c, soft) in half.iter().copied().chain(half.iter().rev().map(|(x, c, soft)| (-x, *c, *soft))) {
+                    let at = p + s * x + on * x.abs();
+                    if soft {
+                        glow.shine(at, eye.back, c * dim, k.alpha);
+                    } else {
+                        glow.solid(at, eye.back, c * dim, k.alpha);
+                    }
+                }
+            };
+            let mut gone = 0.0;
+            // power goes down it in lumps, and near the lens it keeps to its share of the picture
+            let wide = |i: usize, gone: f32| {
+                let s = side(i) * wave.map_or(1.0, |t| 1.0 + 0.13 * (gone * 2.1 - t * 46.0).sin());
+                s * (pts[i].distance(eye.pos) * LASER_SHARE / s.length().max(1e-5)).min(1.0)
+            };
+            const ROUND: u32 = 7;
+            let cap = |i: usize, out: Vec3, s: Vec3, j: u32, glow: &mut Sheet| {
+                let (sin, cos) = (j as f32 / ROUND as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+                row(pts[i], s * cos, out.normalize_or_zero() * s.length() * sin, glow);
+            };
+            let s = wide(0, 0.0);
+            for j in (1..=ROUND).rev() {
+                cap(0, pts[0] - pts[1], s, j, glow);
+            }
+            for (i, p) in pts.iter().enumerate() {
+                gone += if i > 0 { p.distance(pts[i - 1]) } else { 0.0 };
+                row(*p, wide(i, gone), Vec3::ZERO, glow);
+            }
+            let s = wide(n - 1, gone);
+            for j in 1..=ROUND {
+                cap(n - 1, pts[n - 1] - pts[n - 2], s, j, glow);
+            }
+            glow.strip(first, 14, n as u32 + 2 * ROUND - 1);
+        }
+        Stuff::Wash => {
+            let first = glow.pos.len() as u32;
+            for (i, p) in pts.iter().enumerate() {
+                let up = p.normalize_or(Vec3::Y);
+                let along = pts[(i + 1).min(n - 1)] - pts[i.saturating_sub(1)];
+                let s = along.cross(up).normalize_or(eye.right) * k.width * 0.5;
+                // (it comes up at one end and goes at the other)
+                let f = i as f32 / (n - 1) as f32;
+                let a = k.alpha * (f * 5.0).min(1.0) * ((1.0 - f) * 5.0).min(1.0);
+                for (x, a) in [(1.0, 0.0), (0.45, a * 0.6), (0.0, a), (-0.45, a * 0.6), (-1.0, 0.0)] {
+                    glow.shine(*p + s * x, up, k.col * dim, a);
+                }
+            }
+            glow.strip(first, 5, n as u32 - 1);
+        }
         Stuff::Cord => {
             let first = sticker.pos.len() as u32;
             for (i, p) in pts.iter().enumerate() {
@@ -1230,14 +1343,15 @@ pub fn weather(planet: Option<Res<CurrentPlanet>>, run: Option<Res<crate::run::R
         let d = planet.kind.def();
         let plain = lin(d.ground).lerp(lin(d.ground_high), 0.5);
         bits.dust = plain.lerp(CREAM, 0.58) * 1.8;
-        bits.soot = plain * 0.34;
+        bits.soot = plain * 0.60;
     }
 }
 
 /// Everything flies on, on the game's own clock: a hitstop holds the sparks in the air too.
 /// Whoever draws for one frame (`ribbon` and the rest) must do it after this.
-pub fn step(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut bits: ResMut<Bits>) {
+pub fn step(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, me: Query<Entity, With<crate::player::LocalPlayer>>, mut bits: ResMut<Bits>) {
     bits.fresh = (0, 0);
+    bits.me = me.iter().next();
     let dt = time.delta_secs();
     bits.clock = time.elapsed_secs_wrapped();
     if dt <= 0.0 || bits.list.is_empty() {
@@ -1299,8 +1413,10 @@ pub fn paint(
         draw_shaft(s, &eye, dim, &mut glow);
     }
     for b in bits.list.iter().filter(|b| b.wait <= 0.0) {
+        glow.thin = b.thin;
         draw(b, &eye, dim, planet, &mut solid, &mut sticker, &mut glow);
     }
+    glow.thin = 0.0;
     let wave = (!bits.calm).then_some(bits.clock);
     for k in &bits.strokes {
         draw_stroke(k, &bits.pts[k.first..k.first + k.n], &eye, dim, wave, &mut sticker, &mut glow);
@@ -1388,10 +1504,12 @@ pub fn self_check() -> Result<(), String> {
     bits.ribbon(bent.clone(), 0.4, GOLD, 1.0);
     bits.beam(bent.clone(), 0.9, GOLD, 1.0);
     bits.cord([Vec3::Y * 65.0, Vec3::new(1.0, 66.0, 0.0), Vec3::Y * 65.0], 0.05, CREAM);
+    bits.laser(bent.clone(), 1.8, GOLD, 1.0);
+    bits.wash(bent.clone(), 2.6, GOLD, 0.4);
     bits.ribbon([Vec3::Y * 65.0], 0.4, GOLD, 1.0);
     bits.ribbon([Vec3::NAN, Vec3::Y], 0.4, GOLD, 1.0);
-    if bits.strokes.len() != 3 {
-        return Err(format!("{} strokes kept of 3 good ones and 2 bad", bits.strokes.len()));
+    if bits.strokes.len() != 5 {
+        return Err(format!("{} strokes kept of 5 good ones and 2 bad", bits.strokes.len()));
     }
     let (mut c, mut g) = (Sheet::default(), Sheet::of_light());
     for k in &bits.strokes {
@@ -1406,6 +1524,30 @@ pub fn self_check() -> Result<(), String> {
         return Err("the strokes drew nothing".into());
     }
     bits.wipe();
+    // a laser that goes by a hand's breadth from the lens is a line there too, not a wall
+    let by = [-3.0, -1.0, 0.0, 1.0, 3.0].map(|x| eye.pos - eye.back * 0.6 + eye.right * x);
+    bits.laser(by, 4.4, GOLD, 1.0);
+    let mut g = Sheet::of_light();
+    draw_stroke(&bits.strokes[0], &bits.pts, &eye, 1.0, None, &mut c, &mut g);
+    let wide = g.pos[14 * 9..14 * 10].iter().map(|p| (Vec3::from(*p) - by[2]).length() / by[2].distance(eye.pos)).fold(0.0, f32::max);
+    if !(wide > 0.05 && wide <= LASER_SHARE * 1.01) {
+        return Err(format!("a laser passing the lens takes {wide:.2} of a metre per metre of distance"));
+    }
+    bits.wipe();
+    // yours is as bright as it was asked to be, a friend's is not, and whose turn it is does not stick
+    let (me, friend) = (Entity::from_raw_u32(7), Entity::from_raw_u32(8));
+    bits.me = me;
+    let glint = |b: &mut Bits| b.add(Bit::new(Shape::Glint, Vec3::Y * 65.0, up, 1.0, 1.0, GOLD));
+    bits.clear();
+    bits.of(me, glint);
+    bits.of(friend, glint);
+    bits.of(None, glint);
+    glint(&mut bits);
+    let thin: Vec<f32> = bits.list.iter().map(|b| b.thin).collect();
+    if thin != [0.0, FRIEND, 0.0, 0.0] {
+        return Err(format!("yours, a friend's, nobody's and nobody's again came out {thin:?} thinner"));
+    }
+    bits.clear();
     let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, crit: false };
     for _ in 0..400 {
         bits.fresh = (0, 0);

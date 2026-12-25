@@ -1314,7 +1314,8 @@ pub fn apply_hits(
                     tm.stuns += 1;
                 }
             }
-            if !blocked {
+            // (what a friend's cost it is between the two of them, on the host's screen as on anybody's)
+            if !blocked && msg.source.is_none_or(|s| q_local.contains(s)) {
                 numbers.write(NumberMsg {
                     pos: tf.translation,
                     amount,
@@ -1327,7 +1328,7 @@ pub fn apply_hits(
             if let Some(bits) = bits.as_deref_mut() {
                 if e.hp > 0.0 && !blocked && (lands || crit) && stars < STARS {
                     stars += 1;
-                    star(bits, &e, tf.translation, msg, crit, boss.is_some());
+                    bits.of(msg.source, |b| star(b, &e, tf.translation, msg, crit, boss.is_some()));
                 }
             }
             // lifesteal: chance to heal 1 — heals the SHOOTER, not an arbitrary player
@@ -1516,7 +1517,7 @@ pub fn foresee_hits(
         }
         if let Some(bits) = bits.as_deref_mut().filter(|_| lands && stars < STARS) {
             stars += 1;
-            star(bits, &e, tf.translation, hit, crit, boss);
+            bits.of(hit.source, |b| star(b, &e, tf.translation, hit, crit, boss));
         }
     }
 }

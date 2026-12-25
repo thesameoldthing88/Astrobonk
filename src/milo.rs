@@ -1560,7 +1560,7 @@ pub fn animate(
                 shot.count += 1;
                 shot.ring = f.ring;
                 if let Some(b) = &mut bits {
-                    crate::shots::swing(b, root.translation, up, f.aim, *kind, f.reach, f.ring, shot.side());
+                    b.of(e, |b| crate::shots::swing(b, root.translation, up, f.aim, *kind, f.reach, f.ring, shot.side()));
                 }
             } else if clockwork {
                 shot.every = kind.def().cooldown.max(0.25);

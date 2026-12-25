@@ -100,7 +100,12 @@ pub fn our_shader(app: &mut App, handle: &Handle<Shader>, name: &'static str, bu
         .filter(|_| crate::dev_mode())
         .and_then(|dir| std::fs::read_to_string(format!("{dir}/{name}")).ok());
     let source = live.unwrap_or_else(|| built_in.to_string());
-    let _ = app.world_mut().resource_mut::<Assets<Shader>>().insert(handle, Shader::from_wgsl(source, name));
+    let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+    // two files under one number, and the later would quietly be drawn in place of the other
+    if let Some(taken) = shaders.get(handle) {
+        panic!("{name} has the number of {}: every shader needs one of its own", taken.path);
+    }
+    let _ = shaders.insert(handle, Shader::from_wgsl(source, name));
 }
 
 // ---------------------------------------------------------------- 1. toon lighting
