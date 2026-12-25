@@ -41,6 +41,10 @@ pub struct TitlePlugin;
 
 impl Plugin for TitlePlugin {
     fn build(&self, app: &mut App) {
+        // (the gallery hangs its sheets where this would stand)
+        if crate::dev_flag("--gallery") {
+            return;
+        }
         app.init_resource::<Restless>()
             .add_systems(OnEnter(AppState::MainMenu), raise)
             // (straight from the results: that page wants the sky too)

@@ -27,7 +27,8 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
 - **Linux/cloud test harness (`tools/dev/`):** `setup.sh` installs the system libraries plus a virtual
   display and software Vulkan (re-run it after a container is re-provisioned); `build.sh` builds
   the current checkout (worktrees share one target dir) and puts a stripped binary at
-  `./.astrobonk-bin`; `smoke.sh` runs the smoke matrix; `win.sh <secs> <prefix> [args]` runs the
+  `./.astrobonk-bin`; `smoke.sh` runs the smoke matrix, `probes.sh` every staged test, `pace.sh`
+  puts several bots' runs side by side; `win.sh <secs> <prefix> [args]` runs the
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
   runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.

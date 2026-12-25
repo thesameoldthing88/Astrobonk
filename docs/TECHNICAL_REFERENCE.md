@@ -191,6 +191,8 @@ marked *headless* do nothing in a window.
 |---|---|
 | `build.sh` | builds this checkout, leaves the program at `./.astrobonk-bin`. `QUICK=1` leaves our own code unoptimised: twice as fast to build, far too slow to judge |
 | `smoke.sh` | the six runs that must say PASS (`JOBS=n`, `BIN=path`) |
+| `probes.sh [outdir]` | every staged headless test, one line each (`ONLY="--guests"` for those with that in them) |
+| `pace.sh <name> [runs] [args]` | how a run goes for the bot, several seeds side by side: kills, level and air by the clock |
 | `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
 | `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
 | `reel.sh PREFIX --visit title/5` or `--autodrop --tour cards:3` | the same of any page or any state of a run (`ui/reel.rs`); `--hands 2:Digit2,3:click@230x414` presses keys on the way |

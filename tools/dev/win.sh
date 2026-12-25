@@ -25,9 +25,13 @@
 # --photo-size 640x360 for thumbnails (1920x1080 for a wall), --photo-quick for a contact sheet of
 # many shots in a minute (its timings mean nothing). --photo-time saves no pictures and only times:
 # name the same shot six times over, and let the two builds take turns.
+#
+# Everything else that poses its own pictures works the same way and ends itself too:
+#   win.sh 300 <shot_prefix> --dev --gallery horde,horde-boss,suits   (src/gallery.rs has the sheets)
+#   win.sh 300 <shot_prefix> --dev --visit title,wardrobe,where       (src/ui/visit.rs has the stops)
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
-PHOTO=; case " $* " in *" --photo "*) PHOTO=1; EVERY=1; set -- "$@" --photo-out "$PFX";; esac
+PHOTO=; case " $* " in *" --photo "*|*" --gallery "*|*" --visit "*) PHOTO=1; EVERY=1; case " $* " in *" --photo-out "*) ;; *) set -- "$@" --photo-out "$PFX";; esac;; esac
 # Xvfb picks the display itself: two runs started together used to choose the same number and
 # photograph each other's window
 DF=$(mktemp)
@@ -41,7 +45,7 @@ t=0
 while [ $t -lt $SECS ] && kill -0 $GPID 2>/dev/null; do sleep ${EVERY:-8}; t=$((t+${EVERY:-8})); [ -n "$PHOTO" ] || import -window root "$PFX-${t}s.png" 2>/dev/null; done
 kill $GPID 2>/dev/null; sleep 0.5; kill -9 $GPID 2>/dev/null; kill $XPID 2>/dev/null
 echo "--- log: $PFX.log ($(wc -l < "$PFX.log") lines); screenshots: $(ls $PFX-*.png 2>/dev/null | tr '\n' ' ')"
-[ -n "$PHOTO" ] && grep -oE "PHOTO .*" "$PFX.log"
+[ -n "$PHOTO" ] && grep -oE "(PHOTO|GALLERY|VISIT) .*" "$PFX.log"
 grep -E "panicked|ERROR|B0001" "$PFX.log" | grep -v "error setting XSETTINGS" | head -20
 grep -q "panicked" "$PFX.log" && { echo "RESULT: PANIC"; grep -A12 "panicked" "$PFX.log" | head -30; exit 1; }
 echo "RESULT: ran ${t}s without panic"
