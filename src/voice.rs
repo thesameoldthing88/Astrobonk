@@ -200,19 +200,19 @@ const RULES: &[Rule] = &[
     on("rover_attack",     3,   0.5,  11.0,   0.1,  0.6),
     on("rover_down",       6,   1.0,  20.0,   0.6,  1.0),
     // ---- him ----
-    on("low",              6,   1.0,  42.0,   0.4,  1.5),
+    on("low",              6,   1.0,  60.0,   0.4,  1.5),
     on("clock",            5,   1.0,  60.0,   0.0,  8.0),
-    on("fly",              2,   0.7,  150.0,  0.0,  0.6),
+    on("fly",              2,   0.4,  240.0,  0.0,  0.6),
     on("idle",             2,   1.0,  210.0,  0.0,  3.0),
     on("coop_join",        5,   1.0,  60.0,   2.6,  8.0),
     on("coop_down",        6,   1.0,  40.0,   0.9,  3.0),
     on("coop_up",          6,   1.0,  40.0,   0.7,  3.0),
     // ---- things she cannot leave alone ----
-    on("orbit",            4,   1.0,  280.0,  1.2,  4.0),
+    on("orbit",            4,   1.0,  360.0,  1.2,  4.0),
     on("ring",             4,   1.0,  60.0,   0.4,  9.0),
     on("evolve",           4,   0.9,  50.0,   1.6,  6.0),
-    on("comet",            3,   0.8,  400.0,  1.4,  4.0),
-    on("chest",            2,   0.35, 90.0,   0.8,  3.0),
+    on("comet",            3,   0.8,  460.0,  1.4,  4.0),
+    on("chest",            2,   0.35, 200.0,  0.8,  3.0),
     on("night",            4,   0.8,  240.0,  1.0,  6.0),
     on("mimic",            5,   1.0,  200.0,  1.1,  3.0),
     on("cage",             5,   1.0,  0.0,    1.2,  8.0),
@@ -220,14 +220,14 @@ const RULES: &[Rule] = &[
     on("meatball",         4,   1.0,  1200.0, 2.6,  8.0),
     on("shop",             3,   0.4,  120.0,  2.2,  5.0),
     // ---- and what she is really calling about ----
-    on("turtle",           2,   1.0,  80.0,   0.0,  6.0),
+    on("turtle",           2,   1.0,  150.0,  0.0,  6.0),
     on("humming",          2,   1.0,  600.0,  0.0,  4.0),
     on("hum",              7,   1.0,  0.0,    0.6,  4.0),
     // ---- a man with a coat ----
     on("shady_hello",      7,   1.0,  2.0,    0.25, 1.0),
-    on("shady_buy",        7,   1.0,  1.5,    0.15, 1.0),
+    on("shady_buy",        7,   0.6,  1.5,    0.15, 1.0),
     on("shady_broke",      7,   1.0,  6.0,    0.10, 0.8),
-    on("shady_bye",        6,   0.55, 2.0,    0.15, 1.0),
+    on("shady_bye",        6,   0.35, 2.0,    0.15, 1.0),
     // ---- the title: a kitchen, late, the radio left on ----
     on("boot",             5,   1.0,  0.0,    2.2,  20.0),
     on("title",            2,   1.0,  30.0,   0.9,  10.0),
@@ -238,12 +238,17 @@ const RULES: &[Rule] = &[
 /// important has to go unsaid.
 fn room(rank: u8) -> f32 {
     match rank {
-        0..=SMALL_TALK => 9.0,
-        4 => 14.0,
-        NEWS => 22.0,
+        0..=SMALL_TALK => 7.0,
+        4 => 11.0,
+        NEWS => 18.0,
         _ => f32::MAX,
     }
 }
+
+/// Each time she has already remarked on something in this run, she is this much less likely to
+/// do it again. (Only Dot. The Judge, the Rover, the man with the coat and The Static are part
+/// of what is happening; she is somebody watching it.)
+const TIRED: f32 = 0.5;
 
 fn rule(when: &str) -> Option<&'static Rule> {
     RULES.iter().find(|r| r.when == when)
@@ -314,13 +319,15 @@ pub struct Control {
     air: f32,
     bags: HashMap<&'static str, Bag>,
     rested: HashMap<&'static str, f32>,
+    /// How often each kind of moment has been remarked on in this run.
+    told: HashMap<&'static str, i32>,
     /// Lines said, for the log and the smoke.
     pub count: u32,
 }
 
 impl Default for Control {
     fn default() -> Self {
-        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), count: 0 }
+        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), count: 0 }
     }
 }
 
@@ -336,13 +343,13 @@ impl Control {
         if self.rested.get(rule.when).is_some_and(|t| *t > self.now) || self.wishes.iter().any(|w| script()[w.part].when == when) {
             return;
         }
-        if rand::random::<f32>() >= rule.odds {
+        let of: Vec<usize> = script().iter().enumerate().filter(|(_, p)| p.when == when).map(|(i, _)| i).collect();
+        let Some(first) = of.first() else { return };
+        let told = self.told.get(rule.when).copied().unwrap_or(0);
+        let worn = if script()[*first].who == Who::Dot && rule.rank < 7 { TIRED.powi(told) } else { 1.0 };
+        if rand::random::<f32>() >= rule.odds * worn {
             // not this time, and not in a moment either
             self.rested.insert(rule.when, self.now + 0.4 * rule.rest);
-            return;
-        }
-        let of: Vec<usize> = script().iter().enumerate().filter(|(_, p)| p.when == when).map(|(i, _)| i).collect();
-        if of.is_empty() {
             return;
         }
         let Some(part) = self.bags.entry(rule.when).or_default().look(&of) else { return };
@@ -367,6 +374,11 @@ impl Control {
     pub fn forget(&mut self) -> bool {
         self.wishes.clear();
         self.said.take().is_some()
+    }
+
+    /// Another day: everything is worth a word again.
+    fn afresh(&mut self) {
+        self.told.clear();
     }
 
     /// Whether anybody is talking, or is about to.
@@ -423,9 +435,10 @@ impl Control {
         if let Some(rule) = rule(&p.when) {
             self.rested.insert(rule.when, now + rule.rest);
             self.bags.entry(rule.when).or_default().heard(w.part);
+            *self.told.entry(rule.when).or_default() += 1;
         }
         if p.who == Who::Dot {
-            self.chat = now + p.secs + 20.0 + 16.0 * rand::random::<f32>();
+            self.chat = now + p.secs + 36.0 + 30.0 * rand::random::<f32>();
         }
         crate::playlog::line(format!("VOICE {}: {}", p.id, p.text));
         let reel = p.reel?;
@@ -618,6 +631,9 @@ fn in_the_field(
     if was.at != Some(at) {
         let onward = was.at.is_some_and(|(seed, _)| seed == run.run_seed);
         let (fled, died, booted) = (onward && was.haunted, was.died, was.booted);
+        if !onward {
+            control.afresh();
+        }
         if control.forget() {
             desk.say(Cmd::Quiet);
         }
@@ -907,7 +923,10 @@ pub fn self_check() -> Result<(), String> {
     let mut c = Control::default();
     let (mut said, mut before): (Vec<(usize, f32)>, Option<Said>) = (Vec::new(), None);
     for tick in 0..60 * 60 * 20 {
-        // everything there is, one thing after another, two a second
+        // everything there is, one thing after another, two a second; a new run every ten minutes
+        if tick % (20 * 600) == 0 {
+            c.afresh();
+        }
         if tick % 10 == 0 {
             c.moment(RULES[(tick / 10) % RULES.len()].when);
         }
@@ -934,7 +953,7 @@ pub fn self_check() -> Result<(), String> {
     }
     let (lines, talk) = an_ordinary_run();
     println!("  voices: {lines} lines in ten ordinary minutes, somebody talking {:.0}% of the time", talk * 100.0);
-    if !(8..=60).contains(&lines) || !(0.04..0.34).contains(&talk) {
+    if !(8..=42).contains(&lines) || !(0.04..0.26).contains(&talk) {
         return Err(format!("{lines} lines in ten ordinary minutes, talking {:.0}% of the time", talk * 100.0));
     }
     Ok(())
