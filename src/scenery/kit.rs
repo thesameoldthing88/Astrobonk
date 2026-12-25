@@ -6,6 +6,7 @@
 //! guess what a yellow sun and a blue shade will do to it.
 
 use crate::meshkit::{at, MeshData};
+pub use crate::meshkit::on_squircle;
 use bevy::prelude::*;
 
 /// How a part that makes its own light behaves. It rides in the paint's alpha, so a whole
@@ -123,7 +124,12 @@ pub fn put(x: f32, y: f32, z: f32, q: Quat) -> Transform {
 
 /// A rod between two points.
 pub fn strut(m: &mut MeshData, a: Vec3, b: Vec3, r: f32, c: Color) {
-    m.add_tube(&[a, b], &[r, r], 7, Transform::IDENTITY, c);
+    if r < 0.05 {
+        // too thin for anybody to see how it ends, and there are hundreds
+        m.add_cylinder(r, a.distance(b), 6, Transform::from_translation((a + b) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y))), c);
+    } else {
+        m.add_tube(&[a, b], &[r, r], 7, Transform::IDENTITY, c);
+    }
 }
 
 /// A cable or a bent pipe: a smooth curve through `via`.
@@ -176,7 +182,8 @@ pub fn card(w: f32, h: f32, r: f32) -> Vec<Vec2> {
 
 /// A stone: `cuts` flat faces struck round a lump, every edge worn off, each face a slightly
 /// different shade and the worn edges paler. `radii` are its half extents; `deep` is how far in
-/// the nearest faces go (0.8 a pebble, 0.6 a shard).
+/// the nearest faces go (0.8 a pebble, 0.6 a shard). A pebble's edges are left as they fell: a
+/// worn one is three times the triangles, for a line nobody will see.
 pub fn stone(m: &mut MeshData, radii: Vec3, cuts: usize, deep: f32, seed: u32, tf: Transform, c: Color) {
     let mut d = Dice::new(seed);
     // spread round it, or two cuts fall together and a whole side stays a wall
@@ -188,7 +195,8 @@ pub fn stone(m: &mut MeshData, radii: Vec3, cuts: usize, deep: f32, seed: u32, t
             ((Vec3::new(r * a.cos(), y, r * a.sin()) + d.dir() * 0.30).normalize(), d.range(deep, 1.0), d.range(-0.13, 0.13))
         })
         .collect();
-    struck(m, &faces, 0.075, |q| tf.transform_point(q * radii), tf.rotation, radii, c);
+    let wear = if radii.max_element() > 0.3 { 0.075 } else { 0.0 };
+    struck(m, &faces, wear, |q| tf.transform_point(q * radii), tf.rotation, radii, c);
 }
 
 /// The solid inside a set of planes (normal, distance, shade) about the origin, with its edges
@@ -241,7 +249,7 @@ fn struck(m: &mut MeshData, faces: &[(Vec3, f32, f32)], wear: f32, place: impl F
                     (mid - a).cross((b - a).normalize_or_zero()).length()
                 })
                 .fold(f32::INFINITY, f32::min);
-            let k = (wear / near.max(1e-3)).clamp(0.05, 0.5);
+            let k = if wear > 0.0 { (wear / near.max(1e-3)).clamp(0.05, 0.5) } else { 0.0 };
             o.iter().map(|i| corners[*i].lerp(mid, k)).collect()
         })
         .collect();
@@ -261,6 +269,9 @@ fn struck(m: &mut MeshData, faces: &[(Vec3, f32, f32)], wear: f32, place: impl F
     };
     for (f, o) in outlines.iter().enumerate() {
         put(worn[f].iter().map(|q| (*q, f)).collect(), 1.0 + faces[f].2 + 0.10 * normal(f).y);
+        if wear == 0.0 {
+            continue;
+        }
         for k in 0..o.len() {
             let (a, b) = (o[k], o[(k + 1) % o.len()]);
             // the worn edge this face shares with the one across it (drawn once, by the lower)
@@ -271,7 +282,7 @@ fn struck(m: &mut MeshData, faces: &[(Vec3, f32, f32)], wear: f32, place: impl F
             }
         }
     }
-    for id in 0..corners.len() {
+    for id in 0..if wear > 0.0 { corners.len() } else { 0 } {
         // and the little face left where three or more of them met
         let mut round: Vec<(Vec3, usize)> = outlines.iter().enumerate().filter_map(|(f, o)| o.iter().position(|i| *i == id).map(|k| (worn[f][k], f))).collect();
         if round.len() < 3 {
@@ -287,14 +298,6 @@ fn struck(m: &mut MeshData, faces: &[(Vec3, f32, f32)], wear: f32, place: impl F
         });
         put(round, 1.17);
     }
-}
-
-/// Where a ray from the middle of an `add_squircle` comes out of it, and square to what.
-pub fn on_squircle(radii: Vec3, round: f32, way: Vec3) -> (Vec3, Vec3) {
-    let a = way.abs();
-    let u = way * (a.x.powf(round) + a.y.powf(round) + a.z.powf(round)).powf(-1.0 / round);
-    let g = |v: f32, r: f32| v.signum() * v.abs().powf(round - 1.0) / r;
-    (u * radii, Vec3::new(g(u.x, radii.x), g(u.y, radii.y), g(u.z, radii.z)).normalize_or(way))
 }
 
 /// Darken the foot of everything since `mark`, where the ground keeps the light off it.

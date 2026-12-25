@@ -46,7 +46,7 @@ pub fn hoodoo(p: &Paints, h: f32, seed: u32) -> MeshData {
         let r = girth * (1.55 - 1.15 * up + 0.42 * up * up) * if hard { 1.16 } else { d.range(0.88, 1.02) };
         let b = t * 0.32;
         let k = m.mark();
-        m.add_lathe(&[(0.0, 0.0), (r * 0.80, 0.0), (r * 0.96, b), (r, t * 0.5), (r * 0.96, t - b), (r * 0.80, t), (0.0, t)], 13, put(x, y, z, turn_y(d.range(0.0, 360.0))), p.rock(tones[i % 7]));
+        m.add_lathe(&[(0.0, 0.0), (r * 0.80, 0.0), (r, b), (r, t - b), (r * 0.80, t), (0.0, t)], if h > 6.0 { 12 } else { 10 }, put(x, y, z, turn_y(d.range(0.0, 360.0))), p.rock(tones[i % 7]));
         let s = seed as f32 + i as f32;
         m.deform_since(k, |q| {
             let c = Vec3::new(x, q.y, z);
@@ -98,16 +98,16 @@ pub fn idol(p: &Paints) -> MeshData {
     let (stone_c, dark, gold, lapis) = (p.lit(BASALT), p.lit(BASALT_DEEP), p.lit(GOLD), p.lit(LAPIS));
     let id = Transform::IDENTITY;
     // the skull, and a long polite nose
-    m.add_squircle(Vec3::new(1.85, 1.75, 1.95), 3.0, 4, at(Vec3::new(0.0, 2.9, 0.0)), stone_c);
+    m.add_pillow(Vec3::new(1.85, 1.75, 1.95), 3.0, 12, at(Vec3::new(0.0, 2.9, 0.0)), stone_c);
     let k = m.mark();
-    m.add_squircle(Vec3::new(1.05, 0.88, 2.35), 3.0, 4, at(Vec3::new(0.0, 2.25, 2.6)), stone_c);
+    m.add_pillow(Vec3::new(1.05, 0.88, 2.35), 3.0, 12, at(Vec3::new(0.0, 2.25, 2.6)), stone_c);
     m.deform_since(k, |q| {
         let t = ((q.z - 1.2) / 3.8).clamp(0.0, 1.0);
         Vec3::new(q.x * (1.0 - 0.42 * t), 2.25 + (q.y - 2.25) * (1.0 - 0.34 * t) - 0.42 * t * t, q.z)
     });
     // the jaw hangs a little open on its bolt, with metal in it
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.78, 0.34, 1.95), 3.4, 3, at(Vec3::new(0.0, 0.0, 1.7)), dark);
+    m.add_pillow(Vec3::new(0.78, 0.34, 1.95), 3.4, 6, at(Vec3::new(0.0, 0.0, 1.7)), dark);
     m.deform_since(k, |q| turn_x(13.0) * Vec3::new(q.x * (1.0 - 0.10 * q.z.max(0.0)), q.y, q.z) + Vec3::new(0.0, 1.36, 0.6));
     for s in [-1.0, 1.0] {
         for i in 0..4 {
@@ -116,7 +116,7 @@ pub fn idol(p: &Paints) -> MeshData {
         m.add_lathe(&[(0.0, 0.0), (0.42, 0.0), (0.42, 0.14), (0.30, 0.22), (0.0, 0.22)], 14, put(1.02 * s, 1.75, 0.9, turn_z(-90.0 * s)), gold);
         m.add_extrude(&[Vec2::new(-0.24, -0.06), Vec2::new(0.24, -0.06), Vec2::new(0.24, 0.06), Vec2::new(-0.24, 0.06)], 0.06, 0.01, put(1.26 * s, 1.75, 0.9, turn_y(90.0 * s) * turn_z(30.0)), dark);
     }
-    m.add_ellipsoid(Vec3::new(0.52, 0.36, 0.36), 3, at(Vec3::new(0.0, 2.22, 4.86)), p.lit(BASALT_DEEP));
+    m.add_ball(Vec3::new(0.52, 0.36, 0.36), 20, 10, at(Vec3::new(0.0, 2.22, 4.86)), p.lit(BASALT_DEEP));
     // eyes: gold rims drawn long, one dark, one still deciding
     for s in [-1.0f32, 1.0] {
         let tf = put(1.12 * s, 3.05, 1.74, turn_y(33.0 * s) * turn_x(-9.0) * turn_z(-13.0 * s));
@@ -216,7 +216,7 @@ pub fn worm_skull(p: &Paints) -> MeshData {
     m.paint_faces_since(k, |c, _, col| if (c.x * c.x + c.y * c.y).sqrt() < 1.78 && c.z > -1.6 && c.z < 1.25 { throat } else { col });
     // plates over the crown
     for (z, s) in [(0.55, 1.0), (-0.45, 1.05), (-1.40, 0.86)] {
-        m.add_squircle(Vec3::new(0.95 * s, 0.26, 0.42), 3.2, 3, put(0.0, 2.35 * s - 0.04, z, turn_x(if z > 0.0 { 4.0 } else { -14.0 })), deep);
+        m.add_pillow(Vec3::new(0.95 * s, 0.26, 0.42), 3.2, 6, put(0.0, 2.35 * s - 0.04, z, turn_x(if z > 0.0 { 4.0 } else { -14.0 })), deep);
     }
     for i in 0..13 {
         let a = i as f32 / 13.0 * TAU + 0.12;
@@ -250,7 +250,8 @@ pub fn thorns(p: &Paints, seed: u32) -> MeshData {
         for i in (1..path.len() - 1).step_by(every) {
             let along = (path[i + 1] - path[i - 1]).normalize();
             let out = (Quat::from_axis_angle(along, i as f32 * 2.2) * along.any_orthonormal_vector() + Vec3::Y * 0.4).normalize();
-            m.add_tube(&[path[i], path[i] + out * r * 4.6 + along * r * 1.8], &[r, 0.0], 4, Transform::IDENTITY, tip);
+            let hook = out * r * 4.6 + along * r * 1.8;
+            m.add_lathe(&[(r, 0.0), (0.0, hook.length())], 4, Transform::from_translation(path[i]).with_rotation(Quat::from_rotation_arc(Vec3::Y, hook.normalize())), tip);
         }
     };
     for i in 0..9 {
@@ -287,11 +288,11 @@ pub fn birthday_rover(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let (white, steel, dark, gold) = (p.lit(0xEDE3D6), p.lit(0xA49CA6), p.lit(0x4B4150), p.lit(GOLD));
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.85, 0.36, 1.15), 6.0, 3, at(Vec3::new(0.0, 1.12, 0.0)), white);
+    m.add_pillow(Vec3::new(0.85, 0.36, 1.15), 6.0, 6, at(Vec3::new(0.0, 1.12, 0.0)), white);
     // dusty wings
     for (x, z, w, l, yaw) in [(0.0, -0.1, 1.25, 1.30, 0.0f32), (1.35, -0.3, 0.75, 0.95, 8.0), (-1.35, -0.3, 0.75, 0.95, -8.0)] {
         let k = m.mark();
-        m.add_squircle(Vec3::new(w * 0.62, 0.045, l * 0.75), 8.0, 3, put(x, 1.53 - x.abs() * 0.05, z, turn_y(yaw) * turn_z(-x * 4.0)), p.lit(0x51619E));
+        m.add_pillow(Vec3::new(w * 0.62, 0.045, l * 0.75), 8.0, 6, put(x, 1.53 - x.abs() * 0.05, z, turn_y(yaw) * turn_z(-x * 4.0)), p.lit(0x51619E));
         let dust = v3(p.lit(0xD79A6A));
         m.paint_faces_since(k, |c, n, col| if n.y > 0.4 && wobble(c * 2.6) > -0.05 { dust } else { col });
     }
@@ -299,7 +300,7 @@ pub fn birthday_rover(p: &Paints) -> MeshData {
     strut(&mut m, Vec3::new(0.0, 1.4, 0.75), Vec3::new(0.0, 2.45, 0.92), 0.075, steel);
     let head = put(0.0, 2.62, 1.0, turn_x(24.0) * turn_z(-7.0));
     let h = m.mark();
-    m.add_squircle(Vec3::new(0.46, 0.22, 0.24), 4.5, 3, Transform::IDENTITY, white);
+    m.add_pillow(Vec3::new(0.46, 0.22, 0.24), 4.5, 6, Transform::IDENTITY, white);
     for s in [-1.0, 1.0] {
         m.add_lathe(&[(0.0, 0.0), (0.15, 0.0), (0.16, 0.10), (0.12, 0.12), (0.0, 0.10)], 14, put(0.22 * s, 0.0, 0.22, turn_x(90.0)), dark);
         // eyelids, nearly down
@@ -316,7 +317,7 @@ pub fn birthday_rover(p: &Paints) -> MeshData {
     m.deform_since(h, |q| head.transform_point(q));
     // an arm folded in its lap
     cable(&mut m, &[Vec3::new(0.45, 1.05, 1.1), Vec3::new(0.62, 1.25, 1.55), Vec3::new(0.25, 0.80, 1.72), Vec3::new(-0.15, 0.72, 1.45)], 0.06, steel);
-    m.add_squircle(Vec3::new(0.15, 0.12, 0.17), 4.0, 2, at(Vec3::new(-0.2, 0.70, 1.42)), dark);
+    m.add_pillow(Vec3::new(0.15, 0.12, 0.17), 4.0, 4, at(Vec3::new(-0.2, 0.70, 1.42)), dark);
     m.deform_since(k, |q| turn_z(5.0) * q);
     for s in [-1.0, 1.0] {
         for z in [-0.95, 0.05, 1.0] {
@@ -338,13 +339,13 @@ pub fn birthday_rover(p: &Paints) -> MeshData {
     m.add_lathe(&[(0.0, 0.0), (0.055, 0.05), (0.06, 0.10), (0.03, 0.19), (0.0, 0.27)], 9, at(cake + Vec3::Y * 0.74), p.glow(0xFFE39A, Glow::Flicker));
     // a present it cannot open, and a balloon that has given up
     let g = put(0.95, 0.27, 2.35, turn_y(-24.0));
-    m.add_squircle(Vec3::splat(0.29), 8.0, 2, g, p.lit(0x7D5BC8));
+    m.add_pillow(Vec3::splat(0.29), 8.0, 4, g, p.lit(0x7D5BC8));
     m.add_squircle(Vec3::new(0.30, 0.302, 0.06), 8.0, 1, g, gold);
     m.add_squircle(Vec3::new(0.06, 0.302, 0.30), 8.0, 1, g, gold);
     for s in [-1.0, 1.0] {
-        m.add_ellipsoid(Vec3::new(0.13, 0.08, 0.06), 2, g * put(0.10 * s, 0.35, 0.0, turn_z(24.0 * s)), gold);
+        m.add_ball(Vec3::new(0.13, 0.08, 0.06), 12, 7, g * put(0.10 * s, 0.35, 0.0, turn_z(24.0 * s)), gold);
     }
-    m.add_ellipsoid(Vec3::new(0.30, 0.22, 0.27), 3, at(Vec3::new(-1.45, 0.24, 2.0)), p.lit(0x6FA8E8));
+    m.add_ball(Vec3::new(0.30, 0.22, 0.27), 20, 10, at(Vec3::new(-1.45, 0.24, 2.0)), p.lit(0x6FA8E8));
     cable(&mut m, &[Vec3::new(-1.2, 0.14, 2.1), Vec3::new(-0.95, 0.05, 2.5), Vec3::new(-1.25, 0.04, 2.8), Vec3::new(-1.0, 0.03, 3.1)], 0.012, p.lit(0xF3EEE4));
     ground_shade(&mut m, 0, 0.5, 0.32);
     m
@@ -440,8 +441,8 @@ pub fn gate(p: &Paints, half: f32, h: f32) -> MeshData {
     // the lintel, cracked through and thinking about it
     for (x0, x1, dy, a) in [(-half - 1.25, -0.15, 0.0, 1.5f32), (0.05, half + 1.1, -0.05, -2.5)] {
         let w = x1 - x0;
-        m.add_squircle(Vec3::new(w * 0.5, 0.48, 0.82), 8.0, 3, put((x0 + x1) * 0.5, h + 0.42 + dy, 0.0, turn_z(a)), c);
-        m.add_squircle(Vec3::new(w * 0.5 + 0.10, 0.13, 0.95), 8.0, 2, put((x0 + x1) * 0.5, h + 0.94 + dy, 0.0, turn_z(a)), p.rock(RUST_MID));
+        m.add_pillow(Vec3::new(w * 0.5, 0.48, 0.82), 8.0, 6, put((x0 + x1) * 0.5, h + 0.42 + dy, 0.0, turn_z(a)), c);
+        m.add_pillow(Vec3::new(w * 0.5 + 0.10, 0.13, 0.95), 8.0, 4, put((x0 + x1) * 0.5, h + 0.94 + dy, 0.0, turn_z(a)), p.rock(RUST_MID));
     }
     // the winged disc, with a beak where the sun should be
     m.add_lathe(&[(0.0, -0.08), (0.42, -0.08), (0.50, 0.0), (0.42, 0.08), (0.0, 0.08)], 16, put(-0.05, h + 0.48, 0.90, turn_x(90.0)), gold);
@@ -467,10 +468,10 @@ pub fn small_bones(p: &Paints, seed: u32) -> MeshData {
     let (bone, dark) = (p.lit(BONE), p.lit(0x54303A));
     let q = turn_y(d.range(0.0, 360.0)) * turn_z(d.range(-14.0, 14.0));
     let k = m.mark();
-    m.add_squircle(Vec3::new(0.42, 0.36, 0.44), 2.6, 3, at(Vec3::Y * 0.30), bone);
-    m.add_squircle(Vec3::new(0.27, 0.18, 0.28), 3.0, 2, at(Vec3::new(0.0, 0.10, 0.36)), bone);
+    m.add_pillow(Vec3::new(0.42, 0.36, 0.44), 2.6, 5, at(Vec3::Y * 0.30), bone);
+    m.add_pillow(Vec3::new(0.27, 0.18, 0.28), 3.0, 4, at(Vec3::new(0.0, 0.10, 0.36)), bone);
     for (x, y, r) in [(-0.19, 0.36, 0.11), (0.19, 0.36, 0.11), (0.0, 0.55, 0.085)] {
-        m.add_ellipsoid(Vec3::new(r, r * 1.15, 0.07), 2, put(x, y, 0.385 - (y - 0.36) * 0.55, turn_x(-24.0 * (y - 0.3) * 4.0)), dark);
+        m.add_ball(Vec3::new(r, r * 1.15, 0.07), 12, 7, put(x, y, 0.385 - (y - 0.36) * 0.55, turn_x(-24.0 * (y - 0.3) * 4.0)), dark);
     }
     for s in [-1.0, 1.0] {
         m.add_tube(&[Vec3::new(0.30 * s, 0.50, 0.0), Vec3::new(0.62 * s, 0.72, 0.02), Vec3::new(0.70 * s, 1.05, 0.16)], &[0.10, 0.075, 0.01], 8, Transform::IDENTITY, p.lit(BONE_DEEP));
@@ -479,8 +480,8 @@ pub fn small_bones(p: &Paints, seed: u32) -> MeshData {
     for i in 0..4 {
         let z = -0.85 - i as f32 * 0.38;
         let r = 0.42 - 0.05 * i as f32;
-        let path: Vec<Vec3> = (0..=8).map(|k| k as f32 / 8.0 * PI).map(|a| Vec3::new(a.cos() * r, a.sin() * r * 1.05 - 0.04, z + 0.05 * (a * 2.0).sin())).collect();
-        m.add_tube(&path, &[0.02, 0.045, 0.05, 0.055, 0.06, 0.055, 0.05, 0.045, 0.02], 6, Transform::from_rotation(turn_y(d.range(-8.0, 8.0))), bone);
+        let path: Vec<Vec3> = (0..=6).map(|k| k as f32 / 6.0 * PI).map(|a| Vec3::new(a.cos() * r, a.sin() * r * 1.05 - 0.04, z + 0.05 * (a * 2.0).sin())).collect();
+        m.add_tube(&path, &[0.02, 0.048, 0.055, 0.06, 0.055, 0.048, 0.02], 5, Transform::from_rotation(turn_y(d.range(-8.0, 8.0))), bone);
     }
     ground_shade(&mut m, 0, 0.3, 0.3);
     m
