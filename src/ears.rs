@@ -914,9 +914,11 @@ impl Heard {
         let checks = [
             (self.songs.contains(&tune), format!("{world:?} never put on {tune:?} ({:?})", self.songs)),
             (n(Sfx::Step) > 0, "he walks without a sound".into()),
-            (run.kills < 30 || (kills > 0 && n(Sfx::Hit) > 0), format!("{} kills, and {kills} of them and {} blows were heard", run.kills, n(Sfx::Hit))),
+            (run.kills < 30 || kills > 0, format!("{} kills, and nobody heard one", run.kills)),
             (!run.boss_spawned || (n(Sfx::BossArrive) == 1 && self.boss), "a boss came and the band did not notice".into()),
             (!run.boss_dead || n(Sfx::BossDown) == 1, format!("the boss fell {} times", n(Sfx::BossDown))),
+            // (only of a boss: a crowd can go down without a blow, since one that kills is a kill)
+            (!run.boss_dead || n(Sfx::Hit) > 0, "the boss fell without a blow".into()),
             (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),
         ];
         match checks.into_iter().find(|(ok, _)| !ok) {
