@@ -146,7 +146,7 @@ fn band(m: &mut MeshData, r: f32, y: f32, half: f32, proud: f32, tilt: f32, colo
 pub fn lamp_of(h: Helmet) -> Transform {
     let (at, size) = match h {
         Helmet::HardHat => (Vec3::new(0.0, 0.250, -0.468), 1.55),
-        Helmet::Probe => (Vec3::new(0.275, 0.412, -0.245), 1.0),
+        Helmet::Probe => (Vec3::new(0.272, 0.386, -0.250), 1.0),
         Helmet::Combat => (Vec3::new(0.375, 0.300, -0.235), 1.0),
         Helmet::Diver => (Vec3::new(0.300, 0.295, -0.255), 1.0),
         _ => (Vec3::new(0.292, 0.280, -0.255), 1.0),
