@@ -687,8 +687,9 @@ pub fn self_check() -> Result<(), String> {
                 if a > 0.25 && r < planet.surface(d) + 0.4 {
                     return Err(format!("{kind:?}: a body is {:.1} m under the ground {a:.2}s after it was hit", planet.surface(d) - r));
                 }
-                if (a - 1.0).abs() < 1e-3 && r < planet.surface(d) + 9.0 {
-                    return Err(format!("{kind:?}: a second after the hit a body is only {:.1} m up", r - planet.surface(d)));
+                // (over where it stood: a mesa it is passing over may be most of that high)
+                if (a - 1.0).abs() < 1e-3 && r < planet.surface(up) + 9.0 {
+                    return Err(format!("{kind:?}: a second after the hit a body is only {:.1} m up", r - planet.surface(up)));
                 }
             }
         }
