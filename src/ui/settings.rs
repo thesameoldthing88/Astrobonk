@@ -249,13 +249,19 @@ pub fn settings_panel(
     mut tab: ResMut<SettingsTab>,
     mut hands: ResMut<Hands>,
     save: Res<MetaSave>,
-    kit: Res<Kit>,
-    scraps: Res<Scraps>,
+    (kit, scraps): (Res<Kit>, Res<Scraps>),
+    (state, phase): (Res<State<crate::AppState>>, Res<crate::run::RunPhase>),
     q_root: Query<Entity, With<SettingsRoot>>,
     page: Query<Entity, With<console::Page>>,
     tabs: Query<(&Interaction, &SettingsTabBtn), Changed<Interaction>>,
     closes: Query<&Interaction, (Changed<Interaction>, With<SettingsClose>)>,
 ) {
+    // in a run they hang on the pause. A joiner whose host has set off, or moved on to the next
+    // world, has neither: it would lie over his fight, and he would have no pointer to close it
+    if open.0 && *state.get() == crate::AppState::InRun && *phase != crate::run::RunPhase::Paused {
+        open.0 = false;
+        save.save();
+    }
     if !open.0 {
         for e in &q_root {
             commands.entity(e).despawn();
