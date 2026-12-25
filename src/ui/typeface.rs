@@ -133,10 +133,14 @@ pub const MILO: Cut = Cut {
     ink: 0.0,
 };
 
+/// How wide every letter of a cut is, in ems.
+pub type Widths = HashMap<char, f32>;
+
 /// The files of one cut: the letters, and their ink if the cut has any.
 pub struct Made {
     pub front: Vec<u8>,
     pub ink: Option<Vec<u8>>,
+    pub widths: Widths,
 }
 
 // ------------------------------------------------------------------ the pen
@@ -798,7 +802,11 @@ pub fn make(cut: &Cut) -> Made {
         g.advance = wide;
     }
     let kern = kerning(cut, &glyphs);
-    Made { front: file(cut.name, &glyphs, &kern, false), ink: (cut.ink > 0.0).then(|| file(&format!("{} Ink", cut.name), &glyphs, &kern, true)) }
+    Made {
+        front: file(cut.name, &glyphs, &kern, false),
+        ink: (cut.ink > 0.0).then(|| file(&format!("{} Ink", cut.name), &glyphs, &kern, true)),
+        widths: glyphs.iter().map(|g| (g.c, g.advance / EM)).collect(),
+    }
 }
 
 /// Make every face at once, one thread each: it is a tenth of a second's work, and boot is
@@ -806,7 +814,7 @@ pub fn make(cut: &Cut) -> Made {
 pub fn make_all() -> [Made; 4] {
     std::thread::scope(|s| {
         let jobs = [&DISPLAY, &TEXT, &TAPE, &MILO].map(|c| s.spawn(move || make(c)));
-        jobs.map(|j| j.join().unwrap_or(Made { front: Vec::new(), ink: None }))
+        jobs.map(|j| j.join().unwrap_or(Made { front: Vec::new(), ink: None, widths: Widths::new() }))
     })
 }
 

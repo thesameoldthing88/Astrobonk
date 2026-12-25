@@ -15,7 +15,7 @@
 //! picture. The choice itself took effect the frame it was made.
 
 use super::facts::{self, Change};
-use super::kit::{column, ease_out, hex, row, Feel, Kit, Motion, Nest, Tape, CREAM, FADED, GOLD, INK, LEAF, MINT};
+use super::kit::{column, ease_out, hex, row, Feel, Kit, Motion, Nest, Script, Tape, CREAM, FADED, GOLD, INK, LEAF, MINT};
 use super::patches::{Patch, Sign};
 use super::stock::{CARD, WINDOW};
 use crate::config::MAX_WEAPON_LEVEL;
@@ -78,7 +78,7 @@ impl CardSpec {
                 return Some(no_slot());
             }
             let has = ps.has_item(item);
-            let line = if has { format!("{} at level {MAX_WEAPON_LEVEL}", evo.def().name) } else { format!("{} \u{2192} {}", item.def().name, evo.def().name) };
+            let line = if has { format!("{} at\u{a0}level\u{a0}{MAX_WEAPON_LEVEL}", evo.def().name) } else { format!("{} \u{2192} {}", item.def().name, unbroken(evo.def().name)) };
             Some((Patch::Item(item), line, has))
         };
         match opt {
@@ -157,7 +157,7 @@ impl CardSpec {
             (None, None) => None,
             _ if full => Some(no_slot()),
             (Some(w), _) => Some((Patch::Weapon(*w), format!("evolves your {}", w.def().name), true)),
-            (None, Some(w)) => w.def().evolves_to.map(|evo| (Patch::Weapon(*w), format!("{} \u{2192} {}", w.def().name, evo.def().name), false)),
+            (None, Some(w)) => w.def().evolves_to.map(|evo| (Patch::Weapon(*w), format!("{} \u{2192} {}", w.def().name, unbroken(evo.def().name)), false)),
         };
         Self {
             patch: Patch::Item(item),
@@ -368,11 +368,12 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
 
     // How to lay out what is left depends on how much there is to say: work out what the words
     // need, and give the numbers the rest of it.
-    let lines = |s: &str, wide: usize| s.chars().count().div_ceil(wide).max(1) as f32;
-    let title = if across(&spec.name, 22.0) <= CARD.x - 47.0 { 22.0 } else { 18.0 };
-    let deep = if across(&spec.name, title) <= CARD.x - 47.0 { title * 1.2 } else { title * 2.4 };
-    let words = if spec.words.is_empty() { 0.0 } else { lines(&spec.words, 26) * 17.0 + GAP };
-    let hint = spec.hint.as_ref().map_or(0.0, |h| lines(&h.1, 21).max(1.4) * 16.0 + GAP);
+    const WIDE: f32 = CARD.x - 45.0;
+    let title = if kit.measure(Script::Display, &spec.name, 22.0) <= WIDE - 9.0 { 22.0 } else { 18.0 };
+    let deep = kit.lines(Script::Display, &spec.name, title, WIDE) as f32 * title * 1.2;
+    let say = |size: f32| kit.lines(Script::Text, &spec.words, size, WORDS) as f32 * size * 1.2;
+    let words = if spec.words.is_empty() { 0.0 } else { say(14.0) + GAP };
+    let hint = spec.hint.as_ref().map_or(0.0, |h| (kit.lines(Script::Text, &h.1, 13.0, WIDE - 56.0) as f32 * 15.6).max(24.0) + GAP);
     let level = if matches!(spec.tag, Tag::Level(_)) { 21.0 + GAP } else { 0.0 };
     let room = CARD.y - bottom - 14.0 - FOOT - deep - GAP - words - hint - level;
     let n = spec.changes.len().min(3) as f32;
@@ -382,7 +383,7 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         _ if n * 40.0 <= room => (Shape::Tall, 40.0),
         _ => (Shape::Row, 22.0),
     };
-    let aside = !spec.aside.is_empty() && room - n * each > lines(&spec.aside, 30) * 19.0;
+    let aside = !spec.aside.is_empty() && room - n * each > kit.lines(Script::Hand, &spec.aside, 16.0, 184.0) as f32 * 19.0;
 
     p.spawn((
         Body(spec.name.clone()),
@@ -396,8 +397,8 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
                 pips(p, from, later(0.16));
             }
             if !spec.words.is_empty() {
-                let size = if spec.changes.is_empty() && lines(&spec.words, 22) * 19.0 < room + words { 16.0 } else { 14.0 };
-                p.spawn((kit.print(&spec.words, size, INK), TextLayout::new_with_justify(Justify::Center)));
+                let size = if spec.changes.is_empty() && say(16.0) < room + words { 16.0 } else { 14.0 };
+                p.spawn((kit.print(&spec.words, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(WORDS), ..default() }));
             }
             if !spec.changes.is_empty() {
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
@@ -428,24 +429,16 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
     });
 }
 
-/// About how long a word is in the display face, UI units: near enough to choose a size by.
-fn across(s: &str, size: f32) -> f32 {
-    let units: f32 = s
-        .chars()
-        .map(|c| match c {
-            'i' | 'l' | 'j' | 'I' | '\'' | '.' | ',' | ' ' => 0.5,
-            't' | 'f' | 'r' | '-' => 0.7,
-            'm' | 'w' | 'M' | 'W' => 1.35,
-            c if c.is_uppercase() => 1.12,
-            _ => 1.0,
-        })
-        .sum();
-    units * size * 0.63
+/// A name that is not to be broken over two lines, if one line can hold it.
+fn unbroken(name: &str) -> String {
+    if name.chars().count() <= 15 { name.replace(' ', "\u{a0}") } else { name.into() }
 }
 
 /// Between one thing on a card and the next, and what is kept clear at the bottom of it.
 const GAP: f32 = 4.0;
 const FOOT: f32 = 28.0;
+/// How wide a sentence on a card is set: clear of the stitching on both sides.
+const WORDS: f32 = 176.0;
 
 /// The written part of a card, and whose it is: the sheet (`sheet.rs`) checks that nothing in
 /// it is taller than it is.

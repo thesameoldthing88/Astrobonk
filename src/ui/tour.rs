@@ -295,6 +295,18 @@ fn pose(world: &mut World, name: &str, first: bool) {
             hand(world, "LEVEL 23", true, vec![NewWeapon(WeaponKind::Boomerang), ItemUp(ItemKind::SpaceBorgar, Rarity::Common), NewItem(ItemKind::TheOverheat, Rarity::Legendary)]);
             world.resource_mut::<ChoicePanel>().banishing = true;
         }
+        n if first && n.starts_with("hand=") => {
+            // `hand=sonicwhoopee+megawrench+ducttape`: any three things, by name
+            let key = |n: &str| n.to_lowercase().replace([' ', '-', '\'', '.'], "").replace('ù', "u");
+            let all: Vec<WeaponKind> = (0..=u8::MAX).map_while(WeaponKind::from_code).collect();
+            let deal = n[5..].split('+').filter_map(|w| {
+                if let Some(k) = all.iter().find(|k| key(k.def().name) == w) {
+                    return Some(if k.is_evolution() { Evolve(*all.iter().find(|b| b.def().evolves_to == Some(*k))?) } else { NewWeapon(*k) });
+                }
+                ItemKind::ALL.into_iter().find(|k| key(k.def().name) == w).map(|k| NewItem(k, Rarity::Rare))
+            });
+            hand(world, "LEVEL 23", true, deal.collect());
+        }
         "moai" if first => hand(world, "THE MOAI SPEAKS", false, vec![NewItem(ItemKind::GoldenAntenna, Rarity::Rare), NewItem(ItemKind::StarChart, Rarity::Common), NewItem(ItemKind::OrbitalYoYo, Rarity::Epic)]),
         "chest" | "cursedchest" if first => {
             let item = if name == "chest" { (ItemKind::LittleBlackHole, Rarity::Legendary) } else { (ItemKind::CursedMoonRock, Rarity::Cursed) };

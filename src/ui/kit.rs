@@ -41,6 +41,7 @@
 //! are set by `tape` and `button`. The reading face is also the app's DEFAULT font, so a bare
 //! `Text` is never wrong, only plain. Keep to the few sizes already in use: every new size of
 //! every face is another glyph atlas on the GPU. To make words grow, scale them ([`Motion`]).
+//! [`Kit::measure`] and [`Kit::lines`] say how much room words will need before they are laid out.
 //!
 //! **Units.** Lay out for 1280x720. `settings::apply_ui_scale` multiplies the player's UI scale
 //! by the size of the window, so 1080p and 4K are the same picture, sharper.
@@ -151,6 +152,19 @@ pub struct Kit {
     /// Two of them, to be swapped and turned over ([`stock::snow`]).
     pub snow: [Handle<Image>; 2],
     pub edges: Handle<Image>,
+    /// How wide the letters are, by [`Script`].
+    widths: Arc<[typeface::Widths; 4]>,
+}
+
+/// Which face something is set in, to measure it by.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Script {
+    Display,
+    Text,
+    /// The letters on tape. (Nothing has had to measure those yet; the menus will.)
+    #[allow(dead_code)]
+    Label,
+    Hand,
 }
 
 /// Which words get which strip.
@@ -200,6 +214,33 @@ impl Kit {
     /// Any of the faces.
     pub fn font(&self, face: &Handle<Font>, size: f32) -> TextFont {
         TextFont { font: face.clone(), font_size: size, ..default() }
+    }
+
+    /// How long a line of words comes out, before the kerning takes a hair off it. For choosing
+    /// a size or a layout before there is one; the screen still does its own laying out.
+    pub fn measure(&self, script: Script, words: &str, size: f32) -> f32 {
+        let w = &self.widths[script as usize];
+        words.chars().map(|c| w.get(&c).copied().unwrap_or(0.6)).sum::<f32>() * size
+    }
+
+    /// How many lines the words take in a column this wide.
+    pub fn lines(&self, script: Script, words: &str, size: f32, wide: f32) -> usize {
+        let space = self.measure(script, " ", size);
+        words
+            .lines()
+            .map(|para| {
+                let (mut n, mut at) = (1, 0.0);
+                for word in para.split(' ') {
+                    let w = self.measure(script, word, size);
+                    if at > 0.0 && at + space + w > wide {
+                        n += 1;
+                        at = 0.0;
+                    }
+                    at += if at > 0.0 { space + w } else { w };
+                }
+                n
+            })
+            .sum()
     }
 
     /// A patch, `size` units across.
@@ -1049,7 +1090,9 @@ fn make(world: &mut World) -> Kit {
             Handle::default()
         }
     };
-    let mut made = faces.unwrap_or_else(|_| typeface::make_all()).into_iter();
+    let made = faces.unwrap_or_else(|_| typeface::make_all());
+    let widths = Arc::new(made.each_ref().map(|m| m.widths.clone()));
+    let mut made = made.into_iter();
     let mut cut = || made.next().map(|m| (m.front, m.ink)).unwrap_or_default();
     let (d, d_ink) = cut();
     let (t, t_ink) = cut();
@@ -1079,6 +1122,7 @@ fn make(world: &mut World) -> Kit {
         glow,
         snow,
         edges,
+        widths,
     };
     // Bevy's own font is a monospace with half the characters missing (KNOWN_ISSUES L66: an em
     // dash was a box). Ours takes its place, so nothing can fall back to it.
