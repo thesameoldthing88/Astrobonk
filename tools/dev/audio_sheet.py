@@ -208,9 +208,10 @@ def main():
         sheet(a.out or os.path.join(where, "only.png"), a.only, [(bare(f), full(f)) for f in pick], a.secs or longest, a.cols, size=(4.6, 3.2))
         return
 
-    first = lambda names: [(n, full(f"sfx_{n}_0.wav")) for n in names if f"sfx_{n}_0.wav" in here]
+    # (what comes in kinds, five throats, three grounds, is drawn once for each)
+    first = lambda names: [(n + k, full(f"sfx_{n}{k}_0.wav")) for n in names for k in ["", *"123456789"] if f"sfx_{n}{k}_0.wav" in here]
     # (a sound added since is drawn as well, at the end of the long ones)
-    news = [f[4:-6] for f in here if fnmatch.fnmatch(f, "sfx_*_0.wav") and f[4:-6] not in SHORT + ARMS + VISOR + LONG]
+    news = [f[4:-6] for f in here if fnmatch.fnmatch(f, "sfx_*_0.wav") and f[4:-6].rstrip("123456789") not in SHORT + ARMS + VISOR + LONG]
     five = [(bare(f), full(f)) for n in ["Hit", "Crit", "Kill", "Pickup", "Hurt", "Bonk"] for f in here if fnmatch.fnmatch(f, f"sfx_{n}_[0-2].wav")]
     sheet(os.path.join(where, "1_the_five_and_the_bonk.png"), "Eyes closed: hit, crit, kill, gem, hurt, and the bonk. Three takes of each (a gem has one, and is moved to pitch).", five, 0.9, 4)
     sheet(os.path.join(where, "2_quick.png"), "The quick ones, take 1, all on one clock", first(SHORT), 0.8, 6)
@@ -221,8 +222,9 @@ def main():
     sheet(os.path.join(where, "6_a_level_and_a_present.png"), "A level, on each of its four floors, and something nice that is not a level", prizes, 2.2, 4)
     gems = [(bare(f), full(f)) for f in here if f.startswith("gems_")]
     rolls(os.path.join(where, "7_gems.png"), "Forty-six gems in a row on each world: up its own scale, then round and round the chorus", gems, 72, 112)
-    order = [f"music_{t}_{s}.wav" for t in ["Title", "Moon", "Mars", "DarkMoon", "Home"] for s in ["calm", "horde", "boss", "static", "boss_static"]]
-    for group, name in ((["Title", "Home"], "8_title_and_home"), (["Moon"], "9_the_moon"), (["Mars"], "10_mars"), (["DarkMoon"], "11_the_dark_moon")):
+    order = [f"music_{t}_{s}.wav" for t in ["Title", "Moon", "Worm", "Mars", "DarkMoon", "Judge", "Home"] for s in ["calm", "horde", "boss", "static", "boss_static"]]
+    # (with the recordings in, the two bosses have pieces of their own)
+    for group, name in ((["Title", "Home"], "8_title_and_home"), (["Moon", "Worm"], "9_the_moon"), (["Mars"], "10_mars"), (["DarkMoon", "Judge"], "11_the_dark_moon")):
         rolls(os.path.join(where, f"{name}.png"), "Once round, and six seconds into the second time, so the join shows",
               [(bare(f), full(f)) for f in order if f in here and f.split("_")[1] in group])
     fights = [(bare(f), full(f)) for f in here if f.startswith("fight_") or f == "crowd.wav"]

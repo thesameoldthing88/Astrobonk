@@ -2052,7 +2052,7 @@ A new world needs a `Tune`, a function in `score.rs`, and a row in `music::world
 
 ### 17.5 Levels
 
-The three sliders are gains: master × music, master × effects, with 3 dB of make-up on the master so that the default (0.7, 1, 1) is a comfortable place to be. At the default the bands play at -30 LUFS with nobody about and -24.5 with a boss, and whole runs of the smoke's bot come to -24 to -26. The limiter's ceiling is -1 dBFS; everything there is in one frame, over a boss, leans on it by 11 dB and does not clip.
+The three sliders are gains: master × music, master × effects, with 3 dB of make-up on the master so that the default (0.7, 1, 1) is a comfortable place to be. At the default the bands play at -30 LUFS with nobody about, -25 with a boss and -24 when The Static finds him; whole runs of the smoke's bot come to -23 to -26.5, and one that is nothing but a boss fight to -19 or -20. The limiter's ceiling is -1 dBFS; everything there is in one frame, over a boss, leans on it by 11 dB and does not clip.
 
 ### 17.6 Ears
 
