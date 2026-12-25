@@ -11,9 +11,10 @@ use super::kit::{ease_out, Feel, Kit, Tape, INK};
 use crate::AppState;
 use bevy::prelude::*;
 
-/// Seconds to put it on, and to pull it off.
-const ON: f32 = 0.13;
-const OFF: f32 = 0.19;
+/// Seconds to put it on, and to pull it off. With the frame it takes to change the page behind
+/// it that is a third of a second, which is all that anybody gets to stand in the way.
+const ON: f32 = 0.11;
+const OFF: f32 = 0.17;
 /// How crooked it goes on.
 const TILT: f32 = -0.13;
 const STRIPS: usize = 5;
@@ -111,7 +112,7 @@ pub(super) fn peel(
             }
             let t = t + dt;
             peel.way = Way::On(t, to);
-            if t >= ON + 0.03 {
+            if t >= ON + 0.015 {
                 next.set(to);
                 peel.way = Way::Off(0.0);
             }
@@ -120,7 +121,7 @@ pub(super) fn peel(
         Way::Off(t) => {
             // (the first frame of a new page is a slow one, and not to be counted)
             let t = if t == 0.0 { 0.0001 } else { t + dt };
-            peel.way = if t > OFF + 0.05 { Way::Idle } else { Way::Off(t) };
+            peel.way = if t > OFF + 0.04 { Way::Idle } else { Way::Off(t) };
             (t, true)
         }
     };

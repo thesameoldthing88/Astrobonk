@@ -973,6 +973,8 @@ struct TipPart(u8);
 #[allow(clippy::type_complexity)]
 fn show_tips(
     mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut asked: Local<(f32, f32)>,
     kit: Res<Kit>,
     tips: Query<(&Tip, &Interaction, &InheritedVisibility)>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -999,10 +1001,18 @@ fn show_tips(
         }
         return;
     };
+    /// A pointer on its way across the page is not a question; one that has come to rest is. And
+    /// whoever has had one answer gets the next at once.
+    const REST: f32 = 0.13;
+    const TALKING: f32 = 0.35;
+    let (rest, talking) = &mut *asked;
+    *talking = (*talking - time.delta_secs()).max(0.0);
     let Some(tip) = tip else {
         vis.set_if_neq(Visibility::Hidden);
+        *rest = 0.0;
         return;
     };
+    *rest += time.delta_secs();
     for (part, mut text, mut n) in &mut parts {
         let s = [&tip.head, &tip.body, &tip.aside][part.0 as usize];
         say(&mut text, s);
@@ -1033,7 +1043,10 @@ fn show_tips(
     if node.left != l || node.top != t {
         (node.left, node.top) = (l, t);
     }
-    vis.set_if_neq(Visibility::Inherited);
+    if *rest > REST || *talking > 0.0 {
+        *talking = TALKING;
+        vis.set_if_neq(Visibility::Inherited);
+    }
 }
 
 // ------------------------------------------------------------------ making it all
