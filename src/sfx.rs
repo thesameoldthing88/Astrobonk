@@ -299,7 +299,9 @@ pub const HURT_NEWS: usize = 4;
 fn hurt(v: u32) -> Take {
     let mut r = Rand::new(400 + v);
     let mut t = Take::new(0.62);
-    t.add(&weight(0.50, 165.0, 46.0 + 3.0 * r.unit(), 0.030, 0.40), 0.0, 1.0, 0.0);
+    t.add(&weight(0.50, 165.0, 46.0 + 3.0 * r.unit(), 0.030, 0.40), 0.0, 0.85, 0.0);
+    // his ribs, which is as much of it as a laptop will ever say
+    t.add(&weight(0.20, 460.0, 200.0, 0.018, 0.14), 0.0, 0.85, 0.0);
     t.add(&rumble(0.30, 410 + v, |t| 640.0 * fall(t, 0.35) + 110.0, |t| thud(t, 0.002, 0.17)), 0.0, 2.1, 0.0);
     // the visor takes it: a bowl of thick glass with your head in it
     let glass = Strike { f: r.range(215.0, 240.0), modes: &[Mode(1.0, 1.0, 0.24), Mode(1.52, 0.7, 0.18), Mode(2.3, 0.35, 0.12)], mallet: 1.2, drop: 0.12, drop_ms: 20.0 }.ring(0.4);
@@ -361,11 +363,12 @@ fn pot(v: u32) -> Take {
 fn slam(v: u32) -> Take {
     let mut r = Rand::new(700 + v);
     let mut t = Take::new(1.0);
-    t.add(&weight(0.75, 135.0, 38.0, 0.055, 0.55), 0.0, 0.85, 0.0);
-    t.add(&weight(0.18, 260.0, 90.0, 0.012, 0.10), 0.0, 0.7, 0.0);
-    t.add(&puff(0.07, 710 + v, |_| (1700.0, 0.6), |t| thud(t, 0.0006, 0.04)), 0.0, 1.1, 0.0);
-    t.add(&rumble(0.7, 720 + v, |t| 1500.0 * fall(t, 0.45) + 110.0, |t| thud(t, 0.006, 0.45)), 0.0, 1.0, -0.3);
-    t.add(&rumble(0.7, 740 + v, |t| 1300.0 * fall(t, 0.50) + 110.0, |t| thud(t, 0.010, 0.48)), 0.004, 1.0, 0.3);
+    t.add(&weight(0.75, 135.0, 38.0, 0.055, 0.55), 0.0, 0.62, 0.0);
+    // the crust breaking: the half of it that a small speaker can say
+    t.add(&weight(0.24, 460.0, 140.0, 0.016, 0.15), 0.0, 0.85, 0.0);
+    t.add(&puff(0.07, 710 + v, |_| (1700.0, 0.6), |t| thud(t, 0.0006, 0.04)), 0.0, 1.3, 0.0);
+    t.add(&rumble(0.7, 720 + v, |t| 1900.0 * fall(t, 0.50) + 270.0, |t| thud(t, 0.006, 0.45)), 0.0, 1.0, -0.3);
+    t.add(&rumble(0.7, 740 + v, |t| 1600.0 * fall(t, 0.55) + 230.0, |t| thud(t, 0.010, 0.48)), 0.004, 1.0, 0.3);
     for _ in 0..12 {
         let f = r.range(500.0, 1500.0);
         let stone = Strike { f, modes: &BLOCK, mallet: 0.3, drop: 0.1, drop_ms: 4.0 }.ring(0.07);
@@ -1146,9 +1149,10 @@ fn jump(v: u32) -> Take {
     let mut r = Rand::new(3500 + v);
     let f = r.range(165.0, 190.0);
     let mut t = Take::new(0.24);
-    let mut o = Osc::default();
-    t.add(&sound(0.17, |t| o.tri(f * (1.0 + 1.1 * ramp(t, 0.12))) * ramp(t, 0.006) * fall(t, 0.16)), 0.0, 1.0, 0.0);
-    t.add(&puff(0.22, 3510 + v, |t| (650.0 + 5200.0 * t, 0.9), |t| ramp(t, 0.012) * fall((t - 0.012).max(0.0), 0.16)), 0.0, 0.65, 0.0);
+    let (mut o, mut up) = (Osc::default(), Osc::default());
+    let spring = |t: f32| f * (1.0 + 1.1 * ramp(t, 0.12));
+    t.add(&sound(0.17, |t| (0.8 * o.tri(spring(t)) + 0.6 * up.sine(2.0 * spring(t))) * ramp(t, 0.006) * fall(t, 0.16)), 0.0, 1.0, 0.0);
+    t.add(&puff(0.22, 3510 + v, |t| (650.0 + 5200.0 * t, 0.9), |t| ramp(t, 0.012) * fall((t - 0.012).max(0.0), 0.16)), 0.0, 0.8, 0.0);
     t
 }
 
@@ -1407,25 +1411,26 @@ fn breath() -> Take {
     t.fade(0.02, 0.05)
 }
 
-/// The first half of a heartbeat: the valves shutting, low and close. Mostly felt, but the
-/// chest wall it knocks on is up where a laptop can say it too.
+/// The first half of a heartbeat: the valves shutting, low and close. The bottom of it is felt
+/// more than heard. The knock on the chest wall is for everybody whose speakers do not go down
+/// there, or The Static would have no heart on a laptop.
 pub fn lub() -> Vec<f32> {
-    let mut a = weight(0.34, 96.0, 43.0, 0.030, 0.26);
-    let b = rumble(0.34, 4400, |_| 170.0, |t| thud(t, 0.004, 0.10));
-    let c = puff(0.34, 4401, |t| (300.0 - 700.0 * t, 1.6), |t| thud(t, 0.005, 0.075));
-    for (x, (y, z)) in a.iter_mut().zip(b.into_iter().zip(c)) {
-        *x = warm((*x + 1.3 * y + 1.5 * z) * 1.2);
-    }
-    a
+    beat([(96.0, 43.0, 0.030, 0.26), (440.0, 215.0, 0.016, 0.115)], 0.80, 4400, 330.0)
 }
 
 /// The second: shorter, higher, further off.
 pub fn dub() -> Vec<f32> {
-    let mut a = weight(0.26, 122.0, 57.0, 0.022, 0.17);
-    let b = rumble(0.26, 4410, |_| 230.0, |t| thud(t, 0.003, 0.07));
-    let c = puff(0.26, 4411, |t| (390.0 - 900.0 * t, 1.6), |t| thud(t, 0.004, 0.055));
+    beat([(122.0, 57.0, 0.022, 0.17), (560.0, 290.0, 0.013, 0.085)], 0.80, 4410, 420.0)
+}
+
+/// Two blows from the inside, the deep one and the knock (each: from, to, how fast, how long),
+/// and what the flesh between them and the ear does to the noise of it.
+fn beat([deep, knock]: [(f32, f32, f32, f32); 2], up: f32, seed: u32, flesh: f32) -> Vec<f32> {
+    let blow = |(hi, lo, speed, t60)| weight(0.34, hi, lo, speed, t60);
+    let (mut a, b) = (blow(deep), blow(knock));
+    let c = puff(0.34, seed, |t| ((flesh - 700.0 * t).max(120.0), 1.2), |t| thud(t, 0.005, 0.09));
     for (x, (y, z)) in a.iter_mut().zip(b.into_iter().zip(c)) {
-        *x = warm((*x * 0.8 + y + 1.4 * z) * 1.2);
+        *x = warm(*x + up * y + 1.6 * z);
     }
     a
 }

@@ -170,6 +170,15 @@ fn apart(a: &[f32], b: &[f32]) -> f32 {
     sum / n.max(1) as f32
 }
 
+/// What a laptop makes of it: two speakers the size of a coin, and nothing below 250 Hz.
+fn small(t: &Take) -> Take {
+    let side = |v: &[f32]| {
+        let (mut a, mut b) = (Svf::default(), Svf::default());
+        v.iter().map(|x| b.run(a.run(*x, 250.0, 0.6).hp, 250.0, 0.9).hp).collect()
+    };
+    Take { l: side(&t.l), r: side(&t.r) }
+}
+
 /// Loudness over the whole of something long, the way it is measured for broadcast: 400 ms
 /// windows, silence left out, then anything 10 dB below the rest left out.
 fn programme(t: &Take) -> f32 {
@@ -359,8 +368,8 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
 
 fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
     rep.say(format!(
-        "\n{:14}{:>5}{:>7}{:>7}{:>7}{:>7}{:>9}{:>9}{:>8}{:>8}{:>7}{:>7}{:>6}",
-        "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone"
+        "\n{:14}{:>5}{:>7}{:>7}{:>7}{:>7}{:>9}{:>9}{:>8}{:>8}{:>7}{:>7}{:>6}{:>8}",
+        "effect", "takes", "secs", "peak", "loud", "crest", "dc", "ends", "centre", "top", "rise", "hang", "tone", "laptop"
     ));
     let mut core: Vec<(Sfx, Vec<Vec<f32>>)> = Vec::new();
     for &s in sfx::ALL {
@@ -376,9 +385,10 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             // the clip by itself, for what is wrong with IT
             let dry = sfx::record(s, take as u32);
             let l = look(&dry);
+            let lost = small(&dry).loudness() - l.loud;
             if take == 0 {
                 rep.say(format!(
-                    "{:14}{n:>5}{:7.2}{:7.1}{:7.1}{:7.1}{:9.5}{:9.5}{:8.0}{:8.0}{:7.0}{:7.0}{:6.2}",
+                    "{:14}{n:>5}{:7.2}{:7.1}{:7.1}{:7.1}{:9.5}{:9.5}{:8.0}{:8.0}{:7.0}{:7.0}{:6.2}{lost:8.1}",
                     format!("{s:?}"),
                     l.secs,
                     l.peak,
@@ -405,6 +415,9 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             }
             if l.peak > 2.0 {
                 rep.check(false, format!("{s:?} take {take} peaks at {:+.1} dB", l.peak));
+            }
+            if lost < -7.0 {
+                rep.check(false, format!("{s:?} take {take} is all bass: a laptop loses {:.1} dB of it", -lost));
             }
             // and as the player hears it, in its room
             let mut b = Booth::new(studio);
@@ -434,6 +447,18 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             rep.check(seam <= usual * 1.2, format!("{h:?} loops without a seam (step {seam:.4}, its own largest {usual:.4})"));
             wav(&root.join(format!("hold_{h:?}.wav")), &twice);
         }
+    }
+    if wants("sfx heart") {
+        // by itself, from resting to running
+        let mut b = Booth::new(studio);
+        let mut out = Take::default();
+        for i in 0..18 {
+            b.tell(Cmd::Mood(Mood { fear: 1.0, pulse: 60.0 + 4.0 * i as f32, ..Mood::default() }));
+            b.run(1.0, &mut out);
+        }
+        let lost = small(&out).loudness() - out.loudness();
+        rep.check(lost > -9.0, format!("the heart is heard on a laptop, {:.1} dB down", -lost));
+        wav(&root.join("heart.wav"), &out);
     }
     // eyes closed, you can tell the five apart: any two of them must differ far more than two
     // takes of the same one do

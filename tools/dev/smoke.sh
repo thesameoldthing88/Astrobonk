@@ -12,7 +12,7 @@ one() { # <index> <args...>
   if grep -q "SMOKE OK" "$W/$i.log" && [ $rc = 0 ]; then
     echo "PASS  $*  | $(grep -A1 "SMOKE SUMMARY" "$W/$i.log" | tail -1)"
   else
-    echo "FAIL  $* (rc=$rc)"; grep -iE "panic|error|SMOKE" "$W/$i.log" | head -15; touch "$W/failed"
+    echo "FAIL  $* (rc=$rc)"; grep -iE "panic|error|SMOKE|FAIL:" "$W/$i.log" | head -15; touch "$W/failed"
   fi
 }
 i=0
