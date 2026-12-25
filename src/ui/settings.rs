@@ -469,9 +469,23 @@ pub fn effective_ui_scale(setting: f32, window: Option<&Window>) -> f32 {
     if fit.is_finite() && fit > 0.0 { want.min(fit) } else { want }
 }
 
+/// How much bigger than the 1280x720 every screen is laid out for this window is. Without it a
+/// 4K monitor got the same number of pixels of HUD as a laptop: a third of the size.
+pub fn screen_scale(window: Option<&Window>) -> f32 {
+    let Some(w) = window else { return 1.0 };
+    let k = (w.width() / 1280.0).min(w.height() / 720.0);
+    if k.is_finite() { k.clamp(1.0, 4.0) } else { 1.0 }
+}
+
+/// The UI scale before any one screen is fitted: the player's setting, as far as this window
+/// can hold it, on a screen this size.
+pub fn full_ui_scale(setting: f32, window: Option<&Window>) -> f32 {
+    effective_ui_scale(setting, window) * screen_scale(window)
+}
+
 /// Keep Bevy's `UiScale` on the setting (§13: UI scale 75–150%), as far as the window allows
-/// (and, on a menu screen, as far as that screen fits — `MenuFit`).
-/// Every Val::Px in the game scales with it; the two world-projected overlays (damage
+/// (and, on a menu screen, as far as that screen fits — `MenuFit`), times the size of the
+/// screen. Every Val::Px in the game scales with it; the world-projected overlays (damage
 /// numbers, edge markers) divide it back out of their screen positions.
 pub fn apply_ui_scale(
     save: Res<MetaSave>,
@@ -479,7 +493,7 @@ pub fn apply_ui_scale(
     menu_fit: Res<MenuFit>,
     mut ui_scale: ResMut<UiScale>,
 ) {
-    let want = effective_ui_scale(save.accessibility.ui_scale, windows.iter().next()) * menu_fit.0;
+    let want = full_ui_scale(save.accessibility.ui_scale, windows.iter().next()) * menu_fit.0;
     if (ui_scale.0 - want).abs() > 1e-4 {
         ui_scale.0 = want;
     }
@@ -508,6 +522,14 @@ pub fn ui_scale_self_check() -> Result<(), String> {
         || (effective_ui_scale(1.25, None) - 1.25).abs() > 1e-4
     {
         return Err("the window fit raised or ignored the setting".into());
+    }
+    // the same picture on every screen: 1080p is one and a half times 720p, 4K three times, an
+    // ultrawide no bigger than its height, and nothing is ever drawn below its design size
+    for (w, h, want) in [(1280.0, 720.0, 1.0), (1920.0, 1080.0, 1.5), (3840.0, 2160.0, 3.0), (3440.0, 1440.0, 2.0), (1024.0, 576.0, 1.0)] {
+        let got = screen_scale(Some(&window(w, h)));
+        if (got - want).abs() > 1e-3 {
+            return Err(format!("the UI on {w}x{h} should be drawn {want} times its design size, got {got}"));
+        }
     }
     Ok(())
 }

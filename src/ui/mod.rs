@@ -1,9 +1,17 @@
 pub mod coop_hud;
 pub mod hud;
+pub mod ink;
+pub mod kit;
+pub mod lettering;
 pub mod menus;
 pub mod numbers;
 pub mod panels;
+pub mod patches;
 pub mod settings;
+pub mod sheet;
+pub mod still;
+pub mod stock;
+pub mod typeface;
 
 use bevy::prelude::*;
 
@@ -208,7 +216,7 @@ pub fn fit_menus(
     // where it is until the screen changes
     mut tries: Local<(Option<Entity>, u32)>,
 ) {
-    let base = settings::effective_ui_scale(save.accessibility.ui_scale, windows.iter().next());
+    let base = settings::full_ui_scale(save.accessibility.ui_scale, windows.iter().next());
     let mut target: Option<f32> = None;
     let mut first = None;
     for (e, kind, node, style, child_of, kids, _) in &q {

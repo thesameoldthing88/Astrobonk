@@ -135,6 +135,8 @@ fn main() {
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
         .add_plugins(gallery::GalleryPlugin)
+        // type, icons and materials, before anything is laid out in them
+        .add_plugins((ui::kit::KitPlugin, ui::sheet::SheetPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
