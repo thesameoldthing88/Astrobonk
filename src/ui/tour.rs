@@ -29,7 +29,10 @@ pub struct TourPlugin;
 impl Plugin for TourPlugin {
     fn build(&self, app: &mut App) {
         if crate::dev_flag("--tour") {
-            app.insert_resource(Tour::from_args()).add_systems(PreUpdate, walk.run_if(in_state(AppState::InRun)));
+            app.insert_resource(Tour::from_args()).add_systems(PreUpdate, walk.run_if(in_state(AppState::InRun))).add_systems(
+                Update,
+                tail.after(crate::comet::comet_presentation).before(super::chips::update_comet_hud).run_if(in_state(AppState::InRun)),
+            );
         }
         if crate::dev_flag("--uistats") {
             app.add_systems(PostUpdate, count_writes.after(bevy::ui::UiSystems::Layout));
@@ -112,6 +115,17 @@ fn walk(world: &mut World) {
     } else if t.shot && t.frames >= 2 {
         t.at += 1;
         (t.here, t.frames, t.posed, t.shot) = (0.0, 0, false, false);
+    }
+}
+
+/// A comet takes a crowd and some running to earn. The meter reads one resource, which is
+/// filled from the wire every frame, so it is filled again behind that.
+fn tail(tour: Res<Tour>, mut comet: ResMut<crate::comet::Comet>) {
+    let stop = tour.stops.get(tour.at).map(|s| s.split(':').next().unwrap_or(""));
+    match stop {
+        Some("comet") => (comet.active, comet.count, comet.progress, comet.flash) = (true, 34, 0.72, 0.0),
+        Some("payout") => (comet.active, comet.flash) = (false, 1.0),
+        _ => {}
     }
 }
 
