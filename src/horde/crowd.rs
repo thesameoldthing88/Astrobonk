@@ -6,6 +6,7 @@
 //! | `--crowd-kinds a,b` | which kinds (`all`, or names as the game prints them); default a mid-run mix |
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
+//! | `--crowd-static` | The Static has risen already (its ghosts fade after dark) |
 //! | `--bench FRAMES` | step the game exactly 1/60 s a frame, let the crowd stand until its pipelines are built, then time FRAMES frames, log them with the draw counts, take a picture (`--photo-out PREFIX`) and quit |
 //! | `--bench-step MS` `--bench-every N` | another step, and a picture of every Nth frame (`PREFIX-0001.png`): to watch, not to time |
 //!
@@ -125,7 +126,7 @@ fn boss() -> Option<BossKind> {
 fn walk_in(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    run: Res<crate::run::RunState>,
+    mut run: ResMut<crate::run::RunState>,
     party: Query<&crate::run::PlayerState, With<Player>>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
@@ -164,6 +165,9 @@ fn walk_in(
             (None, k) => AffixSet::EMPTY.with(Affix::ALL[k - 1]),
         };
         enemies::spawn_enemy_affixed(&mut commands, &assets, &planet, kind, dir, elite, 1.0e6, 0.0, affixes, &mut rng);
+    }
+    if std::env::args().any(|a| a == "--crowd-static") {
+        run.static_active = true;
     }
     if let Some(kind) = boss() {
         let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));

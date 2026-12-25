@@ -949,6 +949,15 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     paint.base = in.color.rgb;
     paint.glow = vec3<f32>(0.0);
     paint.gloss = 0.62;
+    // After dark The Static is all but gone (`horde::night_material`). But bad reception cuts
+    // both ways, and now and then a band of it comes through.
+    var alpha = pbr.material.base_color.a;
+    let faint = alpha < 0.99;
+    if faint {
+        let tick = floor(t * 9.0);
+        let seen = step(0.945, hash(tick * 0.71 + a.seed * 61.0)) * step(0.40, hash(floor(in.color.a * 9.0) * 3.7 + tick * 1.3 + a.seed * 17.0));
+        alpha *= 1.0 + 3.0 * seen * (1.0 - look.flash.w);
+    }
     // a baked corpse keeps the dead face
     var face = a;
     if a.state == BAKED { face.state = DEAD; }
@@ -977,10 +986,12 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
         }
         case HOLE: {
             let near = rear_back(a.bite) + snap_forward(a.bite);
-            let edge = smoothstep(0.55, 1.0, length(q));
+            let edge = smoothstep(select(0.55, 0.30, faint), select(1.0, 0.85, faint), length(q));
             paint.base = vec3<f32>(0.0);
             paint.glow = look.danger.rgb * edge * near * 1.6 * alive;
             paint.gloss = 1.0;
+            // the one thing you do see at night: two rims and a mouth, and nobody round them
+            if faint { alpha = max(alpha, edge * near); }
         }
         case GLASS: { paint = pilot(in.world_position.xyz, pbr.world_normal, pbr.V, in.instance_index, w, face, k, t); }
         case LAMPS: {
@@ -1095,8 +1106,9 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     paint.base = mix(paint.base, look.flash.rgb, white);
     paint.glow = mix(paint.glow, look.flash.rgb * (1.4 - 1.1 * look.flash.w), white);
 
-    pbr.material.base_color = vec4<f32>(paint.base, pbr.material.base_color.a);
-    pbr.material.emissive = vec4<f32>(paint.glow, 0.0);
+    pbr.material.base_color = vec4<f32>(paint.base, alpha);
+    // (Bevy dims a see-through body's light by its alpha, and then the blending does it again)
+    pbr.material.emissive = vec4<f32>(paint.glow / max(alpha, 0.01), 0.0);
     pbr.material.perceptual_roughness = paint.gloss;
     pbr.material.reflectance = vec3<f32>(select(0.35, 0.7, paint.gloss < 0.2));
     out.color = apply_pbr_lighting(pbr);
