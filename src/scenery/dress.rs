@@ -106,6 +106,8 @@ struct Stand {
 enum Part {
     /// Lit for as long as there is something in it for you.
     Live,
+    /// One of the Shady Guy's lots, there until somebody buys it.
+    Goods(usize),
     /// A chest's lid (degrees open, and how fast), the loot under it, and the light round it.
     Lid(f32, f32),
     Loot,
@@ -229,6 +231,9 @@ fn dress_things(
             }
             K::ShadyGuy => {
                 parts.push((get("shady", &things::shady), id, None, None));
+                for (lot, name) in ["shady potion", "shady coins", "shady crystals"].into_iter().enumerate() {
+                    parts.push((get(name, &|p| things::shady_goods(p, lot)), id, Some(Part::Goods(lot)), None));
+                }
             }
             K::GreedShrine => {
                 parts.push((get("greed", &things::greed), id, None, None));
@@ -485,6 +490,7 @@ fn perform(
         };
         match &mut *part {
             Part::Live => show(!spent),
+            Part::Goods(lot) => show(it.is_some_and(|it| it.stock.iter().skip(*lot).step_by(3).any(|s| !s.3))),
             Part::Loot => show(open && !spent),
             Part::Seam => show(!open),
             Part::Lid(deg, speed) => {

@@ -187,6 +187,8 @@ fn stage_props(
     for (_, _, mut it) in &mut things {
         if it.used != (how == "spent") {
             it.used = how == "spent";
+            // (his is spent when his stock is)
+            it.stock.iter_mut().for_each(|s| s.3 = how == "spent");
         }
     }
     let near = |look: Vec3| things.iter().min_by(|a, b| a.1.translation.distance_squared(look).total_cmp(&b.1.translation.distance_squared(look))).map(|t| t.0);
