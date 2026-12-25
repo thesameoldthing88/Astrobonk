@@ -145,6 +145,18 @@ impl MeshData {
         }
     }
 
+    /// `deform_since`, and the joints of the limbs come along: for moving a finished part of a
+    /// body to where it belongs. (Not for the tags that read their joint as an offset.)
+    pub fn carry_since(&mut self, mark: usize, f: impl Fn(Vec3) -> Vec3) {
+        self.deform_since(mark, &f);
+        for l in &mut self.limb[mark..] {
+            if l[3] != LimbTag::Body as i32 as f32 {
+                let j = f(Vec3::new(l[0], l[1], l[2]));
+                (l[0], l[1], l[2]) = (j.x, j.y, j.z);
+            }
+        }
+    }
+
     /// Repaint everything added since `mark`: `f(position, normal, colour) -> colour`, all in
     /// linear RGB. For gradients, pale bellies, stripes and painted-on shade.
     pub fn paint_since(&mut self, mark: usize, f: impl Fn(Vec3, Vec3, Vec3) -> Vec3) {

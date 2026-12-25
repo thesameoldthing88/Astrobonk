@@ -16,9 +16,39 @@ const GOLD: Color = Color::srgb(0.93, 0.70, 0.26);
 const PINK: Color = Color::srgb(1.0, 0.56, 0.74);
 const TEAL: Color = Color::srgb(0.24, 0.70, 0.72);
 
-/// Where Judge Anubot's searchlight is once he has reared up behind it, in his size, from the
-/// ground under him: the Verdict Beam starts there.
-const LAMP: Vec3 = Vec3::new(-0.14, 1.465, -0.14);
+/// Judge Anubot's searchlight as he is modelled: where it is hung, and which way it looks.
+const LAMP: (Vec3, Vec3) = (Vec3::new(-0.115, 1.012, -0.215), Vec3::new(-0.099, -0.060, -0.993));
+
+/// The same once he has reared up behind it, in his size, from the ground under him: the Verdict
+/// Beam starts there.
+fn lamp() -> Vec3 {
+    let p = head_down(LAMP.0 + LAMP.1 * 0.17) + Vec3::Y * 0.6;
+    // (`pose` in horde.wgsl at full heat: an eighth shorter, and leaning back)
+    let (tall, lean) = (0.88f32, 0.20);
+    Quat::from_rotation_x(lean) * v(p.x / tall.sqrt(), p.y * tall, p.z / tall.sqrt())
+}
+
+/// He is drawn like the statue in the temple and then pressed together like the toy of it: a
+/// broad chest on short legs, and a great head down between the shoulders. Milo's camera looks
+/// down on Milo, and what is much over five metres up is off the top of the screen: that may
+/// not be a judge's face.
+fn stout(p: Vec3) -> Vec3 {
+    let y = if p.y < -0.45 {
+        p.y
+    } else if p.y < 0.0 {
+        -0.45 + (p.y + 0.45) * 0.70
+    } else {
+        -0.135 + p.y * 0.86
+    };
+    let broad = ((p.y - 0.10) / 0.40).clamp(0.0, 1.0);
+    v(p.x * (1.0 + 0.16 * broad), y, p.z)
+}
+
+fn head_down(p: Vec3) -> Vec3 {
+    let t = ((p.y - 0.66) / 0.24).clamp(0.0, 1.0);
+    let k = 1.0 + 0.34 * t * t * (3.0 - 2.0 * t);
+    v(p.x * k, 0.30 + (p.y - 0.70) * if p.y > 0.70 { 1.30 } else { 0.86 }, p.z * k - 0.06)
+}
 
 pub(super) fn manner(kind: BossKind) -> Manner {
     // (every boss walks as a Bruiser in the simulation, so they all share its hop)
@@ -503,7 +533,10 @@ fn anubot(gold: Color) -> MeshData {
         });
     }
     shade(&mut m, mark);
+    m.carry_since(0, stout);
+    let beside = |s: f32| move |p: Vec3| p + v(0.10 * s, -0.206, 0.0);
     // ---- the hand that holds the gavel
+    let arm = m.mark();
     let mark = m.mark();
     let shoulder = v(0.50, 0.53, 0.0);
     m.set_limb(Strike, shoulder);
@@ -527,8 +560,10 @@ fn anubot(gold: Color) -> MeshData {
     turned(&mut m, block - f * 0.24, f, &[(0.128, 0.08), (0.120, 0.24), (0.128, 0.40)], 12, wood);
     turned(&mut m, block - f * 0.24, f, &[(0.155, 0.40), (0.150, 0.476), (0.0, 0.48)], 12, gold);
     shade(&mut m, mark);
+    m.carry_since(arm, beside(1.0));
     // ---- the hand that holds the scales, out where everyone can see
     m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let arm = m.mark();
     let mark = m.mark();
     let shoulder = v(-0.50, 0.53, 0.0);
     ball(&mut m, shoulder, v(0.155, 0.145, 0.155), 8, 4, night);
@@ -571,8 +606,10 @@ fn anubot(gold: Color) -> MeshData {
         }
         shade(&mut m, mark);
     }
+    m.carry_since(arm, beside(-1.0));
     // ---- the head
     m.set_limb(LimbTag::Body, Vec3::ZERO);
+    let head = m.mark();
     let mark = m.mark();
     rod(&mut m, v(0.0, 0.58, 0.02), v(0.0, 0.88, -0.05), 0.15, 0.12, 9, night);
     ball(&mut m, v(0.0, 0.985, -0.06), v(0.205, 0.185, 0.235), 11, 6, night);
@@ -653,12 +690,13 @@ fn anubot(gold: Color) -> MeshData {
     eye(&mut m, p, out, 0.082, BONE);
     spike(&mut m, v(0.185, 1.005, -0.185), v(0.62, -0.10, 0.75), 0.026, 0.17, 4, gold);
     // and one for the court: a searchlight, on a chain like a monocle
-    let (p, out) = (v(-0.115, 1.012, -0.215), v(-0.10, -0.06, -1.0).normalize());
+    let (p, out) = LAMP;
     let mark = m.mark();
     turned(&mut m, p, out, &[(0.085, -0.02), (0.138, 0.08), (0.154, 0.17), (0.128, 0.195)], 13, gold);
     shade(&mut m, mark);
     disc(&mut m, p + out * 0.170, out, 0.130, 0.035, 13, Part::Lens, 0, rgb(0.66, 0.96, 1.0));
     wire(&mut m, &[v(-0.26, 0.99, -0.31), v(-0.33, 0.86, -0.30), v(-0.30, 0.72, -0.29), v(-0.18, 0.64, -0.30)], 0.011, 0.011, 4, dim);
+    m.carry_since(head, head_down);
     m
 }
 
@@ -667,7 +705,7 @@ fn anubot(gold: Color) -> MeshData {
 /// it hits (`enemies::anubot_beam_system`: `length` along his heading, `half` to either side).
 /// Local -Z is the heading, the origin is under his feet. `fat` swells it into its own outline.
 pub(crate) fn verdict_beam(world: f32, length: f32, half: f32, fat: f32) -> Mesh {
-    let lens = LAMP * BossKind::Anubot.def().scale;
+    let lens = lamp() * BossKind::Anubot.def().scale;
     let from = -lens.z;
     let tube = |u: f32, w: f32| {
         let s = from + (length - from) * w;

@@ -5,17 +5,19 @@
 //! | `--crowd N` | on a fixed world (`--crowd-seed S`, default 7), walk N of the horde in on the astronaut from ahead: unkillable, and their bites cost nothing |
 //! | `--crowd-kinds a,b` | which kinds (`all`, or names as the game prints them); default a mid-run mix |
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
+//! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
 //! | `--bench FRAMES` | step the game exactly 1/60 s a frame, let the crowd stand until its pipelines are built, then time FRAMES frames, log them with the draw counts, take a picture (`--photo-out PREFIX`) and quit |
+//! | `--bench-step MS` `--bench-every N` | another step, and a picture of every Nth frame (`PREFIX-0001.png`): to watch, not to time |
 //!
 //! The step is fixed, so two builds of the game time the same bodies in the same places. The
 //! CPU time is the honest number on a busy machine (a software renderer's fragments are CPU).
 //!
 //! Dev-only and host/solo-only; not in headless.
 
-use crate::content::enemies::{Affix, AffixSet, EnemyKind};
+use crate::content::enemies::{Affix, AffixSet, BossKind, EnemyKind};
 use crate::enemies::{self, EnemyAssets};
 use crate::planet::CurrentPlanet;
-use crate::player::{LocalPlayer, Player};
+use crate::player::{CamRig, LocalPlayer, Player};
 use crate::sphere;
 use bevy::core_pipeline::core_3d::{Opaque3d, Transparent3d};
 use bevy::core_pipeline::prepass::Opaque3dPrepass;
@@ -35,10 +37,14 @@ use std::time::{Duration, Instant};
 const WARP_SECS: f32 = 1.4;
 /// Frames in a row with no pipeline left to compile before the clock starts.
 const SETTLED: u32 = 8;
-const STEP: Duration = Duration::from_micros(16_667);
 
 /// Frames since the render world last had a pipeline to build.
 static QUIET: AtomicU32 = AtomicU32::new(0);
+
+/// How much game time a frame is.
+fn step() -> Duration {
+    Duration::from_micros(arg("--bench-step").and_then(|s| s.parse::<f32>().ok()).map_or(16_667, |ms| (ms * 1000.0) as u64))
+}
 
 fn arg(flag: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -56,12 +62,12 @@ impl Plugin for CrowdPlugin {
             .add_systems(OnExit(crate::AppState::Boot), fix_the_world)
             .add_systems(
                 Update,
-                walk_in.run_if(crate::net::is_simulating).run_if(in_state(crate::AppState::InRun).and(crate::world_live)),
+                (walk_in, watch_the_boss).chain().run_if(crate::net::is_simulating).run_if(in_state(crate::AppState::InRun).and(crate::world_live)),
             );
         if !crate::dev_flag("--bench") {
             return;
         }
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(STEP * 5))
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(83)))
             .add_systems(Last, time_frames.run_if(in_state(crate::AppState::InRun)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_draws.in_set(RenderSystems::PrepareBindGroups));
@@ -83,6 +89,7 @@ struct Bench {
     held: u32,
     cpu0: f64,
     done: u32,
+    boss: Option<Entity>,
 }
 
 /// What a crowd is made of six minutes in, give or take: mostly shamblers.
@@ -110,8 +117,16 @@ fn kinds() -> Vec<EnemyKind> {
     if named.is_empty() { EnemyKind::ALL.to_vec() } else { named }
 }
 
+fn boss() -> Option<BossKind> {
+    let name = arg("--crowd-boss")?.to_lowercase();
+    super::Body::BOSSES.into_iter().rev().find(|b| format!("{b:?}").to_lowercase().starts_with(&name))
+}
+
 fn walk_in(
     mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    run: Res<crate::run::RunState>,
+    party: Query<&crate::run::PlayerState, With<Player>>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     time: Res<Time>,
@@ -150,7 +165,21 @@ fn walk_in(
         };
         enemies::spawn_enemy_affixed(&mut commands, &assets, &planet, kind, dir, elite, 1.0e6, 0.0, affixes, &mut rng);
     }
+    if let Some(kind) = boss() {
+        let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));
+        let e = enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
+        // (a boss lands a long walk away)
+        let dir = sphere::offset_dir(p.dir, ahead, 15.0, planet.radius);
+        commands.entity(e).entry::<enemies::Enemy>().and_modify(move |mut e| (e.dir, e.hp, e.max_hp) = (dir, 1.0e7, 1.0e7));
+        bench.boss = Some(e);
+    }
     info!("DEV --crowd: {n} walked in");
+}
+
+/// There is only one thing to look at when a boss is on the screen.
+fn watch_the_boss(bench: Res<Bench>, bosses: Query<&enemies::Enemy>, me: Query<&Player, With<LocalPlayer>>, mut rig: ResMut<CamRig>) {
+    let (Some(Ok(e)), Ok(p)) = (bench.boss.map(|b| bosses.get(b)), me.single()) else { return };
+    rig.forward = (e.dir - p.dir * e.dir.dot(p.dir)).try_normalize().unwrap_or(rig.forward);
 }
 
 /// This process's CPU seconds so far, all threads (Linux; 0 elsewhere).
@@ -181,13 +210,19 @@ fn time_frames(
         *step = TimeUpdateStrategy::ManualDuration(Duration::ZERO);
         return;
     }
-    *step = TimeUpdateStrategy::ManualDuration(STEP);
+    *step = TimeUpdateStrategy::ManualDuration(self::step());
     let Some(last) = bench.last.replace(now) else {
         bench.cpu0 = cpu_secs();
         return;
     };
     if bench.frames.len() < want {
         bench.frames.push(now.duration_since(last).as_secs_f32() * 1000.0);
+        if let (Some(out), Some(n)) = (arg("--photo-out"), arg("--bench-every").and_then(|s| s.parse::<usize>().ok())) {
+            if bench.frames.len() % n.max(1) == 0 {
+                let file = format!("{out}-{:04}.png", bench.frames.len() / n.max(1));
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+            }
+        }
         return;
     }
     bench.done += 1;
