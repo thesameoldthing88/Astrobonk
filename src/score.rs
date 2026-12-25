@@ -218,11 +218,13 @@ fn darken(note: f32) -> f32 {
     }
 }
 
-/// A gem ladder: the rungs, then the chorus, an octave up, for whoever gets that far.
+/// A gem ladder: the rungs, then the chorus for whoever gets that far, two octaves up: above
+/// the whistle, above the lead, above every blow that lands. Nothing else in the game lives
+/// there, so a gem never has to shout.
 fn ladder(rungs: &[u8], shift: f32, dark: bool) -> (Vec<(u8, u8)>, usize) {
     let mut all: Vec<(u8, u8)> = rungs.iter().map(|n| (*n, 1)).collect();
     all.extend(read(CHORUS).iter().map(|e| {
-        let n = if dark { darken(e.notes[0]) } else { e.notes[0] } + 12.0 + shift;
+        let n = if dark { darken(e.notes[0]) } else { e.notes[0] } + 24.0 + shift;
         (n as u8, if e.len > 1.0 { 4 } else { 2 })
     }));
     (all, rungs.len())
@@ -468,7 +470,7 @@ fn title() -> Song {
     let mut s = Sheet::new("title", 82.0, 3.0, &STEMS);
     s.song.hall = (4.8, 2700.0);
     s.song.trim = 1.0;
-    let l = ladder(&[79, 81, 84, 86, 88, 91, 93, 96], 0.0, false);
+    let l = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
     (s.song.ladder, s.song.rungs) = l;
 
     // the spring, after 3.4 seconds of being wound (the first note is a pickup, one beat early)
@@ -594,7 +596,7 @@ fn moon() -> Song {
     s.song.hall = (3.0, 4000.0);
     s.song.trim = -3.5;
     s.song.has_boss = true;
-    (s.song.ladder, s.song.rungs) = ladder(&[76, 79, 81, 84, 86, 88, 91, 93, 96, 98, 100], 0.0, false);
+    (s.song.ladder, s.song.rungs) = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
     let [heart, pads, lead, far, arp, bass, drums, top, strs, riff, horns, dread] = std::array::from_fn(|i| i as u8);
     s.song.kick = drums as usize;
 
@@ -610,15 +612,19 @@ fn moon() -> Song {
         (126.0, "G4:2"),
     ];
     for (i, (at, line)) in LINES.iter().enumerate() {
-        let c = s.phrase(lead, *at, line, -27.0, -0.12, &|l| singer(l, 0.055, 0.42, 7 + i as u32));
+        let c = s.phrase(lead, *at, line, -26.0, -0.12, &|l| singer(l, 0.055, 0.42, 7 + i as u32));
         // and the same voice back from the crater wall, a beat and a half later
         s.put(lead, at + 1.5, c, -37.5, 0.65);
     }
-    for (at, line) in [(24.0, "G5 E5"), (54.0, "B5 C6 D6:2"), (87.5, "G5 E5"), (116.0, "B5:3 A5:3 B5")] {
+    // (the third number is how many beats later the line is shut again. The last time that is
+    // the first beat of the empty bar, where the last note of the tune should have been)
+    for (at, line, until) in [(24.0, "G5 E5", 3.5), (54.0, "B5 C6 D6:2", 5.0), (87.5, "G5 E5", 3.5), (116.0, "B5:3 A5:3 B5", 8.0)] {
         for e in read(line) {
             let n = e.notes[0];
             s.play(far, at + e.at, -36.0, 0.45, format!("box {n}"), || music_box(n, 1.0));
         }
+        let secs = (until + 1.5) * 60.0 / 124.0;
+        s.play(far, at - 1.5, -49.0, 0.45, format!("line {until}"), || open_line(secs));
     }
 
     // ---- harmony: A A' B C, eight bars each, and nobody ever moves further than they must ----
@@ -920,7 +926,7 @@ fn mars() -> Song {
     s.song.trim = -3.0;
     s.song.has_boss = true;
     (s.song.key, s.song.minor) = (2.0, true);
-    (s.song.ladder, s.song.rungs) = ladder(&[74, 77, 79, 81, 84, 86, 89, 91, 93, 96, 98], 2.0, true);
+    (s.song.ladder, s.song.rungs) = ladder(&[86, 89, 91, 93, 96, 98, 101, 103, 105, 108], 2.0, true);
     let [wnd, hooves, whis, guitar, toll, toms, bass, jaw, strums, kit, posse, riff, horns, dread] = std::array::from_fn(|i| i as u8);
 
     // ---- the chords: sixteen bars of verse, eight of something kinder, eight of verse ----
@@ -1201,7 +1207,7 @@ fn dark_moon() -> Song {
     s.song.trim = -2.0;
     s.song.has_boss = true;
     s.song.minor = true;
-    (s.song.ladder, s.song.rungs) = ladder(&[75, 77, 79, 82, 84, 87, 89, 91, 94, 96, 99], 0.0, true);
+    (s.song.ladder, s.song.rungs) = ladder(&[87, 89, 91, 94, 96, 99, 101, 103, 106, 108], 0.0, true);
     let [bx, hums, heart, cellar, bows, lows, ticks, drums, horns, toll, pipes, wail, dread] = std::array::from_fn(|i| i as u8);
 
     // ---- the box ----
@@ -1276,7 +1282,7 @@ fn dark_moon() -> Song {
         s.sing(horns, bar as f32 * 3.0, sheet, -29.5, (-0.3, 0.0), &HORN);
         s.sing(horns, bar as f32 * 3.0, &down(sheet), -29.5, (0.3, 0.0), &HORN);
     }
-    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:18 | B2+C3+G3:18", -35.0, (0.0, 0.5), &JUNO);
+    s.sing(dread, 0.0, "C2+Db3+G3:18 | B2+C3+F#3:18 | C2+Db3+Ab3:18 | B2+C3+G3:18", -36.5, (0.0, 0.5), &JUNO);
     s.close(72.0, 0);
 
     dark_boss(&mut s, [heart, bows, lows, ticks, drums, toll, pipes, wail, bx]);
@@ -1386,8 +1392,8 @@ fn home() -> Song {
     let mut s = Sheet::new("home", 92.0, 3.0, &STEMS);
     s.song.hall = (1.7, 5200.0);
     s.song.trim = 2.0;
-    (s.song.ladder, s.song.rungs) = ladder(&[76, 79, 81, 84, 86, 88, 91, 93, 96], 0.0, false);
-    s.song.ladder.push((LAST_NOTE as u8 + 12, 4));
+    (s.song.ladder, s.song.rungs) = ladder(&[88, 91, 93, 96, 98, 100, 103, 105, 108], 0.0, false);
+    s.song.ladder.push((LAST_NOTE as u8 + 24, 4));
     let [guitar, bx, strs, garden, knock] = std::array::from_fn(|i| i as u8);
     // it breathes at the end of every line, and hardly dares to say the last one
     const BREATH: [(f32, f32); 13] = [

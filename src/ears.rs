@@ -9,7 +9,7 @@
 
 use crate::content::planets::PlanetKind;
 use crate::messages::Sfx;
-use crate::mixer::{Cmd, Cue, Mixer, Mood, Studio};
+use crate::mixer::{Cmd, Cue, Job, Mixer, Mood, Studio};
 use crate::run::RunState;
 use crate::score::Tune;
 use crate::sfx::{self, Hold};
@@ -328,12 +328,17 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
     }
     let (fx, music) = studio.weight();
     rep.say(format!(
-        "recorded everything in {:.2} s on {hands} threads: effects {:.1} MB, scores {:.1} MB",
+        "recorded what the game needs in {:.2} s on {hands} threads: effects {:.1} MB, scores {:.1} MB",
         t0.elapsed().as_secs_f32(),
         fx as f32 / 1e6,
         music as f32 / 1e6
     ));
-    rep.check(fx + music < 90_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
+    rep.check(fx + music < 80_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
+    // and what it does not need yet
+    for t in Tune::ALL.into_iter().filter(|t| studio.song(*t).is_none()) {
+        rep.say(format!("({t:?} has no world of its own yet: the game does not record it, we do)"));
+        studio.perform(Job::Score(t));
+    }
 
     effects(&studio, root, &wants, &mut rep);
     scores(&studio, root, &wants, &mut rep);

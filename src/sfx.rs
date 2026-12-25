@@ -86,7 +86,7 @@ rows! {
     Splat        4,     -23.0, 1.0,   0.050, 3,    3,   0.0,  0.30, 0.02, false, splat;
     Discharge    3,     -19.0, 0.6,   0.080, 2,    5,   1.5,  0.20, 0.08, false, discharge;
     // ---- what you earn ----
-    Pickup       1,     -24.0, 0.0,   0.000, 8,    2,   0.0,  0.20, 0.07, true,  |_| gem(84.0);
+    Pickup       1,     -24.0, 0.0,   0.000, 8,    2,   0.0,  0.20, 0.07, true,  |_| gem(91.0);
     Coin         4,     -25.0, 0.0,   0.040, 3,    3,   0.0,  0.25, 0.05, true,  coin;
     LevelUp      1,     -18.0, 0.0,   0.200, 1,    8,   4.0,  0.10, 0.20, true,  level_up;
     Chest        2,     -21.0, 0.0,   0.200, 1,    7,   3.0,  0.35, 0.08, true,  chest;
@@ -246,26 +246,27 @@ fn hit(v: u32) -> Take {
     t
 }
 
-/// Something comes apart. The same wood, then a bubble bursting upward out of it, then the
-/// puff it leaves. Rising is what makes it a pleasure: everything that hurts you falls.
+/// Something comes apart. The same wood, a fourth or so below a swing's, then a bubble
+/// bursting upward out of it, then the puff it leaves, which is nearly all air. Rising is what
+/// makes it a pleasure: everything that hurts you falls.
 fn kill(v: u32) -> Take {
     let mut r = Rand::new(200 + v);
-    let f = [587.0, 659.0, 523.0, 698.0, 622.0, 494.0, 740.0, 554.0][v as usize % 8] * r.range(0.97, 1.03);
-    let mut t = Take::new(0.32);
-    let knock = Strike { f, modes: &with_t60(HOLLOW, 0.60), mallet: 0.28, drop: 0.42, drop_ms: 9.0 }.ring(0.20);
+    let f = [392.0, 440.0, 349.0, 466.0, 415.0, 330.0, 494.0, 370.0][v as usize % 8] * r.range(0.97, 1.03);
+    let mut t = Take::new(0.34);
+    let knock = Strike { f, modes: &with_t60(HOLLOW, 0.62), mallet: 0.30, drop: 0.45, drop_ms: 10.0 }.ring(0.20);
     t.add(&knock, 0.0, 1.0, 0.0);
     t.add(&puff(0.014, 210 + v, |_| (3000.0, 0.9), |t| thud(t, 0.0004, 0.008)), 0.0, 0.5, 0.0);
     // the bubble
-    let top = r.range(2.5, 3.2);
-    let low = f * 0.86;
-    let pop = slither(0.070, |t| low * (1.0 + (top - 1.0) * (t / 0.052).min(1.2).powf(1.7)), |t| ramp(t, 0.012) * (1.0 - ramp(t - 0.040, 0.026)));
-    t.add(&pop, 0.030, 0.62, 0.0);
-    // the puff
-    let breath = r.range(1700.0, 2600.0);
-    for (i, pan) in [(0u32, -0.5), (1, 0.5)] {
-        t.add(&puff(0.20, 220 + v * 2 + i, |t| (breath * (1.0 - 2.4 * t), 0.8), |t| thud(t, 0.010, 0.16)), 0.072, 0.50, pan);
+    let top = r.range(2.3, 2.9);
+    let low = f * 0.80;
+    let pop = slither(0.078, |t| low * (1.0 + (top - 1.0) * (t / 0.058).min(1.2).powf(1.7)), |t| ramp(t, 0.012) * (1.0 - ramp(t - 0.046, 0.028)));
+    t.add(&pop, 0.030, 0.66, 0.0);
+    // the puff, one half of it in each ear
+    let breath = r.range(3400.0, 4600.0);
+    for (i, pan) in [(0u32, -0.6), (1, 0.6)] {
+        t.add(&puff(0.24, 220 + v * 2 + i, |t| (breath * fall(t, 0.55), 0.7), |t| thud(t, 0.012, 0.19)), 0.080, 0.62, pan);
     }
-    t.add(&weight(0.10, 230.0, 100.0, 0.014, 0.07), 0.0, 0.42, 0.0);
+    t.add(&weight(0.12, 210.0, 88.0, 0.015, 0.085), 0.0, 0.55, 0.0);
     t
 }
 
@@ -1171,15 +1172,16 @@ fn whoosh(v: u32) -> Take {
 // ---------------------------------------------------------------------------------------------
 
 /// A radio between stations: noise squeezed through a small speaker, and the whistle of a
-/// carrier sliding past underneath.
-fn between_stations(secs: f32, seed: u32, whistle: impl Fn(f32) -> f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+/// carrier sliding past underneath, as (hertz, how strong).
+fn between_stations(secs: f32, seed: u32, whistle: impl Fn(f32) -> (f32, f32), env: impl Fn(f32) -> f32) -> Vec<f32> {
     let mut r = Rand::new(seed);
     let (mut lo, mut hi, mut o, mut fade) = (Svf::default(), Svf::default(), Osc::default(), Pole::default());
     sound(secs, |t| {
         let swell = (0.55 + 6.0 * fade.lp(r.noise(), 1.4)).clamp(0.12, 1.0);
         let hiss = r.noise() * 0.55 * swell;
         let pop = if r.unit() < 0.00045 { r.noise() * 5.0 } else { 0.0 };
-        let sing = o.sine(whistle(t)) * 0.34 * (1.15 - swell);
+        let (pitch, near) = whistle(t);
+        let sing = o.sine(pitch) * 0.34 * near * (1.15 - swell);
         let x = hi.run(lo.run(hiss + pop + sing, 2900.0, 0.8).lp, 420.0, 0.8).hp;
         warm(x * 1.6) * env(t)
     })
@@ -1192,7 +1194,7 @@ fn static_rise(_: u32) -> Take {
     let mut t = Take::new(4.6);
     for (i, pan) in [(0u32, -0.7), (1, 0.7)] {
         let k = 1.0 + 0.03 * i as f32;
-        let lost = between_stations(2.0, 3800 + i, |t| (2300.0 * k * fall(t, 3.0) + 260.0 * (t * 5.0).sin().abs()).max(90.0), |t| ramp(t, 0.05) * (1.0 - ramp(t - 1.45, 0.5)));
+        let lost = between_stations(2.0, 3800 + i, |t| ((2300.0 * k * fall(t, 3.0) + 260.0 * (t * 5.0).sin().abs()).max(90.0), 1.0), |t| ramp(t, 0.05) * (1.0 - ramp(t - 1.45, 0.5)));
         t.add(&lost, 0.0, 0.60, pan);
         // the breath in
         let (mut r, mut throat) = (Pink::new(3810 + i), Throat::default());
@@ -1230,7 +1232,7 @@ fn rewind(_: u32) -> Take {
         t.add(&x, at, 0.5, if i % 2 == 0 { -0.5 } else { 0.5 });
         at += 0.115 / speed;
     }
-    let flutter = |t: f32| 420.0 + 2600.0 * t * t + 130.0 * (t * 120.0).sin();
+    let flutter = |t: f32| (420.0 + 2600.0 * t * t + 130.0 * (t * 120.0).sin(), 1.0);
     t.add(&between_stations(1.25, 3901, flutter, |t| ramp(t, 0.08) * (1.0 - ramp(t - 1.05, 0.18))), 0.0, 0.40, 0.0);
     t.add(&Strike { f: 300.0, modes: &HOLLOW, mallet: 0.3, drop: 0.3, drop_ms: 8.0 }.ring(0.2), 1.24, 0.7, 0.0);
     t
@@ -1306,18 +1308,26 @@ pub fn seamless(t: Take, tail: f32) -> Take {
 }
 
 /// What is left of every signal nobody answered: hiss, carriers sliding by, and, once in a
-/// while, eleven seconds of somebody's lullaby on a station that closed down years ago.
+/// while, a few bars of somebody's lullaby from a station that closed down years ago.
 fn radio() -> Take {
-    let secs = 13.0;
+    let secs = 17.0;
     let mut t = Take::new(secs);
-    for (i, pan) in [(0u32, -0.6), (1, 0.6)] {
-        let p = i as f32 * 0.7;
-        let sweep = move |t: f32| 640.0 + 420.0 * (t * 0.73 + p).sin() + 260.0 * (t * 1.91 + p).sin();
-        t.add(&between_stations(secs, 4200 + i, sweep, |_| 1.0), 0.0, 0.8, pan);
+    // somebody turns the dial: a carrier comes down out of the noise, through nothing, and up
+    // again on its other side. (when, how long either way, from how high)
+    const LEFT: [(f32, f32, f32); 2] = [(3.0, 1.7, 2300.0), (12.9, 1.2, 1700.0)];
+    const RIGHT: [(f32, f32, f32); 2] = [(6.6, 0.9, 2800.0), (8.9, 2.6, 1500.0)];
+    for (i, pan, passes) in [(0u32, -0.6, LEFT), (1, 0.6, RIGHT)] {
+        let dial = move |t: f32| {
+            let near = |p: &(f32, f32, f32)| (t - p.0).abs() / p.1;
+            let p = if near(&passes[0]) < near(&passes[1]) { passes[0] } else { passes[1] };
+            let x = near(&p).min(1.0);
+            (60.0 + p.2 * x, 1.5 * (1.0 - x.powi(3)))
+        };
+        t.add(&between_stations(secs, 4200 + i, dial, |_| 1.0), 0.0, 0.8, pan);
     }
     // the lullaby: out of tune with itself, through a speaker with a hole in it
     let mut song = vec![0.0f32; len(secs)];
-    let bits = [(1.2f32, 67.0f32), (1.9, 76.0), (2.62, 74.0), (3.38, 72.0), (7.1, 67.0), (7.9, 72.0), (8.8, 69.0), (9.8, 74.0)];
+    let bits = [(1.2f32, 67.0f32), (1.9, 76.0), (2.62, 74.0), (3.38, 72.0), (9.6, 67.0), (10.4, 72.0), (11.3, 69.0), (12.3, 74.0)];
     for (k, (at, n)) in bits.iter().enumerate() {
         for (i, x) in tooth(n - 0.35 - 0.12 * k as f32, 1.4).iter().enumerate() {
             let j = len(*at) + i;
@@ -1335,7 +1345,7 @@ fn radio() -> Take {
         let y = hi.run(lo.run(*s, 2100.0, 1.0).lp, 700.0, 1.0).hp;
         *s = warm(y * 3.0) * gate.lp(open, 60.0);
     }
-    t.add(&song, 0.0, 0.42, 0.25);
+    t.add(&song, 0.0, 0.55, 0.25);
     // and its call sign, for anybody who still reads Morse
     let mut o = Osc::default();
     let key = morse("BONK", 0.085);

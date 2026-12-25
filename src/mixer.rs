@@ -12,6 +12,7 @@
 //! with no audio device nobody ever takes the mixer out of its box, the queue fills up, and
 //! further commands fall on the floor: silence, and nothing else.
 
+use crate::content::planets::PlanetKind;
 use crate::messages::Sfx;
 use crate::score::{Song, Tune};
 use crate::sfx::{self, Hold};
@@ -32,8 +33,8 @@ const SILENCE: Bus = [(0.0, 0.0); BLOCK];
 const VOICES: usize = 40;
 
 /// The gems' own keyboard: one clip per semitone from here up.
-const GEM_LOW: u8 = 74;
-const GEMS: usize = 32;
+const GEM_LOW: u8 = 86;
+const GEMS: usize = 24;
 
 // ---------------------------------------------------------------------------------------------
 // What has been recorded so far
@@ -80,15 +81,17 @@ fn place(s: Sfx) -> usize {
 }
 
 impl Studio {
-    /// Everything there is to record, in the order it will be missed: the music on the title
-    /// screen and the click of its buttons first, the far side of the Moon last.
+    /// Everything the game needs recorded, in the order it will be missed: the music on the
+    /// title screen and the click of its buttons first, the far side of the Moon last. A score
+    /// that no world plays yet is not on the list, and costs nothing until one does.
     pub fn schedule() -> Vec<Job> {
         let mut jobs = vec![Job::Score(Tune::Title), Job::Effect(Sfx::Click), Job::Effect(Sfx::Teleport)];
-        jobs.push(Job::Score(Tune::Moon));
+        let worlds: Vec<Job> = PlanetKind::ALL.iter().map(|p| Job::Score(crate::music::world_tune(*p))).collect();
+        jobs.push(worlds[0]);
         jobs.extend([Job::Gems, Job::Heart]);
         jobs.extend(sfx::ALL.iter().filter(|s| !matches!(s, Sfx::Click | Sfx::Teleport)).map(|s| Job::Effect(*s)));
         jobs.extend((0..Hold::ALL.len()).map(Job::Held));
-        jobs.extend(Tune::ALL.iter().filter(|t| !matches!(t, Tune::Title | Tune::Moon)).map(|t| Job::Score(*t)));
+        jobs.extend(&worlds[1..]);
         jobs
     }
 
@@ -98,8 +101,9 @@ impl Studio {
                 let _ = self.takes[place(s)].set((0..sfx::row(s).takes).map(|v| Clip::new(&sfx::record(s, v))).collect());
             }
             Job::Gems => {
-                let at = sfx::row(Sfx::Pickup).db;
-                let _ = self.gems.set((0..GEMS).map(|i| Clip::new(&sfx::gem(GEM_LOW as f32 + i as f32).loud(at))).collect());
+                // softer towards the top, where an ear is at its most ticklish
+                let at = |i: usize| sfx::row(Sfx::Pickup).db - 0.16 * i as f32;
+                let _ = self.gems.set((0..GEMS).map(|i| Clip::new(&sfx::gem(GEM_LOW as f32 + i as f32).loud(at(i)))).collect());
             }
             Job::Held(i) => {
                 let _ = self.holds[i].set(Clip::new(&Hold::ALL[i].record()));
@@ -703,7 +707,7 @@ impl Mixer {
         let studio = self.studio.clone();
         let deck = self.decks.last();
         let song = deck.and_then(|d| studio.songs[d.tune as usize].get());
-        const NOBODY_PLAYING: [(u8, u8); 6] = [(79, 1), (81, 1), (84, 1), (86, 1), (88, 1), (91, 1)];
+        const NOBODY_PLAYING: [(u8, u8); 6] = [(88, 1), (91, 1), (93, 1), (96, 1), (98, 1), (100, 1)];
         let (ladder, rungs) = song.map_or((&NOBODY_PLAYING[..], 0), |s| (&s.ladder[..], s.rungs.min(s.ladder.len() - 1)));
         let i = self.gems.streak;
         let i = if i < ladder.len() { i } else { rungs + (i - rungs) % (ladder.len() - rungs) };
@@ -821,8 +825,14 @@ impl Mixer {
                 continue;
             }
             let (mut j, n) = (0, clip.frames() as f64);
-            let rate = h.rate.max(0.25) as f64;
-            let level = |j: usize| lerp(h.level, next, j as f32 / BLOCK as f32);
+            // The Static stays for minutes and its recordings are seconds long. Nothing about
+            // it may be regular but the heart, so the reception wanders and never comes back
+            // to the same place at the same time.
+            let hour = (self.now % (SR as u64 * 3600)) as f32 / SR;
+            let adrift = if Hold::ALL[i] == Hold::Radio { 0.075 * (hour * 0.137).sin() + 0.055 * (hour * 0.0593 + 1.0).sin() } else { 0.0 };
+            let faint = if Hold::ALL[i] == Hold::Radio { 0.76 + 0.24 * (hour * 0.211 + 2.0).sin() } else { 1.0 };
+            let rate = (h.rate.max(0.25) * (1.0 + adrift)) as f64;
+            let level = |j: usize| lerp(h.level, next, j as f32 / BLOCK as f32) * faint;
             while j < BLOCK {
                 // walk up to the seam, then start again from the top
                 let left = ((n - h.pos) / rate).ceil().max(1.0) as usize;

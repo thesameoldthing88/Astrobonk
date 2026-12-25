@@ -68,13 +68,12 @@ pub struct Conductor {
     died: bool,
     /// The tape has been stopped for the end of this run.
     stopped: bool,
-    held: bool,
-    clock: f32,
+    /// How fast The Static breathes; nothing while it is not here.
+    breath: f32,
 }
 
 impl Conductor {
     fn watch(&mut self, now: Scene, dt: f32, say: &mut dyn FnMut(Cmd)) {
-        self.clock += dt;
         for (left, _) in &mut self.later {
             *left -= dt;
         }
@@ -213,13 +212,15 @@ impl Conductor {
             self.told = want;
             say(Cmd::Mood(want));
         }
-        // the radio and the breathing are The Static's own, and go when it goes
+        // the radio and the breathing are The Static's own, and go when it goes. It gets
+        // excited, too
         let haunted = want.sour > 0.0;
-        if haunted != self.held {
-            self.held = haunted;
+        let breath = if haunted { 0.94 + (want.pulse - 64.0).max(0.0) * 0.007 } else { 0.0 };
+        if haunted != (self.breath > 0.0) || (breath - self.breath).abs() > 0.03 {
+            self.breath = breath;
             let level = if haunted { 1.0 } else { 0.0 };
             say(Cmd::Hold(Hold::Radio, level, 1.0));
-            say(Cmd::Hold(Hold::Breath, level, 1.0));
+            say(Cmd::Hold(Hold::Breath, level, breath.max(0.94)));
         }
     }
 }

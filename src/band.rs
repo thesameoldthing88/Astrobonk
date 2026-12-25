@@ -167,6 +167,25 @@ pub fn singer(line: &Line, glide: f32, bright: f32, seed: u32) -> Take {
     Take::mono(x).chorus(2.6, 0.6, 0.38).fade(0.004, 0.1)
 }
 
+/// An open channel with nobody talking on it. The beeps are what Houston used to switch its
+/// transmitters on and off from the other side of the world: 2525 hertz, a quarter of a second,
+/// and somebody may speak; 2475, and nobody will. `secs` is when that second one sounds.
+pub fn open_line(secs: f32) -> Take {
+    const BEEP: f32 = 0.25;
+    let (mut on, mut off, mut r) = (Osc::default(), Osc::default(), Pink::new(2525));
+    let (mut lo, mut hi, mut fade) = (Svf::default(), Svf::default(), Pole::default());
+    let mut slow = Rand::new(2475);
+    let beep = |t: f32| ramp(t, 0.004) * (1.0 - ramp(t - BEEP + 0.006, 0.006));
+    Take::mono(sound(secs + BEEP + 0.12, |t| {
+        let line = hi.run(lo.run(r.next(), 3100.0, 0.7).lp, 340.0, 0.7).hp;
+        let open = ramp(t - BEEP * 0.5, 0.03) * (1.0 - ramp(t - secs - BEEP, 0.10));
+        let far = (0.75 + 5.0 * fade.lp(slow.noise(), 2.0)).clamp(0.35, 1.2);
+        let end = if t > secs { off.sine(2475.0) * beep(t - secs) } else { 0.0 };
+        on.sine(2525.0) * beep(t) + end + line * open * far * 0.42
+    }))
+    .fade(0.0, 0.03)
+}
+
 /// The boss's own guitar, which is a synthesiser with its fists up: root, fifth and octave
 /// through too much drive, choked short with the heel of the hand or left to snarl.
 pub fn snarl(note: f32, held: f32, open: f32, seed: u32) -> Take {
