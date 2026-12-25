@@ -168,6 +168,8 @@ pub enum Sfx {
     Complete,
     /// The first four notes, slowing down.
     Death,
+    /// Something you bonked is far enough away to be a star.
+    Twinkle,
 }
 
 #[derive(Message)]

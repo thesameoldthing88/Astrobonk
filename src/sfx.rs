@@ -1,7 +1,7 @@
 //! The effects: one row per sound, one recipe per row.
 //!
 //! The family resemblance is wood. Bonk is named after the noise his head makes on the tank
-//! glass, so everything we hit with is a relative of that knock: a swing is a small dry one, a
+//! glass, so everything we hit with is a relative of that knock: a hit is a small dry one, a
 //! kill is one that pops, a crit is the big one with a frying pan behind it. What you EARN is
 //! metal and glass and in key (gems, coins, chests, levels all lean on the rising fourth of
 //! "bring BACK"), and what HURTS is low, dull and close, as if heard from inside the helmet.
@@ -109,11 +109,12 @@ rows! {
     Land         4,     -28.0, 0.7,   0.080, 2,    2,   0.0,  0.20, 0.00, false, land;
     StaticRise   1,     -14.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.30, false, static_rise;
     BossArrive   1,     -14.0, 0.0,   0.500, 1,    10,  8.0,  0.05, 0.30, true,  boss_arrive;
-    BossDown     1,     -15.0, 0.0,   0.500, 1,    10,  8.0,  0.10, 0.28, true,  boss_down;
+    BossDown     3,     -15.0, 0.0,   0.500, 1,    10,  8.0,  0.10, 0.28, true,  boss_down;
     ChestPop     2,     -19.0, 0.0,   0.200, 1,    7,   2.0,  0.30, 0.18, true,  chest_pop;
     Heal         2,     -22.5, 0.0,   0.100, 1,    5,   0.0,  0.10, 0.15, true,  heal;
     Rewind       1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, rewind;
     Whoosh       3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, whoosh;
+    Twinkle      3,     -37.0, 0.0,   0.450, 2,    0,   0.0,  0.00, 0.50, true,  twinkle;
     // ---- the score's own words, one take in the major and one in the minor ----
     Complete     2,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  complete;
     Death        2,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  death;
@@ -234,15 +235,17 @@ pub fn bonk(f: f32, v: u32) -> Take {
     t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
 
-/// A swing or a shot. There are hundreds, so it is a polite one: a breath and a dry little tock.
+/// A blow that lands. There are hundreds, so it is a polite one: a dry little tock, something
+/// soft giving way under it, and the dust.
 fn hit(v: u32) -> Take {
     let mut r = Rand::new(100 + v);
     let f = [810.0, 930.0, 865.0, 1010.0, 770.0, 960.0][v as usize % 6] * r.range(0.97, 1.03);
     let mut t = Take::new(0.12);
-    let swing = r.range(1500.0, 2200.0);
-    t.add(&puff(0.050, 110 + v, |t| (swing * (0.6 + 9.0 * t), 1.1), |t| ramp(t, 0.012) * fall((t - 0.012).max(0.0), 0.042)), 0.0, 0.55, 0.0);
-    let tock = Strike { f, modes: &BLOCK, mallet: 0.55, drop: 0.20, drop_ms: 6.0 }.ring(0.10);
-    t.add(&tock, 0.009, 1.0, 0.0);
+    let tock = Strike { f, modes: &BLOCK, mallet: 0.50, drop: 0.26, drop_ms: 6.0 }.ring(0.10);
+    t.add(&tock, 0.0, 1.0, 0.0);
+    t.add(&weight(0.07, f * 0.48, f * 0.24, 0.010, 0.042), 0.0, 0.22, 0.0);
+    let dust = r.range(2600.0, 3600.0);
+    t.add(&puff(0.07, 110 + v, |t| (dust * fall(t, 0.22), 0.8), |t| thud(t, 0.005, 0.050)), 0.004, 0.42, 0.0);
     t
 }
 
@@ -518,31 +521,67 @@ fn boss_arrive(_: u32) -> Take {
     t.each(|_, l, r| (warm(l), warm(r)))
 }
 
-/// It is over, and it is a little undignified: the roar runs out of air on the way down, there
-/// is a pause exactly long enough, and then the head hits the floor.
-fn boss_down(_: u32) -> Take {
-    let mut t = Take::new(3.4);
-    for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
-        let voice = growl(
-            1.7,
-            1400 + i,
-            |t| 118.0 * (1.0 - 0.72 * ramp(t, 1.55)) * (1.0 + 0.05 * (t * 41.0).sin() * ramp(t, 1.2)),
-            |t| 1.0 - 0.9 * ramp(t - 0.4, 1.1),
-            |t| ramp(t, 0.02) * (1.0 - ramp(t - 1.05, 0.6)),
-        );
-        t.add(&voice, 0.0, 0.9, pan);
-    }
-    t.add(&weight(0.8, 150.0, 34.0, 0.06, 0.6), 0.0, 1.1, 0.0);
-    t.lay(&bonk(112.0, 2), 1.92, 1.35);
-    t.add(&weight(1.1, 120.0, 27.0, 0.08, 0.95), 1.92, 1.2, 0.0);
+/// It is over, and it is a little undignified. One enormous bonk; half a second in which
+/// something the size of a house shivers and has not understood; and then it leaves, still
+/// complaining, over the edge of the world, until it is a star. The picture keeps the same time:
+/// `orbit` holds a boss for a third of a second, for longer if the last blow was a crit, and
+/// alone the clock stops for a moment first. So there are three of these, and
+/// `audio::hear_the_fallen` picks the one that will let go with the body.
+fn boss_down(v: u32) -> Take {
+    let hold = crate::config::ORBIT_HOLD[2];
+    let gone = [hold, hold + 0.15, hold * 1.5 + 0.15][v as usize % 3];
+    let mut t = Take::new(gone + 3.2);
+    t.lay(&bonk(112.0, 2), 0.0, 1.45);
+    t.add(&weight(1.1, 170.0, 30.0, 0.075, 0.95), 0.0, 1.1, 0.0);
+    t.add(&puff(0.10, 1405, |_| (1600.0, 0.5), |t| thud(t, 0.0006, 0.06)), 0.0, 1.1, 0.0);
     for (i, pan) in [(0u32, -0.6), (1, 0.6)] {
-        t.add(&rumble(1.2, 1410 + i, |t| 1800.0 * fall(t, 0.7) + 100.0, |t| thud(t, 0.006, 0.9)), 1.925, 0.8, pan);
+        t.add(&rumble(1.1, 1410 + i, |t| 2100.0 * fall(t, 0.7) + 140.0, |t| thud(t, 0.004, 0.8)), 0.003, 0.7, pan);
     }
+    for (i, pan) in [(0u32, -0.4), (1, 0.4)] {
+        // the wind knocked out of it: a shut mouth, going up, as fast as the body shakes
+        let choke = growl(
+            gone,
+            1400 + i,
+            |t| 92.0 * (1.0 + 1.1 * ramp(t - 0.06, gone - 0.11)) * (1.0 + 0.07 * (t * 94.0).sin()),
+            |t| 0.10 + 0.30 * ramp(t - gone + 0.25, 0.2),
+            |t| ramp(t - 0.07, 0.05) * (0.7 + 0.3 * (t * 94.0).cos()) * (1.0 - ramp(t - gone + 0.09, 0.06)),
+        );
+        t.add(&choke, 0.0, 0.55, pan);
+        // and away: all mouth, falling and dimming the way a thing does that will not be back
+        let mut far = Svf::default();
+        let yell = growl(
+            1.05,
+            1420 + i,
+            |t| 212.0 * (1.0 - 0.56 * ramp(t, 1.0)) * (1.0 + 0.012 * i as f32),
+            |t| 1.0 - 0.45 * ramp(t - 0.35, 0.6),
+            |t| ramp(t, 0.03) * fall(t, 1.9) * (1.0 - ramp(t - 0.75, 0.28)),
+        );
+        let yell: Vec<f32> = yell.iter().enumerate().map(|(k, x)| far.run(*x, 6500.0 * fall(k as f32 / SR, 2.6) + 350.0, 0.7).lp).collect();
+        t.add(&yell, gone, 1.1, pan * 0.6);
+        let wake = puff(1.0, 1430 + i, |t| (3600.0 * fall(t, 1.5) + 420.0, 0.8), |t| ramp(t, 0.05) * fall(t, 1.6) * (1.0 - ramp(t - 0.7, 0.3)));
+        t.add(&wake, gone - 0.03, 1.0, pan * 1.4);
+    }
+    t.add(&weight(0.4, 300.0, 70.0, 0.05, 0.30), gone, 0.8, 0.0);
+    t.lay(&twinkle(1), gone + crate::config::ORBIT_TWINKLE_AT, 0.5);
     // and the way home opens: the fourth again, up high, on the music box
     for (i, n) in [79.0, 84.0, 91.0].iter().enumerate() {
-        t.add(&tooth(*n, 1.1), 2.30 + 0.13 * i as f32, 0.20, [-0.3, 0.0, 0.3][i]);
+        t.add(&tooth(*n, 1.1), gone + 1.69 + 0.13 * i as f32, 0.22, [-0.3, 0.0, 0.3][i]);
     }
     t.each(|_, l, r| (warm(l * 1.1), warm(r * 1.1)))
+}
+
+/// The joke's last word: the thing you hit is a star now. Two of the smallest teeth in the
+/// music box, a fifth apart, trembling; so high and so far off that you may have imagined it.
+/// (G, C and D: they agree with every world, the happy ones and the others.)
+fn twinkle(v: u32) -> Take {
+    let (n, up) = [(103.0, 7.0), (108.0, 7.0), (110.0, 5.0)][v as usize % 3];
+    let mut t = Take::new(0.75);
+    for (note, at, g, pan) in [(n, 0.0, 1.0, -0.3), (n + up, 0.060, 0.6, 0.3)] {
+        let f = hz(note);
+        let x = slither(0.65, |_| f, |t| ramp(t, 0.0015) * fall(t, 0.55) * (0.72 + 0.28 * (t * 107.0).cos()));
+        t.add(&x, at, g, pan);
+    }
+    t
 }
 
 /// A Sunskimmer tips over into its dive. A toy siren: it climbs as it falls on you.

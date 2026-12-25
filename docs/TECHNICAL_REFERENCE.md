@@ -286,7 +286,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/save.rs` | 240 | `MetaSave`/`Counters`, load/migrate/save, quests | Section 13 |
 | `src/tutorial.rs` | 88 | Six Mission Control radio lines for a first run | `tutorial_system` `:32-88` |
 | `src/messages.rs` | 84 | Local (never networked) Bevy messages: `HitMsg`, `PlayerHitMsg`, `KillMsg`, `NumberMsg`, `BannerMsg`, `SfxMsg` | Section 9 |
-| `src/synth.rs`, `src/sfx.rs`, `src/band.rs`, `src/score.rs` | 4,800 | The DSP, the 45 effects, the instruments, the five scores | Section 17 |
+| `src/synth.rs`, `src/sfx.rs`, `src/band.rs`, `src/score.rs` | 4,900 | The DSP, the 46 effects, the instruments, the five scores | Section 17 |
 | `src/mixer.rs`, `src/audio.rs`, `src/music.rs`, `src/ears.rs` | 2,700 | The mixing desk, what it is told by the game, the conductor, and the tools that listen | Section 17 |
 | `src/net.rs` | 1262 | Co-op core: `NetRole`, all wire types, `NetPlugin` (replicon/renet setup, channels, gates), identity, input routing, run snapshots, build sync, grant relay, seating, transport, CLI, `--netlog`; the stale NETCODE NOTES at `:1199-1262` | Section 14 |
 | `src/netenemy.rs` | 1386 | `EnemyStreamPlugin`: the crowd, boss, hazard and pickup lanes (host) and the ordered client proxy chain, including client stage-follow | Section 14 |
@@ -593,7 +593,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `shake_decay` | `src/fx.rs:18` | | Trauma decays 1.6 per real second |
 | `hitstop_system` | `src/fx.rs:27` | | Hitstop slow-motion |
 | `phase_time_control` | `src/fx.rs:47` | | Pauses/unpauses `Time<Virtual>` on `RunPhase` change |
-| `play_sfx`, `hear_kills`, `hear_the_wire`, `hear_body` | `src/audio.rs` | `PostUpdate`; the second on a host, the third on a client | Tell the desk what happened (section 17.3) |
+| `play_sfx`, `hear_the_blows`, `hear_the_fallen`, `hear_the_wire`, `hear_body` | `src/audio.rs` | `PostUpdate`; `hear_the_wire` on a client only | Tell the desk what happened (section 17.3) |
 | `conduct` | `src/music.rs` | `PostUpdate` | Tells the band what to play and how |
 | `settings_panel` | `src/ui/settings.rs:85` | `.after(pause_panel)` | Settings overlay lifecycle and steppers |
 | `button_hover` | `src/ui/mod.rs:55` | | Hover tint for every `Button` |
@@ -915,7 +915,7 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 | `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
 | `NumberMsg` | `pos`, `amount`, `kind: NumKind` (Hit, Crit, Heal, Dodge) | `apply_hits`, `apply_player_hits` (Dodge), `collect` (Heal) | `claim_numbers` | `src/messages.rs:43-57`; `:116` |
 | `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `boss_phase_system`, `debug_spawn_boss`, `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
-| `SfxMsg(Sfx)` | One of 45 sounds | About 20 systems | `play_sfx` | `src/messages.rs:63-84`; `:118` |
+| `SfxMsg(Sfx)` | One of 46 sounds | About 20 systems | `play_sfx` | `src/messages.rs:63-84`; `:118` |
 | `net::GrantOut` | `Xp(f32)` shared grant, or `Loot(PlayerId, PickupKind)` for a remote collector | `pickup_update` | `relay_grants` (host) | `src/net.rs:189-195`; `:369` |
 | `AppExit` (Bevy) | | `main_menu_input` (QUIT) | Bevy | Bevy |
 
@@ -1962,10 +1962,11 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 
 | System (`PostUpdate`) | Runs | Says |
 |---|---|---|
-| `hear_kills` | solo, host | `Kill`, placed left to right and by distance, pitched by the size of the enemy, a dozen at once merged into one crunch and three stragglers; `BigKill` for elites and minibosses |
-| `hear_the_wire` | client | The same for a joiner, who has no `KillMsg`, `HitMsg` or `Pickup` events: a streamed enemy that vanishes well inside the interest range died, a gem that vanishes at his feet is his, gold up is `Coin`, health down is `Hurt` |
+| `hear_the_blows` | every machine | `Hit`, when and where a blow lands, whatever dealt it: a foe that has been hit turns white (`Enemy::flash`, one bit of which is streamed). The ticks of fields and beams only make it blink and are not heard |
+| `hear_the_fallen` | every machine | Everything that leaves the planet (`orbit::Gone`): `Kill`, placed left to right and by distance, pitched by the size of the enemy, a dozen at once merged into one crunch and three stragglers; `BigKill` for elites and minibosses; `BossDown`, in the take that lets go when the picture does (a crit holds the body longer, and so does the clock when it stops); the beads of a worm one by one; and a second later, when the body has become a star, a `Twinkle` |
+| `hear_the_wire` | client | What a joiner is not told: a gem that vanishes at his feet is his, gold up is `Coin`, health down is `Hurt`, health up is `Heal` |
 | `hear_body` | every machine, local astronaut only | `Step` (from `Milo::stride`), `Jump`, `Whoosh`, `Land` (by impact), `Bonk` (a rock at a run), and the held `Slide` and `Grind` |
-| `music::conduct` | every machine | `BossArrive`, `BossDown`, `StaticRise`, `Complete`, `Death`, `Rewind`, and the held `Radio` and `Breath` |
+| `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
 
 `Chest` becomes `ChestPop` when it is said as the panel closes. A new `Sfx` needs a row in `sfx.rs` and nothing else (it does not compile without one).
 

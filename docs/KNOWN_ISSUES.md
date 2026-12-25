@@ -878,8 +878,8 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Symptom:** On the joiner:
   - no damage, heal or dodge numbers;
   - no hurt vignette or shake;
-  - no crit, pot or hurt SFX;
-  - no miniboss, boss, teleporter or Static banners, and no roar;
+  - no crit or pot SFX (blows, hurts, kills, gems, gold and healing are heard since P22);
+  - no miniboss, boss, teleporter or Static banners, and no roar when a boss attacks (its arrival, its fall and The Static are heard since P22);
   - no hit-flash on enemies, only the scale pulse.
 
   The joiner does get the boss HP bar, boss edge markers, the "THE STATIC m:ss" timer, the Static music stem and the "STAGE N" banner.
@@ -888,7 +888,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   - Add a compact per-client feedback lane. The host already knows which hits involve the joiner: `HitMsg.source` for its shots and `PlayerHitMsg.victim` for hits on it. Batch number, SFX and banner events addressed to that client.
   - Copy `iframes` into `PlayerVitals`.
   - Give proxies a `BaseMat`.
-- **Status:** Open.
+- **Status:** Open; the ears are mostly fixed (P22: `audio.rs` listens to what is streamed: the white of a foe that was hit, `orbit::Gone` for the dead, his own health and purse), the eyes are not.
 
 ---
 
@@ -1550,10 +1550,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L62. `update_hud` rewrites 8 texts per frame; `update_music` counts pots
 
-- **Severity:** Low · **Area:** perf · **Status:** Open
+- **Severity:** Low · **Area:** perf · **Status:** Open (the HUD half)
 - **Where:** `src/ui/hud.rs:336-372`: eight unconditional text writes (`t.0 = …`, six of them `format!`, :340-371) through the `ParamSet` at `:319-328`, which is at Bevy's cap of 8. `src/music.rs:286-287`: counts every `Enemy`, pots included.
 - **Symptom:** Text change detection and re-layout run every frame. The music "density" is inflated by static pots.
 - **Suggested fix:** Compare before assigning, or use `set_if_neq`. Exclude pots (L16).
+- **Resolution (the music half):** P22's conductor (`music::conduct`) replaced `update_music`; it counts the horde without pots and bosses, and only speaks when the mood changes.
 
 #### L63. Stale comments in `src/`
 

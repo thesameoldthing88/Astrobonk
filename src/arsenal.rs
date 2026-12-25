@@ -653,7 +653,7 @@ pub fn fire_disc(
         ));
         ax.tm.discs += 1;
     }
-    sfx.write(SfxMsg(Sfx::Hit));
+    sfx.write(SfxMsg(Sfx::Whoosh));
 }
 
 /// Fly the discs: onto their bounce target, else straight on round the planet; on a hit,

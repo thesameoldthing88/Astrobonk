@@ -4,14 +4,16 @@
 //! his business: the scores are in `score.rs`, the stems and the tape in `mixer.rs`.
 //!
 //! He goes by the state of the run and not by messages, so a host, a joiner and a solo player
-//! hear the same thing from the same code: a boss that arrives, falls or is outlived is a flag
-//! that flips in `RunState`, and a joiner adopts those flags from the host.
+//! hear the same thing from the same code: a boss that arrives or has been felled is a flag that
+//! flips in `RunState`, and a joiner adopts those flags from the host. (The blow that fells it is
+//! heard with all the others, in `audio::hear_the_fallen`.)
 //!
 //! A new world needs one new row, in `world_tune`.
 
 use crate::audio::Desk;
 use crate::content::planets::PlanetKind;
 use crate::enemies::{Boss, Enemy};
+use crate::farewell::HOLD;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue, Mood};
 use crate::player::{LocalPlayer, Player};
@@ -103,8 +105,8 @@ impl Conductor {
                 if now.ending == Some(RunResult::Victory) {
                     self.turn_the_page(Sfx::Complete, Tune::Title, 4.8, say);
                 } else {
-                    // (a joiner is taken straight to the results, with no last second of his own)
-                    self.stop(now.ending, say);
+                    // (a joiner is taken straight to the results, with no last picture of his own)
+                    self.stop(now.ending, false, say);
                 }
                 self.stopped = false;
             }
@@ -137,34 +139,42 @@ impl Conductor {
         self.later.push((rest, Cmd::Song(Some(next), 0.3)));
     }
 
-    /// The run is over and he did not get there: something takes hold of the tape.
-    fn stop(&mut self, ending: Option<RunResult>, say: &mut dyn FnMut(Cmd)) {
+    /// The run is over and he did not get there: something takes hold of the tape. If there is a
+    /// last picture (`farewell`) this is its sound: he gets what he has been giving everybody
+    /// else, one good bonk, and goes over the horizon, and where he was there is a twinkle.
+    /// The twinkle is the first note.
+    fn stop(&mut self, ending: Option<RunResult>, picture: bool, say: &mut dyn FnMut(Cmd)) {
         if std::mem::replace(&mut self.stopped, true) {
             return;
         }
         self.later.clear();
-        if ending != Some(RunResult::Death) {
-            // nobody died: he went home by the menu, or the host did
-            say(Cmd::TapeStop(0.7));
-            self.later.push((1.8, Cmd::Song(Some(Tune::Title), 0.3)));
-            return;
+        let died = ending == Some(RunResult::Death);
+        say(Cmd::TapeStop(if died { 1.25 } else { 0.7 }));
+        if picture {
+            say(Cmd::Play(Cue { db: 4.0, pitch: -6.0, ..Cue::new(Sfx::Bonk) }));
+            say(Cmd::Play(Cue { db: 9.0, pitch: -4.0, late: HOLD, ..Cue::new(Sfx::Whoosh) }));
         }
-        self.died = true;
-        say(Cmd::TapeStop(1.25));
-        say(Cmd::Play(Cue { late: 1.05, ..Cue::new(Sfx::Death) }));
-        self.later.push((7.4, Cmd::Song(Some(Tune::Title), 0.3)));
+        let star = HOLD + crate::config::ORBIT_TWINKLE_AT;
+        if died {
+            self.died = true;
+            say(Cmd::Play(Cue { late: star, ..Cue::new(Sfx::Death) }));
+            self.later.push((7.4, Cmd::Song(Some(Tune::Title), 0.3)));
+        } else {
+            // nobody died: he went home by the menu, or the host did
+            if picture {
+                say(Cmd::Play(Cue { db: 6.0, late: star, ..Cue::new(Sfx::Twinkle) }));
+            }
+            self.later.push((if picture { 2.6 } else { 1.8 }, Cmd::Song(Some(Tune::Title), 0.3)));
+        }
     }
 
     /// Another frame on the same world.
     fn follow(&mut self, w: Scene, now: Scene, say: &mut dyn FnMut(Cmd)) {
         if now.phase == RunPhase::Dead && w.phase != RunPhase::Dead {
-            self.stop(now.ending, say);
+            self.stop(now.ending, true, say);
         }
         if now.boss && !w.boss && !now.felled {
             say(Cmd::Play(Cue::new(Sfx::BossArrive)));
-        }
-        if now.felled && !w.felled {
-            say(Cmd::Play(Cue::new(Sfx::BossDown)));
         }
         if now.haunted.is_some() && w.haunted.is_none() {
             say(Cmd::Play(Cue::new(Sfx::StaticRise)));
@@ -322,18 +332,20 @@ pub fn self_check() -> Result<(), String> {
         ("the title", menu, 3.0, "Title"),
         ("a run", moon, 4.0, "- Moon"),
         ("the boss", fight, 9.0, "BossArrive"),
-        ("its end", after, 3.0, "BossDown"),
+        ("its end", after, 3.0, ""),
         ("a card", Scene { phase: RunPhase::LevelUp, ..after }, 1.0, ""),
         ("the next world", mars, 6.0, "- Complete Mars"),
         ("The Static", haunted, 3.0, "StaticRise"),
-        ("a death", dead, 1.6, "stop Death"),
+        ("a death", dead, 1.6, "stop Bonk Whoosh Death"),
         ("the results", results, 9.0, "Title"),
         ("again", moon, 4.0, "- Rewind Moon"),
-        ("a quick death", Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..moon }, 1.6, "stop Death"),
+        ("a quick death", Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..moon }, 1.6, "stop Bonk Whoosh Death"),
         ("and straight back", moon, 12.0, "- Rewind Moon"),
-        ("giving up", Scene { phase: RunPhase::Dead, ending: Some(RunResult::Abandoned), ..moon }, 1.6, "stop"),
+        ("giving up", Scene { phase: RunPhase::Dead, ending: Some(RunResult::Abandoned), ..moon }, 1.6, "stop Bonk Whoosh Twinkle"),
         ("the menu", Scene { ending: Some(RunResult::Abandoned), ..menu }, 3.0, "Title"),
         ("a new day", mars, 3.0, "- Mars"),
+        ("a host who has had enough", results, 1.0, "stop Death"),
+        ("a new host", mars, 9.0, "- Rewind Mars"),
         ("home free", Scene { ending: Some(RunResult::Victory), ..menu }, 6.0, "- Complete Title"),
     ];
     for (what, scene, secs, want) in evening {

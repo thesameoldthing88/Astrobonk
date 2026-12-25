@@ -647,25 +647,27 @@ impl Mixer {
         let i = place(c.sfx);
         let row = sfx::row(c.sfx);
         let start = self.now + len(c.late) as u64;
-        if start < self.last[i] + len(row.gap) as u64 {
+        // (a thing may be asked for ahead of time, and must not hold up what happens before it)
+        if start.abs_diff(self.last[i]) < len(row.gap) as u64 {
             return;
         }
         let studio = self.studio.clone();
         let Some(takes) = studio.takes[i].get().filter(|t| !t.is_empty()) else { return };
-        let since = start - std::mem::replace(&mut self.last[i], start);
+        let since = start.saturating_sub(std::mem::replace(&mut self.last[i], start));
         let song = self.decks.last().and_then(|d| studio.songs[d.tune as usize].get());
         let (key, minor) = song.map_or((0.0, false), |s| (s.key, s.minor));
         let (mut take, mut pitch, mut level) = (self.rng.bits() as usize % takes.len(), c.pitch, c.db);
-        if let Some(t) = c.take {
-            take = t as usize % takes.len();
-        } else if row.tuned {
+        if row.tuned {
             pitch += key;
             if sfx::two_moods(c.sfx) {
                 take = usize::from(minor).min(takes.len() - 1);
             }
-        } else {
+        } else if c.take.is_none() {
             pitch += self.rng.noise() * row.stray;
             level += self.rng.noise() * 1.2;
+        }
+        if let Some(t) = c.take {
+            take = t as usize % takes.len();
         }
         if row.duck > 0.0 {
             self.duck_want = self.duck_want.max(row.duck);

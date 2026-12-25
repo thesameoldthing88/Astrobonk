@@ -221,8 +221,9 @@ fn fire_volley(
                 kind: crate::coop::ForceKind::Shove(FRIENDLY_SWING_SHOVE * stats.knockback.clamp(0.5, 2.0), 0.0),
             });
             // (the swoosh over exactly the arc and reach that just hit is drawn by the arm that
-            // swings it: `milo::animate`, off `WeaponFired`)
-            sfx.write(SfxMsg(Sfx::Hit));
+            // swings it: `milo::animate`, off `WeaponFired`; what it hits is heard when it is hit,
+            // `audio::hear_the_blows`)
+            sfx.write(SfxMsg(Sfx::Whoosh));
         }
         Behavior::Shot { speed, pierce, spread_deg } => {
             let headings: Vec<Vec3> = if v.ring {
@@ -385,7 +386,6 @@ fn fire_volley(
             if !chain.is_empty() {
                 let path = std::iter::once(origin).chain(chain.iter().map(|c| c.1)).collect();
                 arced.write(Arced { owner: v.owner, kind: v.kind, path, held: !v.ghost });
-                sfx.write(SfxMsg(Sfx::Hit));
             }
         }
         Behavior::Rocket { speed, aoe } => {

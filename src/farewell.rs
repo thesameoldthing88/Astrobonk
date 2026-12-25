@@ -68,7 +68,7 @@ pub fn rolling(f: Res<Farewell>) -> bool {
 
 /// Seconds: he is struck and holds; he goes; the camera lets go of the ground; it arrives; and
 /// he drifts in.
-const HOLD: f32 = 0.17;
+pub const HOLD: f32 = 0.17;
 const RISE: (f32, f32) = (0.62, 3.25);
 const DRIFT: (f32, f32) = (2.15, 5.2);
 
