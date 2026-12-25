@@ -69,7 +69,7 @@ rows! {
     // ---- the fight ----
     Hit          6,     -28.5, 0.9,   0.045, 5,    1,   0.0,  0.30, 0.00, false, hit;
     Crit         5,     -17.0, 0.6,   0.060, 3,    6,   1.5,  0.45, 0.06, false, crit;
-    Hurt         4,     -15.0, 0.3,   0.120, 2,    9,   6.0,  0.05, 0.00, false, hurt;
+    Hurt         8,     -15.0, 0.3,   0.120, 2,    9,   6.0,  0.05, 0.00, false, hurt;
     Pot          4,     -24.0, 0.8,   0.040, 3,    3,   0.0,  0.35, 0.02, false, pot;
     BossRoar     3,     -16.0, 0.4,   0.250, 2,    9,   5.0,  0.10, 0.22, false, roar;
     Slam         3,     -15.0, 0.4,   0.080, 2,    7,   4.0,  0.25, 0.12, false, slam;
@@ -290,6 +290,10 @@ fn crit(v: u32) -> Take {
     t.each(|_, l, r| (warm(l * 1.3), warm(r * 1.3)))
 }
 
+/// Takes of `Hurt` with the suit's alarm in them. The other half are only the blow, for when
+/// the alarm has just been heard (`Mixer::cue`).
+pub const HURT_NEWS: usize = 4;
+
 /// Heard from inside the helmet: a blow with no top to it, the glass humming, and one dull
 /// double pulse of the suit's alarm, a tritone apart, already half swallowed.
 fn hurt(v: u32) -> Take {
@@ -300,14 +304,16 @@ fn hurt(v: u32) -> Take {
     // the visor takes it: a bowl of thick glass with your head in it
     let glass = Strike { f: r.range(215.0, 240.0), modes: &[Mode(1.0, 1.0, 0.24), Mode(1.52, 0.7, 0.18), Mode(2.3, 0.35, 0.12)], mallet: 1.2, drop: 0.12, drop_ms: 20.0 }.ring(0.4);
     t.add(&glass, 0.002, 0.62, 0.0);
-    // the alarm sits behind a hand's breadth of padding: two poles at 620 Hz
-    let (mut a, mut b, mut lid) = (Osc::default(), Osc::at(0.3), Svf::default());
-    let alarm = sound(0.46, |t| {
-        let on = (ramp(t, 0.012) * (1.0 - ramp(t - 0.085, 0.03))).max(0.8 * ramp(t - 0.150, 0.012) * (1.0 - ramp(t - 0.215, 0.11)));
-        let x = a.pulse(233.1, 0.42) + b.pulse(329.6, 0.42);
-        lid.run(x, 620.0, 0.9).lp * on
-    });
-    t.add(&alarm, 0.065, 0.20, 0.0);
+    if (v as usize) < HURT_NEWS {
+        // the alarm sits behind a hand's breadth of padding: two poles at 620 Hz
+        let (mut a, mut b, mut lid) = (Osc::default(), Osc::at(0.3), Svf::default());
+        let alarm = sound(0.46, |t| {
+            let on = (ramp(t, 0.012) * (1.0 - ramp(t - 0.085, 0.03))).max(0.8 * ramp(t - 0.150, 0.012) * (1.0 - ramp(t - 0.215, 0.11)));
+            let x = a.pulse(233.1, 0.42) + b.pulse(329.6, 0.42);
+            lid.run(x, 620.0, 0.9).lp * on
+        });
+        t.add(&alarm, 0.065, 0.20, 0.0);
+    }
     t.each(|_, l, r| (warm(l * 1.2), warm(r * 1.2)))
 }
 

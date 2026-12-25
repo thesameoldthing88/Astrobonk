@@ -415,7 +415,8 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
             b.run(l.secs + 1.4, &mut out);
             wav(&root.join(format!("sfx_{s:?}_{take}.wav")), &out.trim());
             if matches!(s, Sfx::Hit | Sfx::Crit | Sfx::Kill | Sfx::Pickup | Sfx::Hurt) {
-                if take == 0 {
+                // (a blow with the alarm in it and one without are two sounds, on purpose)
+                if take == 0 || (s == Sfx::Hurt && take == sfx::HURT_NEWS) {
                     core.push((s, Vec::new()));
                 }
                 if let Some(c) = core.last_mut() {
@@ -445,6 +446,9 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
     for i in 0..core.len() {
         for j in i + 1..core.len() {
             let ((a, x), (b, y)) = (&core[i], &core[j]);
+            if a == b {
+                continue;
+            }
             let d = x.iter().flat_map(|p| y.iter().map(move |q| apart(p, q))).fold(f32::MAX, f32::min);
             rep.check(d > worst * 1.5 && d > 9.0, format!("{a:?} is not {b:?}: {d:.1} dB apart at the closest (two takes of one sound: {worst:.1} at most)"));
         }

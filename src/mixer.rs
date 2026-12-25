@@ -32,6 +32,11 @@ const SILENCE: Bus = [(0.0, 0.0); BLOCK];
 /// Effects that may sound at once. Past this the least important one gives up its place.
 const VOICES: usize = 40;
 
+/// The master slider ships at 0.7, and this puts THAT where a game should be: a real run comes
+/// to about -24 LUFS and the band alone to 5 below it, with room above for who wants more. (The
+/// loop this game was once told off for playing too loudly sat at -20 all by itself.)
+const MAKEUP: f32 = 1.41;
+
 /// The gems' own keyboard: one clip per semitone from here up.
 const GEM_LOW: u8 = 86;
 const GEMS: usize = 24;
@@ -468,6 +473,8 @@ pub struct Mixer {
 
     voices: Vec<Voice>,
     last: Vec<u64>,
+    /// When the suit's alarm last went off.
+    alarm: u64,
     gems: Gems,
     held: [Held; Hold::ALL.len()],
     beat: f32,
@@ -508,6 +515,7 @@ impl Mixer {
             snag: 0.0,
             voices: Vec::with_capacity(VOICES + 8),
             last: vec![0; sfx::ALL.len()],
+            alarm: 0,
             gems: Gems::default(),
             held: Default::default(),
             beat: 0.0,
@@ -644,7 +652,7 @@ impl Mixer {
         }
         let studio = self.studio.clone();
         let Some(takes) = studio.takes[i].get().filter(|t| !t.is_empty()) else { return };
-        self.last[i] = start;
+        let since = start - std::mem::replace(&mut self.last[i], start);
         let song = self.decks.last().and_then(|d| studio.songs[d.tune as usize].get());
         let (key, minor) = song.map_or((0.0, false), |s| (s.key, s.minor));
         let (mut take, mut pitch, mut level) = (self.rng.bits() as usize % takes.len(), c.pitch, c.db);
@@ -664,7 +672,20 @@ impl Mixer {
             self.duck_hold = self.duck_hold.max((takes[take].frames() as f32 / SR * 0.55).min(2.2) + c.late);
         }
         if c.sfx == Sfx::Hurt {
-            self.blow = 1.0;
+            // The alarm in the suit is for news. In the middle of a beating it holds its tongue,
+            // or it would be a car alarm: then there are only the blows, and the wall the band
+            // goes behind is a thinner one.
+            let news = since > len(2.0) as u64 || start > self.alarm + len(6.0) as u64;
+            if news {
+                self.alarm = start;
+                self.blow = 1.0;
+            } else {
+                self.blow = self.blow.max(0.6);
+                level -= 3.0;
+            }
+            if c.take.is_none() {
+                take = take % sfx::HURT_NEWS + if news { 0 } else { sfx::HURT_NEWS };
+            }
         }
         self.sing(What::Take(i, take), row, pitch, db(level), c.pan, len(c.late));
     }
@@ -893,7 +914,7 @@ impl Mixer {
             fx.1 *= lean;
             let send = (hall[j].0 * mg + fx_hall[j].0 * eg * lean, hall[j].1 * mg + fx_hall[j].1 * eg * lean);
             let (hl, hr) = self.hall.run(send.0, send.1);
-            let master = lerp(lv0[0], self.levels_now[0], t);
+            let master = MAKEUP * lerp(lv0[0], self.levels_now[0], t);
             let x = ((mu.0 * mg + fx.0 * eg + hl) * master, (mu.1 * mg + fx.1 * eg + hr) * master);
             out[j] = self.limiter.run(x);
         }
