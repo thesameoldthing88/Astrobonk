@@ -103,6 +103,19 @@ impl MeshData {
         self.pos.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.idx.is_empty()
+    }
+
+    /// Where every vertex is, for measuring a finished model.
+    pub fn points(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.pos.iter().map(|p| Vec3::from(*p))
+    }
+
+    pub fn tris(&self) -> usize {
+        self.idx.len() / 3
+    }
+
     /// Bend, taper or twist everything added since `mark`. Normals follow the deformation
     /// (inverse transpose of its local Jacobian), so soft and hard edges both survive.
     /// `f` must not turn space inside out.
@@ -131,6 +144,45 @@ impl MeshData {
             let out = f(Vec3::from(self.pos[i]), Vec3::from(self.nrm[i]), Vec3::new(c[0], c[1], c[2]));
             self.col[i] = [out.x, out.y, out.z, c[3]];
         }
+    }
+
+    /// Set the alpha of everything added since `mark`, by its place in the order it was added.
+    pub fn fade_since(&mut self, mark: usize, f: impl Fn(usize) -> f32) {
+        for (n, c) in self.col[mark..].iter_mut().enumerate() {
+            c[3] = f(n);
+        }
+    }
+
+    /// `paint_since`, but face by face: `f(centre, normal, colour) -> colour` gives each triangle
+    /// one flat colour, so the edge of a stripe is cut like paper instead of blended.
+    pub fn paint_faces_since(&mut self, mark: usize, f: impl Fn(Vec3, Vec3, Vec3) -> Vec3) {
+        let first = self.idx.iter().position(|i| *i as usize >= mark).unwrap_or(self.idx.len());
+        let (mut pos, mut nrm, mut col, mut uv, mut limb) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for t in self.idx[first..].chunks_exact(3) {
+            let v = [t[0] as usize, t[1] as usize, t[2] as usize];
+            let mid = |a: &Vec<[f32; 3]>| v.iter().map(|i| Vec3::from(a[*i])).sum::<Vec3>() / 3.0;
+            let c = self.col[v[0]];
+            let out = f(mid(&self.pos), mid(&self.nrm).normalize_or_zero(), Vec3::new(c[0], c[1], c[2]));
+            for i in v {
+                pos.push(self.pos[i]);
+                nrm.push(self.nrm[i]);
+                col.push([out.x, out.y, out.z, c[3]]);
+                uv.push(self.uv[i]);
+                limb.push(self.limb[i]);
+            }
+        }
+        self.pos.truncate(mark);
+        self.nrm.truncate(mark);
+        self.col.truncate(mark);
+        self.uv.truncate(mark);
+        self.limb.truncate(mark);
+        self.idx.truncate(first);
+        self.idx.extend(mark as u32..(mark + pos.len()) as u32);
+        self.pos.extend(pos);
+        self.nrm.extend(nrm);
+        self.col.extend(col);
+        self.uv.extend(uv);
+        self.limb.extend(limb);
     }
 
     /// Copy everything added since `mark` to the other side (x -> -x), wound the right way out.
@@ -181,7 +233,8 @@ impl MeshData {
         self.tagged |= other.tagged;
     }
 
-    fn push(&mut self, verts: &[Vec3], normals: &[Vec3], tris: &[u32], tf: Transform, color: Color) {
+    /// Raw triangles, for shapes nothing here makes: counter-clockwise seen from outside.
+    pub fn push(&mut self, verts: &[Vec3], normals: &[Vec3], tris: &[u32], tf: Transform, color: Color) {
         let base = self.pos.len() as u32;
         let c = color.to_linear();
         let ca = [c.red, c.green, c.blue, c.alpha];
@@ -393,6 +446,33 @@ impl MeshData {
         let n = (b - a).cross(c - a).normalize_or_zero();
         self.push(&[a, b, c], &[n; 3], &[0, 1, 2], tf, color);
         self.push(&[a, b, c], &[-n; 3], &[0, 2, 1], tf, color);
+    }
+
+    /// A sheet of cloth, foil or hull plate: `f(u, v)` over the unit square in `nu` by `nv`
+    /// cells, smooth, seen from both sides (the du x dv side takes the paint `color`, the
+    /// other `back`).
+    pub fn add_sheet(&mut self, (nu, nv): (usize, usize), tf: Transform, color: Color, back: Color, f: impl Fn(f32, f32) -> Vec3) {
+        const E: f32 = 1e-3;
+        let (mut verts, mut norms, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+        for j in 0..=nv {
+            for i in 0..=nu {
+                let (u, v) = (i as f32 / nu as f32, j as f32 / nv as f32);
+                let du = f((u + E).min(1.0), v) - f((u - E).max(0.0), v);
+                let dv = f(u, (v + E).min(1.0)) - f(u, (v - E).max(0.0));
+                verts.push(f(u, v));
+                norms.push(du.cross(dv).normalize_or(Vec3::Y));
+            }
+        }
+        let w = nu as u32 + 1;
+        for j in 0..nv as u32 {
+            for i in 0..nu as u32 {
+                let a = j * w + i;
+                tris.extend([a, a + 1, a + w + 1, a, a + w + 1, a + w]);
+            }
+        }
+        self.push(&verts, &norms, &tris, tf, color);
+        let (norms, tris): (Vec<Vec3>, Vec<u32>) = (norms.iter().map(|n| -*n).collect(), tris.chunks(3).flat_map(|t| [t[0], t[2], t[1]]).collect());
+        self.push(&verts, &norms, &tris, tf, back);
     }
 
     /// Axis-aligned box of full extents `size`, faceted (per-face normals).

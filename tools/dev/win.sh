@@ -4,8 +4,23 @@
 # Usage: win.sh <seconds> <shot_prefix> [game args...]       SIZE=1920x1080 for a bigger window
 # Screenshots land at <shot_prefix>-<t>s.png. While it runs, drive input from another command with
 #   DISPLAY=$(cat <shot_prefix>.display) xdotool key e
+#
+# PHOTO MODE: to look at the WORLD, let the game pose its own pictures (no HUD, no horde):
+#   win.sh 60 <shot_prefix> --dev --autodrop --photo LIST [--planet mars|darkmoon] [--seed N]
+# LIST is comma-separated shots, NAME[:ARG][@noon|morning|dusk|night]:
+#   space[:DEG]     the whole planet, DEG degrees round from the sun (30 lit, 90 half, 165 halo)
+#   crash crashlow  the crash site: the game's camera / a low tripod
+#   noon dusk night the game's camera under that light;   play:0..23  spots all over the world
+#   earth sun       a low horizon with the Earth / the sun over it
+#   look:NAME[/DEG] a landmark by name prefix (look:? logs the names)
+#   chest mimic shady greed magnet moai microwave cage charge pot teleporter   close-ups
+#   at:X/Y/Z[/DEG]  any direction from the core;   all, walk  ready-made rolls
+# Pictures land at <shot_prefix>-NN-<shot>.png and the run ends itself after the last one. Each
+# shot logs "PHOTO <name> wall_ms= cpu_ms= meshes=": cpu_ms (per frame, all threads) is the
+# number to compare between two builds, wall_ms depends on who else is using the machine.
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
+PHOTO=; case " $* " in *" --photo "*) PHOTO=1; EVERY=1; set -- "$@" --photo-out "$PFX";; esac
 # Xvfb picks the display itself: two runs started together used to choose the same number and
 # photograph each other's window
 DF=$(mktemp)
@@ -14,11 +29,12 @@ for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done
 D=$(cat "$DF"); rm -f "$DF"; [ -n "$D" ] || { echo "Xvfb did not start"; exit 2; }
 echo ":$D" > "$PFX.display"
 export DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-win-XXXX)}
-./.astrobonk-bin "$@" > "$PFX.log" 2>&1 & GPID=$!
+${BIN:-./.astrobonk-bin} "$@" > "$PFX.log" 2>&1 & GPID=$!
 t=0
-while [ $t -lt $SECS ] && kill -0 $GPID 2>/dev/null; do sleep ${EVERY:-8}; t=$((t+${EVERY:-8})); import -window root "$PFX-${t}s.png" 2>/dev/null; done
+while [ $t -lt $SECS ] && kill -0 $GPID 2>/dev/null; do sleep ${EVERY:-8}; t=$((t+${EVERY:-8})); [ -n "$PHOTO" ] || import -window root "$PFX-${t}s.png" 2>/dev/null; done
 kill $GPID 2>/dev/null; sleep 0.5; kill -9 $GPID 2>/dev/null; kill $XPID 2>/dev/null
-echo "--- log: $PFX.log ($(wc -l < "$PFX.log") lines); screenshots: $(ls $PFX-*s.png 2>/dev/null | tr '\n' ' ')"
+echo "--- log: $PFX.log ($(wc -l < "$PFX.log") lines); screenshots: $(ls $PFX-*.png 2>/dev/null | tr '\n' ' ')"
+[ -n "$PHOTO" ] && grep -oE "PHOTO .*" "$PFX.log"
 grep -E "panicked|ERROR|B0001" "$PFX.log" | grep -v "error setting XSETTINGS" | head -20
 grep -q "panicked" "$PFX.log" && { echo "RESULT: PANIC"; grep -A12 "panicked" "$PFX.log" | head -30; exit 1; }
 echo "RESULT: ran ${t}s without panic"

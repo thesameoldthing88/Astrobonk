@@ -152,6 +152,8 @@ pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
 /// of props, so the first view of a planet is never from inside a boulder (the chase camera
 /// sits CAM_DISTANCE back and avoids terrain, not props).
 pub const START_CLEAR_ARC: f32 = 12.0;
+/// The way through between any two solid things (m): wide enough to lead a horde by.
+pub const SCENERY_LANE: f32 = 4.2;
 /// Within this arc of a spine (it must be inside the rail lookup's reach, ~4 m), a player
 /// who has not ridden one yet this run is told how.
 pub const GRIND_HINT_ARC: f32 = 4.0;
@@ -745,7 +747,7 @@ pub const AMBIENT_EASE: f32 = 1.2;
 
 // ── World gimmicks (GDD §8) ───────────────────────────────────────────────────
 /// The Moon's Earthlight: a cyan fill from the fixed Earth on the Earthside hemisphere.
-pub const EARTHLIGHT_LUX: f32 = 700.0;
+pub const EARTHLIGHT_LUX: f32 = 420.0;
 /// Farside (the hemisphere facing away from the Earth): ambient drops by this share, gems
 /// glow brighter, and the elite roll is this much likelier (scaled by the share of the
 /// party standing on Farside).
@@ -1073,12 +1075,6 @@ pub const TOON_RIM_STRENGTH: f32 = 0.35;
 /// Specular turns into a hard cel highlight: glossy parts (visors) keep a crisp spot above
 /// this brightness, rough ones (rock, dust, cloth) lose their soft sheen.
 pub const TOON_SPEC_EDGE: (f32, f32) = (0.08, 0.14);
-/// How much of the terrain's own bumpy normal the ground shades with (the rest is the
-/// planet's radial normal), so cel bands follow the world's curve and its big hills instead
-/// of speckling across every small bump.
-pub const TOON_TERRAIN_NORMAL_DETAIL: f32 = 0.55;
-/// The terrain's height colors (crater floor → peak) come in this many flat steps.
-pub const TOON_TERRAIN_BANDS: usize = 4;
 /// The flashlight cone in two cel steps: a dimmer outer ring at this share, the full core.
 /// Edges are in the spot's own 0..1 falloff (1 = inside the inner angle).
 pub const TOON_CONE_RING: f32 = 0.4;

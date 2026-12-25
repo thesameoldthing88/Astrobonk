@@ -19,6 +19,7 @@ mod film;
 mod fx;
 mod gallery;
 mod gimmicks;
+mod ground;
 mod headless;
 mod interact;
 mod items;
@@ -27,6 +28,7 @@ mod messages;
 mod milo;
 mod music;
 mod net;
+mod photo;
 mod pickups;
 mod planet;
 mod prints;
@@ -37,7 +39,10 @@ mod playlog;
 mod remote;
 mod run;
 mod save;
+mod scenery;
+mod relief;
 mod shots;
+mod sky;
 mod sphere;
 mod stats;
 mod suits;
@@ -140,12 +145,15 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
+        .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins(playlog::PlayLogPlugin)
+        // `--dev --photo LIST`: the game photographs its own worlds and quits
+        .add_plugins(photo::PhotoPlugin)
         .init_state::<AppState>()
         .init_resource::<run::RunPhase>()
         .init_resource::<run::ChoicePanel>()
@@ -989,7 +997,11 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
         _ => content::planets::PlanetKind::Moon,
     };
     dev_settings(&mut save, &args);
-    let run_state = run::RunState::new(hero, planet, dev_tier, &save);
+    let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);
+    // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
+    if let Some(seed) = arg("--seed").and_then(|s| s.parse().ok()).filter(|_| dev_mode()) {
+        run_state.run_seed = seed;
+    }
     commands.insert_resource(save);
     commands.insert_resource(run_state);
     // Dev/co-op harness: drop straight into a run so two instances can be tested
