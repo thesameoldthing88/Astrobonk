@@ -92,7 +92,7 @@ pub fn update_edge_markers(
     mut words: Query<(&MarkerWords, &mut Sticker, &mut UiTransform), (Without<Marker>, Without<MarkerPatch>, Without<MarkerArrow>)>,
     (role, mine, squad): (Res<crate::net::NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
     (time, news, radio, boss_bar): (Res<Time<Real>>, Res<super::radio::BannerQueue>, Res<super::radio::Radio>, Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>),
-    (tray, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
+    (tray, purse, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
     mut drawn: Local<[Drawn; POOL]>,
     mut top: Local<f32>,
 ) {
@@ -151,16 +151,18 @@ pub fn update_edge_markers(
 
     let inv = cam_tf.affine().inverse();
     let room = size / ui;
-    let tray = tray.iter().next().map_or(Vec2::ZERO, |c| c.size() * c.inverse_scale_factor()).max(Vec2::new(240.0, 86.0));
+    let across = |c: Option<&ComputedNode>| c.map_or(Vec2::ZERO, |c| c.size() * c.inverse_scale_factor());
+    let tray = across(tray.iter().next()).max(Vec2::new(240.0, 86.0));
+    let purse = across(purse.iter().next()).max(Vec2::new(120.0, 100.0));
     let taken = [
         // Milo, and the chips over his tube
         Rect::new(0.0, room.y - 132.0, 392.0, room.y),
         // the dial over his head, when he can blink
-        Rect::new(0.0, room.y - 268.0, if dial.iter().any(|v| *v != Visibility::Hidden) { 96.0 } else { 0.0 }, room.y),
+        Rect::new(0.0, room.y - 268.0, if dial.iter().any(|v| *v != Visibility::Hidden) { 110.0 } else { 0.0 }, room.y),
         // the tray, however much is in it
         Rect::new(room.x - RIM - tray.x, room.y - tray.y - super::tray::LIFT, room.x, room.y),
-        // the tally
-        Rect::new(room.x - 150.0, 0.0, room.x, 116.0),
+        // the tally, which is as wide as he is rich
+        Rect::new(room.x - RIM - purse.x - 12.0, 0.0, room.x, purse.y + 14.0),
         // the clock, and whatever is under it
         Rect::new(room.x * 0.5 - 330.0, 0.0, room.x * 0.5 + 330.0, *top),
         // the level, or what it says there while we are down

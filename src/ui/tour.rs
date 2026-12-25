@@ -219,8 +219,8 @@ fn kit_out(world: &mut World) {
                 ps.add_item(k, g);
             }
         }
-        ps.recompute_stats(&save, 0);
         ps.level = 23;
+        ps.recompute_stats(&save, 0);
         ps.gold = 12_431;
         ps.xp = crate::run::xp_needed(23) * 0.62;
         ps.powerups = vec![(PowerupKind::Damage2x, 9.0), (PowerupKind::Speed, 13.0)];
