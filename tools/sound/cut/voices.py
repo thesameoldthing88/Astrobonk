@@ -277,6 +277,7 @@ def finished(lid, take=None):
 if __name__ == "__main__":
     L = Lane("voices"); script = json.load(open(os.path.join(ROOT, "../../assets/sound/script.json"))); CLEAN = os.path.join(OUT, "clean"); os.makedirs(CLEAN, exist_ok=True)
     for l in script:
+        if l.get("later"): print("still to be recorded:", l["id"], "-", l["text"]); continue
         y, c, g = finished(l["id"]); save(c, os.path.join(CLEAN, l["id"] + ".wav")); L.put("v_" + l["id"], 0, y, ids=[g], why=l["how"], text=l["text"], who=l["who"], **({"slow": True} if l["who"] == "static" else {}))
     for n in MILO:
         for k in range(len(MILO[n])): y, g = milo(n, k); L.put(n, k, y, ids=[g], who="milo", why="effort inside a helmet")

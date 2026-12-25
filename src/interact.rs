@@ -3,32 +3,60 @@
 //!
 //! What they are and what they do. What they look like hangs on them where there is a screen
 //! (`scenery::dress`), so the roots spawned here are bare: a place, and what the rules know.
+//!
+//! Every machine runs `interact_system`, for the astronaut who sits at it. What a thing does to
+//! HIM (the Shady Guy's coat, the Moai, the microwave, the cage) it settles there and then, out
+//! of his own purse. What the squad has between them (the chests, the greed and magnet shrines,
+//! the miniboss's cache, the way out) he can only lay a hand on: that is a `Use`, `guests` takes
+//! it to the host, and the host alone settles it (`resolve_uses`). What comes of it goes to each
+//! of the squad as a `Deal`, the host's own player among them, and each machine makes its own
+//! man's cards of it, from his own sheet (`take_deals`, `open_hands`, `take_shares`). And what is
+//! used up is in the `Ledger`, which rides with the run: a machine that missed all of it still
+//! ends up standing in the same world.
 
+use crate::bestiary::{MimicDisguise, MimicSprung, RefundMsg};
 use crate::config::*;
 use crate::content::items::ItemKind;
 use crate::content::Rarity;
 use crate::fx::{self, Pcolor, ParticleAssets};
 use crate::messages::*;
-use crate::pickups::Pickup;
+use crate::net::NetRole;
+use crate::pickups::{HorizonBound, Pickup};
 use crate::planet::{random_dir, CurrentPlanet, PropColliders, StageScoped};
-use crate::player::Player;
+use crate::player::{InputIntent, LocalPlayer, Player, PlayerId};
 use crate::run::{roll_item, ChoicePanel, PlayerState, RunPhase, RunState, UpgradeOption};
 use crate::save::MetaSave;
 use crate::sphere;
 use crate::techs::GrindLines;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 #[derive(Component)]
 pub struct Pot {
     pub broken: bool,
     /// One in ten. So far it only looks it.
     pub silver: bool,
+    /// Its place in the `Ledger`.
+    pub nth: u8,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// The number of a thing, dealt out as the layout puts them down. The layout is the same on
+/// every machine (CLAUDE.md rule 5), so this is how one machine tells another WHICH chest.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Thing(pub u8);
+
+impl Thing {
+    /// The two that are not part of the layout: the miniboss's cache, and the way out.
+    pub const CACHE: Self = Self(30);
+    pub const WAY_OUT: Self = Self(31);
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum InteractKind {
     Chest,
     ShadyGuy,
@@ -51,10 +79,146 @@ pub struct Interactable {
     pub stock: Vec<(ItemKind, Rarity, u64, bool)>, // item, grade, price, sold
 }
 
+/// Charge rings on a world.
+pub const RINGS: usize = 5;
+
 #[derive(Component)]
 pub struct ChargeShrine {
     pub progress: f32,
     pub done: bool,
+    /// Its place in the `Ledger`.
+    pub nth: u8,
+}
+
+/// LOCAL: somebody has put his hand on a thing the squad has between them. Written on the machine
+/// of whoever did; a joiner's is carried to the host (`guests`).
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Use {
+    pub by: u8,
+    pub thing: Thing,
+    /// What he paid for it, out of his own purse.
+    pub paid: u64,
+}
+
+/// What a `Use` comes to, for one of the squad. (The order is the wire's, `guests::DealMsg`:
+/// append only.)
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Owed {
+    /// He stood in the ring when it was full: a pick of three.
+    Blessing,
+    /// The miniboss's cache is open: a pick of three for everybody.
+    Cache,
+    /// Somebody has opened a chest, and there is something in it for each of the others too (§11).
+    Share,
+    /// Only the news: somebody was greedy, and everybody is in for it...
+    Greed,
+    /// ...or has called home all the loot there is.
+    Magnet,
+}
+
+/// LOCAL: the host's word to `to` about what `from` has done.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Deal {
+    pub to: u8,
+    pub what: Owed,
+    pub from: u8,
+}
+
+/// LOCAL: there was a card in somebody else's chest for the man at this machine, and he has it
+/// already. (`ui::panels` lets him see it.)
+#[derive(Message, Clone, Debug)]
+pub struct Gift {
+    pub item: ItemKind,
+    pub grade: Rarity,
+    /// His sheet as it was before: whether he had one, and what it makes of him.
+    pub before: Box<PlayerState>,
+}
+
+/// What the man at this machine has coming to him, until there is a moment for it.
+#[derive(Resource, Default)]
+pub struct Hands {
+    /// A pick of three each.
+    picks: VecDeque<Owed>,
+    /// His part of a chest, by who opened it.
+    shares: Vec<u8>,
+    /// Cards that lay before him when the line went dead (`net::Kept`).
+    laid: Option<(String, Vec<UpgradeOption>)>,
+}
+
+impl Hands {
+    /// All of it, and whatever lies before him already. (A level-up is on his sheet.)
+    pub fn gather(&mut self, table: &mut ChoicePanel) -> Self {
+        let mut all = std::mem::take(self);
+        if !table.is_levelup && !table.options.is_empty() {
+            all.laid = Some((table.title.clone(), std::mem::take(&mut table.options)));
+        }
+        all
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.picks.is_empty() && self.shares.is_empty() && self.laid.is_none()
+    }
+}
+
+/// He has laid a hand on it, and the host has not answered yet. It is not offered to him again
+/// until he was surely not heard.
+#[derive(Component)]
+pub struct Asked(f32);
+
+/// Real seconds.
+const ASK_AGAIN: f32 = 1.5;
+
+/// What is left of a world.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Left {
+    /// Things of the squad's that nobody has used: bit `Thing`.
+    pub fresh: u32,
+    /// Pots that are whole: bit `Pot::nth`.
+    pub pots: u128,
+    /// How full the charge rings are; at 255, one has given what it had.
+    pub rings: [u8; RINGS],
+}
+
+/// What is left of THIS world: on the host as it stands there (`take_stock`), on a joiner's
+/// machine as the host last told it (`guests::settle_up`).
+#[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+pub struct Ledger {
+    /// The world it is about: (run seed, stage).
+    pub of: Option<(u64, usize)>,
+    pub left: Left,
+}
+
+/// What the man at this machine has used up of a world that is nobody's but his: the Moai has
+/// spoken to him, the microwave is spent, that is gone from under the coat. A joiner who drops out
+/// and comes back finds it as he left it (`net::Kept`).
+#[derive(Clone, Default)]
+pub struct Spent {
+    things: Vec<(Thing, bool, Vec<(ItemKind, Rarity, u64, bool)>)>,
+    pub microwave: bool,
+    free_microwave: u32,
+}
+
+impl Spent {
+    pub fn of<'a>(run: &RunState, ps: &PlayerState, things: impl Iterator<Item = (&'a Thing, &'a Interactable)>) -> Self {
+        Self {
+            things: things.filter(|(_, it)| matches!(it.kind, InteractKind::Moai | InteractKind::ShadyGuy)).map(|(t, it)| (*t, it.used, it.stock.clone())).collect(),
+            microwave: run.microwave_used,
+            free_microwave: ps.free_microwave,
+        }
+    }
+
+    /// ...once the same world has been laid out for him again (`spawn_interactables`).
+    pub fn put_back(self, me: Entity, world: &mut World) {
+        let mut q = world.query::<(&Thing, &mut Interactable)>();
+        for (thing, mut it) in q.iter_mut(world) {
+            if let Some((_, used, stock)) = self.things.iter().find(|(t, ..)| t == thing) {
+                (it.used, it.stock) = (*used, stock.clone());
+            }
+        }
+        if let Some(mut ps) = world.get_mut::<PlayerState>(me) {
+            ps.free_microwave = self.free_microwave;
+        }
+    }
 }
 
 /// "Press E" prompt contents for the HUD.
@@ -68,6 +232,22 @@ pub struct ChestPanel {
     pub item: Option<(ItemKind, Rarity)>,
     pub cost: u64,
     pub chest: Option<Entity>,
+    pub thing: Option<Thing>,
+}
+
+impl ChestPanel {
+    /// He takes what is in it, and pays. It is his there and then; that the chest is empty now is
+    /// the host's to say, as with everything the squad has between them.
+    pub fn take(&self, by: PlayerId, ps: &mut PlayerState, save: &MetaSave, greed_stacks: u32, uses: &mut MessageWriter<Use>) -> bool {
+        let Some((item, grade)) = self.item.filter(|_| ps.gold >= self.cost) else { return false };
+        ps.gold -= self.cost;
+        ps.add_item(item, grade);
+        ps.recompute_stats(save, greed_stacks);
+        if let Some(thing) = self.thing {
+            uses.write(Use { by: by.0, thing, paid: self.cost });
+        }
+        true
+    }
 }
 
 /// Shady Guy shop modal.
@@ -78,20 +258,40 @@ pub struct ShopPanel {
     pub offers: Vec<(ItemKind, Rarity, u64, bool)>,
 }
 
+/// Everything that can lie open in front of him.
+#[derive(SystemParam)]
+pub struct Table<'w> {
+    pub phase: ResMut<'w, RunPhase>,
+    pub hand: ResMut<'w, ChoicePanel>,
+    pub chest: ResMut<'w, ChestPanel>,
+    pub shop: ResMut<'w, ShopPanel>,
+}
+
+impl Table<'_> {
+    /// Away from the chest or the coat he was bent over. A hand of cards stays where it is: that
+    /// is his, and goes where he goes.
+    pub fn step_back(&mut self) {
+        if std::mem::take(&mut self.chest.open) | std::mem::take(&mut self.shop.open) {
+            *self.phase = RunPhase::Playing;
+        }
+    }
+
+    /// Everything off it.
+    pub fn clear(&mut self) {
+        self.step_back();
+        self.hand.options.clear();
+    }
+
+    fn lay(&mut self, title: &str, options: Vec<UpgradeOption>) {
+        *self.hand = ChoicePanel { title: title.into(), options, banishing: false, is_levelup: false };
+        *self.phase = RunPhase::Modal;
+    }
+}
+
 /// The miniboss cache's hand: `REWARD_CACHE_CHOICES` DISTINCT items rolled at bonus luck.
 /// A fork offering the same item twice is not a fork.
 pub fn reward_cache_options(ps: &PlayerState, rng: &mut impl Rng) -> Vec<UpgradeOption> {
-    let mut picked: Vec<(ItemKind, Rarity)> = Vec::new();
-    for _ in 0..REWARD_CACHE_CHOICES * 8 {
-        if picked.len() >= REWARD_CACHE_CHOICES {
-            break;
-        }
-        let (item, grade) = roll_item(ps, ps.stats.luck + REWARD_CACHE_LUCK, rng);
-        if !picked.iter().any(|(i, _)| *i == item) {
-            picked.push((item, grade));
-        }
-    }
-    picked.into_iter().map(|(i, g)| UpgradeOption::item(i, g, ps)).collect()
+    item_hand(ps, ps.stats.luck + REWARD_CACHE_LUCK, REWARD_CACHE_CHOICES, rng)
 }
 
 /// A shrine/Moai hand: `n` rolled items, one card per item (two grades of one item is not a
@@ -128,7 +328,6 @@ pub fn sync_reward_cache(
     planet: Res<CurrentPlanet>,
     q: Query<(Entity, &Transform, &RewardCache)>,
     particles: Option<Res<ParticleAssets>>,
-    role: Option<Res<crate::net::NetRole>>,
     mut banners: MessageWriter<BannerMsg>,
 ) {
     let existing = q.iter().next();
@@ -136,15 +335,12 @@ pub fn sync_reward_cache(
         (Some(dir), None) => {
             commands.spawn((
                 RewardCache { stage: run.stage },
+                Thing::CACHE,
                 Interactable { kind: InteractKind::RewardChest, used: false, chest_item: None, stock: Vec::new() },
                 stood(&planet, dir, 0.25),
             ));
             info!("REWARD miniboss cache up at {:.2?}", dir);
-            // Only the host's astronaut can open it until peers get interact requests (P14),
-            // so a client's banner must not promise a pick it can't take.
-            let client = role.is_some_and(|r| matches!(*r, crate::net::NetRole::Client));
-            let banner = if client { "MINIBOSS CACHE DROPPED" } else { "MINIBOSS CACHE DROPPED: FREE PICK" };
-            banners.write(BannerMsg(banner.into()));
+            banners.write(BannerMsg("MINIBOSS CACHE DROPPED: FREE PICK".into()));
         }
         (None, Some((e, tf, cache))) => {
             // A client learns of a stage change in the same snapshot that clears the field;
@@ -251,11 +447,11 @@ pub fn spawn_interactables(
     let mut stock_rng = StdRng::seed_from_u64(layout_seed ^ SHOP_STOCK_SEED_SALT);
 
     // Pots
-    for _ in 0..def.pots {
+    for nth in 0..def.pots as u8 {
         let dir = place_dir(&mut rng, planet, &keep, player_dir, 8.0);
         let silver = rng.gen_bool(0.1);
         commands.spawn((
-            Pot { broken: false, silver },
+            Pot { broken: false, silver, nth },
             crate::enemies::Enemy {
                 // Pots piggyback on the enemy hash for weapon collisions? No —
                 // they are their own query; this marker keeps them hittable
@@ -281,8 +477,11 @@ pub fn spawn_interactables(
         ));
     }
 
-    let spawn_simple = |commands: &mut Commands, kind: InteractKind, dir: Vec3, stock: Vec<(ItemKind, Rarity, u64, bool)>| -> Entity {
-        commands.spawn((Interactable { kind, used: false, chest_item: None, stock }, stood(planet, dir, 0.25))).id()
+    // (numbered as they are put down)
+    let mut nth = 0;
+    let mut spawn_simple = |commands: &mut Commands, kind: InteractKind, dir: Vec3, stock: Vec<(ItemKind, Rarity, u64, bool)>| -> Entity {
+        nth += 1;
+        commands.spawn((Thing(nth - 1), Interactable { kind, used: false, chest_item: None, stock }, stood(planet, dir, 0.25))).id()
     };
 
     // Chests — some of them Mimics (§9). The roll is drawn for every chest from the layout
@@ -325,16 +524,17 @@ pub fn spawn_interactables(
     // skipping it shifts every later draw — which moved all five charge shrines. Two players
     // whose saves disagree about `chimp_freed` would then stand in DIFFERENT rings, and
     // "converge on the shrine together" silently cannot work. The cage stays per-machine
-    // (it is a per-machine unlock); only the rng stream is made machine-independent.
+    // (it is a per-machine unlock); only the rng stream is made machine-independent. (It is also
+    // the last thing to get a number, so nothing's number hangs on it.)
     let cage_dir = place_dir(&mut rng, planet, &keep, player_dir, 25.0);
     if planet.kind == crate::content::planets::PlanetKind::Moon && !save.counters.chimp_freed {
         spawn_simple(commands, InteractKind::Cage, cage_dir, Vec::new());
     }
 
     // Charge shrines (stand in the ring)
-    for _ in 0..5 {
+    for nth in 0..RINGS as u8 {
         let dir = place_clear(&mut rng, planet, &keep, player_dir, 18.0, RING_PROP_CLEARANCE);
-        commands.spawn((ChargeShrine { progress: 0.0, done: false }, stood(planet, dir, 0.2)));
+        commands.spawn((ChargeShrine { progress: 0.0, done: false, nth }, stood(planet, dir, 0.2)));
     }
 }
 
@@ -364,20 +564,17 @@ pub fn sync_teleporter(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     q: Query<Entity, With<Teleporter>>,
-    role: Option<Res<crate::net::NetRole>>,
     mut banners: MessageWriter<BannerMsg>,
 ) {
     match (run.teleporter_dir, q.iter().next()) {
         (Some(dir), None) => {
             commands.spawn((
                 Teleporter,
+                Thing::WAY_OUT,
                 Interactable { kind: InteractKind::Teleporter, used: false, chest_item: None, stock: Vec::new() },
                 stood(&planet, dir, 2.0),
             ));
-            // the host's clock announced it; a joiner hears it here
-            if role.is_some_and(|r| matches!(*r, crate::net::NetRole::Client)) {
-                banners.write(BannerMsg(crate::director::TELEPORTER_BANNER.into()));
-            }
+            banners.write(BannerMsg(crate::director::TELEPORTER_BANNER.into()));
         }
         // a client learns of a stage change in the snapshot that clears the field; the
         // stage sweep may take it this same frame
@@ -388,117 +585,107 @@ pub fn sync_teleporter(
     }
 }
 
-/// Charge shrines fill while the player stands inside; done => loot choice.
+/// HOST: a charge ring fills while astronauts stand in it, and blesses whoever is in it when it
+/// is full.
 pub fn charge_shrines(
     time: Res<Time>,
     mut run: ResMut<RunState>,
-    q_ps: Query<&PlayerState, With<crate::player::LocalPlayer>>,
-    mut phase: ResMut<RunPhase>,
-    mut panel: ResMut<ChoicePanel>,
-    save: Res<MetaSave>,
-    q_player: Query<(&Transform, &PlayerState), With<Player>>,
+    squad: Query<(&Transform, &PlayerState, &PlayerId, Has<LocalPlayer>), With<Player>>,
     mut q: Query<(&mut ChargeShrine, &Transform), Without<Player>>,
-    mut sfx: MessageWriter<SfxMsg>,
-    mut banners: MessageWriter<BannerMsg>,
+    mut deals: MessageWriter<Deal>,
+    mut sfx: MessageWriter<SfxAt>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    // only astronauts standing charge a ring: not a Beacon rolling through it (L19)
-    let ppos: Vec<Vec3> = q_player.iter().filter(|(_, ps)| !ps.dead).map(|(t, _)| t.translation).collect();
-    let mut rng = rand::thread_rng();
     for (mut s, tf) in &mut q {
         if s.done {
             continue;
         }
+        // only astronauts standing charge a ring: not a Beacon rolling through it (L19)
+        let inside = || squad.iter().filter(|(at, ps, ..)| !ps.dead && in_the_ring(tf, at));
         // Charging scales with how many astronauts are standing in it — a stand-still
         // objective is exactly where co-op should reward converging.
-        let inside_n = ppos.iter().filter(|p| tf.translation.distance(**p) < 4.2).count();
-        if inside_n > 0 {
-            s.progress += dt / 8.0 * inside_n as f32;
+        let n = inside().count();
+        if n > 0 {
+            s.progress += dt / RING_SECS * n as f32;
         } else {
-            s.progress = (s.progress - dt / 16.0).max(0.0);
+            s.progress = (s.progress - dt / (RING_SECS * 2.0)).max(0.0);
         }
-        // In co-op the rings keep charging behind the host's panel (`crate::world_live`);
-        // a full one waits there for its blessing panel until the host's current one closes.
-        // (Whose blessing it is — the chargers', not the host's — is P14's peer loot.)
-        if s.progress >= 1.0 && *phase != RunPhase::Playing {
-            s.progress = 1.0;
+        if s.progress < 1.0 {
             continue;
         }
-        if s.progress >= 1.0 {
-            s.done = true;
-            run.shrines_charged += 1;
-            sfx.write(SfxMsg(Sfx::Shrine));
-            banners.write(BannerMsg("SHRINE CHARGED".into()));
-            let Ok(ps) = q_ps.single() else { continue };
-            let opts = item_hand(ps, ps.stats.luck + 0.3, 3, &mut rng);
-            *panel = ChoicePanel { title: "SHRINE BLESSING".into(), options: opts, banishing: false, is_levelup: false };
-            *phase = RunPhase::Modal;
-            let _ = &save;
+        s.done = true;
+        run.shrines_charged += 1;
+        let mut mine = false;
+        for (_, _, id, local) in inside() {
+            deals.write(Deal { to: id.0, what: Owed::Blessing, from: id.0 });
+            mine |= local;
+        }
+        // (his own rings in his ears, as his cards come up)
+        if !mine {
+            sfx.write(SfxAt::new(Sfx::Shrine, tf.translation));
         }
     }
 }
 
-/// Nearest usable interactable within range -> prompt + E to use.
-#[allow(clippy::too_many_arguments)]
+/// Is he standing in this ring?
+pub fn in_the_ring(ring: &Transform, he: &Transform) -> bool {
+    ring.translation.distance(he.translation) < RING_RADIUS
+}
+
+/// What the next chest costs him.
+pub fn chest_price(opened: u32, discount: f32) -> u64 {
+    (CHEST_BASE_COST as f32 * CHEST_COST_GROWTH.powi(opened as i32) * (1.0 - discount)).round() as u64
+}
+
+/// The nearest thing within reach: what it says, and what E does to it. Every machine, for the
+/// man who sits at it.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn interact_system(
-    keys: Res<ButtonInput<KeyCode>>,
+    mut commands: Commands,
+    (keys, time, role): (Res<ButtonInput<KeyCode>>, Res<Time<Real>>, Res<NetRole>),
     mut prompt: ResMut<InteractPrompt>,
     mut run: ResMut<RunState>,
-    mut q_ps: Query<&mut PlayerState, With<crate::player::LocalPlayer>>,
     mut save: ResMut<MetaSave>,
-    mut phase: ResMut<RunPhase>,
-    mut panel: ResMut<ChoicePanel>,
-    mut panels: (ResMut<ChestPanel>, ResMut<ShopPanel>),
-    mut pending: ResMut<crate::director::PendingStage>,
-    q_player: Query<(Entity, &Transform), (With<Player>, With<crate::player::LocalPlayer>)>,
-    mut q: Query<(Entity, &mut Interactable, &Transform, Has<crate::bestiary::MimicDisguise>), Without<Player>>,
-    mut pickups: Query<&mut Pickup>,
+    mut table: Table,
+    mut me: Query<(&Transform, &PlayerId, &InputIntent, &mut PlayerState), (With<Player>, With<LocalPlayer>)>,
+    bodies: Query<(), With<Player>>,
+    mut q: Query<(Entity, &Thing, &mut Interactable, &Transform, Has<MimicDisguise>, Option<&Asked>), Without<Player>>,
+    mut uses: MessageWriter<Use>,
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
-    mut commands: Commands,
     particles: Option<Res<ParticleAssets>>,
 ) {
-    if *phase != RunPhase::Playing {
+    if *table.phase != RunPhase::Playing {
         prompt.0 = None;
         return;
     }
-    let Ok((actor_entity, ptf)) = q_player.single() else { return };
-    let Ok(mut ps) = q_ps.single_mut() else { return };
+    let Ok((ptf, id, intent, mut ps)) = me.single_mut() else { return };
     // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate)
     if ps.dead {
         prompt.0 = None;
         return;
     }
     let mut rng = rand::thread_rng();
+    let now = time.elapsed_secs();
+    let squad = *role == NetRole::Client || bodies.iter().count() > 1;
 
-    let mut nearest: Option<(Entity, f32)> = None;
-    for (e, i, tf, _) in q.iter() {
-        if i.used {
-            continue;
-        }
-        let d = tf.translation.distance(ptf.translation);
-        if d < INTERACT_RANGE + 1.5 && nearest.map(|(_, bd)| d < bd).unwrap_or(true) {
-            nearest = Some((e, d));
-        }
-    }
-
-    let Some((entity, _)) = nearest else {
-        prompt.0 = None;
-        return;
-    };
-    let Ok((_, mut inter, tf, is_mimic)) = q.get_mut(entity) else {
+    let nearest = q
+        .iter()
+        .filter(|(_, _, i, _, _, asked)| !i.used && asked.is_none_or(|a| now - a.0 > ASK_AGAIN))
+        .map(|(e, _, _, tf, ..)| (e, tf.translation.distance(ptf.translation)))
+        .filter(|(_, d)| *d < INTERACT_RANGE + 1.5)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((entity, thing, mut inter, tf, mimic, _)) = nearest.and_then(|(e, _)| q.get_mut(e).ok()) else {
         prompt.0 = None;
         return;
     };
 
-    let cost_now = ((CHEST_BASE_COST as f32) * CHEST_COST_GROWTH.powi(run.chest_opens as i32)
-        * (1.0 - ps.stats.chest_discount))
-        .round() as u64;
-
-    prompt.0 = Some(match inter.kind {
+    let cost_now = chest_price(run.chest_opens, ps.stats.chest_discount);
+    let line = match inter.kind {
+        InteractKind::Chest if squad => format!("[E] Open chest for everybody ({cost_now} gold)"),
         InteractKind::Chest => format!("[E] Open chest ({cost_now} gold)"),
         InteractKind::ShadyGuy => "[E] Talk to the Shady Guy".into(),
         InteractKind::GreedShrine => "[E] Greed Shrine (+difficulty, +luck)".into(),
@@ -514,72 +701,66 @@ pub fn interact_system(
             }
         }
         InteractKind::Cage => "[E] Open the cage".into(),
+        InteractKind::Teleporter if squad => "[E] TELEPORT EVERYBODY OUT".into(),
         InteractKind::Teleporter => "[E] TELEPORT OUT".into(),
         InteractKind::RewardChest => "[E] Open the miniboss cache (free)".into(),
-    });
+    };
+    if prompt.0.as_ref() != Some(&line) {
+        prompt.0 = Some(line);
+    }
 
-    if !keys.just_pressed(KeyCode::KeyE) {
+    if !(keys.just_pressed(KeyCode::KeyE) || intent.interact) {
         return;
     }
 
+    // The squad's: he has his hand on it, and hears it at once. What comes of it the host says.
+    let mut ask = |sound: Sfx, paid: u64| {
+        uses.write(Use { by: id.0, thing: *thing, paid });
+        // (it may be gone by the time this is written on it: the squad has more than one hand)
+        commands.entity(entity).try_insert(Asked(now));
+        sfx.write(SfxMsg(sound));
+    };
     match inter.kind {
+        InteractKind::GreedShrine | InteractKind::MagnetShrine => ask(Sfx::Shrine, 0),
+        InteractKind::RewardChest => ask(Sfx::Chest, 0),
+        InteractKind::Teleporter => ask(Sfx::Teleport, 0),
         InteractKind::Chest => {
             if ps.gold < cost_now {
                 banners.write(BannerMsg("NOT ENOUGH GOLD".into()));
                 sfx.write(SfxMsg(Sfx::Deny));
                 return;
             }
-            if is_mimic {
+            if mimic {
                 // Greed, punished (§9): trying the lid pays the price into its mouth. It
                 // springs (`bestiary::mimic_spring`); kill it and the payer gets it back.
                 ps.gold -= cost_now;
-                inter.used = true;
-                commands.entity(entity).insert(crate::bestiary::MimicSprung { payer: actor_entity, paid: cost_now });
+                ask(Sfx::Open, cost_now);
                 return;
             }
-            let item = *inter.chest_item.get_or_insert_with(|| roll_item(&ps, ps.stats.luck, &mut rng));
+            // §11: whoever opens it has the luck
+            let luck = ps.stats.luck + if squad { CHEST_OPENER_LUCK } else { 0.0 };
+            let item = *inter.chest_item.get_or_insert_with(|| roll_item(&ps, luck, &mut rng));
             // A chest that rolled an item it can no longer deal (capped since, or banished)
             // rolls again rather than offering a dead card.
             let item = if crate::run::item_available(&ps, item.0) {
                 item
             } else {
-                let fresh = roll_item(&ps, ps.stats.luck, &mut rng);
+                let fresh = roll_item(&ps, luck, &mut rng);
                 inter.chest_item = Some(fresh);
                 fresh
             };
-            *panels.0 = ChestPanel { open: true, item: Some(item), cost: cost_now, chest: Some(entity) };
-            *phase = RunPhase::Modal;
+            *table.chest = ChestPanel { open: true, item: Some(item), cost: cost_now, chest: Some(entity), thing: Some(*thing) };
+            *table.phase = RunPhase::Modal;
             sfx.write(SfxMsg(Sfx::Chest));
         }
         InteractKind::ShadyGuy => {
-            *panels.1 = ShopPanel { open: true, vendor: Some(entity), offers: inter.stock.clone() };
-            *phase = RunPhase::Modal;
+            *table.shop = ShopPanel { open: true, vendor: Some(entity), offers: inter.stock.clone() };
+            *table.phase = RunPhase::Modal;
             sfx.write(SfxMsg(Sfx::Open));
-        }
-        InteractKind::GreedShrine => {
-            inter.used = true;
-            run.greed_stacks += 1;
-            let save_clone = save.clone();
-            ps.recompute_stats(&save_clone, run.greed_stacks);
-            run.difficulty = ps.stats.difficulty;
-            banners.write(BannerMsg("GREED: +12% DIFFICULTY, +8% LUCK".into()));
-            sfx.write(SfxMsg(Sfx::Shrine));
-        }
-        InteractKind::MagnetShrine => {
-            inter.used = true;
-            for mut p in pickups.iter_mut() {
-                p.flying = true;
-                p.target = Some(actor_entity);
-                p.speed = 14.0;
-            }
-            banners.write(BannerMsg("THE PLANET GIVES".into()));
-            sfx.write(SfxMsg(Sfx::Shrine));
         }
         InteractKind::Moai => {
             inter.used = true;
-            let opts = item_hand(&ps, ps.stats.luck + 0.15, 3, &mut rng);
-            *panel = ChoicePanel { title: "THE MOAI SPEAKS".into(), options: opts, banishing: false, is_levelup: false };
-            *phase = RunPhase::Modal;
+            table.lay("THE MOAI SPEAKS", item_hand(&ps, ps.stats.luck + 0.15, 3, &mut rng));
             sfx.write(SfxMsg(Sfx::Shrine));
         }
         InteractKind::Microwave => {
@@ -617,8 +798,7 @@ pub fn interact_system(
             } else {
                 run.microwave_used = true;
             }
-            *panel = ChoicePanel { title: "MICROWAVE: DUPLICATE".into(), options: opts, banishing: false, is_levelup: false };
-            *phase = RunPhase::Modal;
+            table.lay("MICROWAVE: DUPLICATE", opts);
             sfx.write(SfxMsg(Sfx::Open));
         }
         InteractKind::Cage => {
@@ -631,21 +811,239 @@ pub fn interact_system(
                 fx::burst(&mut commands, pa, tf.translation, tf.translation.normalize_or_zero(), Pcolor::Gold, 24, 8.0);
             }
         }
-        InteractKind::Teleporter => {
-            inter.used = true;
-            sfx.write(SfxMsg(Sfx::Teleport));
-            pending.0 = Some(run.stage + 1);
+    }
+}
+
+/// HOST: what the squad's hands on things come to. The first one counts.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn resolve_uses(
+    mut commands: Commands,
+    mut uses: MessageReader<Use>,
+    mut run: ResMut<RunState>,
+    save: Res<MetaSave>,
+    mut pending: ResMut<crate::director::PendingStage>,
+    mut things: Query<(Entity, &Thing, &mut Interactable, &Transform, Has<MimicDisguise>), Without<Player>>,
+    mut squad: Query<(Entity, &PlayerId, &Transform, &mut PlayerState, Has<LocalPlayer>), With<Player>>,
+    mut loot: Query<(Entity, &mut Pickup)>,
+    mut deals: MessageWriter<Deal>,
+    mut refunds: MessageWriter<RefundMsg>,
+    (mut sfx, mut sfx_at): (MessageWriter<SfxMsg>, MessageWriter<SfxAt>),
+) {
+    for u in uses.read() {
+        let Some((body, stood, up, mine)) = squad.iter().find(|(_, id, ..)| id.0 == u.by).map(|(e, _, tf, ps, l)| (e, tf.translation, !ps.dead, l)) else { continue };
+        let everybody: Vec<u8> = squad.iter().map(|(_, id, ..)| id.0).collect();
+        let mut deal = |what: Owed, to: &dyn Fn(u8) -> bool| {
+            for to in everybody.iter().copied().filter(|id| to(*id)) {
+                deals.write(Deal { to, what, from: u.by });
+            }
+        };
+        let found = things.iter_mut().find(|(_, t, ..)| **t == u.thing);
+        let Some((e, _, mut it, at, mimic)) = found.filter(|(_, _, it, ..)| !it.used) else {
+            // Somebody was quicker. If it was a chest, then it is worth what he paid for it all
+            // the same: he has his card. Only a Mimic can eat but once.
+            if u.paid > 0 && !things.iter().any(|(_, t, _, _, mimic)| *t == u.thing && !mimic) {
+                refunds.write(RefundMsg { payer: body, gold: u.paid, pos: stood });
+            }
+            continue;
+        };
+        // (whoever did it has heard it already)
+        let mut heard = |sound: Sfx| {
+            if !mine {
+                sfx_at.write(SfxAt::new(sound, at.translation));
+            }
+        };
+        match it.kind {
+            InteractKind::Chest if mimic => {
+                commands.entity(e).insert(MimicSprung { payer: body, paid: u.paid });
+            }
+            // He had it open when he took it, wherever he has been walked to since.
+            InteractKind::Chest => {
+                run.chest_opens += 1;
+                run.chests_opened += 1;
+                heard(Sfx::Chest);
+                deal(Owed::Share, &|id| id != u.by);
+            }
+            _ if !up => continue,
+            InteractKind::GreedShrine => {
+                run.greed_stacks += 1;
+                // the others fold it into their own, when they hear of it
+                for (.., mut ps, local) in &mut squad {
+                    if local {
+                        ps.recompute_stats(&save, run.greed_stacks);
+                    }
+                }
+                heard(Sfx::Shrine);
+                deal(Owed::Greed, &|_| true);
+            }
+            InteractKind::MagnetShrine => {
+                // home to him along the ground, all of it: a river, on every machine
+                for (e, mut p) in &mut loot {
+                    p.call_home();
+                    p.target = Some(body);
+                    commands.entity(e).try_insert(HorizonBound(u.by));
+                }
+                heard(Sfx::Shrine);
+                deal(Owed::Magnet, &|_| true);
+            }
+            InteractKind::RewardChest => {
+                // Clearing the field is what takes the chest away (`sync_reward_cache`), here
+                // and on every joiner's machine.
+                run.reward_chest = None;
+                run.chests_opened += 1;
+                heard(Sfx::Chest);
+                deal(Owed::Cache, &|_| true);
+            }
+            InteractKind::Teleporter => {
+                // everybody goes, whoever is standing and whoever is not
+                pending.0 = Some(run.stage + 1);
+                if !mine {
+                    sfx.write(SfxMsg(Sfx::Teleport));
+                }
+            }
+            // his own business: nobody asks
+            InteractKind::ShadyGuy | InteractKind::Moai | InteractKind::Microwave | InteractKind::Cage => continue,
         }
-        InteractKind::RewardChest => {
-            // Clearing the field is what despawns the chest (sync_reward_cache), here and
-            // on every client.
-            inter.used = true;
-            run.reward_chest = None;
-            run.chests_opened += 1;
-            let options = reward_cache_options(&ps, &mut rng);
-            *panel = ChoicePanel { title: "MINIBOSS CACHE".into(), options, banishing: false, is_levelup: false };
-            *phase = RunPhase::Modal;
-            sfx.write(SfxMsg(Sfx::Chest));
+        it.used = true;
+        info!("USE {:?} by player {} (paid {})", it.kind, u.by, u.paid);
+    }
+}
+
+/// Every machine: what has been dealt to the man who sits at it, and what the others have been
+/// up to.
+pub fn take_deals(
+    mut deals: MessageReader<Deal>,
+    mut hands: ResMut<Hands>,
+    me: Query<&PlayerId, With<LocalPlayer>>,
+    mut banners: MessageWriter<BannerMsg>,
+) {
+    let Ok(me) = me.single() else { return };
+    for d in deals.read().filter(|d| d.to == me.0) {
+        let who = (d.from != me.0).then(|| format!("P{}", d.from + 1));
+        let line = match (d.what, who) {
+            (Owed::Share, _) => {
+                hands.shares.push(d.from);
+                continue;
+            }
+            (Owed::Blessing, _) => Some("SHRINE CHARGED".into()),
+            (Owed::Cache, who) => who.map(|p| format!("{p} OPENED THE CACHE: EVERYBODY PICKS ONE")),
+            (Owed::Greed, None) => Some("GREED: +12% DIFFICULTY, +8% LUCK".into()),
+            (Owed::Greed, Some(p)) => Some(format!("{p} WAS GREEDY: +12% DIFFICULTY, +8% LUCK")),
+            (Owed::Magnet, None) => Some("THE PLANET GIVES".into()),
+            (Owed::Magnet, Some(p)) => Some(format!("THE PLANET GIVES TO {p}")),
+        };
+        if matches!(d.what, Owed::Blessing | Owed::Cache) {
+            hands.picks.push_back(d.what);
+        }
+        if let Some(line) = line {
+            banners.write(BannerMsg(line));
         }
     }
+}
+
+/// Every machine: whatever he may pick from is laid out once he is on his feet with nothing else
+/// in front of him, and rolled then, from the sheet he has by then.
+pub fn open_hands(
+    mut hands: ResMut<Hands>,
+    mut table: Table,
+    me: Query<&PlayerState, With<LocalPlayer>>,
+    mut sfx: MessageWriter<SfxMsg>,
+) {
+    let Ok(ps) = me.single() else { return };
+    if *table.phase != RunPhase::Playing || ps.dead {
+        return;
+    }
+    if let Some((title, options)) = hands.laid.take() {
+        table.lay(&title, options);
+        return;
+    }
+    if hands.picks.is_empty() {
+        return;
+    }
+    let mut rng = rand::thread_rng();
+    match hands.picks.pop_front() {
+        Some(Owed::Cache) => table.lay("MINIBOSS CACHE", reward_cache_options(ps, &mut rng)),
+        _ => {
+            table.lay("SHRINE BLESSING", item_hand(ps, ps.stats.luck + 0.3, 3, &mut rng));
+            sfx.write(SfxMsg(Sfx::Shrine));
+        }
+    }
+}
+
+/// Every machine: his part of the chests the others open goes straight onto his sheet, up or down
+/// (§11: a card for everybody). There is never anything Cursed in it: that has to be asked for.
+pub fn take_shares(
+    mut hands: ResMut<Hands>,
+    save: Res<MetaSave>,
+    run: Res<RunState>,
+    mut me: Query<&mut PlayerState, With<LocalPlayer>>,
+    mut gifts: MessageWriter<Gift>,
+    mut banners: MessageWriter<BannerMsg>,
+) {
+    if hands.shares.is_empty() {
+        return;
+    }
+    let Ok(mut ps) = me.single_mut() else { return };
+    let mut rng = rand::thread_rng();
+    for from in std::mem::take(&mut hands.shares) {
+        let (item, grade) = (0..12)
+            .map(|_| roll_item(&ps, ps.stats.luck, &mut rng))
+            .find(|(_, g)| *g != Rarity::Cursed)
+            .unwrap_or((ItemKind::SpaceBorgar, Rarity::Common));
+        let before = Box::new(ps.clone());
+        ps.add_item(item, grade);
+        ps.recompute_stats(&save, run.greed_stacks);
+        banners.write(BannerMsg(format!("P{} OPENED A CHEST: {} FOR YOU", from + 1, item.def().name.to_uppercase())));
+        gifts.write(Gift { item, grade, before });
+        info!("SHARE of player {from}'s chest: {} ({grade:?})", item.def().name);
+    }
+}
+
+/// Every machine: somebody else has emptied the chest he is looking into.
+pub fn too_late(mut table: Table, q: Query<&Interactable>, mut banners: MessageWriter<BannerMsg>, mut sfx: MessageWriter<SfxMsg>) {
+    if table.chest.open && table.chest.chest.is_some_and(|e| q.get(e).is_ok_and(|i| i.used)) {
+        table.step_back();
+        banners.write(BannerMsg("TOO SLOW: SOMEBODY ELSE HAS EMPTIED IT".into()));
+        sfx.write(SfxMsg(Sfx::Deny));
+    }
+}
+
+/// HOST: what is left of this world, looked at once everything that happened to it in a frame has
+/// happened (and never while one world is being swapped for the next: the joiners never give back
+/// what they have once been told is gone).
+pub fn take_stock(run: Res<RunState>, mut ledger: ResMut<Ledger>, stock: Stock) {
+    ledger.set_if_neq(Ledger { of: Some((run.run_seed, run.stage)), left: stock.count() });
+}
+
+/// Everything a world can run out of.
+#[derive(SystemParam)]
+pub struct Stock<'w, 's> {
+    things: Query<'w, 's, (&'static Thing, &'static Interactable)>,
+    rings: Query<'w, 's, &'static ChargeShrine>,
+    pots: Query<'w, 's, &'static Pot>,
+}
+
+impl Stock<'_, '_> {
+    pub fn count(&self) -> Left {
+        let mut left = Left::default();
+        for (thing, it) in &self.things {
+            if listed(*thing, it.kind) && !it.used {
+                left.fresh |= 1 << thing.0;
+            }
+        }
+        for pot in self.pots.iter().filter(|p| !p.broken) {
+            left.pots |= 1 << pot.nth;
+        }
+        for ring in &self.rings {
+            if let Some(full) = left.rings.get_mut(ring.nth as usize) {
+                *full = if ring.done { 255 } else { (ring.progress.clamp(0.0, 1.0) * 254.0) as u8 };
+            }
+        }
+        left
+    }
+}
+
+/// What the `Ledger` keeps count of: the squad's own, out of the layout. (The cache and the way
+/// out come and go with `RunState`.)
+pub fn listed(thing: Thing, kind: InteractKind) -> bool {
+    thing.0 < Thing::CACHE.0 && matches!(kind, InteractKind::Chest | InteractKind::GreedShrine | InteractKind::MagnetShrine)
 }

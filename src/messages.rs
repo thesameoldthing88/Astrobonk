@@ -96,9 +96,33 @@ pub struct NumberMsg {
     pub kind: NumKind,
 }
 
-/// One-line announcement across the top of the HUD.
+/// One-line announcement across the top of the HUD, on this machine and no other.
 #[derive(Message)]
 pub struct BannerMsg(pub String);
+
+/// Something for the whole squad, whoever worked it out: a line across everybody's helmet, a jolt
+/// through everybody's ground (`config::SHAKE_*`), or both. The host writes it and every machine
+/// takes it in (`guests::take_word`). Whatever happens to the world, and not to one man, is said
+/// with this and not with a `BannerMsg`.
+#[derive(Message, Clone, Debug, Default, PartialEq)]
+pub struct Everybody {
+    pub line: Option<String>,
+    pub jolt: f32,
+}
+
+impl Everybody {
+    pub fn hears(line: impl Into<String>) -> Self {
+        Self { line: Some(line.into()), jolt: 0.0 }
+    }
+
+    pub fn feels(jolt: f32) -> Self {
+        Self { line: None, jolt }
+    }
+
+    pub fn and_feels(self, jolt: f32) -> Self {
+        Self { jolt, ..self }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sfx {

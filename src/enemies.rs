@@ -231,7 +231,7 @@ impl EnemyProjectile {
 }
 
 /// Telegraph for boss slams / burrower emergence / mortar impacts.
-/// `ring: true` hurts only near the edge band (dodge inward or out);
+/// `ring: true` leaves the middle alone (`SLAM_SAFE_FRACTION` of the radius: get out, or get in);
 /// `ring: false` hurts the whole disc (get out entirely).
 #[derive(Component)]
 pub struct Telegraph {
@@ -483,9 +483,9 @@ pub fn rebuild_hash(
     q: Query<(Entity, &Transform, &Enemy, Has<Buried>)>,
 ) {
     hash.fill(q.iter().filter_map(|(e, tf, en, buried)| {
-        // A Trencher tunnelling under the crust is out of reach — its ridge is the tell,
-        // not a target.
-        if buried && en.kind == EnemyKind::Trencher {
+        // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
+        // target, and a Burrower is nowhere yet.
+        if buried {
             return None;
         }
         // Column-hitbox fliers are filed where the weapons fly: under their body.
@@ -723,7 +723,7 @@ pub fn director_spawn(
     q_crowd: Query<(Entity, &Enemy, Has<Buried>), (Without<crate::interact::Pot>, Without<Boss>)>,
     q_boss: Query<&Boss>,
     (crawl, mut gimmicks): (Res<crate::gimmicks::Crawl>, ResMut<crate::gimmicks::GimmickTelemetry>),
-    mut banners: MessageWriter<BannerMsg>,
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -841,7 +841,7 @@ pub fn director_spawn(
         director.static_backlog = (director.static_backlog + overflow as f32).min(STATIC_BACKLOG_MAX);
         if !run.static_active && !director.gathering_told && director.static_backlog >= STATIC_GATHERING_TELL {
             director.gathering_told = true;
-            banners.write(BannerMsg("THE STATIC IS GATHERING. IT KEEPS WHAT THE PLANET CAN'T HOLD.".into()));
+            everybody.write(Everybody::hears("THE STATIC IS GATHERING. IT KEEPS WHAT THE PLANET CAN'T HOLD."));
         }
     }
     let n = budget.min(room);
@@ -975,8 +975,8 @@ pub fn spawn_boss(
     head
 }
 
-/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder,
-/// attack more often) and erupt a ring of adds around the player — the Craterpillar's
+/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder, their
+/// next slam and burst at once) and erupt a ring of adds around the player — the Craterpillar's
 /// "burrow bloom" and Anubot's "sandstorm court". Reads as the fight changing shape.
 #[allow(clippy::too_many_arguments)]
 pub fn boss_phase_system(
@@ -984,12 +984,11 @@ pub fn boss_phase_system(
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
-    mut shake: ResMut<Shake>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
     mut q_boss: Query<(&mut Enemy, &mut Boss)>,
     q_live: Query<(), With<Enemy>>,
     q_horde: Query<&Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
-    mut banners: MessageWriter<BannerMsg>,
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
@@ -1033,8 +1032,7 @@ pub fn boss_phase_system(
             },
         };
         // (what it says about it is `foley::hear_the_bosses`)
-        banners.write(BannerMsg(format!("{name} — {label}!")));
-        shake.add(SHAKE_ENEMY_SLAM_MAX);
+        everybody.write(Everybody::hears(format!("{name} — {label}!")).and_feels(SHAKE_ENEMY_SLAM_MAX));
 
         // encirclement burst: a ring of adds crests the horizon around the player
         let ring = (8 + want as usize * 3).min(room);
@@ -1996,6 +1994,11 @@ pub fn crack_decals(mut commands: Commands, time: Res<Time>, mut q: Query<(Entit
     }
 }
 
+/// A joiner's copy of a blow the host deals: it hurts nobody here (`Telegraph::damage` is 0), and
+/// the ground shakes and spits all the same.
+#[derive(Component)]
+pub struct Thud;
+
 /// Telegraphs count down where they lie, then detonate against every astronaut. How they look on
 /// the way there is `peril::danger`'s business; that what it draws is the TRUE lethal edge, from
 /// the first frame, is a rule (`peril::self_check`).
@@ -2006,7 +2009,7 @@ pub fn telegraphs(
     mut shake: ResMut<Shake>,
     particles: Option<Res<ParticleAssets>>,
     q_player: Query<(Entity, &Transform, Has<crate::player::LocalPlayer>), With<Player>>,
-    mut q: Query<(Entity, &mut Telegraph, &Transform), Without<Player>>,
+    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
@@ -2015,11 +2018,11 @@ pub fn telegraphs(
     }
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t, _)| (e, t.translation)).collect();
     let me = q_player.iter().find(|(_, _, local)| *local).map(|(_, t, _)| t.translation);
-    for (e, mut tg, tf) in &mut q {
+    for (e, mut tg, tf, thud) in &mut q {
         tg.timer -= dt;
         if tg.timer <= 0.0 {
-            if tg.damage > 0.0 {
-                for (pe, pp) in ppos.iter().copied() {
+            if tg.damage > 0.0 || thud {
+                for (pe, pp) in ppos.iter().copied().filter(|_| !thud) {
                     let d = tf.translation.distance(pp);
                     let hit = if tg.ring {
                         d < tg.radius + 1.0 && d > tg.radius * SLAM_SAFE_FRACTION

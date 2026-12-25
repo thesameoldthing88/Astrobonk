@@ -110,7 +110,7 @@ impl Plugin for SoundPlugin {
                 ),
             )
             .init_resource::<foley::Mic>()
-            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_milo))
+            .add_systems(PostUpdate, (foley::play_placed, foley::hear_the_weapons, foley::hear_the_ground, foley::hear_the_bosses, foley::hear_the_misses, foley::hear_milo))
             .init_resource::<voice::Control>()
             .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
@@ -472,14 +472,15 @@ pub fn hear_the_fallen(
 /// What a joiner remembers of the last frame.
 #[derive(Default)]
 pub struct Wire {
-    /// His purse, his health and his powerups, once he has been seen.
+    /// His purse, his health and his powerups, once he has been seen. (Blows are counted for him:
+    /// `net::PlayerVitals::blows`.)
     sheet: Option<(u64, f32, usize)>,
     /// Gems close enough to be on their way into his suit.
     gems: HashSet<Entity>,
 }
 
-/// A joiner's world has no hits and no pickups in it, only their results: health that went
-/// down, gold that went up. And a gem that vanishes at your feet is yours.
+/// A joiner's world has no pickups in it, only their results: gold and health that went up. And a
+/// gem that vanishes at your feet is yours.
 pub fn hear_the_wire(
     desk: Res<Desk>,
     me: Query<(&PlayerState, &Transform), With<LocalPlayer>>,
@@ -506,9 +507,7 @@ pub fn hear_the_wire(
         if ps.powerups.len() > powerups {
             say(Sfx::LevelUp);
         }
-        if !ps.dead && ps.hp < hp - 0.5 {
-            say(Sfx::Hurt);
-        } else if ps.hp > hp + ps.stats.max_hp * 0.15 {
+        if ps.hp > hp + ps.stats.max_hp * 0.15 {
             say(Sfx::Heal);
         }
     }
@@ -750,7 +749,7 @@ pub fn self_check() -> Result<(), String> {
         w.despawn(theirs);
     })?;
     step("gold", "Coin", &mut |w| on::<PlayerState>(w, me, |ps| ps.gold += 5))?;
-    step("a blow", "Hurt", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 40.0))?;
+    step("his oxygen leaks", "", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp -= 40.0))?;
     step("a snack", "Heal", &mut |w| on::<PlayerState>(w, me, |ps| ps.hp += 30.0))?;
     step("and nothing at all", "", &mut |_| {})?;
 

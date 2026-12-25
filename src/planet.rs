@@ -109,7 +109,7 @@ pub fn despawn_stage(mut commands: Commands, picture: Option<Res<crate::farewell
     let posing = picture.is_some_and(crate::farewell::rolling);
     for (e, keepsake) in &q {
         if !(posing && keepsake) {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
     }
 }

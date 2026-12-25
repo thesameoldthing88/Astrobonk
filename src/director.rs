@@ -60,8 +60,9 @@ pub fn sync_assist_options(save: Res<MetaSave>, mut run: ResMut<RunState>) {
     }
 }
 
-/// The run clock's announcements — one text per beat, written by the host's clock and, from
-/// the replicated run, by a joiner's `announce_run_beats` (M23).
+/// The run clock's announcements, one text per beat. (The clock is the host's, and says them to
+/// everybody; the way out is announced on each machine by what raises it there,
+/// `interact::sync_teleporter`, so whoever drops in late hears of it too.)
 pub const TELEPORTER_BANNER: &str = "TELEPORTER ONLINE: OR STAY AND FARM";
 
 /// A boss or miniboss arriving: a stage boss RISES, a miniboss APPROACHES.
@@ -91,7 +92,7 @@ pub fn run_clock(
     props: Option<Res<crate::planet::PropColliders>>,
     q_player: Query<(&Player, &PlayerState)>,
     mut telemetry: ResMut<crate::items::ItemTelemetry>,
-    mut banners: MessageWriter<BannerMsg>,
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -135,7 +136,7 @@ pub fn run_clock(
                 // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whatever
                 // kind a world's miniboss table (P20) puts there.
                 commands.entity(e).insert(MinibossSlot(i as u8));
-                banners.write(BannerMsg(boss_banner(kind)));
+                everybody.write(Everybody::hears(boss_banner(kind)));
             }
         }
 
@@ -148,7 +149,7 @@ pub fn run_clock(
             };
             enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
-            banners.write(BannerMsg(boss_banner(kind)));
+            everybody.write(Everybody::hears(boss_banner(kind)));
         }
     }
 
@@ -159,7 +160,6 @@ pub fn run_clock(
         run.teleporter_open = true;
         // raised by `interact::sync_teleporter`, here and (from RunSnapMsg) on every joiner
         run.teleporter_dir = Some(interact::teleporter_spot(&planet, props.as_deref(), anchor, &mut rand::thread_rng()));
-        banners.write(BannerMsg(TELEPORTER_BANNER.into()));
     }
 
     // clock ran out — STATIC_RADIO_LEAD_SECS early if someone carries The Static Radio
@@ -171,7 +171,7 @@ pub fn run_clock(
             telemetry.radio_static_at.get_or_insert(run.timer);
         }
         // (and The Static too)
-        banners.write(BannerMsg(static_banner(run.static_radio).into()));
+        everybody.write(Everybody::hears(static_banner(run.static_radio)));
         // the boss (if alive) stays; if it was never beaten the teleporter never opens
     }
 }
@@ -211,8 +211,8 @@ pub fn stage_transition(
     mut commands: Commands,
     mut pending: ResMut<PendingStage>,
     mut run: ResMut<RunState>,
-    mut save: ResMut<MetaSave>,
-    mut phase: ResMut<RunPhase>,
+    save: Res<MetaSave>,
+    mut table: interact::Table,
     mut director: ResMut<Director>,
     mut game_rng: ResMut<crate::run::GameRng>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -229,13 +229,7 @@ pub fn stage_transition(
     if target >= run.chain.len() {
         // VICTORY
         run.result = Some(RunResult::Victory);
-        save.counters.cleared.insert((run.chain[0], run.tier));
-        // also mark per-planet tier-1 clears for later planets in the chain
-        if run.chain.len() > 1 {
-            for p in run.chain.iter().skip(1) {
-                save.counters.cleared.insert((*p, 1));
-            }
-        }
+        table.clear();
         next.set(AppState::Results);
         return;
     }
@@ -261,7 +255,7 @@ pub fn stage_transition(
 
     // tear down the old stage
     for e in &scoped {
-        commands.entity(e).despawn();
+        commands.entity(e).try_despawn();
     }
 
     // set up the new one
@@ -306,7 +300,9 @@ pub fn stage_transition(
     commands.insert_resource(planet);
 
     banners.write(BannerMsg(format!("STAGE {} — {}", target + 1, run.planet().def().name)));
-    *phase = RunPhase::Playing;
+    // Somebody else may have had his hand on the way out while the man at this machine was bent
+    // over a chest. His cards he may finish reading here.
+    table.step_back();
 }
 
 /// Death -> Results after a short beat.
@@ -317,15 +313,18 @@ pub fn stage_transition(
 /// This is also the exact hook a revive plugs into: reviving is just clearing `dead`.
 pub fn downed_watch(
     mut run: ResMut<RunState>,
-    mut phase: ResMut<RunPhase>,
+    mut table: interact::Table,
     q: Query<&crate::run::PlayerState, With<crate::player::Player>>,
 ) {
-    if *phase == RunPhase::Dead || run.result.is_some() {
+    if *table.phase == RunPhase::Dead || run.result.is_some() {
         return;
     }
     if !q.is_empty() && q.iter().all(|ps| ps.dead) {
         run.result = Some(crate::run::RunResult::Death);
-        *phase = RunPhase::Dead;
+        // whatever he was bent over, there is nobody left to put it on. (A chest that stayed open
+        // here was closed by his next key, which set the world going again: no end ever came.)
+        table.clear();
+        *table.phase = RunPhase::Dead;
     }
 }
 
@@ -361,30 +360,42 @@ pub fn snapshot_local_sheet(mut run: ResMut<RunState>, q_ps: Query<&PlayerState,
     }
 }
 
-/// Bank the run into the save when Results opens.
+/// Bank the run into the save when Results opens. On every machine: a joiner is paid like the
+/// host, out of what the squad did while he was there, off his own sheet and into his own save
+/// (D5; the host's level, gold and tomes never come near it).
 pub fn bank_results(
     mut commands: Commands,
-    mut run: ResMut<RunState>,
+    run: Res<RunState>,
     mut save: ResMut<MetaSave>,
     mut phase: ResMut<RunPhase>,
 ) {
     let victory = run.result == Some(RunResult::Victory);
     let sheet = run.final_sheet;
     let (p_level, p_gold) = (sheet.level, sheet.gold);
+    let did = run.earned();
 
     // meta counters
-    save.counters.kills += run.kills;
-    save.counters.pots += run.pots_broken;
-    save.counters.chests += run.chests_opened;
-    save.counters.shrines += run.shrines_charged;
-    save.counters.gold += run.gold_collected;
+    save.counters.kills += did.kills;
+    save.counters.pots += did.pots;
+    save.counters.chests += did.chests;
+    save.counters.shrines += did.shrines;
+    save.counters.gold += did.gold;
     save.counters.evolves += run.evolves;
     save.counters.best_level = save.counters.best_level.max(p_level);
-    save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer));
+    save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer).min(did.static_secs));
     save.counters.runs_started += 1;
-    save.counters.furthest_secs = save.counters.furthest_secs.max(run.total_elapsed);
+    save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
         save.counters.runs_won += 1;
+        // the planet it began on, at the tier it was and at every one below it (a joiner may never
+        // have done those: his next tier must not open over a locked one); the ones after it, at
+        // the first
+        for tier in 1..=run.tier.max(1) {
+            save.counters.cleared.insert((run.chain[0], tier));
+        }
+        for p in run.chain.iter().skip(1) {
+            save.counters.cleared.insert((*p, 1));
+        }
     }
 
     // silver payout: the §10 formula plus the Silver physically picked up this run
@@ -453,12 +464,12 @@ pub fn bank_results(
 
     commands.insert_resource(ResultsData {
         victory,
-        kills: run.kills,
+        kills: did.kills,
         level: p_level,
         gold: p_gold,
         silver_earned: payout,
         silver_lines,
-        time: run.total_elapsed,
+        time: did.secs,
         suit: run.character,
         quests_completed,
         new_suits,
@@ -471,6 +482,11 @@ pub fn bank_results(
     });
 
     *phase = RunPhase::Playing; // reset for next run
+}
+
+/// He has read it. (Until then the run remembers how it ended: the band plays by that, and Mission
+/// Control talks about it. Wiped as soon as it was banked, a won run ended with neither.)
+pub fn close_the_book(mut run: ResMut<RunState>) {
     run.result = None;
 }
 
@@ -512,27 +528,28 @@ pub fn silver_payout(
     static_silver: f32,
 ) -> SilverPayout {
     let clock = |secs: f32| format!("{}:{:02}", (secs / 60.0) as u32, (secs % 60.0) as u32);
-    let survival = (run.total_elapsed.max(0.0) / SILVER_SURVIVAL_SECS_PER) as u64;
-    let kills = (run.kills as f32 / SILVER_KILLS_PER) as u64;
-    let bosses = run.boss_kills * SILVER_PER_BOSS;
+    let did = run.earned();
+    let survival = (did.secs / SILVER_SURVIVAL_SECS_PER) as u64;
+    let kills = (did.kills as f32 / SILVER_KILLS_PER) as u64;
+    let bosses = did.bosses * SILVER_PER_BOSS;
     let tier = if victory { run.tier as u64 * SILVER_PER_TIER } else { 0 };
     let static_tome = static_silver.max(0.0);
-    let overtime = (run.static_secs_total.max(0.0) * SILVER_PER_STATIC_SEC * static_tome) as u64;
+    let overtime = (did.static_secs * SILVER_PER_STATIC_SEC * static_tome) as u64;
     let base = survival + kills + bosses + tier + overtime;
 
     let mut lines = vec![
-        (format!("Survived {}", clock(run.total_elapsed)), format!("+{survival}")),
-        (format!("Bonks {}", run.kills), format!("+{kills}")),
+        (format!("Survived {}", clock(did.secs)), format!("+{survival}")),
+        (format!("Bonks {}", did.kills), format!("+{kills}")),
     ];
-    if run.boss_kills > 0 {
-        lines.push((format!("Bosses {} x {SILVER_PER_BOSS}", run.boss_kills), format!("+{bosses}")));
+    if did.bosses > 0 {
+        lines.push((format!("Bosses {} x {SILVER_PER_BOSS}", did.bosses), format!("+{bosses}")));
     }
     if tier > 0 {
         lines.push((format!("Tier {} clear", run.tier), format!("+{tier}")));
     }
     if overtime > 0 {
         let tome = if (static_tome - 1.0).abs() > 1e-3 { format!(" (Tome of Static x{static_tome:.1})") } else { String::new() };
-        lines.push((format!("Static overtime {}{tome}", clock(run.static_secs_total)), format!("+{overtime}")));
+        lines.push((format!("Static overtime {}{tome}", clock(did.static_secs)), format!("+{overtime}")));
     }
     let golden = 1.0 + SILVER_GOLDEN_TOME_PER_LEVEL * golden_tome as f32;
     let cursed = 1.0 + SILVER_CURSED_ROCK_EACH * cursed_rocks as f32;
@@ -546,14 +563,14 @@ pub fn silver_payout(
         lines.push(("Silver gain".into(), format!("x{silver_gain:.2}")));
     }
     let performance = (base as f32 * golden * cursed * silver_gain.max(0.0)).round() as u64;
-    if run.silver_run > 0 {
-        lines.push(("Silver found".into(), format!("+{}", run.silver_run)));
+    if did.silver > 0 {
+        lines.push(("Silver found".into(), format!("+{}", did.silver)));
     }
-    let ghost_bonus = (run.static_silver_found as f32 * (static_tome - 1.0).max(0.0)).round() as u64;
+    let ghost_bonus = (did.static_silver as f32 * (static_tome - 1.0).max(0.0)).round() as u64;
     if ghost_bonus > 0 {
         lines.push((format!("Static ghost Silver (Tome of Static x{static_tome:.1})"), format!("+{ghost_bonus}")));
     }
-    SilverPayout { lines, total: performance + run.silver_run + ghost_bonus }
+    SilverPayout { lines, total: performance + did.silver + ghost_bonus }
 }
 
 /// `--minibossnow` (test harness; the windowed game also needs `--dev`): wind the clock to

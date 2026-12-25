@@ -27,6 +27,45 @@
   the far mesh now. Nothing is ever drawn alone.
 - **Not verified:** none of it has run on a real graphics card.
 
+## 2026-12-25 — The game has a face on the task bar
+- **The badge** (`src/ui/badge.rs`): a mission patch with Milo behind the edge of the Moon, his lamp lit,
+  and the Earth hanging out of the frame. It is drawn by the code that draws every other patch, from his
+  real helmet, in seven sizes; the small ones leave out what nobody could see.
+- **Where:** on the window, on the task bar, and on the Windows program itself (`build.rs`).
+
+## 2026-12-25 — P14: a friend who joins plays the whole game
+- **Before:** a joiner could walk and shoot, and that was all. Nothing that stands on the ground
+  answered to his E, the card for a ring he had charged opened on the host's screen, and once The
+  Static had the host nobody could take the way out.
+- **Hands** (`src/interact.rs`, `src/guests.rs`): every machine lays its own man's hand on a thing.
+  What the squad has between them the host settles, the first hand counts, and whoever was late gets
+  his gold back. A chest holds a card for everybody and the one who opened it has the better luck; a
+  ring blesses whoever stands in it; anybody can take the way out.
+- **Eyes:** he sees the horde and the loot that were there before him, and a gap in the line no longer
+  leaves enemies he cannot see. Chests open, rings fill and pots break for him too.
+- **What he feels:** his own numbers, crits and stars the moment his blow lands on his screen, every
+  blow that lands on him, the ground under a slam, and the same announcements as everybody else.
+- **An ending, and his pay:** the last picture, the results, and his share of what the squad did while
+  he was there, into his own save. If his line breaks he comes back to the suit he had on.
+- **Decided here, as the plan's director:** that share (D5), and the GDD's rule for chests (D4).
+- **Two builds meet only if they are the same code.** `PROTOCOL_ID` is a hash of the source, made at
+  build time. Nobody has to remember to change it.
+- **Found on the way:** a blow on a shield had a recorded sound that nothing played, and a
+  won run ended with neither its fanfare nor a word from Mission Control, though both are recorded
+  (L77).
+- **Seen in two windows:** a whole journey over three planets, with a chest, a ring and the way out
+  taken from either side; a squad that goes down, and the run after it; a friend who comes in late;
+  and a host whose machine freezes. A joiner whose own machine hangs no longer blames the host (L76).
+- **Then three readers went through all of it,** each looking for one kind of trouble, and three more
+  checked what they had found. Twenty things came of it, among them a host who could be left on the last
+  picture for good (M29), and a joiner who could be paid for a boss that was still standing. All of them
+  are mended.
+- **While we were at it, manners:** a save that cannot be read is set aside and the last good one taken
+  (M13), only twenty session logs are kept, the Windows game brings no black console with it, and if it
+  ever falls over it says so, and where the log is (`src/home.rs`).
+- **Left for later:** a teammate's shots are still not drawn on a joiner's screen, and to change his
+  suit between two runs he has to leave the session (L67).
+
 ## 2026-12-25 — It stays smooth on a slow machine, and a bite is a bite
 - **The world can be painted with fewer pixels than the page** (`src/picture.rs`). A thin laptop with a
   big screen spends nearly all of a frame on the world, and the letters cost it next to nothing. So the
