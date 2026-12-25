@@ -135,7 +135,8 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             go(world, AppState::CharSelect);
             let _ = world.try_run_schedule(StateTransition);
             let save = world.resource::<crate::save::MetaSave>();
-            let suit = suit.unwrap_or(if arg == "locked" { SuitKind::ALL[2] } else { SuitKind::Buzz });
+            let locked = SuitKind::ALL.into_iter().find(|k| arg == "locked" && !save.unlocked_suits.contains(k));
+            let suit = suit.or(locked).unwrap_or(SuitKind::Buzz);
             let unlocked = save.unlocked_suits.contains(&suit);
             world.insert_resource(crate::suits::WardrobeFocus { suit, unlocked });
         }
@@ -184,14 +185,18 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             }
             go(world, AppState::Tomes);
         }
-        // `results:won`, `results:lost`, with no world behind them and so no picture
+        // `results:won`, `results:lost`, `results:early`, with no world behind them and so no picture
         "results" => {
             use crate::run::{FinalSheet, RunResult, RunState};
-            let won = arg == "won";
             let mut run = world.resource_mut::<RunState>();
             (run.kills, run.total_elapsed, run.boss_kills, run.silver_run, run.gold_collected) = (1204, 581.0, 1, 31, 2310);
             run.final_sheet = FinalSheet { level: 17, gold: 386, ..default() };
-            run.result = Some(if won { RunResult::Victory } else { RunResult::Death });
+            run.result = Some(match arg {
+                "won" => RunResult::Victory,
+                "early" => RunResult::Abandoned,
+                _ => RunResult::Death,
+            });
+            world.resource_mut::<super::receipt::Remembered>().early = arg == "early";
             if *world.resource::<State<AppState>>().get() == AppState::Results {
                 go(world, AppState::Tomes);
                 let _ = world.try_run_schedule(StateTransition);

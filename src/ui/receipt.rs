@@ -22,22 +22,30 @@ use crate::director::ResultsData;
 use crate::farewell::Farewell;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue};
-use crate::run::RunState;
+use crate::run::{RunResult, RunState};
 use crate::save::MetaSave;
 use crate::turtle::tube::{television, Cabinet};
 use bevy::prelude::*;
 
-/// The longest tail he had on him at once: the game itself only remembers the ones that paid.
+/// What the game itself does not keep until the page is written: the longest tail he had on him
+/// at once (it remembers the ones that paid), and whether it was he who called it a day
+/// (`bank_results` forgets why a run ended).
 #[derive(Resource, Default)]
-pub struct BestTail(u32);
-
-pub(super) fn forget_tail(mut best: ResMut<BestTail>) {
-    best.0 = 0;
+pub struct Remembered {
+    tail: u32,
+    pub(super) early: bool,
 }
 
-pub(super) fn watch_tail(comet: Res<Comet>, mut best: ResMut<BestTail>) {
-    if comet.active && comet.count > best.0 {
-        best.0 = comet.count;
+pub(super) fn forget(mut r: ResMut<Remembered>) {
+    *r = Remembered::default();
+}
+
+pub(super) fn remember(comet: Res<Comet>, run: Res<RunState>, mut r: ResMut<Remembered>) {
+    if comet.active && comet.count > r.tail {
+        r.tail = comet.count;
+    }
+    if !r.early && run.result == Some(RunResult::Abandoned) {
+        r.early = true;
     }
 }
 
@@ -78,14 +86,14 @@ pub fn spawn_results(
     mut commands: Commands,
     data: Res<ResultsData>,
     farewell: Res<Farewell>,
-    (run, save, best): (Res<RunState>, Res<MetaSave>, Res<BestTail>),
+    (run, save, own): (Res<RunState>, Res<MetaSave>, Res<Remembered>),
     (kit, scraps, cabinet): (Res<Kit>, Res<Scraps>, Res<Cabinet>),
 ) {
     let room = farewell.room();
     let at = room.unwrap_or(JustifyContent::Center);
     let mut root = commands.spawn((MenuRoot, Node { flex_direction: FlexDirection::Column, justify_content: at, align_items: AlignItems::Center, ..page() }));
     if room.is_none() {
-        // he came back on his own: there is no picture, only the night
+        // (no picture was taken: only the night, then)
         root.insert(BackgroundColor(hex(0x12122C)));
     }
     root.with_children(|p| {
@@ -95,10 +103,10 @@ pub fn spawn_results(
             // (what is fitted is one thing: the three of them side by side)
             p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(26.0) }).with_children(|p| {
-                verdict(p, &kit, &scraps, &data, &save, room.is_none());
+                verdict(p, &kit, &scraps, &data, &save, own.early);
                 p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
                     news(p, &kit, &data);
-                    paper(p, &kit, &scraps, &data, &run, &save, best.0);
+                    paper(p, &kit, &scraps, &data, &run, &save, own.tail);
                 });
                 p.spawn((Node { flex_shrink: 0.0, margin: UiRect::bottom(Val::Px(8.0)), ..default() }, Motion::from(Vec2::new(0.0, 260.0), 0.10))).with_children(|p| {
                     // (somebody won: he can see a good deal better tonight)
@@ -137,7 +145,7 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
         let line = if data.victory {
             ["you can nearly see his face.", "one world fewer in the way.", "he looked up. I am almost sure he looked up."][nth % 3]
         } else if early {
-            "home early. he will not mention it."
+            ["home early. he will not mention it.", "called it a day. it was one.", "changed my mind. that is allowed."][nth % 3]
         } else {
             ["he blinked. that is all he noticed.", "nothing has happened yet. it is this morning again.", "same crater. same morning. better wrench.", "the tape goes back. I don't have to.", "he is on the strawberry. take your time."][nth % 5]
         };
@@ -246,7 +254,9 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
                 });
                 // what it comes to
                 p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(foot), align_items: AlignItems::Center, border: UiRect::top(Val::Px(2.0)), ..row(8.0) }, BorderColor::all(INK.with_alpha(0.5)))).with_children(|p| {
-                    p.spawn((kit.scrawl("he will ask what it was spent on.  M.", 18.0), TextLayout::new_with_no_wrap()));
+                    // (and not the same thing in the margin every time)
+                    let aside = ["he will ask what it was spent on.  M.", "one strawberry. the rest is fuel.  M.", "to be filed under: necessary.  M.", "keep this. he likes the paper.  M."];
+                    p.spawn((kit.scrawl(aside[save.counters.runs_started as usize % aside.len()], 18.0), TextLayout::new_with_no_wrap()));
                     p.spawn(Node { flex_grow: 1.0, ..default() });
                     p.spawn((Text::new("SILVER"), kit.font(&kit.display, 20.0), TextColor(INK)));
                     p.spawn(kit.patch(Patch::Sign(Sign::Silver), 38.0));
