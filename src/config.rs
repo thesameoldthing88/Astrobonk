@@ -131,7 +131,8 @@ pub const GRIND_CATCH_HEIGHT: f32 = 0.9;
 pub const GRIND_ALIGN_MIN: f32 = 0.5;
 /// After leaving a rail (jumped, ran off its end) it can't catch you again for this long.
 pub const GRIND_RECATCH_SECS: f32 = 0.4;
-/// The rail stands this far above the crest, and a grinder's boots ride on it.
+/// The rail stands this far above the crest (more where it goes straight over a dip:
+/// `techs::Spine`), and a grinder's boots ride on it.
 pub const GRIND_RAIL_LIFT: f32 = 0.22;
 /// Spine extraction (`relief::Terrain::ridge_spines`): the ridge term a crest must hold to
 /// carry a rail, the shortest rail worth laying, the trace's step, the sharpest turn per

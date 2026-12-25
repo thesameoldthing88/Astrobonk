@@ -498,11 +498,11 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
         lots[region(i.dir)].push(i);
     }
     // each line in lengths that share their end points: (the line, from, to)
-    let mut lengths: Vec<Vec<(&[Vec3], usize, usize)>> = vec![Vec::new(); REGIONS];
-    for line in lines.spines.iter().map(|s| s.pts.as_slice()) {
-        for from in (0..line.len() - 1).step_by(RAIL_LENGTH) {
-            let to = (from + RAIL_LENGTH).min(line.len() - 1);
-            lengths[region(line[(from + to) / 2])].push((line, from, to));
+    let mut lengths: Vec<Vec<(&crate::techs::Spine, usize, usize)>> = vec![Vec::new(); REGIONS];
+    for line in &lines.spines {
+        for from in (0..line.pts.len() - 1).step_by(RAIL_LENGTH) {
+            let to = (from + RAIL_LENGTH).min(line.pts.len() - 1);
+            lengths[region(line.pts[(from + to) / 2])].push((line, from, to));
         }
     }
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
@@ -529,7 +529,7 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
                     }
                     for (line, from, to) in &lengths[r] {
                         let open = |d: Vec3| plan.solids.iter().all(|c| sphere::arc_dist(d, c.dir, planet.radius) > c.radius + 0.7);
-                        rails::lay(&p, planet, &line[*from..=*to], [*from == 0, *to == line.len() - 1], open, &mut piece);
+                        rails::lay(&p, planet, line, *from..=*to, open, &mut piece);
                     }
                     let baked = [piece.solid, piece.flat, piece.light].map(|m| Baked::new(m, mids[r], planet.radius));
                     done.lock().unwrap().push((mids[r], baked));

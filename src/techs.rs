@@ -28,6 +28,7 @@ use crate::messages::*;
 use crate::net::{NetItemVis, NetTransform};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::{InputIntent, LocalPlayer, Player, PlayerId};
+use crate::relief::Terrain;
 use crate::remote::RemoteAstronaut;
 use crate::run::{PlayerState, RunState};
 use crate::sphere;
@@ -87,16 +88,69 @@ pub struct Grind {
 
 // ─── Grind-Lines ─────────────────────────────────────────────────────────────
 
-/// One rail: unit surface directions GRIND_STEP apart along a crest, and the running arc
-/// length at each.
+/// One rail: unit surface directions GRIND_STEP apart along a crest, the running arc length at
+/// each, and how high it runs.
 pub struct Spine {
     pub pts: Vec<Vec3>,
     pub at: Vec<f32>,
+    /// Where a rider's boots go, metres over the datum, every BAR_STEP of the way.
+    high: Vec<f32>,
 }
 
+/// How often a rail's height is kept (m), and the tightest dip it follows (the radius of it, m):
+/// it goes straight over a crack in the ground and down into a valley.
+const BAR_STEP: f32 = 0.375;
+const BAR_DIP: f32 = 10.0;
+
 impl Spine {
+    fn lay(pts: Vec<Vec3>, terrain: &Terrain, radius: f32) -> Self {
+        let mut at = vec![0.0];
+        for w in pts.windows(2) {
+            at.push(at.last().unwrap() + sphere::arc_dist(w[0], w[1], radius));
+        }
+        let mut rail = Spine { pts, at, high: Vec::new() };
+        let n = (rail.length() / BAR_STEP).ceil() as usize + 1;
+        let ground: Vec<f32> = (0..n).map(|i| terrain.relief.elevation(rail.sample(i as f32 * BAR_STEP).0) + GRIND_RAIL_LIFT).collect();
+        // Roll a wheel of that size along the ground, and lay the bar where it runs: laid at one
+        // height over the ground instead, every crack on the Dark Moon was a kick of forty g.
+        let bow = |i: usize, j: usize| ((i as f32 - j as f32) * BAR_STEP).powi(2) / (2.0 * BAR_DIP);
+        let near = |i: usize| i.saturating_sub(14)..(i + 15).min(n);
+        let up: Vec<f32> = (0..n).map(|i| near(i).map(|j| ground[j] - bow(i, j)).fold(f32::MIN, f32::max)).collect();
+        rail.high = (0..n).map(|i| near(i).map(|j| up[j] + bow(i, j)).fold(f32::MAX, f32::min)).collect();
+        // ...then ease the edges it rolled over, as far as there is room under the boots
+        for _ in 0..10 {
+            let was = rail.high.clone();
+            for i in 1..n - 1 {
+                rail.high[i] = (was[i - 1] + was[i] * 2.0 + was[i + 1]) * 0.25;
+            }
+        }
+        for (h, g) in rail.high.iter_mut().zip(&ground) {
+            *h = h.max(g - 0.12);
+        }
+        rail
+    }
+
     pub fn length(&self) -> f32 {
         self.at.last().copied().unwrap_or(0.0)
+    }
+
+    /// The point `s` arc metres along it (clamped to it), and its run there.
+    pub fn sample(&self, s: f32) -> (Vec3, Vec3) {
+        let s = s.clamp(0.0, self.length());
+        let i = self.at.partition_point(|x| *x <= s).saturating_sub(1).min(self.pts.len() - 2);
+        let f = (s - self.at[i]) / (self.at[i + 1] - self.at[i]).max(1e-6);
+        let (a, b) = (self.pts[i], self.pts[i + 1]);
+        let d = a.lerp(b, f).normalize();
+        let ab = b - a;
+        (d, (ab - d * ab.dot(d)).normalize_or_zero())
+    }
+
+    /// How high the boots are there (m over the datum), and how steeply it climbs.
+    pub fn height(&self, s: f32) -> (f32, f32) {
+        let x = (s / BAR_STEP).clamp(0.0, (self.high.len() - 1) as f32);
+        let i = (x as usize).min(self.high.len() - 2);
+        let (a, b) = (self.high[i], self.high[i + 1]);
+        (a + (b - a) * (x - i as f32), (b - a) / BAR_STEP)
     }
 }
 
@@ -108,19 +162,16 @@ const GRIND_CELL: f32 = 4.0;
 #[derive(Resource, Default)]
 pub struct GrindLines {
     pub spines: Vec<Spine>,
+    terrain: Option<Terrain>,
     radius: f32,
     /// segment lookup: cell of either end -> (spine, segment)
     cells: HashMap<IVec3, Vec<(u32, u32)>>,
 }
 
 impl GrindLines {
-    pub fn new(lines: Vec<Vec<Vec3>>, radius: f32) -> Self {
-        let mut out = GrindLines { spines: Vec::new(), radius, cells: HashMap::new() };
+    pub fn new(lines: Vec<Vec<Vec3>>, terrain: &Terrain, radius: f32) -> Self {
+        let mut out = GrindLines { spines: Vec::new(), terrain: Some(*terrain), radius, cells: HashMap::new() };
         for pts in lines.into_iter().filter(|p| p.len() >= 2) {
-            let mut at = vec![0.0];
-            for w in pts.windows(2) {
-                at.push(at.last().unwrap() + sphere::arc_dist(w[0], w[1], radius));
-            }
             let si = out.spines.len() as u32;
             for (i, w) in pts.windows(2).enumerate() {
                 for end in [w[0], w[1]] {
@@ -131,7 +182,7 @@ impl GrindLines {
                     }
                 }
             }
-            out.spines.push(Spine { pts, at });
+            out.spines.push(Spine::lay(pts, terrain, radius));
         }
         out
     }
@@ -186,14 +237,14 @@ impl GrindLines {
 
     /// The point `s` arc metres along rail `spine` (clamped to it), and the rail's run there.
     pub fn sample(&self, spine: usize, s: f32) -> (Vec3, Vec3) {
+        self.spines[spine].sample(s)
+    }
+
+    /// How far off the ground a rider is, `s` along rail `spine`, and how steeply it climbs there.
+    pub fn over_ground(&self, spine: usize, s: f32) -> (f32, f32) {
         let sp = &self.spines[spine];
-        let s = s.clamp(0.0, sp.length());
-        let i = sp.at.partition_point(|x| *x <= s).saturating_sub(1).min(sp.pts.len() - 2);
-        let f = (s - sp.at[i]) / (sp.at[i + 1] - sp.at[i]).max(1e-6);
-        let (a, b) = (sp.pts[i], sp.pts[i + 1]);
-        let d = a.lerp(b, f).normalize();
-        let ab = b - a;
-        (d, (ab - d * ab.dot(d)).normalize_or_zero())
+        let (high, climb) = sp.height(s);
+        (high - self.terrain.map_or(0.0, |t| t.relief.elevation(sp.sample(s).0)), climb)
     }
 
     pub fn total_length(&self) -> f32 {
@@ -217,7 +268,10 @@ pub fn ride_rail(p: &mut Player, g: &mut Grind, lines: &GrindLines, move_mult: f
     p.dir = dir;
     p.vel_t = run * g.sign * g.speed;
     p.facing = run * g.sign;
-    p.height = GRIND_RAIL_LIFT;
+    // (and he leaves it, by a jump or off its end, climbing as it climbs: a rail is a ramp too)
+    let (over, climb) = lines.over_ground(g.spine, s);
+    p.height = over;
+    p.climb = climb * g.sign * g.speed;
     p.vel_r = 0.0;
     p.grounded = true;
     p.jumps_used = 0;
@@ -982,7 +1036,7 @@ pub fn self_check() -> Result<(), String> {
     // Grind-Lines: every world has rails, on crests, catchable along their run, not across.
     for kind in PlanetKind::ALL {
         let planet = CurrentPlanet::from_kind(kind);
-        let lines = GrindLines::new(planet.terrain.ridge_spines(planet.radius), planet.radius);
+        let lines = GrindLines::new(planet.terrain.ridge_spines(planet.radius), &planet.terrain, planet.radius);
         let total = lines.total_length();
         if lines.spines.len() < 3 || total < 150.0 {
             return Err(format!("{:?} has {} rails ({total:.0} m) — too few to be a highway", kind, lines.spines.len()));
@@ -990,6 +1044,15 @@ pub fn self_check() -> Result<(), String> {
         for (si, sp) in lines.spines.iter().enumerate() {
             if sp.pts.iter().any(|d| planet.terrain.ridge(*d) < GRIND_CREST_MIN * 0.9 || planet.terrain.in_crater(*d)) {
                 return Err(format!("{kind:?} rail {si} leaves its crest"));
+            }
+            // smooth to ride, never in the ground, and never too high to slide onto
+            for i in 0..(sp.length() / BAR_STEP) as usize {
+                let s = i as f32 * BAR_STEP;
+                let (over, climb) = lines.over_ground(si, s);
+                let kick = (sp.height(s + BAR_STEP).1 - climb).abs() / BAR_STEP * (PLAYER_RUN_SPEED * GRIND_SPEED_MULT).powi(2) / PLAYER_GRAVITY;
+                if !(0.02..GRIND_CATCH_HEIGHT).contains(&over) || kick > 2.0 {
+                    return Err(format!("{kind:?} rail {si} is {over:.2} m off the ground {s:.1} m along, and kicks its rider at {kick:.1} times his weight"));
+                }
             }
             let s = sp.length() * 0.5;
             let (d, run) = lines.sample(si, s);
