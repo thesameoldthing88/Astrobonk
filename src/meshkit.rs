@@ -217,20 +217,23 @@ impl MeshData {
 
     /// `n` points spread evenly over the whole surface, and the radius of what each stands for.
     pub fn dots(&self, n: usize) -> (Vec<Vec3>, f32) {
-        let face = |t: &[u32]| {
-            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(self.pos[t[k] as usize]));
-            ((b - a).cross(c - a).length() * 0.5, (a + b + c) / 3.0)
-        };
-        let each = self.idx.chunks_exact(3).map(|t| face(t).0).sum::<f32>() / n as f32;
+        let face = |t: &[u32]| [0, 1, 2].map(|k| Vec3::from(self.pos[t[k] as usize]));
+        let area = |[a, b, c]: [Vec3; 3]| (b - a).cross(c - a).length() * 0.5;
+        let each = self.idx.chunks_exact(3).map(|t| area(face(t))).sum::<f32>() / n as f32;
         let (mut out, mut owed) = (Vec::with_capacity(n + 1), each * 0.5);
-        for (area, mid) in self.idx.chunks_exact(3).map(face) {
-            owed += area;
+        for f in self.idx.chunks_exact(3).map(face) {
+            owed += area(f);
             while owed >= each && out.len() <= n {
-                out.push(mid);
+                // (all over it: one side of a tall stem may be two triangles and half of the dots)
+                let i = out.len() as f32;
+                let (u, v) = ((i * 0.754_877_7).fract(), (i * 0.569_840_3).fract());
+                let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
+                out.push(f[0] + (f[1] - f[0]) * u + (f[2] - f[0]) * v);
                 owed -= each;
             }
         }
-        (out, (each / std::f32::consts::PI).sqrt())
+        // (a fifth less, or together they are fatter than the thing: a disc at its edge spills over)
+        (out, (each / std::f32::consts::PI).sqrt() * 0.8)
     }
 
     /// Copy everything added since `mark` to the other side (x -> -x), wound the right way out.
