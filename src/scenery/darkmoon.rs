@@ -155,13 +155,15 @@ pub fn spore_cap(p: &Paints) -> MeshData {
 }
 
 /// What the cap leaves hanging, one unit across from its middle: a low wall of puffs you can
-/// see over and into, because somebody may be standing in it. In the colour that means it hurts.
-pub fn spore_cloud(p: &Paints) -> MeshData {
+/// see over and into, because somebody may be standing in it. All of it in `danger`, whatever
+/// colour that is to whoever is looking.
+pub fn spore_cloud(p: &Paints, danger: Color) -> MeshData {
     let mut m = MeshData::new();
     let mut d = Dice::new(41);
     // three sizes heaped up the way a comic draws smoke: each heap one flat colour, warmer and
     // smaller the higher it goes, with only a crescent of the next colour down for a belly
-    let tones = [0x701C1C, 0xB4341F, 0xE4602C, 0xFF9C50];
+    let (night, fire) = (Color::srgb_u8(26, 16, 36), Color::srgb_u8(255, 226, 160));
+    let tones = [(night, 0.62), (night, 0.32), (fire, 0.16), (fire, 0.50)].map(|(to, by)| v3(danger.mix(&to, by)));
     for (n, out, low, high, small, big, tone) in [(18, 0.80, 0.02, 0.07, 0.15f32, 0.21f32, 1), (16, 0.77, 0.12, 0.20, 0.09, 0.15, 2), (10, 0.76, 0.23, 0.29, 0.05, 0.085, 3), (5, 0.36, 0.0, 0.03, 0.06, 0.11, 2)] {
         for i in 0..n {
             let a = (i as f32 + d.range(-0.25, 0.25)) / n as f32 * TAU + tone as f32;
@@ -169,7 +171,7 @@ pub fn spore_cloud(p: &Paints) -> MeshData {
             let up = Quat::from_rotation_arc(Vec3::Y, Vec3::new(d.range(-0.2, 0.6), 0.9, d.range(-0.2, 0.6)).normalize());
             let tf = put(a.cos() * r, d.range(low, high), a.sin() * r, up);
             for (c, bands) in [(tones[tone - 1], [160.0f32, 140.0, 118.0]), (tones[tone], [118.0, 88.0, 58.0]), (tones[tone], [58.0, 28.0, 0.0])] {
-                m.add_lathe(&bands.map(|b| (b.to_radians().sin() * s, b.to_radians().cos() * s)), 12, tf, p.glow(c, Glow::Steady));
+                m.add_lathe(&bands.map(|b| (b.to_radians().sin() * s, b.to_radians().cos() * s)), 12, tf, p.glow_of(c, Glow::Steady));
             }
         }
     }
@@ -593,7 +595,7 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("fungus1", fungus(p, 6.0, 4)),
         ("fungus2", fungus(p, 9.0, 5)),
         ("spore", spore_cap(p)),
-        ("cloud", spore_cloud(p)),
+        ("cloud", spore_cloud(p, Color::srgb(1.0, 0.25, 0.10))),
         ("grave0", grave(p, 0, 1)),
         ("grave1", grave(p, 1, 2)),
         ("grave2", grave(p, 2, 3)),

@@ -60,7 +60,11 @@ impl Paints {
     }
     /// A light that looks like 0xRRGGBB, day or night.
     pub fn glow(&self, hex: u32, how: Glow) -> Color {
-        let v = (self.scene)(rgb(hex));
+        self.glow_of(rgb(hex), how)
+    }
+    /// The same, for a colour that is not up to us (a palette's).
+    pub fn glow_of(&self, look: Vec3, how: Glow) -> Color {
+        let v = (self.scene)(look);
         Color::linear_rgba(v.x, v.y, v.z, how as i32 as f32 * 0.1)
     }
 }

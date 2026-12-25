@@ -615,7 +615,7 @@ fn main() {
                 daynight::sky_notices,
                 daynight::farside_gems,
                 daynight::night_static,
-                gimmicks::spore_visuals.after(gimmicks::spore_clock),
+                (gimmicks::paint_spores, gimmicks::spore_visuals.after(gimmicks::spore_clock)),
                 gimmicks::crawl_visuals,
             )
                 .run_if(in_state(AppState::InRun)),
