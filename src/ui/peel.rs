@@ -1,0 +1,181 @@
+//! From one page of the front of house to the next: strips of tape are slapped across the glass,
+//! the page is changed behind them, and they are pulled off again. A third of a second, and the
+//! new page can be used from the moment it is there.
+//!
+//! The menus say where they are going with [`Peel::set`], the same word `NextState` uses.
+//! Anything into or out of a run belongs to `curtain.rs` and goes straight through.
+//!
+//! Presentation only: not registered in `headless.rs`.
+
+use super::kit::{ease_out, Feel, Kit, Tape, INK};
+use crate::AppState;
+use bevy::prelude::*;
+
+/// Seconds to put it on, and to pull it off.
+const ON: f32 = 0.13;
+const OFF: f32 = 0.19;
+/// How crooked it goes on.
+const TILT: f32 = -0.13;
+const STRIPS: usize = 5;
+
+/// What is being done with the tape.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum Way {
+    #[default]
+    Idle,
+    /// On, for so long now, to change to this.
+    On(f32, AppState),
+    Off(f32),
+}
+
+#[derive(Resource, Default)]
+pub struct Peel {
+    way: Way,
+    held: bool,
+}
+
+impl Peel {
+    /// Go there. Whoever asked first is served.
+    pub fn set(&mut self, to: AppState) {
+        if !matches!(self.way, Way::On(..)) {
+            self.way = Way::On(0.0, to);
+        }
+    }
+
+    /// `--visit`: put on this far (0 to 1) and left there, or let go of.
+    pub fn hold(&mut self, at: Option<(f32, AppState)>) {
+        (self.way, self.held) = at.map_or((Way::Idle, false), |(at, to)| (Way::On(at.clamp(0.01, 1.0) * ON, to), true));
+    }
+}
+
+#[derive(Component)]
+pub(super) struct Strips;
+#[derive(Component)]
+pub(super) struct Lane(usize);
+/// All there is for whoever turned the movement down.
+#[derive(Component)]
+pub(super) struct Dusk;
+
+/// What the place is called, and the tape it is on.
+fn sign(to: AppState) -> (&'static str, Tape) {
+    match to {
+        AppState::CharSelect => ("WARDROBE", Tape::Mint),
+        AppState::PlanetSelect => ("WHERE TO", Tape::Sky),
+        AppState::Tomes => ("TOMES", Tape::Violet),
+        _ => ("ASTROBONK", Tape::Gold),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn peel(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    feel: Res<Feel>,
+    kit: Res<Kit>,
+    ui_scale: Res<UiScale>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut peel: ResMut<Peel>,
+    mut next: ResMut<NextState<AppState>>,
+    up: Query<Entity, With<Strips>>,
+    mut lanes: Query<(&Lane, &mut UiTransform)>,
+    mut dusk: Query<&mut BackgroundColor, With<Dusk>>,
+) {
+    let dt = if peel.held { 0.0 } else { time.delta_secs().min(feel.step) };
+    let still = feel.shake <= 0.01;
+    let size = windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| w.size()) / ui_scale.0.max(0.01);
+    let long = size.x + size.y * 0.3 + 120.0;
+    let (at, going) = match peel.way {
+        Way::Idle => {
+            for e in &up {
+                commands.entity(e).despawn();
+            }
+            return;
+        }
+        // (the curtain does those)
+        Way::On(_, to @ (AppState::InRun | AppState::Results)) => {
+            peel.way = Way::Idle;
+            next.set(to);
+            return;
+        }
+        Way::On(t, to) => {
+            if up.is_empty() {
+                put_up(&mut commands, &kit, to, size, long, still);
+                peel.way = Way::On(t.max(0.001), to);
+                return;
+            }
+            let t = t + dt;
+            peel.way = Way::On(t, to);
+            if t >= ON + 0.03 {
+                next.set(to);
+                peel.way = Way::Off(0.0);
+            }
+            (t, false)
+        }
+        Way::Off(t) => {
+            // (the first frame of a new page is a slow one, and not to be counted)
+            let t = if t == 0.0 { 0.0001 } else { t + dt };
+            peel.way = if t > OFF + 0.05 { Way::Idle } else { Way::Off(t) };
+            (t, true)
+        }
+    };
+    for (lane, mut tf) in &mut lanes {
+        let late = 0.012 * ((lane.0 * 3) % STRIPS) as f32;
+        let side = if lane.0 % 2 == 0 { -1.0 } else { 1.0 };
+        let x = if going {
+            let u = ((at - late) / OFF).clamp(0.0, 1.0);
+            -side * long * u * u
+        } else {
+            side * long * (1.0 - ease_out((at / (ON - late)).clamp(0.0, 1.0)))
+        };
+        let along = Rot2::radians(TILT) * Vec2::new(x, 0.0);
+        tf.translation = Val2::px(along.x, along.y);
+    }
+    for mut c in &mut dusk {
+        c.0 = INK.with_alpha(if going { 1.0 - at / OFF } else { at / ON }.clamp(0.0, 1.0));
+    }
+}
+
+fn put_up(commands: &mut Commands, kit: &Kit, to: AppState, size: Vec2, long: f32, still: bool) {
+    let mut root = commands.spawn((
+        Strips,
+        Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), overflow: Overflow::clip(), ..default() },
+        GlobalZIndex(8000),
+        Pickable::IGNORE,
+    ));
+    if still {
+        root.insert((Dusk, BackgroundColor(INK.with_alpha(0.0))));
+        return;
+    }
+    // (as long as the screen is wide, and enough of them to cover it lying crooked)
+    let tall = (size.y * TILT.cos() + size.x * TILT.sin().abs()) / STRIPS as f32 + 8.0;
+    let (words, tape) = sign(to);
+    root.with_children(|p| {
+        for i in 0..STRIPS {
+            let middle = i == STRIPS / 2;
+            let off = (i as f32 - (STRIPS - 1) as f32 * 0.5) * (tall - 8.0);
+            let c = size * 0.5 + Rot2::radians(TILT) * Vec2::new(0.0, off);
+            let tape = if middle { tape } else { Tape::Ink };
+            p.spawn((
+                Lane(i),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(c.x - long * 0.5),
+                    top: Val::Px(c.y - tall * 0.5),
+                    width: Val::Px(long),
+                    height: Val::Px(tall),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                kit.strip(tape),
+                UiTransform { translation: Val2::px(long * 4.0, 0.0), rotation: Rot2::radians(TILT), ..default() },
+                ZIndex(i32::from(middle)),
+            ))
+            .with_children(|p| {
+                if middle {
+                    p.spawn(kit.punched(tape, words, tall * 0.52));
+                }
+            });
+        }
+    });
+}
