@@ -193,7 +193,7 @@ pub fn levelup_trigger(
     ps.open_level_hand();
     let opts = run::roll_upgrades(&ps, &save, &mut rng);
     *panel = ChoicePanel {
-        title: format!("LEVEL {}", ps.level),
+        title: format!("LEVEL {}", ps.hand_level()),
         options: opts,
         banishing: false,
         is_levelup: true,

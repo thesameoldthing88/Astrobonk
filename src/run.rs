@@ -813,6 +813,12 @@ impl PlayerState {
 
     // ------------------------------------------------ level-up choice economy (§3)
 
+    /// The level the next hand is for. A big gem can be worth three at once, and then the first
+    /// hand is for the first of them.
+    pub fn hand_level(&self) -> u32 {
+        (self.level + 1).saturating_sub(self.pending_levelups.max(1))
+    }
+
     /// A level-up hand is being dealt: Lady Fortuna gets its free reroll.
     pub fn open_level_hand(&mut self) {
         self.level_reroll = self.character == AstronautKind::Fortuna;
