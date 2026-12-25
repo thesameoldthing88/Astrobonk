@@ -17,6 +17,8 @@
 //! | `kill` | six of the horde stand round Milo and are hit one after another |
 //! | `bang` | a crowd ahead of him is blown up in one go |
 //! | `boss` | the stage boss takes its last hit |
+//! | `danger` | every warning there is, painted on the ground round him |
+//! | `elites` | one elite of each kind, standing still to be looked at |
 //! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
@@ -51,7 +53,8 @@ impl Plugin for FilmPlugin {
         }
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
-            .add_systems(Update, shoot)
+            // (the frame is counted when everybody has seen it: a cue lasts one frame)
+            .add_systems(Update, shoot.after(stage).after(stunt))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input));
     }
@@ -84,6 +87,8 @@ impl Reel {
             "kill" => (0.9, 3.6),
             "bang" => (0.9, 2.6),
             "boss" => (1.2, 4.0),
+            "danger" => (0.2, 3.0),
+            "elites" => (1.0, 2.0),
             "loot" => (0.2, 4.0),
             "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
@@ -278,6 +283,39 @@ fn stage(
             }
             if cue(&reel, 1.5) {
                 strike(reel.cast[0], true, WeaponKind::Wrench, &mut hits);
+            }
+        }
+        "danger" => {
+            let spot = |deg: f32, far: f32| sphere::offset_dir(up, round(deg), far, planet.radius);
+            if cue(&reel, 0.1) {
+                use crate::enemies::{spawn_crack_decal, telegraph_bundle, Beamer, Telegraph};
+                for (deg, far, radius, secs, ring) in [(-33.0, 11.0, 3.2, 2.4, false), (20.0, 14.0, 7.0, 2.6, true), (-62.0, 7.5, 3.0, 1.5, false), (62.0, 7.0, 3.2, 2.0, false)] {
+                    commands.spawn(telegraph_bundle(&planet, Telegraph { timer: secs, max: secs, radius, damage: 0.0, dir: spot(deg, far), ring }));
+                }
+                spawn_crack_decal(&mut commands, spot(-4.0, 6.5), 2.2);
+                crate::affixes::spawn_well(&mut commands, spot(-18.0, 26.0), 2.6, 0.0);
+                for (deg, cd) in [(-14.0, 0.05), (6.0, 0.9)] {
+                    let e = crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, EnemyKind::Beamer, spot(deg, 17.0), false, &sc, &mut rng);
+                    commands.entity(e).insert(Beamer { cd, charging: 0.0, aim: Vec3::ZERO, target: None });
+                }
+            }
+        }
+        "elites" => {
+            if cue(&reel, 0.1) {
+                use crate::content::enemies::{Affix, AffixSet};
+                use EnemyKind::*;
+                for (i, affix) in Affix::ALL.into_iter().enumerate() {
+                    let (deg, far) = if i < 4 { (-27.0 + 18.0 * i as f32, 7.0) } else { (-21.0 + 14.0 * (i - 4) as f32, 11.5) };
+                    let kind = [Shambler, Bruiser, Shambler, Spitter][i % 4];
+                    let set = if i == 5 { AffixSet::EMPTY.with(affix).with(Affix::Warden).with(Affix::Overclocked) } else { AffixSet::EMPTY.with(affix) };
+                    let e = crate::enemies::spawn_enemy_affixed(&mut commands, &assets, &planet, kind, sphere::offset_dir(up, round(deg), far, planet.radius), true, 1.0e4, 0.0, set, &mut rng);
+                    reel.cast.push(e);
+                }
+            }
+            for e in &reel.cast {
+                if let Ok(mut en) = commands.get_entity(*e) {
+                    en.entry::<Enemy>().and_modify(|mut en| en.speed = 0.0);
+                }
             }
         }
         "loot" => {

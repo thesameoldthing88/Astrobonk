@@ -32,6 +32,7 @@ mod milo;
 mod mixer;
 mod music;
 mod net;
+mod peril;
 mod photo;
 mod pickups;
 mod planet;
@@ -236,11 +237,8 @@ fn main() {
                 enemies::setup_enemy_assets,
                 pickups::setup_pickup_assets,
                 items::setup_item_assets,
-                techs::setup_tech_assets,
-                coop::setup_coop_assets,
                 gimmicks::setup_gimmick_assets,
                 bestiary::setup_bestiary_assets,
-                affixes::setup_affix_assets,
                 ui::numbers::spawn_number_pool,
                 fx::spawn_screen_flash,
                 boot,
@@ -380,8 +378,6 @@ fn main() {
                 enemies::enemy_projectiles,
                 enemies::boss_attacks.run_if(net::is_simulating),
                 enemies::telegraphs,
-                // PRESENTATION (§13): the readable-without-color parts of every hazard.
-                enemies::animate_hazard_decor,
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -463,11 +459,6 @@ fn main() {
             (
                 affixes::gravity_wells.before(player::player_physics).after(affixes::affix_fx_presentation),
                 affixes::affix_lift.after(netenemy::drive_proxies).run_if(net::is_client),
-                affixes::affix_dress
-                    .after(affixes::affix_lift)
-                    .after(affixes::meteor_leaps)
-                    .after(enemies::enemy_move)
-                    .after(bestiary::bestiary_pose),
                 affixes::affix_callouts,
                 affixes::affix_census,
             )
@@ -484,9 +475,9 @@ fn main() {
         .add_systems(
             Update,
             (
-                // Presentation only, on every machine: children for new hazards, and the
+                // Presentation only, on every machine: white hulls in high-contrast mode, and the
                 // viewer's palette / flash settings on the shared hazard materials.
-                enemies::decorate_hazards,
+                enemies::outline_hazards,
                 enemies::apply_danger_palette,
             )
                 .run_if(in_state(AppState::InRun)),
@@ -682,7 +673,7 @@ fn main() {
                 coop::adopt_drop_in.run_if(net::is_client),
                 coop::tumble_pose.after(player::player_physics).after(remote::drive_remote_transforms),
                 coop::hide_claimed,
-                coop::beacon_flares,
+                coop::beacon_flares.after(bits::step),
                 // presented behind a card panel too, like the item/tech one-shots
                 coop::coop_fx_presentation,
                 duos::animate_cascade_belts,
@@ -891,6 +882,22 @@ fn main() {
                 .after(arsenal::bell_marks)
                 .after(arsenal::animate_fanfare)
                 .after(milo::animate)
+                .run_if(in_state(AppState::InRun)),
+        )
+        // ...and what is painted on the ground: where it is going to hurt, who is an elite, what
+        // of his is burning down there (`coop::beacon_flares` paints where to stand)
+        .add_systems(
+            Update,
+            (peril::danger, peril::elites, peril::friendly)
+                .chain()
+                .after(bits::step)
+                .after(enemies::telegraphs)
+                .after(enemies::aim_line_visuals)
+                .after(affixes::affix_lift)
+                .after(affixes::meteor_leaps)
+                .after(bestiary::bestiary_pose)
+                .after(items::trail_patches)
+                .after(techs::animate_tech_fx)
                 .run_if(in_state(AppState::InRun)),
         )
         .add_systems(

@@ -2585,6 +2585,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
+        .and_then(|_| crate::peril::self_check())
         .and_then(|_| crate::orbit::self_check())
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
@@ -2756,7 +2757,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_message::<crate::messages::NumberMsg>()
         .add_message::<crate::messages::BannerMsg>()
         .add_message::<crate::messages::SfxMsg>()
-        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::techs::setup_tech_assets, crate::bestiary::setup_bestiary_assets, crate::affixes::setup_affix_assets, crate::coop::setup_coop_assets, crate::orbit::setup, headless_enter))
+        .add_systems(Startup, (crate::enemies::setup_enemy_assets, crate::pickups::setup_pickup_assets, crate::items::setup_item_assets, crate::bestiary::setup_bestiary_assets, crate::orbit::setup, headless_enter))
         .add_systems(
             Update,
             (
@@ -2905,10 +2906,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::affixes::gravity_wells.before(crate::player::player_physics).after(crate::affixes::affix_fx_presentation),
-                crate::affixes::affix_dress
-                    .after(crate::affixes::meteor_leaps)
-                    .after(crate::enemies::enemy_move)
-                    .after(crate::bestiary::bestiary_pose),
                 crate::affixes::affix_callouts,
                 crate::affixes::affix_census,
             )

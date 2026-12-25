@@ -13,10 +13,11 @@
 //! All host-simulated; every machine sees the belt and the bursts (`coop::CoopFx` on the
 //! hazard lane) and the tally (`RunState::feats`, in `RunSnapMsg`).
 
+use crate::bits::Bits;
 use crate::config::*;
 use crate::content::characters::AstronautKind;
 use crate::content::duos::{CoopFeat, Finisher, STORM_CALLERS};
-use crate::coop::{CoopAssets, CoopFx, CoopFxMsg, CoopTelemetry, ForceKind, FriendlyForce};
+use crate::coop::{CoopFx, CoopFxMsg, CoopTelemetry, ForceKind, FriendlyForce};
 use crate::enemies::{Boss, Enemy, SpatialHash};
 use crate::interact::Pot;
 use crate::messages::{HitBy, HitMsg};
@@ -312,81 +313,66 @@ pub fn static_cascade(
     info!("COOP STATIC CASCADE: P{} + P{} ({:.0} per foe)", a.1 + 1, b.1 + 1, damage);
 }
 
-/// The belt on screen: segments round the great circle, crackling for CASCADE_VIS_SECS.
+/// The belt on screen: lightning round the great circle about `axis`, for CASCADE_VIS_SECS.
 #[derive(Component)]
 pub struct CascadeBelt {
     axis: Vec3,
-    /// Where round the circle this segment starts and ends (radians).
-    from: f32,
-    to: f32,
     life: f32,
     /// Photosensitivity: no crackle, a smooth fade.
     calm: bool,
 }
 
-const BELT_SEGMENTS: usize = 72;
+const BELT_JOINTS: usize = 140;
 
 /// Draw STATIC CASCADE's belt round the whole planet (every machine, from `CoopFx`).
-pub fn spawn_cascade_belt(commands: &mut Commands, assets: &CoopAssets, planet: &CurrentPlanet, axis: Vec3, calm: bool) {
-    let axis = axis.normalize_or_zero();
-    if axis == Vec3::ZERO {
-        return;
-    }
-    let step = std::f32::consts::TAU / BELT_SEGMENTS as f32;
-    for k in 0..BELT_SEGMENTS {
-        let (from, to) = (k as f32 * step, (k + 1) as f32 * step);
-        commands.spawn((
-            CascadeBelt { axis, from, to, life: CASCADE_VIS_SECS, calm },
-            Mesh3d(assets.belt_mesh.clone()),
-            MeshMaterial3d(assets.belt_mat.clone()),
-            // placed on its first update
-            Transform::from_translation(axis * planet.radius).with_scale(Vec3::ZERO),
-            bevy::light::NotShadowCaster,
-            StageScoped,
-        ));
+pub fn spawn_cascade_belt(commands: &mut Commands, axis: Vec3, calm: bool) {
+    if let Some(axis) = axis.try_normalize() {
+        commands.spawn((CascadeBelt { axis, life: CASCADE_VIS_SECS, calm }, StageScoped));
     }
 }
 
-/// A point on the belt's circle `ang` radians round, at ground level plus the lift, knocked
-/// `jitter` off it (up/down, and sideways across the ground) — the lightning's zigzag.
-fn belt_point(planet: &CurrentPlanet, axis: Vec3, ang: f32, jitter: Vec2) -> Vec3 {
-    let (t, _) = sphere::tangent_frame(axis);
-    let dir = (Quat::from_axis_angle(axis, ang) * t).normalize();
-    planet.surface_point(dir) + dir * (CASCADE_VIS_LIFT + jitter.y) + axis * jitter.x
-}
-
-/// EVERY machine: crackle the belt (each segment's ends jump a little every frame — the
-/// lightning read; in photosensitivity mode they hold still and fade) and let it die.
-pub fn animate_cascade_belts(
-    mut commands: Commands,
-    time: Res<Time>,
-    planet: Res<CurrentPlanet>,
-    mut q: Query<(Entity, &mut CascadeBelt, &mut Transform)>,
-) {
-    let dt = time.delta_secs();
-    let t = time.elapsed_secs();
-    for (e, mut belt, mut tf) in &mut q {
+/// EVERY machine: crackle the belt (its joints jump about twelve times a second — the lightning
+/// read; in photosensitivity mode they hold still and fade), light up the ground it strikes, and
+/// let it die.
+pub fn animate_cascade_belts(mut commands: Commands, time: Res<Time>, planet: Res<CurrentPlanet>, mut bits: Option<ResMut<Bits>>, mut q: Query<(Entity, &mut CascadeBelt)>) {
+    let (dt, t) = (time.delta_secs(), time.elapsed_secs_wrapped());
+    for (e, mut belt) in &mut q {
+        let new = belt.life >= CASCADE_VIS_SECS;
         belt.life -= dt;
         if belt.life <= 0.0 {
             commands.entity(e).despawn();
             continue;
         }
+        let Some(bits) = bits.as_deref_mut() else { continue };
         let fade = (belt.life / CASCADE_VIS_SECS).clamp(0.0, 1.0);
-        // each joint of the belt jumps about ~12 times a second (a crackle, not a strobe:
-        // the light never goes out) — held still in photosensitivity mode
-        let crackle = |ang: f32| {
-            if belt.calm {
-                return Vec2::ZERO;
-            }
-            let k = (t * 12.0).floor();
-            Vec2::new((ang * 53.0 + k * 1.7).sin() * 0.9, (ang * 37.0 + k * 2.3).sin() * 0.6)
+        let (from, _) = sphere::tangent_frame(belt.axis);
+        // `round` radians along the belt, `off` metres to the side of it, `lift` over the ground
+        let spot = |round: f32, off: f32, lift: f32| {
+            let dir = (Quat::from_axis_angle(belt.axis, round) * from + belt.axis * off / planet.radius).normalize();
+            dir * (planet.surface(dir) + lift)
         };
-        let a = belt_point(&planet, belt.axis, belt.from, crackle(belt.from));
-        let b = belt_point(&planet, belt.axis, belt.to, crackle(belt.to));
-        let len = a.distance(b);
-        tf.translation = (a + b) * 0.5;
-        tf.rotation = Quat::from_rotation_arc(Vec3::Z, (b - a).normalize_or_zero());
-        let w = 0.5 * fade.sqrt();
-        tf.scale = Vec3::new(w, w, len);
+        let angle = |i: usize| i as f32 / BELT_JOINTS as f32 * std::f32::consts::TAU;
+        let sky = Vec3::new(0.45, 0.72, 1.0);
+        // everything standing in the lit strip has been hit
+        for side in [-CASCADE_BAND, CASCADE_BAND] {
+            bits.floor((0..=BELT_JOINTS).map(|i| [(spot(angle(i), 0.0, 0.10), sky * 1.6, 0.55 * fade), (spot(angle(i), side, 0.10), sky * 1.2, 0.0)]));
+        }
+        let tick = if belt.calm { 0.0 } else { (t * 12.0).floor() };
+        for (strand, width) in [(0.0f32, 0.62), (1.0, 0.26), (2.0, 0.26)] {
+            let kink = |i: usize, k: f32| {
+                let a = angle(i % BELT_JOINTS) * 53.0 + strand * 9.0;
+                (a * k + tick * (1.7 + 0.6 * k)).sin()
+            };
+            let wild = 0.8 + 0.7 * strand;
+            bits.beam((0..=BELT_JOINTS).map(|i| spot(angle(i), kink(i, 1.0) * wild, CASCADE_VIS_LIFT + kink(i, 0.7) * 0.6 * wild)), width * fade.sqrt(), sky * 1.7, fade.sqrt());
+        }
+        if new {
+            // it goes up like a fence of lightning, all the way round
+            for i in (0..BELT_JOINTS).step_by(4) {
+                let foot = spot(angle(i), 0.0, 0.2);
+                let up = foot.normalize_or(Vec3::Y);
+                bits.zap(foot, foot + up * (5.0 + 3.0 * (i as f32 * 2.4).sin()), 0.30, 0.22, sky);
+            }
+        }
     }
 }
