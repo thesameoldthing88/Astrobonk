@@ -116,13 +116,41 @@ pub(super) fn rod(m: &mut MeshData, a: Vec3, b: Vec3, ra: f32, rb: f32, seg: usi
     turned(m, a, b - a, &[(ra, 0.0), (rb, l)], seg, color);
 }
 
-/// Rods end to end, tapering.
+/// Rods end to end, tapering, and mitred where they meet: butted together they gape on the
+/// outside of the bend, and you look straight into an elbow.
 pub(super) fn wire(m: &mut MeshData, path: &[Vec3], ra: f32, rb: f32, seg: usize, color: Color) {
-    let n = path.len() as f32 - 1.0;
-    for (i, w) in path.windows(2).enumerate() {
-        let r = |k: f32| ra + (rb - ra) * k / n;
-        rod(m, w[0], w[1], r(i as f32), r(i as f32 + 1.0), seg, color);
+    let (last, seg) = (path.len() - 1, cut(seg, 3));
+    let dir = |i: usize| (path[i + 1] - path[i]).normalize();
+    let mut side = dir(0).any_orthonormal_vector();
+    let (mut verts, mut norms, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..last {
+        let d = dir(i);
+        if i > 0 {
+            // (carried round the bend, so that both rods cut the joint at the same points)
+            side = Quat::from_rotation_arc(dir(i - 1), d) * side;
+        }
+        let up = side.cross(d);
+        let base = verts.len() as u32;
+        for k in [i, i + 1] {
+            let end = k == 0 || k == last;
+            let square = if end { d } else { (dir(k - 1) + dir(k)).normalize_or(d) };
+            // a gentle bend is one bent rod to the light, a sharp one is a joint
+            let soft = !end && dir(k - 1).dot(dir(k)) > 0.77;
+            let r = ra + (rb - ra) * k as f32 / last as f32;
+            for j in 0..seg {
+                let (s, c) = (j as f32 / seg as f32 * TAU).sin_cos();
+                let out = side * c + up * s;
+                let cut = out - d * (out.dot(square) / d.dot(square).max(0.2));
+                verts.push(path[k] + cut.clamp_length_max(1.6) * r);
+                norms.push(if soft { (out - square * out.dot(square)).normalize() } else { out });
+            }
+        }
+        for j in 0..seg as u32 {
+            let (a, b) = (base + j, base + (j + 1) % seg as u32);
+            tris.extend([a, a + seg as u32, b, b, a + seg as u32, b + seg as u32]);
+        }
     }
+    m.push(&verts, &norms, &tris, Transform::IDENTITY, color);
 }
 
 /// A point: a tooth, a claw, a spine.
@@ -405,9 +433,10 @@ fn bruiser(brick: Color) -> MeshData {
     m.uv_since(mark, |i, _| Part::Lamps.uv(1, [Vec2::new(1.0, -1.0), Vec2::new(-1.0, -1.0), Vec2::new(-1.0, 1.0), Vec2::new(1.0, 1.0)][i % 4]));
     for s in [-1.0, 1.0] {
         let c = v(0.325 * s, y + 0.075, front);
-        m.set_limb(LimbTag::Body, Vec3::ZERO);
-        turned(&mut m, c, Vec3::NEG_Z, &[(0.235, 0.0), (0.235, 0.035), (0.195, 0.045)], 12, RUBBER);
+        // (the surround pumps with the cone and reaches back inside: a cone that jumped out on
+        // its own would hang in the air beside the box)
         m.set_limb(Thump, c + v(0.0, 0.0, 0.5));
+        turned(&mut m, c + v(0.0, 0.0, 0.11), Vec3::NEG_Z, &[(0.235, 0.0), (0.235, 0.145), (0.195, 0.155)], 12, RUBBER);
         disc(&mut m, c + v(0.0, 0.0, -0.030), Vec3::NEG_Z, 0.205, 0.05, 12, Part::Speaker, if s > 0.0 { 0 } else { 2 }, BONE);
     }
     // the cassette door: hinged at the chin, and it has been chewing tape
@@ -524,7 +553,7 @@ fn ufo(hull: Color) -> MeshData {
     let mark = m.mark();
     let band = |u: f32, h: f32| {
         let a = -u * TAU;
-        v(a.cos() * 0.665, -0.045 + 0.095 * h, a.sin() * 0.665)
+        v(a.cos() * 0.655, -0.045 + 0.095 * h, a.sin() * 0.655)
     };
     sheet(&mut m, 18, 1, band, under);
     m.uv_since(mark, |i, _| Part::Lamps.uv(0, Vec2::new((i % 19) as f32 / 8.0 - 1.125, (i / 19) as f32 * 2.0 - 1.0)));
@@ -578,7 +607,7 @@ fn burrower(fur: Color) -> MeshData {
     sheet(&mut m, 12, 1, strap, rgb(0.30, 0.20, 0.15));
     for s in [-1.0, 1.0] {
         let (p, out) = (v(0.170 * s, 0.215, -0.265), v(0.20 * s, 0.20, -1.0));
-        turned(&mut m, p, out, &[(0.160, 0.0), (0.176, 0.05), (0.172, 0.105), (0.142, 0.115)], 10, RUBBER);
+        turned(&mut m, p, out, &[(0.0, 0.0), (0.160, 0.0), (0.176, 0.05), (0.172, 0.105), (0.142, 0.115)], 10, RUBBER);
         eye(&mut m, p + out.normalize() * 0.090, out, 0.148, rgb(1.0, 0.86, 0.42));
     }
     for (s, leg, arm) in SIDES {
@@ -665,8 +694,8 @@ fn lobber(olive: Color) -> MeshData {
         let k = if s > 0.0 { 1.25 } else { 0.92 };
         let elbow = v(0.42 * s, -0.24, -0.30);
         m.set_limb(arm, v(0.26 * s, -0.30, -0.26));
-        rod(&mut m, v(0.22 * s, -0.31, -0.24), elbow, 0.06, 0.065, 5, shell);
         let palm = v(0.40 * s, -0.20, -0.46);
+        wire(&mut m, &[v(0.22 * s, -0.31, -0.24), elbow, palm], 0.06, 0.065, 5, shell);
         ball(&mut m, palm, v(0.105, 0.125, 0.15) * k, 7, 4, shell);
         spike(&mut m, palm + v(0.0, 0.06 * k, -0.08 * k), v(-0.15 * s, 0.35, -1.0), 0.066 * k, 0.24 * k, 5, shell);
         spike(&mut m, palm + v(0.0, -0.045 * k, -0.09 * k), v(-0.15 * s, -0.12, -1.0), 0.05 * k, 0.19 * k, 5, shell);
@@ -763,7 +792,9 @@ fn rollo(slate: Color) -> MeshData {
     let mut m = MeshData::new();
     // (`bestiary_pose` puts the middle of the ball at the origin)
     let c = Vec3::ZERO;
-    // eight plates shingled about the axle, every one lipped with bare metal so you see it turn
+    // Eight plates shingled about the axle, every one lipped with bare metal so you see it turn;
+    // and one of them came off something else. Without an odd one out, a ball going flat out
+    // over a slow machine's frames looks like it rolls backwards.
     m.set_limb(Roll, c);
     const PLATES: usize = 8;
     for i in 0..PLATES {
@@ -774,7 +805,8 @@ fn rollo(slate: Color) -> MeshData {
             let r = 0.435 + 0.095 * w;
             c + v(lat.sin() * 0.50, lat.cos() * a.sin() * r, -lat.cos() * a.cos() * r)
         };
-        sheet(&mut m, 6, 2, |u, w| f(u, w * 0.84), if i % 2 == 0 { slate } else { light });
+        let paint = if i == 0 { rgb(0.98, 0.84, 0.50) } else if i % 2 == 0 { slate } else { light };
+        sheet(&mut m, 6, 2, |u, w| f(u, w * 0.84), paint);
         sheet(&mut m, 6, 1, |u, w| f(u, 0.84 + 0.16 * w), pale);
         // the step down to the next one
         sheet(&mut m, 6, 1, |u, w| f(u, 1.0) * (1.0 - w) + (c + (f(u, 1.0) - c) * 0.86) * w, dark);
@@ -841,7 +873,8 @@ fn trencher(hide: Color) -> MeshData {
         let shoulder = v(0.27 * s, -0.12, -0.30);
         m.set_limb(arm, shoulder);
         let wrist = v(0.50 * s, -0.22, -0.50);
-        rod(&mut m, shoulder, wrist, 0.095, 0.12, 6, dark);
+        let l = (wrist - shoulder).length();
+        turned(&mut m, shoulder, wrist - shoulder, &[(0.095, 0.0), (0.12, l), (0.0, l + 0.05)], 6, dark);
         let palm = v(0.53 * s, -0.27, -0.60);
         ball(&mut m, palm, v(0.165, 0.080, 0.165), 8, 4, hide);
         for (i, x) in [-0.115, -0.038, 0.038, 0.115].into_iter().enumerate() {
@@ -898,10 +931,19 @@ fn aegis_drone(steel: Color) -> MeshData {
     let n = rim.len();
     let mark = m.mark();
     m.add_patch(10, 2, face(half, 0.22, Vec2::ZERO, 0.022, true), Transform::IDENTITY, ice);
-    let ring: Vec<Vec3> = rim.iter().map(|p| bend(p.x, p.y, 0.0)).collect();
+    // (in short pieces along the top and the bottom, or it cuts straight across the curve)
+    let mut ring: Vec<Vec2> = Vec::new();
     for i in 0..n {
-        rod(&mut m, ring[i], ring[(i + 1) % n], 0.034, 0.034, 4, ice);
+        let (a, b) = (rim[i], rim[(i + 1) % n]);
+        let steps = if (b.x - a.x).abs() > 0.3 { 4 } else { 1 };
+        ring.extend((0..steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
     }
+    // it closes in the middle of the bottom, where both ends run the same way
+    let low = (0..ring.len()).filter(|i| ring[*i].y < 0.0).min_by(|a, b| ring[*a].x.abs().total_cmp(&ring[*b].x.abs())).unwrap_or(0);
+    ring.rotate_left(low);
+    ring.push(ring[0]);
+    let ring: Vec<Vec3> = ring.iter().map(|p| bend(p.x, p.y, 0.0)).collect();
+    wire(&mut m, &ring, 0.034, 0.034, 4, ice);
     m.uv_since(mark, |_, _| Part::Edge.uv(0, Vec2::ZERO));
     // and here he is
     let head = v(0.0, 0.47, 0.0);
@@ -1078,10 +1120,10 @@ fn mimic() -> MeshData {
             let x = (0.5 - u) * 0.27 * (1.0 - 0.45 * w * w);
             v(0.06 + x, seam + 0.075 + 0.03 * (u * PI).sin() - 0.36 * (w - 0.45).max(0.0).powi(2) * 2.4, front + 0.16 - 0.62 * w)
         };
-        m.add_patch(4, 5, tongue, Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
+        m.add_patch(4, 5, |u, w| tongue(1.0 - u, w), Transform::IDENTITY, rgb(0.93, 0.42, 0.62));
         // (the two sides meet all round: seen on edge, a gap between them draws a line of its own)
         let thick = |u: f32, w: f32| v(0.0, 0.055 * (u * PI).sin() * (1.0 - w * w), 0.0);
-        m.add_patch(4, 5, |u, w| tongue(1.0 - u, w) - thick(u, w), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
+        m.add_patch(4, 5, |u, w| tongue(u, w) - thick(u, w), Transform::IDENTITY, rgb(0.70, 0.26, 0.46));
         // what hangs from the lid, and the two of them in the shadow under it
         m.set_limb(Jaw, v(0.0, seam, j.z / 1.3));
         m.add_box(v(0.90, 0.01, 0.62), at(v(0.0, seam + 0.012, 0.0)), MAW);
