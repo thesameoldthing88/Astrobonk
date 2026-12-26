@@ -726,7 +726,7 @@ pub fn tell(
             began.write(Began { id, kind: b.kind, fight: *f, dir: e.dir });
         }
         *g = guard(b.kind, f, e, g.said);
-        let under = hidden(b.kind, f, &planet);
+        let under = out_of_reach(b.kind, f, &planet);
         if under && !buried {
             commands.entity(id).insert(Buried { timer: f32::INFINITY });
         } else if buried && !under {
@@ -755,15 +755,19 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
     g
 }
 
-/// Under the ground, or nowhere at all, or with nothing in it to hit: nothing reaches it, and no
-/// weapon goes for it (they have better things to do while there are eight of them on his legs).
+/// Under the ground, or nowhere at all: there is nothing of it to be seen.
 pub fn hidden(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
     match kind {
         BossKind::PartyLine => party_line::away(f),
         BossKind::Craterpillar | BossKind::Prospector9 => track(kind, f, planet).1 < -1.6,
-        BossKind::HollowCosmonaut => f.phase == 1 || f.phase == 3,
         _ => false,
     }
+}
+
+/// Nothing reaches it, and no weapon goes for it: it is hidden, or there is nobody in it to hit (they
+/// have better things to do while there are eight of them on his legs, and later there is a truce).
+pub fn out_of_reach(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
+    hidden(kind, f, planet) || kind == BossKind::HollowCosmonaut && (f.phase == 1 || f.phase == 3)
 }
 
 /// Does it bite whoever it runs into, just now? (Not while it shows itself; the worm not with its
@@ -958,6 +962,10 @@ pub fn self_check() -> Result<(), String> {
             for (at, mv) in ph.moves.iter().enumerate() {
                 let mut f = Fight::new(Vec3::Y, Vec3::X);
                 (f.phase, f.at) = (i as u8, at as u8);
+                // (it has happened: two of his four fights without him)
+                if kind == BossKind::HollowCosmonaut && hidden(kind, &f, &planet) {
+                    return Err(format!("nobody can see {name} in fight {}", i + 1));
+                }
                 let mut asked = |step: Step, t: f32| {
                     (f.step, f.t) = (step, t);
                     let mut out = Vec::new();

@@ -18,9 +18,12 @@
 
 use super::arena::{Arena, Me};
 use super::*;
+use crate::arsenal::{Disc, Meatball, Repulsor, Wisp, YoYoBody};
+use crate::combat::{Beam, Drone, Projectile};
 use crate::content::enemies::BossKind::HollowCosmonaut;
-use crate::enemies::Stunned;
+use crate::enemies::{AimLine, Beamer, EnemyProjectile, MortarShell, Stunned, Telegraph};
 use crate::interact::Thing;
+use crate::items::{OrbitChunk, Singularity, TrailPatch};
 use crate::netenemy::NetEnemy;
 
 /// Seconds to a beat of his heart, and to a step.
@@ -98,19 +101,30 @@ pub fn loud(hush: Option<Res<Hush>>) -> bool {
     hush.is_none_or(|h| !h.0)
 }
 
+/// Whatever is on its way to one of us: it will not get there.
+type Theirs = Or<(With<Telegraph>, With<EnemyProjectile>, With<MortarShell>, With<AimLine>)>;
+/// Whatever one of us has in the air. It would hang there for as long as he waits, a beam right
+/// across the picture; what goes round a man comes back to him when it is over.
+type Ours = Or<(
+    Or<(With<Beam>, With<Projectile>, With<Drone>, With<Meatball>, With<Repulsor>, With<Disc>, With<Wisp>, With<YoYoBody>)>,
+    Or<(With<OrbitChunk>, With<Singularity>, With<TrailPatch>)>,
+)>;
+
 #[allow(clippy::type_complexity)]
 pub fn hush(
     mut commands: Commands,
     time: Res<Time>,
     q: Query<(&Boss, &Fight)>,
     mut hush: ResMut<Hush>,
-    // what was on its way to somebody
-    flying: Query<Entity, Or<(With<crate::enemies::Telegraph>, With<crate::enemies::EnemyProjectile>)>>,
+    flying: Query<Entity, Or<(Theirs, Ours)>>,
+    mut aiming: Query<&mut Beamer>,
 ) {
     let is = q.iter().any(|(b, f)| b.kind == HollowCosmonaut && f.phase == 3);
     let left = if is { STILL } else { (hush.1 - time.delta_secs()).max(0.0) };
     if left > 0.0 && !hush.0 {
         flying.iter().for_each(|e| commands.entity(e).try_despawn());
+        // (whoever was taking aim starts again from the beginning, so that it can be seen)
+        aiming.iter_mut().filter(|b| b.charging > 0.0).for_each(|mut b| (b.charging, b.target) = (0.0, None));
     }
     if hush.0 != (left > 0.0) || hush.1 != left {
         *hush = Hush(left > 0.0, left);

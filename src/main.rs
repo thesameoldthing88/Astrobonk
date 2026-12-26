@@ -663,11 +663,18 @@ fn main() {
                 items::trail_patches,
                 items::trail_client_drops.run_if(net::is_client),
                 items::singularity_update,
-                items::push_net_item_vis.run_if(net::is_simulating),
-                items::item_visuals,
             )
                 .chain()
                 .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (a ghost at his shoulder and the glow round him go where he goes, whatever else on the
+        // planet has stopped)
+        .add_systems(
+            Update,
+            (items::push_net_item_vis.run_if(net::is_simulating), items::item_visuals)
+                .chain()
+                .after(items::singularity_update)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // ------------- §4 day/night + §8 world gimmicks: the host turns and eats the sun,
@@ -682,11 +689,18 @@ fn main() {
                 enemies::receive.run_if(net::is_simulating),
                 gimmicks::crawl_sim.run_if(net::is_simulating).before(enemies::director_spawn),
                 gimmicks::crawl_drift.run_if(net::is_client),
-                gimmicks::spore_clock,
                 gimmicks::spore_sim.run_if(net::is_simulating).after(enemies::rebuild_hash),
             )
                 .chain()
                 .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (there is no asking a mushroom for silence: whatever was about to go off goes off)
+        .add_systems(
+            Update,
+            gimmicks::spore_clock
+                .after(gimmicks::crawl_drift)
+                .before(gimmicks::spore_sim)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // ...and what they look like, on every machine, from the run's sun and the streamed

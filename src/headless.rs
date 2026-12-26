@@ -3007,11 +3007,16 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::items::trail_patches,
                 crate::items::trail_client_drops.run_if(crate::net::is_client),
                 crate::items::singularity_update,
-                crate::items::push_net_item_vis,
-                crate::items::item_visuals,
             )
                 .chain()
                 .run_if(crate::bosses::loud)
+                .run_if(crate::playing),
+        )
+        .add_systems(
+            Update,
+            (crate::items::push_net_item_vis, crate::items::item_visuals)
+                .chain()
+                .after(crate::items::singularity_update)
                 .run_if(crate::playing),
         )
         // §4 day/night + §8 world gimmicks — the host's half as main.rs runs it (headless IS
@@ -3022,13 +3027,19 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::daynight::advance_sun,
                 crate::enemies::receive.run_if(|| !staged()),
                 crate::gimmicks::crawl_sim.before(crate::enemies::director_spawn),
-                crate::gimmicks::spore_clock,
                 crate::gimmicks::spore_sim.after(crate::enemies::rebuild_hash),
                 crate::daynight::farside_gems,
                 crate::daynight::night_static.after(crate::enemies::enemy_move),
             )
                 .chain()
                 .run_if(crate::bosses::loud)
+                .run_if(crate::playing),
+        )
+        .add_systems(
+            Update,
+            crate::gimmicks::spore_clock
+                .after(crate::gimmicks::crawl_sim)
+                .before(crate::gimmicks::spore_sim)
                 .run_if(crate::playing),
         )
         // --daynight / --hazards (P07)
