@@ -757,7 +757,7 @@ impl BossKind {
             TheHand => BossDef {
                 kind: *self,
                 name: "THE HAND",
-                hp: 6000.0,
+                hp: 5200.0,
                 speed: 4.0,
                 damage: 24.0,
                 // (what its pieces are measured in is metres: `bosses::rig`)

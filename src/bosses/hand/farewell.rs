@@ -110,12 +110,13 @@ pub fn pose(f: &Fight, now: f32, radius: f32) -> Pose {
         lean += (0.62 * (TAU * t / 0.80).sin() - lean) * k;
         high += 3.4 * (PI * t / 0.80).sin().abs() * k;
     }
-    // Away with it, over on its back; and up there it waves on.
-    let back = span(c, BACKS, LASTS);
+    // Away with it: up, over on its back (it stays as near as it was until that has been read), and off; and up
+    // there it waves on.
+    let (back, off) = (span(c, BACKS, LASTS), span(c, LIES.2 - 0.9, LASTS));
     let tips = 1.32 * span(c, LIES.0, LIES.1) * (1.0 - span(c, LIES.2, LIES.3));
-    let far = FAR + (AWAY.0 - FAR) * back;
+    let far = FAR + (AWAY.0 - FAR) * off;
     let high = high + (AWAY.1 - LOW) * back;
-    let size = SIZE + (AWAY.2 - SIZE) * back;
+    let size = SIZE + (AWAY.2 - SIZE) * off;
     let on = c - (LASTS - 2.0 * WAVE);
     let lean = lean + if on > 0.0 { 0.42 * (TAU * on / WAVE).sin() * span(on, 0.0, 0.5) } else { 0.0 };
     pose::upright(up, way, far, high, lean, tips, size, radius)
@@ -146,6 +147,40 @@ pub fn top(f: &Fight, radius: f32) -> Option<Vec3> {
     (f.phase == 3 && clock(f) > PLACED).then(|| pose(f, 0.0, radius).tip(2))
 }
 
+/// It comes up where nothing stands in front of it: as near as that is to where he looks, and never so far to
+/// one side that he would have to look for it.
+fn clear(him: Vec3, looks: Vec3, rocks: &[crate::planet::PropCollider], radius: f32) -> Vec3 {
+    // (seen from the lens: how much of what is in the way, that way, is higher than its wrist and in front of it)
+    let hidden = |way: Vec3| -> f32 {
+        let eye = him * (radius + 6.0) - way * 8.0;
+        let side = way.cross(him);
+        let of = |p: Vec3| {
+            let v = p - eye;
+            let flat = Vec2::new(v.dot(side), v.dot(way));
+            (flat, v.dot(him).atan2(flat.length()))
+        };
+        rocks
+            .iter()
+            .map(|c| {
+                let (to, high) = of(c.dir * (radius + c.height));
+                let far = to.length().max(1.0);
+                let over = ((high - WRIST) / (TIPS - WRIST)).clamp(0.0, 1.0);
+                let aside = to.x.atan2(to.y).abs() - (c.radius / far).atan();
+                over * (1.0 - span(aside, BROAD * 0.55, BROAD)) * if to.y > 1.0 { 1.0 } else { 0.0 }
+            })
+            .sum()
+    };
+    let turned = |i: i32| Quat::from_axis_angle(him, i as f32 * 0.07) * looks;
+    let ways = (0..=6).flat_map(|i| [i, -i]).map(|i| (hidden(turned(i)) + 0.012 * i.abs() as f32, i));
+    ways.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(looks, |(_, i)| turned(i))
+}
+
+/// Seen from there, over the level: the bracelet it comes up as far as, and the end of its middle finger; and
+/// how far to either side it swings.
+const WRIST: f32 = -0.40;
+const TIPS: f32 = 0.10;
+const BROAD: f32 = 0.20;
+
 /// HOST: where it comes up is where he looks; and when it is gone, it is gone.
 pub fn tick(me: &mut Me, w: &mut Arena) {
     let c = clock(me.f);
@@ -154,7 +189,7 @@ pub fn tick(me: &mut Me, w: &mut Arena) {
         let off = me.f.spot.angle_between(s.dir);
         me.f.spot = sphere::step_toward(me.f.spot, s.dir, off * (1.0 - (-1.6 * me.dt).exp()));
         if c >= PLACED {
-            (me.f.spot, me.f.aim) = (s.dir, s.looks);
+            (me.f.spot, me.f.aim) = (s.dir, clear(s.dir, s.looks, w.ground().rocks, w.planet.radius));
         }
     }
     if me.f.is(TheHand, Does::Farewell, Step::Rest) && !w.run.boss_dead && me.f.t > 0.6 {
@@ -239,6 +274,13 @@ pub(super) fn self_check() -> Result<(), String> {
     let p = pose(&f, 0.0, r);
     if p.tip(2).y < r + 4.0 || p.at.y > r {
         return Err(format!("the Hand waves with its fingers {:.1} m over his head", p.tip(2).y - r));
+    }
+    // nothing in the way: right ahead; something in the way: beside it, and not far; a row of them: as well as it goes
+    let block = |across: f32, ahead: f32| crate::planet::PropCollider { dir: pose::beside(Vec3::Y, Vec3::NEG_Z, (across, ahead), r), radius: 2.0, height: 7.5 };
+    let off = |rocks: &[crate::planet::PropCollider]| clear(Vec3::Y, Vec3::NEG_Z, rocks, r).angle_between(Vec3::NEG_Z).to_degrees();
+    let turned = [off(&[]), off(&[block(0.0, -9.0)]), off(&[block(1.0, 9.0)]), off(&[block(-14.0, 8.0), block(0.5, 9.0)])];
+    if turned[0] > 0.1 || turned[1] > 0.1 || !(10.0..25.0).contains(&turned[2]) || !(10.0..25.0).contains(&turned[3]) {
+        return Err(format!("the Hand comes up so many degrees from where he looks: {turned:?}"));
     }
     if waves(&f) != true || waved(&f).is_some() {
         return Err("nobody can wave back at the Hand".into());

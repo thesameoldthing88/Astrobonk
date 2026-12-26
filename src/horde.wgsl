@@ -103,6 +103,8 @@ const JUDGE: u32 = 35u;
 // From here to the beads: bodies that are put together piece by piece every frame (bosses::rig).
 // Nothing here moves them but a limb of their own, and what is left of their tag is the piece's.
 const RIGS: u32 = 36u;
+// One of them is bigger than the world (src/bosses/hand.rs).
+const HAND: u32 = 43u;
 fn rigged(kind: u32) -> bool { return kind >= RIGS && kind != BEAD; }
 
 const ALIVE: u32 = 0u;
@@ -606,6 +608,9 @@ fn body_size(world_from_local: mat4x4<f32>) -> f32 {
 // is coming down on him he has to see.
 fn porthole(kind: u32, size: f32, centre: vec3<f32>) -> vec2<f32> {
     if him.w <= 0.0 { return vec2<f32>(0.0); }
+    // (the Hand shuts all of it in, and the lens stands outside its fingers as often as not: the thicker they
+    // are, the more is left to him of what he stands on, or he would be hit by what he cannot see)
+    if kind == HAND { return vec2<f32>(him.w * clamp(1.10 * size, 1.0, 3.0), 3.0); }
     if kind >= BOSSES { return vec2<f32>(him.w, 3.0); }
     let to = him.xyz - view.world_position.xyz;
     let v = centre - view.world_position.xyz;

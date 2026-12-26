@@ -335,11 +335,16 @@ fn shadow(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, dir: Vec3, k: f32) {
     for (i, (x, y)) in pose::STANDS.into_iter().enumerate() {
         let from = if i == 0 { (-5.0, -1.8) } else { ((i as f32 - 2.4) * 2.7, 5.0) };
         let w = if i == 0 { 1.35 } else { 1.2 };
-        let line: Vec<(f32, f32, f32)> = (0..=8)
-            .map(|j| {
-                let u = j as f32 / 8.0;
-                let end = if j == 8 { 0.35 } else if j == 7 { 0.86 } else { 1.0 };
-                (from.0 + (x * 1.06 - from.0) * u, from.1 + (y * 1.12 * reach(i) - from.1) * u, w * end)
+        let to = Vec2::new(x * 1.06, y * 1.12 * reach(i));
+        let along = to - Vec2::new(from.0, from.1);
+        // (a fingertip is round: the last of it is half a circle, or it looks cut out with an axe)
+        let cap = (w / along.length().max(w)).min(1.0);
+        let line: Vec<(f32, f32, f32)> = (0..=6)
+            .map(|j| (1.0 - cap) * j as f32 / 6.0)
+            .chain([0.26f32, 0.50, 0.71, 0.87, 0.97, 1.0].map(|c| 1.0 - cap * (1.0 - c)))
+            .map(|u| {
+                let over = ((u - 1.0 + cap) / cap).clamp(0.0, 1.0);
+                (from.0 + along.x * u, from.1 + along.y * u, w * (1.0 - over * over).max(0.0).sqrt().max(0.05))
             })
             .collect();
         lay(&line);

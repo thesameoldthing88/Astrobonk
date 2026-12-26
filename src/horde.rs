@@ -897,7 +897,7 @@ pub fn self_check() -> Result<String, String> {
     }
     // and it counts the table as it is counted here
     let judge = Body::Boss(BossKind::Anubot).row();
-    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;"), format!("RIGS: u32 = {RIGS}u;")];
+    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;"), format!("RIGS: u32 = {RIGS}u;"), format!("HAND: u32 = {}u;", Body::Boss(BossKind::TheHand).row())];
     if let Some(line) = counted.iter().find(|line| !include_str!("horde.wgsl").contains(*line)) {
         return Err(format!("the shader's table of the horde is not the one it is given: no `{line}` in it"));
     }

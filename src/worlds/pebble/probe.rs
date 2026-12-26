@@ -66,6 +66,8 @@ pub struct PebbleProbe {
     /// The most that one of them had going round at once.
     most: usize,
     pins: Vec<Entity>,
+    /// Whom each has to swing at, and where that one stands, however hard he is hit.
+    held: Vec<(Entity, Vec3)>,
     /// How everybody got to where he is in the scene with the roof: said if it goes wrong.
     way: Vec<String>,
     states: HashMap<u8, (bool, bool, bool)>,
@@ -89,7 +91,7 @@ fn act_out(
     time: Res<Time>,
     mut probe: ResMut<PebbleProbe>,
     (planet, timetable, assets): (Res<CurrentPlanet>, Res<Timetable>, Res<EnemyAssets>),
-    crowd: Query<(Entity, &Enemy)>,
+    mut crowd: Query<(Entity, &mut Enemy)>,
     mut men: Query<(&PlayerId, &mut Player, &mut PlayerState, &mut MoveTech)>,
 ) {
     let p = &mut *probe;
@@ -131,7 +133,7 @@ fn act_out(
                     ps.weapons = HANDS.iter().map(|&kind| WeaponInstance { kind, level: 1, cd: 0.0 }).collect();
                     // (and somebody to swing at, who will still be there when it gets back)
                     let there = crate::sphere::offset_dir(m.dir, m.facing, 2.2, planet.radius);
-                    crate::enemies::spawn_enemy(&mut commands, &assets, &planet, EnemyKind::Bruiser, there, false, 1.0e5, 0.0, &mut rng);
+                    p.held.push((crate::enemies::spawn_enemy(&mut commands, &assets, &planet, EnemyKind::Bruiser, there, false, 1.0e5, 0.0, &mut rng), there));
                 }
                 m.vel_t = Vec3::ZERO;
             }
@@ -209,6 +211,13 @@ fn act_out(
     // (nobody who is there for that gets out of the way; and nobody else has a hand in it)
     for (e, _) in &crowd {
         commands.entity(e).try_insert(crate::enemies::Stunned { secs: 0.2 });
+    }
+    if scene == Scene::Catches {
+        for (e, there) in &p.held {
+            if let Ok((_, mut b)) = crowd.get_mut(*e) {
+                b.dir = *there;
+            }
+        }
     }
     // ---- twelve of them on its track, two by two ----
     if scene == Scene::Skittles {

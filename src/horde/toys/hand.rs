@@ -290,7 +290,7 @@ fn cuff(m: &mut MeshData) {
 /// on: when it goes, over on its back, that is the floor of the sleeve, and whoever stands behind it and
 /// looks up into it reads it.)
 fn label(m: &mut MeshData, end: f32) {
-    let (half, tall) = (4.3, 3.2);
+    let (half, tall) = (4.9, 5.7);
     // on the curve of the lining, a finger's breadth off it: `x` across, `y` in from the hem
     let on = |x: f32, y: f32, lift: f32| {
         let z = end - 0.95 - y;
@@ -298,15 +298,17 @@ fn label(m: &mut MeshData, end: f32) {
         let a = x / r;
         v(-(a.sin() * r), (a.cos() * r) * (0.74 + 0.20 * smooth(0.0, SLEEVE, z)) - lift, z)
     };
-    m.add_patch(14, 2, |a, b| on((a * 2.0 - 1.0) * half, b * tall, 0.10), Transform::IDENTITY, PAPER);
+    m.add_patch(14, 3, |a, b| on((a * 2.0 - 1.0) * half, b * tall, 0.10), Transform::IDENTITY, PAPER);
     // four stitches, one at each corner, in the wrong colour
     for (x, y) in [(-1.0f32, 0.05f32), (1.0, 0.05), (-1.0, 0.95), (1.0, 0.95)] {
         let c = (x * half * 0.95, y * tall);
         seam(m, [(-0.16, -0.16), (0.16, 0.16)].into_iter().map(|(p, q)| (on(c.0 + p, c.1 + q, 0.15), Vec3::NEG_Y)), 0.045, LEMON);
         seam(m, [(-0.16, 0.16), (0.16, -0.16)].into_iter().map(|(p, q)| (on(c.0 + p, c.1 + q, 0.15), Vec3::NEG_Y)), 0.045, LEMON);
     }
-    for (line, words) in ["IF FOUND", "PLEASE RETURN"].into_iter().enumerate() {
-        let size = 1.12 / 700.0;
+    // (large: it is read once, from sixty metres off, by somebody who is waving)
+    const HIGH: f32 = 1.42;
+    for (line, words) in ["IF FOUND", "PLEASE", "RETURN"].into_iter().enumerate() {
+        let size = HIGH / 700.0;
         let mut pen = 0.0;
         let mut strokes: Vec<Vec<Vec2>> = Vec::new();
         for c in words.chars() {
@@ -322,10 +324,10 @@ fn label(m: &mut MeshData, end: f32) {
             pen += right + 190.0;
         }
         let wide = (pen - 190.0) * size;
-        let k = (half * 1.84 / wide).min(1.0);
-        let top = 0.26 + line as f32 * 1.50;
+        let k = (half * 1.80 / wide).min(1.0);
+        let top = 0.32 + line as f32 * 1.80;
         // (whoever looks into it from behind has its right on his right, and further in is up)
-        let lay = |p: Vec2| (on((p.x * size - wide * 0.5) * k, tall - top - (1.0 - p.y / 700.0) * 1.12, 0.14), Vec3::NEG_Y);
+        let lay = |p: Vec2| (on((p.x * size - wide * 0.5) * k, tall - top - (1.0 - p.y / 700.0) * HIGH, 0.14), Vec3::NEG_Y);
         for run in &strokes {
             // (a letter is a few straight pieces: nobody will ever stand that near)
             let step = (run.len() / 7).max(1);
@@ -334,7 +336,7 @@ fn label(m: &mut MeshData, end: f32) {
                 pts.extend(run.last());
             }
             if pts.len() > 1 {
-                seam(m, pts.into_iter().map(lay), 0.105, PRINT);
+                seam(m, pts.into_iter().map(lay), 0.150, PRINT);
             }
         }
     }

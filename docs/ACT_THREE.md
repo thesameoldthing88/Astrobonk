@@ -268,6 +268,8 @@ shadow passes over the planet once, five fingers wide, and everybody looks up.
   an average hand never notices.
 - **Nothing in the third fight is dark for its own sake.** What light there is falls through what it has not shut yet, and every finger
   that has had enough lets in a fifth of the day. The strips are real shadows of real fingers.
+- **It comes up beside whatever stands about**, as near as that is to where he looks (`farewell::clear`): one waves at somebody one
+  can see. And it goes over on its back while it is still near enough for its label to be read.
 - **He can wave back** (`[use] Wave back`, from anywhere, by anybody, for as long as it waves). Nothing hangs on it, no quest, no
   silver, no mark on the chart. Its three waves are three notes of the tune, and the next one is his: it is only ever heard if
   somebody does. From the ring it goes on waving, in the last picture of the run as well.

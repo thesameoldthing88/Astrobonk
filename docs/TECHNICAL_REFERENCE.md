@@ -1338,7 +1338,7 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | THE HOLLOW COSMONAUT | 8400 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
 | THE JACK | 1400 | hops | 21 | 2.6 | Pebble, 4:12: plays the tune, and springs where the last note is missing; at half his health it is half the tune | `jack` |
 | THE BALLOON DOG | 1500 | bounds | 18 | 2.4 | Pebble, 1:12: eight balloons; the last but two, and it flies round the world for ten seconds; then it lies there | `balloon` |
-| THE HAND | 6000 | walks on its fingertips | 24 | 4.0 | Pebble, stage boss: marbles, between finger and thumb, the fist, and then it waves (section 6.7) | `hand` |
+| THE HAND | 5200 | walks on its fingertips | 24 | 4.0 | Pebble, stage boss: marbles, between finger and thumb, the fist, and then it waves (section 6.7) | `hand` |
 
 (`BossKind::def` in `src/content/enemies.rs`; `stage_boss(world)` and `minibosses(world)` say who belongs where.) At spawn:
 HP ×`(1 + difficulty)` and a squad's share (`PARTY_BOSS_HP_SCALE`), contact damage ×`(1 + 0.5·difficulty)`, XP 50.

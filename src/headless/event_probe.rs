@@ -271,7 +271,8 @@ pub fn event_probe_watch(
         }
         _ => {}
     }
-    if event.spellbound() && on.age < 15.0 {
+    // (a recess has them stand twice, once at its beginning and once when the bell goes again, and in between they walk)
+    if event.spellbound() && on.age < 15.0 && (on.kind != EventKind::Recess || event.truce()) {
         for (e, en, _) in &horde {
             // (whoever has been knocked about has every right to be somewhere else, and stays out of
             // it. `f32::max` forgets about a NAN: this does not)
