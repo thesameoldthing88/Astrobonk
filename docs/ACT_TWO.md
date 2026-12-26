@@ -62,17 +62,19 @@ what the table above says, this is why:
   (`RunState::shade`) and `daynight::Sun` counts it in, so the horde is as fast, comes in as close and pays as well as at
   night, and whoever is on the night side already gets nothing twice. Once the sun has been eaten (Cursed Δ, the Sun
   Shard) there is nothing to cover, and stars fall instead.
-- **Falling stars.** Every other one comes down where he will be if he does nothing about it, the rest where the crowd
-  stands thickest in front of him, and all of them inside his picture: a ring behind his back is no warning. One that he
-  cannot have seen, or cannot get away from, does no harm. The shard is a seventh of what the next chest costs; the big
-  one, once an event, has silver in it as well. What one leaves is a hole in the shape of a star, which cools; not a ring,
-  because a ring is where something is about to land.
+- **Falling stars.** Each of the squad is sent his own, and every other one of his comes down where he will be if he does
+  nothing about it, the rest where the crowd stands thickest in front of him, and all of them inside his picture: a ring
+  behind his back is no warning. One that he cannot have seen, or cannot get away from, does no harm. The shard is a
+  seventh of what the next chest costs; the big one, once an event, has silver in it as well. What one leaves is a hole in
+  the shape of a star, which cools; not a ring, because a ring is where something is about to land.
 - **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
   horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
   wherever he is. Whoever would have liked to shoot at him can be seen looking for him.
 - **Dust devils.** They come after the squad, slowly. A slam out of one does one and a half times the harm, but reaches
   only a third further (half as far again was the whole screen). He cannot be hurt for nine tenths of a second after a
-  throw. The lens looks down when he is up there, and a ring shows what he would come down on.
+  throw. The lens looks down when he is up there, and a ring shows what he would come down on. When there is no wind left,
+  everything they had comes down with them and lies about for a few seconds: hats on their brims, tins on their sides,
+  cactuses standing.
 - **Spore bloom.** The wave itself hurts nobody: it lifts whoever it goes under. What hurts is the caps it sets off, each
   with its ring for the whole of its fuse. If nobody has dared by 6.4 seconds one goes off by itself, not beside anybody.
   The fungus drinks the daylight for as long as it is open: by full sun nobody could see that it glows. When the wave is
