@@ -4998,15 +4998,15 @@ fn dropin_probe(
 #[allow(clippy::type_complexity)]
 fn party_probe(
     mut probe: ResMut<CoopProbe18>,
+    mut before: Local<Option<f32>>,
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     fresh: Query<(&Enemy, Option<&crate::enemies::Boss>), (Added<Enemy>, Without<crate::interact::Pot>)>,
-    mut before: Local<Option<f32>>,
 ) {
     let living = crate::run::scaling::living_party(squad.iter());
     let sc = crate::run::scaling::Scaling::for_run(&run, living);
-    // (whoever goes down or gets up does it between a spawn and this: it was meant for the squad of a
-    // frame ago)
+    // (what is fresh was made up to a tick ago, and since then somebody may have gone down, or got up,
+    // or touched a shrine that makes them all worse: it was meant for the squad of then)
     let was = before.replace(sc.hp).unwrap_or(sc.hp);
     for (en, boss) in &fresh {
         if let Some(b) = boss {
@@ -5022,6 +5022,9 @@ fn party_probe(
         let ratio = en.max_hp / en.kind.def().hp;
         if [sc.hp, was].iter().all(|hp| (ratio - hp).abs() > hp * 0.01) {
             probe.crowd_bad += 1;
+            if probe.crowd_bad <= 3 {
+                probe.notes.push(format!("a {:?} came with x{ratio:.3} HP: it is x{:.3} for {living} standing, and was x{was:.3} the tick before", en.kind, sc.hp));
+            }
         }
     }
 }

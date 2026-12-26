@@ -2,7 +2,7 @@
 # into a run, through four hands of cards, a chest, the shop, the pause page and the settings, to the
 # results, and into the next run.
 #   SIZE=1280x800 tools/dev/win.sh 2400 PREFIX --dev --hurry --pad tools/dev/pads/evening.txt
-# (`go` and `hands` play: he walks with the stick, picks up what lies about, runs from what bites,
+# (`go` and `hands` play: he walks with the stick, picks up what lies about, goes round what bites,
 # and reads his cards. He does nothing a thumb cannot do.)
 until title 120; wait 1.5
 press south; expect pad                 # picked up: he is shown where he is, and that is all

@@ -655,6 +655,7 @@ fn conduct(
     time: Res<Time>,
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
+    hush: Res<crate::bosses::Hush>,
     mut event: ResMut<Event>,
     squad: Query<(&Player, &PlayerState, &InputIntent)>,
     mut everybody: MessageWriter<Everybody>,
@@ -665,7 +666,8 @@ fn conduct(
     if *quiet > 8.0 && crate::dev_flag("--chase") {
         event.asked = false;
     }
-    let boss = run.boss_spawned && !run.boss_dead;
+    // (and nothing comes down out of the sky while everybody still looks after somebody who has gone up)
+    let boss = run.boss_spawned && !run.boss_dead || hush.0;
     let left = if run.static_active { 0.0 } else { run.timer };
     let asked = forced().filter(|k| k.row().world == planet.kind);
     if asked.is_none() && rehearsal() {

@@ -62,6 +62,7 @@ pub struct Glass<'w, 's> {
     pages: Query<'w, 's, (&'static FitToScreen, &'static Children)>,
     taken: Query<'w, 's, Entity, Or<(With<Taken>, With<kit::Tactile>)>>,
     nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform, &'static InheritedVisibility)>,
+    hud: Query<'w, 's, Entity, With<hud::HudRoot>>,
     windows: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
     ui: Res<'w, UiScale>,
 }
@@ -90,9 +91,15 @@ impl Glass<'_, '_> {
         self.page().next().is_some()
     }
 
-    /// Every place that is taken.
+    /// Every place that is taken. (He puts the HUD on like a helmet, and it swings a little past its
+    /// place before it sits, `hud::helmet`. What counts is where it sits: asked in the middle of
+    /// that, the strip found the clock in its way, and hung beside it until the next page.)
     pub fn taken(&self) -> Vec<Rect> {
-        self.taken.iter().filter_map(|e| self.place(e)).chain(self.page()).collect()
+        let mid = 0.5 * self.size();
+        let worn = self.hud.iter().next().and_then(|e| self.nodes.get(e).ok()).filter(|(.., seen)| seen.get());
+        let swing = worn.map_or(1.0, |(_, at, _)| at.to_scale_angle_translation().0.x.max(0.01));
+        let sits = |r: Rect| Rect::from_corners(mid + (r.min - mid) / swing, mid + (r.max - mid) / swing);
+        self.taken.iter().filter_map(|e| self.place(e)).map(sits).chain(self.page()).collect()
     }
 }
 

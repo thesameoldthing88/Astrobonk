@@ -48,7 +48,7 @@ pub mod wire;
 mod worm;
 
 pub use arena::Ledger;
-pub use cosmonaut::{loud, Clings, Hush, Limelight, Watches};
+pub use cosmonaut::{beat, loud, Clings, Hush, Limelight, Watches};
 pub use judge::*;
 pub use threat::{toward, Dose, Ground, Shape, Threat};
 pub use worm::*;
@@ -880,7 +880,7 @@ pub fn rules(app: &mut App) {
                 cosmonaut::cling.run_if(net::is_simulating),
                 tell,
                 cosmonaut::spellbound,
-                (cosmonaut::make_way, cosmonaut::neighbours_wait).run_if(net::is_simulating),
+                cosmonaut::make_way.run_if(net::is_simulating),
                 cosmonaut::hush,
             )
                 .chain()
