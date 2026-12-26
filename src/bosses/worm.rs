@@ -88,7 +88,15 @@ pub const ALONE: f32 = 0.11;
 pub const NOTE_SECS: f32 = 0.24;
 pub const BAR_SECS: f32 = NOTE_SECS * WORM_SEGMENTS as f32;
 pub const HOP_SECS: f32 = BAR_SECS * 0.5;
-const HOP: (f32, f32) = (7.0, 2.6);
+/// How far one can hop, and how high over the longest of them.
+const HOP: (f32, f32) = (10.5, 2.9);
+/// Off the string they are only helmets: so much of the size they had on it.
+const SOLO: f32 = 0.66;
+/// They sit in the round, this far from whoever they sing to (with the lens inside the ring, and
+/// nobody between it and him), and take turns: on every bar one in so many comes for him. When
+/// there are only so many left, they all do.
+const STALLS: f32 = 9.2;
+const TURNS: (usize, usize) = (3, 4);
 /// How long one of them is in the air as it pops out of the ground.
 const CORK_SECS: f32 = 0.75;
 const HOP_R: f32 = 1.55;
@@ -171,9 +179,6 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
     let does = me.f.does(me.kind);
     let quarry = w.nearest(me.e.dir);
     let radius = w.planet.radius;
-    // it bites whatever it runs into, but not with its head in the ground, or in tears
-    let bites = me.f.step != Step::Enter && !matches!(does, Does::Stuck | Does::Choir | Does::Alone);
-    me.e.speed = if bites { me.kind.def().speed } else { 0.0 };
     if me.f.phase == 2 && me.f.step == Step::Enter {
         sing(me, w, false);
     }
@@ -251,13 +256,15 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
     }
 }
 
-/// The host's choir: every helmet hops for somebody, on its own beat of the bar. How many are
-/// left, and how much health between them.
+/// The host's choir: every helmet hops on its own beat of the bar, to a place in the round or, if
+/// it is his turn, on top of somebody. How many are left, and how much health between them.
 fn sing(me: &Me, w: &mut Arena, hunting: bool) -> (usize, f32) {
     let (souls, radius, dt) = (w.souls.clone(), w.planet.radius, me.dt);
     let mut rng = rand::thread_rng();
     let (mut many, mut health) = (0, 0.0);
     let taken: Vec<Vec3> = w.parts.iter().filter(|(.., p)| p.boss == me.id).map(|(.., p)| p.to).collect();
+    let singers = w.parts.iter().filter(|(_, e, p)| p.boss == me.id && p.role == Role::Choir && e.hp > 0.0).count();
+    let bar = (me.f.t / BAR_SECS) as usize;
     let mut down: Vec<Threat> = Vec::new();
     for (_, mut e, mut p) in &mut w.parts {
         if p.boss != me.id || p.role != Role::Choir || e.hp <= 0.0 {
@@ -289,13 +296,23 @@ fn sing(me: &Me, w: &mut Arena, hunting: bool) -> (usize, f32) {
         (p.t, p.whole) = (over, HOP_SECS);
         let Some(s) = souls.iter().max_by(|a, b| a.dir.dot(p.from).total_cmp(&b.dir.dot(p.from))) else { continue };
         let far = sphere::arc_dist(p.from, s.dir, radius);
-        let way = toward(p.from, s.dir).unwrap_or_else(|| sphere::tangent_frame(p.from).0);
+        let solo = singers <= TURNS.1 || (bar + p.idx as usize) % TURNS.0 == 0;
         let mut to = p.from;
-        // not all of them on one spot: whoever comes later goes beside it
-        for _ in 0..5 {
-            let slant = Quat::from_axis_angle(p.from, rng.gen_range(-0.45..0.45)) * way;
-            to = sphere::offset_dir(p.from, slant, far.min(HOP.0) * rng.gen_range(0.85..1.05), radius);
-            if taken.iter().all(|t| sphere::arc_dist(*t, to, radius) > 2.2) {
+        for go in 0..8 {
+            to = if solo {
+                // not all of them on one spot: whoever comes later goes beside it
+                let way = toward(p.from, s.dir).unwrap_or_else(|| sphere::tangent_frame(p.from).0);
+                let slant = Quat::from_axis_angle(p.from, rng.gen_range(-0.06..0.06) * (1 + go) as f32) * way;
+                sphere::offset_dir(p.from, slant, far.min(HOP.0) * rng.gen_range(0.92..1.04), radius)
+            } else {
+                // back to the round, the short way, and there on to the next seat
+                let out = toward(s.dir, p.from).unwrap_or_else(|| sphere::tangent_frame(s.dir).0);
+                let slant = Quat::from_axis_angle(s.dir, rng.gen_range(-0.22..0.22) * (2 + go) as f32) * out;
+                let seat = sphere::offset_dir(s.dir, slant, STALLS * rng.gen_range(0.94..1.16), radius);
+                let off = sphere::arc_dist(p.from, seat, radius);
+                sphere::step_toward(p.from, seat, off.min(HOP.0) / radius)
+            };
+            if taken.iter().all(|t| sphere::arc_dist(*t, to, radius) > if solo { 2.0 } else { 2.9 }) {
                 break;
             }
         }
@@ -410,8 +427,9 @@ pub(super) fn landing(p: &Part) -> Option<Threat> {
 /// to hit.
 pub(super) fn guard(f: &Fight, e: &Enemy, g: &mut Guard) {
     match (f.step, f.does(Craterpillar)) {
-        (_, Does::Bloom) => g.take = 1.25,
-        (Step::Strike, Does::Stuck) => g.take = 1.7,
+        // (in the air it is all helmets)
+        (_, Does::Bloom) => g.take = 0.6,
+        (Step::Strike, Does::Stuck) => g.take = 2.2,
         (_, Does::Choir) => (g.take, g.floor) = (0.0, e.max_hp * ALONE),
         (_, Does::Alone) => g.take = 1.3,
         _ => {}
@@ -491,19 +509,21 @@ pub fn craterpillar_update(
             high = match p.from == p.to {
                 true => 0.0,
                 false if p.t <= 0.0 && p.whole == CORK_SECS => -4.0,
-                false => 4.0 * HOP.1 * u * (1.0 - u),
+                // (from seat to seat is only a skip)
+                false => 4.0 * HOP.1 * u * (1.0 - u) * (0.35 + 0.65 * (p.from.angle_between(p.to) * planet.radius / HOP.0).min(1.0)),
             };
+            let size = seg.scale * SOLO;
             let dir = p.from.slerp(p.to, u).normalize_or(p.to);
             e.dir = dir;
             // down on its landing, long in the air
             let pat = if p.from == p.to { (1.0 - p.t / 0.22).max(0.0) * (p.t * 22.0).cos().max(-0.4) + ((p.t - p.whole + 0.28) / 0.28).clamp(0.0, 1.0) } else { 0.0 };
             let tall = 1.0 - 0.24 * pat + if p.from == p.to { 0.0 } else { 0.14 * (PI * u).sin() };
-            tf.translation = planet.surface_point(dir) + dir * (high + seg.scale * 0.6 * tall);
+            tf.translation = planet.surface_point(dir) + dir * (high + size * 0.6 * tall);
             let way = toward(dir, p.to).or_else(|| toward(dir, p.from).map(|v| -v)).unwrap_or(tf.rotation * Vec3::NEG_Z);
             let want = sphere::frame_quat(dir, way) * Quat::from_rotation_x(0.35 * (1.0 - 2.0 * u));
             tf.rotation = tf.rotation.slerp(want, 1.0 - (-10.0 * dt).exp());
-            tf.scale = Vec3::new(seg.scale / tall.sqrt(), seg.scale * tall, seg.scale / tall.sqrt());
-            e.scale = seg.scale * 0.86;
+            tf.scale = Vec3::new(size / tall.sqrt(), size * tall, size / tall.sqrt());
+            e.scale = size * 0.95;
         } else {
             // so far down the string, by what is strung on it before this one
             let head = Craterpillar.def().scale;

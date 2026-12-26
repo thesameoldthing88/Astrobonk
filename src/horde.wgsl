@@ -476,12 +476,15 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
 // Nobody gets to stand in front of the lens. The horde comes up from behind Milo, which is where
 // the camera is: a body nearer to it than a couple of times its own height is drawn smaller the
 // nearer it is, so an elite the size of a shed never fills the picture (a boss may, nearly). Not
-// in the shadow maps, whose view is a lamp's; and the Craterpillar's beads stay strung together, and
-// whoever is put together out of pieces stays in one (`bosses::rig` gives room for all of him).
+// in the shadow maps, whose view is a lamp's; and whoever is put together out of pieces stays in
+// one (`bosses::rig` gives room for all of him). The Craterpillar's beads stay strung together for
+// as long as they can: they fly right over the lens, and only what would be all of the picture
+// draws itself in, about its middle.
 fn give_room(p: vec3<f32>, kind: u32, size: f32, centre: vec3<f32>) -> vec3<f32> {
-    if kind == BEAD || rigged(kind) { return p; }
-    let near = distance(view.world_position.xyz, centre) / (select(2.2, 1.4, kind >= BOSSES) * size);
-    let feet = vec3<f32>(0.0, select(GROUND, 0.0, look.kinds[kind].body.w < 0.5), 0.0);
+    if rigged(kind) { return p; }
+    let bead = kind == BEAD;
+    let near = distance(view.world_position.xyz, centre) / (select(select(2.2, 1.4, kind >= BOSSES), 1.3, bead) * size);
+    let feet = vec3<f32>(0.0, select(GROUND, 0.0, bead || look.kinds[kind].body.w < 0.5), 0.0);
     return feet + (p - feet) * clamp(near * sqrt(near), 0.35, 1.0);
 }
 
