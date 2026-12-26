@@ -596,16 +596,22 @@ fn cut_stickers(
             Some(j) => TextLayout::new_with_justify(j),
             None => TextLayout::new_with_no_wrap(),
         };
-        commands.entity(e).with_children(|p| {
-            p.spawn((Layer(true), Text::new(&s.text), kit.font(ink, s.size), TextColor(s.ink), layout));
-            p.spawn((
-                Layer(false),
-                Text::new(&s.text),
-                kit.font(front, s.size),
-                TextColor(s.color),
-                layout,
-                Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), ..default() },
-            ));
+        let under = (Layer(true), Text::new(&s.text), kit.font(ink, s.size), TextColor(s.ink), layout);
+        let over = (
+            Layer(false),
+            Text::new(&s.text),
+            kit.font(front, s.size),
+            TextColor(s.color),
+            layout,
+            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), ..default() },
+        );
+        // (only if the page is still there by the time this is carried out: letters cut for one that
+        // has just been taken away belong to nobody, and lie in the corner of the screen for good)
+        commands.entity(e).queue_silenced(move |mut it: EntityWorldMut| {
+            it.with_children(|p| {
+                p.spawn(under);
+                p.spawn(over);
+            });
         });
     }
 }
@@ -1134,6 +1140,11 @@ fn show_tips(
 
 pub struct KitPlugin;
 
+/// The last hand on every page before it is laid out. Whoever takes a page away after `Update` goes
+/// before this (`panels::clear_away`).
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct LastTouch;
+
 impl Plugin for KitPlugin {
     fn build(&self, app: &mut App) {
         let world = app.world_mut();
@@ -1153,6 +1164,7 @@ impl Plugin for KitPlugin {
                 PostUpdate,
                 (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
                     .chain()
+                    .in_set(LastTouch)
                     .before(UiSystems::Prepare)
                     .before(UiSystems::Stack)
                     .before(VisibilitySystems::VisibilityPropagate),

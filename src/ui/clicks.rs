@@ -55,7 +55,7 @@ fn rustle(mut commands: Commands, time: Res<Time<Real>>, feel: Res<Feel>, desk: 
         r.wait -= dt;
         if r.wait <= 0.0 {
             desk.say(Cmd::Play(Cue { db: r.db, pitch: r.pitch, ..Cue::new(r.sfx) }));
-            commands.entity(e).remove::<Rustle>();
+            commands.entity(e).try_remove::<Rustle>();
         }
     }
 }
