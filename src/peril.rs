@@ -63,15 +63,22 @@ impl<'a> Paper<'a> {
         if to <= from || alpha <= 0.0 {
             return;
         }
+        if b.behind_the_world(self.up, to) {
+            return;
+        }
         let n = ((c - a).abs() / TAU * (12.0 + to * 5.0).min(76.0)).ceil().max(2.0) as usize;
         // a wide one has to follow the ground between its edges as well
         let steps = ((to - from) / 1.8).ceil().clamp(1.0, 5.0) as usize;
-        for k in 0..steps {
-            let (r0, r1) = (from + (to - from) * k as f32 / steps as f32, from + (to - from) * (k + 1) as f32 / steps as f32);
-            b.floor((0..=n).map(|i| {
-                let at = a + (c - a) * i as f32 / n as f32;
-                [(self.spot(at, r0), col, alpha), (self.spot(at, r1), col, alpha)]
-            }));
+        // (a sounding is what a ring costs: a circle between two bands is taken once, and the middle is
+        // one place, however many corners meet there)
+        let circle = |r: f32| -> Vec<Vec3> {
+            if r <= 0.0 { vec![self.spot(0.0, 0.0); n + 1] } else { (0..=n).map(|i| self.spot(a + (c - a) * i as f32 / n as f32, r)).collect() }
+        };
+        let mut inner = circle(from);
+        for k in 1..=steps {
+            let outer = circle(from + (to - from) * k as f32 / steps as f32);
+            b.floor(inner.iter().zip(&outer).map(|(p, q)| [(*p, col, alpha), (*q, col, alpha)]));
+            inner = outer;
         }
     }
 
@@ -83,6 +90,7 @@ impl<'a> Paper<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn teeth(&self, b: &mut Bits, r: f32, deep: f32, n: usize, turn: f32, col: Vec3, alpha: f32) {
         let half = 0.33 * TAU / n as f32;
+        let n = if b.behind_the_world(self.up, r) { 0 } else { n };
         for i in 0..n {
             let a = turn + i as f32 / n as f32 * TAU;
             let tip = self.spot(a, r - deep);
@@ -125,8 +133,15 @@ fn target(b: &mut Bits, on: &Paper, r: f32, hole: f32, t: f32, left: f32, bite: 
     let edge = hole + (r - hole) * t;
     // the last moment before it lands, everything in it goes white
     let last = if taste.calm { 0.0 } else { (1.0 - left / 0.13).clamp(0.0, 1.0) };
-    on.hoop(b, hole, r, deep, 0.17);
-    on.hoop(b, hole, edge, deep.lerp(hot, 0.35).lerp(WHITE_HOT * 1.3, 0.6 * last), 0.42 + 0.45 * last);
+    let (wash, coat, thick) = (0.17, deep.lerp(hot, 0.35).lerp(WHITE_HOT * 1.3, 0.6 * last), 0.42 + 0.45 * last);
+    if t < 1.0 {
+        on.hoop(b, hole, r, deep, wash);
+        on.hoop(b, hole, edge, coat, thick);
+    } else {
+        // (full, as over a cap that has gone off, the two are one: the same paint, laid once)
+        let both = 1.0 - (1.0 - wash) * (1.0 - thick);
+        on.hoop(b, hole, r, (coat * thick + deep * (wash * (1.0 - thick))) / both, both);
+    }
     if edge > hole + 0.12 && t < 0.97 {
         on.hoop(b, edge - 0.09, edge, hot.lerp(WHITE_HOT, 0.35), 0.95);
     }

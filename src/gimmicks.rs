@@ -285,6 +285,7 @@ pub fn spore_visuals(
     mut domes: Query<(&mut Transform, &mut Visibility), (With<SporeCloud>, Without<SporeBurst>)>,
     mut sfx: MessageWriter<SfxAt>,
     mut popped: Local<Vec<Entity>>,
+    bits: Res<crate::bits::Bits>,
 ) {
     let near_me = |dir: Vec3| local.iter().any(|p| sphere::arc_dist(p.dir, dir, planet.radius) < SPORE_TRIGGER * 4.0);
     for (e, b) in &added {
@@ -337,7 +338,9 @@ pub fn spore_visuals(
         });
         for child in children.iter() {
             let Ok((mut tf, mut vis)) = domes.get_mut(child) else { continue };
-            let want = if cloud.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+            // (a cloud is eight thousand triangles, and in a bloom there are a dozen of them, most of
+            // them behind the world. One that stands on a hill there can still be seen over it)
+            let want = if cloud.is_some() && !bits.behind_the_world(b.dir, SPORE_CLOUD_RADIUS + 4.0) { Visibility::Inherited } else { Visibility::Hidden };
             if *vis != want {
                 *vis = want;
             }

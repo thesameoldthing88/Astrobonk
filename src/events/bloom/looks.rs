@@ -5,11 +5,16 @@
 //! (`scenery.wgsl`) and the small ones (`sprouts`). Each works out for itself how long ago the wave
 //! came by where it stands. Ahead of the wave everything is alight, behind it everything is dark:
 //! that is how it can be seen coming from the horizon, and how it can be seen that it will be back.
+//!
+//! The ground and the furniture work out the eight numbers for themselves as well, from the game's
+//! clock and what they have been told of the bloom ([`Told`]). To give them the numbers every frame
+//! would be to mix their paint every frame, and whenever paint is mixed the engine goes round to
+//! everything that wears it, which on this world is nearly everything there is.
 
 use super::{front, gone_by, sprouts, struck, BREATH, LAP, LAST};
 use crate::bits::{Bit, Bits, Shape};
 use crate::config::{SPORE_FUSE, SPORE_RADIUS};
-use crate::events::{along, level, ramp, roll, Air, Beats, Event, EventKind, On};
+use crate::events::{level, ramp, roll, Air, Beats, Event, EventKind, On};
 use crate::fx::Shake;
 use crate::gimmicks::SporeBurst;
 use crate::ground::{GroundMaterial, Laid};
@@ -32,6 +37,39 @@ pub struct Life {
     pub life: Vec4,
     /// Where it was set off; how far everything has opened, 0..1.
     pub from: Vec4,
+}
+
+/// What the paint of the ground and of the furniture is told of a bloom, `life.wgsl`'s `Bloom`: once
+/// when it comes on, and once more when somebody has struck a cap. All nought: there is none.
+#[derive(Clone, Copy, Default, PartialEq, Debug, ShaderType)]
+pub struct Told {
+    /// The game's clock when it came on (what a shader calls `globals.time`); seconds until everything
+    /// is open; seconds of it in all; seconds of them that it takes to shut.
+    pub span: Vec4,
+    /// The clock when it was struck; seconds everything holds its breath (none: nobody has struck);
+    /// seconds the wave takes, there and back; seconds the last of it takes.
+    pub struck: Vec4,
+    /// Where; metres from there to the far side.
+    pub from: Vec4,
+}
+
+impl Told {
+    fn of(on: &On, r: f32, now: f32) -> Self {
+        let (row, blow) = (on.row(), struck(on));
+        let from = on.cue.map_or(on.at, |c| c.0);
+        Self {
+            span: Vec4::new(now - on.age, row.warn, on.secs(), row.out),
+            struck: Vec4::new(blow.map_or(0.0, |(_, since)| now - since), if blow.is_some() { BREATH } else { 0.0 }, LAP, LAST),
+            from: from.extend(PI * r),
+        }
+    }
+
+    /// The same bloom, to a fiftieth of a second. (Two clocks taken from each other are never twice
+    /// quite the same; and a joiner's is put right now and then.)
+    fn same(&self, o: &Self) -> bool {
+        let near = |a: Vec4, b: Vec4| (a - b).abs().max_element() < 0.02;
+        near(self.span, o.span) && near(self.struck, o.struck) && near(self.from, o.from)
+    }
 }
 
 /// (Not one to draw with: the other three import it.)
@@ -70,6 +108,8 @@ pub fn register(app: &mut App) {
         );
 }
 
+/// The eight numbers. **`life.wgsl` says this again, line for line (`life_now`)**: whoever changes
+/// one of them changes the other.
 fn life_of(on: &On, r: f32) -> Life {
     let row = on.row();
     let opened = ((on.age - 0.05) / (row.warn - 0.1)).clamp(0.0, 1.0) * (on.left() / (row.out - 0.3)).clamp(0.0, 1.0);
@@ -78,8 +118,8 @@ fn life_of(on: &On, r: f32) -> Life {
     let mut ran = -1.0;
     let speed = TAU * r / LAP;
     if let Some((_, since)) = struck(on) {
-        // ...in, and holds it...
-        light *= along(&[(0.0, 1.0), (0.40, 0.26), (BREATH - 0.25, 0.20), (BREATH, 1.45), (BREATH + 1.0, 1.0)], since).clamp(0.15, 1.5);
+        // ...in, and holds it; and lets it out...
+        light *= 1.0 - 0.78 * ramp(0.0, 0.42, since) + 1.23 * ramp(BREATH - 0.25, BREATH, since) - 0.45 * ramp(BREATH, BREATH + 1.0, since);
         let home = since - BREATH - LAP;
         if home >= 0.0 {
             // ...and when it has been round, everything lets go of what is left, wherever it stands
@@ -94,7 +134,7 @@ fn life_of(on: &On, r: f32) -> Life {
 
 /// The last of it: the whole world at once, `home` seconds after the wave got there.
 fn last_light(home: f32) -> f32 {
-    along(&[(0.0, 0.10), (0.22, 1.40), (0.75, 1.20), (LAST, 0.0)], home)
+    0.10 + 1.30 * ramp(0.0, 0.22, home) - 1.40 * ramp(0.45, LAST, home)
 }
 
 /// The light of it, on everything: they drink the daylight, whatever there is of it here, and what
@@ -114,30 +154,35 @@ pub fn air(on: &On, r: f32) -> Air {
     }
 }
 
-/// Once a frame, from the clock; and into the paint only while there is a bloom, because paint that
-/// changes is mixed again.
-#[allow(clippy::type_complexity)]
+/// The small ones, who have nobody else's paint and are few pieces, get their numbers every frame
+/// (there are a hundred thousand corners to them, and each would have to work it out). The rest are
+/// only told when there is something to tell.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn light_up(
+    time: Res<Time>,
     event: Res<Event>,
     planet: Option<Res<CurrentPlanet>>,
     mut alight: ResMut<Alight>,
+    mut told: Local<Told>,
     (tin, laid, shelf): (Res<sprouts::Tin>, Res<Laid>, Res<Tins>),
     (mut small, mut ground, mut furniture): (ResMut<Assets<sprouts::SproutMaterial>>, ResMut<Assets<GroundMaterial>>, ResMut<Assets<SceneryMaterial>>),
 ) {
-    let life = event.on(EventKind::Bloom).zip(planet).map_or(Life::default(), |(on, planet)| life_of(on, planet.radius));
-    if !alight.set_if_neq(Alight(life)) {
-        return;
+    let (life, tell) = event.on(EventKind::Bloom).zip(planet).map_or(default(), |(on, planet)| (life_of(on, planet.radius), Told::of(on, planet.radius, time.elapsed_secs_wrapped())));
+    if alight.set_if_neq(Alight(life)) {
+        if let Some(m) = small.get_mut(&tin.0) {
+            m.bloom = life;
+        }
     }
     let world = EventKind::Bloom.row().world;
-    if let Some(m) = small.get_mut(&tin.0) {
-        m.bloom = life;
-    }
-    if let Some(m) = laid.paint(world).and_then(|h| ground.get_mut(h)) {
-        m.extension.ground.bloom = life;
+    // (whoever comes into a bloom from elsewhere may be here before the ground is)
+    let Some(floor) = laid.paint(world).filter(|_| !told.same(&tell)) else { return };
+    *told = tell;
+    if let Some(m) = ground.get_mut(floor) {
+        m.extension.ground.bloom = tell;
     }
     for h in shelf.of(world) {
         if let Some(m) = furniture.get_mut(h) {
-            m.extension.scenery.bloom = life;
+            m.extension.scenery.bloom = tell;
         }
     }
 }

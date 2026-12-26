@@ -4,7 +4,7 @@
 //!
 //! They are a few thousand flowers that never move by themselves, so they are baked into a few dozen
 //! pieces like the furniture, and `bloom.wgsl` does the rest in its vertex stage out of the same
-//! eight numbers everybody else gets ([`Life`]): how far open, how bright, and how long ago the wave
+//! eight numbers everybody else goes by ([`Life`]): how far open, how bright, and how long ago the wave
 //! came by. Without a bloom they are not drawn at all.
 
 use super::looks::Life;
@@ -32,7 +32,7 @@ const ROOT: MeshVertexAttribute = MeshVertexAttribute::new("SproutRoot", 0x5B10_
 
 /// How many patches of them there are on a world, and how many pieces they are baked into.
 const PATCHES: usize = 760;
-const PIECES: usize = 40;
+const PIECES: usize = 64;
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct SproutMaterial {
@@ -103,25 +103,49 @@ const STEM: f32 = 0.0;
 const LIGHT: f32 = 1.0;
 
 fn stem(m: &mut MeshData, p: &Paints, high: f32, thick: f32, lean: Vec2) {
-    let path: Vec<Vec3> = (0..=3).map(|i| i as f32 / 3.0).map(|t| Vec3::new(lean.x * t * t, high * t, lean.y * t * t)).collect();
-    m.add_tube(&path, &[thick * 1.5, thick, thick * 0.85, thick], 5, Transform::IDENTITY, p.glow(0x6A5C8E, Glow::Steady).with_alpha(STEM));
+    let path: Vec<Vec3> = (0..=2).map(|i| i as f32 / 2.0).map(|t| Vec3::new(lean.x * t * t, high * t, lean.y * t * t)).collect();
+    m.add_tube(&path, &[thick * 1.5, thick * 0.9, thick], 4, Transform::IDENTITY, p.glow(0x6A5C8E, Glow::Steady).with_alpha(STEM));
 }
 
-/// Rings of one colour each, from the middle out: a dish that turns up at the edge.
-fn dish(m: &mut MeshData, p: &Paints, at: Vec3, r: f32, rise: f32, petals: usize, colors: &[(f32, u32)]) {
-    let n = petals * 4;
+/// Rings of one colour each, from the middle out: a dish that turns up at the edge. `fine`: how many
+/// corners the edge of a petal has, two or four. (There are more than two thousand of these flowers,
+/// and a third of them can be seen at once: they have as few corners as nobody will miss. But where
+/// two rings meet they have the very same ones: through a seam that does not quite close one sees the
+/// ground, and round every pinhole in a petal there is a dot of ink.)
+fn dish(m: &mut MeshData, p: &Paints, at: Vec3, r: f32, rise: f32, (petals, fine): (usize, usize), colors: &[(f32, u32)]) {
+    let circle = |q: f32, n: usize, torn: bool| -> (Vec<Vec3>, Vec<Vec3>) {
+        let corner = |i: usize| {
+            let turn = -((i % n) as f32 / n as f32) * TAU;
+            // (the last of them is cut into petals)
+            let q = if torn { q * (1.0 - 0.30 * (0.5 - 0.5 * (turn * petals as f32).cos())) } else { q };
+            let (x, z, steep) = (turn.cos(), turn.sin(), 3.0 * rise * q * q);
+            (Vec3::new(x * q, rise * q * q * q, z * q) * r, Vec3::new(x * steep, -1.0, z * steep).normalize())
+        };
+        (0..=n).map(corner).unzip()
+    };
+    let n = petals * 2;
     let mut from = 0.0;
     for (k, (to, hex)) in colors.iter().enumerate() {
-        let (a, b) = (from, *to);
         let edge = k + 1 == colors.len();
-        let ring = |u: f32, v: f32| {
-            let turn = -u * TAU;
-            // (the last ring is cut into petals)
-            let cut = if edge { 1.0 - 0.30 * v * (0.5 - 0.5 * (turn * petals as f32).cos()) } else { 1.0 };
-            let q = (a + (b - a) * v) * cut;
-            Vec3::new(turn.cos() * q * r, rise * q * q * q * r, turn.sin() * q * r)
-        };
-        m.add_patch(n, 1, ring, Transform::from_translation(at), p.glow(*hex, Glow::Steady).with_alpha(LIGHT));
+        // corners outside for every one inside
+        let step = if edge { fine / 2 } else { 1 };
+        let ((mut verts, mut norms), outside) = (circle(from, n, false), circle(*to, n * step, edge));
+        let first = verts.len() as u32;
+        verts.extend(outside.0);
+        norms.extend(outside.1);
+        let mut tris = Vec::new();
+        for i in 0..n as u32 {
+            let (a, b, c, d) = (i, i + 1, first + i * step as u32, first + (i + 1) * step as u32);
+            let mid = c + step as u32 / 2;
+            if mid != c {
+                tris.extend([a, mid, c]);
+            }
+            if from > 0.0 {
+                tris.extend([a, b, mid]);
+            }
+            tris.extend([b, d, mid]);
+        }
+        m.push(&verts, &norms, &tris, Transform::from_translation(at), p.glow(*hex, Glow::Steady).with_alpha(LIGHT));
         from = *to;
     }
 }
@@ -148,22 +172,22 @@ fn kinds(p: &Paints) -> Vec<Kind> {
     // the parasol: a wide flat star on a thin neck
     let mut m = MeshData::new();
     stem(&mut m, p, 0.78, 0.030, Vec2::new(0.10, 0.04));
-    dish(&mut m, p, Vec3::new(0.10, 0.78, 0.04), 0.46, 0.30, 6, &[(0.26, HEART), (0.62, ROSE), (1.0, DEEP)]);
+    dish(&mut m, p, Vec3::new(0.10, 0.78, 0.04), 0.46, 0.30, (6, 4), &[(0.26, HEART), (0.62, ROSE), (1.0, DEEP)]);
     done(m, 0.78);
     // the cup: deep, and lit from the bottom
     let mut m = MeshData::new();
     stem(&mut m, p, 0.46, 0.040, Vec2::new(-0.05, 0.06));
-    dish(&mut m, p, Vec3::new(-0.05, 0.46, 0.06), 0.34, 1.05, 5, &[(0.34, HEART), (0.70, LILAC), (1.0, ROSE)]);
+    dish(&mut m, p, Vec3::new(-0.05, 0.46, 0.06), 0.34, 1.05, (5, 4), &[(0.34, HEART), (0.70, LILAC), (1.0, ROSE)]);
     done(m, 0.46);
     // the tall one that is late for everything
     let mut m = MeshData::new();
     stem(&mut m, p, 1.12, 0.026, Vec2::new(0.22, -0.10));
-    dish(&mut m, p, Vec3::new(0.22, 1.12, -0.10), 0.25, 0.55, 5, &[(0.40, HEART), (1.0, ROSE)]);
+    dish(&mut m, p, Vec3::new(0.22, 1.12, -0.10), 0.25, 0.55, (5, 4), &[(0.40, HEART), (1.0, ROSE)]);
     done(m, 1.12);
     // buttons
     let mut m = MeshData::new();
     for (x, z, r) in [(0.0, 0.0, 0.17), (0.24, 0.10, 0.12), (-0.05, 0.25, 0.10)] {
-        dish(&mut m, p, Vec3::new(x, 0.10 + r * 0.4, z), r, -0.55, 4, &[(0.45, HEART), (1.0, DEEP)]);
+        dish(&mut m, p, Vec3::new(x, 0.10 + r * 0.4, z), r, -0.55, (4, 2), &[(0.45, HEART), (1.0, DEEP)]);
     }
     done(m, 0.10);
     all
