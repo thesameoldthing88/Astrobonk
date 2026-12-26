@@ -152,7 +152,7 @@ impl PhotoRoll {
 }
 
 /// CPU seconds this process has burned, every thread of it (0 where /proc does not exist).
-fn cpu_seconds() -> f64 {
+pub(crate) fn cpu_seconds() -> f64 {
     let Ok(s) = std::fs::read_to_string("/proc/self/stat") else { return 0.0 };
     // the command name can hold spaces: count fields from after its closing bracket
     let Some(rest) = s.rsplit(')').next() else { return 0.0 };

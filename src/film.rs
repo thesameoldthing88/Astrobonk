@@ -8,6 +8,8 @@
 //! | `--from S` `--secs S` | scene's own | which stretch of the scene to keep |
 //! | `--every N` | 1 | keep every Nth frame (the ones between happen, and are not drawn) |
 //! | `--hud` | off | leave the HUD on |
+//! | `--clock` | off | save nothing, and log what a drawn frame costs, second by second |
+//! | `--without` | off | an event's scene, and no event: what `--clock` is to be compared with |
 //! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
 //! | scene | what happens |
@@ -58,7 +60,7 @@ impl Plugin for FilmPlugin {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
-            .add_systems(Update, (shoot, blink).chain().after(stage).after(stunt).after(sky::stage).after(sky::stunt))
+            .add_systems(Update, (sky::clock, shoot, blink).chain().after(stage).after(stunt).after(sky::stage).after(sky::stunt))
             .add_systems(Update, sky::stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, sky::stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, clear_the_set.before(crate::enemies::receive))
@@ -82,6 +84,8 @@ struct Reel {
     after: u32,
     /// Nobody will see this frame.
     unseen: bool,
+    /// The frames are timed, not kept.
+    clock: bool,
     cast: Vec<Entity>,
 }
 
@@ -119,6 +123,7 @@ impl Reel {
             kept: 0,
             after: 0,
             unseen: false,
+            clock: args.iter().any(|a| a == "--clock"),
             cast: Vec::new(),
         }
     }
@@ -166,7 +171,9 @@ fn shoot(
     }
     if t >= reel.from && (reel.frame - (reel.from * FPS) as u32) % reel.every == 0 {
         let file = format!("{}-{:04}.png", reel.out, reel.kept);
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        if !reel.clock {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        }
         reel.kept += 1;
         reel.unseen = false;
     }

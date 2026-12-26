@@ -145,19 +145,35 @@ pub fn stage(
             bring(&mut reel, i, deg, near + (far - near) * k.sqrt());
         }
     }
-    // he gets about in these, and there is somebody wherever he gets to
-    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm) {
+    // he gets about in these, and there is somebody wherever he gets to; in the dark, too
+    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm | EventKind::Eclipse) {
+        let from = if kind == EventKind::Eclipse { 6.4 } else { 3.0 };
         for k in 0..9u32 {
-            if cue(&reel, 3.0 + 2.2 * k as f32) {
+            if cue(&reel, from + 2.2 * k as f32) {
                 for i in 0..13 {
                     bring(&mut reel, 100 + k * 13 + i, -55.0 + 110.0 * roll(SEED, 100 + k * 13 + i, 2), 15.0 + 9.0 * roll(SEED, 100 + k * 13 + i, 3));
                 }
             }
         }
     }
-    if cue(&reel, CALLED) {
+    if cue(&reel, CALLED) && !crate::dev_flag("--without") {
         event.begin(kind, SEED, up, fwd);
         everybody.write(Everybody::hears(kind.row().says));
+    }
+}
+
+/// `--clock`: what a drawn frame costs, second by second: the processor's time in every thread, which
+/// is what survives a busy machine (`photo.rs` has it from there, too).
+pub fn clock(reel: Res<Reel>, mut was: Local<Option<(u32, u32, f64)>>) {
+    if !reel.clock || reel.leader > 0 {
+        return;
+    }
+    let second = reel.t() as u32;
+    let (then, kept, cpu) = *was.get_or_insert_with(|| (second, reel.kept, crate::photo::cpu_seconds()));
+    if second > then {
+        let now = crate::photo::cpu_seconds();
+        info!("FILM CLOCK {} second={then} drawn={} cpu_ms={:.0}", reel.scene, reel.kept - kept, (now - cpu) * 1000.0 / (reel.kept - kept).max(1) as f64);
+        *was = Some((second, reel.kept, now));
     }
 }
 
@@ -182,8 +198,8 @@ pub fn stunt(
     let ahead = (rig.forward - p.dir * rig.forward.dot(p.dir)).normalize_or_zero();
     let turn = |deg: f32| Quat::from_axis_angle(p.dir, deg.to_radians()) * ahead;
     match kind {
-        // he runs out to meet them, and stops when they do
-        EventKind::Eclipse => i.wish = if (0.0..2.6).contains(&t) { turn(18.0) * 0.8 } else if (7.0..18.0).contains(&t) { turn(90.0 + 40.0 * (t * 0.7).sin()) } else { Vec3::ZERO },
+        // he runs out to meet them, and stops when they do; and then he goes on, with a torch
+        EventKind::Eclipse => i.wish = if (0.0..2.6).contains(&t) { turn(18.0) * 0.8 } else if (6.6..18.6).contains(&t) { turn(18.0 + 62.0 * (t * 0.8).sin()) * 0.42 } else { Vec3::ZERO },
         // on and on, from side to side; round the rings, and back for what lies in them
         EventKind::Stars => {
             let arc = |d: Vec3| sphere::arc_dist(d, p.dir, planet.radius);

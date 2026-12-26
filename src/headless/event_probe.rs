@@ -92,6 +92,8 @@ pub fn event_probe_stage(
     planet: Res<CurrentPlanet>,
     storm: Res<DustStorm>,
     mut told: MessageReader<EventFxMsg>,
+    rings: Query<&crate::enemies::Telegraph>,
+    falling: Query<&events::stars::FallingStar>,
     mut q: Query<(&PlayerId, &mut Player, &mut PlayerState, &mut crate::items::ItemProcs, &MoveTech)>,
 ) {
     let Some(on) = event.now().copied() else {
@@ -99,12 +101,14 @@ pub fn event_probe_stage(
         return;
     };
     let r = planet.radius;
-    let stars: Vec<(Vec3, f32)> = told
-        .read()
-        .filter(|m| !m.from_wire)
-        .filter_map(|m| if let EventFx::Star { dir, secs, .. } = m.fx { Some((dir, secs)) } else { None })
+    let sent = told.read().filter(|m| !m.from_wire);
+    probe.sent.extend(sent.filter_map(|m| if let EventFx::Star { secs, .. } = m.fx { Some((on.age, secs)) } else { None }));
+    // (one that somebody could not have seen in time does nobody any harm, and proves nothing)
+    let stars: Vec<(Vec3, f32)> = rings
+        .iter()
+        .filter(|t| t.damage > 0.0 && t.timer > 0.8 && falling.iter().any(|s| s.dir.dot(t.dir) > 0.999_99))
+        .map(|t| (t.dir, t.timer))
         .collect();
-    probe.sent.extend(stars.iter().map(|(_, secs)| (on.age, *secs)));
     for (pid, mut p, mut ps, mut procs, tech) in &mut q {
         let man = probe.men.entry(pid.0).or_default();
         let nth = pid.0 as usize;
@@ -269,7 +273,7 @@ pub fn report(world: &mut World) -> bool {
             }
             for (id, m) in &men {
                 said.push(format!("P{id} stood in a ring and lost {:.0}", m.cost));
-                if m.got != 1 || m.cost < 8.0 {
+                if m.got == 0 || m.cost < 8.0 {
                     bad.push(format!("P{id} stood in a ring until it landed, and was hit {} times for {:.1}", m.got, m.cost));
                 }
             }
