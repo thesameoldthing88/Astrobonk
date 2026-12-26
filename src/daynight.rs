@@ -372,6 +372,11 @@ pub fn sky_notices(
             format!("THE SUN SHRINKS ({:.0}% EATEN)", run.sun_shrink * 100.0)
         }));
     }
+    // (it is dark everywhere just now. If he is still on that side when it is over, he can be told
+    // then)
+    if run.shade > 0.0 {
+        return;
+    }
     if !seen.1 && !sun.locked() && sun.is_night(p.dir) {
         seen.1 = true;
         banners.write(BannerMsg("NIGHTFALL: THEY RUN FASTER. KILLS PAY MORE GOLD.".into()));

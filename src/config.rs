@@ -1324,6 +1324,8 @@ pub const ECLIPSE_DEEP: f32 = 0.62;
 pub const ECLIPSE_RIM: f32 = 2.2;
 pub const ECLIPSE_WRAP: f32 = 0.6;
 pub const ECLIPSE_EMBER: bevy::math::Vec3 = bevy::math::Vec3::new(1.0, 0.36, 0.13);
+/// ...and the light it throws on the ground, lux: every sunset on Earth, on the Moon.
+pub const ECLIPSE_GLOW_LUX: f32 = 2100.0;
 /// FALLING STARS: what one does to him (the big one half as much again) and to the horde, as the
 /// hour's scaling has it; and what lies in the hole: this share of what the next chest costs, but
 /// never less than the first nor more than the second (nobody else drops that much gold in one

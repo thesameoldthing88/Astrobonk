@@ -47,6 +47,10 @@ pub const DAWN: f32 = 24.0 - DIAMOND;
 /// over level). His own horizon lies some twenty degrees under level, so this is in the picture.
 const HANGS: f32 = -0.165;
 const LIGHTS: f32 = 0.31;
+/// And where the ring's own light comes from: so low that it only reaches what leans toward it. That
+/// is every crater's far wall, and the ground from a few steps in front of him on, more of it the
+/// nearer it is to the horizon: whoever comes from there has it at his back.
+const GLOWS: f32 = 0.022;
 /// How far to the side of where he looks as it begins (radians, on the side the Earth is on
 /// anyway). The middle of the sky is where the banner hangs and where Mission Control talks; and a
 /// thing like this is not hung in the middle of a picture.
@@ -111,6 +115,8 @@ pub struct Show {
     /// The ring of fire, the bead at its rim.
     pub ring: f32,
     pub diamond: f32,
+    /// Toward where the ring's own light on the ground comes from.
+    glow: Vec3,
     /// How far across the world the shadow has got (metres along [`WAY`]): its near and far edge.
     front: Option<(f32, f32)>,
     /// `WAY`, laid across the light.
@@ -227,6 +233,7 @@ fn stand(was: &Show, age: f32, k: f32, seed: u32, run: &RunState, up: Vec3, ahea
     let come = ramp(0.0, 2.7, age) * (1.0 - ramp(20.4, 24.0, age)) * k;
     let (there, high) = toward(HANGS);
     let (above, over) = toward(LIGHTS);
+    let (glow, _) = toward(GLOWS);
     let slide = |a: Vec3, b: Vec3, k: f32| sphere::step_toward(a, b, a.angle_between(b) * k);
     let disc = slide(real, there, come);
     let light = slide(real, above, come);
@@ -260,6 +267,7 @@ fn stand(was: &Show, age: f32, k: f32, seed: u32, run: &RunState, up: Vec3, ahea
         dark,
         ring: ramp(4.7, 5.5, age) * (1.0 - ramp(DAWNS.0, 20.6, age)) * k,
         diamond: (0.55 * ramp(4.2, 4.9, age) * (1.0 - ramp(4.95, 5.45, age)) + ramp(DIAMOND, DIAMOND + 0.16, age) * (1.0 - ramp(DIAMOND + 0.45, 20.7, age))) * k,
+        glow,
         front,
         across: right * WAY.x + over * WAY.y,
         az,
@@ -280,7 +288,7 @@ fn draw_the_blind(
     show: Res<Show>,
     mut blind: Query<(&mut Transform, &mut Visibility), With<Blind>>,
     mut earthlight: Query<(&mut DirectionalLight, &mut Transform), (With<daynight::EarthFill>, Without<Blind>)>,
-    mut lit: Local<bool>,
+    mut home: Local<Option<Color>>,
 ) {
     for (mut tf, mut vis) in &mut blind {
         let Some((near, far)) = show.front else {
@@ -294,13 +302,18 @@ fn draw_the_blind(
         // (a slab: `up` toward the sun, its straight edges across the way it goes)
         tf.rotation = sphere::frame_quat(show.light, show.across);
     }
-    // the light the Earth throws on the Moon is only sunlight, and it has its back to the sun now
-    if show.on > 0.0 || *lit {
-        *lit = show.on > 0.0;
+    // The light the Earth throws on the Moon is only sunlight, and it has its back to the sun now.
+    // What comes round it is what all its sunsets leave over: not much, and copper.
+    if show.on > 0.0 || home.is_some() {
         for (mut l, mut tf) in &mut earthlight {
-            let at = if show.on > 0.0 { show.earth } else { daynight::earth_dir() };
-            l.illuminance = EARTHLIGHT_LUX * (1.0 - 0.9 * show.dark.max(show.ring));
+            let blue = *home.get_or_insert(l.color);
+            let at = if show.on > 0.0 { show.earth.lerp(show.glow, show.dark).normalize_or(show.earth) } else { daynight::earth_dir() };
+            l.illuminance = EARTHLIGHT_LUX * (1.0 - 0.9 * show.dark.max(show.ring)) + ECLIPSE_GLOW_LUX * show.dark * show.ring;
+            l.color = Color::LinearRgba(blue.to_linear().mix(&LinearRgba::rgb(ECLIPSE_EMBER.x, ECLIPSE_EMBER.y, ECLIPSE_EMBER.z), show.dark));
             *tf = Transform::from_translation(at * 10.0).looking_at(Vec3::ZERO, sphere::tangent_frame(at).0);
+        }
+        if show.on <= 0.0 {
+            *home = None;
         }
     }
 }
