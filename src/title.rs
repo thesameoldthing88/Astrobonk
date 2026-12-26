@@ -47,8 +47,9 @@ impl Plugin for TitlePlugin {
         }
         app.init_resource::<Restless>()
             .add_systems(OnEnter(AppState::MainMenu), raise)
-            // (straight from the results: that page wants the sky too)
+            // (straight from the results: those pages want the sky too)
             .add_systems(OnEnter(AppState::PlanetSelect), raise)
+            .add_systems(OnEnter(AppState::Tomes), raise)
             .add_systems(OnEnter(AppState::InRun), strike)
             .add_systems(OnEnter(AppState::Results), strike)
             .add_systems(Update, (restless, (show, turn, dress, mind).chain()).run_if(any_with_component::<Diorama>))

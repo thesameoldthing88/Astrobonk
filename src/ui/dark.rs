@@ -17,6 +17,11 @@ use std::thread::{spawn, JoinHandle};
 const AFTER: f32 = 0.75;
 const STEP: f32 = 0.85;
 
+/// It has been so long that he owes you a word, and this is it. (That is true too: what has been
+/// mixed once stays mixed until the program is closed.)
+const LONGER: f32 = 8.0;
+const STILL_AT_IT: &str = "still mixing the paint. it is much quicker after this.";
+
 /// The first is for the first time: it is true.
 const NOTES: [&str; 5] = [
     "one moment. the ship is reading the manual.",
@@ -65,6 +70,8 @@ fn photograph(i: usize) -> Board {
 pub(super) struct Note;
 #[derive(Component)]
 pub(super) struct Walker;
+#[derive(Component)]
+pub(super) struct Words;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn walk(
@@ -77,6 +84,7 @@ pub(super) fn walk(
     up: Query<Entity, With<Note>>,
     mut him: Query<(&mut UiTransform, &Children), With<Walker>>,
     mut pictures: Query<&mut ImageNode>,
+    mut words: Query<&mut Text, With<Words>>,
     // how long it has been dark, and how many times he has had to come
     (mut dark, mut times): (Local<f32>, Local<usize>),
 ) {
@@ -117,10 +125,17 @@ pub(super) fn walk(
                         p.spawn((Node { position_type: PositionType::Absolute, width: Val::Px(FRAME.x), height: Val::Px(FRAME.y), ..default() }, kit.picture(&reel.frames[0], Color::WHITE)));
                     });
                     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(-400.0), top: Val::Px(44.0), width: Val::Px(800.0), justify_content: JustifyContent::Center, ..default() })
-                        .with_child((Text::new(note), kit.font(&kit.hand, 24.0), TextColor(CREAM.with_alpha(0.88))));
+                        .with_child((Words, Text::new(note), kit.font(&kit.hand, 24.0), TextColor(CREAM.with_alpha(0.88))));
                 });
             });
         return;
+    }
+    if *dark > LONGER {
+        for mut w in &mut words {
+            if w.0 != STILL_AT_IT {
+                w.0 = STILL_AT_IT.into();
+            }
+        }
     }
     // where he is goes with which photograph it is, or his feet would slide
     let steps = (*dark - AFTER) / STEP;

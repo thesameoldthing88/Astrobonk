@@ -398,7 +398,6 @@ pub fn dev_boss(
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
     people: Query<(&Player, &PlayerState)>,
-    mut everybody: MessageWriter<Everybody>,
     mut done: Local<u8>,
 ) {
     let Some((kind, phase)) = asked_for() else { return };
@@ -435,7 +434,6 @@ pub fn dev_boss(
                     it.insert(MinibossSlot(u8::from(probe::late())));
                 }
             });
-            everybody.write(Everybody::hears(crate::director::boss_banner(kind)));
             *done = 2;
         }
         _ => {}

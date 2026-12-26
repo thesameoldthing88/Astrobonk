@@ -303,7 +303,7 @@ fn pose(world: &mut World, name: &str, first: bool) {
             run.static_timer = run.static_timer.max(75.0);
         }
         "news" if first => {
-            for s in ["CRATERPILLAR APPROACHES", "TELEPORTER ONLINE: OR STAY AND FARM"] {
+            for s in ["P2 IS DOWN! STAND IN THEIR RING TO REVIVE", crate::director::TELEPORTER_BANNER] {
                 world.write_message(BannerMsg(s.into()));
             }
         }

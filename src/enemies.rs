@@ -177,6 +177,9 @@ pub struct EnemyAssets {
     pub ghost_night_mat: Handle<HordeMat>,
     /// The light an elite wears round its edge (`horde::EdgeLight`), and what it is cut from.
     pub edge_mat: Handle<HordeMat>,
+    /// What they wear just after lightning, and in the cold (`horde::marks`).
+    pub struck_mat: Handle<HordeMat>,
+    pub cold_mat: Handle<HordeMat>,
     pub edge_meshes: HashMap<EnemyKind, Handle<Mesh>>,
     pub proj_mesh: Handle<Mesh>,
     pub proj_mat: Handle<StandardMaterial>,
@@ -358,6 +361,8 @@ pub fn setup_enemy_assets(
         horde_mat,
         ghost_night_mat: bodies.add(horde::night_material()),
         edge_mat: bodies.add(horde::edge_material()),
+        struck_mat: bodies.add(horde::struck_material()),
+        cold_mat: bodies.add(horde::cold_material()),
         edge_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).edge_mesh()))).collect(),
         proj_mesh: meshes.add(barb()),
         proj_mat: materials.add(StandardMaterial {
@@ -1581,7 +1586,7 @@ pub fn apply_danger_palette(
     if let Some(m) = materials.get_mut(&assets.proj_mat) {
         m.base_color = want.palette.danger_shot();
     }
-    for handle in [&assets.horde_mat, &assets.ghost_night_mat, &assets.edge_mat] {
+    for handle in [&assets.horde_mat, &assets.ghost_night_mat, &assets.edge_mat, &assets.struck_mat, &assets.cold_mat] {
         if let Some(m) = bodies.get_mut(handle) {
             want.paint(m);
         }

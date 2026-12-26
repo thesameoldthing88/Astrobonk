@@ -9,6 +9,7 @@
 //! | `horde-elites` | the sixteen as elites, one light each |
 //! | `horde-lights:A` `horde-lights-dark:A` | A in every light an elite can wear: plain gold, then `Affix::ALL` |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
+//! | `horde-struck` `horde-cold` | what lightning and cold leave on them (`marks`) |
 //! | `horde-boss` `horde-boss-back` `horde-boss-dead` `horde-boss-cut` | the bosses |
 //! | `horde-fight:NAME/1` `horde-fight-dark:...` | six moments of a boss's fight, from in front and from the side (the next six are `/2`) |
 //! | `horde-moment:NAME/7` | the seventh of those moments by itself, large, from three sides |
@@ -286,9 +287,15 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
         }
     }
     let (cut, dark, far) = (kind.ends_with("-cut"), kind.ends_with("-dark"), kind == "horde-far");
+    let (struck, cold) = (kind == "horde-struck", kind == "horde-cold");
     commands.queue(move |w: &mut World| {
         light(w, dark);
-        let mat = w.resource_mut::<Assets<HordeMat>>().add(if cut { cutout_material() } else { material() });
+        let mat = w.resource_mut::<Assets<HordeMat>>().add(match () {
+            _ if cut => cutout_material(),
+            _ if struck => struck_material(),
+            _ if cold => cold_material(),
+            _ => material(),
+        });
         let edge = w.resource_mut::<Assets<HordeMat>>().add(edge_material());
         for e in show {
             let mesh = w.resource_mut::<Assets<Mesh>>().add(if far { e.body.coarse_mesh() } else { e.body.mesh() });

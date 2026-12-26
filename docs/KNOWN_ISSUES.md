@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 118 fixed, 23 partly fixed, 13 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 124 fixed, 20 partly fixed, 10 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -14,7 +14,7 @@ A blocker stops a co-op run from being played the way it should be. An annoying 
 
 | ID | Weight | In plain words |
 |---|---|---|
-| D9, SH3, SH4 | annoying | Mars and the six recruit suits are open from the first start, so there is less to earn than the quest log promises. |
+| D9, SH4 | annoying | The six recruit suits are open from the first start, so there is less to earn than the wardrobe has to give. |
 
 ---
 
@@ -191,7 +191,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L23 | `greed_stacks` is not replicated | Low | co-op, economy | Fixed (e456dad, P31) |
 | L24 | Chests and shops can exceed an item's max stacks | Low | economy | Fixed (3e8660c, P03; ccadf44, P30) |
 | L25 | The microwave is used up even when nothing fits | Low | economy | Fixed (73dec7c, P05) |
-| L26 | The `roll_item` fallback ignores bans and stack caps | Low | economy | Partly fixed (3e8660c, P03): an item banished after the stage began can still hang in the shop |
+| L26 | The `roll_item` fallback ignores bans and stack caps | Low | economy | Fixed (3e8660c, P03; the seam between Acts I and II) |
 | L27 | `static_secs_best` only counts the final stage | Low | economy | Fixed (0970452, P30) |
 | L28 | Tutorial promises a boss chest; its step 5 never fires on a joiner | Low | solo, UI | Fixed (67bf6ca, P01, the chest; ccadf44, P30, the step) |
 | L29 | Tutorial says Shift slides; slide is Ctrl or C | Low | UI | Fixed (a0e0ca9, P06) |
@@ -199,7 +199,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L31 | S is both move-back and level-up Skip | Low | UI | Fixed (f1297e7) |
 | L32 | Four stats are never granted by anything | Low | economy | Open |
 | L33 | Idle pickups dirty their Transform every frame; gold, silver and food piles are uncapped | Low | perf | Open |
-| L34 | `stream_pickups` same-frame race: ghost gem or panic | Low | netcode | Partly fixed (4b808b7, P02; 23bf128, Act I): a merged gem can still leave a ghost on the joiner's screen |
+| L34 | `stream_pickups` same-frame race: ghost gem or panic | Low | netcode | Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II) |
 | L35 | `RunSnapMsg` is unordered and unsequenced | Low | netcode | Fixed (b967e72, P14) |
 | L36 | Host re-seats peers while it is in Results or the menus | Low | co-op, netcode | Fixed (0486601, P02) |
 | L37 | ABANDON RUN on a joiner soft-locks it until the host changes stage | Low | co-op, UI | Fixed (0486601, P02) |
@@ -210,7 +210,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L42 | Net components are marked changed every frame | Low | netcode, perf | Open |
 | L43 | `PlayerInputMsg` is sent every render frame | Low | netcode, perf | Open |
 | L44 | `ClientResidency` is never pruned when a client leaves | Low | netcode | Fixed (0486601, P02) |
-| L45 | u16 pickup ids wrap without a collision check | Low | netcode | Open |
+| L45 | u16 pickup ids wrap without a collision check | Low | netcode | Fixed (the seam between Acts I and II) |
 | L46 | `PROTOCOL_ID` has not been bumped since Stage 4 | Low | netcode | Fixed (67bf6ca, P01, and every wire change since) |
 | L47 | Session-log gaps: second-resolution names, no seat events, a bogus "Disconnected" | Low | dev-hygiene | Partly fixed (0486601 and 4b808b7, P02): two copies started in one second share a log, and solo logs still say Disconnected |
 | L48 | The health line lacks the seed, checksums and loss counts | Low | dev-hygiene | Partly fixed (6eaf5f8, P30): the line still has no seed, checksums, losses, difficulty or items |
@@ -233,7 +233,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L65 | 35 compiler warnings, no unit tests, no CI | Low | dev-hygiene | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | L66 | The UI font has no em dash (or other non-ASCII glyphs) | Low | UI | Fixed (200891f and 5f94728, lane I-E) |
 | L67 | Between two runs a connected joiner cannot change its suit | Low | co-op, UI | Fixed (the guest between two runs) |
-| L68 | `gem_merge` takes gems that are already flying to a player | Low | solo, co-op | Open |
+| L68 | `gem_merge` takes gems that are already flying to a player | Low | solo, co-op | Fixed (the seam between Acts I and II) |
 | L69 | A teammate's loot never flies to him on a joiner's screen | Low | co-op | Fixed (4356f89, the echo) |
 | L70 | The host hears a friend's critical hits and broken pots from anywhere on the planet | Low | co-op | Fixed (623ec32) |
 | L71 | On a joiner's screen enemy shots fly through a teammate | Low | co-op | Fixed (4356f89, the echo) |
@@ -253,7 +253,7 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 |---|---|---|
 | U1 | How large the co-op bugs read from the code are in a real run | Moot: the co-op bugs it wanted measured are fixed |
 | U2 | Whether M12's inverted winding shows on screen | Fixed (80a6711, P30) |
-| U3 | Ghost gem or panic in the pickup race | Partly fixed (4b808b7, P02; 23bf128, Act I): no panic any more, a rare ghost gem remains (L34) |
+| U3 | Ghost gem or panic in the pickup race | Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II) |
 | U4 | The `--fast-boss --coop2` flake | Fixed (0486601, P02) |
 | U5 | Whether air-hopping to 2.1x is intended | Fixed (889fafa, P06) |
 | U6 | How often an interactable lands inside a boulder | Moot: placement keeps clear of the rocks since P30 (L7) |
@@ -271,11 +271,11 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 | D6 | The co-op pause model | Fixed (e456dad, P31) |
 | D7 | Three or four level-up cards | Fixed (67bf6ca, P01) |
 | D8 | Lady Fortuna's free rerolls | Fixed (ccadf44, P30) |
-| D9 | When the ship-hygiene items go | Partly fixed (b5c192f, P30): Mars, the recruits and the dev CLI are still as they were |
+| D9 | When the ship-hygiene items go | Partly fixed (b5c192f, P30; 884799f): the recruits and the dev CLI are still as they were |
 | D10 | The revive design | Fixed (773ba9a, P18) |
 | SH1 | DEV key B summons the stage boss | Fixed (b5c192f, P30) |
 | SH2 | DEV key T replays the tutorial | Fixed (b5c192f, P30) |
-| SH3 | Mars is unlocked by default | Open |
+| SH3 | Mars is unlocked by default | Fixed (884799f) |
 | SH4 | All six recruits start unlocked | Open |
 | SH5 | The dev CLI and the headless harness are in the release | Partly fixed (b5c192f, P30): the older flags and the headless harness still ship |
 | SH6 | A stale release exe can be handed out | Partly fixed (9a79922): the Windows script can still hand out a stale exe |
@@ -288,7 +288,7 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 | SH13 | Errors in the text a player reads | Partly fixed (a0e0ca9, P06; 67bf6ca, P01; b5c192f, P30; 0486601, P02): the full text pass is still open |
 | SH14 | Warnings, unit tests, CI | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | SH15 | No LICENSE file | Open |
-| SH16 | Leftover dev markers in the code | Partly fixed (b5c192f, P30): the default Mars unlock and some DEV log lines are left |
+| SH16 | Leftover dev markers in the code | Partly fixed (b5c192f, P30; 884799f): some DEV log lines are left |
 
 ---
 
@@ -643,7 +643,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   1. Split out a direction picker and `spawn_teleporter_at(dir)`.
   2. Store `RunState.teleporter_dir`, reset it on stage change next to `teleporter_open` (`src/director.rs:203`), and send it in `RunSnapMsg`.
   3. On the client, spawn it level-triggered ("open, and no Teleporter exists"), ordered after `client_stage_transition`.
-- **Status:** Fixed (e456dad, P31). **Resolution:** `director::run_clock` stores `RunState::teleporter_dir`, it rides `RunSnapMsg`, and `interact::sync_teleporter` raises the pad on every machine, with its banner, its body and its WAY OUT marker. That a joiner cannot use it is M2.
+- **Status:** Fixed (e456dad, P31). **Resolution:** `director::run_clock` stores `RunState::teleporter_dir`, it rides `RunSnapMsg`, and `interact::sync_teleporter` raises the pad on every machine, with its banner, its body and its marker (it is THE DOOR since the second review of lane I-E). That a joiner cannot use it is M2.
 
 ### M4. Host panels, pause and hitstop freeze the world for everyone
 
@@ -1395,12 +1395,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L26. The `roll_item` fallback ignores bans and stack caps
 
-- **Severity:** Low · **Area:** economy · **Status:** Partly fixed (3e8660c, P03): an item banished after the stage began can still hang in the shop
+- **Severity:** Low · **Area:** economy · **Status:** Fixed (3e8660c, P03; the seam between Acts I and II)
 - **Where:** `src/interact.rs:104-110`: the fallback filters only on `item_count < max_stacks`, not `banned_items`, and then `unwrap_or(&ItemKind::SpaceBorgar)` with no stack check.
 - **Symptom:** Banished items can come back from chests, shops, shrines or the Moai. When everything is maxed, SpaceBorgar is offered past its cap.
 - **Suggested fix:** Apply the ban filter in the fallback. If nothing is available, offer gold or silver instead.
-- **Resolution:** Verified: `run::roll_item` filters bans and caps (`item_available`); its last resort is the uncapped Space Borgar. Residual edge: a banished Borgar can still be that last resort when every other item is capped or banished.
-- **Now:** Shady Guy's stock is rolled once, at stage entry (`src/interact.rs:300-308`), and `shop_panel` (`src/ui/panels.rs:564`) marks only capped offers as gone. Ask `run::item_available` there instead, for the label and for the purchase.
+- **Resolution:** Shady Guy asks `run::item_available` for the card and for the sale: what has been banished since the stock was rolled hangs there as BANISHED and cannot be bought.
 
 #### L27. `static_secs_best` only counts the final stage
 
@@ -1476,10 +1475,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L68. `gem_merge` takes gems that are already flying to a player
 
-- **Severity:** Low · **Area:** solo, co-op · **Status:** Open
+- **Severity:** Low · **Area:** solo, co-op · **Status:** Fixed (the seam between Acts I and II)
 - **Where:** `src/pickups.rs:784`: `gem_merge` is meant to merge the oldest gems, but it takes the first ones in query order, with no test for flying, popping or `HorizonBound`.
 - **Symptom:** With more than 550 gems lying about (`GEM_CAP`), gems on their way to you or fresh from a kill can vanish and turn up as one big gem somewhere else. How often a run passes 550 was not checked.
 - **Suggested fix:** Skip gems that are flying, popping or `HorizonBound`, and sort the rest by `Pickup.age`, so that the oldest really go first.
+- **Resolution:** The gem that has lain longest gathers in the ones nearest to it. What is flying, called home or only just dropped is left alone. Checked by `pickups::self_check`.
 
 #### L72. A friend who only ever joins hears the beginner's lesson in every run
 
@@ -1493,7 +1493,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L34. `stream_pickups` same-frame race: ghost gem or panic
 
-- **Severity:** Low · **Area:** netcode · **Evidence:** CODE (which outcome actually happens is unknown; U3) · **Status:** Partly fixed (4b808b7, P02; 23bf128, Act I): a merged gem can still leave a ghost on the joiner's screen
+- **Severity:** Low · **Area:** netcode · **Evidence:** CODE (which outcome actually happens is unknown; U3) · **Status:** Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II)
 - **Where:**
   - `src/netenemy.rs:612-648`: the `PickupNetId` insert is deferred (:615), and `known` is rebuilt only from entities that already carry the id (:642-648).
   - `src/pickups.rs:172-195`: collection within 0.8 m despawns the pickup in the same frame (:181, :194). The two systems are not ordered.
@@ -1502,7 +1502,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - if the insert applies before the despawn, the entity never enters `known` and no Despawn is sent, so the joiner sees a ghost gem until the stage ends;
   - if the despawn applies first, `insert` on a dead entity panics under Bevy's default error handler.
 - **Suggested fix:** Use `try_insert`. Treat the Spawn event just sent as known, so that its disappearance on the next frame emits a Despawn. Do the same in `assign_net_ids`.
-- **Now:** `try_insert` ended the panic, and nobody can collect a drop in its first 0.3 s (`Pickup::popping`, `src/pickups.rs:52`). But `known` in `stream_pickups` (`src/netenemy.rs:1152`) is still built only from pickups that already carry their id, and `gem_merge` takes fresh gems too, so a gem that is announced and merged before the next frame is never taken back. That needs more than 550 gems on the ground. Put the ids just announced into `known`, and let `gem_merge` skip gems that are still popping.
+- **Resolution:** `stream_pickups` asks after everything it has announced from the next frame on, whether or not it was ever seen carrying its number. `netenemy::loot_lane_self_check` drops a gem and takes it away again before that.
 
 #### L35. `RunSnapMsg` is unordered and unsequenced
 
@@ -1600,11 +1600,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L45. u16 pickup ids wrap without a collision check
 
-- **Severity:** Low · **Area:** netcode · **Status:** Open
+- **Severity:** Low · **Area:** netcode · **Status:** Fixed (the seam between Acts I and II)
 - **Where:** `src/netenemy.rs:613-614`: `ids.next.wrapping_add(1).max(1)`. `PickupIds` is never reset. `src/netenemy.rs:669-671`: the client skips a Spawn for an id it already has.
 - **Symptom:** After 65,535 pickups in a session, a new id can collide with a pickup that is still alive in the same stage. The joiner then misses the new gem, and the next Despawn removes the wrong one. This is unlikely, because the client index is cleared per stage.
 - **Suggested fix:** Reset `PickupIds` on stage change, and skip ids that are still live.
-- **Now:** Unchanged; the lines are `src/netenemy.rs:1139`, `:1178` and `:1237`.
+- **Resolution:** `PickupIds::hand_out` goes past the numbers that are still carried once they have been all the way round. Checked by `netenemy::loot_lane_self_check`.
 
 #### L46. `PROTOCOL_ID` has not been bumped since Stage 4
 
@@ -1968,7 +1968,7 @@ These are open questions. They are not confirmed defects. Do not file them as bu
 |---|---|---|---|---|
 | U1 | The runtime magnitude of the code-derived co-op bugs: how far the joiner drifts (H5); whether H7 really panics (it should, under Bevy 0.18's default handler); how often H8 happens in the real flow; the size of M1's ring displacement; which targets lose their markers in M22. Nothing in co-op was run live in the 2026-09-26 session. | H5-H8, M1, M22 | Run two instances with `--netlog` and follow each item's Repro. **Now:** the drift was measured before it was fixed: 3 to 10 m within a minute (the comment over `net::reconcile_own_astronaut`). H5, H7, H8, M1 and M22 are fixed. | Moot: the co-op bugs it wanted measured are fixed |
 | U2 | Whether M12's inverted winding is visible on screen. The winding itself is confirmed by computing the cross products. | M12 | Look at the rig in a windowed build, with and without `cull_mode: None`. **Settled (P30):** visible; see M12. | Fixed (80a6711, P30) |
-| U3 | In the `stream_pickups` race, whether the ghost gem or the panic happens in practice. It depends on command-buffer apply order. | L34 | Force a pickup to spawn inside the collect radius and watch for both outcomes. **Now:** no panic any more, and nobody can collect fresh loot in its first 0.3 s. What is left is the rare ghost gem of L34. | Partly fixed (4b808b7, P02; 23bf128, Act I): no panic any more, a rare ghost gem remains (L34) |
+| U3 | In the `stream_pickups` race, whether the ghost gem or the panic happens in practice. It depends on command-buffer apply order. | L34 | Force a pickup to spawn inside the collect radius and watch for both outcomes. **Now:** neither: no panic any more, nobody can collect fresh loot in its first 0.3 s, and whatever was announced is taken back (L34). | Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II) |
 | U4 | Whether the headless summary query in the `--fast-boss --coop2` flake always returns the peer or varies by run. Whether adding `With<LocalPlayer>` fixes the flake is untested. | L57 | Apply the filter, then run the smoke 20 times. **Settled (P02).** | Fixed (0486601, P02) |
 | U5 | Whether air-hopping to 2.1x without sliding is intended tuning. | L1, D3 | The owner decides. **Settled (P06):** it was not. Plain hops keep run speed (L1). | Fixed (889fafa, P06) |
 | U6 | How often an interactable lands inside a boulder with scale above 5.8. About 6.7% of boulders are that large; how often an interactable is placed inside one is unknown. | L7 | Sample `spawn_interactables` against `PropColliders` over many seeds. **Moot (P30):** placement now avoids props (L7). | Moot: placement keeps clear of the rocks since P30 (L7) |
@@ -1997,7 +1997,7 @@ The owner must decide these. They are listed so that nobody "fixes" them unilate
 | D6 | The co-op pause model: which panels may pause the shared world, and what happens to an astronaut whose player is in a panel? | M4, H6 | **Decided (P31):** a panel stops the world only in solo. In co-op the world runs on, and `coop.rs` fights for the player behind the panel. Two blocks of elite affixes still follow the old rule (M4). | Fixed (e456dad, P31) |
 | D7 | The level-up card count. The GDD says three; the code deals four. | `src/run.rs:566`, `:573` (`opts.len() >= 4`, `while opts.len() < 4`) | `GDD.md:283` **Decided (P01):** four (`LEVELUP_CARDS`, `src/config.rs:930-931`). `GDD.md:283` and `:996` still say three. | Fixed (67bf6ca, P01) |
 | D8 | Lady Fortuna: one free reroll per level (the GDD) or unlimited (the code)? | L30 | `GDD.md:411` **Decided (P30):** the GDD: one free reroll per level. See L30. | Fixed (ccadf44, P30) |
-| D9 | When should the ship-hygiene items go (the B and T keys, Mars and recruit unlocks, the dev CLI)? Re-gating unlocks needs an explicit removal migration. | §9 | **Now:** the B and T keys need `--dev`. The dev CLI is planned for P28 and the recruits for P21. No package names Mars: take it out of the default with a version-3 migration that keeps it only where ClearMoonT2 is done (SH3). | Partly fixed (b5c192f, P30): Mars, the recruits and the dev CLI are still as they were |
+| D9 | When should the ship-hygiene items go (the B and T keys, Mars and recruit unlocks, the dev CLI)? Re-gating unlocks needs an explicit removal migration. | §9 | **Now:** the B and T keys need `--dev`. The dev CLI is planned for P28 and the recruits for P21. Mars is earned since 884799f (SH3). | Partly fixed (b5c192f, P30; 884799f): the recruits and the dev CLI are still as they were |
 | D10 | Revive design, and whether a stage change revives the downed. | M15 | The GDD's M5 milestone (revives), the Tumbling Beacon. **Settled by P18:** the §11 Tumbling Beacon (3 s teammate revive at 50% HP, no self-revive, a 40 s Static Meter that claims until the next teleporter) — and yes, a teleporter brings every downed or claimed teammate back at 50% HP. | Fixed (773ba9a, P18) |
 
 ---
@@ -2250,7 +2250,7 @@ These are the things that must not ship in a public build. Each one was confirme
 |---|---|---|---|---|
 | SH1 | **DEV key B summons the stage boss.** It is ungated in release and on clients, is a progression shortcut, and shares the Banish key. See M14. | `src/enemies.rs:913-936` (doc: "Remove before ship"); `src/main.rs:244` | Delete it, or compile it only with a `dev` Cargo feature. If kept for dev builds, add `.run_if(net::is_simulating)`. **Done (b5c192f, P30):** B needs `--dev`. | Fixed (b5c192f, P30) |
 | SH2 | **DEV key T replays the tutorial** in any run. | `src/tutorial.rs:42-45` (comment: "DEV: press T to replay"); registered at `src/main.rs:299` | Remove it, or move it to a "Replay tutorial" button in Settings. **Done (b5c192f, P30):** T needs `--dev`. | Fixed (b5c192f, P30) |
-| SH3 | **Mars is unlocked by default** ("dev: Mars selectable for playtesting"). `migrate` folds every default unlock into every loaded save, so every save regains Mars on load. As a result, ClearMoonT2's `UnlockPlanet(Mars)` reward and the locked Mars card ("Clear MOON Tier 2 to chart this world") are dead, and Yuki (unlocked by ClearMarsT1) is reachable early. | `src/save.rs:84`; `migrate` at `src/save.rs:130-145`; `src/content/quests.rs:79`; `src/ui/menus.rs:566-568` | Removing line 84 stops new saves from getting Mars, but **existing saves keep it** (it is persisted in `unlocked_planets`). Re-gating needs an explicit removal migration, for example a save `version` bump that removes Mars unless ClearMoonT2 is in `quests_done`. Decide whether to grandfather playtesters. **Now:** unchanged; the line is `src/save.rs:278` and `migrate` is at `:356`. Raise `SAVE_VERSION` from 2 to 3 with the migration. | Open |
+| SH3 | **Mars is unlocked by default** ("dev: Mars selectable for playtesting"). `migrate` folds every default unlock into every loaded save, so every save regains Mars on load. As a result, ClearMoonT2's `UnlockPlanet(Mars)` reward and the locked Mars card ("Clear MOON Tier 2 to chart this world") are dead, and Yuki (unlocked by ClearMarsT1) is reachable early. | `src/save.rs:84`; `migrate` at `src/save.rs:130-145`; `src/content/quests.rs:79`; `src/ui/menus.rs:566-568` | Removing line 84 stops new saves from getting Mars, but **existing saves keep it** (it is persisted in `unlocked_planets`). Re-gating needs an explicit removal migration, for example a save `version` bump that removes Mars unless ClearMoonT2 is in `quests_done`. Decide whether to grandfather playtesters. **Done (884799f):** Mars is out of the defaults. A save that has it keeps it: whoever has been there may go again. For a test, `--planet mars` still goes anywhere. | Fixed (884799f) |
 | SH4 | **All six recruits start unlocked**, and their unlock conditions are not implemented. `starts_unlocked` excludes only B0nk, Yuki, ChimpO and Doug. Conditions such as "Land 500 crits in one run", "Circle a planet 3x in under 40s" and "Open 20 Legendary chests" have no counters or quests (`src/save.rs:15-29`, `src/content/quests.rs:7-24`). | `src/content/characters.rs:237-244`; `unlock_desc` at `src/content/characters.rs:152-212` | Implement the counters and quests, change `starts_unlocked`, and add a removal migration as for SH3. `migrate` only ever adds. **Now:** unchanged; `starts_unlocked` (`src/content/characters.rs:381`) says the gating is P21's, and none of the 16 quests in `quest_met` (`src/save.rs:514`) is a recruit's. | Open |
 | SH5 | **The dev CLI and headless harness are compiled into release** (L56): `--headless`, `--fast-boss`, `--hero`, `--planet`, `--seed`, `--autodrop`, `--autopick` (free upgrades), `--stagenow` (skips stages, forces tier 3), `--bossnow`, `--botinput`, `--netlog`, `--coop2`, `--enemydist`, and the multiplayer `--host`, `--join` and `--port`. Two run conditions re-scan `std::env::args()` every frame. | `src/main.rs:52-69`, `:159-171`, `:385`, `:398-399`, `:451-520`; `src/net.rs:1141-1172`; `src/headless.rs` | Parse args once into a resource. Put the dev flags and the headless app behind a `dev` feature. Keep only the player-facing `--host`, `--join` and `--port` if wanted. **Now:** newer flags need `--dev`; L56 lists the ones that do not. `run_headless` is still compiled into the shipped exe (P28). | Partly fixed (b5c192f, P30): the older flags and the headless harness still ship |
 | SH6 | **The release exe in `target/` is stale.** `target/release/astrobonk.exe` (01:19) predates HEAD `99d012f` (01:23). It lacks the `inter_sum=` string that commit added, so it very likely lacks all three of the commit's fixes. The 2026-09-26 playtest ran on it. | Build artifact, not code | Before any playtest or release, run `cargo build --release` from a clean tree with the game closed, then run the four smokes against **that** binary. Never hand out an exe you did not just build from a known commit. Record the commit hash in the build (see SH7). **Now:** `tools/dev/windows.sh` builds the checkout it stands in, runs one smoke on that very exe under wine and writes the commit into its READ ME. But it builds in the target directory all worktrees share, without `build.sh`'s guard against another checkout's binary (a21f001), and it names HEAD even when there are uncommitted changes. Take the guard over, stop on a dirty tree, and put the commit into the exe through `build.rs` (SH7). | Partly fixed (9a79922): the Windows script can still hand out a stale exe |
@@ -2263,7 +2263,7 @@ These are the things that must not ship in a public build. Each one was confirme
 | SH13 | **Player-facing text errors:** "Shift to slide" (L29); "It'll drop a chest" (L28); the "[DEV] … SUMMONED" banner (`src/enemies.rs:935`); "already in a co-op session — restart to change role" (M21). | `src/tutorial.rs:24`, `:26`; `src/enemies.rs:935`; `src/ui/menus.rs:252-257`, `:749-752` | Fix them with their items. Do a full text pass before 1.0. **P30:** "Shift to slide" is true since P06 (L29); the chest line is true since P01's cache (L28); the [DEV] banner needs `--dev` (M14). The full text pass is still open. **Now:** the role note is right too (M21). What is left is to read every line a player sees once: the content tables, the menus and `assets/sound/script.json`. | Partly fixed (a0e0ca9, P06; 67bf6ca, P01; b5c192f, P30; 0486601, P02): the full text pass is still open |
 | SH14 | **35 compiler warnings, no unit tests, no CI** (L65). | Crate-wide | Get to zero warnings, add tests for the save, placement determinism and wire codecs, and add CI running the build, tests and smokes. **Now:** see L65. | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | SH15 | **No LICENSE file** in the public GitHub repository (`git ls-files` shows none). | Repo root | The owner should choose a license, or state "all rights reserved", before inviting contributions. | Open |
-| SH16 | **Leftover dev markers in code.** | `src/enemies.rs:913-935`; `src/tutorial.rs:42`; `src/save.rs:84`; `src/main.rs:498`, `:517` (DEV log lines) | Before 1.0, a search for `DEV`, `dev:` and `Remove before ship` in `src/` should return nothing that ships. **Now:** B and T need `--dev`. `src/save.rs:278` ships (SH3), and DEV log lines are left in `src/main.rs`, `src/bestiary.rs:1612`, `src/coop.rs:845` and `:875`, `src/horde/crowd.rs:186` and `src/director.rs:578`. | Partly fixed (b5c192f, P30): the default Mars unlock and some DEV log lines are left |
+| SH16 | **Leftover dev markers in code.** | `src/enemies.rs:913-935`; `src/tutorial.rs:42`; `src/save.rs:84`; `src/main.rs:498`, `:517` (DEV log lines) | Before 1.0, a search for `DEV`, `dev:` and `Remove before ship` in `src/` should return nothing that ships. **Now:** B and T need `--dev`. DEV log lines are left in `src/main.rs`, `src/bestiary.rs:1612`, `src/coop.rs:845` and `:875`, `src/horde/crowd.rs:186` and `src/director.rs:578`. | Partly fixed (b5c192f, P30; 884799f): some DEV log lines are left |
 
 ---
 
@@ -2346,7 +2346,7 @@ The catch-up analysis re-checked these claims, from earlier docs, readers or the
 ### Unlocks
 
 - RocketPod and CryoVent are not unobtainable. They are the starting weapons of Old Ironclad and Slipstream Nova. Only their entry into the level-up pool is blocked (H2 for RocketPod).
-- Mars and the recruits stay unlocked on existing saves because the save persists them, not because `migrate` re-adds them. `migrate` only re-adds while the defaults still include them (SH3, SH4).
+- Mars and the recruits stay unlocked on existing saves because the save persists them, not because `migrate` re-adds them. `migrate` only re-adds while the defaults still include them (SH4; Mars is out of them since SH3).
 - `chimp_freed` persists through any `save()` call (Settings, tome purchases), not only through `bank_results`.
 
 ### Severity changes

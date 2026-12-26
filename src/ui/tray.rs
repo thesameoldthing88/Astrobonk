@@ -33,6 +33,7 @@ pub struct Slot(usize);
 pub fn spawn(root: &mut Nest) {
     root.spawn((
         Tray,
+        super::Taken,
         super::hud::LowHud,
         Node { position_type: PositionType::Absolute, right: Val::Px(RIM - 2.0), bottom: Val::Px(LIFT), max_width: Val::Percent(45.0), align_items: AlignItems::FlexEnd, ..column(5.0) },
     ));

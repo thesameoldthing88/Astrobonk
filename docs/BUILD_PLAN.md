@@ -88,7 +88,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P37 The World (Act I, lane I-A) | ✅ built, reviewed, finished. Relief you can surf, painted ground and sky, an Earth, furnished worlds, models for everything you walk up to |
 | P38 Milo and movement (lane I-B) | ✅ Body, face, weapon in hand, swings, floating arsenal, shell slide; jump buffer, coyote time, variable jump, turn weight, speed as lift; `--feel` |
 | P39 The Horde (lane I-F) | ✅ built, reviewed, finished. Sixteen enemies and four bosses with faces and gaits, posed on the GPU; light round an elite; the Judge leans over his bench |
-| P40 The face of the game (lane I-E) | ◐ built and joined: the kit, the HUD, cards, chest, shop, pause; title, TANK CAM, wardrobe, chart, shelf, settings, receipt. The review of the front of house is under way |
+| P40 The face of the game (lane I-E) | ✅ built, reviewed, finished. The kit, the HUD, cards, chest, shop, pause; title, TANK CAM, wardrobe, chart, shelf, settings, receipt. Three reviewers (agents, not people) went over it, one of them by playing a first evening; what they found and what became of it is in `DEVLOG.md`. Arrow keys and ENTER work on every page (`ui/finger.rs`), which is where P27 goes on |
 | P41 The kill (lane I-C) | ✅ Orbit and ring, particles, shots, ground paint, the last picture, the curtain, the film camera |
 | P42 Recorded sound and voices | ✅ 560 recordings with ElevenLabs, a cast, an arranger, captions (`docs/SOUND.md`). Gaps: no person has listened yet; the list of what to record again first is in section 5 there |
 | P29 Final audit + docs | ☐ |
@@ -265,7 +265,7 @@ Gimmick: your piercing/boomerang shots lap the world and hit foes behind you. Bo
 hook. Extend every planet-indexed table (see CLAUDE.md). `--planet pebble`.
 
 ### P16 — Interactables & lore objects (GDD §2, §7, DESIGN.md Megabonk-isms)
-*`docs/ACT_THREE.md` takes the door with the bell (§1) and the nine postcards (§8, instead of the lore fragments); the rest is Act IV.*
+*`docs/ACT_THREE.md` takes the door with the bell (§1) and the nine postcards (§8, instead of the lore fragments); the rest is `docs/ACT_FOUR.md` §7.*
 Golden chests (Legendary-weighted), boss-curse shrine (summon a boss early for loot),
 challenge shrine (timed wave → chest), radios (looped final transmissions as text; unlock a
 music track), suspicious rock (hidden miniboss), Microwave per §7 spec (duplicate one grade lower
@@ -307,6 +307,7 @@ Brrrr-9 (and PROSPECTOR-9 as Mars alt boss per §9). Unique mesh, one signature 
 7:00/2:00 cadence, guaranteed chest after #1. Streamed via the boss lane.
 
 ### P21 — Quests ~50 + mission wall + unlock gating (GDD §10, §5 unlock column)
+*The director's brief is `docs/ACT_FOUR.md` §4, and it wins: all fifty-two quests are written out there.*
 Under the locked direction quests unlock **suits** (P32), not heroes, and feed journey/story
 progress (P33/P35). ~50 quests in the six categories (Milestone, Hero Trials, Build Puzzles, Planet Lore, Cursed,
 Hidden) including the §10 named examples; counters tracked from data already in the sim; hero
@@ -324,6 +325,7 @@ priority ducking. All synthesized in code. **Superseded 2026-12-25:** the user a
 remade with ElevenLabs; the synthesised set stays as the fallback (`docs/SOUND.md`).
 
 ### P23 — Ascension Depth I–X, weekly mutator, endless (GDD §10)
+*The director's brief is `docs/ACT_FOUR.md` §1, §3 and the end of §7, and it wins: twelve lies instead of ten depths, TUESDAY instead of a weekly mutator, ONCE MORE ROUND instead of an endless wave.*
 Ascension Depth I–X stacking (Thin Air, Long Night, Hungry Horizon, Iron Ghosts, Shrinking World,
 Gold Drought, Two Bosses, Gravity Sickness, The Watching, Absolute Zero Hour), unlocked
 progressively, each clear = permanent star + Silver multiplier. Weekly mutator from a pool
@@ -332,6 +334,7 @@ week seed, shown on the main menu. Endless "Forever Alone": decline the teleport
 intensifies, wave counter. Co-op: host's settings stream. `--ascension N`, `--mutator <name>`.
 
 ### P24 — VFX & HUD pass (GDD §12, §13)
+*Most of this was done in Act I. What is left is in `docs/ACT_FOUR.md` §8 (the ink's width, LESS IN THE PICTURE).*
 Deaths pop into faceted shards + puff; elites burst into a firework + gem fountain; gems streak
 on a curved arc; full-planet gem vacuum on level-up; crit hit-flash yellow; Static identity
 (film grain, scanline flicker, edge desaturation overlay); level-up cards with rarity glow and
@@ -344,24 +347,28 @@ mode that merges distant silhouettes. Keep the in-run panels' bands in sync with
 re-layout (`hud::keep_panels_clear_of_hud` measures the bottom cluster, whose P03 item chips wrap).
 
 ### P25 — NG+ "The Copy" + the Static as your dead runs (GDD §2, §10)
+*The director's brief is `docs/ACT_FOUR.md` §2, and it wins.*
 Record each death locally (hero, suit colors, name/epitaph, build silhouette: weapons/evos).
 Static ghosts wear those suits and names (fallback to generated names). NG+ "The Copy",
 unlocked by "Devoured": the Static mirrors your prior evolved builds back at you, difficulty
 derived from your own best runs. Co-op: host's records drive the Static; ghost appearance streams.
 
 ### P26 — Codex, mastery & skins, Unlock Web, daily lives (GDD §10)
+*The director's brief is `docs/ACT_FOUR.md` §5 and §6, and it wins: a telescope, hats and stars, no Unlock Web.*
 Codex: a card per enemy/boss/item/weapon/hero/world with flavor + lore fragment, revealed on
 encounter. Suit mastery (locked direction: heroes are suits, P32): 10 ranks per suit (kills in that suit) → palette recolors +
 procedural hats + rank-10 Mastery Perk. Unlock Web: Silver-bought branching node map as the
 cosmetic/unlock Silver sink. Daily: three lives + local best board.
 
 ### P27 — Gamepad parity, remapping, rumble, aim assist (GDD §13)
+*The director's brief is `docs/ACT_FOUR.md` §8, first half, and it wins.*
 Full pad support per the §13 control map (move, camera, jump, slide, interact, flashlight,
 card pick/banish/refresh/skip, pause, menus navigable by D-pad/stick); full remapping for KBM
 and pad persisted in settings; rumble per §13 (hit low-freq, pickups high-freq, boss-slam ramp);
 soft aim assist for pad (default on, adjustable); optional 40 fps cap setting (Deck).
 
 ### P28 — Performance, robustness, dev gating (GDD §14 M1/M8)
+*The director's brief is `docs/ACT_FOUR.md` §8, second half, and it wins.*
 Enemy overflow above the cap merges into The Static; cheap far-hemisphere AI (LOD-by-horizon);
 perf overlay (fps, frame ms, enemy/projectile counts) behind a key; dev keys/flags (B boss, T
 tutorial) gated behind `--dev`; clean the compiler warnings; soak: several long headless runs

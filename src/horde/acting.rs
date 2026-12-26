@@ -33,8 +33,12 @@ const TOO_CLOSE: (f32, f32, f32) = (2.5, 4.5, 0.62);
 /// He gets up quickly, and takes his time going down.
 const RISES: (f32, f32) = (7.0, 2.6);
 
-/// Something the size of a house whitens for this long, and not again for that long after it
-/// began: under four weapons it would otherwise never be seen at all.
+/// A blow whitens a body for this long, and not again for that long after it began: what bounces
+/// about in a crowd hits everybody in it five times a second, and it was a crowd of statues. The
+/// blows between make it flinch, and the sparks are there every time.
+const FLASH: (f32, f32) = (0.11, 0.32);
+/// Something the size of a house whitens for this long at the most: under four weapons it would
+/// otherwise never be seen at all.
 const BIG_FLASH: (f32, f32) = (0.06, 0.15);
 /// And anybody at all for this long, for somebody who has to have few flashes and short.
 const CALM_FLASH_SECS: f32 = 0.10;
@@ -281,22 +285,23 @@ pub fn act(
         }
 
         // ---- the hit: white for a blow, a flinch for the tick of a field or a beam. Rationed for
-        // the big, and for a photosensitive viewer, whose whole screen has one budget
+        // everybody, and for a photosensitive viewer his whole screen has one budget
         // (`fx::FlashGate`): a crowd that is hit as one would flash as one.
         let blow = e.flash > BLINK;
-        let ration = match (boss.is_some(), photo) {
-            (_, true) => Some((CALM_FLASH_SECS, PHOTO_MIN_FLASH_INTERVAL)),
-            (true, _) => Some(BIG_FLASH),
-            _ => None,
+        let (secs, every) = match (boss.is_some(), photo) {
+            (_, true) => (CALM_FLASH_SECS, PHOTO_MIN_FLASH_INTERVAL),
+            (true, _) => BIG_FLASH,
+            _ => FLASH,
         };
-        act.hit = match ration {
-            None => (e.flash * 3.0).ceil().clamp(0.0, 3.0) as u32,
-            Some((secs, every)) => {
-                if blow && now - a.flash_at >= every && (!photo || *may_flash.get_or_insert_with(|| gate.allow(time.elapsed_secs()))) {
-                    a.flash_at = now;
-                }
-                if a.flash_at > 0.0 && now - a.flash_at < secs { 3 } else { (e.flash > 0.0) as u32 }
-            }
+        if blow && now - a.flash_at >= every && (!photo || *may_flash.get_or_insert_with(|| gate.allow(time.elapsed_secs()))) {
+            a.flash_at = now;
+        }
+        let since = now - a.flash_at;
+        act.hit = match () {
+            _ if a.flash_at <= 0.0 || since >= secs => (e.flash > 0.0) as u32,
+            // (a body in the crowd fades over the second half of it)
+            _ if boss.is_none() && !photo && since > secs * 0.5 => 2,
+            _ => 3,
         };
 
         // (whoever watches television is anything but)

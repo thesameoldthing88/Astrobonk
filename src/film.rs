@@ -253,6 +253,7 @@ fn stage(
     mut party: Query<&mut crate::run::PlayerState, With<Player>>,
     loot: Res<crate::pickups::PickupAssets>,
     mut win: ResMut<crate::director::PendingStage>,
+    orbit: Res<crate::orbit::Orbit>,
 ) {
     let Ok((me, p)) = q_player.single() else { return };
     if *phase != RunPhase::Playing {
@@ -450,7 +451,11 @@ fn stage(
             if cue(&reel, 5.0) && reel.scene == "won" {
                 win.0 = Some(usize::MAX);
             }
-            // he looks up, and turns
+            // he turns to where it stands in the sky, looks up, and along it
+            if cue(&reel, 0.0) && reel.scene == "ring" {
+                let over = orbit.axis() * -orbit.axis().dot(up).signum();
+                rig.forward = (over - up * over.dot(up)).normalize_or(fwd);
+            }
             let t = reel.t() - reel.from;
             if t > 0.0 && reel.scene == "ring" {
                 rig.pitch = 0.55 - 0.42 * (t / 1.2).clamp(0.0, 1.0);

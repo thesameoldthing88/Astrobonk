@@ -21,8 +21,9 @@ use bevy::ui::RelativeCursorPosition;
 /// The panel. One size for every page, or the tabs would jump under the pointer.
 const PANEL: Vec2 = Vec2::new(1000.0, 560.0);
 const SIDE: f32 = 196.0;
-/// How much of a page is for the rows, and for the window under them.
-const PAGE: f32 = 386.0;
+/// How much of a page is for the rows, and for the window under them. (What is left of the panel
+/// when DONE has its line: a page that wants more pushes it off the metal.)
+const PAGE: f32 = 380.0;
 /// How long a fader's slot is, and how wide its cap.
 const GROOVE: f32 = 236.0;
 const CAP: f32 = 25.0;
@@ -189,6 +190,9 @@ pub fn open(commands: &mut Commands, kit: &Kit, scraps: &Scraps, tab: SettingsTa
                             Page,
                             Node {
                                 flex_grow: 1.0,
+                                // (as high as there is room for, whatever is on it: DONE stays where it is)
+                                flex_basis: Val::Px(0.0),
+                                min_height: Val::Px(0.0),
                                 padding: UiRect { left: Val::Px(12.0), right: Val::Px(14.0), top: Val::Px(12.0), bottom: Val::Px(10.0) },
                                 border: UiRect { left: Val::Px(2.0), right: Val::Px(2.0), top: Val::Px(3.0), bottom: Val::Px(1.0) },
                                 border_radius: BorderRadius::all(Val::Px(16.0)),
@@ -253,8 +257,11 @@ pub fn page(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave) {
 fn control(p: &mut Nest, kit: &Kit, i: usize, pitch: f32, s: Setting, v: f32, c: Color) {
     let tilt = 0.013 * ((i * 5 + 2) as f32).sin();
     p.spawn((Band(i), Node { height: Val::Px(pitch), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE))).with_children(|p| {
-        p.spawn(Node { width: Val::Px(214.0), flex_shrink: 0.0, ..default() }).with_children(|p| {
+        p.spawn(Node { width: Val::Px(214.0), flex_shrink: 0.0, align_items: AlignItems::FlexStart, ..column(2.0) }).with_children(|p| {
             kit.tape(p, Tape::Cream, s.label(), 15.5, tilt);
+            if !s.says().is_empty() {
+                p.spawn((kit.print(s.says(), 13.0, CREAM.with_alpha(0.82)), TextLayout::new_with_no_wrap(), Node { margin: UiRect::left(Val::Px(5.0)), ..default() }));
+            }
         });
         match s.kind() {
             Kind::Slider { .. } => {
@@ -376,10 +383,10 @@ fn switch(p: &mut Nest, kit: &Kit, s: Setting, v: f32, c: Color) {
 /// What there is to say about a page, besides what is on it.
 fn memo(tab: SettingsTab, save: &MetaSave, role: NetRole, fit: f32) -> String {
     match tab {
-        SettingsTab::Display if fit < save.accessibility.ui_scale - 0.004 => format!("This window holds the UI at up to {:.0}%; the rest applies on a bigger one.", fit * 100.0),
-        SettingsTab::Assist if role == NetRole::Client => "In co-op the HOST's assists govern the run.".into(),
-        SettingsTab::Assist if save.assist.is_assisted() => format!("Active: {}", save.assist.summary()),
-        SettingsTab::Assist => "All assists off: canon difficulty.".into(),
+        SettingsTab::Display if fit < save.accessibility.ui_scale - 0.004 => format!("This window has room for {:.0}%. The rest comes with a bigger one.", fit * 100.0),
+        SettingsTab::Assist if role == NetRole::Client => "In a squad it goes by what the host has set.".into(),
+        SettingsTab::Assist if save.assist.is_assisted() => format!("Helping: {}", save.assist.summary()),
+        SettingsTab::Assist => "No help switched on. Brave.".into(),
         _ => String::new(),
     }
 }
@@ -437,10 +444,16 @@ fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, high: f32
                 }
             });
             p.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
+                // (as it is on the helmet, `hud.rs`)
                 p.spawn(Sticker::new("LOW OXYGEN", 17.0, legible(danger, 4.5)));
-                kit.meter(p, Node { width: Val::Px(150.0), ..default() }, 20.0, danger, 0.24);
+                kit.marked_meter(p, Node { width: Val::Px(150.0), ..default() }, 20.0, legible(danger, 4.5), 0.24);
             });
-            p.spawn(Node { flex_wrap: FlexWrap::Wrap, max_width: Val::Px(270.0), justify_content: JustifyContent::Center, row_gap: Val::Px(9.0), ..row(8.0) }).with_children(|p| swatches(p, kit, a.palette));
+            // the grades, on what they are mostly seen on
+            p.spawn((
+                kit.paper(Node { flex_wrap: FlexWrap::Wrap, width: Val::Px(262.0), justify_content: JustifyContent::Center, padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(12.0), bottom: Val::Px(16.0) }, row_gap: Val::Px(9.0), ..row(8.0) }),
+                Motion::tilted(0.012),
+            ))
+            .with_children(|p| swatches(p, kit, a.palette));
         }
         SettingsTab::Assist => {
             // how many of them come, and what a bite costs, and whether there is another go
@@ -489,14 +502,10 @@ fn critter(p: &mut Nest, i: usize, comes: bool) {
     });
 }
 
-/// The colours the palette remaps, in it.
+/// The colours the palette remaps, in it. (Danger is beside them, being dangerous.)
 fn swatches(p: &mut Nest, kit: &Kit, palette: Palette) {
-    let mut chip = |what: &str, c: Color, i: usize| {
-        kit.tape(p, Tape::Of(c), what, 14.0, 0.02 * ((i * 3 + 1) as f32).sin());
-    };
-    chip("DANGER", palette.danger(), 0);
     for (i, r) in Rarity::LADDER.into_iter().chain([Rarity::Cursed]).enumerate() {
-        chip(r.name(), r.color(palette), i + 1);
+        kit.tape(p, Tape::Of(r.on_paper(palette)), r.name().to_uppercase(), 14.0, 0.02 * ((i * 3 + 4) as f32).sin());
     }
 }
 

@@ -594,6 +594,42 @@ pub fn state_lane_self_check() -> Result<(), String> {
     Ok(())
 }
 
+/// Is everything that is announced to a joiner also taken back (L34), and does nothing get a
+/// number that somebody else still carries (L45)?
+pub fn loot_lane_self_check() -> Result<(), String> {
+    let mut w = World::new();
+    w.init_resource::<PickupIds>();
+    w.init_resource::<Messages<crate::net::Arrived>>();
+    w.init_resource::<Messages<ToClients<PickupEventMsg>>>();
+    let lane = w.register_system(stream_pickups);
+    let tell = |w: &mut World| -> Result<Vec<PickupEvent>, String> {
+        w.run_system(lane).map_err(|e| e.to_string())?;
+        Ok(w.resource_mut::<Messages<ToClients<PickupEventMsg>>>().drain().flat_map(|m| m.message.events).collect())
+    };
+    let gem = || Pickup::new(PickupKind::Xp(1.0), Vec3::Y, 0.0);
+    // it drops, and is gone again before anybody has seen it carry its number
+    let e = w.spawn(gem()).id();
+    let first = tell(&mut w)?;
+    w.despawn(e);
+    let then = tell(&mut w)?;
+    let (Some(PickupEvent::Spawn { id: came, .. }), Some(PickupEvent::Despawn { id: went })) = (first.first(), then.first()) else {
+        return Err(format!("a gem that did not lie there for a frame: {} events, then {}", first.len(), then.len()));
+    };
+    if came != went || !tell(&mut w)?.is_empty() {
+        return Err(format!("gem {came} was announced and {went} taken back"));
+    }
+    // all the way round, past somebody who has been lying there all evening
+    w.insert_resource(PickupIds { next: u16::MAX - 1, round: false });
+    w.spawn((gem(), PickupNetId(1)));
+    w.spawn_batch([gem(), gem()]);
+    let mut given: Vec<u16> = tell(&mut w)?.iter().filter_map(|e| if let PickupEvent::Spawn { id, .. } = e { Some(*id) } else { None }).collect();
+    given.sort_unstable();
+    if given != [2, u16::MAX] {
+        return Err(format!("past the end of the numbers two gems were given {given:?}"));
+    }
+    Ok(())
+}
+
 /// HOST: the enemy-state lane — each client gets the look of the new-kind enemies it has
 /// proxies for (its residency set), at NET_ENEMY_STATE_HZ.
 fn stream_enemy_states(
@@ -1168,6 +1204,23 @@ pub struct PickupNetId(pub u16);
 #[derive(Resource, Default)]
 pub struct PickupIds {
     next: u16,
+    /// They have been all the way round once (a long evening): the next one may be taken.
+    round: bool,
+}
+
+impl PickupIds {
+    /// A number nobody carries (L45). 0 is nobody's.
+    fn hand_out(&mut self, taken: impl Fn(u16) -> bool) -> u16 {
+        loop {
+            self.next = self.next.wrapping_add(1);
+            if self.next == 0 {
+                (self.next, self.round) = (1, true);
+            }
+            if !self.round || !taken(self.next) {
+                return self.next;
+            }
+        }
+    }
 }
 
 /// CLIENT: the loot that lies here, by its wire id.
@@ -1263,23 +1316,29 @@ fn stream_pickups(
         events.push(PickupEvent::Horizon { id: id.0, owner: hb.0 });
     }
 
-    for (e, p) in &fresh {
-        ids.next = ids.next.wrapping_add(1).max(1);
-        let id = ids.next;
-        // try_insert: the same stage-change race as `assign_net_ids`
-        commands.entity(e).try_insert(PickupNetId(id));
-        events.push(announce(id, p));
-    }
-
-    // Same deferred-command trap as enemy ids: track only what ACTUALLY carries the
-    // component, never what was just queued, or a despawn is announced for a pickup that
-    // was merely still waiting for its insert to flush.
-    let now: HashMap<Entity, u16> = live.iter().map(|(e, n)| (e, n.0)).collect();
+    // Same deferred-command trap as enemy ids: whoever is asked whether he is still there must
+    // ACTUALLY carry the component by now, or a despawn is announced for a pickup that is merely
+    // waiting for its insert to flush.
+    let mut now: HashMap<Entity, u16> = live.iter().map(|(e, n)| (e, n.0)).collect();
     for (e, id) in known.iter() {
         if !now.contains_key(e) {
             events.push(PickupEvent::Despawn { id: *id });
         }
     }
+    // What is announced here is asked after from the next frame on (its insert has gone through
+    // by then). It used to be known only once it was seen carrying its number, and whatever was
+    // gone again before that lay on a joiner's screen until the end of the stage (L34).
+    let new: Vec<(Entity, u16)> = fresh
+        .iter()
+        .map(|(e, p)| {
+            let id = ids.hand_out(|id| now.values().any(|n| *n == id));
+            // try_insert: the same stage-change race as `assign_net_ids`
+            commands.entity(e).try_insert(PickupNetId(id));
+            events.push(announce(id, p));
+            (e, id)
+        })
+        .collect();
+    now.extend(new);
     *known = now;
 
     if !events.is_empty() {

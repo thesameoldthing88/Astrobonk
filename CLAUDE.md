@@ -11,14 +11,16 @@ Status/history: `PROJECT_STATUS.md`, `DEVLOG.md`, and the NETCODE NOTES at the b
 home to his pet turtle; the 12 astronauts are 12 suits; the planets are the levels; death returns you
 to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon art style. See
 `PROJECT_STATUS.md` §2 and `docs/BUILD_PLAN.md`. **The plan being built now is the director's cut:
-`docs/DIRECTORS_CUT.md`** (four acts; briefs for the next two in `docs/ACT_TWO.md` and
-`docs/ACT_THREE.md`), with how things look and move in
-`docs/PRESENTATION.md` and how they sound in `docs/SOUND.md`. Verified defects with stable IDs:
+`docs/DIRECTORS_CUT.md`** (four acts; the briefs for the next three are `docs/ACT_TWO.md`,
+`ACT_THREE.md` and `ACT_FOUR.md`), with how things look and move in `docs/PRESENTATION.md` and how they
+sound in `docs/SOUND.md`. Verified defects with stable IDs:
 `docs/KNOWN_ISSUES.md` (mark an item fixed there when you fix it). How the code works:
 `docs/TECHNICAL_REFERENCE.md`.
 
 ## Build & verify
 - `cargo build` — must stay free of **errors**; don't add new warnings in code you touch.
+- **`cargo run -- --headless 1` before every push, however small the change.** It runs every self-check, and
+  they pin words too: what a card promises, what a menu says, what things cost.
 - Headless smoke (no window; prints `SMOKE OK`/`SMOKE FAIL`):
   `cargo run -- --headless 2400`, `--headless 1200 --fast-boss`, `--headless 2400 --coop2`,
   `--headless 1200 --fast-boss --planet mars|darkmoon`, `--headless 1200 --fast-boss --coop2`.
@@ -33,6 +35,8 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
   puts several bots' runs side by side; `win.sh <secs> <prefix> [args]` runs the
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
   runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
+- What stands under `#[cfg(windows)]` is compiled by nobody here: after touching it, or a crate it calls,
+  run `tools/dev/windows.sh --check` (two minutes).
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.
 - Set `APPDATA` to a temp dir when running tests (any system), or logs and saves land in the real
   profile (`home.rs`: `~/.local/share/astrobonk` on Linux).
@@ -107,7 +111,8 @@ blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + 
 you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
-data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
+data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
+graphics driver draws it, and what happens when that one will not · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
 fires everybody's · `playlog` session log · `headless` smoke bot.
 

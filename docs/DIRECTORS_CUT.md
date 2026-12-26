@@ -119,10 +119,12 @@ Planets in order as a journey, the crash site as a place you walk around in, sui
 see, the turtle cam, Pebble, Brrrr-9 and Home. (P15, P17, P33, P34, P35 and the story half of P16.)
 The brief is `docs/ACT_THREE.md`.
 
-### Act IV. One more run
-Chests that gamble like chests, the rest of P16 (golden chests, the suspicious rock, the challenge shrine), quests,
-difficulty (he is telling the turtle the story, and he exaggerates), codex (a telescope at the camp), New Game+,
-gamepad, performance, and balance from the user's own playtests. (P21, P23-P29. Guest rights in co-op, P14, are done.)
+### Act IV. Tell it again
+He is telling the turtle how he got home, and he exaggerates: every harder run is a lie he adds. Your own ghost, one
+story a day that everybody tells alike, quests as notes on a fridge, a telescope into his own ring, hats, chests you
+throw round the planet and catch as something else; then gamepad, performance, balance from the user's own playtests and
+a last look at everything. (P21, P23-P29 and the rest of P16. Guest rights in co-op, P14, are done.) The brief is
+`docs/ACT_FOUR.md`. Its last page is the last secret of the game.
 
 ## How we work
 

@@ -58,7 +58,8 @@ struct Look {
     danger: vec4<f32>,
     // the hit flash, w = 1 while flashes are to be reduced
     flash: vec4<f32>,
-    // x = 1 draws a black cut-out, y = 1 the light round an elite
+    // x = 1 draws a black cut-out, y = 1 the light round an elite; z = what he was just hit with
+    // (horde::marks): 1 lightning, 2 cold
     mode: vec4<f32>,
     // that light, for nobody, a plain elite, then Affix::ALL: its colour, and how heavily it
     // hangs on the air; what it is where it leaves the body, and w = 1 if that is only a dark
@@ -466,6 +467,11 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
         v = mix(v, turn_about(v, whole), free);
         m = mix(m, turn_about(m, whole), free);
         v.y += k.gait.w * 0.5 * (on - bounce) * free;
+    }
+
+    if look.mode.z > 1.5 && !dead {
+        // brrr
+        v.x += 0.020 * sin(t * 71.0 + a.seed * 40.0) * clamp(v.y + 0.6, 0.0, 1.0);
     }
 
     out.p = vec3<f32>(v.x, v.y + pivot, v.z);
@@ -1525,6 +1531,47 @@ fn print(q: vec2<f32>, what: i32, w: f32, cloth: vec3<f32>, a: Act, k: Kind) -> 
     return o;
 }
 
+// What lightning does to somebody in a cartoon (horde::marks): his lights go out and his bones
+// come on. Nobody here has any, so everybody gets the same ones: a spine, ribs hanging off it, and
+// one down the middle of whatever is long and round. His face is the negative of itself.
+fn bones(was: Paint, p: vec3<f32>, facing: f32, curve: f32, seed: f32, t: f32) -> Paint {
+    var o = was;
+    o.hot = 0.0;
+    // zzt, zzt: in between he is only very surprised. (Twice a shock and one shock a second is as
+    // often as anything here may blink at somebody who never opened the settings: three is the line.)
+    if fract(t * 6.0 + seed) < 0.30 { return o; }
+    let x = abs(p.x);
+    let spine = 1.0 - smoothstep(0.040, 0.052, x);
+    let ribs = (1.0 - smoothstep(0.27, 0.29, x)) * smoothstep(0.46, 0.52, fract(p.y * 5.0 + x * 1.6)) * smoothstep(-0.34, -0.30, p.y);
+    let shaft = smoothstep(0.83, 0.87, facing) * smoothstep(0.05, 0.09, curve);
+    let bone = max(max(spine, ribs) * step(0.25, facing), shaft) * (1.0 - was.face);
+    let edge = smoothstep(0.52, 0.60, 1.0 - facing) * (1.0 - was.face);
+    let seen = clamp(was.base + was.glow, vec3<f32>(0.0), vec3<f32>(1.0));
+    let negative = vec3<f32>(1.0) - seen;
+    var c = mix(vec3<f32>(0.008, 0.012, 0.050), vec3<f32>(0.20, 0.62, 1.0), edge);
+    c = mix(c, vec3<f32>(0.95, 1.0, 1.0), bone);
+    c = mix(c, negative * vec3<f32>(0.85, 0.97, 1.0), was.face);
+    o.base = vec3<f32>(0.0);
+    o.glow = c;
+    o.gloss = 1.0;
+    return o;
+}
+
+// The cold: whatever colour he was goes to ice, and there is snow on whatever faces up.
+fn frosted(was: Paint, skyward: f32, facing: f32, height: f32, seed: f32) -> Paint {
+    var o = was;
+    let grey = sqrt(clamp(dot(was.base, vec3<f32>(0.30, 0.59, 0.11)), 0.0, 1.0));
+    let ice = mix(vec3<f32>(0.020, 0.09, 0.32), vec3<f32>(0.26, 0.62, 0.95), clamp(grey * 1.15, 0.0, 1.0));
+    let bare = 1.0 - was.face;
+    o.base = mix(was.base, ice, 0.30 + 0.52 * bare);
+    let ragged = 0.10 * sin(height * 23.0 + seed * 9.0);
+    let snow = smoothstep(0.74, 0.80, skyward + ragged) * bare;
+    o.base = mix(o.base, vec3<f32>(0.90, 0.95, 1.0), snow);
+    o.glow = was.glow * 0.8 + vec3<f32>(0.10, 0.24, 0.36) * smoothstep(0.55, 0.68, 1.0 - facing) * bare;
+    o.gloss = mix(0.22, 0.8, snow);
+    return o;
+}
+
 @fragment
 fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::FragmentOutput {
     var out: forward_io::FragmentOutput;
@@ -1805,15 +1852,28 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
         paint.glow += aura * (sliver * 0.8 + line * 0.25) * (1.0 - paint.face);
     }
 
+    // what he was hit with
+    let facing = clamp(dot(pbr.N, pbr.V), 0.0, 1.0);
+    let struck = look.mode.z > 0.5 && look.mode.z < 1.5 && !dead;
+    if look.mode.z > 1.5 && !dead {
+        paint = frosted(paint, dot(pbr.N, normalize(in.world_position.xyz)), facing, in.color.a, a.seed);
+    }
+
     // The flash of a hit: two levels of it, and gone. It is for the body and not for the face,
     // which is what it was hit in; and something the size of a house only winces (a fifth of the
     // light is a third of the way to white, to an eye), because white from hat to wheels for as
     // long as anybody is shooting at it is not a boss but a statue of one. Nor does anybody who
     // asked for fewer flashes get more than that from the crowd.
     let whole = in.who.x < BOSSES && look.flash.w < 0.5;
-    let white = select(0.0, select(0.55, 1.0, a.hit > 0.9), a.hit > 0.5) * select(0.18, 1.0, whole) * (1.0 - paint.face * select(1.0, 0.7, whole));
+    // (nor is a man white whose bones are showing)
+    let white = select(0.0, select(0.55, 1.0, a.hit > 0.9), a.hit > 0.5 && !struck) * select(0.18, 1.0, whole) * (1.0 - paint.face * select(1.0, 0.7, whole));
     paint.base = mix(paint.base, look.flash.rgb, white);
     paint.glow = mix(paint.glow, look.flash.rgb * select(0.3, 1.4, whole), white);
+    if struck {
+        let m = mesh_functions::get_world_from_local(in.instance_index);
+        let local = transpose(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) * (in.world_position.xyz - m[3].xyz) / dot(m[1].xyz, m[1].xyz);
+        paint = bones(paint, local, facing, curve, a.seed, t);
+    }
 
     pbr.material.base_color = vec4<f32>(paint.base, alpha);
     // (Bevy dims a see-through body's light by its alpha, and then the blending does it again)
