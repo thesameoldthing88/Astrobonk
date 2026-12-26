@@ -265,6 +265,10 @@ fn name(face: &Face) -> String {
     }
 }
 
+/// A row exactly as wide as what is in it breaks before its last word, if the sum came out a hair
+/// smaller the first time it was done. So there is a hair more in it.
+const HAIR: f32 = 1.0;
+
 /// A line of words with the keys in it as keys: one row, that wraps where there is no more room.
 /// `words` makes one word of it, in the face and the colour of wherever this is.
 pub fn spoken<B: Bundle>(p: &mut Nest, line: &str, size: f32, node: Node, words: impl Fn(&str) -> B) -> Entity {
@@ -284,6 +288,7 @@ pub fn spoken<B: Bundle>(p: &mut Nest, line: &str, size: f32, node: Node, words:
                     }
                 }
             }
+            p.spawn(Node { width: Val::Px(HAIR), ..default() });
         })
         .id()
 }
@@ -311,7 +316,7 @@ pub fn room(kit: &Kit, acts: &Acts, line: &str, size: f32, most: f32) -> Vec2 {
             }
         }
     }
-    Vec2::new(widest, rows * size * 1.45 + (rows - 1.0) * 2.0)
+    Vec2::new(widest + gap + HAIR, rows * size * 1.45 + (rows - 1.0) * 2.0)
 }
 
 /// Every name in brackets is one there is, and comes out as something a hand can find.

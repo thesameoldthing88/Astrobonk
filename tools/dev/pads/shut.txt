@@ -50,7 +50,7 @@ press start; until pause 10; wait 0.6; take SETTINGS; until settings 15; wait 0.
 press south; expect pad; take SETTINGS; until settings 15; wait 0.5; press east; until pause 10; stay pause 1
 
 say 11. a no is a no to the question, and to nothing else
-take ABANDON; wait 0.8; expect says YES, END IT; press east; stay pause 0.6; expect on ABANDON
+take ABANDON; wait 0.3; expect says YES, END IT; press east; stay pause 0.6; expect on ABANDON
 take ABANDON; wait 0.4; take YES
 
 say 12. the last picture and the receipt: a thumb that is still jumping starts no new run

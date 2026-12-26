@@ -116,10 +116,11 @@ pub fn spawn_results(
     root.with_children(|p| {
         // half the glass, and not a unit more
         let half = if room.is_some() { Val::Percent(50.0) } else { Val::Percent(100.0) };
-        p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(14.0), right: Val::Px(14.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
+        p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(22.0), right: Val::Px(14.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
             // (what is fitted is one thing: the three of them side by side)
             p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
-                p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(26.0) }).with_children(|p| {
+                // (AGAIN grows when he is on it, and there is a line round it then)
+                p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(22.0) }).with_children(|p| {
                     let guest = *role == NetRole::Client;
                     p.spawn((Verdict { guest }, Node { width: Val::Px(WORD), flex_shrink: 0.0, align_items: AlignItems::FlexStart, padding: UiRect::bottom(Val::Px(16.0)), ..column(6.0) })).with_children(|p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
                     p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {

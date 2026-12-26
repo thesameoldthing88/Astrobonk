@@ -133,7 +133,8 @@ only something to read.
 - What a button does when it is pointed at (tips, the numbers before and after, the suit that turns round)
   it does for the glove, because the glove sets the same `Interaction`.
 - The hand never lies on what is written: it comes from below on the right, or from whichever other side it
-  covers the least (`glove::Side`). The line under a tape is mostly about that tape.
+  covers the least (`glove::Side`). The line under a tape is mostly about that tape. At one line of many it
+  lies flat, at the end of that line, like a hand printed in a margin.
 - Where it goes is `finger::step`: the nearest thing that way, where straight on counts for more than
   near, a list is gone through first, and past the end of a page it stays. Pages lie on layers
   (`GlobalZIndex`): it only ever sees the top one.

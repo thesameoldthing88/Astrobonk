@@ -176,7 +176,8 @@ impl Side {
     fn of(half: Vec2, mid: Vec2, turn: f32, room: Vec2, written: &[Rect], was: Option<Side>) -> Self {
         let fits = |s: &Side| {
             let far = s.tip(half, mid, turn) + s.back() * SIZE * 0.86;
-            far.x > 10.0 && far.y > 10.0 && far.x < room.x - 10.0 && far.y < room.y - 10.0
+            // (and what is on his wrist: a word, or a button)
+            far.x > 26.0 && far.y > 14.0 && far.x < room.x - 26.0 && far.y < room.y - 14.0
         };
         let mut all = Vec::with_capacity(8);
         if is_a_line(half) {
@@ -412,6 +413,7 @@ pub(super) fn check() -> Result<(), String> {
         ("the first tier on the chart, and the line about it", at(141.0, 562.0, 142.0, 37.0), vec![at(245.0, 601.0, 176.0, 20.0)], Side { left: true, ..default() }),
         ("a card, and what SKIP pays", at(639.0, 360.0, 254.0, 390.0), vec![at(776.0, 598.0, 28.0, 18.0), at(636.0, 519.0, 112.0, 18.0)], Side { inside: true, ..default() }),
         ("a tape in the corner of the glass", at(1230.0, 780.0, 90.0, 30.0), vec![], Side { left: true, above: true, ..default() }),
+        ("the first book on the shelf, and what it costs", at(76.0, 246.0, 72.0, 208.0), vec![at(76.0, 390.0, 50.0, 16.0), at(142.0, 390.0, 50.0, 16.0), at(76.0, 196.0, 14.0, 70.0), at(142.0, 200.0, 14.0, 60.0)], Side { inside: true, ..default() }),
         ("a line with its name on the left", at(745.0, 202.0, 654.0, 44.0), vec![at(485.0, 202.0, 110.0, 16.0), at(478.0, 240.0, 96.0, 16.0)], Side { left: true, flat: true, ..default() }),
         ("a line with another one on the left of it", at(923.0, 254.0, 318.0, 30.0), vec![at(800.0, 254.0, 40.0, 14.0), at(697.0, 254.0, 60.0, 24.0)], Side { flat: true, ..default() }),
     ] {

@@ -360,18 +360,18 @@ pub struct Glass<'w, 's> {
     curtain: Option<Res<'w, crate::curtain::Curtain>>,
     chest: Res<'w, ChestPanel>,
     shop: Res<'w, ShopPanel>,
-    texts: Query<'w, 's, (&'static Text, &'static InheritedVisibility)>,
+    texts: Query<'w, 's, (&'static Text, &'static ComputedNode, &'static InheritedVisibility)>,
     kids: Query<'w, 's, &'static Children>,
     caps: Query<'w, 's, (Entity, &'static crate::ui::caps::Keycap, &'static InheritedVisibility)>,
 }
 
 impl Glass<'_, '_> {
-    /// Everything written on something.
+    /// Everything written on something. (What is folded away has no size, and is not to be read.)
     pub fn words(&self, e: Entity) -> String {
         let mut all: Vec<&str> = Vec::new();
         for e in std::iter::once(e).chain(self.kids.iter_descendants(e)) {
             // (a sticker says it twice, once in ink)
-            if let Some(t) = self.texts.get(e).ok().map(|(t, _)| t.as_str()).filter(|t| !t.is_empty() && all.last() != Some(t)) {
+            if let Some(t) = self.texts.get(e).ok().filter(|(_, n, _)| n.size().x > 0.5).map(|(t, ..)| t.as_str()).filter(|t| !t.is_empty() && all.last() != Some(t)) {
                 all.push(t);
             }
         }
@@ -425,7 +425,7 @@ impl Glass<'_, '_> {
 
     /// It is written somewhere on the glass.
     fn says(&self, words: &str) -> bool {
-        self.texts.iter().any(|(t, v)| v.get() && t.to_lowercase().contains(&words.to_lowercase()))
+        self.texts.iter().any(|(t, n, v)| v.get() && n.size().x > 0.5 && t.to_lowercase().contains(&words.to_lowercase()))
     }
 
     /// `cap use G`, `cap jump Dot(Down)`: whatever has a key for that has this one on it, and at
@@ -766,7 +766,8 @@ fn play(
                 "calm" => hands.lately() < 0.02,
                 _ => false,
             };
-            if !so && r.here > 1.5 && r.frames > 6 { Step::Fail(format!("that is not so (he wants {:.2} of a run)", eyes.wish())) } else { when(so) }
+            let what = if what == "walk" { format!("that is not so: he wants {:.2} of a run", eyes.wish()) } else { "that is not so".into() };
+            if !so && r.here > 1.5 && r.frames > 6 { Step::Fail(what) } else { when(so) }
         }
         Deed::Plug(yes) => {
             if yes {
