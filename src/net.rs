@@ -2842,7 +2842,7 @@ fn handle_leave_session(
             // (nobody seated us yet), or in the lobby between two of the host's runs.
             let seated = *state.get() == crate::AppState::InRun || mine.0.is_some();
             session.end_note =
-                Some(if seated { "You left the session." } else { "Join cancelled." }.into());
+                Some(if seated { "You left the session." } else { "Join canceled." }.into());
             if let Some(mut transport) = client {
                 transport.disconnect();
             }

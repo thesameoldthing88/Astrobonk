@@ -2459,10 +2459,10 @@ These tables summarise the content the systems above operate on. `docs/CONTENT_C
 | CHIMP-O (`ChimpO`) | Boomerang Antenna | +1 jump | Quest FreeChimp (open the Moon cage) |
 | DOUG (`Doug`) | Mining Laser | +25% gold gain | Quest Kill2500 |
 | DR. RETICLE (`Reticle`) | Laser Pistol | +10% crit; guaranteed-crit pulse every 1.5 s | From the start (its "500 crits" unlock text is not implemented) |
-| SLIPSTREAM NOVA (`Nova`) | Cryo Vent | +15% move; +1.3 attack speed while sprinting | From the start (unlock text not implemented) |
+| SLIPSTREAM NOVA (`Nova`) | Cryo Vent | +15% move; +1.3 attack speed while faster than a run (`fast_move`) | From the start (unlock text not implemented) |
 | OLD IRONCLAD (`Ironclad`) | Rocket Pod | +90 max HP; armor ×2 below 30% HP | From the start (unlock text not implemented) |
-| LADY FORTUNA (`Fortuna`) | Boomerang Antenna | +30% luck; free, unlimited refreshes (+2 refresh charges) | From the start (unlock text not implemented) |
-| AURORA PRIME (`Aurora`) | Static Cling | +20% size; auras ×1.35 while sprinting | From the start (unlock text not implemented) |
+| LADY FORTUNA (`Fortuna`) | Boomerang Antenna | +30% luck; one free refresh at every level-up, before the run's own two | From the start (unlock text not implemented) |
+| AURORA PRIME (`Aurora`) | Static Cling | +20% size; auras ×1.35 while faster than a run | From the start (unlock text not implemented) |
 | SGT. GRISTLE (`Gristle`) | Sonic Whoopee | +15% damage; ×1.4 below 50% HP | From the start (unlock text not implemented) |
 
 ### B.2 Weapons (`src/content/weapons.rs:100-491`)

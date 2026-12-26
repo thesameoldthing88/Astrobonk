@@ -237,7 +237,7 @@ fn controls(p: &mut Nest, kit: &Kit) {
             }
             p.spawn((kit.print(what, 14.0, INK), Node { margin: UiRect::right(Val::Px(8.0)), ..default() }, TextLayout::new_with_no_wrap()));
         }
-        p.spawn((kit.scrawl("slide onto a glowing ridge: it carries you", 16.0), Motion::tilted(-0.012), TextLayout::new_with_no_wrap()));
+        p.spawn((kit.scrawl("slide onto a rail: it carries you", 16.0), Motion::tilted(-0.012), TextLayout::new_with_no_wrap()));
     });
 }
 
