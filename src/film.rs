@@ -26,7 +26,7 @@
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
 //! | `doll` `node` `wisps` `vacuum` `gnome` `librarian` `pinata` | a new neighbour does its thing to him (`neighbours::film`) |
-//! | `bell` `ajar` `through` | he rings; what falls out once the way is open; he goes (`door::film`) |
+//! | `bell` `ajar` `through` `friend` | he rings; what falls out once the way is open; he goes, or somebody else does (`door::film`) |
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
