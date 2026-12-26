@@ -144,6 +144,7 @@ pub fn feet(
     mut minds: Local<HashMap<Entity, Mind>>,
     mut uses: MessageWriter<Use>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut rig: Option<ResMut<crate::player::CamRig>>,
 ) {
     // (the small one comes first: it is the one that is in the way)
     let Some((e, b, f, g)) = bosses.iter().min_by_key(|(_, b, ..)| b.kind.def().is_stage_boss) else { return };
@@ -160,6 +161,11 @@ pub fn feet(
         }
         let mind = minds.entry(id).or_default();
         let far = sphere::arc_dist(p.dir, e.dir, radius);
+        // (two windows side by side are there to be looked at: he keeps his eyes on it)
+        if let (Some(rig), Some(to), true) = (rig.as_mut(), super::toward(p.dir, e.dir), me && flag("--netlog")) {
+            let ahead = flat(rig.forward, p.dir).normalize_or(to);
+            rig.forward = super::turned(ahead, to, p.dir, 2.6 * dt);
+        }
         // a hand on a telephone (in a squad it is often enough the host who hangs back: the long way
         // for an answer to come is over the wire)
         let host = squad && pid.0 == 0;

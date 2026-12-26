@@ -1210,7 +1210,7 @@ whichever pillar is burning.
 the same function: `cosmonaut::fall` (on the fourth beat whoever has his feet on the ground slides toward him, up to 15 m/s for
 0.62 s) and `prospector::ride` (into the great shaft and out on the other side of the planet, with a cut to black in between). A
 blow that throws somebody goes through `coop::CoopFx::Shove`. The horde slides with them, and every one of it his hands close on
-then takes 0.15 % of his health with it, 1.5 % a beat at the most (`cosmonaut::comes_down_on_him`).
+then takes 0.2 % of his health with it, 2 % a beat at the most (`cosmonaut::comes_down_on_him`).
 
 **Where the horde stands still** (`cosmonaut::spell`): in the light of the Cosmonaut's screen, and within ten metres of the Party
 Line for as long as somebody has its receiver in his hand. Whoever of them gets in there stops and stares (`Watches`, and `Stunned` for
