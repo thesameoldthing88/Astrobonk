@@ -55,6 +55,12 @@ pub fn late() -> bool {
     }
 }
 
+/// `--also NAME`: this one is about as well (whoever was too slow for the second of the small ones
+/// meets the big one with her at his side).
+pub fn also() -> Option<BossKind> {
+    std::env::args().skip_while(|a| a != "--also").nth(1).and_then(|n| BossKind::called(&n))
+}
+
 /// `--off METRES`: he would rather keep that far away (a film of the light wants room for it).
 fn keeps_off() -> Option<f32> {
     static OFF: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
@@ -146,8 +152,8 @@ pub fn feet(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut rig: Option<ResMut<crate::player::CamRig>>,
 ) {
-    // (the small one comes first: it is the one that is in the way)
-    let Some((e, b, f, g)) = bosses.iter().min_by_key(|(_, b, ..)| b.kind.def().is_stage_boss) else { return };
+    // (the small one comes first: it is the one that is in the way. Unless somebody is waiting)
+    let Some((e, b, f, g)) = bosses.iter().min_by_key(|(_, b, ..)| (!b.is_done(), b.kind.def().is_stage_boss)) else { return };
     let (now, dt, radius) = (time.elapsed_secs(), time.delta_secs(), planet.radius);
     if dt <= 0.0 {
         return;

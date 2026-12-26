@@ -2844,11 +2844,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::combat::projectile_move.run_if(crate::bosses::loud),
                 crate::combat::drone_update.run_if(crate::bosses::loud),
                 crate::combat::beam_update.run_if(crate::bosses::loud),
-                crate::interact::charge_shrines,
-                crate::interact::interact_system,
+                crate::interact::charge_shrines.run_if(crate::bosses::loud),
+                crate::interact::interact_system.run_if(crate::bosses::loud),
                 crate::pickups::pickup_update,
                 crate::director::run_clock.run_if(crate::bosses::loud),
-                crate::director::levelup_trigger,
+                crate::director::levelup_trigger.run_if(crate::bosses::loud),
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
                 crate::events_world::raise_the_dome,
@@ -3073,8 +3073,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::techs::antipode_scan,
-                crate::techs::slam_shockwave.after(crate::player::player_physics),
-                crate::techs::slide_plow,
+                crate::techs::slam_shockwave.run_if(crate::bosses::loud).after(crate::player::player_physics),
+                crate::techs::slide_plow.run_if(crate::bosses::loud),
                 crate::techs::animate_tech_fx,
                 tech_probe
                     .after(bot_drive)

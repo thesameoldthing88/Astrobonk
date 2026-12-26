@@ -1219,9 +1219,12 @@ weapons go for the boss before anybody nearer (`Limelight`, asked by `combat::we
 
 **The answer.** `Boss::is_done()`: he is there, and there is no fight in him. `Hush` stops the horde, the weapons, the stage clock,
 the storms and the night on every machine for as long as he sits there (`bosses::loud` is the run condition; whatever simulates
-something new has to ask it). Whatever was in the air as it began is taken out of it, theirs and ours: a beam would hang across the
-picture for as long as he waits (`cosmonaut::hush`; a new kind of shot belongs on its lists). What a man wears goes where he goes, and
-must not ask. A hand on him is `interact::Thing` 33, on the Party Line 32; both go up the wire as any other
+something new has to ask it; so does whatever would turn a page over the picture: a level, a shrine, a chest). Whatever was in the air
+as it began is taken out of it, theirs and ours: a beam would hang across the picture for as long as he waits (`cosmonaut::hush`; a new
+kind of shot belongs on its lists). What a man wears goes where he goes, and must not ask. No warning is painted, for nothing is
+coming. The HUD goes past on both sides, as it does at the end of a run, and only the key is left (`cosmonaut::helmet_off`). A small
+boss who is still about comes down from wherever he is, stands there and looks at him (`arena::stand_by`); `--also NAME` puts one
+beside whoever `--boss` asked for. A hand on him is `interact::Thing` 33, on the Party Line 32; both go up the wire as any other
 `UseMsg`, and the host counts the first. `boss_dead` is set when he has gone.
 
 | Rule | Value | Where |

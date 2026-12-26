@@ -594,10 +594,11 @@ fn main() {
         .add_systems(
             Update,
             (
-                interact::charge_shrines.run_if(net::is_simulating),
+                interact::charge_shrines.run_if(net::is_simulating).run_if(bosses::loud),
                 // E, on every machine: his own hand on whatever is in reach, never from behind
-                // his own panel. What the squad has between them the host settles, just below.
-                interact::interact_system.run_if(playing),
+                // his own panel. What the squad has between them the host settles, just below. (And
+                // while somebody waits for an answer there is one thing to lay a hand on.)
+                interact::interact_system.run_if(playing).run_if(bosses::loud),
                 // Collection and the XP grant are the host's; a client animates its
                 // streamed loot with netenemy::animate_net_pickups instead. Left ungated
                 // this would collect locally and DOUBLE the XP a joiner receives.
@@ -605,7 +606,7 @@ fn main() {
                 // The clock, boss marks and teleporter belong to the host — a client
                 // adopts them from RunSnapMsg instead of running a second, drifting copy.
                 director::run_clock.run_if(net::is_simulating).run_if(bosses::loud),
-                director::levelup_trigger,
+                director::levelup_trigger.run_if(bosses::loud),
                 // M14: a dev key, not a shipped one (B is also the level-up Banish key)
                 bosses::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
             )
@@ -825,8 +826,8 @@ fn main() {
             Update,
             (
                 techs::antipode_scan.run_if(net::is_simulating),
-                techs::slam_shockwave.run_if(net::is_simulating).after(player::player_physics),
-                techs::slide_plow.run_if(net::is_simulating),
+                techs::slam_shockwave.run_if(net::is_simulating).run_if(bosses::loud).after(player::player_physics),
+                techs::slide_plow.run_if(net::is_simulating).run_if(bosses::loud),
                 techs::grind_sparks,
                 techs::grind_hint,
                 techs::animate_tech_fx,
@@ -996,7 +997,7 @@ fn main() {
         // of his is burning down there (`coop::beacon_flares` paints where to stand)
         .add_systems(
             Update,
-            (peril::danger, peril::elites, peril::friendly)
+            (peril::danger.run_if(bosses::loud), peril::elites, peril::friendly)
                 .chain()
                 .after(bits::step)
                 .after(enemies::telegraphs)
