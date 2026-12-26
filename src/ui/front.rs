@@ -47,7 +47,8 @@ impl Plugin for FrontPlugin {
             .add_systems(Update, receipt::remember.run_if(in_state(AppState::InRun)))
             .add_systems(Update, (receipt::print, receipt::redeal).run_if(in_state(AppState::Results)))
             .add_systems(Update, (settings::settings_hands, console::follow, console::slide).chain().after(settings::settings_panel).run_if(any_with_component::<settings::SettingsRoot>))
-            .add_systems(Update, (peel::peel, dark::walk));
+            // (the hole does not open behind the note about it)
+            .add_systems(Update, (peel::peel, dark::walk.after(crate::curtain::wait_in_the_dark)));
     }
 }
 

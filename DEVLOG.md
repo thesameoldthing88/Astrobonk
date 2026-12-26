@@ -71,6 +71,12 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
   across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
   is not announced across the heading of a page: he goes to his usual size when one opens.
 - **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
+- **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
+  brightness for three frames; with every card banished or bought the headline went out for one; and the strip
+  lay across the menu as it shut. A page goes in the frame it is over (`panels::clear_away`), one that is laid out
+  again is whole from its first frame (`kit::settled`), and the menu lies where it was when the settings go.
+- **A joiner's bar** shows the boss at the door, not whoever comes first (L11). And the menu says which help is
+  switched on: it always did, on a tape that hung on nothing and was never seen.
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.

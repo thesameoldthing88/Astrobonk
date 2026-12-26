@@ -157,6 +157,8 @@ pub struct Memory {
     room: Option<Room>,
     /// Was he lying down?
     down: bool,
+    /// Is there a page to stand aside for?
+    page: bool,
 }
 
 #[derive(Component)]
@@ -391,8 +393,10 @@ pub fn update_banners(
     // (a hitch must not eat a line before anybody has read it)
     let dt = time.delta_secs().min(0.1);
     let playing = *state.get() == AppState::InRun;
-    // (he stands where he is until there is a page to step aside for, or he hops twice)
-    let page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused) && glass.has_page();
+    // (he stands where he is until there is a page to step aside for, or he hops twice; and one
+    // that is laid out again, a card sold or banished, is not one that has gone)
+    memory.page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused) && (memory.page || glass.has_page());
+    let page = memory.page;
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
     let whole = glass.size();
 
