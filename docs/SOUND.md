@@ -176,3 +176,14 @@ one of them plays, from the recipe in `src/sfx/sky.rs`, and the recipe says what
 | `hold_snow` | filtered noise, loops | a television after the programmes, in the next room |
 | `one_finger` | arithmetic: an old upright at the other end of a long line | the lullaby on one finger, slowly, by somebody who learned it for this |
 | `v_eclipse_1`, `v_stars_1`, `v_storm_1`, `v_devils_1`, `v_bloom_1`, `v_whiteout_1` | printed, not heard | Dot's six lines. Take the most time over `v_whiteout_1`: nothing dry in it |
+
+And the front door's (`src/door/bell.rs`), which is arithmetic as well. The bell is the one sound of this game that nobody may
+forget: record it only if the recording is better, and give it an afternoon.
+
+| What | Now | Ask for |
+|---|---|---|
+| `Doorbell` | two steel bars and the box they hang in, then the notes coming home round the planet from both sides while the rock hums | the two strokes and nothing else: a real chime with a plunger, in a real hallway, E and the C under it, one thumb, nobody in a hurry. Dry, because what a planet does to it stays arithmetic (`bell::here`) |
+| `BellAfar` | the same two, dull, one in either ear | out of the same recording |
+| `Ajar`, `DoorShut` | a latch, a hinge, wood into a frame | a heavy old front door with a brass latch, opened by a hand's breadth; and pulled to behind him, without a slam |
+| `BellPush` | a click | a thumb on a brass button that somebody has polished every Saturday |
+| `v_rang_1`, `v_rang_early_1`, `v_lunch_1`, `v_land_pebble_1`, `v_start_pebble_1`, `v_start_pebble_2`, `v_land_brrrr_1`, `v_start_brrrr_1`, `v_start_brrrr_2` | printed, not heard | Dot's nine lines. How each is meant stands next to it in the script |
