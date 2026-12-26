@@ -99,6 +99,11 @@ pub fn orbit(
             o.vel *= (1.0 - 5.0 * dt).max(0.0);
             stroll(&mut e, o.vel.normalize_or_zero(), o.vel.length(), &props, &planet, dt);
             *vis = EnemyVis { state: DIZZY, alt: o.alt, heading: vis.heading };
+            if o.dizzy <= 0.0 {
+                // Once is enough: up, and over whatever that was. (It backed into the same rock again the
+                // moment it could see, and as long as he stood where he was it never got away from it.)
+                (o.over, o.held) = (OVER_IT, 0.0);
+            }
             continue;
         }
         let Some(m) = nearest(up, &marks) else { continue };
