@@ -14,8 +14,9 @@ two is worth a look: LOOK.
 
 What merely moves is not a flash: a canyon that goes past a running man changes every point of the
 picture, but one here and one there, and as many up as down. Films by film.sh and reel.sh have the 30
-pictures a second this needs, whatever machine drew them; one with a large --every has not, nor has a
-screen recording of a slow machine."""
+pictures a second this needs, whatever machine drew them. One with a large --every has not: it is a
+time-lapse, in which the sun going down is a flash. film.sh writes into the film how many it has, and
+fewer than 15 are refused. Nor has a screen recording of a slow machine, and that one cannot say so."""
 import subprocess
 import sys
 
@@ -34,8 +35,13 @@ def linear(v):
 
 
 def pace(film):
-    """How many pictures a second the film says it has."""
-    a, b = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", film], stdout=subprocess.PIPE, check=True, text=True).stdout.strip().split("/")
+    """How many pictures it has for a second of play: what film.sh wrote into it, or else what it runs at."""
+    def ask(what):
+        return subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", what, "-of", "csv=p=0", film], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
+    said = ask("format_tags=comment").rpartition("pictures in a second of play: ")
+    if said[1]:
+        return round(float(said[2].strip().strip('"')))
+    a, b = ask("stream=avg_frame_rate").split("/")
     return round(int(a) / max(int(b), 1))
 
 
@@ -193,12 +199,12 @@ def main():
             continue
         frames = pictures(film)
         found = judge(*patches(frames))
-        rows.append((min([0 if f[0] == "FAIL" else 1 for f in found], default=2), film, len(frames) / FPS, found))
+        rows.append((min([0 if f[0] == "FAIL" else 1 for f in found], default=2), film, len(frames) / FPS, FPS, found))
         if out and found:
             strip(frames, found[0][3], found[0][4], out)
     rows.sort(key=lambda r: r[0])
-    for rank, film, secs, found in rows:
-        what = "; ".join(f"{v} {name}: {times:g} flashes in the second before {at / FPS:.1f} s ({x * 100 * CELL // W} % from the left, {y * 100 * CELL // H} % from the top)" for v, name, times, at, (x, y) in found)
+    for rank, film, secs, fps, found in rows:
+        what = "; ".join(f"{v} {name}: {times:g} flashes in the second before {at / fps:.1f} s ({x * 100 * CELL // W} % from the left, {y * 100 * CELL // H} % from the top)" for v, name, times, at, (x, y) in found)
         print(f"{['FAIL', 'LOOK', 'ok  '][rank]} {film} ({secs:.1f} s) {what}")
     return 1 if any(r[0] == 0 for r in rows) else 0
 
