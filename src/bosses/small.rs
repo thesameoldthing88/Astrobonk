@@ -15,7 +15,7 @@ pub const JR: [Phase; 2] = [
         round: 4,
     },
     Phase {
-        name: "WANTS HIS MOTHER",
+        name: "HE WANTS HIS MOTHER",
         until: 0.0,
         enter: 1.6,
         moves: &[

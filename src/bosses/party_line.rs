@@ -22,7 +22,7 @@ pub const PHASES: [Phase; 2] = [
         round: 3,
     },
     Phase {
-        name: "HAS YOU ON HOLD",
+        name: "IT HAS YOU ON HOLD",
         until: 0.0,
         enter: 1.6,
         moves: &[

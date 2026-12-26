@@ -340,8 +340,9 @@ fn begin(me: &mut Me, w: &mut Arena) {
         w.ledger.entered.push((me.kind, me.f.phase));
         if me.f.phase > 0 {
             if !ph.name.is_empty() {
-                // (what it says about it itself is `noise`)
-                w.everybody.write(Everybody::hears(format!("{}: {}", me.kind.def().name, ph.name)).and_feels(SHAKE_ENEMY_SLAM_MAX));
+                // (Whose it is stands on the plate right above it. What it says about it itself is
+                // `noise`)
+                w.everybody.write(Everybody::hears(ph.name).and_feels(SHAKE_ENEMY_SLAM_MAX));
             }
             me.e.damage *= BOSS_ANGRIER;
         }
