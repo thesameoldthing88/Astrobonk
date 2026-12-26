@@ -54,6 +54,25 @@ pub fn borrow_a_console() {
     }
 }
 
+/// What a big picture or a mesh was unpacked in goes back to the system as soon as it is done with. glibc keeps a heap for
+/// every thread, and what a big thing leaves behind in one of them stays there: two hundred megabytes, in a window that has
+/// only just opened. (Windows needs no telling.)
+pub fn give_memory_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn mallopt(what: i32, value: i32) -> i32;
+        }
+        const MMAP_THRESHOLD: i32 = -3;
+        const ARENA_MAX: i32 = -8;
+        // SAFETY: two numbers for the allocator, before there is a second thread.
+        unsafe {
+            mallopt(MMAP_THRESHOLD, 1 << 20);
+            mallopt(ARENA_MAX, 4);
+        }
+    }
+}
+
 /// Tell somebody who has just lost the game what became of it. Once: what falls over takes other
 /// things with it.
 pub fn apologise(why: &str, log: &Path) {

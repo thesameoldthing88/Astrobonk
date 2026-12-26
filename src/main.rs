@@ -161,6 +161,7 @@ pub fn dev_mode() -> bool {
 }
 
 fn main() {
+    home::give_memory_back();
     home::borrow_a_console();
     let args: Vec<String> = std::env::args().collect();
     if let Some(pos) = args.iter().position(|a| a == "--headless") {
