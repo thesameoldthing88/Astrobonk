@@ -511,9 +511,13 @@ fn beside(path: &Path, what: &str) -> PathBuf {
     name.into()
 }
 
-/// Out of the way with a save nobody could read, to `save.json.bak-<unix secs>`.
+/// Out of the way with a save nobody could read, to `save.json.bak-<unix secs>`: the next second that is
+/// free, so that nothing is ever put on top of what was set aside before.
 fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    while beside(path, &format!(".bak-{secs}")).exists() {
+        secs += 1;
+    }
     let there = beside(path, &format!(".bak-{secs}"));
     std::fs::rename(path, &there).map(|_| there)
 }
@@ -1022,11 +1026,11 @@ pub fn format_self_check() -> Result<(), String> {
         if fresh.silver != 0 || stuck {
             return Err("an unreadable save did not start fresh".to_string());
         }
-        let kept = std::fs::read_dir(&dir)
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok())
-            .any(|e| e.file_name().to_string_lossy().starts_with("save.json.bak-"));
-        if !kept || path.exists() {
+        let aside = || {
+            let there = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok());
+            there.filter(|e| e.file_name().to_string_lossy().starts_with("save.json.bak-")).count()
+        };
+        if aside() != 1 || path.exists() {
             return Err("an unreadable save was not set aside as save.json.bak-<secs>".into());
         }
         let mut good = MetaSave::default();
@@ -1053,12 +1057,17 @@ pub fn format_self_check() -> Result<(), String> {
             return Err(format!("a spoilt save was made good for one evening: the next start has {} silver", tomorrow.silver));
         }
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
-        // (somebody else has it open and will not let go: a folder in its place cannot be read
-        // either, and this one is moved, so all that is asked is that nobody starts over silently)
+        // (a folder in its place cannot be opened at all. That goes out of the way too, beside the two that
+        // were set aside before it, and what lies there now is the copy of last time)
         std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
         let (held, stuck) = MetaSave::load_from(&path);
-        if held.silver != 99 || stuck != path.exists() {
-            return Err("a save that nobody can open counted as a new player's".into());
+        if held.silver != 99 || stuck || !path.is_file() || aside() != 3 {
+            let there = if path.is_file() { "a file" } else { "no file" };
+            return Err(format!(
+                "a save that nobody can open: he goes on with {} silver, stuck {stuck}, {there} in its place, {} set aside",
+                held.silver,
+                aside()
+            ));
         }
         Ok(())
     })();

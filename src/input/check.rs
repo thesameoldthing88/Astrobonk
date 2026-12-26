@@ -71,6 +71,7 @@ fn say(ok: bool, what: impl Into<String>) -> Result<(), String> {
 pub fn self_check() -> Result<(), String> {
     table()?;
     changes()?;
+    letters()?;
     spending()?;
     grip()?;
     sticks()?;
@@ -171,6 +172,31 @@ fn changes() -> Result<(), String> {
     torn.mend();
     let m = Map::of(&torn);
     say(!m.keys(Act::Jump).contains(&k(K::Escape)) && m.keys(Act::Use) == [k(K::KeyE)] && !m.buttons(Act::Yes).is_empty() && torn.dead_zone == STICK_DEAD_MAX && torn.stick_speed == STICK_SPEED_MIN, "a torn save is taken at its word")
+}
+
+/// Somebody in France, whose Q is where our A is.
+fn letters() -> Result<(), String> {
+    let mut he = Somebody::new();
+    // what is pressed, what comes of it, with SHIFT or without, and what the cap says after that
+    for (code, said, shift, cap) in [
+        (K::KeyQ, "a", false, "A"),
+        (K::KeyW, "Z", true, "Z"),
+        (K::Comma, ";", false, ";"),
+        (K::Comma, ".", true, ";"),
+        (K::Semicolon, "m", false, "M"),
+        (K::Digit1, "&", false, "1"),
+        (K::KeyE, "e", false, "E"),
+        // (and he has bought another one)
+        (K::KeyQ, "q", false, "Q"),
+    ] {
+        let mut own = he.hands.letters.clone();
+        he.acts.learn(code, &Key::Character(said.into()), shift, &mut own);
+        he.hands.letters = own;
+        he.frame();
+        say(he.acts.face_of(k(code)) == Face::Word(cap.into()), format!("{code:?} says {said:?} (SHIFT: {shift}), and the cap {:?}", he.acts.face_of(k(code))))?;
+    }
+    let left: Vec<&str> = he.hands.letters.keys().map(String::as_str).collect();
+    say(left == ["Comma", "KeyW", "Semicolon"], format!("of his keyboard the save keeps {left:?}"))
 }
 
 /// One press is one answer.
