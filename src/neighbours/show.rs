@@ -276,13 +276,16 @@ pub fn show(
                 }
             }
             EnemyKind::StaticHerald => {
-                // The one cold light in the place is the one she reads by. It is as big in the picture
-                // from the far side of a crowd as it is from here, which is how to find her again.
+                // The one cold light in the place is the one on her spectacles, at the corner of the
+                // one on the right, whichever way she holds her head. It is as big in the picture from
+                // the far side of a crowd as it is from here, which is how to find her again.
                 if let Some(eye) = eye {
-                    let glass = tf.transform_point(Vec3::new(0.0, 1.11, -0.20));
-                    let far = eye.distance(glass);
+                    let head = tf.transform_point(Vec3::new(0.0, 1.10, -0.02));
+                    let far = eye.distance(head);
+                    let way = (eye - head).normalize_or(up);
+                    let glass = head + (way * 0.40 + up.cross(way).normalize_or_zero() * 0.12 + up * 0.08) * e.scale;
                     let flick = if a11y.photosensitive { 1.0 } else { 0.92 + 0.08 * (now * 7.3 + tf.translation.x).sin() };
-                    let size = (far * 0.030).clamp(0.30, 1.15) * flick;
+                    let size = (far * 0.038).clamp(0.30, 1.35) * flick;
                     b.add(Bit::new(Shape::Glint, glass, up, size, 1.0, Vec3::new(0.46, 0.74, 1.0) * 1.9).spin(0.35 + 0.05 * now, 0.0).held());
                 }
                 // how far it is quiet, for whoever has the sound off: a chalk line, broken like a

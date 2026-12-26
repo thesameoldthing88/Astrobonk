@@ -1492,7 +1492,8 @@ fn specs(q: vec2<f32>, what: i32, own: vec3<f32>, frag: vec2<f32>, up: f32, w: f
     }
     let near = 1.0 - smoothstep(0.35, 0.9, w);
     let r = length(q);
-    let n = smoothstep(0.34, 0.72, static_snow(frag, up, a, t));
+    // (from far off there is no telling what is on: two cold lights, and that is how to find her)
+    let n = mix(1.0, smoothstep(0.34, 0.72, static_snow(frag, up, a, t)), near);
     var c = own * mix(0.18, 1.0, n);
     var lit = mix(0.20, 1.0, n);
     if a.state == DEAD {
