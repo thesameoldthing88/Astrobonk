@@ -113,9 +113,10 @@ pub fn spawn_results(
         root.insert(BackgroundColor(hex(0x12122C)));
     }
     root.with_children(|p| {
-        // half the glass, and not a unit more
+        // half the glass, and not a unit more. (The three of them fill it from one side to the other, so the
+        // air beside them is said here, or the finger's frame round the big button is cut at the edge.)
         let half = if room.is_some() { Val::Percent(50.0) } else { Val::Percent(100.0) };
-        p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(14.0), right: Val::Px(14.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
+        p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(28.0), right: Val::Px(28.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
             // (what is fitted is one thing: the three of them side by side)
             p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(26.0) }).with_children(|p| {
