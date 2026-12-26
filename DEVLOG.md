@@ -1,5 +1,46 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act III, the ground: one road, and a front door on every world
+- **There is one way home** (`content/journey.rs`): the Moon, Mars, Pebble, Brrrr-9, the Dark Moon, Home. A row says how long its
+  clock runs, who comes and what he leaves behind, and everybody asks it. Tiers and chains are gone. How hard it is goes by the
+  place on the road and the time spent on it, and no door is a cliff (`run::scaling::the_road`).
+- **The way out is a front door** (`door.rs`): green, a round window, a flap about the size of a turtle, and no house. It stands
+  across the world from the first second, and the lamp over it comes over the horizon before it does.
+- **It has a bell.** Hold E. Two notes run round the planet as two rings, every head turns as they come past, nobody moves and
+  nobody shoots, and then he comes, now. It pays 60 gold for every full minute left on the clock, and one more card in his
+  chest for every two. Leaving it alone is fine: he comes by himself at 15 % of the clock.
+- **Nobody has lost a world.** The save counts how often he beat whom instead of tiers; one file of every shape there has
+  ever been is opened by the self-check (`save/ages.rs`). The quests that asked for tiers ask for worlds in one run.
+- **Whoever starts further along finds a lunch box** (`lunch.rs`): six quick choices on the way down, and then he takes and
+  deals two thirds of what somebody does who has walked there. (Two thirds of the *cards* are a quarter of that, and six
+  seconds to live.) For his first minute only part of the horde has noticed him.
+- **Between two worlds it is dark** (`passage.rs`): the iris closes on the round window, there is a hole for a television, empty
+  for now, and the chart draws the next piece of its dashed line (`ui/leg.rs`). The big button is WAKE UP; R goes again.
+- **Four more worlds, plain as yet, a file each** (`worlds/`): Pebble with 20 m, Brrrr-9 with ice on it, Home, the camp. Every
+  distance asks `reach` what it comes to on a small one, and how he moves is a row per world (`gait.rs`), the same on a
+  joiner's machine. Where nobody fights is one question (`journey::nobody_fights`).
+- **`--headless 20000 --journey`** walks all of it, alone, with a friend and with a guest, and is in the smoke matrix.
+- **The pace, before and after.** It is the old curve, over the minutes on the road and the place on it. The first four rows are
+  for somebody without a curse, landing → the end of the clock. The rest is measured: four bots have walked the whole road who
+  cannot die, do not duck and leave what is cursed (`--headless 90000 --journey --balance`), and three more have come down on
+  every world with a lunch box. Whoever unpacks one there has it as hard as whoever walked in at the door.
+
+  | | The Moon | Mars | Pebble | Brrrr-9 | The Dark Moon |
+  |---|---|---|---|---|---|
+  | the horde's health, before (a chain of three) | ×1.00 → 2.72 | ×3.81 → 6.73 | | | ×9.42 → 14.0, third |
+  | ... now | ×1.00 → 2.72 | ×3.81 → 6.42 | ×7.47 → 9.71 | ×11.2 → 14.9 | ×17.1 → 22.2 |
+  | its blows, before | ×1.00 → 1.80 | ×2.39 → 3.45 | | | ×4.65 → 6.08 |
+  | ... now | ×1.00 → 1.80 | ×2.39 → 3.35 | ×3.82 → 4.54 | ×5.15 → 6.25 | ×7.04 → 8.43 |
+  | who walks in holds: level, levels of his weapons, things | 1, 1, 0 | 53, 11, 51 | 80, 14, 83 | 100, 17, 106 | 124, 19, 132 |
+  | ... so much knocks him down, and he is worth | 100, 154 | 380, 7,600 | 690, 28,400 | 850, 58,000 | 980, 133,000 |
+  | in the box: level, three weapons at, three tomes at, things | | 35, 4, 6, 18 | 53, 5, 8, 37 | 67, 6, 8, 52 | 83, 6, 10, 72 |
+  | lives lost in a minute, on foot | 3.0 | 4.5 | 4.5 | 6.0 | 5.4 |
+  | ... and with a box | | 4.3 | 5.6 | 6.1 | 5.8 |
+
+  The Moon is the old first Moon (three runs each, before → now): at 1:00 1.7 → 1.7 come up in a second and he is at level 5 → 6,
+  at 5:00 11.3 → 10.6 and 25 → 23, at 9:00 20.5 → 21.4 and 48 → 49. And a bot who can die lives there for 1:48 now, on average
+  of 72 falls, and lived for 1:53 before: that is luck (p = 0.6).
+
 ## 2026-12-26 — Act II, lane Bosses: nine of them, and one who is not your enemy
 - **One machine for all** (`bosses.rs`, `bosses/`): a boss is a table of fights, a fight a list of moves, a move a warning,
   a strike and a rest. What is painted on the ground, what hurts, what a joiner sees and what the bot gets out of the way of
