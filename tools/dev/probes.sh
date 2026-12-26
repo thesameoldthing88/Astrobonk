@@ -65,6 +65,23 @@ LIST='2400 --weapons
 4500 --boss cosmonaut --seed 11 --phase 3 --coop2
 4500 --boss worm --seed 11 --planet pebble
 4500 --boss judge --seed 11 --planet brrrr9'
+# ---- PEBBLE (P15) ----
+LIST="$LIST
+4200 --pebble --planet pebble
+4200 --coop2 --pebble --planet pebble
+1200 --event recess
+1200 --event hiccups
+1200 --coop2 --event recess
+1200 --coop2 --event hiccups
+3600 --bestiary windup --planet pebble
+3600 --coop2 --bestiary windup --planet pebble
+3600 --skies --planet pebble
+4500 --boss jack --seed 11
+4500 --boss dog --seed 11
+9000 --boss hand --seed 11
+4500 --boss jack --seed 11 --coop2
+4500 --boss dog --seed 11 --coop2
+6000 --boss hand --seed 11 --phase 3 --coop2"
 one() { # number, then the arguments
   n=$1; shift
   APPDATA=$(mktemp -d) nice -n 5 timeout 900 "$BIN" --headless "$@" > "$O/$n.txt" 2>&1; rc=$?

@@ -173,14 +173,14 @@ marked *headless* do nothing in a window.
 | `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
 | `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
 | `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
-| `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom` or `whiteout`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
+| `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom`, `whiteout`, `recess` or `hiccups`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
 | `--journey` | headless | **the whole road**, from the Moon to the garden: a clock wound on, a bell rung on some worlds and left alone on others, every boss finished, every door gone through, and every promise of `docs/ACT_THREE.md` §1 looked at on every stop (`src/headless/road.rs`). `JOURNEY OK` or one `FAIL: the journey: ...` line for each that was not kept. Also with `--coop2` and `--coop2 --guests`, where the second astronaut rings and goes first. `--journey --balance` walks it at the game's own pace with a bot who cannot die, and prints what he holds at each door (what the lunch box is measured against) |
 | `--skies` | headless | a whole stage with nothing asked for, on the game's own clock, turned forward where there is nothing to see: two events, each inside its window, and the boss by himself (3600 ticks are enough) |
 | `--chase` | windowed, dev | this machine's own astronaut goes to where the event happens: into a devil, under a star, into the storm. With `--netlog` every machine then says once for each second of the event where everything in it is, and what became of its man (`src/events/witness.rs`). The event is put on again eight seconds after it is over, for a joiner who came late |
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
 | `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
 | `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing (and says of each boss when it came, and how long it stood) |
-| `--boss NAME [--phase N]` | both (windowed: dev) | that boss, in that fight, a second into the run, on his own world; a bot with an average hand of cards and good feet fights it to its end. Names: `jr rover worm welcome drill judge phone ballerina cosmonaut`. Headless it fails if the boss cannot be finished, or if nobody answered the Cosmonaut; `BOSS OK` says how long each fight took, `BOSS TALLY` what did the damage and from how far off |
+| `--boss NAME [--phase N]` | both (windowed: dev) | that boss, in that fight, a second into the run, on his own world; a bot with an average hand of cards and good feet fights it to its end. Names: `jr rover worm welcome drill judge phone ballerina cosmonaut jack dog hand`. Headless it fails if the boss cannot be finished, or if nobody answered the Cosmonaut; `BOSS OK` says how long each fight took, `BOSS TALLY` what did the damage and from how far off |
 | `--bare`, `--seed N`, `--mortal`, `--unhurt`, `--off METRES`, `--daft`, `--mark 1\|2`, `--timer SECS`, `--cost` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it (headless he cannot, otherwise); nobody can (in a window); he keeps that far away; he gets out of the way of nothing; he is as strong as at the first or the second mini-boss; so much is left on the clock when a stage boss stands there (then The Static comes up); what a boss costs a frame, piece by piece |
 | `--netlog` with `--boss` | windowed, dev | every step of the fight as this machine saw it begin, every throw and every beat on which the ground let go, a `BOSS LOG` line each: two logs side by side say whether two windows had the same fight |
 | `--fine N` | windowed, dev | no step of the world is longer than an Nth of a second, however long a picture takes: without a graphics card the game then goes slowly, and not in strides of a quarter of a second, in which nobody is ever thrown anywhere |
@@ -190,6 +190,9 @@ marked *headless* do nothing in a window.
 | `--a11y LIST` | windowed, dev | accessibility settings for one run |
 | `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
 | `--film bell`, `ajar`, `through`; `--photo door`, `way:60`, `hoard` | windowed, dev | the front door: he comes over the horizon and rings; it opens; he goes in. And stills of it, of the way there from so many metres off, and of the chest somebody pays out in |
+| `--pebble` | headless, `--planet pebble` | what only happens there, done to every astronaut (`worlds/pebble/probe.rs`): what he throws comes round and is ready when he has it; the train bowls him over, goes through the horde, hands him up, and loses him at its bridge; its rail has no end |
+| `--train METRES` | windowed, dev | the train stands still, so far past where he lands |
+| `--film catch`, `skittles`, `roof`; `--film play --leaps` | windowed, dev | Pebble: the wrench goes right round and he catches it; the train through a dozen of them; he on top of it. And whatever is being filmed, every few seconds he jumps as high as he can and looks down |
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
 | `--clock`, `--without` (with `--film`) | windowed, dev | what a drawn frame of the scene costs, second by second, in the processor's time; and the scene of an event without the event, to compare it with |
 | `--pad FILE` or `--pad "LINE; LINE"` | windowed, dev | a pad that is not there plays by itself (`input/robot.rs` has the words; scripts in `tools/dev/pads/`). Ends with `PAD OK`, or `PAD FAIL at` the line it could not do, and an error |
@@ -577,6 +580,43 @@ this there is only the suit (`Past::whole` is false).
 
 **What a suit has to show** (`save.wardrobe`, a `Hook` per suit): bonks, and with them its stars (`dyes::STARS`); the best story
 that was told in it; the dye it is in. `save.hats` are his, `save.hat` is on his head, whatever the suit.
+
+### 6.7 Pebble (P15)
+
+Everything of it is in `src/worlds/pebble.rs` and the folder next to it, its two mini-bosses and its boss in `src/bosses/` (`jack`,
+`balloon`, `hand` and its folder), its two events in `src/events/` (`recess`, `hiccups`), its models in `src/horde/toys/`, its sounds
+in `src/sfx/pebble.rs` and its score in `src/score/pebble.rs`. Shared tables have a row each, and nothing else.
+
+| Module | What it is | What of it is the same on every machine, and why |
+|---|---|---|
+| `glass` | The marble (`marble.wgsl` through `ground.wgsl`): two bands wound from pole to pole a metre and a half under the glass, seen through it by refraction, a rim, a caustic, and the window with four panes, which stands where the sun is mirrored. The other marbles, in the sky and lying about (`BallMaterial`, `ball.wgsl`), and `Turned`, how far the Hand has turned all of it | pictures only |
+| `toys` | Blocks, crayons, the top, windmills, letters; `What`s of `scenery::plan`, and the ramps (`relief::Shape::Wedge`), which are the ground itself | drawn from `GameRng`, unconditionally |
+| `round` | EVERYTHING COMES ROUND. `comes(weapon)` says what becomes of it here, one line a weapon, and the compiler wants one for the next. `Lap` is on whatever is on its way: once round, `MOST` 40 a man. `Caught` is the message | runs on every machine for the shots that machine flies: the host for everybody (his catch is the one that counts), a joiner for himself and for his friends' echoes |
+| `train` | The train. `Timetable::train(&planet)` is where it is: the stage's clock and the seed, nothing else. `Aboard` (in `MoveTech`) is how a man stands with it; `Train::{meets, carry, deck, stands}` are called by `player::player_physics` | a pure function of the clock, and a joiner counts for himself, ahead by the time what he does takes to get to the host (`keep_time`). Nothing goes over the wire. A friend's rig on its roof is moved along with it (`Timetable::along`) |
+| `windup` | THE WIND-UP, a neighbour like the seven of Act II (`src/neighbours/`) | its state is one of the crowd's (`EnemyVis`) |
+| `film`, `probe` | `--film catch`, `skittles`, `roof`, `--film play --leaps`; `--pebble` | tests |
+
+**Where it stands.** He lands at +Y and looks along -Z. The axis of its sun is all but ±Z (`glass::sun_axis`), and there finger and
+thumb take hold of it. The track is a great circle tilted twenty degrees that passes seven metres from where he lands, and as near to
+the door; the bridge is `train::GATE` metres along it.
+
+**The Hand** (`bosses/hand.rs`). It is a rig of twenty-seven pieces (`horde/toys/hand.rs`, hung by `rig/glove.rs`), and one pure
+function says where every one of them is: `hand::pose(fight, dir, now, radius, floor)`. Its `Enemy` can never be aimed at; what can are
+five `Part`s, its fingertips (`Tip`, spawned and moved on every machine by `feel`), and a blow at one is a blow at it. `bare(fight, i)` says which
+of them are there to be hit. Its marbles, its rings and what it leaves of the sky are pure functions of the `Fight` too (`marbles`,
+`threats`, `dark`).
+
+| | |
+|---|---|
+| The world is turned | `RunState::spun`, radians about the axis of the sun, added to the phase of the day in `Sun::over`; every machine works it out from the fight (`turns_the_world`). The ground does not move; the light, the shadows and the marbles in the sky do. With SHAKE under one half or PHOTOSENSITIVE it goes slowly and evenly, and the sky stays where it is |
+| The fist is dark | the fingers' own shadows, and `run.shade` (`events::eclipse::cast_shade` takes the darker of the two) |
+| It has been over him before | `hand::show::passing(&run)`: a pure function of the stage's clock, 188 to 181 s before the end. Everybody looks up (`Event::awe`) |
+| It waves | `bosses::done(kind, phase)` is true from the moment nothing is left of the fight, so everything else stops, as it does for the Cosmonaut; `farewell` has the clock of it. `[use] Wave back` is `Thing(34)` |
+
+**What it added to the machines it uses.** `Threat::swift` (it comes faster than a man can run: the tongue ahead of it is what one
+goes by); `Shape::Stripe` and `Shape::Wave` go right round the world and are painted so; `Fight::{spot, began, out, who, when}`, on the wire in
+`BossRec`; `bosses::still`, how far the band puts its instruments down for somebody who has a tune of his own;
+`events::Event::{put, cue}`, for an event that a hand can start something in.
 
 ---
 
@@ -1272,11 +1312,12 @@ Party size scales the spawn count (`PARTY_SPAWN_SCALE`), the crowd's HP a little
 | Tidewalker | Moves at 3.4 m/s while nobody has it in his picture or his lamp on it. From the edge of the picture (9.4 m, 1.2 s) a disc under his boots for 0.9 s, radius 2.1 m; still in it, and still not looking: a shove (9 m/s) and 14 x the damage multiplier, never his last hit point. In daylight 1.4 s to stone (`gnome::Stones`): a prop collider on every machine that stops shots | | `gnome.rs` |
 | Static Herald | Points for 1.5 s at the toughest of the crowd within 30 m: he comes at 2.2 times his speed (9.5 m/s at most) for 5 s. Nobody there: somebody climbs out | Within 18 m of her the desk plays everything through a wall (17.2) | `herald.rs` |
 | Glowspore Horror | Runs from 20 m on, for 12 s, 7.3 m/s when you are close and slower when you are not; every blow (one in 0.12 s) knocks a sweet out, 18 at most, and 10 more when it breaks | Never hits | `pinata.rs` |
+| The Wind-up | Runs dead straight at 9.6 m/s, a lap and a bit, until its key has run down; then it stands there. Hit from behind it is his: 14 m/s away from whoever wound it, 60 to each of the horde in its way and over they go, up to three times. In front of it a bump of 5 m/s and 6.5 up, and its contact damage | Pebble only | `worlds/pebble/windup.rs` |
 | Dust storm | Spitters, UFOs, Beamers and Lobbers do nothing while the local player is inside a storm (Beamers also drop their aim lines) | | `src/enemies.rs:1284,1342-1350,1456` |
 
 ### 11.6 Bosses
 
-Three stage bosses with three different fights each (the Cosmonaut's fourth is not one), and two mini-bosses for every
+Four stage bosses with three different fights each (the fourth of the Cosmonaut's and of the Hand's is not one), and two mini-bosses for every
 world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers are the tables at the top of each file in
 `src/bosses/`.
 
@@ -1291,6 +1332,9 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | THE PARTY LINE | 1600 | stands | 17 | 2.5 | Dark Moon, 7:00 | `party_line` |
 | THE BALLERINA | 1250 | 6.0 | 20 | 2.6 | Dark Moon, 2:00 | `ballerina` |
 | THE HOLLOW COSMONAUT | 8400 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
+| THE JACK | 1400 | hops | 21 | 2.6 | Pebble, 4:12: plays the tune, and springs where the last note is missing; at half his health it is half the tune | `jack` |
+| THE BALLOON DOG | 1500 | bounds | 18 | 2.4 | Pebble, 1:12: eight balloons; the last but two, and it flies round the world for ten seconds; then it lies there | `balloon` |
+| THE HAND | 6000 | walks on its fingertips | 24 | 4.0 | Pebble, stage boss: marbles, between finger and thumb, the fist, and then it waves (section 6.7) | `hand` |
 
 (`BossKind::def` in `src/content/enemies.rs`; `stage_boss(world)` and `minibosses(world)` say who belongs where.) At spawn:
 HP ×`(1 + difficulty)` and a squad's share (`PARTY_BOSS_HP_SCALE`), contact damage ×`(1 + 0.5·difficulty)`, XP 50.
@@ -1498,6 +1542,8 @@ since, is an `EventFx` on the hazard lane: a star sent down on somebody, and som
 | Dust storm | `events_world`: 24 m, 26 s, 3.2 m/s; `InStorm` on every astronaut inside | `gaze::they_look_for_him` |
 | Dust devils | `devils::foot(on, i, age, r)` is where the foot of each is. `sweep_players` throws whoever touches one, on the machine that moves him; the host's word (`EventFx::Tossed`) goes for a joiner who has not noticed. `ride` carries the horde up | `techs::MoveTech` `lofted`, `float`: how he falls, `DEVIL_SLAM` |
 | Spore bloom | `bloom::front(since, r)` is where the wave is; the caps are the stage's own (`gimmicks::prime_spore`) | `SproutMaterial` (`bloom.wgsl`), and `life.wgsl`, by which the ground, the rocks and the big caps glow and let the wave through. Their paint is told of a bloom when it comes on and when a cap is struck (`looks::Told`), and goes by the game's clock from there: paint that is changed every frame costs the engine a round of everything that wears it |
+| Recess | For six seconds the horde plays (`recess::play` says where each of them is, and how it stands): it hurts nobody, and nothing aims at it unless somebody begins. Then a ball of 5 m falls beside him; whoever hits it sends it once round the world (`recess::Lane`, in `RunSnapMsg.event` as the event's `cue`), 90 to everybody in its way; it throws him too. If nobody has touched it for two seconds one of them kicks it at him | `Event::cue`; `recess::Lane` |
+| Hiccups | Six times (`hiccups::AT`), told 0.7 s before by a ring of dust from the far side: whoever has his feet on the ground goes four metres up, on every machine that moves him (`hiccups::throw`), the horde too; what is hit up there takes double and always goes into orbit | `techs::MoveTech` `lofted`; the lids of the chests |
 | Whiteout | Nobody moves or hurts anybody from 3.5 to 9.7 s (`Event::truce`); nobody can aim until it lifts (`InStorm` again) | `ToonInk.snow` (`toon_outline.wgsl`), `MetaSave::been` (who walks past, and what he had on), the lens (`whiteout::lift`) |
 
 `Air` is what the event that is on does to the light and the air of the place (`daynight` and `sky` read it; neutral while there
@@ -2787,7 +2833,7 @@ Bosses are in section 11.6.
 |---|---|---|---|---|
 | THE MOON | 64 m | 10:00 | Craterpillar Jr., the Rover; THE CRATERPILLAR | mineral spires, Earthrise, the cage |
 | MARS | 76 m | 9:00 | THE WELCOME COMMITTEE, PROSPECTOR-9; JUDGE ANUBOT | thorn shrubs, dust storms |
-| PEBBLE | 20 m | 6:00 | THE BALLERINA, THE WELCOME COMMITTEE; THE CRATERPILLAR | gravity 0.6, the camera almost twice as far off, everybody three quarters of the size and at most 380 of them |
+| PEBBLE | 20 m | 6:00 | THE JACK, THE BALLOON DOG; THE HAND | gravity 0.6, the camera almost twice as far off, everybody three quarters of the size and at most 380 of them; everything he throws comes round; a train (section 6.7) |
 | BRRRR-9 | 58 m | 8:00 | the Rover, PROSPECTOR-9; JUDGE ANUBOT | ice, and patches of snow he can walk on |
 | THE DARK MOON | 54 m | 9:00 | THE PARTY LINE, THE BALLERINA; THE HOLLOW COSMONAUT | glowing mushrooms, no Earth |
 | HOME | 24 m | none | nobody | nobody fights here |

@@ -280,6 +280,14 @@ impl Site<'_> {
         let d = self.tf.transform_point(Vec3::new(x, 0.0, z)).normalize();
         (self.planet.surface_point(d) - self.tf.translation).dot(self.tf.rotation * Vec3::Y)
     }
+    /// A point of the ground itself, in its own frame: `x` m across and `z` m along from the middle of `i`,
+    /// as the ground counts them (`Relief`), and `up` m over it. (With something two metres high on a world
+    /// of twenty, a flat ruler is a quarter of a metre out.)
+    fn over(&self, i: &Item, (x, z, up): (f32, f32, f32)) -> Vec3 {
+        let r = self.planet.radius;
+        let d = ((i.dir.cross(i.facing) * x + i.facing * z) / r + i.dir * (1.0 - (x * x + z * z) / (r * r)).max(0.0).sqrt()).normalize();
+        self.tf.rotation.inverse() * (self.planet.surface_point(d) + d * up - self.tf.translation)
+    }
 }
 
 fn model(p: &Paints, i: &Item, site: &Site) -> MeshData {
@@ -352,7 +360,7 @@ fn model(p: &Paints, i: &Item, site: &Site) -> MeshData {
         What::Crayon => pebble::toys::crayon(p, s, i.seed),
         What::Windmill => pebble::toys::windmill(p, s, i.seed),
         What::Bridge => pebble::train::bridge(p),
-        What::Wedge => pebble::toys::wedge(p, pebble::WEDGES[i.seed as usize % pebble::WEDGES.len()].size(), |x, z| site.ground(x, z)),
+        What::Wedge => pebble::toys::wedge(p, pebble::WEDGES[i.seed as usize % pebble::WEDGES.len()].size(), |x, z, up| site.over(i, (x, z, up))),
         // (these move, or are made of something else: `toys::hang`)
         What::Marble | What::Top => MeshData::new(),
         What::Litter => scaled(match site.planet.kind {

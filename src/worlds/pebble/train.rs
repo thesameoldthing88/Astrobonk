@@ -92,6 +92,10 @@ pub fn way_at(s: f32) -> Vec3 {
 pub fn from_track(d: Vec3) -> (f32, f32) {
     ((d.dot(WAY).atan2(d.dot(NEAR)) * RADIUS).rem_euclid(LAP), d.dot(RIGHT).clamp(-1.0, 1.0).asin() * RADIUS)
 }
+/// The side of it that is its right.
+pub fn beside_it() -> Vec3 {
+    RIGHT
+}
 fn beside(s: f32, side: f32) -> Vec3 {
     let a = side / RADIUS;
     (on_track(s) * a.cos() + RIGHT * a.sin()).normalize()
@@ -136,6 +140,22 @@ impl Timetable {
             Some(m) => Train { nose: m.rem_euclid(LAP), speed: 0.0 },
             None => Train { nose: (SPEED * (self.now - self.late)).rem_euclid(LAP), speed: SPEED },
         })
+    }
+}
+
+impl Timetable {
+    /// A friend on its roof is shown where he was a moment ago (`late`, seconds), and the train where it is:
+    /// so he is shown as much further along as it has gone since. (He stands where he stands on it.)
+    pub fn along(&self, planet: &CurrentPlanet, dir: Vec3, height: f32, late: f32) -> Vec3 {
+        let Some(t) = self.train(planet).filter(|_| height > 1.3) else { return dir };
+        let (s, side) = from_track(dir);
+        let ease = |from: f32, to: f32, x: f32| {
+            let k = ((x - from) / (to - from)).clamp(0.0, 1.0);
+            k * k * (3.0 - 2.0 * k)
+        };
+        let back = t.behind(s);
+        let aboard = ease(1.3, 1.9, height) * ease(HALF + 1.4, HALF + 0.5, side.abs()) * ease(-4.0, -1.0, back) * ease(LONG + 5.0, LONG + 2.0, back);
+        (Quat::from_axis_angle(-RIGHT, t.speed * late * aboard / RADIUS) * dir).normalize()
     }
 }
 
@@ -320,7 +340,20 @@ pub fn rules(app: &mut App) {
     app.init_resource::<Timetable>()
         .add_systems(Update, keep_time.before(crate::player::player_input).run_if(live()))
         .add_systems(Update, tell.after(crate::player::player_physics).run_if(live()))
+        .add_systems(Update, witness.after(keep_time).run_if(live()).run_if(|d: Option<Res<crate::net::NetDebug>>| d.is_some_and(|d| d.log)))
         .add_systems(Update, skittles.after(crate::enemies::enemy_move).run_if(live()).run_if(crate::net::is_simulating));
+}
+
+/// `--netlog`: every quarter of its round, by the clock of this machine. (Two logs side by side say whether
+/// two windows show the same train.)
+fn witness(planet: Res<CurrentPlanet>, t: Res<Timetable>, role: Res<NetRole>, run: Res<RunState>, mut was: Local<Option<i32>>) {
+    let quarter = t.train(&planet).map(|t| (t.nose / LAP * 4.0) as i32);
+    if quarter != *was {
+        if let (Some(q), Some(_)) = (quarter, *was) {
+            info!("TRAIN[{:?}] passes {:.0} m at {:.2} by its own clock, {:.2} by the run's", *role, LAP * q as f32 / 4.0, t.now, run.elapsed);
+        }
+        *was = quarter;
+    }
 }
 
 /// What has just happened between it and somebody, said once: the noise and the stars on every machine
@@ -575,14 +608,20 @@ fn wagon(p: &Paints, n: usize) -> MeshData {
     m.add_pillow(Vec3::new(0.74, 0.15, long * 0.98), 12.0, 6, at(Vec3::Y * 0.84), p.lit(PLUM));
     m.add_pillow(Vec3::new(0.96, 0.60, long), 14.0, 8, at(Vec3::Y * 1.46), p.lit(hue));
     m.add_pillow(Vec3::new(HALF + 0.03, 0.10, long + 0.07), 12.0, 8, at(Vec3::Y * 2.10), cream);
+    let shape: Vec<Vec2> = match n % 3 {
+        0 => (0..10).map(|i| Vec2::from_angle(FRAC_PI_2 + i as f32 * PI / 5.0) * if i % 2 == 0 { 0.34 } else { 0.16 }).collect(),
+        1 => circle(18, 0.27, 0.27),
+        _ => (0..3).map(|i| Vec2::from_angle(FRAC_PI_2 + i as f32 * TAU / 3.0) * 0.36 - Vec2::Y * 0.05).collect(),
+    };
+    // its lid, in its own colour: from the top of a jump that is all there is to be seen of it
+    m.add_pillow(Vec3::new(HALF - 0.16, 0.05, long - 0.13), 12.0, 8, at(Vec3::Y * 2.18), p.lit(hue));
+    let large: Vec<Vec2> = shape.iter().map(|q| *q * 1.9).collect();
+    for z in [-1.02f32, 0.62] {
+        m.add_extrude(&large, 0.05, 0.015, at(Vec3::new(0.0, 2.21, z + 0.2)).with_rotation(Quat::from_rotation_x(-FRAC_PI_2)), cream);
+    }
     for s in [-1.0f32, 1.0] {
         let tf = put(s * 0.955, 1.46, 0.0, turn_y(90.0 * s));
         m.add_extrude(&card(long * 1.62, 0.84, 0.16), 0.06, 0.015, tf, cream);
-        let shape: Vec<Vec2> = match n % 3 {
-            0 => (0..10).map(|i| Vec2::from_angle(FRAC_PI_2 + i as f32 * PI / 5.0) * if i % 2 == 0 { 0.34 } else { 0.16 }).collect(),
-            1 => circle(18, 0.27, 0.27),
-            _ => (0..3).map(|i| Vec2::from_angle(FRAC_PI_2 + i as f32 * TAU / 3.0) * 0.36 - Vec2::Y * 0.05).collect(),
-        };
         for z in [-0.92f32, 0.0, 0.92] {
             m.add_extrude(&shape, 0.10, 0.02, tf * at(Vec3::X * z), p.lit(hue));
         }

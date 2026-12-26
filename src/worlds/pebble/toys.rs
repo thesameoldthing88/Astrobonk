@@ -266,8 +266,9 @@ pub fn top(p: &Paints, s: f32) -> MeshData {
 }
 
 /// The sloping one out of the box of bricks, which is what it always was: a ramp. The ground under it
-/// has its shape (`Shape::Wedge`); this is a skin over that. `ground` = how high it is at (x, z).
-pub fn wedge(p: &Paints, (long, wide): (f32, f32), ground: impl Fn(f32, f32) -> f32) -> MeshData {
+/// has its shape (`Shape::Wedge`); this is a skin over that. `on` = the point of it that is `x` m across from
+/// its middle and `z` m along, and so many over it.
+pub fn wedge(p: &Paints, (long, wide): (f32, f32), on: impl Fn(f32, f32, f32) -> Vec3) -> MeshData {
     let mut m = MeshData::new();
     let (hl, hw) = (long * 0.5, wide * 0.5);
     // how far out its shoulders come down, and then a hand's breadth straight into the glass
@@ -275,8 +276,7 @@ pub fn wedge(p: &Paints, (long, wide): (f32, f32), ground: impl Fn(f32, f32) -> 
     let xs = [-hw - w - e, -hw - w, -hw - w * 0.5, -hw, -hw * 0.74, 0.0, hw * 0.74, hw, hw + w * 0.5, hw + w, hw + w + e];
     let mut zs: Vec<f32> = (0..=10).map(|i| -hl + long * i as f32 / 10.0).collect();
     zs.extend([hl + w * 0.5, hl + w, hl + w + e]);
-    let on = |x: f32, z: f32, up: f32| Vec3::new(x, ground(x, z) + up, z);
-    let at = |i: usize, j: usize| on(xs[i], zs[j], if i == 0 || i == xs.len() - 1 || j == zs.len() - 1 { -0.35 } else { 0.05 });
+    let at = |i: usize, j: usize| on(xs[i], zs[j], if i == 0 || i == xs.len() - 1 || j == zs.len() - 1 { -0.35 } else { 0.07 });
     let (face, line, side) = (p.lit(LEMON), p.lit(CREAM), p.lit(shade(LEMON, 0.86)));
     for i in 0..xs.len() - 1 {
         for j in 0..zs.len() - 1 {
@@ -289,7 +289,7 @@ pub fn wedge(p: &Paints, (long, wide): (f32, f32), ground: impl Fn(f32, f32) -> 
     for k in 0..3 {
         let tip = -hl * 0.42 + long * 0.24 * k as f32;
         for s in [-1.0f32, 1.0] {
-            let q = |x: f32, z: f32| on(x * s, z, 0.08);
+            let q = |x: f32, z: f32| on(x * s, z, 0.10);
             let (w, t) = (hw * 0.46, long * 0.07);
             let mut v = [q(0.0, tip), q(0.0, tip + t), q(w, tip + t - w * 0.7), q(w, tip - w * 0.7)];
             if s < 0.0 {

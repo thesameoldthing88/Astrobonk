@@ -181,6 +181,17 @@ fn hook(p: &mut Nest, kit: &Kit) {
     });
 }
 
+/// It has come round and he has it again (`worlds::pebble::round`): the patch jumps, and so does the hand
+/// that was going round it.
+pub fn caught_tray(mut caught: MessageReader<crate::worlds::pebble::round::Caught>, me: Query<(Entity, &PlayerState), With<LocalPlayer>>, mut slots: Query<(&Slot, &mut Motion)>) {
+    let Ok((me, ps)) = me.single() else { return caught.clear() };
+    for c in caught.read().filter(|c| c.who == me) {
+        for (_, mut m) in slots.iter_mut().filter(|(s, _)| ps.weapons.get(s.0).is_some_and(|w| w.kind == c.weapon)) {
+            m.punch(0.55);
+        }
+    }
+}
+
 /// Draw the wait back off each weapon.
 pub fn sweep_tray(q_ps: Query<&PlayerState, With<LocalPlayer>>, slots: Query<(&Slot, &Children)>, kids: Query<&Children>, mut sweeps: Query<&mut Sweep>) {
     let Ok(ps) = q_ps.single() else { return };

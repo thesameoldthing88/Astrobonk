@@ -14,7 +14,7 @@ tail -1 "$PFX-run.txt"
 python3 - "$EVENT" "$PFX" <<'PY'
 import math, re, sys
 event, pfx = sys.argv[1:3]
-size = {"eclipse": 64, "stars": 64, "storm": 76, "devils": 76, "bloom": 54, "whiteout": 54}[event]
+size = {"eclipse": 64, "stars": 64, "storm": 76, "devils": 76, "bloom": 54, "whiteout": 54, "recess": 20, "hiccups": 20}[event]
 def read(who):
     out = {"seconds": {}, "stars": [], "me": [], "seen": None}
     for line in open(f"{pfx}-{who}.log", errors="replace"):

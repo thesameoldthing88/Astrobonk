@@ -127,7 +127,6 @@ impl Lap {
 pub struct Caught {
     pub who: Entity,
     pub weapon: WeaponKind,
-    pub at: Vec3,
 }
 
 pub fn rules(app: &mut App) {
@@ -142,6 +141,22 @@ pub fn rules(app: &mut App) {
             .run_if(in_state(AppState::InRun).and(crate::world_live))
             .run_if(|p: Option<Res<CurrentPlanet>>| p.is_some_and(|p| on(p.kind))),
     );
+    app.add_systems(Update, tally.after(come_home).run_if(on_message::<Caught>));
+}
+
+/// Who has caught what, for the log of either machine: the first time, and then every tenth.
+fn tally(mut caught: MessageReader<Caught>, men: Query<&crate::player::PlayerId>, me: Query<Entity, With<crate::player::LocalPlayer>>, mut n: Local<HashMap<(u8, WeaponKind), u32>>) {
+    for c in caught.read() {
+        let Ok(pid) = men.get(c.who) else { continue };
+        let n = n.entry((pid.0, c.weapon)).or_default();
+        *n += 1;
+        if *n == 1 || *n % 10 == 0 {
+            let whose = if me.contains(c.who) { ", at this machine," } else { "" };
+            let line = format!("ROUND: p{}{whose} has caught his {:?} ({n})", pid.0, c.weapon);
+            info!("{line}");
+            crate::playlog::line(line);
+        }
+    }
 }
 
 /// He swings, and it slips out of his glove. One at a time, and one more for every extra shot.
@@ -240,7 +255,7 @@ fn homeward(d: Vec3, heading: Vec3, him: Vec3, faithful: bool, radius: f32, dt: 
 
 /// How far on it is, whether it sees him, and whether he has it.
 #[allow(clippy::type_complexity)]
-fn come_home(
+pub(super) fn come_home(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
@@ -308,7 +323,7 @@ fn come_home(
         } else if let Ok((_, mut e)) = echoes.get_mut(who) {
             ready(&mut e.sheet);
         }
-        caught.write(Caught { who, weapon, at });
+        caught.write(Caught { who, weapon });
         commands.write_message(SfxAt::of(who, Sfx::Caught, at));
         let up = at.normalize_or(Vec3::Y);
         fx::draw(&mut commands, move |b| b.of(who, |b| smack(b, at + up * 0.35, up)));

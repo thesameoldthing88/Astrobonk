@@ -34,6 +34,7 @@
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
 //! | `eclipse` `stars` `storm` `devils` `bloom` `whiteout` | a planetary event from start to end (`film/sky.rs`) |
+//! | `catch` `skittles` `roof` | what only happens on Pebble (`worlds::pebble::film`; `play --leaps`: he jumps, and looks down at it) |
 
 use crate::content::enemies::EnemyKind;
 use crate::content::weapons::WeaponKind;
@@ -63,7 +64,7 @@ impl Plugin for FilmPlugin {
         if !crate::dev_flag("--film") {
             return;
         }
-        app.add_plugins((crate::neighbours::film::plugin, crate::door::film::plugin));
+        app.add_plugins((crate::neighbours::film::plugin, crate::door::film::plugin, crate::worlds::pebble::film::plugin));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
@@ -134,6 +135,7 @@ impl Reel {
             "ring" => (9.0, 3.0),
             who if crate::neighbours::film::length(who).is_some() => crate::neighbours::film::length(who).unwrap_or_default(),
             at_the_door if crate::door::film::length(at_the_door).is_some() => crate::door::film::length(at_the_door).unwrap_or_default(),
+            on_the_marble if crate::worlds::pebble::film::length(on_the_marble).is_some() => crate::worlds::pebble::film::length(on_the_marble).unwrap_or_default(),
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),

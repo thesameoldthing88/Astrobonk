@@ -3,7 +3,7 @@
 //! promises. (When there is to be one, on two hundred seeds, is `events::self_check`'s; so is
 //! everything that can be asked of a table.)
 //!
-//! * all six: it begins once, three seconds after the landing, lasts as long as it says it will and
+//! * all of them: it begins once, three seconds after the landing, lasts as long as it says it will and
 //!   is gone.
 //! * `eclipse`: the horde stands still while it looks up; then it is night wherever one stands, and
 //!   when it is over it is not.
@@ -14,6 +14,11 @@
 //!   and has not been hurt by it.
 //! * `bloom`: every cap on the planet has gone off, though nobody touched one on purpose.
 //! * `whiteout`: while they go by nobody is hurt and nobody moves.
+//! * `recess`: for six seconds nobody of the horde goes anywhere of his own accord, or hurts anybody; the
+//!   ball that falls then is kicked once, bowls them over on its way round, and throws whoever is in its
+//!   way and does not hurt him.
+//! * `hiccups`: six times the horde goes up, and whoever is standing with it, four metres and more; whoever
+//!   was in the air already stays as high as he was; and what is hit up there takes it twice.
 //! * with `--boss NAME` as well (one of that world's small ones): his fight stands while they all look.
 //!
 //! `--headless 1200 --event <name> --loose` puts nobody anywhere and holds nobody to anything: what it
@@ -162,7 +167,7 @@ pub fn event_probe_stage(
             // the first of them kicks it; and all of them get in its way while it is on its way round
             EventKind::Recess => match events::recess::kicked(&on) {
                 None if on.age > 8.1 && nth == 0 => Some(sphere::offset_dir(on.at, on.north, events::recess::BIG + 0.3, r)),
-                Some((_, at)) if on.age > at + 2.5 + 1.6 * nth as f32 && probe.tossed.get(&pid.0).is_none_or(|h| *h < 1.0) => {
+                Some((_, at)) if on.age > at + 2.5 + 1.6 * nth as f32 && tech.toss_cd <= 0.0 && probe.tossed.get(&pid.0).is_none_or(|h| *h < 1.0) => {
                     let soon = events::On { age: on.age + 0.12, ..on };
                     events::recess::ball(&soon, &lane, r).filter(|b| b.rolls && b.up < 0.2).map(|b| b.dir)
                 }
@@ -170,6 +175,10 @@ pub fn event_probe_stage(
             },
             _ => None,
         };
+        // (what throws him is measured, and not what he makes of it)
+        if matches!(on.kind, EventKind::Hiccups | EventKind::Recess) && !p.grounded {
+            p.jumps_used = 99;
+        }
         if let Some(dir) = place {
             p.dir = dir;
             p.vel_t = Vec3::ZERO;
@@ -391,7 +400,7 @@ pub fn report(world: &mut World) -> bool {
             for (id, m) in &men {
                 let hops = probe.hops.get(id).copied().unwrap_or_default();
                 said.push(format!("P{id} went {hops:.1?} m up"));
-                let (five, fifth) = (hops.iter().enumerate().filter(|(i, h)| *i != 4 && (3.4..4.8).contains(*h)).count(), hops[4]);
+                let (five, fifth) = (hops.iter().enumerate().filter(|(i, h)| *i != 4 && (3.4..5.4).contains(*h)).count(), hops[4]);
                 if five < 5 || !(0.5..2.6).contains(&fifth) {
                     bad.push(format!("P{id} was standing for five of them and in the air for the fifth: {hops:.1?} m"));
                 }

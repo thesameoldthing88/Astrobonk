@@ -506,7 +506,8 @@ fn mouse_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, t: u64, r:
     use crate::worlds::pebble::windup::{self, Windup};
     let pin = p.pin.unwrap_or(Vec3::Y);
     p.other = Some(-pin);
-    if t == 0 {
+    // (once whoever is with him has gone to the other side: it takes aim but once, at the first man it sees)
+    if t == 2 {
         let id = stage(world, EnemyKind::WindUp, sphere::offset_dir(pin, p.gaze, 14.0, r));
         p.cast.push(id);
         return;

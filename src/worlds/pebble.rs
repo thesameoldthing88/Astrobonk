@@ -6,7 +6,9 @@
 //! it is made of, `toys` what was left on it, `train` the one that goes round it, `round` why nothing
 //! that is thrown here is ever gone.
 
+pub mod film;
 pub mod glass;
+pub mod probe;
 pub mod round;
 pub mod toys;
 pub mod train;
