@@ -122,7 +122,7 @@ pub fn act(
     mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
     (save, mut gate): (Res<crate::save::MetaSave>, ResMut<crate::fx::FlashGate>),
-    (planet, assets, hush): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>, Res<crate::bosses::Hush>),
+    (planet, assets, hush, sky): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>, Res<crate::bosses::Hush>, Res<crate::events::Event>),
     here: Query<(&Player, &Transform), Without<Enemy>>,
     there: Query<&RemoteAstronaut>,
     mut q: Query<
@@ -346,9 +346,11 @@ pub fn act(
             _ => 3,
         };
 
-        // (whoever watches television is anything but, and so is whoever sees somebody wait; and of a
-        // garden gnome nobody has ever seen anything move)
-        if stunned && !watches && !hush.0 && e.kind != EnemyKind::Tidewalker || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
+        // (whoever watches television is anything but, and so is whoever sees somebody wait, or the sun
+        // go out: the big ones, who turn last, were dizzy first. And of a garden gnome nobody has ever
+        // seen anything move)
+        let held = watches || hush.0 || sky.spellbound();
+        if stunned && !held && e.kind != EnemyKind::Tidewalker || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }
         a.met = true;
