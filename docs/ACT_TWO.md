@@ -88,7 +88,21 @@ what they drop, what Dot says.
   plays she turns, and her skirt is a saw you keep away from. When the tune stops, she stops, and looks for whoever is
   moving fastest: that is where she lands. Her tune gets shorter. In the last quarter it is only the first three notes.
 
-Until a world has its own pair it uses the Moon's.
+**As built** (P20), where it is not quite what is written above, and why:
+
+- **The Welcome Committee slaps with all of himself.** One arm of a nine metre man is a red line nobody looks at. All of him
+  leans back over the far side and comes down along the stripe like a felled tree, and that can be seen from the horizon.
+- **Prospector-9 keeps nine shafts**; the oldest falls in. All of them breathe together, on his own beat, and a new one is quiet
+  for a bar first. When he has gone straight through he has run hot and stands there for nine seconds, on the other side of
+  the world: that is what you follow him for. Whoever steps into the great shaft falls through (the picture goes black, and a
+  hole opens on Milo in the air over there), and it falls in again when he has got his breath back.
+- **The Party Line** can also be beaten without ever picking up. With the receiver off it takes 2.4 times as much, for five
+  seconds and a half, and once somebody has done that he does it again. At half its health IT HAS YOU ON HOLD: it rings twice
+  running, and the light is on for less long.
+- **The Ballerina's tune** is sixteen notes, then eight, then three. When it stops, whoever stands still is not seen; if
+  everybody does, she is lost for three seconds, and then she can be hit. (The three notes begin at 26 % and not at a quarter.)
+- **They stand twenty to forty-five seconds** against a bot with the cards he has by then (`--boss NAME`). The second of
+  them comes thirty seconds before the big one, so a slow player meets both. That was so before, and it is a good fright.
 
 ## 4. Stage bosses (P13)
 
@@ -125,6 +139,38 @@ few steps he stops and waits for an answer.
 
 The stage clock stands still while he waits, and he waits as long as it takes. In a squad, whoever gets there first
 answers for everybody. He is the reason the Dark Moon is the last world before Home. No joke in part 4.
+
+**As built** (P13), where it is not quite what is written above, and why:
+
+- **The chase** is a train, a charge down a lane, and a coil: it lays itself round you and pulls tight, and you jump out over
+  it. A body that is a wall needs a reason to be jumped.
+- **The bloom** splits the ground in a star round where you stand, and not in lines from the pole: from the ground the pole is
+  over the horizon, and what has to be read is where the lines meet. It comes over in an arc, and the third time it gets
+  stuck: that is when its back is out, and 2.2 times as soft.
+- **The choir** are twelve helmets on the twelve notes of the lullaby, one to a beat, each singing his as he lands, so that every
+  one you bonk leaves a hole in the tune. Off the string they are two thirds of their size and sit in the round, nine metres
+  out, with the lens inside the ring: at full size, all of them on one man, they were a heap with somebody under it. One
+  in three comes for him on each bar, and when there are four left they all do.
+- **What is shade** is one question, asked for a man and for every hand's breadth of the light that is painted: from the
+  Judge's lamp, 4.4 m up, to somebody's chest, is there ground in the way, or a rock? So the hill's shadow is drawn where it is, and it is the
+  darkest and coolest thing on Mars. In the third fight the only shade is a strip straight behind him, away from the pillar that
+  burns.
+- **The court** closes from 24 m to 15 m in half a minute; it burns whoever is outside of it. The jury are six of his drones. Their
+  eyes lie on the ground as six lines that meet where the gavel falls, which is a real one, three metres wide.
+- **In the Cosmonaut's light the horde stops and watches television.** Not on the page: the long walk was a fight nobody could
+  see, because there was always somebody nearer to shoot at than a man of eight metres. So whoever gets into his light stops
+  where he is, for as long as he is in it, hurts nobody, and is aimed at by nobody. The light is where it is safe, and where he
+  can be reached; and what kills you there is his boots, which do not look. It is also the first time in the game that
+  anybody of the horde is seen to want something.
+- **Nobody there:** nothing reaches him. Twelve of The Static hold on to his legs (more for a squad), and every one that is cleared
+  off is a line of his picture; that is all that takes him through this fight.
+- **The fall:** three beats that climb by a tone, with a ring on the ground that closes a third of the way on each of them, and
+  on the fourth the ground slides toward him for six tenths of a second. His hands close on whoever is under him then, the
+  horde as well. Every fifth bar is a rest.
+- **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. He sits for as
+  long as it takes; he looks up at whoever it was, and then at the ring; and he stays up there, a warm star among all that
+  junk, for the rest of the stage. His last note is not played, as nowhere in this game.
+- **They stand forty-five seconds to two minutes** against a bot with the cards he has by then.
 
 ## 5. Sound
 

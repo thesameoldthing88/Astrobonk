@@ -1,5 +1,22 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, lane Bosses: nine of them, and one who is not your enemy
+- **One machine for all** (`bosses.rs`, `bosses/`): a boss is a table of fights, a fight a list of moves, a move a warning,
+  a strike and a rest. What is painted on the ground, what hurts, what a joiner sees and what the bot gets out of the way of
+  are the same function of the same clock. Nothing gets through while it changes from one fight to the next, nothing
+  skips one, and the bar has a mark at every line.
+- **The Craterpillar:** the chase, the bloom, the choir. **Judge Anubot:** the verdict, the court, the sentence. His light is a
+  light now, and shade is shade: a hill between him and you is a dark place on the ground, drawn by asking what hurts.
+- **The Hollow Cosmonaut** on the Dark Moon. Eight metres, nobody in it, a television for a face. Nothing hurts him but in the
+  light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he sits, and
+  everything stops, and he waits for as long as it takes. Whoever gets there first answers for everybody.
+- **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
+  can pick up, and the Ballerina, who plays at statues.
+- **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.
+- **A blow at the worm was one blow, and so was a volley at anybody:** of three rivets two came to nothing, on every
+  boss. Their health is measured with a bot that has the cards of that minute and dodges like a man (`bosses/probe.rs`).
+- **Straight there:** `--boss NAME [--phase N]`, headless (it has to be beaten) and with `--dev` in a window.
+
 ## 2026-12-25 — Act I, lane I-A: the three worlds, looked at again
 Somebody else went through the worlds and brought back thirteen things. All of them were real.
 - **Night takes nobody away any more.** On the Moon's far side his helmet was 1.05 to 1 against the

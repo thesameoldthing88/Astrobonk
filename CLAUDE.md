@@ -22,6 +22,8 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
 - Headless smoke (no window; prints `SMOKE OK`/`SMOKE FAIL`):
   `cargo run -- --headless 2400`, `--headless 1200 --fast-boss`, `--headless 2400 --coop2`,
   `--headless 1200 --fast-boss --planet mars|darkmoon`, `--headless 1200 --fast-boss --coop2`.
+  One boss, fought to its end by a bot with an average hand: `--headless 6000 --boss <name> [--phase N] [--coop2]`
+  (`jr rover worm welcome drill judge phone ballerina cosmonaut`); how long it took is in the `BOSS OK` line.
   Useful flags: `--hero <name>`, `--seed N`, `--planet <name>`. Add a flag when a new feature
   needs a smoke path (e.g. `--event <name>`, `--ascension N`).
 - **Linux/cloud test harness (`tools/dev/`):** `setup.sh` installs the system libraries plus a virtual
@@ -96,7 +98,9 @@ to the crash site with Hades-style persistence; cartoon-spooky tone (E10+); toon
 `sphere` math · `relief` the lay of the land (`Terrain::surface`: the mesh AND the collision, so
 cheap and pure) · `planet` stands a stage up: solid props, rails, plants, sun · `scenery::plan` WHERE
 everything stands (every machine, headless too) · `player` controller+camera+rig ·
-`enemies` horde/bosses/hazards · `combat` weapons/damage · `pickups` drops/magnet ·
+`enemies` horde/hazards · `bosses` the big ones, a table of fights each and one machine that plays them (`bosses/`:
+a file to a boss; `threat` what is painted on the ground IS what hurts there; `arena` the host's half; `rig` bodies put
+together every frame; `paint`, `noise`, `wire`, `probe`) · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
 cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
 blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to

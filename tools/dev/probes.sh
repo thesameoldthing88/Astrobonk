@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every staged headless test there is, two at a time (the smoke matrix is `smoke.sh`): one line each,
-# what the game said about it and the flags it was run with. About ten minutes with a normal build.
+# what the game said about it and the flags it was run with. About twenty minutes with a normal build
+# (ONLY="--boss": every boss from one end to the other, alone, and the last fights of five of them with two).
 # Usage: probes.sh [outdir]     BIN=<binary>  JOBS=2  ONLY="--guests" (only the tests with that in them)
 BIN=$(readlink -f "${BIN:-./.astrobonk-bin}"); O=${1:-$(mktemp -d /tmp/astrobonk-probes-XXXX)}
 mkdir -p "$O" || exit 2
@@ -27,7 +28,21 @@ LIST='2400 --weapons
 1200 --minibossnow
 1800 --staticnow
 2400 --coop4
-2400 --enemydist'
+2400 --enemydist
+4500 --boss jr
+4500 --boss rover
+4500 --boss worm
+4500 --boss welcome
+4500 --boss drill
+4500 --boss judge
+4500 --boss phone
+4500 --boss ballerina
+6000 --boss cosmonaut
+4500 --boss worm --phase 3 --coop2
+4500 --boss judge --phase 3 --coop2
+4500 --boss drill --phase 2 --coop2
+4500 --boss phone --coop2
+4500 --boss cosmonaut --phase 3 --coop2'
 one() { # number, then the arguments
   n=$1; shift
   APPDATA=$(mktemp -d) nice -n 5 timeout 900 "$BIN" --headless "$@" > "$O/$n.txt" 2>&1; rc=$?
