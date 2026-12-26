@@ -365,8 +365,10 @@ pub fn settings_panel(
         console::open(&mut commands, &kit, &scraps, *tab, &save);
         return;
     }
-    // (used up: the same key takes down whatever they were opened over, and one is enough)
-    if acts.take(Act::Back) || closes.iter().any(|i| *i == Interaction::Pressed) {
+    // (used up: the same key takes down whatever they were opened over, and one is enough. DONE is
+    // the big button here, and the one that pauses on a pad is that on every page)
+    if acts.take(Act::Back) || acts.start() || closes.iter().any(|i| *i == Interaction::Pressed) {
+        acts.spend(Act::Pause);
         open.0 = false;
         return;
     }

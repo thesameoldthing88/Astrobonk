@@ -201,7 +201,8 @@ impl Side {
         if self.flat {
             return mid + Vec2::from_angle(turn).rotate(Vec2::new(if self.left { 3.0 - half.x } else { half.x - 3.0 }, 1.0));
         }
-        let inset = Vec2::new((half.x * 0.24).min(15.0), (half.y * 0.32).min(16.0) + if self.inside { 24.0 } else { 0.0 });
+        // (at the end of a line stands what the line says)
+        let inset = if is_a_line(half) { Vec2::new(4.0, 1.0) } else { Vec2::new((half.x * 0.24).min(15.0), (half.y * 0.32).min(16.0) + if self.inside { 24.0 } else { 0.0 }) };
         let corner = (half - inset) * Vec2::new(if self.left { -1.0 } else { 1.0 }, if self.above { -1.0 } else { 1.0 });
         mid + Vec2::from_angle(turn).rotate(corner)
     }
@@ -273,10 +274,12 @@ pub(super) fn show(
 
     let was = pose.on.replace(e);
     if was != Some(e) {
+        // (what is written on a sheet that lies under this one nobody reads now)
+        let sheet = parents.iter_ancestors(e).last().and_then(|root| places.get(root).ok()).map_or(0, |(n, _)| n.stack_index);
         let words: Vec<Rect> = written
             .iter()
             // (what is on his own wrist goes with him)
-            .filter(|(e, n, _, v)| v.get() && n.size().min_element() > 1.0 && !parents.iter_ancestors(*e).any(|a| a == own))
+            .filter(|(e, n, _, v)| v.get() && n.stack_index >= sheet && n.size().min_element() > 1.0 && !parents.iter_ancestors(*e).any(|a| a == own))
             .map(|(_, n, at, _)| {
                 let (scale, turn, mid) = at.to_scale_angle_translation();
                 let (r, half) = (Mat2::from_angle(turn), n.size() * scale.abs() * k * 0.5);
