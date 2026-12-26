@@ -1,6 +1,6 @@
 //! A film of each of them doing what it does to a man who does something about it
-//! (`--dev --autodrop --film doll|node|wisps|vacuum|gnome|librarian|pinata`, `film.rs`; the gnome
-//! wants `--warp night`).
+//! (`--dev --autodrop --film doll|node|wisps|vacuum|gnome|librarian|pinata|escape`, `film.rs`; the
+//! gnome wants `--warp night`, and an escape is a piñata that nobody breaks).
 
 use super::*;
 use crate::content::weapons::WeaponKind;
@@ -12,14 +12,15 @@ use crate::run::scaling::Scaling;
 use crate::run::RunPhase;
 
 /// The scene, from which second on, and for how long.
-const SCENES: [(&str, f32, f32); 7] = [
+const SCENES: [(&str, f32, f32); 8] = [
     ("doll", 0.5, 7.8),
-    ("node", 0.6, 8.0),
+    ("node", 0.6, 8.6),
     ("wisps", 1.0, 9.6),
     ("vacuum", 0.8, 7.6),
-    ("gnome", 0.6, 13.6),
+    ("gnome", 0.4, 17.6),
     ("librarian", 0.6, 7.4),
     ("pinata", 0.6, 8.4),
+    ("escape", 8.4, 7.4),
 ];
 
 pub fn length(scene: &str) -> Option<(f32, f32)> {
@@ -38,7 +39,7 @@ fn walks(scene: &str, t: f32) -> Option<f32> {
         // away, once he has noticed; not soon enough
         "vacuum" if (2.7..3.5).contains(&t) => Some(180.0),
         "librarian" if (4.4..5.2).contains(&t) => Some(-80.0),
-        "pinata" if t > 1.3 => Some(0.0),
+        "pinata" | "escape" if t > 1.3 => Some(0.0),
         _ => None,
     }
 }
@@ -47,14 +48,14 @@ fn walks(scene: &str, t: f32) -> Option<f32> {
 fn looks(scene: &str, t: f32) -> f32 {
     let turn = |from: f32, to: f32, at: f32, secs: f32| from + (to - from) * smooth(((t - at) / secs).clamp(0.0, 1.0));
     match scene {
-        // there is one on the horizon. (He looks behind him.) There is one over there. (He looks
-        // behind him again.) And then he does not turn round, until he has to (`stage`)
+        // There is one on the horizon. (He looks behind him.) There is another one. He cannot look
+        // at both of them; and in the end he looks at the wrong one, until he has to (`stage`)
         "gnome" => match t {
-            t if t < 3.6 => turn(0.0, 172.0, 2.2, 0.45),
-            t if t < 5.2 => turn(172.0, 344.0, 3.6, 0.40),
-            t if t < 6.4 => turn(-16.0, 172.0, 5.2, 0.40),
-            t if t < 7.6 => turn(172.0, 352.0, 6.4, 0.40),
-            _ => turn(-8.0, 166.0, 7.6, 0.45),
+            t if t < 4.2 => turn(0.0, 172.0, 1.6, 0.45),
+            t if t < 6.6 => turn(172.0, 0.0, 4.2, 0.40),
+            t if t < 9.0 => turn(0.0, 172.0, 6.6, 0.40),
+            t if t < 11.0 => turn(172.0, 0.0, 9.0, 0.40),
+            _ => turn(0.0, 172.0, 11.0, 0.45),
         },
         "librarian" => turn(0.0, 16.0, 2.4, 1.2),
         _ => 0.0,
@@ -88,7 +89,7 @@ fn stage(
     mut director: ResMut<enemies::Director>,
     mut night: ResMut<super::night::NightShift>,
     mut me: Query<(Entity, &mut Player, &mut PlayerState), With<LocalPlayer>>,
-    mut cast: Query<(&mut Enemy, Option<&mut gnome::Gnome>, Option<&mut vacuum::Vacuum>, Option<&mut node::Node>, Option<&mut herald::Herald>, Option<&shroom::Shroom>, Option<&mut wisp::Orbiter>)>,
+    mut cast: Query<(&mut Enemy, Option<&gnome::Gnome>, Option<&mut vacuum::Vacuum>, Option<&mut node::Node>, Option<&mut herald::Herald>, Option<&shroom::Shroom>, Option<&mut wisp::Orbiter>)>,
     extras: Query<(Entity, Has<crate::interact::Pot>), (With<Enemy>, Without<Player>)>,
     mut hits: MessageWriter<HitMsg>,
     (mut front, mut prey): (Local<Vec3>, Local<Option<Entity>>),
@@ -115,8 +116,10 @@ fn stage(
     }
     *front = flat(*front, up);
     let ahead = *front;
-    let whirls = name == "gnome" && t > 10.9;
-    if name != "pinata" && name != "wisps" && !whirls {
+    // (it had him, and he comes to and looks who it was)
+    let first = reel.cast().first().and_then(|id| cast.get(*id).ok());
+    let whirls = name == "gnome" && first.is_some_and(|(_, g, ..)| g.is_some_and(|g| g.pose == gnome::FOUND_YOU && g.grip.is_none()));
+    if !matches!(name.as_str(), "pinata" | "escape" | "wisps") && !whirls {
         rig.forward = Quat::from_axis_angle(up, looks(&name, t).to_radians()) * ahead;
         if walks(&name, t).is_none() {
             // (and his lamp is on his forehead)
@@ -164,9 +167,14 @@ fn stage(
             if cue(&reel, 0.1) {
                 put(&mut commands, &mut reel, EnemyKind::ChorusNode, 8.0, 10.0);
             }
-            if let Some(Ok((_, _, _, Some(mut n), ..))) = reel.cast().first().map(|e| cast.get_mut(*e)) {
+            let first = reel.cast().first().copied();
+            if let Some((id, Ok((e, _, _, Some(mut n), ..)))) = first.map(|id| (id, cast.get_mut(id))) {
                 if cue(&reel, 0.4) {
                     (n.count, n.cd) = (7, 1.0);
+                }
+                // (nine new messages, and he has not listened to one of them)
+                if cue(&reel, 7.3) {
+                    strike(id, &e, 1.0e6, &mut hits);
                 }
             }
         }
@@ -215,22 +223,14 @@ fn stage(
             }
         }
         "gnome" => {
+            // (by the rules of the game, all of it: nobody helps them along)
             if cue(&reel, 0.1) {
-                put(&mut commands, &mut reel, EnemyKind::Tidewalker, 7.0, 34.0);
+                put(&mut commands, &mut reel, EnemyKind::Tidewalker, 6.0, 35.0);
+                put(&mut commands, &mut reel, EnemyKind::Tidewalker, 166.0, 31.0);
             }
-            let first = reel.cast().first().copied();
-            if let Some(Ok((mut e, Some(mut g), ..))) = first.map(|id| cast.get_mut(id)) {
-                // (he has less patience than a player has)
-                e.speed = if t < 6.4 { 13.0 } else { GNOME_SPEED };
-                g.dazzled = 0.0;
-                g.seen = 9.0;
-                if t < 6.4 && sphere::arc_dist(e.dir, up, planet.radius) < if t < 5.0 { 17.0 } else { 9.0 } {
-                    e.speed = 0.0;
-                }
-                if t < 7.7 {
-                    g.near = 0.0;
-                }
-                if whirls {
+            if whirls {
+                let first = reel.cast().first().copied();
+                if let Some(Ok((e, ..))) = first.map(|id| cast.get(id)) {
                     let to = flat(e.dir - up, up);
                     rig.forward = turn_toward(rig.forward, to, up, 5.0 / crate::film::FPS);
                     p.facing = turn_toward(p.facing, to, up, 7.0 / crate::film::FPS);
@@ -263,7 +263,8 @@ fn stage(
                 *front = rig.forward;
                 let whole = e.max_hp;
                 if t > 1.8 && (t * crate::film::FPS) as u32 % 9 == 0 {
-                    strike(id, e, whole * if t > 7.0 { 1.0 } else { 0.035 }, &mut hits);
+                    let breaks = t > 7.0 && name == "pinata";
+                    strike(id, e, whole * if breaks { 1.0 } else { 0.012 }, &mut hits);
                 }
             }
         }

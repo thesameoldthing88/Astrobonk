@@ -20,8 +20,10 @@ const SCENES: [(EnemyKind, u64); 7] = [
     (EnemyKind::Graviton, 190),
     (EnemyKind::Tidewalker, 440),
     (EnemyKind::StaticHerald, 260),
-    (EnemyKind::GlowsporeHorror, 420),
+    (EnemyKind::GlowsporeHorror, LAST_ONE + 28),
 ];
+/// When the second piñata turns up, after the first has got away.
+const LAST_ONE: u64 = 442;
 
 #[derive(Resource, Default)]
 pub struct NeighbourProbe {
@@ -40,6 +42,8 @@ pub struct NeighbourProbe {
     other_gaze: Vec3,
     hp: Option<f32>,
     stash: Vec<(Entity, Vec<WeaponInstance>)>,
+    /// How far they pick things up, while they are not to.
+    reach: Vec<(Entity, f32)>,
     cast: Vec<Entity>,
     /// What had been counted before this scene.
     before: NeighbourTelemetry,
@@ -261,6 +265,10 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 return hold(world, p, &men);
             }
             let Some(&id) = p.cast.first() else { return hold(world, p, &men) };
+            // (what was in the last picture: whoever is still on his way up is not to have been in it already)
+            let planet = *world.resource::<CurrentPlanet>();
+            let early = |(e, b, tf): &(&Enemy, &Buried, &Transform)| b.timer > BURROW_SECS * 0.92 && tf.translation.length() > planet.surface(e.dir) - 1.0;
+            p.marks[0] += world.query::<(&Enemy, &Buried, &Transform)>().iter(world).filter(early).count() as u64;
             if t == 14 {
                 blow(world, id, 5.0, p.gaze * 30.0);
             }
@@ -275,6 +283,15 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 p.check(n == 2 && beeps >= 2 && callers == beeps, format!("Chorus Node: {n} new messages after {:.0} s, as many callers", 150.0 * 0.033), format!("Chorus Node: it shows {n} after two times four seconds ({beeps} beeps, {callers} callers)"));
                 let went = sphere::arc_dist(at(world, id), p.was.0, r);
                 p.check(went < 0.05, "Chorus Node: a blow does not move it".into(), format!("Chorus Node: it is half buried, and went {went:.2} m"));
+                let early = p.marks[0];
+                p.check(early == 0, "Chorus Node: and nobody stands there before he has climbed out".into(), format!("Chorus Node: somebody stood there before he had climbed out, in {early} pictures"));
+                p.was.2 = gems(world);
+                let much = hp(world, id) * 3.0 + 1.0;
+                blow(world, id, much, Vec3::ZERO);
+            }
+            if t == 156 {
+                let (paid, out) = (world.resource::<NeighbourTelemetry>().unheard, gems(world) as i64 - p.was.2 as i64);
+                p.check(paid == 2 && out > 0, format!("Chorus Node: broken, there was a gem for each of its {paid} messages"), format!("Chorus Node: broken, it paid {paid} gems for 2 messages ({out} more lie about)"));
             }
         }
         EnemyKind::OrbiterWisp => {
@@ -386,6 +403,16 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 }
                 p.other = Some(sphere::offset_dir(pin, p.gaze.cross(pin), 1.4, r));
             }
+            // (nobody picks up what is meant for its bag. It was a race: he walked in there and had all six
+            // gems in his pocket before it had drawn breath)
+            for (e, ..) in &men {
+                if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
+                    if !p.reach.iter().any(|x| x.0 == *e) {
+                        p.reach.push((*e, ps.stats.pickup_range));
+                    }
+                    ps.stats.pickup_range = 0.0;
+                }
+            }
             let mouth = p.cast.first().map_or(pin, |id| at(world, *id));
             if t == 5 {
                 // and now nobody holds him
@@ -407,8 +434,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let near: Vec<f32> = p.moved.iter().map(|m| m.2).collect();
                 p.check(near.iter().all(|a| *a < 6.0), format!("Graviton: whoever stood still got as near as {near:.1?} m"), format!("Graviton: whoever stood still got only as near as {near:.1?} m"));
                 p.check(coughs >= 1 && !p.thrown.is_empty(), format!("Graviton: a man does not fit, and was coughed up (thrown: {:?})", p.thrown), format!("Graviton: nobody was coughed up ({coughs}, thrown {:?})", p.thrown));
-                // (he picks some of them up on his way there)
-                p.check(bits >= 1 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
+                p.check(bits >= 5 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
                 if let Some(&id) = p.cast.first() {
                     let much = hp(world, id) * 3.0 + 1.0;
                     blow(world, id, much, Vec3::ZERO);
@@ -463,7 +489,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
         }
         _ => {
             p.other = Some(-pin);
-            if t == 0 || t == 392 {
+            if t == 0 || t == LAST_ONE {
                 let id = stage(world, kind, sphere::offset_dir(pin, p.gaze, 12.0, r));
                 if let Some(mut e) = world.get_mut::<Enemy>(id) {
                     (e.hp, e.max_hp) = (1.0e5, 1.0e5);
@@ -479,16 +505,34 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 p.check(far > 30.0, format!("Glowspore Horror: after ten seconds it is {far:.0} m off"), format!("Glowspore Horror: it runs, and is only {far:.0} m off after ten seconds"));
                 p.check(sweets > 8 && sweets <= PINATA_SWEETS as u32, format!("Glowspore Horror: {sweets} sweets out of it, blow by blow"), format!("Glowspore Horror: {sweets} sweets, want some for every blow and {PINATA_SWEETS} at most"));
             }
-            if t == 388 {
-                let gone = world.get::<Enemy>(id).is_none() && world.resource::<NeighbourTelemetry>().escapes == 1;
-                p.check(gone, "Glowspore Horror: and then it got away".into(), "Glowspore Horror: twelve seconds later it is still at the party".into());
-                p.was.2 = world.resource::<NeighbourTelemetry>().sweets as usize;
+            // (twelve seconds after it saw him, and then in one leap; it is watched all the way)
+            if (300..LAST_ONE - 4).contains(&t) {
+                let up = at(world, id);
+                if let Some(tf) = world.get::<Transform>(id) {
+                    let high = tf.translation.length() - world.resource::<CurrentPlanet>().surface(up);
+                    p.was.1 = if t == 300 { 0.0 } else { p.was.1.max(high) };
+                }
+                if world.get::<Enemy>(id).is_some() {
+                    p.marks[1] = (sphere::arc_dist(up, pin, r) * 10.0) as u64;
+                    p.gaze = flat(up - pin, pin);
+                }
             }
-            if t == 398 {
+            if t == LAST_ONE - 4 {
+                let told = world.resource::<NeighbourTelemetry>();
+                let (off, seen, sweets) = (told.escapes == 1 && world.get::<Enemy>(id).is_none(), told.seen_off, told.sweets);
+                let (high, far) = (p.was.1, p.marks[1] as f32 / 10.0);
+                p.check(
+                    off && seen == 0 && high > 0.7 * PINATA_LEAP.1,
+                    format!("Glowspore Horror: and then it got away, in one leap ({high:.1} m high), and nobody has seen it stop being there ({far:.0} m off)"),
+                    format!("Glowspore Horror: twelve seconds later: gone {off}, in somebody's picture {seen}, leapt {high:.1} m high, last seen {far:.0} m off"),
+                );
+                p.was.2 = sweets as usize;
+            }
+            if t == LAST_ONE + 6 {
                 let much = hp(world, id) * 3.0;
                 blow(world, id, much, Vec3::ZERO);
             }
-            if t == 406 {
+            if t == LAST_ONE + 14 {
                 let all = world.resource::<NeighbourTelemetry>().sweets - p.was.2 as u32;
                 p.check(all >= PINATA_BURST as u32, format!("Glowspore Horror: caught, it broke, and there were {all} more"), format!("Glowspore Horror: it broke, and there were {all} sweets in it, want {PINATA_BURST}"));
             }
@@ -553,16 +597,37 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
     p.other = Some(-pin);
     let Some(&id) = p.cast.first() else { return };
     let far = sphere::arc_dist(at(world, id), pin, r);
-    let hand = world.get::<gnome::Gnome>(id).is_some_and(|g| g.touch.is_some());
+    let it = world.get::<gnome::Gnome>(id).copied().unwrap_or_default();
+    let hand = it.touch.is_some();
     let rings = |world: &mut World| world.query::<(&Telegraph, &TelegraphOwner)>().iter(world).filter(|(_, o)| o.0 == id).count();
     let creep = |world: &World| world.resource::<NeighbourTelemetry>().crept;
+    // the other one stands nine metres to one side of it and has it in his picture
+    let looked_at = |world: &World, p: &mut NeighbourProbe| {
+        let d = at(world, id);
+        let there = sphere::offset_dir(d, p.gaze.cross(d).normalize(), 9.0, r);
+        (p.other, p.other_gaze) = (Some(there), flat(d - there, there));
+    };
+    let forget = |world: &mut World| {
+        if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
+            (g.dazzled, g.near, g.touch) = (0.0, 0.0, None);
+        }
+        world.resource_mut::<night::NightShift>().hold();
+    };
     match t {
+        // his friend has met it by the time that he has. (Twenty-two metres behind him; it stands
+        // there as long as that one looks)
+        5..=44 if friend.is_some() => looked_at(world, p),
+        45 if friend.is_some() => {
+            p.check(it.met[1] > 0.7 && it.met[0] == 0.0, "Tidewalker: his friend has met it, and he has not".into(), format!("Tidewalker: met for so long, each of the two: {:?}", it.met));
+        }
+        // (and then he has gone, and a frame or two later so has his lamp)
+        48 if friend.is_some() => forget(world),
         // behind his back, and he has never seen it
         90 => {
             p.check(
-                far < 17.5 && far > GNOME_SHY - 1.0,
+                far < 17.5 && far > GNOME_SHY - 1.0 && world.get::<Unseen>(id).is_some(),
                 format!("Tidewalker: behind his back it came to {far:.1} m, and waits to be seen"),
-                format!("Tidewalker: unseen behind his back it is at {far:.1} m, want {GNOME_SHY}"),
+                format!("Tidewalker: unseen behind his back it is at {far:.1} m, want {GNOME_SHY} (and that no weapon means it: {})", world.get::<Unseen>(id).is_some()),
             );
             p.gaze = -p.gaze;
             p.was.1 = creep(world);
@@ -570,7 +635,8 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         // he has been looking at it for a second
         125 => {
             let went = creep(world) - p.was.1;
-            p.check(went < 0.15, "Tidewalker: he looks at it, and it has not moved".into(), format!("Tidewalker: he looks at it and it goes {went:.2} m"));
+            let hidden = world.get::<Unseen>(id).is_some();
+            p.check(went < 0.15 && it.met[0] > 0.7 && !hidden, "Tidewalker: he looks at it, and it has not moved".into(), format!("Tidewalker: he looks at it and it goes {went:.2} m (met: {:?}, hidden from his weapons: {hidden})", it.met));
             p.gaze = -p.gaze;
             p.was.1 = creep(world);
         }
@@ -578,23 +644,15 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         165 => {
             let went = creep(world) - p.was.1;
             p.check(went < 0.15, "Tidewalker: his lamp holds it a while after he has turned away".into(), format!("Tidewalker: dazzled, it goes {went:.2} m"));
-            if let Some(f) = friend {
-                // somebody else has an eye on it
-                let d = at(world, id);
-                p.other = Some(sphere::offset_dir(d, p.gaze.cross(d).normalize(), 9.0, r));
-                p.other_gaze = flat(d - p.other.unwrap_or(d), p.other.unwrap_or(d));
-                p.marks[2] = f.index().index() as u64;
+            if friend.is_some() {
+                looked_at(world, p);
             }
             if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
                 g.dazzled = 0.0;
             }
             p.was.1 = creep(world);
         }
-        166..=199 if friend.is_some() => {
-            let d = at(world, id);
-            p.other = Some(sphere::offset_dir(d, p.gaze.cross(d).normalize(), 9.0, r));
-            p.other_gaze = flat(d - p.other.unwrap_or(d), p.other.unwrap_or(d));
-        }
+        166..=199 if friend.is_some() => looked_at(world, p),
         200 => {
             if friend.is_some() {
                 let went = creep(world) - p.was.1;
@@ -604,9 +662,7 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         // (his friend has gone, and so has his lamp: where he stands is a frame behind)
         201 | 202 => {}
         203 => {
-            if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
-                (g.dazzled, g.near, g.touch) = (0.0, 0.0, None);
-            }
+            forget(world);
             // (it would get there; this is only sooner)
             if let Some(mut e) = world.get_mut::<Enemy>(id) {
                 e.dir = sphere::offset_dir(pin, -p.gaze, 10.0, r);
@@ -616,7 +672,8 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
             // 0: it reaches out, and he turns round. 1: it reaches out again, and he does not
             if p.marks[0] == 0 && hand {
                 let n = rings(world);
-                p.check(n == 1 && far > GNOME_STANDS && far <= GNOME_REACH, format!("Tidewalker: it stands {far:.1} m behind him, just out of the picture, and the ground says so"), format!("Tidewalker: a hand out at {far:.1} m, {n} warnings"));
+                let behind = CAM_DISTANCE * CAM_PITCH.cos() + GNOME_LENS;
+                p.check(n == 1 && far > behind - 0.2 && far <= behind + 1.1, format!("Tidewalker: it stands {far:.1} m behind him, just behind his camera, and the ground says so"), format!("Tidewalker: a hand out at {far:.1} m, {n} warnings"));
                 p.marks[0] = t;
             }
             if p.marks[0] > 0 && t == p.marks[0] + 12 {
@@ -627,15 +684,13 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 let (back, touched) = (world.resource::<NeighbourTelemetry>().withdrawn, world.resource::<NeighbourTelemetry>().touched);
                 p.check(!hand && n == 0 && back == 1 && touched == 0, "Tidewalker: he turned round in time, and it was only a gnome".into(), format!("Tidewalker: he turned round: hand out {hand}, {n} warnings, {back} withdrawn, {touched} touched"));
                 p.gaze = -p.gaze;
-                if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
-                    g.dazzled = 0.0;
-                }
+                forget(world);
             }
             if p.marks[0] > 0 && p.marks[1] == 0 && t > p.marks[0] + 26 && hand {
                 // he has next to nothing left, and does not turn round
                 p.marks[1] = t;
             }
-            if p.marks[1] > 0 && t <= p.marks[1] + 32 {
+            if p.marks[1] > 0 && t <= p.marks[1] + 60 {
                 // It leaves him some of that. (A fungus would not, and he may well land in one: as soon as
                 // one knows how much it was, he has all of it back.)
                 let hp = world.get::<PlayerState>(me).map_or(0.0, |s| s.hp);
@@ -645,13 +700,24 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                     (p.hp, p.was.1) = (None, hp);
                 }
             }
-            if p.marks[1] > 0 && t == p.marks[1] + (GNOME_WINDUP / 0.033) as u64 + 5 {
-                let back = world.get::<gnome::Gnome>(id).map_or(0, |g| g.pose);
-                p.check(back == 5 && far < 5.0, format!("Tidewalker: and there it is ({far:.1} m from where he stood)"), format!("Tidewalker: it touched him from {far:.1} m, in pose {back}"));
+            let there = p.marks[1] + (GNOME_WINDUP / 0.033) as u64;
+            if p.marks[1] > 0 && t == there + 6 {
+                // it has him, it looks at whoever looks at him, and nothing has happened yet
+                let held = world.get::<Held>(me).is_some();
+                let touched = world.resource::<NeighbourTelemetry>().touched;
+                let v = Lens::stand_in(pin * (r + 1.0), pin, p.gaze).view(pin * (r + 1.0));
+                let faces = it.face.dot(flat(v.eye - at(world, id) * r, at(world, id)));
+                p.check(
+                    it.pose == gnome::FOUND_YOU && far < 3.5 && held && touched == 0 && faces > 0.95,
+                    format!("Tidewalker: and there it is, {far:.1} m from him, and it does not look at him"),
+                    format!("Tidewalker: {far:.1} m from him in pose {}, held: {held}, touched: {touched}, turned to the lens: {faces:.2}", it.pose),
+                );
+            }
+            if p.marks[1] > 0 && t == there + (GNOME_HOLDS / 0.033) as u64 + 8 {
                 let hp = p.was.1;
                 let touched = world.resource::<NeighbourTelemetry>().touched;
                 let high = world.get::<Player>(me).map_or(0.0, |q| q.height);
-                p.check(touched >= 1 && !p.thrown.is_empty(), format!("Tidewalker: touched, and thrown ({high:.1} m up)"), format!("Tidewalker: he stood still for it and nothing happened ({touched} touched, thrown {:?})", p.thrown));
+                p.check(touched >= 1 && !p.thrown.is_empty(), format!("Tidewalker: a moment later he was thrown ({high:.1} m up)"), format!("Tidewalker: he stood still for it and nothing happened ({touched} touched, thrown {:?})", p.thrown));
                 p.check((0.9..5.0).contains(&hp), format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1})"));
                 p.hp = None;
             }
@@ -727,11 +793,30 @@ fn hold(world: &mut World, p: &NeighbourProbe, men: &[(Entity, u8, bool, Vec3)])
 /// Whoever was in the last scene goes home.
 fn strike(world: &mut World, p: &mut NeighbourProbe) {
     p.other_gaze = Vec3::ZERO;
+    for (e, far) in std::mem::take(&mut p.reach) {
+        if let Some(mut ps) = world.get_mut::<PlayerState>(e) {
+            ps.stats.pickup_range = far;
+        }
+    }
     for e in std::mem::take(&mut p.cast) {
         // (`try_despawn` leaves alone what is already gone)
         world.commands().entity(e).try_despawn();
     }
     world.flush();
+}
+
+/// `--balance`: what the gnomes have been up to so far, whenever a minute of it is over.
+fn tally(run: Res<RunState>, told: Res<NeighbourTelemetry>, mut last: Local<u32>) {
+    let now = (run.total_elapsed / 60.0) as u32;
+    if now == *last {
+        return;
+    }
+    *last = now;
+    let t = &*told;
+    println!(
+        "  BALANCE night at {now} min: gnomes {} (again {}) met {} hands {} withdrawn {} dodged {} touched {} photos {} stones {} broken {} crept {:.0} in the picture {:.2}; librarians {} pinatas {} (ran {}, got away {}); nodes: callers {} gems {}",
+        t.after_dark[0], t.again, t.met, t.reached, t.withdrawn, t.dodged, t.touched, t.photos, t.stones, t.broken, t.crept, t.caught_moving, t.after_dark[1], t.after_dark[2], t.parties, t.escapes, t.callers, t.unheard
+    );
 }
 
 /// For `headless.rs`.
@@ -749,5 +834,8 @@ impl Plugin for NeighbourProbePlugin {
                 .run_if(|p: Res<NeighbourProbe>| p.on)
                 .run_if(crate::playing),
         );
+        if std::env::args().any(|a| a == "--balance") {
+            app.add_systems(Update, tally.run_if(crate::playing));
+        }
     }
 }

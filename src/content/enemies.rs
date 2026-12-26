@@ -507,8 +507,9 @@ pub fn spawn_table(planet: PlanetKind) -> &'static [SpawnEntry] {
 /// never shifts the director's stream. `None` only if nothing is eligible.
 pub fn pick_spawn(table: &[SpawnEntry], elapsed: f32, alive: &[u32], party_scale: f32, rng: &mut impl Rng) -> Option<SpawnEntry> {
     let roll: f32 = rng.gen_range(0.0..1.0);
+    let without = crate::neighbours::left_out();
     let open = |r: &&SpawnEntry| {
-        r.join <= elapsed && r.weight > 0.0 && (alive.get(r.kind.index()).copied().unwrap_or(0) as f32) < live_cap(r, party_scale)
+        !(without && crate::neighbours::is_one(r.kind)) && r.join <= elapsed && r.weight > 0.0 && (alive.get(r.kind.index()).copied().unwrap_or(0) as f32) < live_cap(r, party_scale)
     };
     let total: f32 = table.iter().filter(open).map(|r| r.weight).sum();
     if total <= 0.0 {
@@ -567,6 +568,9 @@ pub fn table_self_check() -> Result<(), String> {
             if pick_spawn(t, 10.0, &alive, 1.0, &mut rng).map(|r| r.kind) != Some(Shambler) {
                 return Err(format!("{planet:?}: something besides Shamblers in the cold open"));
             }
+        }
+        if crate::neighbours::left_out() {
+            continue;
         }
         // late in the stage every row comes up
         let mut seen = vec![0u32; EnemyKind::ALL.len()];
