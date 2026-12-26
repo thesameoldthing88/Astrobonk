@@ -233,7 +233,8 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             for (i, b) in who.into_iter().enumerate() {
                 // eight to a row, and the tall ones at the back
                 let (c, r) = (i % 8, (i / 8 + 1) % 3);
-                let x = (c as f32 - 3.5) * 2.0 + if r == 0 { 1.0 } else { 0.0 };
+                // (whiskers on the one and a hose on the other: they want elbow room)
+                let x = if r == 0 { [-6.9, -4.8, -2.85, 0.35, 2.7, 4.7, 6.75, 8.7][c] } else { (c as f32 - 3.5) * 2.0 };
                 let z = (r as f32 - 1.0) * 4.9 - if r == 0 { 0.7 } else { 0.0 };
                 let mut act = seeded(i);
                 match kind {

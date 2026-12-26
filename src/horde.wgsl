@@ -476,8 +476,8 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
                 switch a.word & 7u {
                     // his head on one side
                     case 1u: { ang = select(vec3<f32>(0.0, 0.0, 0.34), vec3<f32>(0.0), first); }
-                    // a small wave
-                    case 2u: { ang = select(vec3<f32>(0.0, 0.0, -0.16), select(vec3<f32>(0.0), vec3<f32>(1.25, 0.0, -1.05), j.x > 0.0), first); }
+                    // a small wave, the hand beside his hat (his arm is all one piece: elbow out, and up)
+                    case 2u: { ang = select(vec3<f32>(0.0, 0.0, -0.16), select(vec3<f32>(0.0), vec3<f32>(-1.734, 2.177, 2.667), j.x > 0.0), first); }
                     // hands at his sides, and forward for a better look
                     case 3u: { ang = select(vec3<f32>(-0.16, 0.0, 0.10), vec3<f32>(-1.05, -0.35 * side, 0.0), first); }
                     // oh, you did not see that, did you
