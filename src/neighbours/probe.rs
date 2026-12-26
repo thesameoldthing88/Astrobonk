@@ -199,24 +199,24 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     let pin = p.pin.unwrap_or(me_dir);
     match kind {
         EnemyKind::Splitshroom => {
-            let open = |world: &mut World, p: &mut NeighbourProbe, size: u8| {
+            let open = |world: &mut World, size: u8| {
                 let all = dolls(world, size);
                 for (id, ..) in &all {
                     let much = hp(world, *id) * 3.0 + 1.0;
                     blow(world, *id, much, Vec3::ZERO);
                 }
-                p.marks[size as usize] = all.len() as u64;
                 all
             };
             match t {
                 0 => {
                     p.was.2 = gems(world);
-                    let d = sphere::offset_dir(pin, p.gaze, 7.0, r);
+                    // (out of reach of him, thorns and all, until it has been counted)
+                    let d = sphere::offset_dir(pin, p.gaze, 12.0, r);
                     let id = stage(world, kind, d);
                     p.cast.push(id);
                 }
                 3 => {
-                    let all = open(world, p, 0);
+                    let all = open(world, 0);
                     p.was.1 = all.first().map_or(0.0, |d| d.1);
                 }
                 10 => {
@@ -227,14 +227,15 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                     p.check(quick > slow, format!("Splitshroom: the two are quicker ({quick:.1} over {slow:.1} m/s)"), format!("Splitshroom: the two go {quick:.1} m/s, the whole one {slow:.1}"));
                 }
                 32 => {
-                    let two = open(world, p, 1);
+                    let two = open(world, 1);
                     p.check(two.iter().all(|d| !d.2), "Splitshroom: they came down on their feet".into(), "Splitshroom: they are still in the air after a second".into());
                 }
-                62 => {
-                    let four = open(world, p, 2);
+                40 => {
+                    let four = dolls(world, 2);
                     p.check(four.len() == 4, format!("Splitshroom: and four out of those, at {:.1} m/s", four.iter().map(|d| d.1).fold(0.0, f32::max)), format!("Splitshroom: {} small ones, want 4", four.len()));
                 }
-                75 => {
+                52 => _ = open(world, 2),
+                65 => {
                     let left: usize = (0..3).map(|i| dolls(world, i).len()).sum();
                     let (opened, dropped) = (told(world), gems(world) as i64 - p.was.2 as i64);
                     p.check(opened == [1, 2, 4] && left == 0, "Splitshroom: nothing in the last ones".into(), format!("Splitshroom: opened {opened:?}, {left} left over"));
@@ -288,8 +289,11 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let ring: Vec<Vec3> = p.cast.iter().map(|id| at(world, *id)).collect();
                 let arcs: Vec<f32> = ring.iter().map(|d| sphere::arc_dist(*d, pin, r)).collect();
                 let gap = (0..3).map(|i| flat(ring[i] - pin, pin).angle_between(flat(ring[(i + 1) % 3] - pin, pin)).to_degrees()).fold(180.0, f32::min);
-                // (whoever is going round the back of a rock just now is a little further out)
-                p.check(arcs.iter().all(|a| (ORBITER_RING - 1.6..ORBITER_RING + 2.6).contains(a)), format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
+                // (whoever is going round the back of a rock just now is further out, by as much as that is wide)
+                let stones = &world.resource::<PropColliders>().0;
+                let behind = |d: Vec3| stones.iter().filter(|c| sphere::arc_dist(d, c.dir, r) < c.radius + 1.6).map(|c| c.radius * 2.0).fold(0.0, f32::max);
+                let there = ring.iter().zip(&arcs).all(|(d, a)| (ORBITER_RING - 1.6..ORBITER_RING + 2.6 + behind(*d)).contains(a));
+                p.check(there, format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
                 p.check(gap > 90.0, format!("Orbiter Wisp: and that is a cage (the narrowest gap {gap:.0} degrees)"), format!("Orbiter Wisp: they bunch up, {gap:.0} degrees apart"));
                 let (laps, shots) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().shots);
                 p.check((1.5..3.5).contains(&laps) && shots == 3, format!("Orbiter Wisp: {laps:.1} laps between them, and one shot each"), format!("Orbiter Wisp: {shots} shots in {laps:.1} laps, want one each"));
