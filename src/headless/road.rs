@@ -12,7 +12,7 @@
 
 use crate::bosses::{phases, Boss, Fight, Step};
 use crate::config::*;
-use crate::content::enemies::{BossKind, EnemyKind};
+use crate::content::enemies::BossKind;
 use crate::content::items::ItemKind;
 use crate::content::journey::{self, HOME};
 use crate::content::Rarity;
@@ -353,9 +353,7 @@ fn walks(
             road.here.stood.retain(|(id, _)| horde.get(*id).is_ok_and(|(_, e, _)| e.knock.length_squared() < 0.05));
             if ago < HUSH - 0.05 && ago > HUSH - 0.2 {
                 let went = road.here.stood.iter().filter_map(|(id, was)| horde.get(*id).ok().map(|(_, e, _)| (sphere::arc_dist(e.dir, *was, r), e.kind))).max_by(|a, b| a.0.total_cmp(&b.0));
-                // (whoever is under the ground or in the air comes to the end of his leap)
-                let most = if went.is_some_and(|w| w.1 == EnemyKind::Trencher) { 4.0 } else { 0.25 };
-                road.need(went.is_none_or(|w| w.0 < most), format!("somebody went on walking while it rang: {went:?}"));
+                road.need(went.is_none_or(|w| w.0 < 0.25), format!("somebody went on walking while it rang: {went:?}"));
             }
             if stop.fight.is_none() {
                 // at Home nobody comes, and somebody opens all the same
@@ -474,9 +472,15 @@ fn watches(
             road.need(b.door as usize == run.stage && b.to as usize == next, format!("the door leads from {} to {}, and not to {next}", b.door, b.to));
             *before = Some((b, run.stage, run.kills, run.total_elapsed));
         }
+        // (a blow that was on its way when he took hold of the knob still counts)
+        (Some(_), Some((b, from, ..))) if road.dark < 0.1 => {
+            road.dark += time.delta_secs();
+            *before = Some((b, from, run.kills, run.total_elapsed));
+        }
         (Some(_), Some((_, _, kills, secs))) => {
             road.dark += time.delta_secs();
-            road.need(run.kills == kills && run.total_elapsed == secs, "the world goes on while they are between two of them");
+            let went = (run.kills - kills, run.total_elapsed - secs);
+            road.need(went == (0, 0.0), format!("the world goes on while they are between two of them: {went:?}"));
         }
         (None, Some((b, from, ..))) => {
             *before = None;

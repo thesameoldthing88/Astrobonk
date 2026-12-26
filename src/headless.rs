@@ -1120,7 +1120,8 @@ fn overflow_probe(
     let cap = crate::run::scaling::Scaling::for_run(&run, q_ps.iter().count()).live_cap;
     let mut rng = rand::thread_rng();
     let t = probe.ticks;
-    let crowd = q_crowd.iter().count();
+    // (a doll that comes open is two, and asks no valve)
+    let crowd = q_crowd.iter().filter(|(_, e, _)| e.kind != crate::content::enemies::EnemyKind::Splitshroom).count();
     if t == OVERFLOW_FLOOD_TICK + 2 || t == OVERFLOW_PIN_TICK + 2 {
         probe.baseline = crowd.max(cap);
     }
@@ -2929,7 +2930,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::bestiary::rollo_roll,
-                crate::bestiary::trencher_update,
+                crate::bestiary::trencher_update.run_if(crate::door::no_bell_rings),
                 crate::bestiary::skimmer_update,
                 crate::bestiary::aegis_turn,
                 crate::bestiary::tick_latch,
@@ -4982,7 +4983,8 @@ fn party_probe(
             }
             continue;
         }
-        if en.elite || en.kind == crate::content::enemies::EnemyKind::Ghost || run.static_active {
+        // (nor whoever comes out of a doll: he has his share of what was left of it)
+        if en.elite || matches!(en.kind, crate::content::enemies::EnemyKind::Ghost | crate::content::enemies::EnemyKind::Splitshroom) || run.static_active {
             continue;
         }
         probe.crowd_checked += 1;

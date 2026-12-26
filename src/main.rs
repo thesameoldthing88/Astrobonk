@@ -452,7 +452,7 @@ fn main() {
             Update,
             (
                 bestiary::rollo_roll,
-                bestiary::trencher_update,
+                bestiary::trencher_update.run_if(door::no_bell_rings),
                 bestiary::skimmer_update,
                 bestiary::aegis_turn,
                 bestiary::tick_latch,

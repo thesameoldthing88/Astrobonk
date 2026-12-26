@@ -121,6 +121,10 @@ pub fn world_probe_stage(
     let dirs: Vec<Vec3> = q.iter().map(|(_, p, _, _, _)| p.dir).collect();
 
     if probe.daynight {
+        // (how long he lives with one wrench is another matter: he is to see the end of the day)
+        for (.., mut ps, _) in &mut q {
+            ps.hp = ps.stats.max_hp;
+        }
         if t == NIGHT_AT {
             // just past deep night's centre, fanned out per player
             let night = -sun.toward;

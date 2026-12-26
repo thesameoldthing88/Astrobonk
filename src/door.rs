@@ -198,7 +198,8 @@ fn mind_the_bell(run: Res<RunState>, mut q: Query<&mut Interactable, With<FrontD
 
 /// HOST: as long as the two notes are on their way nobody of the horde moves, bites, shoots or
 /// slams. They are held the way a Whoopee holds them, which every one of them knows how to be. (A
-/// pot has nothing to listen with.)
+/// pot has nothing to listen with; and whoever is under the ground already, where nothing reaches him,
+/// is not asked at all: `trencher_update` waits.)
 #[allow(clippy::type_complexity)]
 fn hold_still(mut commands: Commands, run: Res<RunState>, mut q: Query<(Entity, Option<&mut Stunned>), (With<Enemy>, Without<crate::interact::Pot>)>) {
     if !run.rung.is_some_and(|r| r.hush()) {
