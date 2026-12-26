@@ -33,8 +33,8 @@ write_down() { # <name> [game args...]
   DIRS+=("Z:$(echo "$OUT/$n" | tr / '\\')")
 }
 write_down title
-# (what is left of it on a machine that can do little, and that has to paint fewer pixels)
-WGPU_SETTINGS_PRIO=compatibility write_down weak --picture 0.6
+# (what is left of a run on a machine that can do little, and that has to paint fewer pixels)
+WGPU_SETTINGS_PRIO=compatibility write_down weak --picture 0.6 --autodrop --botinput --autopick
 for w in ${WORLDS:-moon mars darkmoon}; do write_down "$w" --autodrop --botinput --autopick --planet "$w" --bossnow; done
 # a shader of ours that nobody has had built has not been asked about
 missed=0
@@ -46,5 +46,6 @@ WINE=(env -i PATH=/usr/bin:/bin HOME="$DEN/home" WINEPREFIX="$DEN/home/prefix" W
 [ -d "$DEN/home/prefix" ] || "${WINE[@]}" wineboot -i > /dev/null 2>&1
 (cd "$DEN/bin" && "${WINE[@]}" wine shaders.exe "${DIRS[@]}" 2>/dev/null) | tr -d '\r' | tee "$OUT/verdict.txt" | grep -v "^ok"; rc=${PIPESTATUS[0]}
 "${WINE[@]}" wineserver -w
+grep -q "^SHADERS" "$OUT/verdict.txt" || { echo "SHADERS FAIL: it stopped in the middle (see $OUT/verdict.txt)"; exit 1; }
 [ $missed = 0 ] || exit 1
 exit $rc

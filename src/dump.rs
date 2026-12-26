@@ -6,7 +6,21 @@
 //! (By then everything a fight can show has been past the lens, in the title's first dark:
 //! `curtain::company`. So the title alone has nearly all of them.)
 
+use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
+
+/// What is written down has to be what a machine with nothing but DirectX 12 draws with. There no
+/// shader can be handed a shelf of buffers, so Bevy paints its ordinary materials with another one
+/// than it does here; and this build does without that shelf, too.
+pub fn like_theirs(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
+    #[cfg(feature = "dump-shaders")]
+    let plugins = {
+        use bevy::render::settings::{RenderCreation, WgpuFeatures, WgpuSettings};
+        let theirs = WgpuSettings { disabled_features: Some(WgpuFeatures::BUFFER_BINDING_ARRAY), ..default() };
+        plugins.set(bevy::render::RenderPlugin { render_creation: RenderCreation::Automatic(theirs), ..default() })
+    };
+    plugins
+}
 
 pub struct DumpPlugin;
 
