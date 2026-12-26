@@ -32,10 +32,10 @@ wait 0.6; press south; until ground 30; stay feet 0.4
 fight to cards 150; down east; stay cards 1.5; up east; stay cards 0.6
 key Digit1; until ground 30; stay ground 0.6
 
-say 7. a chest: USE opens it and does not take what is in it; and what takes it does not jump
+say 7. a chest: USE opens it and does not take what is in it, and what takes it does not jump
 go chest; stay chest 0.8; press south; until ground 30; stay feet 0.4
 
-say 8. the shop: E opens it, E shuts it, and it stays shut; ESC shuts it and nothing pauses (L50)
+say 8. the shop: E opens it, E shuts it, and it stays shut, and ESC shuts it and nothing pauses (L50)
 near shop; key KeyE; until shop 15; wait 0.8; key KeyE; until ground 15; stay ground 1
 near shop; key KeyE; until shop 15; wait 0.8; key Escape; until ground 15; stay ground 1
 near shop; press west; until shop 15; wait 0.8; press east; until ground 15; stay feet 0.4; stay ground 0.6

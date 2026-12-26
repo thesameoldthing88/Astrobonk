@@ -352,8 +352,10 @@ pub fn settings_panel(
     tabs: Query<(&Interaction, &SettingsTabBtn), Changed<Interaction>>,
     closes: Query<&Interaction, (Changed<Interaction>, With<SettingsClose>)>,
 ) {
-    // (used up: the same key takes down whatever they were opened over, and one is enough)
-    if open.0 && !q_root.is_empty() && (acts.take(Act::Back) || closes.iter().any(|i| *i == Interaction::Pressed)) {
+    // (used up: the same key takes down whatever they were opened over, and one is enough. DONE is
+    // the big button here, and the one that pauses on a pad is that on every page)
+    if open.0 && !q_root.is_empty() && (acts.take(Act::Back) || acts.start() || closes.iter().any(|i| *i == Interaction::Pressed)) {
+        acts.spend(Act::Pause);
         open.0 = false;
     }
     if !open.0 {
