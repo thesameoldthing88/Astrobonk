@@ -1393,6 +1393,10 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("{words:?} is broken as {got:?}"));
         }
     }
+    let stock = [("paper", stock::paper()), ("tape", stock::tape()), ("card", stock::card()), ("card's back", stock::card_back()), ("stamp", stock::stamp()), ("burst", stock::burst())];
+    if let Some((what, _)) = stock.iter().chain(&super::scraps::cuttings()).find(|(_, b)| b.runs_off()) {
+        return Err(format!("the {what} runs over the edge of its own picture, and goes in steps at an angle"));
+    }
     if SuitKind::ALL.iter().any(|k| still::window(*k).half.min_element() < 0.05) {
         return Err("a helmet on a patch has no window to put eyes in".into());
     }
