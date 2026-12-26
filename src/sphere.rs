@@ -1,6 +1,6 @@
 //! Spherical-world math. Positions on a planet are unit direction vectors from the
-//! planet core; the terrain is an analytic noise field over directions, so collision,
-//! prop placement and the render mesh all sample the same function.
+//! planet core; the terrain (`relief`) is an analytic function of the direction, so collision,
+//! prop placement and the render mesh all sample the same thing.
 
 use bevy::prelude::*;
 
@@ -22,27 +22,9 @@ const HILL_WAVES: [(Vec3, f32, f32); 13] = [
     (Vec3::new(-0.408, 0.816, -0.408), 43.0, 1.1),
 ];
 
-/// Smooth height field in [-1, 1] over the unit sphere. `seed` de-correlates planets.
-pub fn hills(dir: Vec3, seed: u32) -> f32 {
-    let s = seed as f32 * 1.618;
-    let mut h = 0.0;
-    let mut amp = 1.0;
-    let mut total = 0.0;
-    for (i, (v, f, p)) in HILL_WAVES.iter().enumerate() {
-        h += amp * (f * dir.dot(*v) + p + s * (i as f32 + 1.0)).sin();
-        total += amp;
-        amp *= 0.75;
-    }
-    h / total
-}
-
-/// Radial distance from core to terrain surface along `dir`.
-pub fn surface_radius(dir: Vec3, radius: f32, hill_amp: f32, seed: u32) -> f32 {
-    radius * (1.0 + hill_amp * hills(dir, seed))
-}
-
-/// Cheaper hill variant using only the first `n` waves (for masks).
-fn hills_n(dir: Vec3, seed: u32, n: usize) -> f32 {
+/// Smooth height field in [-1, 1] over the unit sphere, from the first `n` waves. `seed`
+/// de-correlates planets.
+pub fn hills_n(dir: Vec3, seed: u32, n: usize) -> f32 {
     let s = seed as f32 * 1.618;
     let mut h = 0.0;
     let mut amp = 1.0;
@@ -65,49 +47,6 @@ pub fn hash_dir(seed: u32, i: u32) -> Vec3 {
         (x as f32 / u32::MAX as f32) * 2.0 - 1.0
     };
     Vec3::new(next(), next(), next()).try_normalize().unwrap_or(Vec3::Y)
-}
-
-/// Full terrain description: smooth hills + ridged mountain chains + craters.
-/// `height()` is unitless (~-1.5 .. +2); scale by `amp * radius` for meters.
-#[derive(Clone, Copy)]
-pub struct Terrain {
-    pub seed: u32,
-    pub amp: f32,
-    pub rugged: f32,
-    pub craters: u32,
-    pub crater_depth: f32,
-    pub crater_width: f32, // radians
-}
-
-impl Terrain {
-    pub fn height(&self, dir: Vec3) -> f32 {
-        let smooth = hills(dir, self.seed);
-        // ridged mountains, gated by a smooth mask so only some regions are alpine
-        let mut h = smooth;
-        if self.rugged > 0.0 {
-            let ridge = 1.0 - 2.0 * hills_n(dir, self.seed.wrapping_add(101), 6).abs();
-            let mask = (hills_n(dir, self.seed.wrapping_add(202), 4) * 1.6 - 0.15).clamp(0.0, 1.0);
-            h += self.rugged * 1.7 * ridge.max(0.0) * mask;
-        }
-        // craters: smooth bowls with a raised rim
-        for i in 0..self.craters {
-            let c = hash_dir(self.seed.wrapping_add(31), i);
-            let ang = dir.angle_between(c);
-            let w = self.crater_width
-                * (0.7 + 0.6 * (i.wrapping_mul(2654435769).wrapping_add(7) % 100) as f32 / 100.0);
-            if ang < w {
-                let t = ang / w;
-                let bowl = -((t * std::f32::consts::PI).cos() * 0.5 + 0.5);
-                let rim = (t * std::f32::consts::PI).sin().powi(3) * 0.35;
-                h += self.crater_depth * (bowl + rim);
-            }
-        }
-        h
-    }
-
-    pub fn surface(&self, dir: Vec3, radius: f32) -> f32 {
-        radius * (1.0 + self.amp * self.height(dir))
-    }
 }
 
 /// A stable tangent frame at `up` (any unit vector).

@@ -1,1 +1,5 @@
 /target
+/.astrobonk-bin
+/astrobonk/
+# the recordings: see docs/SOUND.md
+/assets/sound/*.bank

@@ -30,12 +30,8 @@ pub struct PlayLog {
 
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn log_dir() -> PathBuf {
-    let base = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    base.join(crate::config::SAVE_DIR).join("logs")
-}
+/// How many sessions are kept: about as many as anybody will ask about.
+const KEPT: usize = 20;
 
 /// Append one line. Opens per write on purpose — a crashed session must not lose the tail
 /// to an unflushed buffer, which is exactly when the log matters most.
@@ -47,36 +43,53 @@ pub fn line(msg: impl AsRef<str>) {
     }
 }
 
+/// First of all, before there is an app: where this session is written, and what is said to
+/// somebody whom it has just ended for. (A graphics card that does not start takes the program
+/// down while Bevy's own plugins are being built.)
+pub fn open() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // (a second try goes on writing where the first one stopped)
+    let path = crate::ignition::story().unwrap_or_else(|| {
+        let dir = crate::home::folder().join("logs");
+        let _ = std::fs::create_dir_all(&dir);
+        crate::home::keep_newest(&dir, "session-", KEPT - 1);
+        dir.join(format!("session-{stamp}.log"))
+    });
+    if let Ok(mut g) = LOG_PATH.lock() {
+        *g = Some(path.clone());
+    }
+
+    let args: Vec<String> = std::env::args().collect();
+    line(format!(
+        "=== ASTROBONK session log ===\nversion : {} ({})\nstarted : unix {stamp}\nargs    : {}\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::net::version(),
+        args.join(" ")
+    ));
+
+    // Without this a panic is completely silent to a tester with no console. One at a time: what
+    // falls over in one thread takes others with it.
+    static ONE: Mutex<()> = Mutex::new(());
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _one = ONE.lock();
+        line(format!("\n!!! PANIC !!!\n{info}\n"));
+        prev(info);
+        if crate::ignition::another_way(&path) {
+            crate::home::leave();
+        }
+        crate::home::apologise(&info.to_string(), &path);
+    }));
+}
+
 pub struct PlayLogPlugin;
 
 impl Plugin for PlayLogPlugin {
     fn build(&self, app: &mut App) {
-        let dir = log_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let path = dir.join(format!("session-{stamp}.log"));
-
-        if let Ok(mut g) = LOG_PATH.lock() {
-            *g = Some(path.clone());
-        }
-
-        let args: Vec<String> = std::env::args().collect();
-        line(format!(
-            "=== ASTROBONK session log ===\nversion : {}\nstarted : unix {stamp}\nargs    : {}\n",
-            env!("CARGO_PKG_VERSION"),
-            args.join(" ")
-        ));
-
-        // Without this a panic is completely silent to a tester with no console.
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            line(format!("\n!!! PANIC !!!\n{info}\n"));
-            prev(info);
-        }));
-
+        let path = LOG_PATH.lock().ok().and_then(|g| g.clone()).unwrap_or_default();
         app.insert_resource(PlayLog { path, next: 0.0 })
             .add_systems(Update, health_line);
     }
@@ -93,7 +106,8 @@ fn health_line(
     counts: (
         Query<(), With<crate::player::Player>>,
         Query<(), With<crate::netenemy::NetEnemy>>,
-        Query<(), With<crate::enemies::Enemy>>,
+        // the crowd, as the cap counts it: no pots, no bosses (L16)
+        Query<(), (With<crate::enemies::Enemy>, Without<crate::interact::Pot>, Without<crate::enemies::Boss>)>,
         Query<&crate::run::PlayerState, With<crate::player::LocalPlayer>>,
     ),
     run: Option<Res<crate::run::RunState>>,

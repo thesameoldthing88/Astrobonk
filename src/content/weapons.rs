@@ -62,6 +62,75 @@ pub enum Behavior {
     Rocket { speed: f32, aoe: f32 },
     /// Damaging + slowing aura around the player.
     Aura { radius: f32, slow: f32 },
+    // ---- the six Tier-1 weapons' own behaviours (GDD §6; `arsenal.rs`) ----
+    /// A mortar lobbed high onto the densest clump in `range` (arc m) — over the horizon —
+    /// landing after about `flight` s in an `aoe` splatter. `split` > 0: on the way down it
+    /// breaks into that many, blanketing the ring round the target (RAGÙ RAIN).
+    Lob { range: f32, flight: f32, aoe: f32, split: u32 },
+    /// A tight damage field that bites hardest on what hugs you, and harder the more of
+    /// them there are. `nova` > 0: every FULL_DISCHARGE_SECS the stored charge goes off as
+    /// a screen-clearing nova of that radius (FULL DISCHARGE).
+    Hug { radius: f32, nova: f32 },
+    /// A disc that bounces enemy to enemy (`bounces`; `u32::MAX` = never runs out), and with
+    /// no one left in `link` range rolls on round its great circle for a whole lap.
+    Disc { speed: f32, bounces: u32, link: f32 },
+    /// A cone blast that shoves and stuns what it catches — the panic button.
+    Cone { arc_deg: f32, range: f32 },
+    /// A ring that rolls out from you to `radius`, shoving, stunning and hurting everything
+    /// it passes (THE BROWN NOTE).
+    Repulsor { radius: f32 },
+    /// Tolls on its cooldown: damages everything in `radius` and marks it for +crit.
+    /// `wisps`: each toll raises recent dead as friendly Static-wisps (THE ANGELUS).
+    Toll { radius: f32, wisps: bool },
+    /// Yo-yos on a cord, orbiting close; damage and reach grow with the un-hit move combo.
+    /// `garrote`: at max combo the cord pays out to garrote the whole ring (SWORD-YO).
+    Tether { radius: f32, deg_per_sec: f32, garrote: bool },
+}
+
+/// What the numbers that grow with a weapon's level (`combat::weapon_numbers`: how many, how big) are
+/// to it, in words for a card. Nothing here fires anything; `combat::volley_self_check` fires all
+/// of them and holds them to it.
+impl Behavior {
+    /// What there are more of when the sheet says more shots, and how many that makes. `None`:
+    /// one swing is one swing.
+    pub fn many(&self, count: u32) -> Option<(&'static str, u32)> {
+        match *self {
+            Behavior::Shot { .. }
+            | Behavior::Seek { .. }
+            | Behavior::Boomerang { .. }
+            | Behavior::Rocket { .. }
+            | Behavior::Lob { .. }
+            | Behavior::Disc { .. }
+            | Behavior::Orbit { .. }
+            | Behavior::Tether { .. } => Some(("At once", count)),
+            Behavior::Chain { jumps, .. } => Some(("Foes a zap", jumps + count)),
+            Behavior::Toll { wisps: true, .. } => Some(("Wisps a toll", count)),
+            Behavior::MeleeArc { .. }
+            | Behavior::Beam { .. }
+            | Behavior::Aura { .. }
+            | Behavior::Hug { .. }
+            | Behavior::Cone { .. }
+            | Behavior::Repulsor { .. }
+            | Behavior::Toll { .. } => None,
+        }
+    }
+
+    /// What grows when it is bigger. `None`: nothing does.
+    pub fn bigger(&self) -> Option<&'static str> {
+        match self {
+            Behavior::Chain { .. } => None,
+            Behavior::MeleeArc { .. }
+            | Behavior::Beam { .. }
+            | Behavior::Aura { .. }
+            | Behavior::Hug { .. }
+            | Behavior::Cone { .. }
+            | Behavior::Repulsor { .. }
+            | Behavior::Toll { .. }
+            | Behavior::Tether { .. } => Some("Reach"),
+            Behavior::Rocket { .. } | Behavior::Lob { .. } => Some("Blast"),
+            Behavior::Shot { .. } | Behavior::Seek { .. } | Behavior::Boomerang { .. } | Behavior::Disc { .. } | Behavior::Orbit { .. } => Some("Size"),
+        }
+    }
 }
 
 pub struct WeaponDef {
@@ -109,7 +178,7 @@ impl WeaponKind {
                 cooldown: 1.05,
                 projectiles: 1,
                 behavior: MeleeArc { arc_deg: 150.0, range: 3.4 },
-                color: Color::srgb(0.85, 0.55, 0.20),
+                color: Color::srgb(0.98, 0.74, 0.24),
                 evolves_to: Some(MegaWrench),
                 evo_item: Some(ItemKind::ProteinPaste),
             },
@@ -121,7 +190,7 @@ impl WeaponKind {
                 cooldown: 0.95,
                 projectiles: 1,
                 behavior: MeleeArc { arc_deg: 360.0, range: 4.6 },
-                color: Color::srgb(1.0, 0.62, 0.10),
+                color: Color::srgb(1.0, 0.8, 0.2),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -133,7 +202,7 @@ impl WeaponKind {
                 cooldown: 0.75,
                 projectiles: 1,
                 behavior: Shot { speed: 30.0, pierce: 0, spread_deg: 5.0 },
-                color: Color::srgb(1.0, 0.25, 0.25),
+                color: Color::srgb(0.55, 1.0, 0.25),
                 evolves_to: Some(GatlingLaser),
                 evo_item: Some(ItemKind::OverclockedCpu),
             },
@@ -145,7 +214,7 @@ impl WeaponKind {
                 cooldown: 0.11,
                 projectiles: 1,
                 behavior: Shot { speed: 38.0, pierce: 1, spread_deg: 9.0 },
-                color: Color::srgb(1.0, 0.1, 0.1),
+                color: Color::srgb(0.75, 1.0, 0.15),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -229,7 +298,7 @@ impl WeaponKind {
                 cooldown: 2.4,
                 projectiles: 1,
                 behavior: Beam { range: 16.0, width: 0.9 },
-                color: Color::srgb(1.0, 0.5, 0.1),
+                color: Color::srgb(1.0, 0.72, 0.14),
                 evolves_to: Some(DeathRay),
                 evo_item: Some(ItemKind::HeavyPayload),
             },
@@ -241,7 +310,7 @@ impl WeaponKind {
                 cooldown: 1.8,
                 projectiles: 1,
                 behavior: Beam { range: 26.0, width: 2.2 },
-                color: Color::srgb(1.0, 0.2, 0.05),
+                color: Color::srgb(1.0, 0.86, 0.38),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -301,7 +370,7 @@ impl WeaponKind {
                 cooldown: 2.1,
                 projectiles: 1,
                 behavior: Rocket { speed: 14.0, aoe: 3.6 },
-                color: Color::srgb(1.0, 0.6, 0.6),
+                color: Color::srgb(1.0, 0.62, 0.74),
                 evolves_to: Some(MirvPod),
                 evo_item: Some(ItemKind::CursedMoonRock),
             },
@@ -313,7 +382,7 @@ impl WeaponKind {
                 cooldown: 1.7,
                 projectiles: 3,
                 behavior: Rocket { speed: 17.0, aoe: 4.6 },
-                color: Color::srgb(1.0, 0.4, 0.4),
+                color: Color::srgb(1.0, 0.5, 0.72),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -346,12 +415,12 @@ impl WeaponKind {
             MeatballComet => WeaponDef {
                 kind: *self,
                 name: "Meatball Comet",
-                desc: "Frozen mortar meatball, splatters on impact",
-                damage: 22.0,
-                cooldown: 1.6,
+                desc: "Lobs a frozen meatball over the horizon; splat",
+                damage: 24.0,
+                cooldown: 1.7,
                 projectiles: 1,
-                behavior: Rocket { speed: 13.0, aoe: 3.4 },
-                color: Color::srgb(0.75, 0.35, 0.20),
+                behavior: Lob { range: 38.0, flight: 1.05, aoe: 3.6, split: 0 },
+                color: Color::srgb(0.86, 0.56, 0.35),
                 evolves_to: Some(RaguRain),
                 evo_item: Some(ItemKind::FishBowlHelmet),
             },
@@ -360,21 +429,21 @@ impl WeaponKind {
                 name: "RAGÙ RAIN",
                 desc: "Nonna's recipe. Survived reentry. Barely.",
                 damage: 30.0,
-                cooldown: 1.2,
-                projectiles: 3,
-                behavior: Rocket { speed: 16.0, aoe: 4.6 },
-                color: Color::srgb(0.9, 0.3, 0.15),
+                cooldown: 1.35,
+                projectiles: 1,
+                behavior: Lob { range: 42.0, flight: 1.2, aoe: 4.0, split: 3 },
+                color: Color::srgb(0.96, 0.64, 0.42),
                 evolves_to: None,
                 evo_item: None,
             },
             StaticCling => WeaponDef {
                 kind: *self,
                 name: "Static Cling",
-                desc: "A field of charge that shreds what hugs you",
-                damage: 6.0,
-                cooldown: 0.5,
+                desc: "Shocks whatever hugs you. The more, the worse",
+                damage: 7.0, // per tick, at contact
+                cooldown: 0.35,
                 projectiles: 1,
-                behavior: Aura { radius: 3.8, slow: 0.0 },
+                behavior: Hug { radius: 2.9, nova: 0.0 },
                 color: Color::srgb(0.7, 0.7, 1.0),
                 evolves_to: Some(FullDischarge),
                 evo_item: Some(ItemKind::ThornPlating),
@@ -383,10 +452,10 @@ impl WeaponKind {
                 kind: *self,
                 name: "FULL DISCHARGE",
                 desc: "Ghost-cosmonauts hate this one weird trick",
-                damage: 13.0,
-                cooldown: 0.45,
+                damage: 12.0,
+                cooldown: 0.3,
                 projectiles: 1,
-                behavior: Aura { radius: 5.6, slow: 0.0 },
+                behavior: Hug { radius: 3.5, nova: 18.0 },
                 color: Color::srgb(0.8, 0.8, 1.0),
                 evolves_to: None,
                 evo_item: None,
@@ -394,11 +463,11 @@ impl WeaponKind {
             RicochetDisc => WeaponDef {
                 kind: *self,
                 name: "Ricochet Disc",
-                desc: "Skips enemy to enemy; comes home",
-                damage: 13.0,
-                cooldown: 1.25,
+                desc: "Skips enemy to enemy, then laps the planet",
+                damage: 12.0,
+                cooldown: 1.3,
                 projectiles: 1,
-                behavior: Chain { jumps: 4, range: 13.0, link_range: 5.5 },
+                behavior: Disc { speed: 40.0, bounces: 4, link: 7.0 },
                 color: Color::srgb(0.6, 1.0, 0.9),
                 evolves_to: Some(Omnidisc),
                 evo_item: Some(ItemKind::LuckyMeteorite),
@@ -407,10 +476,10 @@ impl WeaponKind {
                 kind: *self,
                 name: "THE OMNIDISC",
                 desc: "Home is wherever you're standing",
-                damage: 18.0,
-                cooldown: 0.95,
+                damage: 16.0,
+                cooldown: 1.0,
                 projectiles: 2,
-                behavior: Chain { jumps: 9, range: 16.0, link_range: 7.0 },
+                behavior: Disc { speed: 46.0, bounces: u32::MAX, link: 9.0 },
                 color: Color::srgb(0.7, 1.0, 1.0),
                 evolves_to: None,
                 evo_item: None,
@@ -418,12 +487,12 @@ impl WeaponKind {
             SonicWhoopee => WeaponDef {
                 kind: *self,
                 name: "Sonic Whoopee",
-                desc: "A brown-note pulse that shoves the horde back",
-                damage: 13.0,
-                cooldown: 1.15,
+                desc: "A cone of rude noise: shoves, stuns. Panic button",
+                damage: 12.0,
+                cooldown: 1.7,
                 projectiles: 1,
-                behavior: MeleeArc { arc_deg: 210.0, range: 4.0 },
-                color: Color::srgb(0.6, 0.5, 0.35),
+                behavior: Cone { arc_deg: 80.0, range: 7.0 },
+                color: Color::srgb(0.72, 0.66, 0.28),
                 evolves_to: Some(BrownNote),
                 evo_item: Some(ItemKind::RocketBoots),
             },
@@ -431,22 +500,22 @@ impl WeaponKind {
                 kind: *self,
                 name: "THE BROWN NOTE",
                 desc: "Discovered by accident. Weaponized on purpose.",
-                damage: 26.0,
-                cooldown: 0.95,
+                damage: 30.0,
+                cooldown: 1.4,
                 projectiles: 1,
-                behavior: MeleeArc { arc_deg: 360.0, range: 5.2 },
-                color: Color::srgb(0.7, 0.55, 0.3),
+                behavior: Repulsor { radius: 10.0 },
+                color: Color::srgb(0.74, 0.6, 0.3),
                 evolves_to: None,
                 evo_item: None,
             },
             CosmonautsBell => WeaponDef {
                 kind: *self,
                 name: "Cosmonaut's Bell",
-                desc: "Tolls for the ones the vacuum kept",
-                damage: 9.0,
-                cooldown: 0.9,
+                desc: "Whoever it tolls for is marked for crits",
+                damage: 18.0,
+                cooldown: 4.0,
                 projectiles: 1,
-                behavior: Aura { radius: 4.6, slow: 0.0 },
+                behavior: Toll { radius: 8.0, wisps: false },
                 color: Color::srgb(0.95, 0.9, 0.6),
                 evolves_to: Some(Angelus),
                 evo_item: Some(ItemKind::StarChart),
@@ -455,10 +524,10 @@ impl WeaponKind {
                 kind: *self,
                 name: "THE ANGELUS",
                 desc: "Every toll is a mercy and a threat",
-                damage: 17.0,
-                cooldown: 0.8,
+                damage: 28.0,
+                cooldown: 4.0,
                 projectiles: 1,
-                behavior: Aura { radius: 6.2, slow: 0.0 },
+                behavior: Toll { radius: 10.0, wisps: true },
                 color: Color::srgb(1.0, 0.95, 0.7),
                 evolves_to: None,
                 evo_item: None,
@@ -466,12 +535,12 @@ impl WeaponKind {
             YoYo => WeaponDef {
                 kind: *self,
                 name: "Yo-Yo of Damocles",
-                desc: "Spiked yo-yo on a plasma cord, orbits close",
+                desc: "Spiked yo-yo on a cord. Keep moving, don't get hit",
                 damage: 12.0,
                 cooldown: 0.0,
-                projectiles: 2,
-                behavior: Orbit { radius: 2.9, deg_per_sec: 240.0 },
-                color: Color::srgb(0.9, 0.4, 0.5),
+                projectiles: 1,
+                behavior: Tether { radius: 2.7, deg_per_sec: 250.0, garrote: false },
+                color: Color::srgb(1.0, 0.56, 0.8),
                 evolves_to: Some(SwordYo),
                 evo_item: Some(ItemKind::HeavyPayload),
             },
@@ -481,9 +550,9 @@ impl WeaponKind {
                 desc: "Down. Up. Existential. Down again.",
                 damage: 19.0,
                 cooldown: 0.0,
-                projectiles: 5,
-                behavior: Orbit { radius: 4.6, deg_per_sec: 300.0 },
-                color: Color::srgb(1.0, 0.5, 0.6),
+                projectiles: 2,
+                behavior: Tether { radius: 3.4, deg_per_sec: 290.0, garrote: true },
+                color: Color::srgb(1.0, 0.7, 0.88),
                 evolves_to: None,
                 evo_item: None,
             },
@@ -506,6 +575,72 @@ impl WeaponKind {
 
     pub fn is_evolution(&self) -> bool {
         self.def().evolves_to.is_none() && self.def().evo_item.is_none() && !Self::BASE.contains(self)
+    }
+
+    /// Explicit wire code (Second Astronaut's ghost weapon in `net::NetItemVis`). Never
+    /// renumber, only append.
+    pub fn code(&self) -> u8 {
+        use WeaponKind::*;
+        match self {
+            Wrench => 0,
+            LaserPistol => 1,
+            RivetGun => 2,
+            Kunai => 3,
+            Boomerang => 4,
+            MiningLaser => 5,
+            Drones => 6,
+            Tesla => 7,
+            RocketPod => 8,
+            CryoVent => 9,
+            MeatballComet => 10,
+            StaticCling => 11,
+            RicochetDisc => 12,
+            SonicWhoopee => 13,
+            CosmonautsBell => 14,
+            YoYo => 15,
+            MegaWrench => 16,
+            GatlingLaser => 17,
+            Riveter9000 => 18,
+            BladeStorm => 19,
+            SatelliteArray => 20,
+            DeathRay => 21,
+            DroneSwarm => 22,
+            StormCore => 23,
+            MirvPod => 24,
+            AbsoluteZero => 25,
+            RaguRain => 26,
+            FullDischarge => 27,
+            Omnidisc => 28,
+            BrownNote => 29,
+            Angelus => 30,
+            SwordYo => 31,
+        }
+    }
+    /// Every one of them, in code order.
+    pub fn all() -> impl Iterator<Item = WeaponKind> {
+        (0..=u8::MAX).map_while(WeaponKind::from_code)
+    }
+    /// By the name the game prints, lower case, no spaces: for command-line flags.
+    pub fn named(want: &str) -> Option<WeaponKind> {
+        let key = |n: &str| n.to_lowercase().replace([' ', '-', '\''], "").replace('ù', "u");
+        WeaponKind::all().find(|k| key(k.def().name) == key(want))
+    }
+    pub fn from_code(c: u8) -> Option<WeaponKind> {
+        use WeaponKind::*;
+        [
+            Wrench, LaserPistol, RivetGun, Kunai, Boomerang, MiningLaser, Drones, Tesla, RocketPod,
+            CryoVent, MeatballComet, StaticCling, RicochetDisc, SonicWhoopee, CosmonautsBell, YoYo,
+            MegaWrench, GatlingLaser, Riveter9000, BladeStorm, SatelliteArray, DeathRay, DroneSwarm,
+            StormCore, MirvPod, AbsoluteZero, RaguRain, FullDischarge, Omnidisc, BrownNote, Angelus,
+            SwordYo,
+        ]
+        .into_iter()
+        .find(|w| w.code() == c)
+    }
+
+    /// The base weapon this evolution grew from (`None` for a base weapon).
+    pub fn evolved_from(&self) -> Option<WeaponKind> {
+        Self::BASE.into_iter().find(|b| b.def().evolves_to == Some(*self))
     }
 
     /// Which base weapons use `item` as their evolution catalyst (for item-card hints).

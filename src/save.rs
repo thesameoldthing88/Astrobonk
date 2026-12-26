@@ -1,7 +1,8 @@
 //! Persistent meta progression: silver, unlocks, tome levels, quest counters.
 
 use crate::config;
-use crate::content::characters::AstronautKind;
+use crate::content::characters::SuitKind;
+use crate::content::palettes::Palette;
 use crate::content::planets::PlanetKind;
 use crate::content::quests::{QuestKind, Reward};
 use crate::content::tomes::TomeKind;
@@ -9,9 +10,14 @@ use crate::content::weapons::WeaponKind;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Lifetime counters the quests read. `#[serde(default)]` like every other save struct: a
+/// counter added in a later build must load as 0 from an older save, never fail the file
+/// (M13 — that used to start a fresh save over the player's progress).
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
 pub struct Counters {
     pub kills: u64,
     pub pots: u64,
@@ -24,42 +30,247 @@ pub struct Counters {
     pub runs_started: u64,
     pub runs_won: u64,
     pub chimp_freed: bool,
+    /// The longest he has ever lasted, in seconds.
+    pub furthest_secs: f32,
+    /// How many times Mission Control has told him how the turtle is (`voice`).
+    pub turtle_reports: u32,
     /// (planet, tier) cleared flags, e.g. ("Moon", 2)
+    #[serde(deserialize_with = "lenient::set")]
     pub cleared: HashSet<(PlanetKind, u32)>,
 }
+
+/// Tolerant loading for the save's content-keyed fields (M13). Suits, weapons, planets,
+/// tomes, quests and palettes are stored by NAME; one renamed or removed in a later build
+/// used to fail the whole parse. Now the entry this build cannot read is dropped on its own
+/// and everything around it loads.
+mod lenient {
+    use serde::de::DeserializeOwned;
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+    use std::collections::{HashMap, HashSet};
+    use std::hash::Hash;
+
+    pub fn set<'de, D: Deserializer<'de>, T: DeserializeOwned + Eq + Hash>(d: D) -> Result<HashSet<T>, D::Error> {
+        Ok(Vec::<Value>::deserialize(d)?.into_iter().filter_map(|v| T::deserialize(v).ok()).collect())
+    }
+
+    pub fn vec<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+        Ok(Vec::<Value>::deserialize(d)?.into_iter().filter_map(|v| T::deserialize(v).ok()).collect())
+    }
+
+    /// A JSON object keyed by an enum's name (`serde_json` writes unit variants as strings).
+    pub fn map<'de, D: Deserializer<'de>, K: DeserializeOwned + Eq + Hash, V: DeserializeOwned>(
+        d: D,
+    ) -> Result<HashMap<K, V>, D::Error> {
+        Ok(serde_json::Map::<String, Value>::deserialize(d)?
+            .into_iter()
+            .filter_map(|(k, v)| Some((K::deserialize(Value::String(k)).ok()?, V::deserialize(v).ok()?)))
+            .collect())
+    }
+
+    /// A single value this build can't read falls back to its default.
+    pub fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+        Ok(T::deserialize(Value::deserialize(d)?).unwrap_or_default())
+    }
+}
+
+/// How floating damage numbers are drawn (GDD §13 "Toggle: Full / Merged-only /
+/// Crits-only / Off"). Heal and DODGE readouts are about the player, not damage dealt, so
+/// only Off hides them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NumberMode {
+    /// Every hit, coalescing only per the §13 rule (0.3 m / 0.1 s) or when the screen is
+    /// crowded.
+    #[default]
+    Full,
+    /// Every nearby hit folds into a running sum — totals, never individual hits.
+    Merged,
+    CritsOnly,
+    Off,
+}
+
+impl NumberMode {
+    pub const ALL: [NumberMode; 4] = [NumberMode::Full, NumberMode::Merged, NumberMode::CritsOnly, NumberMode::Off];
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            NumberMode::Full => "FULL",
+            NumberMode::Merged => "MERGED ONLY",
+            NumberMode::CritsOnly => "CRITS ONLY",
+            NumberMode::Off => "OFF",
+        }
+    }
+}
+
+/// Accessibility settings (GDD §13). Presentation only — each machine reads its own, so in
+/// co-op every player sees the game their way; none of it touches the simulation.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Accessibility {
+    /// Colorblind palette for the colors that carry meaning (danger, rarity).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub palette: Palette,
+    /// "Danger = white outline": every telegraph, aim line and enemy shot gets a white hull.
+    pub high_contrast: bool,
+    /// Kills the evolution white-flash, clamps bloom, greys the hit-flash, dims particles and
+    /// the hurt tint.
+    pub flash_reduction: bool,
+    /// Nothing strobes faster than 3/s: hit-flashes, death bursts and telegraph pulses are
+    /// rate-limited; STORM CORE / Tesla zaps become dim slow fades and the DEATH RAY a dim
+    /// see-through beam, under clamped bloom.
+    pub photosensitive: bool,
+    /// Bevy `UiScale`, `UI_SCALE_MIN..=UI_SCALE_MAX`.
+    pub ui_scale: f32,
+    /// Whatever is said aloud is also printed.
+    pub captions: bool,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub numbers: NumberMode,
+    /// Damage-number size multiplier, `NUMBER_SIZE_MIN..=NUMBER_SIZE_MAX`.
+    pub number_size: f32,
+}
+
+impl Default for Accessibility {
+    fn default() -> Self {
+        Self {
+            palette: Palette::Standard,
+            high_contrast: false,
+            flash_reduction: false,
+            photosensitive: false,
+            ui_scale: 1.0,
+            captions: true,
+            numbers: NumberMode::Full,
+            number_size: 1.0,
+        }
+    }
+}
+
+/// "Difficulty as options, not menus" (GDD §13): independent sliders layered on top of the
+/// canon Difficulty/Cursed systems. They only ever EASE the run, and a run that used any of
+/// them is flagged (`RunState::assisted`) — it still earns Silver, but its daily score is
+/// kept apart from the unassisted board. In co-op the HOST's options govern the run.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct AssistOptions {
+    /// Spawn-rate and live-cap multiplier, `ASSIST_DENSITY_MIN..=1`.
+    pub enemy_density: f32,
+    /// Multiplier on every hit an astronaut takes, `ASSIST_DAMAGE_MIN..=1`.
+    pub enemy_damage: f32,
+    /// "One more chance": each astronaut survives one would-be-lethal hit per run.
+    pub revive_token: bool,
+}
+
+impl Default for AssistOptions {
+    fn default() -> Self {
+        Self { enemy_density: 1.0, enemy_damage: 1.0, revive_token: false }
+    }
+}
+
+impl AssistOptions {
+    /// Any option away from canon — the test that flags a run.
+    pub fn is_assisted(&self) -> bool {
+        self.enemy_density < 0.999 || self.enemy_damage < 0.999 || self.revive_token
+    }
+
+    /// Into range. The sliders cannot leave it, but a hand-edited save (or a future build's
+    /// save opened by this one) can.
+    pub fn clamped(self) -> Self {
+        let fix = |v: f32, min: f32| if v.is_finite() { v.clamp(min, 1.0) } else { 1.0 };
+        Self {
+            enemy_density: fix(self.enemy_density, config::ASSIST_DENSITY_MIN),
+            enemy_damage: fix(self.enemy_damage, config::ASSIST_DAMAGE_MIN),
+            revive_token: self.revive_token,
+        }
+    }
+
+    /// One line for the results screen and the HUD tag, e.g. "density 50% · damage 70%".
+    pub fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        if self.enemy_density < 0.999 {
+            parts.push(format!("enemy density {:.0}%", self.enemy_density * 100.0));
+        }
+        if self.enemy_damage < 0.999 {
+            parts.push(format!("enemy damage {:.0}%", self.enemy_damage * 100.0));
+        }
+        if self.revive_token {
+            parts.push("one more chance".to_string());
+        }
+        parts.join(" / ")
+    }
+}
+
+/// Save-format generation `migrate()` brings every save up to. 1: tomes went from 20 levels
+/// to 10 ranks (P05). Bump when a stored value's MEANING changes; a new field alone needs no
+/// bump (`#[serde(default)]` covers it).
+/// 2 (P32): the hero roster became the Suit Wardrobe, `unlocked_chars` -> `unlocked_suits`.
+/// 3: the first run's lessons are counted one by one; before, any run at all was all of them.
+pub const SAVE_VERSION: u32 = 3;
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug)]
 #[serde(default)] // missing fields (e.g. from older saves) fall back to Default — never wipe progress
 pub struct MetaSave {
+    /// See `SAVE_VERSION`. Field-level default (0) rather than the struct's: a save written
+    /// before the field existed is the OLDEST format, not the current one.
+    #[serde(default)]
+    pub version: u32,
     pub silver: u64,
+    /// Rank per tome, 0..=TOME_MAX_RANK.
+    #[serde(deserialize_with = "lenient::map")]
     pub tome_levels: HashMap<TomeKind, u32>,
+    #[serde(deserialize_with = "lenient::vec")]
     pub tome_loadout: Vec<TomeKind>,
+    /// Loadout slots: TOME_BASE_SLOTS plus quest rewards (P21 adds more of those).
     pub tome_slots: u32,
-    pub unlocked_chars: HashSet<AstronautKind>,
+    /// The suits in the wardrobe.
+    #[serde(deserialize_with = "lenient::set")]
+    pub unlocked_suits: HashSet<SuitKind>,
+    /// What saves before P32 called `unlocked_suits` (the twelve were heroes then). Read,
+    /// never written: `migrate` folds it into the wardrobe.
+    #[serde(rename = "unlocked_chars", deserialize_with = "lenient::set", skip_serializing)]
+    pub(crate) legacy_unlocked_chars: HashSet<SuitKind>,
+    #[serde(deserialize_with = "lenient::set")]
     pub unlocked_weapons: HashSet<WeaponKind>,
+    #[serde(deserialize_with = "lenient::set")]
     pub unlocked_planets: HashSet<PlanetKind>,
+    #[serde(deserialize_with = "lenient::set")]
     pub quests_done: HashSet<QuestKind>,
     pub counters: Counters,
     pub volume: f32,
     // --- settings ---
     pub music_volume: f32,
     pub sfx_volume: f32,
+    /// Everybody who talks.
+    pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
-    pub shake_scale: f32, // screenshake intensity multiplier
+    pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
+    pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
+    /// How many pixels the world is painted with, as a share of the screen's side: 0 leaves it to
+    /// the clock (`picture.rs`), which keeps where it ended up next to it.
+    pub picture: f32,
+    pub picture_auto: f32,
+    pub accessibility: Accessibility,
+    pub assist: AssistOptions,
     // --- daily seeded planet ---
     pub daily_day: u64,   // day-number of the last daily played
     pub daily_best: u64,  // best score on that day
-    pub tutorial_done: bool, // first-run onboarding seen
+    /// Best ASSISTED score on that day — kept apart so assists never touch the real board.
+    pub daily_best_assisted: u64,
+    /// The first run's lessons: how many he has had, and whether that was all of them
+    /// (`tutorial.rs`).
+    pub lessons: usize,
+    pub tutorial_done: bool,
+    /// What he wore and where he went the last time, and whom he tried to join: what is laid out
+    /// for him when he opens the game again ([`Self::remember`]).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub last_suit: Option<SuitKind>,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub last_trip: Option<(PlanetKind, u32)>,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub last_address: String,
 }
 
 impl Default for MetaSave {
     fn default() -> Self {
-        let mut unlocked_chars = HashSet::new();
-        for c in AstronautKind::ALL {
-            if c.starts_unlocked() {
-                unlocked_chars.insert(c);
-            }
-        }
+        let unlocked_suits: HashSet<SuitKind> = SuitKind::ALL.into_iter().filter(|k| k.starts_unlocked()).collect();
         let mut unlocked_weapons = HashSet::new();
         // Signature weapons of the starting roster + a couple of drops.
         for w in [
@@ -79,15 +290,19 @@ impl Default for MetaSave {
         ] {
             unlocked_weapons.insert(w);
         }
-        let mut unlocked_planets = HashSet::new();
-        unlocked_planets.insert(PlanetKind::Moon);
-        unlocked_planets.insert(PlanetKind::Mars); // dev: Mars selectable for playtesting
+        // (the others are charted by quests. Mars used to be open from the start, for playtesting,
+        // while a quest promised it: `--planet mars` does for that)
+        let unlocked_planets = HashSet::from([PlanetKind::Moon]);
         Self {
+            version: SAVE_VERSION,
             silver: 0,
             tome_levels: HashMap::new(),
-            tome_loadout: vec![TomeKind::Damage, TomeKind::Health, TomeKind::Xp],
-            tome_slots: 3,
-            unlocked_chars,
+            // empty: a new player owns no tome, and the first rank of one slots it
+            // (`buy_tome`) — never three unowned rank-0 tomes squatting in the slots
+            tome_loadout: Vec::new(),
+            tome_slots: config::TOME_BASE_SLOTS,
+            unlocked_suits,
+            legacy_unlocked_chars: HashSet::new(),
             unlocked_weapons,
             unlocked_planets,
             quests_done: HashSet::new(),
@@ -95,72 +310,278 @@ impl Default for MetaSave {
             volume: 0.7,
             music_volume: 1.0,
             sfx_volume: 1.0,
+            voice_volume: 1.0,
             sensitivity: 1.0,
             shake_scale: 1.0,
+            fullscreen: true,
+            picture: crate::picture::AUTO,
+            picture_auto: 1.0,
+            accessibility: Accessibility::default(),
+            assist: AssistOptions::default(),
             daily_day: 0,
             daily_best: 0,
+            daily_best_assisted: 0,
+            lessons: 0,
             tutorial_done: false,
+            last_suit: None,
+            last_trip: None,
+            last_address: String::new(),
         }
     }
 }
 
 fn save_path() -> PathBuf {
-    let base = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    base.join(config::SAVE_DIR).join(config::SAVE_FILE)
+    crate::home::folder().join(config::SAVE_FILE)
+}
+
+/// `save.json` with something behind it.
+fn beside(path: &Path, what: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(what);
+    name.into()
+}
+
+/// Out of the way with a save nobody could read, to `save.json.bak-<unix secs>`.
+fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let there = beside(path, &format!(".bak-{secs}"));
+    std::fs::rename(path, &there).map(|_| there)
+}
+
+/// The save could be neither read nor moved when the game started (another program had it open,
+/// say). Nothing is written in its place until it has been moved after all.
+static IN_THE_WAY: AtomicBool = AtomicBool::new(false);
+
+/// `MetaSave::fullscreen`, for whoever has to know it before there is anything to load a save
+/// into. Only looks: a save that cannot be read is `load_from`'s business.
+pub fn wants_the_screen() -> bool {
+    let text = std::fs::read_to_string(save_path()).unwrap_or_default();
+    let save: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    save.get("fullscreen").and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
 impl MetaSave {
     pub fn load() -> Self {
-        let path = save_path();
-        let mut s = match std::fs::read_to_string(&path) {
-            Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
-                warn!("save corrupt ({e}), starting fresh");
-                Self::default()
-            }),
-            Err(_) => Self::default(),
+        let (save, stuck) = Self::load_from(&save_path());
+        IN_THE_WAY.store(stuck, Ordering::Relaxed);
+        save
+    }
+
+    /// Load (and migrate) the save at `path`, and whether something is there that must not be
+    /// written over. Only a file that is not there means a new player. One that nobody can read
+    /// is set aside, never overwritten, and he goes on from `save.json.last`: the copy that is
+    /// made each time a save has been read, so what is missing is the session after it (M13).
+    pub(crate) fn load_from(path: &Path) -> (Self, bool) {
+        let read = |p: &Path| -> Result<Option<Self>, String> {
+            use std::io::ErrorKind::{InvalidData, NotFound};
+            let mut tries = 0;
+            loop {
+                match std::fs::read_to_string(p) {
+                    Ok(text) => return serde_json::from_str(&text).map(Some).map_err(|e| e.to_string()),
+                    Err(e) if e.kind() == NotFound => return Ok(None),
+                    // (a virus scanner has a look at it, or a backup: they are done in a moment)
+                    Err(e) if e.kind() != InvalidData && tries < 5 => std::thread::sleep(std::time::Duration::from_millis(40)),
+                    Err(e) => return Err(e.to_string()),
+                }
+                tries += 1;
+            }
         };
+        let last = beside(path, ".last");
+        let (found, stuck) = match read(path) {
+            Ok(Some(save)) => {
+                let _ = std::fs::copy(path, &last);
+                (Some(save), false)
+            }
+            Ok(None) => (None, false),
+            Err(why) => {
+                let aside = set_aside(path);
+                let before = read(&last).ok().flatten();
+                let said = format!(
+                    "SAVE could not be read ({why}); {}; {}",
+                    aside.as_ref().map_or_else(|e| format!("and not be set aside ({e})"), |p| format!("kept as {}", p.display())),
+                    if before.is_some() { "going on from the copy of last time" } else { "starting fresh" },
+                );
+                warn!("{said}");
+                crate::playlog::line(said);
+                (before, aside.is_err())
+            }
+        };
+        let mut s = found.unwrap_or_default();
         s.migrate();
-        s
+        (s, stuck)
     }
 
     /// Fold in content that ships unlocked-by-default so existing saves gain
-    /// newly added starter heroes/weapons without wiping progress.
-    fn migrate(&mut self) {
+    /// newly added starter suits/weapons without wiping progress.
+    pub(crate) fn migrate(&mut self) {
         let fresh = Self::default();
-        for c in &fresh.unlocked_chars {
-            self.unlocked_chars.insert(*c);
-        }
+        self.migrate_suits(&fresh);
         for w in &fresh.unlocked_weapons {
             self.unlocked_weapons.insert(*w);
         }
         for p in &fresh.unlocked_planets {
             self.unlocked_planets.insert(*p);
         }
-        // veterans (any prior run) skip the first-run tutorial
-        if self.counters.runs_started > 0 {
+        // (one run used to be all the lessons there were)
+        if self.version < 3 && self.counters.runs_started > 0 {
             self.tutorial_done = true;
         }
+        // The shake slider was 0–150% before §13 pinned it to 0–100% (100% is the canon
+        // budget that keeps the camera inside its 1.8° clamp).
+        self.shake_scale = if self.shake_scale.is_finite() { self.shake_scale.clamp(0.0, 1.0) } else { 1.0 };
+        if !(0.25..=1.0).contains(&self.picture) {
+            self.picture = crate::picture::AUTO;
+        }
+        if !(0.25..=1.0).contains(&self.picture_auto) {
+            self.picture_auto = 1.0;
+        }
+        let a = &mut self.accessibility;
+        a.ui_scale = if a.ui_scale.is_finite() { a.ui_scale.clamp(config::UI_SCALE_MIN, config::UI_SCALE_MAX) } else { 1.0 };
+        a.number_size = if a.number_size.is_finite() {
+            a.number_size.clamp(config::NUMBER_SIZE_MIN, config::NUMBER_SIZE_MAX)
+        } else {
+            1.0
+        };
+        self.assist = self.assist.clamped();
+        self.migrate_tomes();
+        self.version = SAVE_VERSION;
+    }
+
+    /// The wardrobe keeps every suit this profile ever had: the pre-P32 hero unlocks, the
+    /// starters, and every suit a completed quest grants (re-derived, like tome slots, so
+    /// a suit can never be lost to a save written between a quest and its unlock).
+    fn migrate_suits(&mut self, fresh: &Self) {
+        let legacy = std::mem::take(&mut self.legacy_unlocked_chars);
+        self.unlocked_suits.extend(legacy);
+        self.unlocked_suits.extend(fresh.unlocked_suits.iter().copied());
+        let earned: Vec<SuitKind> = self
+            .quests_done
+            .iter()
+            .flat_map(|q| q.def().rewards.iter())
+            .filter_map(|r| match r {
+                Reward::UnlockSuit(k) => Some(*k),
+                _ => None,
+            })
+            .collect();
+        self.unlocked_suits.extend(earned);
+    }
+
+    /// Tomes: 20 levels became 10 ranks worth two levels each (P05), so an old level L is
+    /// rank ⌈L/2⌉ — rounded UP, so no tome ever loses power it was paid for. The loadout
+    /// grew from 3 base slots to TOME_BASE_SLOTS; slots are re-derived from the quests that
+    /// granted them, keeping any extra an older build handed out.
+    fn migrate_tomes(&mut self) {
+        if self.version < 1 {
+            for rank in self.tome_levels.values_mut() {
+                *rank = rank.div_ceil(2);
+            }
+        }
+        for rank in self.tome_levels.values_mut() {
+            *rank = (*rank).min(config::TOME_MAX_RANK);
+        }
+        let earned = self
+            .quests_done
+            .iter()
+            .flat_map(|q| q.def().rewards.iter())
+            .filter(|r| matches!(r, Reward::TomeSlot))
+            .count() as u32;
+        self.tome_slots = self.tome_slots.max(config::TOME_BASE_SLOTS + earned).min(config::TOME_SLOTS_MAX);
+        // Old defaults slotted Damage/Health/XP before any was bought, and a hand-edited or
+        // corrupt loadout can hold anything: keep only owned tomes, once each, within the
+        // slots.
+        let ranks = self.tome_levels.clone();
+        let mut seen = HashSet::new();
+        self.tome_loadout.retain(|t| ranks.get(t).is_some_and(|r| *r > 0) && seen.insert(*t));
+        self.tome_loadout.truncate(self.tome_slots as usize);
     }
 
     pub fn save(&self) {
         let path = save_path();
+        if IN_THE_WAY.load(Ordering::Relaxed) {
+            match set_aside(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return warn!("not saved: the old save cannot be moved out of the way ({e})"),
+                _ => IN_THE_WAY.store(false, Ordering::Relaxed),
+            }
+        }
+        if let Err(e) = self.save_to(&path) {
+            warn!("could not write save: {e}");
+        }
+    }
+
+    /// Write the save atomically: the whole file goes to `save.json.tmp`, then a rename
+    /// swaps it in (replacing the old one on every OS we ship). A crash or a full disk mid-
+    /// write leaves the previous save intact instead of a truncated one (M13).
+    pub(crate) fn save_to(&self, path: &Path) -> Result<(), String> {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        match serde_json::to_string_pretty(self) {
-            Ok(s) => {
-                if let Err(e) = std::fs::write(&path, s) {
-                    warn!("could not write save: {e}");
-                }
-            }
-            Err(e) => warn!("could not serialize save: {e}"),
-        }
+        let text = serde_json::to_string_pretty(self).map_err(|e| format!("serialize: {e}"))?;
+        let tmp = beside(path, ".tmp");
+        std::fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("replace {}: {e}", path.display()))
     }
 
     pub fn tome_level(&self, t: TomeKind) -> u32 {
         *self.tome_levels.get(&t).unwrap_or(&0)
+    }
+
+    /// The rank a tome contributes to a run: its rank when slotted, 0 otherwise.
+    pub fn tome_rank_equipped(&self, t: TomeKind) -> u32 {
+        if self.tome_loadout.contains(&t) {
+            self.tome_level(t)
+        } else {
+            0
+        }
+    }
+
+    /// Buy the next rank of `t` if it has one and the Silver is there. True if bought. A
+    /// first rank goes straight into a free slot: a tome bought and left on the shelf would
+    /// read as Silver spent on nothing.
+    pub fn buy_tome(&mut self, t: TomeKind) -> bool {
+        let rank = self.tome_level(t);
+        let cost = t.cost(rank);
+        if rank >= config::TOME_MAX_RANK || self.silver < cost {
+            return false;
+        }
+        self.silver -= cost;
+        self.tome_levels.insert(t, rank + 1);
+        if rank == 0 && !self.tome_loadout.contains(&t) && (self.tome_loadout.len() as u32) < self.tome_slots {
+            self.tome_loadout.push(t);
+        }
+        true
+    }
+
+    /// Slot `t` into the loadout, or take it out. False when it would not fit.
+    pub fn toggle_tome(&mut self, t: TomeKind) -> bool {
+        if let Some(i) = self.tome_loadout.iter().position(|x| *x == t) {
+            self.tome_loadout.remove(i);
+            true
+        } else if (self.tome_loadout.len() as u32) < self.tome_slots {
+            self.tome_loadout.push(t);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether he can set out for this one: a world that has been charted, at its first tier or
+    /// at the one after the last he has cleared there.
+    pub fn is_open(&self, planet: PlanetKind, tier: u32) -> bool {
+        self.unlocked_planets.contains(&planet) && (1..=PlanetKind::max_tier(planet)).contains(&tier) && (tier == 1 || self.counters.cleared.contains(&(planet, tier - 1)))
+    }
+
+    /// That one, or as deep into it as he can go; and if he cannot go there at all, the Moon.
+    pub fn as_far_as(&self, planet: PlanetKind, tier: u32) -> (PlanetKind, u32) {
+        (1..=tier).rev().find(|t| self.is_open(planet, *t)).map_or((PlanetKind::Moon, 1), |t| (planet, t))
+    }
+
+    /// He sets out in this suit, and for there if it was he who picked it.
+    pub fn remember(&mut self, suit: SuitKind, trip: Option<(PlanetKind, u32)>) {
+        let trip = trip.or(self.last_trip);
+        if (self.last_suit, self.last_trip) != (Some(suit), trip) {
+            (self.last_suit, self.last_trip) = (Some(suit), trip);
+            self.save();
+        }
     }
 
     /// Check all quests against counters; apply rewards for newly completed ones.
@@ -208,8 +629,8 @@ impl MetaSave {
     fn apply_reward(&mut self, r: Reward) {
         match r {
             Reward::Silver(s) => self.silver += s,
-            Reward::UnlockChar(c) => {
-                self.unlocked_chars.insert(c);
+            Reward::UnlockSuit(k) => {
+                self.unlocked_suits.insert(k);
             }
             Reward::UnlockWeapon(w) => {
                 self.unlocked_weapons.insert(w);
@@ -217,7 +638,7 @@ impl MetaSave {
             Reward::UnlockPlanet(p) => {
                 self.unlocked_planets.insert(p);
             }
-            Reward::TomeSlot => self.tome_slots = (self.tome_slots + 1).min(5),
+            Reward::TomeSlot => self.tome_slots = (self.tome_slots + 1).min(config::TOME_SLOTS_MAX),
         }
     }
 
@@ -237,4 +658,197 @@ impl MetaSave {
             _ => return None,
         })
     }
+}
+
+/// Headless self-check: a save written before the settings existed must load with every
+/// new setting at its default (nothing wiped), and the out-of-range values an old build or
+/// a hand edit can leave behind must come back in range.
+pub fn settings_self_check() -> Result<(), String> {
+    let legacy = r#"{"silver": 321, "shake_scale": 1.5, "volume": 0.4}"#;
+    let mut s: MetaSave = serde_json::from_str(legacy).map_err(|e| format!("legacy save rejected: {e}"))?;
+    s.migrate();
+    if s.silver != 321 || (s.volume - 0.4).abs() > 1e-6 {
+        return Err("a legacy save lost its progress/settings".into());
+    }
+    if s.accessibility != Accessibility::default() || s.assist != AssistOptions::default() || s.daily_best_assisted != 0 {
+        return Err("new settings did not default on a legacy save".into());
+    }
+    if s.shake_scale != 1.0 {
+        return Err(format!("legacy 150% shake should clamp to 100%, got {}", s.shake_scale));
+    }
+    let wild = r#"{"accessibility": {"ui_scale": 9.0, "number_size": 0.0, "palette": "Tritanopia"},
+                   "assist": {"enemy_density": -3.0, "enemy_damage": 4.0}}"#;
+    let mut w: MetaSave = serde_json::from_str(wild).map_err(|e| format!("partial settings rejected: {e}"))?;
+    w.migrate();
+    let a = &w.accessibility;
+    if a.ui_scale != config::UI_SCALE_MAX || a.number_size != config::NUMBER_SIZE_MIN || a.palette != Palette::Tritanopia {
+        return Err(format!("accessibility not clamped: {a:?}"));
+    }
+    if w.assist.enemy_density != config::ASSIST_DENSITY_MIN || w.assist.enemy_damage != 1.0 || w.assist.revive_token {
+        return Err(format!("assists not clamped: {:?}", w.assist));
+    }
+    if !w.assist.is_assisted() || AssistOptions::default().is_assisted() {
+        return Err("is_assisted() disagrees with the options".into());
+    }
+    // and a full round trip keeps every field
+    let mut r = MetaSave::default();
+    r.accessibility.palette = Palette::Deuteranopia;
+    r.accessibility.numbers = NumberMode::CritsOnly;
+    r.assist.revive_token = true;
+    let back: MetaSave = serde_json::from_str(&serde_json::to_string(&r).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if back.accessibility != r.accessibility || back.assist != r.assist {
+        return Err("settings did not survive a save/load round trip".into());
+    }
+    Ok(())
+}
+
+/// Headless self-check of the save FORMAT (M13): older and newer saves must load without
+/// losing progress, and a file that cannot be read must be set aside, never overwritten.
+pub fn format_self_check() -> Result<(), String> {
+    // A save written before a counter existed (here: every counter but `kills`) keeps what
+    // it has; the rest default.
+    let old = r#"{"silver": 77, "counters": {"kills": 4321, "cleared": [["Moon", 1]]}}"#;
+    let s: MetaSave = serde_json::from_str(old).map_err(|e| format!("a save missing counters was rejected: {e}"))?;
+    if s.silver != 77 || s.counters.kills != 4321 || s.counters.best_level != 0 || !s.counters.cleared.contains(&(PlanetKind::Moon, 1)) {
+        return Err("a save missing counters lost its progress".into());
+    }
+    // Content renamed or removed since the save was written: that ENTRY goes, the rest stays.
+    let future = r#"{"silver": 5,
+        "unlocked_chars": ["Buzz", "SomeRetiredHero"],
+        "unlocked_weapons": ["Wrench", "NotAWeapon"],
+        "unlocked_planets": ["Moon", "Pluto"],
+        "quests_done": ["Kill100", "FinishTheGame"],
+        "tome_levels": {"Damage": 3, "Mystery": 9},
+        "tome_loadout": ["Damage", "Mystery"],
+        "accessibility": {"palette": "Infrared", "numbers": "Holographic", "ui_scale": 1.25},
+        "last_suit": "SomeRetiredHero", "last_trip": ["Pluto", 2], "last_address": 7,
+        "counters": {"kills": 9, "cleared": [["Moon", 1], ["Pluto", 1]], "some_future_counter": 3}}"#;
+    let f: MetaSave = serde_json::from_str(future).map_err(|e| format!("a save with unknown content was rejected: {e}"))?;
+    if f.silver != 5
+        || !f.legacy_unlocked_chars.contains(&SuitKind::Buzz)
+        || !f.unlocked_weapons.contains(&WeaponKind::Wrench)
+        || !f.unlocked_planets.contains(&PlanetKind::Moon)
+        || !f.quests_done.contains(&QuestKind::Kill100)
+        || f.tome_level(TomeKind::Damage) != 3
+        || f.tome_loadout != vec![TomeKind::Damage]
+        || f.accessibility.palette != Palette::default()
+        || f.accessibility.numbers != NumberMode::default()
+        || (f.accessibility.ui_scale - 1.25).abs() > 1e-6
+        || f.counters.kills != 9
+        || f.counters.cleared.len() != 1
+        || (f.last_suit, f.last_trip) != (None, None)
+        || !f.last_address.is_empty()
+    {
+        return Err(format!("unknown entries were not dropped one by one: {f:?}"));
+    }
+
+    // What he may set out for: nothing nobody has charted, no tier over one he has not cleared,
+    // and from anywhere else as near to it as he can get.
+    let mut c = MetaSave::default();
+    c.counters.cleared.insert((PlanetKind::Moon, 1));
+    let (moon, mars) = (PlanetKind::Moon, PlanetKind::Mars);
+    let open = [c.is_open(moon, 1), c.is_open(moon, 2), c.is_open(moon, 3), c.is_open(mars, 1), c.is_open(PlanetKind::DarkMoon, 1)];
+    if open != [true, true, false, false, false] || [c.as_far_as(moon, 3), c.as_far_as(mars, 1)] != [(moon, 2), (moon, 1)] {
+        return Err(format!("the wrong worlds are open: {open:?}"));
+    }
+    // Before version 3 one run was all the lessons there were; since, they are counted.
+    let old = |version: u32| {
+        let mut s = MetaSave { version, ..default() };
+        (s.counters.runs_started, s.lessons) = (4, 2);
+        s.migrate();
+        s.tutorial_done
+    };
+    if (old(2), old(3)) != (true, false) {
+        return Err("whoever knows how it goes is told again, or whoever does not is not".into());
+    }
+
+    // An unreadable file is renamed aside, and a save round-trips through the atomic write. The
+    // second time somebody spoils it, there is a copy of last time to go on from.
+    let dir = std::env::temp_dir().join(format!("astrobonk-save-check-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(config::SAVE_FILE);
+    let result = (|| {
+        std::fs::write(&path, "{ this is not json").map_err(|e| e.to_string())?;
+        let (fresh, stuck) = MetaSave::load_from(&path);
+        if fresh.silver != 0 || stuck {
+            return Err("an unreadable save did not start fresh".to_string());
+        }
+        let kept = std::fs::read_dir(&dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("save.json.bak-"));
+        if !kept || path.exists() {
+            return Err("an unreadable save was not set aside as save.json.bak-<secs>".into());
+        }
+        let mut good = MetaSave::default();
+        good.silver = 1234;
+        good.counters.best_level = 25;
+        good.save_to(&path)?;
+        good.silver = 99;
+        good.save_to(&path)?; // replaces an existing file
+        let (mut back, _) = MetaSave::load_from(&path);
+        if back.silver != 99 || back.counters.best_level != 25 || dir.join("save.json.tmp").exists() {
+            return Err("the atomic save did not round-trip (or left its temp file)".into());
+        }
+        back.silver = 100;
+        back.save_to(&path)?;
+        // (half a file, in no language at all: a disk that filled up under some other program)
+        std::fs::write(&path, [0x7b, 0xff, 0xfe, 0x00]).map_err(|e| e.to_string())?;
+        let (again, stuck) = MetaSave::load_from(&path);
+        if again.silver != 99 || again.counters.best_level != 25 || stuck || path.exists() {
+            return Err(format!("a spoilt save went on from {} silver, not from the copy of last time", again.silver));
+        }
+        // (somebody else has it open and will not let go: a folder in its place cannot be read
+        // either, and this one is moved, so all that is asked is that nobody starts over silently)
+        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        let (held, stuck) = MetaSave::load_from(&path);
+        if held.silver != 99 || stuck != path.exists() {
+            return Err("a save that nobody can open counted as a new player's".into());
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// Headless self-check of the P32 wardrobe migration: a pre-P32 save's hero unlocks come
+/// through as suits (nothing lost, nothing locked handed out), quest-granted suits are
+/// re-derived, and the file is written back under the new name only.
+pub fn suits_self_check() -> Result<(), String> {
+    let old = r#"{"version": 1, "silver": 12,
+        "unlocked_chars": ["Buzz", "Valentina", "B0nk", "ChimpO", "Reticle"],
+        "quests_done": ["Kill2500"]}"#;
+    let mut s: MetaSave = serde_json::from_str(old).map_err(|e| format!("a pre-P32 save was rejected: {e}"))?;
+    s.migrate();
+    let want = [SuitKind::Buzz, SuitKind::Valentina, SuitKind::B0nk, SuitKind::ChimpO, SuitKind::Reticle, SuitKind::Doug];
+    if let Some(k) = want.iter().find(|k| !s.unlocked_suits.contains(k)) {
+        return Err(format!("a pre-P32 save lost (or never re-derived) the {} suit", k.def().name));
+    }
+    if s.unlocked_suits.contains(&SuitKind::Yuki) || s.silver != 12 || s.version != SAVE_VERSION {
+        return Err(format!("the wardrobe migration unlocked too much or lost progress: {:?}", s.unlocked_suits));
+    }
+    let text = serde_json::to_string(&s).map_err(|e| e.to_string())?;
+    if text.contains("unlocked_chars") || !text.contains("unlocked_suits") {
+        return Err("the migrated save still writes the old hero field".into());
+    }
+    let mut back: MetaSave = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    back.migrate();
+    if back.unlocked_suits != s.unlocked_suits {
+        return Err("the wardrobe did not survive a save/load round trip".into());
+    }
+    // a file holding both names (a hand edit, or an older build writing over a newer
+    // save) loads as the union
+    let both = r#"{"unlocked_suits": ["Yuki"], "unlocked_chars": ["B0nk"]}"#;
+    let mut b: MetaSave = serde_json::from_str(both).map_err(|e| format!("a save with both wardrobe fields was rejected: {e}"))?;
+    b.migrate();
+    if !b.unlocked_suits.contains(&SuitKind::Yuki) || !b.unlocked_suits.contains(&SuitKind::B0nk) {
+        return Err("a save with both wardrobe fields lost one of them".into());
+    }
+    // a fresh profile: the starters, and none of the quest suits
+    let fresh = MetaSave::default();
+    if SuitKind::ALL.iter().any(|k| fresh.unlocked_suits.contains(k) != k.starts_unlocked()) {
+        return Err("a fresh wardrobe disagrees with starts_unlocked".into());
+    }
+    Ok(())
 }

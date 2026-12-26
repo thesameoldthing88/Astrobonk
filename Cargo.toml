@@ -7,9 +7,19 @@ edition = "2021"
 bevy = { version = "0.18.1", features = ["wav"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# opens the recordings (src/bank.rs); Bevy's own audio stack already brings it along
+lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
 rand = "0.8"
 bevy_replicon = "0.40.0"
 bevy_replicon_renet = "0.16.0"
+# the window under Bevy's, for the badge on it (src/screen.rs)
+winit = { version = "0.30", default-features = false }
+# what a friend sent him, out of the clipboard and onto the JOIN card (src/ui/menus.rs)
+arboard = { version = "3.6", default-features = false }
+
+[build-dependencies]
+# the badge on the .exe itself (build.rs)
+winresource = { version = "0.1", default-features = false }
 
 # Playable dev builds: our code light-opt, dependencies fully optimized.
 [profile.dev]
@@ -21,3 +31,11 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Builds handed to people to play (tools/dev/windows.sh): as fast as release in play, but
+# without the thin LTO + single codegen unit that make a release link take many minutes.
+[profile.playtest]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = "symbols"

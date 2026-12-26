@@ -1,6 +1,7 @@
 //! Cross-module messages (Bevy 0.18 Message API).
 
 use crate::content::enemies::EnemyKind;
+use crate::content::weapons::WeaponKind;
 use bevy::prelude::*;
 
 /// Damage dealt to an enemy-side entity (enemies, bosses, pots). `amount` is final.
@@ -14,6 +15,32 @@ pub struct HitMsg {
     pub amount: f32,
     pub crit: bool,
     pub knock: Vec3,
+    /// What dealt it: a weapon, a thorns reflection, or anything else (items, techs, the
+    /// comet, set-pieces). A weapon's family drives the §11 duo combos (`duos::DuoLedger`),
+    /// and what a hit DOES beyond damage keys off the weapon (`HitMsg::weapon`) — a
+    /// Whoopee's stun, a bell's mark, a cryo vent's own slow, the §13 hitstop's evolved bonus.
+    pub by: HitBy,
+}
+
+impl HitMsg {
+    /// The weapon that dealt this hit, if a weapon did.
+    pub fn weapon(&self) -> Option<WeaponKind> {
+        match self.by {
+            HitBy::Weapon(w) => Some(w),
+            _ => None,
+        }
+    }
+}
+
+/// Attribution for a `HitMsg`, beyond the astronaut in `source`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum HitBy {
+    Weapon(WeaponKind),
+    /// Thorns reflecting an enemy's hit back at it (`combat::apply_player_hits`).
+    Thorns,
+    /// Items, movement techs, the Comet Combo, co-op set-pieces, the world, dev/test kills.
+    #[default]
+    Other,
 }
 
 /// Player took a hit (pre-mitigation).
@@ -34,10 +61,19 @@ pub struct KillMsg {
     pub pos: Vec3,
     pub dir: Vec3,
     pub kind: Option<EnemyKind>,
+    /// An elite of the horde, a miniboss or the stage boss (they share the elite loot).
     pub elite: bool,
     pub xp: f32,
     pub is_boss: bool,
+    /// A miniboss (a `Boss` that is not the stage boss) — `elite` is set for it too.
+    pub is_miniboss: bool,
     pub is_pot: bool,
+    /// An affixed elite's Glitched affixes (§9, P10; empty for everything else) — they
+    /// shape its loot and what it leaves behind (`affixes::affix_deaths`).
+    pub affixes: crate::content::enemies::AffixSet,
+    /// The astronaut whose hit killed it, if one did (§11: a Legendary elite drop goes to
+    /// the killing blow).
+    pub by: Option<Entity>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +82,10 @@ pub enum NumKind {
     Crit,
     Heal,
     Dodge,
+    /// An Aegis Drone's shield took the hit (§9).
+    Block,
+    /// A Nightborne elite in the day: nothing lands (§9, P10).
+    Immune,
 }
 
 /// Floating combat text request.
@@ -56,9 +96,33 @@ pub struct NumberMsg {
     pub kind: NumKind,
 }
 
-/// One-line announcement across the top of the HUD.
+/// One-line announcement across the top of the HUD, on this machine and no other.
 #[derive(Message)]
 pub struct BannerMsg(pub String);
+
+/// Something for the whole squad, whoever worked it out: a line across everybody's helmet, a jolt
+/// through everybody's ground (`config::SHAKE_*`), or both. The host writes it and every machine
+/// takes it in (`guests::take_word`). Whatever happens to the world, and not to one man, is said
+/// with this and not with a `BannerMsg`.
+#[derive(Message, Clone, Debug, Default, PartialEq)]
+pub struct Everybody {
+    pub line: Option<String>,
+    pub jolt: f32,
+}
+
+impl Everybody {
+    pub fn hears(line: impl Into<String>) -> Self {
+        Self { line: Some(line.into()), jolt: 0.0 }
+    }
+
+    pub fn feels(jolt: f32) -> Self {
+        Self { line: None, jolt }
+    }
+
+    pub fn and_feels(self, jolt: f32) -> Self {
+        Self { jolt, ..self }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sfx {
@@ -78,7 +142,130 @@ pub enum Sfx {
     Slide,
     Bhop,
     Comet,
+    // ---- §4 movement techs ----
+    Slam,
+    Grind,
+    Blink,
+    Flashlight,
+    // ---- §8 world gimmicks ----
+    Thorns,
+    Spore,
+    SporePop,
+    // ---- §6 Tier-1 weapons ----
+    Toll,
+    Whoopee,
+    Splat,
+    Discharge,
+    // ---- §9 new enemies (P08) ----
+    /// A Sunskimmer commits to its dive.
+    Whine,
+    /// A chest turns out to be a Mimic.
+    Chomp,
+    /// A Beacon Tick plants its tracker.
+    Tag,
+    // ---- P22: the sounds the game never had (`sfx.rs` has a row for every code) ----
+    /// Something small comes apart. `audio::hear_the_fallen` plays it, sized to the enemy.
+    Kill,
+    /// An elite or a miniboss does.
+    BigKill,
+    /// The signature by itself: a head on glass. For anything that ought to be a joke.
+    Bonk,
+    /// A boot in regolith, a jump, both boots landing.
+    Step,
+    Jump,
+    Land,
+    /// The clock runs out and The Static finds you.
+    StaticRise,
+    /// A boss crests the horizon (`BossRoar` is the short one it attacks with).
+    BossArrive,
+    /// The stage boss goes down.
+    BossDown,
+    /// What a chest held becomes yours (`Chest` is the lid, and the waiting).
+    ChestPop,
+    /// Food, a mended suit.
+    Heal,
+    /// The tape runs backwards: what The Static does instead of killing him.
+    Rewind,
+    /// Air going past: a dash, a dive, a long fall.
+    Whoosh,
+    /// A planet done with (`music::conduct` plays both of these).
+    Complete,
+    /// The first four notes, slowing down.
+    Death,
+    /// Something you bonked is far enough away to be a star.
+    Twinkle,
+    // ---- the recording session: every weapon, every button and every creature its own ----
+    /// The Judge's stone gavel.
+    Gavel,
+    /// A blow that a shield took.
+    Shield,
+    /// Something small, on its way to space, telling everybody (`orbit.rs`).
+    Wheee,
+    // A weapon speaks when it fires (`audio::hear_weapons`): laser, rivets, kunai, antenna,
+    // drones, lightning, a rocket and where it lands, cold air, the bouncing disc.
+    Pew,
+    Rivet,
+    Thwip,
+    Twang,
+    Drone,
+    Zap,
+    Rocket,
+    Boom,
+    Frost,
+    Ping,
+    // The inside of the visor: something under the pointer, a card dealt, a card taken, no, a
+    // number counting up, a stamp, a panel opening and closing.
+    Hover,
+    Deal,
+    Pick,
+    Deny,
+    Tally,
+    Stamp,
+    Open,
+    Close,
+    /// Mission Control picks up the microphone, and puts it down.
+    RadioOn,
+    RadioOff,
+    /// A small knock on the inside of a tank, a very long way away.
+    Tank,
+    // Milo, who has no words.
+    Hup,
+    Oof,
+    Whoa,
+    Laugh,
+    Gasp,
+    Sigh,
+    Shiver,
+    Yelp,
+    /// Something nice that is not a level: a power-up, an opened cage, a cursed elite's loot.
+    Boon,
+    /// The yo-yo finds a shin, and goes home along its string.
+    Yoyo,
 }
 
 #[derive(Message)]
 pub struct SfxMsg(pub Sfx);
+
+/// The same, from somewhere: it leans to the side it comes from, and fades on the way
+/// (`foley::play_placed`). Commands can send one, so nobody needs a writer for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SfxAt {
+    pub sfx: Sfx,
+    pub pos: Vec3,
+    /// Decibels and semitones on top of its row.
+    pub db: f32,
+    pub pitch: f32,
+    /// The astronaut whose doing it is, if it is one's: a friend's is quieter than your own.
+    pub by: Option<Entity>,
+}
+
+impl SfxAt {
+    pub fn new(sfx: Sfx, pos: Vec3) -> Self {
+        SfxAt { sfx, pos, db: 0.0, pitch: 0.0, by: None }
+    }
+
+    /// Something an astronaut did there.
+    pub fn of(who: Entity, sfx: Sfx, pos: Vec3) -> Self {
+        SfxAt { by: Some(who), ..SfxAt::new(sfx, pos) }
+    }
+}

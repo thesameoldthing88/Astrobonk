@@ -3,11 +3,15 @@
 //! minibosses, stage bosses, and THE STATIC.
 
 use crate::config::*;
-use crate::content::enemies::{time_scaling, BossKind, EliteMods, EnemyKind};
+use crate::content::enemies::{AffixSet, BossKind, EliteMods, EnemyKind};
+use crate::content::palettes::Palette;
+use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
+use crate::horde::{self, Body, HordeMat, Taste};
 use crate::messages::*;
 use crate::planet::{random_dir, CurrentPlanet, StageScoped};
 use crate::player::Player;
+use crate::run::scaling::{self, Scaling};
 use crate::run::RunState;
 use crate::sphere;
 use bevy::prelude::*;
@@ -36,6 +40,25 @@ pub struct Enemy {
     pub stride: f32,
 }
 
+/// Reeling from a Sonic Whoopee / BROWN NOTE shove (`combat::apply_hits`): a stunned foe
+/// neither advances nor attacks — every attacker query filters it out — though it still
+/// slides with its knockback. HOST-only (a joiner sees its proxy stop). Bosses are immune.
+#[derive(Component)]
+pub struct Stunned {
+    pub secs: f32,
+}
+
+/// HOST: stuns wear off.
+pub fn tick_stuns(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Stunned)>) {
+    let dt = time.delta_secs();
+    for (e, mut s) in &mut q {
+        s.secs -= dt;
+        if s.secs <= 0.0 {
+            commands.entity(e).remove::<Stunned>();
+        }
+    }
+}
+
 #[derive(Component)]
 pub struct Boss {
     pub kind: BossKind,
@@ -43,6 +66,11 @@ pub struct Boss {
     pub burst_timer: f32,
     pub phase: u8, // 0 = P1 (>66% HP), 1 = P2 (33-66%), 2 = P3 (<33%)
 }
+
+/// Which stage mark a miniboss was summoned for (0 = the 7:00 spike, 1 = the 2:00 one).
+/// Host-only: it decides the guaranteed chest (§3), which reaches clients via RunSnapMsg.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MinibossSlot(pub u8);
 
 /// The Craterpillar's head records the ground it has crossed so its body can
 /// follow — a worm that literally laps the tiny planet.
@@ -78,9 +106,45 @@ impl Default for AnubotBeam {
     }
 }
 
+impl AnubotBeam {
+    /// Sweep speed in rad/s: slow while charging (the telegraph), fast while firing, and
+    /// faster each phase. Shared with the co-op client, which spins its copy of the beam
+    /// between boss snapshots with exactly these numbers.
+    pub fn spin(state: u8, phase: u8) -> f32 {
+        let ph = phase as f32;
+        match state {
+            1 => 0.5,
+            2 => 1.15 * (1.0 + 0.3 * ph),
+            _ => 0.25,
+        }
+    }
+    /// How long a state lasts once entered. The client restarts its local timer from this
+    /// when a snapshot reports a new state, which is all the charge-up pose needs.
+    pub fn state_secs(state: u8, phase: u8) -> f32 {
+        let ph = phase as f32;
+        match state {
+            1 => 1.3 - 0.3 * ph,          // shorter telegraph as he enrages
+            2 => 3.0 + 0.6 * ph,          // longer sweep
+            _ => (2.6 - 0.7 * ph).max(0.8), // shorter rest
+        }
+    }
+    /// World-space heading of the beam for a boss standing at `up`.
+    pub fn heading(&self, up: Vec3) -> Vec3 {
+        let base = sphere::tangent_frame(up).0;
+        (Quat::from_axis_angle(up, self.angle) * base).normalize_or_zero()
+    }
+    /// What the body behind it turns to, standing at `from`: whoever it is after, or down its
+    /// own light while that is lit (the light comes out of its eye).
+    pub fn faces(&self, up: Vec3, from: Vec3, quarry: Vec3) -> Vec3 {
+        if self.state == 0 { quarry } else { from + self.heading(up) * BEAM_LENGTH }
+    }
+}
+
 #[derive(Component)]
 pub struct AnubotBeamVis {
     pub boss: Entity,
+    /// Its outline, for high contrast (bent to the world like the light itself).
+    hull: Handle<Mesh>,
 }
 
 const BEAM_LENGTH: f32 = 34.0;
@@ -103,11 +167,31 @@ pub struct Beamer {
     pub target: Option<Entity>,
 }
 
-/// The visible aim line while a Beamer charges.
+/// The visible aim line while a Beamer charges: a lane of arrows that MARCH toward the target
+/// while the beamer tracks, then freeze and fatten once it locks (§13: the tell reads by motion
+/// and shape, never by color alone). Drawn by `peril`.
 #[derive(Component)]
 pub struct AimLine {
     pub owner: Entity,
+    /// Dash phase, 0..1 of one dash period. Stored (not derived from the clock) so a lock
+    /// can freeze the pattern where it stands instead of snapping it.
+    pub march: f32,
 }
+
+/// A Burrower's approach: a crack decal spreading across the ground over the spot it will
+/// erupt from — the §13 "Burrower = cracking decal" tell. Host-spawned with the burrower,
+/// streamed to joiners on the hazard lane, integrated by `crack_decals` everywhere.
+#[derive(Component)]
+pub struct CrackDecal {
+    pub dir: Vec3,
+    pub timer: f32,
+    pub max: f32,
+}
+
+/// White inverted hull round a shot or the verdict beam (high-contrast "danger = white
+/// outline"; what is painted on the ground does its own, `peril`). Never simulated.
+#[derive(Component)]
+pub struct Outline;
 
 /// Artillery: mortars the player's position with an AoE telegraph.
 #[derive(Component)]
@@ -139,8 +223,15 @@ pub struct EnemyProjectile {
     pub hover: f32,
 }
 
+impl EnemyProjectile {
+    /// A Beamer's bolt, not something thrown: it has crossed the screen before it can turn.
+    pub fn bolt(&self) -> bool {
+        self.speed > 30.0
+    }
+}
+
 /// Telegraph for boss slams / burrower emergence / mortar impacts.
-/// `ring: true` hurts only near the edge band (dodge inward or out);
+/// `ring: true` leaves the middle alone (`SLAM_SAFE_FRACTION` of the radius: get out, or get in);
 /// `ring: false` hurts the whole disc (get out entirely).
 #[derive(Component)]
 pub struct Telegraph {
@@ -154,291 +245,212 @@ pub struct Telegraph {
 
 #[derive(Resource)]
 pub struct EnemyAssets {
+    /// Who they are (`horde.rs`): a mesh a kind, and the ONE material every body on the planet
+    /// wears — each kind maps to the same handle, so a kind is one draw however many of it are
+    /// flashing, burning or elite.
     pub meshes: HashMap<EnemyKind, Handle<Mesh>>,
-    pub mats: HashMap<EnemyKind, Handle<StandardMaterial>>,
-    pub elite_mat: Handle<StandardMaterial>,
-    pub flash_mat: Handle<StandardMaterial>,
-    pub boss_mat: Handle<StandardMaterial>,
-    pub worm_head_mesh: Handle<Mesh>,
-    pub worm_seg_mesh: Handle<Mesh>,
-    pub worm_mat: Handle<StandardMaterial>,
-    pub anubot_mesh: Handle<Mesh>,
-    pub anubot_mat: Handle<StandardMaterial>,
-    pub beam_mesh: Handle<Mesh>,
+    /// The same bodies for when they are far away (`horde::detail`).
+    pub coarse_meshes: HashMap<EnemyKind, Handle<Mesh>>,
+    pub mats: HashMap<EnemyKind, Handle<HordeMat>>,
+    pub boss_meshes: HashMap<BossKind, Handle<Mesh>>,
+    /// The Craterpillar's segments, by index: a different helmet each.
+    pub bead_meshes: Vec<Handle<Mesh>>,
+    /// The same material again, for whoever is not a kind (bosses and beads).
+    pub horde_mat: Handle<HordeMat>,
+    /// §4 "The Static is near-invisible at night": a ghost of The Static standing in the
+    /// night wears this faint copy of its material (`daynight::night_static`).
+    pub ghost_night_mat: Handle<HordeMat>,
+    /// The light an elite wears round its edge (`horde::EdgeLight`), and what it is cut from.
+    pub edge_mat: Handle<HordeMat>,
+    /// What they wear just after lightning, and in the cold (`horde::marks`).
+    pub struck_mat: Handle<HordeMat>,
+    pub cold_mat: Handle<HordeMat>,
+    pub edge_meshes: HashMap<EnemyKind, Handle<Mesh>>,
     pub beam_charge_mat: Handle<StandardMaterial>,
     pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
     pub proj_mat: Handle<StandardMaterial>,
-    pub ring_mesh: Handle<Mesh>,
-    pub ring_mat: Handle<StandardMaterial>,
+    /// Outline hull for enemy shots.
+    pub proj_outline_mesh: Handle<Mesh>,
+    /// Flat white, front faces culled: drawn slightly larger than a hazard, only its far
+    /// side shows — a white rim around the shape (the inverted-hull outline).
+    pub outline_mat: Handle<StandardMaterial>,
 }
 
-/// Original material to restore after a hit-flash.
-#[derive(Component)]
-pub struct BaseMat(pub Handle<StandardMaterial>);
-
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct SpatialHash {
     pub map: HashMap<IVec3, Vec<(Entity, Vec3)>>,
+    /// The shell the members live in: the least and greatest distance from the planet's
+    /// centre over every member at the last rebuild. The horde is a skin a few metres thick
+    /// on a sphere, so most cells of a query's cube hold nothing and need no probe.
+    pub shell: (f32, f32),
+}
+
+impl Default for SpatialHash {
+    fn default() -> Self {
+        Self { map: HashMap::new(), shell: (f32::INFINITY, f32::NEG_INFINITY) }
+    }
+}
+
+/// Distance from `p` to the cell span `[k·cell, (k+1)·cell)` along one axis (0 inside it).
+fn axis_gap(p: f32, k: i32) -> f32 {
+    let lo = k as f32 * ENEMY_SEPARATION_CELL;
+    (lo - p).max(p - (lo + ENEMY_SEPARATION_CELL)).max(0.0)
 }
 
 impl SpatialHash {
     pub fn key(pos: Vec3) -> IVec3 {
         (pos / ENEMY_SEPARATION_CELL).floor().as_ivec3()
     }
-    /// All enemies within `radius` of `pos` (approximate, cell-based).
+
+    /// Every member that could lie within `radius` of `pos` (cell-based: a superset, never
+    /// missing one). Probes only the cells that both touch the query ball and cross the
+    /// members' shell (M18: the old full-cube scan was 3,375 probes for a homing seeker's
+    /// 14 m and 9,261 for the comet's 22 m; `spatial_hash_self_check` reports the new ones).
     pub fn near<'a>(&'a self, pos: Vec3, radius: f32) -> impl Iterator<Item = (Entity, Vec3)> + 'a {
-        let r = (radius / ENEMY_SEPARATION_CELL).ceil() as i32;
-        let c = Self::key(pos);
-        (-r..=r).flat_map(move |x| {
-            (-r..=r).flat_map(move |y| {
-                (-r..=r).flat_map(move |z| {
-                    self.map
-                        .get(&(c + IVec3::new(x, y, z)))
-                        .into_iter()
-                        .flatten()
-                        .copied()
-                })
-            })
-        })
+        self.cells(pos, radius).flat_map(move |k| self.map.get(&k).into_iter().flatten().copied())
     }
+
+    /// The cells a `near` query probes.
+    fn cells(&self, pos: Vec3, radius: f32) -> impl Iterator<Item = IVec3> {
+        let cell = ENEMY_SEPARATION_CELL;
+        let r = (radius / cell).ceil() as i32;
+        let c = Self::key(pos);
+        let (lo, hi) = self.shell;
+        (-r..=r)
+            .flat_map(move |x| (-r..=r).map(move |y| (c.x + x, c.y + y)))
+            .flat_map(move |(kx, ky)| {
+                // the z cells of this column the ball reaches (none if it misses the column)
+                let (gx, gy) = (axis_gap(pos.x, kx), axis_gap(pos.y, ky));
+                let rest = radius * radius - gx * gx - gy * gy;
+                let (z0, z1) = if rest < 0.0 {
+                    (1, 0)
+                } else {
+                    let s = rest.sqrt();
+                    (((pos.z - s) / cell).floor() as i32, ((pos.z + s) / cell).floor() as i32)
+                };
+                (z0..=z1).map(move |kz| IVec3::new(kx, ky, kz))
+            })
+            .filter(move |k| {
+                // the cell's nearest and farthest points from the planet's centre
+                let min = k.as_vec3() * cell;
+                let max = min + Vec3::splat(cell);
+                let near = Vec3::ZERO.clamp(min, max).length();
+                let far = min.abs().max(max.abs()).length();
+                far >= lo && near <= hi
+            })
+    }
+}
+
+/// Headless self-check (M18): `SpatialHash::near` finds exactly what a brute-force scan
+/// finds within the radius, on a crowd scattered over a planet's skin, for the radii the
+/// game queries — and says how much of the old cube scan it skips.
+pub fn spatial_hash_self_check() -> Result<String, String> {
+    use rand::SeedableRng;
+    let mut rng = rand::rngs::StdRng::seed_from_u64(0x5A7);
+    let radius_planet = 140.0;
+    let mut hash = SpatialHash::default();
+    let mut all: Vec<(Entity, Vec3)> = Vec::new();
+    for i in 0..1200u32 {
+        let dir = random_dir(&mut rng);
+        let pos = dir * (radius_planet + rng.gen_range(-3.0..4.5));
+        all.push((Entity::from_raw_u32(i + 1).unwrap(), pos));
+    }
+    // cluster a third of them around one spot, like a horde on the player
+    let hot = Vec3::Y * radius_planet;
+    for (_, p) in all.iter_mut().take(400) {
+        let jitter = Vec3::new(rng.gen_range(-18.0..18.0), 0.0, rng.gen_range(-18.0..18.0));
+        *p = (hot + jitter).normalize() * (radius_planet + rng.gen_range(-1.0..3.0));
+    }
+    hash.fill(all.iter().copied());
+    let mut report = Vec::new();
+    for (q, radius) in [(hot, 14.0), (hot, 22.0), (hot + Vec3::X * 7.0, 2.2), (hot, 0.8), (Vec3::X * 141.0, 22.0)] {
+        let mut got: Vec<Entity> = hash.near(q, radius).filter(|(_, p)| p.distance(q) <= radius).map(|(e, _)| e).collect();
+        let mut want: Vec<Entity> = all.iter().filter(|(_, p)| p.distance(q) <= radius).map(|(e, _)| *e).collect();
+        got.sort();
+        want.sort();
+        if got != want {
+            return Err(format!("near({radius} m) found {} of the {} within reach", got.len(), want.len()));
+        }
+        let cube = (2 * (radius / ENEMY_SEPARATION_CELL).ceil() as usize + 1).pow(3);
+        report.push(format!("{radius}m {}/{cube}", hash.cells(q, radius).count()));
+    }
+    Ok(report.join(", "))
 }
 
 #[derive(Resource)]
 pub struct Director {
     pub spawn_bank: f32,
+    /// Seconds to the next elite roll (`ELITE_ROLL_SECS` cadence).
     pub elite_timer: f32,
+    /// Seconds since the last elite — the pity guarantee's clock.
+    pub since_elite: f32,
+    /// A roll succeeded: the next crowd spawn comes out elite.
+    pub elite_pending: bool,
+    /// Seconds of post-kill "exhale" left (§3 run arc).
+    pub exhale: f32,
+    /// Bosses alive last tick; a drop means one just fell and the horde exhales.
+    pub bosses_alive: usize,
     pub tick: f32,
+    /// The overflow valve (GDD §9 "overflow merges into The Static"): spawns the live cap
+    /// had no room for, banked this stage instead of discarded. They come back as extra
+    /// ghosts once The Static rises (`STATIC_BACKLOG_DRAIN` a second, when there is room).
+    pub static_backlog: f32,
+    /// Far stragglers the valve has handed to The Static this stage (see `director_spawn`).
+    pub static_recycled: u32,
+    /// The "THE STATIC IS GATHERING" line has been shown this stage.
+    pub gathering_told: bool,
+    /// Whoever was here before him has come out to look (`receive`).
+    pub received: bool,
 }
 
 impl Default for Director {
     fn default() -> Self {
-        Self { spawn_bank: 0.0, elite_timer: 45.0, tick: 0.0 }
+        Self {
+            spawn_bank: 0.0,
+            elite_timer: ELITE_ROLL_SECS,
+            since_elite: 0.0,
+            elite_pending: false,
+            exhale: 0.0,
+            bosses_alive: 0,
+            tick: 0.0,
+            static_backlog: 0.0,
+            static_recycled: 0,
+            gathering_told: false,
+            received: false,
+        }
     }
 }
 
-/// Body parts show the material color (WHITE multiplier); accents are darker.
-const BODY: Color = Color::WHITE;
-const DARK: Color = Color::srgb(0.34, 0.34, 0.40);
-const MID: Color = Color::srgb(0.68, 0.68, 0.74);
-
-/// Compose a detailed single mesh per enemy kind (still one instanced draw call).
-fn enemy_mesh(kind: EnemyKind) -> Mesh {
-    use crate::meshkit::at;
-    use EnemyKind::*;
-    let mut m = crate::meshkit::MeshData::new();
-    match kind {
-        Shambler => {
-            m.add_capsule(0.32, 0.5, at(Vec3::new(0.0, 0.05, 0.0)), BODY);
-            m.add_sphere(0.25, 1, at(Vec3::new(0.0, 0.52, 0.0)), BODY);
-            m.add_box(Vec3::new(0.28, 0.14, 0.08), at(Vec3::new(0.0, 0.52, -0.2)), DARK); // visor
-            for s in [-1.0, 1.0] {
-                m.add_cylinder(0.09, 0.42, 6, Transform::from_translation(Vec3::new(0.34 * s, 0.08, 0.0)).with_rotation(Quat::from_rotation_z(0.5 * s)), MID); // arm
-                m.add_cylinder(0.11, 0.42, 6, at(Vec3::new(0.15 * s, -0.42, 0.0)), MID); // leg
-            }
-        }
-        Sprinter => {
-            m.add_cone(0.32, 0.95, 8, at(Vec3::new(0.0, 0.0, 0.0)), BODY);
-            m.add_sphere(0.17, 1, at(Vec3::new(0.0, 0.5, 0.0)), BODY);
-            for s in [-1.0, 1.0] {
-                m.add_box(Vec3::new(0.05, 0.5, 0.22), Transform::from_translation(Vec3::new(0.22 * s, 0.05, 0.15)).with_rotation(Quat::from_rotation_y(0.6 * s)), DARK); // swept fin
-            }
-        }
-        Bruiser => {
-            m.add_box(Vec3::new(0.78, 0.9, 0.66), at(Vec3::new(0.0, 0.02, 0.0)), BODY);
-            m.add_sphere(0.2, 1, at(Vec3::new(0.0, 0.56, 0.0)), DARK); // small head
-            for s in [-1.0, 1.0] {
-                m.add_box(Vec3::new(0.28, 0.26, 0.5), at(Vec3::new(0.5 * s, 0.34, 0.0)), MID); // shoulder plate
-                m.add_sphere(0.27, 1, at(Vec3::new(0.62 * s, -0.12, 0.0)), BODY); // fist
-            }
-        }
-        Spitter => {
-            m.add_ellipsoid(Vec3::new(0.5, 0.44, 0.5), 1, at(Vec3::ZERO), BODY);
-            m.add_cylinder(0.22, 0.12, 8, Transform::from_translation(Vec3::new(0.0, -0.02, -0.42)).with_rotation(Quat::from_rotation_x(1.57)), DARK); // mouth
-            for s in [-1.0, 1.0] {
-                m.add_sphere(0.2, 1, at(Vec3::new(0.24 * s, 0.28, 0.28)), MID); // back sac
-            }
-        }
-        Ufo => {
-            m.add_ellipsoid(Vec3::new(0.62, 0.2, 0.62), 1, at(Vec3::ZERO), BODY);
-            m.add_ellipsoid(Vec3::new(0.3, 0.28, 0.3), 1, at(Vec3::new(0.0, 0.2, 0.0)), MID); // dome
-            m.add_cylinder(0.5, 0.06, 12, at(Vec3::new(0.0, -0.14, 0.0)), DARK); // underside ring
-            for i in 0..3 {
-                let a = i as f32 / 3.0 * std::f32::consts::TAU;
-                m.add_sphere(0.07, 0, at(Vec3::new(a.cos() * 0.42, -0.16, a.sin() * 0.42)), DARK); // lights
-            }
-        }
-        Burrower => {
-            m.add_cone(0.4, 0.5, 6, at(Vec3::new(0.0, -0.28, 0.0)), MID);
-            m.add_cone(0.3, 0.45, 6, at(Vec3::new(0.0, 0.05, 0.0)), BODY);
-            m.add_cone(0.19, 0.45, 6, at(Vec3::new(0.0, 0.42, 0.0)), DARK); // drill tip
-        }
-        Beamer => {
-            m.add_cone(0.28, 1.4, 5, at(Vec3::new(0.0, 0.0, 0.0)), BODY); // main crystal
-            m.add_sphere(0.15, 1, at(Vec3::new(0.0, 0.12, 0.0)), DARK); // core
-            for s in [-1.0, 1.0] {
-                m.add_cone(0.12, 0.7, 4, Transform::from_translation(Vec3::new(0.2 * s, -0.15, 0.0)).with_rotation(Quat::from_rotation_z(0.5 * s)), MID); // shard
-            }
-        }
-        Lobber => {
-            m.add_ellipsoid(Vec3::new(0.58, 0.4, 0.58), 1, at(Vec3::new(0.0, -0.1, 0.0)), BODY); // dome
-            m.add_cylinder(0.16, 0.7, 8, Transform::from_translation(Vec3::new(0.0, 0.18, 0.12)).with_rotation(Quat::from_rotation_x(-0.6)), DARK); // barrel
-            for i in 0..3 {
-                let a = i as f32 / 3.0 * std::f32::consts::TAU;
-                m.add_cylinder(0.07, 0.4, 5, Transform::from_translation(Vec3::new(a.cos() * 0.4, -0.35, a.sin() * 0.4)).with_rotation(Quat::from_rotation_z(a.cos() * 0.3)), MID); // leg
-            }
-        }
-        Ghost => {
-            m.add_cone(0.42, 1.1, 8, at(Vec3::new(0.0, 0.0, 0.0)), BODY);
-            m.add_sphere(0.22, 1, at(Vec3::new(0.0, 0.48, 0.0)), BODY);
-            m.add_box(Vec3::new(0.24, 0.12, 0.08), at(Vec3::new(0.0, 0.48, -0.18)), DARK); // visor
-        }
-    }
-    m.build()
-}
-
-/// The Craterpillar's armored head: mandibles, ridge plates, dark eye sockets.
-fn worm_head_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_ellipsoid(Vec3::new(0.8, 0.75, 0.95), 2, at(Vec3::ZERO), BODY); // head
-    m.add_box(Vec3::new(0.5, 0.18, 0.5), at(Vec3::new(0.0, 0.55, 0.05)), MID); // crest plate
-    for s in [-1.0, 1.0] {
-        m.add_cone(0.16, 0.7, 5, Transform::from_translation(Vec3::new(0.4 * s, -0.2, -0.7)).with_rotation(Quat::from_rotation_x(1.4) * Quat::from_rotation_z(0.3 * s)), DARK); // mandible
-        m.add_sphere(0.13, 1, at(Vec3::new(0.32 * s, 0.15, -0.62)), DARK); // eye socket
-        m.add_box(Vec3::new(0.14, 0.3, 0.5), at(Vec3::new(0.66 * s, 0.1, 0.1)), MID); // cheek plate
-    }
-    m.build()
-}
-
-/// One armored body chunk of the Craterpillar.
-fn worm_seg_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_sphere(0.7, 1, at(Vec3::ZERO), BODY);
-    m.add_box(Vec3::new(0.42, 0.28, 0.7), at(Vec3::new(0.0, 0.5, 0.0)), MID); // dorsal ridge
-    for s in [-1.0, 1.0] {
-        m.add_cone(0.1, 0.4, 4, Transform::from_translation(Vec3::new(0.6 * s, 0.15, 0.0)).with_rotation(Quat::from_rotation_z(1.4 * s)), DARK); // side spike
-    }
-    m.build()
-}
-
-/// Judge Anubot — a jackal-headed rover-god: tracked rover body, riser neck, an
-/// elongated jackal head with a snout and tall pointed ears, glowing eyes.
-fn anubot_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    // rover chassis + treads
-    m.add_box(Vec3::new(1.3, 0.55, 1.5), at(Vec3::new(0.0, 0.0, 0.0)), BODY);
-    for s in [-1.0, 1.0] {
-        m.add_box(Vec3::new(0.34, 0.42, 1.65), at(Vec3::new(0.72 * s, -0.18, 0.0)), DARK); // tread
-    }
-    // riser + jackal head
-    m.add_box(Vec3::new(0.5, 0.7, 0.5), at(Vec3::new(0.0, 0.55, -0.35)), MID); // neck
-    m.add_box(Vec3::new(0.55, 0.55, 0.85), at(Vec3::new(0.0, 1.0, -0.55)), BODY); // head
-    m.add_box(Vec3::new(0.34, 0.34, 0.5), at(Vec3::new(0.0, 0.9, -1.05)), MID); // snout
-    for s in [-1.0, 1.0] {
-        m.add_cone(0.13, 0.7, 4, at(Vec3::new(0.2 * s, 1.5, -0.4)), DARK); // pointed ear
-        m.add_sphere(0.08, 1, at(Vec3::new(0.16 * s, 1.05, -0.92)), DARK); // eye socket
-    }
-    m.build()
-}
-
-/// A hulking generic boss silhouette: heavy body, plated shoulders, horned head,
-/// back spikes. Low-count so detail is free. (Per-boss unique meshes are future work.)
-pub fn boss_mesh() -> Mesh {
-    use crate::meshkit::at;
-    let mut m = crate::meshkit::MeshData::new();
-    m.add_ellipsoid(Vec3::new(0.75, 0.85, 0.7), 2, at(Vec3::new(0.0, 0.0, 0.0)), BODY); // torso
-    m.add_sphere(0.34, 1, at(Vec3::new(0.0, 0.75, 0.0)), DARK); // head
-    for s in [-1.0, 1.0] {
-        m.add_box(Vec3::new(0.34, 0.34, 0.6), at(Vec3::new(0.62 * s, 0.5, 0.0)), MID); // shoulder plate
-        m.add_cone(0.14, 0.5, 5, Transform::from_translation(Vec3::new(0.18 * s, 1.0, 0.0)).with_rotation(Quat::from_rotation_z(0.3 * s)), MID); // horn
-        m.add_sphere(0.3, 1, at(Vec3::new(0.7 * s, -0.2, 0.0)), BODY); // fist
-    }
-    for i in 0..5 {
-        let x = (i as f32 / 4.0 - 0.5) * 0.7;
-        m.add_cone(0.1, 0.4, 4, at(Vec3::new(x, 0.3, 0.55)), DARK); // back spikes
-    }
-    m.build()
+/// A Beamer's aim line: AIM_DASHES dashes along local -Z (the `frame_quat` forward) over one
+/// unit of length, unit cross-section — the transform stretches it to the line's length and
+/// thickness, and slides it forward by the march phase. `pad` fattens every dash for the
+/// outline hull.
+/// Danger material colors in a palette: shot, beam charge, beam fire. The materials are unlit —
+/// they draw exactly this base color — and the Standard palette keeps the exact canon look.
+fn danger_looks(p: Palette) -> [Color; 3] {
+    [p.danger_shot(), p.danger_charge(), p.beam_fire()]
 }
 
 pub fn setup_enemy_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut bodies: ResMut<Assets<HordeMat>>,
 ) {
-    let mut mesh_map = HashMap::new();
-    let mut mat_map = HashMap::new();
-    for kind in [
-        EnemyKind::Shambler,
-        EnemyKind::Sprinter,
-        EnemyKind::Bruiser,
-        EnemyKind::Spitter,
-        EnemyKind::Ufo,
-        EnemyKind::Burrower,
-        EnemyKind::Beamer,
-        EnemyKind::Lobber,
-        EnemyKind::Ghost,
-    ] {
-        let def = kind.def();
-        mesh_map.insert(kind, meshes.add(enemy_mesh(kind)));
-        let ghost = kind == EnemyKind::Ghost;
-        mat_map.insert(
-            kind,
-            materials.add(StandardMaterial {
-                base_color: if ghost { def.color.with_alpha(0.55) } else { def.color },
-                emissive: if ghost {
-                    def.color.to_linear() * 1.8
-                } else {
-                    def.color.to_linear() * 0.15
-                },
-                alpha_mode: if ghost { AlphaMode::Blend } else { AlphaMode::Opaque },
-                perceptual_roughness: 0.8,
-                ..default()
-            }),
-        );
-    }
-
+    let horde_mat = bodies.add(horde::material());
     commands.insert_resource(EnemyAssets {
-        meshes: mesh_map,
-        mats: mat_map,
-        elite_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.55, 0.1),
-            emissive: LinearRgba::rgb(1.6, 0.7, 0.05),
-            perceptual_roughness: 0.5,
-            ..default()
-        }),
-        flash_mat: materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            emissive: LinearRgba::rgb(4.0, 4.0, 4.0),
-            unlit: true,
-            ..default()
-        }),
-        boss_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.55, 0.2, 0.6),
-            emissive: LinearRgba::rgb(0.8, 0.15, 0.9),
-            perceptual_roughness: 0.4,
-            ..default()
-        }),
-        worm_head_mesh: meshes.add(worm_head_mesh()),
-        worm_seg_mesh: meshes.add(worm_seg_mesh()),
-        worm_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.52, 0.54, 0.60),
-            emissive: LinearRgba::rgb(0.06, 0.06, 0.09),
-            perceptual_roughness: 0.55,
-            metallic: 0.25,
-            ..default()
-        }),
-        anubot_mesh: meshes.add(anubot_mesh()),
-        anubot_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.85, 0.66, 0.28), // sandstone gold
-            emissive: LinearRgba::rgb(0.10, 0.07, 0.02),
-            perceptual_roughness: 0.5,
-            metallic: 0.35,
-            ..default()
-        }),
-        beam_mesh: meshes.add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
+        meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).mesh()))).collect(),
+        coarse_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).coarse_mesh()))).collect(),
+        mats: EnemyKind::ALL.into_iter().map(|k| (k, horde_mat.clone())).collect(),
+        boss_meshes: Body::BOSSES.into_iter().map(|b| (b, meshes.add(Body::Boss(b).mesh()))).collect(),
+        bead_meshes: (0..WORM_SEGMENTS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
+        horde_mat,
+        ghost_night_mat: bodies.add(horde::night_material()),
+        edge_mat: bodies.add(horde::edge_material()),
+        struck_mat: bodies.add(horde::struck_material()),
+        cold_mat: bodies.add(horde::cold_material()),
+        edge_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).edge_mesh()))).collect(),
         beam_charge_mat: materials.add(StandardMaterial {
             base_color: Color::srgba(1.0, 0.7, 0.2, 0.35),
             emissive: LinearRgba::rgb(1.2, 0.7, 0.1),
@@ -452,35 +464,88 @@ pub fn setup_enemy_assets(
             unlit: true,
             ..default()
         }),
-        proj_mesh: meshes.add(Mesh::from(Sphere::new(0.28))),
+        proj_mesh: meshes.add(barb()),
         proj_mat: materials.add(StandardMaterial {
             base_color: Color::srgb(0.9, 0.3, 0.9),
             emissive: LinearRgba::rgb(2.4, 0.5, 2.4),
             unlit: true,
             ..default()
         }),
-        ring_mesh: meshes.add(Mesh::from(Torus::new(0.9, 1.0))),
-        ring_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.25, 0.1),
-            emissive: LinearRgba::rgb(3.0, 0.5, 0.1),
+        proj_outline_mesh: meshes.add(Mesh::from(Sphere::new(0.38))),
+        outline_mat: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
             unlit: true,
-            alpha_mode: AlphaMode::Blend,
+            cull_mode: Some(bevy::render::render_resource::Face::Front),
+            depth_bias: 30.0,
             ..default()
         }),
     });
 }
 
-pub fn rebuild_hash(mut hash: ResMut<SpatialHash>, q: Query<(Entity, &Transform), With<Enemy>>) {
-    for v in hash.map.values_mut() {
-        v.clear();
-    }
-    for (e, tf) in &q {
-        hash.map.entry(SpatialHash::key(tf.translation)).or_default().push((e, tf.translation));
-    }
-    hash.map.retain(|_, v| !v.is_empty());
+pub fn rebuild_hash(
+    mut hash: ResMut<SpatialHash>,
+    planet: Option<Res<CurrentPlanet>>,
+    q: Query<(Entity, &Transform, &Enemy, Has<Buried>)>,
+) {
+    hash.fill(q.iter().filter_map(|(e, tf, en, buried)| {
+        // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
+        // target, and a Burrower is nowhere yet.
+        if buried {
+            return None;
+        }
+        // Column-hitbox fliers are filed where the weapons fly: under their body.
+        let at = match &planet {
+            Some(p) if en.kind.column_hitbox() => p.surface_point(en.dir) + en.dir * COLUMN_HIT_HEIGHT,
+            _ => tf.translation,
+        };
+        Some((e, at))
+    }));
 }
 
-fn spawn_enemy(
+impl SpatialHash {
+    /// Replace the contents (keeping the cells' allocations) and re-measure the shell.
+    pub fn fill(&mut self, members: impl Iterator<Item = (Entity, Vec3)>) {
+        for v in self.map.values_mut() {
+            v.clear();
+        }
+        let mut shell = (f32::INFINITY, f32::NEG_INFINITY);
+        for (e, pos) in members {
+            let d = pos.length();
+            shell = (shell.0.min(d), shell.1.max(d));
+            self.map.entry(Self::key(pos)).or_default().push((e, pos));
+        }
+        self.map.retain(|_, v| !v.is_empty());
+        self.shell = shell;
+    }
+}
+
+/// One crowd enemy of any kind, sized by a run's `Scaling` — THE entry point for anything
+/// that adds to the horde outside the director: boss phase adds (P13's Sandstorm Court
+/// Aegis Drones and Final Judgment Beamer Primes), a sprung Mimic, the headless probes.
+/// Everything a kind needs to behave (its `bestiary` components, a Burrower's crack) comes
+/// with it. Returns the new enemy.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_enemy_at(
+    commands: &mut Commands,
+    assets: &EnemyAssets,
+    planet: &CurrentPlanet,
+    kind: EnemyKind,
+    dir: Vec3,
+    elite: bool,
+    sc: &Scaling,
+    rng: &mut impl Rng,
+) -> Entity {
+    let (hp, dmg) = if kind == EnemyKind::Ghost { (sc.hp * sc.static_hp, sc.dmg * sc.static_dmg) } else { (sc.hp, sc.dmg) };
+    // §9: every elite of the horde is Glitched — 1-3 stacked affixes, more with t, d and Δ
+    let affixes = if elite { crate::content::enemies::roll_affixes(kind, sc.affix_extra, sc.delta, rng) } else { AffixSet::EMPTY };
+    spawn_enemy_affixed(commands, assets, planet, kind, dir, elite, hp, dmg, affixes, rng)
+}
+
+/// One crowd enemy with explicit HP/damage multipliers (see `spawn_enemy_at`). Public so the
+/// headless probes can stage an exact scene (a comet tail). An elite spawned here is a
+/// plain one — no affixes (`spawn_enemy_affixed` gives it some).
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_enemy(
     commands: &mut Commands,
     assets: &EnemyAssets,
     planet: &CurrentPlanet,
@@ -490,42 +555,61 @@ fn spawn_enemy(
     hp_mult: f32,
     dmg_mult: f32,
     rng: &mut impl Rng,
-) {
+) -> Entity {
+    spawn_enemy_affixed(commands, assets, planet, kind, dir, elite, hp_mult, dmg_mult, AffixSet::EMPTY, rng)
+}
+
+/// `spawn_enemy`, wearing `affixes` (§9 Glitched elites): their numbers (`affixes::stat_mods`)
+/// and what each needs to act (`affixes::attach`). The light it wears for them is
+/// `horde::aura_of`.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_enemy_affixed(
+    commands: &mut Commands,
+    assets: &EnemyAssets,
+    planet: &CurrentPlanet,
+    kind: EnemyKind,
+    dir: Vec3,
+    elite: bool,
+    hp_mult: f32,
+    dmg_mult: f32,
+    affixes: AffixSet,
+    rng: &mut impl Rng,
+) -> Entity {
     let def = kind.def();
+    let (affix_hp, affix_speed, affix_dmg) = crate::affixes::stat_mods(affixes);
     let scale = def.scale * if elite { EliteMods::SCALE } else { 1.0 } * rng.gen_range(0.92..1.1);
-    let hp = def.hp * hp_mult * if elite { EliteMods::HP } else { 1.0 };
-    let mat = if elite { assets.elite_mat.clone() } else { assets.mats[&kind].clone() };
+    let hp = def.hp * hp_mult * if elite { EliteMods::HP } else { 1.0 } * affix_hp;
     let pos = planet.surface_point(dir) + dir * (def.hover + scale * 0.6);
+    let enemy = Enemy {
+        kind,
+        dir,
+        hover: def.hover,
+        speed: def.speed * rng.gen_range(0.9..1.15) * affix_speed,
+        damage: def.damage * dmg_mult * if elite { EliteMods::DMG } else { 1.0 } * affix_dmg,
+        xp: def.xp * if elite { EliteMods::XP } else { 1.0 },
+        hp,
+        max_hp: hp,
+        elite,
+        contact_cd: 0.0,
+        slow: 0.0,
+        knock: Vec3::ZERO,
+        flash: 0.0,
+        scale,
+        wobble: rng.gen_range(0.0..6.28),
+        stride: rng.gen_range(0.0..6.28),
+    };
     let mut cmd = commands.spawn((
-        Enemy {
-            kind,
-            dir,
-            hover: def.hover,
-            speed: def.speed * rng.gen_range(0.9..1.15),
-            damage: def.damage * dmg_mult * if elite { EliteMods::DMG } else { 1.0 },
-            xp: def.xp * if elite { EliteMods::XP } else { 1.0 },
-            hp,
-            max_hp: hp,
-            elite,
-            contact_cd: 0.0,
-            slow: 0.0,
-            knock: Vec3::ZERO,
-            flash: 0.0,
-            scale,
-            wobble: rng.gen_range(0.0..6.28),
-            stride: rng.gen_range(0.0..6.28),
-        },
-        Mesh3d(assets.meshes[&kind].clone()),
-        MeshMaterial3d(mat.clone()),
-        BaseMat(mat),
+        horde::body(assets.meshes[&kind].clone(), assets.mats[&kind].clone()),
         Transform::from_translation(pos).with_scale(Vec3::splat(scale)),
         StageScoped,
     ));
+    crate::affixes::attach(&mut cmd, affixes, dir, &enemy, rng);
+    cmd.insert(enemy);
     if kind == EnemyKind::Spitter || kind == EnemyKind::Ufo {
         cmd.insert(Spitter { cd: rng.gen_range(1.0..3.0) });
     }
     if kind == EnemyKind::Burrower {
-        cmd.insert(Buried { timer: 1.3 });
+        cmd.insert(Buried { timer: BURROW_SECS });
     }
     if kind == EnemyKind::Beamer {
         cmd.insert(Beamer { cd: rng.gen_range(2.0..4.0), charging: 0.0, aim: Vec3::ZERO, target: None });
@@ -533,9 +617,105 @@ fn spawn_enemy(
     if kind == EnemyKind::Lobber {
         cmd.insert(Lobber { cd: rng.gen_range(2.5..5.0) });
     }
+    // the §9 batch-1 kinds carry their behaviour (and the look a client streams)
+    crate::bestiary::attach(&mut cmd, kind, dir, rng);
+    let id = cmd.id();
+    if kind == EnemyKind::Burrower {
+        // the ground cracks over the burrow for exactly as long as it stays under
+        spawn_crack_decal(commands, dir, BURROW_SECS);
+    }
+    id
+}
+
+/// From which side the next one comes over the horizon, for an even draw `x` of -1..1: any side,
+/// if he stands (`way` is his velocity in runs), and the faster he goes the more of them from
+/// where he is going (`SPAWN_LEAN`).
+fn from_where(anchor: Vec3, way: Vec3, x: f32) -> Vec3 {
+    let way = way - anchor * way.dot(anchor);
+    let lean = SPAWN_LEAN * way.length().min(1.0);
+    let ahead = way.try_normalize().unwrap_or_else(|| sphere::tangent_frame(anchor).0);
+    let a = std::f32::consts::PI * x * (1.0 - lean + lean * x.abs());
+    ahead * a.cos() + anchor.cross(ahead) * a.sin()
+}
+
+/// Whoever was on this world before him, once per stage, in the first moment of it: a crescent of
+/// them in front of the camera, staring, and more on their way from every side. The world's own
+/// table says who (`pick_spawn`), and a bigger party gets a bigger crowd. They cost the director
+/// nothing: they were here first.
+#[allow(clippy::too_many_arguments)]
+pub fn receive(
+    mut commands: Commands,
+    mut director: ResMut<Director>,
+    mut game_rng: ResMut<crate::run::GameRng>,
+    assets: Res<EnemyAssets>,
+    planet: Res<CurrentPlanet>,
+    props: Res<crate::planet::PropColliders>,
+    run: Res<RunState>,
+    rig: Res<crate::player::CamRig>,
+    q_player: Query<(&Player, &crate::run::PlayerState, Has<crate::player::LocalPlayer>)>,
+) {
+    if director.received {
+        return;
+    }
+    // where the machine that runs the world is looking from
+    let Some((me, ..)) = q_player.iter().max_by_key(|(_, _, local)| *local) else { return };
+    director.received = true;
+    if run.static_active || run.boss_spawned {
+        return;
+    }
+    let rng = &mut game_rng.0;
+    let (up, r) = (me.dir, planet.radius);
+    let sc = Scaling::for_run(&run, scaling::living_party(q_player.iter().map(|(_, ps, _)| ps)));
+    let ahead = (rig.forward - up * rig.forward.dot(up)).try_normalize().unwrap_or_else(|| sphere::tangent_frame(up).0);
+    let round = |a: f32| Quat::from_axis_angle(up, a) * ahead;
+    let table = crate::content::enemies::spawn_table(planet.kind);
+    let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
+    let many = |n: usize| (n as f32 * sc.party_spawn).round() as usize;
+    let (party, walkers) = (many(RECEPTION_PARTY), many(RECEPTION_WALKERS));
+    for i in 0..party + walkers {
+        let stares = i < party;
+        let (way, arc) = if stares {
+            let x = (i as f32 + 0.5) / party as f32 * 2.0 - 1.0;
+            let arc = RECEPTION_ARC.0 + (RECEPTION_ARC.1 - RECEPTION_ARC.0) * x * x;
+            (round(x * RECEPTION_SPREAD + rng.gen_range(-0.06..0.06)), arc + rng.gen_range(-0.7..0.7))
+        } else {
+            // (an even share of the compass each, so no side is ever empty)
+            let turn = ((i - party) as f32 + rng.gen_range(0.0..1.0)) / walkers as f32;
+            (round(turn * std::f32::consts::TAU), rng.gen_range(RECEPTION_WALKERS_ARC))
+        };
+        let dir = sphere::offset_dir(up, way, arc, r);
+        let dir = props.resolve(dir, 0.0, 1.0, r).unwrap_or(dir);
+        // nobody who digs, flies or shoots stands in a line-up
+        let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage), &by_kind, sc.party_spawn, rng) else {
+            continue;
+        };
+        by_kind[row.kind.index()] += 1;
+        let who = if stares && !matches!(row.kind, EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Bruiser) { EnemyKind::Shambler } else { row.kind };
+        let one = spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, rng);
+        commands.entity(one).queue(move |mut e: EntityWorldMut| {
+            if let Some(mut e) = e.get_mut::<Enemy>() {
+                e.damage *= RECEPTION_BITE;
+                e.slow = if stares { RECEPTION_STARE } else { 0.0 };
+            }
+        });
+    }
 }
 
 /// Timer-driven wave spawner. Runs while playing.
+///
+/// Budget per second = `Rate_base` (the §3 arc beats) × the breathing modifier (hold while a
+/// miniboss is up, exhale after a boss falls) × `Scaling::spawn` (run time, depth, Δ, party).
+///
+/// The live cap counts the CROWD only — pots are scenery and bosses arrive on the clock, so
+/// neither takes a horde slot (L16). A budget the cap has no room for is not thrown away
+/// (M16, GDD §9 "overflow merges into The Static"):
+/// 1. crowd enemies stranded far from every astronaut — beyond `STATIC_RECYCLE_ARC`, over
+///    any horizon, adding nothing but a filled slot — dissolve into The Static, farthest
+///    first, and the same budget spawns fresh over the players' horizon: the pressure stays
+///    where the fighting is instead of piling up behind a kite;
+/// 2. whatever still does not fit is banked in `Director::static_backlog` and pours out as
+///    extra ghosts once The Static rises — the ones the planet could not hold are waiting.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn director_spawn(
     mut commands: Commands,
     time: Res<Time>,
@@ -544,39 +724,84 @@ pub fn director_spawn(
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
-    q_player: Query<&Player>,
-    q_enemies: Query<(), With<Enemy>>,
+    q_player: Query<(&Player, &crate::run::PlayerState)>,
+    q_crowd: Query<(Entity, &Enemy, Has<Buried>), (Without<crate::interact::Pot>, Without<Boss>)>,
+    q_boss: Query<&Boss>,
+    (crawl, mut gimmicks): (Res<crate::gimmicks::Crawl>, ResMut<crate::gimmicks::GimmickTelemetry>),
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
     // Anchors to spawn around — one per living astronaut, round-robined below so each
-    // player gets their own share of the horde arriving over THEIR horizon.
-    let anchors: Vec<Vec3> = q_player.iter().map(|p| p.dir).collect();
+    // player gets their own share of the horde arriving over THEIR horizon. A Signal Flare
+    // carrier (§7: "enemies always know where you are") is listed twice — a double share —
+    // and theirs lands closer (the flag).
+    let mut anchors: Vec<(Vec3, bool, Vec3)> = Vec::new();
+    // Standing astronauts only: a Tumbling Beacon (or a body The Static claimed) is no
+    // longer where the horde arrives, and doesn't keep it at full party size (L17).
+    for (p, ps) in q_player.iter().filter(|(_, ps)| !ps.dead) {
+        // (and which way each of them is going, where 1 is a run)
+        let way = p.vel_t / PLAYER_RUN_SPEED;
+        anchors.push((p.dir, ps.revealed(), way));
+        if ps.revealed() {
+            anchors.push((p.dir, true, way));
+        }
+    }
     if anchors.is_empty() {
         return;
     }
+    let party = scaling::living_party(q_player.iter().map(|(_, ps)| ps));
     let rng = &mut game_rng.0; // deterministic spawn stream from the run seed
 
-    let alive = q_enemies.iter().count();
-    let (hp_mult, dmg_mult) = time_scaling(run.elapsed, run.difficulty);
+    let alive = q_crowd.iter().count();
+    // Party scaling (GDD §11) lives in the Scaling too: more players means more horde, but
+    // sub-linearly — a full budget per player doubles density and blows the cap, while no
+    // bump at all gives each player half a horde.
+    let sc = Scaling::for_run(&run, party);
+    // §4: a wave aimed at an astronaut standing in the night lands closer
+    let sun = crate::daynight::Sun::of(&run);
 
-    // Party scaling (GDD): more players means more horde, but sub-linearly — a full
-    // budget per player doubles density and blows the cap, while no bump at all gives
-    // each player half a horde.
-    let player_scale = [1.0, 1.75, 2.4, 3.0][anchors.len().clamp(1, 4) - 1];
+    // Breathing: a boss count that dropped since last tick means one just fell.
+    let bosses_now = q_boss.iter().count();
+    if bosses_now < director.bosses_alive {
+        director.exhale = SPAWN_EXHALE_SECS;
+    }
+    director.bosses_alive = bosses_now;
+    director.exhale = (director.exhale - dt).max(0.0);
+    let miniboss_alive = q_boss.iter().any(|b| !b.kind.def().is_stage_boss);
 
-    let rate = if run.static_active {
-        10.0 + run.static_timer * 0.15
-    } else {
-        // gentler opening so a level-1 player can learn; ramp still bites by mid-game.
-        let t = run.elapsed / 60.0;
-        (1.0 + t * 2.1) * (1.0 + run.difficulty)
-    } * player_scale;
+    let rate = scaling::spawn_rate_base(run.timer, run.static_active, run.static_timer)
+        * if run.static_active { sc.static_rate } else { scaling::beat_modifier(miniboss_alive, director.exhale) }
+        * sc.spawn;
     director.spawn_bank += rate * dt;
     director.tick += dt;
-    director.elite_timer -= dt;
+    // The backlog rejoins through The Static's own door.
+    if run.static_active && director.static_backlog > 0.0 {
+        let drain = (STATIC_BACKLOG_DRAIN * dt).min(director.static_backlog);
+        director.static_backlog -= drain;
+        director.spawn_bank += drain;
+    }
+
+    // Elite rolls (see config::ELITE_ROLL_SECS). The Static has no elites.
+    if !run.static_active {
+        director.elite_timer -= dt;
+        director.since_elite += dt;
+        if director.elite_timer <= 0.0 {
+            director.elite_timer += ELITE_ROLL_SECS;
+            // §8 Farside: elites prowl the Moon's far hemisphere (+20% with the party there)
+            let far = crate::daynight::farside_elite_mult(planet.kind, anchors.iter().map(|(d, ..)| *d));
+            if rng.gen_bool((sc.elite_chance * far).min(1.0) as f64) {
+                director.elite_pending = true;
+            }
+        }
+        // the pity guarantee waits out the cold open ("I have room")
+        let cold_open = run.timer > SPAWN_RATE_BEATS[1].0;
+        if director.since_elite >= ELITE_PITY_SECS && !cold_open {
+            director.elite_pending = true;
+        }
+    }
 
     if director.tick < 0.25 {
         return;
@@ -589,42 +814,100 @@ pub fn director_spawn(
     }
     director.spawn_bank -= budget as f32;
 
-    let cap = ((ENEMY_CAP as f32) * player_scale) as usize;
-    let room = cap.saturating_sub(alive);
+    let cap = sc.live_cap;
+    let mut room = cap.saturating_sub(alive);
+    if budget > room {
+        // 1. The far stragglers go first (never an elite — its loot is promised — nor a
+        // Burrower mid-ambush). Arc to the NEAREST astronaut, so a co-op squad split
+        // across the planet keeps both hordes.
+        let want = budget - room;
+        let mut far: Vec<(f32, Entity)> = q_crowd
+            .iter()
+            .filter(|(_, e, buried)| !e.elite && !*buried)
+            .filter_map(|(ent, e, _)| {
+                let arc = anchors
+                    .iter()
+                    .map(|(a, ..)| sphere::arc_dist(e.dir, *a, planet.radius))
+                    .fold(f32::INFINITY, f32::min);
+                (arc > STATIC_RECYCLE_ARC).then_some((arc, ent))
+            })
+            .collect();
+        if far.len() > want {
+            far.select_nth_unstable_by(want - 1, |a, b| b.0.total_cmp(&a.0));
+            far.truncate(want);
+        }
+        for (_, ent) in &far {
+            commands.entity(*ent).despawn();
+        }
+        director.static_recycled += far.len() as u32;
+        room += far.len();
+        // 2. The rest waits in The Static.
+        let overflow = budget.saturating_sub(room);
+        director.static_backlog = (director.static_backlog + overflow as f32).min(STATIC_BACKLOG_MAX);
+        if !run.static_active && !director.gathering_told && director.static_backlog >= STATIC_GATHERING_TELL {
+            director.gathering_told = true;
+            everybody.write(Everybody::hears("THE STATIC IS GATHERING. IT KEEPS WHAT THE PLANET CAN'T HOLD."));
+        }
+    }
     let n = budget.min(room);
+    // Live horde by kind, for the world's per-kind caps (pots and boss heads are not horde).
+    let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
+    if n > 0 {
+        for (_, e, _) in &q_crowd {
+            by_kind[e.kind.index()] += 1;
+        }
+    }
+    let table = crate::content::enemies::spawn_table(planet.kind);
     for i in 0..n {
-        let anchor = anchors[i % anchors.len()];
-        let heading = {
-            let (t, b) = sphere::tangent_frame(anchor);
-            let a = rng.gen_range(0.0..std::f32::consts::TAU);
-            t * a.cos() + b * a.sin()
+        let (anchor, flare, way) = anchors[i % anchors.len()];
+        let heading = from_where(anchor, way, rng.gen_range(-1.0..1.0));
+        // one draw either way: the band changes, the stream does not
+        let band = if flare {
+            SIGNAL_FLARE_SPAWN_ARC_MIN..SIGNAL_FLARE_SPAWN_ARC_MAX
+        } else {
+            SPAWN_ARC_MIN..SPAWN_ARC_MAX
         };
-        let arc = rng.gen_range(SPAWN_ARC_MIN..SPAWN_ARC_MAX);
+        let night = sun.spawn_arc(anchor);
+        let arc = rng.gen_range(band) * night;
         let dir = sphere::offset_dir(anchor, heading, arc, planet.radius);
 
         if run.static_active {
-            spawn_enemy(&mut commands, &assets, &planet, EnemyKind::Ghost, dir, false, hp_mult, dmg_mult, rng);
+            // the Dark Moon's CRAWL: The Static erupts where it was seen massing
+            let dir = match crawl.ghost_dir(rng, planet.radius) {
+                Some(d) => {
+                    gimmicks.crawl_ghosts += 1;
+                    d
+                }
+                None => dir,
+            };
+            spawn_enemy_at(&mut commands, &assets, &planet, EnemyKind::Ghost, dir, false, &sc, rng);
             continue;
         }
 
-        let mix = EnemyKind::mix(run.elapsed);
-        let kind = mix[rng.gen_range(0..mix.len())];
-        let mut elite = run.elapsed > 150.0 && rng.gen_bool(0.012);
-        if director.elite_timer <= 0.0 {
-            elite = true;
-            director.elite_timer = 40.0;
+        // The world's table picks the kind (on the chain-wide mix clock, so later stages keep
+        // their later mix — M17); P01's scaling already decided how many and how tough. A
+        // pending elite waits for a kind that may carry it.
+        let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage), &by_kind, sc.party_spawn, rng) else {
+            continue;
+        };
+        let kind = row.kind;
+        by_kind[kind.index()] += 1;
+        let elite = row.can_elite && std::mem::take(&mut director.elite_pending);
+        if elite {
+            director.since_elite = 0.0;
         }
         // Burrowers ambush: spawn close.
         let dir = if kind == EnemyKind::Burrower {
-            let arc = rng.gen_range(9.0..16.0);
+            let arc = rng.gen_range(9.0..16.0) * night;
             sphere::offset_dir(anchor, heading, arc, planet.radius)
         } else {
             dir
         };
-        spawn_enemy(&mut commands, &assets, &planet, kind, dir, elite, hp_mult, dmg_mult, rng);
+        spawn_enemy_at(&mut commands, &assets, &planet, kind, dir, elite, &sc, rng);
     }
 }
 
+/// Spawn a boss or miniboss 30 m from `player_dir`; returns the head entity.
 pub fn spawn_boss(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -632,8 +915,8 @@ pub fn spawn_boss(
     planet: &CurrentPlanet,
     player_dir: Vec3,
     kind: BossKind,
-    difficulty: f32,
-) {
+    sc: &Scaling,
+) -> Entity {
     let def = kind.def();
     let mut rng = rand::thread_rng();
     let heading = {
@@ -642,18 +925,11 @@ pub fn spawn_boss(
         t * a.cos() + b * a.sin()
     };
     let dir = sphere::offset_dir(player_dir, heading, 30.0, planet.radius);
-    let hp = def.hp * (1.0 + difficulty);
+    let hp = def.hp * sc.boss_hp;
     let pos = planet.surface_point(dir) + dir * def.scale * 0.8;
     let is_worm = kind == BossKind::Craterpillar;
     let is_anubot = kind == BossKind::Anubot;
-    let (mesh, mat) = if is_worm {
-        (assets.worm_head_mesh.clone(), assets.worm_mat.clone())
-    } else if is_anubot {
-        (assets.anubot_mesh.clone(), assets.anubot_mat.clone())
-    } else {
-        (meshes.add(boss_mesh()), assets.boss_mat.clone())
-    };
-    let contact_dmg = def.damage * (1.0 + difficulty * 0.5);
+    let contact_dmg = def.damage * sc.boss_dmg;
     let head = commands
         .spawn((
             Enemy {
@@ -675,9 +951,7 @@ pub fn spawn_boss(
                 stride: 0.0,
             },
             Boss { kind, attack_timer: 4.0, burst_timer: 7.0, phase: 0 },
-            Mesh3d(mesh),
-            MeshMaterial3d(mat.clone()),
-            BaseMat(mat),
+            horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
             Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
             StageScoped,
         ))
@@ -692,8 +966,7 @@ pub fn spawn_boss(
             let seg_scale = def.scale * (0.85 - 0.03 * i as f32).max(0.4);
             commands.spawn((
                 CraterpillarSegment { head, idx: i, damage: contact_dmg * 0.7, scale: seg_scale },
-                Mesh3d(assets.worm_seg_mesh.clone()),
-                MeshMaterial3d(assets.worm_mat.clone()),
+                horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
                 Transform::from_translation(pos).with_scale(Vec3::splat(seg_scale)),
                 StageScoped,
             ));
@@ -702,19 +975,13 @@ pub fn spawn_boss(
 
     if is_anubot {
         commands.entity(head).insert(AnubotBeam::default());
-        commands.spawn((
-            AnubotBeamVis { boss: head },
-            Mesh3d(assets.beam_mesh.clone()),
-            MeshMaterial3d(assets.beam_charge_mat.clone()),
-            Transform::from_translation(pos),
-            Visibility::Hidden,
-            StageScoped,
-        ));
+        spawn_anubot_beam_vis(commands, meshes, assets, planet, head);
     }
+    head
 }
 
-/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder,
-/// attack more often) and erupt a ring of adds around the player — the Craterpillar's
+/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder, their
+/// next slam and burst at once) and erupt a ring of adds around the player — the Craterpillar's
 /// "burrow bloom" and Anubot's "sandstorm court". Reads as the fight changing shape.
 #[allow(clippy::too_many_arguments)]
 pub fn boss_phase_system(
@@ -722,11 +989,11 @@ pub fn boss_phase_system(
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
-    mut shake: ResMut<Shake>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
     mut q_boss: Query<(&mut Enemy, &mut Boss)>,
-    mut banners: MessageWriter<BannerMsg>,
-    mut sfx: MessageWriter<SfxMsg>,
+    q_live: Query<(), With<Enemy>>,
+    q_horde: Query<&Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
+    mut everybody: MessageWriter<Everybody>,
 ) {
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
@@ -734,7 +1001,9 @@ pub fn boss_phase_system(
         .map(|(e, p, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
         .collect();
     let mut rng = rand::thread_rng();
-    let (hp_mult, dmg_mult) = time_scaling(run.elapsed, run.difficulty);
+    let sc = Scaling::for_run(&run, scaling::living_party(q_player.iter().map(|(_, _, ps)| ps)));
+    // the phase rings respect the live cap like every other spawn (L20)
+    let mut room = sc.live_cap.saturating_sub(q_live.iter().count());
 
     for (mut enemy, mut boss) in &mut q_boss {
         if enemy.hp <= 0.0 || enemy.max_hp <= 0.0 {
@@ -767,44 +1036,48 @@ pub fn boss_phase_system(
                 _ => "ENRAGED",
             },
         };
-        banners.write(BannerMsg(format!("{name} — {label}!")));
-        sfx.write(SfxMsg(Sfx::BossRoar));
-        shake.add(0.55);
+        // (what it says about it is `foley::hear_the_bosses`)
+        everybody.write(Everybody::hears(format!("{name} — {label}!")).and_feels(SHAKE_ENEMY_SLAM_MAX));
 
         // encirclement burst: a ring of adds crests the horizon around the player
-        let ring = 8 + want as usize * 3;
+        let ring = (8 + want as usize * 3).min(room);
+        room -= ring;
         // Encircle whoever this boss is closest to; if nobody is up, skip the ring but
         // keep the enrage above — phases must not depend on finding a player.
         let Some(victim) = crate::player::nearest_astronaut(enemy.dir, &snaps, planet.radius) else {
             continue;
         };
         let (t, b) = sphere::tangent_frame(victim.dir);
+        // the ring is drawn from the world's table (its per-kind caps included), at least as
+        // late in the stage as a mid-fight mix
+        let table = crate::content::enemies::spawn_table(planet.kind);
+        let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
+        for e in &q_horde {
+            by_kind[e.kind.index()] += 1;
+        }
         for i in 0..ring {
             let a = i as f32 / ring as f32 * std::f32::consts::TAU + rng.gen_range(-0.2..0.2);
             let heading = t * a.cos() + b * a.sin();
             let arc = rng.gen_range(SPAWN_ARC_MIN..SPAWN_ARC_MAX);
             let dir = sphere::offset_dir(victim.dir, heading, arc, planet.radius);
-            let mix = EnemyKind::mix(run.elapsed.max(300.0));
-            let kind = mix[rng.gen_range(0..mix.len())];
-            let elite = want == 2 && rng.gen_bool(0.25);
-            spawn_enemy(&mut commands, &assets, &planet, kind, dir, elite, hp_mult, dmg_mult, &mut rng);
+            let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage).max(300.0), &by_kind, sc.party_spawn, &mut rng) else {
+                continue;
+            };
+            by_kind[row.kind.index()] += 1;
+            let elite = want == 2 && row.can_elite && rng.gen_bool(0.25);
+            spawn_enemy_at(&mut commands, &assets, &planet, row.kind, dir, elite, &sc, &mut rng);
         }
     }
 }
 
 /// Judge Anubot's Verdict Beam — a lighthouse railbeam that telegraphs, then sweeps the
 /// surface. Idle → charge (dim, slow rotate) → fire (bright, faster, damaging) → idle.
-#[allow(clippy::type_complexity)]
+/// HOST-only: this advances the beam and deals the damage. What it looks like is
+/// `anubot_beam_visuals`, which a co-op client runs on its streamed copy of the boss.
 pub fn anubot_beam_system(
     time: Res<Time>,
-    assets: Res<EnemyAssets>,
-    run: Res<RunState>,
-    q_player: Query<(Entity, &Transform), (With<Player>, Without<AnubotBeam>, Without<AnubotBeamVis>)>,
-    mut q_boss: Query<(Entity, &mut Transform, &Enemy, &Boss, &mut AnubotBeam)>,
-    mut q_vis: Query<
-        (&AnubotBeamVis, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>),
-        (Without<AnubotBeam>, Without<Player>),
-    >,
+    q_player: Query<(Entity, &Transform), (With<Player>, Without<AnubotBeam>)>,
+    mut q_boss: Query<(Entity, &Transform, &Enemy, &Boss, &mut AnubotBeam), Without<Stunned>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
@@ -813,84 +1086,74 @@ pub fn anubot_beam_system(
     }
     // Every astronaut in the corridor is hit — a sweeping beam is AoE, not single-target.
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    let t_now = time.elapsed_secs();
-    // pass 1: advance each beam, apply damage, snapshot for the visuals
-    let mut snap: std::collections::HashMap<Entity, (Vec3, Vec3, u8, f32)> = std::collections::HashMap::new();
-    for (e, mut tf, enemy, boss, mut beam) in &mut q_boss {
+    for (e, tf, enemy, boss, mut beam) in &mut q_boss {
         beam.timer -= dt;
-        let ph = boss.phase as f32;
-        // rotate: slow while charging (telegraph), fast while firing; faster each phase
-        let spin = match beam.state {
-            1 => 0.5,
-            2 => 1.15 * (1.0 + 0.3 * ph),
-            _ => 0.25,
-        };
-        beam.angle = (beam.angle + spin * dt) % std::f32::consts::TAU;
+        beam.angle = (beam.angle + AnubotBeam::spin(beam.state, boss.phase) * dt) % std::f32::consts::TAU;
         if beam.timer <= 0.0 {
             beam.state = match beam.state {
-                0 => {
-                    beam.timer = 1.3 - 0.3 * ph; // shorter telegraph as he enrages
-                    1
-                }
-                1 => {
-                    beam.timer = 3.0 + 0.6 * ph; // longer sweep
-                    2
-                }
-                _ => {
-                    beam.timer = (2.6 - 0.7 * ph).max(0.8); // shorter rest
-                    0
-                }
+                0 => 1,
+                1 => 2,
+                _ => 0,
             };
+            beam.timer = AnubotBeam::state_secs(beam.state, boss.phase);
+        }
+        // damage while firing
+        if beam.state != 2 {
+            continue;
         }
         let up = tf.translation.normalize_or_zero();
-        let base = sphere::tangent_frame(up).0;
-        let heading = (Quat::from_axis_angle(up, beam.angle) * base).normalize_or_zero();
-
-        // damage while firing
-        if beam.state == 2 {
-            for (pe, pp) in ppos.iter().copied() {
-                {
-                    let v = pp - tf.translation;
-                    let along = v.dot(heading);
-                    let perp = (v - heading * along - up * v.dot(up)).length();
-                    if along > 0.0 && along < BEAM_LENGTH && perp < BEAM_WIDTH {
-                        writer.write(PlayerHitMsg {
-                            victim: pe,
-                            amount: enemy.damage * 1.2,
-                            from: tf.translation,
-                            attacker: Some(e),
-                        });
-                    }
-                }
+        let heading = beam.heading(up);
+        for (pe, pp) in ppos.iter().copied() {
+            let v = pp - tf.translation;
+            let along = v.dot(heading);
+            let perp = (v - heading * along - up * v.dot(up)).length();
+            if along > 0.0 && along < BEAM_LENGTH && perp < BEAM_WIDTH {
+                writer.write(PlayerHitMsg {
+                    victim: pe,
+                    amount: enemy.damage * 1.2,
+                    from: tf.translation,
+                    attacker: Some(e),
+                });
             }
         }
-        // Hero-tier body tell (code-art-animation skill): the boss's POSE announces the
-        // attack, not just the light — anticipation while charging, follow-through firing.
-        // Layers on top of enemy_move's write, which ran earlier in the chain.
-        match beam.state {
-            1 => {
-                // rear up as the charge builds (anticipation)
-                let wind = 1.0 - (beam.timer / (1.3 - 0.3 * ph).max(0.2)).clamp(0.0, 1.0);
-                tf.rotation *= Quat::from_rotation_x(0.24 * wind);
-                let s = 1.0 + 0.07 * wind;
-                tf.scale.y *= s;
-            }
-            2 => {
-                // lurch into the sweep + a high-frequency shudder while it fires
-                tf.rotation *= Quat::from_rotation_x(-0.14);
-                tf.rotation *= Quat::from_rotation_z((t_now * 34.0).sin() * 0.022);
-            }
-            _ => {}
-        }
+    }
+}
 
-        snap.insert(e, (tf.translation, heading, beam.state, up.dot(Vec3::Y)));
-        let _ = up;
+/// The Verdict Beam as everyone SEES it: the light, and the body that turns to look down it
+/// (how he rears up behind it is his tag's: `horde::act`). Runs on host and client alike — on a
+/// client the boss is a streamed proxy whose `AnubotBeam` is kept in step from BossRec — so a
+/// joiner gets the same dodge tell the host does. Must run after whatever placed the boss this
+/// frame (enemy_move on the host, drive_boss_proxies on a client).
+#[allow(clippy::type_complexity)]
+pub fn anubot_beam_visuals(
+    mut commands: Commands,
+    time: Res<Time>,
+    assets: Res<EnemyAssets>,
+    planet: Res<CurrentPlanet>,
+    mut q_boss: Query<(Entity, &Enemy, &mut Transform, &Boss, &AnubotBeam)>,
+    mut q_vis: Query<
+        (Entity, &AnubotBeamVis, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>),
+        Without<AnubotBeam>,
+    >,
+) {
+    let mut lit: HashMap<Entity, (Vec3, Vec3, u8, f32)> = HashMap::new();
+    for (e, enemy, mut tf, boss, beam) in &mut q_boss {
+        let up = enemy.dir;
+        let heading = beam.heading(up);
+        if beam.state > 0 {
+            // he comes round to it while it gathers, and may not lag behind it once it burns
+            let weight = if beam.state == 2 { 0.6 } else { 2.4 };
+            tf.rotation = horde::come_round(tf.rotation, up, heading, weight, time.delta_secs());
+        }
+        let since = AnubotBeam::state_secs(beam.state, boss.phase) - beam.timer;
+        lit.insert(e, (up, heading, beam.state, since));
     }
 
-    // pass 2: place / colour / show the beam visuals
-    for (vis, mut tf, mut visibility, mut mat) in &mut q_vis {
-        let Some((bpos, heading, state, _)) = snap.get(&vis.boss).copied() else {
-            *visibility = Visibility::Hidden;
+    // place / colour / show the light
+    for (ve, vis, mut tf, mut visibility, mut mat) in &mut q_vis {
+        let Some((up, heading, state, since)) = lit.get(&vis.boss).copied() else {
+            // Its boss is gone (dead, or a client's proxy reaped): the light goes with it.
+            commands.entity(ve).try_despawn();
             continue;
         };
         if state == 0 {
@@ -898,11 +1161,11 @@ pub fn anubot_beam_system(
             continue;
         }
         *visibility = Visibility::Visible;
-        let up = bpos.normalize_or_zero();
-        let width = if state == 2 { BEAM_WIDTH * 2.0 } else { BEAM_WIDTH * 0.6 };
-        tf.translation = bpos + heading * (BEAM_LENGTH * 0.5) + up * 0.8;
+        // a third as wide while it only warns; it bursts open as it fires
+        let wide = if state == 2 { 0.3 + 0.7 * (since / 0.12).clamp(0.0, 1.0) } else { 0.3 };
+        tf.translation = planet.surface_point(up);
         tf.rotation = sphere::frame_quat(up, heading);
-        tf.scale = Vec3::new(width, 0.3, BEAM_LENGTH);
+        tf.scale = Vec3::new(wide, 1.0, 1.0);
         let want = if state == 2 { &assets.beam_fire_mat } else { &assets.beam_charge_mat };
         if mat.0 != *want {
             mat.0 = want.clone();
@@ -910,8 +1173,25 @@ pub fn anubot_beam_system(
     }
 }
 
-/// DEV: press B during play to summon the current planet's stage boss immediately
-/// (so the Craterpillar is testable without surviving 8+ minutes). Remove before ship.
+/// Spawn the (hidden) light that `anubot_beam_visuals` drives for `boss`. Shared by the host's
+/// `spawn_boss` and the client's boss proxy, so both build the identical visual.
+pub fn spawn_anubot_beam_vis(commands: &mut Commands, meshes: &mut Assets<Mesh>, assets: &EnemyAssets, planet: &CurrentPlanet, boss: Entity) {
+    // (he leans metres out of the box his mesh was measured in, and there is one of him)
+    commands.entity(boss).insert(bevy::camera::visibility::NoFrustumCulling);
+    let mut light = |fat| meshes.add(horde::bosses::verdict_beam(planet.radius, BEAM_LENGTH, BEAM_WIDTH, fat));
+    commands.spawn((
+        AnubotBeamVis { boss, hull: light(0.14) },
+        Mesh3d(light(0.0)),
+        MeshMaterial3d(assets.beam_charge_mat.clone()),
+        Transform::default(),
+        Visibility::Hidden,
+        StageScoped,
+    ));
+}
+
+/// DEV (`--dev` only): press B during play to summon the current planet's stage boss
+/// immediately (so the Craterpillar is testable without surviving 8+ minutes). Host/solo
+/// only — a client summoning a boss would spawn one its host never simulates.
 pub fn debug_spawn_boss(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -920,6 +1200,7 @@ pub fn debug_spawn_boss(
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
     q_player: Query<&Player, With<crate::player::LocalPlayer>>,
+    q_party: Query<&crate::run::PlayerState, With<Player>>,
     mut banners: MessageWriter<crate::messages::BannerMsg>,
 ) {
     if !keys.just_pressed(KeyCode::KeyB) {
@@ -930,7 +1211,8 @@ pub fn debug_spawn_boss(
         crate::content::planets::PlanetKind::Moon => BossKind::Craterpillar,
         _ => BossKind::Anubot,
     };
-    spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, run.difficulty);
+    let sc = Scaling::for_run(&run, scaling::living_party(q_party.iter()));
+    spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
     run.boss_spawned = true;
     banners.write(crate::messages::BannerMsg(format!("[DEV] {} SUMMONED", kind.def().name)));
 }
@@ -946,9 +1228,10 @@ pub fn craterpillar_update(
     q_player: Query<(Entity, &Transform), (With<Player>, Without<CraterpillarSegment>, Without<CraterpillarHead>)>,
     mut set: ParamSet<(
         Query<(Entity, &Transform, &mut CraterpillarHead)>,
-        Query<(Entity, &CraterpillarSegment, &mut Transform)>,
+        Query<(Entity, &CraterpillarSegment, &mut Transform, &Mesh3d, &MeshMaterial3d<HordeMat>, &bevy::mesh::MeshTag)>,
     )>,
     mut writer: MessageWriter<PlayerHitMsg>,
+    mut gone: MessageWriter<crate::orbit::Gone>,
 ) {
     use std::collections::HashMap;
     let t_now = time.elapsed_secs();
@@ -969,9 +1252,24 @@ pub fn craterpillar_update(
 
     // 2) place segments along their head's trail + contact damage
     let ptf: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (se, seg, mut stf) in &mut set.p1() {
+    for (se, seg, mut stf, mesh, mat, tag) in &mut set.p1() {
         let Some(trail) = snapshots.get(&seg.head) else {
-            commands.entity(se).despawn(); // head is gone → worm dies
+            // The head is gone, so the worm goes: pulled up after it bead by bead.
+            gone.write(crate::orbit::Gone {
+                mesh: mesh.0.clone(),
+                mat: mat.0.clone(),
+                tag: tag.clone(),
+                pos: stf.translation,
+                scale: seg.scale,
+                way: Vec3::ZERO,
+                heft: crate::orbit::Heft::Elite,
+                crit: false,
+                tint: crate::bits::GOLD,
+                body: crate::bits::lin(BossKind::Craterpillar.def().color),
+                wait: ORBIT_HOLD[2] + 0.075 * (seg.idx + 1) as f32,
+                net: None,
+            });
+            commands.entity(se).despawn();
             continue;
         };
         if trail.is_empty() {
@@ -1015,15 +1313,35 @@ pub fn craterpillar_update(
     }
 }
 
-/// Steering + separation + transform write for every enemy.
+/// How far an astronaut SEEMS to the horde, as a multiplier on the real arc: a Signal Flare
+/// carrier (§7) and anyone a Beacon Tick tagged (§9) read closer than they are, so the chase
+/// prefers them over a nearer teammate.
+pub fn horde_lure(revealed: bool, tracked: bool) -> f32 {
+    (if revealed { SIGNAL_FLARE_LURE } else { 1.0 }) * if tracked { TRACKER_LURE } else { 1.0 }
+}
+
+/// Which astronaut an enemy at `from` chases: the least lured great-circle distance.
+pub fn chase_target(from: Vec3, snaps: &[crate::player::AstronautSnap], lure: &[f32], radius: f32) -> usize {
+    (0..snaps.len())
+        .min_by(|&a, &b| {
+            (sphere::arc_dist(from, snaps[a].dir, radius) * lure[a]).total_cmp(&(sphere::arc_dist(from, snaps[b].dir, radius) * lure[b]))
+        })
+        .unwrap_or(0)
+}
+
+/// Steering + separation + transform write for every enemy. Kinds that steer themselves
+/// (`bestiary::SelfSteered`: Rollo, the Sunskimmer, a fleeing Mimic) and anything under the
+/// ground are someone else's.
+#[allow(clippy::type_complexity)]
 pub fn enemy_move(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform), Without<Enemy>>,
+    run: Res<RunState>,
+    q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform, Has<crate::bestiary::Tracked>), Without<Enemy>>,
     mut q: Query<
-        (Entity, &mut Enemy, &mut Transform),
-        (Without<Buried>, Without<crate::interact::Pot>),
+        (Entity, &mut Enemy, &mut Transform, Has<Stunned>, Has<Boss>, Option<&AnubotBeam>),
+        (Without<Buried>, Without<crate::interact::Pot>, Without<crate::bestiary::SelfSteered>),
     >,
 ) {
     let dt = time.delta_secs();
@@ -1035,31 +1353,41 @@ pub fn enemy_move(
     // Downed astronauts are not targets.
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
-        .filter(|(_, _, ps, _)| !ps.dead)
-        .map(|(e, p, _, tf)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: tf.translation })
+        .filter(|(_, _, ps, ..)| !ps.dead)
+        .map(|(e, p, _, tf, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: tf.translation })
         .collect();
     if snaps.is_empty() {
         return;
     }
+    // How far each astronaut SEEMS to the horde (Signal Flare, a Beacon Tick's tracker).
+    let (lure, tracked): (Vec<f32>, Vec<bool>) = q_player
+        .iter()
+        .filter(|(_, _, ps, ..)| !ps.dead)
+        .map(|(_, _, ps, _, tracked)| (horde_lure(ps.revealed(), tracked), tracked))
+        .unzip();
     let t_now = time.elapsed_secs();
+    // §4 night risk: the horde is faster on the night side (bosses keep their authored pace)
+    let sun = crate::daynight::Sun::of(&run);
 
-    for (entity, mut e, mut tf) in &mut q {
-        // Each enemy chases whoever is closest ALONG THE SURFACE.
-        let target = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius)
-            .unwrap_or(snaps[0]);
+    for (entity, mut e, mut tf, stunned, is_boss, beam) in &mut q {
+        // Each enemy chases whoever is closest ALONG THE SURFACE (as the lure reads it).
+        let pick = chase_target(e.dir, &snaps, &lure, planet.radius);
+        let target = snaps[pick];
         let player_dir = target.dir;
         let player_pos = target.pos;
-        e.contact_cd = (e.contact_cd - dt).max(0.0);
-        e.flash = (e.flash - dt * 6.0).max(0.0);
-        e.slow = (e.slow - dt * 0.35).clamp(0.0, 0.9);
-        e.knock *= (1.0 - 7.0 * dt).max(0.0);
+        tick_enemy(&mut e, dt);
 
         let r = planet.surface(e.dir);
-        let eff_speed = e.speed * (1.0 - e.slow);
+        let night = if is_boss { 1.0 } else { sun.enemy_speed(e.dir) };
+        let mut eff_speed = e.speed * (1.0 - e.slow) * night;
+        // A tracked astronaut is a beacon: the far horde closes on it faster (§9 Beacon Tick).
+        let to_player_arc = sphere::arc_dist(e.dir, player_dir, planet.radius);
+        if tracked[pick] && to_player_arc > TRACKER_SPEEDUP_ARC {
+            eff_speed *= TRACKER_SPEED_MULT;
+        }
 
         // Ranged kinds hold their preferred distance and strafe; melee beelines.
         let standoff = e.kind.def().standoff;
-        let to_player_arc = sphere::arc_dist(e.dir, player_dir, planet.radius);
         let steer_target = if standoff > 0.0 && to_player_arc < standoff {
             let (t, _) = sphere::tangent_frame(e.dir);
             let tangent_to = {
@@ -1082,7 +1410,8 @@ pub fn enemy_move(
             player_dir
         };
 
-        let angle = eff_speed * dt / r;
+        // a stunned foe stands reeling (its knockback still carries it, below)
+        let angle = if stunned { 0.0 } else { eff_speed * dt / r };
         let mut new_dir = sphere::step_toward(e.dir, steer_target, angle);
 
         // separation from neighbors (cheap cell lookup)
@@ -1114,15 +1443,32 @@ pub fn enemy_move(
         }
 
         e.dir = new_dir;
-        let up = e.dir;
-
-        animate_crowd(&mut e, &mut tf, &planet, player_pos, eff_speed, dt, t_now);
+        let look = beam.map_or(player_pos, |b| b.faces(new_dir, tf.translation, player_pos));
+        animate_crowd(&mut e, &mut tf, &planet, look, eff_speed, dt, t_now);
     }
 }
 
-/// Crowd-tier animation, shared by the host's simulated horde and a client's streamed
-/// proxies so both wear exactly the same gait. Whole-transform only — 1200 enemies still
-/// batch into one draw call per kind.
+/// `Enemy::flash` when all that hit it was the tick of a field or a beam: a blink. A blow is 1.
+pub const BLINK: f32 = 0.3;
+
+/// `Enemy::flash` a frame later. Never more than half of it goes at once: a joiner is told of a
+/// blow in the very frame it starts to fade in, and on a slow machine he neither saw nor heard it.
+pub fn fade(flash: f32, dt: f32) -> f32 {
+    (flash - (dt * 6.0).min(0.5)).max(0.0)
+}
+
+/// The per-frame decays every simulated enemy runs, whoever steers it (`enemy_move`, or a
+/// `bestiary` kind's own mover): contact cooldown, hit-flash, slow and knockback.
+pub fn tick_enemy(e: &mut Enemy, dt: f32) {
+    e.contact_cd = (e.contact_cd - dt).max(0.0);
+    e.flash = fade(e.flash, dt);
+    e.slow = (e.slow - dt * 0.35).clamp(0.0, 0.9);
+    e.knock *= (1.0 - 7.0 * dt).max(0.0);
+}
+
+/// Where a crowd body is and which way it faces, shared by the host's simulated horde and a
+/// client's streamed proxies so both wear exactly the same gait. Its limbs, its lean and its
+/// face are the shader's (`horde::act` reads the `stride` and the facing kept here).
 ///
 /// `eff_speed` is the enemy's current surface speed: integrated locally on the host,
 /// finite-differenced from interpolated network positions on a client.
@@ -1136,16 +1482,14 @@ pub fn animate_crowd(
     t_now: f32,
 ) {
     let up = e.dir;
-    // ---- crowd-tier animation (code-art-animation skill: whole-transform only,
-    // so 1200 enemies still batch into one draw call per kind) ----
-    // gait advances by DISTANCE travelled, so the waddle always matches real motion
-    let moved = eff_speed * dt;
-    e.stride = (e.stride + moved * 2.3) % std::f32::consts::TAU;
+    // the gait advances by DISTANCE travelled, so feet always match real motion
+    e.stride = (e.stride + eff_speed * dt * horde::STRIDE_RATE) % std::f32::consts::TAU;
     let gait = (e.stride + e.wobble).sin();
     let speed_frac = (eff_speed / 6.0).clamp(0.0, 1.4);
-    // just-attacked lunge, decaying — the follow-through of a contact hit
-    let lunge = (e.contact_cd / CONTACT_TICK).clamp(0.0, 1.0);
 
+    // Shots and bites are measured from here, so this hop is part of the simulation. (On
+    // screen the shader takes it back out and gives a body the bounce its own legs earn:
+    // `horde::Hop` must say the same as this.)
     let bob = if e.hover > 0.0 {
         // fliers: stacked sines never visibly loop
         (t_now * 2.2 + e.wobble).sin() * 0.45 + (t_now * 3.7 + e.wobble * 2.0).sin() * 0.16
@@ -1161,35 +1505,9 @@ pub fn animate_crowd(
     };
     let pos = planet.surface_point(up) + up * (e.hover + bob + e.scale * 0.6);
     tf.translation = pos;
-
-    let face = (player_pos - pos).normalize_or_zero();
-    let mut rot = sphere::frame_quat(up, face);
-    if e.hover > 0.0 {
-        // fliers bank hard into their drift instead of walking
-        rot *= Quat::from_rotation_z((t_now * 1.9 + e.wobble).sin() * 0.22);
-        rot *= Quat::from_rotation_x(-0.22 * speed_frac);
-    } else {
-        // waddle roll + lean into the chase + lunge pitch on a fresh hit
-        let waddle = match e.kind {
-            EnemyKind::Bruiser => 0.34, // heavy things rock hard
-            EnemyKind::Sprinter => 0.12,
-            _ => 0.26,
-        };
-        rot *= Quat::from_rotation_z(gait * waddle * speed_frac);
-        // forward-back nod on the gait as well as the constant chase-lean
-        rot *= Quat::from_rotation_x(
-            -0.30 * speed_frac + (gait * 2.0).cos() * 0.10 * speed_frac - lunge * 0.70,
-        );
-    }
-    tf.rotation = rot;
-
-    // squash & stretch: compress hard on the lunge, stretch at speed.
-    // volume-preserved so nothing looks like it's melting.
-    let flash_pulse = 1.0 + e.flash * 0.25;
-    let sy = (1.0 + gait.abs() * 0.11 * speed_frac - lunge * 0.22).max(0.6);
-    let sxz = 1.0 / sy.sqrt();
-    tf.scale = Vec3::new(e.scale * sxz, e.scale * sy, e.scale * sxz) * flash_pulse;
-
+    // the eyes are on its quarry at once; the body takes a moment to come round
+    tf.rotation = horde::come_round(tf.rotation, up, player_pos - pos, e.scale, dt);
+    tf.scale = Vec3::splat(e.scale);
 }
 
 /// Buried burrowers erupt after their telegraph.
@@ -1197,10 +1515,11 @@ pub fn burrower_emerge(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    assets: Res<EnemyAssets>,
     q_player: Query<(Entity, &Transform), With<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
-    mut q: Query<(Entity, &Enemy, &mut Buried, &mut Transform), Without<Player>>,
+    // a tunnelling Trencher wears `Buried` too (every weapon already skips it), but it
+    // surfaces on its own terms (`bestiary::trencher_update`)
+    mut q: Query<(Entity, &Enemy, &mut Buried, &mut Transform), (Without<Player>, Without<crate::bestiary::Trencher>)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -1210,25 +1529,22 @@ pub fn burrower_emerge(
     for (e, enemy, mut b, mut tf) in &mut q {
         b.timer -= dt;
         // rumble under the surface
-        let depth = (b.timer / 1.3).clamp(0.0, 1.0);
+        let depth = (b.timer / BURROW_SECS).clamp(0.0, 1.0);
         tf.translation = planet.surface_point(enemy.dir) - enemy.dir * (depth * 1.2);
+        // drill first: it stands on its tail until it is nearly through, then tips over the edge
+        // toward whoever is up there
+        let near = ppos.iter().map(|p| p.1).min_by(|x, y| x.distance_squared(tf.translation).total_cmp(&y.distance_squared(tf.translation)));
+        let level = horde::come_round(Quat::IDENTITY, enemy.dir, near.unwrap_or(Vec3::ZERO) - tf.translation, 1.0, dt);
+        tf.rotation = level * Quat::from_rotation_x(1.45 * (depth / 0.45).min(1.0));
         if b.timer <= 0.0 {
             commands.entity(e).remove::<Buried>();
             // eruption damage to anyone standing on top of it
             for (pe, pp) in ppos.iter().copied() {
-                if tf.translation.distance(pp) < 2.6 {
+                if tf.translation.distance(pp) < BURROW_ERUPT_RADIUS {
                     writer.write(PlayerHitMsg { victim: pe, amount: enemy.damage, from: tf.translation, attacker: Some(e) });
                 }
             }
-            commands.spawn((
-                Mesh3d(assets.ring_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                Transform::from_translation(planet.surface_point(enemy.dir) + enemy.dir * 0.1)
-                    .with_rotation(sphere::frame_quat(enemy.dir, sphere::tangent_frame(enemy.dir).0) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-                    .with_scale(Vec3::splat(0.5)),
-                Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir: enemy.dir, ring: false },
-                StageScoped,
-            ));
+            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir: enemy.dir, ring: false }));
         }
     }
 }
@@ -1238,7 +1554,7 @@ pub fn enemy_contact(
     time: Res<Time>,
     run: Res<RunState>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform), Without<Enemy>>,
-    mut q: Query<(Entity, &mut Enemy, &Transform), Without<Buried>>,
+    mut q: Query<(Entity, &mut Enemy, &Transform), (Without<Buried>, Without<Stunned>)>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     if time.delta_secs() <= 0.0 {
@@ -1253,7 +1569,9 @@ pub fn enemy_contact(
         return;
     }
     for (entity, mut e, tf) in &mut q {
-        if e.contact_cd > 0.0 || e.speed == 0.0 {
+        // no bite at all (a Beacon Tick's touch is `bestiary::tick_latch`'s): a zero hit would
+        // still spend the victim's i-frames and shield recharge
+        if e.contact_cd > 0.0 || e.speed == 0.0 || e.damage <= 0.0 {
             continue;
         }
         let reach = e.scale * 0.55 + PLAYER_RADIUS + 0.25;
@@ -1270,24 +1588,33 @@ pub fn enemy_contact(
     }
 }
 
+/// (range m, cooldown s, speed m/s) of the Spitter's glob, the UFO's zap (faster, harder to dodge,
+/// from above) and the Lobber's shell (its flight time instead of a speed). `horde::act` reads
+/// them too: a body winds up before it shoots.
+pub const SPIT: (f32, f32, f32) = (20.0, 2.8, 11.0);
+pub const ZAP: (f32, f32, f32) = (15.0, 2.2, 16.0);
+pub const MORTAR: (f32, f32, f32) = (24.0, 4.5, 1.6);
+
 /// Spitters lob shots when in range.
 pub fn spitter_attack(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
-    storm: Res<crate::events_world::DustStorm>,
-    q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
-    mut q: Query<(&Enemy, &mut Spitter, &Transform), Without<Buried>>,
+    q_player: Query<(Entity, &Player, &crate::run::PlayerState, Has<InStorm>)>,
+    mut q: Query<(&Enemy, &mut Spitter, &Transform), (Without<Buried>, Without<Stunned>)>,
 ) {
     let dt = time.delta_secs();
-    if dt <= 0.0 || storm.player_inside {
-        return; // hidden in the dust storm — ranged enemies can't see you
+    if dt <= 0.0 {
+        return;
     }
+    // Anyone hidden in the dust storm is invisible to ranged enemies — per astronaut, so a
+    // teammate outside the cell is still a target while you ride it.
+    // (a Signal Flare carrier is never hidden: the horde always knows where they are)
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
-        .filter(|(_, _, ps)| !ps.dead)
-        .map(|(e, p, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
+        .filter(|(_, _, ps, hidden)| !ps.dead && (!hidden || ps.revealed()))
+        .map(|(e, p, _, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
         .collect();
     if snaps.is_empty() {
         return;
@@ -1299,12 +1626,7 @@ pub fn spitter_attack(
         }
         let Some(player) = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius) else { continue };
         let arc = sphere::arc_dist(e.dir, player.dir, planet.radius);
-        // UFOs zap faster, harder-to-dodge bolts from above
-        let (range, cooldown, speed) = if e.kind == crate::content::enemies::EnemyKind::Ufo {
-            (15.0, 2.2, 16.0)
-        } else {
-            (20.0, 2.8, 11.0)
-        };
+        let (range, cooldown, speed) = if e.kind == crate::content::enemies::EnemyKind::Ufo { ZAP } else { SPIT };
         if arc < range {
             s.cd = cooldown;
             let to = (player.dir - e.dir * player.dir.dot(e.dir)).normalize_or_zero();
@@ -1323,49 +1645,77 @@ pub fn spitter_attack(
 }
 
 /// Beamers paint the player with a tracking aim line, lock late, then fire a railbolt.
+/// HOST-only (it decides and fires); the line itself is drawn by `aim_line_visuals`,
+/// which a co-op client also runs on the lines it rebuilt from the hazard lane.
 #[allow(clippy::too_many_arguments)]
 pub fn beamer_attack(
     mut commands: Commands,
     time: Res<Time>,
-    assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
-    storm: Res<crate::events_world::DustStorm>,
-    q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform), Without<Enemy>>,
-    mut q: Query<(Entity, &Enemy, &mut Beamer, &Transform), Without<Buried>>,
-    mut q_lines: Query<(Entity, &AimLine, &mut Transform), (Without<Enemy>, Without<Player>)>,
+    q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform, Has<InStorm>), Without<Enemy>>,
+    // the Longshot Beamer Prime wears a Beamer (for the shared aim line) but aims itself
+    mut q: Query<(Entity, &Enemy, &mut Beamer, &Transform, Has<Stunned>), (Without<Buried>, Without<crate::bestiary::PrimeSight>)>,
+    q_lines: Query<(Entity, &AimLine)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    // Lost the target in the dust — drop every aim line and hold fire.
-    if storm.player_inside {
-        for (le, _, _) in &q_lines {
-            commands.entity(le).despawn();
-        }
-        for (_, _, mut b, _) in &mut q {
-            b.charging = 0.0;
-        }
-        return;
-    }
-    let snaps: Vec<crate::player::AstronautSnap> = q_player
+    // (astronaut, hidden in the dust storm)
+    let all: Vec<(crate::player::AstronautSnap, bool)> = q_player
         .iter()
-        .filter(|(_, _, ps, _)| !ps.dead)
-        .map(|(en, p, _, tf)| crate::player::AstronautSnap { entity: en, dir: p.dir, pos: tf.translation })
+        .filter(|(_, _, ps, _, _)| !ps.dead)
+        // a Signal Flare carrier is never hidden: the horde always knows where they are
+        .map(|(en, p, ps, tf, hidden)| {
+            (crate::player::AstronautSnap { entity: en, dir: p.dir, pos: tf.translation }, hidden && !ps.revealed())
+        })
         .collect();
-    if snaps.is_empty() {
-        return;
-    }
+    // Only astronauts OUT of the dust can be picked as a new target.
+    let visible: Vec<crate::player::AstronautSnap> =
+        all.iter().filter(|(_, hidden)| !hidden).map(|(s, _)| *s).collect();
+    let drop_line = |commands: &mut Commands, owner: Entity| {
+        for (le, line) in q_lines.iter() {
+            if line.owner == owner {
+                commands.entity(le).try_despawn();
+            }
+        }
+    };
 
-    for (entity, e, mut b, tf) in &mut q {
+    for (entity, e, mut b, tf, stunned) in &mut q {
+        // A stunned beamer loses its lock: the telegraph drops rather than hanging frozen
+        // and firing the moment the stun wears off.
+        if stunned {
+            if b.charging > 0.0 {
+                b.charging = 0.0;
+                b.target = None;
+                drop_line(&mut commands, entity);
+            }
+            continue;
+        }
         // While charging, stay on the LATCHED target (if it still exists); otherwise pick
-        // the nearest astronaut fresh.
-        let locked = b
+        // the nearest visible astronaut fresh.
+        let latched = b
             .target
             .filter(|_| b.charging > 0.0)
-            .and_then(|t| snaps.iter().copied().find(|s| s.entity == t));
-        let Some(player) = locked.or_else(|| crate::player::nearest_astronaut(e.dir, &snaps, planet.radius))
+            .and_then(|t| all.iter().copied().find(|(s, _)| s.entity == t));
+        if let Some((_, true)) = latched {
+            // Its mark ducked into the dust storm: the telegraph was for them, so drop it
+            // and hold fire rather than swing the line onto somebody else mid-sweep.
+            b.charging = 0.0;
+            b.target = None;
+            drop_line(&mut commands, entity);
+            continue;
+        }
+        let Some(player) = latched
+            .map(|(s, _)| s)
+            .or_else(|| crate::player::nearest_astronaut(e.dir, &visible, planet.radius))
         else {
+            // nobody to see: an unfinished charge fizzles
+            if b.charging > 0.0 {
+                b.charging = 0.0;
+                b.target = None;
+                drop_line(&mut commands, entity);
+            }
             continue;
         };
         let ptf = player;
@@ -1373,7 +1723,7 @@ pub fn beamer_attack(
         if b.charging > 0.0 {
             b.charging -= dt;
             // track the player until the final quarter second, then hold the lock
-            if b.charging > 0.25 {
+            if b.charging > BEAMER_LOCK_SECS {
                 let v = ptf.pos - tf.translation;
                 let vt = (v - e.dir * v.dot(e.dir)).normalize_or_zero();
                 if vt != Vec3::ZERO {
@@ -1392,53 +1742,61 @@ pub fn beamer_attack(
                         life: 1.4,
                         hover: 1.0,
                     },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.ring_mat.clone()),
-                    Transform::from_translation(tf.translation + e.dir * 1.2)
-                        .with_scale(Vec3::new(0.5, 0.5, 2.2)),
+                    Transform::from_translation(tf.translation + e.dir * 1.2),
                     StageScoped,
                 ));
-                // drop the aim line
-                for (le, line, _) in q_lines.iter() {
-                    if line.owner == entity {
-                        commands.entity(le).despawn();
-                    }
-                }
+                drop_line(&mut commands, entity);
             }
             continue;
         }
         b.cd -= dt;
         if b.cd <= 0.0 && arc < 26.0 {
-            b.charging = 1.1;
+            b.charging = BEAMER_CHARGE_SECS;
             b.target = Some(player.entity); // commit for the whole telegraph
             let v = ptf.pos - tf.translation;
             b.aim = (v - e.dir * v.dot(e.dir)).normalize_or_zero();
-            commands.spawn((
-                AimLine { owner: entity },
-                Mesh3d(assets.proj_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                Transform::from_translation(tf.translation),
-                StageScoped,
-            ));
+            commands.spawn((AimLine { owner: entity, march: 0.0 }, StageScoped));
         }
     }
+}
 
-    // stretch each live aim line from its beamer toward the current aim
-    for (le, line, mut ltf) in &mut q_lines {
-        let Ok((_, e, b, tf)) = q.get(line.owner) else {
-            commands.entity(le).despawn();
+/// Keep each live aim line with its beamer. While the beamer tracks, its arrows march toward the
+/// target; in the last moments (`aim_line`) they stop — "it has stopped aiming, dodge now".
+/// Shared by the host and a co-op client, so a joiner reads the exact tell the host would.
+/// Lines whose beamer is gone are cleared here. (`peril::danger` paints them.)
+pub fn aim_line_visuals(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut q: Query<(&Enemy, &Beamer, &mut Transform)>,
+    mut q_lines: Query<(Entity, &mut AimLine), Without<Enemy>>,
+) {
+    let dt = time.delta_secs();
+    // the dish looks where the shot will go, not at whoever has just stepped out of its way
+    for (e, b, mut tf) in &mut q {
+        if b.charging > 0.0 && b.aim != Vec3::ZERO {
+            tf.rotation = sphere::frame_quat(e.dir, b.aim);
+        }
+    }
+    for (le, mut line) in &mut q_lines {
+        let Ok((e, b, _)) = q.get(line.owner) else {
+            commands.entity(le).try_despawn();
             continue;
         };
-        if b.aim == Vec3::ZERO {
-            continue;
+        let (len, _, lock) = aim_line(e.kind);
+        if b.aim != Vec3::ZERO && b.charging > lock {
+            line.march = (line.march + dt * AIM_DASH_SPEED * AIM_DASHES as f32 / len).fract();
         }
-        let len = 24.0;
-        let mid = tf.translation + e.dir * 1.0 + b.aim * (len * 0.5);
-        ltf.translation = mid;
-        ltf.rotation = sphere::frame_quat(e.dir, b.aim);
-        // thin pulsing line, thickening as the shot locks in
-        let lock = 1.0 - (b.charging / 1.1).clamp(0.0, 1.0);
-        ltf.scale = Vec3::new(0.10 + lock * 0.16, 0.10 + lock * 0.16, len / 0.56);
+    }
+}
+
+/// How long a Beamer's aim line is (m), how long it takes to charge, and for how long at the end
+/// of that it can no longer change its mind (s). The Prime's line is longer, its charge and lock
+/// its own.
+pub fn aim_line(kind: EnemyKind) -> (f32, f32, f32) {
+    if kind == EnemyKind::BeamerPrime {
+        (PRIME_AIM_LINE_LEN, PRIME_CHARGE_SECS, PRIME_LOCK_SECS)
+    } else {
+        (AIM_LINE_LEN, BEAMER_CHARGE_SECS, BEAMER_LOCK_SECS)
     }
 }
 
@@ -1448,18 +1806,19 @@ pub fn lobber_attack(
     time: Res<Time>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
-    storm: Res<crate::events_world::DustStorm>,
-    q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
-    mut q: Query<(&Enemy, &mut Lobber, &Transform), Without<Buried>>,
+    q_player: Query<(Entity, &Player, &crate::run::PlayerState, Has<InStorm>)>,
+    mut q: Query<(&Enemy, &mut Lobber, &Transform), (Without<Buried>, Without<Stunned>)>,
 ) {
     let dt = time.delta_secs();
-    if dt <= 0.0 || storm.player_inside {
-        return; // can't range you through the dust
+    if dt <= 0.0 {
+        return;
     }
+    // can't range anyone through the dust
+    // (a Signal Flare carrier is never hidden: the horde always knows where they are)
     let snaps: Vec<crate::player::AstronautSnap> = q_player
         .iter()
-        .filter(|(_, _, ps)| !ps.dead)
-        .map(|(e, p, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
+        .filter(|(_, _, ps, hidden)| !ps.dead && (!hidden || ps.revealed()))
+        .map(|(e, p, _, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
         .collect();
     if snaps.is_empty() {
         return;
@@ -1471,19 +1830,11 @@ pub fn lobber_attack(
         }
         let Some(player) = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius) else { continue };
         let arc = sphere::arc_dist(e.dir, player.dir, planet.radius);
-        if arc < 24.0 {
-            l.cd = 4.5;
+        let (range, cooldown, flight) = MORTAR;
+        if arc < range {
+            l.cd = cooldown;
             let target = player.dir;
-            let flight = 1.6;
-            commands.spawn((
-                Mesh3d(assets.ring_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                Transform::from_translation(planet.surface_point(target) + target * 0.15)
-                    .with_rotation(sphere::frame_quat(target, sphere::tangent_frame(target).0) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-                    .with_scale(Vec3::splat(0.1)),
-                Telegraph { timer: flight, max: flight, radius: 3.2, damage: e.damage, dir: target, ring: false },
-                StageScoped,
-            ));
+            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: flight, max: flight, radius: 3.2, damage: e.damage, dir: target, ring: false }));
             commands.spawn((
                 MortarShell { from: e.dir, to: target, t: 0.0, dur: flight },
                 Mesh3d(assets.proj_mesh.clone()),
@@ -1524,27 +1875,55 @@ pub fn enemy_projectiles(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
-    q_player: Query<(Entity, &Transform), With<Player>>,
-    mut q: Query<(Entity, &mut EnemyProjectile, &mut Transform), Without<Player>>,
+    q_player: Query<(Entity, &Transform, &crate::run::PlayerState), With<Player>>,
+    friends: Query<(&Transform, &crate::echo::Echo), Without<EnemyProjectile>>,
+    mut q: Query<(Entity, &mut EnemyProjectile, &mut Transform, Option<&mut crate::bestiary::CurveShot>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
+    particles: Option<Res<ParticleAssets>>,
+    mut telemetry: ResMut<crate::bestiary::BestiaryTelemetry>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (e, mut p, mut tf) in &mut q {
+    // a Beacon is no bullet shield: shots pass over the downed (L18)
+    let ppos: Vec<(Entity, Vec3)> = q_player.iter().filter(|(_, _, ps)| !ps.dead).map(|(e, t, _)| (e, t.translation)).collect();
+    // (what it did to a joiner's friend is the host's to say, but it goes no further than him)
+    let friends: Vec<Vec3> = friends.iter().filter(|(_, echo)| !echo.sheet.dead).map(|(t, _)| t.translation).collect();
+    for (e, mut p, mut tf, curve) in &mut q {
         p.life -= dt;
         if p.life <= 0.0 {
             commands.entity(e).despawn();
             continue;
         }
-        let r = planet.surface(p.dir) + p.hover;
+        // A Beamer Prime's railbolt flies a line of fire over the curve instead of hugging
+        // the ground: any terrain that rises into that line stops it (the hill's shadow).
+        let r = match &curve {
+            Some(c) => c.radius(),
+            None => planet.surface(p.dir) + p.hover,
+        };
         let vel = p.heading * p.speed;
         let (nd, nv) = sphere::advance(p.dir, vel, r, dt);
         p.dir = nd;
         p.heading = nv.normalize_or_zero();
-        tf.translation = planet.surface_point(p.dir) + p.dir * p.hover;
+        if let Some(mut c) = curve {
+            c.flown += p.speed * dt;
+            let r = c.radius();
+            tf.translation = p.dir * r;
+            tf.rotation = sphere::frame_quat(p.dir, p.heading);
+            if planet.surface(p.dir) > r - PRIME_BOLT_CLEARANCE {
+                if p.damage > 0.0 {
+                    telemetry.prime_bolts_shadowed += 1; // the host's own shot, not a client's copy
+                }
+                if let Some(pa) = &particles {
+                    fx::burst(&mut commands, pa, tf.translation, p.dir, Pcolor::Danger, 10, 5.0);
+                }
+                commands.entity(e).despawn();
+                continue;
+            }
+        } else {
+            tf.translation = planet.surface_point(p.dir) + p.dir * p.hover;
+        }
         // first astronaut it touches eats it (a shot is consumed by one body)
         if let Some((pe, _)) = ppos
             .iter()
@@ -1552,6 +1931,8 @@ pub fn enemy_projectiles(
             .find(|(_, pp)| tf.translation.distance_squared(*pp) < 1.1)
         {
             writer.write(PlayerHitMsg { victim: pe, amount: p.damage, from: tf.translation, attacker: None });
+            commands.entity(e).despawn();
+        } else if friends.iter().any(|f| tf.translation.distance_squared(*f) < 1.1) {
             commands.entity(e).despawn();
         }
     }
@@ -1563,8 +1944,8 @@ pub fn boss_attacks(
     time: Res<Time>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
-    mut q: Query<(&Enemy, &mut Boss, &Transform)>,
-    mut sfx: MessageWriter<SfxMsg>,
+    // (bosses are immune to stuns; the filter keeps "stunned foes don't attack" universal)
+    mut q: Query<(&Enemy, &mut Boss, &Transform), Without<Stunned>>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -1575,16 +1956,7 @@ pub fn boss_attacks(
         boss.burst_timer -= dt;
         if boss.attack_timer <= 0.0 {
             boss.attack_timer = 6.5;
-            commands.spawn((
-                Mesh3d(assets.ring_mesh.clone()),
-                MeshMaterial3d(assets.ring_mat.clone()),
-                Transform::from_translation(planet.surface_point(e.dir) + e.dir * 0.15)
-                    .with_rotation(sphere::frame_quat(e.dir, sphere::tangent_frame(e.dir).0) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-                    .with_scale(Vec3::splat(0.1)),
-                Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true },
-                StageScoped,
-            ));
-            sfx.write(SfxMsg(Sfx::BossRoar));
+            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true }));
         }
         if boss.burst_timer <= 0.0 {
             boss.burst_timer = 9.0;
@@ -1604,31 +1976,68 @@ pub fn boss_attacks(
     }
 }
 
-/// Telegraphs expand, then detonate against the player.
+/// Everything a telegraph spawns with — shared by the host's attacks and a client's streamed
+/// copy, so both warn of the same thing in the same place (`peril::danger` paints it).
+pub fn telegraph_bundle(planet: &CurrentPlanet, tg: Telegraph) -> impl Bundle {
+    (ground_decal(planet, tg.dir, TELEGRAPH_LIFT), tg, StageScoped)
+}
+
+/// A transform lying flat on the ground at `dir` (mesh local XZ = the ground, +Y = up).
+pub fn ground_decal(planet: &CurrentPlanet, dir: Vec3, lift: f32) -> Transform {
+    Transform::from_translation(planet.surface_point(dir) + dir * lift)
+        .with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0))
+}
+
+/// Start a Burrower's crack (host at spawn, client from the hazard lane). Two machines draw the
+/// same one: its shape is hashed from where it is.
+pub fn spawn_crack_decal(commands: &mut Commands, dir: Vec3, secs: f32) -> Entity {
+    commands.spawn((CrackDecal { dir, timer: secs, max: secs }, StageScoped)).id()
+}
+
+/// Cracks run until whoever is under them breaks the surface. Runs everywhere a crack can exist
+/// (host, client, headless).
+pub fn crack_decals(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut CrackDecal)>) {
+    let dt = time.delta_secs();
+    for (e, mut c) in &mut q {
+        c.timer -= dt;
+        if c.timer <= 0.0 {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+/// A joiner's copy of a blow the host deals: it hurts nobody here (`Telegraph::damage` is 0), and
+/// the ground shakes and spits all the same.
+#[derive(Component)]
+pub struct Thud;
+
+/// Telegraphs count down where they lie, then detonate against every astronaut. How they look on
+/// the way there is `peril::danger`'s business; that what it draws is the TRUE lethal edge, from
+/// the first frame, is a rule (`peril::self_check`).
+#[allow(clippy::too_many_arguments)]
 pub fn telegraphs(
     mut commands: Commands,
     time: Res<Time>,
     mut shake: ResMut<Shake>,
     particles: Option<Res<ParticleAssets>>,
-    q_player: Query<(Entity, &Transform), With<Player>>,
-    mut q: Query<(Entity, &mut Telegraph, &mut Transform), Without<Player>>,
+    q_player: Query<(Entity, &Transform, Has<crate::player::LocalPlayer>), With<Player>>,
+    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (e, mut tg, mut tf) in &mut q {
+    let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t, _)| (e, t.translation)).collect();
+    let me = q_player.iter().find(|(_, _, local)| *local).map(|(_, t, _)| t.translation);
+    for (e, mut tg, tf, thud) in &mut q {
         tg.timer -= dt;
-        let t = 1.0 - (tg.timer / tg.max).clamp(0.0, 1.0);
-        tf.scale = Vec3::splat(0.1 + t * tg.radius.max(0.6));
         if tg.timer <= 0.0 {
-            if tg.damage > 0.0 {
-                for (pe, pp) in ppos.iter().copied() {
+            if tg.damage > 0.0 || thud {
+                for (pe, pp) in ppos.iter().copied().filter(|_| !thud) {
                     let d = tf.translation.distance(pp);
                     let hit = if tg.ring {
-                        d < tg.radius + 1.0 && d > tg.radius * 0.35
+                        d < tg.radius + 1.0 && d > tg.radius * SLAM_SAFE_FRACTION
                     } else {
                         d < tg.radius + 0.6
                     };
@@ -1636,9 +2045,15 @@ pub fn telegraphs(
                         writer.write(PlayerHitMsg { victim: pe, amount: tg.damage, from: tf.translation, attacker: None });
                     }
                 }
-                shake.add(0.22);
+                // §13 budget: an elite/boss slam kicks 0.22–0.35 (a boss's ring slam the
+                // most), fading out with distance — a mortar across the planet shakes nothing
+                if let Some(me) = me {
+                    let near = (1.0 - tf.translation.distance(me) / SHAKE_ENEMY_SLAM_FALLOFF).clamp(0.0, 1.0);
+                    let kick = if tg.ring { SHAKE_ENEMY_SLAM_MAX } else { SHAKE_ENEMY_SLAM_MIN };
+                    shake.add(kick * near);
+                }
                 if let Some(pa) = &particles {
-                    fx::burst(&mut commands, pa, tf.translation, tg.dir, Pcolor::Red, 18, 9.0);
+                    fx::burst(&mut commands, pa, tf.translation, tg.dir, Pcolor::Danger, 18, 9.0);
                 }
             }
             commands.entity(e).despawn();
@@ -1646,18 +2061,83 @@ pub fn telegraphs(
     }
 }
 
-/// Restore materials after hit-flash.
-pub fn enemy_flash(
+/// PRESENTATION: in high-contrast mode a white outline hull goes on every shot and on the verdict
+/// beam (whatever is painted on the ground is outlined where it is painted, `peril`). Children,
+/// so they move and despawn with their hazard. Toggling high contrast mid-run (pause menu)
+/// outlines, or strips, every hazard already in the air.
+#[allow(clippy::type_complexity)]
+pub fn outline_hazards(
+    mut commands: Commands,
     assets: Res<EnemyAssets>,
-    mut q: Query<(&Enemy, &BaseMat, &mut MeshMaterial3d<StandardMaterial>), Changed<Enemy>>,
+    save: Res<crate::save::MetaSave>,
+    shots: Query<(Entity, Option<Ref<EnemyProjectile>>, Option<Ref<MortarShell>>), (Or<(With<EnemyProjectile>, With<MortarShell>)>, With<Mesh3d>)>,
+    beams: Query<(Entity, Ref<AnubotBeamVis>)>,
+    hulls: Query<Entity, With<Outline>>,
+    mut last_hc: Local<Option<bool>>,
 ) {
-    for (e, base, mut mat) in &mut q {
-        if e.flash > 0.0 {
-            if mat.0 != assets.flash_mat {
-                mat.0 = assets.flash_mat.clone();
+    let hc = save.accessibility.high_contrast;
+    let toggled = last_hc.is_some_and(|was| was != hc);
+    *last_hc = Some(hc);
+    if !hc {
+        if toggled {
+            for e in &hulls {
+                commands.entity(e).try_despawn();
             }
-        } else if mat.0 != base.0 {
-            mat.0 = base.0.clone();
+        }
+        return;
+    }
+    let shots = shots.iter().map(|(e, p, m)| (e, p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added()), assets.proj_outline_mesh.clone()));
+    for (e, added, hull) in shots.chain(beams.iter().map(|(e, r)| (e, r.is_added(), r.hull.clone()))) {
+        // a hazard gets an outline when it appears, or when outlines were just switched on
+        if !added && !toggled {
+            continue;
+        }
+        // `get_entity`: a hazard can be retired in the very frame it is first seen here
+        let Ok(mut ec) = commands.get_entity(e) else { continue };
+        ec.with_children(|c| {
+            c.spawn((Outline, Mesh3d(hull), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
+        });
+    }
+}
+
+/// What the horde throws: a ball that would like to be a burr. (White: the palette colours it.)
+fn barb() -> Mesh {
+    let mut m = crate::meshkit::MeshData::new();
+    m.add_ellipsoid(Vec3::splat(0.21), 2, Transform::IDENTITY, Color::srgb(0.80, 0.80, 0.80));
+    for d in sphere::fib_sphere(9) {
+        let up = Quat::from_rotation_arc(Vec3::Y, d);
+        m.add_cone(0.085, 0.20, 7, Transform::from_translation(d * 0.27).with_rotation(up), Color::WHITE);
+    }
+    m.build()
+}
+
+/// PRESENTATION: put the danger materials in the viewer's palette, and the horde's own paint
+/// (what glows red as it winds up, how white a hit flashes) at the viewer's settings. The
+/// materials are shared handles, so recoloring every telegraph, shot and beam on the planet is a
+/// handful of asset writes — no per-entity work. The hazards are unlit, so it is the base color
+/// that carries both the hue and the brightness.
+pub fn apply_danger_palette(
+    save: Res<crate::save::MetaSave>,
+    assets: Option<Res<EnemyAssets>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut bodies: ResMut<Assets<HordeMat>>,
+    mut applied: Local<Option<Taste>>,
+) {
+    let want = Taste::of(&save);
+    if *applied == Some(want) {
+        return;
+    }
+    let Some(assets) = assets else { return };
+    let targets = [&assets.proj_mat, &assets.beam_charge_mat, &assets.beam_fire_mat];
+    for (handle, base) in targets.into_iter().zip(danger_looks(want.palette)) {
+        if let Some(m) = materials.get_mut(handle) {
+            m.base_color = base;
         }
     }
+    for handle in [&assets.horde_mat, &assets.ghost_night_mat, &assets.edge_mat, &assets.struck_mat, &assets.cold_mat] {
+        if let Some(m) = bodies.get_mut(handle) {
+            want.paint(m);
+        }
+    }
+    *applied = Some(want);
 }
