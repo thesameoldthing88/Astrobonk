@@ -33,6 +33,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
+| `events/` | What the sky does twice a stage, a module each: the show, and `Air`, the one word on what an event does to the sun, the light and the air of the place (`daynight` and `sky` read it; neutral while there is none). `gaze` is everybody looking at it | `events::Event`: which, since when, its seed |
 | `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
 | `film`, `gallery` | Dev cameras: see "Looking at it" | flags |
 
@@ -64,11 +65,13 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    for you: `scenery::paints(world).lit(0xRRGGBB)` is the paint that looks like that in full sun,
    `.glow(0xRRGGBB, how)` a light that looks like that day or night (`toon::scene_color`).
 
-9. **Light on the ground is paint in the ground.** No ground here is flat enough to lay a sheet over.
+10. **Light on the ground is paint in the ground.** No ground here is flat enough to lay a sheet over.
    A lamp is a `ground::Lamp`; whatever moves goes on the glow sheet of `bits`, which the ground
    may poke up through without cutting it.
-10. **Nothing in front of the lens.** What stands tall in `scenery/` ducks out of it by itself
+11. **Nothing in front of the lens.** What stands tall in `scenery/` ducks out of it by itself
    (`make_way`). Anything else that can come between the camera and him has to think of it.
+12. **What the sky does is over there.** An event comes over the horizon he is looking at and stands to
+   one side of the middle, where the radio is; and whatever is as big as a house opens where he is.
 
 ## Drawing something new
 
