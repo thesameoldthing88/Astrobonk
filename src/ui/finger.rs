@@ -16,6 +16,7 @@ use crate::audio::Desk;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue};
 use crate::AppState;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::{FocusPolicy, UiGlobalTransform, UiSystems};
@@ -27,7 +28,8 @@ impl Plugin for FingerPlugin {
         app.init_resource::<Finger>()
             // (after the pointer has had its say, and before anybody asks which key it was)
             .add_systems(PreUpdate, point.after(InputSystems).after(UiSystems::Focus))
-            .add_systems(PostUpdate, show.before(UiSystems::Prepare));
+            // (and gone with the page it was on)
+            .add_systems(PostUpdate, show.after(super::panels::clear_away).before(UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate));
     }
 }
 
@@ -212,7 +214,15 @@ pub fn self_check() -> Result<(), String> {
 struct Ring;
 
 /// Drawn round what it is on, with the key that presses it.
-fn show(mut commands: Commands, kit: Option<Res<Kit>>, finger: Res<Finger>, places: Query<(&ComputedNode, &UiGlobalTransform)>, mut ring: Query<(&mut Node, &mut Visibility, &mut Motion), With<Ring>>) {
+#[allow(clippy::type_complexity)]
+fn show(
+    mut commands: Commands,
+    kit: Option<Res<Kit>>,
+    finger: Res<Finger>,
+    places: Query<(&ComputedNode, &UiGlobalTransform)>,
+    buttons: Query<(), (With<Button>, With<Tactile>)>,
+    mut ring: Query<(&mut Node, &mut Visibility, &mut Motion), With<Ring>>,
+) {
     let at = finger.on.and_then(|e| places.get(e).ok());
     let Ok((mut n, mut v, mut m)) = ring.single_mut() else {
         if let (Some(kit), true) = (kit, at.is_some() && ring.is_empty()) {
@@ -236,7 +246,10 @@ fn show(mut commands: Commands, kit: Option<Res<Kit>>, finger: Res<Finger>, plac
         }
         return;
     };
-    v.set_if_neq(if at.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    // (on a page that is laid out again it waits where it is for the frame until `point` has found
+    // the same button there)
+    let waits = finger.on.is_some() && !buttons.is_empty();
+    v.set_if_neq(if at.is_some() || waits { Visibility::Inherited } else { Visibility::Hidden });
     let Some((node, tf)) = at else { return };
     let k = node.inverse_scale_factor();
     let (scale, angle, mid) = tf.to_scale_angle_translation();
