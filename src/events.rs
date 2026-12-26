@@ -409,6 +409,7 @@ impl Event {
             EventKind::Bloom => bloom::still(o),
             EventKind::Whiteout => whiteout::still(o.age),
             EventKind::Recess => recess::still(o),
+            EventKind::Hiccups => hiccups::still(o.age),
             _ => 0.0,
         })
     }

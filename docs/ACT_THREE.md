@@ -238,6 +238,40 @@ shadow passes over the planet once, five fingers wide, and everybody looks up.
    It holds very still. It has no eyes, but it is looking. Then it **waves**, backs away into the ring, and goes on
    waving. On the inside of its cuff there is a label: IF FOUND PLEASE RETURN.
 
+### As built (P15, Pebble), where it is not what stands above, and why
+
+- **What comes round** (`worlds/pebble/round.rs`, one line a weapon). The wrenches are swung as anywhere, and on every swing slip
+  out of his glove besides: one at a time, for half, through everybody, once round, and they always find him. The Boomerang and
+  the Satellite Array do not turn back in the air, they go all the way. Rivets, bolts, kunai, rockets and the Laser Pistol's light
+  fly on until they meet somebody, and are caught if he is still in their way. The Omnidisc flies its lap on every world; here it is
+  caught. The Mining Laser is a ring of light round the whole planet, and shines on his own back. A meatball that has burst rolls
+  on. Fields, clouds, sparks, drones, the bell, the yo-yo and the cushion do nothing of their own: they are where he is. Nobody has
+  more than forty things out.
+- **He cannot stay on the train.** The horde cannot reach him on the roof, and a place where nobody wants anything from him is the
+  end of the game. So the track goes under a bridge of three blocks that is just high enough for a train. It wipes him off once a
+  lap. Whoever sees it coming jumps over it.
+- **The Wind-up goes away from whoever wound it**, and not simply the other way: then it can be aimed. That is the whole fun of it.
+- **The band stops for the Jack.** He plays the tune himself, and nobody can count eight notes of one while another is being
+  played. What is missing at the end of his is the note that is missing everywhere.
+- **It stops for the hiccups as well.** They keep a beat of their own, two seconds and a tenth: a jump here takes a second and
+  three quarters, and he has to have come down again before the next one can throw him. Six single notes, that far apart, are only a tune
+  if nothing else is being played.
+- **The Hand has no body to hit.** What can be hit is what it feels with, five yellow fingertips; and it is as big as each of its
+  fights needs it to be, forty metres on its fingertips, a hundred and seventy round the world, and nobody ever sees it change,
+  because it is out of the picture when it does. The marbles are flicked at him and not past him.
+- **Before it comes, its shadow does**: over the edge of the world, fingers first, up to him and past him. There it stays for as long
+  as one holds one's breath, and then it draws in to where it is going to stand. (Where it stands is behind the horizon of so
+  small a world. A shadow that only lay there would be seen by nobody.)
+- **It holds on.** Whatever anybody throws here comes round and finds every one of its fingers on the way: two men with a good
+  hand of cards were through with the second fight in eight seconds, before the world had been turned once. So each of its fights has
+  so many seconds to show what it is about, and whoever is far ahead of that hurts it less, until it has caught up. A man alone with
+  an average hand never notices.
+- **Nothing in the third fight is dark for its own sake.** What light there is falls through what it has not shut yet, and every finger
+  that has had enough lets in a fifth of the day. The strips are real shadows of real fingers.
+- **He can wave back** (`[use] Wave back`, from anywhere, by anybody, for as long as it waves). Nothing hangs on it, no quest, no
+  silver, no mark on the chart. Its three waves are three notes of the tune, and the next one is his: it is only ever heard if
+  somebody does. From the ring it goes on waving, in the last picture of the run as well.
+
 ## 6. Brrrr-9
 
 *An ice rink that came loose, and the machine that still looks after it.*

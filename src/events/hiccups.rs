@@ -110,6 +110,13 @@ pub fn flight(on: &On, e: &Enemy) -> Option<(f32, f32)> {
     (k < 1.0).then(|| (up * 4.0 * k * (1.0 - k), k))
 }
 
+/// How far the band puts its instruments down (`Event::still`): six notes of a tune, two seconds apart, want to
+/// be heard. It picks them up again when the last of them is on their feet.
+pub fn still(age: f32) -> f32 {
+    let (from, to) = (AT[0] - TOLD - 0.6, AT[5] + aloft_for(UP));
+    0.92 * ((age - from) / 0.6).clamp(0.0, 1.0) * (1.0 - (age - to) / 0.8).clamp(0.0, 1.0)
+}
+
 /// Every machine, for the bodies it moves. (Not off a rail nor off the roof of a train, and not while he
 /// lies on his shell: that would be taking something away.)
 fn throw_him(event: Res<Event>, mut beats: Local<Beats>, mut q: Query<(&mut Player, &MoveTech, &PlayerState)>) {
@@ -308,6 +315,9 @@ pub fn self_check() -> Result<(), String> {
         if w[1] - w[0] < air + 0.3 || ((w[1] - w[0]) - (AT[1] - AT[0])).abs() > 1e-3 {
             return Err(format!("hiccups: {:.2} s between two of them, and {air:.2} s in the air", w[1] - w[0]));
         }
+    }
+    if AT.iter().any(|at| still(*at) < 0.9) || still(0.0) > 0.0 || still(row.secs) > 0.0 {
+        return Err("hiccups: the band plays over them, or never again".into());
     }
     let on = |age: f32| On { kind: EventKind::Hiccups, age, seed: 1, at: Vec3::Y, north: Vec3::X, cue: None };
     let mut top = 0.0f32;
