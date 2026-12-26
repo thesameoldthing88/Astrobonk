@@ -32,7 +32,7 @@ pub mod storm;
 pub mod whiteout;
 pub mod witness;
 
-use crate::config::STAGE_SECONDS;
+use crate::content::journey;
 use crate::content::planets::PlanetKind;
 use crate::enemies::{Enemy, Stunned};
 use crate::messages::Everybody;
@@ -165,7 +165,7 @@ fn forced_after() -> f32 {
 
 /// How long a stage's clock runs.
 pub fn stage_length(stage: usize) -> f32 {
-    STAGE_SECONDS[stage.min(STAGE_SECONDS.len() - 1)]
+    journey::clock(stage)
 }
 
 // ─── dice ───────────────────────────────────────────────────────────────────
@@ -548,7 +548,7 @@ impl Plugin for EventsPlugin {
             .add_systems(OnExit(InRun), clear)
             .add_systems(
                 Update,
-                (tick, conduct.run_if(crate::net::is_simulating), eclipse::cast_shade)
+                (tick, conduct.run_if(crate::net::is_simulating).run_if(crate::content::journey::somebody_fights), eclipse::cast_shade)
                     .chain()
                     .before(crate::player::player_physics)
                     .run_if(in_state(InRun).and(crate::world_live)),
@@ -728,8 +728,7 @@ pub fn forced() -> Option<EventKind> {
             std::process::exit(2)
         });
         let world = args.iter().position(|a| a == "--planet").and_then(|p| args.get(p + 1));
-        let there = [("mars", PlanetKind::Mars), ("darkmoon", PlanetKind::DarkMoon), ("moon", PlanetKind::Moon)];
-        if let Some((name, _)) = there.iter().find(|(n, k)| world.is_some_and(|w| w == n) && *k != row.world) {
+        if let Some(name) = world.filter(|w| PlanetKind::called(w).is_some_and(|k| k != row.world)) {
             eprintln!("--event {}: that never happens on {name}. Leave --planet out.", row.flag);
             std::process::exit(2);
         }
@@ -771,7 +770,7 @@ pub fn self_check() -> Result<(), String> {
         }
     }
     const DT: f32 = 0.1;
-    for world in PlanetKind::ALL {
+    for world in PlanetKind::ALL.into_iter().filter(|w| ROWS.iter().any(|r| r.world == *w)) {
         let mut first: Vec<EventKind> = Vec::new();
         let mut starts: Vec<f32> = Vec::new();
         for seed in 0..200u64 {
@@ -779,7 +778,7 @@ pub fn self_check() -> Result<(), String> {
                 // (a stage of any length; and a boss who comes when he should, or is called: at a
                 // moment of its own for every seed, and beaten forty seconds later)
                 for called in [None, Some(length * (0.95 - 0.8 * roll(seed as u32, 7, 7)))] {
-                    let rises = called.unwrap_or(crate::config::BOSS_MARK);
+                    let rises = called.unwrap_or(length * crate::config::BOSS_SHARE);
                     let mut e = Event { programme: Programme::draw(seed, 0, length, world), ..default() };
                     if e.programme != Programme::draw(seed, 0, length, world) {
                         return Err("events: one seed, two programmes".into());

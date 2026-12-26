@@ -2,6 +2,7 @@ pub mod characters;
 pub mod duos;
 pub mod enemies;
 pub mod items;
+pub mod journey;
 pub mod palettes;
 pub mod planets;
 pub mod quests;

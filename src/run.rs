@@ -4,7 +4,9 @@
 use crate::config;
 use crate::content::characters::{AstronautKind, Passive};
 use crate::content::items::ItemKind;
+use crate::content::journey;
 use crate::content::planets::PlanetKind;
+use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
 use crate::content::Rarity;
 use crate::save::{AssistOptions, MetaSave};
@@ -148,15 +150,17 @@ pub struct Tally {
     pub pots: u64,
     pub chests: u64,
     pub shrines: u64,
+    /// Put behind them: whoever waited there is beaten.
+    pub worlds: u32,
 }
 
-/// Run-GLOBAL state: the clock, the world chain, boss flags, shared counters.
+/// Run-GLOBAL state: the clock, the place on the road, boss flags, shared counters.
 /// Everything here is shared by every player in the run (co-op ready).
 #[derive(Resource, Clone, Debug)]
 pub struct RunState {
-    pub tier: u32,
-    pub chain: Vec<PlanetKind>,
+    /// Which world of the road he is on (a row of `content::journey`), and on which this run began.
     pub stage: usize,
+    pub from: usize,
     pub timer: f32,
     pub elapsed: f32,
     pub total_elapsed: f32,
@@ -168,10 +172,14 @@ pub struct RunState {
     pub minibosses_spawned: [bool; 2],
     pub static_active: bool,
     pub static_timer: f32,
+    /// The door of this world is open (`door`; where it stands every machine knows by itself).
     pub teleporter_open: bool,
-    /// Where the exit teleporter stands once open. The host picks it; a client adopts it from
-    /// `RunSnapMsg` and both raise it from this (`interact::sync_teleporter`, M3).
-    pub teleporter_dir: Option<Vec3>,
+    /// Somebody has rung at it.
+    pub rung: Option<crate::door::Rung>,
+    /// The chest of whoever waited here, as long as it stands unopened.
+    pub hoard: Option<crate::door::Hoard>,
+    /// They have gone through it, and are not on the next world yet. No world runs meanwhile.
+    pub between: Option<crate::passage::Between>,
     pub run_seed: u64,       // deterministic seed for world gen + spawns
     pub is_daily: bool,      // this run is the daily seeded challenge
     pub microwave_used: bool,
@@ -259,6 +267,9 @@ pub struct PlayerState {
     pub gold: u64,
     pub weapons: Vec<WeaponInstance>,
     pub items: Vec<ItemStack>,
+    /// Tomes on loan, with their ranks, and how far he is with the box they came in (`lunch`).
+    pub lent: Vec<(TomeKind, u32)>,
+    pub lunch: crate::lunch::Lunch,
     pub stats: Stats,
     pub hp: f32,
     pub shield: f32,
@@ -364,12 +375,12 @@ impl ItemStack {
 }
 
 impl RunState {
-    pub fn new(character: AstronautKind, start: PlanetKind, tier: u32, save: &MetaSave) -> Self {
+    pub fn new(character: AstronautKind, start: PlanetKind, save: &MetaSave) -> Self {
+        let from = journey::place(start);
         Self {
-            tier,
-            chain: PlanetKind::chain_from(start, tier),
-            stage: 0,
-            timer: config::STAGE_SECONDS[0],
+            stage: from,
+            from,
+            timer: journey::clock(from),
             elapsed: 0.0,
             total_elapsed: 0.0,
             silver_run: 0,
@@ -381,7 +392,9 @@ impl RunState {
             static_active: false,
             static_timer: 0.0,
             teleporter_open: false,
-            teleporter_dir: None,
+            rung: None,
+            hoard: None,
+            between: None,
             run_seed: fresh_seed(),
             is_daily: false,
             microwave_used: false,
@@ -414,8 +427,24 @@ impl RunState {
         }
     }
 
+    /// For the harness. `--from <world>` is the real thing: he sets out from there, with a lunch box
+    /// (`lunch`) and the minutes before it behind him. `--planet <world>`, or a world that comes with
+    /// some other flag, only puts him down there with nothing, as if the run had begun on the Moon.
+    pub fn put_down(mut self, args: &[String]) -> Self {
+        if PlanetKind::after(args, "--from").is_none() {
+            self.from = 0;
+        }
+        self
+    }
+
     pub fn planet(&self) -> PlanetKind {
-        self.chain[self.stage.min(self.chain.len() - 1)]
+        journey::stop(self.stage).world
+    }
+
+    /// He is in a place where nobody fights, the camp or Home: see [`journey::nobody_fights`],
+    /// which is the same question as a run condition.
+    pub fn nobody_fights(&self) -> bool {
+        journey::stop(self.stage).fight.is_none()
     }
 
     /// What the squad has done so far.
@@ -431,6 +460,7 @@ impl RunState {
             pots: self.pots_broken,
             chests: self.chests_opened,
             shrines: self.shrines_charged,
+            worlds: (self.from..self.stage).filter(|s| journey::stop(*s).fight.is_some()).count() as u32 + u32::from(self.boss_dead),
         }
     }
 
@@ -448,6 +478,7 @@ impl RunState {
             pots: all.pots.saturating_sub(was.pots),
             chests: all.chests.saturating_sub(was.chests),
             shrines: all.shrines.saturating_sub(was.shrines),
+            worlds: all.worlds.saturating_sub(was.worlds),
         }
     }
 
@@ -455,12 +486,11 @@ impl RunState {
     /// (`net::apply_run_snapshot` wrote it here), and whatever is left over from the last run on
     /// this machine goes: its Microwave was used, its chests were opened, it was won.
     pub fn joined(&mut self, save: &MetaSave) {
-        let mine = Self::new(self.character, self.planet(), self.tier, save);
+        let mine = Self::new(self.character, self.planet(), save);
         let told = self.clone();
         *self = Self {
-            tier: told.tier,
-            chain: told.chain,
             stage: told.stage,
+            from: told.from,
             timer: told.timer,
             elapsed: told.elapsed,
             total_elapsed: told.total_elapsed,
@@ -472,7 +502,9 @@ impl RunState {
             static_active: told.static_active,
             static_timer: told.static_timer,
             teleporter_open: told.teleporter_open,
-            teleporter_dir: told.teleporter_dir,
+            rung: told.rung,
+            hoard: told.hoard,
+            between: told.between,
             run_seed: told.run_seed,
             is_daily: told.is_daily,
             chest_opens: told.chest_opens,
@@ -510,6 +542,8 @@ impl PlayerState {
             gold: 0,
             weapons: vec![WeaponInstance { kind: character.def().weapon, level: 1, cd: 0.0 }],
             items: Vec::new(),
+            lent: Vec::new(),
+            lunch: default(),
             stats: Stats::default(),
             hp: 0.0,
             shield: 0.0,
@@ -570,9 +604,8 @@ impl PlayerState {
 
     pub fn recompute_stats(&mut self, save: &MetaSave, greed_stacks: u32) {
         let mut st = Stats::default();
-        // Tomes (meta loadout): every line of each slotted tome at its rank
-        for t in &save.tome_loadout {
-            let rank = save.tome_level(*t);
+        // Tomes: every line of each of them at its rank
+        for (t, rank) in self.tomes(save) {
             for e in t.def().effects {
                 if rank > 0 {
                     st.apply(e.stat, e.at(rank));
@@ -613,6 +646,11 @@ impl PlayerState {
         let hp_frac = if self.stats.max_hp > 0.0 { self.hp / self.stats.max_hp } else { 1.0 };
         self.stats = st;
         self.hp = (self.stats.max_hp * hp_frac).clamp(0.0, self.stats.max_hp);
+    }
+
+    /// The tomes that work for him: what he slotted before he set out, and what is on loan.
+    pub fn tomes(&self, save: &MetaSave) -> Vec<(TomeKind, u32)> {
+        save.tome_loadout.iter().map(|t| (*t, save.tome_level(*t))).chain(self.lent.iter().copied()).collect()
     }
 
     /// Effective attack speed including Yuki frenzy, powerups, and hero mechanic-passives.
@@ -1008,7 +1046,7 @@ impl PlayerState {
                 }
                 None => return false,
             },
-            UpgradeOption::GoldPile(_) => return false,
+            UpgradeOption::GoldPile(_) | UpgradeOption::Used(..) | UpgradeOption::Lent(..) => return false,
         }
         self.banishes -= 1;
         true
@@ -1038,6 +1076,10 @@ pub enum UpgradeOption {
     NewItem(ItemKind, Rarity),
     ItemUp(ItemKind, Rarity),
     GoldPile(u64),
+    /// Out of the lunch box (`lunch`): a weapon that has a few levels already, and a tome on loan
+    /// at this rank, until the run is over.
+    Used(WeaponKind, u32),
+    Lent(TomeKind, u32),
 }
 
 impl UpgradeOption {
@@ -1054,6 +1096,8 @@ impl UpgradeOption {
             }
             UpgradeOption::NewItem(_, g) | UpgradeOption::ItemUp(_, g) => *g,
             UpgradeOption::GoldPile(_) => Rarity::Common,
+            UpgradeOption::Used(..) => Rarity::Rare,
+            UpgradeOption::Lent(..) => Rarity::Epic,
         }
     }
 
@@ -1238,7 +1282,7 @@ fn rarity_pass(r: Rarity, luck: f32) -> f64 {
 }
 
 impl PlayerState {
-    fn weapon_slot_free(&self, w: WeaponKind) -> bool {
+    pub fn weapon_slot_free(&self, w: WeaponKind) -> bool {
         !self.weapons.iter().any(|i| {
             i.kind == w || i.kind.def().evolves_to == Some(w) || w.def().evolves_to == Some(i.kind)
         })
@@ -1276,6 +1320,12 @@ impl PlayerState {
                 }
             }
             UpgradeOption::GoldPile(g) => self.gold += g,
+            UpgradeOption::Used(w, level) => {
+                if self.weapon_slot_free(*w) {
+                    self.weapons.push(WeaponInstance { kind: *w, level: (*level).clamp(1, config::MAX_WEAPON_LEVEL), cd: 0.0 });
+                }
+            }
+            UpgradeOption::Lent(t, rank) => self.lent.push((*t, *rank)),
         }
         self.recompute_stats(save, greed_stacks);
         evolved

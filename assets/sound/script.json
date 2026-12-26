@@ -3,7 +3,7 @@
   {"id": "first_2", "who": "dot", "when": "first", "text": "Whatever that is in your hand, it works by itself. All you have to do is not get cornered.", "hint": "Your weapon attacks on its own. Keep moving.", "how": "a dry instruction to a man she does not fully trust with a spoon"},
   {"id": "first_3", "who": "dot", "when": "first", "text": "The green ones are yours. Pick them up, fill the bar, choose a card. Don't overthink it.", "hint": "Green gems are XP.", "how": "matter of fact, last sentence a shrug"},
   {"id": "first_4", "who": "dot", "when": "first", "text": "Slide. Then jump the second you land, and you keep the speed. You'll look ridiculous. Do it anyway.", "hint": "[slide] to slide. [jump] as you land.", "how": "deadpan; 'do it anyway' with a trace of pride"},
-  {"id": "first_door", "who": "dot", "when": "first", "text": "Watch the clock. Near the end something big comes up. Put it down, and a door opens. Go through it. That's the job.", "hint": "At 1:30 comes the boss. Beat it, then take THE DOOR.", "how": "the whole briefing in one breath, as if it were on the back of an envelope; 'that's the job' is a shrug", "later": true},
+  {"id": "first_door", "who": "dot", "when": "first", "text": "Watch the clock. Near the end something big comes up. Put it down, and a door opens. Go through it. That's the job.", "hint": "The boss comes at 1:30, or when you ring at THE DOOR. Beat it, then go through.", "how": "the whole briefing in one breath, as if it were on the back of an envelope; 'that's the job' is a shrug", "later": true},
   {"id": "first_5", "who": "dot", "when": "first", "text": "It's dark round the back. There's a lamp on your gun. Nobody's judging.", "hint": "[light] for the lamp.", "how": "quieter, kind without admitting it"},
   {"id": "first_6", "who": "dot", "when": "first", "text": "Big one coming. Don't trade punches with it. Run, hit it, run. It'll leave you a chest.", "hint": "A ring on the ground? Get out of it.", "how": "clipped, professional, a little faster"},
 
@@ -154,5 +154,14 @@
   {"id": "storm_1", "who": "dot", "when": "storm", "later": true, "text": "If you can't see them, they can't see you. I think that's how it works.", "how": "confident, and then less so"},
   {"id": "devils_1", "who": "dot", "when": "devils", "later": true, "text": "That one's got a hat. Don't let it have yours.", "how": "she has seen it and is choosing to be practical"},
   {"id": "bloom_1", "who": "dot", "when": "bloom", "later": true, "text": "They've all opened. Don't touch one. Or do, but do it from over there.", "how": "an instruction that turns into a suggestion half way"},
-  {"id": "whiteout_1", "who": "dot", "when": "whiteout", "later": true, "text": "There's somebody out there. He's got your walk.", "how": "very quiet, nothing dry in it; she is not sure she should be saying it"}
+  {"id": "whiteout_1", "who": "dot", "when": "whiteout", "later": true, "text": "There's somebody out there. He's got your walk.", "how": "very quiet, nothing dry in it; she is not sure she should be saying it"},
+  {"id": "rang_1", "who": "dot", "when": "rang", "later": true, "text": "You rang it. Why would you ring it?", "how": "two sentences with a long breath between them; the question is a real one"},
+  {"id": "rang_early_1", "who": "dot", "when": "rang_early", "later": true, "text": "You haven't even got your boots on.", "how": "somebody's mother, at a front door"},
+  {"id": "lunch_1", "who": "dot", "when": "lunch", "later": true, "text": "I've packed you a lunch. Don't ask me how it got there.", "how": "brisk; the second sentence shuts the subject"},
+  {"id": "land_pebble_1", "who": "dot", "when": "land_pebble", "later": true, "text": "That isn't a planet, Milo. That's a marble.", "how": "she has checked twice"},
+  {"id": "start_pebble_1", "who": "dot", "when": "start_pebble", "later": true, "text": "Don't run too fast. You'll catch yourself up.", "how": "good advice, and she knows how it sounds"},
+  {"id": "start_pebble_2", "who": "dot", "when": "start_pebble", "later": true, "text": "I've got bigger things than that in the fridge.", "how": "unimpressed, and looking at one of them"},
+  {"id": "land_brrrr_1", "who": "dot", "when": "land_brrrr", "later": true, "text": "It's cold, it's slippery and it's very, very clean. Somebody loves that ice.", "how": "a list, and then a small worry"},
+  {"id": "start_brrrr_1", "who": "dot", "when": "start_brrrr", "later": true, "text": "You won't be able to stop. Don't try. Aim.", "how": "three instructions, each shorter than the last"},
+  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"}
 ]

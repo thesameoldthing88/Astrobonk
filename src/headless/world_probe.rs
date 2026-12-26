@@ -462,7 +462,7 @@ pub fn report(world: &mut World) -> bool {
             probe.night_ratio.len() > 200 && (nr / dr - (1.0 + NIGHT_ENEMY_SPEED)).abs() < 0.03,
             format!("the horde at night moves x{:.3} its daytime pace, not x{:.2}", nr / dr, 1.0 + NIGHT_ENEMY_SPEED),
         );
-        let night_band = SPAWN_ARC_MAX * NIGHT_SPAWN_ARC_MULT + 1.5;
+        let night_band = crate::reach::band(SPAWN_ARC, planet.def().radius).1 * NIGHT_SPAWN_ARC_MULT + 1.5;
         need(probe.night_spawns.len() > 20 && nmax <= night_band, format!("night waves landed out to {nmax:.1} m (band ends {night_band:.1})"));
         need(probe.day_spawns.len() >= 8 && dmax > night_band, format!("day waves never used the full band (max {dmax:.1} m)"));
         // elite coins are 4..9 Gold (mean 6.5): +25% at night is ~8.1
@@ -498,7 +498,8 @@ pub fn report(world: &mut World) -> bool {
                 need(probe.ghosts_seen[0] > 0 && probe.ghosts_seen[1] > 0 && probe.ghosts_wrong == 0, format!("ghosts wore the wrong day/night material {} times (seen day/night {:?})", probe.ghosts_wrong, probe.ghosts_seen));
                 need(probe.crawl_near > 10 && probe.crawl_far == 0, format!("ghosts did not all erupt from The Crawl ({} near, {} elsewhere)", probe.crawl_near, probe.crawl_far));
             }
-            PlanetKind::Moon => {}
+            // (nothing grows on the others that could be tried here)
+            PlanetKind::Moon | PlanetKind::Pebble | PlanetKind::Brrrr9 | PlanetKind::Home | PlanetKind::Camp => {}
         }
     }
     ok

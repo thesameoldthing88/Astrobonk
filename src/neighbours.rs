@@ -313,8 +313,9 @@ fn live(
     curtain: Option<Res<crate::curtain::Curtain>>,
     state: Res<State<crate::AppState>>,
     planet: Option<Res<CurrentPlanet>>,
+    run: Res<crate::run::RunState>,
 ) -> bool {
-    *state.get() == crate::AppState::InRun && planet.is_some() && crate::world_live(phase, role, curtain)
+    *state.get() == crate::AppState::InRun && planet.is_some() && crate::world_live(phase, role, curtain, run)
 }
 
 /// All of them that is rules, for the game (`main.rs`) and the one without a window (`headless.rs`)
@@ -333,7 +334,7 @@ impl Plugin for NeighbourRules {
             .add_observer(gnome::too_heavy)
             .add_systems(
                 Update,
-                (shroom::hop, node::call, wisp::orbit, vacuum::clean, gnome::creep, herald::point, herald::hurry, pinata::run, night::shift)
+                (shroom::hop, node::call, wisp::orbit, vacuum::clean, gnome::creep, herald::point, herald::hurry, pinata::run, night::shift.run_if(crate::content::journey::somebody_fights))
                     .after(enemies::enemy_move)
                     .before(crate::bestiary::bestiary_pose)
                     .run_if(crate::net::is_simulating)

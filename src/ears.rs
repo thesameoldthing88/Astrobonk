@@ -390,9 +390,10 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
         fx as f32 / 1e6,
         music as f32 / 1e6
     ));
-    // (the synth alone is under 100; a bank of recordings brings some four hundred clips. The long
-    // ones, a fight or a bed, are unpacked when they are wanted and put away after: `reels.rs`)
-    rep.check(fx + music < 160_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
+    // (the synth alone is under 100, a bank of recordings brings some four hundred clips, and every world
+    // along the road has a score of its own, ten more. The long ones, a fight or a bed, are unpacked
+    // when they are wanted and put away after: `reels.rs`)
+    rep.check(fx + music < 210_000_000, format!("all of it fits in {:.0} MB", (fx + music) as f32 / 1e6));
     // and what it does not need yet
     for t in Tune::ALL.into_iter().filter(|t| studio.song(*t).is_none()) {
         rep.say(format!("({t:?} has no world of its own yet: the game does not record it, we do)"));
@@ -579,6 +580,11 @@ fn effects(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep:
     }
 }
 
+/// The worlds somebody is fought on.
+fn fought() -> impl Iterator<Item = PlanetKind> {
+    crate::content::journey::fights().map(|(world, _)| world)
+}
+
 fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: &mut Report) {
     rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "score", "secs", "loud", "peak", "leans", "MB"));
     let states = [
@@ -596,7 +602,7 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
         let has = |r: Role| song.tracks.iter().any(|t| t.role == r);
         rep.check((!song.notes.is_empty() || has(Role::Boss)) && song.notes.windows(2).all(|w| w[0].at <= w[1].at), format!("{} is written in order", song.name));
         for (name, mood) in states {
-            let alone = matches!(t, Tune::Title | Tune::Home) || (has(Role::Boss) && name != "static");
+            let alone = matches!(t, Tune::Title | Tune::Home | Tune::Camp) || (has(Role::Boss) && name != "static");
             if !wants(&format!("music {t:?} {name}")) || (mood.boss && !song.has_boss) || (name != "calm" && alone) {
                 continue;
             }
@@ -644,7 +650,7 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
     // The worst moment of a run is the boss and The Static at once, and it has to have a band in
     // it: not the radio and not the heart, which are there anyway, but somebody playing. (Once
     // there was nobody. Each of the two had been told that the other had the tune.)
-    for w in PlanetKind::ALL.into_iter().filter(|w| wants(&format!("music {:?} boss_static", crate::music::world_tune(*w)))) {
+    for w in fought().filter(|w| wants(&format!("music {:?} boss_static", crate::music::world_tune(*w)))) {
         let on = crate::music::boss_tune(w).unwrap_or_else(|| crate::music::world_tune(w));
         let mut b = Booth::new(studio);
         let (mut before, mut after) = (Take::default(), Take::default());
@@ -699,7 +705,7 @@ fn over(studio: &Arc<Studio>, rep: &mut Report) {
     // (a hit is small and polite, but it is the answer to every swing)
     shapes.extend(may.iter().map(|s| (format!("{s:?}"), [if *s == Hit { 4.0 } else { -2.0 }; 2], shape(s))));
     rep.say(format!("\n{:22}{}", "stands out by (dB)", shapes.iter().map(|(s, ..)| format!("{s:>11}")).collect::<String>()));
-    for w in PlanetKind::ALL {
+    for w in fought() {
         let t = crate::music::world_tune(w);
         for (name, mood) in [
             ("horde", Mood { heat: 1.0, ..Mood::default() }),
@@ -859,7 +865,7 @@ fn riot(studio: &Arc<Studio>, root: &Path, rep: &mut Report) {
 /// Static, then the end. Every cue lands where the game would have put it.
 fn fights(studio: &Arc<Studio>, root: &Path, only: Option<&str>, rep: &mut Report) {
     rep.say(format!("\n{:22}{:>8}{:>8}{:>8}{:>8}{:>10}", "fight", "secs", "loud", "peak", "leans", "voices"));
-    for w in PlanetKind::ALL {
+    for w in fought() {
         let t = crate::music::world_tune(w);
         let theirs = crate::music::boss_tune(w);
         if only.is_some_and(|o| o.to_lowercase().contains("fight ") && !o.to_lowercase().contains(&format!("{t:?}").to_lowercase())) {

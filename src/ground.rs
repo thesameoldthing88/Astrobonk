@@ -8,7 +8,7 @@
 //!
 //! Presentation only, windowed only (`main.rs`): `spawn_stage` leaves a `GroundRoot`, and a
 //! machine with a renderer lays the skin on it. Making one world's takes a noticeable moment,
-//! so all three are made on a side thread as the game starts and kept for the session.
+//! so all of them are made on a side thread as the game starts and kept for the session.
 
 mod bake;
 
@@ -98,6 +98,8 @@ pub struct GroundUniform {
     plates: [Vec4; PLATES],
     /// What it has been told of the spore bloom that is on; all nought if there is none.
     pub bloom: crate::events::bloom::looks::Told,
+    /// The door on it: its lamp's light, what falls out of it, and the bell going round (`door`).
+    pub door: crate::door::look::OnTheGround,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -131,6 +133,12 @@ pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundPaint>;
 
 fn slot(kind: PlanetKind) -> usize {
     PlanetKind::ALL.iter().position(|k| *k == kind).unwrap_or(0)
+}
+
+/// Whose hand paints it (`ground.wgsl`): the first three have one each, the camp is a piece of the
+/// Moon, and the rest are flat tones with an edge to them until somebody gives them more.
+fn hand(kind: PlanetKind) -> f32 {
+    slot(if kind == PlanetKind::Camp { PlanetKind::Moon } else { kind }) as f32
 }
 
 /// One world's ground, made the first time anyone asks (on whichever thread that is).
@@ -316,9 +324,10 @@ fn material(kind: PlanetKind, [paint, noise, lamps, crust]: [Handle<Image>; 4]) 
                 lip: c(g.lip, 0.0),
                 pit: c(g.pit, 0.0),
                 glow: c(g.glow.0, g.glow.1),
-                world: Vec4::new(kind.def().radius, slot(kind) as f32, g.wet, kind.look().night_ground),
+                world: Vec4::new(kind.def().radius, hand(kind), g.wet, kind.look().night_ground),
                 plates,
                 bloom: default(),
+                door: default(),
             },
             noise,
             paint,

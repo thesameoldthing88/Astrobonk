@@ -15,6 +15,7 @@ use crate::content::planets::PlanetKind;
 use crate::planet::PropCollider;
 use crate::relief::Terrain;
 use crate::sphere::{arc_dist, offset_dir, tangent_frame};
+use crate::worlds::{brrrr9, camp, home, pebble};
 use bevy::prelude::*;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -67,6 +68,9 @@ pub enum What {
     Spire,
     GrinHelmet,
     Watcher,
+    // Pebble (`worlds::pebble`)
+    Block,
+    Marble,
     // anywhere: a few stones, a sprout or two; nothing you could trip on
     Litter,
 }
@@ -160,6 +164,8 @@ impl What {
             What::Lantern => vec![(0.0, 0.0, 0.3, 3.0)],
             What::Spire => vec![(0.0, 0.0, 0.2 * s, 0.9 * s)],
             What::Watcher => vec![(0.0, 0.0, 1.02 * s, 1.6 * s)],
+            What::Block => vec![(0.0, 0.0, 0.62 * s, s)],
+            What::Marble => vec![(0.0, 0.0, 0.46 * s, 0.9 * s)],
             What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => vec![],
         }
     }
@@ -189,7 +195,7 @@ impl What {
             What::Table => 1.12 * s,
             What::Hand => 1.1 * s,
             What::Watcher => 1.7 * s,
-            What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib | What::Fin => s,
+            What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib | What::Fin | What::Block | What::Marble => s,
             What::Grave | What::Railing => 1.7,
             What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => 0.8,
         }
@@ -197,18 +203,18 @@ impl What {
 }
 
 /// How big a kind of thing comes, and how often it is the one picked.
-struct Sort {
+pub struct Sort {
     what: What,
     from: f32,
     to: f32,
     share: f32,
 }
 
-const fn sort(what: What, from: f32, to: f32, share: f32) -> Sort {
+pub const fn sort(what: What, from: f32, to: f32, share: f32) -> Sort {
     Sort { what, from, to, share }
 }
 
-struct Layout<'a> {
+pub struct Layout<'a> {
     radius: f32,
     terrain: &'a Terrain,
     rails: &'a [Vec<Vec3>],
@@ -220,28 +226,37 @@ struct Layout<'a> {
 /// (`Terrain::ridge_spines`), which nothing may stand on.
 pub fn plan(kind: PlanetKind, terrain: &Terrain, radius: f32, rails: &[Vec<Vec3>], seed: u64) -> Plan {
     let mut l = Layout { radius, terrain, rails, out: Plan::default(), rng: StdRng::seed_from_u64(seed ^ 0xA11CE ^ terrain.seed as u64) };
+    // the door is there before anything else is, and everything else keeps off its step
+    let door = crate::door::stands(kind);
+    l.out.solids.push(PropCollider { dir: door, radius: crate::door::SOLID, height: crate::door::HIGH });
+    l.name("door", door, crate::door::LAMP);
     match kind {
         PlanetKind::Moon => l.the_moon(),
         PlanetKind::Mars => l.mars(),
         PlanetKind::DarkMoon => l.the_dark_moon(),
+        PlanetKind::Pebble => pebble::stands(&mut l),
+        PlanetKind::Brrrr9 => brrrr9::stands(&mut l),
+        PlanetKind::Home => home::stands(&mut l),
+        PlanetKind::Camp => camp::stands(&mut l),
     }
     l.out
 }
 
+/// (What stands on a world of its own file is laid out there, with these.)
 impl Layout<'_> {
     /// The place `x` metres to the right and `y` ahead of where he lands, as the ground goes.
-    fn spot(&self, x: f32, y: f32) -> Vec3 {
+    pub fn spot(&self, x: f32, y: f32) -> Vec3 {
         let way = Vec3::new(x, 0.0, -y);
         let arc = way.length();
         if arc < 1e-3 { Vec3::Y } else { offset_dir(Vec3::Y, way / arc, arc, self.radius) }
     }
 
     /// From one place, the way along the ground to another.
-    fn toward(&self, from: Vec3, to: Vec3) -> Vec3 {
+    pub fn toward(&self, from: Vec3, to: Vec3) -> Vec3 {
         (to - from * to.dot(from)).normalize_or(tangent_frame(from).0)
     }
 
-    fn put(&mut self, what: What, dir: Vec3, facing: Vec3, size: f32, seed: u32) {
+    pub fn put(&mut self, what: What, dir: Vec3, facing: Vec3, size: f32, seed: u32) {
         let facing = (facing - dir * facing.dot(dir)).normalize_or(tangent_frame(dir).0);
         let right = dir.cross(facing);
         for (x, z, r, h) in what.posts(size) {
@@ -254,14 +269,14 @@ impl Layout<'_> {
     }
 
     /// `put` at a spot, looking back at the crash site turned by `turn` degrees.
-    fn set(&mut self, what: What, (x, y): (f32, f32), turn: f32, size: f32, seed: u32) -> Vec3 {
+    pub fn set(&mut self, what: What, (x, y): (f32, f32), turn: f32, size: f32, seed: u32) -> Vec3 {
         let dir = self.spot(x, y);
         let facing = Quat::from_axis_angle(dir, turn.to_radians()) * self.toward(dir, Vec3::Y);
         self.put(what, dir, facing, size, seed);
         dir
     }
 
-    fn name(&mut self, name: &'static str, dir: Vec3, tall: f32) {
+    pub fn name(&mut self, name: &'static str, dir: Vec3, tall: f32) {
         self.out.landmarks.push((name, dir, tall));
     }
 
@@ -274,7 +289,7 @@ impl Layout<'_> {
     /// May something solid `r` metres across the shoulders stand here, with `lane` metres left
     /// to every other solid thing?
     fn open(&self, d: Vec3, r: f32, lane: f32) -> bool {
-        arc_dist(d, Vec3::Y, self.radius) > crate::config::START_CLEAR_ARC + r + 2.0
+        arc_dist(d, Vec3::Y, self.radius) > crate::reach::share(crate::config::START_CLEAR_ARC, self.radius) + r + 2.0
             && self.out.solids.iter().all(|s| {
                 let reach = (s.radius + r + lane) / self.radius;
                 (d - s.dir).length_squared() > reach * reach
@@ -293,7 +308,7 @@ impl Layout<'_> {
     /// Strew `n` things from `sorts`, each where it is loneliest out of a handful of spots, so
     /// the world fills evenly instead of in clumps. `friends` = how many smaller ones of its own
     /// kind may stand with it. `among` picks which things it wants to be far from.
-    fn strew(&mut self, n: usize, sorts: &[Sort], friends: usize, among: fn(&Item) -> bool) {
+    pub fn strew(&mut self, n: usize, sorts: &[Sort], friends: usize, among: fn(&Item) -> bool) {
         use crate::config::SCENERY_LANE;
         let total: f32 = sorts.iter().map(|s| s.share).sum();
         for _ in 0..n {
@@ -335,7 +350,7 @@ impl Layout<'_> {
     }
 
     /// Small things nobody trips on, everywhere they do not matter.
-    fn litter(&mut self, n: usize) {
+    pub fn litter(&mut self, n: usize) {
         for _ in 0..n {
             let d = self.any_dir();
             let (turn, size, seed) = (self.rng.gen_range(0.0..TAU), self.rng.gen_range(0.6..1.3), self.rng.gen_range(0..10_000u32));
@@ -349,7 +364,8 @@ impl Layout<'_> {
     }
 
     /// Things too small to be solid but worth finding, one at a time and well apart.
-    fn hide(&mut self, what: What, n: usize, size: (f32, f32), far_from_start: f32) {
+    #[allow(dead_code)]
+    pub fn hide(&mut self, what: What, n: usize, size: (f32, f32), far_from_start: f32) {
         for _ in 0..n {
             for _ in 0..40 {
                 let d = self.any_dir();
@@ -366,7 +382,7 @@ impl Layout<'_> {
         }
     }
 
-    fn trail(&mut self, kind: TrailKind, via: &[(f32, f32)]) {
+    pub fn trail(&mut self, kind: TrailKind, via: &[(f32, f32)]) {
         let line = via.iter().map(|(x, y)| self.spot(*x, *y)).collect();
         self.out.trails.push(Trail { kind, line });
     }

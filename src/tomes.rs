@@ -63,6 +63,7 @@ pub fn incoming_mult(stats: &Stats, by_elite: bool, by_static: bool) -> f32 {
 /// beam belongs to the dark side. Touches a light only when its number moves.
 pub fn apply_flashlights(
     run: Res<RunState>,
+    planet: Option<Res<crate::planet::CurrentPlanet>>,
     bodies: Query<&Transform, Without<SpotLight>>,
     sheets: Query<&PlayerState>,
     vis: Query<&crate::net::NetItemVis>,
@@ -78,7 +79,8 @@ pub fn apply_flashlights(
         }
         .max(0.1);
         let day = bodies.get(owner).map_or(0.0, |tf| sun.daylight(tf.translation.normalize_or(Vec3::Y)));
-        let intensity = if beam.on { FLASHLIGHT_INTENSITY * k * (1.0 - FLASHLIGHT_DAY_DIM * day) } else { 0.0 };
+        let spares = planet.as_ref().zip(bodies.get(owner).ok()).map_or(1.0, |(p, tf)| crate::door::spares(p.kind, p.radius, tf));
+        let intensity = if beam.on { FLASHLIGHT_INTENSITY * k * (1.0 - FLASHLIGHT_DAY_DIM * day) * spares } else { 0.0 };
         let range = FLASHLIGHT_RANGE * (1.0 + (k - 1.0) * 0.5);
         if (light.intensity - intensity).abs() > 1.0 || (light.range - range).abs() > 0.01 {
             light.intensity = intensity;
@@ -311,7 +313,7 @@ pub fn self_check() -> Result<(), String> {
             }
             TomeKind::Elite => {
                 // richer horde elites; the boss and minibosses share the elite table, not the tome
-                let mut run = RunState::new(AstronautKind::Buzz, crate::content::planets::PlanetKind::Moon, 1, &MetaSave::default());
+                let mut run = RunState::new(AstronautKind::Buzz, crate::content::planets::PlanetKind::Moon, &MetaSave::default());
                 run.elite_loot = st.elite_loot;
                 let kill = |is_boss, is_miniboss| crate::messages::KillMsg {
                     pos: Vec3::ZERO,
@@ -348,11 +350,11 @@ pub fn self_check() -> Result<(), String> {
             TomeKind::Horizon => close(1.0 / st.horizon_collect, 2.0),
             TomeKind::Static => {
                 // both things The Static pays: 60 s of overtime and 20 ghost coins found
-                let mut run = RunState::new(AstronautKind::Buzz, crate::content::planets::PlanetKind::Moon, 1, &MetaSave::default());
+                let mut run = RunState::new(AstronautKind::Buzz, crate::content::planets::PlanetKind::Moon, &MetaSave::default());
                 run.static_secs_total = 60.0;
                 run.silver_run = 20;
                 run.static_silver_found = 20;
-                let pay = |mult: f32| crate::director::silver_payout(&run, false, 0, 0, 1.0, mult).total;
+                let pay = |mult: f32| crate::director::silver_payout(&run, 0, 0, 1.0, mult).total;
                 // rank 1's x1.1 on 20 one-Silver coins is +2 — not rounded away coin by coin
                 let rank1 = 1.0 + TomeKind::Static.def().effects[0].at(1);
                 close(st.static_silver, 2.0)

@@ -18,7 +18,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let w = in.world_position.xyz;
         let fast = 0.72 + 0.28 * sign(sin(t * 23.0 + w.y * 5.0) * sin(t * 17.0 + w.x * 7.0));
         let slow = 0.55 + 0.45 * sin(t * 2.6 + floor(w.y * 3.0) * 2.1);
-        return vec4<f32>(in.color.rgb * k * select(slow, fast, how.x > 2.5), 0.0);
+        // (or neither: a light that only burns)
+        let burns = select(select(slow, fast, how.x > 2.5), 1.0, how.x > 3.5);
+        return vec4<f32>(in.color.rgb * k * burns * (1.0 - how.z), 0.0);
     } else {
         // a shaft is brightest through its middle: two flat steps with a brush's edge, and the
         // dust in it drifting up
@@ -37,6 +39,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
     }
-    k *= 0.94 + 0.06 * sin(t * 1.3 + in.world_position.x * 0.3);
+    k *= (0.94 + 0.06 * sin(t * 1.3 + in.world_position.x * 0.3)) * (1.0 - how.z);
     return vec4<f32>(in.color.rgb * k, 0.0);
 }

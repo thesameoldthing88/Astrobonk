@@ -1,7 +1,8 @@
 #!/bin/bash
 # The headless smoke matrix against ./.astrobonk-bin (build first with build.sh).
 # Usage: smoke.sh [extra args appended to every run]. Every line must say PASS.
-# JOBS runs go side by side (default 3); each gets its own save directory.
+# JOBS runs go side by side (default 3); each gets its own save directory. The last three walk the whole
+# road, from the Moon to the garden (src/headless/road.rs), and are over long before their ticks are.
 B=${BIN:-./.astrobonk-bin}
 [ -x "$B" ] || { echo "no $B: run tools/dev/build.sh first"; exit 2; }
 W=$(mktemp -d /tmp/astrobonk-smoke-XXXX)
@@ -26,6 +27,12 @@ done <<'RUNS'
 --headless 1200 --fast-boss --planet mars
 --headless 1200 --fast-boss --planet darkmoon
 --headless 1200 --fast-boss --coop2
+--headless 1200 --fast-boss --planet pebble
+--headless 1200 --fast-boss --planet brrrr9
+--headless 2400 --from pebble
+--headless 20000 --journey
+--headless 20000 --journey --coop2
+--headless 20000 --journey --coop2 --guests
 RUNS
 wait
 [ -e "$W/failed" ]; bad=$?

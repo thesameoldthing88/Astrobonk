@@ -504,7 +504,7 @@ pub fn antipode_scan(
     if due.is_empty() {
         return;
     }
-    let near = (ANTIPODE_SCAN_ARC / planet.radius).cos();
+    let near = (crate::reach::share(ANTIPODE_SCAN_ARC, planet.radius) / planet.radius).cos();
     let mut counts = vec![(0u16, false, false); due.len()];
     for (en, boss) in &enemies {
         // pots share Enemy (speed 0): scenery, not a crowd
@@ -1004,7 +1004,7 @@ pub fn self_check() -> Result<(), String> {
     {
         return Err(format!("slam scaling wrong: dud {dud:?} full {full:?}"));
     }
-    // Air control (`player::steer`, the frames `player_input` runs): a run-speed hop steered
+    // Air control (`Footing::steer`, the frames `player_input` runs): a run-speed hop steered
     // straight back must not reverse before landing, and one steered sideways must curve.
     // And no wish ever ADDS speed past a run: a hop held forward, a bhop chain landing
     // after landing held forward, a hop from standstill all come down at run speed — so a
@@ -1015,14 +1015,15 @@ pub fn self_check() -> Result<(), String> {
     let dt = hang / steps as f32;
     let run = PLAYER_RUN_SPEED;
     let slide = run * SLIDE_BOOST;
+    let firm = crate::gait::Footing::FIRM;
     let (mut back, mut side, mut fwd, mut still) = (Vec3::X * run, Vec3::X * run, Vec3::X * run, Vec3::ZERO);
     let mut slid = Vec3::X * slide;
     for _ in 0..steps {
-        back = crate::player::steer(back, -Vec3::X, false, run, dt);
-        side = crate::player::steer(side, Vec3::Z, false, run, dt);
-        fwd = crate::player::steer(fwd, Vec3::X, false, run, dt);
-        still = crate::player::steer(still, Vec3::X, false, run, dt);
-        slid = crate::player::steer(slid, (Vec3::X + Vec3::Z * 0.3).normalize(), false, slide, dt);
+        back = firm.steer(back, -Vec3::X, false, run, dt);
+        side = firm.steer(side, Vec3::Z, false, run, dt);
+        fwd = firm.steer(fwd, Vec3::X, false, run, dt);
+        still = firm.steer(still, Vec3::X, false, run, dt);
+        slid = firm.steer(slid, (Vec3::X + Vec3::Z * 0.3).normalize(), false, slide, dt);
     }
     if back.x <= 0.0 || side.z < run * 0.5 {
         return Err(format!("air control: braked to {:.2} m/s (must stay > 0), curved to {:.2} m/s sideways", back.x, side.z));
@@ -1031,10 +1032,10 @@ pub fn self_check() -> Result<(), String> {
     let mut chain = Vec3::X * run;
     for _ in 0..6 {
         for _ in 0..steps {
-            chain = crate::player::steer(chain, Vec3::X, false, run, dt);
+            chain = firm.steer(chain, Vec3::X, false, run, dt);
         }
         for _ in 0..6 {
-            chain = crate::player::steer(chain, Vec3::X, true, run, 0.1 / 6.0);
+            chain = firm.steer(chain, Vec3::X, true, run, 0.1 / 6.0);
         }
     }
     let worst = fwd.length().max(still.length()).max(chain.length()).max(side.length());
@@ -1044,12 +1045,14 @@ pub fn self_check() -> Result<(), String> {
     if (slid.length() - slide).abs() > 1e-3 {
         return Err(format!("a slide's hop came down at {:.2} m/s, not its {slide:.2}", slid.length()));
     }
-    // Grind-Lines: every world has rails, on crests, catchable along their run, not across.
+    // Grind-Lines: they lie on crests, and are caught along their run and not across. (Every world
+    // that has a crest has rails, and the first three are rail country; a small one is not.)
     for kind in PlanetKind::ALL {
         let planet = CurrentPlanet::from_kind(kind);
         let lines = GrindLines::new(planet.terrain.ridge_spines(planet.radius), &planet.terrain, planet.radius);
         let total = lines.total_length();
-        if lines.spines.len() < 3 || total < 150.0 {
+        let highways = matches!(kind, PlanetKind::Moon | PlanetKind::Mars | PlanetKind::DarkMoon);
+        if highways && (lines.spines.len() < 3 || total < 150.0) {
             return Err(format!("{:?} has {} rails ({total:.0} m) — too few to be a highway", kind, lines.spines.len()));
         }
         for (si, sp) in lines.spines.iter().enumerate() {
@@ -1060,7 +1063,7 @@ pub fn self_check() -> Result<(), String> {
             for i in 0..(sp.length() / BAR_STEP) as usize {
                 let s = i as f32 * BAR_STEP;
                 let (over, climb) = lines.over_ground(si, s);
-                let kick = (sp.height(s + BAR_STEP).1 - climb).abs() / BAR_STEP * (PLAYER_RUN_SPEED * GRIND_SPEED_MULT).powi(2) / PLAYER_GRAVITY;
+                let kick = (sp.height(s + BAR_STEP).1 - climb).abs() / BAR_STEP * (PLAYER_RUN_SPEED * GRIND_SPEED_MULT).powi(2) / kind.def().gait.gravity;
                 if !(0.02..GRIND_CATCH_HEIGHT).contains(&over) || kick > 2.0 {
                     return Err(format!("{kind:?} rail {si} is {over:.2} m off the ground {s:.1} m along, and kicks its rider at {kick:.1} times his weight"));
                 }

@@ -844,6 +844,10 @@ impl Acts {
     pub fn start(&self) -> bool {
         !self.hush && self.map.strokes(Act::Pause, true).any(|s| self.just.contains(&s) && !self.spent.contains(&s))
     }
+    /// Anything at all was pressed this frame, whatever it does elsewhere. (He has seen this film.)
+    pub fn anything(&self) -> bool {
+        !self.hush && (self.poked != 0 || !self.just.is_empty())
+    }
     /// It was done this frame, and that is that: the press is used up.
     pub fn take(&mut self, act: Act) -> bool {
         let yes = self.just(act);

@@ -478,7 +478,7 @@ fn enters_at(planet: &CurrentPlanet, rocks: Option<&crate::planet::PropColliders
     let mut rng = rand::thread_rng();
     let within = if stroke(kind).is_some() { BOSS_ARRIVES_WITHIN * 0.5 } else { BOSS_ARRIVES_WITHIN };
     let ahead = looking.unwrap_or_else(|| Quat::from_axis_angle(from, rng.gen_range(0.0..std::f32::consts::TAU)) * sphere::tangent_frame(from).0);
-    let mut spot = || sphere::offset_dir(from, Quat::from_axis_angle(from, rng.gen_range(-within..within)) * ahead, arrives_at(kind), planet.radius);
+    let mut spot = || sphere::offset_dir(from, Quat::from_axis_angle(from, rng.gen_range(-within..within)) * ahead, crate::reach::over(arrives_at(kind), planet.radius), planet.radius);
     let clear = |d: &Vec3| rocks.is_none_or(|r| r.0.iter().all(|c| sphere::arc_dist(c.dir, *d, planet.radius) > c.radius + BOSS_WANTS_ROOM));
     (0..24).map(|_| spot()).find(clear).unwrap_or_else(spot)
 }
@@ -687,7 +687,7 @@ pub fn look_up(
     let up = rig.focus.normalize_or_zero();
     let (mut want, mut quick) = (0.0f32, false);
     if up != Vec3::ZERO {
-        let (eye, at) = crate::player::chase_pose(rig.focus, up, rig.forward, crate::config::CAM_DISTANCE, rig.pitch);
+        let (eye, at) = crate::player::chase_pose(rig.focus, up, rig.forward, crate::config::CAM_DISTANCE * planet.kind.def().view, rig.pitch);
         let steep = |to: Vec3| to.dot(up).atan2((to - up * to.dot(up)).length());
         let top = steep(at - eye) + (crate::config::CAM_FOV_DEG * 0.5).to_radians();
         for (b, f, e) in &q {

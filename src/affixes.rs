@@ -584,7 +584,7 @@ pub fn spawn_well(commands: &mut Commands, dir: Vec3, secs: f32, crush: f32) {
 pub fn gravity_wells(
     mut commands: Commands,
     time: Res<Time>,
-    planet: Option<Res<CurrentPlanet>>,
+    (planet, run): (Option<Res<CurrentPlanet>>, Res<RunState>),
     hash: Res<enemies::SpatialHash>,
     mut wells: Query<(Entity, &mut GravityWell)>,
     mut bodies: Query<(Entity, &mut Player, &PlayerState, &Transform), Without<GravityWell>>,
@@ -628,7 +628,8 @@ pub fn gravity_wells(
                 tele.crushes += 1;
             }
         }
-        if w.crush > 0.0 {
+        // (as long as a bell hangs in the air none of the horde moves, not even in here: `door`)
+        if w.crush > 0.0 && !run.rung.is_some_and(|b| b.hush()) {
             for (he, _) in hash.near(center, LEADEN_WELL_RADIUS + 1.0) {
                 let Ok(mut en) = horde.get_mut(he) else { continue };
                 if en.speed <= 0.0 {
@@ -686,7 +687,7 @@ pub fn affix_callouts(
     let Some((e, _, aff)) = q
         .iter()
         .map(|(e, en, aff)| (e, sphere::arc_dist(en.dir, me.dir, planet.radius), aff))
-        .filter(|(_, arc, _)| *arc < AFFIX_CALLOUT_ARC)
+        .filter(|(_, arc, _)| *arc < crate::reach::over(AFFIX_CALLOUT_ARC, planet.radius))
         .min_by(|a, b| a.1.total_cmp(&b.1))
     else {
         return;

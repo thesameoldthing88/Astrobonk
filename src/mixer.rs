@@ -456,7 +456,7 @@ pub struct Mixer {
     lately: Vec<usize>,
 
     /// The air of every place that has any, and what its crowd sounds like all at once.
-    grounds: [(Tune, Option<ReelId>, Option<ReelId>); 4],
+    grounds: [(Tune, Option<ReelId>, Option<ReelId>); 7],
     air: Round,
     murmur: Round,
     dread: Round,
@@ -542,7 +542,11 @@ impl Mixer {
             held: Default::default(),
             beat: 0.0,
             lately: vec![usize::MAX; sfx::ALL.len()],
-            grounds: [(Tune::Title, "title"), (Tune::Moon, "moon"), (Tune::Mars, "mars"), (Tune::DarkMoon, "dark")]
+            // (a world that has no air of its own yet breathes a neighbour's)
+            grounds: [
+                (Tune::Title, "title"), (Tune::Moon, "moon"), (Tune::Mars, "mars"), (Tune::DarkMoon, "dark"),
+                (Tune::Pebble, "moon"), (Tune::Brrrr9, "mars"), (Tune::Camp, "moon"),
+            ]
                 .map(|(t, p)| (t, reels().find(&format!("air_{p}"), 0), reels().find(&format!("murmur_{p}"), 0))),
             air: Round::default(),
             murmur: Round::default(),

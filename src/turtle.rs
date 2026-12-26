@@ -70,9 +70,9 @@ pub struct TankCam {
     pace: Option<f32>,
 }
 
-/// How well the set picks him up. Every world that has been cleared is one less in the way.
+/// How well the set picks him up. Every world that is behind him is one less in the way.
 pub fn signal(save: &crate::save::MetaSave) -> f32 {
-    (0.46 + 0.09 * save.counters.cleared.len() as f32).min(0.9)
+    (0.46 + 0.09 * save.counters.worlds_behind() as f32).min(0.9)
 }
 
 impl TankCam {

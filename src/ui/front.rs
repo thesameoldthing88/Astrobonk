@@ -22,7 +22,7 @@ use super::menus::{CoopNote, CoopNoteText};
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
 use super::scraps::Scraps;
-use super::{console, dark, dial, hands, logo, peel, receipt, route, settings, shelf, title};
+use super::{console, dark, dial, hands, leg, logo, peel, receipt, route, settings, shelf, title};
 use crate::content::quests::Reward;
 use crate::net::NetRole;
 use crate::AppState;
@@ -37,6 +37,7 @@ impl Plugin for FrontPlugin {
             .init_resource::<Scraps>()
             .init_resource::<Peel>()
             .init_resource::<dark::Reel>()
+            .init_resource::<leg::Marbles>()
             .init_resource::<shelf::InHand>()
             .init_resource::<receipt::Remembered>()
             .init_resource::<settings::Hands>()
@@ -54,7 +55,7 @@ impl Plugin for FrontPlugin {
             .add_systems(Update, (settings::settings_hands, console::follow, console::slide, hands::sticks).chain().after(hands::ask).run_if(any_with_component::<settings::SettingsRoot>))
             .add_systems(PostUpdate, hands::fill.before(bevy::ui::UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate).run_if(any_with_component::<hands::Slot>))
             // (the hole does not open behind the note about it)
-            .add_systems(Update, (peel::peel, dark::walk.after(crate::curtain::wait_in_the_dark)));
+            .add_systems(Update, (peel::peel, dark::walk.after(crate::curtain::wait_in_the_dark), leg::draw));
     }
 }
 
@@ -81,7 +82,6 @@ pub fn prize(r: Reward) -> Patch {
         Reward::Silver(_) => Patch::Sign(Sign::Silver),
         Reward::UnlockSuit(k) => Patch::Head(k),
         Reward::UnlockWeapon(w) => Patch::Weapon(w),
-        Reward::UnlockPlanet(_) => Patch::Sign(Sign::Rocket),
         Reward::TomeSlot => Patch::Sign(Sign::Pocket),
     }
 }

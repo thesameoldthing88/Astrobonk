@@ -336,7 +336,7 @@ pub fn self_check() -> Result<(), String> {
     if past(FALLS.1).abs() > total + 0.05 || past(12.0).abs() > 1.0 || past(DIAMOND).abs() > total + 0.05 || past(0.0).abs() < 5.8 + 2.4 {
         return Err("eclipse: the Earth is not in front of the sun while it is dark".into());
     }
-    let mut run = RunState::new(crate::content::characters::SuitKind::Buzz, PlanetKind::Moon, 1, &crate::save::MetaSave::default());
+    let mut run = RunState::new(crate::content::characters::SuitKind::Buzz, PlanetKind::Moon, &crate::save::MetaSave::default());
     for i in 0..60u32 {
         let up = sphere::hash_dir(11, i);
         let ahead = sphere::hash_dir(12, i);

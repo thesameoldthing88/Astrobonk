@@ -113,7 +113,7 @@ pub fn tumble(p: &mut Player, planet: &CurrentPlanet, claimed: bool, dt: f32) {
         if grade > BEACON_MIN_GRADE {
             let fall = -uphill / grade;
             let sin = grade / (1.0 + grade * grade).sqrt();
-            p.vel_t += fall * PLAYER_GRAVITY * sin * BEACON_ROLL_GAIN * dt;
+            p.vel_t += fall * planet.kind.def().gait.gravity * sin * BEACON_ROLL_GAIN * dt;
         }
         p.vel_t *= (-BEACON_ROLL_DRAG * dt).exp();
         if p.vel_t.length() > BEACON_ROLL_MAX {
@@ -488,7 +488,7 @@ pub fn friendly_physics(
 /// squad's average level, so it neither walks in at level 1 into a late horde nor skips
 /// the build the others earned.
 pub fn drop_in_level(run: &RunState, squad_levels: &[u32]) -> Option<u32> {
-    if run.stage == 0 && run.total_elapsed < DROPIN_MIN_ELAPSED {
+    if run.stage == run.from && run.total_elapsed < DROPIN_MIN_ELAPSED {
         return None;
     }
     if squad_levels.is_empty() {
@@ -624,7 +624,7 @@ pub fn autopilot_wish(dir: Vec3, pos: Vec3, threats: &[Vec3], mates: &[Vec3], t:
         .copied()
         .min_by(|x, y| sphere::arc_dist(dir, *x, planet_radius).total_cmp(&sphere::arc_dist(dir, *y, planet_radius)))
     {
-        if sphere::arc_dist(dir, mate, planet_radius) > AUTOPILOT_REGROUP {
+        if sphere::arc_dist(dir, mate, planet_radius) > crate::reach::over(AUTOPILOT_REGROUP, planet_radius) {
             wish += flat(mate).normalize_or_zero() * 1.2;
         }
     }
@@ -920,7 +920,7 @@ pub fn self_check(save: &MetaSave) -> Result<(), String> {
         return Err("a friendly chill does not slow".into());
     }
 
-    let mut run = RunState::new(AstronautKind::Buzz, crate::content::planets::PlanetKind::Moon, 1, save);
+    let mut run = RunState::new(AstronautKind::Buzz, crate::content::planets::PlanetKind::Moon, save);
     if drop_in_level(&run, &[10]).is_some() {
         return Err("a seat at the start of a run counted as a drop-in".into());
     }

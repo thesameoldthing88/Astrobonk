@@ -244,6 +244,16 @@ const NOTES: [&str; 12] = [
     "do not pick the one that hums.",
 ];
 
+/// What he thinks of what is in the lunch box (`lunch`), hand by hand.
+const LUNCH: [&str; 6] = [
+    "it's still warm. HOW is it still warm.",
+    "she cut the crusts off.",
+    "a library book. that's not lunch.",
+    "another one. I'm not that hungry.",
+    "these are due back on tuesday.",
+    "and there's always something at the bottom.",
+];
+
 /// How a hand that is not a level-up is announced: its picture, its colour, and a remark.
 fn occasion(title: &str) -> (Option<Patch>, Color, &'static str) {
     let (sign, color, note) = match title {
@@ -251,6 +261,11 @@ fn occasion(title: &str) -> (Option<Patch>, Color, &'static str) {
         t if t.contains("SHRINE") => (Sign::Shrine, SKY, "it hums if you touch it. (I touched it.)"),
         t if t.contains("MICROWAVE") => (Sign::Microwave, VIOLET, "one goes in, two come out. do NOT put soup in."),
         t if t.contains("CACHE") => (Sign::Cache, GOLD, "it was sitting on this the whole time."),
+        t if t.contains("LUNCH") => {
+            let n = t.bytes().find(u8::is_ascii_digit).map_or(0, |d| (d - b'1') as usize);
+            (Sign::Lunch, PINK, LUNCH[n % LUNCH.len()])
+        }
+        t if t.contains("HIS CHEST") => (Sign::Cache, GOLD, "he won't be needing it."),
         _ => return (None, GOLD, ""),
     };
     (Some(Patch::Sign(sign)), color, note)

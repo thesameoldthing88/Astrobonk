@@ -63,6 +63,7 @@ pub struct Comet {
 pub fn comet_system(
     time: Res<Time>,
     hash: Res<SpatialHash>,
+    planet: Res<crate::planet::CurrentPlanet>,
     mut run: ResMut<RunState>,
     mut q: Query<(&Player, &PlayerState, &Transform, &mut CometState, &mut NetComet)>,
     enemies: Query<&Enemy, Without<Pot>>,
@@ -78,7 +79,7 @@ pub fn comet_system(
             let (fires, last_peak) = (comet.fires, comet.last_peak);
             *comet = CometState { fires, last_peak, ..Default::default() };
         } else {
-            advance(&mut comet, p, ps, ptf.translation, dt, &hash, &enemies, &mut run, &mut hits);
+            advance(&mut comet, p, ps, ptf.translation, planet.radius, dt, &hash, &enemies, &mut run, &mut hits);
         }
         let n = comet.to_net();
         if *net != n {
@@ -93,6 +94,7 @@ fn advance(
     p: &Player,
     ps: &PlayerState,
     ppos: Vec3,
+    radius: f32,
     dt: f32,
     hash: &SpatialHash,
     enemies: &Query<&Enemy, Without<Pot>>,
@@ -101,18 +103,20 @@ fn advance(
 ) {
     let move_dir = p.vel_t.normalize_or_zero();
     let speed = p.vel_t.length();
+    // (on a small world they stand three times as close, and a train is as long as it was)
+    let (wake, blast) = (crate::reach::over(WAKE_RADIUS, radius), crate::reach::over(COMET_RADIUS, radius));
 
     // Count the tail: living enemies close by AND behind your heading (not the ones
     // you're running into) — that's the comet's stringing-out shape.
     let mut count = 0u32;
-    for (e, epos) in hash.near(ppos, WAKE_RADIUS) {
+    for (e, epos) in hash.near(ppos, wake) {
         let Ok(en) = enemies.get(e) else { continue };
         if en.speed <= 0.0 {
             continue; // pots / inert
         }
         let to = epos - ppos;
         let d = to.length();
-        if d < WAKE_RADIUS && d > 0.15 && (move_dir == Vec3::ZERO || (to / d).dot(move_dir) < 0.35) {
+        if d < wake && d > 0.15 && (move_dir == Vec3::ZERO || (to / d).dot(move_dir) < 0.35) {
             count += 1;
         }
     }
@@ -127,7 +131,7 @@ fn advance(
         if comet.charge >= COMET_CHARGE_GOAL {
             // ---- CASH OUT — around the astronaut who earned it ----
             let peak = comet.peak;
-            for (e, epos) in hash.near(ppos, COMET_RADIUS) {
+            for (e, epos) in hash.near(ppos, blast) {
                 if enemies.get(e).map(|en| en.speed > 0.0).unwrap_or(false) {
                     let kdir = (epos - ppos).normalize_or_zero();
                     hits.write(HitMsg {

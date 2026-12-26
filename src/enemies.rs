@@ -8,6 +8,7 @@ use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
 use crate::horde::{self, Body, HordeMat, Taste};
 use crate::messages::*;
+use crate::reach;
 use crate::planet::{random_dir, CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::run::scaling::{self, Scaling};
@@ -572,6 +573,7 @@ pub fn receive(
     let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
     let many = |n: usize| (n as f32 * sc.party_spawn).round() as usize;
     let (party, walkers) = (many(RECEPTION_PARTY), many(RECEPTION_WALKERS));
+    let (near, far) = reach::band(RECEPTION_WALKERS_ARC, r);
     for i in 0..party + walkers {
         let stares = i < party;
         let (way, arc) = if stares {
@@ -581,7 +583,7 @@ pub fn receive(
         } else {
             // (an even share of the compass each, so no side is ever empty)
             let turn = ((i - party) as f32 + rng.gen_range(0.0..1.0)) / walkers as f32;
-            (round(turn * std::f32::consts::TAU), rng.gen_range(RECEPTION_WALKERS_ARC))
+            (round(turn * std::f32::consts::TAU), rng.gen_range(near..far))
         };
         let dir = sphere::offset_dir(up, way, arc, r);
         let dir = props.resolve(dir, 0.0, 1.0, r).unwrap_or(dir);
@@ -729,7 +731,7 @@ pub fn director_spawn(
                     .iter()
                     .map(|(a, ..)| sphere::arc_dist(e.dir, *a, planet.radius))
                     .fold(f32::INFINITY, f32::min);
-                (arc > STATIC_RECYCLE_ARC).then_some((arc, ent))
+                (arc > reach::recycled(planet.radius)).then_some((arc, ent))
             })
             .collect();
         if far.len() > want {
@@ -762,13 +764,9 @@ pub fn director_spawn(
         let (anchor, flare, way) = anchors[i % anchors.len()];
         let heading = from_where(anchor, way, rng.gen_range(-1.0..1.0));
         // one draw either way: the band changes, the stream does not
-        let band = if flare {
-            SIGNAL_FLARE_SPAWN_ARC_MIN..SIGNAL_FLARE_SPAWN_ARC_MAX
-        } else {
-            SPAWN_ARC_MIN..SPAWN_ARC_MAX
-        };
+        let (near, far) = reach::band(if flare { SIGNAL_FLARE_SPAWN_ARC } else { SPAWN_ARC }, planet.radius);
         let night = sun.spawn_arc(anchor);
-        let arc = rng.gen_range(band) * night;
+        let arc = rng.gen_range(near..far) * night;
         let dir = sphere::offset_dir(anchor, heading, arc, planet.radius);
 
         if run.static_active {
@@ -800,7 +798,8 @@ pub fn director_spawn(
         let dir = if kind == EnemyKind::Burrower {
             let arc = rng.gen_range(9.0..16.0) * night;
             sphere::offset_dir(anchor, heading, arc, planet.radius)
-        } else if let Some((near, far)) = crate::neighbours::doorstep(kind) {
+        } else if let Some(step) = crate::neighbours::doorstep(kind) {
+            let (near, far) = reach::band(step, planet.radius);
             sphere::offset_dir(anchor, heading, rng.gen_range(near..far), planet.radius)
         } else {
             dir
@@ -866,6 +865,8 @@ pub fn enemy_move(
     let t_now = time.elapsed_secs();
     // §4 night risk: the horde is faster on the night side
     let sun = crate::daynight::Sun::of(&run);
+    // (as long as somebody's bell hangs in the air, nobody so much as makes room)
+    let hush = run.rung.is_some_and(|r| r.hush());
 
     for (entity, mut e, mut tf, stunned) in &mut q {
         // Each enemy chases whoever is closest ALONG THE SURFACE (as the lure reads it).
@@ -879,12 +880,12 @@ pub fn enemy_move(
         let mut eff_speed = e.speed * (1.0 - e.slow) * sun.enemy_speed(e.dir);
         // A tracked astronaut is a beacon: the far horde closes on it faster (§9 Beacon Tick).
         let to_player_arc = sphere::arc_dist(e.dir, player_dir, planet.radius);
-        if tracked[pick] && to_player_arc > TRACKER_SPEEDUP_ARC {
+        if tracked[pick] && to_player_arc > reach::over(TRACKER_SPEEDUP_ARC, planet.radius) {
             eff_speed *= TRACKER_SPEED_MULT;
         }
 
         // Ranged kinds hold their preferred distance and strafe; melee beelines.
-        let standoff = e.kind.def().standoff;
+        let standoff = crate::reach::over(e.kind.def().standoff, planet.radius);
         let steer_target = if standoff > 0.0 && to_player_arc < standoff {
             let (t, _) = sphere::tangent_frame(e.dir);
             let tangent_to = {
@@ -915,7 +916,7 @@ pub fn enemy_move(
         let mut push = Vec3::ZERO;
         let mut n = 0;
         for (other, opos) in hash.near(tf.translation, ENEMY_SEPARATION_CELL) {
-            if other == entity {
+            if other == entity || hush {
                 continue;
             }
             let d = tf.translation - opos;
@@ -930,7 +931,7 @@ pub fn enemy_move(
         }
         if n > 0 {
             let push_t = push - e.dir * push.dot(e.dir);
-            new_dir = (new_dir + push_t * (0.35 * dt)).normalize();
+            new_dir = (new_dir + push_t * (0.35 * reach::swifter(planet.radius) * dt)).normalize();
         }
 
         // knockback (world-space tangent impulse decaying)

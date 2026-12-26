@@ -6,10 +6,14 @@
 //! came out. It fails when a number leaves the range it was tuned to, or when the same
 //! press does something different at a different frame rate. Then it laps the world: at a
 //! run, on the shell, and the way someone good at it would, who has to be clearly faster.
+//!
+//! The ranges are the Moon's. A world that pulls less (`gait`) has them stretched by as much as
+//! it pulls less, and one with something else to stand on has a few rows for that as well.
 
 use crate::config::*;
 use crate::content::characters::SuitKind;
 use crate::content::planets::PlanetKind;
+use crate::gait::Footing;
 use crate::planet::CurrentPlanet;
 use crate::player::{InputIntent, LocalPlayer, Player};
 use crate::run::PlayerState;
@@ -52,20 +56,25 @@ struct Now {
 const GO: Keys = Keys { wish: Vec2::Y, jump: false, slide: false };
 
 impl Lab {
+    /// On ordinary ground, where the world has any.
     fn new(kind: PlanetKind, dt: f32) -> Self {
+        Self::on(kind, dt, &Footing::FIRM)
+    }
+
+    fn on(kind: PlanetKind, dt: f32, footing: &Footing) -> Self {
         let mut app = App::new();
         app.add_plugins(bevy::time::TimePlugin)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(dt)))
             .insert_resource(CurrentPlanet::from_kind(kind))
             .init_resource::<crate::planet::PropColliders>()
-            .insert_resource(crate::run::RunState::new(SuitKind::Buzz, kind, 1, &crate::save::MetaSave::default()))
+            .insert_resource(crate::run::RunState::new(SuitKind::Buzz, kind, &crate::save::MetaSave::default()))
             .init_resource::<crate::techs::GrindLines>()
             .init_resource::<crate::gimmicks::WorldFlora>()
             .init_resource::<crate::items::ItemTelemetry>()
             .init_resource::<crate::gimmicks::GimmickTelemetry>()
             .add_message::<crate::messages::SfxMsg>()
             .add_systems(Update, (crate::player::player_input, crate::player::player_physics).chain());
-        let (up, fwd) = flattest(app.world().resource::<CurrentPlanet>());
+        let (up, fwd) = flattest(app.world().resource::<CurrentPlanet>(), footing);
         let sheet = PlayerState::new(SuitKind::Buzz, &crate::save::MetaSave::default());
         let body = app
             .world_mut()
@@ -156,8 +165,10 @@ impl Lab {
     }
 }
 
-/// The start of the flattest 30 metres on the world, and the way they run.
-fn flattest(planet: &CurrentPlanet) -> (Vec3, Vec3) {
+/// The start of the flattest 30 metres on the world, and the way they run: with that underfoot
+/// all along, if the world has 30 metres of it.
+fn flattest(planet: &CurrentPlanet, footing: &Footing) -> (Vec3, Vec3) {
+    let gait = planet.kind.def().gait;
     let mut best = (f32::MAX, Vec3::Y, Vec3::X);
     for d in sphere::fib_sphere(700) {
         let (a, b) = sphere::tangent_frame(d);
@@ -165,8 +176,9 @@ fn flattest(planet: &CurrentPlanet) -> (Vec3, Vec3) {
             let th = k as f32 / 6.0 * std::f32::consts::TAU;
             let way = (a * th.cos() + b * th.sin()).normalize();
             let h0 = planet.surface(d);
-            let rough = (1..=15)
-                .map(|i| (planet.surface(sphere::offset_dir(d, way, i as f32 * 2.0, planet.radius)) - h0).abs())
+            let rough = (0..=15)
+                .map(|i| sphere::offset_dir(d, way, i as f32 * 2.0, planet.radius))
+                .map(|at| (planet.surface(at) - h0).abs() + if gait.under(at) == *footing { 0.0 } else { 1.0 })
                 .fold(0.0, f32::max);
             if rough < best.0 {
                 best = (rough, d, way);
@@ -185,9 +197,33 @@ struct Row {
     got: Vec<f32>,
 }
 
-fn measure(kind: PlanetKind, dt: f32) -> Vec<(&'static str, &'static str, (f32, f32), f32, f32)> {
+type Measured = (&'static str, &'static str, (f32, f32), f32, f32);
+
+/// What there is to stand on that is not like the ground at home: a push, letting go, and a stop.
+fn slippery(kind: PlanetKind, dt: f32, f: &Footing) -> Vec<Measured> {
     let run = PLAYER_RUN_SPEED;
-    let mut out = Vec::new();
+    let mut out: Vec<Measured> = Vec::new();
+    let mut lab = Lab::on(kind, dt, f);
+    let v = lab.hold(GO, 1.0).speed;
+    out.push(("on the ice: after pushing for a second", "m/s", (f.push * 0.85, f.push * 1.1), 0.3, v));
+    let (up, v) = lab.until(GO, 4.0, |n| n.along > run);
+    out.push(("  after that to a run", "s", (0.0, run / f.push), 0.1, up));
+    out.push(("  left of it a second after letting go", "share", (0.4, 0.8), 0.05, lab.hold(Keys::default(), 1.0).speed / v.speed));
+    let mut lab = Lab::on(kind, dt, f);
+    lab.until(GO, 4.0, |n| n.along > run);
+    let (stop, _) = lab.until(Keys { wish: Vec2::NEG_Y, ..default() }, 2.0, |n| n.along < 0.3);
+    out.push(("  a hockey stop", "s", (0.12, 0.40), 0.05, stop));
+    out
+}
+
+fn measure(kind: PlanetKind, dt: f32) -> Vec<Measured> {
+    let run = PLAYER_RUN_SPEED;
+    // how much less it pulls here, standing and at a run (speed is lift)
+    let (g, r) = (kind.def().gait.gravity, kind.def().radius);
+    let light = PLAYER_GRAVITY / g;
+    let fast = light * ((1.0 - run * run / (64.0 * PLAYER_GRAVITY)) / (1.0 - run * run / (r * g))).max(1.0);
+    let by = |(a, b): (f32, f32), k: f32| (a * k, b * k);
+    let mut out: Vec<Measured> = Vec::new();
     let mut lab = Lab::new(kind, dt);
     let (go, _) = lab.until(GO, 2.0, |n| n.along > run * 0.9);
     out.push(("standing start to a run", "s", (0.06, 0.20), 0.04, go));
@@ -204,14 +240,14 @@ fn measure(kind: PlanetKind, dt: f32) -> Vec<(&'static str, &'static str, (f32, 
     let (tap, tap_t, _) = lab.jump(Vec2::ZERO, 0.05);
     lab.hold(Keys::default(), 0.2);
     let (full, full_t, _) = lab.jump(Vec2::ZERO, 9.0);
-    out.push(("a tapped jump", "m", (0.7, 2.0), 0.35, tap));
-    out.push(("  in the air", "s", (0.35, 0.80), 0.08, tap_t));
-    out.push(("a held jump", "m", (2.6, 4.2), 0.25, full));
-    out.push(("  in the air", "s", (0.85, 1.35), 0.08, full_t));
+    out.push(("a tapped jump", "m", by((0.7, 2.0), light), 0.35 * light, tap));
+    out.push(("  in the air", "s", by((0.35, 0.80), light), 0.08 * light, tap_t));
+    out.push(("a held jump", "m", by((2.6, 4.2), light), 0.25 * light, full));
+    out.push(("  in the air", "s", by((0.85, 1.35), light), 0.08 * light, full_t));
     let mut lab = Lab::new(kind, dt);
     lab.hold(GO, 0.6);
     let (_, _, far) = lab.jump(Vec2::Y, 9.0);
-    out.push(("a running jump covers", "m", (7.0, 13.0), 0.9, far));
+    out.push(("a running jump covers", "m", by((7.0, 13.0), fast), 0.9 * fast, far));
 
     // pressed a moment too soon, it still jumps the instant he lands
     let mut lab = Lab::new(kind, dt);
@@ -259,7 +295,11 @@ pub fn run(kind: PlanetKind) -> bool {
     let rates = [30.0f32, 60.0, 144.0];
     let mut rows: Vec<Row> = Vec::new();
     for hz in rates {
-        for (i, (name, unit, want, spread, got)) in measure(kind, 1.0 / hz).into_iter().enumerate() {
+        let gait = kind.def().gait;
+        let other = std::iter::once(gait.ground).chain(gait.patch.map(|p| p.0)).find(|f| *f != Footing::FIRM);
+        let mut all = measure(kind, 1.0 / hz);
+        all.extend(other.map(|f| slippery(kind, 1.0 / hz, &f)).unwrap_or_default());
+        for (i, (name, unit, want, spread, got)) in all.into_iter().enumerate() {
             match rows.get_mut(i) {
                 Some(r) => r.got.push(got),
                 None => rows.push(Row { name, unit, want, spread, got: vec![got] }),
@@ -267,14 +307,14 @@ pub fn run(kind: PlanetKind) -> bool {
         }
     }
     let mut ok = true;
-    println!("{:<36}{:>9}{:>9}{:>9}   tuned to", "FEEL", "30 fps", "60 fps", "144 fps");
+    println!("{:<40}{:>9}{:>9}{:>9}   tuned to", "FEEL", "30 fps", "60 fps", "144 fps");
     for r in &rows {
         let (lo, hi) = r.got.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
         // (a frame's worth of slack on the clock at 30 fps)
         let bad = lo < r.want.0 || hi > r.want.1 || hi - lo > r.spread;
         ok &= !bad;
         let cells: String = r.got.iter().map(|x| format!("{x:>9.2}")).collect();
-        println!("{:<36}{cells}   {}..{} {}{}", r.name, r.want.0, r.want.1, r.unit, if bad { "   <-- OUT" } else { "" });
+        println!("{:<40}{cells}   {:.2}..{:.2} {}{}", r.name, r.want.0, r.want.1, r.unit, if bad { "   <-- OUT" } else { "" });
     }
     let tell = |name: &str, (t, launches, air, top, mean, fast): (f32, u32, f32, f32, f32, f32)| {
         println!("{name:<24}{t:>4.0} s, thrown {launches} times, {:.0}% of it in the air, {top:.1} m up at most, {mean:.1} m/s (top {fast:.1})", air * 100.0);

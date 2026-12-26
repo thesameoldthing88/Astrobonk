@@ -225,7 +225,8 @@ pub fn changes(ps: &PlayerState, opt: &UpgradeOption, save: &MetaSave, greed: u3
             }
             steps
         }
-        UpgradeOption::NewItem(..) | UpgradeOption::ItemUp(..) => {
+        UpgradeOption::Used(w, n) => weapon_facts(ps, *w, *n),
+        UpgradeOption::NewItem(..) | UpgradeOption::ItemUp(..) | UpgradeOption::Lent(..) => {
             let mut after = ps.clone();
             after.apply_upgrade(opt, save, greed);
             between(&ps.stats, &after.stats)

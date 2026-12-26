@@ -10,21 +10,22 @@
 //! left to build. What has been past the lens once need not come again.
 //!
 //! Nobody has to know about it. Menus go on calling `next.set(...)`; a change of state that
-//! wants the dark is held back until it is dark (`hold_the_door`). The next planet waits for it
-//! by a run condition (`dark_enough`); a joiner, who is told about a new planet when it is
-//! already there, cuts to black (`Curtain::slam`).
+//! wants the dark is held back until it is dark (`hold_the_door`). Between two worlds it is
+//! `passage` that says when: there the hole closes on the round window of the door somebody has
+//! gone through, for whoever can see it, and it stays dark until they have all arrived.
 //!
 //! Presentation only: not registered in `headless.rs`, where everything that asks for a
 //! `Curtain` finds none and does not wait.
 
 use crate::bestiary::BestiaryAssets;
-use crate::director::PendingStage;
+use crate::door::look::Facade;
 use crate::enemies::EnemyAssets;
 use crate::gimmicks::{GimmickAssets, XRayMaterial};
 use crate::ground::GroundMaterial;
 use crate::horde::HordeMat;
 use crate::items::ItemAssets;
 use crate::milo::Milo;
+use crate::passage;
 use crate::pickups::PickupAssets;
 use crate::player::{LocalPlayer, PlayerRig};
 use crate::run::RunState;
@@ -44,8 +45,12 @@ use std::sync::Arc;
 /// him, holds a beat, and goes. (Without one it does not hold.)
 const SPAN: f32 = 1.05;
 const PEEK: (f32, f32) = (0.24, 0.52);
-/// It closes this much faster than it opens.
+/// It closes this much faster than it opens. But at the door it takes its time: somebody has to go
+/// in first (seconds), and then the hole closes on the round window, stays that small for a moment,
+/// a hole in the dark that is a window, and somebody puts the light out.
 const SHUT_FASTER: f32 = 1.9;
+const GOES_IN: f32 = 0.55;
+const SHUT_AT_THE_DOOR: f32 = SPAN / (passage::LEAVES - GOES_IN);
 /// The hole he looks through, in heights of the picture.
 const PEEK_R: f32 = 0.145;
 /// Frames in a row without anything left to build before it is believed. (The renderer is a
@@ -135,7 +140,7 @@ pub struct Curtain {
     waiting: Option<AppState>,
     /// ...and it was a joiner, on his way into his host's run.
     guest: bool,
-    /// The next planet is waiting for the dark.
+    /// They are between two worlds (`RunState::between`).
     planet: bool,
     /// Seconds in the dark; frames in a row with nothing on the stove; what was on it and since
     /// when.
@@ -145,12 +150,19 @@ pub struct Curtain {
     /// There is somebody to look at, and where, as parts of the picture.
     face: bool,
     at: Vec2,
+    /// The round window of the door, as long as he can see it from here: where it is, as parts of
+    /// the picture, and how big, in heights of it.
+    door: Option<(Vec2, f32)>,
+    /// He has gone in there, and the hole closes on that window instead, and is this big.
+    window: Option<f32>,
+    /// Nothing is left to build. (It may still be too early to open: `passage`.)
+    ready: bool,
 }
 
 impl Default for Curtain {
     fn default() -> Self {
         // the lights go up on a dark house
-        Self { clock: 0.0, opening: false, waiting: None, guest: false, planet: false, dark: 0.0, still: 0, stuck: (0, 0.0), face: false, at: Vec2::splat(0.5) }
+        Self { clock: 0.0, opening: false, waiting: None, guest: false, planet: false, dark: 0.0, still: 0, stuck: (0, 0.0), face: false, at: Vec2::splat(0.5), door: None, window: None, ready: false }
     }
 }
 
@@ -166,6 +178,11 @@ impl Curtain {
         self.is_dark() || self.planet || self.waiting.is_some()
     }
 
+    /// Whatever turns up next has been past the lens.
+    pub fn is_ready(&self) -> bool {
+        self.is_dark() && self.ready
+    }
+
     /// Out of the picture altogether.
     pub fn is_gone(&self) -> bool {
         self.clock >= SPAN && self.opening
@@ -177,7 +194,7 @@ impl Curtain {
 
     /// Dark, now.
     pub fn slam(&mut self) {
-        (self.clock, self.opening, self.dark, self.still, self.stuck) = (0.0, false, 0.0, 0, (0, 0.0));
+        (self.clock, self.opening, self.dark, self.still, self.stuck, self.ready) = (0.0, false, 0.0, 0, (0, 0.0), false);
     }
 
     /// How far the hole reaches, given a picture this high and the distance to its furthest
@@ -185,10 +202,10 @@ impl Curtain {
     fn hole(&self, high: f32, far: f32) -> f32 {
         let t = (self.clock / SPAN).clamp(0.0, 1.0);
         let ease = |x: f32| x * x * (3.0 - 2.0 * x);
-        if !self.face {
+        if !self.face && self.window.is_none() {
             return far * t * t;
         }
-        let (a, b, peek) = (PEEK.0 / SPAN, PEEK.1 / SPAN, PEEK_R * high);
+        let (a, b, peek) = (PEEK.0 / SPAN, PEEK.1 / SPAN, self.window.unwrap_or(PEEK_R) * high);
         if t < a {
             peek * ease(t / a)
         } else if t < b {
@@ -203,15 +220,6 @@ impl Curtain {
 
 fn dark(c: Res<Curtain>) -> bool {
     c.is_dark()
-}
-
-/// Run-condition of whatever builds the next planet: not before it is dark. (A run that has
-/// been won does not go through the dark: the camera takes it from there.)
-pub fn dark_enough(c: Option<Res<Curtain>>, pending: Res<PendingStage>, run: Res<RunState>) -> bool {
-    match (c, pending.0) {
-        (Some(c), Some(to)) if to < run.chain.len() => c.is_dark(),
-        _ => true,
-    }
 }
 
 /// Which changes of scene are made in the dark.
@@ -272,27 +280,33 @@ fn hold_the_door(
     }
 }
 
-/// The teleporter has fired: dark, please. (A squad's world does not stop for one machine's
-/// curtain, so there it is a cut.)
-fn call_for_dark(mut c: ResMut<Curtain>, pending: Res<PendingStage>, run: Option<Res<RunState>>, role: Res<crate::net::NetRole>) {
-    let wants = matches!((pending.0, &run), (Some(to), Some(run)) if to < run.chain.len());
-    if wants != c.planet {
-        c.planet = wants;
-        if wants && role.is_networked() {
-            c.slam();
-        } else if wants {
-            c.shut();
-        } else {
-            // it has just been built: the wait begins now
-            (c.dark, c.still, c.stuck) = (0.0, 0, (0, 0.0));
-        }
+/// Somebody has gone through the door: dark, please. (Nobody's world runs meanwhile, so there is
+/// time to do it properly on every machine.) Whoever stands at the door sees him go in first.
+fn call_for_dark(mut c: ResMut<Curtain>, run: Res<RunState>, state: Res<State<AppState>>) {
+    let between = run.between.filter(|_| *state.get() == AppState::InRun);
+    if between.is_some() && !c.planet {
+        // (the wait begins again with the world that is put up next)
+        (c.dark, c.still, c.stuck, c.ready) = (0.0, 0, (0, 0.0), false);
+    }
+    c.planet = between.is_some();
+    if between.is_some_and(|b| c.door.is_none() || b.t >= 0.0 || b.secs() >= GOES_IN) && c.opening {
+        c.shut();
     }
 }
 
 /// Up, once there is nothing left to build.
-pub fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen: Res<Kitchen>, card: Option<Res<RenderAdapterInfo>>, mut c: ResMut<Curtain>, cast: Query<(), With<Understudy>>) {
+pub fn wait_in_the_dark(
+    time: Res<Time<Real>>,
+    (state, run): (Res<State<AppState>>, Res<RunState>),
+    kitchen: Res<Kitchen>,
+    card: Option<Res<RenderAdapterInfo>>,
+    mut c: ResMut<Curtain>,
+    cast: Query<(), With<Understudy>>,
+) {
     kitchen.0.open.store(c.opening && c.clock > PEEK.0, Relaxed);
-    if !c.is_dark() || c.planet || c.waiting.is_some() || *state.get() == AppState::Boot {
+    // (the world he is leaving has nothing more to show)
+    let leaving = c.planet && run.between.is_some_and(|b| b.t < 0.0);
+    if !c.is_dark() || leaving || c.waiting.is_some() || *state.get() == AppState::Boot {
         return;
     }
     // (a frame that took four seconds built a planet: that is not four seconds of waiting)
@@ -303,9 +317,10 @@ pub fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitc
     c.stuck = if left == c.stuck.0 { (left, c.stuck.1 + dt) } else { (left, 0.0) };
     let (patience, stuck) = PATIENCE[crate::ignition::mixes_slowly(card.as_deref()) as usize];
     let tired = c.dark > patience || (left > 0 && c.stuck.1 > stuck);
-    if c.still >= STILL_FRAMES || tired {
+    c.ready |= c.still >= STILL_FRAMES || tired;
+    if c.ready && !c.planet {
         info!("CURTAIN up after {:.2} s of dark: {} built, {left} still cooking, {} understudies", c.dark, kitchen.0.served.load(Relaxed), cast.iter().count());
-        c.opening = true;
+        (c.opening, c.ready) = (true, false);
         c.dark = 0.0;
     }
 }
@@ -445,12 +460,13 @@ fn draw(
     mut c: ResMut<Curtain>,
     lens: Query<(&Camera, &GlobalTransform), With<PlayerRig>>,
     (me, anyone): (Query<&GlobalTransform, With<LocalPlayer>>, Query<&GlobalTransform, With<Milo>>),
-    state: Res<State<AppState>>,
+    (state, run, front): (Res<State<AppState>>, Res<RunState>, Res<Facade>),
     mut cloth: Query<(&Cloth, &mut Node, &mut Visibility, &mut BackgroundColor)>,
 ) {
     let Ok(win) = windows.single() else { return };
     let dt = time.delta_secs().min(0.05);
-    c.clock = if c.opening { (c.clock + dt).min(SPAN) } else { (c.clock - dt * SHUT_FASTER).max(0.0) };
+    let faster = if c.window.is_some() { SHUT_AT_THE_DOOR } else { SHUT_FASTER };
+    c.clock = if c.opening { (c.clock + dt).min(SPAN) } else { (c.clock - dt * faster).max(0.0) };
     let gone = c.is_gone();
     let size = Vec2::new(win.width(), win.height()).max(Vec2::ONE);
 
@@ -462,12 +478,27 @@ fn draw(
         cam.world_to_viewport(cam_tf, head).ok()
     });
     let him = him.map(|p| p / size).filter(|p| p.min_element() > 0.05 && p.max_element() < 0.95);
-    if c.is_dark() || c.clock >= SPAN * 0.98 {
-        c.face = him.is_some();
-        c.at = him.unwrap_or(Vec2::splat(0.5));
-    } else if let Some(p) = him {
-        // (he is falling, or running: the hole goes with him)
-        c.at = c.at.lerp(p, 1.0 - (-14.0 * dt).exp());
+    // ...and if somebody has just gone through the door, then at its window, whoever can see it
+    c.door = front.window().filter(|_| on_stage).and_then(|(mid, rim)| {
+        let (cam, cam_tf) = lens.single().ok()?;
+        (mid.distance(cam_tf.translation()) < 22.0).then_some(())?;
+        let (mid, rim) = (cam.world_to_viewport(cam_tf, mid).ok()? / size, cam.world_to_viewport(cam_tf, rim).ok()? / size);
+        (mid.min_element() > 0.05 && mid.max_element() < 0.95).then_some((mid, ((rim - mid) * size).length() / size.y))
+    });
+    match c.door.filter(|_| !c.is_dark() && run.between.is_some_and(|b| b.t < 0.0)) {
+        // (the hole does not begin to close before he is in there)
+        Some((at, wide)) => (c.at, c.window) = (at, Some(wide)),
+        None if c.is_dark() || c.opening => c.window = None,
+        None => {}
+    }
+    if c.window.is_none() {
+        if c.is_dark() || c.clock >= SPAN * 0.98 {
+            c.face = him.is_some();
+            c.at = him.unwrap_or(Vec2::splat(0.5));
+        } else if let Some(p) = him {
+            // (he is falling, or running: the hole goes with him)
+            c.at = c.at.lerp(p, 1.0 - (-14.0 * dt).exp());
+        }
     }
 
     let mid = c.at * size;
@@ -475,7 +506,7 @@ fn draw(
     let hole = c.hole(size.y, far);
     // Logical pixels -> UI units: UiScale multiplies every Val::Px.
     let px = 1.0 / ui_scale.0.max(0.01);
-    let dots = c.is_dark() && c.dark > DOTS_AFTER;
+    let dots = c.is_dark() && c.dark > DOTS_AFTER && !crate::passage::shows(&run);
     for (what, mut node, mut vis, mut fill) in &mut cloth {
         let (reach, thick, seen) = match what {
             Cloth::Dark => (far + 40.0, far + 40.0 - hole, !gone),

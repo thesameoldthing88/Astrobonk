@@ -1621,11 +1621,7 @@ fn client_stage_transition(
     commands.insert_resource(rails);
     commands.insert_resource(planet);
     table.step_back();
-    banners.write(crate::messages::BannerMsg(format!(
-        "STAGE {} — {}",
-        stage + 1,
-        run.planet().def().name
-    )));
+    banners.write(crate::messages::BannerMsg(run.planet().def().name.into()));
     info!("NET client rebuilt world for stage {stage}");
     crate::playlog::line(format!("NET client rebuilt world for stage {stage}"));
 }
@@ -1642,12 +1638,7 @@ fn quarry<'a>(
 }
 
 fn planet_index(planet: &CurrentPlanet) -> usize {
-    use crate::content::planets::PlanetKind;
-    match planet.kind {
-        PlanetKind::Moon => 0,
-        PlanetKind::Mars => 1,
-        _ => 2,
-    }
+    crate::content::planets::PlanetKind::ALL.iter().position(|k| *k == planet.kind).unwrap_or(0)
 }
 
 /// Explicit discriminants rather than a derived index: this is a WIRE format, so the

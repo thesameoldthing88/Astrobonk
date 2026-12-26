@@ -111,7 +111,8 @@ pub enum Sign {
     Chest,
     Cache,
     Cage,
-    Portal,
+    /// The way out of every world (`door`), and the light is on.
+    Door,
     Vendor,
     Shrine,
     Greed,
@@ -124,16 +125,18 @@ pub enum Sign {
     Pointer,
     /// Room in the bag for one more tome.
     Pocket,
+    /// A tin somebody has packed (`lunch`).
+    Lunch,
     /// What the sky is doing.
     Sky(EventKind),
 }
 
 impl Sign {
-    pub const ALL: [Sign; 40] = [
+    pub const ALL: [Sign; 41] = [
         Sign::Gold, Sign::Silver, Sign::Bonk, Sign::Xp, Sign::Oxygen, Sign::Clock, Sign::Evolution, Sign::Refresh, Sign::Banish, Sign::Skip,
         Sign::Comet, Sign::Radio, Sign::Static, Sign::Sos, Sign::Lock, Sign::Daily, Sign::Turtle, Sign::Rocket, Sign::Flag, Sign::Boss,
-        Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Portal, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
-        Sign::Microwave, Sign::Hoop, Sign::Pointer, Sign::Pocket,
+        Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Door, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
+        Sign::Microwave, Sign::Hoop, Sign::Pointer, Sign::Pocket, Sign::Lunch,
         Sign::Sky(EventKind::Eclipse), Sign::Sky(EventKind::Stars), Sign::Sky(EventKind::Storm), Sign::Sky(EventKind::Devils),
         Sign::Sky(EventKind::Bloom), Sign::Sky(EventKind::Whiteout),
     ];
@@ -1232,11 +1235,14 @@ fn sign(b: &mut Board, s: Sign) {
             b.at(v(0.0, 6.0), Vec2::splat(0.50), 0.0, |b| helmet(b, 0xB6A2FF, VIOLET, NIGHT, CREAM));
             b.line("M-27 -5 C-26 -28 26 -28 27 -5 | M-27 -6 L-27 30 | M-13 -20 L-13 30 | M0 -24 L0 30 | M13 -20 L13 30 | M27 -6 L27 30 | M-31 31 L31 31 | M-28 -5 L28 -5", 4.0, STEEL);
         }),
-        Sign::Portal => bare(b, 1.14, &|b| {
-            b.solid(&oval(v(0.0, -4.0), v(27.0, 33.0)), SKY, SKY_LOW);
-            b.fill(&oval(v(0.0, -4.0), v(18.0, 24.0)), INK);
-            b.line("M0 -4 C6 -10 12 0 4 6 C-8 14 -16 -4 -6 -16 C2 -26 16 -20 17 -6", 5.0, MINT);
-            b.solid(&slab(v(0.0, 31.0), v(31.0, 6.0), 3.0), STEEL, STEEL_LOW);
+        Sign::Door => bare(b, 1.14, &|b| {
+            b.toon("M-26 36 L-26 -20 C-26 -33 -16 -39 0 -39 C16 -39 26 -33 26 -20 L26 36 Z", CREAM, CREAM_LOW);
+            b.toon("M-18 36 L-18 -17 C-18 -27 -11 -32 0 -32 C11 -32 18 -27 18 -17 L18 36 Z", 0x35A873, 0x1F7A52);
+            b.fill(&disc(v(0.0, -12.0), 11.5), GOLD_LOW);
+            b.fill(&disc(v(0.0, -12.0), 8.4), 0xFFF3C0);
+            b.line("M0 -21 L0 -3 M-9 -12 L9 -12", 2.4, GOLD_LOW);
+            b.fill(&disc(v(12.0, 9.0), 3.4), GOLD);
+            b.fill(&slab(v(0.0, 26.0), v(8.5, 7.5), 2.0), 0x175E3F);
         }),
         Sign::Vendor => bare(b, 1.14, &|b| {
             b.toon("M-29 35 C-29 12 -20 5 0 5 C20 5 29 12 29 35 Z", PLUM, NIGHT);
@@ -1284,6 +1290,17 @@ fn sign(b: &mut Board, s: Sign) {
                 b.fill(&slab(v(5.0, -9.0), v(10.0, 5.5), 2.0), CREAM);
             });
             b.inked(4.0, INK, |b| b.line("M17 6 L17 32 M4 19 L30 19", 8.5, GOLD));
+        }),
+        Sign::Lunch => bare(b, 1.12, &|b| {
+            b.inked(4.0, INK, |b| b.line("M-12 -12 C-12 -30 12 -30 12 -12", 6.0, BARK));
+            b.solid(&slab(v(0.0, 9.0), v(34.0, 23.0), 7.0), PINK, PINK_LOW);
+            b.line("M-33 0 L33 0", 2.6, PINK_LOW);
+            for x in [-19.0, 19.0] {
+                b.solid(&slab(v(x, 1.0), v(4.0, 6.0), 1.5), GOLD, GOLD_LOW);
+            }
+            // (a sticker. She has a sheet of them)
+            b.fill(&disc(v(0.0, 15.0), 13.0), CREAM);
+            b.at(v(-1.0, 16.0), Vec2::splat(0.30), -0.1, turtle);
         }),
         Sign::Pointer => b.inked(6.0, INK, |b| b.toon("M0 -30 C6 -30 9 -26 12 -20 L31 16 C35 25 28 31 20 28 L0 19 L-20 28 C-28 31 -35 25 -31 16 L-12 -20 C-9 -26 -6 -30 0 -30 Z", 0xFFFFFF, 0xC9C9D8)),
         Sign::Sky(k) => sky(b, k),

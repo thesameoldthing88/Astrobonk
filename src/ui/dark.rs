@@ -77,7 +77,7 @@ pub(super) struct Words;
 pub(super) fn walk(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    curtain: Res<Curtain>,
+    (curtain, run): (Res<Curtain>, Res<crate::run::RunState>),
     kit: Res<Kit>,
     mut reel: ResMut<Reel>,
     mut images: ResMut<Assets<Image>>,
@@ -92,7 +92,7 @@ pub(super) fn walk(
         let boards = reel.making.take().and_then(|m| m.join().ok()).unwrap_or_default();
         reel.frames = boards.iter().map(|b| images.add(super::logo::picture(b))).collect();
     }
-    if !curtain.is_dark() {
+    if !curtain.is_dark() || crate::passage::shows(&run) {
         *dark = 0.0;
         for e in &up {
             commands.entity(e).despawn();

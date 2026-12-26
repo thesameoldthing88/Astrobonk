@@ -11,7 +11,8 @@
 //! comes round eight times is one recording and eight notes, so a minute of music costs a few
 //! megabytes and a tail can ring straight across the loop.
 //!
-//! A new world is a new `Tune`, a function here, and a row in `music::world_tune`.
+//! A new world is a new `Tune`, a function here (or in `road.rs`, where the worlds of the road
+//! have theirs), and a row in `music::world_tune`.
 
 use crate::band::*;
 use crate::bank::{self, bank};
@@ -20,6 +21,8 @@ use crate::reels::{reels, ReelId};
 use crate::sfx::{bell, bonk, brass, choir, dub, lub};
 use crate::synth::*;
 use std::collections::HashMap;
+
+mod road;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tune {
@@ -33,10 +36,16 @@ pub enum Tune {
     /// The bosses' own, where they have been recorded: the Craterpillar's and the Judge's.
     Worm,
     Judge,
+    /// Along the road, and where he wakes up.
+    Pebble,
+    Brrrr9,
+    Camp,
 }
 
 impl Tune {
-    pub const ALL: [Tune; 7] = [Tune::Title, Tune::Moon, Tune::Mars, Tune::DarkMoon, Tune::Home, Tune::Worm, Tune::Judge];
+    pub const ALL: [Tune; 10] = [
+        Tune::Title, Tune::Moon, Tune::Mars, Tune::DarkMoon, Tune::Home, Tune::Worm, Tune::Judge, Tune::Pebble, Tune::Brrrr9, Tune::Camp,
+    ];
 
     /// What it is called on the shelf: `fight_moon`, `bed_moon`, `drums_moon`.
     fn shelf(self) -> &'static str {
@@ -48,6 +57,9 @@ impl Tune {
             Tune::Home => "home",
             Tune::Worm => "boss_worm",
             Tune::Judge => "boss_judge",
+            Tune::Pebble => "pebble",
+            Tune::Brrrr9 => "brrrr",
+            Tune::Camp => "camp",
         }
     }
 
@@ -95,6 +107,9 @@ impl Tune {
             Tune::Home => home(),
             Tune::Worm => Song::piece("the Craterpillar", self),
             Tune::Judge => Song::piece("the Judge", self),
+            Tune::Pebble => road::pebble(),
+            Tune::Brrrr9 => road::brrrr9(),
+            Tune::Camp => road::camp(),
         });
         (song.key, song.minor) = self.key();
         song.load(self);

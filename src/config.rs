@@ -18,7 +18,7 @@ pub const PLAYER_AIR_CONTROL: f32 = 0.6;
 /// ...and the share of THAT which may push against your own momentum. Curving keeps the
 /// whole 60%; braking gets a third of it, so a run-speed hop can be slowed but never turned
 /// round before it lands. Neither ever ADDS speed past your run (or slide) speed — see
-/// `player::steer`: speed above it is only banked (a slide, a slope, a rail) and kept.
+/// `gait::Footing::steer`: speed above it is only banked (a slide, a slope, a rail) and kept.
 pub const PLAYER_AIR_BRAKE: f32 = 0.20;
 /// The jump. Held, it rises about 3 m and hangs; tapped, it is a hop. Falling pulls harder
 /// than rising (a leap that floats up and lands with weight), and the top of a held jump
@@ -151,9 +151,8 @@ pub const GRIND_INTERACT_CLEARANCE: f32 = 2.5;
 pub const INTERACT_PROP_CLEARANCE: f32 = 1.0;
 /// ...and whatever has a front to be read from (the Shady Guy's open case, a shrine, the Moai).
 pub const FRONT_PROP_CLEARANCE: f32 = 2.5;
-/// ...and a charge ring, which is 4.2 m of ground you have to stand on; and the landing pad.
+/// ...and a charge ring, which is 4.2 m of ground you have to stand on.
 pub const RING_PROP_CLEARANCE: f32 = 4.6;
-pub const TELEPORTER_CLEARANCE: f32 = 3.2;
 /// Great-circle metres around the drop point (`Vec3::Y`, where every stage starts) kept free
 /// of props, so the first view of a planet is never from inside a boulder (the chase camera
 /// sits CAM_DISTANCE back and avoids terrain, not props).
@@ -228,8 +227,7 @@ pub const CAM_SENS: f32 = 0.0032;
 
 pub const ENEMY_CAP: usize = 1200;
 pub const ENEMY_SEPARATION_CELL: f32 = 2.2;
-pub const SPAWN_ARC_MIN: f32 = 42.0; // meters beyond the player (over the horizon)
-pub const SPAWN_ARC_MAX: f32 = 58.0;
+pub const SPAWN_ARC: (f32, f32) = (42.0, 58.0); // metres from him (over the horizon: `reach::band`)
 pub const CONTACT_TICK: f32 = 0.5; // seconds between contact hits from one enemy
 /// A Beamer's telegraph: how long it paints the aim line, and the final stretch where the
 /// line stops tracking and holds (the dodge window). A co-op client derives the same sweep
@@ -546,9 +544,10 @@ pub const LOOT_RECOIL: f32 = -5.0;
 /// XP from here up is a big blue gem.
 pub const BIG_GEM_XP: f32 = 10.0;
 
-pub const STAGE_SECONDS: [f32; 3] = [600.0, 540.0, 480.0];
-pub const MINIBOSS_MARKS: [f32; 2] = [420.0, 120.0]; // timer values (counting down)
-pub const BOSS_MARK: f32 = 90.0;
+/// How much of a world's clock (`content::journey`) is left when its two mini-bosses come, and when
+/// the big one does if nobody has rung for him. On the Moon that is 7:00, 2:00 and 1:30.
+pub const MINIBOSS_SHARES: [f32; 2] = [0.7, 0.2];
+pub const BOSS_SHARE: f32 = 0.15;
 /// A boss comes from the way the squad is looking (this far to either side of it, in radians), this
 /// many metres off: near enough to be seen as it comes over the horizon, too far to have done
 /// anything yet. Every new fight it begins it hits this much harder (`bosses`).
@@ -593,8 +592,14 @@ pub const ELITE_CHANCE_CAP: f32 = 0.35;
 /// The sheet's Difficulty stat is a fraction ("+15% Difficulty"); Δ counts it in points of
 /// +10%, so one Cursed Moon Rock (+15%) is Δ 1.5 and a maxed Cursed Tome (+40%) is Δ 4.
 pub const DIFFICULTY_POINTS_PER_UNIT: f32 = 10.0;
-/// Δ added per Tier above 1 — a longer chain is a harder run from its first stage.
-pub const TIER_DIFFICULTY_POINTS: f32 = 1.0;
+/// Δ added for every step further along the road (`journey::Fight::deep`).
+pub const ROAD_DIFFICULTY_POINTS: f32 = 1.0;
+/// How much of the time an ordinary run takes to get there counts for somebody who starts further
+/// along (`scaling`).
+pub const LATE_START_SHARE: f32 = 1.0;
+/// Whoever waits on a world has been rung for: what a full minute still on the clock is worth when
+/// he falls. (Every two of them are a card more in his chest as well: `door::pay_out`.)
+pub const GOLD_A_MINUTE: u64 = 60;
 /// Elites are rolled on a cadence, not per crowd enemy: at the formula's 10-35% a per-body
 /// roll would make a tenth of a 1,200 horde loot-guaranteed 8× HP giants. One roll every
 /// 6 s puts a mid-stage elite at ~60 s — the §3 "chest/elite ping" rhythm.
@@ -631,7 +636,7 @@ pub const RECEPTION_STARE: f32 = 0.9;
 /// The rest are already on their way, from every side: as many as would be, had the horde set
 /// out before he landed.
 pub const RECEPTION_WALKERS: usize = 12;
-pub const RECEPTION_WALKERS_ARC: std::ops::Range<f32> = 18.0..42.0;
+pub const RECEPTION_WALKERS_ARC: (f32, f32) = (18.0, 42.0);
 /// They have been standing about for years and are out of practice: this much of a real bite. The
 /// first seconds are for finding out what the wrench does.
 pub const RECEPTION_BITE: f32 = 0.6;
@@ -643,8 +648,8 @@ pub const SPAWN_EXHALE_SECS: f32 = 15.0;
 /// The Static's own base rate (then scaled like everything else) — it never stops growing.
 pub const STATIC_RATE_BASE: f32 = 4.2;
 pub const STATIC_RATE_GROWTH: f32 = 0.065; // per second of overtime
-/// Seconds of the §3 spawn-mix arc a chained world starts ahead per step of depth, on top
-/// of joining the arc where its shorter countdown begins (`scaling::mix_secs`).
+/// Seconds of the §3 spawn-mix arc a world starts ahead for every world before it on the road, on
+/// top of joining the arc where its shorter countdown begins (`scaling::mix_secs`).
 pub const MIX_DEPTH_HEAD_START_SECS: f32 = 60.0;
 /// The HUD's horizon test (`hud::update_edge_markers`) treats the planet as a ball this
 /// many metres under its mean surface (or under the target's own ground, if lower): what
@@ -674,7 +679,8 @@ pub const PARTY_BOSS_HP_SCALE: [f32; 4] = [1.0, 1.65, 2.25, 2.85];
 pub const SILVER_SURVIVAL_SECS_PER: f32 = 6.0; // 1 Silver per 6 s survived
 pub const SILVER_KILLS_PER: f32 = 4.0; // 1 Silver per 4 kills
 pub const SILVER_PER_BOSS: u64 = 150;
-pub const SILVER_PER_TIER: u64 = 50;
+/// For every world he left behind him, once he walks in at the last door.
+pub const SILVER_PER_WORLD: u64 = 50;
 pub const SILVER_PER_STATIC_SEC: f32 = 1.0;
 pub const SILVER_GOLDEN_TOME_PER_LEVEL: f32 = 0.05;
 pub const SILVER_CURSED_ROCK_EACH: f32 = 0.15;
@@ -860,8 +866,7 @@ pub const STATIC_RADIO_RATE: f32 = 1.3;
 /// Signal Flare: the horde rates your distance at this fraction when picking whom to chase,
 /// and your share of each wave lands this close.
 pub const SIGNAL_FLARE_LURE: f32 = 0.5;
-pub const SIGNAL_FLARE_SPAWN_ARC_MIN: f32 = 30.0;
-pub const SIGNAL_FLARE_SPAWN_ARC_MAX: f32 = 42.0;
+pub const SIGNAL_FLARE_SPAWN_ARC: (f32, f32) = (30.0, 42.0);
 
 // ── Day/night (GDD §4) and diegetic difficulty (§3) ───────────────────────────
 /// Full turns of the sun over one stage's clock: the terminator sweeps the whole surface
@@ -929,13 +934,12 @@ pub const SPORE_REGROW: f32 = 20.0;
 /// CRAWL_MASS_SECS before it erupts at that site; the site then spews ghosts for
 /// CRAWL_ERUPT_SECS, and its successor starts massing CRAWL_MASS_SECS before it closes, so
 /// the next eruption is always on show. CRAWL_SITES + one per extra astronaut stand at once,
-/// CRAWL_ARC_MIN..MAX m from an astronaut (over the horizon); ghosts erupt within
+/// CRAWL_ARC m from an astronaut (over the horizon: `reach::band`); ghosts erupt within
 /// CRAWL_SPREAD m of a site.
 pub const CRAWL_MASS_SECS: f32 = 15.0;
 pub const CRAWL_ERUPT_SECS: f32 = 25.0;
 pub const CRAWL_SITES: usize = 3;
-pub const CRAWL_ARC_MIN: f32 = 38.0;
-pub const CRAWL_ARC_MAX: f32 = 60.0;
+pub const CRAWL_ARC: (f32, f32) = (38.0, 60.0);
 pub const CRAWL_SPREAD: f32 = 5.0;
 
 pub const WEAPON_SLOTS: usize = 4;
@@ -1132,8 +1136,10 @@ pub const NET_ENEMY_NEAR_ARC: f32 = 50.0;
 /// boundary doesn't spawn/despawn every snapshot. Indexed like PlanetKind::ALL.
 /// Must stay past the spawn band (58 m) and past the furthest a body shows over the horizon
 /// (~45 m from the chase camera on these small worlds).
-pub const NET_ENEMY_INTEREST_IN: [f32; 3] = [72.0, 78.0, 68.0];
-pub const NET_ENEMY_INTEREST_OUT: [f32; 3] = [82.0, 88.0, 78.0];
+/// (Pebble's reaches right round it: from up there he sees over the edge of the world on every
+/// side. Where nobody fights there is nobody to tell him about.)
+pub const NET_ENEMY_INTEREST_IN: [f32; 7] = [72.0, 78.0, 68.0, 66.0, 70.0, 80.0, 80.0];
+pub const NET_ENEMY_INTEREST_OUT: [f32; 7] = [82.0, 88.0, 78.0, 76.0, 80.0, 90.0, 90.0];
 /// The far tier fills a snapshot up to this many records and no further. (What is near is always
 /// sent, every time: it is the fight.)
 pub const NET_ENEMY_MAX_RECORDS: usize = 1200;

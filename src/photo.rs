@@ -22,6 +22,7 @@
 //! | `crawl[:60%]` | The Static under the crust, that far on (Dark Moon; whole: erupting) |
 //! | `storm[:M]` | a dust storm, from M metres off the middle of it (Mars; 36: outside, 8: in it) |
 //! | `at:X/Y/Z[/HEADING]` | the game's camera at that direction from the core |
+//! | `way[:M]` | the game's camera, M metres short of the front door |
 //! | `all` / `walk` | the contact sheet: a bit of everything / eight `play` frames over the day |
 //!
 //! `@noon|morning|dusk|night` turns the sun until it stands so over the shot. `--seed N`
@@ -196,7 +197,6 @@ fn cut_the_paper(mut window: Query<&mut Window, With<bevy::window::PrimaryWindow
 fn stage_props(
     roll: Res<PhotoRoll>,
     planet: Res<CurrentPlanet>,
-    props: Option<Res<crate::planet::PropColliders>>,
     mut run: ResMut<RunState>,
     mut things: Query<(Entity, &Transform, &mut crate::interact::Interactable)>,
     mut rings: Query<&mut crate::interact::ChargeShrine>,
@@ -205,10 +205,8 @@ fn stage_props(
 ) {
     // the two that only turn up late in a stage
     let wanted = |name: &str| roll.shots.iter().any(|s| s.starts_with(name));
-    if run.teleporter_dir.is_none() && wanted("teleporter") {
-        // (by the game's own rule, or the picture says nothing about the game)
-        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(run.run_seed);
-        run.teleporter_dir = Some(crate::interact::teleporter_spot(&planet, props.as_deref(), Vec3::Y, &mut rng));
+    if !run.teleporter_open && wanted("teleporter") {
+        run.teleporter_open = true;
     }
     if run.reward_chest.is_none() && wanted("cache") {
         run.reward_chest = Some(sphere::offset_dir(Vec3::Y, Vec3::Z, 22.0, planet.radius));
@@ -283,7 +281,7 @@ impl Scene<'_> {
     fn game_view(&self, dir: Vec3, fwd: Vec3, pitch: f32, sun_phase: f32) -> Pose {
         let fwd = (fwd - dir * fwd.dot(dir)).normalize_or(sphere::tangent_frame(dir).0);
         let focus = self.planet.surface_point(dir) + dir * PLAYER_HEIGHT;
-        let (eye, look) = crate::player::chase_pose(focus, dir, fwd, CAM_DISTANCE, pitch);
+        let (eye, look) = crate::player::chase_pose(focus, dir, fwd, CAM_DISTANCE * self.planet.kind.def().view, pitch);
         Pose { eye: self.clear_of_ground(eye, 1.2), look, up: dir, fov_deg: CAM_FOV_DEG, hero: Some((dir, fwd)), sun_phase }
     }
 
@@ -415,6 +413,12 @@ impl Scene<'_> {
                 let h = v.get(3).copied().unwrap_or(0.0).to_radians();
                 self.game_view(dir, Quat::from_axis_angle(dir, h) * sphere::tangent_frame(dir).0, CAM_PITCH, phase(dir, 0.7))
             }
+            // on his way to the door (`door`), so many metres off
+            "way" => {
+                let (door, r) = (crate::door::stands(self.planet.kind), self.planet.radius);
+                let d = sphere::offset_dir(door, crate::door::front(self.planet.kind), arg.and_then(|a| a.parse().ok()).unwrap_or(14.0), r);
+                self.game_view(d, door - d, CAM_PITCH, phase(d, 0.7))
+            }
             "look" => {
                 // `look:NAME[/SIDE]`: SIDE degrees round from the lit side
                 let mut it = arg.unwrap_or("?").split('/');
@@ -490,6 +494,8 @@ fn take_photos(
                         K::Cage => ("cage", 2.2),
                         K::Teleporter => ("teleporter", 3.5),
                         K::RewardChest => ("cache", 1.5),
+                        K::Bell => ("door", 3.5),
+                        K::Hoard => ("hoard", 2.0),
                     },
                     (None, Some(p)) => (if p.silver { "silver" } else { "pot" }, 1.1),
                     _ if charge => ("charge", 2.6),

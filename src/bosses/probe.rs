@@ -26,9 +26,10 @@ const LEVELS: [u32; 3] = [13, 32, 34];
 
 /// ...and by any other second of a first stage.
 pub fn level_by(elapsed: f32) -> u32 {
-    let [first, second] = MINIBOSS_MARKS.map(|m| STAGE_SECONDS[0] - m);
+    let (whole, (minis, last)) = (crate::content::journey::clock(0), crate::content::journey::marks(0));
+    let [first, second] = minis.map(|m| whole - m);
     let along = |from: (f32, u32), to: (f32, u32)| from.1 as f32 + (to.1 as f32 - from.1 as f32) * ((elapsed - from.0) / (to.0 - from.0)).clamp(0.0, 1.0);
-    let (a, b, c) = ((first, LEVELS[0]), (second, LEVELS[1]), (STAGE_SECONDS[0] - BOSS_MARK, LEVELS[2]));
+    let (a, b, c) = ((first, LEVELS[0]), (second, LEVELS[1]), (whole - last, LEVELS[2]));
     let level = if elapsed < a.0 { along((0.0, 1), a) } else if elapsed < b.0 { along(a, b) } else { along(b, c) };
     level.round() as u32
 }

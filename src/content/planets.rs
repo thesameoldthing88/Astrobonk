@@ -1,3 +1,5 @@
+use crate::gait::Gait;
+use crate::worlds::{brrrr9, camp, home, pebble};
 use bevy::prelude::{Color, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -6,6 +8,12 @@ pub enum PlanetKind {
     Moon,
     Mars,
     DarkMoon,
+    // (each of these is a file of its own, `src/worlds/`; the tables here only ask it)
+    Pebble,
+    Brrrr9,
+    Home,
+    /// The crash site: where he wakes up. No door leads there (`journey::next`).
+    Camp,
 }
 
 /// What grows on a world and has opinions about you. (What only stands there is scenery.)
@@ -54,6 +62,15 @@ pub struct PlanetDef {
     /// so a world's bite matches where it sits in the campaign map.
     pub threat: f32,
     pub light: SkyDef,
+    /// How many of them fit on it at once, however many have come to fight them.
+    pub crowd: usize,
+    /// How big whoever lives there is, next to himself on the Moon.
+    pub stature: f32,
+    /// How much further off the camera stands. (How far off everything else is, is asked of the
+    /// radius: `reach`.)
+    pub view: f32,
+    /// How he moves there.
+    pub gait: Gait,
 }
 
 /// A world's toon grade (locked direction #7), applied by `toon::apply_world_look` whenever
@@ -131,7 +148,41 @@ pub struct GroundTones {
 }
 
 impl PlanetKind {
-    pub const ALL: [PlanetKind; 3] = [PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon];
+    /// (In this order everywhere there is a list of them: append, never reorder.)
+    pub const ALL: [PlanetKind; 7] = [PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon, PlanetKind::Pebble, PlanetKind::Brrrr9, PlanetKind::Home, PlanetKind::Camp];
+
+    /// What it is called on a command line (`--planet`, `--from`) and in the names of recordings.
+    pub fn flag(self) -> &'static str {
+        match self {
+            PlanetKind::Moon => "moon",
+            PlanetKind::Mars => "mars",
+            PlanetKind::DarkMoon => "darkmoon",
+            PlanetKind::Pebble => "pebble",
+            PlanetKind::Brrrr9 => "brrrr9",
+            PlanetKind::Home => "home",
+            PlanetKind::Camp => "camp",
+        }
+    }
+
+    pub fn called(name: &str) -> Option<PlanetKind> {
+        PlanetKind::ALL.into_iter().find(|k| k.flag() == name)
+    }
+
+    /// The world somebody asked for, `--from` or `--planet` (what the difference is:
+    /// `RunState::put_down`).
+    pub fn from_args(args: &[String]) -> Option<PlanetKind> {
+        PlanetKind::after(args, "--from").or_else(|| PlanetKind::after(args, "--planet"))
+    }
+
+    /// The world that stands behind this flag. (A number behind `--from` is the film camera's: the
+    /// second it starts at.)
+    pub fn after(args: &[String], flag: &str) -> Option<PlanetKind> {
+        let name = args.iter().position(|a| a == flag).and_then(|p| args.get(p + 1)).filter(|n| n.parse::<f32>().is_err())?;
+        Some(PlanetKind::called(name).unwrap_or_else(|| {
+            eprintln!("{flag} {name}: there is no such world. There are: {}", PlanetKind::ALL.map(|k| k.flag()).join(", "));
+            std::process::exit(2)
+        }))
+    }
 
     pub fn def(&self) -> PlanetDef {
         use PlanetKind::*;
@@ -158,6 +209,10 @@ impl PlanetKind {
                     axis_yaw: 2.84,
                     declination: 0.05,
                 },
+                crowd: usize::MAX,
+                stature: 1.0,
+                view: 1.0,
+                gait: Gait::PLAIN,
             },
             Mars => PlanetDef {
                 kind: *self,
@@ -181,6 +236,10 @@ impl PlanetKind {
                     axis_yaw: 4.12,
                     declination: 0.12,
                 },
+                crowd: usize::MAX,
+                stature: 1.0,
+                view: 1.0,
+                gait: Gait::PLAIN,
             },
             DarkMoon => PlanetDef {
                 kind: *self,
@@ -204,7 +263,15 @@ impl PlanetKind {
                     axis_yaw: 0.55,
                     declination: 0.12,
                 },
+                crowd: usize::MAX,
+                stature: 1.0,
+                view: 1.0,
+                gait: Gait::PLAIN,
             },
+            Pebble => pebble::def(),
+            Brrrr9 => brrrr9::def(),
+            Home => home::def(),
+            Camp => camp::def(),
         }
     }
 
@@ -236,18 +303,28 @@ impl PlanetKind {
                 saturation: 1.05,
                 exposure: -0.15,
             },
+            Pebble => pebble::look(),
+            Brrrr9 => brrrr9::look(),
+            Home => home::look(),
+            Camp => Moon.look(),
         }
     }
 
     /// What a white surface facing the sun sends the camera, before the tone curve: the sun and
     /// the day's ambient together, measured in a photo. Whoever mixes paint for this world
-    /// (`scenery`) divides by it, so change it with `SkyDef`. Exhaustive on purpose.
+    /// (`scenery`) divides by it, so change it with `SkyDef`.
     pub fn daylight(&self) -> Vec3 {
         use PlanetKind::*;
         match self {
             Moon => Vec3::new(2.0, 1.92, 1.80),
             Mars => Vec3::new(1.60, 1.46, 1.30),
             DarkMoon => Vec3::new(1.05, 0.92, 1.40),
+            // (what those three measured, and what any other sun and sky come to by the same sum)
+            _ => {
+                let l = self.def();
+                let v = |c: Color| { let c = c.to_linear(); Vec3::new(c.red, c.green, c.blue) };
+                v(l.sun) * l.light.sun_lux * 0.2145e-3 + v(l.light.ambient_day_color) * l.light.ambient_day * 0.3446e-3
+            }
         }
     }
 
@@ -327,6 +404,10 @@ impl PlanetKind {
                 moon: 0,
                 eyes: Some(0xDDEBB4),
             },
+            Pebble => pebble::sky(),
+            Brrrr9 => brrrr9::sky(),
+            Home => home::sky(),
+            Camp => Moon.paint(),
         }
     }
 
@@ -355,26 +436,10 @@ impl PlanetKind {
                 glow: (0xFF3FB4, 1.7),
                 wet: 1.0,
             },
-        }
-    }
-
-    /// Stage chain: higher tiers chain more worlds (Megabonk-style).
-    /// Moon T1 = [Moon], T2 = [Moon, Mars], T3 = [Moon, Mars, DarkMoon].
-    /// Mars runs standalone once unlocked.
-    pub fn chain_from(start: PlanetKind, tier: u32) -> Vec<PlanetKind> {
-        match (start, tier) {
-            (PlanetKind::Moon, 1) => vec![PlanetKind::Moon],
-            (PlanetKind::Moon, 2) => vec![PlanetKind::Moon, PlanetKind::Mars],
-            (PlanetKind::Moon, _) => vec![PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon],
-            (p, _) => vec![p],
-        }
-    }
-
-    /// Highest selectable tier for a starting planet.
-    pub fn max_tier(start: PlanetKind) -> u32 {
-        match start {
-            PlanetKind::Moon => 3,
-            _ => 1,
+            Pebble => pebble::ground(),
+            Brrrr9 => brrrr9::ground(),
+            Home => home::ground(),
+            Camp => Moon.ground_paint(),
         }
     }
 }

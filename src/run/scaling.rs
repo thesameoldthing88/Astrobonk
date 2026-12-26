@@ -23,15 +23,17 @@
 
 use super::RunState;
 use crate::config::*;
+use crate::content::journey;
 
 /// The four inputs of the §3 formulas plus the party size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScalingInputs {
-    /// Run minutes across the WHOLE chain. The stage clock restarts at each teleporter, and
-    /// a per-stage `t` would hand an evolved build a softer horde on the next world than the
-    /// one it just left; `d` is the per-world step on top.
+    /// Minutes on the road, across all its worlds. A world's own clock starts afresh at every
+    /// door, and a per-world `t` would hand an evolved build a softer horde than the one it has
+    /// just left; `d` is the per-world step on top. Whoever starts further along has the minutes
+    /// before him counted as if he had walked them (`journey::before`): he comes to the same world.
     pub t_min: f32,
-    /// Chain depth: 0 on the first world of the chain.
+    /// How far along the road this world is (`journey::Fight::deep`): 0 on the Moon.
     pub depth: f32,
     /// Planet multiplier `T` (`PlanetDef::threat`).
     pub planet: f32,
@@ -43,29 +45,36 @@ pub struct ScalingInputs {
     pub static_radio: bool,
     /// The §13 enemy-density assist (1 = canon).
     pub density: f32,
+    /// The most that fit on the world, however many have come to fight them (`PlanetDef::crowd`).
+    pub room: usize,
 }
 
 impl ScalingInputs {
     pub fn from_run(run: &RunState, party: usize) -> Self {
+        let world = run.planet().def();
         Self {
-            t_min: run.total_elapsed / 60.0,
-            depth: run.stage as f32,
-            planet: run.planet().def().threat,
+            t_min: (journey::before(run.from) * LATE_START_SHARE + run.total_elapsed) / 60.0,
+            depth: deep(run),
+            planet: world.threat,
             delta: difficulty_points(run),
             party: party.max(1),
             static_radio: run.static_radio,
             density: run.assist.enemy_density,
+            room: world.crowd,
         }
     }
 }
 
+/// `d`: how far along the road he is.
+fn deep(run: &RunState) -> f32 {
+    journey::stop(run.stage).fight.as_ref().map_or(0.0, |f| f.deep)
+}
+
 /// `Δ`: the sheet's Difficulty stat in points (Cursed Moon Rock, Cursed Tome, Greed
-/// shrines — already folded into `run.difficulty` as the party max) plus a step per Tier.
-/// The Tier comes from the chain length rather than `run.tier` because the chain is what a
-/// co-op client receives from the host.
+/// shrines — already folded into `run.difficulty` as the party max) plus a step for every step
+/// along the road.
 pub fn difficulty_points(run: &RunState) -> f32 {
-    let tier = run.chain.len().max(1) as f32;
-    run.difficulty.max(0.0) * DIFFICULTY_POINTS_PER_UNIT + (tier - 1.0) * TIER_DIFFICULTY_POINTS
+    run.difficulty.max(0.0) * DIFFICULTY_POINTS_PER_UNIT + deep(run) * ROAD_DIFFICULTY_POINTS
 }
 
 /// How many astronauts count toward the §11 party scaling: the ones still standing. A
@@ -106,7 +115,8 @@ pub struct Scaling {
     pub static_hp: f32,
     pub static_dmg: f32,
     pub static_rate: f32,
-    /// Live-enemy ceiling: ENEMY_CAP grown with the party, shrunk with the density assist.
+    /// Live-enemy ceiling: ENEMY_CAP grown with the party, never past what fits on the world, and
+    /// shrunk with the density assist.
     pub live_cap: usize,
 }
 
@@ -145,7 +155,7 @@ impl Scaling {
             static_hp: if i.static_radio { STATIC_RADIO_HP } else { 1.0 },
             static_dmg: if i.static_radio { STATIC_RADIO_DMG } else { 1.0 },
             static_rate: if i.static_radio { STATIC_RADIO_RATE } else { 1.0 },
-            live_cap: (ENEMY_CAP as f32 * party_spawn * density) as usize,
+            live_cap: ((ENEMY_CAP as f32 * party_spawn).min(i.room as f32) * density) as usize,
         }
     }
 
@@ -174,14 +184,13 @@ pub fn spawn_rate_base(timer_left: f32, static_active: bool, static_secs: f32) -
     beats[beats.len() - 1].1
 }
 
-/// Where in the §3 run arc the spawn MIX stands: seconds into a full 10:00 stage, read off
-/// the countdown like `Rate_base`, so a shorter chained stage joins the arc mid-way (stage
-/// 3's 8:00 opens at the 2:00 mark, and its miniboss at 7:00 meets the 7:00 mix), plus a
-/// head start per world deeper in the chain. Keyed on `run.elapsed` it restarted at a
-/// Shambler-only trickle on every world (M17), whatever build had just come through the
-/// teleporter.
-pub fn mix_secs(timer_left: f32, depth: usize) -> f32 {
-    (STAGE_SECONDS[0] - timer_left).max(0.0) + depth as f32 * MIX_DEPTH_HEAD_START_SECS
+/// Where in the §3 run arc the spawn MIX stands: seconds into the Moon's 10:00, read off the
+/// countdown like `Rate_base`, so a world with a shorter clock joins the arc mid-way (Brrrr-9's
+/// 8:00 opens at the 2:00 mark), plus a head start per world further along the road. Keyed on
+/// `run.elapsed` it restarted at a Shambler-only trickle on every world (M17), whatever build had
+/// just come through the door.
+pub fn mix_secs(timer_left: f32, stage: usize) -> f32 {
+    (SPAWN_RATE_BEATS[0].0 - timer_left).max(0.0) + stage as f32 * MIX_DEPTH_HEAD_START_SECS
 }
 
 /// The "tension breathes" beat modifier on top of `Rate_base`: exhale after a boss falls,
@@ -202,7 +211,7 @@ fn p_inputs(base: ScalingInputs) -> ScalingInputs {
 
 /// Headless self-check: the curve SHAPES the GDD asks for. Returns the first violated rule.
 pub fn self_check() -> Result<(), String> {
-    let base = ScalingInputs { t_min: 0.0, depth: 0.0, planet: 1.0, delta: 0.0, party: 1, static_radio: false, density: 1.0 };
+    let base = ScalingInputs { t_min: 0.0, depth: 0.0, planet: 1.0, delta: 0.0, party: 1, static_radio: false, density: 1.0, room: usize::MAX };
     let s0 = Scaling::new(base);
     if (s0.hp - SCALE_HP_BASE).abs() > 1e-4
         || (s0.dmg - SCALE_DMG_BASE).abs() > 1e-4
@@ -268,6 +277,11 @@ pub fn self_check() -> Result<(), String> {
     {
         return Err("the density assist must scale spawn rate and live cap only".into());
     }
+    // A small world is full when it is full, for however many have come.
+    let small = |party: usize, density: f32| Scaling::new(ScalingInputs { room: 380, party, density, ..base }).live_cap;
+    if [small(1, 1.0), small(4, 1.0), small(1, 0.5)] != [380, 380, 190] {
+        return Err("more of them stand on a small world than fit on it".into());
+    }
     // §11 party table: spawn 100/175/240/300 %, per-enemy HP 100/110/120/130 %, boss HP
     // 100/165/225/285 % — and nothing else moves with the party.
     for (n, (spawn, hp, boss)) in [(1.0, 1.0, 1.0), (1.75, 1.1, 1.65), (2.4, 1.2, 2.25), (3.0, 1.3, 2.85)].into_iter().enumerate() {
@@ -295,13 +309,48 @@ pub fn self_check() -> Result<(), String> {
     {
         return Err("Rate_base does not follow the run arc".into());
     }
-    // The mix follows the countdown and deepens with the chain (M17).
-    if mix_secs(STAGE_SECONDS[0], 0) != 0.0
-        || mix_secs(STAGE_SECONDS[2], 0) <= mix_secs(STAGE_SECONDS[0], 0)
-        || mix_secs(STAGE_SECONDS[1], 1) <= mix_secs(STAGE_SECONDS[1], 0)
-        || mix_secs(MINIBOSS_MARKS[0], 2) < STAGE_SECONDS[0] - MINIBOSS_MARKS[0]
-    {
-        return Err("the spawn mix restarts on a chained stage".into());
+    // The mix follows the countdown and deepens along the road (M17).
+    let opens = |stage: usize| mix_secs(journey::clock(stage), stage);
+    if opens(0) != 0.0 || (1..journey::HOME).any(|s| opens(s) <= opens(0) || mix_secs(300.0, s) <= mix_secs(300.0, s - 1)) {
+        return Err("the spawn mix starts from nothing on a later world".into());
+    }
+    the_road()
+}
+
+/// How hard it is along the road, for somebody who walks it from the Moon and takes every clock to
+/// its end: never softer behind a door than in front of it, and nowhere a cliff. The first two
+/// worlds are what the first two stages of a run used to be, to the last digit.
+fn the_road() -> Result<(), String> {
+    let save = crate::save::MetaSave::default();
+    let at = |stage: usize, gone: f32| {
+        let mut run = RunState::new(crate::content::characters::SuitKind::Buzz, journey::stop(0).world, &save);
+        (run.stage, run.total_elapsed) = (stage, gone);
+        Scaling::for_run(&run, 1)
+    };
+    let was = |stage: f32, planet: f32, minutes: f32| {
+        Scaling::new(ScalingInputs { t_min: minutes, depth: stage, planet, delta: stage, party: 1, static_radio: false, density: 1.0, room: usize::MAX })
+    };
+    for (stage, planet, minutes) in [(0, 1.0, 0.0), (0, 1.0, 10.0), (1, 1.1, 10.0), (1, 1.1, 19.0)] {
+        let (now, before) = (at(stage, minutes * 60.0), was(stage as f32, planet, minutes));
+        if now != before {
+            return Err(format!("world {} at {minutes}:00 is not what it was: {now:?}, and it was {before:?}", stage + 1));
+        }
+    }
+    for stage in 1..journey::HOME {
+        let door = journey::before(stage);
+        let (here, there) = (at(stage - 1, door), at(stage, door));
+        for (what, a, b, most) in [("tougher", here.hp, there.hp, 1.45), ("harder-hitting", here.dmg, there.dmg, 1.4), ("busier", here.spawn, there.spawn, 1.25), ("grander", here.boss_hp, there.boss_hp, 1.45)] {
+            if !(b > a && b < a * most) {
+                return Err(format!("behind door {stage} the horde is {:.2} times as {what}", b / a));
+            }
+        }
+    }
+    // whoever starts further along comes to the same world as whoever walked there
+    let mut late = RunState::new(crate::content::characters::SuitKind::Buzz, journey::stop(3).world, &save);
+    late.difficulty = 0.0;
+    let (his, theirs) = (Scaling::for_run(&late, 1), at(3, journey::before(3) * LATE_START_SHARE));
+    if his != theirs {
+        return Err(format!("whoever starts on world 4 meets {his:?}, and whoever walked there {theirs:?}"));
     }
     Ok(())
 }

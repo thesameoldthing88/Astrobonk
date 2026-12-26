@@ -150,8 +150,9 @@ pub fn update_edge_markers(
             continue;
         }
         let (sign, name, color, big) = match inter.kind {
-            InteractKind::Teleporter => (Sign::Portal, "THE DOOR", MINT, true),
+            InteractKind::Teleporter => (Sign::Door, "THE DOOR", MINT, true),
             InteractKind::RewardChest => (Sign::Cache, "CACHE", GOLD, true),
+            InteractKind::Hoard => (Sign::Cache, "HIS CHEST", GOLD, true),
             InteractKind::Chest => (Sign::Chest, "", GOLD, false),
             InteractKind::ShadyGuy => (Sign::Vendor, "", VIOLET, false),
             InteractKind::Cage => (Sign::Cage, "", PINK, false),

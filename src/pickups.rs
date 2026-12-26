@@ -500,7 +500,7 @@ pub fn pickup_update(
                 .iter()
                 .filter(|a| a.horizon_wait.is_some_and(|w| p.idle >= w))
                 .map(|a| (a, crate::sphere::arc_dist(p.dir, a.dir, planet.radius)))
-                .filter(|(_, arc)| *arc > HORIZON_ARC)
+                .filter(|(_, arc)| *arc > crate::reach::over(HORIZON_ARC, planet.radius))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(a, _)| a);
             if let Some(a) = called {

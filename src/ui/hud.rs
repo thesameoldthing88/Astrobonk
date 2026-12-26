@@ -19,7 +19,8 @@ use super::kit::{hex, legible, liquid, row, set, Entrance, Feel, Kit, Meter, Mot
 use super::patches::{Patch, Sign};
 use super::visor::Visor;
 use super::{chips, kit, markers, tray, Taken};
-use crate::config::{HURT_TINT_PEAK, HURT_TINT_PEAK_REDUCED, HURT_TINT_SECS, STAGE_SECONDS};
+use crate::config::{HURT_TINT_PEAK, HURT_TINT_PEAK_REDUCED, HURT_TINT_SECS};
+use crate::content::journey;
 use crate::enemies::{Boss, Enemy};
 use crate::interact::InteractPrompt;
 use crate::milo::Face;
@@ -113,6 +114,13 @@ pub struct BossName;
 pub struct DustOverlay;
 #[derive(Component)]
 pub struct PromptBox;
+/// ...and how long he has had his finger on it, for what wants to be held (`door::Thumb`).
+#[derive(Component)]
+pub struct Held;
+/// The part of all this that is there where nobody fights as well: what E does. (The camp and
+/// Home have no clock, no oxygen and no bag; they have things one can walk up to.)
+#[derive(Component)]
+pub struct Always;
 
 /// The boss's plate, where there is room for all of it.
 const BOSS_W: f32 = 500.0;
@@ -151,11 +159,11 @@ pub fn spawn_hud(mut commands: Commands, kit: Res<Kit>, run: Res<RunState>, q_ps
         chips::spawn(root, kit);
         tray::spawn(root);
         level(root, kit);
-        root.spawn((PromptBox, MidHud, across(Node { bottom: Val::Px(88.0), ..default() })));
     });
+    commands.spawn((Always, whole_screen(), Pickable::IGNORE)).with_child((PromptBox, MidHud, across(Node { bottom: Val::Px(88.0), ..default() })));
 }
 
-pub fn despawn_hud(mut commands: Commands, q: Query<Entity, With<HudRoot>>) {
+pub fn despawn_hud(mut commands: Commands, q: Query<Entity, Or<(With<HudRoot>, With<Always>)>>) {
     for e in &q {
         commands.entity(e).despawn();
     }
@@ -164,13 +172,15 @@ pub fn despawn_hud(mut commands: Commands, q: Query<Entity, With<HudRoot>>) {
 /// All of this is painted on the inside of a helmet. Whoever is watching puts it on as the
 /// lights go up on a run, and when the run is over the camera leaves him, and leaves it where it
 /// was: the instruments go past on both sides, and the last picture has nothing written on it.
+/// Where nobody fights he has no use for instruments, and there are none.
+#[allow(clippy::type_complexity)]
 pub fn helmet(
     time: Res<Time<Real>>,
-    phase: Res<RunPhase>,
+    (phase, run): (Res<RunPhase>, Res<RunState>),
     feel: Res<Feel>,
     curtain: Option<Res<crate::curtain::Curtain>>,
     fresh: Query<(), Added<HudRoot>>,
-    mut roots: Query<(&mut UiTransform, &mut Visibility), Or<(With<HudRoot>, With<super::coop_hud::CoopHudRoot>)>>,
+    mut roots: Query<(&mut UiTransform, &mut Visibility, Has<Always>), Or<(With<HudRoot>, With<super::coop_hud::CoopHudRoot>, With<Always>)>>,
     mut worn: Local<(f32, f32)>,
 ) {
     /// So much bigger, and everything that hugs an edge is off it.
@@ -188,24 +198,16 @@ pub fn helmet(
     if !curtain.is_some_and(|c| c.is_dark()) {
         *on += dt;
     }
-    if *phase == RunPhase::Dead {
-        *off += dt;
-    } else if *off > 0.0 {
-        *off = 0.0;
-        for (_, mut v) in &mut roots {
-            v.set_if_neq(Visibility::Inherited);
-        }
-    }
+    *off = if *phase == RunPhase::Dead { *off + dt } else { 0.0 };
     let part = |t: f32, (after, long): (f32, f32)| ((t - after) / long).clamp(0.0, 1.0);
     let gone = part(*off, OFF);
     let size = if feel.shake <= 0.01 { 1.0 } else { 1.0 + AWAY * (1.0 - kit::overshoot(part(*on, ON), 0.9)) + AWAY * gone * gone };
-    for (mut tf, mut v) in &mut roots {
+    for (mut tf, mut v, always) in &mut roots {
         if tf.scale != Vec2::splat(size) {
             tf.scale = Vec2::splat(size);
         }
-        if gone >= 1.0 {
-            v.set_if_neq(Visibility::Hidden);
-        }
+        let away = gone >= 1.0 || (run.nobody_fights() && !always);
+        v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
 
@@ -419,7 +421,7 @@ pub fn update_clock(
         }
     }
     // the signal home: it goes as the time goes, and at the end it cannot make up its mind
-    let whole = STAGE_SECONDS[run.stage.min(STAGE_SECONDS.len() - 1)];
+    let whole = journey::clock(run.stage);
     let mut signal = ((run.timer / whole).clamp(0.0, 1.0) * 5.0).ceil() as usize;
     if hour == Hour::Late {
         signal = if feel.flash && (t * 2.2).sin() < -0.2 { 0 } else { 1 };
@@ -858,8 +860,22 @@ pub fn update_prompt(mut commands: Commands, kit: Res<Kit>, prompt: Res<Interact
                 }
                 _ => {}
             }
+            if note == Some("hold") {
+                c.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(12.0), right: Val::Px(17.0), bottom: Val::Px(4.0), height: Val::Px(5.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(INK.with_alpha(0.14))))
+                    .with_child((Held, Node { width: Val::Percent(0.0), height: Val::Percent(100.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(GOLD)));
+            }
         });
     });
+}
+
+/// How long he has had his finger on it.
+pub fn fill_prompt(thumb: Res<crate::door::Thumb>, mut q: Query<&mut Node, With<Held>>) {
+    let full = Val::Percent((thumb.0 / crate::door::HOLD * 100.0).clamp(0.0, 100.0));
+    for mut n in &mut q {
+        if n.width != full {
+            n.width = full;
+        }
+    }
 }
 
 // ------------------------------------------------------------------ manners

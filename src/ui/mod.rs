@@ -15,6 +15,7 @@ pub mod hands;
 pub mod hud;
 pub mod ink;
 pub mod kit;
+pub mod leg;
 pub mod lettering;
 pub mod logo;
 pub mod markers;

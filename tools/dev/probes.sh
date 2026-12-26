@@ -19,6 +19,7 @@ LIST='2400 --weapons
 2400 --daynight
 2400 --hazards
 2400 --hazards --planet darkmoon
+2400 --hazards --planet brrrr9
 2400 --coop2 --guests
 2400 --coop2 --revive
 2400 --coop2 --cascade
@@ -61,7 +62,9 @@ LIST='2400 --weapons
 4500 --boss judge --seed 11 --phase 3 --coop2
 4500 --boss drill --seed 11 --phase 2 --coop2
 4500 --boss phone --seed 11 --coop2
-4500 --boss cosmonaut --seed 11 --phase 3 --coop2'
+4500 --boss cosmonaut --seed 11 --phase 3 --coop2
+4500 --boss worm --seed 11 --planet pebble
+4500 --boss judge --seed 11 --planet brrrr9'
 one() { # number, then the arguments
   n=$1; shift
   APPDATA=$(mktemp -d) nice -n 5 timeout 900 "$BIN" --headless "$@" > "$O/$n.txt" 2>&1; rc=$?

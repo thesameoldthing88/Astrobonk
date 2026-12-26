@@ -61,6 +61,8 @@ pub enum Tag {
     Level(u32),
     /// He has this many already.
     More(u32),
+    /// It comes at this level, or rank.
+    At(&'static str, u32),
     Evolves,
 }
 
@@ -135,6 +137,30 @@ impl CardSpec {
                 changes,
                 hint: None,
                 aside: "for the parking".into(),
+            },
+            UpgradeOption::Used(w, n) => Self {
+                patch: Patch::Weapon(*w),
+                was: None,
+                name: w.def().name.into(),
+                grade: opt.rarity(),
+                power: 1.0,
+                tag: Tag::At("LEVEL", *n),
+                words: w.def().desc.into(),
+                changes,
+                hint: becomes(*w),
+                aside: String::new(),
+            },
+            UpgradeOption::Lent(t, n) => Self {
+                patch: Patch::Tome(*t),
+                was: None,
+                name: t.def().name.into(),
+                grade: opt.rarity(),
+                power: 1.0,
+                tag: Tag::At("RANK", *n),
+                words: t.lines(*n).join("\n"),
+                changes,
+                hint: None,
+                aside: "on loan. back on the shelf when it's over.".into(),
             },
         }
     }
@@ -366,6 +392,7 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         Tag::New => corner(p, Tape::Mint, "NEW".into()),
         Tag::Evolves => corner(p, Tape::Gold, "EVOLVES".into()),
         Tag::More(n) => corner(p, Tape::Cream, format!("HAVE {n}")),
+        Tag::At(what, n) => corner(p, Tape::Mint, format!("{what} {n}")),
         Tag::Level(_) | Tag::None => {}
     }
 

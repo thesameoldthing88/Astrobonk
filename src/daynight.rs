@@ -22,6 +22,7 @@
 
 use crate::config::*;
 use crate::content::items::ItemKind;
+use crate::content::journey;
 use crate::content::planets::PlanetKind;
 use crate::messages::BannerMsg;
 use crate::pickups::{Pickup, PickupAssets, PickupKind};
@@ -133,7 +134,9 @@ pub fn sunward(kind: PlanetKind, phase: f32) -> Vec3 {
 
 /// Radians the sun turns per second on stage `stage` (one full turn per stage clock).
 pub fn sun_rate(stage: usize) -> f32 {
-    std::f32::consts::TAU * SUN_TURNS_PER_STAGE / STAGE_SECONDS[stage.min(STAGE_SECONDS.len() - 1)]
+    // (where nobody is counting the sun stays where it is)
+    let turns = if journey::stop(stage).fight.is_some() { SUN_TURNS_PER_STAGE } else { 0.0 };
+    std::f32::consts::TAU * turns / journey::clock(stage)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -455,7 +458,7 @@ pub fn self_check() -> Result<(), String> {
         if !dusk.is_night(Vec3::Y) {
             return Err(format!("{kind:?}: the crash site never sees night"));
         }
-        let turn = sun_rate(0) * STAGE_SECONDS[0];
+        let turn = sun_rate(0) * journey::clock(0);
         if (turn - TAU * SUN_TURNS_PER_STAGE).abs() > 1e-3 {
             return Err("the sun does not turn once per stage".into());
         }

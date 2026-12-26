@@ -27,6 +27,7 @@ use crate::player::{LocalPlayer, PlayerRig};
 use crate::sky::Painted;
 use crate::sphere;
 use crate::techs::GrindLines;
+use crate::worlds::{brrrr9, home, pebble};
 use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -103,8 +104,9 @@ pub type SceneryMaterial = ExtendedMaterial<StandardMaterial, SceneryPaint>;
 /// the light; its alpha is how much of it.
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct LightMaterial {
-    /// x = what it is: 1 a hollow shaft (thin toward its edges), 2 a twinkle, 3 a spark;
-    /// y = how much of a shaft is gone by the time you have come up to it.
+    /// x = what it is: 1 a hollow shaft (thin toward its edges), 2 a twinkle, 3 a spark, 4 a light
+    /// that only burns; y = how much of a shaft is gone by the time you have come up to it;
+    /// z = how much less of it there is just now (below nought: more).
     #[uniform(0)]
     pub how: Vec4,
 }
@@ -205,6 +207,10 @@ pub fn paints(kind: PlanetKind) -> Paints {
         PlanetKind::Moon => 0x8E8BB0,
         PlanetKind::Mars => 0xA55A3C,
         PlanetKind::DarkMoon => 0x65588C,
+        PlanetKind::Pebble => 0xFFD9E6,
+        PlanetKind::Brrrr9 => 0xF2FAFF,
+        PlanetKind::Home => 0x9A8A6C,
+        PlanetKind::Camp => return paints(PlanetKind::Moon),
     };
     Paints::new(kind.daylight(), rubble, move |v| crate::toon::scene_color(Color::LinearRgba(LinearRgba::from_vec3(v)), &look).to_vec3())
 }
@@ -253,6 +259,7 @@ fn footing(i: &Item) -> Footing {
         What::Hand => Footing::Plumb(0.35 * s),
         What::Obelisk | What::BrokenObelisk | What::Spire => Footing::Plumb(0.17 * s),
         What::Fungus => Footing::Plumb(0.3 + 0.07 * s),
+        What::Block | What::Marble => Footing::Plumb(0.2 * s),
         What::Flag | What::Signpost | What::Rib | What::Lantern => Footing::Plumb(0.4),
     }
 }
@@ -339,10 +346,15 @@ fn model(p: &Paints, i: &Item, site: &Site) -> MeshData {
         What::Spire => darkmoon::spire(p, s, i.seed),
         What::GrinHelmet => scaled(darkmoon::grin_helmet(p, i.seed)),
         What::Watcher => darkmoon::watcher(p, s, i.seed),
+        What::Block => pebble::block(p, s, i.seed),
+        What::Marble => pebble::marble(p, s, i.seed),
         What::Litter => scaled(match site.planet.kind {
-            PlanetKind::Moon => moon::litter(p, i.seed),
+            PlanetKind::Moon | PlanetKind::Camp => moon::litter(p, i.seed),
             PlanetKind::Mars => mars::litter(p, i.seed),
             PlanetKind::DarkMoon => darkmoon::litter(p, i.seed),
+            PlanetKind::Pebble => pebble::litter(p, i.seed),
+            PlanetKind::Brrrr9 => brrrr9::litter(p, i.seed),
+            PlanetKind::Home => home::litter(p, i.seed),
         }),
     }
 }
@@ -523,11 +535,15 @@ impl Baked {
 /// on the Dark Moon hung there without a roof, and every mushroom without its light.
 pub fn self_check() -> Result<(), String> {
     type Sheet = fn(&Paints) -> Vec<(&'static str, MeshData)>;
-    let sheets: [(PlanetKind, Sheet); 4] = [
+    let sheets: [(PlanetKind, Sheet); 8] = [
         (PlanetKind::Moon, moon::sheet),
         (PlanetKind::Mars, mars::sheet),
         (PlanetKind::DarkMoon, darkmoon::sheet),
+        (PlanetKind::Pebble, pebble::sheet),
+        (PlanetKind::Brrrr9, brrrr9::sheet),
+        (PlanetKind::Home, home::sheet),
         (PlanetKind::Moon, things::sheet),
+        (PlanetKind::Moon, crate::door::model::sheet),
     ];
     let shut = |(kind, sheet): (PlanetKind, Sheet)| {
         sheet(&paints(kind)).into_iter().find_map(|(name, m)| {
