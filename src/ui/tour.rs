@@ -8,7 +8,7 @@
 //!
 //! `--dev --uistats` counts instead: how many texts and nodes were written since the last frame,
 //! averaged and logged every five seconds, with the worst offender by name. A screen where
-//! nothing is happening should say nought.
+//! nothing is happening should say nought. It also names any words that have lost their page.
 //!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
@@ -156,8 +156,9 @@ fn tail(tour: Res<Tour>, mut comet: ResMut<crate::comet::Comet>) {
     }
 }
 
-/// What has been written since the last frame: the layouts a second of play costs.
-#[allow(clippy::type_complexity)]
+/// What has been written since the last frame: the layouts a second of play costs. And whether any
+/// words have lost their page: they would lie in the top left corner until somebody quits.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn count_writes(
     time: Res<Time<Real>>,
     texts: Query<&Text, Changed<Text>>,
@@ -165,6 +166,7 @@ fn count_writes(
     fonts: Query<(), Changed<TextFont>>,
     nodes: Query<(Entity, Option<&Children>), Changed<Node>>,
     names: Query<&Text>,
+    astray: Query<&Text, Without<ChildOf>>,
     mut seen: Local<(f32, [u32; 5], std::collections::HashMap<String, u32>)>,
 ) {
     let (clock, sums, who) = &mut *seen;
@@ -189,6 +191,9 @@ fn count_writes(
         let top: Vec<String> = top.iter().take(5).map(|(w, n)| format!("{w} x{n}")).collect();
         info!("UISTATS {} frames, a frame: texts {:.2} spans {:.2} fonts {:.2} nodes {:.2} | {}", sums[0], sums[1] as f32 / f, sums[2] as f32 / f, sums[3] as f32 / f, sums[4] as f32 / f, top.join(", "));
         (*clock, *sums) = (0.0, [0; 5]);
+        if !astray.is_empty() {
+            warn!("UISTATS words without a page: {:?}", astray.iter().map(|t| &t.0).collect::<Vec<_>>());
+        }
     }
 }
 

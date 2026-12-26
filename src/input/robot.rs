@@ -27,6 +27,8 @@
 //! drift left 0.2 0.1      what a worn stick says when nobody touches it
 //! key KeyW [for 1]        a key of the keyboard (`key AltLeft+Enter`: one after the other, and
 //!                         both down);  mouse 40 0: a hand on the mouse
+//! clock 0.033             from now on so much goes by with every picture, however long that takes
+//!                         to draw: for what is about tenths of a second, on any machine
 //! shot NAME               a photograph (--photo-out PREFIX);  film on, film off: with --reel
 //! say WORDS               into the log
 //! end                     good night
@@ -49,6 +51,8 @@ use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent, RawGamepad
 use bevy::input::mouse::MouseMotion;
 use bevy::input::ButtonState;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
+use bevy::time::TimeUpdateStrategy;
+use std::time::Duration;
 
 pub fn plug_in(app: &mut App) {
     if crate::dev_flag("--pad") {
@@ -161,6 +165,7 @@ enum Deed {
     Pad(usize),
     Key(Vec<KeyCode>, f32),
     Mouse(Vec2),
+    Clock(f32),
     Shot(String),
     Film(bool),
     Say(String),
@@ -255,6 +260,7 @@ fn understand(line: &str) -> Option<Deed> {
         }),
         "key" => Deed::Key(what.split('+').map(|k| key_named(k.trim())).collect::<Option<_>>()?, secs.unwrap_or(0.1)),
         "mouse" => Deed::Mouse(Vec2::new(num(0)?, num(1)?)),
+        "clock" => Deed::Clock(num(0).filter(|s| (0.001..=0.25).contains(s))?),
         "shot" if words.len() == 1 => Deed::Shot(rest.into()),
         "film" => Deed::Film(match what {
             "on" => true,
@@ -478,7 +484,9 @@ struct Stride {
 
 impl Eyes<'_, '_> {
     /// Towards `to` (and how near will do), if there is something he wants; or else after what is
-    /// lying about. And out of the way of whatever wants him.
+    /// lying about, and up to whoever is nearest: his wrench is short, so he goes round them at the
+    /// length of it, with his eyes on them. (He ran from them once, and they are slow, and nobody
+    /// ever got a level.) And out of the way of whatever wants him.
     fn stride(&self, to: Option<(Vec3, f32)>, w: &mut Walker, dt: f32) -> Option<Stride> {
         let (p, ps, tf, _) = self.me.single().ok()?;
         let radius = self.planet.as_ref()?.radius;
@@ -494,17 +502,20 @@ impl Eyes<'_, '_> {
         let away = crate::coop::autopilot_wish(up, pos, &threats, &[], w.clock, radius);
 
         let there = to.is_some_and(|(at, near)| crate::sphere::arc_dist(up, at.normalize_or(up), radius) < near);
+        let well = ps.hp > ps.stats.max_hp * 0.4;
+        let nearest = |all: &mut dyn Iterator<Item = Vec3>| all.map(|dir| (dir, crate::sphere::arc_dist(up, dir, radius))).min_by(|a, b| a.1.total_cmp(&b.1));
+        let loot = nearest(&mut self.loot.iter().map(|l| l.dir)).filter(|l| l.1 < 26.0);
+        let foe = nearest(&mut self.foes.iter().filter(|f| f.speed > 0.0).map(|f| f.dir));
+        let duel = foe.filter(|f| f.1 < 3.0 && to.is_none() && well).map(|f| flat(f.0).normalize_or_zero());
         let goal = match to {
             Some((at, _)) => flat(at.normalize_or_zero()).normalize_or_zero(),
-            None if ps.hp > ps.stats.max_hp * 0.4 => {
-                let loot = self.loot.iter().map(|l| (l.dir, crate::sphere::arc_dist(up, l.dir, radius))).filter(|l| l.1 < 26.0);
-                loot.min_by(|a, b| a.1.total_cmp(&b.1)).map_or(Vec3::ZERO, |(dir, _)| flat(dir).normalize_or_zero())
-            }
+            None if well => duel.map(|d| d.cross(up)).or(loot.or(foe).map(|(dir, _)| flat(dir).normalize_or_zero())).unwrap_or(Vec3::ZERO),
             None => Vec3::ZERO,
         };
         let fear = match to {
             Some(_) => if close < 3.0 { 0.55 } else { 0.0 },
-            None => if close < 6.0 { 1.1 } else { 0.35 },
+            None if well => if close < 2.2 { 1.6 } else { 0.0 },
+            None => 1.0,
         };
         let mut wish = if there { Vec3::ZERO } else { flat(goal + away * fear).normalize_or_zero() };
 
@@ -519,8 +530,9 @@ impl Eyes<'_, '_> {
         }
         let walk = Vec2::new(wish.dot(right), wish.dot(fwd));
         // (he looks where he is going, but not after every step to the side)
-        let off = walk.x.atan2(walk.y);
-        let look = if walk == Vec2::ZERO || off.abs() < 0.30 { 0.0 } else { off.signum() * (0.34 + 0.3 * off.abs()).min(0.86) };
+        let eyes = duel.unwrap_or(wish);
+        let off = eyes.dot(right).atan2(eyes.dot(fwd));
+        let look = if eyes == Vec3::ZERO || off.abs() < 0.30 { 0.0 } else { off.signum() * (0.34 + 0.3 * off.abs()).min(0.86) };
         let beat = |every: f32, long: f32| w.clock % every < long;
         Some(Stride { walk, look: Vec2::new(look, 0.0), jump: !there && (w.round.0 > 0.0 || beat(3.4, 0.16)), slide: to.is_none() && beat(5.1, 0.3), there })
     }
@@ -566,7 +578,7 @@ fn play(
     mut robot: ResMut<Robot>,
     (mut sockets, mut keys, mut motion): (Sockets, MessageWriter<KeyboardInput>, MessageWriter<MouseMotion>),
     (glass, eyes, acts, hands): (Glass, Eyes, Res<Acts>, Res<crate::rumble::Hands>),
-    window: Query<Entity, With<PrimaryWindow>>,
+    (window, mut clock): (Query<Entity, With<PrimaryWindow>>, ResMut<TimeUpdateStrategy>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let (r, dt) = (&mut *robot, time.delta_secs().min(0.25));
@@ -834,6 +846,10 @@ fn play(
             motion.write(MouseMotion { delta });
             when(r.frames >= 4)
         }
+        Deed::Clock(secs) => {
+            *clock = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(secs));
+            Step::Done
+        }
         Deed::Shot(name) => {
             if r.frames == 1 {
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}-{name}.png", r.out)));
@@ -898,7 +914,7 @@ pub fn self_check() -> Result<(), String> {
     if read.iter().map(|r| r.1.clone()).ne(want) {
         return Err(format!("a pad reads its script as {read:?}"));
     }
-    for bad in ["pres south", "press sout", "until dinner", "stick 1 1", "go home", "key W", "expect rain", "to", "hold south", "fight to dinner", "stay 1"] {
+    for bad in ["pres south", "press sout", "until dinner", "stick 1 1", "go home", "key W", "expect rain", "to", "hold south", "fight to dinner", "stay 1", "clock 7"] {
         if learn_by_heart(bad).is_ok() {
             return Err(format!("a pad nods at '{bad}'"));
         }

@@ -34,7 +34,8 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
   `./.astrobonk-bin`; `smoke.sh` runs the smoke matrix, `probes.sh` every staged test, `pace.sh`
   puts several bots' runs side by side; `win.sh <secs> <prefix> [args]` runs the
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
-  runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
+  runs a host and a client over loopback. Look at the screenshots — they are the only visual check. `flashes.py FILM` says whether a film flashes
+  more than anybody may be shown.
 - What stands under `#[cfg(windows)]` is compiled by nobody here: after touching it, or a crate it calls,
   run `tools/dev/windows.sh --check` (two minutes). And a shader or material that is new or changed has to get past
   Microsoft's old compiler as well: `tools/dev/shaders.sh`.

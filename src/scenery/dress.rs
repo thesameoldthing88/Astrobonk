@@ -468,6 +468,7 @@ fn perform(
     time: Res<Time>,
     real: Res<Time<Real>>,
     run: Option<Res<RunState>>,
+    hush: Res<crate::bosses::Hush>,
     me: Query<&PlayerState, With<LocalPlayer>>,
     panel: Res<ChestPanel>,
     roots: Query<(Option<&Interactable>, Option<&ChargeShrine>, Option<&MimicDisguise>)>,
@@ -519,9 +520,10 @@ fn perform(
                 }
             }
             Part::Paw => {
-                // come in, come in; and once it has you, it has no more to say
+                // come in, come in; and once it has you, it has no more to say. (Nor while somebody
+                // is waiting for something else than that)
                 let w = (t * 3.4).sin();
-                let to = if spent { 42.0 } else { 15.0 + 24.0 * w.signum() * w.abs().powf(0.6) };
+                let to = if spent || hush.0 { 42.0 } else { 15.0 + 24.0 * w.signum() * w.abs().powf(0.6) };
                 tf.rotation = tf.rotation.slerp(turn_x(to), (14.0 * dt).min(1.0));
             }
             Part::Door(deg) => {

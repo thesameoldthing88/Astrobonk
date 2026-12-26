@@ -36,10 +36,14 @@ const RISES: (f32, f32) = (7.0, 2.6);
 /// A blow whitens a body for this long, and not again for that long after it began: what bounces
 /// about in a crowd hits everybody in it five times a second, and it was a crowd of statues. The
 /// blows between make it flinch, and the sparks are there every time.
-const FLASH: (f32, f32) = (0.11, 0.32);
-/// Something the size of a house whitens for this long at the most: under four weapons it would
-/// otherwise never be seen at all.
-const BIG_FLASH: (f32, f32) = (0.06, 0.15);
+const FLASH: (f32, f32) = (0.11, 0.34);
+/// Something the size of a house only pales, and more briefly: under four weapons nobody would ever
+/// see what colour he is.
+const BIG_FLASH: (f32, f32) = (0.07, 0.34);
+/// Neither comes three times a second, whatever is hitting him: he may stand two thirds of the
+/// picture high, and that is what no picture may do to somebody who cannot bear it, and has not
+/// been to the settings yet.
+const _: () = assert!(FLASH.1 * 3.0 > 1.0 && BIG_FLASH.1 * 3.0 > 1.0);
 /// And anybody at all for this long, for somebody who has to have few flashes and short.
 const CALM_FLASH_SECS: f32 = 0.10;
 
