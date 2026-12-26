@@ -60,6 +60,8 @@ impl Plugin for FingerPlugin {
 pub struct Spot {
     /// Left and right are this row's own business.
     pub sideways: bool,
+    /// And so is YES. (His wrist shows the keys that do something here, and no others.)
+    pub pressed: bool,
 }
 
 /// Where the finger starts: the one thing most people want from this page.
@@ -259,6 +261,11 @@ fn next((from, half): (Vec2, Vec2), all: &[(Vec2, Vec2)], way: Vec2) -> Option<u
         (along > 4.0 && (beside || off < 2.4 * along + 60.0)).then(|| if beside { along + 0.02 * off } else { 1.0e5 + along + 2.5 * off })
     };
     all.iter().enumerate().filter_map(|(i, b)| Some((cost(b)?, i))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
+}
+
+/// One of many under each other, with no room in between.
+pub fn is_a_line(half: Vec2) -> bool {
+    half.x > 6.5 * half.y
 }
 
 /// More or less.

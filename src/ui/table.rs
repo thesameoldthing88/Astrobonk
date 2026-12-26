@@ -34,13 +34,13 @@ pub fn evolutions() -> Tip {
 }
 
 /// Lay it all out. `standing` is how many of the squad are on their feet: the horde is as big as
-/// that.
+/// that. `gone`: he has not asked for this, the pad he was playing with has gone.
 #[allow(clippy::too_many_arguments)]
-pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &MetaSave, role: NetRole, standing: usize) {
+pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &MetaSave, role: NetRole, standing: usize, gone: bool) {
     let palette = save.accessibility.palette;
     p.spawn(Node { align_items: AlignItems::Stretch, flex_shrink: 0.0, ..row(12.0) }).with_children(|p| {
         p.spawn((kit.slate(Node { width: Val::Px(MAT + 44.0), padding: UiRect { left: Val::Px(22.0), right: Val::Px(22.0), top: Val::Px(14.0), bottom: Val::Px(20.0) }, ..column(10.0) }), Motion::from(Vec2::new(0.0, 60.0), 0.0))).with_children(|p| {
-            header(p, kit, ps, run, role);
+            header(p, kit, ps, run, role, gone);
             p.spawn(Node { align_items: AlignItems::FlexStart, justify_content: JustifyContent::SpaceBetween, ..row(10.0) }).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::FlexStart, ..row(8.0) }).with_children(|p| {
                     for i in 0..WEAPON_SLOTS.max(ps.weapons.len()) {
@@ -75,15 +75,25 @@ pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &
 }
 
 /// Who, how far along, and what is left in his pocket for a bad hand.
-fn header(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, role: NetRole) {
+fn header(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, role: NetRole, gone: bool) {
     p.spawn(Node { width: Val::Percent(100.0), ..row(12.0) }).with_children(|p| {
         p.spawn(Node { margin: UiRect::axes(Val::Px(-10.0), Val::Px(-14.0)), ..default() }).with_children(|p| {
             p.spawn(Visor::new(ps.character, 104.0));
         });
         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(2.0) }).with_children(|p| {
             // a squad's world never waits on one player's menu (D6)
-            kit.tape(p, Tape::Gold, if role.is_networked() { "MENU" } else { "PAUSED" }, 26.0, 0.0).insert(Motion::slap(-0.02, 0.04));
-            p.spawn(kit.print(format!("{}, level {}", ps.character.def().name, ps.level), 14.0, CREAM.with_alpha(0.85)));
+            p.spawn(Node { align_items: AlignItems::Center, ..row(10.0) }).with_children(|p| {
+                kit.tape(p, Tape::Gold, if role.is_networked() { "MENU" } else { "PAUSED" }, 26.0, 0.0).insert(Motion::slap(-0.02, 0.04));
+                if gone {
+                    kit.tape(p, Tape::Pink, "THE PAD IS GONE", 17.0, 0.0).insert(Motion::slap(0.025, 0.22));
+                }
+            });
+            if gone {
+                let words = if role.is_networked() { "plug it in, or take the keys. I walk for you till then." } else { "plug it in, or take the keys. nobody moves till then." };
+                p.spawn((Text::new(words), kit.font(&kit.hand, 19.0), TextColor(CREAM.with_alpha(0.9)), TextLayout::new_with_no_wrap()));
+            } else {
+                p.spawn(kit.print(format!("{}, level {}", ps.character.def().name, ps.level), 14.0, CREAM.with_alpha(0.85)));
+            }
         });
         p.spawn(Node { flex_grow: 1.0, ..default() });
         let refresh = match ps.refresh_price() {

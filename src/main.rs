@@ -927,8 +927,8 @@ fn main() {
                 ui::panels::choice_input,
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
-                ui::panels::pause_panel,
-                (ui::panels::ask, ui::panels::show_gifts),
+                (ui::panels::ask, ui::panels::pause_panel).chain(),
+                ui::panels::show_gifts,
             )
                 .run_if(in_state(AppState::InRun)),
         )

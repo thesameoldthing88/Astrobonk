@@ -1,6 +1,7 @@
 //! WHAT THE FINGER LOOKS LIKE (`finger.rs`): his own glove, in the colour of the suit he is
 //! wearing, pointing at what it is on; and the line of a marker drawn round that, crossed where it
-//! closes. On his wrist is the button that presses.
+//! closes. On his wrist is the button that presses, or the two that turn a fader, and nothing where
+//! there is only something to read.
 //!
 //! A hand has a weight. It goes from tape to tape on a spring, leans the way it goes and comes to
 //! rest a little too far, and the line comes after it; it knocks when it presses, pulls at a page
@@ -10,9 +11,10 @@
 //! None of it takes part in anything: it is laid over the page, moved by transforms alone, and what
 //! is under it does not know.
 
-use super::finger::Finger;
+use super::caps::{Does, Keycap};
+use super::finger::{is_a_line, Finger, Spot};
 use super::ink::*;
-use super::kit::{Feel, Kit, Motion};
+use super::kit::{row, Feel, Kit, Motion};
 use super::patches::hue::{CREAM, INK};
 use super::patches::Patch;
 use crate::input::{Act, Acts};
@@ -25,12 +27,16 @@ use bevy::window::PrimaryWindow;
 
 /// How big it is, UI units; where its fingertip is and where its wrist, from its middle; and how it
 /// lies, pointing up and to the left.
-const SIZE: f32 = 62.0;
-const TIP: Vec2 = Vec2::new(-9.0, -44.0);
-const WRIST: Vec2 = Vec2::new(2.0, 36.0);
+const SIZE: f32 = 68.0;
+const TIP: Vec2 = Vec2::new(-8.4, -41.0);
+const WRIST: Vec2 = Vec2::new(2.3, 47.0);
 const SLANT: f32 = 0.70;
-/// Between what it is on and the line round it; and from the line to the edge of its picture.
+/// How big the key on his wrist is written.
+const CAP: f32 = 14.0;
+/// Between what it is on and the line round it (one line of a list has the next one right under
+/// it); and from the line to the edge of its picture.
 const GAP: f32 = 5.0;
+const TIGHT: f32 = -1.5;
 const EDGE: f32 = 6.0;
 /// Seconds between two taps.
 const TAPS: f32 = 2.1;
@@ -41,6 +47,8 @@ const TAPS: f32 = 2.1;
 /// with a cream edge, so that it can be seen on paper and on the night; and the rubber, in greys,
 /// for the suit to give it a colour.
 pub fn draw(b: &mut Board, back: bool) {
+    // (with room round it for the edge it is cut out with)
+    let small = |b: &mut Board, f: &dyn Fn(&mut Board)| b.at(Vec2::ZERO, Vec2::splat(0.93), 0.0, f);
     let v = Vec2::new;
     let finger = fatten(&[v(-9.0, -34.5), v(-8.0, 8.0)], 9.6);
     let palm = slab(v(3.5, 15.0), v(23.0, 16.5), 14.0);
@@ -53,12 +61,13 @@ pub fn draw(b: &mut Board, back: bool) {
         }
     };
     if back {
-        b.inked(3.4, CREAM, |b| b.inked(3.6, INK, shape));
+        b.inked(3.4, CREAM, |b| b.inked(3.6, INK, |b| small(b, &shape)));
         return;
     }
     const LIT: Rgb = 0xFFFFFF;
     const LOW: Rgb = 0xB4B4C6;
     const LINE: Rgb = 0x3A3A55;
+    small(b, &|b: &mut Board| {
     b.solid_by(&thumb, LIT, LOW, v(-3.0, -3.5));
     b.solid_by(&palm, LIT, LOW, v(-3.5, -5.0));
     b.solid_by(&finger, LIT, LOW, v(-3.5, -2.0));
@@ -73,6 +82,7 @@ pub fn draw(b: &mut Board, back: bool) {
     b.solid_by(&slab(v(2.5, 36.5), v(20.5, 5.8), 5.0), 0xA6A6B8, 0x7A7A90, v(-2.0, -4.0));
     // the shine along the finger
     b.draw("M-13.4 -34 C-14 -28 -13.8 -22 -13.4 -17", 3.4, 0xFFFFFF);
+    });
 }
 
 // ------------------------------------------------------------------ the hand
@@ -87,6 +97,13 @@ pub(super) struct Palm;
 pub(super) struct Rubber;
 #[derive(Component)]
 pub(super) struct Wrist;
+/// What is on it while it is on something that can be pressed, and while it is on what can only be
+/// turned.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub(super) enum Worn {
+    Yes,
+    Aside,
+}
 
 /// A value on a spring.
 #[derive(Clone, Copy, Default)]
@@ -164,7 +181,7 @@ pub(super) fn show(
     (state, focus, selected): (Res<State<AppState>>, Res<WardrobeFocus>, Res<Selected>),
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
-    places: Query<(&ComputedNode, &UiGlobalTransform)>,
+    (places, spots): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>),
     kids: Query<&Children>,
     moving: Query<(), With<Motion>>,
     mut overlay: Query<&mut Visibility, With<Overlay>>,
@@ -172,6 +189,7 @@ pub(super) fn show(
         Query<(&mut Node, &mut UiTransform), With<Loop>>,
         Query<&mut UiTransform, With<Palm>>,
         Query<(&mut UiTransform, &ComputedNode), With<Wrist>>,
+        Query<(&Worn, &mut Node)>,
     )>,
     mut layers: Query<(&mut ImageNode, Has<Rubber>), Or<(With<Rubber>, With<Sticker>)>>,
     mut pose: Local<Pose>,
@@ -244,15 +262,16 @@ pub(super) fn show(
     let beat = (pose.idle % TAPS) / 0.17;
     let tap = if calm || pose.idle < TAPS || beat > 2.0 { 0.0 } else { (beat.fract() * std::f32::consts::PI).sin() * 5.0 };
 
+    let gap = if is_a_line(flat) { TIGHT } else { GAP };
     if let Ok((mut n, mut tf)) = parts.p0().single_mut() {
-        let size = ((flat + GAP + EDGE) * 2.0).round();
+        let size = ((flat + gap + EDGE) * 2.0).round();
         let want = (Val::Px(size.x), Val::Px(size.y));
         if (n.width, n.height) != want {
             (n.width, n.height) = want;
         }
         // (a line drawn on a page breathes less than what it is drawn round: from edge to edge, not
         // in proportion)
-        let now = (pose.half.at.max(Vec2::splat(4.0)) + GAP + EDGE) * 2.0;
+        let now = (pose.half.at.max(Vec2::splat(4.0)) + gap + EDGE) * 2.0;
         let new = UiTransform { translation: px(pose.mid.at - size * 0.5), scale: now / size, rotation: Rot2::radians(pose.turn.at.x) };
         tf.set_if_neq(new);
     }
@@ -269,6 +288,17 @@ pub(super) fn show(
     if let Ok((mut tf, node)) = parts.p2().single_mut() {
         let size = node.size() * node.inverse_scale_factor();
         tf.set_if_neq(UiTransform { translation: px(tip + from_tip(WRIST) - size * 0.5), ..default() });
+    }
+    let worn = match spots.get(e) {
+        Ok(s) if s.pressed => Some(Worn::Yes),
+        Ok(s) => s.sideways.then_some(Worn::Aside),
+        Err(_) => Some(Worn::Yes),
+    };
+    for (w, mut n) in &mut parts.p3() {
+        let there = if worn == Some(*w) { Display::Flex } else { Display::None };
+        if n.display != there {
+            n.display = there;
+        }
     }
 
     // (in the wardrobe it is the glove of the suit he is looking at)
@@ -303,7 +333,11 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
             p.spawn((Rubber, whole(), kit.patch_image(Patch::Glove { back: false }), Pickable::IGNORE));
         });
         p.spawn((Wrist, over(), UiTransform::default(), Pickable::IGNORE)).with_children(|p| {
-            kit.key(p, Act::Yes, 12.0);
+            for (worn, does) in [(Worn::Yes, Does::Act(Act::Yes)), (Worn::Aside, Does::Aside)] {
+                p.spawn((worn, Node { display: Display::None, ..default() })).with_children(|p| {
+                    p.spawn((Keycap::new(does, CAP, false), Node { flex_shrink: 0.0, ..row(2.0) }));
+                });
+            }
         });
     });
 }

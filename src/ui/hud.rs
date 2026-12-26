@@ -239,7 +239,7 @@ fn clock(root: &mut Nest, kit: &Kit) {
                     Motion::tilted(-0.018),
                 ))
                 .with_children(|t| {
-                    t.spawn((WorldName, kit.punched(Tape::Ink, "", 12.0)));
+                    t.spawn((WorldName, kit.punched(Tape::Ink, "", 13.0)));
                 });
             });
         });
@@ -314,7 +314,7 @@ fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) 
             c.spawn((Says::Shield, Sticker::new("", 18.0, hex(0xD6F3FF)), Motion::default()));
         });
         c.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(HEAD + 2.0), bottom: Val::Px(TUBE_H + 21.0), ..default() }).with_children(|c| {
-            kit.tape(c, Tape::Ink, "OXYGEN", 11.0, -0.03);
+            kit.tape(c, Tape::Ink, "OXYGEN", 13.0, -0.03);
         });
         c.spawn((Portrait, Visor::new(suit, HEAD), Node { position_type: PositionType::Absolute, left: Val::Px(0.0), bottom: Val::Px(0.0), ..default() }));
     });
@@ -330,7 +330,7 @@ fn level(root: &mut Nest, kit: &Kit) {
             n.position_type = PositionType::Absolute;
             hoop.color = GOLD;
             c.spawn((n, hoop));
-            c.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(10.0), ..default() }, kit.punched(Tape::Ink, "LV", 11.0)));
+            c.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(10.0), ..default() }, kit.punched(Tape::Ink, "LV", 13.0)));
             c.spawn((Says::Level, Sticker::new("1", 22.0, CREAM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
         });
     });

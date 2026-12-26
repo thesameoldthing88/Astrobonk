@@ -23,6 +23,8 @@ pub enum Does {
     /// All four of them, or the stick.
     Walk,
     Look,
+    /// Left and right, on a page.
+    Aside,
 }
 
 impl From<Act> for Does {
@@ -37,9 +39,19 @@ impl Does {
         Some(match name {
             "walk" => Does::Walk,
             "look" => Does::Look,
+            "aside" => Does::Aside,
             "E" => Does::Act(Act::Use),
             _ => Does::Act(crate::input::TABLE.iter().find(|r| r.name == name)?.act),
         })
+    }
+
+    /// How many of its caps belong together. (Any more are another way to do the same.)
+    fn at_once(self) -> usize {
+        match self {
+            Does::Walk => 4,
+            Does::Aside => 2,
+            _ => 1,
+        }
     }
 
     pub fn faces(self, acts: &Acts) -> Vec<Face> {
@@ -47,6 +59,7 @@ impl Does {
             Does::Act(a) => acts.faces(a),
             Does::Walk => acts.walking(),
             Does::Look => vec![acts.looking_with()],
+            Does::Aside => [Way::Left, Way::Right].into_iter().filter_map(|w| acts.face(Act::Point(w))).collect(),
         }
     }
 }
@@ -131,8 +144,8 @@ pub fn print(mut commands: Commands, kit: Res<Kit>, acts: Res<Acts>, mut caps: Q
         let first = cap_.drawn == 0;
         cap_.drawn = acts.version();
         let mut faces = cap_.does.faces(&acts);
-        if !cap_.all && cap_.does != Does::Walk {
-            faces.truncate(1);
+        if !cap_.all {
+            faces.truncate(cap_.does.at_once());
         }
         // (on a pad a card has no button: the finger goes there)
         let there = if faces.is_empty() { Display::None } else { Display::Flex };
@@ -187,7 +200,7 @@ pub fn in_words(line: &str, acts: &Acts) -> String {
         match piece {
             Piece::Words(w) => said.push_str(w),
             Piece::Cap(d) => {
-                let names: Vec<String> = d.faces(acts).iter().take(if d == Does::Walk { 4 } else { 1 }).map(name).collect();
+                let names: Vec<String> = d.faces(acts).iter().take(d.at_once()).map(name).collect();
                 let name = names.join(" ");
                 // (at the head of a sentence)
                 if said.trim_end().is_empty() || said.trim_end().ends_with(['.', '!', '?']) {
@@ -252,6 +265,32 @@ pub fn spoken<B: Bundle>(p: &mut Nest, line: &str, size: f32, node: Node, words:
         .id()
 }
 
+/// How much room such a line takes, in the display face, if it may be so wide.
+pub fn room(kit: &Kit, acts: &Acts, line: &str, size: f32, most: f32) -> Vec2 {
+    let gap = size * 0.28;
+    let (mut x, mut rows, mut widest) = (0.0f32, 1.0, 0.0f32);
+    let mut put = |w: f32| {
+        x = match x {
+            0.0 => w,
+            _ if x + gap + w > most => {
+                rows += 1.0;
+                w
+            }
+            _ => x + gap + w,
+        };
+        widest = widest.max(x);
+    };
+    for piece in read(line) {
+        match piece {
+            Piece::Words(w) => w.split_whitespace().for_each(|w| put(kit.measure(super::kit::Script::Display, w, size))),
+            Piece::Cap(d) => {
+                put(d.faces(acts).iter().take(d.at_once()).map(|f| wide(kit, f, size * 0.86) + 3.0).sum::<f32>() - 3.0);
+            }
+        }
+    }
+    Vec2::new(widest, rows * size * 1.45 + (rows - 1.0) * 2.0)
+}
+
 /// Every name in brackets is one there is, and comes out as something a hand can find.
 pub fn self_check() -> Result<(), String> {
     let acts = Acts::default();
@@ -261,6 +300,13 @@ pub fn self_check() -> Result<(), String> {
     }
     if in_words(line, &acts) != "WASD to move. The mouse to look." {
         return Err(format!("'{line}' comes out as '{}'", in_words(line, &acts)));
+    }
+    // (the lessons are written in the script, where nothing else would notice)
+    for p in crate::voice::script() {
+        let hint = p.hint.as_deref().unwrap_or("");
+        if read(hint).iter().filter(|p| matches!(p, Piece::Cap(_))).count() != hint.matches('[').count() {
+            return Err(format!("nobody knows which keys are meant by '{hint}'"));
+        }
     }
     for (name, want) in [("use", Some(Does::Act(Act::Use))), ("E", Some(Does::Act(Act::Use))), ("jump", Some(Does::Act(Act::Jump))), ("shout", None)] {
         if Does::named(name) != want {

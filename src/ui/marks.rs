@@ -18,7 +18,7 @@ fn v(x: f32, y: f32) -> Vec2 {
 
 /// What is there and is not meant.
 fn pale() -> Rgb {
-    blend(CREAM, INK, 0.30)
+    blend(CREAM, INK, 0.46)
 }
 
 /// A cap of this shape: ink all round and more of it underneath.
@@ -92,7 +92,8 @@ pub fn draw(b: &mut Board, m: Mark) {
             cap(b, &round(46.0));
             b.at(v(0.0, -2.0), Vec2::ONE, 0.0, |b| {
                 for o in Way::ALL.into_iter().filter(|o| *o != w) {
-                    b.fill(&disc(to(o) * 24.0, 8.0), pale());
+                    // (dark enough to be counted at 16 px: with one dot to be seen it is an eye)
+                    b.fill(&disc(to(o) * 24.5, 9.0), pale());
                 }
                 b.fill(&disc(to(w) * 22.0, 14.5), INK);
             });

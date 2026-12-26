@@ -121,10 +121,16 @@ pub fn ask(
     answers: Query<(Entity, &ChildOf), Or<(With<AbandonBtn>, With<LeaveSessionBtn>)>>,
     mut sure: Query<(Entity, &ChildOf, &mut Sure, &mut Node, &mut Motion)>,
     mut finger: ResMut<Finger>,
+    (mut acts, settings): (ResMut<Acts>, Res<super::settings::SettingsOpen>),
 ) {
     let (now, then) = (time.elapsed_secs(), time.elapsed_secs() - time.delta_secs());
+    // (BACK is a no: the question goes, and the page stays)
+    let no = !settings.0 && sure.iter().any(|(_, _, s, ..)| now < s.0) && acts.take(Act::Back);
     let which = asks.iter().find(|(_, i, _)| i.is_changed() && **i == Interaction::Pressed).map(|(.., at)| at.parent());
     for (e, at, mut s, mut n, mut m) in &mut sure {
+        if no && now < s.0 {
+            s.0 = now;
+        }
         // what the finger is taken to, and back from when nobody has said yes
         let ends = asks.iter().find(|(.., p)| p.parent() == at.parent()).map(|a| a.0).zip(answers.iter().find(|(_, p)| p.parent() == e).map(|a| a.0));
         let up = |t: f32| t < s.0;
@@ -874,7 +880,7 @@ pub fn pause_panel(
     abandon: Query<&Interaction, (Changed<Interaction>, With<AbandonBtn>)>,
     psettings: Query<&Interaction, (Changed<Interaction>, With<PauseSettingsBtn>)>,
     leave: Query<&Interaction, (Changed<Interaction>, With<LeaveSessionBtn>)>,
-    (role, mine, squad): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
+    (role, mine, squad, gone): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad, Res<crate::input::PadGone>),
     mut leave_out: MessageWriter<crate::net::LeaveSession>,
     mut settings_were_open: Local<bool>,
     save_c: Res<crate::save::MetaSave>,
@@ -916,7 +922,7 @@ pub fn pause_panel(
                     // (whoever is down does not count: the horde is as big as the squad that stands)
                     let (_, mates) = super::coop_hud::squad_view(&role, &mine, &squad);
                     let standing = mates.iter().filter(|m| !m.v.down).count() + usize::from(!ps.dead);
-                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
+                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing, gone.0));
                 });
             }
             let mut do_resume = acts.just(Act::Back) || acts.just(Act::Pause);

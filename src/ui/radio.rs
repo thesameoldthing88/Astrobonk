@@ -17,6 +17,7 @@
 //! **The news** ([`BannerQueue`]) says a thing once however often it happens while it is being
 //! said, says what is dangerous first, and does not say what has stopped being news.
 
+use super::caps;
 use super::hud::{BossBar, BossPatch, RIM, ROOM_FOR_BOTH};
 use super::kit::{column, legible, row, Entrance, Kit, Motion, Script, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
@@ -24,6 +25,7 @@ use super::Glass;
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
+use crate::input::Acts;
 use crate::messages::BannerMsg;
 use crate::player::LocalPlayer;
 use crate::run::{PlayerState, RunPhase};
@@ -128,6 +130,8 @@ const TAPE: (f32, f32) = (9.0, 7.0);
 pub struct Strip {
     channel: Channel,
     line: String,
+    /// What it means in buttons, if that is under it.
+    hint: Option<&'static str>,
     printed: f32,
     shown: usize,
     open: bool,
@@ -157,12 +161,12 @@ pub struct Printed(Channel);
 pub struct ToCome(Channel);
 #[derive(Component)]
 pub struct StripPatch(Channel);
-/// Whose voice it is, on the tape; and what they mean in buttons.
-#[derive(Component, Clone, Copy, PartialEq)]
-pub enum Beside {
-    Speaker,
-    Hint,
-}
+/// Whose voice it is, on the tape.
+#[derive(Component)]
+pub struct Speaker;
+/// What they mean in buttons: words, and the keys themselves (`caps`).
+#[derive(Component)]
+pub struct Hint;
 /// One bar of the dancing signal.
 #[derive(Component)]
 pub struct Dance(Channel, f32);
@@ -174,7 +178,7 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
             for channel in [Channel::News, Channel::Control] {
                 let control = channel == Channel::Control;
                 c.spawn((
-                    Strip { channel, line: String::new(), printed: 0.0, shown: 0, open: false },
+                    Strip { channel, line: String::new(), hint: None, printed: 0.0, shown: 0, open: false },
                     kit.slate(Node {
                         padding: UiRect { left: Val::Px(12.0), right: Val::Px(20.0), top: Val::Px(6.0), bottom: Val::Px(10.0) },
                         max_width: Val::Px(WIDE[0]),
@@ -203,7 +207,7 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
                         c.spawn((Printed(channel), Text::default(), kit.font(font, size), TextColor(CREAM), Node { flex_shrink: 1.0, ..default() }))
                             .with_child((ToCome(channel), TextSpan::default(), kit.font(font, size), TextColor(Color::NONE)));
                         if control {
-                            c.spawn((Beside::Hint, Text::default(), kit.font(&kit.display, HINT), TextColor(GOLD), Node { display: Display::None, ..default() }));
+                            c.spawn((Hint, Node { display: Display::None, ..default() }));
                         }
                     });
                     if control {
@@ -214,7 +218,7 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
                             Motion::tilted(-0.02),
                         ))
                         .with_children(|c| {
-                            c.spawn((Beside::Speaker, kit.punched(Tape::Sky, Who::Dot.label(), 11.0)));
+                            c.spawn((Speaker, kit.punched(Tape::Sky, Who::Dot.label(), 13.0)));
                         });
                     }
                 });
@@ -308,16 +312,16 @@ struct Room {
 }
 
 /// How big a strip comes out with this on it, if it may be this wide.
-fn size_of(kit: &Kit, channel: Channel, line: &str, hint: Option<&str>, wide: f32) -> Vec2 {
-    let set = |script: Script, words: &str, size: f32| {
-        let room = wide - ROUND.x;
-        let n = kit.lines(script, words, size, room);
-        Vec2::new(if n > 1 { room } else { kit.measure(script, words, size) }, n as f32 * size * 1.2)
-    };
+fn size_of(kit: &Kit, acts: &Acts, channel: Channel, line: &str, hint: Option<&str>, wide: f32) -> Vec2 {
     let (script, size) = channel.set_in();
-    let mut words = set(script, line, size);
+    let room = wide - ROUND.x;
+    let mut words = Vec2::ZERO;
+    if !line.is_empty() {
+        let n = kit.lines(script, line, size, room);
+        words = Vec2::new(if n > 1 { room } else { kit.measure(script, line, size) }, n as f32 * size * 1.2);
+    }
     if let Some(hint) = hint {
-        let hint = set(Script::Display, hint, HINT);
+        let hint = caps::room(kit, acts, hint, HINT, room);
         words = Vec2::new(words.x.max(hint.x), words.y + 2.0 + hint.y);
     }
     if channel == Channel::Control {
@@ -362,14 +366,14 @@ fn room_for(glass: Vec2, taken: &[Rect], edges: &[Edge], size: impl Fn(f32) -> V
 pub fn update_banners(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (kit, save, control, phase, state, shop, farewell): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>),
+    (kit, save, control, phase, state, shop, farewell, acts): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>, Res<Acts>),
     mut queue: ResMut<BannerQueue>,
     mut reader: MessageReader<BannerMsg>,
     (glass, boss_bar, plate, me): (Glass, Query<&Visibility, With<BossBar>>, Query<&Motion, (With<BossPatch>, Without<Strip>)>, Query<&PlayerState, With<LocalPlayer>>),
-    mut root: Query<&mut Node, (With<RadioRoot>, Without<Strip>, Without<Beside>)>,
-    mut strips: Query<(&mut Strip, &mut Node, &mut Motion), Without<Beside>>,
-    mut texts: Query<(&Printed, &mut Text, &mut TextColor), Without<Beside>>,
-    mut beside: Query<(&Beside, &mut Text, &mut Node)>,
+    mut root: Query<&mut Node, (With<RadioRoot>, Without<Strip>, Without<Hint>, Without<Printed>)>,
+    mut strips: Query<(&mut Strip, &mut Node, &mut Motion), (Without<Hint>, Without<Printed>)>,
+    mut texts: Query<(&Printed, &mut Text, &mut TextColor, &mut Node), (Without<Speaker>, Without<Hint>)>,
+    (mut speaker, mut hints): (Query<&mut Text, With<Speaker>>, Query<(Entity, &mut Node), With<Hint>>),
     mut spans: Query<(&ToCome, &mut TextSpan)>,
     mut patches: Query<(&StripPatch, &mut ImageNode)>,
     mut bars: Query<(&Dance, &mut UiTransform)>,
@@ -415,7 +419,7 @@ pub fn update_banners(
     // Whoever is in the shop can read the bubble. And whoever wants no captions still wants to
     // know which button it was.
     let captions = save.accessibility.captions;
-    let mut caption = said.filter(|c| !(c.who == Who::Shady && shop.open)).and_then(|c| if captions { Some(c) } else { c.hint.map(|h| Caption { text: h, hint: None, ..c }) });
+    let mut caption = said.filter(|c| !(c.who == Who::Shady && shop.open)).and_then(|c| if captions { Some(c) } else { c.hint.map(|_| Caption { text: "", ..c }) });
     let mut news = queue.0.first().map(|n| n.line.clone());
     let crowded = page || boss || whole.y < ROOM_FOR_BOTH;
     if crowded && news.is_some() && caption.is_some() {
@@ -428,8 +432,8 @@ pub fn update_banners(
     // (the speaker's tape is over the edge of the strip, and has to go somewhere too)
     let over = if news.is_none() && caption.is_some() { TAPE.0 } else { 0.0 };
     let size = |wide: f32| {
-        let news = news.as_ref().map(|n| size_of(&kit, Channel::News, n, None, wide));
-        let caption = caption.map(|c| size_of(&kit, Channel::Control, c.text, c.hint, wide));
+        let news = news.as_ref().map(|n| size_of(&kit, &acts, Channel::News, n, None, wide));
+        let caption = caption.map(|c| size_of(&kit, &acts, Channel::Control, c.text, c.hint, wide));
         match (news, caption) {
             (Some(a), Some(b)) => Vec2::new(a.x.max(b.x), a.y + GAP + b.y),
             (a, b) => a.or(b).unwrap_or_default() + Vec2::new(0.0, over),
@@ -480,9 +484,9 @@ pub fn update_banners(
 
     for (mut strip, mut node, mut motion) in &mut strips {
         let strip = strip.bypass_change_detection();
-        let line = match strip.channel {
-            Channel::News => news.as_deref(),
-            Channel::Control => caption.map(|c| c.text),
+        let (line, hint) = match strip.channel {
+            Channel::News => (news.as_deref(), None),
+            Channel::Control => (caption.map(|c| c.text), caption.and_then(|c| c.hint)),
         };
         let (Some(line), Some(room)) = (line, room) else {
             if strip.open {
@@ -495,7 +499,7 @@ pub fn update_banners(
         if node.max_width != Val::Px(room.wide) {
             node.max_width = Val::Px(room.wide);
         }
-        let fresh = strip.line != line || !strip.open;
+        let fresh = strip.line != line || strip.hint != hint || !strip.open;
         if !strip.open || moved {
             // in from the edge it belongs to
             motion.entrance = Entrance::From(Vec2::new(0.0, if matches!(room.edge, Edge::Top(_)) { -26.0 } else { 26.0 }));
@@ -504,17 +508,21 @@ pub fn update_banners(
             motion.punch(0.25);
         }
         if fresh {
-            strip.line = line.to_string();
+            (strip.line, strip.hint) = (line.to_string(), hint);
             (strip.printed, strip.shown) = (0.0, usize::MAX);
             if !strip.open {
                 strip.open = true;
                 node.display = Display::Flex;
             }
             if let Some(c) = caption.filter(|_| strip.channel == Channel::Control) {
-                for (which, mut t, mut n) in &mut beside {
-                    let words = if *which == Beside::Speaker { c.who.label() } else { c.hint.unwrap_or("") };
-                    super::kit::say(&mut t, words);
-                    n.display = if words.is_empty() { Display::None } else { Display::Flex };
+                for mut t in &mut speaker {
+                    super::kit::say(&mut t, c.who.label());
+                }
+                for (e, mut n) in &mut hints {
+                    n.display = if hint.is_some() { Display::Flex } else { Display::None };
+                    commands.entity(e).despawn_related::<Children>().with_children(|p| {
+                        caps::spoken(p, hint.unwrap_or(""), HINT, Node::default(), |w| (Text::new(w), kit.font(&kit.display, HINT), TextColor(GOLD)));
+                    });
                 }
             }
             for (p, mut img) in &mut patches {
@@ -537,9 +545,13 @@ pub fn update_banners(
             strip.shown = upto;
             let at = strip.line.char_indices().nth(upto).map_or(strip.line.len(), |(i, _)| i);
             let (now, later) = strip.line.split_at(at);
-            for (p, mut t, mut c) in &mut texts {
+            for (p, mut t, mut c, mut n) in &mut texts {
                 if p.0 == strip.channel {
                     super::kit::say(&mut t, now);
+                    let there = if strip.line.is_empty() { Display::None } else { Display::Flex };
+                    if n.display != there {
+                        n.display = there;
+                    }
                     let ink = match strip.channel {
                         Channel::Control if caption.is_some_and(|c| c.who == Who::Static) => legible(save.accessibility.palette.danger().mix(&CREAM, 0.38), 5.0),
                         Channel::Control => CREAM,

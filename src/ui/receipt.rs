@@ -318,7 +318,7 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
                     if let Some(now) = &data.assisted {
                         // §13: an assisted run still earns its Silver, but says so, and ranks apart
                         p.spawn((Node::default(), super::kit::Tip { head: "Assisted".into(), body: now.clone(), aside: "help is help.".into() })).with_children(|p| {
-                            kit.tape(p, Tape::Violet, "ASSISTED", 12.0, 0.03);
+                            kit.tape(p, Tape::Violet, "ASSISTED", 13.0, 0.03);
                         });
                     }
                     p.spawn((kit.print(format!("No. {:04}", save.counters.runs_started), 14.0, FADED), TextLayout::new_with_no_wrap()));
@@ -366,7 +366,7 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
         p.spawn(kit.slate(Node { width: Val::Px(TILL + 24.0), height: Val::Px(30.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, padding: UiRect { left: Val::Px(16.0), right: Val::Px(20.0), ..default() }, margin: UiRect::top(Val::Px(-6.0)), ..row(10.0) })).with_children(|p| {
             p.spawn((Node { width: Val::Px(9.0), height: Val::Px(9.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(MINT), Outline { width: Val::Px(2.0), offset: Val::Px(0.0), color: INK }, Motion::default().throbbing(0.22, 1.6)));
             p.spawn((Node { flex_grow: 1.0, height: Val::Px(6.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(hex(0x14142C))));
-            p.spawn(kit.print("no refunds", 12.0, CREAM.with_alpha(0.7)));
+            p.spawn(kit.print("no refunds", 13.0, CREAM.with_alpha(0.7)));
         });
     });
 }

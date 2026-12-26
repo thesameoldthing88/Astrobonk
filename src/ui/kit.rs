@@ -1103,7 +1103,9 @@ fn beside(mid: Vec2, half: Vec2, size: Vec2, room: Vec2) -> Vec2 {
     let below = across(mid.y + half.y + HAND);
     let (left, right) = (along(mid.x - half.x - OFF - size.x), along(mid.x + half.x + HAND));
     let fits = |at: &Vec2| at.cmpge(Vec2::splat(5.0)).all() && (*at + size).cmple(room - 5.0).all();
-    [above, right, left, below].into_iter().find(fits).unwrap_or(above.max(Vec2::splat(6.0)))
+    // (over a line of a list is the line he reads next)
+    let order = if super::finger::is_a_line(half) { [right, left, above, below] } else { [above, right, left, below] };
+    order.into_iter().find(fits).unwrap_or(above.max(Vec2::splat(6.0)))
 }
 
 // ------------------------------------------------------------------ making it all
