@@ -116,9 +116,11 @@ piñata at a time. New kind codes are added at the end and never moved.
 - **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
 - **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is
   paid for as the seven it will be (paid for as five, it made twelve kills in a hundred more on the Dark Moon), a vacuum as three, a
-  node as two, and whoever answers a node was on his way anyhow. A quarter of the Dark Moon's street is dolls: with a third of it there
-  were too few Spitters left, whose shots do half of the hurting. The gnomes, the librarian and the piñata come on top, after dark, on a
-  clock of their own (`neighbours::night`): they are few, and they are the night's.
+  node as two, and whoever answers a node was on his way anyhow. A sixth of the Dark Moon's street is dolls and no more: one that
+  stands there is one body and has been paid for as seven, so with a quarter of them there were too few others about, and the bots had
+  it easier than before anybody moved in. The Spitters, whose shots do half of the hurting, come a quarter oftener there for the same
+  reason. The gnomes, the librarian and the piñata come on top, after dark, on a clock of their own (`neighbours::night`): they are
+  few, and they are the night's.
 - **Where.** The Moon gets nodes from 5:00 on, Mars wisps from 5:30, the Dark Moon dolls, wisps, nodes and vacuums from 1:00, 1:30, 2:30 and
   3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.
 - **On a joiner's machine** the vacuum's draught runs on his own body off what he is told of the vacuum, and a shove is said to him by

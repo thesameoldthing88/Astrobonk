@@ -16,7 +16,7 @@ somebody you do not want to meet in the dark (`src/neighbours/`, a file each; bo
   It makes no sound: what you hear is his own heart. The sun turns them to stone, and a stone is something to stand behind.
 - **They are paid for.** The director's clock says how big the horde is, whoever it is made of: a whole doll costs seven,
   because that is how many bodies it is before it is over, and whoever answers a node is whoever was on his way. A
-  quarter of the Dark Moon's street is dolls and not a third, or the Spitters get rare, whose shots are half of what hurts.
+  sixth of the Dark Moon's street is dolls: one that stands there is one body, so with more of them it got empty there.
 - **On a friend's machine** the same bodies do the same thing: the vacuum pulls at his own body there, his own lamp holds a
   gnome, a node beeps from where it is as he stands, and a stone is in his way too, even if he joined after the sunrise.
 - **They know who else lives here.** When the sky or a television has everybody staring, a wisp hangs there and looks up,
@@ -27,9 +27,10 @@ somebody you do not want to meet in the dark (`src/neighbours/`, a file each; bo
 - **Two of us had called a line `doll_1`**, so the wooden doll could get the ballerina's word, and one of the two would never
   have been recorded. Hers is `nest_1`, and no two lines or rules may share a name any more (`voice::self_check`).
 - **The same curve** (bots who cannot die, one whole stage, the game before against the game with these seven, the new events and
-  bosses in neither): Moon 6382 kills to 6434 and 41.2 lives lost to 39.9 (12 pairs); Mars 6248 to 6283 and 50.0 to 50.6 (12);
-  Dark Moon 6258 to 6289 and 63.3 to 57.5 (22; one such bot is so unlike the next that this is give or take six). A thousand
-  bodies of every kind cost no more to draw.
+  bosses in neither). Kills: Moon 6382 to 6434, Mars 6248 to 6282, Dark Moon 6328 to 6269. What the horde did to him, in points
+  of damage: 6941 to 6463, 8442 to 8302, 9636 to 9527. That is a dozen runs of each on the first two worlds and 59 against 29 on
+  the third, and one such bot is so unlike the next that the damage is give or take thirteen, thirteen and seven in a hundred. A
+  thousand bodies of every kind cost no more to draw.
 - **Not one of their sounds is recorded** (no credit is left until January): nine recipes in `src/sfx/neighbours.rs`, and
   seven lines that are printed until somebody says them. And nobody has met them by hand yet: only bots and films have.
 
