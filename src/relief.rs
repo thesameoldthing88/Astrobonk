@@ -600,6 +600,14 @@ impl Relief {
         for (i, even) in fib_sphere(n).enumerate() {
             let i = i as u32;
             let at = (even + hash_dir(self.seed.wrapping_add(11), i) * (0.34 * PLATE_SPACING / r)).normalize();
+            // the last one is the door's, and its neighbours keep their distance: it stands in the
+            // middle of a slab, and the nearest crack is further off than its yard is wide
+            let door = crate::door::stands(PlanetKind::DarkMoon);
+            let at = match (i as usize + 1 == n, arc_dist(at, door, r) < 2.0 * crate::door::YARD) {
+                (true, _) => door,
+                (_, true) => offset_dir(door, (at - door * at.dot(door)).normalize_or(Vec3::X), 2.0 * crate::door::YARD, r),
+                _ => at,
+            };
             let lean = hash_dir(self.seed.wrapping_add(12), i);
             let tilt = (lean - at * lean.dot(at)) * 0.10 * r;
             let lift = hash_dir(self.seed.wrapping_add(13), i).x * 0.34;
