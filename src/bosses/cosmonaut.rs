@@ -24,9 +24,12 @@ use crate::content::enemies::BossKind::HollowCosmonaut;
 use crate::enemies::{AimLine, Beamer, EnemyProjectile, MortarShell, Stunned, Telegraph};
 use crate::interact::Thing;
 use crate::items::{OrbitChunk, Singularity, TrailPatch};
+use crate::milo::{Milo, MiloPart};
 use crate::netenemy::NetEnemy;
 use crate::ui::coop_hud::CoopHudRoot;
 use crate::ui::hud::{HudRoot, PromptBox};
+use crate::ui::radio::RadioRoot;
+use crate::ui::Taken;
 
 /// Seconds to a beat of his heart, and to a step.
 pub const BEAT: f32 = 0.8;
@@ -51,7 +54,7 @@ pub const PHASES: [Phase; 4] = [
     Phase { name: "NOBODY THERE", until: 0.36, enter: 3.2, moves: &[m(Does::Nobody, 0.0, 9.0, 0.0), m(Does::Call, 1.2, 1.8, 0.4)], round: 2 },
     Phase { name: "THE FALL", until: 0.004, enter: 2.4, moves: &[FALL, FALL, FALL, FALL, m(Does::Listen, 0.0, BEAT * 4.0, 0.0)], round: 5 },
     // (it says nothing: there is nothing to say)
-    Phase { name: "", until: 0.0, enter: 2.2, moves: &[m(Does::Kneel, 4.4, 0.0, 0.0), m(Does::Wait, 0.0, FOREVER, 0.0), m(Does::Leave, 0.0, LEAVES, 1.0)], round: 3 },
+    Phase { name: "", until: 0.0, enter: 3.2, moves: &[m(Does::Kneel, 4.4, 0.0, 0.0), m(Does::Wait, 0.0, FOREVER, 0.0), m(Does::Leave, 0.0, LEAVES, 1.0)], round: 3 },
 ];
 /// Which of the last phase's moves an answer sets off.
 pub const LEAVE: u8 = 2;
@@ -74,6 +77,10 @@ pub const BOOT_R: f32 = 2.6;
 pub const SCREEN: (f32, f32) = (15.0, 0.62);
 /// ...and what a blow from there comes to.
 const IN_THE_LIGHT: f32 = 2.4;
+/// Every time he stops and nobody answers, something goes out of him, and more every time: so much of
+/// him for every second since he came. (Whoever is here with nothing much in his hands has only to
+/// stay in the light, and on his feet.)
+const TIRES: f32 = 0.0007;
 /// A call goes out from him along the ground.
 const CALL: (f32, f32, f32) = (12.0, 1.4, 0.8);
 /// The fall: how fast the ground slides, for how much of the beat, from how far; and what his
@@ -143,19 +150,31 @@ pub fn hush(
     }
 }
 
+/// A piece of the glass where nothing is to be printed just now.
+#[derive(Component)]
+pub struct Margin;
+
 /// Every machine with a picture. What is written on the inside of a helmet is about a fight, and there
 /// is none: he takes it off. It goes past him on both sides, as it does at the end of a run
 /// (`ui::hud::helmet`, which has only just said how big it is), and he has it on again by the time the
 /// others move. One thing is left in front of him, and that is the key.
+///
+/// (And the radio has nothing to say until there is an answer: that is the one thing it says, and it says
+/// it in the middle, wherever there may have been room for the last thing it said: both sides of the
+/// glass are taken until then.)
 #[allow(clippy::type_complexity)]
 pub fn helmet_off(
+    mut commands: Commands,
     time: Res<Time<Real>>,
     hush: Res<Hush>,
     feel: Res<crate::ui::kit::Feel>,
-    mut roots: Query<(&mut UiTransform, &mut Visibility), (Or<(With<HudRoot>, With<CoopHudRoot>)>, Without<PromptBox>)>,
-    mut key: Query<&mut Visibility, With<PromptBox>>,
+    him: Query<(&Boss, &Fight)>,
+    mut roots: Query<(&mut UiTransform, &mut Visibility), (Or<(With<HudRoot>, With<CoopHudRoot>)>, Without<PromptBox>, Without<RadioRoot>)>,
+    mut key: Query<&mut Visibility, (With<PromptBox>, Without<RadioRoot>)>,
+    mut radio: Query<(&mut UiTransform, &mut Visibility), With<RadioRoot>>,
+    margins: Query<Entity, With<Margin>>,
     // (how far off it is; and whether it is we who hid it, or somebody with a camera)
-    (mut off, mut ours): (Local<f32>, Local<bool>),
+    (mut off, mut ours, mut silent): (Local<f32>, Local<bool>, Local<bool>),
 ) {
     let dt = time.delta_secs().min(feel.step);
     let was = *off;
@@ -164,6 +183,14 @@ pub fn helmet_off(
         return;
     }
     let gone = *off >= 1.0;
+    if gone && margins.is_empty() {
+        for (left, right) in [(Val::ZERO, Val::Auto), (Val::Auto, Val::ZERO)] {
+            let side = Node { position_type: PositionType::Absolute, top: Val::ZERO, left, right, width: Val::Percent(22.0), height: Val::Percent(40.0), ..default() };
+            commands.spawn((Margin, Taken, side, Pickable::IGNORE, StageScoped));
+        }
+    } else if !gone {
+        margins.iter().for_each(|e| commands.entity(e).try_despawn());
+    }
     for (mut tf, mut v) in &mut roots {
         if gone {
             *ours |= *v != Visibility::Hidden;
@@ -184,6 +211,20 @@ pub fn helmet_off(
         }
     }
     *ours &= gone;
+    let waits = him.iter().any(|(b, f)| b.is_done() && f.does(b.kind) != Does::Leave);
+    for (mut tf, mut v) in &mut radio {
+        let quiet = gone && waits;
+        if quiet && *v != Visibility::Hidden {
+            (*silent, *v) = (true, Visibility::Hidden);
+        } else if !quiet && std::mem::take(&mut *silent) {
+            *v = Visibility::Inherited;
+        }
+        // (it is in a corner of its own, and goes out over the top)
+        let up = if waits && feel.shake > 0.01 { Val2::px(0.0, -260.0 * *off * *off) } else { Val2::ZERO };
+        if tf.translation != up {
+            tf.translation = up;
+        }
+    }
 }
 
 /// Whoever of the horde has got into the light of his screen, and stands there, and watches (or
@@ -261,7 +302,7 @@ pub fn spellbound(
     }
     for (id, mut e, had, stunned, streamed) in &mut q {
         let is = still.iter().any(|(spell, _)| gapes(spell, &e, &planet));
-        if (is || hush.0) && !streamed {
+        if (is || hush.0 && e.kind != EnemyKind::OrbiterWisp) && !streamed {
             // (whoever attacks asks for this, today's and tomorrow's; it wears off by itself)
             match stunned {
                 Some(mut s) => s.secs = s.secs.max(0.2),
@@ -275,6 +316,139 @@ pub fn spellbound(
             commands.entity(id).try_insert(Watches);
         } else if had && !is {
             commands.entity(id).try_remove::<Watches>();
+        }
+    }
+}
+
+/// They make room: he wants so much to sit down in, whoever goes to him so much round about him, and so
+/// much to either side of his way. What flies would hang between the two of them and whoever looks on
+/// (a man is looked at from nine metres behind his back): it goes further.
+const ROOM: [(f32, f32, f32); 2] = [(3.8, 1.3, 1.3), (9.0, 11.5, 5.0)];
+/// From further off than that nobody can be on his way to him.
+const AISLE: f32 = 34.0;
+/// The way begins that far behind his back: it is over his shoulder that the rest of us look on.
+const BEHIND: f32 = 6.0;
+
+/// Somebody who is held where he is: how wide he is, and does he fly?
+#[derive(Clone, Copy)]
+pub struct Held(pub f32, pub bool);
+
+impl Held {
+    pub fn of(e: &Enemy) -> Self {
+        Held(e.scale * 0.5, e.hover > 2.0)
+    }
+}
+
+/// How far whoever is at `at` would have to go, and which way, to be in nobody's: not where he sits,
+/// not on one of us, and not between the two.
+pub fn in_the_way(at: Vec3, Held(body, flies): Held, him: Vec3, men: &[Vec3], radius: f32) -> Vec3 {
+    let (sits, about, aside) = ROOM[flies as usize];
+    let off = |centre: Vec3, r: f32| {
+        let short = (r + body - sphere::arc_dist(centre, at, radius)).max(0.0);
+        toward(at, centre).map_or_else(|| sphere::tangent_frame(at).0, |to| -to) * short
+    };
+    let mut go = off(him, sits);
+    for &man in men {
+        let far = sphere::arc_dist(him, man, radius);
+        let Some(along) = toward(him, man).filter(|_| far < AISLE) else { continue };
+        go += off(man, about);
+        let side = him.cross(along);
+        let (x, y) = (at.dot(along).atan2(at.dot(him)) * radius, at.dot(side).clamp(-1.0, 1.0).asin() * radius);
+        if x > 0.0 && x < far + BEHIND {
+            go += flat(side, at) * (aside + body - y.abs()).max(0.0) * if y < 0.0 { -1.0 } else { 1.0 };
+        }
+    }
+    go
+}
+
+/// How much of that he does in a frame: he is in no hurry, and he is there when the other sits down.
+pub fn gives_way(at: Vec3, who: Held, him: Vec3, men: &[Vec3], radius: f32, dt: f32) -> (Vec3, f32) {
+    let go = in_the_way(at, who, him, men, radius);
+    let step = (go.length() * 2.6).min(if who.1 { 8.0 } else { 3.4 }) * dt;
+    if go.length() < 0.05 { (at, 0.0) } else { (sphere::offset_dir(at, go.normalize(), step, radius), step) }
+}
+
+/// Self-check: wherever they stood, there is a way through to him by the time he sits.
+pub(super) fn self_check() -> Result<(), String> {
+    let (him, radius) = (Vec3::Y, 54.0);
+    let men = [sphere::offset_dir(him, Vec3::X, 11.0, radius), sphere::offset_dir(him, Vec3::NEG_Z, 4.0, radius)];
+    for (who, secs) in [(Held(0.5, false), 2.3), (Held(0.9, true), 5.0)] {
+        for i in 0..240 {
+            let mut at = sphere::offset_dir(him, Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X, i as f32 * 0.06, radius);
+            for _ in 0..(secs * 60.0) as usize {
+                at = gives_way(at, who, him, &men, radius, 1.0 / 60.0).0;
+            }
+            let left = in_the_way(at, who, him, &men, radius).length();
+            if left > 0.25 {
+                return Err(format!("somebody still is in the way of him who waits, by {left:.2} m"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// HOST: whoever stands between him and one of us takes a few steps back, one after the other, and does
+/// not take his eyes off him. All day somebody has been in the way; now nobody is.
+///
+/// (The little satellites have a will of their own and never heard of any of this: each of them is
+/// held where it hangs, instead of coming down with stars before its eyes.)
+#[allow(clippy::type_complexity)]
+pub fn make_way(
+    time: Res<Time>,
+    hush: Res<Hush>,
+    planet: Res<CurrentPlanet>,
+    him: Query<(&Boss, &Enemy)>,
+    men: Query<&Player>,
+    mut q: Query<
+        (Entity, &mut Enemy, &mut Transform, Option<&mut crate::neighbours::wisp::Orbiter>),
+        (Without<Boss>, Without<Part>, Without<Buried>, Without<crate::interact::Pot>),
+    >,
+    (mut since, mut hangs): (Local<f32>, Local<bevy::platform::collections::HashMap<Entity, Vec3>>),
+) {
+    if !hush.0 {
+        (*since, _) = (0.0, hangs.clear());
+        return;
+    }
+    *since += time.delta_secs();
+    let sits = him.iter().find(|(b, _)| b.is_done()).map(|(_, e)| e.dir);
+    let men: Vec<Vec3> = men.iter().map(|p| p.dir).collect();
+    for (id, mut e, mut tf, wisp) in &mut q {
+        let flits = wisp.is_some();
+        if let Some(mut o) = wisp {
+            (e.slow, e.dir) = (1.0, *hangs.entry(id).or_insert(e.dir));
+            (o.vel, o.aim, o.held, o.cd) = (Vec3::ZERO, 0.0, 0.0, o.cd.max(1.5));
+        }
+        let Some(he) = sits.filter(|_| *since > 0.3 + e.wobble.fract().abs() * 0.6) else { continue };
+        let (to, step) = gives_way(e.dir, Held::of(&e), he, &men, planet.radius, time.delta_secs());
+        if step <= 0.0 {
+            continue;
+        }
+        // (nobody but this moves him or his picture now)
+        let high = tf.translation.length() - planet.surface_point(e.dir).length();
+        tf.translation = planet.surface_point(to) + to * high;
+        e.stride = (e.stride + step * crate::horde::STRIDE_RATE) % std::f32::consts::TAU;
+        e.dir = to;
+        if flits {
+            hangs.insert(id, to);
+        }
+    }
+}
+
+/// HOST: and some of the neighbours have a clock of their own. Whoever does something is held already
+/// (`spellbound`); but nobody new turns up after dark, and nobody's party is over.
+pub fn neighbours_wait(
+    time: Res<Time>,
+    hush: Res<Hush>,
+    mut night: ResMut<crate::neighbours::night::NightShift>,
+    mut parties: Query<&mut crate::neighbours::pinata::Pinata>,
+) {
+    if !hush.0 {
+        return;
+    }
+    night.hold();
+    for mut p in &mut parties {
+        if let Some(left) = &mut p.left {
+            *left += time.delta_secs();
         }
     }
 }
@@ -347,6 +521,38 @@ pub fn everybody_looks(
     }
 }
 
+/// Every machine with a picture, for its own man (who is turned for everybody else by the wire): and so
+/// does Milo, for as long as nobody sends him anywhere. He turns to him where he stands, and puts his
+/// head back for it; and when the other one goes up he looks after him. (As he looks up when the sky
+/// does something: `events::gaze::he_looks_too`.)
+#[allow(clippy::type_complexity)]
+pub fn he_looks(
+    time: Res<Time>,
+    hush: Res<Hush>,
+    him: Query<(&Boss, &Transform)>,
+    mut me: Query<(&Milo, &mut Player, &PlayerState, &crate::player::InputIntent, &GlobalTransform), With<crate::player::LocalPlayer>>,
+    mut heads: Query<&mut Transform, (With<MiloPart>, Without<Milo>, Without<Boss>)>,
+    (mut at, mut back): (Local<Vec3>, Local<f32>),
+) {
+    if let Some((_, tf)) = him.iter().find(|(b, _)| b.is_done()) {
+        *at = tf.translation + tf.translation.normalize_or(Vec3::Y) * 4.2;
+    }
+    let ease = 1.0 - (-3.0 * time.delta_secs()).exp();
+    for (milo, mut p, ps, intent, tf) in &mut me {
+        let stands = hush.0 && !ps.dead && intent.wish == Vec3::ZERO && p.vel_t.length() < 0.5 && p.grounded;
+        let to = *at - (tf.translation() + p.dir * 0.6);
+        let (high, way) = (to.dot(p.dir), flat(to, p.dir));
+        if stands && way != Vec3::ZERO {
+            p.facing = way;
+        }
+        let want = if stands { high.atan2((to - p.dir * high).length()).clamp(0.0, 0.85) } else { 0.0 };
+        *back += (want - *back) * ease;
+        if let (Ok(mut head), true) = (heads.get_mut(milo.head()), *back > 0.01) {
+            head.rotation *= Quat::from_rotation_x(*back);
+        }
+    }
+}
+
 /// HOST: those of The Static that have hold of him, and how many are still to come.
 #[derive(Component, Default)]
 pub struct Grip {
@@ -400,19 +606,52 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
                 2 => {
                     w.commands.entity(me.id).remove::<Grip>();
                 }
-                _ => {}
+                _ => {
+                    // there is somebody. He turns round to him, before he sits down
+                    me.f.extra = still_to_go(me, w).clamp(-TURNS, TURNS);
+                }
             }
         }
         (Step::Warn, Does::Walk) => {
             me.f.extra = (me.f.extra + 1.0) % 64.0;
             me.f.aim = footfall(me.f, here, radius);
         }
+        // (but for the time when he is not alone with it: then it is they who are taken off him)
+        (Step::Strike, Does::Listen | Does::Call) if me.f.phase != 1 => {
+            let tired = me.e.max_hp * TIRES * me.f.clock;
+            me.e.hp = (me.e.hp - tired).max(me.e.max_hp * PHASES[me.f.phase as usize].until);
+        }
         _ => {}
     }
 }
 
+/// How far he can turn round to somebody (his head does the rest), and how far he has got with it.
+const TURNS: f32 = 2.6;
+fn turned_by(t: f32) -> f32 {
+    let k = ((t - 0.7) / 2.0).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+pub fn round_to(f: &Fight, t: f32) -> f32 {
+    f.extra * turned_by(t)
+}
+
+/// From the way he faces to whoever is nearest.
+fn still_to_go(me: &Me, w: &Arena) -> f32 {
+    let to = w.nearest(me.e.dir).map_or(me.f.way, |s| me.toward(s.dir));
+    me.f.way.cross(to).dot(me.e.dir).atan2(me.f.way.dot(to))
+}
+
 pub(super) fn tick(me: &mut Me, w: &mut Arena) {
     match (me.f.step, me.f.does(me.kind)) {
+        (Step::Enter, _) if me.f.phase == 3 => {
+            // (who may have walked on meanwhile: for as long as it is young, the turn goes with him)
+            if me.f.t < 2.0 {
+                let all = (still_to_go(me, w) / (1.0 - turned_by(me.f.t))).clamp(-TURNS, TURNS);
+                me.f.extra += (all - me.f.extra).clamp(-2.4 * me.dt, 2.4 * me.dt);
+            }
+            let on = round_to(me.f, me.f.t) - round_to(me.f, me.f.t - me.dt);
+            me.f.way = Quat::from_axis_angle(me.e.dir, on) * me.f.way;
+        }
         // he comes over the horizon walking, and has never stopped but to listen
         (Step::Warn, Does::Walk) => {
             let pace = advance(me.f) / STEP;

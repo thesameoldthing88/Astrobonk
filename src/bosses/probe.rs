@@ -38,6 +38,8 @@ const DECIDES: f32 = 0.14;
 const AHEAD: [f32; 9] = [0.06, 0.18, 0.32, 0.5, 0.72, 1.0, 1.35, 1.75, 2.2];
 /// He runs a little slower than he might.
 const PACE: f32 = 0.92;
+/// From further off than that he is not in the fight at all.
+const TOO_FAR: f32 = 12.0;
 
 fn flag(name: &str) -> bool {
     std::env::args().any(|a| a == name)
@@ -140,6 +142,35 @@ pub struct Mind {
     jump: bool,
     /// The last time he had a telephone in his hand.
     rang: f32,
+    /// How long he has been too far off to do anything to anybody.
+    away: f32,
+    detour: Detour,
+}
+
+/// Somebody who walks and gets nowhere has something in front of him (two rocks side by side, as a
+/// rule: there is no sliding along those). He goes round it, on the one hand and then on the other,
+/// and further every time.
+#[derive(Default, Clone, Copy)]
+struct Detour {
+    /// Where he last got anywhere, and when.
+    was: (Vec3, f32),
+    until: f32,
+    tries: u32,
+}
+
+impl Detour {
+    fn way(&mut self, at: Vec3, wish: Vec3, walks: bool, now: f32, radius: f32) -> Vec3 {
+        if !walks || wish.length() < 0.5 || sphere::arc_dist(self.was.0, at, radius) > 0.5 {
+            self.was = (at, now);
+            if now - self.until > 4.0 {
+                self.tries = 0;
+            }
+        } else if now - self.was.1 > 0.6 {
+            (self.was.1, self.until, self.tries) = (now, now + 0.7 + 0.5 * self.tries as f32, self.tries + 1);
+        }
+        let hand = if self.tries % 2 == 1 { 1.3 } else { -1.3 };
+        if now < self.until { Quat::from_axis_angle(at, hand) * wish } else { wish }
+    }
 }
 
 /// What there is to get out of the way of, at one moment.
@@ -165,6 +196,7 @@ pub fn feet(
     mut uses: MessageWriter<Use>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut rig: Option<ResMut<crate::player::CamRig>>,
+    mut chart: ResMut<Chart>,
 ) {
     // (the small one comes first: it is the one that is in the way. Unless somebody is waiting)
     let Some((e, b, f, g)) = bosses.iter().min_by_key(|(_, b, ..)| (!b.is_done(), b.kind.def().is_stage_boss)) else { return };
@@ -208,14 +240,22 @@ pub fn feet(
         }
         if now >= mind.next {
             mind.next = now + DECIDES;
+            mind.away = if far < TOO_FAR { 0.0 } else { mind.away + DECIDES };
             let (ahead, lands) = moments.get_or_insert_with(|| foresee(b.kind, f, e, &parts, &planet));
             // (one of a squad is always talking: whoever joined misses every third beat, so that
             // what the beat does to a joiner's body is seen here as well)
             let talking = pid.0 > 0 && f.n % 3 == 1;
-            (mind.wish, mind.jump) = decide(&p, ps, talking, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
+            (mind.wish, mind.jump) = decide(&p, ps, talking, mind.away, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
         }
         let up = p.dir;
         let wish = flat(mind.wish, up) * mind.wish.length().min(1.0);
+        let tries = mind.detour.tries;
+        let wish = mind.detour.way(up, wish, p.grounded && !mind.jump, now, radius);
+        if mind.detour.tries > tries {
+            chart.round += 1;
+            let touches = ground.rocks.iter().filter(|r| sphere::arc_dist(r.dir, up, radius) < r.radius + PLAYER_RADIUS + 0.3).count();
+            println!("  BOSS PROBE he gets nowhere: {far:.0} m off in fight {}, up against {touches} things ({} tries)", f.phase + 1, tries + 1);
+        }
         intent.wish = wish;
         intent.jump = mind.jump && p.grounded;
         intent.jump_held = true;
@@ -273,6 +313,7 @@ fn decide(
     p: &Player,
     ps: &PlayerState,
     talking: bool,
+    away: f32,
     (e, kind, f, g): (&Enemy, BossKind, &Fight, &Guard),
     ahead: &[Moment],
     lands: &[Threat],
@@ -403,9 +444,10 @@ fn decide(
                     }
                 }
             }
-            // (and from the other side of the world he still finds his way back)
+            // (and from the other side of the world he still finds his way back; and there comes a
+            // time when he has gone round the crowd for long enough, and goes through it)
             let near_him = (sphere::arc_dist(at(1.0), goal, radius) - want).abs();
-            cost += 0.16 * near_him.min(30.0) + 0.06 * (near_him - 30.0).max(0.0);
+            cost += (0.16 * near_him.min(30.0) + 0.06 * (near_him - 30.0).max(0.0)) * (1.0 + (away / 5.0).min(2.0));
             // (nothing gets through to it just now: there is no hurry)
             if g.take <= 0.0 && f.phase < 3 {
                 cost -= 0.08 * near_him.min(12.0);
@@ -424,6 +466,8 @@ pub struct Chart {
     /// Health lost to everything since the boss came, in lives.
     pub lives: f32,
     pub worst: f32,
+    /// How often somebody had to go round something.
+    round: u32,
     /// Seconds since it went.
     gone: f32,
 }
@@ -453,6 +497,8 @@ pub struct Tally {
     by: [HashMap<&'static str, (u32, f32)>; 4],
     lost: [f32; 4],
     off: [(f32, f32); 4],
+    /// Where it stands.
+    him: Vec3,
 }
 
 #[allow(clippy::type_complexity)]
@@ -467,6 +513,7 @@ pub fn tally(
 ) {
     let Some((kind, _)) = asked_for() else { return };
     for (_, e, f, ..) in bosses.iter().filter(|(b, ..)| b.kind == kind) {
+        tally.him = e.dir;
         for p in &men {
             let off = &mut tally.off[f.phase as usize];
             *off = (off.0 + sphere::arc_dist(p.dir, e.dir, planet.radius) * time.delta_secs(), off.1 + time.delta_secs());
@@ -495,6 +542,63 @@ pub fn tally(
     }
 }
 
+/// When everything stops, does it? Where each of them stood when it had (a breath after it began),
+/// and whoever did not stay there. (He may have got out of somebody's way: `cosmonaut::make_way`.)
+#[derive(Resource, Default)]
+pub struct Stood {
+    secs: f32,
+    at: HashMap<Entity, Vec3>,
+    pub broke: Vec<String>,
+}
+
+pub fn stood(
+    time: Res<Time>,
+    hush: Res<Hush>,
+    planet: Res<CurrentPlanet>,
+    q: Query<(Entity, &Enemy), (Without<Part>, Without<crate::interact::Pot>)>,
+    him: Query<&Boss>,
+    men: Query<&Player>,
+    (mut hurts, mut blows): (MessageReader<PlayerHitMsg>, MessageReader<HitMsg>),
+    mut s: ResMut<Stood>,
+) {
+    if !hush.0 {
+        hurts.clear();
+        blows.clear();
+        (s.secs, s.at) = (0.0, HashMap::new());
+        return;
+    }
+    s.secs += time.delta_secs();
+    // (what was let go of a moment ago may still arrive)
+    let settled = s.secs > 1.0;
+    let mut broke: Vec<String> = hurts.read().filter(|_| settled).map(|_| "somebody was hurt".into()).collect();
+    let last = s.secs < 0.2;
+    broke.extend(blows.read().filter(|_| !last).map(|h| format!("a blow was struck ({:?})", h.by)));
+    let men: Vec<Vec3> = men.iter().map(|p| p.dir).collect();
+    let his = q.iter().find(|(id, _)| him.get(*id).is_ok_and(|b| b.is_done())).map(|(_, e)| e.dir);
+    for (id, e) in q.iter().filter(|(id, _)| him.get(*id).is_ok_and(|b| !b.is_done()) || !him.contains(*id)) {
+        let who = him.get(id).map_or(e.kind.def().name, |b| b.kind.def().name);
+        match s.at.get(&id) {
+            Some(was) if settled && his.is_none_or(|h| cosmonaut::in_the_way(*was, cosmonaut::Held(e.scale * 0.5 + 0.2, e.hover > 2.0), h, &men, planet.radius) == Vec3::ZERO) => {
+                let went = sphere::arc_dist(*was, e.dir, planet.radius);
+                if went > 0.5 {
+                    broke.push(format!("{who} went {went:.1} m"));
+                    s.at.insert(id, e.dir);
+                }
+            }
+            None if settled => {
+                broke.push(format!("{who} turned up"));
+                s.at.insert(id, e.dir);
+            }
+            _ => _ = s.at.insert(id, e.dir),
+        }
+    }
+    for b in broke {
+        if !s.broke.contains(&b) && s.broke.len() < 8 {
+            s.broke.push(b);
+        }
+    }
+}
+
 impl Tally {
     fn say(&self) {
         for (n, by) in self.by.iter().enumerate().filter(|(n, by)| !by.is_empty() || self.off[*n].1 > 0.0) {
@@ -519,12 +623,31 @@ pub fn over(world: &mut World) -> bool {
     chart.gone > 8.0
 }
 
+/// Where he is left standing, if it is not over in the end.
+fn whereabouts(world: &mut World) -> String {
+    let (him, r) = (world.resource::<Tally>().him, world.resource::<CurrentPlanet>().radius);
+    let mut q = world.query_filtered::<(&Player, &PlayerState, &crate::techs::MoveTech, &InputIntent), With<LocalPlayer>>();
+    let Some((p, ps, tech, intent)) = q.iter(world).next() else { return String::new() };
+    let things = world.get_resource::<PropColliders>().map_or(0, |c| c.0.iter().filter(|c| sphere::arc_dist(c.dir, p.dir, r) < c.radius + PLAYER_RADIUS + 0.3).count());
+    format!(
+        "{:.0} m off, wants to go {:.1} and goes {:.1} m/s (x{:.2}), {:.2} m up{}, {:?}, {things} things at him",
+        sphere::arc_dist(p.dir, him, r),
+        intent.wish.length(),
+        p.vel_t.length(),
+        ps.move_speed_mult(),
+        p.height,
+        if p.grounded { "" } else { " in the air" },
+        tech.grind
+    )
+}
+
 /// What came of it, and whether that is a fight. `None`: nobody asked.
 pub fn report(world: &mut World) -> Option<Result<String, String>> {
     let (kind, from) = asked_for()?;
     world.resource::<Tally>().say();
     let left = world.query::<(&Boss, &Enemy, &Fight)>().iter(world).find(|(b, ..)| b.kind == kind).map(|(b, e, f)| (e.hp / e.max_hp, f.phase, f.does(b.kind)));
     let coop = world.query::<&PlayerId>().iter(world).count() > 1;
+    let me = left.map(|_| whereabouts(world)).unwrap_or_default();
     let ledger = world.resource::<Ledger>();
     let chart = world.resource::<Chart>();
     let name = kind.def().name;
@@ -548,8 +671,9 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
         chart.worst * 100.0,
     );
     let line = if ledger.lit > 0.0 { format!("{line}; {:.0} s in his light", ledger.lit) } else { line };
+    let line = if chart.round > 0 { format!("{line}; went round something {} times", chart.round) } else { line };
     if let Some((hp, phase, does)) = left {
-        return Some(Err(format!("{line}. It is still standing: {:.0}% of it, at {does:?} in fight {}", hp * 100.0, phase + 1)));
+        return Some(Err(format!("{line}. It is still standing: {:.0}% of it, at {does:?} in fight {}, and he is {me}", hp * 100.0, phase + 1)));
     }
     let met: Vec<u8> = ledger.entered.iter().filter(|(k, _)| *k == kind).map(|(_, p)| *p).collect();
     if met != (from..table.len() as u8).collect::<Vec<_>>() {
@@ -560,6 +684,9 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
     }
     if kind == BossKind::HollowCosmonaut && ledger.answered.is_none() {
         return Some(Err(format!("{line}. Nobody answered him")));
+    }
+    if let Some(s) = world.get_resource::<Stood>().filter(|s| !s.broke.is_empty()) {
+        return Some(Err(format!("{line}. Everything had stopped, but {}", s.broke.join(", "))));
     }
     if coop && kind == BossKind::HollowCosmonaut && from <= 2 && ledger.fell == 0 {
         return Some(Err(format!("{line}. Nobody fell")));
@@ -619,6 +746,33 @@ pub fn witness(
     }
 }
 
+/// `--balance`: when each of them came, in a stage that nobody has staged, how far he had got by then,
+/// and how long it stood, fight by fight.
+fn minutes(run: Res<RunState>, ledger: Res<Ledger>, bosses: Query<(&Boss, &Enemy, &Fight)>, me: Query<&PlayerState, With<LocalPlayer>>, mut here: Local<Vec<(BossKind, u8)>>) {
+    let now = format!("  BOSS t={:>4.0}s lvl={}", run.total_elapsed, me.iter().next().map_or(0, |ps| ps.level));
+    for (b, e, f) in &bosses {
+        match here.iter_mut().find(|(kind, _)| *kind == b.kind) {
+            None => {
+                println!("{now} {} has come, {:.0} HP", b.kind.def().name, e.max_hp);
+                here.push((b.kind, f.phase));
+            }
+            Some((_, phase)) if *phase != f.phase => {
+                *phase = f.phase;
+                println!("{now} {} begins fight {}", b.kind.def().name, f.phase + 1);
+            }
+            _ => {}
+        }
+    }
+    here.retain(|(kind, _)| {
+        let there = bosses.iter().any(|(b, ..)| b.kind == *kind);
+        if !there {
+            let stood: Vec<String> = ledger.stood.get(kind).iter().flat_map(|s| s.iter()).filter(|s| **s > 0.0).map(|s| format!("{s:.0}")).collect();
+            println!("{now} {} is gone, after {} s", kind.def().name, stood.join(" + "));
+        }
+        there
+    });
+}
+
 /// `--cost`: what a boss costs this machine, piece by piece, while there is one: a line to every five
 /// hundred frames. (The clock runs from here until what this gives back goes out of scope.)
 pub fn stopwatch(what: &'static str, runs: bool) -> Option<Stopwatch> {
@@ -646,7 +800,6 @@ impl Drop for Stopwatch {
     }
 }
 
-/// The test harness, for both games (`bosses::rules`).
 /// `--fine N`: no step of the world is longer than an Nth of a second, however long a picture takes. On
 /// a machine without a graphics card the game goes slowly then, where it would otherwise go in
 /// strides of a quarter of a second, and in those nobody is ever thrown anywhere.
@@ -655,11 +808,15 @@ fn finely(mut time: ResMut<Time<Virtual>>) {
     time.set_max_delta(std::time::Duration::from_secs_f32(1.0 / n));
 }
 
+/// The test harness, for both games (`bosses::rules`).
 pub(super) fn plug(app: &mut App) {
     let live = || in_state(crate::AppState::InRun).and(crate::world_live).and(resource_exists::<CurrentPlanet>);
     app.init_resource::<Chart>()
         .init_resource::<Tally>()
+        .init_resource::<Stood>()
+        .add_systems(PostUpdate, stood.run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Startup, finely.run_if(|| crate::dev_mode() && flag("--fine")))
+        .add_systems(Update, minutes.after(arena::run_fights).run_if(live()).run_if(|| headless() && flag("--balance")))
         .add_systems(Update, tally.after(crate::combat::weapon_fire).before(crate::combat::apply_hits).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arm.run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arena::dev_boss.after(arm).run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))

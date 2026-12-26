@@ -47,15 +47,23 @@ pub fn throat(kind: BossKind) -> Option<u8> {
 /// Whether the world is going on (`crate::world_live`). A world that has stopped keeps its lights
 /// on and its paint on the ground, and whoever only looks at those would hold the note of a laser
 /// through every hand of cards, and the Judge's through the last four notes of a run.
+///
+/// (And it has stopped when somebody sits there and waits, though the clock goes on for him:
+/// `bosses::Hush`. Then nobody hums but the one who is waiting, who asks whether it is `live`.)
 #[derive(SystemParam)]
 pub struct Going<'w> {
     phase: Res<'w, RunPhase>,
     role: Res<'w, crate::net::NetRole>,
     curtain: Option<Res<'w, crate::curtain::Curtain>>,
+    hush: Option<Res<'w, bosses::Hush>>,
 }
 
 impl Going<'_> {
     pub(crate) fn on(&self) -> bool {
+        self.live() && bosses::loud(self.hush.as_ref().map(Res::clone))
+    }
+
+    pub(crate) fn live(&self) -> bool {
         crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }
@@ -428,7 +436,7 @@ pub fn hear_milo(
     time: Res<Time<Real>>,
     (phase, run, comet, mic): (Res<RunPhase>, Option<Res<RunState>>, Option<Res<crate::comet::Comet>>, Res<Mic>),
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
-    bosses: Query<(), With<Boss>>,
+    (bosses, hush): (Query<(), With<Boss>>, Res<crate::bosses::Hush>),
     mut was: Local<Option<Breath>>,
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -455,7 +463,7 @@ pub fn hear_milo(
         return;
     };
     let playing = *phase == RunPhase::Playing && !ps.dead;
-    let step = if playing { dt } else { 0.0 };
+    let step = if playing && !hush.0 { dt } else { 0.0 };
     now.rest = (w.rest - step).max(-60.0);
     now.aloft = if p.grounded { 0.0 } else { w.aloft + step };
     now.still = if p.vel_t.length() < 0.4 && p.grounded { w.still + step } else { 0.0 };
@@ -465,6 +473,10 @@ pub fn hear_milo(
     // (what, how likely, how late, how long he is quiet after it)
     let noise = if !playing {
         None
+    } else if hush.0 {
+        // in front of somebody who waits for an answer he holds his breath, and lets it go when the
+        // other one is gone, while everything is still quiet
+        (now.felled && !w.felled).then_some((Sfx::Sigh, 1.3, 8.0))
     } else if lost > 0.18 * ps.stats.max_hp && w.rest < 2.2 {
         Some((Sfx::Yelp, 0.04, 3.4))
     } else if w.rest > 0.0 || mic.busy {

@@ -77,9 +77,10 @@ the plan was after. Two things in it were wrong, and both were old.
 - **The Craterpillar:** the chase, the bloom, the choir. **Judge Anubot:** the verdict, the court, the sentence. His light is a
   light now, and shade is shade: a hill between him and you is a dark place on the ground, drawn by asking what hurts.
 - **The Hollow Cosmonaut** on the Dark Moon. Eight metres, nobody in it, a television for a face. Nothing hurts him but in the
-  light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he sits, and
-  everything stops: the horde, the clock, whatever was in the air, and all that is written on the inside of a helmet. He waits
-  for as long as it takes. Whoever gets there first answers for everybody.
+  light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he turns
+  round to whoever is there, and sits, and everything stops: the clock, whatever was in the air, all that is written on the inside
+  of a helmet; and the horde steps back, so that nobody stands between the two of them. He waits for as long as it takes. Whoever
+  gets there first answers for everybody.
 - **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
   can pick up (and then the horde stands round it and listens, too), and the Ballerina, who plays at statues.
 - **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.

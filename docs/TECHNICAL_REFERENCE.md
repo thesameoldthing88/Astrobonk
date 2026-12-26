@@ -177,7 +177,7 @@ marked *headless* do nothing in a window.
 | `--chase` | windowed, dev | this machine's own astronaut goes to where the event happens: into a devil, under a star, into the storm. With `--netlog` every machine then says once for each second of the event where everything in it is, and what became of its man (`src/events/witness.rs`). The event is put on again eight seconds after it is over, for a joiner who came late |
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
 | `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
-| `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
+| `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing (and says of each boss when it came, and how long it stood) |
 | `--boss NAME [--phase N]` | both (windowed: dev) | that boss, in that fight, a second into the run, on his own world; a bot with an average hand of cards and good feet fights it to its end. Names: `jr rover worm welcome drill judge phone ballerina cosmonaut`. Headless it fails if the boss cannot be finished, or if nobody answered the Cosmonaut; `BOSS OK` says how long each fight took, `BOSS TALLY` what did the damage and from how far off |
 | `--bare`, `--seed N`, `--mortal`, `--unhurt`, `--off METRES`, `--daft`, `--mark 1\|2`, `--cost` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it (headless he cannot, otherwise); nobody can (in a window); he keeps that far away; he gets out of the way of nothing; he is as strong as at the first or the second mini-boss; what a boss costs a frame, piece by piece |
 | `--netlog` with `--boss` | windowed, dev | every step of the fight as this machine saw it begin, every throw and every beat on which the ground let go, a `BOSS LOG` line each: two logs side by side say whether two windows had the same fight |
@@ -1198,8 +1198,8 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | Boss | HP | Speed | Contact dmg | Scale | Role | File |
 |---|---|---|---|---|---|---|
 | Craterpillar Jr | 1100 | 3.4 | 16 | 2.6 | Moon, 7:00 | `small` |
-| Rover Gone Wrong | 1700 | 5.2 | 20 | 2.2 | Moon, 2:00 | `small` |
-| THE CRATERPILLAR | 7400 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
+| Rover Gone Wrong | 2500 | 5.2 | 20 | 2.2 | Moon, 2:00 | `small` |
+| THE CRATERPILLAR | 9200 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
 | THE WELCOME COMMITTEE | 1250 | 2.4 | 18 | 2.6 | Mars, 7:00 | `welcome` |
 | PROSPECTOR-9 | 1450 | 3.0 | 20 | 2.4 | Mars, 2:00 | `prospector` |
 | JUDGE ANUBOT | 13000 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |
@@ -1236,7 +1236,8 @@ whichever pillar is burning.
 the same function: `cosmonaut::fall` (on the fourth beat whoever has his feet on the ground slides toward him, up to 15 m/s for
 0.62 s) and `prospector::ride` (into the great shaft and out on the other side of the planet, with a cut to black in between). A
 blow that throws somebody goes through `coop::CoopFx::Shove`. The horde slides with them, and every one of it his hands close on
-then takes 0.2 % of his health with it, 2 % a beat at the most (`cosmonaut::comes_down_on_him`).
+then takes 0.2 % of his health with it, 2 % a beat at the most (`cosmonaut::comes_down_on_him`). Every time he stops
+and nobody answers it costs him 0.07 % for every second since he came (`TIRES`), so that nobody is stuck for long with a poor hand.
 
 **Where the horde stands still** (`cosmonaut::spell`): in the light of the Cosmonaut's screen, and within ten metres of the Party
 Line for as long as somebody has its receiver in his hand. Whoever of them gets in there stops and stares (`Watches`, and `Stunned` for
@@ -1248,10 +1249,16 @@ the storms and the night on every machine for as long as he sits there (`bosses:
 something new has to ask it; so does whatever would turn a page over the picture: a level, a shrine, a chest). Whatever was in the air
 as it began is taken out of it, theirs and ours: a beam would hang across the picture for as long as he waits (`cosmonaut::hush`; a new
 kind of shot belongs on its lists). What a man wears goes where he goes, and must not ask. No warning is painted, for nothing is
-coming. The HUD goes past on both sides, as it does at the end of a run, and only the key is left (`cosmonaut::helmet_off`). A small
-boss who is still about comes down from wherever he is, stands there and looks at him (`arena::stand_by`); `--also NAME` puts one
-beside whoever `--boss` asked for. A hand on him is `interact::Thing` 33, on the Party Line 32; both go up the wire as any other
-`UseMsg`, and the host counts the first. `boss_dead` is set when he has gone.
+coming. The HUD goes past on both sides, as it does at the end of a run, only the key is left, and the radio strip is dark until he has
+been answered (`cosmonaut::helmet_off`). Milo turns to him if nobody sends him anywhere (`cosmonaut::he_looks`).
+
+Whoever stands where he is going to sit, on one of the astronauts, or between him and one of them, steps back while he turns round
+(`cosmonaut::make_way`). A small boss who is still about comes down from wherever he is, does the same, and looks at him
+(`arena::stand_by`); `--also NAME` puts one beside whoever `--boss` asked for. The neighbours who walk by rules of their own do not
+ask `loud`: they are held (`spellbound`, `neighbours_wait`). A mate who is down is not lost meanwhile, and can be helped up. The test
+holds all of them to it (`probe::stood`): nobody goes anywhere but out of the way, nobody turns up, nobody is hurt. A hand on him is
+`interact::Thing` 33, on the Party Line 32; both go up the wire as any other `UseMsg`, and the host counts the first. `boss_dead` is
+set when he has gone.
 
 | Rule | Value | Where |
 |---|---|---|

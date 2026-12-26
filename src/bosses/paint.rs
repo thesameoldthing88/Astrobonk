@@ -170,7 +170,7 @@ fn lamplight(b: &mut Bits, planet: &CurrentPlanet, dark: &Dark, (at, way): (Vec3
                     let out = half + 0.7 + (lane as f32 + march) * 1.7;
                     let k = (1.0 - (lane as f32 + march - 0.9).abs() / 1.1).clamp(0.0, 1.0) * (1.0 - 0.18 * i as f32);
                     let wide = 0.75;
-                    for (grow, col, alpha) in [(0.08, INK, 0.6), (0.0, hot, 0.95)] {
+                    for (grow, col, alpha) in [(0.08, ink, 0.6), (0.0, hot, 0.95)] {
                         let row = |u: f32| {
                             let back = out - u.abs() * 0.75;
                             let on = |o: f32| on_ground(planet, beside(planet, at, way, s + u * (wide + grow), side * o), 0.12);
@@ -527,6 +527,7 @@ fn tear(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, toward_him: Vec3, k: f32
 fn heartbeat(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, me: Option<Vec3>, taste: &Taste) {
     let on = Paper::at(planet, at);
     let hot = b.danger * BRIGHT;
+    let ink = if taste.contrast { Vec3::ONE * 1.6 } else { INK };
     let warn = f.step == Step::Warn;
     let t = if warn { f.t } else { him::BEAT * 3.0 + f.t };
     let beat = ((t / him::BEAT) as usize).min(3);
@@ -539,8 +540,10 @@ fn heartbeat(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, me: Opti
             }
             let r = 25.0 + (him::HANDS_R + 0.5 - 25.0) * ease(u);
             let alpha = (u * 6.0).min(1.0) * ((1.0 - u) * 4.0).min(1.0) * (0.45 + 0.18 * beat as f32);
-            on.hoop(b, r, r + 0.10, INK, alpha * 0.8);
+            on.hoop(b, r, r + 0.10, ink, alpha * 0.8);
             on.hoop(b, r - 0.24, r, hot, alpha);
+            // (what comes in has a bright edge in front, as the filling of any target does)
+            on.hoop(b, r - 0.31, r - 0.24, hot.lerp(WHITE_HOT, 0.45), alpha);
         }
     }
     // the beat before, and while it goes
@@ -561,7 +564,7 @@ fn heartbeat(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, me: Opti
             let fade = (1.0 - (r - 14.0).abs() / 13.0).clamp(0.0, 1.0);
             for i in 0..n {
                 let a = (i as f32 + 0.5 * (ring % 2) as f32) / n as f32 * TAU;
-                for (grow, col, alpha) in [(0.07, INK, 0.6), (0.0, hot, 0.95)] {
+                for (grow, col, alpha) in [(0.07, ink, 0.6), (0.0, hot, 0.95)] {
                     let row = |u: f32| {
                         let (w, back) = (u * (0.62 + grow) / r, r + u.abs() * 0.62);
                         [(on.spot(a + w, back - grow), col, alpha * hold * fade), (on.spot(a + w, back + 0.30 + grow), col, alpha * hold * fade)]
@@ -576,7 +579,7 @@ fn heartbeat(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, me: Opti
         let mine = Paper::at(planet, me);
         let u = (t / (him::BEAT * 3.0)).min(1.0);
         let r = 0.75 + 1.9 * (1.0 - u);
-        mine.hoop(b, r, r + 0.07, INK, 0.7 * u);
+        mine.hoop(b, r, r + 0.07, ink, 0.7 * u);
         mine.hoop(b, r - 0.12, r, if u > 0.80 { WHITE_HOT } else { hot }, 0.35 + 0.65 * u);
     }
 }
@@ -638,7 +641,7 @@ pub fn paint(
                     listening(b, planet, at, r);
                 }
             }
-            (BossKind::Ballerina, Step::Warn, Does::Look) => gaze(b, planet, f, e.dir, t),
+            (BossKind::Ballerina, Step::Warn, Does::Look) => gaze(b, planet, f, e.dir, t, &taste),
             _ => {}
         }
         if kind == BossKind::Anubot && f.phase == 1 {
@@ -692,7 +695,7 @@ fn jury(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, t: f32) {
 }
 
 /// Where she is looking.
-fn gaze(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, t: f32) {
+fn gaze(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, t: f32, taste: &Taste) {
     let on = Paper::at(planet, f.aim);
     let far = sphere::arc_dist(at, f.aim, planet.radius);
     let Some(way) = toward(at, f.aim).filter(|_| f.extra > 0.0 && far > 3.0) else {
@@ -712,7 +715,7 @@ fn gaze(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, at: Vec3, t: f32) {
         b.floor([s, s + 0.8].map(|s| [-w, w].map(|o| (on_ground(planet, beside(planet, at, way, s, o), 0.12), hot, alpha))));
     }
     let r = 2.4 - 0.9 * ease(t);
-    on.hoop(b, r, r + 0.08, INK, 0.7);
+    on.hoop(b, r, r + 0.08, if taste.contrast { Vec3::ONE * 1.6 } else { INK }, 0.7);
     on.hoop(b, r - 0.16, r, hot, 0.95);
 }
 
