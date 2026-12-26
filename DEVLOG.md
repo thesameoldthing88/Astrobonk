@@ -1,5 +1,26 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The face of the game, after three people had been at it
+One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
+- **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
+  The strip looks for room the page has left, and waits if there is none (`radio::room_for`, `ui::Taken`).
+  The news says a thing once, what is dangerous first, and nothing that is over.
+- **He is told:** what the ten minutes are for (the door), what silver buys, what a finished quest opened, what
+  the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
+- **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
+  lines now, and a self-check fires every weapon to see whether they are true (`combat::volley_self_check`).
+- **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
+  same cards when he is up (`interact::let_go`). A chest answers once its card has turned over.
+- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, goes on
+  from the results only once the receipt is out; ENTER at once, as before.
+- **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`).
+- **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
+  has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
+- **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
+- **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
+  has a light line where the level is.
+- **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
+
 ## 2026-12-25 — Act I, lane I-A: the three worlds, looked at again
 Somebody else went through the worlds and brought back thirteen things. All of them were real.
 - **Night takes nobody away any more.** On the Moon's far side his helmet was 1.05 to 1 against the
