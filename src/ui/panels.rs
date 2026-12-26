@@ -20,7 +20,7 @@ use crate::interact::{ChestPanel, Gift, Interactable, ShopPanel, Use};
 use crate::messages::{BannerMsg, Sfx, SfxMsg};
 use crate::net::NetRole;
 use crate::player::PlayerId;
-use crate::run::{roll_upgrades, ChoicePanel, PlayerState, RefreshPrice, RunPhase, RunResult, RunState, UpgradeOption};
+use crate::run::{item_available, roll_upgrades, ChoicePanel, PlayerState, RefreshPrice, RunPhase, RunResult, RunState, UpgradeOption};
 use crate::save::MetaSave;
 use crate::voice::{Control, Who};
 use bevy::prelude::*;
@@ -694,10 +694,10 @@ pub fn shop_panel(
             .enumerate()
             .map(|(i, (item, grade, price, sold))| {
                 let changes = facts::changes(&run, &UpgradeOption::NewItem(*item, *grade), &save, global.greed_stacks);
-                // L24: an offer the buyer has capped since the stock was rolled says so, instead
-                // of a price that silently refuses
-                let maxed = run.item_count(*item) >= item.def().max_stacks;
-                let gone = if *sold { Some("SOLD") } else { maxed.then_some("MAXED") };
+                // L24, L26: an offer the buyer has capped or banished since the stock was rolled
+                // says so, instead of a price that silently refuses
+                let why = if run.item_count(*item) >= item.def().max_stacks { "MAXED" } else { "BANISHED" };
+                let gone = if *sold { Some("SOLD") } else { (!item_available(&run, *item)).then_some(why) };
                 let laid = Laid { at: (!bought).then_some(0.05 + DEAL_STEP * i as f32), key: KEYS.get(i).copied(), price: Some((*price, run.gold >= *price)), gone, ..default() };
                 (CardSpec::loot(*item, *grade, &run, changes), laid)
             })
@@ -780,8 +780,9 @@ pub fn shop_panel(
     if let Some(i) = buy_idx {
         if i < shop.offers.len() {
             let (item, grade, price, sold) = shop.offers[i];
-            // a capped item can't be bought again (the stock was rolled before you capped it)
-            if !sold && run.gold >= price && run.item_count(item) < item.def().max_stacks {
+            // nor what he can no longer be dealt (the stock was rolled before he capped it, or
+            // banished it)
+            if !sold && run.gold >= price && item_available(&run, item) {
                 run.gold -= price;
                 run.add_item(item, grade);
                 let save_c = save.clone();

@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 119 fixed, 23 partly fixed, 12 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 124 fixed, 20 partly fixed, 10 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -191,7 +191,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L23 | `greed_stacks` is not replicated | Low | co-op, economy | Fixed (e456dad, P31) |
 | L24 | Chests and shops can exceed an item's max stacks | Low | economy | Fixed (3e8660c, P03; ccadf44, P30) |
 | L25 | The microwave is used up even when nothing fits | Low | economy | Fixed (73dec7c, P05) |
-| L26 | The `roll_item` fallback ignores bans and stack caps | Low | economy | Partly fixed (3e8660c, P03): an item banished after the stage began can still hang in the shop |
+| L26 | The `roll_item` fallback ignores bans and stack caps | Low | economy | Fixed (3e8660c, P03; the seam between Acts I and II) |
 | L27 | `static_secs_best` only counts the final stage | Low | economy | Fixed (0970452, P30) |
 | L28 | Tutorial promises a boss chest; its step 5 never fires on a joiner | Low | solo, UI | Fixed (67bf6ca, P01, the chest; ccadf44, P30, the step) |
 | L29 | Tutorial says Shift slides; slide is Ctrl or C | Low | UI | Fixed (a0e0ca9, P06) |
@@ -199,7 +199,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L31 | S is both move-back and level-up Skip | Low | UI | Fixed (f1297e7) |
 | L32 | Four stats are never granted by anything | Low | economy | Open |
 | L33 | Idle pickups dirty their Transform every frame; gold, silver and food piles are uncapped | Low | perf | Open |
-| L34 | `stream_pickups` same-frame race: ghost gem or panic | Low | netcode | Partly fixed (4b808b7, P02; 23bf128, Act I): a merged gem can still leave a ghost on the joiner's screen |
+| L34 | `stream_pickups` same-frame race: ghost gem or panic | Low | netcode | Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II) |
 | L35 | `RunSnapMsg` is unordered and unsequenced | Low | netcode | Fixed (b967e72, P14) |
 | L36 | Host re-seats peers while it is in Results or the menus | Low | co-op, netcode | Fixed (0486601, P02) |
 | L37 | ABANDON RUN on a joiner soft-locks it until the host changes stage | Low | co-op, UI | Fixed (0486601, P02) |
@@ -210,7 +210,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L42 | Net components are marked changed every frame | Low | netcode, perf | Open |
 | L43 | `PlayerInputMsg` is sent every render frame | Low | netcode, perf | Open |
 | L44 | `ClientResidency` is never pruned when a client leaves | Low | netcode | Fixed (0486601, P02) |
-| L45 | u16 pickup ids wrap without a collision check | Low | netcode | Open |
+| L45 | u16 pickup ids wrap without a collision check | Low | netcode | Fixed (the seam between Acts I and II) |
 | L46 | `PROTOCOL_ID` has not been bumped since Stage 4 | Low | netcode | Fixed (67bf6ca, P01, and every wire change since) |
 | L47 | Session-log gaps: second-resolution names, no seat events, a bogus "Disconnected" | Low | dev-hygiene | Partly fixed (0486601 and 4b808b7, P02): two copies started in one second share a log, and solo logs still say Disconnected |
 | L48 | The health line lacks the seed, checksums and loss counts | Low | dev-hygiene | Partly fixed (6eaf5f8, P30): the line still has no seed, checksums, losses, difficulty or items |
@@ -233,7 +233,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L65 | 35 compiler warnings, no unit tests, no CI | Low | dev-hygiene | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | L66 | The UI font has no em dash (or other non-ASCII glyphs) | Low | UI | Fixed (200891f and 5f94728, lane I-E) |
 | L67 | Between two runs a connected joiner cannot change its suit | Low | co-op, UI | Fixed (the guest between two runs) |
-| L68 | `gem_merge` takes gems that are already flying to a player | Low | solo, co-op | Open |
+| L68 | `gem_merge` takes gems that are already flying to a player | Low | solo, co-op | Fixed (the seam between Acts I and II) |
 | L69 | A teammate's loot never flies to him on a joiner's screen | Low | co-op | Fixed (4356f89, the echo) |
 | L70 | The host hears a friend's critical hits and broken pots from anywhere on the planet | Low | co-op | Fixed (623ec32) |
 | L71 | On a joiner's screen enemy shots fly through a teammate | Low | co-op | Fixed (4356f89, the echo) |
@@ -253,7 +253,7 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 |---|---|---|
 | U1 | How large the co-op bugs read from the code are in a real run | Moot: the co-op bugs it wanted measured are fixed |
 | U2 | Whether M12's inverted winding shows on screen | Fixed (80a6711, P30) |
-| U3 | Ghost gem or panic in the pickup race | Partly fixed (4b808b7, P02; 23bf128, Act I): no panic any more, a rare ghost gem remains (L34) |
+| U3 | Ghost gem or panic in the pickup race | Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II) |
 | U4 | The `--fast-boss --coop2` flake | Fixed (0486601, P02) |
 | U5 | Whether air-hopping to 2.1x is intended | Fixed (889fafa, P06) |
 | U6 | How often an interactable lands inside a boulder | Moot: placement keeps clear of the rocks since P30 (L7) |
@@ -1395,12 +1395,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L26. The `roll_item` fallback ignores bans and stack caps
 
-- **Severity:** Low · **Area:** economy · **Status:** Partly fixed (3e8660c, P03): an item banished after the stage began can still hang in the shop
+- **Severity:** Low · **Area:** economy · **Status:** Fixed (3e8660c, P03; the seam between Acts I and II)
 - **Where:** `src/interact.rs:104-110`: the fallback filters only on `item_count < max_stacks`, not `banned_items`, and then `unwrap_or(&ItemKind::SpaceBorgar)` with no stack check.
 - **Symptom:** Banished items can come back from chests, shops, shrines or the Moai. When everything is maxed, SpaceBorgar is offered past its cap.
 - **Suggested fix:** Apply the ban filter in the fallback. If nothing is available, offer gold or silver instead.
-- **Resolution:** Verified: `run::roll_item` filters bans and caps (`item_available`); its last resort is the uncapped Space Borgar. Residual edge: a banished Borgar can still be that last resort when every other item is capped or banished.
-- **Now:** Shady Guy's stock is rolled once, at stage entry (`src/interact.rs:300-308`), and `shop_panel` (`src/ui/panels.rs:564`) marks only capped offers as gone. Ask `run::item_available` there instead, for the label and for the purchase.
+- **Resolution:** Shady Guy asks `run::item_available` for the card and for the sale: what has been banished since the stock was rolled hangs there as BANISHED and cannot be bought.
 
 #### L27. `static_secs_best` only counts the final stage
 
@@ -1476,10 +1475,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L68. `gem_merge` takes gems that are already flying to a player
 
-- **Severity:** Low · **Area:** solo, co-op · **Status:** Open
+- **Severity:** Low · **Area:** solo, co-op · **Status:** Fixed (the seam between Acts I and II)
 - **Where:** `src/pickups.rs:784`: `gem_merge` is meant to merge the oldest gems, but it takes the first ones in query order, with no test for flying, popping or `HorizonBound`.
 - **Symptom:** With more than 550 gems lying about (`GEM_CAP`), gems on their way to you or fresh from a kill can vanish and turn up as one big gem somewhere else. How often a run passes 550 was not checked.
 - **Suggested fix:** Skip gems that are flying, popping or `HorizonBound`, and sort the rest by `Pickup.age`, so that the oldest really go first.
+- **Resolution:** The gem that has lain longest gathers in the ones nearest to it. What is flying, called home or only just dropped is left alone. Checked by `pickups::self_check`.
 
 #### L72. A friend who only ever joins hears the beginner's lesson in every run
 
@@ -1493,7 +1493,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L34. `stream_pickups` same-frame race: ghost gem or panic
 
-- **Severity:** Low · **Area:** netcode · **Evidence:** CODE (which outcome actually happens is unknown; U3) · **Status:** Partly fixed (4b808b7, P02; 23bf128, Act I): a merged gem can still leave a ghost on the joiner's screen
+- **Severity:** Low · **Area:** netcode · **Evidence:** CODE (which outcome actually happens is unknown; U3) · **Status:** Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II)
 - **Where:**
   - `src/netenemy.rs:612-648`: the `PickupNetId` insert is deferred (:615), and `known` is rebuilt only from entities that already carry the id (:642-648).
   - `src/pickups.rs:172-195`: collection within 0.8 m despawns the pickup in the same frame (:181, :194). The two systems are not ordered.
@@ -1502,7 +1502,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - if the insert applies before the despawn, the entity never enters `known` and no Despawn is sent, so the joiner sees a ghost gem until the stage ends;
   - if the despawn applies first, `insert` on a dead entity panics under Bevy's default error handler.
 - **Suggested fix:** Use `try_insert`. Treat the Spawn event just sent as known, so that its disappearance on the next frame emits a Despawn. Do the same in `assign_net_ids`.
-- **Now:** `try_insert` ended the panic, and nobody can collect a drop in its first 0.3 s (`Pickup::popping`, `src/pickups.rs:52`). But `known` in `stream_pickups` (`src/netenemy.rs:1152`) is still built only from pickups that already carry their id, and `gem_merge` takes fresh gems too, so a gem that is announced and merged before the next frame is never taken back. That needs more than 550 gems on the ground. Put the ids just announced into `known`, and let `gem_merge` skip gems that are still popping.
+- **Resolution:** `stream_pickups` asks after everything it has announced from the next frame on, whether or not it was ever seen carrying its number. `netenemy::loot_lane_self_check` drops a gem and takes it away again before that.
 
 #### L35. `RunSnapMsg` is unordered and unsequenced
 
@@ -1600,11 +1600,11 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L45. u16 pickup ids wrap without a collision check
 
-- **Severity:** Low · **Area:** netcode · **Status:** Open
+- **Severity:** Low · **Area:** netcode · **Status:** Fixed (the seam between Acts I and II)
 - **Where:** `src/netenemy.rs:613-614`: `ids.next.wrapping_add(1).max(1)`. `PickupIds` is never reset. `src/netenemy.rs:669-671`: the client skips a Spawn for an id it already has.
 - **Symptom:** After 65,535 pickups in a session, a new id can collide with a pickup that is still alive in the same stage. The joiner then misses the new gem, and the next Despawn removes the wrong one. This is unlikely, because the client index is cleared per stage.
 - **Suggested fix:** Reset `PickupIds` on stage change, and skip ids that are still live.
-- **Now:** Unchanged; the lines are `src/netenemy.rs:1139`, `:1178` and `:1237`.
+- **Resolution:** `PickupIds::hand_out` goes past the numbers that are still carried once they have been all the way round. Checked by `netenemy::loot_lane_self_check`.
 
 #### L46. `PROTOCOL_ID` has not been bumped since Stage 4
 
@@ -1965,7 +1965,7 @@ These are open questions. They are not confirmed defects. Do not file them as bu
 |---|---|---|---|---|
 | U1 | The runtime magnitude of the code-derived co-op bugs: how far the joiner drifts (H5); whether H7 really panics (it should, under Bevy 0.18's default handler); how often H8 happens in the real flow; the size of M1's ring displacement; which targets lose their markers in M22. Nothing in co-op was run live in the 2026-09-26 session. | H5-H8, M1, M22 | Run two instances with `--netlog` and follow each item's Repro. **Now:** the drift was measured before it was fixed: 3 to 10 m within a minute (the comment over `net::reconcile_own_astronaut`). H5, H7, H8, M1 and M22 are fixed. | Moot: the co-op bugs it wanted measured are fixed |
 | U2 | Whether M12's inverted winding is visible on screen. The winding itself is confirmed by computing the cross products. | M12 | Look at the rig in a windowed build, with and without `cull_mode: None`. **Settled (P30):** visible; see M12. | Fixed (80a6711, P30) |
-| U3 | In the `stream_pickups` race, whether the ghost gem or the panic happens in practice. It depends on command-buffer apply order. | L34 | Force a pickup to spawn inside the collect radius and watch for both outcomes. **Now:** no panic any more, and nobody can collect fresh loot in its first 0.3 s. What is left is the rare ghost gem of L34. | Partly fixed (4b808b7, P02; 23bf128, Act I): no panic any more, a rare ghost gem remains (L34) |
+| U3 | In the `stream_pickups` race, whether the ghost gem or the panic happens in practice. It depends on command-buffer apply order. | L34 | Force a pickup to spawn inside the collect radius and watch for both outcomes. **Now:** neither: no panic any more, nobody can collect fresh loot in its first 0.3 s, and whatever was announced is taken back (L34). | Fixed (4b808b7, P02; 23bf128, Act I; the seam between Acts I and II) |
 | U4 | Whether the headless summary query in the `--fast-boss --coop2` flake always returns the peer or varies by run. Whether adding `With<LocalPlayer>` fixes the flake is untested. | L57 | Apply the filter, then run the smoke 20 times. **Settled (P02).** | Fixed (0486601, P02) |
 | U5 | Whether air-hopping to 2.1x without sliding is intended tuning. | L1, D3 | The owner decides. **Settled (P06):** it was not. Plain hops keep run speed (L1). | Fixed (889fafa, P06) |
 | U6 | How often an interactable lands inside a boulder with scale above 5.8. About 6.7% of boulders are that large; how often an interactable is placed inside one is unknown. | L7 | Sample `spawn_interactables` against `PropColliders` over many seeds. **Moot (P30):** placement now avoids props (L7). | Moot: placement keeps clear of the rocks since P30 (L7) |

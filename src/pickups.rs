@@ -803,34 +803,108 @@ pub fn elite_loot_mult(msg: &KillMsg, run: &RunState) -> f32 {
     }
 }
 
-/// Keep the gem population under control: merge the oldest into big gems.
+/// Keep the gem population under control: the gem that has lain longest gathers in those round
+/// it, and there is one big one where a field of small ones was. What is on its way to somebody,
+/// or has only just come out of whoever had it, is left alone (L68).
 pub fn gem_merge(
     mut commands: Commands,
-    q: Query<(Entity, &Pickup, &Transform)>,
+    q: Query<(Entity, &Pickup, Has<HorizonBound>)>,
     assets: Res<PickupAssets>,
     planet: Res<CurrentPlanet>,
 ) {
-    let gems: Vec<(Entity, f32, Vec3)> = q
-        .iter()
-        .filter_map(|(e, p, tf)| match p.kind {
-            PickupKind::Xp(v) => Some((e, v, tf.translation)),
-            _ => None,
-        })
-        .collect();
-    if gems.len() <= GEM_CAP {
+    let worth = |p: &Pickup| if let PickupKind::Xp(v) = p.kind { Some(v) } else { None };
+    let total = q.iter().filter(|(_, p, _)| worth(p).is_some()).count();
+    if total <= GEM_CAP {
         return;
     }
-    let excess = gems.len() - GEM_CAP + 40;
-    let mut total = 0.0;
-    let mut center = Vec3::ZERO;
-    for (e, v, pos) in gems.iter().take(excess) {
-        total += v;
-        center += *pos;
+    let mut lying: Vec<(Entity, f32, Vec3, f32)> = q
+        .iter()
+        .filter(|(_, p, called)| !p.flying && !p.popping() && !called)
+        .filter_map(|(e, p, _)| Some((e, worth(p)?, p.dir, p.age)))
+        .collect();
+    let Some(oldest) = lying.iter().max_by(|a, b| a.3.total_cmp(&b.3)).map(|g| g.2) else { return };
+    let few = (total - GEM_CAP + 40).min(lying.len());
+    if few < 2 {
+        return;
+    }
+    if few < lying.len() {
+        lying.select_nth_unstable_by(few - 1, |a, b| b.2.dot(oldest).total_cmp(&a.2.dot(oldest)));
+    }
+    let mut sum = 0.0;
+    for (e, v, ..) in &lying[..few] {
+        sum += v;
         commands.entity(*e).despawn();
     }
-    center /= excess as f32;
-    let dir = center.normalize_or_zero();
-    if dir != Vec3::ZERO && total > 0.0 {
-        spawn_pickup(&mut commands, &assets, &planet, dir, PickupKind::Xp(total));
+    spawn_pickup(&mut commands, &assets, &planet, oldest, PickupKind::Xp(sum));
+}
+
+/// Does a field of gems come together the way it should? (L68)
+pub fn self_check() -> Result<(), String> {
+    use bevy::ecs::system::RunSystemOnce;
+    let field = |lying: usize, spoken_for: usize| {
+        let mut w = World::new();
+        w.insert_resource(CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon));
+        w.insert_resource(PickupAssets {
+            gem: default(),
+            gem_mat: default(),
+            big_gem_mat: default(),
+            gem_far_mat: default(),
+            big_gem_far_mat: default(),
+            coin: default(),
+            silver: default(),
+            food: default(),
+            power: default(),
+            paint: default(),
+        });
+        let gem = |dir: Vec3, age: f32| {
+            let mut p = Pickup::new(PickupKind::Xp(1.0), dir, 0.0);
+            p.age = age;
+            p
+        };
+        for (i, dir) in crate::sphere::fib_sphere(lying).enumerate() {
+            w.spawn(gem(dir, 10.0 + i as f32));
+        }
+        // these are older than any of those: in the air, called home, or (not old at all) only
+        // just dropped
+        for (i, dir) in crate::sphere::fib_sphere(spoken_for).enumerate() {
+            let mut p = gem(dir, if i % 3 == 2 { 0.0 } else { 9000.0 });
+            p.flying = i % 3 == 0;
+            let mut e = w.spawn(p);
+            if i % 3 == 1 {
+                e.insert(HorizonBound(0));
+            }
+        }
+        w
+    };
+    // how many there are, how many of those were spoken for, what they are worth together, and
+    // where the big one lies
+    let count = |w: &mut World| {
+        let mut q = w.query::<(&Pickup, Has<HorizonBound>)>();
+        let mut n = (0, 0, 0.0f32, Vec3::ZERO);
+        for (p, called) in q.iter(w) {
+            let PickupKind::Xp(v) = p.kind else { continue };
+            n.0 += 1;
+            n.1 += usize::from(v == 1.0 && (p.flying || called || p.popping()));
+            n.2 += v;
+            if v > 1.0 {
+                n.3 = p.dir;
+            }
+        }
+        n
+    };
+    let mut w = field(GEM_CAP - 100, 180);
+    let oldest = crate::sphere::fib_sphere(GEM_CAP - 100).last().unwrap_or(Vec3::Y);
+    w.run_system_once(gem_merge).map_err(|e| e.to_string())?;
+    let (gems, spoken, xp, big) = count(&mut w);
+    // (it hops a step to the side, as everything does that is dropped)
+    let off = crate::sphere::arc_dist(big, oldest, w.resource::<CurrentPlanet>().radius);
+    if spoken != 180 || gems > GEM_CAP || (xp - (GEM_CAP + 80) as f32).abs() > 0.5 || off > 1.4 {
+        return Err(format!("a field of {} gems became {gems} worth {xp}, {spoken} of 180 left alone, the big one {off:.1} m from the oldest", GEM_CAP + 80));
     }
+    let mut w = field(1, GEM_CAP + 80);
+    w.run_system_once(gem_merge).map_err(|e| e.to_string())?;
+    if count(&mut w).0 != GEM_CAP + 81 {
+        return Err("gems were merged that were all on their way to somebody".into());
+    }
+    Ok(())
 }
