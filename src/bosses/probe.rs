@@ -6,7 +6,7 @@
 //! * [`feet`]: a pair of good feet. They see what is painted, run on into the next two seconds by
 //!   the clock of the very fight that paints it, and nothing else; they need a third of a second to
 //!   take a thing in, and change their mind seven times a second. What they cannot get out of,
-//!   nobody can.
+//!   nobody can. (`--daft`: they go up to it and stand there.)
 //! * [`doctor`]: headless, nobody dies of it (`--mortal`: he does). It is written down how often he
 //!   would have.
 //! * [`report`]: how long it stood, what it did, and whether that is a fight.
@@ -59,6 +59,13 @@ pub fn late() -> bool {
 fn keeps_off() -> Option<f32> {
     static OFF: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| std::env::args().skip_while(|a| a != "--off").nth(1).and_then(|n| n.parse().ok()))
+}
+
+/// `--daft`: he goes up to it, and has never heard of getting out of the way. (For a look at what
+/// happens to somebody then.)
+fn daft() -> bool {
+    static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *YES.get_or_init(|| flag("--daft"))
 }
 
 /// The level and the cards he would have.
@@ -241,11 +248,14 @@ fn decide(
     crowd: &Query<&Enemy, (Without<Boss>, Without<Part>, Without<crate::interact::Pot>)>,
     ground: Ground,
 ) -> (Vec3, bool) {
+    let (ahead, lands): (&[Moment], &[Threat]) = if daft() { (&[], &[]) } else { (ahead, lands) };
     let planet = ground.planet;
     let radius = planet.radius;
     let speed = PLAYER_RUN_SPEED * ps.move_speed_mult() * PACE;
     let (x, z) = sphere::tangent_frame(p.dir);
-    let near: Vec<(Vec3, f32)> = crowd.iter().filter(|c| c.hp > 0.0 && c.hover < 2.0 && c.dir.dot(p.dir) > (9.0 / radius).cos()).map(|c| (c.dir, c.scale * 0.55 + 0.9)).collect();
+    // (when everything has stopped, nobody is in anybody's way any more)
+    let hush = kind == BossKind::HollowCosmonaut && f.phase == 3;
+    let near: Vec<(Vec3, f32)> = crowd.iter().filter(|c| !hush && c.hp > 0.0 && c.hover < 2.0 && c.dir.dot(p.dir) > (9.0 / radius).cos()).map(|c| (c.dir, c.scale * 0.55 + 0.9)).collect();
     // the string is a wall: it can be jumped where it is low
     let wall: Vec<(Vec3, f32, f32)> = parts
         .iter()
@@ -264,7 +274,7 @@ fn decide(
             (sphere::offset_dir(e.dir, (f.way * 7.6 + across * 4.3 * side).normalize(), 8.7, radius), 0.0)
         }
         BossKind::HollowCosmonaut => (e.dir, 5.6),
-        BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) => (e.dir, 2.9),
+        BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) || f.does(kind) == Does::Surprised => (e.dir, 2.9),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
         BossKind::Craterpillar if f.does(kind) == Does::Choir => {
             // whoever of them is nearest
