@@ -5,7 +5,7 @@
 //! of the real one (`still::helmet`); the eyes are the shapes of `milo::Face`, and they blink,
 //! wander and look where they are told.
 
-use super::kit::{Kit, Large, Motion};
+use super::kit::{Kit, Motion};
 use super::patches::Patch;
 use super::still;
 use crate::content::characters::SuitKind;
@@ -73,7 +73,7 @@ pub fn animate_visors(
             (own.width, own.height, own.flex_shrink) = (Val::Px(s), Val::Px(s), 0.0);
             let mut dressed = Parts { head: e, glass: e, eyes: e };
             commands.entity(e).with_children(|p| {
-                dressed.head = p.spawn((fill(s), kit.patch_image(Patch::Head(v.suit)), Large(Patch::Head(v.suit)), UiTransform::default())).id();
+                dressed.head = p.spawn((fill(s), kit.patch_image(Patch::Head(v.suit)), UiTransform::default())).id();
                 let glass = Node { overflow: Overflow::clip(), ..fill(1.0) };
                 dressed.glass = p
                     .spawn((glass, UiTransform::default()))
@@ -90,7 +90,6 @@ pub fn animate_visors(
             let Ok([mut head, mut glass, mut eyes]) = parts.get_many_mut([p.head, p.glass, p.eyes]) else { continue };
             if let Some(img) = &mut head.1 {
                 **img = kit.patch_image(Patch::Head(v.suit));
-                commands.entity(p.head).insert(Large(Patch::Head(v.suit)));
             }
             (glass.0.left, glass.0.top) = (Val::Px((win.mid.x - win.half.x) * s), Val::Px((win.mid.y - win.half.y) * s));
             (glass.0.width, glass.0.height) = (Val::Px(win.half.x * 2.0 * s), Val::Px(win.half.y * 2.0 * s));

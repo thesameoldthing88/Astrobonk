@@ -18,7 +18,7 @@
 
 use super::caps::Does;
 use super::cards::{self, CardSpec, Fate, Home, Laid};
-use super::kit::{self, column, commas, row, Kit, Large, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
 use super::finger::{Finger, First};
 use super::patches::{Patch, Sign};
 use super::*;
@@ -780,7 +780,7 @@ pub fn shop_panel(
                         if bought {
                             m.punch(0.8);
                         }
-                        p.spawn((kit.patch(Patch::Sign(Sign::Vendor), 186.0), Large(Patch::Sign(Sign::Vendor)), m));
+                        p.spawn((kit.patch(Patch::Sign(Sign::Vendor), 186.0), m));
                         p.spawn(Node { margin: UiRect::top(Val::Px(-14.0)), ..default() }).with_children(|p| {
                             kit.tape(p, Tape::Violet, "SHADY GUY", 20.0, 0.03);
                         });

@@ -179,7 +179,7 @@ fn main() {
     playlog::open();
     ignition::choose();
     App::new()
-        .add_plugins(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
+        .add_plugins(dump::like_theirs(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),
@@ -187,7 +187,7 @@ fn main() {
                 ..default()
             }),
             ..default()
-        }))
+        })))
         // dim enough that the night side is dark and the flashlight earns its keep (each
         // world re-grades it from its `ToonLook`, `toon::apply_world_look`)
         .insert_resource(GlobalAmbientLight {
@@ -483,7 +483,6 @@ fn main() {
         .add_systems(
             Update,
             (
-                bestiary::bestiary_pose.after(enemies::enemy_move).after(netenemy::drive_proxies),
                 bestiary::trencher_ridges.after(bestiary::bestiary_pose),
                 bestiary::skimmer_shadows.after(bestiary::bestiary_pose),
                 bestiary::skimmer_whine,
@@ -492,6 +491,14 @@ fn main() {
                 bestiary::reap_owned_telegraphs,
             )
                 .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (in the Cosmonaut's silence too, when no time goes by for them)
+        .add_systems(
+            Update,
+            bestiary::bestiary_pose
+                .after(enemies::enemy_move)
+                .after(netenemy::drive_proxies)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)
@@ -963,7 +970,7 @@ fn main() {
             )
                 .run_if(in_state(AppState::InRun)),
         )
-        .add_systems(PostUpdate, ui::panels::clear_away.before(bevy::ui::UiSystems::Prepare).run_if(in_state(AppState::InRun)))
+        .add_systems(PostUpdate, ui::panels::clear_away.before(ui::kit::LastTouch).run_if(in_state(AppState::InRun)))
         // Tome of Nightfall's beam on every astronaut drawn, dark while its F switch is off
         // (presentation: not in headless). After the switch is read, so a toggle lands the
         // same frame. And the lamp on his antenna, which nobody has to switch.

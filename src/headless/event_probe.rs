@@ -229,9 +229,10 @@ pub fn event_probe_watch(
     }
     if event.spellbound() && on.age < 15.0 {
         for (e, en, _) in &horde {
-            // (whoever is knocked about has every right to be somewhere else)
+            // (whoever has been knocked about has every right to be somewhere else, and stays out of
+            // it. `f32::max` forgets about a NAN: this does not)
             let was = probe.stood.entry(e).or_insert((en.dir, 0.0));
-            was.1 = if en.knock.length() > 0.05 { f32::NAN } else { was.1.max(sphere::arc_dist(was.0, en.dir, r)) };
+            was.1 = if was.1.is_nan() || en.knock.length() > 0.05 { f32::NAN } else { was.1.max(sphere::arc_dist(was.0, en.dir, r)) };
         }
     }
 }

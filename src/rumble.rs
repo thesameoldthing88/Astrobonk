@@ -8,6 +8,7 @@
 //!   of them there are, because a pad that never stops shaking says nothing;
 //! * one heavy thump: a slam, his or somebody else's, and whatever else shakes the ground;
 //! * two small ones: a level;
+//! * a heart that is not his: three beats, and on the fourth the ground lets go (`bosses::beat`);
 //! * and a hum that climbs for the last [`HUM_SECS`]: where he is standing something is about to
 //!   come down. It asks the same things `peril` paints (a blow, a crack in the ground, a shot that
 //!   is locked on him, whatever a boss is about to do, and what comes along the ground and wants
@@ -160,6 +161,7 @@ pub fn dread(far: f32, reach: f32, hole: f32, left: f32) -> f32 {
 /// What there is to feel.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn feel(
+    time: Res<Time>,
     mut hands: ResMut<Hands>,
     phase: Res<RunPhase>,
     going: Going,
@@ -256,6 +258,12 @@ fn feel(
     // (and whatever a boss does says itself how high it reaches)
     let ground = Ground { planet: &planet, rocks: rocks.as_ref().map_or(&[], |r| &r.0) };
     for (b, e, f) in &theirs {
+        // (wherever on the planet he is, and whether he has his feet on the ground or not)
+        let beat = bosses::beat(b.kind, f, time.delta_secs());
+        if beat > 0.0 {
+            hands.knock(beat, 0.0, 0.13);
+            hands.after(0.18, 0.55 * beat, 0.0, 0.12);
+        }
         if let Some(left) = bosses::next_on_him(b.kind, f, e.dir, (body.dir, body.height), ground, &mut all) {
             hum = hum.max(dread(0.0, 1.0, 0.0, left));
         }

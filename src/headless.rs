@@ -2976,7 +2976,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::bestiary::bestiary_pose.after(crate::enemies::enemy_move),
                 crate::bestiary::trencher_ridges.after(crate::bestiary::bestiary_pose),
                 crate::bestiary::skimmer_shadows.after(crate::bestiary::bestiary_pose),
                 crate::bestiary::skimmer_whine,
@@ -2987,6 +2986,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
+        .add_systems(Update, crate::bestiary::bestiary_pose.after(crate::enemies::enemy_move).run_if(crate::playing))
         // what every body is doing, packed into its tag: nothing here draws it, but every probe
         // and every smoke drives it through every kind, boss and affix there is
         .add_systems(
@@ -3343,6 +3343,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         if phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
             break;
         }
+    }
+    // (a page that came up on the very last tick is not one he is stuck in)
+    for _ in 0..10 {
+        if !matches!(*app.world().resource::<RunPhase>(), RunPhase::LevelUp | RunPhase::Modal) {
+            break;
+        }
+        app.update();
     }
     heard.pass(7.0); // (what was still ringing)
 
@@ -4974,15 +4981,15 @@ fn dropin_probe(
 #[allow(clippy::type_complexity)]
 fn party_probe(
     mut probe: ResMut<CoopProbe18>,
+    mut before: Local<Option<f32>>,
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     fresh: Query<(&Enemy, Option<&crate::enemies::Boss>), (Added<Enemy>, Without<crate::interact::Pot>)>,
-    mut before: Local<Option<f32>>,
 ) {
     let living = crate::run::scaling::living_party(squad.iter());
     let sc = crate::run::scaling::Scaling::for_run(&run, living);
-    // (whoever goes down or gets up does it between a spawn and this: it was meant for the squad of a
-    // frame ago)
+    // (what is fresh was made up to a tick ago, and since then somebody may have gone down, or got up,
+    // or touched a shrine that makes them all worse: it was meant for the squad of then)
     let was = before.replace(sc.hp).unwrap_or(sc.hp);
     for (en, boss) in &fresh {
         if let Some(b) = boss {
@@ -4998,6 +5005,9 @@ fn party_probe(
         let ratio = en.max_hp / en.kind.def().hp;
         if [sc.hp, was].iter().all(|hp| (ratio - hp).abs() > hp * 0.01) {
             probe.crowd_bad += 1;
+            if probe.crowd_bad <= 3 {
+                probe.notes.push(format!("a {:?} came with x{ratio:.3} HP: it is x{:.3} for {living} standing, and was x{was:.3} the tick before", en.kind, sc.hp));
+            }
         }
     }
 }
