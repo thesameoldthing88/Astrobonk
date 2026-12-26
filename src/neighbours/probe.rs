@@ -510,7 +510,11 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         p.pin = Some(dark);
         p.gaze = -back;
         p.other = Some(-dark);
-        let id = stage(world, kind, sphere::offset_dir(dark, -p.gaze, 22.0, r));
+        return;
+    }
+    if t == 4 {
+        // (once he stands there: his lamp is a moment longer where he was, and what it falls on, it holds)
+        let id = stage(world, kind, sphere::offset_dir(pin, -p.gaze, 22.0, r));
         p.cast.push(id);
         return;
     }
