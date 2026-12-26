@@ -19,7 +19,7 @@ pub struct NightShift {
     gnome: f32,
     herald: f32,
     party: f32,
-    /// How long it has been dark where they are.
+    /// How long somebody has been out in the dark by now.
     dark: f32,
 }
 
@@ -69,8 +69,11 @@ pub fn shift(
     let home = planet.kind == PlanetKind::DarkMoon;
     let sc = Scaling::for_run(&run, marks.len());
     let s = &mut *s;
-    let m = marks[s.dice.gen_range(0..marks.len())];
-    let night = sun.is_night(m.dir);
+    // whoever of them is out in the dark; if they all have the sun, anybody
+    let out: Vec<Mark> = marks.iter().copied().filter(|m| sun.is_night(m.dir)).collect();
+    let night = !out.is_empty();
+    let these = if night { &out } else { &marks };
+    let m = these[s.dice.gen_range(0..these.len())];
     s.dark = if night { s.dark + dt } else { 0.0 };
     // (counting is only worth it when somebody is due)
     let count = |kind: EnemyKind| crowd.iter().filter(|e| e.kind == kind).count() as u32;
