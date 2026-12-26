@@ -188,6 +188,7 @@ marked *headless* do nothing in a window.
 | `--a11y LIST` | windowed, dev | accessibility settings for one run |
 | `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--who N` (with `--film devils`) | windowed, dev | which of the three he goes after all the time: 0 has the hat, 1 the tins, 2 the flower |
 | `--clock`, `--without` (with `--film`) | windowed, dev | what a drawn frame of the scene costs, second by second, in the processor's time; and the scene of an event without the event, to compare it with |
 | `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
 | `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |

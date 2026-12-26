@@ -284,6 +284,9 @@ pub fn report(world: &mut World) -> bool {
     }
     let mut men: Vec<(&u8, &Man)> = probe.men.iter().collect();
     men.sort_by_key(|(id, _)| **id);
+    // (four seconds of walking are a dozen metres. But whoever stands on somebody's toes still makes room
+    // for him, and in the thick of a late run that can be half a step)
+    const STILL: f32 = 1.0;
     let spell = || {
         let mut far: Vec<f32> = probe.stood.values().map(|s| s.1).filter(|d| d.is_finite()).collect();
         far.sort_by(f32::total_cmp);
@@ -293,7 +296,7 @@ pub fn report(world: &mut World) -> bool {
         EventKind::Eclipse => {
             let (n, far) = spell();
             said.push(format!("{n} of the horde stood and looked up (nine in ten within {far:.2} m), then it was dark in {} of 64 places", 64 - probe.lit));
-            if n < 8 || far > 0.25 {
+            if n < 8 || far > STILL {
                 bad.push("the horde does not stand still to look".into());
             }
             if !probe.looked || probe.lit > 0 || shade > 0.0 {
@@ -352,7 +355,7 @@ pub fn report(world: &mut World) -> bool {
         EventKind::Whiteout => {
             let (n, far) = spell();
             said.push(format!("{n} of the horde stood and watched (nine in ten within {far:.2} m)"));
-            if n < 8 || far > 0.25 {
+            if n < 8 || far > STILL {
                 bad.push("the horde does not stand still to watch".into());
             }
             for (id, m) in &men {
