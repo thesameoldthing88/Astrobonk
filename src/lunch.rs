@@ -62,7 +62,7 @@ struct Contents {
 /// By the row of the road. (He sets out from the Moon with what he has.)
 const ROWS: [(Holds, Contents); 5] = [
     (Holds { level: 1, weapons: 1, things: 0 }, Contents { level: 1, weapon: 1, rank: 1, things: 0, gold: 0 }),
-    (Holds { level: 53, weapons: 11, things: 52 }, Contents { level: 35, weapon: 5, rank: 6, things: 30, gold: 300 }),
+    (Holds { level: 53, weapons: 11, things: 52 }, Contents { level: 35, weapon: 5, rank: 6, things: 28, gold: 300 }),
     (Holds { level: 87, weapons: 17, things: 94 }, Contents { level: 58, weapon: 6, rank: 8, things: 73, gold: 400 }),
     (Holds { level: 108, weapons: 19, things: 124 }, Contents { level: 72, weapon: 6, rank: 10, things: 106, gold: 500 }),
     (Holds { level: 138, weapons: 19, things: 159 }, Contents { level: 92, weapon: 6, rank: 10, things: 138, gold: 600 }),
@@ -282,7 +282,7 @@ pub fn self_check() -> Result<(), String> {
 
 /// How many men are asked what they are worth, and what the ordinary one of them says. (One in ten
 /// is worth ten of the others: he found the two things that go together. Nobody packs for him.)
-const MEN: usize = 60;
+const MEN: usize = 200;
 
 fn ordinary(mut one: impl FnMut() -> f32) -> f32 {
     ((0..MEN).map(|_| one().max(1.0).ln()).sum::<f32>() / MEN as f32).exp()
