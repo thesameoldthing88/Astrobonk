@@ -3134,12 +3134,11 @@ fn reset_after_session(
 //    shadow-casting spotlight).
 //
 // 2e. CLIENT PARITY — DONE: every astronaut's Comet Combo (NetComet), Mars's dust storm
-//    (RunSnapMsg + per-astronaut InStorm on the host), Anubot's verdict beam (BossRec
-//    angle/state -> the shared anubot_beam_visuals) and Beamer aim lines (hazard lane,
+//    (RunSnapMsg + per-astronaut InStorm on the host) and Beamer aim lines (hazard lane,
 //    locked-target form). Session lifecycle: see "session lifecycle" above.
 //    Pattern for the next one: a host-only SIM system plus an ungated VISUALS system both
-//    machines run on the replicated/streamed state (anubot_beam_visuals, aim_line_visuals,
-//    dust_storm_visuals, comet_presentation). Repro:
+//    machines run on the replicated/streamed state (aim_line_visuals, dust_storm_visuals,
+//    comet_presentation). Repro:
 //        headless: --coop2 --comet-peer | --coop2 --peer-hero valentina |
 //                  --fast-boss --coop2 --planet mars --storm-peer
 //        windowed: host  --host --autodrop --botinput --autopick --netlog --planet mars --bossnow
@@ -3284,6 +3283,19 @@ fn reset_after_session(
 //    Repro: windowed
 //        HOST_ARGS="--dev --give rocketpod,cosmonautsbell,ricochetdisc" coop.sh 90 /tmp/x
 //    and compare the two sides' VOLLEYS lines: p0's counts go up together.
+//
+// 2o. BOSSES (see bosses.rs, bosses/wire.rs) — twenty times a second, the whole of what every one
+//    of them is at (`BossRec` is a `Fight` and a place: which fight, which step of which move,
+//    how far into it, whom it is meant for), and the parts of it that stand somewhere of their
+//    own (`PartRec`: the choir, the shafts). In between a joiner runs its clock on, and all that
+//    is painted, posed, heard and felt of a boss is worked out from there by the code the host
+//    runs. Bosses are never culled. What takes hold of a body does it on the host to all of them
+//    and on a joiner's machine to his own, from the same fight: the ground letting go
+//    (`cosmonaut::fall`), the way through the planet (`prospector::ride`). A blow that throws is
+//    a `CoopFx::Shove`, like any other. A hand on the telephone, or on the Cosmonaut's, is a
+//    `UseMsg` (things 32 and 33: `party_line::PHONE`, `cosmonaut::ANSWER`), and what comes of
+//    it is a step of the fight, which everybody is sent anyway.
+//    Repro: `--boss NAME [--phase N]` with `--dev`, both sides `--netlog`: BOSS LOG lines.
 //
 // 3. ENEMY STREAMING — DONE (see netenemy.rs): compact quantized records with interest
 //    management, the near band at full rate, the far one in turns. An enemy's description is

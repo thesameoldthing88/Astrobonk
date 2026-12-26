@@ -225,3 +225,27 @@ pub fn ride(
         }
     }
 }
+
+/// The picture of the machine he sits at: it goes black as the hole swallows him, and opens on him
+/// coming up out of the ground on the other side. (A camera that swings half round a world in half a
+/// second shows nobody anything.)
+pub fn blink(
+    mut curtain: ResMut<crate::curtain::Curtain>,
+    mut cam: ResMut<crate::player::CamRig>,
+    fights: Query<(&Boss, &Fight)>,
+    me: Query<&Player, With<crate::player::LocalPlayer>>,
+    mut last: Local<Option<Vec3>>,
+) {
+    let Ok(p) = me.single() else {
+        *last = None;
+        return;
+    };
+    let was = last.replace(p.dir);
+    let open = fights.iter().any(|(b, f)| b.kind == Prospector9 && way_through(f).is_some());
+    if open && was.is_some_and(|was| was.dot(p.dir) < -0.5) {
+        curtain.slam();
+        // a cut, and not a journey: it stands behind him there as if it had always stood there
+        cam.last_body = None;
+        cam.forward = p.facing;
+    }
+}

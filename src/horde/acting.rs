@@ -111,7 +111,7 @@ pub fn act(
             &mut Transform,
             &mut Acting,
             &mut MeshTag,
-            (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>),
+            (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>, Has<crate::bosses::Watches>),
             (Option<&EnemyVis>, Option<&PoseMemo>),
             (Option<&Beamer>, Option<&Spitter>, Option<&Lobber>),
             (Option<(&Boss, &Fight)>, Option<&AnubotBeam>),
@@ -134,7 +134,7 @@ pub fn act(
     marks.extend(there.iter().map(|r| (r.dir, planet.surface_point(r.dir) + r.dir * 0.6)));
     let mut heads: HashMap<Entity, Act> = HashMap::new();
 
-    for (id, e, mut tf, mut a, mut tag, (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
+    for (id, e, mut tf, mut a, mut tag, (net, proxy, affixes, stunned, buried, watches), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
         let up = e.dir;
         let mark = marks.iter().max_by(|x, y| x.0.dot(up).total_cmp(&y.0.dot(up)));
         let state = vis.map_or(0, |v| v.state);
@@ -269,6 +269,8 @@ pub fn act(
         } else if teeth > 0.0 {
             // chewing: back again for the next one
             0.32 * (1.0 - teeth / (CONTACT_TICK - SNAP_SECS)).clamp(0.0, 1.0)
+        } else if boss.is_some_and(|(b, f)| !crate::bosses::bites(b.kind, f)) {
+            0.0
         } else {
             0.32 * (1.0 - gap / 1.4).clamp(0.0, 1.0)
         };
@@ -297,7 +299,8 @@ pub fn act(
             }
         };
 
-        if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
+        // (whoever watches television is anything but)
+        if stunned && !watches || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }
         a.met = true;

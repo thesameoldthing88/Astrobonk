@@ -19,6 +19,7 @@
 use super::arena::{Arena, Me};
 use super::*;
 use crate::content::enemies::BossKind::HollowCosmonaut;
+use crate::enemies::Stunned;
 use crate::interact::Thing;
 use crate::netenemy::NetEnemy;
 
@@ -114,14 +115,80 @@ pub fn hush(
     }
 }
 
+/// Whoever of the horde has got into the light of his screen, and stands there, and watches.
+#[derive(Component)]
+pub struct Watches;
+
 /// Does his light hold this one? It has eyes, it stands on the ground, and there is something on.
 fn gapes(light: &Shape, e: &Enemy, planet: &CurrentPlanet) -> bool {
     e.hover < 2.0 && light.depth(e.dir, Ground::bare(planet)) > 0.0
 }
 
+/// From where a weapon has eyes for him alone: the light of his screen while he walks, and the
+/// whole of what he pulls on while the ground lets go. (He is the size of a house, and there is
+/// always somebody nearer.) `combat::weapon_fire` asks.
+#[derive(Resource, Default)]
+pub struct Limelight(Option<(Shape, Vec3, f32)>);
+/// How far from him, in the fall.
+const CALLED: f32 = 24.0;
+
+impl Limelight {
+    /// Which way it aims for whoever stands here.
+    pub fn aim(&self, at: Vec3) -> Option<Vec3> {
+        let (from, him, radius) = self.0?;
+        let up = at.normalize_or(Vec3::Y);
+        let far = sphere::arc_dist(up, him, radius);
+        let in_it = match from {
+            Shape::Wedge { way, long, half, .. } => far < long && toward(him, up).is_some_and(|to| to.angle_between(way) < half),
+            Shape::Disc { r, .. } => far < r,
+            _ => false,
+        };
+        toward(up, him).filter(|_| in_it)
+    }
+}
+
+/// Every machine: they have never seen anything like it. Whoever gets into the light of his screen
+/// stops where he is and watches television, and for as long as he does there is a truce: he does
+/// nothing to anybody, and no weapon goes for him (`combat::Foes`, `enemies::rebuild_hash`). So in
+/// there, all that you carry goes for the one whose picture it is. The light is the place to be,
+/// as long as you mind his boots; they spare nobody.
+#[allow(clippy::type_complexity)]
+pub fn spellbound(
+    mut commands: Commands,
+    planet: Res<CurrentPlanet>,
+    him: Query<(&Boss, &Enemy, &Fight)>,
+    mut q: Query<(Entity, &mut Enemy, Has<Watches>, Option<&mut Stunned>, Has<NetEnemy>), (Without<Boss>, Without<Part>, Without<crate::interact::Pot>)>,
+    watchers: Query<(), With<Watches>>,
+    mut limelight: ResMut<Limelight>,
+) {
+    let his = him.iter().find(|(b, ..)| b.kind == HollowCosmonaut);
+    let light = his.and_then(|(_, e, f)| screen(f, e.dir));
+    let from = |e: &Enemy, f: &Fight| light.or((f.phase == 2).then_some(Shape::Disc { at: e.dir, r: CALLED, hole: 0.0 }));
+    limelight.0 = his.and_then(|(_, e, f)| Some((from(e, f)?, e.dir, planet.radius)));
+    if light.is_none() && watchers.is_empty() {
+        return;
+    }
+    for (id, mut e, had, stunned, streamed) in &mut q {
+        let is = light.is_some_and(|light| gapes(&light, &e, &planet));
+        if is && !streamed {
+            // (whoever attacks asks for this, today's and tomorrow's; it wears off by itself)
+            match stunned {
+                Some(mut s) => s.secs = s.secs.max(0.2),
+                None => _ = commands.entity(id).try_insert(Stunned { secs: 0.2 }),
+            }
+            e.slow = e.slow.max(0.9);
+        }
+        if is && !had {
+            commands.entity(id).try_insert(Watches);
+        } else if had && !is {
+            commands.entity(id).try_remove::<Watches>();
+        }
+    }
+}
+
 /// Every machine: whoever is in the light of his screen looks at it. At the end, whoever is left on
-/// the planet has turned round to him; and when he goes up, they look up after him. (Off how they stood when it began, for a joiner's horde is
-/// stood up anew every frame.)
+/// the planet has turned round to him; and when he goes up, they look up after him. (Off how they
+/// stood when it began, for a joiner's horde is stood up anew every frame.)
 #[allow(clippy::type_complexity)]
 pub fn everybody_looks(
     time: Res<Time>,
@@ -218,8 +285,6 @@ fn footfall(f: &Fight, dir: Vec3, radius: f32) -> Vec3 {
 pub(super) fn begin(me: &mut Me, w: &mut Arena) {
     let here = me.e.dir;
     let radius = w.planet.radius;
-    // he touches nobody. It is what he does without noticing
-    me.e.speed = 0.0;
     match (me.f.step, me.f.does(me.kind)) {
         (Step::Enter, _) => {
             me.f.mark = here;
@@ -435,13 +500,6 @@ pub fn fall(
 ) {
     let dt = time.delta_secs();
     for (_, him, f) in fights.iter().filter(|(b, ..)| b.kind == HollowCosmonaut) {
-        // whoever of them gets into his light has never seen anything like it: he stops, and
-        // watches. (So it is the one quiet place in the fight, as long as you mind his boots.)
-        if let Some(light) = screen(f, him.dir).filter(|_| f.step != Step::Enter) {
-            for mut e in horde.iter_mut().filter(|e| gapes(&light, e, &planet)) {
-                e.slow = e.slow.max(0.9);
-            }
-        }
         let speed = slides(f);
         if speed <= 0.0 || dt <= 0.0 {
             continue;

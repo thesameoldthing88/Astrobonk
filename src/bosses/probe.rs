@@ -46,9 +46,19 @@ pub fn walks() -> bool {
     *YES.get_or_init(|| if headless() { ["--boss", "--fast-boss", "--balance", "--minibossnow"].iter().any(|f| flag(f)) } else { crate::dev_mode() && flag("--botinput") })
 }
 
-/// The second of a world's two comes at the 2:00 mark, and so may either, if somebody says so.
+/// The second of a world's two comes at the 2:00 mark, and so may either, if somebody says so
+/// (`--mark 1`, `--mark 2`).
 pub fn late() -> bool {
-    std::env::args().skip_while(|a| a != "--mark").nth(1).is_some_and(|n| n == "2")
+    match std::env::args().skip_while(|a| a != "--mark").nth(1) {
+        Some(n) => n == "2",
+        None => asked_for().is_some_and(|(kind, _)| PlanetKind::ALL.iter().any(|&w| minibosses(w)[1] == kind)),
+    }
+}
+
+/// `--off METRES`: he would rather keep that far away (a film of the light wants room for it).
+fn keeps_off() -> Option<f32> {
+    static OFF: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::args().skip_while(|a| a != "--off").nth(1).and_then(|n| n.parse().ok()))
 }
 
 /// The level and the cards he would have.
@@ -233,8 +243,12 @@ fn decide(
     let (goal, want) = match kind {
         // (and then he stands where he stood, and looks after him)
         BossKind::HollowCosmonaut if f.phase == 3 => (f.mark, 3.0),
-        // in front of him, in his light
-        BossKind::HollowCosmonaut if f.phase == 0 => (sphere::offset_dir(e.dir, f.way, 10.5, radius), 0.0),
+        // in front of him, in his light, and a little to one side: his boots come down on his way
+        BossKind::HollowCosmonaut if f.phase == 0 => {
+            let across = f.way.cross(e.dir);
+            let side = if across.dot(p.dir) < 0.0 { -1.0 } else { 1.0 };
+            (sphere::offset_dir(e.dir, (f.way * 7.6 + across * 4.3 * side).normalize(), 8.7, radius), 0.0)
+        }
         BossKind::HollowCosmonaut => (e.dir, 5.6),
         BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) => (e.dir, 2.4),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
@@ -245,6 +259,7 @@ fn decide(
         }
         _ => (e.dir, e.scale * 0.55 + 3.2),
     };
+    let want = keeps_off().unwrap_or(want);
     // which way, and how far that way he goes before he stands still
     let mut ways: Vec<(Vec3, f32)> = (0..20).map(|i| i as f32 / 20.0 * TAU).map(|a| (x * a.cos() + z * a.sin(), f32::MAX)).collect();
     ways.push((Vec3::ZERO, 0.0));
@@ -260,6 +275,18 @@ fn decide(
             _ => continue,
         };
         ways.extend(to(spot));
+    }
+    // (his shadow is on the other side of him: round him, and not through him)
+    let shade = lands.iter().chain(ahead.iter().flat_map(|m| m.burns.iter())).find(|th| matches!(th.shape, Shape::Flood { .. }));
+    if let Some(Shape::Flood { at, way, long, .. }) = shade.filter(|th| th.shape.depth(p.dir, ground) > -0.4).map(|th| th.shape) {
+        let spot = sphere::offset_dir(at, way, threat::along(at, way, p.dir, radius).0.clamp(3.0, long - 2.5), radius);
+        let room = e.scale * 0.55 + PLAYER_RADIUS + 0.7;
+        let (past, beside) = toward(p.dir, spot).map_or((0.0, 0.0), |to| threat::along(p.dir, to, e.dir, radius));
+        if past > 0.0 && past < sphere::arc_dist(p.dir, spot, radius) && beside.abs() < room {
+            let side = if way.cross(at).dot(p.dir) < 0.0 { -1.0 } else { 1.0 };
+            let corner = sphere::offset_dir(at, way.cross(at) * side, room + 0.9, radius);
+            return (toward(p.dir, corner).unwrap_or(way), false);
+        }
     }
     let up0 = if p.grounded { 0.0 } else { p.vel_r };
     let mut best = (f32::MAX, Vec3::ZERO, false);
@@ -355,6 +382,62 @@ pub fn doctor(bosses: Query<&Fight>, mut chart: ResMut<Chart>, mut q: Query<(&mu
     }
 }
 
+/// What it was that did for him: how much of it, by what, in each of his fights, and how much of it
+/// came to nothing; and how far off its owner stood.
+#[derive(Resource, Default)]
+pub struct Tally {
+    by: [HashMap<&'static str, (u32, f32)>; 4],
+    lost: [f32; 4],
+    off: [(f32, f32); 4],
+}
+
+#[allow(clippy::type_complexity)]
+pub fn tally(
+    time: Res<Time>,
+    planet: Res<CurrentPlanet>,
+    mut hits: MessageReader<HitMsg>,
+    bosses: Query<(&Boss, &Enemy, &Fight, &Guard, Has<Buried>)>,
+    parts: Query<&Part>,
+    men: Query<&Player>,
+    mut tally: ResMut<Tally>,
+) {
+    let Some((kind, _)) = asked_for() else { return };
+    for (_, e, f, ..) in bosses.iter().filter(|(b, ..)| b.kind == kind) {
+        for p in &men {
+            let off = &mut tally.off[f.phase as usize];
+            *off = (off.0 + sphere::arc_dist(p.dir, e.dir, planet.radius) * time.delta_secs(), off.1 + time.delta_secs());
+        }
+    }
+    for h in hits.read() {
+        let part = parts.get(h.target).ok();
+        let Ok((b, e, f, g, _)) = bosses.get(part.map_or(h.target, |p| p.boss)) else { continue };
+        if b.kind != kind {
+            continue;
+        }
+        let from = h.source.and_then(|s| men.get(s).ok()).map(|p| p.dir);
+        // (what is shared out among the choir has its own health)
+        let does = if part.is_some_and(|p| p.role == Role::Choir) { h.amount } else { g.through(h.amount, from, e.hp, &planet) };
+        let n = f.phase as usize;
+        let row = tally.by[n].entry(h.weapon().map_or("the rest", |w| w.def().name)).or_default();
+        *row = (row.0 + 1, row.1 + does);
+        if does <= 0.0 {
+            tally.lost[n] += h.amount;
+        }
+    }
+}
+
+impl Tally {
+    fn say(&self) {
+        for (n, by) in self.by.iter().enumerate().filter(|(n, by)| !by.is_empty() || self.off[*n].1 > 0.0) {
+            let (off, secs) = self.off[n];
+            let mut by: Vec<_> = by.iter().collect();
+            by.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+            let by: Vec<String> = by.iter().map(|(w, (n, d))| format!("{w} {d:.0} ({n})")).collect();
+            println!("  BOSS TALLY fight {}: {:.0} s, {:.1} m off on average; {}; {:.0} came to nothing", n + 1, secs, off / secs.max(0.01), by.join(", "), self.lost[n]);
+        }
+    }
+}
+
 /// He has come, and he has been gone for a while: there is nothing more to see.
 pub fn over(world: &mut World) -> bool {
     let Some((kind, _)) = asked_for() else { return false };
@@ -370,6 +453,7 @@ pub fn over(world: &mut World) -> bool {
 /// What came of it, and whether that is a fight. `None`: nobody asked.
 pub fn report(world: &mut World) -> Option<Result<String, String>> {
     let (kind, from) = asked_for()?;
+    world.resource::<Tally>().say();
     let left = world.query::<(&Boss, &Enemy, &Fight)>().iter(world).find(|(b, ..)| b.kind == kind).map(|(b, e, f)| (e.hp / e.max_hp, f.phase, f.does(b.kind)));
     let coop = world.query::<&PlayerId>().iter(world).count() > 1;
     let ledger = world.resource::<Ledger>();
@@ -452,6 +536,8 @@ pub fn witness(
 pub(super) fn plug(app: &mut App) {
     let live = || in_state(crate::AppState::InRun).and(crate::world_live).and(resource_exists::<CurrentPlanet>);
     app.init_resource::<Chart>()
+        .init_resource::<Tally>()
+        .add_systems(Update, tally.after(crate::combat::weapon_fire).before(crate::combat::apply_hits).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arm.run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arena::dev_boss.after(arm).run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(

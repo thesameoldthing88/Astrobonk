@@ -380,12 +380,12 @@ pub fn setup_enemy_assets(
 pub fn rebuild_hash(
     mut hash: ResMut<SpatialHash>,
     planet: Option<Res<CurrentPlanet>>,
-    q: Query<(Entity, &Transform, &Enemy, Has<Buried>)>,
+    q: Query<(Entity, &Transform, &Enemy, Has<Buried>, Has<crate::bosses::Watches>)>,
 ) {
-    hash.fill(q.iter().filter_map(|(e, tf, en, buried)| {
+    hash.fill(q.iter().filter_map(|(e, tf, en, buried, watches)| {
         // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
-        // target, and a Burrower is nowhere yet.
-        if buried {
+        // target, and a Burrower is nowhere yet. (And whoever watches television is left to it.)
+        if buried || watches {
             return None;
         }
         // Column-hitbox fliers are filed where the weapons fly: under their body.

@@ -54,6 +54,8 @@ pub struct Arena<'w, 's> {
     #[allow(clippy::type_complexity)]
     pub crowd: Query<'w, 's, &'static Enemy, (Without<Boss>, Without<Part>, Without<Pot>)>,
     #[allow(clippy::type_complexity)]
+    watchers: Query<'w, 's, (Entity, &'static Enemy), (With<cosmonaut::Watches>, Without<Boss>, Without<Part>, Without<Pot>)>,
+    #[allow(clippy::type_complexity)]
     pub parts: Query<'w, 's, (Entity, &'static mut Enemy, &'static mut Part), Without<Boss>>,
     pub shafts: Query<'w, 's, (Entity, &'static mut Part), Without<Enemy>>,
     #[allow(clippy::type_complexity)]
@@ -152,7 +154,9 @@ impl Arena<'_, '_> {
             Shape::Wave { at, r, deep, pace } => Shape::Disc { at, r: r + deep, hole: (r - pace * TICKS).max(0.01) },
             other => other,
         };
-        let near: Vec<Entity> = self.hash.near(from, swept.reach() + 1.5).map(|(e, _)| e).collect();
+        let mut near: Vec<Entity> = self.hash.near(from, swept.reach() + 1.5).map(|(e, _)| e).collect();
+        // (no weapon sees those who watch television, and his boots do not look)
+        near.extend(self.watchers.iter().map(|(id, _)| id));
         for id in near {
             let Ok(foe) = self.crowd.get(id) else { continue };
             if foe.hp <= 0.0 || foe.hover > th.high || swept.depth(foe.dir, self.ground()) <= -0.3 {
@@ -315,6 +319,8 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
             w.land(id, me.e.damage, th, me.f.clock, dt);
         }
         boss.phase = f.phase;
+        // (`enemy_contact` asks for a speed)
+        e.speed = if bites(kind, &f) { kind.def().speed } else { 0.0 };
         place(kind, &mut e, &f, &mut tf, &w.planet, dt);
     }
 }

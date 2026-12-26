@@ -96,8 +96,8 @@ pub struct Beam {
 }
 
 /// The foes a weapon can see: every enemy-side body above ground (pots included — they
-/// piggyback on `Enemy`; the targeting skips them).
-pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<Player>)>;
+/// piggyback on `Enemy`; the targeting skips them), but for those who watch television.
+pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<Player>)>;
 
 /// Nearest live enemy to `pos` within `max_d` meters — pottery is scenery, not a target.
 fn nearest_enemy(
@@ -107,12 +107,14 @@ fn nearest_enemy(
     pots: &Query<(), With<Pot>>,
 ) -> Option<(Entity, Vec3)> {
     let mut best: Option<(Entity, Vec3, f32)> = None;
-    for (e, tf, _) in enemies.iter() {
+    for (e, tf, body) in enemies.iter() {
         if pots.get(e).is_ok() {
             continue;
         }
-        let d = tf.translation.distance_squared(pos);
-        if d < max_d * max_d && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
+        // (to the skin of it, as every blow is measured: a boss's middle is three metres up, and
+        // somebody who stood at his feet had everybody else for a nearer target)
+        let d = (tf.translation.distance(pos) - body.scale * 0.5).max(0.0);
+        if d < max_d && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
             best = Some((e, tf.translation, d));
         }
     }
@@ -507,7 +509,8 @@ pub fn weapon_fire(
         MessageWriter<Arced>,
     ),
     role: Res<crate::net::NetRole>,
-    (hash, planet): (Res<SpatialHash>, Res<CurrentPlanet>),
+    // (a boss there is always somebody nearer than)
+    (hash, planet, limelight): (Res<SpatialHash>, Res<CurrentPlanet>, Res<crate::bosses::Limelight>),
 ) {
     use crate::content::items::ItemKind;
     let dt = time.delta_secs();
@@ -686,7 +689,7 @@ pub fn weapon_fire(
         wi.cd = def.cooldown;
         wprocs.went_off(slot);
 
-        let aim = aim_from(ptf.translation, up, facing, &enemies, &q_pots);
+        let aim = limelight.aim(ptf.translation).unwrap_or_else(|| aim_from(ptf.translation, up, facing, &enemies, &q_pots));
         let v = Volley {
             owner: pe,
             pid,
@@ -746,7 +749,7 @@ pub fn weapon_fire(
                 center: gpos,
                 origin: gpos,
                 up: gup,
-                aim: aim_from(gpos, gup, facing, &enemies, &q_pots),
+                aim: limelight.aim(gpos).unwrap_or_else(|| aim_from(gpos, gup, facing, &enemies, &q_pots)),
                 ring: false,
                 ghost: true,
                 crit_ch,
@@ -1083,7 +1086,7 @@ pub fn beam_update(
     mut commands: Commands,
     time: Res<Time>,
     (sheets, bodies): (Sheets, Query<&Transform, Or<(With<Player>, With<Echo>)>>),
-    enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<Beam>, Without<Player>)>,
+    enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<Beam>, Without<Player>)>,
     mut q: Query<(Entity, &mut Beam)>,
     mut hits: MessageWriter<HitMsg>,
 ) {

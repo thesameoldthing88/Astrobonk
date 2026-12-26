@@ -150,7 +150,7 @@ fn main() {
         let planet = match args.iter().position(|a| a == "--planet").and_then(|p| args.get(p + 1)).map(|s| s.as_str()) {
             Some("mars") => content::planets::PlanetKind::Mars,
             Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-            _ => content::planets::PlanetKind::Moon,
+            _ => bosses::asked_world().unwrap_or(content::planets::PlanetKind::Moon),
         };
         let seed = args.iter().position(|a| a == "--seed").and_then(|p| args.get(p + 1)).and_then(|s| s.parse().ok());
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
@@ -1117,7 +1117,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let planet = match arg("--planet").as_deref() {
         Some("mars") => content::planets::PlanetKind::Mars,
         Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-        _ => content::planets::PlanetKind::Moon,
+        _ => bosses::asked_world().unwrap_or(content::planets::PlanetKind::Moon),
     };
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);

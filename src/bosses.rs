@@ -48,13 +48,14 @@ pub mod wire;
 mod worm;
 
 pub use arena::Ledger;
-pub use cosmonaut::{loud, Clings, Hush};
+pub use cosmonaut::{loud, Clings, Hush, Limelight, Watches};
 pub use judge::*;
 pub use threat::{toward, Dose, Ground, Shape, Threat};
 pub use worm::*;
 
 use crate::config::*;
-use crate::content::enemies::{stage_boss, BossKind, EnemyKind};
+use crate::content::enemies::{minibosses, stage_boss, BossKind, EnemyKind};
+use crate::content::planets::PlanetKind;
 use crate::enemies::{Buried, Enemy, EnemyAssets};
 use crate::horde;
 use crate::messages::*;
@@ -743,13 +744,26 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
     g
 }
 
-/// Under the ground, or nowhere at all: nothing reaches it, and nothing goes for it.
+/// Under the ground, or nowhere at all, or with nothing in it to hit: nothing reaches it, and no
+/// weapon goes for it (they have better things to do while there are eight of them on his legs).
 pub fn hidden(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
     match kind {
         BossKind::PartyLine => party_line::away(f),
         BossKind::Craterpillar | BossKind::Prospector9 => track(kind, f, planet).1 < -1.6,
+        BossKind::HollowCosmonaut => f.phase == 1 || f.phase == 3,
         _ => false,
     }
+}
+
+/// Does it bite whoever it runs into, just now? (Not while it shows itself; the worm not with its
+/// head in the ground, or in tears; and there are some who never would.)
+pub fn bites(kind: BossKind, f: &Fight) -> bool {
+    f.step != Step::Enter
+        && match kind {
+            BossKind::HollowCosmonaut | BossKind::PartyLine | BossKind::Ballerina => false,
+            BossKind::Craterpillar => !matches!(f.does(kind), Does::Stuck | Does::Choir | Does::Alone),
+            _ => true,
+        }
 }
 
 /// How far a body is wound up: what `horde::act` puts in its face.
@@ -773,6 +787,7 @@ pub fn rules(app: &mut App) {
     let live = || in_state(crate::AppState::InRun).and(crate::world_live);
     app.init_resource::<Ledger>()
         .init_resource::<Hush>()
+        .init_resource::<Limelight>()
         .add_message::<Began>()
         .add_systems(
             Update,
@@ -783,6 +798,7 @@ pub fn rules(app: &mut App) {
                 worm::beads_bite.run_if(net::is_simulating),
                 cosmonaut::cling.run_if(net::is_simulating),
                 tell,
+                cosmonaut::spellbound,
                 cosmonaut::hush,
             )
                 .chain()
@@ -810,7 +826,7 @@ pub fn rules(app: &mut App) {
 /// ...and everything of it that needs somebody to look and to listen: the windowed game's.
 pub fn looks(app: &mut App) {
     use crate::{bits, horde, player};
-    app.add_systems(Update, look_up.before(player::camera_rig).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(Update, (prospector::blink.after(prospector::ride), look_up).chain().before(player::camera_rig).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
         cosmonaut::everybody_looks.after(tell).after(crate::netenemy::drive_proxies).before(horde::act).run_if(in_state(crate::AppState::InRun)),
@@ -846,6 +862,12 @@ pub fn asked_for() -> Option<(BossKind, u8)> {
         let phase = after("--phase").and_then(|n| n.parse::<u8>().ok()).unwrap_or(1).max(1) - 1;
         Some((kind, phase.min(phases(kind).len() as u8 - 1)))
     })
+}
+
+/// ...and the world it is at home on, unless `--planet` says another.
+pub fn asked_world() -> Option<PlanetKind> {
+    let (kind, _) = asked_for()?;
+    PlanetKind::ALL.into_iter().find(|&w| stage_boss(w) == kind || minibosses(w).contains(&kind))
 }
 
 /// DEV (`--dev` only): press B during play to summon the current planet's stage boss
