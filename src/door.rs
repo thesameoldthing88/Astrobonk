@@ -205,8 +205,9 @@ fn hold_still(mut commands: Commands, run: Res<RunState>, mut q: Query<(Entity, 
     if !run.rung.is_some_and(|r| r.hush()) {
         return;
     }
-    // (a breath longer than a frame: it wears off by itself)
-    const FOR: f32 = 0.12;
+    // (longer than the longest step the world ever takes, a quarter of a second on a machine that cannot
+    // keep up, or they would walk in every other one of those. It wears off by itself)
+    const FOR: f32 = 0.3;
     for (e, stunned) in &mut q {
         match stunned {
             Some(mut s) => s.secs = s.secs.max(FOR),

@@ -163,14 +163,19 @@ pub fn ajar(_: u32) -> Take {
 }
 
 /// It falls to behind him: a good door, and a small flap that has to have the last word. And if one
-/// listens, both bars have felt it.
+/// listens, both bars have felt it. (The slab alone would be a door on a big loudspeaker only: what one
+/// knows a front door by on a laptop is its panels, the frame it meets, and the latch.)
 pub fn shut(_: u32) -> Take {
     let mut t = Take::new(2.6);
-    let wood = Strike { f: 74.0, modes: &[Mode(1.0, 1.0, 0.34), Mode(1.83, 0.55, 0.20), Mode(2.9, 0.35, 0.12), Mode(4.7, 0.20, 0.07)], mallet: 2.2, drop: 0.45, drop_ms: 22.0 };
-    t.add(&wood.ring(0.5), 0.0, 1.0, 0.0);
-    t.add(&tick(0.05, 461, 520.0, 0.8), 0.0, 0.55, 0.0);
-    t.add(&tick(0.012, 462, 2100.0, 1.6), 0.028, 0.34, 0.05);
-    for (i, (at, g)) in [(0.20, 0.30), (0.335, 0.20), (0.435, 0.12), (0.51, 0.06)].into_iter().enumerate() {
+    let slab = Strike { f: 78.0, modes: &[Mode(1.0, 1.0, 0.30), Mode(1.83, 0.55, 0.20), Mode(2.9, 0.40, 0.12)], mallet: 1.8, drop: 0.45, drop_ms: 22.0 };
+    t.add(&slab.ring(0.5), 0.0, 0.62, 0.0);
+    let panels = Strike { f: 268.0, modes: &[Mode(1.0, 1.0, 0.17), Mode(1.36, 0.8, 0.14), Mode(1.93, 0.6, 0.10), Mode(2.71, 0.4, 0.07), Mode(4.2, 0.25, 0.04)], mallet: 0.7, drop: 0.10, drop_ms: 9.0 };
+    t.add(&panels.ring(0.3), 0.003, 0.70, -0.08);
+    t.add(&tick(0.045, 461, 760.0, 0.7), 0.0, 0.80, 0.0);
+    // the latch goes home a moment later: a tongue of brass in a hole in brass
+    t.add(&tick(0.012, 462, 2300.0, 1.6), 0.034, 0.95, 0.05);
+    t.add(&Strike { f: 1320.0, modes: &[Mode(1.0, 1.0, 0.05), Mode(1.52, 0.6, 0.04), Mode(2.31, 0.4, 0.03)], mallet: 0.25, drop: 0.0, drop_ms: 1.0 }.ring(0.08), 0.034, 0.46, 0.05);
+    for (i, (at, g)) in [(0.20, 0.34), (0.335, 0.23), (0.435, 0.14), (0.51, 0.07)].into_iter().enumerate() {
         t.add(&Strike { f: 540.0 + 30.0 * i as f32, modes: &[Mode(1.0, 1.0, 0.05), Mode(2.4, 0.4, 0.03)], mallet: 0.9, drop: 0.2, drop_ms: 6.0 }.ring(0.09), at, g, 0.18);
     }
     for (note, g) in [(DEEP, 0.050), (DING, 0.034)] {
