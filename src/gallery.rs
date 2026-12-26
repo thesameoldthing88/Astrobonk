@@ -16,6 +16,8 @@
 //! | `models` | every weapon on its own |
 //! | `film:NAME` | eight frames of one weapon being used (`film:Wrench`) |
 //! | `hero` | one Milo, large, from three sides |
+//! | `gear:SUIT` `gear-side:SUIT` `gear-run:SUIT` | what he has brought back, scuffed, polished and gold, from both sides |
+//! | `map` | the map on his shell, one world after the other |
 //! | `horde` `horde-…` | every enemy and boss: see `horde/sheets.rs` |
 //!
 //! Dev-only, menus only, presentation only: not registered in `headless.rs`.
@@ -215,6 +217,35 @@ fn hang(name: &str, commands: &mut Commands, meshes: &mut Assets<Mesh>, material
                 puppet(look, Puppet { arms, still: Some(Still { phase: Some(0.1), ..default() }), ..default() }, x, z, turn);
             }
             sheet(12.4, 0.42)
+        }
+        // what he has brought back: as it came off, polished, gold; from the front and from behind,
+        // on whoever is asked for (`gear:ironclad`, `gear-side:b0nk`, `gear-run:buzz`)
+        "gear" | "gear-side" | "gear-run" => {
+            use crate::worn::{Parts, Shine, Worn};
+            let suit = SuitKind::from_name(arg).unwrap_or(SuitKind::Buzz);
+            let all = |s: Shine| crate::content::journey::fights().fold(Parts::default(), |p, (_, f)| p.with(f.part, s));
+            let runs = kind == "gear-run";
+            for i in 0..6 {
+                let s = [Shine::Scuffed, Shine::Clean, Shine::Gold][i % 3];
+                let drive = Drive { vel: Vec2::new(0.0, if runs { crate::config::PLAYER_RUN_SPEED } else { 0.0 }), ..default() };
+                let still = Still { phase: Some(if runs { 0.10 + 0.3 * (i % 3) as f32 } else { 0.1 }), ..default() };
+                let turn = if i < 3 { 0.0 } else { PI } + if kind == "gear-side" { PI * 0.30 } else { 0.0 };
+                puppet(suit.look_in(Worn { parts: all(s), ..default() }), Puppet { drive, arms: vec![suit.def().weapon], still: Some(still), ..default() }, (i as f32 - 2.5) * 1.42, 0.0, turn);
+            }
+            Lens { aim: STAGE + Vec3::Y * 0.22, ..sheet(8.7, 0.24) }
+        }
+        // the map on his back, one world after the other, and what is in the middle of it at the end
+        "map" => {
+            let mut c = crate::save::Counters::default();
+            for (i, world) in crate::content::journey::STOPS.iter().map(|s| s.world).take(6).enumerate() {
+                c.beaten.insert(world, 1);
+                c.doors.insert(world, 1);
+                let worn = crate::worn::Worn { parts: crate::worn::Parts::earned(&c), ..default() };
+                let (x, z) = grid(i, 3, 1.7, 2.6, 6);
+                let suit = [SuitKind::Buzz, SuitKind::Yuki, SuitKind::Nova][i % 3];
+                puppet(suit.look_in(worn), Puppet { still: Some(Still { phase: Some(0.1), ..default() }), ..default() }, x, z, PI);
+            }
+            sheet(5.6, 0.55)
         }
         "run" | "sprint" | "jog" => {
             let k = match kind {

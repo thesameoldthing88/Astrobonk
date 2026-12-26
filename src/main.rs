@@ -68,6 +68,7 @@ mod player;
 mod netenemy;
 mod orbit;
 mod pace;
+mod parts;
 mod passage;
 mod playlog;
 mod remote;
@@ -856,7 +857,7 @@ fn main() {
             (
                 techs::antipode_scan.run_if(net::is_simulating),
                 techs::slam_shockwave.run_if(net::is_simulating).run_if(bosses::loud).after(player::player_physics),
-                techs::slide_plow.run_if(net::is_simulating).run_if(bosses::loud),
+                (techs::slide_plow, parts::cut).run_if(net::is_simulating).run_if(bosses::loud),
                 techs::grind_sparks,
                 techs::grind_hint,
                 techs::animate_tech_fx,
@@ -998,6 +999,9 @@ fn main() {
             Update,
             (tomes::apply_flashlights.after(milo::sync_flashlights), milo::light_bobbles).run_if(in_state(AppState::InRun)),
         )
+        // what he has brought back, on him: told about him, and moved once he has been posed
+        .add_systems(Update, milo::gear::sense.before(milo::animate).run_if(in_state(AppState::InRun)))
+        .add_systems(PostUpdate, milo::gear::act.after(title::sit).before(TransformSystems::Propagate))
         .add_systems(
             Update,
             (ui::numbers::claim_numbers, ui::numbers::update_numbers).chain(),

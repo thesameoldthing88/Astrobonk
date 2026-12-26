@@ -16,6 +16,7 @@ mod neighbours;
 use crate::bank;
 use crate::bosses::noise;
 use crate::door::bell as doorbell;
+use crate::parts::noise as parts;
 use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
 use crate::stings;
@@ -271,6 +272,9 @@ rows! {
     BellPush   []                3,     -29.0, 0.2,   0.080, 2,    5,   0.0,  0.10, 0.00, false, |v, _| doorbell::push(v);
     Ajar       []                1,     -16.0, 0.0,   0.500, 1,    9,   4.0,  0.05, 0.12, false, |v, _| doorbell::ajar(v);
     DoorShut   []                1,     -16.0, 0.0,   0.500, 1,    9,   3.0,  0.10, 0.10, false, |v, _| doorbell::shut(v);
+    // ---- what he has brought back (P34; `parts/noise.rs`) ----
+    Tock       []                3,     -17.0, 0.3,   0.100, 1,    8,   2.0,  0.10, 0.00, false, |v, _| parts::tock(v);
+    LampOn     []                1,     -16.0, 0.0,   0.500, 1,    10,  8.0,  0.05, 0.10, false, |v, _| parts::lamp_on(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.

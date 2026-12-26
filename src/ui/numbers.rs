@@ -140,6 +140,7 @@ fn style_number(dn: &mut DamageNumber, size: f32, words: &mut Query<&mut Sticker
         NumKind::Dodge => ("DODGE".into(), SMALL, 0.8, SKY),
         NumKind::Block => ("BLOCK".into(), SMALL, 0.8, CREAM),
         NumKind::Immune => ("IMMUNE".into(), SMALL, 0.8, VIOLET),
+        NumKind::Overruled => ("OVERRULED".into(), SMALL, 0.95, GOLD),
     };
     dn.wide = text.chars().count() as f32;
     dn.size = rest;

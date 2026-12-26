@@ -666,7 +666,7 @@ fn euler(v: Vec3) -> Quat {
 
 /// Sat down. `milo::animate` has stood him up straight a moment ago; everything here is said
 /// relative to that, so it does not need to know how he is made.
-fn sit(mut him: Query<(&mut Sitter, &Children)>, kids: Query<&Children>, kinds: Query<&MiloPart>, mut parts: Query<&mut Transform, With<MiloPart>>) {
+pub fn sit(mut him: Query<(&mut Sitter, &Children)>, kids: Query<&Children>, kinds: Query<&MiloPart>, mut parts: Query<&mut Transform, With<MiloPart>>) {
     for (mut s, top) in &mut him {
         if s.limbs.is_none() {
             let Some(pivot) = top.iter().find(|e| matches!(kinds.get(*e), Ok(MiloPart::Pivot))) else { continue };

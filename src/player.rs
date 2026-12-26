@@ -47,6 +47,8 @@ pub struct Player {
     pub landings: u32,
     pub air_jumps: u32,
     pub launches: u32,
+    /// Sat down somewhere (`camp::seat`): he stays put until he wants to be somewhere else.
+    pub sat: bool,
 }
 
 impl Player {
@@ -75,6 +77,7 @@ impl Player {
             landings: 0,
             air_jumps: 0,
             launches: 0,
+            sat: false,
         }
     }
 }
@@ -306,7 +309,7 @@ pub fn spawn_player(
             crate::arsenal::WeaponProcs::default(),
             // what crosses the wire (bundled: a flat tuple would pass Bevy's 15-element cap)
             (
-                crate::net::NetTransform { dir, height: high, facing: sphere::tangent_frame(dir).0, sliding: false, grinding: false, light: true },
+                crate::net::NetTransform { dir, height: high, facing: sphere::tangent_frame(dir).0, sliding: false, grinding: false, light: true, sat: false },
                 vitals,
                 crate::net::NetHero(crate::net::hero_code(character)),
                 crate::worn::NetWorn::from(worn),
@@ -394,7 +397,8 @@ pub fn player_input(
         let run_speed = PLAYER_RUN_SPEED * run.move_speed_mult() * on.top;
         let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
         let sliding = p.slide_timer > 0.0;
-        let coasting = sliding && p.slide_age >= SLIDE_TIME;
+        let kicks = SLIDE_TIME * crate::parts::glide(run.worn);
+        let coasting = sliding && p.slide_age >= kicks;
         // what a wish can drive you to; a coasting slide is steered, never driven
         let drive = match (sliding, coasting) {
             (false, _) => run_speed * push,
@@ -464,9 +468,9 @@ pub fn player_input(
             let heading = if wish != Vec3::ZERO { wish } else { p.vel_t.try_normalize().unwrap_or(p.facing) };
             let kick = p.slide_cd <= 0.0;
             if kick {
-                p.slide_cd = SLIDE_COOLDOWN;
+                p.slide_cd = SLIDE_COOLDOWN + kicks - SLIDE_TIME;
                 p.slide_age = 0.0;
-                p.slide_timer = SLIDE_TIME;
+                p.slide_timer = kicks;
                 p.vel_t = heading * v.max(run_speed * SLIDE_BOOST);
                 if let Passive::SlideFrenzy { secs, .. } = run.character.def().passive {
                     run.frenzy_timer = secs;
@@ -474,7 +478,7 @@ pub fn player_input(
                 sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Slide));
             } else if !sliding && v > SLIDE_COAST_MIN {
                 // pressed again before it can kick: onto the shell at the speed you have
-                p.slide_age = SLIDE_TIME;
+                p.slide_age = kicks;
                 p.slide_timer = 0.1;
             }
         }
@@ -524,6 +528,7 @@ pub fn player_physics(
     for (mut p, mut run, mut procs, mut tech, intent, mut tf, is_local) in &mut q {
         let p = &mut *p;
         let on = gait.under(p.dir);
+        let glide = crate::parts::glide(run.worn);
         p.slide_age += dt;
         p.slide_timer = (p.slide_timer - dt).max(0.0);
         p.slide_cd = (p.slide_cd - dt).max(0.0);
@@ -695,7 +700,7 @@ pub fn player_physics(
                 if shell {
                     p.vel_t = (p.vel_t + ski_kick(uphill, -p.vel_r)).clamp_length_max(hard_cap);
                     if p.slide_timer <= 0.0 && p.vel_t.length() > SLIDE_COAST_MIN {
-                        p.slide_age = SLIDE_TIME;
+                        p.slide_age = SLIDE_TIME * glide;
                         p.slide_timer = 0.1;
                     }
                 }
@@ -734,8 +739,8 @@ pub fn player_physics(
                         p.slide_timer = p.slide_timer.max(0.1);
                     }
                 }
-                if p.slide_age >= SLIDE_TIME {
-                    p.vel_t *= (-SLIDE_COAST_DRAG * on.rub() * dt).exp();
+                if p.slide_age >= SLIDE_TIME * glide {
+                    p.vel_t *= (-SLIDE_COAST_DRAG / glide * on.rub() * dt).exp();
                 }
                 if intent.slide_held && p.vel_t.length() > SLIDE_COAST_MIN {
                     p.slide_timer = p.slide_timer.max(0.1);
@@ -1053,6 +1058,9 @@ pub fn tick_player_timers(time: Res<Time>, mut q: Query<&mut PlayerState>) {
     for mut ps in &mut q {
         if ps.iframes > 0.0 {
             ps.iframes = (ps.iframes - dt).max(0.0);
+        }
+        if ps.overruled > 0.0 {
+            ps.overruled = (ps.overruled - dt).max(0.0);
         }
         if ps.powerups.is_empty() {
             continue;

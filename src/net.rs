@@ -109,6 +109,8 @@ pub struct NetTransform {
     pub grinding: bool,
     /// The weapon-mounted flashlight is on (F, §13) — teammates see each other's beams.
     pub light: bool,
+    /// Sat down on something (`camp`).
+    pub sat: bool,
 }
 
 /// Which hero an astronaut is, as an explicit wire code (`hero_code`). Replicated so every
@@ -237,7 +239,8 @@ impl PlayerVitals {
             revive: meter_code(ps.revive),
             status: (if ps.claimed { VITALS_CLAIMED } else { 0 })
                 | (if ps.adrenaline > 0.0 { VITALS_ADRENALINE } else { 0 })
-                | (if ps.chill > 0.0 { VITALS_CHILLED } else { 0 }),
+                | (if ps.chill > 0.0 { VITALS_CHILLED } else { 0 })
+                | crate::parts::status(ps),
             grace: ps.grace.ceil().clamp(0.0, 255.0) as u8,
             drop_level: ps.drop_level.min(u8::MAX as u32) as u8,
             shield: ps.shield,
@@ -250,6 +253,10 @@ impl PlayerVitals {
 
 /// Claimed by The Static: out, and unseen, until the next teleporter.
 pub const VITALS_CLAIMED: u8 = 1;
+/// His epaulettes have overruled a blow and are getting their breath back (`parts`).
+pub const VITALS_OVERRULED: u8 = 8;
+/// The lamp on his shoulder has been on, this run (`parts`).
+pub const VITALS_LAMP_OUT: u8 = 16;
 /// Hero's Adrenaline is running (the joiner's own prediction runs faster with it).
 pub const VITALS_ADRENALINE: u8 = 2;
 /// A teammate's cryo field is chilling this astronaut (slower, predicted too).
@@ -663,6 +670,8 @@ pub struct PlayerBuildMsg {
     /// chance". The host spends them; but the body it makes for one who left and came back is new.
     pub tether_used: bool,
     pub revives: u8,
+    /// (and so is the lamp on his shoulder: `parts::lamp`)
+    pub lamp_used: bool,
 }
 
 /// LOCAL (HOST): the world we are in now stands on this client's machine too. Whatever was
@@ -1693,6 +1702,7 @@ pub fn adopt_my_vitals(
             ps.adrenaline = if v.status & VITALS_ADRENALINE != 0 { crate::config::ADRENALINE_SECS } else { 0.0 };
             ps.chill = if v.status & VITALS_CHILLED != 0 { crate::config::FRIENDLY_CHILL_SECS } else { 0.0 };
             ps.grace = v.grace as f32;
+            crate::parts::adopt(&mut ps, v.status);
             // The host spent our "one more chance": say so here, where the player is.
             if v.revives as u32 > ps.revives {
                 banners.write(crate::messages::BannerMsg("ONE MORE CHANCE!".into()));
@@ -1847,6 +1857,7 @@ fn send_player_build(
         world,
         tether_used: ps.tether_used,
         revives: ps.revives.min(u8::MAX as u32) as u8,
+        lamp_used: ps.lamp_used,
         character: ps.character,
         worn: ps.worn.to_wire(),
         level: ps.level,
@@ -1902,6 +1913,7 @@ fn apply_player_build(
             if message.world.is_some_and(|(run_gen, _)| run_gen == session.run_gen) {
                 ps.tether_used |= message.tether_used;
                 ps.revives = ps.revives.max(message.revives as u32);
+                ps.lamp_used |= message.lamp_used;
             }
             // A grown max_hp must ADD to current hp, not silently look like damage: the
             // client's own recompute_stats preserves hp as a FRACTION of max_hp, so a plain
@@ -2768,6 +2780,7 @@ fn push_net_transform(
         nt.sliding = p.slide_timer > 0.0 || tech.slam.is_some();
         nt.grinding = tech.grind.is_some();
         nt.light = intent.light;
+        nt.sat = p.sat;
     }
 }
 

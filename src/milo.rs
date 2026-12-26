@@ -31,6 +31,8 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+pub mod gear;
+
 /// The ground under his boots, in the rig's own space (the root is at his body's centre).
 pub const GROUND: f32 = -PLAYER_HEIGHT * 0.5;
 /// Where the soles are below an ankle.
@@ -108,6 +110,21 @@ pub struct Milo {
     pub wants: Option<Vec3>,
 }
 
+/// Something he does once, by itself and in its own time, whatever the rest of him is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// Up off whatever he sat on, and the dust off his knees.
+    DustsHimself,
+}
+
+impl Gesture {
+    pub fn lasts(self) -> f32 {
+        match self {
+            Gesture::DustsHimself => 1.9,
+        }
+    }
+}
+
 /// An astronaut's movement as it is drawn, in the world's own frame.
 #[derive(Clone, Copy, Default)]
 pub struct Gait {
@@ -122,6 +139,20 @@ pub struct Gait {
 }
 
 impl Milo {
+    /// Knocked flat: he pulls everything in for so many seconds, and then he is up again.
+    pub fn floor(&mut self, secs: f32) {
+        self.anim.floored = secs;
+    }
+
+    pub fn does(&mut self, what: Gesture) {
+        self.anim.does = Some((what, 0.0));
+    }
+
+    /// Whether he is still at it.
+    pub fn busy(&self) -> bool {
+        self.anim.does.is_some()
+    }
+
     /// The model in his hand.
     pub fn holding(&self) -> Option<WeaponKind> {
         self.mounted[0]
@@ -305,6 +336,11 @@ pub fn build(
     });
     let body = shared(meshes, key("body", lk), || body_mesh(look));
     let glove = shared(meshes, key("glove", lk), || glove_mesh(look));
+    // (on his left is somebody else's, if he has it)
+    let left = match look.worn.parts.shine(crate::content::journey::Part::OtherGlove) {
+        Some(s) => shared(meshes, key("other glove", s as u8), || gear::other_glove(s).build()),
+        None => glove.clone(),
+    };
     let sleeve = shared(meshes, key("sleeve", lk), || limb_mesh(look.suit, 0.084, 0.070));
     let boot = shared(meshes, key("boot", lk), || boot_mesh(look));
     let leg = shared(meshes, key("leg", lk), || limb_mesh(look.suit, 0.098, 0.082));
@@ -323,7 +359,7 @@ pub fn build(
                 b.spawn((part, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::IDENTITY)).id()
             };
             let body = piece(MiloPart::Body(look), &body, &paint);
-            let hands = [piece(MiloPart::Hand, &glove, &paint), piece(MiloPart::Hand, &glove, &paint)];
+            let hands = [piece(MiloPart::Hand, &left, &paint), piece(MiloPart::Hand, &glove, &paint)];
             let sleeves = [piece(MiloPart::Sleeve, &sleeve, &paint), piece(MiloPart::Sleeve, &sleeve, &paint)];
             let boots = [piece(MiloPart::Boot, &boot, &paint), piece(MiloPart::Boot, &boot, &paint)];
             let legs = [piece(MiloPart::Leg, &leg, &paint), piece(MiloPart::Leg, &leg, &paint)];
@@ -423,6 +459,7 @@ pub fn build(
         }
     });
     if let Some(parts) = parts {
+        gear::hang(commands, root, &parts, &look, beam, meshes, (&paint, &glass, &glow));
         commands.entity(root).insert(Milo {
             look,
             parts,
@@ -431,7 +468,7 @@ pub fn build(
             face: Face::Open,
             anim: Anim::default(),
             gait: Gait::default(),
-                    wants: None,
+            wants: None,
         });
     }
 }
@@ -670,6 +707,9 @@ fn bulb_mesh() -> Mesh {
     m.build()
 }
 
+/// How long the other glove waves for.
+const WAVES: f32 = 1.75;
+
 const ANTENNA: f32 = 0.66;
 const ANTENNA_AT: Vec3 = Vec3::new(-0.250, 0.130, 0.360);
 /// It leans out past the helmet, or nobody would ever see it.
@@ -795,7 +835,13 @@ pub enum Stance {
     Hover,
     /// Down: a turtle shell with a helmet mostly pulled into it (the Tumbling Beacon).
     Down,
+    /// Sat down on something [`SEAT`] metres high.
+    Sit,
 }
+
+/// How high whatever he sits on is: a folding chair, a ledge. His middle is then as high over the ground
+/// as it is when he stands.
+pub const SEAT: f32 = 0.43;
 
 /// Everything the animator needs to know about this frame, from wherever it came.
 #[derive(Clone, Copy, Debug)]
@@ -906,6 +952,13 @@ struct Anim {
     loose: (Vec3, Vec3, Vec3),
     /// Where that thing is, as he sees it, and how far his hand is on its way there.
     wants: (Vec3, f32),
+    sit: f32,
+    /// Seconds for which he lies where he fell ([`Milo::floor`]).
+    floored: f32,
+    /// What he is doing besides, and for how long already.
+    does: Option<(Gesture, f32)>,
+    /// The glove that is not his: seconds until it waves again, and since it began to.
+    waves: (f32, f32),
 }
 
 impl Default for Anim {
@@ -940,6 +993,10 @@ impl Default for Anim {
             whip: (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
             loose: (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
             wants: (Vec3::ZERO, 0.0),
+            sit: 0.0,
+            floored: 0.0,
+            does: None,
+            waves: (9.0, 9.0),
         }
     }
 }
@@ -1032,8 +1089,9 @@ impl Anim {
         ease(&mut self.slide, on(Stance::Slide), 17.0, dt);
         ease(&mut self.grind, on(Stance::Grind), 15.0, dt);
         ease(&mut self.slam, on(Stance::Slam), 24.0, dt);
-        ease(&mut self.down, on(Stance::Down), 9.0, dt);
+        ease(&mut self.down, on(Stance::Down), if self.floored > 0.0 { 24.0 } else { 9.0 }, dt);
         ease(&mut self.hover, on(Stance::Hover), 9.0, dt);
+        ease(&mut self.sit, on(Stance::Sit), 7.0, dt);
 
         // ---- the run cycle turns with the ground covered, so the boots do not skate
         let stride = 1.15 + 1.45 * pace.min(1.0) + 0.7 * (pace - 1.0).clamp(0.0, 1.0);
@@ -1058,9 +1116,12 @@ impl Anim {
             self.squash.0 = (self.squash.0 + self.squash.1 * h).clamp(-0.42, 0.40);
         }
 
-        for t in [&mut self.flip, &mut self.glee, &mut self.ouch] {
+        for t in [&mut self.flip, &mut self.glee, &mut self.ouch, &mut self.waves.1] {
             *t += dt;
         }
+        self.waves.0 -= dt;
+        // (whoever makes him run stops him dusting his knees)
+        self.does = self.does.map(|(g, t)| (g, t + dt)).filter(|(g, t)| *t < g.lasts() && (*t < 0.2 || pace < 0.35) && d.grounded);
         if d.air_jumps != self.seen.0 {
             self.flip = 0.0;
         }
@@ -1239,6 +1300,36 @@ impl Anim {
                 ..rest
             };
             p = p.toward(ball, self.slam);
+        }
+        // ---- sat down: hands on his knees, boots on the ground, and now and then a look at them
+        if self.sit > 1e-3 {
+            let tap = (t * 5.0).sin().max(0.0) * smooth(0.55, 0.95, (t * 0.31 + self.seed * 7.0).sin());
+            let sat = Pose {
+                hand: [Vec3::new(-0.225, -0.330 + 0.006 * breath, -0.285), Vec3::new(0.225, -0.330 + 0.006 * breath, -0.285)],
+                foot: [Vec3::new(-0.150, GROUND + SOLE, -0.365), Vec3::new(0.150, GROUND + SOLE, -0.365)],
+                toe: [0.0, 0.42 * tap],
+                body: Vec3::new(0.10 + 0.010 * breath, 0.0, 0.025 * shift),
+                head: Vec3::new(-0.04 + 0.04 * (t * 0.71).sin(), 0.16 * (t * 0.37 + self.seed * 9.0).sin(), 0.03 * shift),
+                ..rest
+            };
+            p = p.toward(sat, self.sit);
+        }
+        // ---- the dust off his knees: bent over, one and then the other, twice; and done
+        if let Some((Gesture::DustsHimself, at)) = self.does {
+            let k = smooth(0.30, 0.62, at) * (1.0 - smooth(1.50, 1.85, at));
+            let pat = |i: usize| {
+                let u = ((at - 0.62) * 2.35 + 0.5 * i as f32) * TAU;
+                0.075 * u.sin()
+            };
+            let bent = Pose {
+                hand: [Vec3::new(-0.215 - pat(0).max(0.0) * 1.4, -0.475 + pat(0), -0.235), Vec3::new(0.215 + pat(1).max(0.0) * 1.4, -0.475 + pat(1), -0.235)],
+                foot: [rest.foot[0] + Vec3::new(-0.015, 0.0, -0.03), rest.foot[1] + Vec3::new(0.015, 0.0, 0.05)],
+                bob: Vec3::new(0.0, -0.045, 0.02),
+                body: Vec3::new(-0.52, 0.10 * (at * 14.0).sin(), 0.0),
+                head: Vec3::new(-0.12, 0.0, 0.0),
+                ..rest
+            };
+            p = p.toward(bent, k);
         }
         // ---- down: what a turtle does
         if self.down > 1e-3 {
@@ -1557,6 +1648,8 @@ pub fn animate(
             d.fear = smooth(0.45, 0.22, hp);
             d.stance = if ps.dead {
                 Stance::Down
+            } else if p.sat {
+                Stance::Sit
             } else if tech.is_some_and(|t| t.slam.is_some()) {
                 Stance::Slam
             } else if tech.is_some_and(|t| t.grind.is_some()) {
@@ -1583,6 +1676,8 @@ pub fn animate(
             }
             d.stance = if down {
                 Stance::Down
+            } else if nt.sat {
+                Stance::Sit
             } else if nt.grinding {
                 Stance::Grind
             } else if nt.sliding {
@@ -1594,6 +1689,12 @@ pub fn animate(
             if let Some(echo) = echo {
                 load(&echo.sheet, &mut arms, &mut milo.anim.shots);
             }
+        }
+
+        // ---- knocked flat, whatever he was at
+        if milo.anim.floored > 0.0 {
+            milo.anim.floored -= dt;
+            d.stance = Stance::Down;
         }
 
         // ---- who fired. A puppet has no fight: his go off on the weapon's own clock.
@@ -1701,7 +1802,20 @@ pub fn animate(
             whirl = h.whirl * k * (1.0 - recline);
         }
         ease(&mut a.twist, twist, 26.0, dt);
-        let gaze = gaze.clamp(-1.25, 1.25);
+        // ---- the glove that is not his waves at somebody. He is as surprised as anybody
+        let glove = milo.look.worn.parts.shine(crate::content::journey::Part::OtherGlove).is_some();
+        let free = matches!(d.stance, Stance::Foot | Stance::Sit) && d.grounded && a.does.is_none() && hold.as_ref().is_none_or(|h| h.left.is_none()) && milo.wants.is_none();
+        if glove && a.waves.0 <= 0.0 && free {
+            a.waves = (21.0 + 19.0 * a.seed, 0.0);
+        }
+        let since = a.waves.1;
+        let wave = if glove && since < WAVES && free { smooth(0.0, 0.24, since) * (1.0 - smooth(WAVES - 0.22, WAVES, since)) } else { 0.0 };
+        let caught = if glove { smooth(0.95, 1.15, since) * (1.0 - smooth(WAVES + 0.35, WAVES + 0.75, since)) } else { 0.0 };
+        if glove {
+            // (it is wider than his own, and would be in his hip)
+            p.hand[0].x -= 0.045 * (1.0 - a.sit);
+        }
+        let gaze = (gaze + 1.05 * caught * (1.0 - a.pace.min(1.0) * 0.5)).clamp(-1.25, 1.25);
         ease(&mut a.head.y, gaze, 15.0, dt);
         p.body.y += a.twist * (1.0 - a.slide);
         p.head.y += a.head.y * (1.0 - a.slide * 0.7);
@@ -1753,12 +1867,19 @@ pub fn animate(
             if i == 0 && a.wants.1 > 1e-3 {
                 hand = hand.lerp(shoulder + (a.wants.0 - shoulder).clamp_length_max(0.66), a.wants.1);
             }
+            // (it stops when he looks, and stays up there a moment, as if it had nothing to do with it)
+            let sway = (since.min(1.15) * 13.6).sin();
+            if i == 0 && wave > 1e-3 {
+                hand = hand.lerp(Vec3::new(-0.575 + 0.075 * sway, 0.275 + 0.02 * sway.abs(), -0.10) + p.bob * 0.7, wave);
+            }
             set(pt.sleeves[i], reach(shoulder, hand));
             let wrist = (shoulder - hand).normalize_or(Vec3::Y);
             // the cuff faces the sleeve and the thumb leads; a hand on a weapon turns with it
             let loose = stand(wrist, wrist.cross(Vec3::Z));
             let q = match (&hold, i) {
                 (Some(h), 1) if limp < 0.5 && h.grip > 0.6 => loose.slerp(h.tf.rotation, 0.6),
+                // (its back to whoever is behind him, and its fingers up)
+                (_, 0) if wave > 1e-3 => loose.slerp(stand(Vec3::new(0.16 - 0.42 * sway, -1.0, 0.0), Vec3::NEG_Z), wave),
                 _ => loose,
             };
             set(pt.hands[i], Transform::from_translation(hand).with_rotation(q));

@@ -1236,7 +1236,7 @@ fn deathsave_probe(
     run: Res<RunState>,
     q: Query<&PlayerState>,
     mut hits: MessageWriter<crate::messages::PlayerHitMsg>,
-    mut last: Local<([u32; 4], u32)>,
+    mut last: Local<([u32; 5], u32)>,
     mut waited: Local<u32>,
 ) {
     let Some(victim) = probe.ds_victim else { return };
@@ -1254,7 +1254,7 @@ fn deathsave_probe(
     }
     let Some(&want) = steps.get(stage as usize - 1) else { return };
     let (last_saves, last_revives) = *last;
-    let new: Vec<usize> = (0..4).filter(|i| saves[*i] > last_saves[*i]).collect();
+    let new: Vec<usize> = (0..saves.len()).filter(|i| saves[*i] > last_saves[*i]).collect();
     let revived = ps.revives > last_revives;
     if !new.is_empty() || ps.dead || revived {
         let got_one = new.len() == 1 && saves[new[0]] == last_saves[new[0]] + 1;
@@ -2647,6 +2647,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::net::addresses_self_check())
         .and_then(|_| crate::net::handshake_self_check())
         .and_then(|_| crate::worn::self_check())
+        .and_then(|_| crate::parts::self_check(&MetaSave::default()))
+        .and_then(|_| crate::milo::gear::self_check())
         .and_then(|_| crate::met::self_check())
         .and_then(|_| crate::director::bank_self_check())
         .and_then(|_| crate::net::silence_self_check().and_then(|_| crate::net::kept_self_check()))
@@ -3135,7 +3137,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             (
                 crate::techs::antipode_scan,
                 crate::techs::slam_shockwave.run_if(crate::bosses::loud).after(crate::player::player_physics),
-                crate::techs::slide_plow.run_if(crate::bosses::loud),
+                (crate::techs::slide_plow, crate::parts::cut).run_if(crate::bosses::loud),
                 crate::techs::animate_tech_fx,
                 tech_probe
                     .after(bot_drive)

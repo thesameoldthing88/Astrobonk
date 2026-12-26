@@ -853,6 +853,8 @@ pub const WIDOW_STAT_BONUS: f32 = 0.30;
 pub const WIDOW_HP_BAND: f32 = 1.5;
 pub const WIDOW_SAVE_COOLDOWN: f32 = 20.0;
 pub const WIDOW_IFRAMES: f32 = 1.0;
+/// The lamp on his shoulder (`parts`): as long as it takes him to get up again, and out of there.
+pub const LAMP_IFRAMES: f32 = 2.4;
 
 /// Boomerang Insurance arms its antipode escape when a hit leaves you under this HP share.
 pub const BOOMERANG_INSURANCE_HP: f32 = 0.20;

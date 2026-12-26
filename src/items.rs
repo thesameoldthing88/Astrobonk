@@ -185,11 +185,15 @@ pub enum DeathSave {
     AntipodeEscape,
     /// Widow's Ring: survive at exactly 1 HP (recharging).
     WidowsRing,
+    /// The lamp off the Cosmonaut's shoulder, on Milo's (`parts::lamp`): once a run, and he gets up
+    /// with air to breathe. Last, after whatever this run's own items can do for him: it will still
+    /// be there when they are spent.
+    Lamp,
 }
 
 impl DeathSave {
-    pub const PRIORITY: [DeathSave; 4] =
-        [DeathSave::Tether, DeathSave::WardenRevive, DeathSave::AntipodeEscape, DeathSave::WidowsRing];
+    pub const PRIORITY: [DeathSave; 5] =
+        [DeathSave::Tether, DeathSave::WardenRevive, DeathSave::AntipodeEscape, DeathSave::WidowsRing, DeathSave::Lamp];
 
     /// Explicit wire code (hazard lane). Never renumber, only append.
     pub fn code(&self) -> u8 {
@@ -198,6 +202,7 @@ impl DeathSave {
             DeathSave::WardenRevive => 1,
             DeathSave::AntipodeEscape => 2,
             DeathSave::WidowsRing => 3,
+            DeathSave::Lamp => 4,
         }
     }
     pub fn from_code(c: u8) -> DeathSave {
@@ -205,6 +210,7 @@ impl DeathSave {
             1 => DeathSave::WardenRevive,
             2 => DeathSave::AntipodeEscape,
             3 => DeathSave::WidowsRing,
+            4 => DeathSave::Lamp,
             _ => DeathSave::Tether,
         }
     }
@@ -214,6 +220,7 @@ impl DeathSave {
             DeathSave::WardenRevive => "THE WARDEN REFUSES",
             DeathSave::AntipodeEscape => "BOOMERANG INSURANCE PAID OUT",
             DeathSave::WidowsRing => "WIDOW'S RING: HANGING ON AT 1 HP",
+            DeathSave::Lamp => "SOMEBODY LEFT A LIGHT ON",
         }
     }
 }
@@ -278,6 +285,15 @@ pub fn resolve_death_save(ps: &mut PlayerState, procs: &mut ItemProcs, here: Vec
             DeathSave::WidowsRing if ps.has_item(ItemKind::WidowsRing) && procs.widow_cd <= 0.0 => {
                 procs.widow_cd = WIDOW_SAVE_COOLDOWN;
                 (here, WIDOW_IFRAMES)
+            }
+            DeathSave::Lamp => {
+                let Some(air) = crate::parts::lamp(ps) else { continue };
+                ps.lamp_used = true;
+                // (he does not hang on by his fingernails: he gets up)
+                ps.hp = (ps.stats.max_hp * air).max(1.0);
+                ps.dead = false;
+                ps.iframes = ps.iframes.max(LAMP_IFRAMES);
+                return Some((save, here));
             }
             _ => continue,
         };
@@ -348,7 +364,7 @@ pub struct ItemTelemetry {
     pub sun_steps: u32,
     pub radio_static_at: Option<f32>,
     /// Resolved death-saves by `DeathSave::code`.
-    pub saves: [u32; 4],
+    pub saves: [u32; DeathSave::PRIORITY.len()],
     /// Arc metres each Tether rewind moved its astronaut — the probe checks it moved.
     pub rewinds: Vec<f32>,
 }
@@ -1069,18 +1085,22 @@ pub fn item_fx_presentation(
             ItemFx::DeathSave { owner, save, dir } => {
                 let pos = planet.surface_point(dir) + dir * 1.0;
                 if let Some(pa) = &particles {
-                    let c = if save == DeathSave::WidowsRing { Pcolor::Purple } else { Pcolor::Cyan };
+                    let c = match save {
+                        DeathSave::WidowsRing => Pcolor::Purple,
+                        DeathSave::Lamp => Pcolor::Gold,
+                        _ => Pcolor::Cyan,
+                    };
                     fx::burst(&mut commands, pa, pos, dir, c, 30, 10.0);
                 }
                 if local_pid != Some(owner) {
                     continue;
                 }
                 banners.write(BannerMsg(save.banner().into()));
-                sfx.write(SfxMsg(Sfx::Teleport));
+                sfx.write(SfxMsg(if save == DeathSave::Lamp { Sfx::LampOn } else { Sfx::Teleport }));
                 // A client's own body is predicted here, so a rewind the host did to our
                 // server-side copy has to be done to it too — the soft reconciliation would
                 // otherwise drag us metres across the ground for a second.
-                if m.from_wire && save != DeathSave::WidowsRing {
+                if m.from_wire && !matches!(save, DeathSave::WidowsRing | DeathSave::Lamp) {
                     if let Ok((_, mut p, procs)) = local.single_mut() {
                         p.dir = dir;
                         p.vel_t = Vec3::ZERO;
@@ -1446,6 +1466,22 @@ pub fn self_check(save: &crate::save::MetaSave) -> Result<(), String> {
         .collect();
     if order != [Some(DeathSave::Tether), Some(DeathSave::AntipodeEscape), Some(DeathSave::WidowsRing)] {
         return Err(format!("death-saves with the Insurance resolved as {order:?}"));
+    }
+
+    // The lamp on his shoulder: after everything the run's own items can do, once a run, and he
+    // gets up with air in it.
+    ps.worn.parts = ps.worn.parts.with(crate::content::journey::Part::Lamp, crate::worn::Shine::Clean);
+    ps.hp = 0.0;
+    let lamp = resolve_death_save(&mut ps, &mut procs, start);
+    if lamp != Some((DeathSave::Lamp, start)) || (ps.hp - ps.stats.max_hp * 0.60).abs() > 0.01 || ps.dead || !ps.lamp_used {
+        return Err(format!("the lamp did not get him up with six tenths of his air, where he lay: {lamp:?}, {} of {}", ps.hp, ps.stats.max_hp));
+    }
+    ps.hp = 0.0;
+    if let Some((save, _)) = resolve_death_save(&mut ps, &mut procs, start) {
+        return Err(format!("{save:?} got him up after the lamp had been on"));
+    }
+    if DeathSave::PRIORITY.into_iter().any(|s| DeathSave::from_code(s.code()) != s) || DeathSave::PRIORITY.into_iter().enumerate().any(|(i, s)| s.code() as usize != i) {
+        return Err("a death-save goes over the wire as another".into());
     }
     Ok(())
 }

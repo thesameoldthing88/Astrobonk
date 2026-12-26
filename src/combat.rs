@@ -1653,6 +1653,11 @@ pub fn apply_player_hits(
             numbers.write(NumberMsg { pos: ptf.translation, amount: 0.0, kind: NumKind::Dodge });
             continue;
         }
+        // the epaulettes: Overruled. Nothing of it lands, and nothing that hangs on a blow does
+        // (every machine says so for itself, off his health on the wire: `milo::gear::sense`)
+        if crate::parts::overrules(&mut run_ps) {
+            continue;
+        }
         // Cracked Helmet's price is paid before mitigation, like any other damage taken, and
         // so are the tomes' (Elite, Static) against the kind of foe that swung; the §13
         // enemy-damage assist eases the hit itself. A boss or miniboss head carries the elite

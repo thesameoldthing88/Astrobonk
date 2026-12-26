@@ -344,6 +344,10 @@ pub struct PlayerState {
     /// Dead Man's Tether already rewound this run (it is once per run, so it rides the
     /// sheet across stages rather than the per-stage `items::ItemProcs`).
     pub tether_used: bool,
+    /// So has the lamp on his shoulder (`parts::lamp`: once a run too).
+    pub lamp_used: bool,
+    /// Seconds until his epaulettes overrule another blow (`parts::overrules`).
+    pub overruled: f32,
     /// The weapon Second Astronaut's ghost is mirroring. Picked by the host, adopted by a
     /// client from the replicated `net::NetItemVis`, so its own cosmetic fire matches.
     pub ghost_weapon: Option<WeaponKind>,
@@ -598,6 +602,8 @@ impl PlayerState {
             thorned: 0.0,
             momentum: 0.0,
             tether_used: false,
+            lamp_used: false,
+            overruled: 0.0,
             ghost_weapon: None,
             revives: 0,
             static_meter: 0.0,
@@ -872,7 +878,7 @@ impl PlayerState {
     }
 
     pub fn pickup_range(&self) -> f32 {
-        let base = config::PICKUP_BASE_RANGE * self.stats.pickup_range;
+        let base = config::PICKUP_BASE_RANGE * self.stats.pickup_range * crate::parts::grasp(self.worn);
         if self.powerups.iter().any(|(k, _)| *k == PowerupKind::Magnet) {
             base * 40.0
         } else {

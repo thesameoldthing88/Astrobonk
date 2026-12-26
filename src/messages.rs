@@ -105,6 +105,8 @@ pub enum NumKind {
     Block,
     /// A Nightborne elite in the day: nothing lands (§9, P10).
     Immune,
+    /// The epaulettes (`parts::overrules`).
+    Overruled,
 }
 
 /// Floating combat text request.
@@ -311,6 +313,11 @@ pub enum Sfx {
     /// The latch, and a hand's breadth of hinge; and it falls shut behind him.
     Ajar,
     DoorShut,
+    // ---- what he has brought back (`parts::noise`) ----
+    /// *Overruled.* Nothing more to be said.
+    Tock,
+    /// The lamp on his shoulder comes on.
+    LampOn,
 }
 
 #[derive(Message)]
