@@ -1129,8 +1129,9 @@ fn overflow_probe(
     let cap = crate::run::scaling::Scaling::for_run(&run, q_ps.iter().count()).live_cap;
     let mut rng = rand::thread_rng();
     let t = probe.ticks;
-    // (a doll that comes open is two, and asks no valve)
-    let crowd = q_crowd.iter().filter(|(_, e, _)| e.kind != crate::content::enemies::EnemyKind::Splitshroom).count();
+    // (a doll that comes open is two, and whoever calls after dark comes by himself: they ask no valve)
+    use crate::content::enemies::EnemyKind::{GlowsporeHorror, Splitshroom, StaticHerald, Tidewalker};
+    let crowd = q_crowd.iter().filter(|(_, e, _)| !matches!(e.kind, Splitshroom | Tidewalker | StaticHerald | GlowsporeHorror)).count();
     if t == OVERFLOW_FLOOD_TICK + 2 || t == OVERFLOW_PIN_TICK + 2 {
         probe.baseline = crowd.max(cap);
     }
@@ -4979,12 +4980,16 @@ fn dropin_probe(
 #[allow(clippy::type_complexity)]
 fn party_probe(
     mut probe: ResMut<CoopProbe18>,
+    mut before: Local<Option<f32>>,
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     fresh: Query<(&Enemy, Option<&crate::enemies::Boss>), (Added<Enemy>, Without<crate::interact::Pot>)>,
 ) {
     let living = crate::run::scaling::living_party(squad.iter());
     let sc = crate::run::scaling::Scaling::for_run(&run, living);
+    // (what is fresh was made up to a tick ago, and since then somebody may have gone down, or got up,
+    // or touched a shrine that makes them all worse: it was meant for the squad of then)
+    let was = before.replace(sc.hp).unwrap_or(sc.hp);
     for (en, boss) in &fresh {
         if let Some(b) = boss {
             if b.kind.def().is_stage_boss && probe.boss_ratio.is_none() {
@@ -4998,8 +5003,11 @@ fn party_probe(
         }
         probe.crowd_checked += 1;
         let ratio = en.max_hp / en.kind.def().hp;
-        if (ratio - sc.hp).abs() > sc.hp * 0.01 {
+        if [sc.hp, was].iter().all(|hp| (ratio - hp).abs() > hp * 0.01) {
             probe.crowd_bad += 1;
+            if probe.crowd_bad <= 3 {
+                probe.notes.push(format!("a {:?} came with x{ratio:.3} HP: it is x{:.3} for {living} standing, and was x{was:.3} the tick before", en.kind, sc.hp));
+            }
         }
     }
 }

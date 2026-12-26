@@ -49,6 +49,12 @@ LIST='2400 --weapons
 1800 --staticnow
 2400 --coop4
 2400 --enemydist
+1200 --minibossnow --balance --planet pebble
+1200 --minibossnow --balance --planet brrrr9
+2400 --daynight --planet pebble
+2400 --daynight --planet brrrr9
+2400 --overflow --planet pebble
+2400 --coop4 --planet pebble
 4500 --boss jr --seed 11
 4500 --boss rover --seed 11
 4500 --boss worm --seed 11
@@ -64,13 +70,7 @@ LIST='2400 --weapons
 4500 --boss phone --seed 11 --coop2
 4500 --boss cosmonaut --seed 11 --phase 3 --coop2
 4500 --boss worm --seed 11 --planet pebble
-4500 --boss judge --seed 11 --planet brrrr9
-1200 --minibossnow --balance --planet pebble
-1200 --minibossnow --balance --planet brrrr9
-2400 --daynight --planet pebble
-2400 --daynight --planet brrrr9
-2400 --overflow --planet pebble
-2400 --coop4 --planet pebble'
+4500 --boss judge --seed 11 --planet brrrr9'
 one() { # number, then the arguments
   n=$1; shift
   APPDATA=$(mktemp -d) nice -n 5 timeout 900 "$BIN" --headless "$@" > "$O/$n.txt" 2>&1; rc=$?
