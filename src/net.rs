@@ -350,6 +350,9 @@ pub struct RunSnapMsg {
     /// The next chest's price hangs on it.
     pub chest_opens: u32,
     pub score: ScoreRec,
+    // ---- appended (P11) ----
+    /// The gnomes the sun has found (`neighbours::gnome::Stones`): they are in everybody's way.
+    pub stones: Vec<[f32; 4]>,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -803,6 +806,9 @@ pub enum HazardEvent {
     /// A Cursed-Touched elite died at `dir`; astronaut `owner` rolls its Legendary on its
     /// own machine (the mini-Static streams as crowd enemies).
     AffixCursed { dir: [f32; 3], owner: u8 },
+    // ---- appended (P11): the seven new neighbours, see `neighbours::wire` ----
+    /// One of `neighbours::NeighbourFx`, by its code.
+    Neighbour { code: u8, a: [f32; 3], b: [f32; 3], n: u8, x: f32 },
 }
 
 #[derive(Message, Serialize, Deserialize, Clone, Debug)]
@@ -1332,7 +1338,7 @@ const TELL_SOON: f32 = 0.05;
 /// then apply its own snapshot back over its authoritative RunState.
 fn push_run_snapshot(
     run: Res<crate::run::RunState>,
-    storm: Res<crate::events_world::DustStorm>,
+    (storm, stones): (Res<crate::events_world::DustStorm>, Res<crate::neighbours::gnome::Stones>),
     crawl: Res<crate::gimmicks::Crawl>,
     session: Res<SessionState>,
     (time, ledger): (Res<Time<Real>>, Res<interact::Ledger>),
@@ -1397,6 +1403,7 @@ fn push_run_snapshot(
             teleporter_dir: run.teleporter_dir.map(|d| d.to_array()),
             greed_stacks: run.greed_stacks,
             left,
+            stones: stones.to_wire(),
             chest_opens: run.chest_opens,
             score: ScoreRec {
                 tier: run.tier,
@@ -1419,7 +1426,7 @@ fn apply_run_snapshot(
     mut msgs: MessageReader<RunSnapMsg>,
     mut run: ResMut<crate::run::RunState>,
     mut sync: ResMut<RunSync>,
-    mut storm: ResMut<crate::events_world::DustStorm>,
+    (mut storm, mut stones): (ResMut<crate::events_world::DustStorm>, ResMut<crate::neighbours::gnome::Stones>),
     mut crawl: ResMut<crate::gimmicks::Crawl>,
     mut ledger: ResMut<interact::Ledger>,
     save: Res<crate::save::MetaSave>,
@@ -1504,6 +1511,7 @@ fn apply_run_snapshot(
         run.pots_broken = m.score.pots;
         run.chests_opened = m.score.chests;
         run.shrines_charged = m.score.shrines;
+        stones.adopt(&m.stones, host_world);
         sync.seeded = true;
         if first {
             info!("NET adopted host run: seed={} stage={}", m.run_seed, m.stage);

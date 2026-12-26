@@ -10,7 +10,7 @@
 use crate::armory::{Arced, WeaponFired};
 use crate::audio::{Desk, Ear};
 use crate::combat::Beam;
-use crate::config::{SKIM_BLAST_RADIUS, SPORE_RADIUS};
+use crate::config::{GNOME_TOUCH, SKIM_BLAST_RADIUS, SPORE_RADIUS};
 use crate::content::enemies::BossKind;
 use crate::content::weapons::WeaponKind;
 use crate::bestiary::TelegraphOwner;
@@ -51,7 +51,7 @@ pub struct Going<'w> {
 }
 
 impl Going<'_> {
-    fn on(&self) -> bool {
+    pub(crate) fn on(&self) -> bool {
         crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }
@@ -320,8 +320,9 @@ pub fn hear_the_ground(
             },
             // (a Meteoric elite brings its own: `affixes::AffixFx::Slam`)
             (true, true) => {}
-            // (and so do a spore, `gimmicks`, and a Mimic, which has just bitten the floor)
-            _ if d.radius == SPORE_RADIUS || !near => {}
+            // (and so do a spore, `gimmicks`, and a Mimic, which has just bitten the floor; and a
+            // gnome has never made a sound in its life)
+            _ if d.radius == SPORE_RADIUS || d.radius == GNOME_TOUCH || !near => {}
             // a shell, a diver
             (false, false) => say(Sfx::Boom, -2.0, 2.0, pos),
             _ if d.radius == SKIM_BLAST_RADIUS => say(Sfx::Boom, -1.0, 1.0, pos),

@@ -11,6 +11,8 @@
 //! new `Sfx` without a row here does not compile. (Four weapons once shipped silent because
 //! the bank was a list somebody had to remember.)
 
+mod neighbours;
+
 use crate::bank;
 use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
@@ -221,6 +223,15 @@ rows! {
     Rewind     ["rewind"]        1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, |v, _| rewind(v);
     Whoosh     ["whoosh"]        3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, |v, _| whoosh(v);
     Twinkle    []                3,     -37.0, 0.0,   0.300, 2,    0,   0.0,  0.00, 0.50, true,  |v, _| stings::twinkle(v).unwrap_or_else(|| twinkle(v));
+    // ---- the new neighbours (nobody has recorded these yet: `sfx/neighbours.rs`) ----
+    Nest       ["nest"]          4,     -18.0, 0.5,   0.060, 3,    7,   0.0,  0.35, 0.04, false, |v, _| neighbours::nest(v);
+    Beep       ["beep"]          2,     -21.0, 0.0,   0.120, 3,    7,   0.0,  0.06, 0.24, false, |v, _| neighbours::beep(v);
+    Sonar      ["sonar"]         2,     -26.0, 0.0,   0.150, 3,    7,   0.0,  0.05, 0.16, false, |v, _| neighbours::sonar(v);
+    Choke      ["choke"]         2,     -18.0, 0.4,   0.200, 2,    7,   0.0,  0.25, 0.06, false, |v, _| neighbours::choke(v);
+    Bag        ["bag"]           2,     -15.0, 0.4,   0.200, 2,    8,   3.0,  0.30, 0.10, false, |v, _| neighbours::bag(v);
+    Shush      ["shush"]         3,     -20.0, 0.3,   0.400, 1,    8,   2.0,  0.05, 0.30, false, |v, _| neighbours::shush(v);
+    Sweets     ["sweets"]        4,     -24.0, 0.8,   0.070, 3,    4,   0.0,  0.30, 0.00, false, |v, _| neighbours::sweets(v);
+    Giggle     ["giggle"]        3,     -21.0, 0.6,   0.300, 1,    7,   0.0,  0.05, 0.28, false, |v, _| neighbours::giggle(v);
     // ---- Milo, who has no words ----
     Hup        ["m_hup"]         1,     -30.0, 0.5,   0.300, 1,    4,   0.0,  0.10, 0.00, false, |_, _| nobody();
     Oof        ["m_oof"]         1,     -25.0, 0.4,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
@@ -1922,12 +1933,14 @@ pub enum Hold {
     Breath,
     /// The Mining Laser, for as long as it is on.
     Beam,
+    /// Somebody's vacuum cleaner.
+    Suction,
     /// The Judge's light, coming round.
     Verdict,
 }
 
 impl Hold {
-    pub const ALL: [Hold; 6] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict];
+    pub const ALL: [Hold; 7] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict, Hold::Suction];
 
     pub fn db(self) -> f32 {
         match self {
@@ -1936,6 +1949,7 @@ impl Hold {
             Hold::Radio => -30.5,
             Hold::Breath => -23.0,
             Hold::Beam => -33.0,
+            Hold::Suction => -20.0,
             Hold::Verdict => -23.0,
         }
     }
@@ -1945,6 +1959,7 @@ impl Hold {
             Hold::Slide => "hold_slide",
             Hold::Grind => "hold_grind",
             Hold::Radio => "hold_radio",
+            Hold::Suction => "hold_suction",
             Hold::Breath => "hold_breath",
             Hold::Beam | Hold::Verdict => "beam",
         }
@@ -1975,6 +1990,7 @@ impl Hold {
             Hold::Grind => seamless(scrape(2.4, 4100), 0.4),
             Hold::Radio => radio(),
             Hold::Breath => breath(),
+            Hold::Suction => neighbours::suction(),
             Hold::Beam => seamless(zing(1.7, 220.0), 0.5),
             Hold::Verdict => seamless(zing(2.6, 98.0), 0.6),
         }

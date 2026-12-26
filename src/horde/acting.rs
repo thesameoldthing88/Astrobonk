@@ -104,6 +104,23 @@ pub fn come_round(was: Quat, up: Vec3, want: Vec3, scale: f32, dt: f32) -> Quat 
     sphere::frame_quat(up, Quat::from_axis_angle(up, off * k) * now)
 }
 
+/// What somebody says for himself who says something (`Act::word`), when nobody asks: on a contact
+/// sheet, or a body with nothing behind it yet.
+pub(super) fn at_rest(b: Body, act: Act) -> Act {
+    let Body::Crowd(kind) = b else { return act };
+    let word = match kind {
+        EnemyKind::ChorusNode => 9,
+        // (a third full)
+        EnemyKind::Graviton => 42,
+        // hands folded, not a stone in him
+        EnemyKind::Tidewalker => 0,
+        _ => return act,
+    };
+    // (somebody who never takes a step keeps his seed where his steps would be)
+    let phase = if kind == EnemyKind::Graviton { act.phase } else { act.seed as f32 / 128.0 };
+    Act { word: act.word.or(Some(word)), phase, aura: 0, ..act }
+}
+
 /// Every machine, every frame, last of all: what each body is doing, into its tag.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn act(
@@ -172,6 +189,18 @@ pub fn act(
             }
         }
 
+        // (the new neighbours have a word to say for themselves, and some of them never take a step)
+        let says = crate::neighbours::look::says(e.kind, vis, memo);
+        if let Some(s) = &says {
+            (act.word, act.aura) = (s.word, 0);
+            if s.still {
+                (act.phase, act.go) = (act.seed as f32 / 128.0, 0.0);
+            }
+            if s.dizzy {
+                act.fate = Fate::Stunned;
+            }
+        }
+
         // ---- the eyes: how far round its mark still is
         let mut gap = f32::MAX;
         let mut arc = f32::MAX;
@@ -217,7 +246,17 @@ pub fn act(
             EnemyKind::Lobber => cooldown(&mut a, &mut fired, lobber.map(|l| l.cd), MORTAR_LEAD, MORTAR.0),
             EnemyKind::Trencher if state == EnemyVis::WINDUP => memo.map_or(0.0, |m| 0.2 + 0.8 * m.age / TRENCH_WINDUP_SECS),
             EnemyKind::Sunskimmer if state == EnemyVis::DIVE => vis.map_or(0.0, |v| 0.35 + 0.65 * (1.0 - v.alt / SKIM_ALTITUDE)),
-            _ => 0.0,
+            EnemyKind::ChorusNode => {
+                // one more message
+                fired = a.met && a.cd != state as f32;
+                a.cd = state as f32;
+                says.as_ref().map_or(0.0, |s| s.heat)
+            }
+            EnemyKind::OrbiterWisp => {
+                fired = a.heat > 0.8 && state != crate::neighbours::wisp::AIMS;
+                says.as_ref().map_or(0.0, |s| s.heat)
+            }
+            _ => says.as_ref().map_or(0.0, |s| s.heat),
         };
         let mut heat = heat.clamp(0.0, 1.0);
         if let Some(b) = boss {
@@ -262,7 +301,10 @@ pub fn act(
         }
 
         // ---- the bite
-        let mut teeth = e.contact_cd;
+        // (some of the new neighbours would never: nobody is near enough for them)
+        let bites = says.as_ref().is_none_or(|s| s.bites);
+        let gap = if bites { gap } else { f32::MAX };
+        let mut teeth = if bites { e.contact_cd } else { 0.0 };
         if proxy {
             // nobody streams a joiner the bites of a crowd: close enough is close enough
             teeth = (a.teeth - dt).max(0.0);

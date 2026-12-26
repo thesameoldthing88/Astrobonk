@@ -22,6 +22,7 @@
 //! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
+//! | `doll` `node` `wisps` `vacuum` `gnome` `librarian` `pinata` | a new neighbour does its thing to him (`neighbours::film`) |
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
@@ -52,6 +53,7 @@ impl Plugin for FilmPlugin {
         if !crate::dev_flag("--film") {
             return;
         }
+        app.add_plugins(crate::neighbours::film::plugin);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
@@ -63,7 +65,7 @@ impl Plugin for FilmPlugin {
 }
 
 #[derive(Resource)]
-struct Reel {
+pub struct Reel {
     scene: String,
     out: String,
     from: f32,
@@ -76,6 +78,19 @@ struct Reel {
     kept: u32,
     after: u32,
     cast: Vec<Entity>,
+}
+
+/// What a scene that is kept somewhere else needs of it (`neighbours::film`).
+impl Reel {
+    pub fn scene(&self) -> &str {
+        &self.scene
+    }
+    pub fn rolling(&self) -> bool {
+        self.leader == 0
+    }
+    pub fn cast(&mut self) -> &mut Vec<Entity> {
+        &mut self.cast
+    }
 }
 
 impl Reel {
@@ -94,6 +109,7 @@ impl Reel {
             "loot" => (0.2, 4.0),
             "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
+            who if crate::neighbours::film::length(who).is_some() => crate::neighbours::film::length(who).unwrap_or_default(),
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),
@@ -114,12 +130,12 @@ impl Reel {
             cast: Vec::new(),
         }
     }
-    fn t(&self) -> f32 {
+    pub fn t(&self) -> f32 {
         self.frame as f32 / FPS
     }
 }
 
-fn shoot(
+pub fn shoot(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     state: Res<State<AppState>>,
@@ -171,7 +187,7 @@ fn clear_the_set(reel: Res<Reel>, mut director: ResMut<crate::enemies::Director>
 }
 
 /// Did the clock pass `at` this frame?
-fn cue(reel: &Reel, at: f32) -> bool {
+pub fn cue(reel: &Reel, at: f32) -> bool {
     let t = reel.t();
     reel.leader == 0 && t >= at && t - 1.0 / FPS < at
 }

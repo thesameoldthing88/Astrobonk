@@ -213,6 +213,13 @@ const RULES: &[Rule] = &[
     on("coop_join",        5,   1.0,  60.0,   2.6,  8.0),
     on("coop_down",        6,   1.0,  40.0,   0.9,  3.0),
     on("coop_up",          6,   1.0,  40.0,   0.7,  3.0),
+    // ---- who has moved in (`neighbours::noise::remarks`): each of them is worth one word ----
+    on("gnome",            5,   1.0,  420.0,  0.4,  6.0),
+    on("node",             4,   1.0,  1200.0, 0.8,  6.0),
+    on("vacuum",           4,   1.0,  1200.0, 0.6,  5.0),
+    on("library",          4,   1.0,  1200.0, 1.2,  6.0),
+    on("pinata",           4,   1.0,  1200.0, 0.7,  5.0),
+    on("doll",             4,   1.0,  1200.0, 0.9,  5.0),
     // ---- things she cannot leave alone ----
     on("orbit",            4,   1.0,  360.0,  1.2,  4.0),
     on("ring",             4,   1.0,  60.0,   0.4,  9.0),

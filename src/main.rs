@@ -30,6 +30,7 @@ mod film;
 mod foley;
 mod fx;
 mod gallery;
+mod ghosts;
 mod gimmicks;
 mod ground;
 mod guests;
@@ -44,6 +45,7 @@ mod messages;
 mod milo;
 mod mixer;
 mod music;
+mod neighbours;
 mod net;
 mod peril;
 mod photo;
@@ -195,6 +197,7 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin, bits::BitsPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        .add_plugins(ghosts::GhostPlugin)
         // the hole in the dark that every change of scene is made behind
         .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
@@ -488,6 +491,9 @@ fn main() {
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)
         .add_systems(Update, bestiary::bestiary_fx_presentation.run_if(in_state(AppState::InRun)))
+        // ------------- Act II's seven new neighbours (P11, neighbours.rs): their rules are one
+        // plugin, the same here and in headless.rs
+        .add_plugins((neighbours::NeighbourRules, neighbours::wire::NeighbourWire, neighbours::show::NeighbourShow, neighbours::noise::NeighbourNoise))
         // ------------- §9 Glitched elite affixes (P10, affixes.rs): the host runs what the
         // affixes DO for every astronaut (their hit hooks live in combat::apply_hits and
         // projectile_move); every machine dresses the elites in their auras from `Affixes`

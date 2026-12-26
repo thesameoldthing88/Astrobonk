@@ -155,7 +155,7 @@ fn bot_drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
-    (tech_probe, bestiary_probe): (Res<TechProbe>, Res<BestiaryProbe>),
+    (tech_probe, bestiary_probe, neighbours): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>),
 ) {
     let dt = time.delta_secs();
     // E is "tapped" fresh each frame the bot wants it, so interact_system sees just_pressed.
@@ -197,7 +197,7 @@ fn bot_drive(
         *phase = RunPhase::Playing;
         return;
     }
-    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding {
+    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding {
         return;
     }
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
@@ -2481,12 +2481,15 @@ fn enemy_distance_probe(
 /// crowd HP/s at the current `Scaling` — against the party's kills/s and live count. Kills
 /// keeping pace with spawns means the build clears the horde; a live count climbing to the
 /// cap means it is drowning. This is the number to tune `SCALE_*` against, not bot deaths.
+/// (`lives/min` is what the blows that landed would have cost him: how much the horde hurts.)
 #[derive(Default)]
 struct BalanceWindow {
     secs: f32,
     spawned: u32,
     spawned_hp: f32,
     kills: u32,
+    /// What the blows he took would have cost him, in lives.
+    lost: f32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2501,7 +2504,10 @@ fn balance_probe(
     mut win: Local<BalanceWindow>,
 ) {
     // Runs between apply_player_hits and downed_watch, so a lethal hit never ends the run.
-    for (mut ps, _) in &mut q_ps {
+    for (mut ps, local) in &mut q_ps {
+        if local {
+            win.lost += 1.0 - (ps.hp / ps.stats.max_hp).clamp(0.0, 1.0);
+        }
         ps.hp = ps.stats.max_hp;
         ps.dead = false;
     }
@@ -2523,7 +2529,7 @@ fn balance_probe(
         .map(|p| p.weapons.iter().map(|w| format!("{}:{}", w.kind.def().name, w.level)).collect())
         .unwrap_or_default();
     println!(
-        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
+        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} lives/min={:>5.2} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
         run.total_elapsed,
         run.stage,
         lead.map(|p| p.level).unwrap_or(1),
@@ -2532,6 +2538,7 @@ fn balance_probe(
         win.spawned as f32 / w,
         win.spawned_hp / w,
         win.kills as f32 / w,
+        win.lost * 60.0 / w,
         q_alive.iter().filter(|e| e.speed > 0.0).count(),
         director.static_recycled,
         director.static_backlog,
@@ -2614,6 +2621,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check().and_then(|_| crate::netenemy::loot_lane_self_check()))
         .and_then(|_| crate::pickups::self_check())
+        .and_then(|_| crate::neighbours::self_check())
         .and_then(|_| crate::guests::self_check())
         .and_then(|_| crate::interact::self_check())
         .and_then(|_| crate::net::addresses_self_check())
@@ -2768,7 +2776,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         })
         .insert_resource(world_probe::WorldProbe::from_args(&args))
         .insert_resource(BestiaryProbe {
-            on: args.iter().any(|a| a == "--bestiary"),
+            // (Act II's seven bring their own scenes, `neighbours::probe`, which come after these)
+            on: args.iter().any(|a| a == "--bestiary") && crate::bestiary::kinds_from_args("--bestiary").iter().any(|k| !crate::neighbours::is_one(*k)),
             kinds: crate::bestiary::kinds_from_args("--bestiary"),
             ..default()
         })
@@ -2918,6 +2927,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::playing),
         )
         .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::resolve_uses).run_if(crate::playing))
+        // Act II's seven new neighbours (P11): their rules are one plugin, the same as main.rs's
+        .add_plugins((crate::neighbours::NeighbourRules, crate::neighbours::probe::NeighbourProbePlugin))
         // what comes of a hand on a thing: the host's half as main.rs runs it (`--guests` lends
         // a peer's hands to it)
         .add_systems(
@@ -3831,6 +3842,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             }
             ok = false;
         }
+    }
+    // Act II's seven (P11)
+    let neighbours = world.resource::<crate::neighbours::probe::NeighbourProbe>();
+    if neighbours.on && !neighbours.verdict(world.resource::<crate::neighbours::NeighbourTelemetry>()) {
+        ok = false;
     }
     if !world.resource::<WeaponProbe>().list.is_empty() && !weapon_probe_verdict(world, peers.len()) {
         ok = false;

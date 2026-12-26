@@ -823,7 +823,7 @@ pub fn director_spawn(
         let want = budget - room;
         let mut far: Vec<(f32, Entity)> = q_crowd
             .iter()
-            .filter(|(_, e, buried)| !e.elite && !*buried)
+            .filter(|(_, e, buried)| !e.elite && !*buried && !crate::neighbours::stays(e.kind))
             .filter_map(|(ent, e, _)| {
                 let arc = anchors
                     .iter()
@@ -900,9 +900,12 @@ pub fn director_spawn(
         let dir = if kind == EnemyKind::Burrower {
             let arc = rng.gen_range(9.0..16.0) * night;
             sphere::offset_dir(anchor, heading, arc, planet.radius)
+        } else if let Some((near, far)) = crate::neighbours::doorstep(kind) {
+            sphere::offset_dir(anchor, heading, rng.gen_range(near..far), planet.radius)
         } else {
             dir
         };
+        director.spawn_bank -= crate::neighbours::costs(kind);
         spawn_enemy_at(&mut commands, &assets, &planet, kind, dir, elite, &sc, rng);
     }
 }
