@@ -59,7 +59,8 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    shared gate (`fx::FlashGate`) allows. Check it before adding anything that repeats. And for
    everybody: nothing blinks three times a second. A body in the crowd is white for at most a tenth
    of a second in every third of one (`horde::act`, `FLASH`); what hits it in between makes it flinch,
-   and it keeps its face.
+   and it keeps its face. A boss only pales, and no oftener. Whatever lights up more than a corner
+   of the picture is filmed and measured: `tools/dev/flashes.py` must not say FAIL.
 7. **Nothing you fire hides what comes for you.** Clouds, stars and lasers keep to a share of the
    picture however near the lens they are (`bits::CLOUD_SHARE` and its neighbours); smoke goes
    outward and leaves the middle open.
