@@ -311,7 +311,7 @@ fn written_on(code: KeyCode) -> &'static str {
     KEYS.iter().find(|(c, _)| *c == code).map_or(if code == K::F11 { "F11" } else { "?" }, |(_, n)| n)
 }
 
-/// The key a name stands for ("KeyW", "ArrowUp"): in a save, and in a `--hands` script.
+/// The key a name stands for ("KeyW", "ArrowUp"): in a save, and in a `--pad` script.
 pub fn key_named(name: &str) -> Option<KeyCode> {
     KEYS.iter().map(|(code, _)| *code).chain([K::F11, K::ShiftRight, K::ControlRight, K::AltRight, K::NumpadEnter]).find(|code| format!("{code:?}") == name)
 }
@@ -772,7 +772,8 @@ pub struct Acts {
     nudge: f32,
     /// Another number, another set of caps.
     version: u32,
-    /// The pad he was holding is gone.
+    /// The pad he was holding went this frame. (One that goes flat on the title is not missed in the
+    /// run he starts with his keys.)
     pulled: bool,
     latch: [Latch; 2],
     stirred: bool,
@@ -1137,8 +1138,9 @@ impl Acts {
 
         let gone: Vec<Lying> = self.pads.iter().copied().filter(|l| !t.pads.iter().any(|p| p.who == Some(l.who))).collect();
         self.pads.retain(|l| t.pads.iter().any(|p| p.who == Some(l.who)));
+        self.pulled = false;
         if let Some(l) = gone.iter().find(|l| Some(l.who) == self.pad) {
-            self.pulled |= self.on_pad || l.awake;
+            self.pulled = self.on_pad || l.awake;
             (self.pad, self.on_pad) = (None, false);
         }
 
@@ -1375,12 +1377,8 @@ pub fn read(
 
 /// The pad he was playing with is gone (a flat battery, a cat): nothing goes on without him. In a
 /// squad the world does, and the autopilot walks for him behind the page (`coop::autopilot_local`).
-fn unplugged(mut acts: ResMut<Acts>, mut phase: ResMut<RunPhase>, mut gone: ResMut<PadGone>) {
-    let pulled = acts.pulled;
-    if pulled {
-        acts.pulled = false;
-    }
-    if pulled && *phase == RunPhase::Playing {
+fn unplugged(acts: Res<Acts>, mut phase: ResMut<RunPhase>, mut gone: ResMut<PadGone>) {
+    if acts.pulled && *phase == RunPhase::Playing {
         *phase = RunPhase::Paused;
         gone.0 = true;
     } else if gone.0 && *phase != RunPhase::Paused {

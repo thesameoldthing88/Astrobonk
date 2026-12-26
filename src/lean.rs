@@ -7,7 +7,7 @@
 //! none. A mouse never gets any.
 //!
 //! It turns the view through `Acts::look`, as if a hand had done it, so everything the camera does
-//! with a hand it does with this. Presentation only: not registered in `headless.rs`, which has the
+//! with a hand it does with this. (`--dev --felt` prints what it does.) Presentation only: not registered in `headless.rs`, which has the
 //! self-check.
 
 use crate::bestiary::EnemyVis;
@@ -72,6 +72,7 @@ fn lean(
     foes: Query<(&Enemy, Has<Boss>, Has<Buried>, Option<&EnemyVis>), Without<Pot>>,
     // how fast it turns, and how long the stick has been at rest
     mut now: Local<(f32, f32)>,
+    mut told: Local<(Option<bool>, f32, f32)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let (mut rate, mut rest) = *now;
@@ -98,6 +99,13 @@ fn lean(
     *now = (rate, rest);
     if rate != 0.0 && acts.on_pad() {
         acts.look.x += rate * dt;
+        if *told.0.get_or_insert_with(|| crate::dev_flag("--felt")) {
+            (told.1, told.2) = (told.1 + dt, told.2 + rate * dt);
+            if told.1 >= 0.5 {
+                info!("LEAN {:.1} degrees in half a second, of the {:.0} a second it would like", told.2.to_degrees(), want.to_degrees());
+                (told.1, told.2) = (0.0, 0.0);
+            }
+        }
     }
 }
 

@@ -258,7 +258,10 @@ fn next((from, half): (Vec2, Vec2), all: &[(Vec2, Vec2)], way: Vec2) -> Option<u
         // (they stand side by side: not only by the corner of a crooked strip)
         let (a, b) = (half.dot(across), size.dot(across));
         let beside = a + b - off > 0.4 * a.min(b);
-        (along > 4.0 && (beside || off < 2.4 * along + 60.0)).then(|| if beside { along + 0.02 * off } else { 1.0e5 + along + 2.5 * off })
+        // (what is round the corner lies that way with all of itself: a fader right across the page
+        // is above the button under it, and not to its left)
+        let clear = along > 0.8 * (half + size).dot(way.abs());
+        (along > 4.0 && (beside || (clear && off < 2.4 * along + 60.0))).then(|| if beside { along + 0.02 * off } else { 1.0e5 + along + 2.5 * off })
     };
     all.iter().enumerate().filter_map(|(i, b)| Some((cost(b)?, i))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
 }
@@ -591,6 +594,18 @@ pub fn self_check() -> Result<(), String> {
         let got = step(&page, from, way);
         if got != want {
             return Err(format!("a list: {why} is {got:?}, not {want:?}"));
+        }
+    }
+    // the control panel: tabs on the left, faders across the page that keep LEFT and RIGHT for
+    // themselves, and one button at the foot of it. Who has no bumper to turn a page with gets to the
+    // tabs from there
+    let mut panel: Vec<Thing> = (0..6).map(|i| thing(place(222.0, 235.0 + 48.0 * i as f32, 92.0, 32.0))).collect();
+    panel.extend((0..6).map(|i| Thing { sideways: true, ..thing(place(745.0, 227.0 + 53.0 * i as f32, 654.0, 44.0)) }));
+    panel.push(thing(place(1026.0, 632.0, 152.0, 38.0)));
+    for (from, way, want) in [(12, Vec2::NEG_X, Some(5)), (11, Vec2::Y, Some(12)), (12, Vec2::NEG_Y, Some(11)), (5, Vec2::X, Some(11)), (0, Vec2::X, Some(6)), (6, Vec2::NEG_X, None)] {
+        let got = step(&panel, from, way);
+        if got != want {
+            return Err(format!("the control panel: {way} from {from} is {got:?}, not {want:?}"));
         }
     }
     // and the quests, which lie up and to the right of the button they came out from under

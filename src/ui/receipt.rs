@@ -225,12 +225,12 @@ fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
         p.spawn(Node { width: Val::Px(TILL + 24.0), height: Val::Px(74.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceEvenly, ..row(10.0) }).with_children(|p| {
             // (one is the rule, and there is room for two)
             let n = data.new_suits.len();
-            let (name, head) = if n == 1 { (34.0, 122.0) } else { (22.0, 84.0) };
+            let (name, head): (f32, f32) = if n == 1 { (34.0, 122.0) } else { (22.0, 84.0) };
             for (i, suit) in data.new_suits.iter().enumerate() {
                 let wait = 0.9 + 0.16 * i as f32;
                 p.spawn((Node { height: Val::Percent(100.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(0.0) }, Motion::from(Vec2::new(0.0, -460.0), wait).leaning(-0.018), super::clicks::Rustle::after(Sfx::Stamp, wait))).with_children(|p| {
                     p.spawn((Node { padding: UiRect { left: Val::Px(head * 0.72), right: Val::Px(20.0), top: Val::Px(6.0), bottom: Val::Px(9.0) }, margin: UiRect::left(Val::Px(head * 0.36)), align_items: AlignItems::Baseline, ..row(12.0) }, kit.strip(Tape::Gold))).with_children(|p| {
-                        p.spawn((Text::new("NEW SUIT"), kit.font(&kit.label, name * 0.5), TextColor(INK), TextLayout::new_with_no_wrap()));
+                        p.spawn((Text::new("NEW SUIT"), kit.font(&kit.label, (name * 0.5).max(13.0)), TextColor(INK), TextLayout::new_with_no_wrap()));
                         p.spawn((Text::new(suit.def().name), kit.font(&kit.display, name), TextColor(INK), TextLayout::new_with_no_wrap(), TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::srgb(1.0, 0.88, 0.55) }));
                     });
                     // (over the end of the tape, and over its edges: it is what the line is about)

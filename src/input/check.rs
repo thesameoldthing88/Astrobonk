@@ -338,8 +338,10 @@ fn grip() -> Result<(), String> {
     he.t.pads.truncate(1);
     he.frame();
     say(he.acts.pulled && !he.acts.on_pad(), "a pad that is pulled out is not missed")?;
+    // (and nobody hears of it twice: it may have gone flat on the title)
+    he.frame();
+    say(!he.acts.pulled, "a pad that went flat on the title stops the run he starts with his keys")?;
     // and plugged in again
-    he.acts.pulled = false;
     he.plug(3);
     he.t.pads[1].just.push(B::Start);
     he.t.pads[1].down.push(B::Start);

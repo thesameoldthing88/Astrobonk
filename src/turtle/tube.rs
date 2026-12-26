@@ -176,7 +176,7 @@ pub fn television<'a>(p: &'a mut Nest, kit: &Kit, cabinet: &Cabinet, wide: f32, 
         p.spawn((Tube { clear }, Glass, Interaction::default(), Node { position_type: PositionType::Absolute, left: px(corner.x), top: px(corner.y), width: px(h.x * 2.0), height: px(h.y * 2.0), ..default() }));
         // what it is
         p.spawn(Node { position_type: PositionType::Absolute, left: px(16.0), top: px(88.0), ..default() }).with_children(|p| {
-            kit.tape(p, Tape::Cream, "TANK CAM", 17.0 * k, -0.045);
+            kit.tape(p, Tape::Cream, "TANK CAM", (17.0 * k).max(13.0), -0.045);
         });
         // and who that is
         p.spawn((
@@ -185,7 +185,7 @@ pub fn television<'a>(p: &'a mut Nest, kit: &Kit, cabinet: &Cabinet, wide: f32, 
             Motion::tilted(0.025),
         ))
         .with_children(|p| {
-            p.spawn(kit.print("NAME", (15.0 * k).max(12.0), FADED));
+            p.spawn(kit.print("NAME", (15.0 * k).max(13.0), FADED));
             p.spawn((Node { width: px(84.0), height: px(22.0), ..default() }, kit.strip(Tape::Pink), Motion::tilted(-0.05)));
             p.spawn(kit.scrawl("not yet.", (18.0 * k).max(14.0)));
         });
