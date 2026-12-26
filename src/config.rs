@@ -722,6 +722,11 @@ pub const FLASHLIGHT_INTENSITY: f32 = 6_000_000.0;
 // (all of it: a fourteenth part was still a pale disc on the ground at noon)
 pub const FLASHLIGHT_DAY_DIM: f32 = 1.0;
 pub const FLASHLIGHT_RANGE: f32 = 55.0;
+/// The bobble on his antenna, a lamp wherever the sun is not: as strong on his helmet as a sun of
+/// so many lux, from that many metres away, and how far it carries (`milo::light_bobbles`).
+pub const BOBBLE_LUX: f32 = 6000.0;
+pub const BOBBLE_FAR: f32 = 1.6;
+pub const BOBBLE_RANGE: f32 = 8.0;
 
 pub const XP_BASE: f32 = 6.0;
 pub const XP_PER_LEVEL: f32 = 3.4;

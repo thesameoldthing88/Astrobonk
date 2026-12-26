@@ -957,12 +957,10 @@ fn main() {
         )
         // Tome of Nightfall's beam on every astronaut drawn, dark while its F switch is off
         // (presentation: not in headless). After the switch is read, so a toggle lands the
-        // same frame.
+        // same frame. And the lamp on his antenna, which nobody has to switch.
         .add_systems(
             Update,
-            tomes::apply_flashlights
-                .after(milo::sync_flashlights)
-                .run_if(in_state(AppState::InRun)),
+            (tomes::apply_flashlights.after(milo::sync_flashlights), milo::light_bobbles).run_if(in_state(AppState::InRun)),
         )
         .add_systems(
             Update,
@@ -1540,12 +1538,14 @@ fn dev_warp(
     info!("DEV --warp {want}: sun·up {sun_up:.2}");
 }
 
-/// `--dev --give deathray,stormcore`: hand the local astronaut these weapons (names as the
-/// game prints them, lower case, no spaces) a couple of seconds in, so a windowed test can
+/// `--dev --give deathray,comettail`: hand the local astronaut these weapons and items (names as
+/// the game prints them, lower case, no spaces) a couple of seconds in, so a windowed test can
 /// look at a late-game weapon's visuals — e.g. under photosensitivity mode — without
 /// playing to its evolution.
 fn dev_give_weapons(
     time: Res<Time>,
+    save: Res<save::MetaSave>,
+    global: Res<run::RunState>,
     mut q: Query<&mut run::PlayerState, With<player::LocalPlayer>>,
     mut waited: Local<f32>,
     mut done: Local<bool>,
@@ -1561,8 +1561,13 @@ fn dev_give_weapons(
     let args: Vec<String> = std::env::args().collect();
     let list = args.iter().position(|a| a == "--give").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
     for want in list.split(',') {
+        if let Some(item) = content::items::ItemKind::ALL.into_iter().find(|k| content::typed(k.def().name) == content::typed(want)) {
+            ps.apply_upgrade(&run::UpgradeOption::NewItem(item, item.def().rarity), &save, global.greed_stacks);
+            info!("DEV --give: {}", item.def().name);
+            continue;
+        }
         let Some(kind) = content::weapons::WeaponKind::named(want) else {
-            warn!("DEV --give: no weapon called {want:?}");
+            warn!("DEV --give: no weapon or item called {want:?}");
             continue;
         };
         if !ps.weapons.iter().any(|w| w.kind == kind) {

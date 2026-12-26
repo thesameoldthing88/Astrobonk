@@ -60,6 +60,8 @@ const COIL: f32 = 0.85;
 /// hide what comes for you.
 const CLOUD_SHARE: f32 = 0.085;
 const STAR_SHARE: f32 = 0.28;
+/// ...and a tongue of flame, from foot to tip.
+const LICK_SHARE: f32 = 0.13;
 /// Half of a lightning bolt, likewise.
 const BOLT_SHARE: f32 = 0.0105;
 
@@ -87,6 +89,9 @@ pub fn lin(c: Color) -> Vec3 {
 pub enum Shape {
     /// A cartoon cloud: swells fast, then shrinks to nothing as it slows.
     Puff,
+    /// A tongue of flame on whatever burns, `size` tall: up in a snap, swaying, and then its foot
+    /// lets go and the rest is off over the top. It is light itself, and as bright at night.
+    Lick,
     /// A tumbling fragment. Falls, and bounces once off the ground.
     Chip,
     /// A hot streak, stretched along the way it flies.
@@ -570,6 +575,12 @@ impl Bits {
         self.add(Bit::new(Shape::Puff, pos, up, size, life, from).to(to).vel(vel).drag(3.8).falls(-1.6).spin(turn, 0.0).filler());
     }
 
+    /// A tongue of flame, `size` tall: `heart` is the inside of it, `skin` the outside.
+    pub fn lick(&mut self, pos: Vec3, up: Vec3, size: f32, life: f32, heart: Vec3, skin: Vec3) {
+        let lean = rand::random::<f32>() * 0.5 - 0.25;
+        self.add(Bit::new(Shape::Lick, pos, up, size, life, heart).to(skin).spin(lean, 0.0).filler());
+    }
+
     pub fn chip(&mut self, pos: Vec3, up: Vec3, vel: Vec3, size: f32, col: Vec3) {
         let mut rng = rand::thread_rng();
         self.add(
@@ -962,6 +973,33 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
             if s > 0.015 {
                 // (it sits on what it was kicked up from, not halfway into it)
                 cloud(sticker, eye, b.pos + b.up * s * 0.45, s, b.seed, b.turn, col * eye.day(b.up));
+            }
+        }
+        Shape::Lick => {
+            let up = (t * 4.5).min(1.0);
+            let s = b.size.min(b.pos.distance(eye.pos) * LICK_SHARE) * up * (2.0 - up);
+            let burnt = ((t - 0.5) / 0.5).max(0.0).powi(2);
+            if s * (1.0 - burnt) < 0.02 {
+                return;
+            }
+            const N: u32 = 8;
+            // (it stands on the ground, and leans back a little so as to be seen from above)
+            let tall = (b.up + eye.up * 0.5).normalize_or(b.up);
+            let side = tall.cross(eye.pos - b.pos).normalize_or(eye.right);
+            for (high, wide, tone, near) in [(1.0, 0.27, b.to, 0.0), (0.60, 0.15, b.from, 0.04)] {
+                let first = sticker.pos.len() as u32;
+                for i in 0..=N {
+                    let f = i as f32 / N as f32;
+                    let h = (burnt + (1.0 - burnt) * f) * high;
+                    let sway = ((b.age * 14.0 + hash(b.seed, 3) * TAU - h * 2.8).sin() * 0.15 + b.turn * h) * h;
+                    // a belly low down, and a long point
+                    let w = wide * (1.0 - burnt) * (PI * f.powf(0.55)).sin().max(0.0).powf(1.0 + 0.7 * f);
+                    let at = b.pos + tall * (h - 0.06) * s + eye.back * near;
+                    for w in [w, -w] {
+                        sticker.vert(at + side * (sway + w) * s, Vec3::ZERO, tone, 1.0);
+                    }
+                }
+                sticker.strip(first, 2, N);
             }
         }
         Shape::Chip => {
@@ -1815,6 +1853,7 @@ pub fn self_check() -> Result<(), String> {
     };
     for shape in [
         Shape::Puff,
+        Shape::Lick,
         Shape::Chip,
         Shape::Spark,
         Shape::Star,
