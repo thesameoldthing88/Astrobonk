@@ -33,9 +33,13 @@ use bevy::prelude::*;
 use rand::Rng;
 use std::f32::consts::{PI, TAU};
 
+use lens::{Lens, View};
+
+pub mod climb;
 pub mod film;
 pub mod gnome;
 pub mod herald;
+pub mod lens;
 pub mod look;
 pub mod night;
 pub mod node;
@@ -63,6 +67,12 @@ pub fn is_one(kind: EnemyKind) -> bool {
     KINDS.contains(&kind)
 }
 
+/// `--dev --no-neighbours`: the game without them, which is how to find out what they do to it.
+pub fn left_out() -> bool {
+    static OUT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OUT.get_or_init(|| crate::dev_flag("--no-neighbours"))
+}
+
 /// What is said once about them, on every machine: here on the host, and off the hazard lane on a
 /// joiner's (`from_wire`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +91,10 @@ pub enum NeighbourFx {
     PartyOver { dir: Vec3, broke: bool },
     /// Astronaut `who` (PlayerId) was thrown, along the ground and up (m/s).
     Thrown { who: u8, vel: Vec3, pop: f32 },
+    /// Somebody has hold of astronaut `who`, for so long.
+    Grabbed { who: u8, secs: f32 },
+    /// An answering machine broke, with so many messages on it that nobody has listened to.
+    Unplugged { dir: Vec3, many: u8 },
 }
 
 #[derive(Message, Clone, Copy, Debug)]
@@ -100,6 +114,8 @@ pub struct NeighbourTelemetry {
     pub hopped: u32,
     pub beeps: u32,
     pub callers: u32,
+    /// Messages that came out of broken machines, a gem each.
+    pub unheard: u32,
     pub laps: f32,
     pub shots: u32,
     pub bumps: u32,
@@ -112,21 +128,32 @@ pub struct NeighbourTelemetry {
     pub bodies_in: u32,
     pub bodies_out: u32,
     pub coughs: u32,
-    /// Metres a gnome went while nobody looked, and while somebody did (that one stays nought).
+    /// Metres a gnome went while nobody looked, and while somebody did (that one stays nought:
+    /// `gnome::caught` goes by the whole of its body, and not by what the rule itself looks at).
     pub crept: f32,
     pub caught_moving: f32,
     pub held: f32,
+    /// Hands put out; caught at it; there, and nobody was; there, and somebody was.
     pub reached: u32,
     pub withdrawn: u32,
+    pub dodged: u32,
     pub touched: u32,
+    /// Others of them in the picture with it.
+    pub photos: u32,
+    /// Gnomes somebody has had in his picture for long enough, and those who turned up a second time.
+    pub met: u32,
+    pub again: u32,
     pub stones: u32,
+    pub broken: u32,
     pub pointed: u32,
     pub fetched: u32,
     pub risen: u32,
     pub fetched_fastest: f32,
     pub sweets: u32,
     pub parties: u32,
+    /// Piñatas that got away, and those of them who stopped being there in somebody's picture.
     pub escapes: u32,
+    pub seen_off: u32,
     /// Who came with the night shift: gnomes, librarians, piñatas.
     pub after_dark: [u32; 3],
 }
@@ -196,11 +223,16 @@ pub struct Mark {
     pub dir: Vec3,
     pub pos: Vec3,
     pub height: f32,
+    /// How fast he goes, along the ground (m/s).
+    pub vel: Vec3,
+    /// On a Grind-Line.
+    pub rides: bool,
     pub hp: f32,
     /// How much worse than it was meant a blow is for him (a cursed helmet), one or more.
     pub frail: f32,
-    /// The way his camera points (a tangent).
+    /// The way his camera points (a tangent), and what he has in the picture.
     pub gaze: Vec3,
+    pub view: View,
     /// The way his lamp points and how far it reaches, if it is on.
     pub lamp: Option<(Vec3, f32)>,
     /// In the dust, or in the snow of a whiteout: nobody can aim at him (`events_world::InStorm`).
@@ -213,7 +245,17 @@ pub struct Astronauts<'w, 's> {
     q: Query<
         'w,
         's,
-        (Entity, &'static mut Player, &'static PlayerState, &'static PlayerId, &'static Transform, Option<&'static InputIntent>, Has<crate::events_world::InStorm>),
+        (
+            Entity,
+            &'static mut Player,
+            &'static mut PlayerState,
+            &'static PlayerId,
+            &'static Transform,
+            Option<&'static InputIntent>,
+            Option<&'static Lens>,
+            Option<&'static crate::techs::MoveTech>,
+            Has<crate::events_world::InStorm>,
+        ),
         Without<Enemy>,
     >,
 }
@@ -224,22 +266,54 @@ impl Astronauts<'_, '_> {
         self.q
             .iter()
             .filter(|(_, _, ps, ..)| !ps.dead)
-            .map(|(entity, p, ps, pid, tf, input, hidden)| {
-                let gaze = input.map_or(Vec3::ZERO, |i| flat(i.forward, p.dir));
+            .map(|(entity, p, ps, pid, tf, input, lens, tech, hidden)| {
+                let gaze = gaze(p, input);
                 Mark {
                     entity,
                     pid: pid.0,
                     dir: p.dir,
                     pos: tf.translation,
                     height: p.height,
+                    vel: p.vel_t,
+                    rides: tech.is_some_and(|t| t.grind.is_some()),
                     hp: ps.hp,
                     frail: ps.stats.damage_taken.max(1.0),
-                    gaze: if gaze == Vec3::ZERO { flat(p.look, p.dir) } else { gaze },
+                    gaze,
+                    view: lens.copied().unwrap_or_else(|| Lens::stand_in(tf.translation, p.dir, gaze)).view(tf.translation),
                     lamp: input.is_none_or(|i| i.light).then(|| (flat(p.look, p.dir), FLASHLIGHT_RANGE * (1.0 + (ps.stats.flashlight - 1.0) * 0.5))),
                     hidden,
                 }
             })
             .collect()
+    }
+
+    /// Everything that anybody here is looking at: one who lies there as a Beacon has a picture, too.
+    pub fn views(&self) -> Vec<View> {
+        let view = |(_, p, _, _, tf, input, lens, ..): (_, &Player, _, _, &Transform, Option<&InputIntent>, Option<&Lens>, _, _)| {
+            lens.copied().unwrap_or_else(|| Lens::stand_in(tf.translation, p.dir, gaze(p, input))).view(tf.translation)
+        };
+        self.q.iter().map(view).collect()
+    }
+
+    /// Where they lie who are not.
+    pub fn down(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.q.iter().filter(|(_, _, ps, ..)| ps.dead && !ps.claimed).map(|(_, p, ..)| p.dir)
+    }
+
+    /// Nobody else gets at him for so long.
+    pub fn spare(&mut self, who: Entity, secs: f32) {
+        if let Ok((_, _, mut ps, ..)) = self.q.get_mut(who) {
+            ps.iframes = ps.iframes.max(secs);
+        }
+    }
+
+    /// ...and that is over. (What is left of a longer grace is his to keep.)
+    pub fn spared(&mut self, who: Entity) {
+        if let Ok((_, _, mut ps, ..)) = self.q.get_mut(who) {
+            if ps.iframes < 0.15 {
+                ps.iframes = 0.0;
+            }
+        }
     }
 
     pub fn throw(&mut self, who: Entity, vel: Vec3, pop: f32) {
@@ -254,6 +328,39 @@ impl Astronauts<'_, '_> {
             let left = sphere::arc_dist(p.dir, to, planet.radius);
             p.dir = sphere::step_toward(p.dir, to, metres.min(left) / planet.surface(p.dir));
         }
+    }
+}
+
+/// The way he looks, along the ground: his camera's, or for want of one his nose's.
+fn gaze(p: &Player, input: Option<&InputIntent>) -> Vec3 {
+    let gaze = input.map_or(Vec3::ZERO, |i| flat(i.forward, p.dir));
+    if gaze == Vec3::ZERO { flat(p.look, p.dir) } else { gaze }
+}
+
+/// A gnome that nobody has in his picture. No weapon goes for it, and nothing that goes off beside it
+/// does anything to it (`combat::Foes`, `enemies::rebuild_hash`): what everybody owns by the fifth
+/// minute would have had every one of them in pieces behind his back, and he would never have known
+/// that there was one. While somebody looks, it cannot move, and it can be broken; while nobody does,
+/// neither.
+#[derive(Component)]
+pub struct Unseen;
+
+/// Somebody has got hold of him: so long yet. On every machine that moves his body.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Held(pub f32);
+
+/// EVERY machine, between what he wants to do and what his body does: nothing.
+pub fn held(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Player, &mut Held)>) {
+    let dt = time.delta_secs();
+    for (id, mut p, mut h) in &mut q {
+        h.0 -= dt;
+        if h.0 <= 0.0 {
+            commands.entity(id).try_remove::<Held>();
+            continue;
+        }
+        p.vel_t *= (-26.0 * dt).exp();
+        p.vel_r = p.vel_r.min(0.0);
+        (p.slide_timer, p.jump_buf, p.slide_buf) = (0.0, 0.0, 0.0);
     }
 }
 
@@ -330,7 +437,9 @@ impl Plugin for NeighbourRules {
             .add_observer(shroom::comes_open)
             .add_observer(vacuum::bursts)
             .add_observer(pinata::breaks)
+            .add_observer(node::unplugged)
             .add_observer(gnome::too_heavy)
+            .add_observer(gnome::broken)
             .add_systems(
                 Update,
                 (shroom::hop, node::call, wisp::orbit, vacuum::clean, gnome::creep, herald::point, herald::hurry, pinata::run, night::shift)
@@ -346,7 +455,9 @@ impl Plugin for NeighbourRules {
                 (
                     // a joiner is thrown by what he hears, and dragged by what he sees
                     wire::thrown.before(crate::player::player_physics).run_if(crate::net::is_client),
+                    held.after(wire::thrown).after(crate::player::player_input).before(crate::player::player_physics),
                     vacuum::draught.after(wire::thrown).before(crate::player::player_physics).run_if(crate::bosses::loud),
+                    climb::climb.after(crate::netenemy::drive_proxies).before(crate::horde::act).run_if(crate::net::is_client),
                     gnome::set_in_stone.after(gnome::creep),
                     gnome::cover.after(enemies::enemy_projectiles),
                     gnome::withdraw,
@@ -356,8 +467,43 @@ impl Plugin for NeighbourRules {
                     look::pose.after(crate::bestiary::bestiary_pose).before(crate::horde::act),
                 )
                     .run_if(live),
-            );
+            )
+            // (that was the picture: nobody who was in it moves before the next)
+            .add_systems(Last, lens::look_through.run_if(in_state(crate::AppState::InRun)))
+            // Every run has its own. The day's has the same seed however often he tries it, so the
+            // seed cannot tell one try from the next: the last one's stones stood in the next one's way.
+            .add_systems(OnEnter(crate::AppState::InRun), begin);
     }
+}
+
+/// A run begins: nobody of the last one is about any more.
+pub fn begin(mut stones: ResMut<gnome::Stones>, mut shift: ResMut<night::NightShift>, mut told: ResMut<NeighbourTelemetry>) {
+    (*stones, *shift, *told) = (default(), default(), default());
+}
+
+/// The same seed twice in one evening, as with the day's: the second time nobody has been here yet.
+fn twice_the_same() -> Result<(), String> {
+    use crate::AppState::{InRun, Results};
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin, NeighbourRules)).init_state::<crate::AppState>();
+    let mut turn = |to: crate::AppState| {
+        app.world_mut().resource_mut::<NextState<crate::AppState>>().set(to);
+        app.world_mut().run_schedule(StateTransition);
+        let left = (app.world().resource::<gnome::Stones>().list.len(), app.world().resource::<night::NightShift>().fresh());
+        // (and an evening like any other)
+        let stone = gnome::Stone { dir: Vec3::Y, face: Vec3::Z, pose: 0, scale: 1.0 };
+        *app.world_mut().resource_mut::<gnome::Stones>() = gnome::Stones { of: Some((26_12_2026, 0)), list: vec![stone] };
+        app.world_mut().resource_mut::<night::NightShift>().hold();
+        left
+    };
+    for go in 1..=2 {
+        let (stones, fresh) = turn(InRun);
+        if stones > 0 || !fresh {
+            return Err(format!("go {go} at the same seed begins with {stones} stone gnomes of the last one's (a fresh night shift: {fresh})"));
+        }
+        turn(Results);
+    }
+    Ok(())
 }
 
 /// Headless RULES.
@@ -365,8 +511,12 @@ pub fn self_check() -> Result<(), String> {
     if let Some(k) = EnemyKind::ALL.iter().find(|k| is_one(**k) != (k.index() >= 16)) {
         return Err(format!("{} is on the wrong list of neighbours", k.def().name));
     }
+    twice_the_same()?;
+    lens::self_check()?;
+    climb::self_check()?;
     shroom::self_check()?;
     wire::self_check()?;
+    node::self_check()?;
     wisp::self_check()?;
     vacuum::self_check()?;
     gnome::self_check()

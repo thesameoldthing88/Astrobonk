@@ -221,8 +221,8 @@ fn round_the_back(props: &PropColliders, up: Vec3, him: Vec3, want: Vec3, body: 
     way
 }
 
-/// Where on the ring round `middle` this is.
-fn bearing(middle: Vec3, at: Vec3) -> f32 {
+/// Where on the ring round `middle` this is. (The angles `peril` paints by.)
+pub fn bearing(middle: Vec3, at: Vec3) -> f32 {
     let (t, b) = sphere::tangent_frame(middle);
     at.dot(b).atan2(at.dot(t))
 }

@@ -61,6 +61,11 @@ mod sight;
 pub use acting::{act, come_round, overhear, Acting};
 pub use marks::{cold_material, marks, struck_material};
 
+/// Every corner of a body (for whoever wants to know what of it is in a picture, or above the ground).
+pub fn corners(kind: EnemyKind) -> Vec<Vec3> {
+    cast::model(kind).points().collect()
+}
+
 const HORDE_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0006");
 
 pub struct HordePlugin;

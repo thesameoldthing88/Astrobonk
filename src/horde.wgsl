@@ -332,7 +332,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
         lean += 0.24 * stride;
     } else if mine == GNOME {
         // he bends down to you a little, and then rather a lot
-        lean -= select(0.0, 0.10, (a.word & 7u) == 3u) + select(0.0, 0.24, (a.word & 7u) == 5u);
+        lean -= select(0.0, 0.10, (a.word & 7u) == 3u) + select(0.0, 0.30, (a.word & 7u) == 5u);
     }
     if dizzy {
         lean += cos(t * 4.6 + sd) * 0.17;
@@ -497,8 +497,12 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
                     case 3u: { ang = select(vec3<f32>(-0.16, 0.0, 0.10), vec3<f32>(-1.05, -0.35 * side, 0.0), first); }
                     // oh, you did not see that, did you
                     case 4u: { ang = select(vec3<f32>(-0.06, 0.0, -0.24), vec3<f32>(0.72, 0.0, -0.10 * side), first); }
-                    // there you are
-                    case 5u: { ang = select(vec3<f32>(-0.30, 0.0, 0.0), vec3<f32>(0.62, 0.78 * side, 0.0), first); }
+                    // there you are. (He stands beyond Milo and looks over him, up into the lens:
+                    // chin up, rather more face than he had, and both hands out for you)
+                    case 5u: {
+                        ang = select(vec3<f32>(0.62, 0.0, 0.10), vec3<f32>(-2.42, 2.225 * side, 2.732 * side), first);
+                        q *= select(1.42, 1.25, first);
+                    }
                     default: {}
                 }
                 if dead { ang = vec3<f32>(limp * 0.5, 0.0, limper * 0.4); }

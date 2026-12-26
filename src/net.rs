@@ -1105,6 +1105,7 @@ impl Plugin for NetPlugin {
             .add_client_message::<PlayerInputMsg>(Channel::Unreliable)
             .add_client_message::<PlayerBuildMsg>(Channel::Ordered)
             .add_client_message::<UseMsg>(Channel::Ordered)
+            .add_client_message::<crate::neighbours::wire::LensMsg>(Channel::Unreliable)
             .add_systems(Update, send_player_build.run_if(is_client))
             .add_message::<Arrived>()
             .add_systems(Update, apply_player_build.run_if(is_hosting))
@@ -1333,7 +1334,7 @@ pub fn is_networked(role: Res<NetRole>) -> bool {
 pub fn is_client(role: Res<NetRole>) -> bool {
     matches!(*role, NetRole::Client)
 }
-fn is_hosting(role: Res<NetRole>) -> bool {
+pub fn is_hosting(role: Res<NetRole>) -> bool {
     matches!(*role, NetRole::Host)
 }
 

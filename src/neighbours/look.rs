@@ -65,32 +65,84 @@ pub fn afloat(planet: Res<CurrentPlanet>, mut q: Query<(&Enemy, &EnemyVis, &mut 
     }
 }
 
+/// A JOINER's gnome, as it stands on his machine, and what the host has said of it last.
+#[derive(Clone, Copy)]
+pub struct Stands {
+    dir: Vec3,
+    vis: EnemyVis,
+    told: EnemyVis,
+    /// It is to be somewhere else altogether: for so long he has been waiting to hear how it stands there.
+    wait: f32,
+}
+
+/// Further off than this from where the host has it, and it goes there whoever looks (metres); but
+/// where one is comes ten or fifteen times a second on one lane, and how it stands there on another.
+/// So it waits so long for the other half of it, or he would see it change.
+const APART: f32 = 6.0;
+const OTHER_HALF: f32 = 0.15;
+
+impl Stands {
+    /// Nobody sees one move, on a joiner's screen either. His host knows what he had in his picture a
+    /// moment ago, and stops it: but by then it has gone a step or two, and he would watch it take
+    /// them. So one that is in HIS last picture stays as it is until it is not. (Only not when it has
+    /// got hold of somebody, or the day of it.)
+    fn still(self, at: Vec3, told: EnemyVis, scale: f32, view: Option<&View>, between: &lens::Between, dt: f32) -> Stands {
+        // (what it says now and did not say before: `EnemyVis` is written over by every word of the host's)
+        let news = told != self.vis;
+        let told = if news { told } else { self.told };
+        let there = told.state & gnome::POSE == gnome::FOUND_YOU || told.state & gnome::STONE != 0;
+        let far = sphere::arc_dist(self.dir, at, between.planet.radius) > APART;
+        if far && !news && self.wait < OTHER_HALF {
+            return Stands { wait: self.wait + dt, ..self };
+        }
+        if there || far || !view.is_some_and(|v| gnome::in_picture(v, self.dir, flat(self.vis.heading, self.dir), scale, between)) {
+            return Stands { dir: at, vis: told, told, wait: 0.0 };
+        }
+        // (but whether its hand is out, the ring on the ground has to know: `gnome::withdraw`)
+        let state = self.vis.state & !gnome::REACHES | told.state & gnome::REACHES;
+        Stands { dir: self.dir, vis: EnemyVis { state, ..self.vis }, told, wait: 0.0 }
+    }
+}
+
 /// EVERY machine: those that do not walk like the crowd, where they are and which way they face.
 /// Their limbs are the shader's (`horde::act`).
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn pose(
     time: Res<Time>,
-    planet: Res<CurrentPlanet>,
+    (planet, props): (Res<CurrentPlanet>, Res<PropColliders>),
     hush: Res<crate::bosses::Hush>,
-    mut q: Query<(&mut Enemy, &EnemyVis, &mut PoseMemo, &mut Transform, Option<&mut crate::netenemy::NetEnemy>, Has<Lifted>), (Without<Buried>, Without<Aloft>)>,
-    mut clock: Local<f32>,
+    me: Query<(&Lens, &Transform), (With<LocalPlayer>, Without<Enemy>)>,
+    mut q: Query<
+        (Entity, &mut Enemy, &mut EnemyVis, &mut PoseMemo, &mut Transform, Option<&mut crate::netenemy::NetEnemy>, Has<Lifted>),
+        (Without<Buried>, Without<Aloft>),
+    >,
+    (mut clock, mut stands): (Local<f32>, Local<bevy::platform::collections::HashMap<Entity, Stands>>),
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
+    if !stands.is_empty() {
+        stands.retain(|e, _| q.contains(*e));
+    }
+    let view = me.single().ok().map(|(lens, tf)| lens.view(tf.translation));
+    let between = lens::Between { planet: &planet, props: &props };
     // (when everything stops, whatever hangs in the air stops bobbing, too)
     *clock += if hush.0 { 0.0 } else { dt };
     let now = *clock;
-    for (mut e, vis, mut memo, mut tf, proxy, lifted) in &mut q {
+    for (id, mut e, mut vis, mut memo, mut tf, proxy, lifted) in &mut q {
         if !is_one(e.kind) {
             continue;
         }
         if let (EnemyKind::Tidewalker, Some(mut far)) = (e.kind, proxy) {
-            // (nobody sees one move: on a joiner's screen either)
-            far.shown = far.target;
-            e.dir = far.target;
+            // from one place to the next, and nothing in between
+            let was = stands.get(&id).copied().unwrap_or(Stands { dir: far.target, vis: *vis, told: *vis, wait: 0.0 });
+            let now = was.still(far.target, *vis, e.scale, view.as_ref(), &between, dt);
+            stands.insert(id, now);
+            (far.shown, e.dir) = (now.dir, now.dir);
+            vis.set_if_neq(now.vis);
         }
+        let vis = &*vis;
         if lifted {
             // (a joiner's: he has been put where he stands, and as high as he is, by two who add up)
             tf.translation += e.dir * (rests(&e, vis) - 0.6 * e.scale);
@@ -127,9 +179,16 @@ pub fn pose(
                 tf.rotation = sphere::frame_quat(up, facing);
             }
             EnemyKind::GlowsporeHorror => {
-                let towards = if vis.state == pinata::RUNS { memo.heading } else { facing };
-                tf.translation = ground + up * foot;
-                tf.rotation = crate::horde::come_round(tf.rotation, up, towards, 0.6, dt);
+                let towards = if vis.state == pinata::ROCKS { facing } else { memo.heading };
+                if vis.state == pinata::LEAPS {
+                    // (how high that is, it knows by itself: the news of it comes ten times a second)
+                    let (high, round) = pinata::leap(memo.age);
+                    tf.translation = ground + up * (foot + high);
+                    tf.rotation = sphere::frame_quat(up, towards) * Quat::from_rotation_x(-round);
+                } else {
+                    tf.translation = ground + up * foot;
+                    tf.rotation = crate::horde::come_round(tf.rotation, up, towards, 0.6, dt);
+                }
             }
             _ => {}
         }

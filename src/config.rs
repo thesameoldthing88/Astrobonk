@@ -357,6 +357,8 @@ pub const SHROOM_HOP: (f32, f32, f32) = (0.55, 5.5, 1.9);
 /// CHORUS NODE: a beep every so many seconds, as long as somebody is near enough to hear it.
 pub const NODE_EVERY: f32 = 4.0;
 pub const NODE_HEARS: f32 = 44.0;
+/// Broken, it pays a gem for every message nobody has listened to; but not for more than so many.
+pub const NODE_PAYS: u8 = 15;
 /// Where the machines are left lying: under the horizon, and well inside of an ear's reach.
 pub const NODE_SPAWN_ARC: (f32, f32) = (30.0, 38.0);
 /// ORBITER WISP: metres off, the ground it covers in a second, how high it hangs.
@@ -392,28 +394,42 @@ pub const VAC_COUGH: (f32, f32) = (9.0, 5.0);
 pub const VAC_BAG: usize = 60;
 pub const VAC_EATS: usize = 8;
 pub const VAC_EATS_SCALE: f32 = 1.25;
-/// TIDEWALKERS: how fast in the dark while nobody looks; what counts as looking (radians either
-/// side of the way a man's camera points); how long a lamp in the eyes holds one after it has gone.
+/// TIDEWALKERS, in the dark, while nobody has them in his picture (`neighbours::lens`): so fast as
+/// long as they are further off than `HURRIES`, which is faster than anybody runs, and nearer than
+/// that a slow walk after wherever he goes. A lamp in the eyes holds one for so long after it has gone.
+pub const GNOME_RUNS: f32 = 11.5;
+pub const GNOME_HURRIES: f32 = 12.0;
 pub const GNOME_SPEED: f32 = 3.4;
-pub const GNOME_GAZE: f32 = 1.0;
-pub const GNOME_DAZZLED: f32 = 2.5;
-/// The first you see of one is a hat over the edge of the world. One you have never seen does not
-/// come nearer than `SHY`; one you have goes for the place behind your camera, and stops short of
-/// the lens and of you.
+pub const GNOME_DAZZLED: f32 = 1.6;
+/// The first you see of one is a hat over the edge of the world, or somebody who waits beside a thing
+/// you were going to stop at (from so near to so far from you, and so near to the thing). One you have
+/// never had in your picture does not come nearer than `SHY`; one you have goes for the place behind
+/// your camera, stops this short of the lens, and the next of them stands a `ROW` further back.
 pub const GNOME_SPAWN_ARC: (f32, f32) = (44.0, 50.0);
+pub const GNOME_WAITS: (f32, f32) = (18.0, 70.0);
+pub const GNOME_BESIDE: (f32, f32) = (3.6, 5.2);
 pub const GNOME_SHY: f32 = 16.0;
 pub const GNOME_LENS: f32 = 2.6;
-pub const GNOME_STANDS: f32 = 4.6;
+pub const GNOME_ROW: f32 = 3.5;
+/// One that everybody has left so far behind, for so long, turns up ahead of somebody again.
+pub const GNOME_LEFT: (f32, f32) = (42.0, 6.0);
 /// The touch. Everything close to Milo is in the picture, so it cannot walk up to him: it waits
-/// just outside of it, this near and for so long, then the ground under his boots says for `WINDUP`
-/// seconds how wide it is, and then it is there. What it does to him: metres a second along the
-/// ground, and up. It never takes the last of anybody.
+/// just outside of it, no further off than this and for so long; then for `WINDUP` seconds the ground
+/// where he is going to be by then (no further from him than `LEAD`) says how wide it is, and then it
+/// is there. It has him for `HOLDS` seconds, in which nothing happens at all. What it does to him then:
+/// metres a second along the ground, and up. It never takes the last of anybody.
 pub const GNOME_REACH: f32 = 9.4;
 pub const GNOME_PATIENCE: f32 = 1.2;
 pub const GNOME_WINDUP: f32 = 0.9;
+pub const GNOME_LEAD: f32 = 8.0;
 pub const GNOME_TOUCH: f32 = 2.1;
+pub const GNOME_HOLDS: f32 = 0.5;
 pub const GNOME_SHOVE: (f32, f32) = (9.0, 5.0);
 pub const GNOME_REST: f32 = 4.0;
+/// Seconds in the dark until one of them, whichever, may put out a hand: the first time, after one that
+/// got as far as somebody, and after one that did not. It is once or twice a night that it happens, or
+/// it is something that happens.
+pub const GNOME_NERVE: (f32, f32, f32) = (22.0, 60.0, 16.0);
 /// The day takes so long over one, and then he is there for good: how wide and how high a stone.
 pub const GNOME_STONE_SECS: f32 = 1.4;
 pub const GNOME_STONE: (f32, f32) = (0.52, 2.3);
@@ -433,14 +449,20 @@ pub const PINATA_SPAWN_ARC: (f32, f32) = (24.0, 30.0);
 pub const PINATA_SPEED: f32 = 7.3;
 pub const PINATA_SECS: f32 = 12.0;
 pub const PINATA_SEES: f32 = 20.0;
+/// In the last so many seconds of those it finds a gear that he has not (m/s); and then it is off over
+/// the edge of the world in one leap: for so long, so high, so fast.
+pub const PINATA_BOLTS: (f32, f32) = (2.0, 14.0);
+pub const PINATA_LEAP: (f32, f32, f32) = (1.6, 7.0, 18.0);
 /// Sweets: at most this many knocked out of it while it runs, no faster than one in so long, and
 /// how many more when it breaks.
 pub const PINATA_SWEETS: u8 = 18;
 pub const PINATA_EVERY: f32 = 0.12;
 pub const PINATA_BURST: u8 = 10;
 /// How many of each there may be at a time (Tidewalkers, Herald, Horror: the others' caps are in the
-/// spawn tables), and from which minute of a chain on (`scaling::mix_secs`).
+/// spawn tables), and from which minute of a chain on (`scaling::mix_secs`). And how many stones there
+/// may be on one world before no more of them come.
 pub const GNOME_CAP: u32 = 5;
+pub const GNOME_STONES: usize = 14;
 pub const NIGHT_FROM: f32 = 240.0;
 
 // ── Glitched elite affixes (GDD §9, P10; `affixes.rs`, `content::enemies::Affix`) ────────
