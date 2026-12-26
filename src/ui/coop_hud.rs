@@ -13,7 +13,7 @@ use crate::content::characters::AstronautKind;
 use crate::milo::Face;
 use crate::net::{NetHero, NetRole, PlayerVitals, VITALS_CLAIMED};
 use crate::player::{LocalPlayer, PlayerId};
-use crate::run::{PlayerState, RunState};
+use crate::run::{PlayerState, RunPhase, RunState};
 use bevy::prelude::*;
 
 #[derive(Component)]
@@ -206,6 +206,7 @@ pub fn update_squad_hud(
     mut banners: MessageWriter<crate::messages::BannerMsg>,
     mut seen: Local<std::collections::HashMap<u8, (bool, bool)>>,
     session: Res<crate::net::SessionState>,
+    phase: Res<RunPhase>,
 ) {
     let (me, mates) = squad_view(&role, &mine, &q);
     for (row, mut node) in &mut rows {
@@ -233,9 +234,9 @@ pub fn update_squad_hud(
                 Sticker::say(
                     &mut s,
                     if claimed {
-                        "claimed by The Static: back at the teleporter".to_string()
+                        "with The Static. back at the next door.".to_string()
                     } else if m.v.grace > 0 {
-                        format!("autopilot {} s", m.v.grace)
+                        format!("the suit is walking. {} s", m.v.grace)
                     } else {
                         String::new()
                     },
@@ -253,7 +254,9 @@ pub fn update_squad_hud(
         };
         pour(&mut m, to);
     }
-    // banners from the vitals' edges, for everyone in the squad (ourselves included)
+    // Banners from the vitals' edges, for everyone in the squad. (Of ourselves it says so in the
+    // middle of the glass, `update_down_panel`: only the pause menu can be in front of that.)
+    let tell_me = *phase == RunPhase::Paused;
     let everyone: Vec<(u8, bool, bool)> = q
         .iter()
         .filter(|(_, _, _, _, local)| !(*role == NetRole::Client && *local))
@@ -264,16 +267,18 @@ pub fn update_squad_hud(
             let was = seen.insert(*pid, (*down, *claimed)).unwrap_or((false, false));
             let who = if Some(*pid) == me { None } else { Some(pid + 1) };
             if *down && !was.0 {
-                banners.write(crate::messages::BannerMsg(match who {
-                    Some(n) => format!("P{n} IS DOWN! STAND IN THEIR RING TO REVIVE"),
-                    None => "YOU'RE DOWN! HOLD ON FOR A TEAMMATE".into(),
-                }));
+                match who {
+                    Some(n) => _ = banners.write(crate::messages::BannerMsg(format!("P{n} IS DOWN! STAND IN THEIR RING TO REVIVE"))),
+                    None if tell_me => _ = banners.write(crate::messages::BannerMsg("YOU'RE DOWN! HOLD ON FOR A TEAMMATE".into())),
+                    None => {}
+                }
             }
             if *claimed && !was.1 {
-                banners.write(crate::messages::BannerMsg(match who {
-                    Some(n) => format!("THE STATIC CLAIMED P{n}"),
-                    None => "THE STATIC HAS YOU".into(),
-                }));
+                match who {
+                    Some(n) => _ = banners.write(crate::messages::BannerMsg(format!("THE STATIC CLAIMED P{n}"))),
+                    None if tell_me => _ = banners.write(crate::messages::BannerMsg("THE STATIC HAS YOU".into())),
+                    None => {}
+                }
             }
         }
     }
@@ -293,13 +298,13 @@ pub fn update_squad_hud(
             parts.push("no word from the host: holding the line".into());
         }
         if ps.grace > 0.0 && !ps.dead {
-            parts.push(format!("drop-in grace {:.0} s: autopilot while you're idle", ps.grace.ceil()));
+            parts.push(format!("the suit is walking you. move, and it's yours.  {:.0}", ps.grace.ceil()));
         }
         if ps.adrenaline > 0.0 {
-            parts.push("hero's adrenaline: +20% speed".into());
+            parts.push(format!("you got somebody up: {:.0}% faster", ADRENALINE_SPEED * 100.0));
         }
         if ps.chill > 0.0 && !ps.dead {
-            parts.push("chilled by a teammate's cryo".into());
+            parts.push("one of ours froze you a little. it thaws.".into());
         }
         Sticker::say(&mut s, parts.join("\n"));
         Sticker::paint(&mut s, if hushed { GOLD } else if ps.chill > 0.0 { SKY } else { MINT });
@@ -312,7 +317,7 @@ pub fn update_squad_hud(
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_down_panel(
     time: Res<Time<Real>>,
-    phase: Res<crate::run::RunPhase>,
+    phase: Res<RunPhase>,
     feel: Res<Feel>,
     save: Res<crate::save::MetaSave>,
     role: Res<NetRole>,
@@ -330,7 +335,7 @@ pub fn update_down_panel(
     let (_, mates) = squad_view(&role, &mine, &q);
     // a card panel or the pause menu takes the middle of the screen: the tint stays, the
     // panel steps aside
-    let behind = matches!(*phase, crate::run::RunPhase::LevelUp | crate::run::RunPhase::Modal | crate::run::RunPhase::Paused);
+    let behind = matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
     let down = ps.dead && !mates.is_empty();
     if let Ok(mut vis) = panel.single_mut() {
         vis.set_if_neq(if down && !behind { Visibility::Inherited } else { Visibility::Hidden });
@@ -362,11 +367,11 @@ pub fn update_down_panel(
         Sticker::say(
             &mut s,
             if ps.claimed {
-                "You rejoin the squad at the next teleporter, at half HP.".to_string()
+                "The next door brings you back, at half HP.".to_string()
             } else if standing == 0 {
-                "Nobody is left standing to reach your Beacon...".to_string()
+                "Your Beacon is calling. Nobody is left standing to hear it.".to_string()
             } else {
-                format!("Your Beacon is calling. A teammate in your ring for {REVIVE_SECS:.0} s brings you back.")
+                format!("Your Beacon is calling. A teammate in your ring for {REVIVE_SECS:.0} s gets you up.")
             },
         );
     }
@@ -385,7 +390,7 @@ pub fn update_down_panel(
 /// The revive WE are giving: standing in a teammate's ring, the line shows their progress.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_rescue_line(
-    phase: Res<crate::run::RunPhase>,
+    phase: Res<RunPhase>,
     role: Res<NetRole>,
     mine: Res<crate::net::MyPlayerId>,
     planet: Res<crate::planet::CurrentPlanet>,
@@ -396,7 +401,7 @@ pub fn update_rescue_line(
     mut tube: Query<&mut Meter, With<RescueTube>>,
 ) {
     let (_, mates) = squad_view(&role, &mine, &q);
-    let who = q_me.single().ok().filter(|(_, ps)| !ps.dead && *phase == crate::run::RunPhase::Playing).and_then(|(p, _)| {
+    let who = q_me.single().ok().filter(|(_, ps)| !ps.dead && *phase == RunPhase::Playing).and_then(|(p, _)| {
         mates.iter().find(|m| m.calling() && m.pos.is_some_and(|pos| crate::sphere::arc_dist(p.dir, pos.normalize_or_zero(), planet.radius) <= REVIVE_RADIUS + 0.5))
     });
     if let Ok(mut vis) = line.single_mut() {

@@ -25,7 +25,8 @@ use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
 use crate::messages::BannerMsg;
-use crate::run::RunPhase;
+use crate::player::LocalPlayer;
+use crate::run::{PlayerState, RunPhase};
 use crate::save::MetaSave;
 use crate::stats::StatKind;
 use crate::voice::{Caption, Control, Who};
@@ -364,7 +365,7 @@ pub fn update_banners(
     (kit, save, control, phase, state, shop, farewell): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>),
     mut queue: ResMut<BannerQueue>,
     mut reader: MessageReader<BannerMsg>,
-    (glass, boss_bar, plate): (Glass, Query<&Visibility, With<BossBar>>, Query<&Motion, (With<BossPatch>, Without<Strip>)>),
+    (glass, boss_bar, plate, me): (Glass, Query<&Visibility, With<BossBar>>, Query<&Motion, (With<BossPatch>, Without<Strip>)>, Query<&PlayerState, With<LocalPlayer>>),
     mut root: Query<&mut Node, (With<RadioRoot>, Without<Strip>, Without<Beside>)>,
     mut strips: Query<(&mut Strip, &mut Node, &mut Motion), Without<Beside>>,
     mut texts: Query<(&Printed, &mut Text, &mut TextColor), Without<Beside>>,
@@ -388,14 +389,19 @@ pub fn update_banners(
 
     // ---- what there is to print
     reader.read().for_each(|m| queue.hear(&m.0));
-    if !playing || *phase == RunPhase::Dead {
-        // yesterday's news, and yesterday's lesson: nobody is left to use either
+    // yesterday's news, and yesterday's lesson: nobody is left to use either. (In a squad there is
+    // somebody left to hear what happens, but whoever is down is told nothing about the keys.)
+    let ended = !playing || *phase == RunPhase::Dead;
+    let down = ended || me.single().is_ok_and(|ps| ps.dead);
+    if ended {
         queue.clear();
+    }
+    if down {
         memory.owed = None;
         memory.last = memory.last.filter(|c| c.hint.is_none());
     }
     // (her watch stands still in a pause, and she with it, in the middle of a word)
-    let on_air = control.caption().filter(|_| !(playing && *phase == RunPhase::Paused));
+    let on_air = control.caption().filter(|c| !(playing && *phase == RunPhase::Paused) && !(playing && down && c.hint.is_some()));
     let owed = memory.owed.filter(|(_, left)| *left > 0.0 && !page).map(|(c, _)| c);
     let mut said = on_air.or(owed);
     if said.is_some() {

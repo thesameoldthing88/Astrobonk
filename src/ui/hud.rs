@@ -22,6 +22,7 @@ use crate::config::{HURT_TINT_PEAK, HURT_TINT_PEAK_REDUCED, HURT_TINT_SECS, STAG
 use crate::enemies::{Boss, Enemy};
 use crate::interact::InteractPrompt;
 use crate::milo::Face;
+use crate::net::PlayerVitals;
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::run::{xp_needed, PlayerState, RunPhase, RunState};
 use crate::save::MetaSave;
@@ -846,7 +847,9 @@ fn cramped(ui: &UiScale, windows: &Query<&Window, With<bevy::window::PrimaryWind
 
 /// While a panel is up, whatever sits where its cards go steps aside: the middle always, the
 /// bottom when there is not room for both, and the tray and the level also when it has all been put
-/// on the table (`table.rs`), which in a cramped place wants the purse's corner too. Where there
+/// on the table (`table.rs`), which in a cramped place wants the purse's corner too. The tray goes
+/// as well while he is down in a squad: a Beacon carries nothing, and how long he has got is
+/// written where a full bag would reach (`coop_hud::update_down_panel`). Where there
 /// is room for the purse it lies down along the top: its third line would be half under the
 /// paper, and half a number is a wrong number.
 #[allow(clippy::type_complexity)]
@@ -854,14 +857,17 @@ pub fn hide_mid_hud_under_panels(
     phase: Res<RunPhase>,
     ui: Res<UiScale>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    me: Query<&PlayerState, With<LocalPlayer>>,
+    squad: Query<(), (With<PlayerVitals>, Without<LocalPlayer>)>,
     mut q: Query<(&mut Visibility, Has<MidHud>, Has<tray::Tray>, Has<LevelHud>, Has<Purse>), Or<(With<MidHud>, With<LowHud>, With<Purse>)>>,
     mut purse: Query<&mut Node, With<Purse>>,
 ) {
     let paused = *phase == RunPhase::Paused;
+    let down = !squad.is_empty() && me.single().is_ok_and(|ps| ps.dead);
     let panel = paused || matches!(*phase, RunPhase::LevelUp | RunPhase::Modal);
     let cramped = panel && cramped(&ui, &windows);
     for (mut v, mid, tray, level, purse) in &mut q {
-        let away = if purse { cramped && paused } else { (mid && panel) || cramped || ((tray || level) && paused) };
+        let away = if purse { cramped && paused } else { (mid && panel) || cramped || ((tray || level) && paused) || (tray && down) };
         v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
     // (the other way round, so that the bonks stay in their corner)
