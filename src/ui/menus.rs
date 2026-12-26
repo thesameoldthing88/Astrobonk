@@ -31,6 +31,15 @@ impl Default for Selected {
     }
 }
 
+impl Selected {
+    /// The suit he wore the last time, and where he went in it, as far as he still may.
+    pub fn last(save: &MetaSave) -> Self {
+        let character = save.last_suit.filter(|s| save.unlocked_suits.contains(s)).unwrap_or(SuitKind::Buzz);
+        let (planet, tier) = save.last_trip.map_or((PlanetKind::Moon, 1), |(p, t)| save.as_far_as(p, t));
+        Self { character, planet, tier, ..default() }
+    }
+}
+
 #[derive(Component)]
 pub struct MenuRoot;
 
@@ -57,12 +66,43 @@ pub enum MenuBtn {
 #[derive(Resource, Default)]
 pub struct JoinOpen(pub bool);
 
-/// A line of feedback beside the co-op buttons: "HOSTING at this address", "JOIN FAILED: ...".
-/// Without this, a failed host (port already taken) is completely silent to the player.
+/// What there is to say about playing together: the address this machine is open at, why nobody
+/// answers. It goes on a slip of paper beside the buttons, and it knows what it is about, because
+/// there are pages that only want to hear of that, and because it goes when that is over.
+/// Without it a failed host (port already taken) is completely silent to the player.
 #[derive(Resource, Default)]
-pub struct CoopNote(pub String);
+pub struct CoopNote {
+    about: About,
+    pub words: String,
+}
 
-/// One of the three parts it is printed in (`front::parts`).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum About {
+    /// The session he is in, or would like to open.
+    #[default]
+    Session,
+    /// Getting into somebody else's: the card the address is typed on prints this.
+    Joining,
+    /// He was in one, it is over, and this is why. The page that says how it went prints this.
+    Parted,
+}
+
+impl CoopNote {
+    pub fn say(&mut self, about: About, words: impl Into<String>) {
+        (self.about, self.words) = (about, words.into());
+    }
+
+    pub fn clear(&mut self) {
+        self.words.clear();
+    }
+
+    /// What there is to say about this.
+    pub fn on(&self, about: About) -> &str {
+        if self.about == about { &self.words } else { "" }
+    }
+}
+
+/// One of the four parts it is printed in (`front::parts`).
 #[derive(Component)]
 pub struct CoopNoteText(pub usize);
 
@@ -72,16 +112,22 @@ pub struct JoinPanel;
 #[derive(Component)]
 pub struct JoinAddrText;
 
-/// What the player has typed so far. Pre-filled with localhost because the overwhelmingly
-/// common first test is two instances on one machine; and whatever is there when the card goes up
-/// is only marked (the second field), so that the first thing typed takes its place. A friend with
-/// the host's address in his ear used to get it behind the old one.
+/// What the player has typed so far. It starts with the address he tried last (or with this very
+/// machine: the first thing anybody tries is two of them side by side); and whatever is there when
+/// the card goes up is only marked (the second field), so that the first thing typed takes its
+/// place. A friend with the host's address in his ear used to get it behind the old one.
 #[derive(Resource)]
 pub struct JoinAddr(pub String, pub bool);
 
 impl Default for JoinAddr {
     fn default() -> Self {
         Self("127.0.0.1".into(), true)
+    }
+}
+
+impl JoinAddr {
+    pub fn last(save: &MetaSave) -> Self {
+        crate::net::parse_address(&save.last_address).map_or_else(Self::default, |_| Self(save.last_address.clone(), true))
     }
 }
 #[derive(Component)]
@@ -134,9 +180,10 @@ pub fn main_menu_input(
         ResMut<CoopNote>,
         Res<crate::net::NetRole>,
         MessageWriter<crate::net::LeaveSession>,
+        ResMut<MetaSave>,
     ),
 ) {
-    let (channels, addr, join_open, coop_note, role, leave) = &mut coop;
+    let (channels, addr, join_open, coop_note, role, leave, save) = &mut coop;
     let clicked = menu_btns.iter().filter(|(i, _)| **i == Interaction::Pressed).map(|(_, b)| *b);
     // the big button answers to the big keys (the address entry has its own ENTER)
     let big = (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space)) && !join_open.0;
@@ -158,13 +205,16 @@ pub fn main_menu_input(
             // suit pick stops listening, a joiner still waiting for a world gives up.
             MenuBtn::HostCoop if **role == crate::net::NetRole::Host => {
                 leave.write(crate::net::LeaveSession);
+                sfx.write(SfxMsg(Sfx::Click));
             }
             MenuBtn::JoinCoop if **role == crate::net::NetRole::Client => {
                 leave.write(crate::net::LeaveSession);
+                sfx.write(SfxMsg(Sfx::Click));
             }
             MenuBtn::HostCoop | MenuBtn::JoinCoop if role.is_networked() => {
                 let first = if **role == crate::net::NetRole::Host { "You are hosting already. STOP HOSTING first." } else { "You are in somebody's session. LEAVE SESSION first." };
-                coop_note.0 = first.into();
+                coop_note.say(About::Session, first);
+                sfx.write(SfxMsg(Sfx::Deny));
             }
             // A joiner plays the HOST'S run, entered when its seed arrives. Starting one of
             // our own here would build a world from a local seed while still connected, and
@@ -176,10 +226,8 @@ pub fn main_menu_input(
                 return;
             }
             MenuBtn::Daily if **role == crate::net::NetRole::Client => {
-                coop_note.0 = "You are in the host's session, and the host picks the world. \
-                               To play on your own: LEAVE SESSION first."
-                    .into();
-                sfx.write(SfxMsg(Sfx::Click));
+                coop_note.say(About::Session, "You are in the host's session, and the host picks the world. To play on your own: LEAVE SESSION first.");
+                sfx.write(SfxMsg(Sfx::Deny));
             }
             MenuBtn::HostCoop => {
                 selected.joining = false;
@@ -188,10 +236,14 @@ pub fn main_menu_input(
                 // character and planet as usual and joiners arrive once it is in a run.
                 match crate::net::start_host(&mut commands, &channels, crate::net::DEFAULT_PORT) {
                     Ok(()) => {
-                        coop_note.0 = crate::net::hosting_note(crate::net::DEFAULT_PORT);
+                        coop_note.say(About::Session, crate::net::hosting_note(crate::net::DEFAULT_PORT));
                         next.set(AppState::CharSelect);
+                        sfx.write(SfxMsg(Sfx::Click));
                     }
-                    Err(e) => coop_note.0 = format!("HOST FAILED: {e}"),
+                    Err(e) => {
+                        coop_note.say(About::Session, format!("HOST FAILED: {e}"));
+                        sfx.write(SfxMsg(Sfx::Deny));
+                    }
                 }
             }
             MenuBtn::JoinCoop => {
@@ -200,6 +252,7 @@ pub fn main_menu_input(
                 // the address entry open.
                 selected.joining = true;
                 selected.daily = false;
+                coop_note.clear();
                 next.set(AppState::CharSelect);
                 sfx.write(SfxMsg(Sfx::Click));
                 return;
@@ -209,12 +262,16 @@ pub fn main_menu_input(
                 selected.joining = false;
             }
             MenuBtn::JoinConfirm => {
-                let a = addr.0.clone();
-                try_join(&mut commands, channels, &a, selected.character, coop_note, join_open, **role);
+                let on = try_join(&mut commands, channels, &addr.0, selected.character, coop_note, join_open, **role, save);
+                sfx.write(SfxMsg(if on { Sfx::Click } else { Sfx::Deny }));
             }
             MenuBtn::Launch => {
                 selected.daily = false;
                 selected.joining = false;
+                if **role == crate::net::NetRole::Solo {
+                    // (whatever came of the last evening together, this one is his own)
+                    coop_note.clear();
+                }
                 next.set(AppState::CharSelect);
                 sfx.write(SfxMsg(Sfx::Click));
                 return;
@@ -223,8 +280,9 @@ pub fn main_menu_input(
                 // daily = fixed Moon T1 on today's shared seed; player still picks a suit
                 selected.daily = true;
                 selected.joining = false;
-                selected.planet = crate::content::planets::PlanetKind::Moon;
-                selected.tier = 1;
+                if **role == crate::net::NetRole::Solo {
+                    coop_note.clear();
+                }
                 next.set(AppState::CharSelect);
                 sfx.write(SfxMsg(Sfx::Click));
                 return;
@@ -326,6 +384,8 @@ pub fn char_select_input(
 
 pub use super::route::spawn_planet_select;
 
+/// A click goes. The keys move the gold button about, the arrows from one tier that is open to
+/// the next and the figures to a tier of the world it is on; ENTER and SPACE go where it is.
 pub fn planet_select_input(
     keys: Res<ButtonInput<KeyCode>>,
     cards: Query<(Ref<Interaction>, &PlanetCard)>,
@@ -337,6 +397,22 @@ pub fn planet_select_input(
     mut sfx: MessageWriter<SfxMsg>,
     role: Res<crate::net::NetRole>,
 ) {
+    let deepest = PlanetKind::max_tier(selected.planet);
+    let figure = [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 3)].into_iter().find(|(k, t)| *t <= deepest && keys.just_pressed(*k)).map(|(_, t)| (selected.planet, t));
+    let step = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowUp, -1), (KeyCode::ArrowRight, 1), (KeyCode::ArrowDown, 1)].into_iter().find(|(k, _)| keys.just_pressed(*k)).map(|(_, d)| d);
+    let along = step.map(|d| {
+        let open: Vec<_> = PlanetKind::ALL.into_iter().flat_map(|p| (1..=PlanetKind::max_tier(p)).map(move |t| (p, t))).filter(|(p, t)| save.is_open(*p, *t)).collect();
+        let at = open.iter().position(|s| *s == (selected.planet, selected.tier)).unwrap_or(0) as i32;
+        open[(at + d).clamp(0, open.len() as i32 - 1) as usize]
+    });
+    if let Some((planet, tier)) = figure.or(along).filter(|s| *s != (selected.planet, selected.tier)) {
+        // (a tier with a lock on it stays where it is)
+        let open = save.is_open(planet, tier);
+        if open {
+            (selected.planet, selected.tier) = (planet, tier);
+        }
+        sfx.write(SfxMsg(if open { Sfx::Hover } else { Sfx::Deny }));
+    }
     // the big keys mean the tier with the big button (there is one card for every open tier)
     let big = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
     // (once, not for as long as the button is down: every time is another world)
@@ -368,26 +444,49 @@ pub enum ResultsBtn {
     WhereTo,
     /// Somebody else drives: something else to wear is all a joiner has to decide.
     Wardrobe,
+    /// What the silver is for.
+    Tomes,
     Title,
 }
 
-/// Enter and Space go again from the first frame the page is up: the run that has just ended,
-/// in the same suit, from the crash site. A joiner goes when his host goes, from wherever he is
-/// waiting (`client_follow_host_run`), so to him they mean the wardrobe, which is what his
-/// page says.
+/// Seconds the page has to be up before SPACE is an answer to it.
+const LANDED: f32 = 1.0;
+
+/// ENTER goes again from the first frame the page is up: the run that has just ended, in the same
+/// suit, from the crash site. A joiner goes when his host goes, from wherever he is waiting
+/// (`client_follow_host_run`), so to him it means the wardrobe, which is what his page says.
+/// SPACE means the same, but it is also how he jumps, and he may have been in the middle of one
+/// when the last of them went through the door: it counts when the page has been up for a moment,
+/// and after a run that was won, not before the receipt is out.
+#[allow(clippy::too_many_arguments)]
 pub fn results_input(
+    time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
     ways: Query<(&Interaction, &ResultsBtn), Changed<Interaction>>,
     page: Query<&ResultsBtn>,
+    receipt: Query<&super::receipt::Paper>,
+    data: Res<crate::director::ResultsData>,
     role: Res<crate::net::NetRole>,
     save: Res<MetaSave>,
     mut run: ResMut<RunState>,
     mut selected: ResMut<Selected>,
     mut next: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<SfxMsg>,
+    // when this page went up
+    mut up: Local<Option<(Entity, f32)>>,
+    root: Query<Entity, With<MenuRoot>>,
 ) {
+    let now = time.elapsed_secs();
+    let since = match root.iter().next() {
+        Some(e) if up.is_none_or(|(was, _)| was != e) => {
+            *up = Some((e, now));
+            0.0
+        }
+        _ => up.map_or(0.0, |(_, at)| now - at),
+    };
+    let landed = since > LANDED && (!data.victory || receipt.iter().all(|r| r.is_out()));
     let mut way = ways.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, w)| *w);
-    if keys.any_just_pressed([KeyCode::Space, KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) || (landed && keys.just_pressed(KeyCode::Space)) {
         way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Again | ResultsBtn::Wardrobe));
     } else if keys.just_pressed(KeyCode::Escape) {
         way = Some(ResultsBtn::Title);
@@ -395,7 +494,9 @@ pub fn results_input(
     if *role == crate::net::NetRole::Client && matches!(way, Some(ResultsBtn::Again | ResultsBtn::WhereTo)) {
         way = Some(ResultsBtn::Wardrobe); // (a world of his own would never meet the host's)
     }
-    let (suit, planet, tier, daily) = (run.character, run.chain.first().copied().unwrap_or(PlanetKind::Moon), run.tier, run.is_daily);
+    // (the world of a host who has gone may be one that he has not charted himself)
+    let (suit, daily) = (run.character, run.is_daily);
+    let (planet, tier) = save.as_far_as(run.chain.first().copied().unwrap_or(PlanetKind::Moon), run.tier);
     match way {
         Some(ResultsBtn::Again) => {
             *run = RunState::new(suit, planet, tier, &save);
@@ -408,7 +509,8 @@ pub fn results_input(
             sfx.write(SfxMsg(Sfx::Teleport));
         }
         Some(ResultsBtn::WhereTo) => {
-            // in what he has on
+            // in what he has on; and whoever has just opened the next tier wants to go there
+            let tier = if data.victory && save.is_open(planet, tier + 1) { tier + 1 } else { tier };
             *selected = Selected { character: suit, planet, tier, daily: false, joining: false };
             next.set(AppState::PlanetSelect);
             sfx.write(SfxMsg(Sfx::Click));
@@ -419,8 +521,8 @@ pub fn results_input(
             next.set(AppState::CharSelect);
             sfx.write(SfxMsg(Sfx::Click));
         }
-        Some(ResultsBtn::Title) => {
-            next.set(AppState::MainMenu);
+        Some(to @ (ResultsBtn::Tomes | ResultsBtn::Title)) => {
+            next.set(if to == ResultsBtn::Tomes { AppState::Tomes } else { AppState::MainMenu });
             sfx.write(SfxMsg(Sfx::Click));
         }
         None => {}
@@ -452,7 +554,9 @@ pub fn join_panel_sync(
     }
 }
 
-/// Shared by the CONNECT button and the ENTER key, so the two cannot drift apart.
+/// Shared by the CONNECT button and the ENTER key, so the two cannot drift apart. Says whether
+/// somebody is being called.
+#[allow(clippy::too_many_arguments)]
 pub fn try_join(
     commands: &mut Commands,
     channels: &bevy_replicon::prelude::RepliconChannels,
@@ -462,28 +566,51 @@ pub fn try_join(
     note: &mut CoopNote,
     open: &mut JoinOpen,
     role: crate::net::NetRole,
-) {
+    save: &mut MetaSave,
+) -> bool {
     if role.is_networked() {
-        note.0 = "already in a co-op session: stop it first with the same button".into();
+        note.say(About::Joining, "You are in a session already. The same button ends it.");
         open.0 = false;
-        return;
+        return false;
     }
+    let addr = addr.trim();
     match crate::net::parse_address(addr) {
         Some((ip, port)) => match crate::net::start_join(commands, channels, ip, port, hero) {
             Ok(()) => {
                 // Deliberately NO state change: a client must not build a world from its own
                 // seed. `client_follow_host_run` enters the run once the host's snapshot lands.
-                note.0 = format!("CONNECTING to {ip}: waiting for the host's world... LEAVE SESSION gives up.");
+                note.say(About::Joining, format!("CONNECTING to {addr}: waiting for the host's world... LEAVE SESSION gives up."));
                 open.0 = false;
+                if save.last_address != addr {
+                    save.last_address = addr.into();
+                    save.save();
+                }
+                return true;
             }
-            Err(e) => note.0 = format!("JOIN FAILED: {e}"),
+            Err(e) => note.say(About::Joining, format!("JOIN FAILED: {e}")),
         },
-        None => note.0 = format!("'{}' is not a valid IP address", addr.trim()),
+        None => note.say(About::Joining, format!("{addr} is not a whole address: four numbers with dots between them.")),
     }
+    false
 }
 
-/// Type an address. Digits, dots and the colon before a port only: this is an IP field, so filtering here is
-/// simpler than validating a mess later, and it makes a typo impossible to submit.
+/// The address in what somebody sent him, whatever he wrote round it.
+fn address_in(message: &str) -> Option<String> {
+    let mut pieces = message.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ':'))).map(|s| s.trim_matches(['.', ':']));
+    pieces.find(|s| crate::net::parse_address(s).is_some()).map(String::from)
+}
+
+pub fn self_check() -> Result<(), String> {
+    for (sent, want) in [("192.168.1.42", Some("192.168.1.42")), ("It's 10.0.0.7:50112. Come over", Some("10.0.0.7:50112")), ("join me on 26.12.2026 at 20:15: 192.168.0.3", Some("192.168.0.3")), ("my place", None), ("", None)] {
+        if address_in(sent).as_deref() != want {
+            return Err(format!("the address in '{sent}' is not {:?}", address_in(sent)));
+        }
+    }
+    Ok(())
+}
+
+/// Type an address, or paste it. Digits, dots and the colon before a port only: this is an IP field, so
+/// filtering here is simpler than validating a mess later, and it makes a typo impossible to submit.
 pub fn join_addr_input(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -493,6 +620,8 @@ pub fn join_addr_input(
     channels: Res<bevy_replicon::prelude::RepliconChannels>,
     role: Res<crate::net::NetRole>,
     mut selected: ResMut<Selected>,
+    mut save: ResMut<MetaSave>,
+    mut sfx: MessageWriter<SfxMsg>,
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
 ) {
     if !open.0 {
@@ -508,11 +637,31 @@ pub fn join_addr_input(
     }
     // One by one, in the order they were struck: the set of keys that went down this frame has no
     // order, and an address typed quickly on a slow machine came out shuffled.
+    let (ctrl, alt) = (keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]), keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]));
     for k in typed.read().filter(|k| k.state.is_pressed()) {
-        // (held down, it eats the rest of the line, as everywhere)
+        if ctrl && !alt {
+            // (an address mostly arrives in a message)
+            if !k.repeat && matches!(&k.logical_key, bevy::input::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("v")) {
+                let copied = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+                match address_in(&copied) {
+                    Some(a) => {
+                        *addr = JoinAddr(a, false);
+                        note.clear();
+                    }
+                    None => note.say(About::Joining, "There is no address in what you copied."),
+                }
+                sfx.write(SfxMsg(if note.words.is_empty() { Sfx::Click } else { Sfx::Deny }));
+            }
+            continue;
+        }
+        // (held down, it eats the rest of the line, as everywhere; and what is marked goes as one)
         if k.key_code == KeyCode::Backspace {
-            addr.0.pop();
-            addr.1 = false;
+            if std::mem::take(&mut addr.1) {
+                addr.0.clear();
+            } else {
+                addr.0.pop();
+            }
+            note.clear();
         }
         // what the keyboard says it wrote; where that is no use (the French have their digits on
         // SHIFT), what is printed on the key elsewhere
@@ -533,17 +682,25 @@ pub fn join_addr_input(
             KeyCode::Semicolon => Some(':'),
             _ => None,
         });
-        let Some(wrote) = wrote.filter(|_| !k.repeat) else { continue };
+        let Some(wrote) = wrote.filter(|_| !k.repeat) else {
+            // (a letter does not go into one, and is told so)
+            if !k.repeat && k.text.as_deref().is_some_and(|t| t.chars().any(|c| c.is_alphabetic())) {
+                note.say(About::Joining, "Figures and dots only. It is an address, not a name.");
+                sfx.write(SfxMsg(Sfx::Deny));
+            }
+            continue;
+        };
         if std::mem::take(&mut addr.1) {
             addr.0.clear();
         }
+        note.clear();
         // (as long as an address gets with a port behind it)
         if addr.0.len() < 21 {
             addr.0.push(wrote);
         }
     }
     if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {
-        let a = addr.0.clone();
-        try_join(&mut commands, &channels, &a, selected.character, &mut note, &mut open, *role);
+        let on = try_join(&mut commands, &channels, &addr.0, selected.character, &mut note, &mut open, *role, &mut save);
+        sfx.write(SfxMsg(if on { Sfx::Click } else { Sfx::Deny }));
     }
 }

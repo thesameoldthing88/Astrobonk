@@ -17,11 +17,12 @@
 use super::kit::{hex, legible, liquid, row, set, Entrance, Feel, Kit, Meter, Motion, Nest, Rolling, Sticker, Tape, CREAM, GOLD, INK, MINT, PINK, SKY};
 use super::patches::{Patch, Sign};
 use super::visor::Visor;
-use super::{chips, kit, markers, tray};
+use super::{chips, kit, markers, tray, Taken};
 use crate::config::{HURT_TINT_PEAK, HURT_TINT_PEAK_REDUCED, HURT_TINT_SECS, STAGE_SECONDS};
 use crate::enemies::{Boss, Enemy};
 use crate::interact::InteractPrompt;
 use crate::milo::Face;
+use crate::net::PlayerVitals;
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::run::{xp_needed, PlayerState, RunPhase, RunState};
 use crate::save::MetaSave;
@@ -91,6 +92,8 @@ pub struct Glass;
 pub struct XpTube;
 #[derive(Component)]
 pub struct LevelPatch;
+#[derive(Component)]
+pub struct LevelHud;
 /// Danger, at the edges of the glass.
 #[derive(Component)]
 pub struct Wash;
@@ -105,6 +108,8 @@ pub struct DustOverlay;
 #[derive(Component)]
 pub struct PromptBox;
 
+/// The boss's plate, where there is room for all of it.
+const BOSS_W: f32 = 500.0;
 const TUBE_W: f32 = 262.0;
 const TUBE_H: f32 = 30.0;
 const HEAD: f32 = 108.0;
@@ -200,7 +205,7 @@ pub fn helmet(
 
 fn clock(root: &mut Nest, kit: &Kit) {
     root.spawn(across(Node { top: Val::Px(2.0), ..default() })).with_children(|c| {
-        c.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|c| {
+        c.spawn((Taken, Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() })).with_children(|c| {
             c.spawn((Node::default(), Motion::default())).with_children(|d| {
                 for (way, color) in [(-1.0, MINT), (1.0, PINK)] {
                     d.spawn((
@@ -242,7 +247,7 @@ fn clock(root: &mut Nest, kit: &Kit) {
 
 fn boss_bar(root: &mut Nest, kit: &Kit) {
     root.spawn((BossBar, across(Node { top: Val::Px(70.0), ..default() }), Visibility::Hidden)).with_children(|c| {
-        c.spawn((Node { width: Val::Px(500.0), height: Val::Px(46.0), ..default() }, Motion::from(Vec2::new(0.0, -70.0), 0.0), BossPatch)).with_children(|c| {
+        c.spawn((Node { width: Val::Px(BOSS_W), height: Val::Px(46.0), ..default() }, Motion::default(), BossPatch, Taken)).with_children(|c| {
             kit.meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(24.0), right: Val::Px(0.0), bottom: Val::Px(1.0), ..default() }, 24.0, GOLD, 1.0)
                 .insert(BossTube)
                 .with_children(|t| {
@@ -268,7 +273,7 @@ fn boss_bar(root: &mut Nest, kit: &Kit) {
 }
 
 fn tally(root: &mut Nest, kit: &Kit) {
-    root.spawn((Purse, Node { position_type: PositionType::Absolute, top: Val::Px(10.0), right: Val::Px(RIM), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(1.0), column_gap: Val::Px(12.0), ..default() })).with_children(|c| {
+    root.spawn((Purse, Taken, Node { position_type: PositionType::Absolute, top: Val::Px(10.0), right: Val::Px(RIM), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(1.0), column_gap: Val::Px(12.0), ..default() })).with_children(|c| {
         let mut line = |which: Tally, sign: Sign, patch: f32, size: f32, color: Color, write: fn(i64) -> String| {
             c.spawn(row(8.0)).with_children(|c| {
                 c.spawn((which, Sticker::new(write(0), size, color), Rolling::new(0.0, write), Motion::default()));
@@ -285,7 +290,7 @@ fn tally(root: &mut Nest, kit: &Kit) {
 }
 
 fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) {
-    root.spawn((LowHud, Node { position_type: PositionType::Absolute, left: Val::Px(6.0), bottom: Val::Px(16.0), width: Val::Px(HEAD + TUBE_W), height: Val::Px(HEAD), ..default() })).with_children(|c| {
+    root.spawn((LowHud, Taken, Node { position_type: PositionType::Absolute, left: Val::Px(6.0), bottom: Val::Px(16.0), width: Val::Px(HEAD + TUBE_W), height: Val::Px(HEAD), ..default() })).with_children(|c| {
         // the shield is a second tube of glass round the first
         c.spawn((
             Glass,
@@ -302,7 +307,7 @@ fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) 
                 BorderColor::all(hex(0xE9FAFF)),
             ));
         });
-        kit.meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(CHEEK), bottom: Val::Px(15.0), width: Val::Px(TUBE_W), ..default() }, TUBE_H, SKY, 1.0).insert((Oxygen, Motion::default()));
+        kit.marked_meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(CHEEK), bottom: Val::Px(15.0), width: Val::Px(TUBE_W), ..default() }, TUBE_H, SKY, 1.0).insert((Oxygen, Motion::default()));
         c.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(HEAD + 12.0), bottom: Val::Px(17.0), align_items: AlignItems::FlexEnd, column_gap: Val::Px(7.0), ..default() }).with_children(|c| {
             c.spawn((Says::Oxygen, Sticker::new("100", 22.0, CREAM), Motion::default()));
             c.spawn((Says::Shield, Sticker::new("", 18.0, hex(0xD6F3FF)), Motion::default()));
@@ -317,7 +322,7 @@ fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) 
 fn level(root: &mut Nest, kit: &Kit) {
     // wider than the screen, so its round ends are out of sight and it reads as a line of light
     kit.lit_meter(root, Node { position_type: PositionType::Absolute, left: Val::Px(-12.0), right: Val::Px(-12.0), bottom: Val::Px(-4.0), ..default() }, 15.0, MINT, 0.0).insert(XpTube);
-    root.spawn((LowHud, across(Node { bottom: Val::Px(2.0), ..default() }))).with_children(|c| {
+    root.spawn((LowHud, LevelHud, across(Node { bottom: Val::Px(2.0), ..default() }))).with_children(|c| {
         c.spawn((LevelPatch, Node { width: Val::Px(62.0), height: Val::Px(62.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, Motion::default())).with_children(|c| {
             c.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(7.0), right: Val::Px(7.0), top: Val::Px(7.0), bottom: Val::Px(7.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(hex(0x2C2C5C))));
             let (mut n, mut hoop) = kit.patch(Patch::Sign(Sign::Hoop), 62.0);
@@ -622,7 +627,8 @@ pub fn update_vitals(
         if p.shade != shade {
             if let Ok((mut bg, mut body)) = liquids.get_mut(tube.fill()) {
                 p.shade = shade;
-                let c = SKY.mix(&legible(danger, 3.0), (shade as f32 / 12.0 * 2.0).min(1.0));
+                // (against the tube, which is lighter than ink)
+                let c = SKY.mix(&legible(danger, 4.5), (shade as f32 / 12.0 * 2.0).min(1.0));
                 (bg.0, *body) = (c, liquid(c));
             }
         }
@@ -630,7 +636,9 @@ pub fn update_vitals(
     for (says, mut s, m) in &mut words {
         match says {
             Says::Oxygen => {
-                Sticker::say(&mut s, format!("{:.0}/{:.0}", ps.hp.max(0.0).ceil(), max));
+                // (never none while he stands, and never more than there is)
+                let full = max.round();
+                Sticker::say(&mut s, format!("{:.0}/{full:.0}", ps.hp.max(0.0).ceil().min(full)));
             }
             Says::Shield => {
                 Sticker::say(&mut s, if ps.shield >= 0.5 { format!("+{:.0}", ps.shield) } else { String::new() });
@@ -690,27 +698,39 @@ pub fn update_vitals(
 
 // ------------------------------------------------------------------ whoever is in charge here
 
-/// The beefiest boss alive, on a plate under the clock.
-#[allow(clippy::type_complexity)]
+/// How a boss is announced: his name is slapped down under the clock this much too large, stays
+/// so for as long as it takes to read, and goes up to where it lives. The small ones, and the
+/// ones a world belongs to.
+const ANNOUNCED: [(f32, f32); 2] = [(1.25, 0.75), (1.55, 1.15)];
+
+/// The beefiest boss alive, on a plate under the clock. It announces him as well: nothing else
+/// on the glass says that he has come (`radio.rs` waits for it).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_boss_bar(
+    (time, feel, glass): (Res<Time<Real>>, Res<Feel>, super::Glass),
     save: Res<MetaSave>,
-    q_boss: Query<(&Enemy, &Boss)>,
+    q_boss: Query<(Entity, &Enemy, &Boss)>,
+    squad: Query<Entity, With<super::coop_hud::SquadStrip>>,
     mut bar: Query<&mut Visibility, With<BossBar>>,
-    mut plate: Query<(&mut Motion, &Children), With<BossPatch>>,
+    mut plate: Query<(&mut Motion, &mut Node, &Children), With<BossPatch>>,
     mut tube: Query<&mut Meter, With<BossTube>>,
     mut name: Query<&mut Text, With<BossName>>,
     mut liquids: Query<(&mut BackgroundColor, &mut BackgroundGradient)>,
     kids: Query<&Children>,
     mut icons: Query<&mut ImageNode>,
     mut painted: Local<Option<(Entity, Color)>>,
+    // who has been announced, and how long ago the last of them was
+    mut known: Local<(Vec<Entity>, f32)>,
 ) {
     let Ok(mut vis) = bar.single_mut() else { return };
-    let best = q_boss.iter().max_by(|a, b| a.0.max_hp.total_cmp(&b.0.max_hp));
-    let Some((e, b)) = best else {
+    let (known, since) = &mut *known;
+    known.retain(|e| q_boss.contains(*e));
+    let best = q_boss.iter().max_by(|a, b| a.1.max_hp.total_cmp(&b.1.max_hp));
+    let Some((who, e, b)) = best else {
         vis.set_if_neq(Visibility::Hidden);
         return;
     };
-    let fresh = vis.set_if_neq(Visibility::Inherited);
+    vis.set_if_neq(Visibility::Inherited);
     let Ok(mut tube) = tube.single_mut() else { return };
     let to = (e.hp / e.max_hp.max(1.0)).clamp(0.0, 1.0);
     if tube.to != to {
@@ -719,10 +739,26 @@ pub fn update_boss_bar(
     if let Ok(mut n) = name.single_mut() {
         kit::say(&mut n, b.kind.def().name.to_uppercase());
     }
-    let Ok((mut m, parts)) = plate.single_mut() else { return };
-    if fresh {
-        m.entrance = Entrance::From(Vec2::new(0.0, -80.0));
+    let Ok((mut m, mut n, parts)) = plate.single_mut() else { return };
+    let m = m.bypass_change_detection();
+    if !known.contains(&who) {
+        known.push(who);
+        *since = 0.0;
+        m.entrance = Entrance::Slap;
         m.replay();
+    }
+    *since += time.delta_secs().min(feel.step);
+    let (large, long) = ANNOUNCED[b.kind.def().is_stage_boss as usize];
+    let home = kit::ease_out((*since - long) / 0.34);
+    m.size = 1.0 + (large - 1.0) * (1.0 - home);
+    m.nudge.y = 30.0 * (large - 1.0) / 0.55 * (1.0 - home);
+    m.shiver = 6.0 * (1.0 - *since / 0.30).max(0.0);
+    // (between his friends and as much on the other side)
+    let mid = 0.5 * glass.size().x;
+    let beside = squad.iter().filter_map(|e| glass.place(e)).filter(|r| r.max.y > 66.0).map(|r| r.max.x + 10.0).fold(0.0, f32::max);
+    let wide = Val::Px((2.0 * (mid - beside)).clamp(300.0, BOSS_W).round());
+    if n.width != wide {
+        n.width = wide;
     }
     // the colours are the player's own, so they are read, not baked
     let danger = legible(save.accessibility.palette.danger(), 3.0);
@@ -803,30 +839,35 @@ pub fn update_prompt(mut commands: Commands, kit: Res<Kit>, prompt: Res<Interact
 /// Shorter than this in UI units (the writing made large, in a small window), a screen cannot
 /// hold a hand of cards and the HUD under it both. Whoever asked for large writing wants to read
 /// the cards.
-const ROOM_FOR_BOTH: f32 = 600.0;
+pub const ROOM_FOR_BOTH: f32 = 600.0;
 
 fn cramped(ui: &UiScale, windows: &Query<&Window, With<bevy::window::PrimaryWindow>>) -> bool {
     windows.iter().next().is_some_and(|w| w.height() / ui.0.max(0.01) < ROOM_FOR_BOTH)
 }
 
 /// While a panel is up, whatever sits where its cards go steps aside: the middle always, the
-/// bottom when there is not room for both, and the tray also when it has been emptied out onto
-/// the table (`table.rs`), which in a cramped place wants the purse's corner too. Where there is
-/// room for the purse it lies down along the top: its third line would be half under the paper,
-/// and half a number is a wrong number.
+/// bottom when there is not room for both, and the tray and the level also when it has all been put
+/// on the table (`table.rs`), which in a cramped place wants the purse's corner too. The tray goes
+/// as well while he is down in a squad: a Beacon carries nothing, and how long he has got is
+/// written where a full bag would reach (`coop_hud::update_down_panel`). Where there
+/// is room for the purse it lies down along the top: its third line would be half under the
+/// paper, and half a number is a wrong number.
 #[allow(clippy::type_complexity)]
 pub fn hide_mid_hud_under_panels(
     phase: Res<RunPhase>,
     ui: Res<UiScale>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut q: Query<(&mut Visibility, Has<MidHud>, Has<tray::Tray>, Has<Purse>), Or<(With<MidHud>, With<LowHud>, With<Purse>)>>,
+    me: Query<&PlayerState, With<LocalPlayer>>,
+    squad: Query<(), (With<PlayerVitals>, Without<LocalPlayer>)>,
+    mut q: Query<(&mut Visibility, Has<MidHud>, Has<tray::Tray>, Has<LevelHud>, Has<Purse>), Or<(With<MidHud>, With<LowHud>, With<Purse>)>>,
     mut purse: Query<&mut Node, With<Purse>>,
 ) {
     let paused = *phase == RunPhase::Paused;
+    let down = !squad.is_empty() && me.single().is_ok_and(|ps| ps.dead);
     let panel = paused || matches!(*phase, RunPhase::LevelUp | RunPhase::Modal);
     let cramped = panel && cramped(&ui, &windows);
-    for (mut v, mid, tray, purse) in &mut q {
-        let away = if purse { cramped && paused } else { (mid && panel) || cramped || (tray && paused) };
+    for (mut v, mid, tray, level, purse) in &mut q {
+        let away = if purse { cramped && paused } else { (mid && panel) || cramped || ((tray || level) && paused) || (tray && down) };
         v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
     // (the other way round, so that the bonks stay in their corner)

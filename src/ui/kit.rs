@@ -392,6 +392,13 @@ impl Kit {
         self.tube(p, node, height, color, level, Light::None)
     }
 
+    /// The same, to be read off to the last drop, and with a number written on it. The level has
+    /// an edge that is light whatever the liquid is (in some palettes danger is a dark blue, in a
+    /// dark tube), and what was lost is not so pale that cream figures drown in it.
+    pub fn marked_meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
+        self.tube(p, node, height, color, level, Light::Edge)
+    }
+
     /// The same with a bright end, for one that is filled while you watch.
     pub fn bright_meter<'a>(&self, p: &'a mut Nest, node: Node, height: f32, color: Color, level: f32) -> EntityCommands<'a> {
         self.tube(p, node, height, color, level, Light::Tip)
@@ -415,15 +422,22 @@ impl Kit {
         ));
         e.with_children(|p| {
             let layer = || Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Percent(level * 100.0), border_radius: round, display: wet(level), ..default() };
-            ghost = p.spawn((layer(), BackgroundColor(CREAM))).id();
+            let lost = if lit == Light::Edge { CREAM.mix(&hex(0x2B2B57), 0.45) } else { CREAM };
+            ghost = p.spawn((layer(), BackgroundColor(lost))).id();
             fill = p
                 .spawn((layer(), BackgroundColor(color), liquid(color)))
                 .with_children(|p| {
+                    if lit == Light::Edge {
+                        p.spawn((
+                            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), border: UiRect::right(Val::Px((height * 0.13).max(3.0))), border_radius: round, ..default() },
+                            BorderColor::all(CREAM),
+                        ));
+                    }
                     if lit == Light::Flood {
                         let light = LinearGradient::to_top(vec![ColorStop::new(color.with_alpha(0.42), Val::Percent(0.0)), ColorStop::new(color.with_alpha(0.0), Val::Percent(100.0))]);
                         p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Percent(100.0), height: Val::Px(height * 1.5), ..default() }, BackgroundGradient::from(light)));
                     }
-                    if lit != Light::None {
+                    if matches!(lit, Light::Tip | Light::Flood) {
                         let r = (height * 1.7).min(20.0);
                         p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(-r), top: Val::Px(height * 0.4 - r), width: Val::Px(r * 2.0), height: Val::Px(r * 2.0), ..default() }, self.picture(&self.glow, color.mix(&Color::WHITE, 0.65))));
                     }
@@ -444,6 +458,8 @@ impl Kit {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Light {
     None,
+    /// Only a line where the liquid ends.
+    Edge,
     Tip,
     Flood,
 }

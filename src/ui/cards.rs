@@ -27,12 +27,15 @@ use crate::content::Rarity;
 use crate::messages::Sfx;
 use crate::run::{PlayerState, UpgradeOption};
 use crate::save::MetaSave;
+use crate::stats::StatKind;
 use bevy::prelude::*;
 
-/// Said instead of a hint once every evolution slot is taken, so that nobody levels a weapon
-/// to the top for something the cap will refuse.
-fn no_slot() -> (Patch, String, bool) {
-    (Patch::Sign(Sign::Lock), "no evolution slot left".into(), false)
+/// Said instead of a hint once he has evolved as many as a run allows, so that nobody levels a
+/// weapon to the top for something the cap will refuse.
+fn no_slot(ps: &PlayerState) -> (Patch, String, bool) {
+    let n = ps.evo_cap();
+    let words = if n == 1 { "evolves nothing more: one a run".into() } else { format!("evolves nothing more: {n} a run") };
+    (Patch::Sign(Sign::Lock), words, false)
 }
 
 /// Everything written on a card.
@@ -77,7 +80,7 @@ impl CardSpec {
             let d = w.def();
             let (evo, item) = (d.evolves_to?, d.evo_item?);
             if full {
-                return Some(no_slot());
+                return Some(no_slot(ps));
             }
             let has = ps.has_item(item);
             let line = if has { format!("{} at\u{a0}level\u{a0}{MAX_WEAPON_LEVEL}", evo.def().name) } else { format!("{} \u{2192} {}", item.def().name, unbroken(evo.def().name)) };
@@ -146,10 +149,13 @@ impl CardSpec {
     pub fn loot(item: ItemKind, grade: Rarity, ps: &PlayerState, mut changes: Vec<Change>) -> Self {
         let m = item.grade_mult(grade);
         let have = ps.item_count(item);
-        let effect = item.effect(m).unwrap_or_default();
+        // what it does once he has it: together with the ones that are in the bag already
+        let now = ps.item_power(item);
+        let effect = item.effect(now + m).unwrap_or_default();
+        // (more shots are nothing to a wrench)
+        let effect = if effect.is_empty() && changes.iter().any(|c| c.patch == Patch::Stat(StatKind::Projectiles)) { facts::shots_for(ps).unwrap_or_default() } else { effect };
         if have > 0 && changes.is_empty() && !effect.is_empty() {
             // it does the same thing, harder: say by how much
-            let now = ps.item_power(item);
             changes.push(Change { patch: Patch::Item(item), what: "Strength", from: format!("{now:.1}x"), to: format!("{:.1}x", now + m), good: true });
         }
         let full = ps.evolutions_used() >= ps.evo_cap();
@@ -157,7 +163,7 @@ impl CardSpec {
         let mine = pairs.iter().find(|w| ps.weapons.iter().any(|x| x.kind == **w));
         let hint = match (mine, pairs.first()) {
             (None, None) => None,
-            _ if full => Some(no_slot()),
+            _ if full => Some(no_slot(ps)),
             (Some(w), _) => Some((Patch::Weapon(*w), format!("evolves your {}", w.def().name), true)),
             (None, Some(w)) => w.def().evolves_to.map(|evo| (Patch::Weapon(*w), format!("{} \u{2192} {}", w.def().name, unbroken(evo.def().name)), false)),
         };
@@ -326,7 +332,7 @@ pub fn halo(p: &mut Nest, kit: &Kit, color: Color, mid: Vec2, at: Option<f32>) {
 /// Everything on the front. `at` is when it is first seen, for the things that arrive after
 /// it: the stamp of a NEW, the pip that fills.
 pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Option<f32>) {
-    let colour = spec.grade.color(palette);
+    let colour = spec.grade.on_paper(palette);
     let danger = palette.danger();
     let mid = CARD * 0.5 + WINDOW.0 + Vec2::new(-1.0, -1.0);
     let later = |d: f32| at.map(|a| a + d);

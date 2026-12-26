@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 118 fixed, 23 partly fixed, 13 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 119 fixed, 23 partly fixed, 12 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -14,7 +14,7 @@ A blocker stops a co-op run from being played the way it should be. An annoying 
 
 | ID | Weight | In plain words |
 |---|---|---|
-| D9, SH3, SH4 | annoying | Mars and the six recruit suits are open from the first start, so there is less to earn than the quest log promises. |
+| D9, SH4 | annoying | The six recruit suits are open from the first start, so there is less to earn than the wardrobe has to give. |
 
 ---
 
@@ -271,11 +271,11 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 | D6 | The co-op pause model | Fixed (e456dad, P31) |
 | D7 | Three or four level-up cards | Fixed (67bf6ca, P01) |
 | D8 | Lady Fortuna's free rerolls | Fixed (ccadf44, P30) |
-| D9 | When the ship-hygiene items go | Partly fixed (b5c192f, P30): Mars, the recruits and the dev CLI are still as they were |
+| D9 | When the ship-hygiene items go | Partly fixed (b5c192f, P30; 884799f): the recruits and the dev CLI are still as they were |
 | D10 | The revive design | Fixed (773ba9a, P18) |
 | SH1 | DEV key B summons the stage boss | Fixed (b5c192f, P30) |
 | SH2 | DEV key T replays the tutorial | Fixed (b5c192f, P30) |
-| SH3 | Mars is unlocked by default | Open |
+| SH3 | Mars is unlocked by default | Fixed (884799f) |
 | SH4 | All six recruits start unlocked | Open |
 | SH5 | The dev CLI and the headless harness are in the release | Partly fixed (b5c192f, P30): the older flags and the headless harness still ship |
 | SH6 | A stale release exe can be handed out | Partly fixed (9a79922): the Windows script can still hand out a stale exe |
@@ -288,7 +288,7 @@ The uncertain items (U1-U12) are in §5, the design questions (D1-D10) in §6, a
 | SH13 | Errors in the text a player reads | Partly fixed (a0e0ca9, P06; 67bf6ca, P01; b5c192f, P30; 0486601, P02): the full text pass is still open |
 | SH14 | Warnings, unit tests, CI | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | SH15 | No LICENSE file | Open |
-| SH16 | Leftover dev markers in the code | Partly fixed (b5c192f, P30): the default Mars unlock and some DEV log lines are left |
+| SH16 | Leftover dev markers in the code | Partly fixed (b5c192f, P30; 884799f): some DEV log lines are left |
 
 ---
 
@@ -643,7 +643,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   1. Split out a direction picker and `spawn_teleporter_at(dir)`.
   2. Store `RunState.teleporter_dir`, reset it on stage change next to `teleporter_open` (`src/director.rs:203`), and send it in `RunSnapMsg`.
   3. On the client, spawn it level-triggered ("open, and no Teleporter exists"), ordered after `client_stage_transition`.
-- **Status:** Fixed (e456dad, P31). **Resolution:** `director::run_clock` stores `RunState::teleporter_dir`, it rides `RunSnapMsg`, and `interact::sync_teleporter` raises the pad on every machine, with its banner, its body and its WAY OUT marker. That a joiner cannot use it is M2.
+- **Status:** Fixed (e456dad, P31). **Resolution:** `director::run_clock` stores `RunState::teleporter_dir`, it rides `RunSnapMsg`, and `interact::sync_teleporter` raises the pad on every machine, with its banner, its body and its marker (it is THE DOOR since the second review of lane I-E). That a joiner cannot use it is M2.
 
 ### M4. Host panels, pause and hitstop freeze the world for everyone
 
@@ -1994,7 +1994,7 @@ The owner must decide these. They are listed so that nobody "fixes" them unilate
 | D6 | The co-op pause model: which panels may pause the shared world, and what happens to an astronaut whose player is in a panel? | M4, H6 | **Decided (P31):** a panel stops the world only in solo. In co-op the world runs on, and `coop.rs` fights for the player behind the panel. Two blocks of elite affixes still follow the old rule (M4). | Fixed (e456dad, P31) |
 | D7 | The level-up card count. The GDD says three; the code deals four. | `src/run.rs:566`, `:573` (`opts.len() >= 4`, `while opts.len() < 4`) | `GDD.md:283` **Decided (P01):** four (`LEVELUP_CARDS`, `src/config.rs:930-931`). `GDD.md:283` and `:996` still say three. | Fixed (67bf6ca, P01) |
 | D8 | Lady Fortuna: one free reroll per level (the GDD) or unlimited (the code)? | L30 | `GDD.md:411` **Decided (P30):** the GDD: one free reroll per level. See L30. | Fixed (ccadf44, P30) |
-| D9 | When should the ship-hygiene items go (the B and T keys, Mars and recruit unlocks, the dev CLI)? Re-gating unlocks needs an explicit removal migration. | §9 | **Now:** the B and T keys need `--dev`. The dev CLI is planned for P28 and the recruits for P21. No package names Mars: take it out of the default with a version-3 migration that keeps it only where ClearMoonT2 is done (SH3). | Partly fixed (b5c192f, P30): Mars, the recruits and the dev CLI are still as they were |
+| D9 | When should the ship-hygiene items go (the B and T keys, Mars and recruit unlocks, the dev CLI)? Re-gating unlocks needs an explicit removal migration. | §9 | **Now:** the B and T keys need `--dev`. The dev CLI is planned for P28 and the recruits for P21. Mars is earned since 884799f (SH3). | Partly fixed (b5c192f, P30; 884799f): the recruits and the dev CLI are still as they were |
 | D10 | Revive design, and whether a stage change revives the downed. | M15 | The GDD's M5 milestone (revives), the Tumbling Beacon. **Settled by P18:** the §11 Tumbling Beacon (3 s teammate revive at 50% HP, no self-revive, a 40 s Static Meter that claims until the next teleporter) — and yes, a teleporter brings every downed or claimed teammate back at 50% HP. | Fixed (773ba9a, P18) |
 
 ---
@@ -2247,7 +2247,7 @@ These are the things that must not ship in a public build. Each one was confirme
 |---|---|---|---|---|
 | SH1 | **DEV key B summons the stage boss.** It is ungated in release and on clients, is a progression shortcut, and shares the Banish key. See M14. | `src/enemies.rs:913-936` (doc: "Remove before ship"); `src/main.rs:244` | Delete it, or compile it only with a `dev` Cargo feature. If kept for dev builds, add `.run_if(net::is_simulating)`. **Done (b5c192f, P30):** B needs `--dev`. | Fixed (b5c192f, P30) |
 | SH2 | **DEV key T replays the tutorial** in any run. | `src/tutorial.rs:42-45` (comment: "DEV: press T to replay"); registered at `src/main.rs:299` | Remove it, or move it to a "Replay tutorial" button in Settings. **Done (b5c192f, P30):** T needs `--dev`. | Fixed (b5c192f, P30) |
-| SH3 | **Mars is unlocked by default** ("dev: Mars selectable for playtesting"). `migrate` folds every default unlock into every loaded save, so every save regains Mars on load. As a result, ClearMoonT2's `UnlockPlanet(Mars)` reward and the locked Mars card ("Clear MOON Tier 2 to chart this world") are dead, and Yuki (unlocked by ClearMarsT1) is reachable early. | `src/save.rs:84`; `migrate` at `src/save.rs:130-145`; `src/content/quests.rs:79`; `src/ui/menus.rs:566-568` | Removing line 84 stops new saves from getting Mars, but **existing saves keep it** (it is persisted in `unlocked_planets`). Re-gating needs an explicit removal migration, for example a save `version` bump that removes Mars unless ClearMoonT2 is in `quests_done`. Decide whether to grandfather playtesters. **Now:** unchanged; the line is `src/save.rs:278` and `migrate` is at `:356`. Raise `SAVE_VERSION` from 2 to 3 with the migration. | Open |
+| SH3 | **Mars is unlocked by default** ("dev: Mars selectable for playtesting"). `migrate` folds every default unlock into every loaded save, so every save regains Mars on load. As a result, ClearMoonT2's `UnlockPlanet(Mars)` reward and the locked Mars card ("Clear MOON Tier 2 to chart this world") are dead, and Yuki (unlocked by ClearMarsT1) is reachable early. | `src/save.rs:84`; `migrate` at `src/save.rs:130-145`; `src/content/quests.rs:79`; `src/ui/menus.rs:566-568` | Removing line 84 stops new saves from getting Mars, but **existing saves keep it** (it is persisted in `unlocked_planets`). Re-gating needs an explicit removal migration, for example a save `version` bump that removes Mars unless ClearMoonT2 is in `quests_done`. Decide whether to grandfather playtesters. **Done (884799f):** Mars is out of the defaults. A save that has it keeps it: whoever has been there may go again. For a test, `--planet mars` still goes anywhere. | Fixed (884799f) |
 | SH4 | **All six recruits start unlocked**, and their unlock conditions are not implemented. `starts_unlocked` excludes only B0nk, Yuki, ChimpO and Doug. Conditions such as "Land 500 crits in one run", "Circle a planet 3x in under 40s" and "Open 20 Legendary chests" have no counters or quests (`src/save.rs:15-29`, `src/content/quests.rs:7-24`). | `src/content/characters.rs:237-244`; `unlock_desc` at `src/content/characters.rs:152-212` | Implement the counters and quests, change `starts_unlocked`, and add a removal migration as for SH3. `migrate` only ever adds. **Now:** unchanged; `starts_unlocked` (`src/content/characters.rs:381`) says the gating is P21's, and none of the 16 quests in `quest_met` (`src/save.rs:514`) is a recruit's. | Open |
 | SH5 | **The dev CLI and headless harness are compiled into release** (L56): `--headless`, `--fast-boss`, `--hero`, `--planet`, `--seed`, `--autodrop`, `--autopick` (free upgrades), `--stagenow` (skips stages, forces tier 3), `--bossnow`, `--botinput`, `--netlog`, `--coop2`, `--enemydist`, and the multiplayer `--host`, `--join` and `--port`. Two run conditions re-scan `std::env::args()` every frame. | `src/main.rs:52-69`, `:159-171`, `:385`, `:398-399`, `:451-520`; `src/net.rs:1141-1172`; `src/headless.rs` | Parse args once into a resource. Put the dev flags and the headless app behind a `dev` feature. Keep only the player-facing `--host`, `--join` and `--port` if wanted. **Now:** newer flags need `--dev`; L56 lists the ones that do not. `run_headless` is still compiled into the shipped exe (P28). | Partly fixed (b5c192f, P30): the older flags and the headless harness still ship |
 | SH6 | **The release exe in `target/` is stale.** `target/release/astrobonk.exe` (01:19) predates HEAD `99d012f` (01:23). It lacks the `inter_sum=` string that commit added, so it very likely lacks all three of the commit's fixes. The 2026-09-26 playtest ran on it. | Build artifact, not code | Before any playtest or release, run `cargo build --release` from a clean tree with the game closed, then run the four smokes against **that** binary. Never hand out an exe you did not just build from a known commit. Record the commit hash in the build (see SH7). **Now:** `tools/dev/windows.sh` builds the checkout it stands in, runs one smoke on that very exe under wine and writes the commit into its READ ME. But it builds in the target directory all worktrees share, without `build.sh`'s guard against another checkout's binary (a21f001), and it names HEAD even when there are uncommitted changes. Take the guard over, stop on a dirty tree, and put the commit into the exe through `build.rs` (SH7). | Partly fixed (9a79922): the Windows script can still hand out a stale exe |
@@ -2260,7 +2260,7 @@ These are the things that must not ship in a public build. Each one was confirme
 | SH13 | **Player-facing text errors:** "Shift to slide" (L29); "It'll drop a chest" (L28); the "[DEV] … SUMMONED" banner (`src/enemies.rs:935`); "already in a co-op session — restart to change role" (M21). | `src/tutorial.rs:24`, `:26`; `src/enemies.rs:935`; `src/ui/menus.rs:252-257`, `:749-752` | Fix them with their items. Do a full text pass before 1.0. **P30:** "Shift to slide" is true since P06 (L29); the chest line is true since P01's cache (L28); the [DEV] banner needs `--dev` (M14). The full text pass is still open. **Now:** the role note is right too (M21). What is left is to read every line a player sees once: the content tables, the menus and `assets/sound/script.json`. | Partly fixed (a0e0ca9, P06; 67bf6ca, P01; b5c192f, P30; 0486601, P02): the full text pass is still open |
 | SH14 | **35 compiler warnings, no unit tests, no CI** (L65). | Crate-wide | Get to zero warnings, add tests for the save, placement determinism and wire codecs, and add CI running the build, tests and smokes. **Now:** see L65. | Partly fixed (d08113d, P36; dd235c5, Act I): warnings remain and there is no CI |
 | SH15 | **No LICENSE file** in the public GitHub repository (`git ls-files` shows none). | Repo root | The owner should choose a license, or state "all rights reserved", before inviting contributions. | Open |
-| SH16 | **Leftover dev markers in code.** | `src/enemies.rs:913-935`; `src/tutorial.rs:42`; `src/save.rs:84`; `src/main.rs:498`, `:517` (DEV log lines) | Before 1.0, a search for `DEV`, `dev:` and `Remove before ship` in `src/` should return nothing that ships. **Now:** B and T need `--dev`. `src/save.rs:278` ships (SH3), and DEV log lines are left in `src/main.rs`, `src/bestiary.rs:1612`, `src/coop.rs:845` and `:875`, `src/horde/crowd.rs:186` and `src/director.rs:578`. | Partly fixed (b5c192f, P30): the default Mars unlock and some DEV log lines are left |
+| SH16 | **Leftover dev markers in code.** | `src/enemies.rs:913-935`; `src/tutorial.rs:42`; `src/save.rs:84`; `src/main.rs:498`, `:517` (DEV log lines) | Before 1.0, a search for `DEV`, `dev:` and `Remove before ship` in `src/` should return nothing that ships. **Now:** B and T need `--dev`. DEV log lines are left in `src/main.rs`, `src/bestiary.rs:1612`, `src/coop.rs:845` and `:875`, `src/horde/crowd.rs:186` and `src/director.rs:578`. | Partly fixed (b5c192f, P30; 884799f): some DEV log lines are left |
 
 ---
 
@@ -2343,7 +2343,7 @@ The catch-up analysis re-checked these claims, from earlier docs, readers or the
 ### Unlocks
 
 - RocketPod and CryoVent are not unobtainable. They are the starting weapons of Old Ironclad and Slipstream Nova. Only their entry into the level-up pool is blocked (H2 for RocketPod).
-- Mars and the recruits stay unlocked on existing saves because the save persists them, not because `migrate` re-adds them. `migrate` only re-adds while the defaults still include them (SH3, SH4).
+- Mars and the recruits stay unlocked on existing saves because the save persists them, not because `migrate` re-adds them. `migrate` only re-adds while the defaults still include them (SH4; Mars is out of them since SH3).
 - `chimp_freed` persists through any `save()` call (Settings, tome purchases), not only through `bank_results`.
 
 ### Severity changes

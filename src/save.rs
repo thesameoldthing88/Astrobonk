@@ -202,7 +202,8 @@ impl AssistOptions {
 /// to 10 ranks (P05). Bump when a stored value's MEANING changes; a new field alone needs no
 /// bump (`#[serde(default)]` covers it).
 /// 2 (P32): the hero roster became the Suit Wardrobe, `unlocked_chars` -> `unlocked_suits`.
-pub const SAVE_VERSION: u32 = 2;
+/// 3: the first run's lessons are counted one by one; before, any run at all was all of them.
+pub const SAVE_VERSION: u32 = 3;
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug)]
 #[serde(default)] // missing fields (e.g. from older saves) fall back to Default — never wipe progress
@@ -253,7 +254,18 @@ pub struct MetaSave {
     pub daily_best: u64,  // best score on that day
     /// Best ASSISTED score on that day — kept apart so assists never touch the real board.
     pub daily_best_assisted: u64,
-    pub tutorial_done: bool, // first-run onboarding seen
+    /// The first run's lessons: how many he has had, and whether that was all of them
+    /// (`tutorial.rs`).
+    pub lessons: usize,
+    pub tutorial_done: bool,
+    /// What he wore and where he went the last time, and whom he tried to join: what is laid out
+    /// for him when he opens the game again ([`Self::remember`]).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub last_suit: Option<SuitKind>,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub last_trip: Option<(PlanetKind, u32)>,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub last_address: String,
 }
 
 impl Default for MetaSave {
@@ -278,9 +290,9 @@ impl Default for MetaSave {
         ] {
             unlocked_weapons.insert(w);
         }
-        let mut unlocked_planets = HashSet::new();
-        unlocked_planets.insert(PlanetKind::Moon);
-        unlocked_planets.insert(PlanetKind::Mars); // dev: Mars selectable for playtesting
+        // (the others are charted by quests. Mars used to be open from the start, for playtesting,
+        // while a quest promised it: `--planet mars` does for that)
+        let unlocked_planets = HashSet::from([PlanetKind::Moon]);
         Self {
             version: SAVE_VERSION,
             silver: 0,
@@ -309,7 +321,11 @@ impl Default for MetaSave {
             daily_day: 0,
             daily_best: 0,
             daily_best_assisted: 0,
+            lessons: 0,
             tutorial_done: false,
+            last_suit: None,
+            last_trip: None,
+            last_address: String::new(),
         }
     }
 }
@@ -406,8 +422,8 @@ impl MetaSave {
         for p in &fresh.unlocked_planets {
             self.unlocked_planets.insert(*p);
         }
-        // veterans (any prior run) skip the first-run tutorial
-        if self.counters.runs_started > 0 {
+        // (one run used to be all the lessons there were)
+        if self.version < 3 && self.counters.runs_started > 0 {
             self.tutorial_done = true;
         }
         // The shake slider was 0–150% before §13 pinned it to 0–100% (100% is the canon
@@ -548,6 +564,26 @@ impl MetaSave {
         }
     }
 
+    /// Whether he can set out for this one: a world that has been charted, at its first tier or
+    /// at the one after the last he has cleared there.
+    pub fn is_open(&self, planet: PlanetKind, tier: u32) -> bool {
+        self.unlocked_planets.contains(&planet) && (1..=PlanetKind::max_tier(planet)).contains(&tier) && (tier == 1 || self.counters.cleared.contains(&(planet, tier - 1)))
+    }
+
+    /// That one, or as deep into it as he can go; and if he cannot go there at all, the Moon.
+    pub fn as_far_as(&self, planet: PlanetKind, tier: u32) -> (PlanetKind, u32) {
+        (1..=tier).rev().find(|t| self.is_open(planet, *t)).map_or((PlanetKind::Moon, 1), |t| (planet, t))
+    }
+
+    /// He sets out in this suit, and for there if it was he who picked it.
+    pub fn remember(&mut self, suit: SuitKind, trip: Option<(PlanetKind, u32)>) {
+        let trip = trip.or(self.last_trip);
+        if (self.last_suit, self.last_trip) != (Some(suit), trip) {
+            (self.last_suit, self.last_trip) = (Some(suit), trip);
+            self.save();
+        }
+    }
+
     /// Check all quests against counters; apply rewards for newly completed ones.
     /// Returns the newly completed quests (for banners).
     pub fn check_quests(&mut self) -> Vec<QuestKind> {
@@ -685,6 +721,7 @@ pub fn format_self_check() -> Result<(), String> {
         "tome_levels": {"Damage": 3, "Mystery": 9},
         "tome_loadout": ["Damage", "Mystery"],
         "accessibility": {"palette": "Infrared", "numbers": "Holographic", "ui_scale": 1.25},
+        "last_suit": "SomeRetiredHero", "last_trip": ["Pluto", 2], "last_address": 7,
         "counters": {"kills": 9, "cleared": [["Moon", 1], ["Pluto", 1]], "some_future_counter": 3}}"#;
     let f: MetaSave = serde_json::from_str(future).map_err(|e| format!("a save with unknown content was rejected: {e}"))?;
     if f.silver != 5
@@ -699,8 +736,30 @@ pub fn format_self_check() -> Result<(), String> {
         || (f.accessibility.ui_scale - 1.25).abs() > 1e-6
         || f.counters.kills != 9
         || f.counters.cleared.len() != 1
+        || (f.last_suit, f.last_trip) != (None, None)
+        || !f.last_address.is_empty()
     {
         return Err(format!("unknown entries were not dropped one by one: {f:?}"));
+    }
+
+    // What he may set out for: nothing nobody has charted, no tier over one he has not cleared,
+    // and from anywhere else as near to it as he can get.
+    let mut c = MetaSave::default();
+    c.counters.cleared.insert((PlanetKind::Moon, 1));
+    let (moon, mars) = (PlanetKind::Moon, PlanetKind::Mars);
+    let open = [c.is_open(moon, 1), c.is_open(moon, 2), c.is_open(moon, 3), c.is_open(mars, 1), c.is_open(PlanetKind::DarkMoon, 1)];
+    if open != [true, true, false, false, false] || [c.as_far_as(moon, 3), c.as_far_as(mars, 1)] != [(moon, 2), (moon, 1)] {
+        return Err(format!("the wrong worlds are open: {open:?}"));
+    }
+    // Before version 3 one run was all the lessons there were; since, they are counted.
+    let old = |version: u32| {
+        let mut s = MetaSave { version, ..default() };
+        (s.counters.runs_started, s.lessons) = (4, 2);
+        s.migrate();
+        s.tutorial_done
+    };
+    if (old(2), old(3)) != (true, false) {
+        return Err("whoever knows how it goes is told again, or whoever does not is not".into());
     }
 
     // An unreadable file is renamed aside, and a save round-trips through the atomic write. The

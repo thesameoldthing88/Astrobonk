@@ -174,6 +174,7 @@ fn main() {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),
+                resolution: screen::opening_size(),
                 ..default()
             }),
             ..default()
@@ -198,7 +199,7 @@ fn main() {
         .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
-        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
+        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::finger::FingerPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         // the front of house
         .add_plugins((sets::SetsPlugin, turtle::TurtlePlugin, title::TitlePlugin, cabin::CabinPlugin, worlds::WorldsPlugin, ui::front::FrontPlugin, ui::visit::VisitPlugin))
         .add_plugins(net::NetPlugin)
@@ -389,7 +390,7 @@ fn main() {
         )
         .add_systems(
             Update,
-            (ui::menus::tome_library_input, ui::menus::refresh_tome_library)
+            (ui::menus::tome_library_input.run_if(ui::front::in_sight), ui::menus::refresh_tome_library)
                 .chain()
                 .run_if(in_state(AppState::Tomes)),
         )
@@ -624,7 +625,8 @@ fn main() {
         )
         .add_systems(
             Update,
-            interact::open_hands
+            (interact::let_go, interact::open_hands)
+                .chain()
                 .after(interact::take_deals)
                 .before(director::levelup_trigger)
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -922,7 +924,7 @@ fn main() {
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
                 ui::panels::pause_panel,
-                ui::panels::show_gifts,
+                (ui::panels::ask, ui::panels::show_gifts),
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -1123,6 +1125,8 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     };
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);
+    commands.insert_resource(ui::menus::Selected::last(&save));
+    commands.insert_resource(ui::menus::JoinAddr::last(&save));
     // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
     if let Some(seed) = arg("--seed").and_then(|s| s.parse().ok()).filter(|_| dev_mode()) {
         run_state.run_seed = seed;
@@ -1202,7 +1206,7 @@ fn enter_run(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut run_state: ResMut<run::RunState>,
-    save: Res<save::MetaSave>,
+    mut save: ResMut<save::MetaSave>,
     mut director_res: ResMut<enemies::Director>,
     mut phase: ResMut<run::RunPhase>,
     mut comet_res: ResMut<comet::Comet>,
@@ -1210,10 +1214,16 @@ fn enter_run(
     mut tut: ResMut<tutorial::Tutorial>,
     (role, mut sync, mine, mut kept): (Res<net::NetRole>, ResMut<net::RunSync>, Res<net::MyPlayerId>, ResMut<net::Kept>),
     mut storm: ResMut<events_world::DustStorm>,
-    mut banners: MessageWriter<messages::BannerMsg>,
+    (mut banners, mut note): (MessageWriter<messages::BannerMsg>, ResMut<ui::menus::CoopNote>),
 ) {
     // a joiner walks into somebody else's run, with the suit he left it in, if he was in it
     let guest = *role == net::NetRole::Client;
+    // (and what he set out in is laid out for him the next time, and where to if he picked that)
+    let picked = !guest && !run_state.is_daily && !dev_mode();
+    save.remember(run_state.character, picked.then(|| (run_state.chain[0], run_state.tier)));
+    if !role.is_networked() {
+        note.clear();
+    }
     if guest {
         run_state.joined(&save);
     }
@@ -1229,12 +1239,8 @@ fn enter_run(
     }
     *comet_res = comet::Comet::default();
     *storm = events_world::DustStorm::default();
-    // first-run onboarding, only for a brand-new player on a normal run
-    *tut = tutorial::Tutorial {
-        active: !save.tutorial_done && !run_state.is_daily,
-        step: 0,
-        timer: 0.0,
-    };
+    // whatever of the first run's lessons he has not had
+    *tut = tutorial::Tutorial::from(&save, run_state.is_daily);
     sync.world_built = true;
     sync.built_for = Some((run_state.run_seed, run_state.stage));
     // A joiner stands in its OWN slot (client_follow_host_run waits for the id), which is
@@ -1583,6 +1589,5 @@ fn clear_panels(
     chest.open = false;
     shop.open = false;
     prompt.0 = None;
-    banners.current = None;
-    banners.queue.clear();
+    banners.clear();
 }

@@ -4,11 +4,14 @@
 //! It goes past the last world anybody has charted, through one nobody has, and ends in a small
 //! green dot.
 //!
-//! What a click does is `menus::planet_select_input`; what is open is what it always was: a
-//! world when it has been charted, a tier when the one before it has been cleared.
+//! What a click does, and a key, is `menus::planet_select_input`; what is open is what the save
+//! says (`MetaSave::is_open`): a world when a quest has charted it, a tier when the one before it
+//! has been cleared. Whatever is not open says what would open it. A tier is where the road ends:
+//! the line under the buttons follows the gold one ([`redeal`]), and what he has never seen is
+//! covered up on it, as it is everywhere else on the page.
 
 use super::front::{chalk, heading, hosting_slip, page};
-use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, CREAM, FADED, GOLD, INK, SHEET_PAD};
+use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, Tip, CREAM, FADED, GOLD, INK, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, PlanetCard, Selected};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
@@ -65,14 +68,13 @@ fn way() -> Vec<Vec2> {
 
 pub fn spawn_planet_select(mut commands: Commands, save: Res<MetaSave>, selected: Res<Selected>, role: Res<NetRole>, note: Res<CoopNote>, kit: Res<Kit>, scraps: Res<Scraps>, globes: Res<Globes>) {
     let been = |k: PlanetKind| save.counters.cleared.iter().any(|c| c.0 == k);
-    // (the last one is seen from the third tier of the first)
-    let met = [true, save.unlocked_planets.contains(&PlanetKind::Mars), save.counters.cleared.contains(&(PlanetKind::Moon, 3))];
+    let met = STOPS.map(|s| seen(&save, s.kind));
     let reached = if met[2] { 3 } else if been(PlanetKind::Mars) || save.counters.cleared.contains(&(PlanetKind::Moon, 2)) { 2 } else if been(PlanetKind::Moon) { 1 } else { 0 };
     commands.spawn((MenuRoot, Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::all(Val::Px(8.0)), ..page() })).with_children(|p| {
         // (what is fitted is one thing, the page: everything on it is where he put it)
         p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
             p.spawn(Node { width: Val::Px(PAGE.x), height: Val::Px(PAGE.y), flex_shrink: 0.0, ..default() }).with_children(|p| {
-            line(p, &kit, reached);
+            line(p, reached);
             home(p, &kit, &scraps);
             for (i, s) in STOPS.iter().enumerate() {
                 world(p, &kit, &globes, s, i, met[i]);
@@ -97,7 +99,16 @@ pub fn spawn_planet_select(mut commands: Commands, save: Res<MetaSave>, selected
     });
 }
 
-fn line(p: &mut Nest, kit: &Kit, reached: usize) {
+/// Whether he has heard of it: it has been charted, or he has been through it. (The last one is
+/// seen from the third tier of the first.)
+fn seen(save: &MetaSave, k: PlanetKind) -> bool {
+    match k {
+        PlanetKind::DarkMoon => save.counters.cleared.contains(&(PlanetKind::Moon, 3)),
+        k => save.is_open(k, 1),
+    }
+}
+
+fn line(p: &mut Nest, reached: usize) {
     /// From the start of one dash to the start of the next, and how long it is.
     const DASH: (f32, f32) = (19.0, 11.0);
     let pts = way();
@@ -127,7 +138,6 @@ fn line(p: &mut Nest, kit: &Kit, reached: usize) {
         }
         run += long;
     }
-    let _ = kit;
 }
 
 fn home(p: &mut Nest, kit: &Kit, scraps: &Scraps) {
@@ -185,49 +195,84 @@ fn label(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, selected: &S
     // (as wide as what is on it, or the two of them would lie on each other)
     let wide = if PlanetKind::max_tier(s.kind) > 1 { 424.0 } else { 372.0 };
     p.spawn((
+        super::Taken,
         kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(s.at.x - wide * 0.5), top: Val::Px(top), width: Val::Px(wide), padding: UiRect { top: Val::Px(26.0), ..SHEET_PAD }, align_items: AlignItems::Stretch, ..column(8.0) }),
         Motion::from(Vec2::new(0.0, 360.0), 0.12).leaning(if s.kind == PlanetKind::Moon { -0.010 } else { 0.012 }),
     ))
     .with_children(|p| {
         p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(-17.0), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
-            kit.tape(p, if met { Tape::Gold } else { Tape::Dull }, if met { d.name } else { "???" }, 24.0, -0.03);
+            // (it is on every list of things to do: there is no making a secret of it)
+            kit.tape(p, if met { Tape::Gold } else { Tape::Dull }, d.name, 24.0, -0.03);
         });
         // held down, or it would be off
         p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(6.0), top: Val::Px(-12.0), width: Val::Px(36.0), height: Val::Px(36.0), ..default() }, kit.picture(&scraps.pin, Color::WHITE)));
         if !met {
             p.spawn(Node { justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
-                p.spawn((kit.print("Clear MOON Tier 2 to chart this world.", 15.0, INK), TextLayout::new_with_justify(Justify::Center)));
+                p.spawn((kit.print("Not charted yet. Clear tier 2 of THE MOON.", 15.0, INK), TextLayout::new_with_justify(Justify::Center)));
             });
             return;
         }
         p.spawn((kit.print(d.desc, 14.0, FADED), TextLayout::new_with_justify(Justify::Center)));
-        p.spawn(Node { justify_content: JustifyContent::Center, ..row(9.0) }).with_children(|p| {
-            for tier in 1..=PlanetKind::max_tier(s.kind) {
-                // tier N is open when tier N-1 of this world has been cleared
-                let open = tier == 1 || save.counters.cleared.contains(&(s.kind, tier - 1));
-                let done = save.counters.cleared.contains(&(s.kind, tier));
-                let next = open && (selected.planet, selected.tier) == (s.kind, tier);
-                if !open {
-                    p.spawn(Node { align_items: AlignItems::Center, ..row(0.0) }).with_children(|p| {
-                        kit.tape(p, Tape::Dull, format!("TIER {tier}"), 15.0, 0.0).with_children(|p| {
-                            p.spawn((kit.patch_image(Patch::Sign(Sign::Lock)), Node { width: Val::Px(22.0), height: Val::Px(22.0), margin: UiRect { left: Val::Px(6.0), top: Val::Px(-4.0), bottom: Val::Px(-4.0), ..default() }, ..default() }));
-                        });
+        p.spawn((Depths(s.kind), Node { align_items: AlignItems::Center, ..column(9.0) })).with_children(|p| depths(p, kit, save, selected, s.kind));
+    });
+}
+
+/// How deep into a world one can go, and how far that is.
+#[derive(Component)]
+pub struct Depths(PlanetKind);
+
+/// The gold button has been moved.
+pub(super) fn redeal(mut commands: Commands, selected: Res<Selected>, save: Res<MetaSave>, kit: Res<Kit>, rows: Query<(Entity, &Depths)>, mut was: Local<Option<(PlanetKind, u32)>>) {
+    let now = (selected.planet, selected.tier);
+    let moved = was.replace(now).is_some_and(|w| w != now);
+    for (e, d) in rows.iter().filter(|_| moved) {
+        commands.entity(e).despawn_related::<Children>().with_children(|p| depths(p, &kit, &save, &selected, d.0));
+    }
+}
+
+fn depths(p: &mut Nest, kit: &Kit, save: &MetaSave, selected: &Selected, kind: PlanetKind) {
+    let deepest = PlanetKind::max_tier(kind);
+    p.spawn(Node { justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..row(9.0) }).with_children(|p| {
+        for tier in 1..=deepest {
+            let done = save.counters.cleared.contains(&(kind, tier));
+            if !save.is_open(kind, tier) {
+                let body = "A tier is one world further before the run is won, and everything on the way hits harder.";
+                p.spawn((Node { align_items: AlignItems::Center, ..column(2.0) }, Interaction::default(), Tip { head: format!("Tier {tier}"), body: body.into(), aside: format!("tier {} first.", tier - 1) })).with_children(|p| {
+                    kit.tape(p, Tape::Dull, format!("TIER {tier}"), 15.0, 0.0).with_children(|p| {
+                        p.spawn((kit.patch_image(Patch::Sign(Sign::Lock)), Node { width: Val::Px(22.0), height: Val::Px(22.0), margin: UiRect { left: Val::Px(6.0), top: Val::Px(-4.0), bottom: Val::Px(-4.0), ..default() }, ..default() }));
                     });
-                    continue;
-                }
-                let tape = if next { Tape::Gold } else { Tape::Mint };
-                kit.button_with(p, tape, next.then_some("ENTER"), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
-                    if done {
-                        p.spawn((kit.patch_image(Patch::Sign(Sign::Flag)), Node { width: Val::Px(21.0), height: Val::Px(21.0), margin: UiRect { left: Val::Px(-3.0), right: Val::Px(-4.0), top: Val::Px(-5.0), bottom: Val::Px(-5.0) }, ..default() }));
-                    }
-                })
-                .insert(PlanetCard(s.kind, tier));
+                    p.spawn(kit.print(format!("clear tier {}", tier - 1), 13.0, FADED));
+                });
+                continue;
             }
-        });
-        // where the last tier goes, which is the only thing about tiers that is not obvious
-        let chain: Vec<String> = PlanetKind::chain_from(s.kind, PlanetKind::max_tier(s.kind)).iter().map(|w| w.def().name.to_string()).collect();
-        let words = if chain.len() > 1 { format!("tier {}: {}", PlanetKind::max_tier(s.kind), chain.join(" → ")) } else { "one world, there and back".into() };
-        p.spawn((kit.scrawl(words, 17.0), TextLayout::new_with_justify(Justify::Center)));
+            let next = (selected.planet, selected.tier) == (kind, tier);
+            let tape = if next { Tape::Gold } else { Tape::Mint };
+            kit.button_with(p, tape, next.then_some("ENTER"), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
+                if done {
+                    p.spawn((kit.patch_image(Patch::Sign(Sign::Flag)), Node { width: Val::Px(21.0), height: Val::Px(21.0), margin: UiRect { left: Val::Px(-3.0), right: Val::Px(-4.0), top: Val::Px(-5.0), bottom: Val::Px(-5.0) }, ..default() }));
+                }
+            })
+            .insert(PlanetCard(kind, tier));
+        }
+    });
+    // where that goes. (The worlds after it are what a tier is.)
+    let tier = if selected.planet == kind { selected.tier } else { (1..=deepest).rev().find(|t| save.is_open(kind, *t)).unwrap_or(1) };
+    p.spawn(Node { justify_content: JustifyContent::Center, height: Val::Px(22.0), ..row(7.0) }).with_children(|p| {
+        let chain = PlanetKind::chain_from(kind, tier);
+        if chain.len() == 1 {
+            p.spawn(kit.scrawl(if deepest > 1 { format!("tier {tier}: here, and nowhere else") } else { "one world, there and back".into() }, 17.0));
+            return;
+        }
+        p.spawn(kit.scrawl(format!("tier {tier}: here"), 17.0));
+        for w in &chain[1..] {
+            p.spawn(kit.scrawl("→", 17.0));
+            if *w != PlanetKind::DarkMoon || seen(save, *w) {
+                p.spawn(kit.scrawl(w.def().name, 17.0));
+            } else {
+                // (that one has no name before he has been through it)
+                p.spawn((Node { width: Val::Px(84.0), height: Val::Px(17.0), ..default() }, kit.strip(Tape::Violet), UiTransform::from_rotation(Rot2::radians(-0.02))));
+            }
+        }
     });
 }
 
