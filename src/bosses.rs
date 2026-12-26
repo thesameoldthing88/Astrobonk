@@ -39,7 +39,7 @@ mod paint;
 mod party_line;
 pub mod probe;
 mod prospector;
-mod rig;
+pub mod rig;
 mod small;
 pub mod threat;
 mod welcome;
@@ -545,7 +545,6 @@ pub fn raise(
         }
         _ => {}
     }
-    rig::raise(commands, meshes, assets, id, kind);
 }
 
 // ─── on every machine ───────────────────────────────────────────────────────
@@ -763,7 +762,8 @@ pub fn rules(app: &mut App) {
 
 /// ...and everything of it that needs somebody to look and to listen: the windowed game's.
 pub fn looks(app: &mut App) {
-    use crate::{bits, player};
+    use crate::{bits, horde, player};
+    app.add_systems(Update, (rig::dress, rig::assemble).chain().after(horde::act).after(player::player_physics).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
         (paint::thrown_up, paint::stirred_up, paint::paint)
@@ -825,6 +825,7 @@ pub fn debug_spawn_boss(
 pub fn self_check() -> Result<(), String> {
     threat::self_check()?;
     wire::self_check()?;
+    rig::self_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;

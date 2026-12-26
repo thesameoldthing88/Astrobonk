@@ -77,7 +77,8 @@ pub(super) fn manner(kind: BossKind) -> Manner {
         BossKind::CraterpillarJr => Manner { steps: 7.8, duty: 0.6, lift: 0.12, bounce: 0.05, lean: 0.10, waddle: 0.16, squash: 0.12, ripple: 1.0, spin: 9.0, lid: 0.02, temper: 0.12, pupil: 0.52, eye: rgb(1.0, 0.95, 0.66), glow: 1.0, loose: 0.8, ..m },
         BossKind::RoverGoneWrong => Manner { steps: 2.2, lift: 0.0, bounce: 0.012, lean: 0.05, waddle: 0.035, squash: 0.03, arms: 0.16, jaw: -0.55, pupil: 0.22, eye: rgb(0.62, 0.95, 1.0), glow: 1.1, loose: 0.62, ..m },
         BossKind::Craterpillar => Manner { steps: 9.2, duty: 0.66, lift: 0.10, bounce: 0.02, lean: 0.04, waddle: 0.05, squash: 0.04, ripple: 1.0, arms: 0.10, lid: 0.10, temper: 0.55, pupil: 0.34, eye: rgb(1.0, 0.86, 0.42), glow: 1.15, loose: 0.7, ..m },
-        BossKind::HollowCosmonaut | BossKind::WelcomeCommittee | BossKind::Prospector9 | BossKind::PartyLine | BossKind::Ballerina => Manner { hop: Hop::Still, ..m },
+        // (they are put where they go: `bosses::rig`)
+        BossKind::HollowCosmonaut | BossKind::WelcomeCommittee | BossKind::Prospector9 | BossKind::PartyLine | BossKind::Ballerina => super::figures::manner(kind, Manner { hop: Hop::Still, ..m }),
         BossKind::Anubot => Manner { steps: 4.2, duty: 0.72, lift: 0.10, bounce: 0.02, lean: 0.05, waddle: 0.05, squash: 0.02, arms: 0.22, jaw: -0.42, lid: 0.24, temper: 0.62, pupil: 0.30, eye: rgb(0.66, 0.96, 1.0), skin: rgb(0.16, 0.17, 0.30), glow: 1.2, loose: 0.30, ..m },
     }
 }
@@ -93,7 +94,7 @@ pub(super) fn model(kind: BossKind) -> MeshData {
         BossKind::RoverGoneWrong => rover(own),
         BossKind::Craterpillar => craterpillar(own),
         BossKind::Anubot => anubot(own),
-        BossKind::HollowCosmonaut | BossKind::WelcomeCommittee | BossKind::Prospector9 | BossKind::PartyLine | BossKind::Ballerina => craterpillar_jr(own),
+        BossKind::HollowCosmonaut | BossKind::WelcomeCommittee | BossKind::Prospector9 | BossKind::PartyLine | BossKind::Ballerina => super::figures::whole(kind),
     }
 }
 

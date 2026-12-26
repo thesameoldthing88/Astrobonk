@@ -165,6 +165,8 @@ pub struct EnemyAssets {
     pub coarse_meshes: HashMap<EnemyKind, Handle<Mesh>>,
     pub mats: HashMap<EnemyKind, Handle<HordeMat>>,
     pub boss_meshes: HashMap<BossKind, Handle<Mesh>>,
+    /// The pieces of whoever is put together every frame (`bosses::rig`).
+    pub rig_meshes: HashMap<BossKind, Vec<Handle<Mesh>>>,
     /// The Craterpillar's segments, by index: a different helmet each.
     pub bead_meshes: Vec<Handle<Mesh>>,
     /// The same material again, for whoever is not a kind (bosses and beads).
@@ -353,6 +355,11 @@ pub fn setup_enemy_assets(
         coarse_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).coarse_mesh()))).collect(),
         mats: EnemyKind::ALL.into_iter().map(|k| (k, horde_mat.clone())).collect(),
         boss_meshes: Body::BOSSES.into_iter().map(|b| (b, meshes.add(Body::Boss(b).mesh()))).collect(),
+        rig_meshes: Body::BOSSES
+            .into_iter()
+            .filter(|b| crate::bosses::rig::has(*b))
+            .map(|b| (b, horde::figures::pieces(b).into_iter().map(|m| meshes.add(m)).collect()))
+            .collect(),
         bead_meshes: (0..horde::BEADS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
         horde_mat,
         ghost_night_mat: bodies.add(horde::night_material()),

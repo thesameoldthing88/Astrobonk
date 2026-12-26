@@ -9,7 +9,9 @@
 //! | `horde-elites` | the sixteen as elites, one light each |
 //! | `horde-lights:A` `horde-lights-dark:A` | A in every light an elite can wear: plain gold, then `Affix::ALL` |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
-//! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
+//! | `horde-boss` `horde-boss-back` `horde-boss-dead` `horde-boss-cut` | the bosses |
+//! | `horde-fight:NAME/1` `horde-fight-dark:...` | six moments of a boss's fight, from in front and from the side (the next six are `/2`) |
+//! | `horde-moment:NAME/7` | the seventh of those moments by itself, large, from three sides |
 //! | `horde-judge` | the Judge, from standing up to right over you, and bent to his light: from the front and the side |
 //! | `horde-beads` `horde-worm` | what the Craterpillar is strung from, and strung together |
 //! | `horde:A+B+C` `horde-elites:A+B+C` | those kinds, large, from the front, the side and the back |
@@ -166,13 +168,54 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             let l = lens(if n == 1 { 5.8 } else { (n as f32 * 2.3 + 0.4).max(9.6) }, 0.42, 0.1);
             Lens { fov: 10.0, ..l }
         }
-        "horde-boss" | "horde-boss-back" | "horde-boss-dead" => {
-            for (i, b) in Body::BOSSES.into_iter().enumerate() {
-                let x = [-11.2, -5.6, 0.8, 8.0][i];
-                let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
-                put(Body::Boss(b), x, 0.0, if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, ..seeded(i) });
+        "horde-boss" | "horde-boss-back" | "horde-boss-dead" | "horde-boss-cut" => {
+            // (the small ones in front, by their worlds; the big ones behind them)
+            use BossKind::*;
+            for (r, row) in [[CraterpillarJr, RoverGoneWrong, WelcomeCommittee, Prospector9, PartyLine, Ballerina].as_slice(), &[Craterpillar, Anubot, HollowCosmonaut]].into_iter().enumerate() {
+                for (i, b) in row.iter().enumerate() {
+                    let x = (i as f32 - (row.len() as f32 - 1.0) * 0.5) * [5.4, 9.5][r];
+                    let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
+                    let seed = if crate::bosses::rig::has(*b) { 0 } else { seeded(i).seed };
+                    put(Body::Boss(*b), x, [4.0, -22.0][r], if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, seed, ..default() });
+                }
             }
-            lens(29.0, 0.20, 2.5)
+            Lens { fov: 12.0, ..lens(38.0, 0.40, 5.0) }
+        }
+        // whoever is put together out of pieces, on his marks
+        "horde-fight" | "horde-fight-dark" | "horde-moment" | "horde-moment-dark" => {
+            let (name, page) = arg.split_once('/').unwrap_or((arg, "1"));
+            let Some(Body::Boss(boss)) = cast(name).first().copied() else { return lens(8.0, 0.2, 1.0) };
+            let page = page.parse::<usize>().unwrap_or(1).max(1) - 1;
+            let pieces = crate::horde::figures::pieces(boss);
+            let (size, big) = (boss.def().scale, if boss == BossKind::HollowCosmonaut { 1.0 } else { 0.72 });
+            let mut stand = |f: &crate::bosses::Fight, n: usize, foot: Vec3, turn: f32| {
+                let figure = crate::bosses::rig::posed(boss, f, 1.3 + n as f32 * 0.21, Vec3::new(1.5, 0.9, -8.0));
+                let act = Act { heat: crate::bosses::wound(boss, f), phase: n as f32 * 0.17, ..default() };
+                let stand = Transform::from_translation(STAGE + foot + Vec3::Y * crate::milo::GROUND).with_rotation(Quat::from_rotation_y(PI - turn));
+                for (i, (mesh, x)) in pieces.iter().zip(figure.pieces.iter().copied()).enumerate() {
+                    let mesh = figure.cloth.as_ref().filter(|_| i > 0).map_or_else(|| mesh.clone(), |cloth| crate::bosses::rig::bent(mesh, size, cloth, i));
+                    let tf = stand * x.at.with_scale(x.at.scale * size);
+                    commands.queue(move |w: &mut World| {
+                        let mat = w.resource::<crate::enemies::EnemyAssets>().horde_mat.clone();
+                        let mesh = w.resource_mut::<Assets<Mesh>>().add(mesh);
+                        w.spawn((OnSheet, Mesh3d(mesh), MeshMaterial3d(mat), MeshTag(crate::bosses::rig::said(act.tag().0, &x)), tf));
+                    });
+                }
+            };
+            let moments = crate::bosses::rig::moments(boss);
+            if kind.starts_with("horde-moment") {
+                for (c, turn) in [0.0, 0.8, PI * 0.5 + 0.3].into_iter().enumerate() {
+                    stand(&moments[page.min(moments.len() - 1)], page, Vec3::new((c as f32 - 1.0) * 6.4 * big, 0.0, 0.0), turn);
+                }
+                Lens { fov: 14.0, ..lens(19.5 * big, 0.16, 4.0 * big) }
+            } else {
+                for (n, f) in moments.iter().enumerate().skip(page * 6).take(6) {
+                    for (r, turn) in [0.55, PI * 0.5].into_iter().enumerate() {
+                        stand(f, n, Vec3::new((n % 6) as f32 - 2.5, 0.0, [0.85, -1.70][r]) * 9.4 * big, turn);
+                    }
+                }
+                Lens { fov: 10.0, ..lens(58.0 * big, 0.36, 3.6 * big) }
+            }
         }
         "horde-judge" => {
             for (r, turn) in [0.35, PI * 0.5].into_iter().enumerate() {
@@ -242,7 +285,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             e.at.y += 0.5;
         }
     }
-    let (cut, dark, far) = (kind == "horde-cut", kind.ends_with("-dark"), kind == "horde-far");
+    let (cut, dark, far) = (kind.ends_with("-cut"), kind.ends_with("-dark"), kind == "horde-far");
     commands.queue(move |w: &mut World| {
         light(w, dark);
         let mat = w.resource_mut::<Assets<HordeMat>>().add(if cut { cutout_material() } else { material() });

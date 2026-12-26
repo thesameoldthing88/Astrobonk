@@ -33,7 +33,6 @@ pub struct Ledger {
 #[derive(Clone, Copy, Debug)]
 pub struct Soul {
     pub id: Entity,
-    pub pid: u8,
     pub dir: Vec3,
     pub high: f32,
     pub vel: Vec3,
@@ -254,7 +253,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
         .people
         .iter()
         .filter(|(_, _, ps, _)| !ps.dead)
-        .map(|(id, p, _, pid)| Soul { id, pid: pid.0, dir: p.dir, high: p.height, vel: p.vel_t, grounded: p.grounded })
+        .map(|(id, p, ..)| Soul { id, dir: p.dir, high: p.height, vel: p.vel_t, grounded: p.grounded })
         .collect();
     *w.souls = souls;
     for (id, mut e, mut boss, mut f, mut tf) in &mut bosses {

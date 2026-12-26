@@ -57,6 +57,8 @@ pub const ANSWER: Thing = Thing(33);
 pub const ANSWER_REACH: f32 = 5.5;
 
 /// How long a step is, how far to the side of him each boot comes down, and how much is under it.
+/// When he stops, it takes him this long to bring his feet together.
+pub const CLOSES: f32 = 0.8;
 pub const STRIDE: f32 = 4.3;
 pub const HIP: f32 = 1.25;
 pub const BOOT_R: f32 = 2.6;
@@ -74,7 +76,7 @@ pub const HANDS_R: f32 = 4.6;
 /// once, how many come for you meanwhile.
 const GHOSTS: (usize, usize, usize, usize) = (12, 5, 7, 9);
 /// Where he tears the air, how far off.
-const TEAR_M: f32 = 8.5;
+const TEAR_M: f32 = 5.6;
 /// ...and between which seconds of his stopping: his hand goes up, and comes down.
 pub const RIPS: (f32, f32) = (1.25, 1.95);
 
@@ -117,10 +119,15 @@ pub fn foot(f: &Fight) -> f32 {
     if f.extra as i32 % 2 == 0 { 1.0 } else { -1.0 }
 }
 
-/// Where that boot comes down.
-fn footfall(dir: Vec3, way: Vec3, side: f32, radius: f32) -> Vec3 {
-    let (on, ahead) = walked(dir, way, STRIDE * 1.5, radius);
-    sphere::offset_dir(on, ahead.cross(on), HIP * side, radius)
+/// How far this step takes him: the first after he has stood still is only half of one.
+pub fn advance(f: &Fight) -> f32 {
+    if f.at == 0 || f.at == 7 { STRIDE * 0.5 } else { STRIDE }
+}
+
+/// Where the boot that is in the air comes down: half a step ahead of where he will be.
+fn footfall(f: &Fight, dir: Vec3, radius: f32) -> Vec3 {
+    let (on, ahead) = walked(dir, f.way, advance(f) + STRIDE * 0.5, radius);
+    sphere::offset_dir(on, ahead.cross(on), HIP * foot(f), radius)
 }
 
 pub(super) fn begin(me: &mut Me, w: &mut Arena) {
@@ -150,7 +157,7 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
         }
         (Step::Warn, Does::Walk) => {
             me.f.extra = (me.f.extra + 1.0) % 64.0;
-            me.f.aim = footfall(here, me.f.way, foot(me.f), radius);
+            me.f.aim = footfall(me.f, here, radius);
         }
         _ => {}
     }
@@ -159,7 +166,12 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
 pub(super) fn tick(me: &mut Me, w: &mut Arena) {
     match (me.f.step, me.f.does(me.kind)) {
         // he comes over the horizon walking, and has never stopped but to listen
-        (Step::Warn, Does::Walk) => me.go(&w.planet, STRIDE / STEP),
+        (Step::Warn, Does::Walk) => {
+            let pace = advance(me.f) / STEP;
+            me.go(&w.planet, pace);
+        }
+        // (the other boot comes up beside the one that is down)
+        (Step::Strike, Does::Listen) | (Step::Warn, Does::Call) if me.f.phase == 0 && me.f.t < CLOSES => me.go(&w.planet, STRIDE * 0.5 / CLOSES),
         (Step::Enter | Step::Strike | Step::Warn | Step::Rest, Does::Nobody | Does::Call) if me.f.phase == 1 => nobody(me, w),
         // he has gone up. There is nobody to have been beaten, but the way home is open
         (Step::Rest, Does::Leave) if !w.run.boss_dead => {
@@ -242,10 +254,12 @@ pub fn rises(t: f32) -> f32 {
     let u = (t - LIFTS).max(0.0);
     0.35 * u * u + 0.055 * u * u * u
 }
-/// How long after the answer that is, when his lamp comes on, and when he begins to look up.
-pub const LIFTS: f32 = 8.6;
+/// How long after the answer that is; when his lamp comes on; when he looks up, at whoever it was;
+/// and when he looks up.
+pub const LIFTS: f32 = 9.4;
 pub const LAMP: f32 = 1.4;
-pub const LOOKS: f32 = 4.4;
+pub const LOOKS: f32 = 3.8;
+pub const SKY: f32 = 6.6;
 
 pub(super) fn threats(f: &Fight, dir: Vec3, out: &mut Vec<Threat>) {
     let (left, whole) = (f.left(HollowCosmonaut), f.whole(HollowCosmonaut));

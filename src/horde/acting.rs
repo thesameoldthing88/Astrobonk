@@ -301,8 +301,14 @@ pub fn act(
             act.fate = Fate::Stunned;
         }
         a.met = true;
+        // (whoever is put together out of pieces is posed by the one who does that, and has no
+        // use for what a scale leaves over: `bosses::rig`)
+        let rigged = boss.is_some_and(|(b, _)| crate::bosses::rig::has(b.kind));
+        if rigged {
+            act.seed = 0;
+        }
         let new = act.tag();
-        tf.scale = act.scale(tf.scale.y, a.look);
+        tf.scale = if rigged { Vec3::splat(tf.scale.y) } else { act.scale(tf.scale.y, a.look) };
         if let (Some(mut t), true) = (a.edge.and_then(|x| edges.get_mut(x).ok()), act.aura > 0) {
             t.set_if_neq(new.clone());
         } else if let Some(x) = a.edge.take() {

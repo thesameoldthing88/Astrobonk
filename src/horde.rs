@@ -51,6 +51,7 @@ mod acting;
 pub(crate) mod bosses;
 mod cast;
 mod crowd;
+pub(crate) mod figures;
 pub mod sheets;
 
 pub use acting::{act, come_round, overhear, Acting};
@@ -337,19 +338,23 @@ impl Body {
 
     /// Its mesh, as `HordeMat` reads it: every vertex also says whose it is.
     pub fn mesh(self) -> Mesh {
-        let mut clay = self.clay();
-        // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
-        clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
-        clay.weld();
-        let mut mesh = clay.build();
-        let (row, out) = (self.row(), outward(&mesh));
-        if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
-            for (v, out) in l.iter_mut().zip(out) {
-                v[3] = code(v[3] as u32, row, out);
-            }
-        }
-        mesh
+        coded(self.clay(), self.row())
     }
+}
+
+/// A finished model (or a piece of one) as `HordeMat` reads it, for whoever has this row.
+fn coded(mut clay: MeshData, row: usize) -> Mesh {
+    // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
+    clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
+    clay.weld();
+    let mut mesh = clay.build();
+    let out = outward(&mesh);
+    if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
+        for (v, out) in l.iter_mut().zip(out) {
+            v[3] = code(v[3] as u32, row, out);
+        }
+    }
+    mesh
 }
 
 /// How many times an elite's body is drawn round itself to make its light (`Body::edge_mesh`):
@@ -776,6 +781,8 @@ pub fn self_check() -> Result<String, String> {
             // one at a time, and it has to be the world's own chest to the last rivet
             Body::Crowd(EnemyKind::Mimic) => 5200,
             Body::Crowd(_) => 1000,
+            // one at a time as well, and as high as a house
+            Body::Boss(k) if crate::bosses::rig::has(k) => 9000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,
         };
@@ -818,7 +825,7 @@ pub fn self_check() -> Result<String, String> {
         if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
-        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
+        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor, Part::Tele, Part::Booth, Part::Doll, Part::Print].map(|p| p as i32);
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
             return Err(format!("{b:?} has no face"));
         }
@@ -837,7 +844,7 @@ pub fn self_check() -> Result<String, String> {
     }
     // and it counts the table as it is counted here
     let judge = Body::Boss(BossKind::Anubot).row();
-    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;")];
+    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;"), format!("RIGS: u32 = {RIGS}u;")];
     if let Some(line) = counted.iter().find(|line| !include_str!("horde.wgsl").contains(*line)) {
         return Err(format!("the shader's table of the horde is not the one it is given: no `{line}` in it"));
     }
@@ -845,6 +852,9 @@ pub fn self_check() -> Result<String, String> {
     rows.sort_unstable();
     if EnemyKind::ALL.len() > BOSSES || rows.windows(2).any(|w| w[0] == w[1]) {
         return Err("two of the horde read the same row of the shader's table".into());
+    }
+    if let Some(k) = Body::BOSSES.into_iter().find(|k| crate::bosses::rig::has(*k) != (Body::Boss(*k).row() >= RIGS)) {
+        return Err(format!("the shader and `bosses::rig` do not agree on who puts {k:?} together"));
     }
     // (the furthest a float has to reach: the last limb of the last row, pointing the last way)
     if code(31, ROWS - 1, 16383) != -16_777_216.0 || code(30, ROWS - 1, 16383) != -16_777_215.0 {

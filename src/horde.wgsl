@@ -1307,7 +1307,7 @@ fn tele(face: vec2<f32>, w0: f32, a: Act, t: f32) -> Paint {
     let torn = step(1.02 - 0.42 * bad, hash(slice * 7.1 + frame * 1.7));
     var p = q / 0.94;
     p.x += (hash(line * 3.7 + frame * 11.3) - 0.5) * bad * 0.09 + (hash(slice * 2.3 + frame) - 0.5) * torn * 0.7 * bad;
-    let roll = fract(t * 0.21) * smoothstep(0.55, 0.85, bad) * step(what, 1u);
+    let roll = fract(t * 0.21) * smoothstep(0.55, 0.85, bad) * f32(what <= 1u);
     p.y = 2.0 * fract((p.y + 1.0) * 0.5 + roll) - 1.0;
     let grain = hash(floor(q.x * 30.0) * 1.7 + line * 57.3 + frame * 13.1);
     let snow = mix(grain, 0.45, calm * 0.6) * mix(0.65, 1.0, hash(line * 0.7 + frame * 3.3));
@@ -1388,8 +1388,8 @@ fn booth(world: vec3<f32>, to_eye: vec3<f32>, instance: u32, a: Act, k: Kind, t:
         let board = box_edge(u - vec2<f32>(0.0, 0.10), vec2<f32>(0.25, 0.36));
         c = mix(c, vec3<f32>(0.33, 0.18, 0.09), inside(board, w));
         c = mix(c, INK, inside(abs(board) - 0.008, w));
-        let set = box_edge(u - vec2<f32>(0.0, 0.04), vec2<f32>(0.13, 0.17)) - 0.02;
-        c = mix(c, vec3<f32>(0.045, 0.045, 0.060), inside(set, w));
+        let apparatus = box_edge(u - vec2<f32>(0.0, 0.04), vec2<f32>(0.13, 0.17)) - 0.02;
+        c = mix(c, vec3<f32>(0.045, 0.045, 0.060), inside(apparatus, w));
         let dial = length(u - vec2<f32>(0.0, -0.02));
         c = mix(c, vec3<f32>(0.90, 0.86, 0.74), inside(abs(dial - 0.075) - 0.022, w));
         let hook = u - vec2<f32>(0.0, 0.29);
