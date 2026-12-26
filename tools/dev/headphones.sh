@@ -26,16 +26,16 @@ DF=$W/display; Xvfb -displayfd 3 -screen 0 640x360x24 3>"$DF" >/dev/null 2>&1 & 
 for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done; export DISPLAY=:$(cat "$DF")
 if [ -n "$EXE" ]; then
   mkdir -p "$W/home"
-  WINE=(env -i HOME="$W/home" WINEPREFIX="$W/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" PATH="$PATH" DISPLAY="$DISPLAY" PULSE_SERVER="$PULSE_SERVER" PULSE_COOKIE="$PULSE_COOKIE")
+  WINE=(env -i HOME="$W/home" WINEPREFIX="$W/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" PATH="$PATH" DISPLAY="$DISPLAY" PULSE_SERVER="$PULSE_SERVER" PULSE_COOKIE="$PULSE_COOKIE" XDG_RUNTIME_DIR="$W")
   "${WINE[@]}" wineboot -i >/dev/null 2>&1
-  "${WINE[@]}" wine explorer /desktop=game,640x360 "$(realpath "$EXE")" > "$PFX.log" 2>&1 & PIDS+=($!)
+  "${WINE[@]}" wine explorer /desktop=game,640x360 "Z:$(realpath "$EXE" | tr / '\\')" > "$PFX.log" 2>&1 & PIDS+=($!)
   said() { cat "$W"/prefix/drive_c/users/*/AppData/Roaming/astrobonk/logs/session-*.log 2>/dev/null; }
 else
   export APPDATA=$W/appdata; mkdir -p "$APPDATA"
   "${BIN:-./.astrobonk-bin}" --window 640x360 --dev --visit title/9999 > "$PFX.log" 2>&1 & PIDS+=($!)
   said() { cat "$APPDATA"/astrobonk/logs/session-*.log 2>/dev/null; }
 fi
-for _ in $(seq 120); do said | grep -q "^SOUND all recorded" && break; sleep 5; done
+for _ in $(seq 240); do said | grep -q "^SOUND all recorded" && break; sleep 5; done
 hear laptop 1
 if [ -n "$EXE" ]; then
   # (Wine reads which card is meant from here every time it is asked)

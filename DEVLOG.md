@@ -1,5 +1,15 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The game follows him to his headphones
+The engine opens one sound card when a game starts and never looks again: a headset pulled out was silence until the
+next start, one plugged in was never used. The game holds the card itself now (`src/loudspeaker.rs`) and takes the
+band along to whichever the system means, in the middle of a bar.
+- **Tried on** cards that exist on paper only (`tools/dev/headphones.sh`): Linux, the card gone and back; the packed
+  Windows program under Wine, headphones on and pulled out, right card heard and the other silent. It was the first
+  time the Windows sound had been heard by anything at all. No real card has played it yet.
+- **What it costs:** about 7 % of one core here for the whole desk. With the game given priority on a machine doing the work
+  of fifteen there was not one gap in 40 s; without it there were many, on both systems.
+
 ## 2026-12-26 — Act II, lane P09: the sky does something
 Twice in every stage the world puts on a scene of its own, fifteen to thirty seconds long, that changes what he
 does with his feet. Six of them, two to a world, a row each in `events::ROWS`. What was decided differently from
