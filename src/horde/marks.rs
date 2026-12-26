@@ -43,8 +43,9 @@ pub fn marks(
     save: Res<crate::save::MetaSave>,
     mut hits: MessageReader<HitMsg>,
     mut worn: Local<HashMap<Entity, Worn>>,
-    // (not a boss, who is the size of a house and only winces; nor The Static, which is a picture)
-    mut bodies: Query<(&Enemy, &mut MeshMaterial3d<HordeMat>), Without<Boss>>,
+    // (not a boss, nor what one is strung from, who is the size of a house and only winces; nor The
+    // Static, which is a picture)
+    mut bodies: Query<(&Enemy, &mut MeshMaterial3d<HordeMat>), (Without<Boss>, Without<crate::bosses::Part>)>,
 ) {
     let now = time.elapsed_secs();
     // bones are a flash, and whoever asked for fewer of those gets the plain flinch

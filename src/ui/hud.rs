@@ -74,6 +74,11 @@ pub struct BossBar;
 pub struct BossTube;
 #[derive(Component)]
 pub struct BossPatch;
+/// A line on its bar: one of its fights ends there and the next begins (`bosses::marks`).
+#[derive(Component)]
+pub struct FightMark(usize);
+/// As many as anybody has.
+const MARKS: usize = 3;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Tally {
@@ -251,9 +256,10 @@ fn boss_bar(root: &mut Nest, kit: &Kit) {
             kit.meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(24.0), right: Val::Px(0.0), bottom: Val::Px(1.0), ..default() }, 24.0, GOLD, 1.0)
                 .insert(BossTube)
                 .with_children(|t| {
-                    // where it changes its mind about you
-                    for third in [33.3, 66.6] {
-                        t.spawn((Node { position_type: PositionType::Absolute, left: Val::Percent(third), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Px(3.0), ..default() }, BackgroundColor(INK.with_alpha(0.8))));
+                    // where it changes its mind about you (`update_boss_bar` puts them where
+                    // this one does)
+                    for i in 0..MARKS {
+                        t.spawn((FightMark(i), Node { position_type: PositionType::Absolute, top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Px(3.0), display: Display::None, ..default() }, BackgroundColor(INK.with_alpha(0.8))));
                     }
                 });
             c.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(-2.0), ..default() },)).with_children(|c| {
@@ -718,14 +724,16 @@ pub fn update_boss_bar(
     mut liquids: Query<(&mut BackgroundColor, &mut BackgroundGradient)>,
     kids: Query<&Children>,
     mut icons: Query<&mut ImageNode>,
-    mut painted: Local<Option<(Entity, Color)>>,
+    mut marks: Query<(&FightMark, &mut Node), Without<BossPatch>>,
+    (mut painted, mut whose): (Local<Option<(Entity, Color)>>, Local<Option<crate::content::enemies::BossKind>>),
     // who has been announced, and how long ago the last of them was
     mut known: Local<(Vec<Entity>, f32)>,
 ) {
     let Ok(mut vis) = bar.single_mut() else { return };
     let (known, since) = &mut *known;
     known.retain(|e| q_boss.contains(*e));
-    let best = q_boss.iter().max_by(|a, b| a.1.max_hp.total_cmp(&b.1.max_hp));
+    // (nobody counts what is left of somebody who has sat down)
+    let best = q_boss.iter().filter(|(.., b)| !b.is_done()).max_by(|a, b| (a.2.kind.def().is_stage_boss, a.1.max_hp).partial_cmp(&(b.2.kind.def().is_stage_boss, b.1.max_hp)).unwrap());
     let Some((who, e, b)) = best else {
         vis.set_if_neq(Visibility::Hidden);
         return;
@@ -741,7 +749,16 @@ pub fn update_boss_bar(
     }
     let Ok((mut m, mut n, parts)) = plate.single_mut() else { return };
     let m = m.bypass_change_detection();
-    if !known.contains(&who) {
+    let news = !known.contains(&who);
+    if *whose != Some(b.kind) || news {
+        *whose = Some(b.kind);
+        for (mark, mut node) in &mut marks {
+            let line = crate::bosses::marks(b.kind).nth(mark.0);
+            node.display = if line.is_some() { Display::Flex } else { Display::None };
+            node.left = Val::Percent(line.unwrap_or(0.0) * 100.0);
+        }
+    }
+    if news {
         known.push(who);
         *since = 0.0;
         m.entrance = Entrance::Slap;

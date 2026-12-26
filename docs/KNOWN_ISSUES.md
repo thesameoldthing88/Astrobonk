@@ -223,7 +223,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L55 | Joiner's edge markers: shrine markers never clear, no teleporter marker | Low | co-op, UI | Fixed (67bf6ca, P01; e456dad, P31; b967e72, P14) |
 | L56 | The dev CLI is compiled into release and re-scans args every frame | Low | dev-hygiene, perf | Partly fixed (b5c192f, P30): the older flags still work in every build |
 | L57 | The headless smoke drifts from the real app; its summary query is unfiltered | Low | dev-hygiene | Partly fixed (0486601, P02): the smoke still registers its own hand-copied system list |
-| L58 | `--fast-boss` spawns all three bosses together; the solo check passes weakly | Low | dev-hygiene | Open |
+| L58 | `--fast-boss` spawns all three bosses together; the solo check passes weakly | Low | dev-hygiene | Fixed (P13) |
 | L59 | Dead code and no-op bindings | Low | dev-hygiene | Partly fixed (0486601, P02; c129cc9 and 1a7d083, Act I): some no-op bindings are left |
 | L60 | Unused `ResMut`/`Res` parameters, some forcing exclusive access | Low | dev-hygiene, perf | Partly fixed (0486601, P02; dba13e5, P04): five unused parameters are left |
 | L61 | `MetaSave` is cloned just to call `recompute_stats` | Low | perf | Open |
@@ -1843,7 +1843,10 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L58. `--fast-boss` spawns all three bosses together; the solo check passes weakly
 
-- **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Open
+- **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Fixed (P13). All three at once is
+  the crush, and stays; somebody has to have been hurt in it now. Whether a boss can be beaten is what
+  `--headless 6000 --boss NAME [--phase N] [--coop2]` is for: one of them, somebody armed as he would be by then, and
+  the run fails if it is still standing at the end.
 - **Where:**
   - `src/headless.rs:213-216`: the timer is set to 95, below both `MINIBOSS_MARKS` of 420 and 120 (`src/config.rs:41`), without marking the minibosses spawned. `--bossnow` does mark them (`src/main.rs:516`).
   - `src/headless.rs:338-341`: the zero-kills check is skipped for `--fast-boss`.

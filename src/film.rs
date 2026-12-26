@@ -19,6 +19,7 @@
 //! | `kill` | six of the horde stand round Milo and are hit one after another |
 //! | `bang` | a crowd ahead of him is blown up in one go |
 //! | `boss` | the stage boss takes its last hit |
+//! | `fight` | whoever `--boss NAME --phase N` asks for, and nobody else, at whom he has nothing to throw (`--armed`: he has); it does not get any weaker, until `--change S` seconds are up (add `--botinput` for a pair of good feet, `--crowd` for the horde) |
 //! | `danger` | every warning there is, painted on the ground round him |
 //! | `elites` | one elite of each kind, standing still to be looked at |
 //! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
@@ -30,7 +31,7 @@
 //! | `won` | the same, but he won |
 //! | `eclipse` `stars` `storm` `devils` `bloom` `whiteout` | a planetary event from start to end (`film/sky.rs`) |
 
-use crate::content::enemies::{BossKind, EnemyKind};
+use crate::content::enemies::EnemyKind;
 use crate::content::weapons::WeaponKind;
 use crate::enemies::{Enemy, EnemyAssets};
 use crate::messages::{HitBy, HitMsg, PlayerHitMsg};
@@ -67,7 +68,8 @@ impl Plugin for FilmPlugin {
             .add_systems(Update, sky::stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, clear_the_set.before(crate::enemies::receive))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
-            .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input));
+            .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
+            .add_systems(Update, fight.run_if(in_state(AppState::InRun)).run_if(|r: Res<Reel>| r.scene == "fight").before(crate::enemies::director_spawn));
     }
 }
 
@@ -115,6 +117,7 @@ impl Reel {
             "kill" => (0.9, 3.6),
             "bang" => (0.9, 2.6),
             "boss" => (1.2, 4.0),
+            "fight" => (0.0, 14.0),
             "danger" => (0.2, 3.0),
             "elites" => (1.0, 2.0),
             "loot" => (0.2, 4.0),
@@ -222,6 +225,53 @@ fn clear_the_set(reel: Res<Reel>, mut director: ResMut<crate::enemies::Director>
     }
 }
 
+/// A fight, to be looked at: the two of them and nobody else, and both of them last.
+#[allow(clippy::type_complexity)]
+fn fight(
+    reel: Res<Reel>,
+    planet: Option<Res<CurrentPlanet>>,
+    mut rig: ResMut<CamRig>,
+    mut director: ResMut<crate::enemies::Director>,
+    mut commands: Commands,
+    mut bosses: Query<(&crate::bosses::Boss, &crate::bosses::Fight, &mut Enemy)>,
+    crowd: Query<(Entity, &Enemy), (Without<crate::bosses::Boss>, Without<crate::bosses::Part>, Without<crate::interact::Pot>, Without<crate::bosses::Clings>)>,
+    mut men: Query<(&Player, &mut crate::run::PlayerState, Has<LocalPlayer>)>,
+) {
+    let Some(planet) = planet else { return };
+    let args: Vec<String> = std::env::args().collect();
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let change = args.iter().position(|a| a == "--change").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok());
+    if !flag("--crowd") {
+        (director.exhale, director.spawn_bank, director.received) = (5.0, 0.0, true);
+        for (id, _) in crowd.iter().filter(|(_, e)| e.kind != EnemyKind::Ghost || !flag("--armed")) {
+            commands.entity(id).try_despawn();
+        }
+    }
+    for (p, mut ps, me) in &mut men {
+        (ps.hp, ps.xp) = (ps.stats.max_hp, -1.0e5);
+        if !flag("--armed") {
+            ps.weapons.clear();
+        }
+        // (the camera is on whoever it is about, as his would be)
+        if let Some(to) = bosses.iter().next().filter(|_| me).and_then(|(_, _, e)| crate::bosses::toward(p.dir, e.dir)) {
+            let up = p.dir;
+            let now = (rig.forward - up * rig.forward.dot(up)).normalize_or(to);
+            rig.forward = crate::bosses::turned(now, to, up, 2.6 / FPS);
+        }
+    }
+    let _ = planet;
+    for (b, f, mut e) in &mut bosses {
+        let table = crate::bosses::phases(b.kind);
+        let line = |i: usize| table[i].until * e.max_hp;
+        let phase = f.phase as usize;
+        if change.is_some_and(|at| cue(&reel, at)) && phase + 1 < table.len() {
+            e.hp = line(phase);
+        } else if !flag("--armed") && change.is_none_or(|at| reel.t() < at) {
+            e.hp = if phase == 0 { e.max_hp } else { line(phase - 1) - 1.0 };
+        }
+    }
+}
+
 /// Did the clock pass `at` this frame?
 pub fn cue(reel: &Reel, at: f32) -> bool {
     let t = reel.t();
@@ -233,7 +283,6 @@ fn stage(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     assets: Res<EnemyAssets>,
-    mut meshes: ResMut<Assets<Mesh>>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
     phase: Res<RunPhase>,
@@ -342,11 +391,8 @@ fn stage(
         }
         "boss" => {
             if cue(&reel, 0.1) {
-                let kind = match planet.kind {
-                    crate::content::planets::PlanetKind::Moon => BossKind::Craterpillar,
-                    _ => BossKind::Anubot,
-                };
-                let e = crate::enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), kind, &sc);
+                let kind = crate::content::enemies::stage_boss(planet.kind);
+                let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), None, kind, &sc);
                 reel.cast.push(e);
             }
             // (it lands thirty metres off in any direction, so look at it)

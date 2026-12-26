@@ -233,7 +233,7 @@ fn lift_him(time: Res<Time>, event: Res<Event>, planet: Res<CurrentPlanet>, mut 
 
 /// Every machine: and under each of them. It is only their picture that hops.
 #[allow(clippy::type_complexity)]
-fn lift_them(event: Res<Event>, planet: Res<CurrentPlanet>, mut q: Query<(&Enemy, &mut Transform), (Without<Boss>, Without<Pot>)>) {
+fn lift_them(event: Res<Event>, planet: Res<CurrentPlanet>, mut q: Query<(&Enemy, &mut Transform), (Without<Boss>, Without<crate::bosses::Part>, Without<crate::bosses::Clings>, Without<Pot>)>) {
     let Some(on) = event.on(EventKind::Bloom).filter(|o| o.cue.is_some()) else { return };
     for (en, mut tf) in &mut q {
         if let Some(k) = gone_by(on, en.dir, planet.radius).map(|s| s / HOP.1).filter(|k| *k < 1.0) {

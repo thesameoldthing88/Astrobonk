@@ -67,22 +67,6 @@ impl Palette {
         }
     }
 
-    /// The verdict beam while it charges: a see-through warning, not yet the hit.
-    pub fn danger_charge(&self) -> Color {
-        match self {
-            Palette::Standard => Color::srgba(1.0, 0.7, 0.2, 0.35),
-            _ => self.danger().with_alpha(0.35),
-        }
-    }
-
-    /// The verdict beam once it fires.
-    pub fn beam_fire(&self) -> Color {
-        match self {
-            Palette::Standard => Color::srgb(1.0, 0.3, 0.15),
-            _ => self.danger(),
-        }
-    }
-
     /// The same grade in thread, ink and tape on cream paper, where light goes for nothing: what
     /// is the palest of them on the glass is the darkest of them here.
     pub fn on_paper(&self, r: Rarity) -> Color {
