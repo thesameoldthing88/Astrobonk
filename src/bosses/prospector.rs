@@ -50,6 +50,16 @@ pub fn way_through(f: &Fight) -> Option<Vec3> {
     open.then_some(f.mark)
 }
 
+/// Both ends of it, and how far open each of them is. (It falls in again when he has got his breath
+/// back.)
+pub fn ways(f: &Fight) -> Option<[(Vec3, f32); 2]> {
+    let near = way_through(f)?;
+    let ease = |k: f32| k.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * k.clamp(0.0, 1.0));
+    let shuts = 1.0 - ease((f.through(Prospector9) - 0.94) / 0.06);
+    let (here, there) = if f.step == Step::Strike { (ease(f.t / 0.5), ease((f.t - 0.9) / 0.4)) } else { (shuts, shuts) };
+    Some([(near, here), (-near, there)])
+}
+
 pub(super) fn begin(me: &mut Me, w: &mut Arena) {
     let here = me.e.dir;
     match (me.f.step, me.f.does(me.kind)) {

@@ -2827,10 +2827,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
-        // the bosses' rules are one list for both games (`bosses::rules`); of what is drawn of
-        // them, the light of the Judge has a query worth running
+        // the bosses' rules are one list for both games (`bosses::rules`)
         .add_plugins(crate::bosses::rules)
-        .add_systems(Update, crate::bosses::anubot_beam_visuals.after(crate::bosses::tell).run_if(crate::playing))
         .add_systems(
             Update,
             (

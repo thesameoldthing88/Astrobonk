@@ -192,6 +192,9 @@ pub struct CamRig {
     pub lead: Vec3,
     /// The dip a hard landing gives the camera: (metres down, speed), a spring.
     pub dip: (f32, f32),
+    /// How far (radians, eased by whoever sets it: `bosses::look_up`) it is tipped back, for
+    /// somebody who is too tall for the picture.
+    pub lift: f32,
     pub landings: u32,
 }
 
@@ -208,6 +211,7 @@ impl Default for CamRig {
             loft: 0.0,
             lead: Vec3::ZERO,
             dip: (0.0, 0.0),
+            lift: 0.0,
             landings: 0,
         }
     }
@@ -1013,7 +1017,7 @@ pub fn camera_rig(
     let focus = focus + lead - up * rig.dip.0;
 
     let dist = CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX);
-    let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist, rig.pitch);
+    let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist + rig.lift.min(0.25) * CAM_LIFT_BACK, rig.pitch);
 
     // Clamp the TARGET above terrain (pre-lerp) so ground clearance is smoothed by the
     // easing instead of popping the final position.
@@ -1029,6 +1033,13 @@ pub fn camera_rig(
     let pos = rig.unshaken.unwrap_or(cam.translation).lerp(target_pos, k);
     rig.unshaken = Some(pos);
 
+    // (tipped back about the lens, for a giant)
+    let look_at = if rig.lift.abs() > 0.001 {
+        let to = look_at - pos;
+        pos + Quat::from_axis_angle(to.cross(up).normalize_or(cam.right().as_vec3()), rig.lift) * to
+    } else {
+        look_at
+    };
     // Aim from the UNSHAKEN position so shake never becomes rotational jitter,
     // and never re-aim across a degenerate (near-zero) look vector.
     cam.translation = pos;

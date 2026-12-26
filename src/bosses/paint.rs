@@ -31,6 +31,12 @@ fn ease(k: f32) -> f32 {
     k * k * (3.0 - 2.0 * k)
 }
 
+/// The same colour, as something of it glows: its other shades come up, and it stays itself.
+fn glowing(col: Vec3, k: f32) -> Vec3 {
+    let top = col.max_element().max(1.0e-4);
+    (col / top).max(Vec3::ZERO).powf(1.0 - k) * top
+}
+
 fn hash(i: usize, k: u32) -> f32 {
     crate::bits::hash(i as u32 * 97 + 13, k)
 }
@@ -126,11 +132,12 @@ fn lamplight(b: &mut Bits, planet: &CurrentPlanet, dark: &Dark, (at, way): (Vec3
     let lit = |s: f32, off: f32| {
         let shade = dark.at(beside(planet, at, way, s, off));
         let end = 1.0 - ease((s - long + 5.0) / 5.0) * 0.7;
-        let core = 1.0 - (off / half).abs().powi(3) * 0.45;
-        let burn = if here { 0.70 * core } else { 0.16 + 0.24 * t };
-        let col = if here { hot.lerp(WHITE_HOT, 0.30 * core * core) } else { deep };
+        let core = 1.0 - (off / half).abs().powi(2);
+        let burn = if here { 0.50 + 0.24 * core } else { 0.16 + 0.24 * t };
+        let col = if here { glowing(hot, 0.28 + 0.36 * core * core) } else { deep };
         (col.lerp(COOL, shade), (burn * (1.0 - shade) + 0.34 * shade) * end)
     };
+    let (ink, thick) = if taste.contrast { (Vec3::ONE * 1.6, 0.16) } else { (INK, 0.09) };
     for c in 0..COLS {
         let edge = |c: usize| half * (2.0 * c as f32 / COLS as f32 - 1.0);
         let (w0, w1) = (edge(c), edge(c + 1));
@@ -147,7 +154,7 @@ fn lamplight(b: &mut Bits, planet: &CurrentPlanet, dark: &Dark, (at, way): (Vec3
     for side in [-1.0f32, 1.0] {
         let leads = here && side * turns > 0.0;
         let line = if leads { 0.26 } else { 0.12 };
-        for (w, wide, col, k) in [(half, 0.09, INK, 0.75), (half - line, line, if leads { WHITE_HOT * 1.1 } else { hot }, if here { 1.0 } else { 0.35 + 0.65 * t })] {
+        for (w, wide, col, k) in [(half, thick, ink, 0.75), (half - line, line, if leads { WHITE_HOT * 1.1 } else { hot }, if here { 1.0 } else { 0.35 + 0.65 * t })] {
             b.floor((0..=rows).map(|i| {
                 let s = start + i as f32 * STEP;
                 let on = |w: f32| beside(planet, at, way, s, side * w);
@@ -177,18 +184,43 @@ fn lamplight(b: &mut Bits, planet: &CurrentPlanet, dark: &Dark, (at, way): (Vec3
     }
 }
 
+/// The light itself, from his lens to where it comes down: three coats of it one inside the other,
+/// the way one paints a lighthouse. Whatever is in its way, there it ends.
+#[allow(clippy::too_many_arguments)]
+fn light(b: &mut Bits, planet: &CurrentPlanet, dark: &Dark, (at, way): (Vec3, Vec3), (long, half): (f32, f32), (t, here): (f32, bool)) {
+    let from = planet.surface_point(at) + sphere::frame_quat(at, way) * (horde::bosses::lamp() * BossKind::Anubot.def().scale);
+    let across = way.cross(at).normalize_or(Vec3::X);
+    let hot = b.danger * BRIGHT;
+    // (thin while he only looks for you, and then it bursts open)
+    let (wide, thick) = if here { (1.0, 1.0) } else { (0.28 + 0.72 * t, 0.22 + 0.38 * t) };
+    const SHEETS: [f32; 8] = [4.2, 6.0, 8.2, 11.0, 14.5, 19.0, 25.0, 32.0];
+    const N: usize = 6;
+    for (size, col, alpha) in [(1.0, b.danger * 1.15, 0.12), (0.60, hot, 0.14), (0.24, WHITE_HOT, 0.26)] {
+        for s in SHEETS {
+            let left = (1.0 - s / (long * 1.1)).max(0.0);
+            b.pane((0..=N).map(|i| {
+                let u = 2.0 * i as f32 / N as f32 - 1.0;
+                let on = beside(planet, at, way, s, u * half * wide * size);
+                let k = alpha * thick * (1.0 - dark.at(on));
+                [(from + across * (u * 0.42 * size), col, k), (on_ground(planet, on, 0.2), col, k * 0.55 * left)]
+            }));
+        }
+    }
+}
+
 /// Light from over the horizon, right across the face of the world, and the one strip of shade in
 /// it. It runs along the ground like wind through grass, and stops at him.
 #[allow(clippy::too_many_arguments)]
-fn flood(b: &mut Bits, planet: &CurrentPlanet, (at, way): (Vec3, Vec3), (half, long): (f32, f32), (t, here): (f32, bool), left: f32, taste: &Taste) {
+fn flood(b: &mut Bits, planet: &CurrentPlanet, pole: Vec3, (at, way): (Vec3, Vec3), (half, long): (f32, f32), (t, here): (f32, bool), left: f32, taste: &Taste) {
     let (hot, deep) = (b.danger * BRIGHT, b.danger * 1.05);
+    let fire = glowing(hot, 0.45);
     const REACH: f32 = 34.0;
     let spot = |s: f32, off: f32, up: f32| on_ground(planet, beside(planet, at, way, s, off), up);
     let burn = if here { 0.52 } else { 0.05 + 0.22 * t * t };
     let last = if taste.calm || here { 0.0 } else { (1.0 - left / 0.16).clamp(0.0, 1.0) * 0.3 };
     let wash = |s: f32, off: f32| {
         let far = (s * s + off * off).sqrt() / REACH;
-        ((burn + last) * (1.0 - ease((far - 0.55) / 0.45)), if here { hot.lerp(WHITE_HOT, 0.18) } else { deep })
+        ((burn + last) * (1.0 - ease((far - 0.55) / 0.45)), if here { fire } else { deep })
     };
     let lay = |b: &mut Bits, (w0, w1): (f32, f32), (s0, s1): (f32, f32)| {
         let n = ((s1 - s0) / 2.2).ceil().max(1.0) as usize;
@@ -234,13 +266,37 @@ fn flood(b: &mut Bits, planet: &CurrentPlanet, (at, way): (Vec3, Vec3), (half, l
             [(spot(s, off - w, 0.14), hot.lerp(WHITE_HOT, 0.5), k * fade), (spot(s, off + w, 0.14), hot.lerp(WHITE_HOT, 0.5), k * fade)]
         }));
     }
+    // It comes from up there, over the edge of the world: a fan of it to either side of him, and
+    // where he stands a gap.
+    let eye = planet.surface_point(pole) + pole * crate::horde::figures::EYE_HIGH;
+    let toward_us = (planet.surface_point(at) - eye).normalize_or(way);
+    let from = eye + toward_us * 2.6;
+    let across = way.cross(at).normalize_or(Vec3::X);
+    let breath = |i: usize| if taste.calm { 1.0 } else { 0.78 + 0.22 * (taste.clock * (2.3 + 0.7 * hash(i, 61)) + i as f32 * 2.4).sin() };
+    let strong = if here { 0.30 } else { 0.03 + 0.15 * t * t };
+    for i in 0..16 {
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let n = (i / 2) as f32;
+        let (near, wide) = (half + 0.5 + n * 3.4 + 1.6 * hash(i, 62), 1.5 + 1.9 * hash(i, 63));
+        // (they come down before him and behind him by turns, so that it has some depth)
+        let s = [-13.0, 2.0, -5.0, 9.0][i / 2 % 4];
+        let k = strong * breath(i) * (1.0 - 0.07 * n);
+        let row = |u: f32| {
+            let off = side * (near + wide * u);
+            [(from + across * (off * 0.03), glowing(hot, 0.62), k), (spot(s, off, 0.2), fire, 0.0)]
+        };
+        b.pane([row(0.0), row(1.0)]);
+    }
+    let round = (1.0 + 2.6 * t * t) * if here { 1.35 } else { 1.0 };
+    b.add(Bit::new(Form::Glint, from, at, 5.0 * round, 1.0, if here { WHITE_HOT } else { hot }).held());
     // and his shadow: cool, clean, and with a line round it
     let n = 12;
     let rim = |j: usize| -0.6 + (long + 0.6) * j as f32 / n as f32;
     let round = |s: f32| half * (1.0 - ((s - long + 1.6) / 1.6).clamp(0.0, 1.0).powi(2) * 0.55);
     let deep_shade = 0.30 + 0.42 * if here { 1.0 } else { t };
     b.floor((0..=n).map(|j| [-1.0f32, 1.0].map(|u| (spot(rim(j), u * round(rim(j)), 0.12), COOL * 0.55, deep_shade))));
-    for (out, wide, col, k) in [(0.0, 0.10, INK, 0.8), (-0.17, 0.17, TUBE * 1.1, 0.95)] {
+    let (ink, thick) = if taste.contrast { (Vec3::ONE * 1.6, 0.18) } else { (INK, 0.10) };
+    for (out, wide, col, k) in [(0.0, thick, ink, 0.8), (-0.17, 0.17, TUBE * 1.1, 0.95)] {
         for side in [-1.0f32, 1.0] {
             b.floor((0..=n).map(|j| {
                 let w = round(rim(j)) + out;
@@ -391,31 +447,35 @@ fn screenlight(b: &mut Bits, planet: &CurrentPlanet, (at, way, long, half): (Vec
     let on = Paper::at(planet, at);
     let (x, z) = sphere::tangent_frame(at);
     let mid = way.dot(z).atan2(way.dot(x));
-    let (a, c) = (mid - half, mid + half);
-    let glow = TUBE * if inside { 1.25 } else { 0.95 };
-    let start = 2.0;
-    // brightest near him, and it runs out like the picture does: line after line
-    for i in 0..6 {
-        let r = |i: usize| start + (long - start) * i as f32 / 6.0;
-        on.slice(b, (r(i), r(i + 1)), (a, c), glow, (0.34 - 0.045 * i as f32) * k * if inside { 1.3 } else { 1.0 });
-    }
-    let clock = if taste.calm { 0.0 } else { taste.clock };
-    for i in 0..7 {
-        let r = start + (long - start) * ((i as f32 / 7.0 + clock * 0.16).fract());
-        let fade = 1.0 - (r - start) / (long - start);
-        on.slice(b, (r, r + 0.34), (a, c), glow * 1.1, 0.30 * fade * k);
-    }
-    // where it ends
-    on.slice(b, (long, long + 0.09), (a, c), INK, 0.6 * k);
-    on.slice(b, (long - 0.17, long), (a, c), TUBE * 1.5, 0.95 * k);
-    for side in [a, c] {
-        let out = if side < mid { -1.0 } else { 1.0 };
-        for (from, to, col, alpha) in [(0.0, 0.09, INK, 0.6), (-0.15, 0.0, TUBE * 1.5, 0.95)] {
-            b.floor((0..=12).map(|i| {
-                let r = start + (long - start) * i as f32 / 12.0;
-                [(on.spot(side + out * from / r, r), col, alpha * k), (on.spot(side + out * to / r, r), col, alpha * k)]
+    let start = 1.6;
+    let glow = if inside { 1.45 } else { 1.0 };
+    // It is a test picture that lies there: seven bars of it, as pale as a set throws them, bright
+    // at his feet and gone where it ends; and its two sides have no edge that would hide a step.
+    const BARS: [Vec3; 7] = [
+        Vec3::new(1.05, 1.05, 1.10), Vec3::new(1.05, 1.02, 0.62), Vec3::new(0.55, 1.05, 1.10), Vec3::new(0.60, 1.08, 0.70),
+        Vec3::new(1.00, 0.68, 1.05), Vec3::new(0.86, 0.78, 1.10), Vec3::new(0.60, 0.74, 1.20),
+    ];
+    let angle = |u: f32| mid + half * u;
+    let fall = |r: f32| (1.0 - (r - start) / (long - start)).max(0.0).powf(0.8) * (0.35 + 0.65 * ((r - start) / 1.5).min(1.0));
+    for (i, col) in BARS.iter().enumerate() {
+        let col = TUBE.lerp(*col, 0.55) * 1.25;
+        let (u0, u1) = (i as f32 / 3.5 - 1.0, (i + 1) as f32 / 3.5 - 1.0);
+        for (a, c, ka, kc) in if i == 0 { [(u0, u0 * 0.90, 0.0, 1.0), (u0 * 0.90, u1, 1.0, 1.0)] } else if i == 6 { [(u0, u1 * 0.90, 1.0, 1.0), (u1 * 0.90, u1, 1.0, 0.0)] } else { [(u0, u0, 1.0, 1.0), (u0, u1, 1.0, 1.0)] } {
+            if a == c {
+                continue;
+            }
+            b.floor((0..=14).map(|j| {
+                let r = start + (long - start) * j as f32 / 14.0;
+                let alpha = 0.36 * k * glow * fall(r);
+                [(on.spot(angle(a), r), col, alpha * ka), (on.spot(angle(c), r), col, alpha * kc)]
             }));
         }
+    }
+    // what he sends goes out through it, line after line
+    let clock = if taste.calm { 0.0 } else { taste.clock };
+    for i in 0..5 {
+        let r = start + (long - start) * ((i as f32 / 5.0 + clock * 0.14).fract());
+        on.slice(b, (r, r + 0.16), (angle(-0.92), angle(0.92)), TUBE * 1.6, 0.42 * fall(r) * k * glow.min(1.2));
     }
 }
 
@@ -562,12 +622,8 @@ pub fn paint(
             (BossKind::HollowCosmonaut, ..) if f.phase == 3 => quiet_light(b, planet, f, e, &taste),
             (BossKind::Craterpillar, Step::Warn, Does::Bloom) => star_of_cracks(b, planet, f.mark, f.aim, 4.7, t),
             (BossKind::Prospector9, ..) => {
-                if let Some(near) = prospector::way_through(f) {
-                    // (it falls in again when he has got his breath back)
-                    let shuts = 1.0 - ease((t - 0.94) / 0.06);
-                    let (here, there) = if f.step == Step::Strike { (ease(f.t / 0.5), ease((f.t - 0.9) / 0.4)) } else { (shuts, shuts) };
-                    way_through(b, planet, near, here, &taste);
-                    way_through(b, planet, -near, there, &taste);
+                for (at, k) in prospector::ways(f).into_iter().flatten() {
+                    way_through(b, planet, at, k, &taste);
                 }
             }
             (BossKind::PartyLine, Step::Strike, Does::Lit) => {
@@ -588,8 +644,9 @@ pub fn paint(
                 Shape::Light { at, lamp, way, start, long, half } => {
                     dark.from(ground, at, lamp);
                     lamplight(b, planet, &dark, (at, way), (start, long, half), (th.told(), th.left <= 0.0), f.extra, &taste);
+                    light(b, planet, &dark, (at, way), (long, half), (th.told(), th.left <= 0.0));
                 }
-                Shape::Flood { at, way, half, long } => flood(b, planet, (at, way), (half, long), (th.told(), th.left <= 0.0), th.left, &taste),
+                Shape::Flood { at, way, half, long } => flood(b, planet, judge::sentence_from(f, e.dir).0, (at, way), (half, long), (th.told(), th.left <= 0.0), th.left, &taste),
                 _ => peril::threat(b, planet, th, &taste),
             }
         }
@@ -663,18 +720,32 @@ fn quiet_light(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, e: &Enemy, taste
         _ => 1.0,
     };
     let flicker = if taste.calm { 1.0 } else { 0.94 + 0.06 * (taste.clock * 11.0).sin() * (taste.clock * 7.3).cos() };
-    for i in 0..6 {
-        let r = |i: usize| 4.6 * i as f32 / 6.0;
-        on.hoop(b, r(i), r(i + 1), TUBE, 0.26 * (1.0 - i as f32 / 6.0) * k * flicker);
-    }
+    pool(b, &on, 5.2, TUBE * 1.5, 0.30 * k * flicker);
     // and then his lamp: warm, and as far as it will go
     let lamp = ease((gone - him::LAMP) / 1.6) * (1.0 - ease((gone - him::LIFTS - 1.0) / 5.0));
     if lamp > 0.0 {
-        let round = Paper::at(planet, e.dir);
-        for i in 0..9 {
-            let r = |i: usize| 15.0 * i as f32 / 9.0;
-            round.hoop(b, r(i), r(i + 1), WARM, 0.34 * (1.0 - i as f32 / 9.0).powf(1.4) * lamp);
-        }
+        pool(b, &Paper::at(planet, sphere::offset_dir(f.mark, f.way, 1.6, planet.radius)), 15.0, WARM * 2.2, 0.24 * lamp);
+    }
+}
+
+/// A pool of light: most of it in the middle, and gone at the edge. (Bright and thin, so that the
+/// ground is still the ground in it.)
+fn pool(b: &mut Bits, on: &Paper, r: f32, col: Vec3, alpha: f32) {
+    if alpha <= 0.0 {
+        return;
+    }
+    let n = (12.0 + r * 5.0).min(64.0) as usize;
+    let rings = (r / 1.5).ceil().max(4.0) as usize;
+    let ring = |i: usize| {
+        let u = i as f32 / rings as f32;
+        (r * u, alpha * (1.0 - u * u) * (1.0 - u))
+    };
+    for i in 0..rings {
+        let ((r0, a0), (r1, a1)) = (ring(i), ring(i + 1));
+        b.floor((0..=n).map(|s| {
+            let a = s as f32 / n as f32 * TAU;
+            [(on.spot(a, r0), col, a0), (on.spot(a, r1), col, a1)]
+        }));
     }
 }
 

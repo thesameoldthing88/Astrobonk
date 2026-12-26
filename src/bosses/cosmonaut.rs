@@ -6,7 +6,8 @@
 //! He is not your enemy. He has never once looked at you.
 //!
 //! 1. *The long walk.* Straight on, round the world. Whatever he steps on is gone. He can only be
-//!    hurt from in front, in the light of his own screen: run ahead of him, and turn round.
+//!    hurt from in front, in the light of his own screen: run ahead of him, and turn round. And
+//!    whoever else gets into that light stops where he is, and watches television.
 //! 2. *Nobody there.* He stops, and tears the air open to see whether somebody is behind it. It is
 //!    The Static, early; and it goes for him as well. Every one of it that is cleared off his legs
 //!    makes his picture a little clearer.
@@ -65,6 +66,8 @@ pub const BOOT_R: f32 = 2.6;
 /// The light of his screen on the ground in front of him: how far it reaches, and how far to
 /// either side. Only somebody who stands in it can hurt him while he walks.
 pub const SCREEN: (f32, f32) = (15.0, 0.62);
+/// ...and what a blow from there comes to.
+const IN_THE_LIGHT: f32 = 2.4;
 /// A call goes out from him along the ground.
 const CALL: (f32, f32, f32) = (12.0, 1.4, 0.8);
 /// The fall: how fast the ground slides, for how much of the beat, from how far; and what his
@@ -81,19 +84,101 @@ const TEAR_M: f32 = 5.6;
 pub const RIPS: (f32, f32) = (1.25, 1.95);
 
 /// Everything on the planet stops while he waits, on every machine: worked out there from what he
-/// is doing (`hush`).
+/// is doing (`hush`). It goes on for a little after he is gone: nobody has moved yet.
 #[derive(Resource, Default)]
-pub struct Hush(pub bool);
+pub struct Hush(pub bool, f32);
+/// ...for so long.
+const STILL: f32 = 3.2;
 
 /// Run condition: nothing has asked for silence.
 pub fn loud(hush: Option<Res<Hush>>) -> bool {
     hush.is_none_or(|h| !h.0)
 }
 
-pub fn hush(q: Query<(&Boss, &Fight)>, mut hush: ResMut<Hush>) {
-    let now = q.iter().any(|(b, f)| b.kind == HollowCosmonaut && f.phase == 3);
-    if hush.0 != now {
-        hush.0 = now;
+#[allow(clippy::type_complexity)]
+pub fn hush(
+    mut commands: Commands,
+    time: Res<Time>,
+    q: Query<(&Boss, &Fight)>,
+    mut hush: ResMut<Hush>,
+    // what was on its way to somebody
+    flying: Query<Entity, Or<(With<crate::enemies::Telegraph>, With<crate::enemies::EnemyProjectile>)>>,
+) {
+    let is = q.iter().any(|(b, f)| b.kind == HollowCosmonaut && f.phase == 3);
+    let left = if is { STILL } else { (hush.1 - time.delta_secs()).max(0.0) };
+    if left > 0.0 && !hush.0 {
+        flying.iter().for_each(|e| commands.entity(e).try_despawn());
+    }
+    if hush.0 != (left > 0.0) || hush.1 != left {
+        *hush = Hush(left > 0.0, left);
+    }
+}
+
+/// Does his light hold this one? It has eyes, it stands on the ground, and there is something on.
+fn gapes(light: &Shape, e: &Enemy, planet: &CurrentPlanet) -> bool {
+    e.hover < 2.0 && light.depth(e.dir, Ground::bare(planet)) > 0.0
+}
+
+/// Every machine: whoever is in the light of his screen looks at it. At the end, whoever is left on
+/// the planet has turned round to him; and when he goes up, they look up after him. (Off how they stood when it began, for a joiner's horde is
+/// stood up anew every frame.)
+#[allow(clippy::type_complexity)]
+pub fn everybody_looks(
+    time: Res<Time>,
+    hush: Res<Hush>,
+    him: Query<(&Boss, &Transform, &Fight)>,
+    mut q: Query<(Entity, &Enemy, &mut Transform), (Without<Boss>, Without<Part>, Without<crate::interact::Pot>)>,
+    planet: Option<Res<CurrentPlanet>>,
+    mut was: Local<bevy::platform::collections::HashMap<Entity, Quat>>,
+    mut watch: Local<bevy::platform::collections::HashMap<Entity, f32>>,
+    (mut since, mut last): (Local<f32>, Local<Vec3>),
+) {
+    let his = him.iter().find(|(b, ..)| b.kind == HollowCosmonaut);
+    if let Some((_, tf, _)) = his {
+        *last = tf.translation;
+    }
+    // (nobody can throw his head back further than that)
+    let looking = |tf: &Transform, dir: Vec3, high: f32| {
+        let to = *last + dir * high - tf.translation;
+        let flat = to - dir * to.dot(dir);
+        let up = to.dot(dir).atan2(flat.length()).clamp(0.0, 0.75);
+        (to.length(), sphere::frame_quat(dir, flat.normalize_or(dir.any_orthonormal_vector())) * Quat::from_rotation_x(up * 0.8))
+    };
+    if !hush.0 {
+        if *since > 0.0 {
+            was.clear();
+            *since = 0.0;
+        }
+        // while he walks it is only those his light has found
+        let light = his.zip(planet).and_then(|((_, tf, f), planet)| Some((screen(f, tf.translation.normalize_or(Vec3::Y))?, planet)));
+        let dt = time.delta_secs();
+        let Some((light, planet)) = light else {
+            watch.clear();
+            return;
+        };
+        for (id, e, mut tf) in &mut q {
+            let in_it = gapes(&light, e, &planet);
+            let had = watch.get(&id).copied().unwrap_or(0.0);
+            let k = (had + if in_it { dt / 0.5 } else { -dt / 0.4 }).clamp(0.0, 1.0);
+            if k <= 0.0 {
+                if had > 0.0 {
+                    watch.remove(&id);
+                }
+                continue;
+            }
+            watch.insert(id, k);
+            let (_, want) = looking(&tf, e.dir, 4.5);
+            tf.rotation = tf.rotation.slerp(want, k * k * (3.0 - 2.0 * k));
+        }
+        return;
+    }
+    *since += time.delta_secs();
+    for (id, e, mut tf) in &mut q {
+        let start = *was.entry(id).or_insert(tf.rotation);
+        let (far, want) = looking(&tf, e.dir, 0.0);
+        // one after another, whoever is nearest first
+        let k = ((*since - 0.6 - far * 0.035 - e.wobble.fract().abs() * 0.7) / 1.1).clamp(0.0, 1.0);
+        tf.rotation = start.slerp(want, k * k * (3.0 - 2.0 * k));
     }
 }
 
@@ -173,11 +258,12 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
         // (the other boot comes up beside the one that is down)
         (Step::Strike, Does::Listen) | (Step::Warn, Does::Call) if me.f.phase == 0 && me.f.t < CLOSES => me.go(&w.planet, STRIDE * 0.5 / CLOSES),
         (Step::Enter | Step::Strike | Step::Warn | Step::Rest, Does::Nobody | Does::Call) if me.f.phase == 1 => nobody(me, w),
-        // he has gone up. There is nobody to have been beaten, but the way home is open
-        (Step::Rest, Does::Leave) if !w.run.boss_dead => {
+        // he has gone up. There is nobody to have been beaten, but the way home is open. (Not
+        // before every machine has seen that he is there: `rig::into_the_ring`)
+        (Step::Rest, Does::Leave) if !w.run.boss_dead && me.f.t > 0.6 => {
             w.run.boss_dead = true;
             w.run.boss_kills += 1;
-            w.gone_home(me.id, me.e.dir);
+            w.gone_home(me.id, me.f.mark);
         }
         _ => {}
     }
@@ -241,18 +327,42 @@ pub fn cling(
     }
 }
 
-pub(super) fn track(f: &Fight) -> (Option<Vec3>, f32) {
-    match (f.step, f.does(HollowCosmonaut)) {
-        (Step::Strike, Does::Leave) => (None, rises(f.t)),
-        (Step::Rest, Does::Leave) => (None, rises(LEAVES)),
+pub(super) fn track(f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>, f32) {
+    match (f.does(HollowCosmonaut), since_answered(f)) {
+        (Does::Leave, Some(t)) => {
+            let (dir, high) = goes(f, t, planet.radius);
+            (Some(dir), high)
+        }
         _ => (None, 0.0),
     }
 }
 
-/// He lets go of the ground: slowly, then as if he had never been heavy.
-pub fn rises(t: f32) -> f32 {
-    let u = (t - LIFTS).max(0.0);
-    0.35 * u * u + 0.055 * u * u * u
+/// How far up the ring is, and how far round the world from where he sat he comes to it: in
+/// radii of the world.
+const HOME: (f32, f32) = (0.96, 0.55);
+
+/// He lets go of the ground: slowly, then as if he had never been heavy. Up, and backwards away
+/// from whoever answered him, who can see his face the whole way; until he is a man no bigger
+/// than a thumb, with a light on his shoulder, among all the others up there.
+fn goes(f: &Fight, t: f32, radius: f32) -> (Vec3, f32) {
+    let k = ((t - LIFTS) / (LEAVES - LIFTS)).clamp(0.0, 1.0);
+    let k = k * k * (3.0 - 2.0 * k);
+    let away = -toward(f.mark, f.aim).unwrap_or(f.way);
+    (sphere::offset_dir(f.mark, away, HOME.1 * radius * k.powf(1.6), radius), HOME.0 * radius * k)
+}
+
+/// He sits the way he was walking. Once he is off the ground, he comes round to whoever it was.
+pub(super) fn facing(f: &Fight, up: Vec3) -> Quat {
+    let way = match since_answered(f) {
+        Some(t) if f.does(HollowCosmonaut) == Does::Leave => {
+            let k = ((t - LIFTS - 0.4) / 5.0).clamp(0.0, 1.0);
+            let to = toward(f.mark, f.aim).unwrap_or(f.way);
+            let off = f.way.cross(to).dot(f.mark).atan2(f.way.dot(to));
+            Quat::from_axis_angle(f.mark, off * k * k * (3.0 - 2.0 * k)) * f.way
+        }
+        _ => f.way,
+    };
+    sphere::frame_quat(up, way)
 }
 /// How long after the answer that is; when his lamp comes on; when he looks up, at whoever it was;
 /// and when he looks up.
@@ -295,7 +405,8 @@ pub fn screen(f: &Fight, dir: Vec3) -> Option<Shape> {
 
 pub(super) fn guard(f: &Fight, e: &Enemy, g: &mut Guard) {
     match f.phase {
-        0 => g.light = screen(f, e.dir),
+        // (it is a good deal to ask of somebody: whoever stands there gets something for it)
+        0 => (g.light, g.take) = (screen(f, e.dir), IN_THE_LIGHT),
         // there is nothing in there to hit. There is only what is holding on to it
         1 | 3 => g.take = 0.0,
         _ => {}
@@ -324,6 +435,13 @@ pub fn fall(
 ) {
     let dt = time.delta_secs();
     for (_, him, f) in fights.iter().filter(|(b, ..)| b.kind == HollowCosmonaut) {
+        // whoever of them gets into his light has never seen anything like it: he stops, and
+        // watches. (So it is the one quiet place in the fight, as long as you mind his boots.)
+        if let Some(light) = screen(f, him.dir).filter(|_| f.step != Step::Enter) {
+            for mut e in horde.iter_mut().filter(|e| gapes(&light, e, &planet)) {
+                e.slow = e.slow.max(0.9);
+            }
+        }
         let speed = slides(f);
         if speed <= 0.0 || dt <= 0.0 {
             continue;

@@ -428,8 +428,6 @@ fn main() {
         // the bosses' rules are one list for this game and the headless one (`bosses::rules`)
         .add_plugins(bosses::rules)
         .add_plugins(bosses::looks)
-        // KEPT on clients: the beam's pose and slab, drawn from the streamed boss
-        .add_systems(Update, bosses::anubot_beam_visuals.after(bosses::tell).run_if(in_state(AppState::InRun).and(world_live)))
         // ------------- §9 new enemies (P08, bestiary.rs): the host moves, fires and resolves
         // the new kinds for every astronaut; every machine poses and dresses them from their
         // EnemyVis (a client's comes on the enemy-state lane) and draws their one-shots

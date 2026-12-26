@@ -4,7 +4,6 @@
 
 use crate::config::*;
 use crate::content::enemies::{AffixSet, BossKind, EliteMods, EnemyKind};
-use crate::content::palettes::Palette;
 use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
 use crate::horde::{self, Body, HordeMat, Taste};
@@ -19,7 +18,7 @@ use rand::Rng;
 use std::collections::HashMap;
 
 // (half the game asks the horde for them)
-pub use crate::bosses::{AnubotBeam, AnubotBeamVis, Boss, MinibossSlot};
+pub use crate::bosses::{AnubotBeam, Boss, MinibossSlot};
 
 #[derive(Component)]
 pub struct Enemy {
@@ -167,6 +166,8 @@ pub struct EnemyAssets {
     pub boss_meshes: HashMap<BossKind, Handle<Mesh>>,
     /// The pieces of whoever is put together every frame (`bosses::rig`).
     pub rig_meshes: HashMap<BossKind, Vec<Handle<Mesh>>>,
+    /// What a fight brings with it (`bosses::furniture`).
+    pub prop_meshes: Vec<Handle<Mesh>>,
     /// The Craterpillar's segments, by index: a different helmet each.
     pub bead_meshes: Vec<Handle<Mesh>>,
     /// The same material again, for whoever is not a kind (bosses and beads).
@@ -177,8 +178,6 @@ pub struct EnemyAssets {
     /// The light an elite wears round its edge (`horde::EdgeLight`), and what it is cut from.
     pub edge_mat: Handle<HordeMat>,
     pub edge_meshes: HashMap<EnemyKind, Handle<Mesh>>,
-    pub beam_charge_mat: Handle<StandardMaterial>,
-    pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
     pub proj_mat: Handle<StandardMaterial>,
     /// Outline hull for enemy shots.
@@ -337,12 +336,6 @@ impl Default for Director {
 /// unit of length, unit cross-section — the transform stretches it to the line's length and
 /// thickness, and slides it forward by the march phase. `pad` fattens every dash for the
 /// outline hull.
-/// Danger material colors in a palette: shot, beam charge, beam fire. The materials are unlit —
-/// they draw exactly this base color — and the Standard palette keeps the exact canon look.
-fn danger_looks(p: Palette) -> [Color; 3] {
-    [p.danger_shot(), p.danger_charge(), p.beam_fire()]
-}
-
 pub fn setup_enemy_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -360,24 +353,12 @@ pub fn setup_enemy_assets(
             .filter(|b| crate::bosses::rig::has(*b))
             .map(|b| (b, horde::figures::pieces(b).into_iter().map(|m| meshes.add(m)).collect()))
             .collect(),
+        prop_meshes: horde::figures::props().into_iter().map(|m| meshes.add(m)).collect(),
         bead_meshes: (0..horde::BEADS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
         horde_mat,
         ghost_night_mat: bodies.add(horde::night_material()),
         edge_mat: bodies.add(horde::edge_material()),
         edge_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).edge_mesh()))).collect(),
-        beam_charge_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(1.0, 0.7, 0.2, 0.35),
-            emissive: LinearRgba::rgb(1.2, 0.7, 0.1),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        }),
-        beam_fire_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.3, 0.15),
-            emissive: LinearRgba::rgb(4.0, 0.8, 0.2),
-            unlit: true,
-            ..default()
-        }),
         proj_mesh: meshes.add(barb()),
         proj_mat: materials.add(StandardMaterial {
             base_color: Color::srgb(0.9, 0.3, 0.9),
@@ -1530,8 +1511,8 @@ pub fn telegraphs(
     }
 }
 
-/// PRESENTATION: in high-contrast mode a white outline hull goes on every shot and on the verdict
-/// beam (whatever is painted on the ground is outlined where it is painted, `peril`). Children,
+/// PRESENTATION: in high-contrast mode a white outline hull goes on every shot (whatever is
+/// painted on the ground is outlined where it is painted: `peril`, `bosses::paint`). Children,
 /// so they move and despawn with their hazard. Toggling high contrast mid-run (pause menu)
 /// outlines, or strips, every hazard already in the air.
 #[allow(clippy::type_complexity)]
@@ -1540,7 +1521,6 @@ pub fn outline_hazards(
     assets: Res<EnemyAssets>,
     save: Res<crate::save::MetaSave>,
     shots: Query<(Entity, Option<Ref<EnemyProjectile>>, Option<Ref<MortarShell>>), (Or<(With<EnemyProjectile>, With<MortarShell>)>, With<Mesh3d>)>,
-    beams: Query<(Entity, Ref<AnubotBeamVis>)>,
     hulls: Query<Entity, With<Outline>>,
     mut last_hc: Local<Option<bool>>,
 ) {
@@ -1555,8 +1535,8 @@ pub fn outline_hazards(
         }
         return;
     }
-    let shots = shots.iter().map(|(e, p, m)| (e, p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added()), assets.proj_outline_mesh.clone()));
-    for (e, added, hull) in shots.chain(beams.iter().map(|(e, r)| (e, r.is_added(), r.hull.clone()))) {
+    let shots = shots.iter().map(|(e, p, m)| (e, p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added())));
+    for (e, added) in shots {
         // a hazard gets an outline when it appears, or when outlines were just switched on
         if !added && !toggled {
             continue;
@@ -1564,7 +1544,7 @@ pub fn outline_hazards(
         // `get_entity`: a hazard can be retired in the very frame it is first seen here
         let Ok(mut ec) = commands.get_entity(e) else { continue };
         ec.with_children(|c| {
-            c.spawn((Outline, Mesh3d(hull), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
+            c.spawn((Outline, Mesh3d(assets.proj_outline_mesh.clone()), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
         });
     }
 }
@@ -1597,11 +1577,9 @@ pub fn apply_danger_palette(
         return;
     }
     let Some(assets) = assets else { return };
-    let targets = [&assets.proj_mat, &assets.beam_charge_mat, &assets.beam_fire_mat];
-    for (handle, base) in targets.into_iter().zip(danger_looks(want.palette)) {
-        if let Some(m) = materials.get_mut(handle) {
-            m.base_color = base;
-        }
+    // (unlit: it draws exactly this colour)
+    if let Some(m) = materials.get_mut(&assets.proj_mat) {
+        m.base_color = want.palette.danger_shot();
     }
     for handle in [&assets.horde_mat, &assets.ghost_night_mat, &assets.edge_mat] {
         if let Some(m) = bodies.get_mut(handle) {

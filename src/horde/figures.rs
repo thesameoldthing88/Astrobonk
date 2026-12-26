@@ -13,7 +13,7 @@
 //! | the Ballerina | [`china`]: a plinth and a leg, the other leg, body, head, arm, skirt, key |
 
 use super::cast::*;
-use super::{Body, Manner, Part, RIGS};
+use super::{Body, Manner, Part, PROPS, RIGS};
 use crate::content::enemies::BossKind;
 use crate::meshkit::{at, tone, LimbTag, MeshData};
 use bevy::prelude::*;
@@ -1216,3 +1216,194 @@ pub(crate) mod china {
     }
 }
 
+// ─── what a fight brings with it ────────────────────────────────────────────
+
+/// Things that are nobody: metres, standing on the ground, their fronts to -Z (`bosses::furniture`
+/// puts them where they go).
+pub(crate) fn props() -> Vec<Mesh> {
+    [bench(), juror(), gavel(), obelisk(), rim()].into_iter().map(|m| super::coded(m, PROPS)).collect()
+}
+pub(crate) const BENCH: usize = 0;
+pub(crate) const JUROR: usize = 1;
+pub(crate) const GAVEL: usize = 2;
+pub(crate) const OBELISK: usize = 3;
+pub(crate) const RIM: usize = 4;
+
+pub(super) fn prop_manner() -> Manner {
+    Manner { pupil: 0.34, eye: rgb(0.66, 0.96, 1.0), glow: 1.2, loose: 0.30, ..default() }
+}
+
+/// The court's own colours: his.
+const LACQUER: Color = rgb(0.13, 0.16, 0.36);
+const GILT: Color = rgb(0.95, 0.70, 0.24);
+/// How high a jury's box is; and how high in it the eyes of whoever sits there come.
+const BOX_HIGH: f32 = 2.15;
+/// The handle of the gavel: how far it is from the middle of its head to the end of it.
+pub(crate) const HANDLE: f32 = 8.4;
+/// How far over its middle the gavel's face is.
+pub(crate) const FACE: f32 = 1.75;
+/// How high up an obelisk its eye is.
+pub(crate) const EYE_HIGH: f32 = 49.5;
+
+/// Four walls leaning in, from a square to a square, and a lid.
+fn stack(m: &mut MeshData, levels: &[(f32, f32)], color: Color) {
+    let corner = |(r, y): (f32, f32), i: usize| v([-r, r, r, -r][i % 4], y, [-r, -r, r, r][i % 4]);
+    for w in levels.windows(2) {
+        for i in 0..4 {
+            m.add_quad([corner(w[0], i), corner(w[1], i), corner(w[1], i + 1), corner(w[0], i + 1)], color);
+        }
+    }
+    let top = levels[levels.len() - 1];
+    m.add_quad([corner(top, 0), corner(top, 3), corner(top, 2), corner(top, 1)], color);
+}
+
+/// Half a pulpit and half a jack-in-the-box.
+fn bench() -> MeshData {
+    let mut m = MeshData::new();
+    stack(&mut m, &[(0.98, -1.2), (0.98, 0.26), (0.84, 0.36)], GILT);
+    stack(&mut m, &[(0.80, 0.30), (0.70, BOX_HIGH - 0.32)], LACQUER);
+    stack(&mut m, &[(0.74, BOX_HIGH - 0.34), (0.94, BOX_HIGH - 0.16), (0.94, BOX_HIGH)], GILT);
+    // a pair of scales on the front of it
+    let on = |x: f32, y: f32| v(x, y, -0.80 + 0.10 * (y - 0.30) / (BOX_HIGH - 0.62) - 0.03);
+    let mark = m.mark();
+    wire(&mut m, &[on(0.0, 0.56), on(0.0, 1.46)], 0.045, 0.045, 5, GILT);
+    wire(&mut m, &[on(-0.42, 1.30), on(0.0, 1.42), on(0.42, 1.30)], 0.04, 0.04, 5, GILT);
+    for s in [-0.42f32, 0.42] {
+        wire(&mut m, &[on(s, 1.30), on(s - 0.13, 0.98)], 0.018, 0.018, 4, GILT);
+        wire(&mut m, &[on(s, 1.30), on(s + 0.13, 0.98)], 0.018, 0.018, 4, GILT);
+        turned(&mut m, on(s, 0.98), Vec3::NEG_Y, &[(0.19, 0.0), (0.15, 0.08), (0.0, 0.12)], 9, GILT);
+    }
+    shade(&mut m, mark);
+    m
+}
+
+/// A camera on a spring, in a wig. (Its joint is the bottom of the box: it comes up out of it.)
+fn juror() -> MeshData {
+    let (wool, fold) = (rgb(0.97, 0.94, 0.86), rgb(0.80, 0.76, 0.70));
+    let mut m = MeshData::new();
+    let c = v(0.0, 3.36, 0.0);
+    // the spring
+    let coil: Vec<Vec3> = (0..=44).map(|i| i as f32 / 44.0).map(|u| v((u * TAU * 4.5).cos() * 0.26, BOX_HIGH - 0.30 + u * 0.98, (u * TAU * 4.5).sin() * 0.26)).collect();
+    tube(&mut m, &coil, &vec![0.045; coil.len()], 5, GILT);
+    ball(&mut m, c, v(0.70, 0.66, 0.66), 16, 10, LACQUER);
+    // the eye: most of it
+    turned(&mut m, c + v(0.0, 0.0, -0.40), Vec3::NEG_Z, &[(0.56, 0.0), (0.60, 0.10), (0.60, 0.24), (0.50, 0.32)], 18, GILT);
+    disc(&mut m, c + v(0.0, 0.0, -0.66), Vec3::NEG_Z, 0.51, 0.16, 18, Part::Lens, 0, rgb(0.66, 0.96, 1.0));
+    shade(&mut m, 0);
+    // The wig: rolls over the crown from ear to ear, and three more down either side.
+    let mark = m.mark();
+    for i in 0..5 {
+        let lean = 0.62 - 0.44 * i as f32;
+        let up = v(0.0, lean.cos(), -lean.sin());
+        let path: Vec<Vec3> = (0..=16).map(|k| -1.42 + 2.84 * k as f32 / 16.0).map(|a| c + v(a.sin() * 0.74, 0.0, 0.0) + up * a.cos() * 0.70).collect();
+        let radii: Vec<f32> = (0..=16).map(|k| if k % 2 == 0 { 0.115 } else { 0.158 }).collect();
+        tube(&mut m, &path, &radii, 7, if i % 2 == 0 { wool } else { tone(wool, 0.94) });
+    }
+    for s in [-1.0f32, 1.0] {
+        for k in 0..3 {
+            let at = c + v(s * (0.80 + 0.03 * k as f32), -0.12 - 0.29 * k as f32, 0.02 + 0.03 * k as f32);
+            turned(&mut m, at - Vec3::Z * 0.36, Vec3::Z, &[(0.0, 0.0), (0.11, 0.0), (0.17, 0.05), (0.18, 0.30), (0.17, 0.66), (0.0, 0.72)], 10, wool);
+            // (which way a curl goes round)
+            turned(&mut m, at - Vec3::Z * 0.355, Vec3::NEG_Z, &[(0.085, 0.0), (0.0, 0.015)], 8, fold);
+        }
+    }
+    // a tail behind, with a bow on it
+    ball(&mut m, c + v(0.0, -0.18, 0.70), v(0.16, 0.20, 0.14), 8, 5, wool);
+    ball(&mut m, c + v(0.0, -0.52, 0.76), v(0.12, 0.24, 0.10), 8, 5, wool);
+    for s in [-1.0f32, 1.0] {
+        ball(&mut m, c + v(s * 0.17, -0.34, 0.76), v(0.15, 0.09, 0.06), 7, 4, LACQUER);
+    }
+    shade(&mut m, mark);
+    m
+}
+
+/// The gavel as it lies when it has fallen: its head stands on the ground with the middle of it at
+/// nought, and its handle goes back along +Z.
+fn gavel() -> MeshData {
+    let (wood, dark) = (rgb(0.56, 0.27, 0.12), rgb(0.36, 0.16, 0.09));
+    let mut m = MeshData::new();
+    let f = FACE;
+    turned(&mut m, v(0.0, -f, 0.0), Vec3::Y, &[(0.0, 0.0), (1.30, 0.02), (1.42, 0.12), (1.42, 0.42), (1.30, 0.50), (1.02, 0.86), (0.98, f), (1.02, 2.0 * f - 0.86), (1.30, 2.0 * f - 0.50), (1.42, 2.0 * f - 0.42), (1.42, 2.0 * f - 0.12), (1.30, 2.0 * f - 0.02), (0.0, 2.0 * f)], 20, wood);
+    for y in [0.42, 0.86, 2.0 * f - 0.86, 2.0 * f - 0.42] {
+        let r = if (y - f).abs() > f - 0.6 { 1.44 } else { 1.06 };
+        turned(&mut m, v(0.0, y - f - 0.07, 0.0), Vec3::Y, &[(r - 0.04, 0.0), (r + 0.04, 0.02), (r + 0.04, 0.12), (r - 0.04, 0.14)], 20, GILT);
+    }
+    turned(&mut m, v(0.0, 0.0, 0.8), Vec3::Z, &[(0.30, 0.0), (0.24, 1.2), (0.21, 3.4), (0.27, 5.6), (0.36, 6.4), (0.34, 7.0), (0.20, 7.3), (0.40, 7.5), (0.40, 7.62), (0.0, 7.7)], 10, dark);
+    turned(&mut m, v(0.0, 0.0, 0.95), Vec3::Z, &[(0.30, 0.0), (0.36, 0.05), (0.36, 0.22), (0.28, 0.28)], 10, GILT);
+    shade(&mut m, 0);
+    m
+}
+
+/// Fifty-eight metres of him, on the other side of the world.
+fn obelisk() -> MeshData {
+    let mut m = MeshData::new();
+    let (foot, neck) = (3.9f32, 2.75f32);
+    stack(&mut m, &[(5.4, -2.0), (5.4, 1.6), (4.7, 2.2)], GILT);
+    stack(&mut m, &[(foot, 2.0), (neck, 52.0)], LACQUER);
+    stack(&mut m, &[(neck + 0.10, 51.6), (neck + 0.32, 52.2), (neck + 0.32, 52.9), (neck, 53.3), (0.02, 58.0)], GILT);
+    let side = |y: f32| foot + (neck - foot) * (y - 2.0) / 50.0;
+    // bands of it, and what is written between them (it says the same thing all the way down)
+    for i in 0..9 {
+        let y = 6.0 + 4.6 * i as f32;
+        stack(&mut m, &[(side(y) + 0.02, y - 0.24), (side(y) + 0.13, y - 0.18), (side(y) + 0.13, y + 0.18), (side(y) + 0.02, y + 0.24)], GILT);
+        let glyph = i % 3;
+        for turn in 0..4 {
+            let q = Quat::from_rotation_y(turn as f32 * PI * 0.5);
+            let on = |x: f32, up: f32| q * v(x, y + 1.0 + up, -side(y + 1.0 + up) - 0.06);
+            let bar = |m: &mut MeshData, a: (f32, f32), b: (f32, f32)| wire(m, &[on(a.0, a.1), on(b.0, b.1)], 0.13, 0.13, 4, GILT);
+            match glyph {
+                0 => {
+                    // a pair of scales
+                    bar(&mut m, (0.0, 0.0), (0.0, 2.5));
+                    bar(&mut m, (-1.2, 1.9), (0.0, 2.4));
+                    bar(&mut m, (0.0, 2.4), (1.2, 1.9));
+                    bar(&mut m, (-1.7, 1.0), (-0.7, 1.0));
+                    bar(&mut m, (0.7, 1.0), (1.7, 1.0));
+                }
+                1 => {
+                    // an eye
+                    bar(&mut m, (-1.6, 1.2), (0.0, 2.2));
+                    bar(&mut m, (0.0, 2.2), (1.6, 1.2));
+                    bar(&mut m, (1.6, 1.2), (0.0, 0.3));
+                    bar(&mut m, (0.0, 0.3), (-1.6, 1.2));
+                    bar(&mut m, (-0.25, 1.2), (0.25, 1.2));
+                }
+                _ => {
+                    // somebody small, his hands up
+                    bar(&mut m, (0.0, 0.9), (0.0, 1.8));
+                    bar(&mut m, (-0.6, 0.0), (0.0, 0.9));
+                    bar(&mut m, (0.0, 0.9), (0.6, 0.0));
+                    bar(&mut m, (-0.9, 2.4), (0.0, 1.6));
+                    bar(&mut m, (0.0, 1.6), (0.9, 2.4));
+                    bar(&mut m, (-0.12, 2.35), (0.12, 2.35));
+                }
+            }
+        }
+    }
+    shade(&mut m, 0);
+    // the eye
+    let at = v(0.0, EYE_HIGH, -side(EYE_HIGH) - 0.05);
+    turned(&mut m, at, Vec3::NEG_Z, &[(2.55, 0.0), (2.70, 0.2), (2.55, 0.7), (2.15, 0.8)], 22, GILT);
+    disc(&mut m, at + v(0.0, 0.0, -0.55), Vec3::NEG_Z, 2.2, 0.55, 22, Part::Lens, 0, rgb(0.66, 0.96, 1.0));
+    m
+}
+
+/// What a drill throws up round the hole it leaves, a metre and two thirds across the middle.
+fn rim() -> MeshData {
+    let earth = rgb(0.62, 0.33, 0.20);
+    let mut m = MeshData::new();
+    const N: usize = 13;
+    for i in 0..N {
+        let a = (i as f32 + 0.3 * (i as f32 * 2.4).sin()) / N as f32 * TAU;
+        let out = v(a.cos(), 0.0, a.sin());
+        let k = 0.75 + 0.5 * ((i * 7 % 5) as f32 / 4.0);
+        // slabs that stand up and lean away from it
+        let half = v(0.42 * k, 0.40 * k, 0.17);
+        let mut slab = MeshData::new();
+        slab.add_box(half * 2.0, Transform::IDENTITY, tone(earth, 0.82 + 0.10 * (i % 4) as f32));
+        let q = Quat::from_rotation_arc(Vec3::Z, out) * Quat::from_rotation_x(0.75) * Quat::from_rotation_z(0.35 * (i as f32 * 3.1).sin());
+        m.append(&slab, Transform::from_translation(out * 1.78 + Vec3::Y * 0.16 * k).with_rotation(q));
+    }
+    shade(&mut m, 0);
+    m
+}

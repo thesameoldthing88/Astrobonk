@@ -194,6 +194,8 @@ pub const CAM_DISTANCE_AIR_MAX: f32 = 4.0;
 /// extra height of the lens, and the point over and ahead of him it looks at (metres).
 pub const CAM_PITCH: f32 = 0.55;
 pub const CAM_LIFT: f32 = 1.0;
+/// Metres it stands further back for every radian it is tipped back for a giant.
+pub const CAM_LIFT_BACK: f32 = 14.0;
 pub const CAM_AIM_UP: f32 = 0.8;
 pub const CAM_AIM_AHEAD: f32 = 0.5;
 pub const CAM_STIFFNESS: f32 = 14.0;

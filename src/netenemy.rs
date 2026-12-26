@@ -1883,7 +1883,7 @@ pub fn log_stream_stats(
     mine: Res<MyPlayerId>,
     // What a joiner must SEE of the per-player and event state — the co-op parity lanes.
     parity: (
-        Query<&Visibility, With<crate::enemies::AnubotBeamVis>>,
+        Query<&crate::enemies::AnubotBeam>,
         Query<(), With<AimLine>>,
         Res<crate::events_world::DustStorm>,
         Res<crate::comet::Comet>,
@@ -1911,7 +1911,7 @@ pub fn log_stream_stats(
     let parity_line = format!(
         "pred_err={} beam_vis={}/{} aim_lines={} storm={}{} comet[me x{} {:.0}% fires={}] players[{}]",
         pred_err.map(|e| format!("{e:.2}m")).unwrap_or_else(|| "-".into()),
-        beam_vis.iter().filter(|v| **v != Visibility::Hidden).count(),
+        beam_vis.iter().filter(|b| b.state > 0).count(),
         beam_vis.iter().count(),
         aim_lines.iter().count(),
         if storm.active { "on" } else { "off" },

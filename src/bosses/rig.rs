@@ -1570,6 +1570,53 @@ pub fn assemble(
     }
 }
 
+/// Where on the piece that carries it his lamp shines.
+fn shines(lamp: &Transform) -> Vec3 {
+    lamp.transform_point(v(0.0, 0.0, -0.3))
+}
+
+/// Somebody has put his lamp on. It gets no smaller while he does: that is how one still sees
+/// where he is, on the way up and among all the others.
+pub fn his_lamp(
+    time: Res<Time>,
+    mut bits: ResMut<crate::bits::Bits>,
+    q: Query<(&Boss, &Fight, &Transform, &Rig)>,
+    there: Query<(&crate::orbit::Guest, &Transform)>,
+    pieces: Query<&Transform, Without<Boss>>,
+) {
+    use super::cosmonaut::{since_answered, LAMP, LEAVES, LIFTS};
+    let going = q.iter().filter(|(b, ..)| b.kind == BossKind::HollowCosmonaut).filter_map(|(_, f, tf, rig)| {
+        let t = since_answered(f).filter(|t| *t > LAMP)?;
+        let lamp = rig.pieces.get(hollow::LAMP).and_then(|p| pieces.get(*p).ok())?;
+        Some((tf.transform_point(shines(lamp)), (1.5 + 3.5 * ease((t - LIFTS) / (LEAVES - LIFTS))) * ease((t - LAMP) / 0.5)))
+    });
+    let breath = if bits.calm { 1.0 } else { 1.0 + 0.10 * (time.elapsed_secs() * 1.3).sin() };
+    for (at, size) in going.chain(there.iter().map(|(g, tf)| (tf.transform_point(g.lamp), 5.0))) {
+        bits.add(crate::bits::Bit::new(crate::bits::Shape::Glint, at, at.normalize_or(Vec3::Y), size * breath, 1.0, v(3.0, 1.9, 0.75)).held());
+    }
+}
+
+/// Every machine: he is up there. What he is made of stays, when whoever he was in the fight is
+/// gone, with his lamp on and his arms out, for as long as there is this world.
+pub fn into_the_ring(
+    mut commands: Commands,
+    planet: Option<Res<CurrentPlanet>>,
+    orbit: Option<Res<crate::orbit::Orbit>>,
+    q: Query<(Entity, &Boss, &Fight, &Transform, &Rig)>,
+    pieces: Query<&Transform, Without<Boss>>,
+) {
+    let (Some(planet), Some(orbit)) = (planet, orbit) else { return };
+    for (id, b, f, tf, rig) in &q {
+        if b.kind != BossKind::HollowCosmonaut || !f.is(b.kind, Does::Leave, Step::Rest) {
+            continue;
+        }
+        let lamp = rig.pieces.get(hollow::LAMP).and_then(|p| pieces.get(*p).ok()).map_or(Vec3::Y, shines);
+        let him = commands.spawn((orbit.receive(tf.translation, lamp, planet.radius), *tf, Visibility::Inherited, crate::planet::StageScoped, crate::planet::Keepsake)).id();
+        commands.entity(him).add_children(&rig.pieces);
+        commands.entity(id).remove::<Rig>();
+    }
+}
+
 /// What of a body holds what: what it stands on, the bulk of it, and what hangs from that.
 #[derive(Clone, Copy, PartialEq)]
 enum Holds {

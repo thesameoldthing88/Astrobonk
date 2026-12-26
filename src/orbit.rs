@@ -110,6 +110,15 @@ pub struct Rider {
     scale: f32,
 }
 
+/// Somebody nobody hit: he has gone up there by himself, and keeps the place he came to. (The
+/// ring takes a minute to bring him into line.)
+#[derive(Component)]
+pub struct Guest {
+    slot: Slot,
+    /// A light he carries: where on him.
+    pub lamp: Vec3,
+}
+
 /// The sheet of dust between the bodies.
 #[derive(Component)]
 pub struct RingDust;
@@ -202,6 +211,13 @@ impl Orbit {
         band.n += 1;
         let k = (b as f32 + rng.gen_range(0.0..1.0)) / ORBIT_BANDS as f32;
         Slot { angle, far: ORBIT_NEAR + (ORBIT_FAR - ORBIT_NEAR) * k, lift: rng.gen_range(-1.0..1.0f32).powi(3) * 0.035 }
+    }
+
+    /// A place for whoever has come up here by himself, right where he is.
+    pub fn receive(&self, pos: Vec3, lamp: Vec3, radius: f32) -> Guest {
+        let p = pos / radius;
+        let lift = p.dot(self.axis);
+        Guest { slot: Slot { angle: self.angle_of(p), far: (p - self.axis * lift).length(), lift }, lamp }
     }
 
     /// The ring's own north (the last picture is framed by it).
@@ -392,6 +408,7 @@ pub fn fly(
     mut q: Query<(Entity, &mut Flier, &mut Transform, &mut Mesh3d)>,
     mut riders: Query<(&mut Rider, &mut Transform), Without<Flier>>,
     mut dust: Query<(&mut Transform, &mut Visibility), (With<RingDust>, Without<Flier>, Without<Rider>)>,
+    mut guests: Query<(&mut Guest, &mut Transform), (Without<Flier>, Without<Rider>, Without<RingDust>)>,
 ) {
     let Some(planet) = planet else { return };
     let dt = time.delta_secs();
@@ -504,6 +521,17 @@ pub fn fly(
         r.turn += r.rate * dt;
         tf.rotation = Quat::from_axis_angle(r.axis, r.rate * dt) * tf.rotation;
         tf.scale = tf.scale.lerp(Vec3::splat(r.scale), 0.1);
+    }
+
+    for (mut g, mut tf) in &mut guests {
+        let (r, a) = (g.slot.far.hypot(g.slot.lift), g.slot.lift.atan2(g.slot.far));
+        let (r, a) = (r + (ORBIT_FAR + 0.12 - r) * (1.0 - (-0.08 * dt).exp()), a * (-0.045 * dt).exp());
+        (g.slot.far, g.slot.lift) = (r * a.cos(), r * a.sin());
+        let was = tf.translation.normalize_or(Vec3::Y);
+        tf.translation = orbit.at(g.slot, planet.radius);
+        // (his feet stay down, and he is in no hurry to turn round)
+        let up = tf.translation.normalize_or(Vec3::Y);
+        tf.rotation = Quat::from_axis_angle(up, 0.02 * dt) * Quat::from_rotation_arc(was, up) * tf.rotation;
     }
 
     for (mut tf, mut vis) in &mut dust {

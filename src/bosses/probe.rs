@@ -16,6 +16,7 @@ use crate::interact::Use;
 use crate::planet::PropColliders;
 use crate::player::{InputIntent, LocalPlayer, PlayerId};
 use crate::save::MetaSave;
+use rand::SeedableRng;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 
@@ -58,7 +59,9 @@ pub fn arm(save: Res<MetaSave>, run: Res<RunState>, mut q: Query<(&mut PlayerSta
         return;
     }
     let level = if kind.def().is_stage_boss { LEVELS[2] } else { LEVELS[usize::from(late())] };
-    let mut rng = rand::thread_rng();
+    // (`--seed N`: the same cards every time)
+    let seed = std::env::args().skip_while(|a| a != "--seed").nth(1).and_then(|n| n.parse().ok()).unwrap_or_else(|| rand::thread_rng().gen());
+    let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
     for (mut ps, me) in &mut q {
         if !(me || headless()) || ps.level > 1 {
             continue;
@@ -129,7 +132,8 @@ pub fn feet(
         // a hand on a telephone
         let (calls, reach) = match b.kind {
             BossKind::PartyLine => (party_line::rings_for(f), party_line::REACH),
-            BossKind::HollowCosmonaut => (f.is(b.kind, Does::Wait, Step::Strike), cosmonaut::ANSWER_REACH),
+            // (he stands there and looks at it for a while, as anybody would)
+            BossKind::HollowCosmonaut => (f.is(b.kind, Does::Wait, Step::Strike) && f.t > 3.0, cosmonaut::ANSWER_REACH),
             _ => (false, 0.0),
         };
         if calls && far < reach && now > mind.rang {
@@ -227,7 +231,8 @@ fn decide(
     let bites = e.speed > 0.0 && e.damage > 0.0;
     // whom he is after, and how near he likes to be
     let (goal, want) = match kind {
-        BossKind::HollowCosmonaut if f.phase == 3 => (e.dir, 3.0),
+        // (and then he stands where he stood, and looks after him)
+        BossKind::HollowCosmonaut if f.phase == 3 => (f.mark, 3.0),
         // in front of him, in his light
         BossKind::HollowCosmonaut if f.phase == 0 => (sphere::offset_dir(e.dir, f.way, 10.5, radius), 0.0),
         BossKind::HollowCosmonaut => (e.dir, 5.6),
@@ -240,29 +245,32 @@ fn decide(
         }
         _ => (e.dir, e.scale * 0.55 + 3.2),
     };
-    let mut ways: Vec<Vec3> = (0..20).map(|i| i as f32 / 20.0 * TAU).map(|a| x * a.cos() + z * a.sin()).collect();
-    ways.push(Vec3::ZERO);
-    ways.extend(toward(p.dir, goal));
+    // which way, and how far that way he goes before he stands still
+    let mut ways: Vec<(Vec3, f32)> = (0..20).map(|i| i as f32 / 20.0 * TAU).map(|a| (x * a.cos() + z * a.sin(), f32::MAX)).collect();
+    ways.push((Vec3::ZERO, 0.0));
+    let to = |spot: Vec3| toward(p.dir, spot).map(|way| (way, sphere::arc_dist(p.dir, spot, radius)));
+    ways.extend(to(goal));
     // a place somebody has left open for him
     for th in ahead.iter().flat_map(|m| m.burns.iter()).chain(lands) {
-        let to = match th.shape {
-            Shape::Flood { at, way, long, .. } => sphere::offset_dir(at, way, long * 0.45, radius),
+        let spot = match th.shape {
+            // (the nearest of it)
+            Shape::Flood { at, way, long, .. } => sphere::offset_dir(at, way, threat::along(at, way, p.dir, radius).0.clamp(3.0, long - 2.5), radius),
             Shape::Disc { at, hole, .. } if hole > 0.0 => at,
             Shape::Outside { at, .. } => at,
             _ => continue,
         };
-        ways.extend(toward(p.dir, to));
+        ways.extend(to(spot));
     }
     let up0 = if p.grounded { 0.0 } else { p.vel_r };
     let mut best = (f32::MAX, Vec3::ZERO, false);
-    for &way in &ways {
+    for &(way, far) in &ways {
         for jump in [false, true] {
             if jump && !p.grounded {
                 continue;
             }
             let v0 = if jump { PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt() } else { up0 };
             let high = |t: f32| (p.height + v0 * t - 0.5 * PLAYER_GRAVITY * t * t).max(0.0);
-            let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, speed * t, radius) };
+            let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, (speed * t).min(far), radius) };
             // (a jump is not something he does for the fun of it)
             let mut cost = if jump { 0.5 } else { 0.0 };
             for th in lands {
@@ -386,6 +394,7 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
         chart.lives,
         chart.worst * 100.0,
     );
+    let line = if ledger.lit > 0.0 { format!("{line}; {:.0} s in his light", ledger.lit) } else { line };
     if let Some((hp, phase, does)) = left {
         return Some(Err(format!("{line}. It is still standing: {:.0}% of it, at {does:?} in fight {}", hp * 100.0, phase + 1)));
     }
@@ -403,6 +412,40 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
         return Some(Err(format!("{line}. Nobody fell")));
     }
     Some(Ok(line))
+}
+
+/// `--netlog`: every step of the fight as THIS machine saw it begin, and what became of the body of
+/// whoever sits at it, a line each. Two such logs side by side say whether two windows had the same
+/// fight (`tools/dev/coop.sh`).
+#[allow(clippy::type_complexity)]
+pub fn witness(
+    time: Res<Time>,
+    role: Res<crate::net::NetRole>,
+    planet: Res<CurrentPlanet>,
+    mut began: MessageReader<Began>,
+    bosses: Query<(&Boss, &Enemy, &Fight)>,
+    me: Query<&Player, With<LocalPlayer>>,
+    mut was: Local<(f32, bool, u8)>,
+) {
+    let Ok(p) = me.single() else { return };
+    let who = format!("BOSS LOG {:?} {:7.2}", *role, time.elapsed_secs());
+    for g in began.read() {
+        let f = &g.fight;
+        println!("{who} {} {}/{:?}/{:?} #{} {:.0} m off", g.kind.def().name, f.phase + 1, f.does(g.kind), f.step, f.n, sphere::arc_dist(p.dir, g.dir, planet.radius));
+    }
+    // (he jumps with `rising`; whoever throws him takes that off him)
+    if p.vel_r > 4.0 && p.vel_r > was.0 + 3.0 && !p.rising {
+        println!("{who} thrown up at {:.1} m/s, and off at {:.1}", p.vel_r, p.vel_t.length());
+    }
+    for (b, e, f) in bosses.iter().filter(|(b, ..)| b.kind == BossKind::HollowCosmonaut) {
+        let slides = cosmonaut::slides(f) > 0.0;
+        if slides && (!was.1 || was.2 != f.n) {
+            let far = sphere::arc_dist(p.dir, e.dir, planet.radius);
+            println!("{who} the ground lets go, {:.2} s into {:?}: {far:.0} m off, {}", f.t, f.does(b.kind), if p.grounded { "and I go with it" } else { "and I am in the air" });
+        }
+        (was.1, was.2) = (slides, f.n);
+    }
+    was.0 = p.vel_r;
 }
 
 /// The test harness, for both games (`bosses::rules`).
@@ -423,6 +466,7 @@ pub(super) fn plug(app: &mut App) {
                 .run_if(live())
                 .run_if(walks),
         )
+        .add_systems(Update, witness.after(super::tell).after(crate::player::player_physics).run_if(live()).run_if(|| flag("--netlog") && asked_for().is_some()))
         .add_systems(
             Update,
             doctor

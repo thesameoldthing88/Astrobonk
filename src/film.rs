@@ -243,7 +243,6 @@ fn stage(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     assets: Res<EnemyAssets>,
-    mut meshes: ResMut<Assets<Mesh>>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
     phase: Res<RunPhase>,
@@ -352,7 +351,7 @@ fn stage(
         "boss" => {
             if cue(&reel, 0.1) {
                 let kind = crate::content::enemies::stage_boss(planet.kind);
-                let e = crate::bosses::spawn_boss(&mut commands, &mut meshes, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), None, kind, &sc);
+                let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), None, kind, &sc);
                 reel.cast.push(e);
             }
             // (it lands thirty metres off in any direction, so look at it)

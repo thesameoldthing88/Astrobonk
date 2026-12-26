@@ -89,8 +89,8 @@ pub const SHADOW: (f32, f32) = (2.4, 15.0);
 /// How far round the world the two obelisks stand, and how tall they are.
 pub const OBELISK: (f32, f32) = (0.86, 58.0);
 
-/// Judge Anubot's signature: a rotating "Verdict Beam" lighthouse sweep, as his pose and his light
-/// read it (it follows from his `Fight`: `follow`).
+/// Judge Anubot's signature: a rotating "Verdict Beam" lighthouse sweep, as his pose and his voice
+/// read it (it follows from his `Fight`: `follow`). The light itself is `paint::lamplight`.
 #[derive(Component, Default)]
 pub struct AnubotBeam {
     /// Which way it points (a tangent under him).
@@ -100,13 +100,6 @@ pub struct AnubotBeam {
     pub since: f32,
     /// ...out of how long.
     pub whole: f32,
-}
-
-#[derive(Component)]
-pub struct AnubotBeamVis {
-    pub boss: Entity,
-    /// Its outline, for high contrast (bent to the world like the light itself).
-    pub hull: Handle<Mesh>,
 }
 
 /// Which way the lamp points, a tangent at `up`.
@@ -253,50 +246,4 @@ pub(super) fn threats(f: &Fight, dir: Vec3, out: &mut Vec<Threat>) {
         let wall = Shape::Outside { at: f.mark, r: court(f) };
         out.push(if since < GRACE + PHASES[1].enter { Threat::coming(wall, GRACE + PHASES[1].enter - since, 5.7) } else { Threat::during(wall) }.high(40.0).worth(0.45));
     }
-}
-
-/// The Verdict Beam as everyone SEES it: the light, and the body that turns to look down it (how
-/// he rears up behind it is his tag's: `horde::act`). Runs on host and client alike, off the same
-/// `Fight`.
-#[allow(clippy::type_complexity)]
-pub fn anubot_beam_visuals(
-    mut commands: Commands,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    q_boss: Query<(&Enemy, &AnubotBeam)>,
-    mut q_vis: Query<(Entity, &AnubotBeamVis, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), Without<AnubotBeam>>,
-) {
-    for (ve, vis, mut tf, mut visibility, mut mat) in &mut q_vis {
-        let Ok((e, beam)) = q_boss.get(vis.boss) else {
-            // Its boss is gone (dead, or a client's proxy reaped): the light goes with it.
-            commands.entity(ve).try_despawn();
-            continue;
-        };
-        visibility.set_if_neq(if beam.state == 0 { Visibility::Hidden } else { Visibility::Visible });
-        if beam.state == 0 {
-            continue;
-        }
-        // a third as wide while it only warns; it bursts open as it burns
-        let wide = if beam.state == 2 { 0.3 + 0.7 * (beam.since / 0.12).clamp(0.0, 1.0) } else { 0.3 };
-        tf.translation = planet.surface_point(e.dir);
-        tf.rotation = sphere::frame_quat(e.dir, beam.way);
-        tf.scale = Vec3::new(wide, 1.0, 1.0);
-        let want = if beam.state == 2 { &assets.beam_fire_mat } else { &assets.beam_charge_mat };
-        if mat.0 != *want {
-            mat.0 = want.clone();
-        }
-    }
-}
-
-/// Spawn the (hidden) light that `anubot_beam_visuals` drives for `boss`.
-pub(super) fn light(commands: &mut Commands, meshes: &mut Assets<Mesh>, assets: &EnemyAssets, planet: &CurrentPlanet, boss: Entity) {
-    let mut light = |fat| meshes.add(horde::bosses::verdict_beam(planet.radius, BEAM_LENGTH, BEAM_WIDTH, fat));
-    commands.spawn((
-        AnubotBeamVis { boss, hull: light(0.14) },
-        Mesh3d(light(0.0)),
-        MeshMaterial3d(assets.beam_charge_mat.clone()),
-        Transform::default(),
-        Visibility::Hidden,
-        StageScoped,
-    ));
 }

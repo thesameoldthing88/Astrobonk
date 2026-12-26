@@ -33,6 +33,7 @@
 mod arena;
 mod ballerina;
 mod cosmonaut;
+mod furniture;
 mod judge;
 pub mod noise;
 mod paint;
@@ -447,7 +448,6 @@ pub struct Told(Option<(u8, u8, u8, u8)>);
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_boss(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
     assets: &EnemyAssets,
     planet: &CurrentPlanet,
     player_dir: Vec3,
@@ -460,7 +460,7 @@ pub fn spawn_boss(
     let a = rng.gen_range(0.0..std::f32::consts::TAU);
     let ahead = looking.map(|l| Quat::from_axis_angle(player_dir, rng.gen_range(-BOSS_ARRIVES_WITHIN..BOSS_ARRIVES_WITHIN)) * l);
     let dir = sphere::offset_dir(player_dir, ahead.unwrap_or(t * a.cos() + b * a.sin()), arrives_at(kind), planet.radius);
-    stand(commands, meshes, assets, planet, dir, toward(dir, player_dir).unwrap_or(t), kind, sc)
+    stand(commands, assets, planet, dir, toward(dir, player_dir).unwrap_or(t), kind, sc)
 }
 
 /// How far off it first shows itself: the taller, the further.
@@ -472,7 +472,6 @@ fn arrives_at(kind: BossKind) -> f32 {
 #[allow(clippy::too_many_arguments)]
 pub fn stand(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
     assets: &EnemyAssets,
     planet: &CurrentPlanet,
     dir: Vec3,
@@ -484,7 +483,7 @@ pub fn stand(
     let hp = def.hp * sc.boss_hp;
     let e = Enemy { speed: def.speed, damage: def.damage * sc.boss_dmg, xp: 50.0, hp, max_hp: hp, ..body_of(kind, dir) };
     let id = commands.spawn(e).id();
-    raise(commands, meshes, assets, planet, id, kind, Fight::new(dir, way), dir);
+    raise(commands, assets, planet, id, kind, Fight::new(dir, way), dir);
     id
 }
 
@@ -514,7 +513,6 @@ pub fn body_of(kind: BossKind, dir: Vec3) -> Enemy {
 #[allow(clippy::too_many_arguments)]
 pub fn raise(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
     assets: &EnemyAssets,
     planet: &CurrentPlanet,
     id: Entity,
@@ -541,7 +539,6 @@ pub fn raise(
         BossKind::Craterpillar => worm::string(commands, assets, id, dir, pos),
         BossKind::Anubot => {
             commands.entity(id).insert(AnubotBeam::default());
-            judge::light(commands, meshes, assets, planet, id);
         }
         _ => {}
     }
@@ -574,7 +571,7 @@ pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>
         BossKind::PartyLine => party_line::track(f),
         BossKind::Ballerina => ballerina::track(f),
         BossKind::WelcomeCommittee => welcome::track(f),
-        BossKind::HollowCosmonaut => cosmonaut::track(f),
+        BossKind::HollowCosmonaut => cosmonaut::track(f, planet),
     }
 }
 
@@ -601,10 +598,59 @@ pub fn place(kind: BossKind, e: &mut Enemy, f: &Fight, tf: &mut Transform, plane
         BossKind::Ballerina => ballerina::facing(f, up),
         BossKind::PartyLine => party_line::facing(f, up),
         BossKind::Prospector9 => prospector::facing(f, up),
-        BossKind::HollowCosmonaut | BossKind::WelcomeCommittee => sphere::frame_quat(up, f.way),
+        BossKind::HollowCosmonaut => cosmonaut::facing(f, up),
+        BossKind::WelcomeCommittee => sphere::frame_quat(up, f.way),
         _ => horde::come_round(tf.rotation, up, f.way, e.scale * 0.4, dt),
     };
     tf.scale = Vec3::splat(e.scale);
+}
+
+/// How tall it is, from the ground under it to the top of its head.
+fn tall(kind: BossKind, f: &Fight) -> f32 {
+    match kind {
+        BossKind::HollowCosmonaut if f.phase == 3 && !matches!(f.does(kind), Does::Leave) => 5.6,
+        BossKind::HollowCosmonaut => 8.0,
+        BossKind::WelcomeCommittee => 9.4,
+        BossKind::Anubot => 8.2,
+        BossKind::Craterpillar | BossKind::Ballerina => 6.0,
+        BossKind::PartyLine => 4.6,
+        _ => 3.6,
+    }
+}
+
+/// A chase camera shows the ground: whoever stands three times as high as his knees has no head in
+/// it. So with one of these in front of him the lens is tipped back and stands off a little, no
+/// more than it takes, and slowly. (And when somebody leaves, it goes up after him.)
+pub fn look_up(
+    time: Res<Time<Real>>,
+    planet: Option<Res<CurrentPlanet>>,
+    rig: Option<ResMut<crate::player::CamRig>>,
+    q: Query<(&Boss, &Fight, &Enemy)>,
+) {
+    let (Some(planet), Some(mut rig)) = (planet, rig) else { return };
+    let dt = time.delta_secs();
+    let up = rig.focus.normalize_or_zero();
+    let mut want = 0.0f32;
+    if up != Vec3::ZERO {
+        let (eye, at) = crate::player::chase_pose(rig.focus, up, rig.forward, crate::config::CAM_DISTANCE, rig.pitch);
+        let steep = |to: Vec3| to.dot(up).atan2((to - up * to.dot(up)).length());
+        let top = steep(at - eye) + (crate::config::CAM_FOV_DEG * 0.5).to_radians();
+        for (b, f, e) in &q {
+            let (_, high) = track(b.kind, f, &planet);
+            let head = planet.surface_point(e.dir) + e.dir * (high.max(0.0) + tall(b.kind, f));
+            let to = head - eye;
+            let ahead = (to - up * to.dot(up)).normalize_or_zero().dot(rig.forward);
+            let far = sphere::arc_dist(up, e.dir, planet.radius);
+            // (whoever was there when he went looks after him for as long as there is anything to see)
+            let gone = b.kind == BossKind::HollowCosmonaut && f.does(b.kind) == Does::Leave && high > 0.5;
+            let far = if gone { sphere::arc_dist(up, f.mark, planet.radius) } else { far };
+            let near = ((34.0 - far) / 10.0).clamp(0.0, 1.0);
+            let (most, over) = if gone { (1.30, 0.24) } else { (0.24, 0.06) };
+            want = want.max((steep(to) + over - top).clamp(0.0, most) * near * ((ahead - 0.15) / 0.45).clamp(0.0, 1.0));
+        }
+    }
+    let rate = if want > rig.lift { 1.6 } else { 1.0 };
+    rig.lift += (want - rig.lift) * (1.0 - (-rate * dt).exp());
 }
 
 /// `way` (a tangent at `up`), turned toward `want` by at most `angle`.
@@ -712,7 +758,8 @@ pub fn wound(kind: BossKind, f: &Fight) -> f32 {
     let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow);
     match f.step {
         Step::Warn if mv.warn > 0.2 && glows => f.through(kind).max(0.03),
-        Step::Strike if mv.does == Does::Verdict || mv.does == Does::Sentence => 1.0,
+        // (what goes on for as long as it lasts: a light, a saw)
+        Step::Strike if matches!(mv.does, Does::Verdict | Does::Sentence | Does::Dance) => 1.0,
         _ => 0.0,
     }
 }
@@ -763,7 +810,13 @@ pub fn rules(app: &mut App) {
 /// ...and everything of it that needs somebody to look and to listen: the windowed game's.
 pub fn looks(app: &mut App) {
     use crate::{bits, horde, player};
-    app.add_systems(Update, (rig::dress, rig::assemble).chain().after(horde::act).after(player::player_physics).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(Update, look_up.before(player::camera_rig).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(
+        Update,
+        cosmonaut::everybody_looks.after(tell).after(crate::netenemy::drive_proxies).before(horde::act).run_if(in_state(crate::AppState::InRun)),
+    );
+    app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(Update, (rig::dress, rig::assemble, rig::his_lamp, rig::into_the_ring).chain().after(horde::act).after(bits::step).after(player::player_physics).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
         (paint::thrown_up, paint::stirred_up, paint::paint)
@@ -800,7 +853,6 @@ pub fn asked_for() -> Option<(BossKind, u8)> {
 pub fn debug_spawn_boss(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
-    mut meshes: ResMut<Assets<Mesh>>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
@@ -814,7 +866,7 @@ pub fn debug_spawn_boss(
     let Ok(p) = q_player.single() else { return };
     let kind = stage_boss(planet.kind);
     let sc = Scaling::for_run(&run, scaling::living_party(q_party.iter()));
-    spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, Some(p.facing), kind, &sc);
+    spawn_boss(&mut commands, &assets, &planet, p.dir, Some(p.facing), kind, &sc);
     run.boss_spawned = true;
     banners.write(BannerMsg(format!("[DEV] {} SUMMONED", kind.def().name)));
 }
@@ -826,6 +878,7 @@ pub fn self_check() -> Result<(), String> {
     threat::self_check()?;
     wire::self_check()?;
     rig::self_check()?;
+    furniture::self_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;

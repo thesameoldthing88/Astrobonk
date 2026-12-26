@@ -40,7 +40,7 @@ fn leant(p: Vec3, bow: f32) -> Vec3 {
 
 /// The same once he is bent behind it, in his size, from the ground under him: the Verdict Beam
 /// starts there.
-fn lamp() -> Vec3 {
+pub(crate) fn lamp() -> Vec3 {
     let p = leant(head_down(LAMP.0 + LAMP.1 * 0.17), LAMP_BOW) + Vec3::Y * 0.6;
     // (`pose` in horde.wgsl at full heat: an eighth shorter, and leaning back)
     let (tall, lean) = (0.88f32, 0.20);
@@ -738,31 +738,4 @@ fn anubot(gold: Color) -> MeshData {
     wire(&mut m, &[v(-0.26, 0.99, -0.31), v(-0.33, 0.86, -0.30), v(-0.30, 0.72, -0.29), v(-0.18, 0.64, -0.30)], 0.011, 0.011, 4, dim);
     m.carry_since(head, head_down);
     m
-}
-
-/// The Verdict Beam, on a world of this radius: out of his lens, down, and along the ground —
-/// which falls away under anything straight on a world this small, and it is on the ground that
-/// it hits (`bosses::anubot_beam_system`: `length` along his heading, `half` to either side).
-/// Local -Z is the heading, the origin is under his feet. `fat` swells it into its own outline.
-pub(crate) fn verdict_beam(world: f32, length: f32, half: f32, fat: f32) -> Mesh {
-    let lens = lamp() * BossKind::Anubot.def().scale;
-    let from = -lens.z;
-    let tube = |u: f32, w: f32| {
-        let s = from + (length - from) * w;
-        // it pours: steep out of the lens, and flat from eleven metres on
-        let t = ((s - from) / 11.0).min(1.0);
-        let over = 0.45 + (lens.y - 0.45) * (1.0 - t).powf(1.6);
-        let up = v(0.0, (s / world).cos(), -(s / world).sin());
-        let middle = up * (world + over) - Vec3::Y * world + Vec3::X * lens.x * (1.0 - t).powi(2);
-        let open = 1.0 - (1.0 - ((s - from) / 7.0).min(1.0)).powi(2);
-        let end = ((length - s) / 1.4).clamp(0.0, 1.0).sqrt();
-        let (wide, thick) = ((0.45 + (half - 0.45) * open) * end + fat, (0.45 - 0.27 * open) * end + fat);
-        let a = -u * TAU;
-        middle + Vec3::X * a.cos() * wide + up * a.sin() * thick
-    };
-    let mut m = MeshData::new();
-    m.add_patch(12, 34, tube, Transform::IDENTITY, Color::WHITE);
-    // hotter down the middle
-    m.paint_since(0, |p, _, c| c * (1.0 + 1.7 * (1.0 - (p.x / half).abs()).clamp(0.0, 1.0).powi(2)));
-    m.build()
 }

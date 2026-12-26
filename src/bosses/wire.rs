@@ -110,7 +110,6 @@ pub fn receive(
     mut commands: Commands,
     mut msgs: MessageReader<BossSnapMsg>,
     mut index: ResMut<NetBossIndex>,
-    mut meshes: ResMut<Assets<Mesh>>,
     assets: Option<Res<EnemyAssets>>,
     planet: Option<Res<CurrentPlanet>>,
     time: Res<Time>,
@@ -164,7 +163,7 @@ pub fn receive(
                 let e = Enemy { hp: r.hp_frac, ..body_of(kind, dir) };
                 let net = NetBoss { target: dir, aim: told.aim, way: told.way, heard: r.clock, told: 0.0 };
                 let ent = commands.spawn((e, net, NetId(r.id))).id();
-                raise(&mut commands, &mut meshes, &assets, &planet, ent, kind, told, dir);
+                raise(&mut commands, &assets, &planet, ent, kind, told, dir);
                 index.0.insert(r.id, ent);
                 info!("NET boss proxy spawned: {kind:?} (id {})", r.id);
                 continue;

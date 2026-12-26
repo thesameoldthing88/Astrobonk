@@ -124,6 +124,9 @@ const ROWS: usize = 64;
 const BOSSES: usize = 32;
 const RIGS: usize = 36;
 
+/// ...and what a fight brings with it (a jury, a gavel: `figures::props`), under the last of those.
+const PROPS: usize = 62;
+
 /// What a vertex says of itself in one float: its limb (5 bits), whose it is, and the way out of
 /// the body (14, `outward`). That and half a row is all the whole numbers a float has, so whoever
 /// is in the lower half of the table is written below nought, one down, for nought has no sign.
@@ -692,6 +695,7 @@ pub fn material() -> HordeMat {
         }
         .into();
     }
+    kinds[PROPS] = figures::prop_manner().into();
     let look = Look { danger: Vec4::ONE, flash: Vec4::ONE, mode: Vec4::ZERO, aura, heart, kinds };
     let mut m = HordeMat {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.62, reflectance: 0.35, ..default() },
@@ -848,7 +852,7 @@ pub fn self_check() -> Result<String, String> {
     if let Some(line) = counted.iter().find(|line| !include_str!("horde.wgsl").contains(*line)) {
         return Err(format!("the shader's table of the horde is not the one it is given: no `{line}` in it"));
     }
-    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).collect();
+    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).chain([PROPS]).collect();
     rows.sort_unstable();
     if EnemyKind::ALL.len() > BOSSES || rows.windows(2).any(|w| w[0] == w[1]) {
         return Err("two of the horde read the same row of the shader's table".into());

@@ -25,6 +25,8 @@ pub struct Ledger {
     /// Pulled off the ground by a heartbeat, or carried through the planet.
     pub fell: u32,
     pub rode: u32,
+    /// Seconds somebody stood in the Cosmonaut's light, while that is what it takes.
+    pub lit: f32,
     /// How long each of them stood, and in which of its fights for how long.
     pub stood: HashMap<BossKind, [f32; 4]>,
 }
@@ -269,6 +271,11 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
             f.t += dt;
         }
         w.ledger.stood.entry(kind).or_default()[(f.phase as usize).min(3)] += dt;
+        if let Some(light) = cosmonaut::screen(&f, e.dir).filter(|_| kind == BossKind::HollowCosmonaut) {
+            if w.souls.iter().any(|s| light.depth(s.dir, w.ground()) > -0.5) {
+                w.ledger.lit += dt;
+            }
+        }
         let mut me = Me { id, kind, e: &mut e, f: &mut f, dt };
         // its health has come down to the line: the next fight
         let line = table[me.f.phase as usize].until;
@@ -352,7 +359,7 @@ fn tick(me: &mut Me, w: &mut Arena) {
 }
 
 /// HOST: a hand on a telephone, whoever's it is. The first one counts.
-pub fn hands(mut uses: MessageReader<Use>, mut q: Query<(&Boss, &mut Fight)>, mut ledger: ResMut<Ledger>) {
+pub fn hands(mut uses: MessageReader<Use>, mut q: Query<(&Boss, &mut Fight)>, people: Query<(&Player, &crate::player::PlayerId)>, mut ledger: ResMut<Ledger>) {
     for u in uses.read() {
         for (b, mut f) in &mut q {
             if u.thing == party_line::PHONE && b.kind == BossKind::PartyLine && party_line::rings_for(&f) {
@@ -364,6 +371,10 @@ pub fn hands(mut uses: MessageReader<Use>, mut q: Query<(&Boss, &mut Fight)>, mu
             if u.thing == cosmonaut::ANSWER && b.kind == BossKind::HollowCosmonaut && f.is(b.kind, Does::Wait, Step::Strike) {
                 f.call(cosmonaut::LEAVE);
                 f.extra = u.by as f32;
+                // (he looks at whoever it was)
+                if let Some((p, _)) = people.iter().find(|(_, id)| id.0 == u.by) {
+                    f.aim = p.dir;
+                }
                 ledger.answered = Some(u.by);
                 info!("THE HOLLOW COSMONAUT was answered by player {}", u.by);
             }
@@ -376,7 +387,6 @@ pub fn hands(mut uses: MessageReader<Use>, mut q: Query<(&Boss, &mut Fight)>, mu
 #[allow(clippy::too_many_arguments)]
 pub fn dev_boss(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
@@ -407,7 +417,7 @@ pub fn dev_boss(
             let sc = Scaling::for_run(&run, scaling::living_party(people.iter().map(|(_, ps)| ps)));
             let far = arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 };
             let dir = sphere::offset_dir(p.dir, p.facing, far, planet.radius);
-            let id = stand(&mut commands, &mut meshes, &assets, &planet, dir, toward(dir, p.dir).unwrap_or(p.facing), kind, &sc);
+            let id = stand(&mut commands, &assets, &planet, dir, toward(dir, p.dir).unwrap_or(p.facing), kind, &sc);
             commands.entity(id).queue(move |mut it: EntityWorldMut| {
                 if phase > 0 {
                     it.get_mut::<Fight>().unwrap().enter(phase);

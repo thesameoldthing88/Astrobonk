@@ -371,7 +371,7 @@ fn company(
         return;
     }
     let mut seen = HashSet::new();
-    let bodies = enemies.meshes.values().chain(enemies.coarse_meshes.values()).chain(enemies.boss_meshes.values()).chain(&enemies.bead_meshes).chain(enemies.rig_meshes.values().flatten());
+    let bodies = enemies.meshes.values().chain(enemies.coarse_meshes.values()).chain(enemies.boss_meshes.values()).chain(&enemies.bead_meshes).chain(enemies.rig_meshes.values().flatten()).chain(&enemies.prop_meshes);
     for mesh in bodies {
         for paint in [&enemies.horde_mat, &enemies.edge_mat, &enemies.ghost_night_mat] {
             if seen.insert(sort_of(mesh, paint, &meshes)) {
@@ -380,7 +380,7 @@ fn company(
         }
     }
     let mut seen = HashSet::new();
-    let shots = [(&enemies.proj_mesh, &enemies.proj_mat), (&enemies.proj_mesh, &enemies.beam_charge_mat), (&enemies.proj_mesh, &enemies.beam_fire_mat), (&enemies.proj_outline_mesh, &enemies.outline_mat)];
+    let shots = [(&enemies.proj_mesh, &enemies.proj_mat), (&enemies.proj_outline_mesh, &enemies.outline_mat)];
     let things = [
         (&items.debris_mesh, &items.debris_mat),
         (&items.hole_mesh, &items.hole_mat),

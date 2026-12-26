@@ -130,7 +130,6 @@ fn boss() -> Option<BossKind> {
 
 fn walk_in(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut run: ResMut<crate::run::RunState>,
     party: Query<&crate::run::PlayerState, With<Player>>,
     assets: Res<EnemyAssets>,
@@ -180,7 +179,7 @@ fn walk_in(
     bench.pitch = arg("--crowd-pitch").and_then(|s| s.parse::<f32>().ok()).map(|r| r.clamp(0.12, 1.25));
     if let Some(kind) = boss() {
         let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));
-        let e = crate::bosses::spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, None, kind, &sc);
+        let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, p.dir, None, kind, &sc);
         // (a boss lands a long walk away)
         let dir = sphere::offset_dir(p.dir, ahead, 15.0, planet.radius);
         commands.entity(e).entry::<enemies::Enemy>().and_modify(move |mut e| (e.dir, e.hp, e.max_hp) = (dir, 1.0e7, 1.0e7));
