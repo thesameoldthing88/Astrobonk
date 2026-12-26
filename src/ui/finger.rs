@@ -6,7 +6,7 @@
 //! the page that is on top. As long as no arrow has been touched, ENTER is what the page says it
 //! is; pages with their own idea of what the arrows do keep it ([`spoken_for`]).
 //!
-//! Presentation only: not registered in `headless.rs`.
+//! Presentation only: `headless.rs` has its self-check and none of its systems.
 
 use super::kit::{Kit, Motion, Tactile, CREAM, INK};
 use super::settings::SettingsOpen;
@@ -90,15 +90,10 @@ fn point(
         finger.on.and_then(|_| all.iter().find(near))
     });
     let there = match (way, here) {
-        // the nearest that way: straight on is nearer than round the corner
-        (Some(way), Some(&(_, on, from, _))) => {
-            let cost = |to: Vec2, half: Vec2| {
-                let d = to - from;
-                let (along, off) = (d.dot(way), d.dot(way.perp()).abs());
-                (along > 4.0).then(|| along + 2.5 * (off - half.dot(way.perp().abs())).max(0.0) + 0.02 * off)
-            };
-            let next = all.iter().filter(|b| b.1 != on).filter_map(|b| Some((cost(b.2, b.3)?, b))).min_by(|a, b| a.0.total_cmp(&b.0));
-            next.map(|(_, b)| (b.1, b.2)).or(Some((on, from)))
+        (Some(way), Some(&(_, on, from, half))) => {
+            let others: Vec<_> = all.iter().filter(|b| b.1 != on).collect();
+            let places: Vec<(Vec2, Vec2)> = others.iter().map(|b| (b.2, b.3)).collect();
+            next((from, half), &places, way).map(|i| (others[i].1, others[i].2)).or(Some((on, from)))
         }
         // the first of them: the biggest there is, and of several the one on the left
         (Some(_), None) => {
@@ -121,6 +116,38 @@ fn point(
             finger.pressed = Some(on);
         }
     }
+}
+
+/// Which of these (their middles, and half their sizes) is the next one that way: the nearest
+/// that is straight on, and only if there is none of those, the nearest round the corner.
+fn next((from, half): (Vec2, Vec2), all: &[(Vec2, Vec2)], way: Vec2) -> Option<usize> {
+    let across = way.perp().abs();
+    let cost = |(to, size): &(Vec2, Vec2)| {
+        let d = *to - from;
+        let (along, off) = (d.dot(way), d.dot(across).abs());
+        // (they stand side by side: not only by the corner of a crooked strip)
+        let (a, b) = (half.dot(across), size.dot(across));
+        let beside = a + b - off > 0.4 * a.min(b);
+        (along > 4.0).then(|| if beside { along + 0.02 * off } else { 1.0e5 + along + 2.5 * off })
+    };
+    all.iter().enumerate().filter_map(|(i, b)| Some((cost(b)?, i))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
+}
+
+/// On the title: the arrow that points from QUESTS at TOMES once went to QUIT, which is nearer and
+/// one row down, and ENTER did the rest.
+pub fn self_check() -> Result<(), String> {
+    let place = |x: f32, y: f32, w: f32, h: f32| (Vec2::new(x, y), Vec2::new(w, h) * 0.5);
+    let title = [("LAUNCH", place(236.0, 421.0, 374.0, 84.0)), ("DAILY", place(130.0, 494.0, 164.0, 32.0)), ("HOST", place(122.0, 544.0, 148.0, 32.0)), ("JOIN", place(284.0, 543.0, 142.0, 32.0)), ("TOMES", place(122.0, 592.0, 148.0, 34.0)), ("QUESTS", place(288.0, 592.0, 148.0, 34.0)), ("SETTINGS", place(98.0, 640.0, 104.0, 30.0)), ("QUIT", place(201.0, 639.0, 66.0, 30.0))];
+    for (from, way, want) in [("QUESTS", Vec2::NEG_X, "TOMES"), ("TOMES", Vec2::X, "QUESTS"), ("QUESTS", Vec2::NEG_Y, "JOIN"), ("LAUNCH", Vec2::Y, "DAILY"), ("DAILY", Vec2::Y, "HOST"), ("QUESTS", Vec2::Y, "QUIT"), ("QUIT", Vec2::NEG_X, "SETTINGS"), ("JOIN", Vec2::NEG_Y, "LAUNCH"), ("SETTINGS", Vec2::X, "QUIT"), ("LAUNCH", Vec2::NEG_Y, "")] {
+        let here = title.iter().find(|b| b.0 == from).map(|b| b.1).unwrap_or_default();
+        let others: Vec<_> = title.iter().filter(|b| b.0 != from).collect();
+        let places: Vec<_> = others.iter().map(|b| b.1).collect();
+        let got = next(here, &places, way).map_or("", |i| others[i].0);
+        if got != want {
+            return Err(format!("the arrow {way} from {from} goes to '{got}', not '{want}'"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Component)]
