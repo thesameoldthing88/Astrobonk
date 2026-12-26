@@ -22,7 +22,7 @@ use super::menus::{CoopNote, CoopNoteText};
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
 use super::scraps::Scraps;
-use super::{console, dark, logo, peel, receipt, route, settings, shelf, title};
+use super::{console, dark, dial, logo, peel, receipt, route, settings, shelf, title};
 use crate::content::quests::Reward;
 use crate::net::NetRole;
 use crate::AppState;
@@ -42,6 +42,7 @@ impl Plugin for FrontPlugin {
             .add_message::<Thud>()
             .add_systems(Update, (logo::drop_letters, logo::thuds).chain().run_if(any_with_component::<Logo>))
             .add_systems(Update, (title::slip, title::checklist, title::in_session, title::snore, title::caret, title::jolted).run_if(in_state(AppState::MainMenu)))
+            .add_systems(Update, (dial::hand_over, dial::punch.run_if(in_sight)).run_if(in_state(AppState::MainMenu)))
             .add_systems(Update, (route::eager, route::redeal).run_if(in_state(AppState::PlanetSelect)))
             .add_systems(OnEnter(AppState::InRun), receipt::forget)
             .add_systems(Update, receipt::remember.run_if(in_state(AppState::InRun)))

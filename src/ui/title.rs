@@ -368,8 +368,9 @@ fn marked(addr: &JoinAddr) -> BackgroundColor {
     BackgroundColor(if addr.1 { VIOLET.with_alpha(0.55) } else { Color::NONE })
 }
 
-/// The card the address is typed on. `menus::join_panel_sync` puts it up and takes it down.
-pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: &JoinAddr) {
+/// The card the address is typed on, or punched in with a pad (`dial.rs`). `menus::join_panel_sync`
+/// puts it up and takes it down.
+pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: &JoinAddr, on_pad: bool) {
     commands
         .spawn((
             JoinPanel,
@@ -393,7 +394,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         p.spawn(kit.patch(Patch::Head(selected.character), 84.0));
                         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(1.0) }).with_children(|p| {
                             p.spawn((Text::new(format!("{PROTAGONIST}, in the {} suit", suit.name)), kit.font(&kit.display, 22.0), TextColor(INK)));
-                            p.spawn(kit.print("Type the address on the host's screen, or paste it.", 16.0, FADED));
+                            p.spawn(kit.print("Put in the address on the host's screen, or paste it.", 16.0, FADED));
                         });
                     });
                     p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(74.0), justify_content: JustifyContent::Center, ..row(0.0) }, kit.strip(Tape::Ink), UiTransform::from_rotation(Rot2::radians(0.010)))).with_children(|p| {
@@ -401,6 +402,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         p.spawn((Caret, Node { width: Val::Px(4.0), height: Val::Px(38.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() }, BackgroundColor(CREAM)));
                     });
                     p.spawn((JoinSaid, kit.print("", 15.0, INK), TextLayout::new_with_justify(Justify::Center), Node { display: Display::None, ..default() }));
+                    super::dial::dial(p, kit, addr.0 != JoinAddr::default().0, on_pad);
                     p.spawn((kit.scrawl("you both have to be on the same Wi-Fi. a cable counts.", 19.0), TextLayout::new_with_no_wrap()));
                     p.spawn(Node { width: Val::Percent(100.0), margin: UiRect::top(Val::Px(4.0)), justify_content: JustifyContent::SpaceBetween, ..row(16.0) }).with_children(|p| {
                         kit.button(p, Tape::Ink, Some(Act::Back), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);

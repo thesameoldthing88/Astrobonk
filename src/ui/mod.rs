@@ -6,6 +6,7 @@ pub mod clicks;
 pub mod console;
 pub mod coop_hud;
 pub mod dark;
+pub mod dial;
 pub mod facts;
 pub mod finger;
 pub mod front;

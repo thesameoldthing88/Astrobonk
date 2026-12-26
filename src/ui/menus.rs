@@ -126,9 +126,47 @@ impl Default for JoinAddr {
     }
 }
 
+/// As long as an address gets with a port behind it.
+const ADDR_LONG: usize = 21;
+
 impl JoinAddr {
     pub fn last(save: &MetaSave) -> Self {
         crate::net::parse_address(&save.last_address).map_or_else(Self::default, |_| Self(save.last_address.clone(), true))
+    }
+
+    /// One more figure (and what is marked goes for it).
+    pub fn write(&mut self, c: char) {
+        if std::mem::take(&mut self.1) {
+            self.0.clear();
+        }
+        if self.0.len() < ADDR_LONG {
+            self.0.push(c);
+        }
+    }
+
+    /// One less. (What is marked goes as one.)
+    pub fn rub_out(&mut self) {
+        if std::mem::take(&mut self.1) {
+            self.0.clear();
+        } else {
+            self.0.pop();
+        }
+    }
+}
+
+/// An address mostly arrives in a message, and there it is copied.
+pub fn paste(addr: &mut JoinAddr, note: &mut CoopNote) -> bool {
+    let copied = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+    match address_in(&copied) {
+        Some(a) => {
+            *addr = JoinAddr(a, false);
+            note.clear();
+            true
+        }
+        None => {
+            note.say(About::Joining, "There is no address in what you copied.");
+            false
+        }
     }
 }
 #[derive(Component)]
@@ -536,14 +574,14 @@ pub fn join_panel_sync(
     mut addr: ResMut<JoinAddr>,
     note: Res<CoopNote>,
     selected: Res<Selected>,
-    kit: Res<super::kit::Kit>,
+    (kit, acts): (Res<super::kit::Kit>, Res<Acts>),
     panel: Query<Entity, With<JoinPanel>>,
     mut typed: Query<(&mut Text, &mut TextFont, &mut BackgroundColor), (With<JoinAddrText>, Without<super::title::JoinSaid>)>,
     mut said: Query<(&mut Text, &mut Node), With<super::title::JoinSaid>>,
 ) {
     if open.0 && panel.is_empty() {
         addr.1 = true;
-        super::title::join_card(&mut commands, &kit, &selected, &addr);
+        super::title::join_card(&mut commands, &kit, &selected, &addr, acts.on_pad());
     } else if !open.0 {
         for e in &panel {
             commands.entity(e).despawn();
@@ -606,6 +644,19 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("the address in '{sent}' is not {:?}", address_in(sent)));
         }
     }
+    // one key at a time: what was there is only marked, and an address has an end
+    let mut a = JoinAddr("127.0.0.1".into(), true);
+    "10.0.0.71".chars().for_each(|c| a.write(c));
+    a.rub_out();
+    if a.0 != "10.0.0.7" {
+        return Err(format!("somebody wrote 10.0.0.7 and it says '{}'", a.0));
+    }
+    "777777777777777777777777".chars().for_each(|c| a.write(c));
+    let mut b = JoinAddr("127.0.0.1".into(), true);
+    b.rub_out();
+    if a.0.len() != ADDR_LONG || !b.0.is_empty() {
+        return Err(format!("an address of {} figures, and '{}' left of one that was marked", a.0.len(), b.0));
+    }
     Ok(())
 }
 
@@ -644,27 +695,14 @@ pub fn join_addr_input(
     let (ctrl, alt) = (keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]), keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]));
     for k in typed.read().filter(|k| k.state.is_pressed()) {
         if ctrl && !alt {
-            // (an address mostly arrives in a message)
             if !k.repeat && matches!(&k.logical_key, bevy::input::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("v")) {
-                let copied = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
-                match address_in(&copied) {
-                    Some(a) => {
-                        *addr = JoinAddr(a, false);
-                        note.clear();
-                    }
-                    None => note.say(About::Joining, "There is no address in what you copied."),
-                }
-                sfx.write(SfxMsg(if note.words.is_empty() { Sfx::Click } else { Sfx::Deny }));
+                sfx.write(SfxMsg(if paste(&mut addr, &mut note) { Sfx::Click } else { Sfx::Deny }));
             }
             continue;
         }
-        // (held down, it eats the rest of the line, as everywhere; and what is marked goes as one)
+        // (held down, it eats the rest of the line, as everywhere)
         if k.key_code == KeyCode::Backspace {
-            if std::mem::take(&mut addr.1) {
-                addr.0.clear();
-            } else {
-                addr.0.pop();
-            }
+            addr.rub_out();
             note.clear();
         }
         // what the keyboard says it wrote; where that is no use (the French have their digits on
@@ -694,14 +732,8 @@ pub fn join_addr_input(
             }
             continue;
         };
-        if std::mem::take(&mut addr.1) {
-            addr.0.clear();
-        }
         note.clear();
-        // (as long as an address gets with a port behind it)
-        if addr.0.len() < 21 {
-            addr.0.push(wrote);
-        }
+        addr.write(wrote);
     }
     if acts.take(Act::Big) {
         let on = try_join(&mut commands, &channels, &addr.0, selected.character, &mut note, &mut open, *role, &mut save);
