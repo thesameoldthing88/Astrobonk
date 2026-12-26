@@ -1060,7 +1060,7 @@ fn show_tips(
     time: Res<Time<Real>>,
     mut asked: Local<(f32, f32)>,
     kit: Res<Kit>,
-    (tips, notes): (Query<(&Tip, &Interaction, &InheritedVisibility)>, Query<&Tip>),
+    (tips, notes, acts): (Query<(&Tip, &Interaction, &InheritedVisibility)>, Query<&Tip>, Res<crate::input::Acts>),
     (finger, kids, places): (Res<super::finger::Finger>, Query<&Children>, Query<(&ComputedNode, &bevy::ui::UiGlobalTransform)>),
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     ui_scale: Res<UiScale>,
@@ -1105,7 +1105,7 @@ fn show_tips(
     };
     *rest += time.delta_secs();
     for (part, mut text, mut n) in &mut parts {
-        let s = whole([&tip.head, &tip.body, &tip.aside][part.0 as usize]);
+        let s = whole(&super::caps::in_words([&tip.head, &tip.body, &tip.aside][part.0 as usize], &acts));
         say(&mut text, &s);
         let d = if s.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
@@ -1191,7 +1191,7 @@ impl Plugin for KitPlugin {
             // after that is blank for a frame)
             .add_systems(
                 PostUpdate,
-                (super::caps::print, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
+                (super::caps::print, super::caps::name_them, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
                     .chain()
                     .in_set(LastTouch)
                     .before(UiSystems::Prepare)

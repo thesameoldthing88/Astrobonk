@@ -287,7 +287,7 @@ impl ItemKind {
                 BOOMERANG_INSURANCE_HP * 100.0
             ),
             AntipodeBlink => format!(
-                "Q takes you to the exact other side of the planet, every {:.0} s. Look at the dial first",
+                "[blink] takes you to the exact other side of the planet, every {:.0} s. Look at the dial first",
                 crate::techs::blink_cooldown_for(m)
             ),
             _ => return None,

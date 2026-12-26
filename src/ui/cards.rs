@@ -383,7 +383,7 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
     const WIDE: f32 = CARD.x - 45.0;
     let title = if kit.measure(Script::Display, &spec.name, 22.0) <= WIDE - 9.0 { 22.0 } else { 18.0 };
     let deep = kit.lines(Script::Display, &spec.name, title, WIDE) as f32 * title * 1.2;
-    let does = super::kit::whole(&spec.words);
+    let does = super::kit::whole(&super::caps::at_length(&spec.words));
     let say = |size: f32| kit.lines(Script::Text, &does, size, WORDS) as f32 * size * 1.2;
     let words = if does.is_empty() { 0.0 } else { say(14.0) + GAP };
     let hint = spec.hint.as_ref().map_or(0.0, |h| (kit.lines(Script::Text, &h.1, 13.0, WIDE - 56.0) as f32 * 15.6).max(24.0) + GAP);
@@ -414,7 +414,10 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
             if !does.is_empty() {
                 let size = if spec.changes.is_empty() && say(16.0) < room + words { 16.0 } else { 14.0 };
                 let wide = kit.snug(Script::Text, &does, size, WORDS);
-                p.spawn((kit.print(&does, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(wide), ..default() }));
+                let mut says = p.spawn((kit.print(&does, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(wide), ..default() }));
+                if spec.words.contains('[') {
+                    says.insert(super::caps::Named(spec.words.clone()));
+                }
             }
             if !spec.changes.is_empty() {
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
