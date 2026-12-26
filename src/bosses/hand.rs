@@ -515,10 +515,26 @@ pub fn threats(f: &Fight, _dir: Vec3, planet: &CurrentPlanet, out: &mut Vec<Thre
     }
 }
 
-pub fn guard(f: &Fight, g: &mut Guard) {
-    if f.phase == 3 {
+/// So many seconds each of its fights has to show what it is about. (Whatever anybody throws here comes
+/// round, and finds every one of its fingers on the way: two men with a good hand of cards would otherwise be
+/// through with the second before the world has been turned once.)
+const SHOWS: [f32; 3] = [15.0, 19.0, 17.0];
+/// How far ahead of that they may be (a share of what this fight has), and what a blow is still worth when they
+/// are further than twice that.
+const AHEAD: f32 = 0.22;
+const HOLDS_ON: f32 = 0.22;
+
+/// `left` is how much of it there is, 1 to 0.
+pub fn guard(f: &Fight, left: f32, g: &mut Guard) {
+    let i = f.phase as usize;
+    let Some(shows) = SHOWS.get(i) else {
         g.take = 0.0;
-    }
+        return;
+    };
+    let (from, to) = (if i == 0 { 1.0 } else { PHASES[i - 1].until }, PHASES[i].until);
+    let gone = (from - left) / (from - to);
+    let ahead = gone - (f.clock - f.began - PHASES[i].enter).max(0.0) / shows;
+    g.take = 1.0 - (1.0 - HOLDS_ON) * ((ahead - AHEAD) / AHEAD).clamp(0.0, 1.0);
 }
 
 // ─── the host's half ────────────────────────────────────────────────────────
@@ -820,6 +836,19 @@ pub(super) fn self_check() -> Result<(), String> {
         let laps = (q.rolled - LIES) / (TAU * r);
         if (laps - LAPS).abs() > 0.12 {
             return Err(format!("a marble of the Hand's goes {laps:.2} times round, and {LAPS} was said"));
+        }
+    }
+    // whoever is no faster than it shows itself hurts it as much as he hurts anybody; whoever is, less
+    for (i, shows) in SHOWS.into_iter().enumerate() {
+        let from = if i == 0 { 1.0 } else { PHASES[i - 1].until };
+        let at = |t: f32, gone: f32| {
+            let (mut g, mut f) = (Guard::default(), Fight::new(Vec3::Y, Vec3::NEG_Z));
+            (f.phase, f.step, f.began, f.clock) = (i as u8, Step::Warn, 50.0, 50.0 + PHASES[i].enter + t * shows);
+            guard(&f, from - (from - PHASES[i].until) * gone, &mut g);
+            g.take
+        };
+        if [(0.0, 0.0), (0.0, AHEAD), (0.5, 0.5 + AHEAD), (1.0, 1.0)].iter().any(|(t, gone)| at(*t, *gone) < 0.999) || at(0.1, 0.9) > HOLDS_ON + 0.001 {
+            return Err(format!("the Hand takes {:.2} of a blow when its fight {} goes as it should, and {:.2} when it is nearly over at once", at(0.5, 0.5), i + 1, at(0.1, 0.9)));
         }
     }
     // where its feet are they are, and all of it hangs together, in every moment of every fight

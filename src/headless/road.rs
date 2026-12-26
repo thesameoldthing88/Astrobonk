@@ -392,8 +392,13 @@ fn walks(
             }
         }
         Does::Counts => {
-            // (the one who only wanted to go home takes his time, and the clock waits for him: `bosses::loud`)
-            let takes = if stop.fight.as_ref().is_some_and(|f| f.boss == BossKind::HollowCosmonaut) { 20.0 } else { 0.4 };
+            // (the one who only wanted to go home takes his time, and the one who waves takes its time as well, and the clock
+            // waits for them: `bosses::loud`)
+            let takes = match stop.fight.as_ref().map(|f| f.boss) {
+                Some(BossKind::HollowCosmonaut) => 20.0,
+                Some(BossKind::TheHand) => 28.0,
+                _ => 0.4,
+            };
             let way = open.iter().filter(|(_, i)| i.kind == InteractKind::Teleporter).map(|(tf, _)| sphere::arc_dist(tf.translation.normalize_or_zero(), door, r)).fold(f32::MAX, f32::min);
             let runs = run.static_active || road.here.fell.is_some_and(|f| run.timer < f);
             if road.t < 0.4 || road.t < takes && !(way < f32::MAX && runs) {

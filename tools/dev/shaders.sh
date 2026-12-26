@@ -38,8 +38,8 @@ WGPU_SETTINGS_PRIO=compatibility write_down weak --picture 0.6 --autodrop --boti
 for w in ${WORLDS:-moon mars darkmoon}; do write_down "$w" --autodrop --botinput --autopick --planet "$w" --bossnow; done
 # a shader of ours that nobody has had built has not been asked about
 missed=0
-for f in $(cd "$HERE/../../src" && grep -l "^@vertex\|^@fragment\|^@compute" *.wgsl */*.wgsl); do
-  as=_$f; [ "$f" = "${f#*/}" ] || as=${f#*/}
+for f in $(cd "$HERE/../../src" && grep -l "^@vertex\|^@fragment\|^@compute" *.wgsl */*.wgsl */*/*.wgsl); do
+  as=_$f; [ "$f" = "${f#*/}" ] || as=${f##*/}
   ls "$OUT"/*/[0-9][0-9][0-9]_"${as%.wgsl}"_wgsl_.wgsl > /dev/null 2>&1 || { echo "NOT ASKED ABOUT: src/$f was drawn nowhere"; missed=1; }
 done
 WINE=(env -i PATH=/usr/bin:/bin HOME="$DEN/home" WINEPREFIX="$DEN/home/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="d3dcompiler_47=n;mscoree,mshtml=")

@@ -893,7 +893,7 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
         BossKind::Ballerina => ballerina::guard(f, &mut g),
         BossKind::TheJack => jack::guard(f, &mut g),
         BossKind::BalloonDog => balloon::guard(f, e, &mut g),
-        BossKind::TheHand => hand::guard(f, &mut g),
+        BossKind::TheHand => hand::guard(f, e.hp / e.max_hp.max(1.0), &mut g),
         BossKind::WelcomeCommittee => welcome::guard(f, &mut g),
         _ => {}
     }
