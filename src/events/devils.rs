@@ -97,7 +97,7 @@ pub fn register_looks(app: &mut App) {
 /// The wind gets up, and there is something in it: the whole sky takes the colour of the ground.
 pub fn air(on: &On) -> Air {
     let k = ramp(0.0, on.row().warn, on.age) * ramp(0.0, on.row().out, on.left());
-    Air { light: 1.0 + 0.10 * k, tint: Vec3::new(1.0, 0.66, 0.36), share: 0.30 * k, veil: Vec3::new(0.86, 0.55, 0.33).extend(0.55 * k), shut: 0.0 }
+    Air { sun: 1.0 - 0.12 * k, light: 1.0 + 0.10 * k, tint: Vec3::new(1.0, 0.66, 0.36), share: 0.30 * k, veil: Vec3::new(0.86, 0.55, 0.33).extend(0.55 * k), shut: 0.0 }
 }
 
 // ─── where they are ─────────────────────────────────────────────────────────

@@ -299,7 +299,7 @@ pub fn apply_sky(
     let (drawn, seen) = show.map_or((drawn, drawn), |s| (s.light, s.disc));
 
     let lux = if sun.locked() { 0.0 } else { light.sun_lux * (1.0 - SUN_DIM_AT_FULL_SHRINK * sun.shrink) };
-    let lux = lux * show.map_or(1.0, |s| s.lux);
+    let lux = lux * show.map_or(1.0, |s| s.lux) * air.sun;
     for (mut l, mut tf) in &mut lights {
         if (l.illuminance - lux).abs() > 1.0 {
             l.illuminance = lux;

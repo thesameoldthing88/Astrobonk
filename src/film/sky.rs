@@ -2,12 +2,14 @@
 //! crowd that was already on its way, and somebody who does what a player would.
 
 use super::{cue, Reel};
+use crate::config::SPORE_TRIGGER;
 use crate::content::enemies::EnemyKind;
 use crate::content::planets::PlanetKind;
 use crate::enemies::EnemyAssets;
-use crate::events::{devils, roll, Event, EventKind};
+use crate::events::{bloom, devils, level, roll, stars, Event, EventKind};
+use crate::gimmicks::WorldFlora;
 use crate::messages::Everybody;
-use crate::planet::CurrentPlanet;
+use crate::planet::{CurrentPlanet, PropColliders};
 use crate::player::{CamRig, InputIntent, LocalPlayer, Player};
 use crate::run::{PlayerState, RunPhase, RunState};
 use crate::sphere;
@@ -23,6 +25,57 @@ pub fn scene(name: &str) -> Option<(EventKind, f32, f32)> {
     crate::events::named(name).map(|k| (k, 0.4, k.row().secs + 2.0))
 }
 
+/// Where he stands as it begins, and which way the lens looks: by day, with room round him and
+/// nothing tall in front; for a bloom, right in front of a cap.
+fn mark(kind: EventKind, planet: &CurrentPlanet, flora: &WorldFlora, solids: &PropColliders, sun: Vec3) -> Option<(Vec3, Vec3)> {
+    let spots: Vec<Vec3> = match kind {
+        // (they have their sun where they want it, wherever he is)
+        EventKind::Eclipse | EventKind::Whiteout => return None,
+        EventKind::Bloom => flora.plants.iter().map(|p| p.dir).collect(),
+        _ => sphere::fib_sphere(300).collect(),
+    };
+    let r = planet.radius;
+    let mut best: Option<(f32, Vec3, Vec3)> = None;
+    for c in spots {
+        let high = c.dot(sun);
+        // (what glows is filmed in the evening)
+        if !(if kind == EventKind::Bloom { 0.10..0.42 } else { 0.38..0.85 }).contains(&high) {
+            continue;
+        }
+        let day = level(sun, c);
+        for k in 0..16 {
+            let ahead = Quat::from_axis_angle(c, k as f32 * std::f32::consts::TAU / 16.0) * day;
+            // (most of them run a long way: into the day, not out of it. And for a bloom the light comes
+            // from behind the lens, because the best of it runs toward it.)
+            let toward = ahead.dot(day);
+            let wrong = if kind == EventKind::Bloom { (toward + 0.4).abs() * 4.0 } else { (0.8 - toward).max(0.0) * 60.0 };
+            let side = ahead.cross(c);
+            let crowded: f32 = solids
+                .0
+                .iter()
+                .filter(|s| s.dir.dot(c) > 0.8 && sphere::arc_dist(s.dir, c, r) > 0.8)
+                .map(|s| {
+                    let to = level(s.dir, c) * sphere::arc_dist(s.dir, c, r);
+                    let (along, across) = (to.dot(ahead), to.dot(side).abs());
+                    let near = (along + 17.0).min(32.0 - along).min(7.0 + 0.3 * along.max(0.0) - across + s.radius);
+                    if near > 0.0 { s.height.min(12.0) * (0.4 + s.radius) } else { 0.0 }
+                })
+                .sum();
+            let cost = wrong + crowded;
+            if best.is_none_or(|(b, ..)| cost < b) {
+                best = Some((cost, c, ahead));
+            }
+        }
+    }
+    let (_, c, ahead) = best?;
+    if kind != EventKind::Bloom {
+        return Some((c, ahead));
+    }
+    let stand = sphere::offset_dir(c, -ahead, SPORE_TRIGGER + 1.2, r);
+    Some((stand, level(c, stand)))
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn stage(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
@@ -30,14 +83,30 @@ pub fn stage(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     assets: Res<EnemyAssets>,
-    rig: Res<CamRig>,
+    mut rig: ResMut<CamRig>,
     mut event: ResMut<Event>,
-    mut party: Query<(&Player, &mut PlayerState, Has<LocalPlayer>)>,
+    (flora, solids): (Res<WorldFlora>, Res<PropColliders>),
+    mut party: Query<(&mut Player, &mut PlayerState, Has<LocalPlayer>)>,
     mut everybody: MessageWriter<Everybody>,
+    mut placed: Local<Option<Option<Vec3>>>,
 ) {
     let Some((kind, ..)) = scene(&reel.scene) else { return };
     if *phase != RunPhase::Playing {
         return;
+    }
+    let Some(ahead) = *placed else {
+        let at = mark(kind, &planet, &flora, &solids, crate::daynight::Sun::over(&run).toward);
+        for (mut p, _, me) in &mut party {
+            if let (true, Some((stand, ahead))) = (me, at) {
+                (p.dir, p.facing) = (stand, ahead);
+            }
+        }
+        *placed = Some(at.map(|a| a.1));
+        return;
+    };
+    // (the lens glides over there, and turns with the ground on its way)
+    if let (true, Some(ahead)) = (reel.leader > 0, ahead) {
+        rig.forward = ahead;
     }
     let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter().map(|(_, ps, _)| ps)));
     let Some(up) = party.iter().find(|(.., me)| *me).map(|(p, ..)| p.dir) else { return };
@@ -45,29 +114,44 @@ pub fn stage(
         // (no page in the middle of the take, and nobody dies of being filmed)
         ps.xp = -1.0e5;
         ps.hp = ps.stats.max_hp;
+        ps.iframes = 2.0;
     }
     let fwd = (rig.forward - up * rig.forward.dot(up)).normalize_or(sphere::tangent_frame(up).0);
+    let mut rng = rand::thread_rng();
+    let mut bring = |reel: &mut Reel, i: u32, deg: f32, far: f32| {
+        let dir = sphere::offset_dir(up, Quat::from_axis_angle(up, deg.to_radians()) * fwd, far, planet.radius);
+        let who = match (planet.kind, i % 9) {
+            (_, 0) if kind == EventKind::Whiteout => EnemyKind::Shambler,
+            (_, 0 | 4) => EnemyKind::Bruiser,
+            (_, 1 | 6) => EnemyKind::Sprinter,
+            (PlanetKind::DarkMoon, 2) => EnemyKind::Spitter,
+            _ => EnemyKind::Shambler,
+        };
+        reel.cast.push(crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, &mut rng));
+    };
     if cue(&reel, 0.1) {
-        let mut rng = rand::thread_rng();
         // most of them ahead, where they are seen; the rest all round, as it is in a fight
         let (n, near, far) = match kind {
             EventKind::Whiteout => (54, 7.0, 26.0),
-            EventKind::Bloom => (60, 9.0, 34.0),
+            EventKind::Bloom => (54, 20.0, 40.0),
             _ => (48, 9.0, 28.0),
         };
         for i in 0..n {
             let k = i as f32 / n as f32;
-            // (nobody behind the lens in the snow, which stands still: he would be all there is to see)
-            let deg = if i % 4 == 3 && kind != EventKind::Whiteout { 360.0 * roll(SEED, i, 1) } else { -48.0 + 96.0 * roll(SEED, i, 2) };
-            let dir = sphere::offset_dir(up, Quat::from_axis_angle(up, deg.to_radians()) * fwd, near + (far - near) * k.sqrt(), planet.radius);
-            let who = match (planet.kind, i % 9) {
-                (_, 0) if kind == EventKind::Whiteout => EnemyKind::Shambler,
-                (_, 0 | 4) => EnemyKind::Bruiser,
-                (_, 1 | 6) => EnemyKind::Sprinter,
-                (PlanetKind::DarkMoon, 2) => EnemyKind::Spitter,
-                _ => EnemyKind::Shambler,
-            };
-            reel.cast.push(crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, &mut rng));
+            // (nobody behind the lens where they stand still: he would be all there is to see)
+            let round = i % 4 == 3 && !matches!(kind, EventKind::Whiteout | EventKind::Bloom);
+            let deg = if round { 360.0 * roll(SEED, i, 1) } else { -48.0 + 96.0 * roll(SEED, i, 2) };
+            bring(&mut reel, i, deg, near + (far - near) * k.sqrt());
+        }
+    }
+    // he gets about in these, and there is somebody wherever he gets to
+    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm) {
+        for k in 0..9u32 {
+            if cue(&reel, 3.0 + 2.2 * k as f32) {
+                for i in 0..13 {
+                    bring(&mut reel, 100 + k * 13 + i, -55.0 + 110.0 * roll(SEED, 100 + k * 13 + i, 2), 15.0 + 9.0 * roll(SEED, 100 + k * 13 + i, 3));
+                }
+            }
         }
     }
     if cue(&reel, CALLED) {
@@ -82,6 +166,8 @@ pub fn stunt(
     rig: Res<CamRig>,
     planet: Option<Res<CurrentPlanet>>,
     event: Res<Event>,
+    falling: Query<&stars::FallingStar>,
+    lying: Query<&crate::pickups::Pickup>,
     mut q: Query<(&Player, &mut InputIntent, &crate::techs::MoveTech), With<LocalPlayer>>,
     mut thrown: Local<Option<f32>>,
 ) {
@@ -96,7 +182,19 @@ pub fn stunt(
     match kind {
         // he runs out to meet them, and stops when they do
         EventKind::Eclipse => i.wish = if (0.0..2.6).contains(&t) { turn(18.0) * 0.8 } else if (7.0..18.0).contains(&t) { turn(90.0 + 40.0 * (t * 0.7).sin()) } else { Vec3::ZERO },
-        EventKind::Stars => i.wish = turn(46.0 * (t * 0.8).sin()),
+        // on and on, from side to side; round the rings, and back for what lies in them
+        EventKind::Stars => {
+            let arc = |d: Vec3| sphere::arc_dist(d, p.dir, planet.radius);
+            let gold = lying
+                .iter()
+                .filter(|l| matches!(l.kind, crate::pickups::PickupKind::Gold(n) if n >= crate::config::STAR_GOLD.0) && arc(l.dir) < 15.0)
+                .min_by(|a, b| arc(a.dir).total_cmp(&arc(b.dir)));
+            let mut way = gold.map_or(turn(62.0 * (t * 0.62).sin()), |g| level(g.dir, p.dir));
+            for s in falling.iter().filter(|s| s.left < 1.5 && arc(s.dir) < if s.big { 6.5 } else { 5.0 }) {
+                way -= level(s.dir, p.dir) * 1.6;
+            }
+            i.wish = way.normalize_or_zero();
+        }
         EventKind::Storm => i.wish = if t > 0.0 { turn(20.0 * (t * 0.5).sin()) } else { Vec3::ZERO },
         EventKind::Devils => {
             if tech.lofted && thrown.is_none() {
@@ -119,7 +217,17 @@ pub fn stunt(
                 }
             }
         }
-        EventKind::Bloom => i.wish = if t > 1.0 { turn(150.0) } else { Vec3::ZERO },
+        // he does what he was told not to, and runs; and a while later it is there again
+        EventKind::Bloom => {
+            let since = event.on(EventKind::Bloom).and_then(|on| bloom::struck(on)).map(|(_, s)| s);
+            i.wish = match since {
+                None if t > 1.35 => turn(0.0),
+                None => Vec3::ZERO,
+                Some(s) if s < 3.4 => turn(180.0 - 14.0 * (s * 2.0).sin()),
+                Some(s) if s < 11.4 => turn(40.0 * (s * 0.8).sin()) * if s < 4.6 { 0.0 } else { 0.55 },
+                Some(_) => Vec3::ZERO,
+            };
+        }
         // he stands there
         EventKind::Whiteout => i.wish = Vec3::ZERO,
     }

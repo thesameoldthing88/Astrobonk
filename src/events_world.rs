@@ -135,7 +135,7 @@ pub fn dust_storm_sim(
 /// Every machine: the day goes brown a while before anything has got up, all over the world.
 pub fn air(on: &On) -> Air {
     let k = ramp(0.0, on.row().warn, on.age) * ramp(0.0, on.row().out, on.left());
-    Air { light: 1.0 - 0.10 * k, tint: Vec3::new(1.0, 0.56, 0.28), share: 0.34 * k, veil: Vec3::new(0.72, 0.40, 0.24).extend(0.62 * k), shut: 0.0 }
+    Air { sun: 1.0 - 0.40 * k, light: 1.0, tint: Vec3::new(1.0, 0.56, 0.28), share: 0.34 * k, veil: Vec3::new(0.72, 0.40, 0.24).extend(0.62 * k), shut: 0.0 }
 }
 
 /// Every machine, as soon as Mars is there: the (hidden) storm, for `scenery::dust` to hang its

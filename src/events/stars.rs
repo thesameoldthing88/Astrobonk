@@ -6,13 +6,16 @@
 //!
 //! **Where.** Thirty of them fall all over the world, at places every machine works out from the
 //! event's seed ([`far`]). The others are meant for somebody: the host drops one near every
-//! astronaut every second or two ([`send_down`]), always in front of him, never two rings on top of
-//! each other, and by preference where the horde stands thickest; those go over the wire
-//! (`EventFx::Star`). One of them, once, is big, takes longer, and has something better in it.
+//! astronaut every second or two ([`send_down`]). Every other one of those is in his way: it lands
+//! where he will be if he runs on as he does, so that he has to do something about it, and does it
+//! in front of him. The rest fall where the horde stands thickest. Never two rings on top of each
+//! other; and they all go over the wire (`EventFx::Star`). One of them, once, is big, takes longer,
+//! and has something better in it.
 //!
 //! **Fair.** The ring is a `Telegraph` like any other, so it fills, bites and streams as they all
-//! do. It is out for at least [`WARNS`] seconds. And whoever is hemmed in gets his beside him, on
-//! top of whoever is hemming him in: it is the way out, not the end.
+//! do. It is out for at least [`WARNS`] seconds, and it is in his picture when it is painted
+//! ([`in_his_picture`]): one that he cannot have seen does not hurt him. And whoever is hemmed in
+//! gets his beside him, on top of whoever is hemming him in: it is the way out, not the end.
 
 use super::{level, ramp, Air, Beats, Event, EventFx, EventFxMsg, EventKind, On};
 use crate::bits::{Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
@@ -21,7 +24,7 @@ use crate::enemies::{SpatialHash, Telegraph};
 use crate::messages::{HitBy, HitMsg, Sfx, SfxAt};
 use crate::pickups::{toss_pickup, Pickup, PickupAssets, PickupKind};
 use crate::planet::{CurrentPlanet, PropColliders, StageScoped};
-use crate::player::{LocalPlayer, Player, PlayerRig};
+use crate::player::{InputIntent, LocalPlayer, Player, PlayerRig};
 use crate::run::scaling::{living_party, Scaling};
 use crate::run::{PlayerState, PowerupKind, RunState};
 use crate::sphere;
@@ -99,7 +102,7 @@ pub fn register_looks(app: &mut App) {
 /// brightest thing in it.
 pub fn air(on: &On) -> Air {
     let k = ramp(0.0, on.row().warn, on.age) * ramp(0.0, on.row().out, on.left());
-    Air { light: 1.0 - 0.14 * k, tint: Vec3::new(0.55, 0.66, 1.0), share: 0.22 * k, veil: Vec3::new(0.09, 0.12, 0.35).extend(0.60 * k), shut: 0.0 }
+    Air { sun: 1.0 - 0.30 * k, light: 1.0 - 0.10 * k, tint: Vec3::new(0.55, 0.66, 1.0), share: 0.22 * k, veil: Vec3::new(0.09, 0.12, 0.35).extend(0.60 * k), shut: 0.0 }
 }
 
 // ─── where, and when ────────────────────────────────────────────────────────
@@ -155,6 +158,19 @@ fn hemmed_in(dir: Vec3, planet: &CurrentPlanet, hash: &SpatialHash, props: Optio
     shut >= 6
 }
 
+/// Whether a ring there is in the picture of somebody who looks along `fwd`: his lens stands so far
+/// behind him, sees so far to either side, and not the ground at its own feet.
+pub fn in_his_picture(him: Vec3, fwd: Vec3, d: Vec3, r: f32) -> bool {
+    let to = level(d, him) * sphere::arc_dist(him, d, r);
+    let (ahead, aside) = (to.dot(fwd), to.dot(fwd.cross(him)).abs());
+    (-1.5..28.0).contains(&ahead) && aside < (ahead + 6.0) * 0.8
+}
+
+/// Where his lens looks, over the ground. (A bot that has none looks where it goes.)
+fn looks(p: &Player, i: &InputIntent) -> Vec3 {
+    [i.forward, p.facing].into_iter().map(|v| level(v, p.dir)).find(|v| *v != Vec3::ZERO).unwrap_or_else(|| sphere::tangent_frame(p.dir).0)
+}
+
 /// Whom one was meant for last, and what has been sent so far.
 #[derive(Default)]
 struct Sent {
@@ -171,7 +187,7 @@ fn send_down(
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
     props: Option<Res<PropColliders>>,
-    squad: Query<(Entity, &Player, &PlayerState)>,
+    squad: Query<(Entity, &Player, &PlayerState, &InputIntent)>,
     falling: Query<&FallingStar>,
     mut sent: Local<Sent>,
     mut out: MessageWriter<EventFxMsg>,
@@ -184,7 +200,7 @@ fn send_down(
     let arc = |a: Vec3, b: Vec3| sphere::arc_dist(a, b, planet.radius);
     let every = EVERY.0 + (EVERY.1 - EVERY.0) * ((on.age - FALL.0) / (FALL.1 - FALL.0)).clamp(0.0, 1.0);
     let mut now: Vec<Vec3> = Vec::new();
-    for (who, p, ps) in &squad {
+    for (who, p, ps, intent) in &squad {
         if ps.dead {
             continue;
         }
@@ -199,27 +215,31 @@ fn send_down(
         if now.iter().any(|d| arc(*d, p.dir) < 8.0) {
             continue;
         }
-        // where he will be when it is half way here
-        let lead = sphere::advance(p.dir, p.vel_t.clamp_length_max(9.0), planet.radius, 0.6).0;
-        let ahead = level(if p.vel_t.length() > 2.5 { p.vel_t } else { p.facing }, lead);
-        let ahead = if ahead == Vec3::ZERO { sphere::tangent_frame(lead).0 } else { ahead };
-        let shut_in = hemmed_in(p.dir, &planet, &hash, props);
-        let (from, wide, near, over) = match (shut_in, big) {
-            (true, _) => (p.dir, TAU * 0.5, ring(big) + 1.5, 1.6),
-            (_, true) => (lead, 0.75, 8.0, 5.0),
-            _ => (lead, 1.35, 1.2, 5.6),
+        let fwd = looks(p, intent);
+        let seen = |d: Vec3| in_his_picture(p.dir, fwd, d, planet.radius);
+        // where he will be when it lands, if he does nothing about it
+        let there = sphere::advance(p.dir, p.vel_t.clamp_length_max(PLAYER_RUN_SPEED * 1.3), planet.radius, secs * 0.92).0;
+        let half = std::f32::consts::PI;
+        let (from, wide, near, over) = if hemmed_in(p.dir, &planet, &hash, props) {
+            (p.dir, half, ring(big) + 1.5, 1.6)
+        } else if big {
+            (p.dir, 0.5, 9.0, 5.0)
+        } else if sent.n % 2 == 0 && seen(there) {
+            (there, half, 0.0, 2.2)
+        } else {
+            (p.dir, 1.7, 4.0, 9.0)
         };
         let mut best: Option<(f32, Vec3)> = None;
-        for c in 0..14u32 {
+        for c in 0..16u32 {
             let die = |k: u32| on.roll(1000 + sent.n * 16 + c, k);
-            let way = Quat::from_axis_angle(from, (die(0) * 2.0 - 1.0) * wide) * ahead;
+            let way = Quat::from_axis_angle(from, (die(0) * 2.0 - 1.0) * wide) * level(fwd, from);
             let d = sphere::offset_dir(from, way, near + over * die(1), planet.radius);
             let spot = planet.surface_point(d) + d * 0.6;
             // it would rather have company
             let crowd = hash.near(spot, ring(big)).filter(|(_, q)| q.distance(spot) < ring(big)).count().min(7) as f32;
             let on_another = falling.iter().map(|f| f.dir).chain(now.iter().copied()).any(|o| arc(o, d) < RING.0 * 1.55);
             let on_a_rock = props.is_some_and(|p| p.0.iter().any(|c| arc(c.dir, d) < c.radius + 0.4));
-            let score = crowd + 2.0 * die(2) - if on_another { 9.0 } else { 0.0 } - if on_a_rock { 5.0 } else { 0.0 };
+            let score = crowd + 2.0 * die(2) - if on_another { 9.0 } else { 0.0 } - if on_a_rock { 5.0 } else { 0.0 } - if seen(d) { 0.0 } else { 20.0 };
             if best.is_none_or(|(b, _)| score > b) {
                 best = Some((score, d));
             }
@@ -243,7 +263,7 @@ fn catch(
     hash: Res<SpatialHash>,
     props: Option<Res<PropColliders>>,
     run: Res<RunState>,
-    squad: Query<(&Player, &PlayerState)>,
+    squad: Query<(&Player, &PlayerState, &InputIntent)>,
 ) {
     for m in sent.read() {
         let EventFx::Star { dir, secs, big } = m.fx else { continue };
@@ -251,13 +271,16 @@ fn catch(
         if !role.simulates() {
             continue;
         }
-        let sc = Scaling::for_run(&run, living_party(squad.iter().map(|(_, ps)| ps)));
-        // (one of the thirty may happen to come down on somebody who cannot get away: it will look
-        // as if he had been lucky)
-        let trapped = squad.iter().any(|(p, ps)| {
-            !ps.dead && sphere::arc_dist(p.dir, dir, planet.radius) < ring(big) + 0.8 && hemmed_in(p.dir, &planet, &hash, props.as_deref())
+        let sc = Scaling::for_run(&run, living_party(squad.iter().map(|(_, ps, _)| ps)));
+        // (one of the thirty may happen to come down on somebody who cannot get away, or where he
+        // is about to be and cannot have seen it: it will look as if he had been lucky)
+        let lucky = squad.iter().any(|(p, ps, i)| {
+            let far = sphere::arc_dist(p.dir, dir, planet.radius);
+            let stuck = far < ring(big) + 0.8 && hemmed_in(p.dir, &planet, &hash, props.as_deref());
+            let unseen = far < ring(big) + PLAYER_RUN_SPEED * secs && !in_his_picture(p.dir, looks(p, i), dir, planet.radius);
+            !ps.dead && (stuck || unseen)
         });
-        let damage = if trapped { 0.0 } else { STAR_DAMAGE * sc.dmg * if big { 1.5 } else { 1.0 } };
+        let damage = if lucky { 0.0 } else { STAR_DAMAGE * sc.dmg * if big { 1.5 } else { 1.0 } };
         commands.spawn(crate::enemies::telegraph_bundle(&planet, Telegraph { timer: secs, max: secs, radius: ring(big), damage, dir, ring: false }));
     }
 }
@@ -356,12 +379,13 @@ struct Quarter {
     up: Vec3,
 }
 
-/// The sky they come out of. Long before the first ring there are streaks beyond the horizon, all
-/// going away from one point of it, as they do; and there are some to the end.
+/// The sky they come out of. Long before the first ring it is full of streaks, all of them going
+/// away from one point on the horizon, as they do; and there are some to the end.
 #[allow(clippy::too_many_arguments)]
 fn draw_the_shower(
     time: Res<Time>,
     event: Res<Event>,
+    planet: Res<CurrentPlanet>,
     cam: Query<&Transform, With<PlayerRig>>,
     me: Query<&Player, With<LocalPlayer>>,
     mut quarter: Local<Quarter>,
@@ -383,32 +407,48 @@ fn draw_the_shower(
     quarter.follow(up);
     if on.age >= *next && on.left() > 0.6 {
         // thickest while nothing has landed yet
-        let gap = if on.age < 3.0 { 0.14 } else { 0.27 };
-        *next = on.age + gap;
-        live.push((0.0, (on.age * 100.0) as u32));
+        *next = on.age + if on.age < 3.2 { 0.055 } else { 0.21 };
+        live.push((0.0, (on.age * 200.0) as u32));
     }
     let (az, right) = (quarter.az, quarter.az.cross(up).normalize_or_zero());
+    // (on a world as small as this the horizon is a long way below the level of the lens, and so is
+    // all of the sky that is in the picture)
+    let edge = -(planet.radius / cam.translation.length().max(planet.radius)).acos();
     live.retain_mut(|(age, id)| {
         *age += time.delta_secs();
         let die = |k: u32| on.roll(5000 + *id, k);
-        let k = *age / (0.45 + 0.35 * die(0));
+        // (one in six is one of those that make you say something out loud)
+        let grand = die(6) < 0.17;
+        let k = *age / (0.45 + 0.35 * die(0)) / if grand { 1.9 } else { 1.0 };
         if k >= 1.0 {
             return false;
         }
-        // out from the point where they come from, which sits just over the edge of the world
-        let round = die(1) * TAU;
+        // up and out from the point where they come from
+        let round = -0.12 + die(1) * (std::f32::consts::PI + 0.24);
         let out = Vec2::new(round.cos(), round.sin());
-        let (from, long) = (0.05 + 0.16 * die(2), 0.20 + 0.22 * die(3));
+        let (from, long) = if grand { (0.02 + 0.10 * die(2), 0.62) } else { (0.04 + 0.34 * die(2) * out.x.abs().max(0.3), 0.22 + 0.26 * die(3)) };
         let at = |k: f32| {
             let r = from + long * k;
-            let (s, e) = (out.x * r, -0.14 + out.y * r);
+            let (s, e) = (out.x * r * 1.5, edge - 0.01 + out.y * r);
             cam.translation + ((az * s.cos() + right * s.sin()) * e.cos() + up * e.sin()) * 260.0
         };
         // grows, runs, and is caught up by its own tail
         let (head, tail) = (at((k * 1.25).min(1.0)), at((k * 1.25 - 0.42).max(0.0)));
         let size = die(4);
         let col = if die(5) < 0.7 { CREAM * 1.6 } else { Vec3::new(0.55, 1.35, 1.15) };
-        bits.streak(head, tail, 0.9 + 1.5 * size * size, col, (0.5 + 0.5 * size) * (1.0 - (k - 0.8).max(0.0) * 5.0));
+        let going = 1.0 - (k - 0.8).max(0.0) * 5.0;
+        if grand {
+            let pts: Vec<Vec3> = (0..=10).map(|i| at((k * 1.25 - 0.045 * i as f32).clamp(0.0, 1.0))).collect();
+            bits.ribbon(pts.iter().copied(), 8.0 * going, GOLD * 1.25, 0.6);
+            bits.ribbon(pts.iter().take(8).copied(), 3.8 * going, WHITE_HOT, 0.95);
+            bits.add(Bit::new(Shape::Star, pts[0], up, 6.5 * going, 1.0, GOLD * 1.9).spin(*age * 7.0, 0.0).held());
+            bits.add(Bit::new(Shape::Star, pts[0], up, 3.6 * going, 1.0, WHITE_HOT).spin(*age * 7.0, 0.0).held());
+            return true;
+        }
+        bits.streak(head, tail, 1.1 + 2.6 * size * size, col, (0.5 + 0.5 * size) * going);
+        if size > 0.62 {
+            bits.add(Bit::new(Shape::Glint, head, up, 9.0 * size * going, 1.0, col * 1.2).held());
+        }
         true
     });
 }

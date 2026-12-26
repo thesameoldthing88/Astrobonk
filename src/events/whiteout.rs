@@ -76,11 +76,11 @@ pub fn hiss(age: f32) -> f32 {
     ramp(0.1, 2.0, age) * (1.0 - 0.70 * ramp(2.6, 3.8, age) + 0.25 * ramp(12.4, 13.2, age)) * (1.0 - ramp(14.2, 15.8, age))
 }
 
-/// The light a television throws on a carpet; and everything that looks down from up there has
-/// shut its eyes for this.
+/// The light a television throws on a carpet, which comes from everywhere at once, and none from any
+/// sun; and everything that looks down from up there has shut its eyes for this.
 pub fn air(on: &super::On) -> Air {
     let (sky, _) = snow(on.age);
-    Air { light: 1.0 + 0.75 * sky, tint: Vec3::new(0.80, 0.84, 1.0), share: 0.62 * sky, veil: Vec3::new(0.52, 0.50, 0.62).extend(0.8 * sky), shut: ramp(0.0, 0.5, on.age) }
+    Air { sun: 1.0 - 0.72 * sky, light: 1.0 + 0.75 * sky, tint: Vec3::new(0.80, 0.84, 1.0), share: 0.62 * sky, veil: Vec3::new(0.52, 0.50, 0.62).extend(0.8 * sky), shut: ramp(0.0, 0.5, on.age) }
 }
 
 pub fn register(app: &mut App) {

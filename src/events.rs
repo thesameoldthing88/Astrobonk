@@ -568,6 +568,8 @@ impl Plugin for EventLooksPlugin {
 /// always did.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
 pub struct Air {
+    /// What there is of the sun's own light, 0..1.
+    pub sun: f32,
     /// The light that comes from everywhere: so many times as much of it, and what share of it is
     /// in this colour (linear).
     pub light: f32,
@@ -581,7 +583,7 @@ pub struct Air {
 
 impl Default for Air {
     fn default() -> Self {
-        Self { light: 1.0, tint: Vec3::ONE, share: 0.0, veil: Vec4::ZERO, shut: 0.0 }
+        Self { sun: 1.0, light: 1.0, tint: Vec3::ONE, share: 0.0, veil: Vec4::ZERO, shut: 0.0 }
     }
 }
 
