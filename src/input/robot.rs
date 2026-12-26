@@ -53,6 +53,11 @@ pub fn plug_in(app: &mut App) {
 
 // ------------------------------------------------------------------ the pad
 
+/// It is plugged in, but there are no motors in it (`rumble`: the driver that has never heard of it
+/// would stop the game).
+#[derive(Component)]
+pub struct NotThere;
+
 /// A pad that nobody is holding.
 #[derive(Default, Debug)]
 pub struct Ghost {
@@ -73,7 +78,7 @@ pub struct Sockets<'w> {
 
 impl Ghost {
     pub fn plug(&mut self, commands: &mut Commands, to: &mut Sockets) {
-        let who = *self.who.get_or_insert_with(|| commands.spawn_empty().id());
+        let who = *self.who.get_or_insert_with(|| commands.spawn(NotThere).id());
         to.plugs.write(GamepadConnectionEvent::new(who, GamepadConnection::Connected { name: "a pad that is not there".into(), vendor_id: None, product_id: None }));
         self.said = [Vec2::ZERO; 2];
     }

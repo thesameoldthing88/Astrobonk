@@ -1372,3 +1372,26 @@ pub const SCROLL_SPEED: f32 = 900.0;
 /// What can be felt, to begin with, and how much the camera helps a stick (`rumble`, `lean`).
 pub const RUMBLE: f32 = 0.7;
 pub const LEAN: f32 = 0.5;
+/// One blow of his after a rest, how long that rest has to be before there is another, and how long
+/// for a whole one; and what a horde of them comes to.
+pub const RUMBLE_TAP: f32 = 0.36;
+pub const RUMBLE_TAP_REST: f32 = 0.11;
+pub const RUMBLE_TAP_FULL: f32 = 0.30;
+pub const RUMBLE_PURR: f32 = 0.20;
+/// Metres past which nothing that is hit or falls is felt.
+pub const RUMBLE_FAR: f32 = 26.0;
+/// How long before something comes down on him his hands know, and how that climbs, on the heavy
+/// motor and on the light one.
+pub const HUM_SECS: f32 = 0.4;
+pub const HUM_LOW: (f32, f32) = (0.16, 0.72);
+pub const HUM_HIGH: (f32, f32) = (0.10, 0.34);
+/// The help for a stick: how far trouble may be, how far round, how far off the middle of the view
+/// is near enough, how hard it pulls (a second) and the most it ever turns, radians a second with
+/// the slider all the way up; how long the stick has to have been at rest, and how softly it comes.
+pub const LEAN_FAR: f32 = 22.0;
+pub const LEAN_WIDE: f32 = 2.1;
+pub const LEAN_ENOUGH: f32 = 0.22;
+pub const LEAN_PULL: f32 = 1.3;
+pub const LEAN_MOST: f32 = 0.9;
+pub const LEAN_REST: f32 = 0.4;
+pub const LEAN_EASE: f32 = 0.35;
