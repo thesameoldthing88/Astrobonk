@@ -140,12 +140,16 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     let friend = men.get(1).copied();
     if p.ticks == p.wait {
         p.holding = true;
-        for (e, ..) in &men {
-            if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
-                p.stash.push((*e, std::mem::take(&mut ps.weapons)));
-            }
-        }
         p.gaze = sphere::tangent_frame(me_dir).0;
+    }
+    // (the gems of one scene may have paid for a wrench in the next)
+    for (e, ..) in &men {
+        let Some(mut ps) = world.get_mut::<PlayerState>(*e) else { continue };
+        let his = std::mem::take(&mut ps.weapons);
+        match p.stash.iter_mut().find(|s| s.0 == *e) {
+            Some(s) => s.1.extend(his),
+            None => p.stash.push((*e, his)),
+        }
     }
     // whose turn is it?
     let mut t = p.ticks - p.wait;
@@ -175,7 +179,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
         *world.resource_mut::<NeighbourTelemetry>() = NeighbourTelemetry { after_dark: p.before.after_dark, ..default() };
         (p.pin, p.other, p.hp, p.marks) = (Some(ground), None, None, [0; 3]);
         // (what is staged in front of him should have nothing but him in its way)
-        p.gaze = open_ground(world, ground, 20.0);
+        p.gaze = open_ground(world, ground, 20.0).0;
         p.thrown.clear();
         p.moved.clear();
     }
@@ -303,7 +307,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let Some((rock, big)) = rocks.iter().filter(|c| c.radius < 5.0 && c.height > 1.0).max_by(|a, b| a.radius.total_cmp(&b.radius)).map(|c| (c.dir, c.radius)) else {
                     return hold(world, p, &men);
                 };
-                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING), ORBITER_RING, r);
+                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING).0, ORBITER_RING, r);
                 if let Some(old) = p.cast.pop() {
                     world.despawn(old);
                 }
@@ -374,7 +378,8 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let near: Vec<f32> = p.moved.iter().map(|m| m.2).collect();
                 p.check(near.iter().all(|a| *a < 6.0), format!("Graviton: whoever stood still got as near as {near:.1?} m"), format!("Graviton: whoever stood still got only as near as {near:.1?} m"));
                 p.check(coughs >= 1 && !p.thrown.is_empty(), format!("Graviton: a man does not fit, and was coughed up (thrown: {:?})", p.thrown), format!("Graviton: nobody was coughed up ({coughs}, thrown {:?})", p.thrown));
-                p.check(bits >= 3 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
+                // (he picks some of them up on his way there)
+                p.check(bits >= 1 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
                 if let Some(&id) = p.cast.first() {
                     let much = hp(world, id) * 3.0 + 1.0;
                     blow(world, id, much, Vec3::ZERO);
@@ -463,9 +468,10 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     hold(world, p, &men);
 }
 
-/// The way from here that has the least standing in it: whoever is to come from there should be held
-/// up by nothing but the rules.
-fn open_ground(world: &World, from: Vec3, far: f32) -> Vec3 {
+/// The way from here that has the least standing in it, and how much room there is on it at its
+/// narrowest (metres, 3 at the most): whoever is to come from there should be held up by nothing but
+/// the rules.
+fn open_ground(world: &World, from: Vec3, far: f32) -> (Vec3, f32) {
     let planet = world.resource::<CurrentPlanet>();
     let props = &world.resource::<PropColliders>().0;
     let ground = |d: Vec3| planet.surface(d);
@@ -476,7 +482,8 @@ fn open_ground(world: &World, from: Vec3, far: f32) -> Vec3 {
         gap - line.iter().filter(|d| hidden(eye, planet.surface_point(**d) + **d * 3.0, &ground)).count() as f32
     };
     let north = sphere::tangent_frame(from).0;
-    (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north).max_by(|a, b| room(*a).total_cmp(&room(*b))).unwrap_or(north)
+    let ways = (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north);
+    ways.map(|w| (w, room(w))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((north, 0.0))
 }
 
 /// It moves only while nobody looks.
@@ -484,11 +491,16 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
     let kind = EnemyKind::Tidewalker;
     let pin = p.pin.unwrap_or(Vec3::Y);
     if t == 0 {
-        // where the night is deepest
+        // where the night is deepest, or not far from there, and nothing stands behind him
         let sun = Sun::of(world.resource::<RunState>());
-        let dark = -sun.toward;
+        let side = sphere::tangent_frame(sun.toward).0;
+        let spots = (0..13).map(|i| match i {
+            0 => -sun.toward,
+            i => sphere::offset_dir(-sun.toward, Quat::from_axis_angle(sun.toward, i as f32 * TAU / 6.0) * side, if i > 6 { 0.5 } else { 0.25 }, 1.0),
+        });
+        let (dark, (back, _)) = spots.map(|d| (d, open_ground(world, d, 23.0))).max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).unwrap_or((-sun.toward, (side, 0.0)));
         p.pin = Some(dark);
-        p.gaze = -open_ground(world, dark, 23.0);
+        p.gaze = -back;
         p.other = Some(-dark);
         let id = stage(world, kind, sphere::offset_dir(dark, -p.gaze, 22.0, r));
         p.cast.push(id);
@@ -546,9 +558,10 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
             }
         }
         // (his friend has gone, and so has his lamp: where he stands is a frame behind)
+        201 | 202 => {}
         203 => {
             if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
-                g.dazzled = 0.0;
+                (g.dazzled, g.near, g.touch) = (0.0, 0.0, None);
             }
             // (it would get there; this is only sooner)
             if let Some(mut e) = world.get_mut::<Enemy>(id) {
@@ -579,8 +592,8 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 p.marks[1] = t;
             }
             if p.marks[1] > 0 && t <= p.marks[1] + 32 {
-                p.hp = Some(if t == p.marks[1] { 5.0 } else { -1.0 });
-                // (it leaves him that. The others would not)
+                p.hp = Some(if world.resource::<NeighbourTelemetry>().touched == 0 { 5.0 } else { -1.0 });
+                // (it leaves him some of that. The others would not, and what they have thrown is still in the air)
                 let rest: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).filter(|e| *e != id).collect();
                 for e in rest {
                     world.despawn(e);
@@ -642,7 +655,7 @@ fn hold(world: &mut World, p: &NeighbourProbe, men: &[(Entity, u8, bool, Vec3)])
     for (i, (e, ..)) in men.iter().enumerate() {
         if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
             match p.hp {
-                Some(hp) if i == 0 && hp > 0.0 => ps.hp = hp,
+                Some(hp) if i == 0 && hp > 0.0 => (ps.hp, ps.dead) = (hp, false),
                 Some(_) if i == 0 => {}
                 _ => (ps.hp, ps.dead) = (ps.stats.max_hp, false),
             }

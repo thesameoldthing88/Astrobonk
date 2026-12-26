@@ -2488,8 +2488,9 @@ struct BalanceWindow {
     spawned: u32,
     spawned_hp: f32,
     kills: u32,
-    /// What the blows he took would have cost him, in lives.
+    /// What the blows he took would have cost him, in lives, and whose they were (nobody signs a shot).
     lost: f32,
+    to: std::collections::BTreeMap<&'static str, f32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2497,16 +2498,30 @@ fn balance_probe(
     time: Res<Time>,
     run: Res<RunState>,
     director: Res<crate::enemies::Director>,
-    mut q_ps: Query<(&mut PlayerState, Has<crate::player::LocalPlayer>)>,
+    mut q_ps: Query<(Entity, &mut PlayerState, Has<crate::player::LocalPlayer>)>,
     q_new: Query<&Enemy, (Added<Enemy>, Without<crate::enemies::Boss>)>,
-    q_alive: Query<&Enemy>,
-    mut kills: MessageReader<crate::messages::KillMsg>,
+    q_alive: Query<(&Enemy, Has<crate::enemies::Boss>)>,
+    (mut kills, mut hits): (MessageReader<crate::messages::KillMsg>, MessageReader<crate::messages::PlayerHitMsg>),
     mut win: Local<BalanceWindow>,
 ) {
+    let blows: Vec<(Entity, &'static str, f32)> = hits
+        .read()
+        .map(|h| match h.attacker.map(|a| q_alive.get(a)) {
+            Some(Ok((_, true))) => (h.victim, "a boss", h.amount),
+            Some(Ok((e, _))) => (h.victim, e.kind.def().name, h.amount),
+            _ => (h.victim, "a shot", h.amount),
+        })
+        .collect();
     // Runs between apply_player_hits and downed_watch, so a lethal hit never ends the run.
-    for (mut ps, local) in &mut q_ps {
+    for (me, mut ps, local) in &mut q_ps {
         if local {
-            win.lost += 1.0 - (ps.hp / ps.stats.max_hp).clamp(0.0, 1.0);
+            let lost = 1.0 - (ps.hp / ps.stats.max_hp).clamp(0.0, 1.0);
+            win.lost += lost;
+            let his = || blows.iter().filter(|b| b.0 == me);
+            let all = his().map(|b| b.2).sum::<f32>().max(1e-6);
+            for (_, who, amount) in his() {
+                *win.to.entry(*who).or_default() += lost * amount / all;
+            }
         }
         ps.hp = ps.stats.max_hp;
         ps.dead = false;
@@ -2524,12 +2539,12 @@ fn balance_probe(
     let w = win.secs;
     let sc = crate::run::scaling::Scaling::for_run(&run, q_ps.iter().count());
     // the local astronaut's build (with --coop2 the peer's is an arbitrary other one)
-    let lead = q_ps.iter().find(|(_, local)| *local).map(|(p, _)| p);
+    let lead = q_ps.iter().find(|(.., local)| *local).map(|(_, p, _)| p);
     let weapons: Vec<String> = lead
         .map(|p| p.weapons.iter().map(|w| format!("{}:{}", w.kind.def().name, w.level)).collect())
         .unwrap_or_default();
     println!(
-        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} lives/min={:>5.2} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
+        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} lives/min={:>5.2} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}] to=[{}]",
         run.total_elapsed,
         run.stage,
         lead.map(|p| p.level).unwrap_or(1),
@@ -2539,10 +2554,11 @@ fn balance_probe(
         win.spawned_hp / w,
         win.kills as f32 / w,
         win.lost * 60.0 / w,
-        q_alive.iter().filter(|e| e.speed > 0.0).count(),
+        q_alive.iter().filter(|(e, _)| e.speed > 0.0).count(),
         director.static_recycled,
         director.static_backlog,
-        weapons.join(", ")
+        weapons.join(", "),
+        win.to.iter().map(|(who, l)| format!("{who} {:.2}", l * 60.0 / w)).collect::<Vec<_>>().join(", ")
     );
     *win = BalanceWindow::default();
 }

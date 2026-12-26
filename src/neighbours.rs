@@ -149,11 +149,11 @@ pub fn attach(cmd: &mut EntityCommands, kind: EnemyKind, dir: Vec3, heading: Vec
 }
 
 /// What one more of `kind` costs the director beyond the one spawn he has already paid for it: a
-/// whole doll is seven bodies, a vacuum is as much trouble as three. So the horde stays as big and
-/// as tough as his curve says, whoever it is made of.
+/// whole doll is seven bodies before it is over, a vacuum is as much trouble as three. So the horde
+/// stays as big and as tough as his curve says, whoever it is made of.
 pub fn costs(kind: EnemyKind) -> f32 {
     match kind {
-        EnemyKind::Splitshroom => 4.0,
+        EnemyKind::Splitshroom => 6.0,
         EnemyKind::Graviton => 2.0,
         EnemyKind::ChorusNode => 1.0,
         _ => 0.0,
