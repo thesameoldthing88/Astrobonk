@@ -668,6 +668,9 @@ fn conduct(
     let boss = run.boss_spawned && !run.boss_dead;
     let left = if run.static_active { 0.0 } else { run.timer };
     let asked = forced().filter(|k| k.row().world == planet.kind);
+    if asked.is_none() && rehearsal() {
+        return;
+    }
     let Some(mut kind) = event.next(left, boss, asked) else { return };
     // No sun, no eclipse: he has had it eaten himself. The stars fall all the same.
     if kind == EventKind::Eclipse && run.sun_shrink >= 1.0 {
@@ -710,6 +713,17 @@ pub fn weapons_out(event: Res<Event>) -> bool {
 }
 
 // ─── asked for ──────────────────────────────────────────────────────────────
+
+/// Two of the staged tests are still at it when the first window opens, and what they look at is what
+/// somebody does when nobody disturbs him: an eclipse holds everybody for two seconds of the six
+/// in which three Wisps have to get round him. So those two have the world to themselves.
+fn rehearsal() -> bool {
+    static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *YES.get_or_init(|| {
+        let asked = |f: &str| std::env::args().any(|a| a == f);
+        asked("--headless") && (asked("--techs") || asked("--bestiary"))
+    })
+}
 
 /// `--event <name>`, if it was passed and counts here: which one. An unknown name ends the
 /// program with the list, before anything is built.

@@ -505,7 +505,11 @@ pub fn crawl_visuals(
     assets: Res<GimmickAssets>,
     me: Query<&Transform, (With<LocalPlayer>, Without<CrawlMarker>)>,
     mut markers: Query<(&CrawlMarker, &mut Transform, &mut Visibility)>,
+    (hush, mut under): (Res<crate::bosses::Hush>, Local<f32>),
 ) {
+    // (when somebody waits for an answer it goes back down again, and leaves the two of them alone)
+    *under = (*under + if hush.0 { time.delta_secs() / 1.6 } else { -time.delta_secs() / 0.8 }).clamp(0.0, 1.0);
+    let gone = *under * *under * (3.0 - 2.0 * *under);
     let have = markers.iter().count();
     for i in have..crawl.sites.len() {
         commands.spawn((
@@ -521,7 +525,7 @@ pub fn crawl_visuals(
     let t = time.elapsed_secs();
     let churn_hz = if save.accessibility.photosensitive { 0.8 } else { 2.2 };
     for (m, mut tf, mut vis) in &mut markers {
-        let Some(site) = crawl.sites.get(m.0) else {
+        let Some(site) = crawl.sites.get(m.0).filter(|_| gone < 1.0) else {
             if *vis != Visibility::Hidden {
                 *vis = Visibility::Hidden;
             }
@@ -537,6 +541,7 @@ pub fn crawl_visuals(
         } else {
             ((1.0 - rise) * 3.5, 0.5 + 1.2 * rise)
         };
+        let (sink, size) = (sink + 3.0 * gone, size * (1.0 - gone));
         let up = site.dir;
         let to_me = me.single().map_or(Vec3::ZERO, |p| p.translation - up * p.translation.dot(up)).normalize_or(sphere::tangent_frame(up).0);
         let (brow, front) = (crate::scenery::darkmoon::CRAWL_UP.y, crate::scenery::darkmoon::CRAWL_UP.z);

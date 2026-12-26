@@ -489,7 +489,6 @@ fn main() {
         .add_systems(
             Update,
             (
-                bestiary::bestiary_pose.after(enemies::enemy_move).after(netenemy::drive_proxies),
                 bestiary::trencher_ridges.after(bestiary::bestiary_pose),
                 bestiary::skimmer_shadows.after(bestiary::bestiary_pose),
                 bestiary::skimmer_whine,
@@ -498,6 +497,14 @@ fn main() {
                 bestiary::reap_owned_telegraphs,
             )
                 .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (in the Cosmonaut's silence too, when no time goes by for them)
+        .add_systems(
+            Update,
+            bestiary::bestiary_pose
+                .after(enemies::enemy_move)
+                .after(netenemy::drive_proxies)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)

@@ -470,7 +470,7 @@ pub fn dev_boss(
                 return;
             };
             if big {
-                (run.timer, run.boss_spawned) = (crate::content::journey::marks(run.stage).1 - 0.1, true);
+                (run.timer, run.boss_spawned) = (probe::timer().unwrap_or(crate::content::journey::marks(run.stage).1 - 0.1), true);
             }
             let sc = Scaling::for_run(&run, scaling::living_party(people.iter().map(|(_, ps)| ps)));
             let far = crate::reach::over(arrives_at(kind), planet.radius) * if phase == 0 { 1.0 } else { 0.6 };

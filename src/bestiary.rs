@@ -1156,14 +1156,19 @@ pub fn reap_owned_telegraphs(
 pub fn bestiary_pose(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
+    hush: Option<Res<crate::bosses::Hush>>,
     mut q: Query<(&Enemy, &EnemyVis, &mut PoseMemo, &mut Transform)>,
+    mut clock: Local<f32>,
 ) {
     let Some(planet) = planet else { return };
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
+    if time.delta_secs() <= 0.0 {
         return;
     }
-    let t_now = time.elapsed_secs();
+    // (when everything stops, no time goes by for them; but whoever comes into a joiner's sight then
+    // is still put where he belongs, and a mole in its tunnel belongs under the ground)
+    let dt = if hush.is_some_and(|h| h.0) { 0.0 } else { time.delta_secs() };
+    *clock += dt;
+    let t_now = *clock;
     for (e, vis, mut memo, mut tf) in &mut q {
         let up = e.dir;
         let moved = (up - memo.prev).length() * planet.radius;

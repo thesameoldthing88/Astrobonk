@@ -16,7 +16,7 @@
 
 use super::clicks::Rustle;
 use super::facts::{self, Change};
-use super::kit::{column, ease_out, hex, row, Feel, Kit, Large, Motion, Nest, Script, Tape, CREAM, FADED, GOLD, INK, LEAF, MINT};
+use super::kit::{column, ease_out, hex, row, Feel, Kit, Motion, Nest, Script, Tape, CREAM, FADED, GOLD, INK, LEAF, MINT};
 use super::patches::{Patch, Sign};
 use super::stock::{CARD, WINDOW};
 use crate::config::MAX_WEAPON_LEVEL;
@@ -365,9 +365,9 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         let mut arrow = kit.patch_image(Patch::Sign(Sign::Pointer));
         arrow.color = CREAM;
         p.spawn((about(mid + Vec2::new(-22.0, 16.0), 26.0), arrow, UiTransform::from_rotation(Rot2::FRAC_PI_2)));
-        p.spawn((about(mid + Vec2::new(30.0, -2.0), 116.0), kit.patch_image(spec.patch), Large(spec.patch), later(0.02).map(|d| Motion::slap(0.05, d)).unwrap_or(Motion::tilted(0.05))));
+        p.spawn((about(mid + Vec2::new(30.0, -2.0), 116.0), kit.patch_image(spec.patch), later(0.02).map(|d| Motion::slap(0.05, d)).unwrap_or(Motion::tilted(0.05))));
     } else {
-        p.spawn((about(mid, 114.0), kit.patch_image(spec.patch), Large(spec.patch), later(0.0).map(|d| Motion::slap(-0.03, d)).unwrap_or(Motion::tilted(-0.03))));
+        p.spawn((about(mid, 114.0), kit.patch_image(spec.patch), later(0.0).map(|d| Motion::slap(-0.03, d)).unwrap_or(Motion::tilted(-0.03))));
     }
 
     // its grade, taped across the bottom of the window

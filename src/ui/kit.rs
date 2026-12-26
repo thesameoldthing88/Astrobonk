@@ -29,7 +29,6 @@
 //! - [`super::visor::Visor`]: anybody's helmet, any size, with living eyes in it.
 //! - [`super::table`], [`super::tray`]: a build laid out to be read, and to be glanced at.
 //! - [`Tip`] on any node: something to read when it is pointed at. [`Dim`]: the backdrop, fading in.
-//! - [`Large`] beside any patch over about 85 units: drawn again at the size it has on this screen.
 //!
 //! **Look at it.** `--dev --sheet type,weapons,patches,small,parts,cards,deck,deck2` photographs
 //! the kit itself (and says which card's words do not fit); `--autodrop --dev --tour cards,pause`
@@ -46,7 +45,8 @@
 //! [`Kit::typeset`] breaks a sentence or two the way a person would, for anything that wraps.
 //!
 //! **Units.** Lay out for 1280x720. `settings::apply_ui_scale` multiplies the player's UI scale
-//! by the size of the window, so 1080p and 4K are the same picture, sharper.
+//! by the size of the window, so 1080p and 4K are the same picture, sharper (a patch, too: one that
+//! has more pixels here than in the atlas is drawn again at its size, by itself: `enlarge`).
 //!
 //! **Motion** ([`Motion`]) owns a node's `UiTransform`: how it arrives, how it leans when pointed
 //! at, squashes when pressed, and jumps when [`Motion::punch`]ed. It is real time (the world is
@@ -293,8 +293,7 @@ impl Kit {
     /// The picture alone, for swapping one patch for another on a node that has one.
     pub fn patch_image(&self, p: Patch) -> ImageNode {
         let i = self.order.iter().position(|q| *q == p).unwrap_or(0);
-        let (x, y) = Sheet::corner(i);
-        let at = Vec2::new(x as f32, y as f32);
+        let at = Sheet::corner(i);
         ImageNode { image: self.atlas.clone(), rect: Some(Rect::from_corners(at, at + patches::CELL as f32)), image_mode: NodeImageMode::Stretch, ..default() }
     }
 
@@ -1310,14 +1309,7 @@ fn make(world: &mut World) -> Kit {
     kit
 }
 
-/// Beside a patch that is shown larger than the atlas has it: it gets a picture of its own, drawn
-/// again at the size it has on this screen (a card's, on a large monitor, is three times the one in
-/// the atlas, and soft). That is done off to one side. The small one stands in for it, for the few
-/// frames that whatever is this large takes to arrive.
-#[derive(Component, Clone, Copy, PartialEq)]
-pub struct Large(pub Patch);
-
-/// The large pictures there are, the newest last, and the ones that are being drawn.
+/// The large pictures there are, and the ones that are being drawn.
 #[derive(Resource, Default)]
 struct Enlarger {
     done: Vec<(Patch, usize, Handle<Image>)>,
@@ -1325,39 +1317,48 @@ struct Enlarger {
 }
 
 /// So many of them are kept for the next time.
-const KEPT: usize = 24;
+const KEPT: usize = 64;
 
-fn enlarge(mut e: ResMut<Enlarger>, mut images: ResMut<Assets<Image>>, mut shown: Query<(&Large, &ComputedNode, &mut ImageNode)>) {
-    if shown.is_empty() && e.drawing.is_empty() {
-        return;
+/// A patch that has more pixels on this screen than in the atlas is drawn again at the size it has
+/// here: a card's picture is three times the atlas's on a 4K screen, and was soft. It is done off to
+/// one side; the small one stands in for the few frames it takes, while the page is still arriving.
+/// Nobody has to ask for it, and whoever lays another patch on a node lays it as ever.
+fn enlarge(kit: Res<Kit>, mut e: ResMut<Enlarger>, mut images: ResMut<Assets<Image>>, mut shown: Query<(&ComputedNode, &mut ImageNode)>) {
+    let Enlarger { done, drawing } = &mut *e;
+    // too many: only those that somebody is looking at stay (asked before new ones come in, which
+    // nobody has a hold of yet)
+    if done.len() > KEPT {
+        done.retain(|(.., h)| matches!(h, Handle::Strong(h) if Arc::strong_count(h) > 1));
     }
-    let e = &mut *e;
-    e.drawing.retain_mut(|(p, px, task)| {
+    drawing.retain_mut(|(p, px, task)| {
         let Some(data) = check_ready(task) else { return true };
-        e.done.push((*p, *px, images.add(texture(*px as u32, *px as u32, 2, data))));
+        done.push((*p, *px, images.add(texture(*px as u32, *px as u32, 2, data))));
         false
     });
-    // (whoever is looking at one has a hold of it himself)
-    let most = KEPT.max(shown.iter().len() * 2);
-    if e.done.len() > most {
-        e.done.drain(..e.done.len() - most);
-    }
-    for (Large(p), node, mut image) in &mut shown {
+    for (node, mut image) in &mut shown {
         let wide = node.size().max_element();
-        if wide <= patches::CELL as f32 {
+        let (small, fits) = (image.image == kit.atlas, wide <= patches::CELL as f32);
+        if small && fits || !matches!(image.image_mode, NodeImageMode::Stretch) {
+            continue;
+        }
+        // which patch it is, the picture says
+        let which = if small { image.rect.and_then(|r| kit.order.get(Sheet::index(r.min)).copied()) } else { done.iter().find(|(.., h)| *h == image.image).map(|d| d.0) };
+        let Some(p) = which else { continue };
+        if fits {
+            // the window has been made smaller
+            let back = kit.patch_image(p);
+            (image.image, image.rect) = (back.image, back.rect);
             continue;
         }
         // a little over, for one that is pointed at; and in steps, or a window that is being pulled
         // larger would have them all drawn again at every pixel of it
         let px = ((wide * 1.1) as usize).next_multiple_of(64).min(768);
-        let is = |q: &Patch, size: &usize| q == p && *size == px;
-        if let Some((.., large)) = e.done.iter().find(|(q, size, _)| is(q, size)) {
+        if let Some((.., large)) = done.iter().find(|d| (d.0, d.1) == (p, px)) {
             if image.image != *large {
                 image.image = large.clone();
                 image.rect = None;
             }
-        } else if !e.drawing.iter().any(|(q, size, _)| is(q, size)) {
-            let p = *p;
+        } else if !drawing.iter().any(|d| (d.0, d.1) == (p, px)) {
             let task = AsyncComputeTaskPool::get().spawn(async move {
                 let mut b = patches::draw(p, px);
                 finish(p, &mut b);
@@ -1365,7 +1366,7 @@ fn enlarge(mut e: ResMut<Enlarger>, mut images: ResMut<Assets<Image>>, mut shown
                 data.extend(b.halved().bytes(hue::INK));
                 data
             });
-            e.drawing.push((p, px, task));
+            drawing.push((p, px, task));
         }
     }
 }
@@ -1386,6 +1387,9 @@ pub fn self_check() -> Result<(), String> {
     let all = Patch::all();
     if let Some((i, p)) = all.iter().enumerate().find(|(i, p)| all[..*i].contains(p)) {
         return Err(format!("patch {i}, {p:?}, is on the sheet twice"));
+    }
+    if let Some(i) = (0..all.len()).find(|i| Sheet::index(Sheet::corner(*i)) != *i) {
+        return Err(format!("the atlas does not find patch {i} again"));
     }
     for (i, m) in typeface::make_all().into_iter().enumerate() {
         for bytes in [Some(m.front), m.ink].into_iter().flatten() {

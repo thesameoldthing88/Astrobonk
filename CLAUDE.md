@@ -108,7 +108,8 @@ a file to a boss; `threat` what is painted on the ground IS what hurts there; `a
 together every frame; `paint`, `noise`, `wire`, `probe`) · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
 cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
-blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to
+blink · `bestiary` the seven later enemies · `neighbours` the seven after those: a file each, `night` who comes
+after dark, `wire` what a joiner is told, and their rules are ONE plugin for both apps · `affixes` elites · `daynight` + `gimmicks` what each world does to
 you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events` what the sky does twice a stage: the table of planetary events, their
@@ -130,7 +131,8 @@ module each, `gaze` everybody looking at it, `witness` two machines comparing no
 run that waits when you look away) · `picture` how many pixels the world gets on a slow machine (the page over it
 keeps them all) · `curtain` the iris between scenes, and getting ready in the dark:
 **whatever is drawn for the first time in a fight belongs in its understudies.**
-Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`).
+Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`) · `ghosts` (`--dev --ghosts`)
+whether anybody is drawn who is not there.
 
 What the front of house looks into: `sets` small stages away from the world, with a layer, a light and a
 look of their own · `title` the edge of the moon he sits on · `turtle` HIM, his tank, and a bad signal
