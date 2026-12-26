@@ -263,6 +263,9 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   small ones is still about comes down and stands by. The horde steps back: for the first time that day there is an open way from
   one end of the picture to the other, and nobody in it takes his eyes off him. If nobody sends him anywhere, Milo turns to him and
   looks up as well.
+- **He goes round what grows here.** Walking straight on, he stood under a mushroom's hat one evening in eight, and there it
+  was between him and whoever answered him, all the way up. He has been round so often that he knows where everything
+  stands: he bends a little to one side, in good time (`cosmonaut::veer`), and wherever he stops there is sky over him.
 - **He can be found from the other side of the world.** Whatever points at somebody is written on the helmet, and that is off. So
   whenever his telephone rings, one line of the light of his screen goes out over the ground and once round the planet: wherever
   one stands, it comes from him. All through the fall the rings came in. Now they go out.

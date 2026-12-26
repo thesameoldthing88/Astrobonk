@@ -479,8 +479,13 @@ fn enters_at(planet: &CurrentPlanet, rocks: Option<&crate::planet::PropColliders
     let within = if stroke(kind).is_some() { BOSS_ARRIVES_WITHIN * 0.5 } else { BOSS_ARRIVES_WITHIN };
     let ahead = looking.unwrap_or_else(|| Quat::from_axis_angle(from, rng.gen_range(0.0..std::f32::consts::TAU)) * sphere::tangent_frame(from).0);
     let mut spot = || sphere::offset_dir(from, Quat::from_axis_angle(from, rng.gen_range(-within..within)) * ahead, arrives_at(kind), planet.radius);
-    let clear = |d: &Vec3| rocks.is_none_or(|r| r.0.iter().all(|c| sphere::arc_dist(c.dir, *d, planet.radius) > c.radius + BOSS_WANTS_ROOM));
-    (0..24).map(|_| spot()).find(clear).unwrap_or_else(spot)
+    (0..24).map(|_| spot()).find(|d| has_room(planet, rocks, *d, kind)).unwrap_or_else(spot)
+}
+
+/// Is there nothing in its way there?
+fn has_room(planet: &CurrentPlanet, rocks: Option<&crate::planet::PropColliders>, dir: Vec3, kind: BossKind) -> bool {
+    let wants = |c: &crate::planet::PropCollider| if kind == BossKind::HollowCosmonaut { cosmonaut::room(c).0 } else { c.radius + BOSS_WANTS_ROOM };
+    rocks.is_none_or(|r| r.0.iter().all(|c| sphere::arc_dist(c.dir, dir, planet.radius) > wants(c)))
 }
 
 /// How far off it first shows itself: the taller, the further.

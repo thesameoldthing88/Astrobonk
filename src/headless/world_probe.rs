@@ -70,6 +70,7 @@ pub struct WorldProbe {
     erupted: Vec<Vec3>,
     crawl_near: u32,
     crawl_far: u32,
+    crawl_farthest: f32,
     /// Ghost-ticks seen by day / at night, and how many wore the wrong material.
     ghosts_seen: [u32; 2],
     ghosts_wrong: u32,
@@ -386,13 +387,14 @@ pub fn world_probe_watch(
                     continue;
                 }
                 // (a ghost spawned into a knot of others is shoved by separation before it is
-                // seen: allow for that; the ring lands 40+ m out)
-                let near = probe.erupted.iter().any(|d| sphere::arc_dist(*d, en.dir, r) <= CRAWL_SPREAD + 2.5);
-                if near {
+                // seen: allow for that; the ring lands much farther out)
+                let off = probe.erupted.iter().map(|d| sphere::arc_dist(*d, en.dir, r)).fold(f32::INFINITY, f32::min);
+                if off <= CRAWL_SPREAD + 2.5 {
                     probe.crawl_near += 1;
                 } else {
                     probe.crawl_far += 1;
                 }
+                probe.crawl_farthest = probe.crawl_farthest.max(off);
             }
         }
     }
@@ -476,8 +478,8 @@ pub fn report(world: &mut World) -> bool {
     }
     if probe.hazards {
         println!(
-            "  WORLD hazards thorns={:?} slow_ok={} freed={:?} spore_plant={:?} crawl[massing={} erupting_at_static={:?} near={} far={}] ghosts[day/night {:?} wrong={}] {tel}",
-            probe.thorn_pinned, probe.thorn_slow_ok, probe.thorn_freed, probe.spore_plant, probe.crawl_massing_seen, probe.crawl_erupting_at_static, probe.crawl_near, probe.crawl_far, probe.ghosts_seen, probe.ghosts_wrong
+            "  WORLD hazards thorns={:?} slow_ok={} freed={:?} spore_plant={:?} crawl[massing={} erupting_at_static={:?} near={} far={} at most {:.1} m] ghosts[day/night {:?} wrong={}] {tel}",
+            probe.thorn_pinned, probe.thorn_slow_ok, probe.thorn_freed, probe.spore_plant, probe.crawl_massing_seen, probe.crawl_erupting_at_static, probe.crawl_near, probe.crawl_far, probe.crawl_farthest, probe.ghosts_seen, probe.ghosts_wrong
         );
         match planet {
             PlanetKind::Mars => {
@@ -496,7 +498,10 @@ pub fn report(world: &mut World) -> bool {
                 need(probe.crawl_erupting_at_static.unwrap_or(0) >= CRAWL_SITES, format!("The Crawl was not erupting as The Static rose ({:?})", probe.crawl_erupting_at_static));
                 need(probe.static_ticks > 0, format!("the run ended at tick {} before The Static rose", probe.ticks));
                 need(probe.ghosts_seen[0] > 0 && probe.ghosts_seen[1] > 0 && probe.ghosts_wrong == 0, format!("ghosts wore the wrong day/night material {} times (seen day/night {:?})", probe.ghosts_wrong, probe.ghosts_seen));
-                need(probe.crawl_near > 10 && probe.crawl_far == 0, format!("ghosts did not all erupt from The Crawl ({} near, {} elsewhere)", probe.crawl_near, probe.crawl_far));
+                // (an elite with the curse on it leaves a few of its own where it dies, and a Graviton that is
+                // broken lets out whom it has swallowed)
+                let left = world.resource::<crate::affixes::AffixTelemetry>().mini_static + world.resource::<crate::neighbours::NeighbourTelemetry>().bodies_out;
+                need(probe.crawl_near > 10 && probe.crawl_far <= left, format!("ghosts did not all erupt from The Crawl ({} near, {} elsewhere, {:.1} m off at most, {left} allowed for)", probe.crawl_near, probe.crawl_far, probe.crawl_farthest));
             }
             PlanetKind::Moon => {}
         }

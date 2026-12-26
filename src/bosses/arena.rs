@@ -475,7 +475,12 @@ pub fn dev_boss(
             let far = probe::afar().unwrap_or(arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 });
             let dir = match stroke(kind) {
                 Some(_) if phase == 0 => enters_at(&planet, rocks.as_deref(), p.dir, Some(p.facing), kind),
-                _ => sphere::offset_dir(p.dir, p.facing, far, planet.radius),
+                // (he has never yet stopped where something hangs over him)
+                _ => {
+                    let spot = |turn: f32| sphere::offset_dir(p.dir, Quat::from_axis_angle(p.dir, turn) * p.facing, far, planet.radius);
+                    let first = |d: &Vec3| kind != BossKind::HollowCosmonaut || has_room(&planet, rocks.as_deref(), *d, kind);
+                    (0..25).map(|i| spot(((i + 1) / 2) as f32 * if i % 2 == 0 { 0.08 } else { -0.08 })).find(first).unwrap_or_else(|| spot(0.0))
+                }
             };
             let id = stand(&mut commands, &assets, &planet, dir, toward(dir, p.dir).unwrap_or(p.facing), kind, &sc);
             commands.entity(id).queue(move |mut it: EntityWorldMut| {

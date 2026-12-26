@@ -26,6 +26,7 @@ use crate::interact::Thing;
 use crate::items::{OrbitChunk, Singularity, TrailPatch};
 use crate::milo::{Milo, MiloPart};
 use crate::netenemy::NetEnemy;
+use crate::planet::PropCollider;
 use crate::ui::coop_hud::CoopHudRoot;
 use crate::ui::hud::{HudRoot, PromptBox};
 use crate::ui::radio::RadioRoot;
@@ -398,6 +399,24 @@ pub(super) fn self_check() -> Result<(), String> {
             }
         }
     }
+    // and wherever it is that he stops, on whichever evening, there is sky over him
+    let planet = CurrentPlanet::from_kind(HollowCosmonaut.home());
+    let crests = planet.terrain.ridge_spines(planet.radius);
+    let mut hung = 0;
+    for evening in 1..=3u64 {
+        let rocks = crate::scenery::plan::plan(planet.kind, &planet.terrain, planet.radius, &crests, evening).solids;
+        let over = |at: Vec3| rocks.iter().map(|c| (room(c), c)).filter(|((_, minds), _)| *minds > 0.5).map(|((room, _), c)| room - sphere::arc_dist(c.dir, at, planet.radius)).fold(0.0, f32::max);
+        let clear = (0..).map(|i| sphere::offset_dir(Vec3::Y, Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X, 24.0 + i as f32, planet.radius)).find(|d| over(*d) <= 0.0);
+        let mut at = clear.unwrap_or(Vec3::X);
+        let mut way = sphere::tangent_frame(at).0;
+        for _ in 0..60 {
+            (at, way) = stepped(at, way, veer(at, way, planet.radius, &rocks), STRIDE, planet.radius);
+            hung += u32::from(over(at) > 1.5);
+        }
+    }
+    if hung > 6 {
+        return Err(format!("something hangs over him after {hung} of 180 steps: nobody would see him go"));
+    }
     Ok(())
 }
 
@@ -565,9 +584,15 @@ pub struct Clings {
     slot: u8,
 }
 
-/// Which foot is in the air, or came down last: 1 his right, -1 his left.
+/// Which foot is in the air, or came down last: 1 his right, -1 his left. (He counts them, in the first
+/// fight, and what is left over is how far this one takes him round: `veers`.)
 pub fn foot(f: &Fight) -> f32 {
-    if f.extra as i32 % 2 == 0 { 1.0 } else { -1.0 }
+    if f.extra.round() as i32 % 2 == 0 { 1.0 } else { -1.0 }
+}
+
+/// How far to the left this step takes him, in radians.
+pub fn veers(f: &Fight) -> f32 {
+    f.extra - f.extra.round()
 }
 
 /// How far this step takes him: the first after he has stood still is only half of one.
@@ -577,8 +602,47 @@ pub fn advance(f: &Fight) -> f32 {
 
 /// Where the boot that is in the air comes down: half a step ahead of where he will be.
 fn footfall(f: &Fight, dir: Vec3, radius: f32) -> Vec3 {
-    let (on, ahead) = walked(dir, f.way, advance(f) + STRIDE * 0.5, radius);
+    let (on, ahead) = stepped(dir, f.way, veers(f), advance(f), radius);
+    let (on, ahead) = walked(on, ahead, STRIDE * 0.5, radius);
     sphere::offset_dir(on, ahead.cross(on), HIP * foot(f), radius)
+}
+
+/// So many metres on, and round by `turn` meanwhile.
+fn stepped(dir: Vec3, way: Vec3, turn: f32, metres: f32, radius: f32) -> (Vec3, Vec3) {
+    let (on, ahead) = walked(dir, Quat::from_axis_angle(dir, turn * 0.5) * way, metres, radius);
+    (on, Quat::from_axis_angle(on, turn * 0.5) * ahead)
+}
+
+/// How far he comes round in one step, at the most, and how many steps ahead he looks where he is going.
+const VEERS: f32 = 0.14;
+const SEES: usize = 10;
+
+/// How much room he leaves something, from the middle of it to the middle of him, and how much he minds. A hat
+/// reaches out about three quarters as far as its stem is high, and none is to hang over him wherever he
+/// stops: he is to be seen, and all the way up. What is no higher than his shin he only does not
+/// tread on, if there is as good a way beside it.
+pub fn room(c: &PropCollider) -> (f32, f32) {
+    if c.height > 2.9 { (1.6 + c.radius.max(0.72 * c.height), 1.0) } else { (2.0 + c.radius, 0.08) }
+}
+
+/// He has walked round it so often that he knows where everything stands. He does not look: he goes a
+/// little to one side of it, in good time, and then straight on.
+pub fn veer(dir: Vec3, way: Vec3, radius: f32, rocks: &[PropCollider]) -> f32 {
+    let sight = ((SEES as f32 * STRIDE + 10.0) / radius).cos();
+    let about: Vec<(Vec3, f32, f32)> = rocks.iter().filter(|c| c.dir.dot(dir) > sight).map(|c| (c.dir, room(c).0, room(c).1)).collect();
+    let toll = |turn: f32, steps: usize| {
+        let (mut at, mut on) = (dir, way);
+        // (he goes straight on unless there is something)
+        let mut toll = turn.abs() * 0.2 * steps as f32;
+        for i in 0..SEES {
+            (at, on) = stepped(at, on, if i < steps { turn } else { 0.0 }, STRIDE, radius);
+            let near = about.iter().map(|(c, room, minds)| minds * (room - sphere::arc_dist(*c, at, radius)).max(0.0).powi(2)).sum::<f32>();
+            toll += near * (1.0 - 0.06 * i as f32);
+        }
+        toll
+    };
+    let ways = (-4..=4).flat_map(|i| [2, 5, 9].map(|steps| (i as f32 * VEERS / 4.0, steps)));
+    ways.min_by(|a, b| toll(a.0, a.1).total_cmp(&toll(b.0, b.1))).map_or(0.0, |w| w.0)
 }
 
 pub(super) fn begin(me: &mut Me, w: &mut Arena) {
@@ -608,7 +672,8 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
             }
         }
         (Step::Warn, Does::Walk) => {
-            me.f.extra = (me.f.extra + 1.0) % 64.0;
+            let round = veer(here, me.f.way, radius, w.ground().rocks) * advance(me.f) / STRIDE;
+            me.f.extra = (me.f.extra.round() + 1.0) % 64.0 + round;
             me.f.aim = footfall(me.f, here, radius);
         }
         // (but for the time when he is not alone with it: then it is they who are taken off him)
@@ -650,6 +715,7 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
         // he comes over the horizon walking, and has never stopped but to listen
         (Step::Warn, Does::Walk) => {
             let pace = advance(me.f) / STEP;
+            me.f.way = Quat::from_axis_angle(me.e.dir, veers(me.f) / STEP * me.dt) * me.f.way;
             me.go(&w.planet, pace);
         }
         // (the other boot comes up beside the one that is down)

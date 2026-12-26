@@ -183,12 +183,13 @@ mod suit {
     }
 
     /// One of his steps: `u` through it, `go` metres of it, `s` the side whose boot is in the air.
-    fn walks(l: &Look, u: f32, t: f32, go: f32, s: f32) -> Stance {
+    fn walks(l: &Look, u: f32, t: f32, (go, turn): (f32, f32), s: f32) -> Stance {
         let mut p = still(l);
         let half = STRIDE * 0.5;
         let (air, down) = if s > 0.0 { (1, 0) } else { (0, 1) };
         // on the ground: it goes back under him, and its heel comes up
-        p[FOOT[down]] = v(-s * HIP, 0.0, half - go + u * go);
+        let (beside, behind) = goes_back(-s * HIP, half - go + u * go, go, turn);
+        p[FOOT[down]] = v(beside, 0.0, behind);
         // in the air: from half a step behind him (or from beside him), over, and flat down on
         // exactly the ground that was painted
         let from = half - go;
@@ -214,6 +215,16 @@ mod suit {
             p[HAND[i]] = v(1.70 * side, -0.98 + 0.10 * z.abs(), -0.12 - 0.78 * z);
         }
         p
+    }
+
+    /// A boot that stays where it was put while he goes past it: how far to the side of him it is, and how far
+    /// behind him, `straight` metres after it was under him, with `turn` to the left in every `go` metres.
+    pub fn goes_back(side: f32, straight: f32, go: f32, turn: f32) -> (f32, f32) {
+        if turn.abs() < 1e-3 {
+            return (side, straight);
+        }
+        let (wide, by) = (go / turn + side, straight / go * turn);
+        (side - wide * (1.0 - by.cos()), wide * by.sin())
     }
 
     /// Beats of the bar he is in, for the picture and the pose alike.
@@ -272,7 +283,7 @@ mod suit {
         let does = f.does(HollowCosmonaut);
         let mut s = still(l);
         match (f.phase, f.step, does) {
-            (_, Step::Warn, Does::Walk) => return walks(l, u, t, advance(f), foot(f)),
+            (_, Step::Warn, Does::Walk) => return walks(l, u, t, (advance(f), walk::veers(f)), foot(f)),
             (0, Step::Enter, _) => {}
             // the last half of a step, and then: he puts his hand to where his ear would be
             (_, Step::Strike, Does::Listen) => {
@@ -453,7 +464,7 @@ mod suit {
 
     /// The half of a step that brings his feet together.
     fn closes(l: &Look, u: f32, t: f32, s: f32) -> Stance {
-        let mut p = walks(l, 0.0, t, STRIDE, s);
+        let mut p = walks(l, 0.0, t, (STRIDE, 0.0), s);
         let half = STRIDE * 0.5;
         let up = still(l);
         let k = ease(u);
@@ -1794,14 +1805,30 @@ pub fn self_check() -> Result<(), String> {
     }
     // his boots are flat on the ground, where they were painted, on the frame they land
     let kind = BossKind::HollowCosmonaut;
-    for n in [1u8, 2] {
-        let mut f = Fight { step: Step::Warn, at: 1, extra: n as f32, ..Fight::new(Vec3::Y, Vec3::NEG_Z) };
+    for n in [1.0, 2.0, 1.12, 1.88] {
+        let mut f = Fight { step: Step::Warn, at: 1, extra: n, ..Fight::new(Vec3::Y, Vec3::NEG_Z) };
         f.t = f.whole(kind) - 0.001;
         let (side, i) = if cosmonaut::foot(&f) > 0.0 { (1.0, 1) } else { (-1.0, 0) };
         let p = posed(kind, &f, 0.0, Vec3::ZERO).pieces[hollow::BOOT[i]].at.translation;
         let want = v(side * cosmonaut::HIP, hollow::LEG.2, -cosmonaut::STRIDE * 0.5);
         if p.distance(want) > 0.06 {
             return Err(format!("his boot comes down at {p:.2} and not at {want:.2}"));
+        }
+        // ...and the other one stands where it stood, whichever way he goes round it
+        let (turn, r) = (cosmonaut::veers(&f), 5000.0);
+        let mut stood = Vec::new();
+        for i in 0..=20 {
+            let u = i as f32 / 20.0;
+            let (mut on, mut way) = (Vec3::Y, Vec3::NEG_Z);
+            for _ in 0..i {
+                (on, way) = walked(on, Quat::from_axis_angle(on, turn / 40.0) * way, cosmonaut::STRIDE / 20.0, r);
+                way = Quat::from_axis_angle(on, turn / 40.0) * way;
+            }
+            let (beside, behind) = suit::goes_back(-side * cosmonaut::HIP, (u - 0.5) * cosmonaut::STRIDE, cosmonaut::STRIDE, turn);
+            stood.push((on - Vec3::Y) * r + way.cross(on) * beside - way * behind);
+        }
+        if let Some(off) = stood.iter().map(|p| p.distance(stood[0])).find(|off| *off > 0.03) {
+            return Err(format!("the boot he stands on slides by {off:.2} m as he goes round by {turn:.2}"));
         }
     }
     Ok(())
