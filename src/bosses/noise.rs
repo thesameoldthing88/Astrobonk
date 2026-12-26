@@ -298,6 +298,16 @@ fn thump(secs: f32, hi: f32, lo: f32, speed: f32, t60: f32) -> Vec<f32> {
     })
 }
 
+/// What a low thing knocks on: the skin of a drum, or the crust of a moon. A laptop does not know
+/// what 50 Hz is; this it hears, and an ear hangs the rest underneath it by itself.
+fn skin(secs: f32, f: f32, speed: f32, t60: f32) -> Vec<f32> {
+    let (mut a, mut b, mut c) = (Osc::default(), Osc::default(), Osc::default());
+    sound(secs, |t| {
+        let f = f * (1.0 + 0.55 * (-t / speed).exp());
+        warm((a.sine(f) + 0.45 * b.sine(f * 1.59) + 0.25 * c.sine(f * 2.14)) * ramp(t, 0.004) * fall(t, t60) * 1.4)
+    })
+}
+
 /// The same thing, at another speed.
 fn turned(t: &Take, rate: f32, secs: f32) -> Take {
     let mut out = Take::new((t.frames() as f32 / SR / rate).min(secs));
@@ -358,9 +368,14 @@ pub fn tread(v: u32) -> Take {
     let mut t = Take::new(1.7);
     if let Some(slam) = any("slam", v) {
         let (mut a, mut b) = (Pole::default(), Pole::default());
-        t.lay(&turned(&slam, 0.5, 1.6).each(|_, l, r| (a.lp(l, 420.0), b.lp(r, 420.0))).loud(-13.0), 0.0, 1.0);
+        t.lay(&turned(&slam, 0.5, 1.6).each(|_, l, r| (a.lp(l, 1400.0), b.lp(r, 1400.0))).loud(-13.0), 0.0, 1.0);
     }
-    t.add(&thump(1.2, r.range(84.0, 92.0), 38.0, 0.05, 0.85), 0.0, 0.42, 0.0);
+    t.add(&thump(1.2, r.range(84.0, 92.0), 38.0, 0.05, 0.85), 0.0, 0.29, 0.0);
+    // (the ground gives, under a boot)
+    t.add(&skin(0.34, r.range(196.0, 222.0), 0.02, 0.28), 0.0, 0.34, 0.0);
+    let mut f = Svf::default();
+    let crust = sound(0.34, |t| f.run(r.noise(), 900.0 * (-t / 0.09).exp() + 330.0, 1.1).bp * ramp(t, 0.002) * fall(t, 0.30) * 0.45);
+    t.add(&crust, 0.0, 1.0, 0.0);
     // what was lying about there settles
     let mut f = Svf::default();
     let dust = sound(1.5, |t| f.run(r.noise(), 1400.0 * (-t / 0.5).exp() + 260.0, 0.7).lp * ramp(t, 0.03) * fall(t, 1.2) * 0.13);
@@ -374,11 +389,13 @@ pub fn heart(_: u32) -> Take {
     let mut a = Pole::default();
     let mut beat = thump(0.42, 118.0, 46.0, 0.030, 0.36);
     beat.iter_mut().for_each(|x| *x = a.lp(*x, 520.0));
-    t.add(&beat, 0.0, 1.0, 0.0);
+    t.add(&beat, 0.0, 0.70, 0.0);
+    t.add(&skin(0.42, 245.0, 0.018, 0.22), 0.0, 0.75, 0.0);
     let mut a = Pole::default();
     let mut beat = thump(0.34, 150.0, 58.0, 0.026, 0.26);
     beat.iter_mut().for_each(|x| *x = a.lp(*x, 620.0));
-    t.add(&beat, 0.27, 0.72, 0.0);
+    t.add(&beat, 0.27, 0.50, 0.0);
+    t.add(&skin(0.34, 292.0, 0.018, 0.16), 0.27, 0.55, 0.0);
     // the leather of the harness, on the first of them
     let (mut r, mut f) = (Rand::new(8300), Svf::default());
     t.add(&sound(0.10, |t| f.run(r.noise(), 900.0, 2.0).bp * ramp(t, 0.004) * fall(t, 0.07) * 0.16), 0.0, 1.0, 0.0);
