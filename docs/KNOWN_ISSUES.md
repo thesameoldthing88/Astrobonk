@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 124 fixed, 20 partly fixed, 10 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 125 fixed, 19 partly fixed, 10 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -176,7 +176,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L8 | Terrain mesh is rebuilt synchronously on every stage entry | Low | perf | Fixed (e4404df, P30; 1a7d083, Act I) |
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
 | L10 | Craterpillar Jr looks different on host and joiner | Low | co-op | Fixed (9659f18, Act I) |
-| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss |
+| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Fixed (9659f18, Act I, the facing; 3c01073, the bar) |
 | L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Fixed (1e77895, P14) |
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
@@ -1214,7 +1214,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L11. Boss proxies: arbitrary boss-bar pick and fixed rotation
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (9659f18, Act I, the facing; 3c01073, the bar)
 - **Where:**
   - `src/ui/hud.rs:576-580`: the pick is the "beefiest" boss by strict `max_hp >`.
   - `src/netenemy.rs:941`: every boss proxy has `max_hp: 1.0`.
@@ -1223,7 +1223,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - Two or more bosses can be alive at once: Craterpillar Jr (timer 7:00) or Rover Gone Wrong (timer 2:00) if it has not been killed, plus the stage boss from timer 1:30 (`src/config.rs:41-42`). The joiner's boss bar then shows whichever proxy comes first in query order.
   - Boss proxies never face their heading.
 - **Suggested fix:** Put the boss's absolute `max_hp` (or a priority, such as stage boss over miniboss) on the proxy. Derive the facing from the motion between snapshots.
-- **Now:** Bosses turn towards the nearest astronaut now (`drive_boss_proxies`, `src/netenemy.rs:1674`). The bar still picks by `max_hp` (`src/ui/hud.rs:649`), which is 1.0 on every proxy (`src/netenemy.rs:1574`). Compare `is_stage_boss` first and then the kind's HP from the table.
+- **Resolution:** Bosses turn towards the nearest astronaut (`drive_boss_proxies`). The bar shows whoever has the most HP in the table of kinds (`BossKind::def`), on the host and on a joiner alike: the one at the door comes before anything he brought along.
 
 #### L12. Buried burrowers can be hit by some weapons; the joiner draws them above ground
 

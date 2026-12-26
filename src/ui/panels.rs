@@ -241,6 +241,33 @@ fn occasion(title: &str) -> (Option<Patch>, Color, &'static str) {
     (Some(Patch::Sign(sign)), color, note)
 }
 
+/// Whether there is a hand of cards to be up.
+fn dealt(phase: &RunPhase, hand: &ChoicePanel) -> bool {
+    *phase == RunPhase::LevelUp || (*phase == RunPhase::Modal && !hand.options.is_empty())
+}
+
+/// A page is off the glass in the frame it is over, whoever says so, and not a frame later: the
+/// strip and the tray are back in their places by then, and would lie across it for a picture.
+#[allow(clippy::type_complexity)]
+pub fn clear_away(
+    mut commands: Commands,
+    (phase, hand, chest, shop): (Res<RunPhase>, Res<ChoicePanel>, Res<ChestPanel>, Res<ShopPanel>),
+    q: Query<(Entity, Has<ChoiceRoot>, Has<ChestRoot>, Has<ShopRoot>), Or<(With<ChoiceRoot>, With<ChestRoot>, With<ShopRoot>, With<PauseRoot>)>>,
+) {
+    for (page, cards, loot, goods) in &q {
+        let up = match () {
+            _ if cards => dealt(&phase, &hand),
+            _ if loot => chest.open,
+            _ if goods => shop.open,
+            // (above all not over the death beat after ABANDON RUN: M19)
+            _ => *phase == RunPhase::Paused,
+        };
+        if !up {
+            commands.entity(page).despawn();
+        }
+    }
+}
+
 /// (Re)build the choice panel whenever its contents change.
 #[allow(clippy::too_many_arguments)]
 pub fn sync_choice_panel(
@@ -257,14 +284,7 @@ pub fn sync_choice_panel(
     time: Res<Time<Real>>,
 ) {
     let palette = save.accessibility.palette;
-    let should_show = matches!(*phase, RunPhase::LevelUp) || (matches!(*phase, RunPhase::Modal) && !panel.options.is_empty());
-    if !should_show {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
-        return;
-    }
-    if !panel.is_changed() && !q_root.is_empty() {
+    if !dealt(&phase, &panel) || (!panel.is_changed() && !q_root.is_empty()) {
         return;
     }
     let Ok(run) = q_run.single() else { return };
@@ -528,9 +548,6 @@ pub fn chest_panel(
     mut dealt: Local<f32>,
 ) {
     if !chest.open {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
         return;
     }
     let Ok((id, mut run)) = q_run.single_mut() else { return };
@@ -685,9 +702,6 @@ pub fn shop_panel(
     (placed, mut bubble): (Placed<ShopBuy>, Query<(&mut Text, &mut Node), With<Bubble>>),
 ) {
     if !shop.open {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
         return;
     }
     let Ok(mut run) = q_run.single_mut() else { return };
@@ -864,24 +878,20 @@ pub fn pause_panel(
     leave: Query<&Interaction, (Changed<Interaction>, With<LeaveSessionBtn>)>,
     (role, mine, squad): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
     mut leave_out: MessageWriter<crate::net::LeaveSession>,
-    mut settings_were_open: Local<bool>,
+    mut before: Local<Option<(crate::content::palettes::Palette, crate::save::AssistOptions)>>,
     save_c: Res<crate::save::MetaSave>,
-    kit: Res<Kit>,
+    (kit, columns): (Res<Kit>, Query<(&ChildOf, &UiTransform), With<super::FitToScreen>>),
 ) {
     // While the settings overlay is up, it owns input (incl. ESC) — don't also resume.
+    let shows = (save_c.accessibility.palette, save_c.assist);
     if settings_open.0 {
-        *settings_were_open = true;
+        before.get_or_insert(shows);
         return;
     }
-    // Back from settings: the panel's text is a snapshot, and an assist changed in there
-    // moves the ASSISTED line and the scaling readout — rebuild it (next frame, once the
-    // despawn lands).
-    if std::mem::take(&mut *settings_were_open) {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
-        return;
-    }
+    // Back from settings, and the menu was there the whole time, under them. But it is a snapshot,
+    // and an assist changed in there moves the ASSISTED line and the scaling readout: then it is
+    // laid out again, in the same dark and with everything where it lay.
+    let was = before.take().filter(|b| *b != shows).and_then(|_| q_root.iter().next());
     for i in &psettings {
         if *i == Interaction::Pressed {
             settings_open.0 = true;
@@ -893,19 +903,23 @@ pub fn pause_panel(
             if keys.just_pressed(KeyCode::Escape) {
                 *phase = RunPhase::Paused;
             }
-            for e in &q_root {
-                commands.entity(e).despawn();
-            }
         }
         RunPhase::Paused => {
-            if q_root.is_empty() {
+            if q_root.is_empty() || was.is_some() {
                 let Ok(ps) = q_ps.single() else { return };
-                commands.spawn((PauseRoot, super::clicks::Opens, backdrop(0.66, true), GlobalZIndex(20))).with_children(|overlay| {
+                let fit = was.and_then(|was| columns.iter().find(|(p, _)| p.parent() == was)).map(|(_, tf)| tf.scale.x);
+                let mut page = commands.spawn((PauseRoot, super::clicks::Opens, backdrop(0.66, was.is_none()), GlobalZIndex(20)));
+                page.with_children(|overlay| {
                     // (whoever is down does not count: the horde is as big as the squad that stands)
                     let (_, mates) = super::coop_hud::squad_view(&role, &mine, &squad);
                     let standing = mates.iter().filter(|m| !m.v.down).count() + usize::from(!ps.dead);
-                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
+                    overlay.spawn(fit_column(fit)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
                 });
+                if let Some(was) = was {
+                    page.queue(kit::settled);
+                    commands.entity(was).despawn();
+                    return;
+                }
             }
             let mut do_resume = keys.just_pressed(KeyCode::Escape);
             for i in &resume {
@@ -928,13 +942,6 @@ pub fn pause_panel(
                 }
             }
         }
-        // Any other phase — above all Dead after ABANDON RUN, which holds for the death beat
-        // before Results — has no pause menu (M19: it used to linger, buttons dead, over the
-        // run's last moments).
-        _ => {
-            for e in &q_root {
-                commands.entity(e).despawn();
-            }
-        }
+        _ => {}
     }
 }

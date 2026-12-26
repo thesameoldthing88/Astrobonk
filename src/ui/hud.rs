@@ -725,7 +725,10 @@ pub fn update_boss_bar(
     let Ok(mut vis) = bar.single_mut() else { return };
     let (known, since) = &mut *known;
     known.retain(|e| q_boss.contains(*e));
-    let best = q_boss.iter().max_by(|a, b| a.1.max_hp.total_cmp(&b.1.max_hp));
+    // the one at the door before anything he brought along. (By the table: what a joiner is told of
+    // a boss is how much of him is left, out of one, so there they are all as big as each other.)
+    let big = |b: &Boss| b.kind.def().hp;
+    let best = q_boss.iter().max_by(|a, b| big(a.2).total_cmp(&big(b.2)).then(b.0.cmp(&a.0)));
     let Some((who, e, b)) = best else {
         vis.set_if_neq(Visibility::Hidden);
         return;
