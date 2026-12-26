@@ -74,6 +74,9 @@ const CALL: (f32, f32, f32) = (12.0, 1.4, 0.8);
 /// The fall: how fast the ground slides, for how much of the beat, from how far; and what his
 /// hands close on.
 const PULL: (f32, f32, f32) = (15.0, 0.62, 60.0);
+/// The horde has nothing to hold on to, and never learns the beat: so much faster than a man, from
+/// so far.
+const SPILLS: (f32, f32) = (1.6, 30.0);
 pub const HANDS_R: f32 = 4.6;
 
 /// Nobody there: how many he has to be rid of (and more for a squad), how many hold on to him at
@@ -499,6 +502,21 @@ pub(super) fn guard(f: &Fight, e: &Enemy, g: &mut Guard) {
     }
 }
 
+/// Whatever he pulls down on himself comes down on him: so much of him for every body of it, and so
+/// much a beat at the most.
+const COMES_DOWN: (f32, f32) = (0.0015, 0.015);
+
+/// The fourth beat is over, and there they are, all of them at once. It is they who end this, with
+/// whatever you have in your hand by then; whoever has a poor one has only to see to it that he does
+/// not go with them.
+pub(super) fn comes_down_on_him(e: &mut Enemy, many: u32) {
+    if many == 0 {
+        return;
+    }
+    e.hp = (e.hp - e.max_hp * (many as f32 * COMES_DOWN.0).min(COMES_DOWN.1)).max(e.max_hp * PHASES[2].until);
+    e.flash = 1.0;
+}
+
 /// Is this the beat the ground lets go on, and how hard does it slide?
 pub fn slides(f: &Fight) -> f32 {
     if !f.is(HollowCosmonaut, Does::Fall, Step::Strike) || f.t > PULL.1 {
@@ -541,8 +559,10 @@ pub fn fall(
         }
         for mut e in &mut horde {
             let far = sphere::arc_dist(e.dir, him.dir, planet.radius);
-            if e.hover < 0.5 && far < 26.0 {
-                e.dir = sphere::step_toward(e.dir, him.dir, (speed * 0.8 * dt).min((far - 1.2).max(0.0)) / planet.radius);
+            if e.hover < 0.5 && far < SPILLS.1 {
+                e.dir = sphere::step_toward(e.dir, him.dir, (speed * SPILLS.0 * dt).min((far - 1.2).max(0.0)) / planet.radius);
+                // (nobody bites anybody on his way down a drain)
+                e.contact_cd = e.contact_cd.max(0.35);
             }
         }
     }

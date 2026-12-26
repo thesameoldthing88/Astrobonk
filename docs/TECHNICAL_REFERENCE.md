@@ -976,7 +976,7 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 | `PlayerHitMsg` | `victim: Entity` (mandatory), `amount` (pre-mitigation), `from: Vec3`, `attacker: Option<Entity>` | `bosses::arena`, `burrower_emerge`, `enemy_contact`, `enemy_projectiles`, `telegraphs` | `apply_player_hits` | `src/messages.rs:20-29`; `:114` |
 | `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
 | `NumberMsg` | `pos`, `amount`, `kind: NumKind` (Hit, Crit, Heal, Dodge) | `apply_hits`, `apply_player_hits` (Dodge), `collect` (Heal) | `claim_numbers` | `src/messages.rs:43-57`; `:116` |
-| `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `bosses::tell` (on every machine, off the fight it is shown), `debug_spawn_boss`, `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
+| `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `debug_spawn_boss`, whatever is said to `Everybody` (a boss's next fight has its name there; the boss himself is announced by his own plate, `hud::update_boss_bar`), `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
 | `SfxMsg(Sfx)` | One of 80 sounds, his own or the page's: in the middle of his head | About 20 systems | `play_sfx` | `src/messages.rs`; section 17.3 |
 | `SfxAt` | The same, somewhere: `at`, how loud, and `by` (whose doing it is, if anybody's) | Weapons, bosses, gimmicks | `foley::play_placed` | `src/messages.rs`; section 17.3 |
 | `net::GrantOut` | `Xp(f32)` shared grant, or `Loot(PlayerId, PickupKind)` for a remote collector | `pickup_update` | `relay_grants` (host) | `src/net.rs:189-195`; `:369` |
@@ -1178,7 +1178,7 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | JUDGE ANUBOT | 13000 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |
 | THE PARTY LINE | 1600 | stands | 17 | 2.5 | Dark Moon, 7:00 | `party_line` |
 | THE BALLERINA | 1250 | 6.0 | 20 | 2.6 | Dark Moon, 2:00 | `ballerina` |
-| THE HOLLOW COSMONAUT | 7600 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
+| THE HOLLOW COSMONAUT | 8400 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
 
 (`BossKind::def` in `src/content/enemies.rs`; `stage_boss(world)` and `minibosses(world)` say who belongs where.) At spawn:
 HP ×`(1 + difficulty)` and a squad's share (`PARTY_BOSS_HP_SCALE`), contact damage ×`(1 + 0.5·difficulty)`, XP 50.
@@ -1208,7 +1208,8 @@ whichever pillar is burning.
 **What takes hold of a body** does so on the host to all of them and on a joiner's machine to his own, from the same fight and by
 the same function: `cosmonaut::fall` (on the fourth beat whoever has his feet on the ground slides toward him, up to 15 m/s for
 0.62 s) and `prospector::ride` (into the great shaft and out on the other side of the planet, with a cut to black in between). A
-blow that throws somebody goes through `coop::CoopFx::Shove`.
+blow that throws somebody goes through `coop::CoopFx::Shove`. The horde slides with them, and every one of it his hands close on
+then takes 0.15 % of his health with it, 1.5 % a beat at the most (`cosmonaut::comes_down_on_him`).
 
 **Where the horde stands still** (`cosmonaut::spell`): in the light of the Cosmonaut's screen, and within ten metres of the Party
 Line for as long as somebody has its receiver in his hand. Whoever of them gets in there stops and stares (`Watches`, and `Stunned` for

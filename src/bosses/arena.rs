@@ -123,13 +123,14 @@ impl Arena<'_, '_> {
         Ground { planet: &self.planet, rocks: self.rocks.as_ref().map_or(&[], |r| &r.0) }
     }
 
-    /// Bring it down on everybody who is in it: Milo, whoever is with him, and the horde.
-    pub fn land(&mut self, by: Entity, damage: f32, th: &Threat, clock: f32, dt: f32) {
+    /// Bring it down on everybody who is in it: Milo, whoever is with him, and the horde (of whom
+    /// it caught so many).
+    pub fn land(&mut self, by: Entity, damage: f32, th: &Threat, clock: f32, dt: f32) -> u32 {
         let beat = (clock / TICKS).floor() != ((clock - dt) / TICKS).floor();
         let wave = matches!(th.shape, Shape::Wave { .. });
         // (a wave is on a man for a tenth of a second)
         if th.dose == Dose::While && !beat && !wave {
-            return;
+            return 0;
         }
         let from = self.planet.surface_point(th.shape.middle(self.planet.radius));
         let ground = self.ground();
@@ -148,7 +149,7 @@ impl Arena<'_, '_> {
         // The horde: its small fry goes flying, and an elite feels it. (Light and dust are its own
         // weather. It has been out in them for years.)
         if matches!(th.shape, Shape::Flood { .. } | Shape::Outside { .. }) || th.dose == Dose::While && !beat {
-            return;
+            return 0;
         }
         let swept = match th.shape {
             Shape::Wave { at, r, deep, pace } => Shape::Disc { at, r: r + deep, hole: (r - pace * TICKS).max(0.01) },
@@ -157,6 +158,7 @@ impl Arena<'_, '_> {
         let mut near: Vec<Entity> = self.hash.near(from, swept.reach() + 1.5).map(|(e, _)| e).collect();
         // (no weapon sees those who watch television, and his boots do not look)
         near.extend(self.watchers.iter().map(|(id, _)| id));
+        let mut mowed = 0;
         for id in near {
             let Ok(foe) = self.crowd.get(id) else { continue };
             if foe.hp <= 0.0 || foe.hover > th.high || swept.depth(foe.dir, self.ground()) <= -0.3 {
@@ -170,8 +172,10 @@ impl Arena<'_, '_> {
             };
             let amount = foe.max_hp * share;
             self.hits.write(HitMsg { source: None, target: id, amount, crit: false, knock: swept.outward(foe.dir) * 9.0, by: HitBy::Other });
-            self.ledger.mowed += 1;
+            mowed += 1;
         }
+        self.ledger.mowed += mowed;
+        mowed
     }
 
     /// Throw a body: here, and (by the same message a friend's shove goes by) on the machine of
@@ -304,7 +308,10 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
             deals.clear();
             threats(kind, &last, me.e.dir, &w.planet, &mut deals);
             for th in deals.iter().filter(|th| th.dose == Dose::Once && th.left <= LANDS) {
-                w.land(id, me.e.damage, th, 0.0, dt);
+                let mowed = w.land(id, me.e.damage, th, 0.0, dt);
+                if (kind, last.does(kind)) == (BossKind::HollowCosmonaut, Does::Fall) {
+                    cosmonaut::comes_down_on_him(me.e, mowed);
+                }
             }
             if me.f.step == Step::Warn {
                 *w.ledger.strikes.entry(me.f.does(kind)).or_default() += 1;

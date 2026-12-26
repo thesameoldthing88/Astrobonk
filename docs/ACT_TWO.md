@@ -168,7 +168,9 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   off is a line of his picture; that is all that takes him through this fight.
 - **The fall:** three beats that climb by a tone, with a ring on the ground that closes a third of the way on each of them, and
   on the fourth the ground slides toward him for six tenths of a second. His hands close on whoever is under him then, the
-  horde as well. Every fifth bar is a rest.
+  horde as well, and all of them come down on him at once: that takes something off him every time, whatever anybody has in his
+  hand. (With a wrench and a sock this fight was two minutes long. Now it is half of that, and it is won by whoever keeps on
+  his feet and lets the others fall.) Every fifth bar is a rest.
 - **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. He sits for as
   long as it takes; he looks up at whoever it was, and then at the ring; and he stays up there, a warm star among all that
   junk, for the rest of the stage. His last note is not played, as nowhere in this game.
