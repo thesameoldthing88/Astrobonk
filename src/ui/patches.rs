@@ -32,6 +32,7 @@ use crate::content::characters::SuitKind;
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
+use crate::events::EventKind;
 use crate::milo::Face;
 use crate::run::PowerupKind;
 use crate::stats::StatKind;
@@ -118,14 +119,18 @@ pub enum Sign {
     Hoop,
     /// Which way: a fat arrowhead pointing up, white.
     Pointer,
+    /// What the sky is doing.
+    Sky(EventKind),
 }
 
 impl Sign {
-    pub const ALL: [Sign; 33] = [
+    pub const ALL: [Sign; 39] = [
         Sign::Gold, Sign::Silver, Sign::Bonk, Sign::Xp, Sign::Oxygen, Sign::Clock, Sign::Evolution, Sign::Refresh, Sign::Banish, Sign::Skip,
         Sign::Comet, Sign::Radio, Sign::Static, Sign::Sos, Sign::Lock, Sign::Daily, Sign::Turtle, Sign::Rocket, Sign::Flag, Sign::Boss,
         Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Portal, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
         Sign::Microwave, Sign::Hoop, Sign::Pointer,
+        Sign::Sky(EventKind::Eclipse), Sign::Sky(EventKind::Stars), Sign::Sky(EventKind::Storm), Sign::Sky(EventKind::Devils),
+        Sign::Sky(EventKind::Bloom), Sign::Sky(EventKind::Whiteout),
     ];
 }
 
@@ -1261,6 +1266,56 @@ fn sign(b: &mut Board, s: Sign) {
             stitches(b, &Shape::Round.ring(), 0xE4E4E8);
         }
         Sign::Pointer => b.inked(6.0, INK, |b| b.toon("M0 -30 C6 -30 9 -26 12 -20 L31 16 C35 25 28 31 20 28 L0 19 L-20 28 C-28 31 -35 25 -31 16 L-12 -20 C-9 -26 -6 -30 0 -30 Z", 0xFFFFFF, 0xC9C9D8)),
+        Sign::Sky(k) => sky(b, k),
+    }
+}
+
+/// What the sky is doing (`events`).
+fn sky(b: &mut Board, k: EventKind) {
+    let r = Shape::Round;
+    match k {
+        // a black hole with a ring of fire round it, and the one diamond
+        EventKind::Eclipse => patch(b, r, GOLD, NIGHT, |b| {
+            b.fill(&star(O, v(36.0, 24.0), 16, 0.2), GOLD_LOW);
+            b.fill(&disc(O, 26.5), CREAM);
+            b.fill(&disc(O, 22.0), INK);
+            b.fill(&star(v(17.0, -17.0), v(16.0, 5.0), 4, 0.0), 0xFFFFFF);
+        }),
+        EventKind::Stars => patch(b, r, SKY, NIGHT, |b| {
+            b.line("M-29 -23 L-2 4 | M-8 -31 L9 -14 | M-33 0 L-17 16", 5.0, SKY);
+            b.solid(&star(v(12.0, 13.0), v(23.0, 11.0), 5, 0.3), GOLD, GOLD_LOW);
+        }),
+        // the wall, leaning forward
+        EventKind::Storm => patch(b, r, BRASS, 0x8E4E33, |b| {
+            b.toon("M-33 25 C-40 9 -31 1 -23 2 C-27 -13 -11 -21 -3 -14 C1 -31 26 -31 26 -13 C38 -10 36 6 28 7 C35 13 33 22 27 25 Z", CREAM, CREAM_LOW);
+            b.line("M-20 13 C-9 7 -4 16 6 10 | M-6 -1 C3 -6 8 2 18 -4", 4.0, BRASS);
+        }),
+        // three turns of it, and somebody's hat
+        EventKind::Devils => patch(b, r, CREAM, 0x8E4E33, |b| {
+            b.line("M-27 -7 C-14 2 14 2 27 -8 | M-19 7 C-8 14 10 14 19 6 | M-10 20 C-3 25 7 25 11 19 | M-2 32 L4 32", 7.0, CREAM);
+            b.at(v(4.0, -21.0), Vec2::splat(0.62), 0.22, |b| {
+                b.solid(&slab(v(0.0, 3.0), v(33.0, 5.0), 4.0), BARK, BARK_LOW);
+                b.toon("M-19 1 C-19 -22 -6 -17 0 -14 C6 -17 19 -22 19 1 Z", BARK, BARK_LOW);
+            });
+        }),
+        EventKind::Bloom => patch(b, r, PINK, PLUM, |b| {
+            b.toon("M-7 4 L7 4 L11 31 L-11 31 Z", CREAM, CREAM_LOW);
+            b.toon("M-29 7 C-31 -21 31 -21 29 7 C12 13 -12 13 -29 7 Z", PINK, PINK_LOW);
+            for (x, y, r) in [(-14.0, -1.0, 4.6), (1.0, -7.0, 5.4), (15.0, 0.0, 4.0)] {
+                b.fill(&disc(v(x, y), r), CREAM);
+            }
+            for (x, y, r) in [(-19.0, -24.0, 3.2), (-2.0, -31.0, 3.8), (17.0, -25.0, 3.0)] {
+                b.fill(&disc(v(x, y), r), MINT);
+            }
+        }),
+        // somebody, a long way off
+        EventKind::Whiteout => patch(b, r, STEEL, STEEL_LOW, |b| {
+            b.at(v(0.0, 8.0), Vec2::splat(0.72), 0.0, |b| {
+                b.solid(&disc(v(0.0, -21.0), 14.0), CREAM, CREAM);
+                b.toon("M-15 -8 L15 -8 L18 16 L10 16 L11 38 L2 38 L0 20 L-2 38 L-11 38 L-10 16 L-18 16 Z", CREAM, CREAM);
+            });
+            b.line("M-29 -12 L-21 -12 | M-24 6 L-19 6 | M19 -17 L27 -17 | M22 2 L30 2 | M-27 21 L-20 21 | M18 20 L25 20", 3.4, 0xFFFFFF);
+        }),
     }
 }
 
