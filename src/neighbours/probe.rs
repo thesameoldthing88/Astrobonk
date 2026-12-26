@@ -141,13 +141,12 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     if p.ticks == p.wait {
         p.holding = true;
         p.gaze = sphere::tangent_frame(me_dir).0;
-        // nobody is about but who is in the scene, and nobody comes: a hundred Shamblers have opinions
-        let crowd: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).collect();
-        for e in crowd {
-            world.despawn(e);
-        }
     }
     world.resource_mut::<enemies::Director>().spawn_bank = 0.0;
+    // Nor does the sky put anything on before they are through: the clock waits for the last of them
+    // at the last quiet second. (Whoever looks at an eclipse is not running away.)
+    let mut run = world.resource_mut::<RunState>();
+    run.timer = run.timer.max(crate::events::WINDOWS[0].0 * crate::events::stage_length(run.stage) + 1.0);
     // (the gems of one scene must not pay for a wrench in the next)
     for (e, ..) in &men {
         let Some(mut ps) = world.get_mut::<PlayerState>(*e) else { continue };
@@ -180,6 +179,13 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     };
     if t == 0 {
         strike(world, p);
+        // nobody is about but who is in the scene, and nobody comes: a hundred Shamblers have opinions.
+        // (nobody stays, either: whoever had answered the node caught up with him two scenes later, and
+        // finished him just before the gnome could leave him some)
+        let crowd: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).collect();
+        for e in crowd {
+            world.despawn(e);
+        }
         let ground = p.pin.unwrap_or(me_dir);
         p.before = std::mem::take(&mut *world.resource_mut::<NeighbourTelemetry>());
         // (the run's own count goes on)
