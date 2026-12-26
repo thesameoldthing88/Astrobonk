@@ -141,21 +141,22 @@ All flags are plain `std::env::args()` tokens; there is no argument parser. Seve
 | `--headless` | optional tick count, **only** the token directly after the flag; default 1500 | Headless | Runs the smoke harness instead of the game (section 4). `--headless --coop2 2400` runs 1500 ticks because `--coop2` is not a number; write `--headless 2400 --coop2` | `src/main.rs:53-54` |
 | `--fast-boss` | none | Headless | Veteran tomes (Damage 20, Health 20), clock at 95 s (boss mark is 90 s), `elapsed = 570` (full late-game spawn mix); skips the zero-kill check, requires the boss to spawn | `src/main.rs:55`, `src/headless.rs:204-216,338,350` |
 | `--hero` | hero name (`buzz`, `valentina`, `b0nk`/`bonk`, `yuki`, `chimpo`/`chimp`, `doug`, `reticle`, `nova`, `ironclad`, `fortuna`, `aurora`, `gristle`; case-insensitive) | Headless | Starting hero; default Buzz; unknown names fall back to Buzz | `src/main.rs:56-61`, `src/content/characters.rs:218-235` |
-| `--planet` | `mars` or `darkmoon` | Headless | Starting planet; anything else is the Moon | `src/main.rs:62-66` |
+| `--planet` | a world: `moon`, `mars`, `pebble`, `brrrr9`, `darkmoon`, `home`, `camp` | both | Puts him down there with nothing, as a run on the Moon begins (`RunState::from` stays 0). An unknown name prints the list and stops | `PlanetKind::from_args`, `RunState::put_down` |
+| `--from` | a world with a fight | both | The real thing: a run that begins there, with the lunch box and with the minutes before it already on the clock of the enemies. (Behind `--film` a **number** after `--from` is the camera's second) | the same two |
 | `--seed` | `u64` | Headless | Overrides `run_seed` | `src/main.rs:67`, `src/headless.rs:210-212` |
 | `--coop2` | none | Headless | Spawns a second (non-local) astronaut `PlayerId(1)`, reproducing a 2-player host without networking | `src/headless.rs:377-379` |
 | `--enemydist` | none | Headless | Every 450 ticks prints a histogram of mobile-enemy distance to the nearest astronaut | `src/headless.rs:113-162,292` |
-| `--autodrop` | none | Windowed | Boot straight into a run (Buzz, Moon tier 1, or tier 3 with `--stagenow`) instead of the main menu. Ignored when `--join` is present | `src/main.rs:398-403` |
+| `--autodrop` | none | Windowed | Boot straight into a run (Buzz on the Moon, or what `--planet` and `--from` say) instead of the main menu. Ignored when `--join` is present | `boot` in `src/main.rs` |
 | `--host` | none | Windowed | At startup, start hosting on `--port` or 5011 (`NetRole::Host`) | `src/net.rs:1148-1157` |
 | `--join` | IPv4/IPv6 address; default `127.0.0.1` if missing or unparsable | Windowed | At startup, connect to the host (`NetRole::Client`). The client waits for the host's run snapshot before entering the run | `src/net.rs:1158-1172` |
 | `--port` | `u16` | Windowed | Port for `--host`/`--join`; default 5011. The menu path always uses 5011 | `src/net.rs:1149-1154,1163-1168` |
 | `--botinput` | none | Windowed | Overrides the local `InputIntent` with a slow circle-strafe, so an instance walks with nobody at the keyboard | `src/net.rs:790-796,1145` |
 | `--netlog` | none | Windowed | Once a second prints astronaut poses, the world-layout and interactable checksums, and stream statistics (host and client) to stdout | `src/net.rs:800-880`, `src/netenemy.rs:1269-1386` |
 | `--autopick` | none | Windowed | Takes option 1 of every card panel and closes chest/shop panels immediately | `src/main.rs:166-171,455-480` |
-| `--stagenow` | none | Windowed | Boot tier becomes 3 (Moon, Mars, Dark Moon) and, about 20 s into stage 1, the host requests stage 2 | `src/main.rs:160-165,381-385,484-500` |
+| `--stagenow` | none | Windowed | About 20 s into the first world the host sends the squad through the door to the next | `dev_stage_now` in `src/main.rs` |
 | `--render-audio` | a directory, and optionally a word | No window | Renders every sound and score to WAV files through the real mixer, writes `report.txt`, exits with status 1 if one of them would not do (section 17.6) | `src/main.rs`, `src/ears.rs` |
 | `--tape` | a WAV file | Headless; windowed with `--dev` | Records what the run sounds like (section 17.6). Needs no sound card | `src/headless.rs`, `src/audio.rs` (`roll_tape`) |
-| `--bossnow` | none | Windowed | On the first in-run frame (host or solo), winds the clock to `BOSS_MARK + 4` s and marks both minibosses as spawned | `src/main.rs:504-520` |
+| `--bossnow` | none | Windowed | On the first in-run frame (host or solo), winds the clock to 4 s before the boss's mark and marks both minibosses as spawned | `src/main.rs:504-520` |
 | `--warp` (with `--dev`) | `noon`, `dusk` or `night` | Windowed | A second into the run, sets the local astronaut (host/solo only) where the sun stands high, just on the lit side of the terminator, or deep in the night, facing away from the sun — the toon look's windowed checks (section 16.9) | `dev_warp` in `src/main.rs` |
 
 ### 3.1b Flags added since (packages P05 to P42)
@@ -173,6 +174,7 @@ marked *headless* do nothing in a window.
 | `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
 | `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
 | `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom` or `whiteout`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
+| `--journey` | headless | **the whole road**, from the Moon to the garden: a clock wound on, a bell rung on some worlds and left alone on others, every boss finished, every door gone through, and every promise of `docs/ACT_THREE.md` §1 looked at on every stop (`src/headless/road.rs`). `JOURNEY OK` or one `FAIL: the journey: ...` line for each that was not kept. Also with `--coop2` and `--coop2 --guests`, where the second astronaut rings and goes first. `--journey --balance` walks it at the game's own pace with a bot who cannot die, and prints what he holds at each door (what the lunch box is measured against) |
 | `--skies` | headless | a whole stage with nothing asked for, on the game's own clock, turned forward where there is nothing to see: two events, each inside its window, and the boss by himself (3600 ticks are enough) |
 | `--chase` | windowed, dev | this machine's own astronaut goes to where the event happens: into a devil, under a star, into the storm. With `--netlog` every machine then says once for each second of the event where everything in it is, and what became of its man (`src/events/witness.rs`). The event is put on again eight seconds after it is over, for a joiner who came late |
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
@@ -187,6 +189,7 @@ marked *headless* do nothing in a window.
 | `--sun RAD`, `--sunshrink 0..1`, `--staticsoon`, `--warp noon/dusk/night` | windowed, dev | the hour, and how soon it ends |
 | `--a11y LIST` | windowed, dev | accessibility settings for one run |
 | `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
+| `--film bell`, `ajar`, `through`; `--photo door`, `way:60`, `hoard` | windowed, dev | the front door: he comes over the horizon and rings; it opens; he goes in. And stills of it, of the way there from so many metres off, and of the chest somebody pays out in |
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
 | `--clock`, `--without` (with `--film`) | windowed, dev | what a drawn frame of the scene costs, second by second, in the processor's time; and the scene of an event without the event, to compare it with |
 | `--pad FILE` or `--pad "LINE; LINE"` | windowed, dev | a pad that is not there plays by itself (`input/robot.rs` has the words; scripts in `tools/dev/pads/`). Ends with `PAD OK`, or `PAD FAIL at` the line it could not do, and an error |
@@ -203,7 +206,7 @@ marked *headless* do nothing in a window.
 | Script | What it does |
 |---|---|
 | `build.sh` | builds this checkout, leaves the program at `./.astrobonk-bin`. `QUICK=1` leaves our own code unoptimised: twice as fast to build, far too slow to judge |
-| `smoke.sh` | the six runs that must say PASS (`JOBS=n`, `BIN=path`) |
+| `smoke.sh` | the runs that must say PASS, the three journeys over the whole road among them (`JOBS=n`, `BIN=path`) |
 | `probes.sh [outdir]` | every staged headless test, one line each (`ONLY="--guests"` for those with that in them) |
 | `pace.sh <name> [runs] [args]` | how a run goes for the bot, several seeds side by side: kills, level and air by the clock |
 | `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
@@ -223,7 +226,7 @@ marked *headless* do nothing in a window.
 | `--host` without `--autodrop` | *Code-derived:* should panic as soon as the host is networked and no run has happened in this process, because `stream_enemies` takes a non-optional `Res<CurrentPlanet>` and `CurrentPlanet` is first inserted by `enter_run` (`src/netenemy.rs:284`, `src/main.rs:446`). Clicking HOST CO-OP in the menu before any run hits the same path |
 | `--join` with `--autodrop` | `--autodrop` is ignored; the joiner enters the run only when the first `RunSnapMsg` arrives (`src/main.rs:354-376,398`) |
 | Joining while the host is in its menus | The joiner builds the host's placeholder or previous world and does not rebuild when the host starts at stage 0 (bug H8, section 22). Connect after the host is in the run |
-| `--stagenow` on the client | The client also boots tier 3 but never triggers the stage change; it follows the host (`src/main.rs:491`) |
+| `--stagenow` on the client | Does nothing there; the client follows the host |
 | `--bossnow` and `--stagenow` on a client | No-ops; clients never own the clock (`src/main.rs:491,509`) |
 | `--seed`, `--hero`, `--planet` in windowed mode | Ignored; they are read only by the headless branch |
 
@@ -236,7 +239,7 @@ marked *headless* do nothing in a window.
 | Build-sync test (both levelling) | Add `--autopick --botinput` to both instances; without `--autopick` a bot client stalls on its first level-up panel |
 | Stage-follow test | A: `--host --autodrop --stagenow --autopick --netlog` ; B: `--join 127.0.0.1 --autodrop --autopick --netlog`. About 20 s in, both should log a Moon to Mars rebuild |
 | Boss lane test | Add `--bossnow` to the host |
-| Layout parity check | With `--netlog`, compare `layout_sum=` and `inter_sum=` on both machines each second. `inter_sum` legitimately differs when the two saves disagree on `chimp_freed` (the cage is per-machine) and never includes the host-only teleporter on the client (`src/net.rs:835-842`) |
+| Layout parity check | With `--netlog`, compare `layout_sum=` and `inter_sum=` on both machines each second. `inter_sum` legitimately differs when the two saves disagree on `chimp_freed` (the cage is per-machine) |
 
 ---
 
@@ -341,7 +344,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/bosses.rs`, `src/bosses/` | | The big ones: a table of fights for each of them and the one machine that plays it. One file to a boss (`worm`, `judge`, `cosmonaut`, `welcome`, `prospector`, `party_line`, `ballerina`, `small`), and `threat` (the shapes that hurt), `arena` (the host's half), `rig` (bodies put together every frame), `paint`, `noise`, `furniture`, `wire`, `probe` | Section 11.6; `Phase`; `Move`; `Fight`; `Guard`; `threat::Shape`; `rules` and `looks` (what the two apps register) |
 | `src/combat.rs` | 1024 | Player weapons (nine behaviours), projectiles, drones, beams, auras, faders, and damage resolution in both directions | `weapon_fire` `:212-577`; `apply_hits` `:877-970`; `apply_player_hits` `:973-1024` |
 | `src/pickups.rs` | 404 | Drops and collection: XP gems, gold, silver, food, powerups; kill loot; gem merging | `pickup_update` `:110-234`; `kill_drops` `:296-372`; `gem_merge` `:375-404` |
-| `src/interact.rs` | 551 | Interactables: pots, chests, Shady Guy, greed/magnet shrines, Moai, microwave, cage, teleporter, charge shrines; the seeded layout | `spawn_interactables` `:135-296`; `spawn_teleporter` `:299-335`; `charge_shrines` `:338-390`; `interact_system` `:394-551` |
+| `src/interact.rs` | 551 | Interactables: pots, chests, Shady Guy, greed/magnet shrines, Moai, microwave, cage, the bell and the door, charge shrines; the seeded layout | `spawn_interactables` `:135-296`; `door::raise`; `charge_shrines` `:338-390`; `interact_system` `:394-551` |
 | `src/director.rs` | 346 | Run flow: stage clock, boss marks, THE STATIC, level-up trigger, stage transitions, downed/death watch, results banking | `run_clock` `:35-115`; `levelup_trigger` `:118-143`; `stage_transition` `:147-232`; `downed_watch` `:240-252`; `death_watch` `:254-269`; `bank_results` `:272-346` |
 | `src/run.rs` | 640 | Run data: `GameRng`, seeds and the daily, `RunPhase`, `RunState` (run-global), `PlayerState` (per astronaut), stat recompute, upgrade rolls, `ChoicePanel` | Section 8 |
 | `src/stats.rs` | 180 | The 27-stat sheet `Stats`, `StatKind` and labels | `Stats::apply` `:103-134` |
@@ -364,7 +367,15 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/content/weapons.rs` | 518 | 16 base weapons + 16 evolutions: `WeaponKind`, `Behavior`, `WeaponDef`, level scaling | Appendix B |
 | `src/content/items.rs` | 249 | 22 items: `ItemKind`, `ItemDef` | Appendix B |
 | `src/content/enemies.rs` | 243 | 16 enemy kinds, 9 bosses and which world they belong to, the spawn mix, elite modifiers, time scaling | Appendix B |
-| `src/content/planets.rs` | 147 | 3 planets: `PlanetKind`, `PlanetDef`, `FloraStyle`, tier chains | Appendix B |
+| `src/content/planets.rs` | | 7 worlds: `PlanetKind`, `PlanetDef`, `FloraStyle` | Appendix B |
+| `src/content/journey.rs` | | **The road**: one row per stop, and `nobody_fights` | Section 6.5 |
+| `src/door.rs`, `src/door/` | | The way out of every world: its bell, its lamp, who is paid what (`model`, `look`, `says`, `bell`, `film`) | Section 6.5 |
+| `src/passage.rs`, `src/ui/leg.rs` | | Between two worlds: the dark, the hole for the television, the piece of the chart | Section 6.5 |
+| `src/lunch.rs` | | What he is given who starts further along | Section 6.5 |
+| `src/gait.rs` | | How he moves: a row per world, and per ground on Brrrr-9 | Section 6.5 |
+| `src/reach.rs` | | What a distance comes to on a world of another size | Section 6.5 |
+| `src/worlds/` | | Pebble, Brrrr-9, Home and the camp, a file each: everything about that world the tables ask for | Section 6.5 |
+| `src/save/ages.rs` | | One save file of every shape there has ever been, opened by the self-check | Section 13.5 |
 | `src/content/quests.rs` | 84 | 16 quests: `QuestKind`, `Reward` | Appendix B |
 | `src/content/tomes.rs` | 57 | 8 tomes: `TomeKind`, `TomeDef`, silver cost | Appendix B |
 | `src/ui/mod.rs` | 64 | UI constants, `txt`/`overlay_root`/`button_node` helpers, `button_hover` | Section 18 |
@@ -418,7 +429,7 @@ Everything else is registered directly in `main()` (`src/main.rs:90-333`).
 `AppState` (`src/main.rs:35-44`) is a Bevy `States` enum: `Boot` (default), `MainMenu`, `CharSelect`, `PlanetSelect`, `InRun`, `Results`.
 
 ```
-Boot ──boot()──► MainMenu ──LAUNCH/HOST CO-OP──► CharSelect ──card──► PlanetSelect ──tier──► InRun ──death/victory──► Results ──continue──► MainMenu
+Boot ──boot()──► MainMenu ──LAUNCH/HOST CO-OP──► CharSelect ──card──► PlanetSelect ──world──► InRun ──death/victory──► Results ──WAKE UP──► MainMenu
   │                 │  ▲                             │  ▲  └──daily card───────────────────────► InRun                      
   │                 │  └───────BACK──────────────────┘  └──────────BACK──────────────┘
   └──--autodrop─────┼────────────────────────────────────────────────────────────────────────► InRun
@@ -429,16 +440,17 @@ Boot ──boot()──► MainMenu ──LAUNCH/HOST CO-OP──► CharSelect 
 |---|---|---|---|
 | `Boot` | `MainMenu` | `boot` at `Startup` (default) | `src/main.rs:402` |
 | `Boot` | `InRun` | `boot` with `--autodrop` and without `--join` | `src/main.rs:399-400` |
-| `MainMenu` | `CharSelect` | LAUNCH (clears `Selected.daily`), DAILY (sets daily, Moon T1), or a successful HOST CO-OP | `src/ui/menus.rs:285-299,270` |
+| `MainMenu` | `CharSelect` | LAUNCH (clears `Selected.daily`), DAILY (sets daily, the Moon), or a successful HOST CO-OP | `src/ui/menus.rs:285-299,270` |
 | `MainMenu` or `Boot` | `InRun` | Client only: `RunSync.seeded` became true | `src/main.rs:354-376` |
 | `CharSelect` | `PlanetSelect` | Hero card clicked (normal run) | `src/ui/menus.rs:493-495` |
-| `CharSelect` | `InRun` | Hero card clicked on a daily run: builds `RunState` with the daily seed, Moon T1, `is_daily` | `src/ui/menus.rs:486-492` |
+| `CharSelect` | `InRun` | Hero card clicked on a daily run: builds `RunState` with the daily seed, the Moon, `is_daily` | `src/ui/menus.rs:486-492` |
 | `CharSelect` | `MainMenu` | BACK | `src/ui/menus.rs:499-503` |
-| `PlanetSelect` | `InRun` | Tier button: builds a fresh `RunState` (new `fresh_seed`) from `Selected` | `src/ui/menus.rs:589-596` |
+| `PlanetSelect` | `InRun` | SET OUT: a fresh `RunState` (new `fresh_seed`) from `Selected`, beginning on the world he chose | `src/ui/menus.rs` |
 | `PlanetSelect` | `CharSelect` | BACK | `src/ui/menus.rs:598-602` |
 | `InRun` | `Results` | `death_watch` 1.6 real seconds after `RunPhase::Dead` (host/solo only) | `src/director.rs:254-269` |
-| `InRun` | `Results` | `stage_transition` with a target beyond the chain (victory) | `src/director.rs:165-177` |
-| `Results` | `MainMenu` | CONTINUE, Space or Enter | `src/ui/menus.rs:648-662` |
+| `InRun` | `Results` | `stage_transition` with `journey::DONE` (he is home) | `src/director.rs` |
+| `Results` | `MainMenu` | WAKE UP, Space or Enter (the camp takes it from there) | `ResultsBtn::Wake` in `src/ui/menus.rs` |
+| `Results` | `InRun` | R, or AGAIN: the same suit from the same world | `ResultsBtn::Again` |
 
 State hooks:
 
@@ -452,7 +464,7 @@ State hooks:
 | `OnEnter(Results)` | `bank_results.run_if(is_simulating)` then `spawn_results` (chained) | `src/main.rs:145-155` |
 | `OnExit(Results)` | `despawn_menu` | `src/main.rs:156` |
 
-`boot` (`src/main.rs:379-404`) loads `MetaSave` and inserts a **placeholder** `RunState` (Buzz, Moon, tier 1, or tier 3 with `--stagenow`) so every `Res<RunState>` exists from the first frame; menus replace it before a run. `CurrentPlanet` is not inserted until `enter_run`, and afterwards it is never removed.
+`boot` (`src/main.rs:379-404`) loads `MetaSave` and inserts a **placeholder** `RunState` (Buzz on the Moon) so every `Res<RunState>` exists from the first frame; menus replace it before a run. `CurrentPlanet` is not inserted until `enter_run`, and afterwards it is never removed.
 
 `enter_run` (`src/main.rs:406-449`) resets `Comet`, arms the tutorial (first non-daily run on a fresh save), sets `RunSync.world_built`, reseeds `GameRng` to `run_seed + stage`, builds the stage (`spawn_stage`), inserts `PropColliders`, spawns the local astronaut as `PlayerId(0)` at `Vec3::Y`, spawns the interactables from a **fresh** level-1 sheet, inserts `CurrentPlanet`, resets `Director` and sets `RunPhase::Playing`.
 
@@ -490,15 +502,45 @@ Systems that deliberately use `Time<Real>` and keep running while paused: `shake
 
 **Start of a run (solo/host).** `planet_select_input` or `char_select_input` inserts a fresh `RunState` and sets `InRun` → `OnEnter(InRun)`: `enter_run`, `spawn_hud` → next `Update`, all chains run.
 
-**Stage change (host/solo).** Boss killed → `apply_hits` sets `run.boss_dead` (`src/combat.rs:959-963`) → `run_clock` opens the teleporter 18 m from the party centroid (`src/director.rs:98-103`) → a player presses E at it → `interact_system` sets `PendingStage(Some(stage + 1))` (`src/interact.rs:545-549`) → `stage_transition` (`src/director.rs:147-232`): if the target is past the chain end, victory (below); otherwise it clones every astronaut's `PlayerState`, despawns every `StageScoped` entity, resets the stage fields of `RunState` (timer to `STAGE_SECONDS[stage]`, `elapsed` 0, boss/miniboss/static/teleporter/microwave flags), resets `Director`, reseeds `GameRng`, builds the new planet, respawns every astronaut **with its carried sheet** (same ids), spawns interactables from the local carried sheet, inserts the new `CurrentPlanet`, banners `STAGE N — NAME` and sets `Playing`.
+**Stage change (host/solo).** The boss falls → `run.boss_dead` → `run_clock` opens the door (`teleporter_open`) → somebody goes in: `interact_system` lays the hand, `resolve_uses` sets `PendingStage(Some(door::leads_to(..)))` (the next row of the road) → `stage_transition` puts `run.between` up and leaves the world standing while the curtain closes on the round window; `passage::carry_on` lets the dark last as long as there is something in it; then the world is taken down, every `StageScoped` entity with it, the stage fields of `RunState` are reset (`timer` from `journey::clock`), `GameRng` is seeded again, the next world is built and every astronaut respawned **with the sheet he carried** (same ids).
 
-**Victory.** `stage_transition` with `target >= chain.len()`: `result = Victory`, `counters.cleared` gains `(chain[0], tier)` plus `(planet, 1)` for every later planet in the chain, `NextState(Results)` (`src/director.rs:165-177`).
+**Victory.** `PendingStage(Some(journey::DONE))`, which is what Home's own door says: `result = Victory`, `NextState(Results)`. What he left behind on the way is in `counters.beaten` since each boss fell (`director::put_behind`), whatever becomes of the run.
 
 **Death.** `apply_player_hits` sets `dead` at HP ≤ 0 (`src/combat.rs:1019-1022`) → `downed_watch`: when every `Player`'s `PlayerState` is dead, `result = Death`, `RunPhase::Dead` (`src/director.rs:240-252`) → virtual time pauses → `death_watch` counts 1.6 real seconds → `Results`.
 
 **Abandon.** Pause → ABANDON RUN → "sure?" → YES, END IT sets `result = Abandoned` and `RunPhase::Dead`, then the death path runs (`panels::pause_panel`). A joiner has no such button: his is LEAVE SESSION, and the host plays on.
 
 **Results.** `OnExit(InRun)` despawns the stage (astronauts included) → `OnEnter(Results)`: `bank_results` (host/solo) writes counters, silver, the daily best and quests into the save and builds `ResultsData`, then `spawn_results` draws it. Because the astronauts are already gone, `bank_results` cannot find the local `PlayerState` and falls back to level 1 and gold 0 (bug H1, `src/director.rs:280`).
+
+### 6.5 The road (Act III)
+
+**One table.** `content/journey.rs` has a row for every place he can stand on, in the order he comes through them: the Moon, Mars, Pebble, Brrrr-9, the Dark Moon, Home, and after the end of the road the camp. A row says which world it is, how long its clock runs, who its two mini-bosses and its boss are, which piece of the mast and which piece for his suit the boss leaves, and how deep it is for the enemies. `RunState::stage` is a row, `RunState::from` the row the run began on, `journey::next(stage)` the row behind the door and `journey::DONE` the end of it all. There are no tiers and no chains.
+
+| Question | Asked of |
+|---|---|
+| Where is world X on the road, what goes on there | `journey::place(world)`, `journey::fight(world)`, `journey::stop(stage)` |
+| How long is the clock, when do the bosses come by themselves | `journey::clock(stage)`, `journey::marks(stage)` (70 %, 20 %, 15 %) |
+| **Does anybody fight here** | `journey::nobody_fights` / `somebody_fights` as run conditions, `RunState::nobody_fights()` in the middle of something. No spawns, no weapons, no clock, no score, no HUD, no Static, no events, no conductor: whatever only makes sense in a fight asks this and keeps no list of worlds |
+| How hard is it | `run::scaling::Scaling::for_run`: the minutes on the road before this world (`journey::before`), the minutes on it, and `Fight::deep` |
+| Which worlds are behind him, how often did he beat whom | `counters.behind(world)` and `way_is_open()`, `counters.beaten`, `counters.golden` (beaten on a run that began on the Moon), `counters.doors` |
+
+**A world of another size** (`reach.rs`). No distance may assume 64 m. `reach::over(metres, radius)` is for what comes over the horizon (it goes with the square root of the radius, as the horizon does), `reach::share(metres, radius)` for a part of the world, `reach::band` for a pair of the first kind, `reach::antipode` for the far side; and what is measured against a man (an arm's length, a slam, a puddle) stays in metres. All of them are 1:1 from 54 m upwards, so nothing changed on the Moon, Mars and the Dark Moon. How far off the camera is (`view`), how many of them there may be (`crowd`) and how big they are (`stature`) are columns of `PlanetDef`.
+
+**How he moves** (`gait.rs`). `PlanetDef::gait` has the gravity and the ground under his boots (`Footing`: push, steer, brake, bite, coast, drag, top); `Gait::under(dir)` says which ground that is where he stands: on Brrrr-9 ice or, on a patch of it, snow. `player_move` on the host and the prediction on a joiner's machine ask the same function. On every world but Brrrr-9 it is `FIRM`, number for number what it always was; `--feel --planet X` measures it.
+
+**The door** (`door.rs`, `door/`). A place of the world and not of the run: `door::stands(world)` is the far side from where he lands, the same on every machine, so there is nothing to send. It is raised with the layout (`door::raise`), its lamp comes over the horizon before it does, and its marker is on the glass from the first second. It turns its front to whoever comes, as long as he cannot see it do that (`look::turn_round`); where it stands a few steps away, it looks at him (`door::front`).
+
+1. *Rung*: whoever holds E for `HOLD` lays a hand on `Thing::BELL`; the host writes `run.rung`, which goes to everybody with the next snapshot. For `HUSH` seconds nobody moves (`hold_still`) and nobody's weapon speaks (`no_bell_rings`); two rings run round the world, every head turns as the first comes past (`look::everybody_turns`); at `ANSWERED` the boss comes.
+2. *He falls*: `pay_out` lays 60 gold for every full minute still on the clock, puts one card and one more for every two of those minutes into his chest (`run.hoard`), and the door opens a hand's breadth.
+3. *Somebody goes in*: below.
+
+**Between two worlds** (`passage.rs`). `run.between` is `Some` from the hand on the door until the curtain opens on the next world. `Part::Leaving`: he steps in, the door shuts, the curtain closes on the round window (`door::look::go_in`); the camera of everybody who is there with him turns to it (`look_round`), so the window is in the picture. `Part::Shot`: **the hole for the television**, `passage::shot_secs(door, times)` seconds long and nought for now. `Part::Chart`: the next world is built and the chart draws one more piece of its dashed line over it (`ui/leg.rs`). Whoever wants to show something in the hole says how long it is there, draws while `passage::on_air`, and finds in `RunState::between` which door it was and in `counters.doors` how often he has been through it. Any key after `NOT_YET` goes on; in a squad the host's does it for all. As long as `between` is some, nothing on the world moves (`world_live`).
+
+**Starting further along** (`lunch.rs`). `RunState::from` above 0 and a sheet of level 1 mean a lunch box: he begins to fall from high enough (`lunch::high`) for six hands of cards on the way down (two weapons, three tomes on loan, one thing out of a chest). Then the levels are shared out over what he took, and the rest lies at the bottom, as small things. What is in it is a table, `ROWS`, next to what an ordinary run holds at that door, which was measured with a bot that walks the whole road (`--headless 90000 --journey --balance`); the self-check asks that whoever has eaten it can do about two thirds (`worth`: what his weapons deal, times the root of what he can take). It is on the sheet (`PlayerState::lunch`), so everybody unpacks his own.
+
+**A world's own module** (`worlds/pebble.rs` and so on): its radius and its row (`def`), the lay of its land (`land`), what stands on it (`stands`, `litter`), its look, sky and ground paint, and its horde. Whoever builds a world fills its file and touches no table.
+
+**Proof.** `--headless 20000 --journey` (alone, `--coop2`, `--coop2 --guests`) walks all of it and looks at every promise on every stop; `journey`, `gait`, `reach`, `door`, `passage`, `lunch`, `worlds` and `save/ages` each have a self-check in `--headless 1`.
 
 ---
 
@@ -544,7 +586,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `join_panel_sync` | `src/ui/menus.rs` | `MainMenu` | all | Shows/hides the JOIN card (`title::join_card`); mirrors `CoopNote` and `JoinAddr` into text |
 | `join_addr_input` | `src/ui/menus.rs` | `MainMenu` | all | Digits, dots, the colon before a port (21 characters), Backspace, Ctrl+V; Enter to join, Esc to cancel |
 | `char_select_input` | `src/ui/menus.rs:474` | `CharSelect` (`src/main.rs:181`) | all | Hero pick (daily builds the run here), BACK |
-| `planet_select_input` | `src/ui/menus.rs:580` | `PlanetSelect` (`src/main.rs:182`) | all | Tier pick builds a fresh `RunState`, BACK |
+| `planet_select_input` | `src/ui/menus.rs:580` | `PlanetSelect` (`src/main.rs:182`) | all | SET OUT builds a fresh `RunState`, BACK |
 | `results_input` | `src/ui/menus.rs:648` | `Results` (`src/main.rs:183`) | all | Continue to the main menu |
 
 **C. Dev systems** (`Update`)
@@ -591,7 +633,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | F1 | `charge_shrines` | `src/interact.rs:338` | sim | Fills charge rings by astronauts inside; blessing panel for the local player |
 | F2 | `interact_system` | `src/interact.rs:394` | sim | Nearest interactable prompt and E handling, local player only; at Bevy's 16-parameter cap |
 | F3 | `pickup_update` | `src/pickups.rs:110` | sim | Attraction, collection, shared XP, per-collector loot, `GrantOut` for the wire |
-| F4 | `run_clock` | `src/director.rs:35` | sim | Stage clock, miniboss/boss marks, teleporter opening, THE STATIC |
+| F4 | `run_clock` | `src/director.rs:35` | sim | Stage clock, miniboss/boss marks, the door opening, THE STATIC |
 | F5 | `levelup_trigger` | `src/director.rs:118` | all | Opens the local level-up panel when `pending_levelups > 0` |
 | F6 | `debug_spawn_boss` | `src/bosses.rs` | sim, `--dev` | **DEV key B**: summons the planet's stage boss |
 
@@ -635,7 +677,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `update_boss_bar` | `src/ui/hud.rs` | | Shows the boss with the largest `max_hp`, with a mark at every line where one of his fights ends and the next begins (`bosses::marks`); nothing for one that is done fighting |
 | `update_comet_hud` | `src/ui/hud.rs:547` | | Comet tail count and charge bar |
 | `update_dust_overlay` | `src/ui/hud.rs:532` | | Fades the Mars haze in and out |
-| `update_edge_markers` | `src/ui/hud.rs:446` | | Screen-edge squares for off-screen bosses, chests, Shady Guys, the cage, the teleporter and unfinished charge shrines |
+| `update_edge_markers` | `src/ui/hud.rs:446` | | Screen-edge squares for off-screen bosses, chests, Shady Guys, the cage, the door (its marker is there from the first second) and unfinished charge shrines |
 | `tutorial_system` | `src/tutorial.rs:32` | `playing` | Mission Control lines; T replays them |
 | `update_banners` | `src/ui/hud.rs:599` | | One banner at a time, 2.6 s each |
 | `sync_choice_panel` | `src/ui/panels.rs:46` | | Builds the card panel when the phase or panel contents change |
@@ -831,7 +873,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `AuraVis` | `owner`, `weapon` | `src/combat.rs:167-174` |
 | `Pickup` | `kind: PickupKind` (Xp(f32), Gold(u64), Silver(u64), Food, Powerup(PowerupKind)); `dir`; `flying`; `speed`; `bob` phase; `target: Option<Entity>` latched collector | `src/pickups.rs:13-32` |
 | `Pot` | `broken: bool` | `src/interact.rs:20-23` |
-| `Interactable` | `kind: InteractKind` (Chest, ShadyGuy, GreedShrine, MagnetShrine, Moai, Microwave, Cage, Teleporter); `used`; `chest_item: Option<ItemKind>` (rolled on first open); `stock: Vec<(ItemKind, price, sold)>` (Shady Guy) | `src/interact.rs:25-44` |
+| `Interactable` | `kind: InteractKind` (Chest, ShadyGuy, GreedShrine, MagnetShrine, Moai, Microwave, Cage, Teleporter, Bell, Hoard); `used`; `chest_item: Option<ItemKind>` (rolled on first open); `stock: Vec<(ItemKind, price, sold)>` (Shady Guy) | `src/interact.rs:25-44` |
 | `ChargeShrine` | `progress` 0-1; `done` | `src/interact.rs:46-50` |
 | `ShrineRing` | Marker (never queried) | `src/interact.rs:52-53` |
 | `DustStormVis` | Marker on the root of the dust storm | `src/events_world.rs` |
@@ -893,7 +935,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `events::Event` | What is on (`now()`), what is still to come, how long ago the squad landed (section 11.15) | `src/events.rs` | `EventsPlugin` |
 | `events::Air`, `eclipse::Show`, `whiteout::parade::Parade` | What an event does to light and air, how the eclipse is staged on this machine, who walks by in the snow. Presentation, and nothing while there is no event | `src/events.rs`, `src/events/` | `EventLooksPlugin` |
 | `SettingsOpen(bool)` | Settings overlay visible | `src/ui/settings.rs:9-10` | `src/main.rs:108` |
-| `Selected` | Menu choice: `character`, `planet`, `tier`, `daily` | `src/ui/menus.rs:17-29` | `src/main.rs:109` |
+| `Selected` | Menu choice: `character`, `planet`, `daily` | `src/ui/menus.rs:17-29` | `src/main.rs:109` |
 | `MenuTab` | None, Tomes, Quests | `src/ui/menus.rs:100-106` | `src/main.rs:110` |
 | `BannerQueue` | `current: Option<(String, secs)>`, `queue: Vec<String>` | `src/ui/hud.rs:54-58` | `src/main.rs:111` |
 | `JoinAddr(String, bool)` | The address being typed, and whether it is marked (the next character replaces it). Starts with `MetaSave::last_address`, or `127.0.0.1` | `src/ui/menus.rs` | `src/main.rs` |
@@ -923,10 +965,12 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 
 | Field | Meaning | Written by | In `RunSnapMsg` |
 |---|---|---|---|
-| `tier: u32` | Chain length chosen (1-3) | `RunState::new` | no |
-| `chain: Vec<PlanetKind>` | Stage planets (`chain_from`) | `new`; client adopts | yes (codes) |
-| `stage: usize` | Current stage index | `stage_transition`; client adopts | yes (`u8`) |
-| `timer` | Stage countdown (600/540/480 s) | `run_clock` | yes |
+| `from: usize` | The row of the road (`content/journey.rs`) this run began on | `RunState::new`; leaving the camp | yes (`u8`) |
+| `rung: Option<door::Rung>` | Who rang and how long ago; None as long as nobody has | `resolve_uses`, `door::listen` | yes |
+| `hoard: Option<door::Hoard>` | Where the boss left his chest, and how many cards are in it | `door::pay_out` | yes |
+| `between: Option<passage::Between>` | The squad is between two worlds: which door it was, where it leads, and how far they are | `stage_transition`, `passage` | yes |
+| `stage: usize` | The row of the road they are on | `stage_transition`; client adopts | yes (`u8`) |
+| `timer` | Stage countdown (`journey::clock`) | `run_clock` | yes |
 | `elapsed` | Seconds into this stage (drives the spawn mix and scaling) | `run_clock` | yes |
 | `total_elapsed` | Seconds into the run | `run_clock` | yes |
 | `silver_run` | Silver earned this run | pickups, comet | yes |
@@ -935,7 +979,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `boss_spawned`, `boss_dead` | Stage boss flags | `run_clock`, `apply_hits`, DEV B | yes |
 | `minibosses_spawned: [bool; 2]` | Miniboss marks consumed | `run_clock`, `--bossnow` | no |
 | `static_active`, `static_timer` | THE STATIC and its duration | `run_clock` | yes |
-| `teleporter_open` | Teleporter spawned | `run_clock` | yes |
+| `teleporter_open` | The front door is open (the code still says teleporter; a player never reads it) | `run_clock` | yes |
 | `run_seed: u64` | World seed | `new` (`fresh_seed`), daily, `--seed`, client adopts | yes |
 | `is_daily` | Daily run | `char_select_input` | no |
 | `microwave_used` | Microwave spent this stage | `interact_system` | no |
@@ -1112,18 +1156,19 @@ This section states the rules exactly as the code applies them. Design intent li
 
 | Rule | Value | Where |
 |---|---|---|
-| Stage length (counting down) | 600 s, 540 s, 480 s for stages 1, 2, 3 | `src/config.rs:40`; `src/director.rs:196` |
-| Minibosses | At timer 420 s and 120 s, the world's own two: Craterpillar Jr. and the Rover on the Moon, THE WELCOME COMMITTEE and PROSPECTOR-9 on Mars, THE PARTY LINE and THE BALLERINA on the Dark Moon | `src/config.rs`; `minibosses(world)` in `src/content/enemies.rs`; `src/director.rs` |
-| Stage boss | At timer 90 s: THE CRATERPILLAR on the Moon, JUDGE ANUBOT on Mars, THE HOLLOW COSMONAUT on the Dark Moon | `src/config.rs`; `stage_boss(world)`; `src/director.rs` |
+| Length of a world (counting down) | Moon 600 s, Mars 540, Pebble 360, Brrrr-9 480, Dark Moon 540; none at Home and in the camp | `content/journey.rs` |
+| Minibosses | When 70 % and 20 % of the clock are left, the world's own two (`Fight::minis`) | `journey::marks`; `src/director.rs` |
+| Stage boss | When 15 % of the clock is left, or as soon as somebody has rung: `Fight::boss` | `journey::marks`; `door::rules` |
 | Spawn anchor for bosses | The normalized centroid of all astronaut directions (downed ones included) | `src/director.rs:63-72` |
 | Boss placement | `BOSS_ARRIVES_M` 30 m of arc from the anchor (the Cosmonaut a third further: he is on his way somewhere), within `BOSS_ARRIVES_WITHIN` 0.7 rad of the way the squad is looking, so that somebody sees it come | `bosses::spawn_boss` |
-| Teleporter | Once `boss_dead`: spawned 18 m from the anchor in a random direction, news "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE." (`director::TELEPORTER_BANNER`; it is a door wherever a player reads of it) | `src/director.rs:98-103`; `src/interact.rs:299-335` |
+| The door | Stands on the far side of the world from the first second (`door::stands`), the same spot on every machine; open once `boss_dead`, news "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE." (`director::TELEPORTER_BANNER`) | `src/door.rs` |
+| Rung early | Every full minute left on the clock when he falls is 60 gold, and every two of them are one more card in his chest | `door::pay_out`; `GOLD_A_MINUTE` |
 | Clock at 0 | THE STATIC starts (below) | `src/director.rs:105-114` |
-| `elapsed` resets each stage | Stages 2 and 3 restart at 1.0x enemy scaling and a Shambler-only mix | `src/director.rs:197` |
+| `elapsed` starts again on each world | The minutes before it count on, `deep` of the row on top (`run::scaling::the_road` proves that no door is a cliff) | `src/run/scaling.rs` |
 
 ### 11.2 THE STATIC
 
-When the timer reaches 0, `static_active` becomes true and `run_clock` thereafter only advances `static_timer`, `elapsed` and `total_elapsed` and returns early (`src/director.rs:55-59`). Consequences: no further marks, and **a boss killed during the Static never opens the teleporter** (the teleporter check sits after the early return). The spawner emits only `Ghost` enemies at `10 + 0.15·static_timer` per second (times party scale); ghosts give no XP and drop 1 silver half the time (`src/pickups.rs:329-333`). The music detunes (section 17). `counters.static_secs_best` banks the longest single Static stretch of the run, on any stage (`RunState::static_secs_peak`, P30; it used to bank the last stage only).
+When the timer reaches 0, `static_active` becomes true and `run_clock` thereafter only advances `static_timer`, `elapsed` and `total_elapsed` and returns early (`src/director.rs:55-59`). Consequences: no further marks, and a boss who falls during the Static opens the door all the same. The spawner emits only `Ghost` enemies at `10 + 0.15·static_timer` per second (times party scale); ghosts give no XP and drop 1 silver half the time (`src/pickups.rs:329-333`). The music detunes (section 17). `counters.static_secs_best` banks the longest single Static stretch of the run, on any stage (`RunState::static_secs_peak`, P30; it used to bank the last stage only).
 
 ### 11.3 The spawn director
 
@@ -1376,7 +1421,9 @@ Per stage, from the seeded layout (section 12): `def.pots` pots at least 8 m fro
 | Microwave | Once per stage: choose 1 of up to 3 owned, non-maxed items to duplicate; spent even when nothing fits | `src/interact.rs:515-535` |
 | Cage | Sets `counters.chimp_freed` (saved at the next save; unlocks Chimp-O through the FreeChimp quest) | `src/interact.rs:536-544` |
 | Charge ring | Fills at `dt/8` per astronaut standing within 4.2 m, drains at `dt/16`; when full: 1 of 3 items at luck +0.3 for the **local** player | `src/interact.rs:338-390` |
-| Teleporter | E: `PendingStage(stage + 1)` | `src/interact.rs:545-549` |
+| The bell (`Thing::BELL`) | Hold E for `door::HOLD` 1.2 s, anybody, as long as the boss has not come: he comes now | `src/interact.rs`, `src/door.rs` |
+| His chest (`Thing::HOARD`) | E: as many hands of three as the boss left cards; everybody has his own (`Hands::let_go`) | `src/interact.rs` |
+| The door (`Thing::WAY_OUT`) | E, once it is open: `PendingStage(journey::next(stage))` | `src/interact.rs` |
 
 Item rolls (`roll_item`, `src/interact.rs:92-111`) pick a rarity with `Rarity::roll(luck)` (weights `[max(62 - 30l, 8), 26 + 8l, 9 + 14l, 3 + 8l]`, `l` = luck clamped 0-3, `src/content/mod.rs:38-58`), then a uniform non-banned, non-maxed item of that rarity, falling back to any non-maxed item.
 
@@ -1449,7 +1496,8 @@ is none), `Event::still` how much of the band has put its instruments down, `eve
 counters.kills += run.kills ; pots += pots_broken ; chests += chests_opened ; shrines += shrines_charged
 counters.gold  += gold_collected ; evolves += run.evolves
 best_level = max(best_level, local level) ; static_secs_best = max(.., static_timer) ; runs_started += 1 ; runs_won += victory
-payout = silver_run + floor( (kills/40 + level + (victory ? 30·tier : 0)) × silver_gain )
+payout = silver_run + floor( (seconds/6 + kills/4 + 150 · bosses + 50 · worlds put behind him in this run + seconds of the Static)
+                             × (1 + 0.05 · Golden Tome) × (1 + 0.15 · Cursed Moon Rocks) )          (director::silver_payout)
 save.silver += payout
 daily: if the day changed, reset daily_best; daily_best = max(daily_best, payout)
 (the lessons of the first run are counted as they are given: `tutorial.rs`, `MetaSave::lessons`)
@@ -1482,18 +1530,18 @@ A death still pays out. Quests are checked only here.
 | 2 | Scenery and flora | `StdRng`s seeded from `stage_seed` and the world's seed | The strewn half of the plan, then the world's plants. Rejection-samples, but the draw count depends only on the stream | **Yes**: prop colliders, the plants the rules use, and the look of the world. Checked by `layout_sum` under `--netlog` | `src/scenery/plan.rs`; `planet::grow_flora` |
 | 3 | Interactable layout | `StdRng::seed_from_u64((run_seed + stage) · 0x9e37)` (wrapping) | Pots (`place_dir`, which retries up to 40 times, then `gen_bool(0.1)` for the silver look), 7 chests, 2 Shady Guys (**3 `roll_item` stock rolls each, then `place_dir`**), 2 Greed, 2 Magnet, Moai, microwave, the cage's `place_dir` (drawn even when the cage is not spawned), 5 charge rings | **Yes**: players must stand in the same rings and chests. Checked by `inter_sum` | `src/interact.rs:147-295` |
 | 4 | `GameRng` | `StdRng` reseeded to `stage_seed` on every stage build | Only `director_spawn` and the `spawn_enemy` calls it makes (heading, arc, kind, elite roll, scale, speed, wobble, stride, attack cooldowns) | No (clients do not spawn since THE SWITCH). Not reproducible run to run either, because spawns are time-banked on a variable `dt` | `src/run.rs:22-35`; `src/enemies.rs:560` |
-| 5 | `rand::thread_rng()` | OS entropy | Crits, lifesteal, evasion (`src/combat.rs:229,596,751,802,890,983`); level-up cards (`src/director.rs:130`; `src/ui/panels.rs:197,248`); boss placement and add rings (`src/enemies.rs:638,736`); the storm (`src/events_world.rs:59`); particles (`src/fx.rs:141`); pickup scatter and loot (`src/pickups.rs:80,306`); teleporter placement (`src/interact.rs:306`); shrine blessing and chest/Moai/microwave rolls (`src/interact.rs:355,418`) | No: host-authoritative results | |
+| 5 | `rand::thread_rng()` | OS entropy | Crits, lifesteal, evasion (`src/combat.rs:229,596,751,802,890,983`); level-up cards (`src/director.rs:130`; `src/ui/panels.rs:197,248`); boss placement and add rings (`src/enemies.rs:638,736`); the storm (`src/events_world.rs:59`); particles (`src/fx.rs:141`); pickup scatter and loot (`src/pickups.rs:80,306`); shrine blessing and chest/Moai/microwave rolls (`src/interact.rs:355,418`) | No: host-authoritative results | |
 | 6 | Fixed hashes | Constants | `hash_dir`; client proxy wobble `(id · 0.618034 · τ) mod τ` (`src/netenemy.rs:1150`); `synth::Rand` (fixed seeds, so every launch records bit-identical sounds; the mixer's choice of take and pitch uses it too, and never the game's rng) | n/a | |
 
 ### 12.3 The determinism contract
 
-1. For the same `(run_seed, stage, chain)`, the host and every client must build the **same planet, the same props and the same interactable positions**. Streams 1-3 guarantee this only if every draw sequence is independent of per-machine state.
+1. For the same `(run_seed, stage)`, the host and every client must build the **same planet, the same props and the same interactable positions**. Streams 1-3 guarantee this only if every draw sequence is independent of per-machine state.
 2. **Rule:** code that consumes stream 2 or 3 must consume the same number of draws regardless of the save, the hero, the player's sheet or anything else that can differ between machines. Conditional content must still make its draws; the cage is the precedent (`src/interact.rs:263-272`).
 3. **Known violation (M1).** The Shady Guy stock rolls draw from stream 3 through `roll_item`, whose `choose` over a candidate list consumes a number of words that depends on the list length (rand 0.8 rejection sampling), and the list depends on the `PlayerState` passed in (luck changes the rarity; items and bans change the length). `enter_run` passes a fresh sheet of the machine's own hero (Lady Fortuna's +0.30 luck differs), `stage_transition` passes the host's carried sheet, and `client_stage_transition` passes a fresh sheet (`src/main.rs:442`; `src/director.rs:212-216,227`; `src/netenemy.rs:827`). Everything placed after the Shady Guys (shrines, Moai, microwave, cage, charge rings) can then land in different places. The fix is to draw the stock from its own stream.
 4. Nothing else needs cross-machine determinism: the spawn stream, combat and loot run only on the host and reach clients as results.
 5. **Not deterministic within one machine either:** the windowed game integrates a variable `dt` (no fixed timestep), and combat, loot, boss placement, level-up cards and the storm draw from `thread_rng`. The headless smoke steps a fixed 33 ms but still diverges between runs, even with `--seed`, because of `thread_rng`. `SpatialHash` is **not** a source: `near()` looks cells up by key in a fixed x/y/z order, and each cell's list keeps the query order of `rebuild_hash` (`src/enemies.rs:190-204,473-481`); the netenemy maps use `bevy::platform` collections, which hash with a fixed seed (`src/netenemy.rs:44`).
 6. Float determinism across operating systems (libm `sin`/`cos` in the terrain) is unverified. Both co-op machines should run the same exe.
-7. Verification: run both instances with `--netlog` and compare `layout_sum` (props, `src/net.rs:824-834`) and `inter_sum` (interactables, `src/net.rs:839-842`) every second. `inter_sum` legitimately differs when the saves disagree on `chimp_freed` and because the host alone has a teleporter.
+7. Verification: run both instances with `--netlog` and compare `layout_sum` (props, `src/net.rs:824-834`) and `inter_sum` (interactables, `src/net.rs:839-842`) every second. `inter_sum` legitimately differs when the saves disagree on `chimp_freed`.
 
 ---
 
@@ -1522,7 +1570,7 @@ A death still pays out. Quests are checked only here.
 | `tome_slots` | u32 | 3 | Loadout size; quests raise it, capped at 5 |
 | `unlocked_chars` | set of AstronautKind | all heroes except B0nk, Yuki, ChimpO, Doug | Selectable heroes |
 | `unlocked_weapons` | set of WeaponKind | Wrench, LaserPistol, RivetGun, Kunai, Boomerang, MiningLaser, MeatballComet, StaticCling, RicochetDisc, SonicWhoopee, CosmonautsBell, YoYo | Weapons that can appear as NEW cards |
-| `unlocked_planets` | set of PlanetKind | Moon. Mars is One Giant Bonk's to give; saves from before version 3 keep the one they had | Selectable start planets |
+| `unlocked_planets` | set of PlanetKind | Moon | What an older version gave him, and what a save has once been open to: it stays open. What is open now is worked out from `counters.beaten` (`is_open`: up to the first world he has not beaten) |
 | `quests_done` | set of QuestKind | empty | Completed quests |
 | `counters` | `Counters` | all zero | Lifetime counters, below |
 | `volume` | f32 | 0.7 | Master volume |
@@ -1556,7 +1604,11 @@ A death still pays out. Quests are checked only here.
 | `runs_started` | u64 | +1 per banked run | `migrate` (veterans skip the tutorial) |
 | `runs_won` | u64 | +1 per victory | none |
 | `chimp_freed` | bool | set by the cage interaction | FreeChimp; hides the cage |
-| `cleared` | set of (PlanetKind, u32) | victory: `(chain[0], tier)` and `(later planet, 1)` | ClearMoonT1-T3, ClearMarsT1; tier gating in planet select |
+| `beaten` | map PlanetKind → u32 | `director::put_behind`: how often the boss of that world fell while he was there | the road quests; `behind()`, `as_far_as()`, the chart, the mast |
+| `golden` | the same, on a run that began on the Moon | `put_behind` | the gold of the camp's things |
+| `doors` | map PlanetKind → u32 | `passage::count_the_doors`: how often he has gone through that world's door | what the television shows |
+| `best_road` | u32 | the most worlds put behind him in one run (`put_behind`) | the two quests that ask for it |
+| `cleared` (read as `legacy_cleared`) | set of (PlanetKind, u32) | nothing any more: what `migrate_road` folds in | none |
 
 ### 13.4 Example
 
@@ -1585,7 +1637,7 @@ Sets and maps serialize in unspecified order. Enum values are stored **by varian
 
 ### 13.5 Migration
 
-`migrate` (`src/save.rs:130-145`) runs after every load: it unions the default `unlocked_chars`, `unlocked_weapons` and `unlocked_planets` into the save (so new start-unlocked content appears in old saves) and sets `tutorial_done` on a save from before version 3 with a run in it. It never removes anything: Mars left the defaults on 2026-12-26 and stays open in the saves that had it; the recruits would need an explicit removal. The file carries `version` (`SAVE_VERSION`, 3).
+`migrate` (`src/save.rs:130-145`) runs after every load: it unions the default `unlocked_chars`, `unlocked_weapons` and `unlocked_planets` into the save (so new start-unlocked content appears in old saves) and sets `tutorial_done` on a save from before version 3 with a run in it. It never removes anything: Mars left the defaults on 2026-12-26 and stays open in the saves that had it; the recruits would need an explicit removal. The file carries `version` (`SAVE_VERSION`, 4). `migrate_road` folds every older `counters.cleared` into `beaten` (Moon 2 means the Moon and Mars are behind him), and one file of every shape a save has ever had is opened, migrated, written and read again by `--headless 1` (`src/save/ages.rs`).
 
 ### 13.6 Who may write the save
 
@@ -1669,7 +1721,7 @@ Replication is sent on replicon's `ServerTick`, which runs in `FixedPostUpdate` 
 | Message | Fields | Sent by / rate / target | Applied by |
 |---|---|---|---|
 | `AssignPlayerId(u8)` | The client's slot | `announce_player_ids`, every 500 ms, `Single` to each connected **and authorized** client (`src/net.rs:478-491`). Repeated because a one-shot send before authorization can vanish | `receive_player_id` → `MyPlayerId` (`src/net.rs:736-744`) |
-| `RunSnapMsg` | `run_seed: u64`, `stage: u8`, `chain: Vec<u8>` (planet codes Moon 0, Mars 1, DarkMoon 2), `timer`, `elapsed`, `total_elapsed`, `difficulty: f32`, `kills`, `gold_collected`, `silver_run: u64`, `static_active: bool`, `static_timer: f32`, `boss_spawned`, `boss_dead`, `teleporter_open: bool`, ..., and last `stones: Vec<[f32; 4]>`, every gnome the sun has found on this world (`gnome::Stones`: where, and in the fourth number size, pose and which way round). About 40-45 bytes of postcard payload (the seed alone is a 9-10 byte varint; the comment at `src/net.rs:98` estimates about 70) | `push_run_snapshot`, every 250 ms, `CLIENTS_ONLY`, **in any AppState** (`src/net.rs:496-517`) | `apply_run_snapshot` (14.17) |
+| `RunSnapMsg` | `run_seed: u64`, `stage: u8`, `from: u8` (rows of the road), `rung`, `hoard`, `between`, `timer`, `elapsed`, `total_elapsed`, `difficulty: f32`, `kills`, `gold_collected`, `silver_run: u64`, `static_active: bool`, `static_timer: f32`, `boss_spawned`, `boss_dead`, `teleporter_open: bool`, ..., and last `stones: Vec<[f32; 4]>`, every gnome the sun has found on this world (`gnome::Stones`: where, and in the fourth number size, pose and which way round). About 40-45 bytes of postcard payload (the seed alone is a 9-10 byte varint; the comment at `src/net.rs:98` estimates about 70) | `push_run_snapshot`, every 250 ms, `CLIENTS_ONLY`, **in any AppState** (`src/net.rs:496-517`) | `apply_run_snapshot` (14.17) |
 | `EnemySnapMsg` | `seq: u16`, `chunk: u8`, `chunks: u8`, `anchor: [f32; 3]`, `n_spawn`, `n_update`, `n_despawn: u16` (per chunk), `data: Vec<u8>` (hand-packed records) | `stream_enemies`, 15 Hz, `Single` per client (14.8) | `receive_enemies` |
 | `BossSnapMsg` | `bosses: Vec<BossRec>` (a `Fight` and a place: 14.9), `parts: Vec<PartRec>` (the choir, the shafts) | `bosses::wire::stream`, 20 Hz, `CLIENTS_ONLY`, sent even when empty (14.9) | `bosses::wire::receive` |
 | `HazardEventMsg` | `events: Vec<HazardEvent>` (14.10) | `stream_hazards`, one message per host frame that spawned hazards, `CLIENTS_ONLY` | `receive_hazards` |
@@ -1875,7 +1927,7 @@ Defects in this path (section 22): `push_run_snapshot` sends even while the host
 
 ### 14.18 Stage-follow
 
-A client cannot reach `stage_transition` (only the host's teleporter interaction sets `PendingStage`), so the stage edge in `RunSnapMsg` is its only signal. `client_stage_transition` (`src/netenemy.rs:775-840`), first in the client chain so every later decode uses the new planet's radius:
+A client cannot reach `stage_transition` (only the host sets `PendingStage`, whoever went in), so the stage edge in `RunSnapMsg` is its only signal. `client_stage_transition` (`src/netenemy.rs:775-840`), first in the client chain so every later decode uses the new planet's radius:
 
 1. Take `pending_stage`; clone the local `PlayerState` (the build carries across).
 2. Despawn every `StageScoped` entity (own astronaut and every proxy included) and clear the three id-to-entity indices, otherwise `receive_*` would refuse those ids for the rest of the run.
@@ -2255,7 +2307,7 @@ What a button of the front of house does is in `menus.rs` for all of them; the p
 | Title | `title`, `logo` | LAUNCH; DAILY with today's name; HOST and JOIN CO-OP; TOMES with the silver, QUESTS with the count; SETTINGS, QUIT, the version; the TANK CAM. To a guest LAUNCH says WARDROBE and JOIN says LEAVE SESSION | `title`, `title:guest`, `title:quests` |
 | JOIN card | `title::join_card`, `menus::join_addr_input`, `dial` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`), and somebody with a pad gets a label maker with twelve keys. What went wrong with the last try | `title:join`, `title:joinport` |
 | Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:daily` |
-| Where to | `route`, `worlds.rs` | The Moon, Mars (charted by One Giant Bonk) and the Dark Moon, which only the longest trip from the Moon goes to, a tier at a time; `MetaSave::is_open` says what can be set out for | `where`, `where:mars`, `where:all` |
+| Where to | `route`, `worlds.rs` | The road home: every world on it, a flag on each that is behind him, what waits there, and what is packed for him who starts further along. `MetaSave::is_open` says what can be set out for: up to the first he has not beaten | `where`, `where:mars`, `where:all` |
 | Tomes | `shelf` | The books, what they cost, which four go along | `tomes`, `tomes:some` |
 | How it went | `receipt` | REWOUND, SIGNAL CLEARED or HOME EARLY, what was won, the receipt, one big button. `CoopNote` says on it why a session ended | `results:won`, `lost`, `early`, `suits`, `guest`, `gone` |
 | Settings | `settings` (the table), `console` (the panel), `hands` (its page HANDS) | GENERAL, DISPLAY, HANDS, FEEL, VISION, ASSIST. HANDS is every verb with its keys and its button: pick a line, press something. Each other setting is one row of `Setting`: its name, what it does if the name does not say it (`Setting::says`), its kind | `settings:vision` |
@@ -2303,7 +2355,6 @@ rows can be changed on SETTINGS > HANDS.
 | Page Up; Tab, Page Down | left bumper; right bumper | `TabLeft`, `TabRight` | the pages of the settings (Shift+Tab goes back) | `settings.rs` |
 | Space, Enter | menu | `Big` | the big gold button of the title, the wardrobe, the chart, the results. On the results whatever he jumps or slides with counts once the receipt is out | `menus.rs` |
 | arrows | D-pad, stick | `Point` | the finger; to and fro on a line of the settings | `finger.rs`, `settings.rs` |
-| 1 to 3 | | `Card` | the chart: that tier | `menus.rs` |
 | any of `Jump`, `Big`, `Back` | | | the farewell: skip it, after 1.2 s | `director.rs` |
 | F11, Alt+Enter | | `Screen` | window or whole screen | `screen.rs` |
 | B, T | | | in a run, with `--dev`: the boss, now; the lessons from the top | `enemies.rs`, `tutorial.rs` |
@@ -2442,14 +2493,14 @@ General rules for every change: never rename or reorder an enum variant that is 
 ### 21.5 Add a planet
 
 1. `src/content/planets.rs`: add a `PlanetKind` variant, add it to `ALL`, and fill in every table the compiler then asks for: `def` (radius, sun, ambient, pots, plants), `look` (ink, night, grade), `daylight` (what white looks like in its sun: measure it in a photo), `paint` (its sky) and `ground_paint` (its four tones). Then its shape in `relief.rs` (what the ground does, and which way its face looks), its things in `scenery/plan.rs` (a handful of landmarks by hand, the rest strewn) and their models in a `scenery/` module of its own. Look at it with `--photo` (docs/PRESENTATION.md).
-2. Chains: `chain_from` (`:131-138`) and `max_tier` (`:141-146`).
-3. Menus: planet select iterates a fixed `[Moon, Mars]` (`src/ui/menus.rs:515`); add it there if it can be a starting planet. The headless `--planet` parser is at `src/main.rs:62-66`.
-4. Unlock through `MetaSave::default().unlocked_planets` or a quest `Reward::UnlockPlanet`; add a `ClearXxx` quest if wanted (21.6).
-5. Stage boss: `run_clock` maps planets to bosses (`src/director.rs:89-92`), as does the DEV key (`src/enemies.rs:929-932`); today everything but the Moon gets Anubot.
-6. What its sky does twice a stage is two rows in `events::ROWS` (section 11.15, "A new one"). A world with none has none; with one it has the same one twice.
-7. Co-op: `planet_code`/`planet_from_code` (`src/net.rs:559-574`), `planet_index` (`src/netenemy.rs:1028-1035`; it maps anything unknown to 2), and both `NET_ENEMY_INTEREST_IN`/`OUT` arrays (`src/config.rs:86-87`); keep OUT below `NET_ENEMY_RANGE` (128 m) and scale interest with the radius. Bump `PROTOCOL_ID`.
-8. Save: `PlanetKind` names are stored in `unlocked_planets` and `counters.cleared`; never rename.
-9. Verify: `--headless 2400 --planet <new>` after adding the parser arm; two instances with `--netlog --stagenow` and matching `layout_sum`.
+2. A file of its own in `src/worlds/` (look at `pebble.rs`): its radius, gravity, camera, crowd and size of enemies, the lay of its land, what stands on it, its look, its sky, its ground and its horde. The tables above only point there.
+3. A row in `content/journey.rs`, where it comes on the road: clock, two mini-bosses, boss, what he leaves behind. The menus, the chart, the save, the director and the door ask that table.
+4. How he moves on it, if not as everywhere: the `gait` in that row (`gait.rs`, section 6.5).
+5. What its sky does twice a stage is two rows in `events::ROWS` (section 11.15, "A new one"). A world with none has none; with one it has the same one twice.
+6. What it sounds like: a tune in `score/road.rs` and its row in `music::world_tune`.
+7. Co-op: the codes on the wire are the order of `PlanetKind::ALL` (append, never reorder), and `NET_ENEMY_INTEREST_IN`/`OUT` have a column per world; keep OUT below `NET_ENEMY_RANGE` (128 m). There is no protocol number to bump: it is a hash of the source.
+8. Save: `PlanetKind` names are stored in `counters.beaten`, `counters.doors` and `unlocked_planets`; never rename.
+9. Verify: `--headless 1` (the tables), `--headless 2400 --planet <new>`, `--feel --planet <new>`, `--journey`, `--photo` in a window, and two windows with `--netlog --stagenow` and equal `layout_sum`.
 
 ### 21.6 Add a quest
 
@@ -2505,7 +2556,7 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 |---|---|---|
 | M1 | Interactable layout RNG can desync between machines (Shady Guy stock rolls consume a sheet-dependent number of draws) | `src/interact.rs:147,241-249`; section 12.3 |
 | M2 | All 8 interactables are host-only and LocalPlayer-only and read E from the keyboard; shrine blessings go only to the host; the Magnet shrine pulls every pickup to the host | `src/main.rs:232-235`; `src/interact.rs:341,375,398,404,461,490-496` |
-| M3 | The teleporter never exists on a client (placed with `thread_rng` from the party centroid; only `teleporter_open` is sent) | `src/director.rs:101`; `src/interact.rs:306-309` |
+| M3 | (gone: the way out is a place of the world, `door::stands`, and every machine stands it up itself) | `src/door.rs` |
 | M4 | Host panels, pause and hitstop freeze the world and every net timer for everyone; a charge ring completed by a peer opens a panel on the host | `src/fx.rs:27-59`; `src/interact.rs:375-386` |
 | M5 | A joiner cannot pick a hero on a fresh launch; the host seats peers with the host's hero until the first build message | `src/main.rs:386-391,435`; `src/net.rs:928` |
 | M6 | A joiner's powerups never expire (Speed stays ×1.5 in prediction; Magnet stays ×40) | `src/net.rs:728-731`; `src/player.rs:864-873` |
@@ -2519,7 +2570,7 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 | M14 | The DEV key B (boss summon) ships ungated: a progression shortcut in solo, an inert boss on a client | `src/enemies.rs:913-936`; `src/main.rs:244` |
 | M15 | A teammate downed at the teleporter stays downed on every later stage; there is no revive | `src/director.rs:183-186,220-224` |
 | M16 | Spawn slope and HP scaling are far from the GDD (about 15× the GDD's spawn slope; see 11.3) | `src/enemies.rs:570-576`; `src/content/enemies.rs:238-243` |
-| M17 | No stage or tier scaling: `elapsed` resets each stage, so stages 2-3 restart at 1.0× with a Shambler-only mix | `src/director.rs:197`; `src/enemies.rs:563,610` |
+| M17 | (gone: the minutes before a world count on it, `run::scaling`) | `src/run/scaling.rs` |
 | M18 | `SpatialHash::near` scans full cubes of cells (3,375 per homing projectile per frame, 9,261 per comet cash-out) | `src/enemies.rs:190-204`; `src/combat.rs:607-618` |
 | M19 | ABANDON RUN leaves the PAUSED overlay (buttons included) over Results and the main menu until the next run | `src/ui/panels.rs:577-585`; `src/main.rs:523-536` |
 | M20 | The HOSTING / LAN-address note is written in the same click that leaves the main menu, so it is never seen | `src/ui/menus.rs:265-270,164` |
@@ -2571,9 +2622,9 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 | `GEM_CAP` | 550 | XP gems before merging |
 | `PICKUP_BASE_RANGE` | 3.2 m | Pickup radius (× pickup_range) |
 | `PICKUP_FLY_SPEED` | 26 m/s | Pickup flight (cap is ×1.8) |
-| `STAGE_SECONDS` | [600, 540, 480] | Stage lengths |
-| `MINIBOSS_MARKS` | [420, 120] | Timer values for minibosses |
-| `BOSS_MARK` | 90 | Timer value for the stage boss |
+| `journey::STOPS` | 600, 540, 360, 480, 540 | How long each world lasts, in seconds (`content/journey.rs`) |
+| `MINIBOSS_SHARES` | [0.70, 0.20] | How much of the clock is left when the two mini-bosses come |
+| `BOSS_SHARE` | 0.15 | How much is left when the boss comes by himself |
 | `XP_BASE` / `XP_PER_LEVEL` / `XP_QUAD` | 6 / 3.4 / 0.18 | XP curve |
 | `CHEST_BASE_COST` / `CHEST_COST_GROWTH` | 25 / 1.75 | Chest price (growth unused, H2) |
 | `WEAPON_SLOTS` | 4 | Weapon slots |
@@ -2611,8 +2662,8 @@ These tables summarise the content the systems above operate on. `docs/CONTENT_C
 |---|---|---|---|
 | BUZZ (`Buzz`) | Wrench | +10% damage | From the start |
 | VALENTINA (`Valentina`) | Laser Pistol | +15% attack speed | From the start |
-| B0-NK (`B0nk`) | Rivet Gun | +0.5% crit per level | Quest ClearMoonT1 |
-| YUKI (`Yuki`) | Kunai | Slide: +30% attack speed for 3 s | Quest ClearMarsT1 |
+| B0-NK (`B0nk`) | Rivet Gun | +0.5% crit per level | Quest One Small Bonk |
+| YUKI (`Yuki`) | Kunai | Slide: +30% attack speed for 3 s | Quest Red Planet Standing |
 | CHIMP-O (`ChimpO`) | Boomerang Antenna | +1 jump | Quest FreeChimp (open the Moon cage) |
 | DOUG (`Doug`) | Mining Laser | +25% gold gain | Quest Kill2500 |
 | DR. RETICLE (`Reticle`) | Laser Pistol | +10% crit; guaranteed-crit pulse every 1.5 s | From the start (its "500 crits" unlock text is not implemented) |
@@ -2688,15 +2739,17 @@ Unlocked from the start: Wrench, Laser Pistol, Rivet Gun, Kunai, Boomerang, Mini
 
 Bosses are in section 11.6.
 
-### B.5 Planets (`src/content/planets.rs:50-146`)
+### B.5 Planets (`src/content/planets.rs`, `src/worlds/`)
 
-| Planet | Radius | Rocks | Crystals | Pots | Flora | Earthrise | Stage boss | Chains |
-|---|---|---|---|---|---|---|---|---|
-| THE MOON | 140 m | 200 | 42 | 60 | 40 mineral spires | yes | THE CRATERPILLAR | T1 Moon; T2 Moon → Mars; T3 Moon → Mars → Dark Moon |
-| MARS | 160 m | 250 | 52 | 68 | 64 rust thorn shrubs | no | JUDGE ANUBOT | T1 Mars only |
-| THE DARK MOON | 105 m | 120 | 85 | 38 | 55 glowing mushrooms | no | THE HOLLOW COSMONAUT | Reached only through Moon T3 |
-
-Tier N of a planet is selectable once tier N-1 of it has been cleared (`src/ui/menus.rs:536-538`).
+| World | Radius | Clock | Mini-bosses, boss | What is its own |
+|---|---|---|---|---|
+| THE MOON | 64 m | 10:00 | Craterpillar Jr., the Rover; THE CRATERPILLAR | mineral spires, Earthrise, the cage |
+| MARS | 76 m | 9:00 | THE WELCOME COMMITTEE, PROSPECTOR-9; JUDGE ANUBOT | thorn shrubs, dust storms |
+| PEBBLE | 20 m | 6:00 | THE BALLERINA, THE WELCOME COMMITTEE; THE CRATERPILLAR | gravity 0.6, the camera almost twice as far off, everybody three quarters of the size and at most 380 of them |
+| BRRRR-9 | 58 m | 8:00 | the Rover, PROSPECTOR-9; JUDGE ANUBOT | ice, and patches of snow he can walk on |
+| THE DARK MOON | 54 m | 9:00 | THE PARTY LINE, THE BALLERINA; THE HOLLOW COSMONAUT | glowing mushrooms, no Earth |
+| HOME | 24 m | none | nobody | nobody fights here |
+| THE CAMP | 17 m | none | nobody | a piece of the Moon with half a ship on it; off the road |
 
 ### B.6 Quests (`src/content/quests.rs:62-83`; conditions `src/save.rs:185-206`)
 
@@ -2714,10 +2767,10 @@ Tier N of a planet is selectable once tier N-1 of it has been cleared (`src/ui/m
 | Ascension (`EvolveWeapon`) | Evolve any weapon (blocked by H3) | 100 silver |
 | Cold Case (`FreeChimp`) | Open the Moon cage | 40 silver, Chimp-O |
 | Signal In The Noise (`SurviveStatic2Min`) | 120 s in THE STATIC | 150 silver, +1 tome slot |
-| One Small Bonk (`ClearMoonT1`) | Clear Moon tier 1 | 50 silver, B0-NK |
-| One Giant Bonk (`ClearMoonT2`) | Clear Moon tier 2 | 120 silver, Mars (already unlocked by default) |
-| The Full Tour (`ClearMoonT3`) | Clear Moon tier 3 | 300 silver |
-| Red Planet Standing (`ClearMarsT1`) | Clear Mars tier 1 | 120 silver, Yuki |
+| One Small Bonk (`ClearMoonT1`) | Beat the Craterpillar | 50 silver, B0-NK |
+| One Giant Bonk (`ClearMoonT2`) | Put two worlds behind you in one run | 120 silver, a tome slot |
+| The Scenic Route (`ClearMoonT3`) | Put three worlds behind you in one run | 300 silver |
+| Red Planet Standing (`ClearMarsT1`) | Beat Judge Anubot | 120 silver, Yuki |
 
 ### B.7 Tomes (`src/content/tomes.rs:37-56`)
 

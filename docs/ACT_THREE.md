@@ -77,6 +77,30 @@ The Static does not kill him, it rewinds him. The last picture and the receipt s
 is **WAKE UP** and he does, at the crash site. **R** on the receipt goes straight off again with the same suit from
 the same world: one more run must never be further away than one key.
 
+### As built (P33, the ground), where it is not what stands above
+
+- **The host picks no spot for the door.** It stands at the pole across from where he lands, on every world, always
+  (`door::stands`). So there is nothing to send, a joiner's machine cannot be wrong about it, and "the far side of the
+  world" is a promise and not a roll of the dice. `RunState::teleporter_dir` is gone; the `Thing` numbers stayed, and
+  the bell and his chest got two of their own. In the camp and at Home, where he has come for it, it stands a few steps
+  in front of him.
+- **While it rings nobody shoots, he neither.** Two notes, and not a sound besides. It lasts two and a half seconds: the
+  notes run round the planet as two rings on the ground, and heads turn as the first one comes past. He can walk.
+- **The tomes in the lunch box are lent.** In this game a tome is bought for Silver and slotted before the drop, so one that
+  he is handed on the way down is his for this run and is not written into his save.
+- **Two thirds of what?** Of what he can do. A bot walked the whole road, and what it can deal and take is twice as much
+  behind every door, and more: two thirds of its *cards* were a quarter of its strength, and somebody with that lies on
+  his back in six seconds. So the six cards are the best part of the box (weapons one or two cards
+  short of finished, tomes of a high rank), and under them lies a whole layer of small things. The table is in
+  `lunch.rs`, next to the bot's. He falls from 70 m, so that the box is empty just before he is down.
+- **The Static Radio** brings The Static ninety seconds early, and on every world but the Moon that is before the boss's
+  own mark. So then he comes with it. (Nobody came at all, and the way out never opened: `--journey` found it.)
+- **`--planet` and `--from` are two things.** The first puts him down somewhere with nothing, for tests and for looking.
+  The second is what the chart does.
+- **After Home there is no dark and no chart.** The last door is the end of the run, and the last picture has the camera.
+- **What a mini-boss is on Pebble and on Brrrr-9** is borrowed from their neighbours on the road until those lanes have
+  their own (`content/journey.rs`, `Fight::minis`).
+
 ## 2. Between the worlds: five shots
 
 When he goes through a door the next thing on the screen is the television, on its own, in the dark. Five to seven

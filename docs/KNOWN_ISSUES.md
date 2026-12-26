@@ -643,7 +643,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
   1. Split out a direction picker and `spawn_teleporter_at(dir)`.
   2. Store `RunState.teleporter_dir`, reset it on stage change next to `teleporter_open` (`src/director.rs:203`), and send it in `RunSnapMsg`.
   3. On the client, spawn it level-triggered ("open, and no Teleporter exists"), ordered after `client_stage_transition`.
-- **Status:** Fixed (e456dad, P31). **Resolution:** `director::run_clock` stores `RunState::teleporter_dir`, it rides `RunSnapMsg`, and `interact::sync_teleporter` raises the pad on every machine, with its banner, its body and its marker (it is THE DOOR since the second review of lane I-E). That a joiner cannot use it is M2.
+- **Status:** Fixed (e456dad, P31). **Resolution:** `director::run_clock` stores `RunState::teleporter_dir`, it rides `RunSnapMsg`, and `interact::sync_teleporter` raises the pad on every machine, with its banner, its body and its marker (it is THE DOOR since the second review of lane I-E). That a joiner cannot use it is M2. (Since the road, P33, there is nothing to send: the door stands across from where he lands on every world, `door::stands`, and every machine puts it there itself. `teleporter_dir` is gone.)
 
 ### M4. Host panels, pause and hitstop freeze the world for everyone
 
@@ -907,7 +907,7 @@ H1, H2 and H3 are solo regressions introduced by co-op Stage 1 (commit `35db5ff`
 - **Suggested fix:** Add a stage or tier term, for example:
   - feed `time_scaling` and `mix` with `elapsed + stage_offset`, or
   - multiply by a per-planet or per-tier factor (a new `PlanetDef` field), per the GDD.
-- **Status:** Fixed (67bf6ca and 8ef2ed6, P01, the scaling; 6eaf5f8, P30, the mix). **Resolution:** P01 made HP/damage/spawn/elite scale on chain-wide run time `t`, depth `d` and planet threat `T`. The remaining reset, the spawn MIX keyed on `run.elapsed`, now reads `scaling::mix_secs`: the countdown (a shorter chained stage joins the arc mid-way) plus `MIX_DEPTH_HEAD_START_SECS` per depth, so stage 3 opens with Sprinters and Spitters and its miniboss #1 meets Bruisers.
+- **Status:** Fixed (67bf6ca and 8ef2ed6, P01, the scaling; 6eaf5f8, P30, the mix). **Resolution:** P01 made HP/damage/spawn/elite scale on chain-wide run time `t`, depth `d` and planet threat `T`. The remaining reset, the spawn MIX keyed on `run.elapsed`, now reads `scaling::mix_secs`: the countdown (a shorter chained stage joins the arc mid-way) plus `MIX_DEPTH_HEAD_START_SECS` per depth, so stage 3 opens with Sprinters and Spitters and its miniboss #1 meets Bruisers. (Since P33 both ask the place on the road: the minutes of the worlds before this one, whether they were played or not, and `Fight::deep`. `run::scaling::the_road` proves that the Moon and Mars are what the first and second stage were.)
 
 ### M18. `SpatialHash::near` scans a full cube of cells
 
@@ -1108,7 +1108,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Root cause:** Air control is uncapped up to the hard cap.
 - **Repro:** Solo. Hold W and hold Space.
 - **Suggested fix:** Design question D3. If it is not intended, cap in-air acceleration at the run speed and let only slide landings exceed it.
-- **Resolution:** D3 decided by P06: `player::steer` lets a wish steer above run speed but never add to it, so plain hops keep run speed and only slides, slopes and rails bank more.
+- **Resolution:** D3 decided by P06: `player::steer` (`gait::Footing::steer` since the road) lets a wish steer above run speed but never add to it, so plain hops keep run speed and only slides, slopes and rails bank more.
 
 #### L2. Jump and slide edges are sent once, on an unreliable channel
 
