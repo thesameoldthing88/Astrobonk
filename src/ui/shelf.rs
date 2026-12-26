@@ -8,9 +8,13 @@
 //! cannot do what it says is grey, and says why when it is pressed: there is always somebody for
 //! whom this is the first shelf he has ever seen.
 //!
+//! Without a mouse (`finger.rs`) whatever he points at is down already, so that he can read along
+//! the shelf, and ENTER takes him to the till with it.
+//!
 //! Everything on the page that depends on the save is redrawn when the save says so, and only
 //! what changed ([`refresh_tome_library`]).
 
+use super::finger::{Finger, LedFrom, SETTLE};
 use super::front::{chalk, heading, page};
 use super::kit::{column, commas, hex, row, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
 use super::menus::MenuRoot;
@@ -261,8 +265,8 @@ fn spine(p: &mut Nest, kit: &Kit, scraps: &Scraps, t: TomeKind, l: Look, wide: f
     });
 }
 
-/// The one in his hand, in full.
-fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave) {
+/// The one in his hand, in full; and where on the shelf that came from.
+fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave, gap: Entity) {
     let t = hand.0;
     let (d, rank) = (t.def(), save.tome_level(t));
     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(-8.0), top: Val::Px(-19.0), ..default() }).with_children(|p| {
@@ -328,7 +332,7 @@ fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave) {
                 p.spawn((kit.patch_image(Patch::Sign(Sign::Silver)), Node { width: Val::Px(28.0), height: Val::Px(28.0), margin: UiRect::vertical(Val::Px(-5.0)), ..default() }));
                 p.spawn(kit.punched(tape, commas(cost as i64), 22.0));
             })
-            .insert(TomeBtn::Buy(t));
+            .insert((TomeBtn::Buy(t), LedFrom(gap)));
         }
         let along = save.tome_loadout.contains(&t);
         let (tape, words) = if along {
@@ -340,7 +344,11 @@ fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave) {
         } else {
             (Tape::Mint, "TAKE IT")
         };
-        kit.button(p, tape, None, words, 20.0).insert(TomeBtn::Equip(t));
+        let mut b = kit.button(p, tape, None, words, 20.0);
+        b.insert(TomeBtn::Equip(t));
+        if rank >= TOME_MAX_RANK {
+            b.insert(LedFrom(gap));
+        }
     });
 }
 
@@ -377,12 +385,18 @@ fn satchel(p: &mut Nest, kit: &Kit, save: &MetaSave) {
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn tome_library_input(
+    time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
-    btns: Query<(&Interaction, &TomeBtn), Changed<Interaction>>,
+    btns: Query<(Entity, &Interaction, &TomeBtn), Changed<Interaction>>,
+    (books, tills): (Query<&TomeBtn>, Query<(Entity, &LedFrom)>),
     settings_open: Res<crate::ui::settings::SettingsOpen>,
     mut save: ResMut<MetaSave>,
     mut hand: ResMut<InHand>,
+    mut finger: ResMut<Finger>,
+    // the book he pressed last, and when
+    mut wanted: Local<Option<(Entity, f32)>>,
     mut next: ResMut<Peel>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
@@ -391,7 +405,19 @@ pub fn tome_library_input(
         sfx.write(SfxMsg(Sfx::Click));
         return;
     }
-    for (i, btn) in &btns {
+    if let Some(TomeBtn::Take(t)) = finger.on().and_then(|e| books.get(e).ok()) {
+        if hand.0 != *t {
+            *hand = InHand(*t, None);
+            sfx.write(SfxMsg(Sfx::Deal));
+        }
+    }
+    let now = time.elapsed_secs();
+    if let Some((book, _)) = wanted.take_if(|w| now - w.1 > SETTLE) {
+        if let Some((till, _)) = tills.iter().find(|(_, from)| from.0 == book) {
+            finger.lead(book, till);
+        }
+    }
+    for (e, i, btn) in &btns {
         if *i != Interaction::Pressed {
             continue;
         }
@@ -402,6 +428,7 @@ pub fn tome_library_input(
                 return;
             }
             TomeBtn::Take(t) => {
+                *wanted = Some((e, now));
                 if hand.0 != t {
                     *hand = InHand(t, None);
                     sfx.write(SfxMsg(Sfx::Deal));
@@ -473,8 +500,9 @@ pub fn refresh_tome_library(
         // (one that is pulled out stands in front of its neighbours)
         commands.entity(e).despawn_related::<Children>().insert(ZIndex(if now.held { 2 } else { now.along as i32 })).with_children(|p| spine(p, &kit, &scraps, t, now, wide));
     }
+    let gap = spines.iter().find(|(_, s, ..)| s.tome == hand.0).map_or(Entity::PLACEHOLDER, |s| s.0);
     for (e, _) in &sheets {
-        commands.entity(e).despawn_related::<Children>().with_children(|p| sheet(p, &kit, &hand, &save));
+        commands.entity(e).despawn_related::<Children>().with_children(|p| sheet(p, &kit, &hand, &save, gap));
     }
     if fresh || save.is_changed() {
         for (e, _) in &satchels {

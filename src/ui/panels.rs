@@ -110,9 +110,8 @@ pub struct AskBtn;
 #[derive(Component)]
 pub struct Sure(pub f32);
 
-/// How long the question stands, and how long it is up before a finger that asked it is taken to
-/// the answer: ENTER struck twice asks twice, and ends nothing.
-const ASKING: (f32, f32) = (6.0, 0.35);
+/// How long the question stands. (A finger that asked it is taken to the answer.)
+const ASKING: f32 = 6.0;
 
 #[allow(clippy::type_complexity)]
 pub fn ask(
@@ -128,7 +127,7 @@ pub fn ask(
         // what the finger is taken to, and back from when nobody has said yes
         let ends = asks.iter().find(|(.., p)| p.parent() == at.parent()).map(|a| a.0).zip(answers.iter().find(|(_, p)| p.parent() == e).map(|a| a.0));
         let up = |t: f32| t < s.0;
-        let read = |t: f32| up(t) && s.0 - t < ASKING.0 - ASKING.1;
+        let read = |t: f32| up(t) && s.0 - t < ASKING - super::finger::SETTLE;
         match ends {
             Some((asks, answer)) if read(now) && !read(then) => finger.lead(asks, answer),
             Some((asks, answer)) if up(then) && !up(now) => finger.lead(answer, asks),
@@ -136,7 +135,7 @@ pub fn ask(
         }
         if let Some(which) = which {
             // (one question at a time)
-            s.0 = if at.parent() == which { now + ASKING.0 } else { 0.0 };
+            s.0 = if at.parent() == which { now + ASKING } else { 0.0 };
             m.replay();
         }
         let d = if now < s.0 { Display::Flex } else { Display::None };
