@@ -511,11 +511,12 @@ pub fn stood(
     q: Query<(Entity, &Enemy), (Without<Part>, Without<crate::interact::Pot>)>,
     him: Query<&Boss>,
     men: Query<&Player>,
-    mut hurts: MessageReader<PlayerHitMsg>,
+    (mut hurts, mut blows): (MessageReader<PlayerHitMsg>, MessageReader<HitMsg>),
     mut s: ResMut<Stood>,
 ) {
     if !hush.0 {
         hurts.clear();
+        blows.clear();
         (s.secs, s.at) = (0.0, HashMap::new());
         return;
     }
@@ -523,6 +524,8 @@ pub fn stood(
     // (what was let go of a moment ago may still arrive)
     let settled = s.secs > 1.0;
     let mut broke: Vec<String> = hurts.read().filter(|_| settled).map(|_| "somebody was hurt".into()).collect();
+    let last = s.secs < 0.2;
+    broke.extend(blows.read().filter(|_| !last).map(|h| format!("a blow was struck ({:?})", h.by)));
     let men: Vec<Vec3> = men.iter().map(|p| p.dir).collect();
     let his = q.iter().find(|(id, _)| him.get(*id).is_ok_and(|b| b.is_done())).map(|(_, e)| e.dir);
     for (id, e) in q.iter().filter(|(id, _)| him.get(*id).is_ok_and(|b| !b.is_done()) || !him.contains(*id)) {

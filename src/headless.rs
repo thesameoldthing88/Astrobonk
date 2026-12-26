@@ -2862,12 +2862,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::pickups::pickup_update,
                 crate::director::run_clock.run_if(crate::bosses::loud),
                 crate::director::levelup_trigger.run_if(crate::bosses::loud),
-                crate::comet::comet_system,
-                crate::comet::comet_presentation,
+                crate::comet::comet_system.run_if(crate::bosses::loud),
+                crate::comet::comet_presentation.run_if(crate::bosses::loud),
                 crate::events_world::raise_the_dome,
-                crate::events_world::dust_storm_sim,
+                crate::events_world::dust_storm_sim.run_if(crate::bosses::loud),
                 storm_peer_pin.run_if(|p: Res<CoopProbe>| p.storm_peer),
-                crate::events_world::dust_storm_visuals,
+                crate::events_world::dust_storm_visuals.run_if(crate::bosses::loud),
                 storm_peer_check.run_if(|p: Res<CoopProbe>| p.storm_peer),
             )
                 .chain()
