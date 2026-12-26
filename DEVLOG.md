@@ -6,8 +6,9 @@ Somebody who had not made them played with the seven for a day and wrote down wh
   film of it had it run at 13 metres a second and be introduced already, and said so nowhere. The film cheats no more.) While
   nobody has it in his picture it is now faster than he is, down to a dozen metres; it turns up beside the chest he is about to
   stop at, or ahead of him over the edge of the world; and one he has left behind him is ahead of him again a little later. And
-  what nobody looks at, nobody's weapon goes for (`neighbours::Unseen`): his own used to break every one of them behind his back
-  before he knew that there was one. The rules that make it fair are all still there.
+  no weapon goes for one until he has it in his picture and is right in front of it, or it has touched somebody: what he carries
+  used to break every one of them on the horizon before he knew that there was one. It is a garden ornament, after all
+  (`neighbours::Ornament`). The rules that make it fair are all still there.
 - **What he sees is what the lens sees.** The rule had a number for how wide a picture is, and on a wide screen four fifths of
   a gnome could walk through the edge of it. Now it asks the lens (`neighbours::lens`), and so it does for a friend's machine,
   which sends its own and holds whatever is in its own last picture itself. A rock in between hides one, and a friend's

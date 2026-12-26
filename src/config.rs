@@ -413,6 +413,8 @@ pub const GNOME_LENS: f32 = 2.6;
 pub const GNOME_ROW: f32 = 3.5;
 /// One that everybody has left so far behind, for so long, turns up ahead of somebody again.
 pub const GNOME_LEFT: (f32, f32) = (42.0, 6.0);
+/// From so near, if they have one in the picture, his weapons see that it is no garden ornament.
+pub const GNOME_SMASH: f32 = 9.0;
 /// The touch. Everything close to Milo is in the picture, so it cannot walk up to him: it waits
 /// just outside of it, no further off than this and for so long; then for `WINDUP` seconds the ground
 /// where he is going to be by then (no further from him than `LEAD`) says how wide it is, and then it

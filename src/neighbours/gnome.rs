@@ -73,6 +73,8 @@ pub struct Gnome {
     /// It has got hold of somebody (a bit for each): for so long yet.
     pub grip: Option<(f32, u8)>,
     pub rest: f32,
+    /// It has laid a hand on somebody. There is no taking it for a garden ornament after that.
+    pub known: bool,
     /// How far the day has got with it, and past 1 how long he has been standing there.
     pub stone: f32,
 }
@@ -266,7 +268,7 @@ pub fn creep(
     run: Res<RunState>,
     mut astro: Astronauts,
     (mut stones, mut shift): (ResMut<Stones>, ResMut<night::NightShift>),
-    mut q: Query<(Entity, &mut Enemy, &mut Gnome, &mut EnemyVis, Has<Stunned>, Has<Unseen>)>,
+    mut q: Query<(Entity, &mut Enemy, &mut Gnome, &mut EnemyVis, Has<Stunned>)>,
     mut hits: MessageWriter<PlayerHitMsg>,
     mut fx: MessageWriter<NeighbourFxMsg>,
     mut told: ResMut<NeighbourTelemetry>,
@@ -284,7 +286,7 @@ pub fn creep(
     let others: Vec<(Entity, Vec3)> = q.iter().filter(|(_, _, g, ..)| g.stone <= 0.0).map(|(id, e, ..)| (id, e.dir)).collect();
     // it has somebody, and the others would like to be in that picture, too
     let mut family: Option<(Entity, Mark, f32)> = None;
-    for (id, mut e, mut g, mut vis, stunned, unseen) in &mut q {
+    for (id, mut e, mut g, mut vis, stunned) in &mut q {
         enemies::tick_enemy(&mut e, dt);
         // no teeth: its touch is below. And nobody pushes four metres of plaster about.
         e.contact_cd = e.contact_cd.max(0.3);
@@ -296,9 +298,6 @@ pub fn creep(
             let before = g.stone;
             g.stone += dt / GNOME_STONE_SECS;
             (g.touch, g.grip) = (None, None);
-            if unseen {
-                commands.entity(id).try_remove::<Unseen>();
-            }
             let much = (g.stone.min(1.0) * 15.0) as u8;
             *vis = EnemyVis { state: g.pose | (much << 3), alt: 0.0, heading: g.face };
             if before < 1.0 && g.stone >= 1.0 {
@@ -332,13 +331,6 @@ pub fn creep(
                 info!("NEIGHBOUR gnome {id}: eyes {eyes:04b}, lamps {lamps:04b}");
             }
         }
-        if seen == unseen {
-            if seen {
-                commands.entity(id).try_remove::<Unseen>();
-            } else {
-                commands.entity(id).try_insert(Unseen);
-            }
-        }
         g.dazzled = if lamps != 0 { GNOME_DAZZLED } else { (g.dazzled - dt).max(0.0) };
         g.rest = (g.rest - dt).max(0.0);
         if seen || lamps != 0 {
@@ -355,7 +347,7 @@ pub fn creep(
             // the moment in which nothing happens; and then it does
             g.grip = (left > dt).then_some((left - dt, who));
             if g.grip.is_none() {
-                g.rest = GNOME_REST;
+                (g.rest, g.known) = (GNOME_REST, true);
                 // (whoever has blinked out of its arms by then is out of them)
                 for m in marks.iter().filter(|m| who >> m.pid & 1 == 1 && sphere::arc_dist(m.dir, e.dir, r) < 5.0) {
                     let away = flat(m.dir - e.dir, m.dir);
@@ -483,7 +475,7 @@ pub fn creep(
     // whoever else he knows, and nobody is looking at just then, would not miss this
     let Some((first, m, side)) = family else { return };
     let mut n = 0;
-    for (id, mut e, mut g, mut vis, stunned, _) in &mut q {
+    for (id, mut e, mut g, mut vis, stunned) in &mut q {
         let asked = id != first && n < THE_FAMILY.len() && !stunned && g.stone <= 0.0 && g.alone > 0.3 && g.dazzled <= 0.0 && g.knows(&m);
         if !asked || sphere::arc_dist(e.dir, m.dir, r) > 32.0 {
             continue;
@@ -496,6 +488,27 @@ pub fn creep(
             *vis = EnemyVis { state: g.pose, alt: 0.0, heading: g.face };
             told.photos += 1;
             n += 1;
+        }
+    }
+}
+
+/// EVERY machine: what a weapon makes of one (`Ornament`). It has to be near, and he has to have it in
+/// his picture, or it must have laid a hand on somebody. (A joiner's weapons are told by the grin.)
+pub fn ornament(mut commands: Commands, planet: Res<CurrentPlanet>, props: Res<PropColliders>, astro: Astronauts, q: Query<(Entity, &Enemy, &EnemyVis, Option<&Gnome>, Has<Ornament>)>) {
+    let mut marks: Option<Vec<Mark>> = None;
+    for (id, e, vis, g, was) in &q {
+        if e.kind != EnemyKind::Tidewalker {
+            continue;
+        }
+        let known = vis.state & POSE == FOUND_YOU || g.is_some_and(|g| g.known);
+        let between = Between { planet: &planet, props: &props };
+        let target = marks.get_or_insert_with(|| astro.marks()).iter().any(|m| {
+            (known || sphere::arc_dist(m.dir, e.dir, planet.radius) < GNOME_SMASH) && in_picture(&m.view, e.dir, flat(vis.heading, e.dir), e.scale, &between)
+        });
+        if target && was {
+            commands.entity(id).try_remove::<Ornament>();
+        } else if !target && !was {
+            commands.entity(id).try_insert(Ornament);
         }
     }
 }

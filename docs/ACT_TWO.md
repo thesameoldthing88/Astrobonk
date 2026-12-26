@@ -107,9 +107,11 @@ piñata at a time. New kind codes are added at the end and never moved.
   waits there. If nobody turns round, a red disc closes on the ground where he is going to be for nine tenths of a second: do not
   be there, or look behind you, and nothing happens. Do neither, and from one picture to the next it stands beyond him, bent
   over his head, and looks at YOU. Nothing moves for half a second. Then it shoves. One of them does that about once a minute at
-  the most, and any others he knows are in that picture, too. While nobody has it in his picture, no weapon means it either, and nothing
-  that goes off beside it does it any harm: by the fifth minute what he carries used to break every one of them behind his
-  back, before he knew that there was one. Looking at it is what stops it, and what breaks it.
+  the most, and any others he knows are in that picture, too. His weapons take it for what it looks
+  like: nobody shoots at a garden ornament, and nothing that goes off beside one breaks it, until he has it in his picture and
+  goes right up to it (nine metres), or it has laid a hand on somebody. By the fifth minute what he carries used to break every
+  one of them on the horizon, and he never knew. So there it stands, and what to do about it is up to him: go and smash it, keep
+  looking at it, or run and hope.
 - **What is in somebody's picture** is asked of the lens he looks through and not of a number: every machine hangs its real one on its own
   astronaut (`neighbours::lens`), a joiner sends his up, so nobody ever sees one move on a wide screen either, or while the camera
   is tipped; and a joiner's machine holds what is in his own last picture, whatever the news from the host. A rock hides one (it goes

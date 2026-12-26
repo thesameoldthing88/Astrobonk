@@ -625,9 +625,9 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         // behind his back, and he has never seen it
         90 => {
             p.check(
-                far < 17.5 && far > GNOME_SHY - 1.0 && world.get::<Unseen>(id).is_some(),
+                far < 17.5 && far > GNOME_SHY - 1.0 && world.get::<Ornament>(id).is_some(),
                 format!("Tidewalker: behind his back it came to {far:.1} m, and waits to be seen"),
-                format!("Tidewalker: unseen behind his back it is at {far:.1} m, want {GNOME_SHY} (and that no weapon means it: {})", world.get::<Unseen>(id).is_some()),
+                format!("Tidewalker: unseen behind his back it is at {far:.1} m, want {GNOME_SHY} (and an ornament to every weapon: {})", world.get::<Ornament>(id).is_some()),
             );
             p.gaze = -p.gaze;
             p.was.1 = creep(world);
@@ -635,8 +635,7 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         // he has been looking at it for a second
         125 => {
             let went = creep(world) - p.was.1;
-            let hidden = world.get::<Unseen>(id).is_some();
-            p.check(went < 0.15 && it.met[0] > 0.7 && !hidden, "Tidewalker: he looks at it, and it has not moved".into(), format!("Tidewalker: he looks at it and it goes {went:.2} m (met: {:?}, hidden from his weapons: {hidden})", it.met));
+            p.check(went < 0.15 && it.met[0] > 0.7, "Tidewalker: he looks at it, and it has not moved".into(), format!("Tidewalker: he looks at it and it goes {went:.2} m (met: {:?})", it.met));
             p.gaze = -p.gaze;
             p.was.1 = creep(world);
         }
@@ -718,6 +717,8 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 let touched = world.resource::<NeighbourTelemetry>().touched;
                 let high = world.get::<Player>(me).map_or(0.0, |q| q.height);
                 p.check(touched >= 1 && !p.thrown.is_empty(), format!("Tidewalker: a moment later he was thrown ({high:.1} m up)"), format!("Tidewalker: he stood still for it and nothing happened ({touched} touched, thrown {:?})", p.thrown));
+                let target = world.get::<Ornament>(id).is_none();
+                p.check(target, "Tidewalker: and no weapon takes it for an ornament any more".into(), "Tidewalker: it has had him, and his weapons still take it for an ornament".into());
                 p.check((0.9..5.0).contains(&hp), format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1})"));
                 p.hp = None;
             }
@@ -814,8 +815,8 @@ fn tally(run: Res<RunState>, told: Res<NeighbourTelemetry>, mut last: Local<u32>
     *last = now;
     let t = &*told;
     println!(
-        "  BALANCE night at {now} min: gnomes {} (again {}) met {} hands {} withdrawn {} dodged {} touched {} photos {} stones {} broken {} crept {:.0} in the picture {:.2}; librarians {} pinatas {} (ran {}, got away {}); nodes: callers {} gems {}",
-        t.after_dark[0], t.again, t.met, t.reached, t.withdrawn, t.dodged, t.touched, t.photos, t.stones, t.broken, t.crept, t.caught_moving, t.after_dark[1], t.after_dark[2], t.parties, t.escapes, t.callers, t.unheard
+        "  BALANCE night at {now} min: {:.0} s in the dark, gnomes {} (again {}) met {} hands {} withdrawn {} dodged {} touched {} photos {} stones {} broken {} crept {:.0} in the picture {:.2}; librarians {} pinatas {} (ran {}, got away {}); nodes: callers {} gems {}",
+        t.dark, t.after_dark[0], t.again, t.met, t.reached, t.withdrawn, t.dodged, t.touched, t.photos, t.stones, t.broken, t.crept, t.caught_moving, t.after_dark[1], t.after_dark[2], t.parties, t.escapes, t.callers, t.unheard
     );
 }
 

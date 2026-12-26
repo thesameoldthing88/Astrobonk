@@ -181,6 +181,7 @@ pub fn shift(
         return;
     }
     s.dark += dt;
+    told.dark += dt;
     s.nerve = (s.nerve - dt).max(0.0);
     s.party -= dt;
     if s.party <= 0.0 {

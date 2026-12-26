@@ -154,8 +154,9 @@ pub struct NeighbourTelemetry {
     /// Piñatas that got away, and those of them who stopped being there in somebody's picture.
     pub escapes: u32,
     pub seen_off: u32,
-    /// Who came with the night shift: gnomes, librarians, piñatas.
+    /// Who came with the night shift: gnomes, librarians, piñatas; and how long it was dark for them.
     pub after_dark: [u32; 3],
+    pub dark: f32,
 }
 
 /// Give a freshly spawned neighbour what its rules need (`bestiary::attach`, so every way of
@@ -337,13 +338,13 @@ fn gaze(p: &Player, input: Option<&InputIntent>) -> Vec3 {
     if gaze == Vec3::ZERO { flat(p.look, p.dir) } else { gaze }
 }
 
-/// A gnome that nobody has in his picture. No weapon goes for it, and nothing that goes off beside it
-/// does anything to it (`combat::Foes`, `enemies::rebuild_hash`): what everybody owns by the fifth
-/// minute would have had every one of them in pieces behind his back, and he would never have known
-/// that there was one. While somebody looks, it cannot move, and it can be broken; while nobody does,
-/// neither.
+/// Every weapon he has takes a gnome for what it looks like: a garden ornament. None goes for it, and
+/// nothing that goes off beside it does anything to it (`combat::Foes`, `enemies::rebuild_hash`),
+/// until somebody who has it in his picture goes right up to it, or it has laid a hand on somebody
+/// (`gnome::ornament`). What everybody carries by the fifth minute would have had every one of them in
+/// pieces on the horizon, or behind his back, and he would never have known that there was one.
 #[derive(Component)]
-pub struct Unseen;
+pub struct Ornament;
 
 /// Somebody has got hold of him: so long yet. On every machine that moves his body.
 #[derive(Component, Clone, Copy, Debug)]
@@ -458,6 +459,7 @@ impl Plugin for NeighbourRules {
                     held.after(wire::thrown).after(crate::player::player_input).before(crate::player::player_physics),
                     vacuum::draught.after(wire::thrown).before(crate::player::player_physics).run_if(crate::bosses::loud),
                     climb::climb.after(crate::netenemy::drive_proxies).before(crate::horde::act).run_if(crate::net::is_client),
+                    gnome::ornament.after(gnome::creep),
                     gnome::set_in_stone.after(gnome::creep),
                     gnome::cover.after(enemies::enemy_projectiles),
                     gnome::withdraw,

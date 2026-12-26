@@ -97,8 +97,8 @@ pub struct Beam {
 
 /// The foes a weapon can see: every enemy-side body above ground (pots included — they
 /// piggyback on `Enemy`; the targeting skips them), but for those who watch television. And for
-/// a gnome that nobody has in his picture.
-pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<crate::neighbours::Unseen>, Without<Player>)>;
+/// a garden gnome, as long as it is taken for one.
+pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<crate::neighbours::Ornament>, Without<Player>)>;
 
 /// Nearest live enemy to `pos` within `max_d` meters — pottery is scenery, not a target.
 fn nearest_enemy(
@@ -1089,7 +1089,7 @@ pub fn beam_update(
     mut commands: Commands,
     time: Res<Time>,
     (sheets, bodies): (Sheets, Query<&Transform, Or<(With<Player>, With<Echo>)>>),
-    enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<crate::neighbours::Unseen>, Without<Beam>, Without<Player>)>,
+    enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<crate::neighbours::Ornament>, Without<Beam>, Without<Player>)>,
     mut q: Query<(Entity, &mut Beam)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
