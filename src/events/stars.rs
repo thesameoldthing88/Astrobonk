@@ -174,13 +174,32 @@ pub fn in_his_picture(him: Vec3, fwd: Vec3, d: Vec3, r: f32) -> bool {
     (-1.5..28.0).contains(&ahead) && aside < (ahead + 6.0) * 0.8
 }
 
-/// Whom one was meant for last, and what has been sent so far.
+/// What has been sent so far: in all, and to each of them (when he is due the next, and how many he
+/// has had).
 #[derive(Default)]
 struct Sent {
     seed: Option<u32>,
-    due: HashMap<Entity, f32>,
+    turns: HashMap<Entity, (f32, u32)>,
     n: u32,
     big: bool,
+}
+
+impl Sent {
+    /// Is it his turn, for one that takes so long? And is it meant for him, or for the crowd in front
+    /// of him: every other one HE gets is, and not every other one of the squad's. (With two of them that
+    /// was always the first, and never his friend.) `spared`: he has just been given a friend's.
+    fn turn(&mut self, who: Entity, age: f32, secs: f32, spared: impl FnOnce() -> bool) -> Option<bool> {
+        let (next, had) = self.turns.entry(who).or_insert((FALL.0 - WARNS.0, 0));
+        if age < *next || age + secs > FALL.1 {
+            return None;
+        }
+        *next = age + EVERY.0 + (EVERY.1 - EVERY.0) * ((age - FALL.0) / (FALL.1 - FALL.0)).clamp(0.0, 1.0);
+        if spared() {
+            return None;
+        }
+        *had += 1;
+        Some(*had % 2 == 1)
+    }
 }
 
 /// HOST: one for everybody who is still standing, every second or two.
@@ -201,23 +220,15 @@ fn send_down(
     }
     let props = props.as_deref();
     let arc = |a: Vec3, b: Vec3| sphere::arc_dist(a, b, planet.radius);
-    let every = EVERY.0 + (EVERY.1 - EVERY.0) * ((on.age - FALL.0) / (FALL.1 - FALL.0)).clamp(0.0, 1.0);
     let mut now: Vec<Vec3> = Vec::new();
-    for (who, p, ps, intent) in &squad {
-        if ps.dead {
-            continue;
-        }
-        let big = !sent.big && on.age > BIG_AT;
+    let standing = || squad.iter().filter(|q| !q.2.dead);
+    // (the big one has silver in it, and there is only one: it comes down in front of whoever the seed says)
+    let whose = on.seed as usize % standing().count().max(1);
+    for (nth, (who, p, _, intent)) in standing().enumerate() {
+        let big = !sent.big && nth == whose && on.age > BIG_AT;
         let secs = if big { WARNS.2 } else { warning(on.age) };
-        let next = *sent.due.entry(who).or_insert(FALL.0 - WARNS.0);
-        if on.age < next || on.age + secs > FALL.1 {
-            continue;
-        }
-        sent.due.insert(who, on.age + every);
         // (a friend's counts for him too, if it comes down where he stands)
-        if now.iter().any(|d| arc(*d, p.dir) < 8.0) {
-            continue;
-        }
+        let Some(aimed) = sent.turn(who, on.age, secs, || now.iter().any(|d| arc(*d, p.dir) < 8.0)) else { continue };
         let fwd = looks(p, intent);
         let seen = |d: Vec3| in_his_picture(p.dir, fwd, d, planet.radius);
         // where he will be when it lands, if he does nothing about it
@@ -227,7 +238,7 @@ fn send_down(
             (p.dir, half, ring(big) + 1.5, 1.6)
         } else if big {
             (p.dir, 0.5, 9.0, 5.0)
-        } else if sent.n % 2 == 0 && seen(there) {
+        } else if aimed && seen(there) {
             (there, half, 0.0, 2.2)
         } else {
             (p.dir, 1.7, 4.0, 9.0)
@@ -659,6 +670,22 @@ pub fn self_check() -> Result<(), String> {
                 return Err("stars: one does not land where its ring is".into());
             }
         }
+    }
+    // each of two has his own, and half of those are meant for him
+    let mut world = World::new();
+    let two = [world.spawn_empty().id(), world.spawn_empty().id()];
+    let (mut sent, mut got) = (Sent::default(), [(0u32, 0u32); 2]);
+    for tick in 0..(row.secs * 60.0) as u32 {
+        let age = tick as f32 / 60.0;
+        for (who, (all, his)) in two.into_iter().zip(&mut got) {
+            if let Some(meant) = sent.turn(who, age, warning(age), || false) {
+                *all += 1;
+                *his += u32::from(meant);
+            }
+        }
+    }
+    if got.iter().any(|(all, his)| *all < 9 || his.abs_diff(all - his) > 1) {
+        return Err(format!("stars: of two, one gets {} and {} are meant for him, the other {} and {}", got[0].0, got[0].1, got[1].0, got[1].1));
     }
     // the hole is shut all the way round, has five points, and is no bigger than its ring was
     for turn in [0.0f32, 1.3, -47.0] {
