@@ -7,8 +7,8 @@
 //!   the clock of the very fight that paints it, and nothing else; they need a third of a second to
 //!   take a thing in, and change their mind seven times a second. What they cannot get out of,
 //!   nobody can. (`--daft`: they go up to it and stand there.)
-//! * [`doctor`]: headless, nobody dies of it (`--mortal`: he does). It is written down how often he
-//!   would have.
+//! * [`doctor`]: headless, nobody dies of it (`--mortal`: he does), and in a window only if
+//!   somebody says so (`--unhurt`). It is written down how often he would have.
 //! * [`report`]: how long it stood, what it did, and whether that is a fight.
 
 use super::*;
@@ -71,6 +71,12 @@ fn daft() -> bool {
 /// The level and the cards he would have.
 pub fn arm(save: Res<MetaSave>, run: Res<RunState>, mut q: Query<(&mut PlayerState, Has<LocalPlayer>)>, mut armed: Local<u32>) {
     let Some((kind, _)) = asked_for() else { return };
+    // (nobody has to walk a bot in: he knows the way)
+    if walks() {
+        for (mut ps, _) in q.iter_mut().filter(|(ps, _)| ps.grace > 0.0) {
+            ps.grace = 0.0;
+        }
+    }
     // (a drop-in may come later: everybody once)
     if q.iter().filter(|(_, me)| *me || headless()).count() as u32 <= *armed || flag("--bare") {
         return;
@@ -255,7 +261,7 @@ fn decide(
     let (x, z) = sphere::tangent_frame(p.dir);
     // (when everything has stopped, nobody is in anybody's way any more)
     let hush = kind == BossKind::HollowCosmonaut && f.phase == 3;
-    let near: Vec<(Vec3, f32)> = crowd.iter().filter(|c| !hush && c.hp > 0.0 && c.hover < 2.0 && c.dir.dot(p.dir) > (9.0 / radius).cos()).map(|c| (c.dir, c.scale * 0.55 + 0.9)).collect();
+    let near: Vec<(Vec3, f32)> = crowd.iter().filter(|c| !hush && !daft() && c.hp > 0.0 && c.hover < 2.0 && c.dir.dot(p.dir) > (9.0 / radius).cos()).map(|c| (c.dir, c.scale * 0.55 + 0.9)).collect();
     // the string is a wall: it can be jumped where it is low
     let wall: Vec<(Vec3, f32, f32)> = parts
         .iter()
@@ -545,11 +551,13 @@ pub fn witness(
     planet: Res<CurrentPlanet>,
     mut began: MessageReader<Began>,
     mut uses: MessageReader<Use>,
+    mut fx: MessageReader<crate::coop::CoopFxMsg>,
     bosses: Query<(&Boss, &Enemy, &Fight)>,
-    me: Query<&Player, With<LocalPlayer>>,
-    mut was: Local<(f32, bool, u8)>,
+    me: Query<(&Player, &PlayerId), With<LocalPlayer>>,
+    mut was: Local<(bool, u8)>,
+    mut thrown: Local<Option<(u8, f32, f32)>>,
 ) {
-    let Ok(p) = me.single() else { return };
+    let Ok((p, pid)) = me.single() else { return };
     let who = format!("BOSS LOG {:?} {:7.2}", *role, time.elapsed_secs());
     for u in uses.read().filter(|u| [party_line::PHONE, cosmonaut::ANSWER].contains(&u.thing)) {
         println!("{who} number {} has a hand on {}", u.by, if u.thing == cosmonaut::ANSWER { "his screen" } else { "the telephone" });
@@ -558,19 +566,31 @@ pub fn witness(
         let f = &g.fight;
         println!("{who} {} {}/{:?}/{:?} #{} {:.0} m off", g.kind.def().name, f.phase + 1, f.does(g.kind), f.step, f.n, sphere::arc_dist(p.dir, g.dir, planet.radius));
     }
-    // (he jumps with `rising`; whoever throws him takes that off him)
-    if p.vel_r > 4.0 && p.vel_r > was.0 + 3.0 && !p.rising {
-        println!("{who} thrown up at {:.1} m/s, and off at {:.1}", p.vel_r, p.vel_t.length());
+    // (on a joiner's machine: what the host says was done to him, and what his own body then does)
+    if let Some((frames, fast, high)) = thrown.as_mut() {
+        (*frames, *fast, *high) = (*frames - 1, fast.max(p.vel_r), high.max(p.height));
+        if *frames == 0 {
+            println!("{who} up I went: {fast:.1} m/s, {high:.1} m over the ground");
+            *thrown = None;
+        }
+    }
+    for m in fx.read() {
+        if let crate::coop::CoopFx::Shove { target, vel, pop } = m.fx {
+            if target == pid.0 {
+                let told = if m.from_wire { "the host says it threw me" } else { "it threw me" };
+                println!("{who} {told}: {pop:.1} m/s up and {:.1} off", vel.length());
+                *thrown = Some((8, p.vel_r, p.height));
+            }
+        }
     }
     for (b, e, f) in bosses.iter().filter(|(b, ..)| b.kind == BossKind::HollowCosmonaut) {
         let slides = cosmonaut::slides(f) > 0.0;
-        if slides && (!was.1 || was.2 != f.n) {
+        if slides && (!was.0 || was.1 != f.n) {
             let far = sphere::arc_dist(p.dir, e.dir, planet.radius);
             println!("{who} the ground lets go, {:.2} s into {:?}: {far:.0} m off, {}", f.t, f.does(b.kind), if p.grounded { "and I go with it" } else { "and I am in the air" });
         }
-        (was.1, was.2) = (slides, f.n);
+        *was = (slides, f.n);
     }
-    was.0 = p.vel_r;
 }
 
 /// `--cost`: what a boss costs this machine, piece by piece, while there is one: a line to every five
@@ -601,18 +621,30 @@ impl Drop for Stopwatch {
 }
 
 /// The test harness, for both games (`bosses::rules`).
+/// `--fine N`: no step of the world is longer than an Nth of a second, however long a picture takes. On
+/// a machine without a graphics card the game goes slowly then, where it would otherwise go in
+/// strides of a quarter of a second, and in those nobody is ever thrown anywhere.
+fn finely(mut time: ResMut<Time<Virtual>>) {
+    let n = std::env::args().skip_while(|a| a != "--fine").nth(1).and_then(|n| n.parse().ok()).unwrap_or(30.0);
+    time.set_max_delta(std::time::Duration::from_secs_f32(1.0 / n));
+}
+
 pub(super) fn plug(app: &mut App) {
     let live = || in_state(crate::AppState::InRun).and(crate::world_live).and(resource_exists::<CurrentPlanet>);
     app.init_resource::<Chart>()
         .init_resource::<Tally>()
+        .add_systems(Startup, finely.run_if(|| crate::dev_mode() && flag("--fine")))
         .add_systems(Update, tally.after(crate::combat::weapon_fire).before(crate::combat::apply_hits).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arm.run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arena::dev_boss.after(arm).run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(
             Update,
-            // (after the other two bots, who know nothing of bosses: this one has the last word)
+            // (after the other bots, who know nothing of bosses: this one has the last word, and
+            // it is his that a host is told of)
             feet.after(crate::player::gather_local_input)
                 .after(crate::net::bot_input)
+                .after(crate::coop::autopilot_local)
+                .before(crate::net::send_local_input)
                 .before(crate::player::player_input)
                 .before(crate::player::player_physics)
                 .before(cosmonaut::fall)
@@ -620,13 +652,13 @@ pub(super) fn plug(app: &mut App) {
                 .run_if(live())
                 .run_if(walks),
         )
-        .add_systems(Update, witness.after(super::tell).after(crate::player::player_physics).run_if(live()).run_if(|| flag("--netlog") && asked_for().is_some()))
+        .add_systems(Update, witness.after(super::tell).after(crate::player::player_physics).after(crate::coop::coop_fx_presentation).run_if(live()).run_if(|| flag("--netlog") && asked_for().is_some()))
         .add_systems(
             Update,
             doctor
                 .after(crate::combat::apply_player_hits)
                 .before(crate::director::downed_watch)
                 .run_if(live())
-                .run_if(|| headless() && asked_for().is_some()),
+                .run_if(|| (headless() || flag("--unhurt")) && asked_for().is_some()),
         );
 }
