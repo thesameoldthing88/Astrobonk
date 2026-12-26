@@ -14,6 +14,7 @@ use super::scraps::Scraps;
 use super::{menu_column, wheel_scroll_list, FitToScreen, Taken};
 use crate::content::characters::PROTAGONIST;
 use crate::content::quests::{QuestKind, Reward};
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::save::MetaSave;
 use crate::turtle::tube::{television, Cabinet};
@@ -62,7 +63,7 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
 pub(super) struct ButtonPatch;
 
 /// The one thing on a page that is not like the others: gold, and in the fat face.
-pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, size: f32, key: Option<&str>) -> EntityCommands<'a> {
+pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, size: f32, key: Option<Act>) -> EntityCommands<'a> {
     let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
     e.with_children(|p| {
         p.spawn((
@@ -387,8 +388,8 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                     p.spawn((JoinSaid, kit.print("", 15.0, INK), TextLayout::new_with_justify(Justify::Center), Node { display: Display::None, ..default() }));
                     p.spawn((kit.scrawl("you both have to be on the same Wi-Fi. a cable counts.", 19.0), TextLayout::new_with_no_wrap()));
                     p.spawn(Node { width: Val::Percent(100.0), margin: UiRect::top(Val::Px(4.0)), justify_content: JustifyContent::SpaceBetween, ..row(16.0) }).with_children(|p| {
-                        kit.button(p, Tape::Ink, Some("ESC"), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
-                        kit.button(p, Tape::Mint, Some("ENTER"), "CONNECT", 23.0).insert(MenuBtn::JoinConfirm);
+                        kit.button(p, Tape::Ink, Some(Act::Back), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
+                        kit.button(p, Tape::Mint, Some(Act::Big), "CONNECT", 23.0).insert(MenuBtn::JoinConfirm);
                     });
                 });
             });

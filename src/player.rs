@@ -4,10 +4,10 @@
 use crate::config::*;
 use crate::content::characters::Passive;
 use crate::fx::Shake;
+use crate::input::{Act, Acts};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::run::{PlayerState, RunPhase, RunState};
 use crate::sphere;
-use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
@@ -118,7 +118,9 @@ pub fn nearest_astronaut(from_dir: Vec3, list: &[AstronautSnap], radius: f32) ->
 /// Edges live one frame (`techs::consume_edge_intents` spends them after movement has).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct InputIntent {
-    pub wish: Vec3,       // desired move dir, world-space tangent, normalized
+    /// Desired move dir, world-space tangent, and how much of a run: a stick pushed halfway is
+    /// half as long. Never longer than 1.
+    pub wish: Vec3,
     /// Camera forward (tangent). Aim is auto-target / `Player.facing`, not this; it is the
     /// axis an Antipode Blink turns momentum about (`techs::blink_body`).
     pub forward: Vec3,
@@ -317,12 +319,11 @@ pub fn spawn_player(
     root
 }
 
-/// WASD + jump + slide, in the camera's tangent frame.
-/// Read the keyboard into the LOCAL astronaut's movement intent; movement, the techs and
-/// the joiner's input packet all consume `InputIntent`. (Panels, the camera's mouse look and
-/// the `--dev` keys still read the hardware themselves.)
+/// Walk + jump + slide, in the camera's tangent frame.
+/// Put what his hands are doing (`input::Acts`) into the LOCAL astronaut's movement intent;
+/// movement, the techs and the joiner's input packet all consume `InputIntent`.
 pub fn gather_local_input(
-    keys: Res<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     rig: Res<CamRig>,
     phase: Res<RunPhase>,
     mut light: ResMut<FlashlightSwitch>,
@@ -346,30 +347,14 @@ pub fn gather_local_input(
     let fwd = fwd.normalize();
     let right = fwd.cross(up).normalize();
 
-    let mut wish = Vec3::ZERO;
-    if keys.pressed(KeyCode::KeyW) {
-        wish += fwd;
-    }
-    if keys.pressed(KeyCode::KeyS) {
-        wish -= fwd;
-    }
-    if keys.pressed(KeyCode::KeyD) {
-        wish += right;
-    }
-    if keys.pressed(KeyCode::KeyA) {
-        wish -= right;
-    }
-    intent.wish = wish.normalize_or_zero();
+    let walk = acts.walk();
+    intent.wish = fwd * walk.y + right * walk.x;
     intent.forward = fwd;
-    intent.jump = keys.just_pressed(KeyCode::Space);
-    intent.jump_held = keys.pressed(KeyCode::Space);
-    // §13 control map: Shift/Ctrl (and C, kept for the old muscle memory)
-    const SLIDE_KEYS: [KeyCode; 5] = [KeyCode::ShiftLeft, KeyCode::ShiftRight, KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::KeyC];
-    intent.slide = keys.any_just_pressed(SLIDE_KEYS);
-    intent.slide_held = keys.any_pressed(SLIDE_KEYS);
-    intent.interact = keys.just_pressed(KeyCode::KeyE);
-    intent.blink = keys.just_pressed(KeyCode::KeyQ);
-    if keys.just_pressed(KeyCode::KeyF) {
+    (intent.jump, intent.jump_held) = acts.jump(p.grounded);
+    (intent.slide, intent.slide_held) = acts.slide(p.grounded, p.slide_timer > 0.0);
+    intent.interact = acts.just(Act::Use);
+    intent.blink = acts.just(Act::Blink);
+    if acts.just(Act::Light) {
         light.0 = !light.0;
         sfx.write(crate::messages::SfxMsg(crate::messages::Sfx::Flashlight));
     }
@@ -429,14 +414,15 @@ pub fn player_input(
             continue;
         }
         let p = &mut *p;
-        let wish = intent.wish;
+        // which way, and how much of a run he asks for (a small push is a small step)
+        let (wish, push) = (intent.wish.normalize_or_zero(), intent.wish.length().min(1.0));
         let run_speed = PLAYER_RUN_SPEED * run.move_speed_mult();
         let hard_cap = run_speed * SPEED_HARD_CAP;
         let sliding = p.slide_timer > 0.0;
         let coasting = sliding && p.slide_age >= SLIDE_TIME;
         // what a wish can drive you to; a coasting slide is steered, never driven
         let drive = match (sliding, coasting) {
-            (false, _) => run_speed,
+            (false, _) => run_speed * push,
             (true, false) => run_speed * SLIDE_BOOST,
             (true, true) => 0.0,
         };
@@ -451,7 +437,9 @@ pub fn player_input(
             let slowed = if wish == Vec3::ZERO {
                 (v - PLAYER_FRICTION * dt).max(0.0)
             } else {
-                v.min((v - PLAYER_OVERSPEED_DRAG * dt).max(run_speed))
+                // (and easing off the stick is stopping, as far as he has eased it)
+                let drag = if v > run_speed { PLAYER_OVERSPEED_DRAG } else { PLAYER_FRICTION };
+                v.min((v - drag * dt).max(run_speed * push))
             };
             p.vel_t = p.vel_t.normalize_or_zero() * slowed;
         }
@@ -882,7 +870,7 @@ pub fn chase_pose(focus: Vec3, up: Vec3, fwd: Vec3, dist: f32, pitch: f32) -> (V
 /// Mouse-orbit chase camera aligned to the local vertical.
 pub fn camera_rig(
     time: Res<Time<Real>>,
-    mouse: Res<AccumulatedMouseMotion>,
+    acts: Res<Acts>,
     mut rig: ResMut<CamRig>,
     shake: Res<Shake>,
     planet: Res<CurrentPlanet>,
@@ -983,12 +971,11 @@ pub fn camera_rig(
     }
     fwd = fwd.normalize();
 
-    // Mouse turns the persistent forward directly — no per-frame basis, no pole flip.
-    let sens = CAM_SENS * save.sensitivity;
+    // His hand turns the persistent forward directly — no per-frame basis, no pole flip.
     if *phase == RunPhase::Playing {
-        fwd = Quat::from_axis_angle(up, -mouse.delta.x * sens) * fwd;
+        fwd = Quat::from_axis_angle(up, -acts.look.x) * fwd;
         fwd = (fwd - up * fwd.dot(up)).normalize();
-        rig.pitch = (rig.pitch + mouse.delta.y * sens).clamp(0.12, 1.25);
+        rig.pitch = (rig.pitch + acts.look.y).clamp(0.12, 1.25);
     }
     rig.forward = fwd;
 

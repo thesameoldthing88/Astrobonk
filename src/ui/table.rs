@@ -4,6 +4,7 @@
 //!
 //! Only the laying out is here. The keys and clicks are `panels::pause_panel`.
 
+use super::caps::Does;
 use super::facts;
 use super::kit::{column, commas, row, Kit, Motion, Nest, Sticker, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, SHEET_PAD};
 use super::panels::{AbandonBtn, AskBtn, LeaveSessionBtn, PauseSettingsBtn, ResumeBtn, Sure};
@@ -14,6 +15,7 @@ use crate::config::{ELITE_PITY_SECS, ELITE_ROLL_SECS, MAX_WEAPON_LEVEL, WEAPON_S
 use crate::content::items::ItemKind;
 use crate::content::palettes::Palette;
 use crate::content::Rarity;
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::run::{scaling, ItemStack, PlayerState, RefreshPrice, RunState, WeaponInstance};
 use crate::save::MetaSave;
@@ -231,10 +233,8 @@ fn controls(p: &mut Nest, kit: &Kit) {
         Motion::from(Vec2::new(0.0, 90.0), 0.08),
     ))
     .with_children(|p| {
-        for (keys, what) in [(&["WASD"][..], "move"), (&["SPACE"], "jump"), (&["SHIFT", "CTRL"], "slide (held in the air: SLAM)"), (&["E"], "use"), (&["Q"], "blink"), (&["F"], "light")] {
-            for k in keys {
-                kit.key(p, k, 14.0);
-            }
+        for (does, what) in [(Does::Walk, "move"), (Act::Jump.into(), "jump"), (Act::Slide.into(), "slide (held in the air: SLAM)"), (Act::Use.into(), "use"), (Act::Blink.into(), "blink"), (Act::Light.into(), "light")] {
+            kit.keys(p, does, 14.0);
             p.spawn((kit.print(what, 14.0, INK), Node { margin: UiRect::right(Val::Px(8.0)), ..default() }, TextLayout::new_with_no_wrap()));
         }
         p.spawn((kit.scrawl("slide onto a glowing ridge: it carries you", 16.0), Motion::tilted(-0.012), TextLayout::new_with_no_wrap()));
@@ -263,7 +263,7 @@ fn last(p: &mut Nest, kit: &Kit, tape: Tape, words: &str, sure: &str, yes: &str,
 fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette) {
     let danger = palette.danger();
     p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..row(14.0) }).with_children(|p| {
-        kit.button(p, Tape::Mint, Some("ESC"), "BACK TO IT", 24.0).insert(ResumeBtn);
+        kit.button(p, Tape::Mint, Some(Act::Back), "BACK TO IT", 24.0).insert(ResumeBtn);
         kit.button(p, Tape::Sky, None, "SETTINGS", 20.0).insert(PauseSettingsBtn);
         // A joiner's run is the HOST'S run: it cannot abandon it (nothing on a client ends a
         // run), only leave it, and the host plays on.

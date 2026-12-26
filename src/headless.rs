@@ -152,15 +152,14 @@ fn bot_drive(
     q_pickups: Query<(&crate::pickups::Pickup, &Transform), Without<Player>>,
     q_enemies: Query<(&Enemy, &Transform), (Without<Player>, Without<crate::pickups::Pickup>)>,
     q_cache: Query<&Transform, (With<crate::interact::RewardCache>, Without<Player>)>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<crate::input::Acts>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
     (tech_probe, bestiary_probe): (Res<TechProbe>, Res<BestiaryProbe>),
 ) {
     let dt = time.delta_secs();
-    // E is "tapped" fresh each frame the bot wants it, so interact_system sees just_pressed.
-    keys.release(KeyCode::KeyE);
-    keys.clear();
+    // USE is "tapped" fresh each frame the bot wants it, so interact_system sees it done.
+    acts.clear();
 
     // Panels are per-MACHINE, so only the local astronaut resolves them — mirroring the
     // real game, where a peer levelling up must not spend the host human's cards.
@@ -231,7 +230,7 @@ fn bot_drive(
         }
     } else if let Some(cpos) = cache {
         if cpos.distance(ptf.translation) < INTERACT_RANGE {
-            keys.press(KeyCode::KeyE);
+            acts.poke(crate::input::Act::Use);
         }
         let v = cpos - ptf.translation;
         let vt = (v - p.dir * v.dot(p.dir)).normalize_or_zero();
@@ -878,9 +877,9 @@ fn tome_probe_drive(
     mut crowd: Query<(Entity, &mut Enemy), Without<crate::enemies::Boss>>,
     mut hits: MessageWriter<crate::messages::HitMsg>,
     mut q: Query<(&crate::player::PlayerId, &mut Player, &mut crate::items::ItemProcs, &PlayerState, Has<crate::player::LocalPlayer>)>,
-    (interactables, mut keys, mut shots): (
+    (interactables, mut acts, mut shots): (
         Query<(&crate::interact::Interactable, &Transform)>,
-        ResMut<ButtonInput<KeyCode>>,
+        ResMut<crate::input::Acts>,
         Query<&mut crate::combat::Projectile>,
     ),
 ) {
@@ -929,7 +928,7 @@ fn tome_probe_drive(
                 p.vel_t = Vec3::ZERO;
                 procs.forget_altitude();
                 if t == 92 || t == 182 {
-                    keys.press(KeyCode::KeyE);
+                    acts.poke(crate::input::Act::Use);
                 }
             }
         }
@@ -1963,8 +1962,8 @@ fn bestiary_probe(
         Query<(), With<crate::bestiary::RidgeMound>>,
         Query<(), With<crate::bestiary::TrackerBeacon>>,
     ),
-    (mut keys, mut hits, mut grants): (
-        ResMut<ButtonInput<KeyCode>>,
+    (mut acts, mut hits, mut grants): (
+        ResMut<crate::input::Acts>,
         MessageWriter<crate::messages::HitMsg>,
         MessageReader<crate::net::GrantOut>,
     ),
@@ -2294,7 +2293,7 @@ fn bestiary_probe(
             if let Ok((.., mut ps, _, _)) = q_astro.get_mut(me) {
                 ps.gold = 500;
             }
-            keys.press(KeyCode::KeyE);
+            acts.poke(crate::input::Act::Use);
         }
         if t == BP_MIMIC + 6 {
             let gold = q_astro.get(me).map(|(.., ps, _, _)| ps.gold).unwrap_or(0);
@@ -2637,7 +2636,9 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::orbit::self_check())
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
-        .and_then(|_| crate::save::suits_self_check());
+        .and_then(|_| crate::save::suits_self_check())
+        .and_then(|_| crate::input::self_check())
+        .and_then(|_| crate::ui::caps::self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {
@@ -2733,6 +2734,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .init_resource::<crate::enemies::Director>()
         .init_resource::<crate::director::PendingStage>()
         .init_resource::<crate::director::ResultsData>()
+        .init_resource::<crate::input::Acts>()
         .init_resource::<crate::interact::InteractPrompt>()
         .init_resource::<crate::interact::ChestPanel>()
         .init_resource::<crate::interact::ShopPanel>()

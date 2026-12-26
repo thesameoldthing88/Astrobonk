@@ -20,6 +20,7 @@
 
 use crate::config;
 use crate::content::planets::PlanetKind;
+use crate::input::Acts;
 use crate::meshkit::{at, tone, MeshData};
 use crate::milo::{Face, MiloPart, Puppet};
 use crate::planet::CurrentPlanet;
@@ -431,11 +432,10 @@ pub struct Restless(pub f32);
 fn restless(
     time: Res<Time<Real>>,
     mut quiet: ResMut<Restless>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    acts: Res<Acts>,
     mut moved: MessageReader<bevy::window::CursorMoved>,
 ) {
-    let touched = moved.read().count() > 0 || keys.get_pressed().len() > 0 || mouse.get_pressed().len() > 0;
+    let touched = moved.read().count() > 0 || acts.stirred();
     quiet.0 = if touched { 0.0 } else { quiet.0 + time.delta_secs().min(0.25) };
 }
 

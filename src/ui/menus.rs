@@ -5,6 +5,7 @@
 use super::peel::Peel;
 use crate::content::characters::SuitKind;
 use crate::content::planets::PlanetKind;
+use crate::input::{Act, Acts, Way};
 use crate::messages::{Sfx, SfxMsg};
 use crate::run::RunState;
 use crate::save::MetaSave;
@@ -169,7 +170,7 @@ pub fn main_menu_input(
     mut selected: ResMut<Selected>,
     mut settings_open: ResMut<crate::ui::settings::SettingsOpen>,
     mut next: ResMut<Peel>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     mut exit: MessageWriter<AppExit>,
     mut sfx: MessageWriter<SfxMsg>,
     // Bundled: this system is at Bevy's 16-system-param cap and already uses this trick.
@@ -186,8 +187,8 @@ pub fn main_menu_input(
     let (channels, addr, join_open, coop_note, role, leave, save) = &mut coop;
     let clicked = menu_btns.iter().filter(|(i, _)| **i == Interaction::Pressed).map(|(_, b)| *b);
     // the big button answers to the big keys (the address entry has its own ENTER)
-    let big = (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space)) && !join_open.0;
-    if keys.just_pressed(KeyCode::Escape) && *tab == MenuTab::Quests && !settings_open.0 && !join_open.0 {
+    let big = acts.just(Act::Big) && !join_open.0;
+    if acts.just(Act::Back) && *tab == MenuTab::Quests && !settings_open.0 && !join_open.0 {
         *tab = MenuTab::None;
         sfx.write(SfxMsg(Sfx::Close));
     }
@@ -320,7 +321,7 @@ pub use super::wardrobe::{spawn_char_select, wardrobe_focus};
 
 #[allow(clippy::too_many_arguments)]
 pub fn char_select_input(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     cards: Query<(&Interaction, &SuitCard), Changed<Interaction>>,
     ways: Query<(&Interaction, Has<BackBtn>), (Changed<Interaction>, Or<(With<BackBtn>, With<WearBtn>)>)>,
     focus: Res<WardrobeFocus>,
@@ -337,7 +338,7 @@ pub fn char_select_input(
         pressed[back as usize] = true;
     }
     // the button, and the big keys, mean whichever he is trying on
-    let wear = pressed[0] || keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
+    let wear = pressed[0] || acts.just(Act::Big);
     let clicked = cards.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, c)| (c.0, c.1));
     if let Some((suit, unlocked)) = clicked.or(wear.then_some((focus.suit, focus.unlocked))) {
         // a locked suit is only tried on (the mannequin shows its silhouette)
@@ -373,7 +374,7 @@ pub fn char_select_input(
             }
         }
     }
-    if pressed[1] || keys.just_pressed(KeyCode::Escape) {
+    if pressed[1] || acts.just(Act::Back) {
         selected.joining = false;
         next.set(AppState::MainMenu);
         sfx.write(SfxMsg(Sfx::Click));
@@ -387,7 +388,7 @@ pub use super::route::spawn_planet_select;
 /// A click goes. The keys move the gold button about, the arrows from one tier that is open to
 /// the next and the figures to a tier of the world it is on; ENTER and SPACE go where it is.
 pub fn planet_select_input(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     cards: Query<(Ref<Interaction>, &PlanetCard)>,
     back: Query<&Interaction, (Changed<Interaction>, With<BackBtn>)>,
     mut selected: ResMut<Selected>,
@@ -398,8 +399,8 @@ pub fn planet_select_input(
     role: Res<crate::net::NetRole>,
 ) {
     let deepest = PlanetKind::max_tier(selected.planet);
-    let figure = [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 3)].into_iter().find(|(k, t)| *t <= deepest && keys.just_pressed(*k)).map(|(_, t)| (selected.planet, t));
-    let step = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowUp, -1), (KeyCode::ArrowRight, 1), (KeyCode::ArrowDown, 1)].into_iter().find(|(k, _)| keys.just_pressed(*k)).map(|(_, d)| d);
+    let figure = (1..=3).find(|t| *t <= deepest && acts.just(Act::Card(*t as u8 - 1))).map(|t| (selected.planet, t));
+    let step = acts.way().map(|w| if matches!(w, Way::Left | Way::Up) { -1 } else { 1 });
     let along = step.map(|d| {
         let open: Vec<_> = PlanetKind::ALL.into_iter().flat_map(|p| (1..=PlanetKind::max_tier(p)).map(move |t| (p, t))).filter(|(p, t)| save.is_open(*p, *t)).collect();
         let at = open.iter().position(|s| *s == (selected.planet, selected.tier)).unwrap_or(0) as i32;
@@ -414,7 +415,7 @@ pub fn planet_select_input(
         sfx.write(SfxMsg(if open { Sfx::Hover } else { Sfx::Deny }));
     }
     // the big keys mean the tier with the big button (there is one card for every open tier)
-    let big = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
+    let big = acts.just(Act::Big);
     // (once, not for as long as the button is down: every time is another world)
     let clicked = cards.iter().find(|(i, _)| i.is_changed() && **i == Interaction::Pressed);
     let meant = clicked.or_else(|| cards.iter().find(|(_, c)| big && (c.0, c.1) == (selected.planet, selected.tier)));
@@ -429,7 +430,7 @@ pub fn planet_select_input(
             next.set(AppState::InRun);
             sfx.write(SfxMsg(Sfx::Teleport));
         }
-    } else if back.iter().any(|i| *i == Interaction::Pressed) || keys.just_pressed(KeyCode::Escape) {
+    } else if back.iter().any(|i| *i == Interaction::Pressed) || acts.just(Act::Back) {
         next.set(AppState::CharSelect);
         sfx.write(SfxMsg(Sfx::Click));
     }
@@ -461,7 +462,7 @@ const LANDED: f32 = 1.0;
 #[allow(clippy::too_many_arguments)]
 pub fn results_input(
     time: Res<Time<Real>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     ways: Query<(&Interaction, &ResultsBtn), Changed<Interaction>>,
     page: Query<&ResultsBtn>,
     receipt: Query<&super::receipt::Paper>,
@@ -486,9 +487,9 @@ pub fn results_input(
     };
     let landed = since > LANDED && (!data.victory || receipt.iter().all(|r| r.is_out()));
     let mut way = ways.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, w)| *w);
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) || (landed && keys.just_pressed(KeyCode::Space)) {
+    if acts.just(Act::Big) && (landed || !acts.by_reflex(Act::Big)) {
         way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Again | ResultsBtn::Wardrobe));
-    } else if keys.just_pressed(KeyCode::Escape) {
+    } else if acts.just(Act::Back) {
         way = Some(ResultsBtn::Title);
     }
     if *role == crate::net::NetRole::Client && matches!(way, Some(ResultsBtn::Again | ResultsBtn::WhereTo)) {
@@ -613,7 +614,7 @@ pub fn self_check() -> Result<(), String> {
 /// filtering here is simpler than validating a mess later, and it makes a typo impossible to submit.
 pub fn join_addr_input(
     mut commands: Commands,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    (mut acts, keys): (ResMut<Acts>, Res<ButtonInput<KeyCode>>),
     mut open: ResMut<JoinOpen>,
     mut addr: ResMut<JoinAddr>,
     mut note: ResMut<CoopNote>,
@@ -624,13 +625,17 @@ pub fn join_addr_input(
     mut sfx: MessageWriter<SfxMsg>,
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
 ) {
+    // (whatever a key does elsewhere, here it writes)
+    if acts.typing != open.0 {
+        acts.typing = open.0;
+    }
     if !open.0 {
         typed.clear();
         return;
     }
     // (whatever answers here is used up: with the card gone, the same ENTER was LAUNCH, and put the
     // joiner in the wardrobe while he waited for the host's world)
-    if keys.clear_just_pressed(KeyCode::Escape) {
+    if acts.take(Act::Back) {
         open.0 = false;
         selected.joining = false;
         return;
@@ -699,7 +704,7 @@ pub fn join_addr_input(
             addr.0.push(wrote);
         }
     }
-    if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {
+    if acts.take(Act::Big) {
         let on = try_join(&mut commands, &channels, &addr.0, selected.character, &mut note, &mut open, *role, &mut save);
         sfx.write(SfxMsg(if on { Sfx::Click } else { Sfx::Deny }));
     }

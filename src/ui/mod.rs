@@ -1,4 +1,5 @@
 pub mod badge;
+pub mod caps;
 pub mod cards;
 pub mod chips;
 pub mod clicks;
@@ -14,6 +15,7 @@ pub mod kit;
 pub mod lettering;
 pub mod logo;
 pub mod markers;
+pub mod marks;
 pub mod menus;
 pub mod numbers;
 pub mod panels;

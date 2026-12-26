@@ -911,7 +911,8 @@ pub struct HostPort(pub u16);
 /// matching astronaut and simulates the result.
 #[derive(Message, Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct PlayerInputMsg {
-    /// Desired move direction in world space (tangent to the sphere), already normalized.
+    /// Desired move direction in world space (tangent to the sphere), as long as he pushes the
+    /// stick: 1 is a run (`player::InputIntent`).
     pub wish: Vec3,
     /// Camera forward, so the host can resolve aim/facing the same way the client sees it.
     pub forward: Vec3,

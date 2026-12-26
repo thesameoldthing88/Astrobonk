@@ -13,10 +13,10 @@
 use super::kit::{Kit, Motion, Tactile, CREAM, INK};
 use super::settings::SettingsOpen;
 use crate::audio::Desk;
+use crate::input::{Act, Acts, Listening};
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue};
 use crate::AppState;
-use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::{FocusPolicy, UiGlobalTransform, UiSystems};
 
@@ -26,7 +26,7 @@ impl Plugin for FingerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Finger>()
             // (after the pointer has had its say, and before anybody asks which key it was)
-            .add_systems(PreUpdate, point.after(InputSystems).after(UiSystems::Focus))
+            .add_systems(PreUpdate, point.after(Listening).after(UiSystems::Focus))
             .add_systems(PostUpdate, show.before(UiSystems::Prepare));
     }
 }
@@ -73,8 +73,6 @@ pub const SETTLE: f32 = 0.35;
 #[derive(Component)]
 pub struct LedFrom(pub Entity);
 
-const ARROWS: [(KeyCode, Vec2); 4] = [(KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X), (KeyCode::ArrowUp, Vec2::NEG_Y), (KeyCode::ArrowDown, Vec2::Y)];
-
 /// The arrows are for something else here: the suits on their pegs, the gold button on the chart,
 /// the switches of the control panel.
 fn spoken_for(state: &AppState, settings: &SettingsOpen) -> bool {
@@ -83,7 +81,7 @@ fn spoken_for(state: &AppState, settings: &SettingsOpen) -> bool {
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn point(
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut pointer: MessageReader<CursorMoved>,
     mut finger: ResMut<Finger>,
@@ -108,7 +106,7 @@ fn point(
         }
         return;
     }
-    let way = ARROWS.into_iter().find(|(k, _)| keys.just_pressed(*k)).map(|(_, way)| way);
+    let way = acts.way().map(|w| w.on_page());
     if way.is_none() && finger.on.is_none() {
         return;
     }
@@ -150,7 +148,7 @@ fn point(
     finger.at = there.map_or(finger.at, |t| t.1);
     let Some(on) = on else { return };
     // (used up: the same ENTER was LAUNCH, or CONNECT)
-    if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {
+    if acts.take(Act::Yes) {
         if let Ok((.., mut i)) = buttons.get_mut(on) {
             *i = Interaction::Pressed;
             finger.pressed = Some(on);
@@ -230,7 +228,7 @@ fn show(mut commands: Commands, kit: Option<Res<Kit>>, finger: Res<Finger>, plac
                 ))
                 .with_children(|p| {
                     p.spawn((Node { margin: UiRect { right: Val::Px(-12.0), bottom: Val::Px(-14.0), ..default() }, ..default() }, Pickable::IGNORE)).with_children(|p| {
-                        kit.key(p, "ENTER", 12.0);
+                        kit.key(p, Act::Yes, 13.0);
                     });
                 });
         }

@@ -15,6 +15,7 @@ use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::cabin::Cabin;
 use crate::content::characters::{Passive, SuitKind};
+use crate::input::{Act, Acts, Way};
 use crate::net::NetRole;
 use crate::run::{daily_name, daily_seed, today};
 use crate::save::MetaSave;
@@ -140,9 +141,9 @@ pub fn spawn_char_select(
                 sheet(p, &kit, &scraps, focus);
                 // (both at this end: the radio has the middle of the foot of the screen)
                 p.spawn(Node { justify_content: JustifyContent::FlexEnd, align_items: AlignItems::Center, ..row(18.0) }).with_children(|p| {
-                    kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(BackBtn);
+                    kit.button(p, Tape::Ink, Some(Act::Back), "BACK", 19.0).insert(BackBtn);
                     let go = if selected.joining { "JOIN IN THIS" } else if selected.daily { "WEAR IT, AND GO" } else { "WEAR IT" };
-                    kit.button_with(p, Tape::Gold, Some("ENTER"), go, 25.0, |p| {
+                    kit.button_with(p, Tape::Gold, Some(Act::Big), go, 25.0, |p| {
                         // (over a suit he has not come by yet there is another strip stuck on it)
                         let over = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, display: if focus.unlocked { Display::None } else { Display::Flex }, ..row(9.0) };
                         p.spawn((Half { known: false }, over, kit.strip(Tape::Ink))).with_children(|p| {
@@ -251,7 +252,7 @@ fn line(p: &mut Nest, kit: &Kit, f: WardrobeFocus, which: Sample, head: Option<F
 /// Point him, and the sheet, at the last patch the pointer was on.
 #[allow(clippy::type_complexity)]
 pub fn wardrobe_focus(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     cards: Query<(&Interaction, &SuitCard)>,
     kit: Res<Kit>,
     mut focus: ResMut<WardrobeFocus>,
@@ -270,7 +271,7 @@ pub fn wardrobe_focus(
     let at = under.map(|(_, c)| c.0);
     let pressed = under.is_some_and(|(i, _)| *i == Interaction::Pressed);
     let come = at.is_some() && (pressed || (moved && at != *last));
-    let step = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1), (KeyCode::ArrowUp, -4), (KeyCode::ArrowDown, 4)].into_iter().find(|(k, _)| keys.just_pressed(*k)).map_or(0, |(_, d)| d);
+    let step = acts.way().map_or(0, |w| match w { Way::Left => -1, Way::Right => 1, Way::Up => -4, Way::Down => 4 });
     let n = SuitKind::ALL.len() as i32;
     let on = if come {
         at

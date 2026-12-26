@@ -12,6 +12,7 @@ use super::settings::{effective_ui_scale, Hands, Kind, Setting, SettingsClose, S
 use super::{overlay_root, FitToScreen};
 use crate::content::palettes::Palette;
 use crate::content::Rarity;
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::save::{MetaSave, NumberMode};
 use bevy::prelude::*;
@@ -205,7 +206,7 @@ pub fn open(commands: &mut Commands, kit: &Kit, scraps: &Scraps, tab: SettingsTa
                         .with_children(|p| page(p, kit, tab, save));
                         p.spawn(Node { min_height: Val::Px(46.0), align_items: AlignItems::Center, ..row(14.0) }).with_children(|p| {
                             p.spawn((Memo::default(), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), align_items: AlignItems::Center, ..row(7.0) }));
-                            kit.button(p, Tape::Gold, Some("ESC"), "DONE", 22.0).insert(SettingsClose);
+                            kit.button(p, Tape::Gold, Some(Act::Back), "DONE", 22.0).insert(SettingsClose);
                         });
                     });
                 });
@@ -225,7 +226,7 @@ fn side(p: &mut Nest, kit: &Kit) {
             }
         }
         p.spawn(Node { align_items: AlignItems::Center, margin: UiRect::top(Val::Px(5.0)), ..row(8.0) }).with_children(|p| {
-            kit.key(p, "TAB", 13.0);
+            kit.key(p, Act::TabRight, 13.0);
             p.spawn(kit.print("next page", 14.0, CREAM.with_alpha(0.8)));
         });
         p.spawn(Node { flex_grow: 1.0, ..default() });

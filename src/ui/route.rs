@@ -17,6 +17,7 @@ use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::content::planets::PlanetKind;
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::save::MetaSave;
 use crate::worlds::{Globes, ROOM};
@@ -91,7 +92,7 @@ pub fn spawn_planet_select(mut commands: Commands, save: Res<MetaSave>, selected
                 p.spawn((chalk(&kit, "it is not far. it is just a lot of it.", 20.0), Motion::from(Vec2::new(-40.0, 0.0), 0.06)));
             });
             p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(4.0), bottom: Val::Px(2.0), ..default() }).with_children(|p| {
-                kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(BackBtn);
+                kit.button(p, Tape::Ink, Some(Act::Back), "BACK", 19.0).insert(BackBtn);
             });
             hosting_slip(p, &kit, &role, &note, UiRect { right: Val::Px(0.0), bottom: Val::Px(0.0), ..UiRect::AUTO });
             });
@@ -247,7 +248,7 @@ fn depths(p: &mut Nest, kit: &Kit, save: &MetaSave, selected: &Selected, kind: P
             }
             let next = (selected.planet, selected.tier) == (kind, tier);
             let tape = if next { Tape::Gold } else { Tape::Mint };
-            kit.button_with(p, tape, next.then_some("ENTER"), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
+            kit.button_with(p, tape, next.then_some(Act::Big), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
                 if done {
                     p.spawn((kit.patch_image(Patch::Sign(Sign::Flag)), Node { width: Val::Px(21.0), height: Val::Px(21.0), margin: UiRect { left: Val::Px(-3.0), right: Val::Px(-4.0), top: Val::Px(-5.0), bottom: Val::Px(-5.0) }, ..default() }));
                 }

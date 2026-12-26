@@ -17,7 +17,7 @@
 //!                 p.spawn(kit.scrawl("do not lick this one again. - Milo", 18.0));
 //!                 p.spawn(kit.patch(Patch::Item(ItemKind::MoonCheese), 64.0));
 //!             });
-//!         kit.button(p, Tape::Mint, Some("ENTER"), "GO", 22.0).insert(MyGoButton);
+//!         kit.button(p, Tape::Mint, Some(Act::Big), "GO", 22.0).insert(MyGoButton);
 //!     });
 //! }
 //! ```
@@ -62,11 +62,13 @@
 //! **Colour.** The palette is below. `palette.danger()` is for danger and nothing else; on
 //! anything dark put it through `legible`, because not every player's danger is a bright red.
 
+use super::caps::{Does, Keycap};
 use super::patches::{self, hue, Patch, Sheet};
 use super::stock::{self, Trim};
 use super::{still, typeface};
 use crate::content::characters::SuitKind;
 use crate::content::Rarity;
+use crate::input::Act;
 use crate::save::MetaSave;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::relationship::RelatedSpawnerCommands;
@@ -349,36 +351,25 @@ impl Kit {
         e
     }
 
-    /// A key you can press.
-    pub fn key<'a>(&self, p: &'a mut Nest, key: &str, size: f32) -> EntityCommands<'a> {
-        let mut e = p.spawn((
-            Node {
-                min_width: Val::Px(size * 1.55),
-                padding: UiRect::axes(Val::Px(size * 0.36), Val::Px(size * 0.02)),
-                border: UiRect { left: Val::Px(2.0), right: Val::Px(2.0), top: Val::Px(2.0), bottom: Val::Px(4.0) },
-                border_radius: BorderRadius::all(Val::Px(size * 0.42)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.0,
-                ..default()
-            },
-            BackgroundColor(CREAM),
-            BorderColor::all(INK),
-        ));
-        e.with_children(|p| {
-            p.spawn((Text::new(key), self.font(&self.display, size), TextColor(INK), TextLayout::new_with_no_wrap()));
-        });
-        e
+    /// The key for something: never a letter, but what it does. It says whatever does that now,
+    /// on whatever he has in his hand (`caps.rs`).
+    pub fn key<'a>(&self, p: &'a mut Nest, does: impl Into<Does>, size: f32) -> EntityCommands<'a> {
+        p.spawn((Keycap::new(does.into(), size, false), Node { flex_shrink: 0.0, ..row(size * 0.3) }))
+    }
+
+    /// And every key there is for it.
+    pub fn keys<'a>(&self, p: &'a mut Nest, does: impl Into<Does>, size: f32) -> EntityCommands<'a> {
+        p.spawn((Keycap::new(does.into(), size, true), Node { flex_shrink: 0.0, ..row(size * 0.3) }))
     }
 
     /// A button: a strip of tape, with its key beside the word. What is returned is the part
     /// that is clicked: it carries `Button`, holds still, and is where your marker goes.
-    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
+    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<Act>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
         self.button_with(p, tape, key, words, size, |_| {})
     }
 
     /// A button with something after the word: a count, a price, a patch.
-    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<Act>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
         let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
         e.with_children(|p| {
             p.spawn((
@@ -1095,7 +1086,7 @@ impl Plugin for KitPlugin {
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen
             // this frame
-            .add_systems(PostUpdate, (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
+            .add_systems(PostUpdate, (super::caps::print, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
     }
 }
 

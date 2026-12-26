@@ -14,6 +14,7 @@
 //!
 //! None of it simulates anything, and none of it writes a value that has not changed.
 
+use super::caps::{Does, Piece};
 use super::kit::{hex, legible, liquid, row, set, Entrance, Feel, Kit, Meter, Motion, Nest, Rolling, Sticker, Tape, CREAM, GOLD, INK, MINT, PINK, SKY};
 use super::patches::{Patch, Sign};
 use super::visor::Visor;
@@ -777,11 +778,11 @@ pub fn update_boss_bar(
 
 // ------------------------------------------------------------------ what E does here
 
-/// "[E] Open chest (36 gold)": the key, the words, and the small print.
-fn read_prompt(line: &str) -> (Option<&str>, &str, Option<&str>) {
-    let (key, rest) = match line.strip_prefix('[').and_then(|r| r.split_once("] ")) {
-        Some((k, rest)) => (Some(k), rest),
-        None => (None, line),
+/// "[use] Open chest (36 gold)": what does it, the words, and the small print.
+fn read_prompt(line: &str) -> (Option<Does>, &str, Option<&str>) {
+    let (key, rest) = match super::caps::read(line)[..] {
+        [Piece::Cap(does), Piece::Words(rest)] => (Some(does), rest.trim_start()),
+        _ => (None, line),
     };
     match rest.strip_suffix(')').and_then(|r| r.split_once(" (")) {
         Some((words, note)) => (key, words, Some(note)),

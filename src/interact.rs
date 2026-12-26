@@ -19,6 +19,7 @@ use crate::config::*;
 use crate::content::items::ItemKind;
 use crate::content::Rarity;
 use crate::fx::{self, Pcolor, ParticleAssets};
+use crate::input::{Act, Acts};
 use crate::messages::*;
 use crate::net::NetRole;
 use crate::pickups::{HorizonBound, Pickup};
@@ -221,7 +222,8 @@ impl Spent {
     }
 }
 
-/// "Press E" prompt contents for the HUD.
+/// What the paper at the foot of the glass says: `[use] Open chest (36 gold)`. What stands in
+/// the brackets is what is DONE, never a key (`ui::caps`, `ui::hud::read_prompt`).
 #[derive(Resource, Default)]
 pub struct InteractPrompt(pub Option<String>);
 
@@ -658,12 +660,12 @@ pub fn chest_price(opened: u32, discount: f32) -> u64 {
     (CHEST_BASE_COST as f32 * CHEST_COST_GROWTH.powi(opened as i32) * (1.0 - discount)).round() as u64
 }
 
-/// The nearest thing within reach: what it says, and what E does to it. Every machine, for the
+/// The nearest thing within reach: what it says, and what USE does to it. Every machine, for the
 /// man who sits at it.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn interact_system(
     mut commands: Commands,
-    (keys, time, role): (Res<ButtonInput<KeyCode>>, Res<Time<Real>>, Res<NetRole>),
+    (acts, time, role): (Res<Acts>, Res<Time<Real>>, Res<NetRole>),
     mut prompt: ResMut<InteractPrompt>,
     mut run: ResMut<RunState>,
     mut save: ResMut<MetaSave>,
@@ -699,31 +701,31 @@ pub fn interact_system(
 
     let cost_now = chest_price(run.chest_opens, ps.stats.chest_discount);
     let line = match inter.kind {
-        InteractKind::Chest if squad => format!("[E] Open chest for everybody ({cost_now} gold)"),
-        InteractKind::Chest => format!("[E] Open chest ({cost_now} gold)"),
-        InteractKind::ShadyGuy => "[E] Talk to the Shady Guy".into(),
-        InteractKind::GreedShrine => "[E] Greed Shrine (+difficulty, +luck)".into(),
-        InteractKind::MagnetShrine => "[E] Magnet Shrine (vacuum the planet)".into(),
-        InteractKind::Moai => "[E] Consult the Moai".into(),
+        InteractKind::Chest if squad => format!("[use] Open chest for everybody ({cost_now} gold)"),
+        InteractKind::Chest => format!("[use] Open chest ({cost_now} gold)"),
+        InteractKind::ShadyGuy => "[use] Talk to the Shady Guy".into(),
+        InteractKind::GreedShrine => "[use] Greed Shrine (+difficulty, +luck)".into(),
+        InteractKind::MagnetShrine => "[use] Magnet Shrine (vacuum the planet)".into(),
+        InteractKind::Moai => "[use] Consult the Moai".into(),
         InteractKind::Microwave => {
             if ps.free_microwave > 0 {
-                "[E] Microwave (duplicate an item: FREE, Tome of Duplication)".into()
+                "[use] Microwave (duplicate an item: FREE, Tome of Duplication)".into()
             } else if !run.microwave_used {
-                "[E] Microwave (duplicate an item)".into()
+                "[use] Microwave (duplicate an item)".into()
             } else {
                 "The microwave hums, spent".into()
             }
         }
-        InteractKind::Cage => "[E] Open the cage".into(),
-        InteractKind::Teleporter if squad => "[E] Take everybody through the door".into(),
-        InteractKind::Teleporter => "[E] Go through the door".into(),
-        InteractKind::RewardChest => "[E] Open the miniboss cache (free)".into(),
+        InteractKind::Cage => "[use] Open the cage".into(),
+        InteractKind::Teleporter if squad => "[use] Take everybody through the door".into(),
+        InteractKind::Teleporter => "[use] Go through the door".into(),
+        InteractKind::RewardChest => "[use] Open the miniboss cache (free)".into(),
     };
     if prompt.0.as_ref() != Some(&line) {
         prompt.0 = Some(line);
     }
 
-    if !(keys.just_pressed(KeyCode::KeyE) || intent.interact) {
+    if !(acts.just(Act::Use) || intent.interact) {
         return;
     }
 

@@ -17,6 +17,7 @@ use super::MenuFit;
 use crate::audio::Desk;
 use crate::config::*;
 use crate::content::palettes::Palette;
+use crate::input::{Act, Acts, Way};
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue};
 use crate::save::{MetaSave, NumberMode};
@@ -265,7 +266,7 @@ impl Hands {
 #[allow(clippy::too_many_arguments)]
 pub fn settings_panel(
     mut commands: Commands,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     mut open: ResMut<SettingsOpen>,
     mut tab: ResMut<SettingsTab>,
     mut hands: ResMut<Hands>,
@@ -290,14 +291,15 @@ pub fn settings_panel(
         return;
     }
     // (used up: the same key takes down whatever they were opened over, and one is enough)
-    if keys.clear_just_pressed(KeyCode::Escape) || closes.iter().any(|i| *i == Interaction::Pressed) {
+    if acts.take(Act::Back) || closes.iter().any(|i| *i == Interaction::Pressed) {
         open.0 = false;
         return;
     }
     let mut to = tabs.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, t)| t.0);
-    if keys.just_pressed(KeyCode::Tab) {
+    let turn = acts.just(Act::TabRight) as usize + acts.just(Act::TabLeft) as usize * (SettingsTab::ALL.len() - 1);
+    if turn > 0 {
         let i = SettingsTab::ALL.iter().position(|t| *t == *tab).unwrap_or(0);
-        to = Some(SettingsTab::ALL[(i + 1) % SettingsTab::ALL.len()]);
+        to = Some(SettingsTab::ALL[(i + turn) % SettingsTab::ALL.len()]);
     }
     if let Some(to) = to.filter(|t| *t != *tab) {
         *tab = to;
@@ -312,7 +314,7 @@ pub fn settings_panel(
 /// fader.
 #[allow(clippy::too_many_arguments)]
 pub fn settings_hands(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     open: Res<SettingsOpen>,
     tab: Res<SettingsTab>,
     desk: Res<Desk>,
@@ -339,14 +341,14 @@ pub fn settings_hands(
             step = Some((s.setting, s.dir));
         }
     }
-    let just = |k: KeyCode| keys.just_pressed(k) as i32;
+    let just = |w: Way| (acts.way() == Some(w)) as i32;
     let rows = tab.settings();
-    let down = just(KeyCode::ArrowDown) - just(KeyCode::ArrowUp);
+    let down = just(Way::Down) - just(Way::Up);
     if down != 0 {
         let from = hands.row.map_or(if down > 0 { -1 } else { rows.len() as i32 }, |r| r as i32);
         hands.row = Some((from + down).rem_euclid(rows.len() as i32) as usize);
     }
-    let side = just(KeyCode::ArrowRight) - just(KeyCode::ArrowLeft);
+    let side = just(Way::Right) - just(Way::Left);
     if let Some(s) = hands.row.and_then(|r| rows.get(r)).filter(|_| side != 0) {
         step = Some((*s, side as f32));
     }

@@ -24,6 +24,7 @@ use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::config::TOME_MAX_RANK;
 use crate::content::tomes::TomeKind;
+use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
 use crate::save::MetaSave;
 use crate::AppState;
@@ -139,7 +140,7 @@ pub fn spawn_tome_library(mut commands: Commands, save: Res<MetaSave>, kit: Res<
                 });
             });
             p.spawn(Node { width: Val::Percent(100.0), ..row(0.0) }).with_children(|p| {
-                kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(TomeBtn::Back);
+                kit.button(p, Tape::Ink, Some(Act::Back), "BACK", 19.0).insert(TomeBtn::Back);
             });
         });
     });
@@ -389,7 +390,7 @@ fn satchel(p: &mut Nest, kit: &Kit, save: &MetaSave) {
 #[allow(clippy::too_many_arguments)]
 pub fn tome_library_input(
     time: Res<Time<Real>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     btns: Query<(Entity, &Interaction, &TomeBtn), Changed<Interaction>>,
     (books, tills): (Query<&TomeBtn>, Query<(Entity, &LedFrom)>),
     settings_open: Res<crate::ui::settings::SettingsOpen>,
@@ -401,7 +402,7 @@ pub fn tome_library_input(
     mut next: ResMut<Peel>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) && !settings_open.0 {
+    if acts.just(Act::Back) && !settings_open.0 {
         next.set(AppState::MainMenu);
         sfx.write(SfxMsg(Sfx::Click));
         return;

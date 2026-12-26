@@ -12,6 +12,7 @@ use crate::config::*;
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::{Behavior, WeaponKind};
+use crate::input::Act;
 use crate::player::LocalPlayer;
 use crate::run::{PlayerState, PowerupKind, RunState};
 use crate::save::MetaSave;
@@ -97,7 +98,7 @@ pub fn spawn(root: &mut Nest, kit: &Kit) {
             });
             p.spawn((DialBand, Sticker::new("", 14.0, CREAM)));
             p.spawn((DialKey, row(5.0))).with_children(|p| {
-                kit.key(p, "Q", 14.0);
+                kit.key(p, Act::Blink, 14.0);
                 p.spawn((DialWords, Sticker::new("", 14.0, CREAM)));
             });
         });

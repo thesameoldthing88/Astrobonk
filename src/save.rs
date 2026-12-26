@@ -241,6 +241,9 @@ pub struct MetaSave {
     /// Everybody who talks.
     pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
+    /// Which key does what, and how his sticks are (`input.rs`): only what he has changed.
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub hands: crate::input::Habits,
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
     pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
     /// How many pixels the world is painted with, as a share of the screen's side: 0 leaves it to
@@ -312,6 +315,7 @@ impl Default for MetaSave {
             sfx_volume: 1.0,
             voice_volume: 1.0,
             sensitivity: 1.0,
+            hands: crate::input::Habits::default(),
             shake_scale: 1.0,
             fullscreen: true,
             picture: crate::picture::AUTO,
@@ -443,6 +447,7 @@ impl MetaSave {
             1.0
         };
         self.assist = self.assist.clamped();
+        self.hands.mend();
         self.migrate_tomes();
         self.version = SAVE_VERSION;
     }
