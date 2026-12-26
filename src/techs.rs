@@ -54,6 +54,11 @@ pub struct MoveTech {
     /// it the same frame. (A joiner's predicted landing is never taken: the host's is the
     /// one that counts, and comes back as a `TechFx::Slam`.)
     pub slam_landed: Option<f32>,
+    /// A dust devil threw him (`events::devils`): until he is down again a Slam counts one and a
+    /// half times; so many seconds of the way down he floats; and so long none can have him again.
+    pub lofted: bool,
+    pub float: f32,
+    pub toss_cd: f32,
     // Counted for the probes (and P21's "movement mastery" quest ladder to read).
     pub slams: u32,
     pub slam_hits: u32,
@@ -72,6 +77,8 @@ impl MoveTech {
         self.grind_cd = GRIND_RECATCH_SECS;
         self.slam = None;
         self.slam_armed = false;
+        self.lofted = false;
+        self.float = 0.0;
     }
 }
 
@@ -295,6 +302,10 @@ pub struct SlamReach {
 }
 
 pub fn slam_reach(power: f32) -> SlamReach {
+    // (nobody ever ran that fast: he came down out of a dust devil, on his own terms)
+    if power > (SLAM_FULL_POWER + DEVIL_SLAM_POWER) * 0.5 {
+        return SlamReach { t: DEVIL_SLAM, radius: SLAM_RADIUS_MAX * DEVIL_SLAM_RADIUS };
+    }
     let t = ((power - SLAM_MIN_POWER) / (SLAM_FULL_POWER - SLAM_MIN_POWER)).clamp(0.0, 1.0);
     SlamReach { t, radius: SLAM_RADIUS_MIN + (SLAM_RADIUS_MAX - SLAM_RADIUS_MIN) * t }
 }

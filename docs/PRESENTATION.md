@@ -33,6 +33,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, what lightning and cold leave on them (`marks`), and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
+| `events/` | What the sky does twice a stage, a module each: the show, and `Air`, the one word on what an event does to the sun, the light and the air of the place (`daynight` and `sky` read it; neutral while there is none). `gaze` is everybody looking at it | `events::Event`: which, since when, its seed |
 | `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
 | `film`, `gallery` | Dev cameras: see "Looking at it" | flags |
 
@@ -75,6 +76,8 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    after a tenth of a second, and it left from behind his back. Whatever is that quick leaves its line
    in the air a moment longer than itself (`shots::AFTERGLOW`), pulled in after it from behind, and
    lands with a star on the skin of whoever it hit, on the side it came from.
+13. **What the sky does is over there.** An event comes over the horizon he is looking at and stands to
+   one side of the middle, where the radio is; and whatever is as big as a house opens where he is.
 
 ## Drawing something new
 

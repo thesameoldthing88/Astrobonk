@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 mod feel;
+mod event_probe;
 mod world_probe;
 
 /// `--choices`: what the bot's scripted level-up economy has exercised so far.
@@ -393,7 +394,6 @@ const STORM_PROBE_RADIUS: f32 = 2.5;
 /// `--storm-peer`: keep a tight storm centred on the peer.
 fn storm_peer_pin(mut storm: ResMut<crate::events_world::DustStorm>, q: Query<(&crate::player::PlayerId, &Player)>) {
     let Some(dir) = q.iter().find(|(pid, _)| pid.0 == 1).map(|(_, p)| p.dir) else { return };
-    storm.primed = true;
     storm.active = true;
     storm.timer = 999.0;
     storm.radius = STORM_PROBE_RADIUS;
@@ -2645,9 +2645,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::orbit::self_check())
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
-        .and_then(|_| crate::save::suits_self_check());
+        .and_then(|_| crate::save::suits_self_check())
+        .and_then(|_| crate::events::self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2775,6 +2776,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             WeaponProbe { list, evolve, ..default() }
         })
         .insert_resource(world_probe::WorldProbe::from_args(&args))
+        .insert_resource(event_probe::EventProbe::forced())
+        .insert_resource(event_probe::Skies::asked())
         .insert_resource(BestiaryProbe {
             // (Act II's seven bring their own scenes, `neighbours::probe`, which come after these)
             on: args.iter().any(|a| a == "--bestiary") && crate::bestiary::kinds_from_args("--bestiary").iter().any(|k| !crate::neighbours::is_one(*k)),
@@ -2851,7 +2854,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire,
+                crate::combat::weapon_fire.run_if(crate::events::weapons_out),
                 crate::combat::projectile_move,
                 crate::combat::drone_update,
                 crate::combat::beam_update,
@@ -3053,6 +3056,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(world_probe::WorldProbe::on)
                 .run_if(crate::playing),
         )
+        // --event
+        .add_systems(
+            Update,
+            event_probe::event_probe_stage.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::EventProbe::on).run_if(crate::playing),
+        )
+        .add_systems(PostUpdate, event_probe::event_probe_watch.run_if(event_probe::EventProbe::on).run_if(crate::playing))
+        .add_systems(Update, event_probe::skies_turn.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::Skies::on).run_if(crate::playing))
         // §4 movement techs — the host's half as main.rs runs it (headless IS the host);
         // the moves themselves are player_physics below
         .add_systems(
@@ -3280,6 +3290,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     // The sound systems run as they do in the game, down to the line to the desk. Nobody mixes
     // it here, but somebody writes down what was asked for.
     app.add_plugins(crate::audio::SoundPlugin);
+    // (the same list of systems for both apps: `events.rs`)
+    app.add_plugins(crate::events::EventsPlugin);
     let line = app.world().resource::<crate::audio::Rack>().listen();
     let mut heard = crate::ears::Heard::at_the_smoke();
 
@@ -3905,6 +3917,9 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         }
     }
     if !world_probe::report(world) {
+        ok = false;
+    }
+    if !event_probe::report(world) || !event_probe::skies_report(world) {
         ok = false;
     }
     if enemies == 0 && !run.boss_dead {

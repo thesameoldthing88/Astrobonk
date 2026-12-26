@@ -242,6 +242,9 @@ pub struct Mood {
     /// A heart under everything: beats a minute, and how loud (0 is none).
     pub pulse: f32,
     pub fear: f32,
+    /// 1 while the band has put its instruments down, because the sky is doing something
+    /// (`events::Event::still`).
+    pub still: f32,
 }
 
 /// One effect, placed.
@@ -310,6 +313,7 @@ pub struct Felt {
     pub sour: f32,
     pub library: f32,
     pub hush: f32,
+    pub still: f32,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -916,6 +920,7 @@ impl Mixer {
         self.felt.library += (m.library - self.felt.library) * glide(0.45);
         let quiet = self.felt.library;
         self.felt.hush += (m.hush - self.felt.hush) * glide(0.12);
+        self.felt.still += (m.still - self.felt.still) * glide(0.30);
 
         reels().tick(self.now);
         let studio = self.studio.clone();
@@ -994,7 +999,7 @@ impl Mixer {
         let mut wind = SILENCE;
         for (i, h) in self.held.iter_mut().enumerate() {
             let Some(clip) = studio.holds[i].get() else { continue };
-            let slow = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath) { 1.1 } else { 0.05 };
+            let slow = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath | Hold::Snow) { 1.1 } else { 0.05 };
             let next = h.level + (h.want - h.level) * glide(slow);
             if next < 1e-3 && h.want == 0.0 {
                 h.level = 0.0;
@@ -1015,7 +1020,7 @@ impl Mixer {
                 continue;
             }
             let (a, b) = (h.level * faint, next * faint);
-            let into = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath) { &mut wind } else { &mut crowd };
+            let into = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath | Hold::Snow) { &mut wind } else { &mut crowd };
             h.pos = clip.mix(into, h.pos, rate, (a, a), (b, b)) % clip.lap() as f64;
             h.level = next;
         }
@@ -1027,8 +1032,10 @@ impl Mixer {
         // the place itself, and how many of them there are
         let mut around = SILENCE;
         let breath = self.decks.last().map_or(1.0, |d| d.breath);
-        self.air.play(&mut around, db(AIR - crate::reels::EVEN) * breath, glide(if breath < 0.9 { 0.2 } else { 1.2 }));
-        self.murmur.play(&mut around, db(MURMUR - crate::reels::EVEN) * self.felt.heat.powf(1.3), glide(0.8));
+        // (when the sky does something, the place holds its breath, and so do they)
+        let still = self.felt.still;
+        self.air.play(&mut around, db(AIR - crate::reels::EVEN) * breath * (1.0 - 0.65 * still), glide(if breath < 0.9 { 0.2 } else { 1.2 }));
+        self.murmur.play(&mut around, db(MURMUR - crate::reels::EVEN) * self.felt.heat.powf(1.3) * (1.0 - still), glide(if still > 0.05 { 0.25 } else { 0.8 }));
         // what is on somebody else's radio is not on our tape
         let mut other = SILENCE;
         self.dread.play(&mut other, db(DREAD - crate::reels::EVEN) * self.felt.sour, glide(1.0));
@@ -1065,7 +1072,7 @@ impl Mixer {
         let shut = wall > 0.003;
         let dip = HOLLOWED.0 * self.felt.heat.sqrt();
         // decibels are worked out at the ends of the block; between them a straight line will do
-        let back = db(-7.0 * self.felt.hush);
+        let back = db(-7.0 * self.felt.hush - 34.0 * still);
         let (m0, m1) = (lv0[1] * db(-duck0 - 5.0 * talk0), self.levels_now[1] * db(-self.duck - 5.0 * self.talk));
         let (b0, b1) = (back * away0, back * db(-60.0 * self.away));
         // near a librarian the band is lower, and everything else is on the far side of a wall as

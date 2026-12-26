@@ -78,6 +78,8 @@ pub struct Scene {
     down: bool,
     /// The Shady Guy has opened his coat.
     shopping: bool,
+    /// The sky does something, and this is how quiet it wants to have it (`events::Event::still`).
+    still: f32,
 }
 
 #[derive(Default)]
@@ -276,6 +278,7 @@ impl Conductor {
                 want.pulse = 46.0;
                 want.fear = 0.6;
             }
+            want.still = now.still;
         }
         // (and the gnomes make no sound at all: what one hears is oneself, knowing)
         let Nerves { library, watched } = if playing { now.nerves } else { Nerves::default() };
@@ -289,8 +292,8 @@ impl Conductor {
             say(Cmd::Mood(want));
         }
         self.mood = want;
-        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
-        if far || (want.boss, want.sour, want.hush, want.fear > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0) {
+        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02 || (want.still - self.told.still).abs() > 0.02;
+        if far || (want.boss, want.sour, want.hush, want.fear > 0.0, want.still > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0, self.told.still > 0.0) {
             self.told = want;
             say(Cmd::Mood(want));
         }
@@ -320,6 +323,7 @@ pub fn conduct(
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
     shop: Option<Res<crate::interact::ShopPanel>>,
+    sky: Option<Res<crate::events::Event>>,
     mut conductor: Local<Conductor>,
     mut levels: Local<Option<[f32; 4]>>,
     mut logged: Local<Option<Tune>>,
@@ -348,6 +352,7 @@ pub fn conduct(
         nerves: nerves.filter(|_| in_run).map_or(Nerves::default(), |n| *n),
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
+        still: sky.map_or(0.0, |s| s.still()),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -386,6 +391,7 @@ pub fn self_check() -> Result<(), String> {
         nerves: Nerves::default(),
         down: false,
         shopping: false,
+        still: 0.0,
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order

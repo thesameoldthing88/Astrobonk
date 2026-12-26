@@ -353,6 +353,9 @@ pub struct RunSnapMsg {
     // ---- appended (P11) ----
     /// The gnomes the sun has found (`neighbours::gnome::Stones`): they are in everybody's way.
     pub stones: Vec<[f32; 4]>,
+    // ---- appended (P09) ----
+    /// What the sky is doing (`events::On`): the rest every machine works out for itself.
+    pub event: Option<crate::events::EventRec>,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -809,6 +812,12 @@ pub enum HazardEvent {
     // ---- appended (P11): the seven new neighbours, see `neighbours::wire` ----
     /// One of `neighbours::NeighbourFx`, by its code.
     Neighbour { code: u8, a: [f32; 3], b: [f32; 3], n: u8, x: f32 },
+    // ---- appended (P09): the part of an event that hangs on where somebody is, `events::EventFx` ----
+    /// A star has been sent down on `dir`, to be there in `secs` (its ring is a Telegraph).
+    Star { dir: [f32; 3], secs: f32, big: bool },
+    /// Dust devil `who` threw astronaut `owner` into the air at `dir`: the joiner it names throws
+    /// his own predicted body, if he has not already.
+    Tossed { owner: u8, who: u8, dir: [f32; 3] },
 }
 
 #[derive(Message, Serialize, Deserialize, Clone, Debug)]
@@ -1341,16 +1350,16 @@ fn push_run_snapshot(
     (storm, stones): (Res<crate::events_world::DustStorm>, Res<crate::neighbours::gnome::Stones>),
     crawl: Res<crate::gimmicks::Crawl>,
     session: Res<SessionState>,
-    (time, ledger): (Res<Time<Real>>, Res<interact::Ledger>),
+    (time, ledger, event): (Res<Time<Real>>, Res<interact::Ledger>, Res<crate::events::Event>),
     mut out: MessageWriter<ToClients<RunSnapMsg>>,
-    mut said: Local<(f32, (u32, u32, u32, u128), u32)>,
+    mut said: Local<(f32, (u32, u32, u32, u128, u8), u32)>,
 ) {
     // It is over, and everybody has been told. Whoever comes in now waits for the next one.
     if run.result.is_some() {
         return;
     }
     let left = (ledger.of == Some((run.run_seed, run.stage))).then_some(ledger.left);
-    let news = (run.chest_opens, run.greed_stacks, ledger.left.fresh, ledger.left.pots);
+    let news = (run.chest_opens, run.greed_stacks, ledger.left.fresh, ledger.left.pots, event.news);
     let now = time.elapsed_secs();
     if now - said.0 < if said.1 == news { TELL_EVERY } else { TELL_SOON } {
         return;
@@ -1416,6 +1425,7 @@ fn push_run_snapshot(
                 chests: run.chests_opened,
                 shrines: run.shrines_charged,
             },
+            event: event.to_wire(),
         },
     });
 }
@@ -1428,7 +1438,7 @@ fn apply_run_snapshot(
     mut sync: ResMut<RunSync>,
     (mut storm, mut stones): (ResMut<crate::events_world::DustStorm>, ResMut<crate::neighbours::gnome::Stones>),
     mut crawl: ResMut<crate::gimmicks::Crawl>,
-    mut ledger: ResMut<interact::Ledger>,
+    (mut ledger, mut event): (ResMut<interact::Ledger>, ResMut<crate::events::Event>),
     save: Res<crate::save::MetaSave>,
     state: Res<State<crate::AppState>>,
     mut me: Query<(Entity, &mut crate::run::PlayerState), With<LocalPlayer>>,
@@ -1479,6 +1489,7 @@ fn apply_run_snapshot(
         storm.dir = Vec3::from(m.storm_dir);
         storm.heading = Vec3::from(m.storm_heading);
         storm.radius = m.storm_radius;
+        event.adopt(host_world, m.event);
         run.sun_shrink = m.sun_shrink;
         run.sun_phase = m.sun_phase;
         crawl.adopt(&m.crawl);

@@ -24,6 +24,7 @@ mod duos;
 mod ears;
 mod echo;
 mod enemies;
+mod events;
 mod events_world;
 mod farewell;
 mod film;
@@ -152,7 +153,7 @@ fn main() {
         let planet = match args.iter().position(|a| a == "--planet").and_then(|p| args.get(p + 1)).map(|s| s.as_str()) {
             Some("mars") => content::planets::PlanetKind::Mars,
             Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-            _ => content::planets::PlanetKind::Moon,
+            _ => events::home_of_the_forced(),
         };
         let seed = args.iter().position(|a| a == "--seed").and_then(|p| args.get(p + 1)).and_then(|s| s.parse().ok());
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
@@ -210,6 +211,7 @@ fn main() {
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins((playlog::PlayLogPlugin, ignition::IgnitionPlugin))
+        .add_plugins((events::EventsPlugin, events::EventLooksPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
         .init_state::<AppState>()
@@ -550,7 +552,7 @@ fn main() {
             (
                 player::gather_local_input,
                 player::player_input,
-                combat::weapon_fire,
+                combat::weapon_fire.run_if(events::weapons_out),
                 combat::projectile_move,
                 combat::drone_update,
                 combat::beam_update,
@@ -1127,7 +1129,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let planet = match arg("--planet").as_deref() {
         Some("mars") => content::planets::PlanetKind::Mars,
         Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-        _ => content::planets::PlanetKind::Moon,
+        _ => events::home_of_the_forced(),
     };
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);

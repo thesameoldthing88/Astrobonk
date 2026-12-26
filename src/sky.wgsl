@@ -51,6 +51,9 @@ struct Sky {
     streak: array<vec4<f32>, 2>,
     // the camera's grade: x = post saturation, y = exposure multiplier
     grade: vec4<f32>,
+    // the Earth before the sun: x = there is one, y = the ring of fire, z = the bead at its rim,
+    // w = how dark it is
+    eclipse: vec4<f32>,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> sky: Sky;
@@ -266,6 +269,77 @@ fn draw_earth(d: vec3<f32>, under: vec3<f32>, px: f32) -> vec3<f32> {
     return mix(lit, col, smoothstep(1.0 - edge, 1.0 + edge, t));
 }
 
+// The Earth, in front of the sun and of everything else up there. The fire round it is what the sun
+// lights of its air from behind: every sunset on it at once. Painted like the rest, in flat steps
+// with a brushed edge, thin, and brightest where the sun is nearest.
+fn draw_eclipse(d: vec3<f32>, under: vec3<f32>, haze: vec3<f32>, air: f32, px: f32) -> vec3<f32> {
+    let er = sky.earth.w;
+    let v = d - sky.earth.xyz;
+    let t = length(v) / er;
+    if t > 7.0 {
+        return under;
+    }
+    let right = view.world_from_view[0].xyz;
+    let high = view.world_from_view[1].xyz;
+    let p = vec2<f32>(dot(v, right), dot(v, high)) / er;
+    // which way from its middle the sun is, and how near its edge
+    let behind = sky.sun.xyz - sky.earth.xyz;
+    let s = vec2<f32>(dot(behind, right), dot(behind, high)) / er;
+    let off = length(s);
+    let way = s / max(off, 1e-4);
+    let edge = px / er;
+    var col = under;
+
+    let ring = sky.eclipse.y;
+    if ring > 0.0 && t > 0.9 {
+        let round = p / max(t, 1e-4);
+        let side = 0.5 + 0.5 * dot(round, way) * min(off * 1.9, 1.0);
+        // long soft petals, each its own length, that take a minute to change their minds
+        let slow = globals.time * 0.006;
+        let a = noise(vec3<f32>(round * 0.21, slow) + 0.31);
+        let b = noise(vec3<f32>(round * 0.62, 0.5 - slow) + 0.77);
+        let reach = 0.20 + 0.95 * smoothstep(0.40, 0.78, a.r) * (0.55 + 0.45 * side) + 0.34 * smoothstep(0.42, 0.7, b.g);
+        let out = max(t - 1.0, 0.0);
+        let h = exp(-out / (reach * mix(0.45, 0.8, side))) * ring;
+        let rose = vec3<f32>(0.62, 0.20, 0.34);
+        let ember = vec3<f32>(0.97, 0.38, 0.17);
+        let gold = vec3<f32>(1.0, 0.74, 0.34);
+        col = mix(col, rose, 0.26 * ease(0.10, 0.045, h));
+        col = mix(col, rose, 0.34 * ease(0.26, 0.05, h));
+        col = mix(col, ember, 0.50 * ease(0.46, 0.05, h));
+        // the fire itself: a line, no wider than a finger, and white where the sun is
+        let w = mix(0.030, 0.062, side * side) * ring;
+        col = mix(col, ember, 0.95 * (1.0 - smoothstep(w * 1.9 - edge, w * 1.9 + edge, out)));
+        col = mix(col, gold, 1.0 - smoothstep(w * 1.15 - edge, w * 1.15 + edge, out));
+        col = mix(col, vec3<f32>(1.0, 0.96, 0.84), (1.0 - smoothstep(w * 0.62 - edge, w * 0.62 + edge, out)) * smoothstep(0.30, 0.62, side));
+    }
+
+    if t < 1.0 + edge * 2.0 {
+        // its night side, and one light on in it
+        var ball = draw_earth(d, col, px);
+        let dusk = 0.42 * sky.eclipse.w;
+        ball = mix(ball, ball * vec3<f32>(0.42, 0.36, 0.52), dusk * (1.0 - smoothstep(0.35, 0.6, dot(ball, vec3<f32>(0.33)))));
+        // (what hangs so low is behind some of our own air)
+        ball = mix(ball, haze, air * 0.45);
+        col = mix(ball, col, smoothstep(1.0 - edge, 1.0 + edge, t));
+    }
+
+    // ...and where the sun breaks out: a bead, a star, and a breath of light round it
+    let bead = sky.eclipse.z;
+    if bead > 0.0 {
+        let q = p - way;
+        let l = length(q);
+        let turn = mat2x2<f32>(0.955, 0.296, -0.296, 0.955);
+        let big = glint(turn * q / (3.4 * bead + 0.02));
+        let small = glint(mat2x2<f32>(0.707, 0.707, -0.707, 0.707) * turn * q / (1.5 * bead + 0.02));
+        let fall = exp(-l / (0.75 * bead + 0.05)) * bead;
+        col = mix(col, vec3<f32>(1.0, 0.80, 0.48), 0.30 * ease(0.16, 0.05, fall) + 0.30 * ease(0.40, 0.06, fall));
+        let star = max(smoothstep(0.0, 0.10, big), smoothstep(0.0, 0.16, small));
+        col = mix(col, vec3<f32>(1.0, 0.97, 0.88), max(star, 1.0 - smoothstep(0.17 * bead, 0.17 * bead + 0.04, l)));
+    }
+    return col;
+}
+
 fn draw_moon(d: vec3<f32>, m: vec4<f32>, under: vec3<f32>, px: f32) -> vec3<f32> {
     let q = (d - m.xyz) / m.w;
     let q2 = dot(q, q);
@@ -343,7 +417,7 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
     // where the ray skims lowest: that is the air it is looking at
     let at = select(up, normalize(cam - d * (r * climb)), climb < 0.0);
     let mu = dot(at, sun) - sky.air.w;
-    let sun_up = smoothstep(-0.20, 0.28, mu) * smoothstep(0.0, 0.1, sky.sun.w);
+    let sun_up = smoothstep(-0.20, 0.28, mu) * smoothstep(0.0, 0.1, sky.sun.w) * (1.0 - sky.eclipse.w);
     var thick = 1.0 - exp(-max(sky.air.z * skin + sky.air_night.w * high, 0.0));
 
     // ---- the deep sky: two octaves of brushed cloud, warped by each other
@@ -383,7 +457,7 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
     }
 
     // ---- company
-    if sky.earth.w > 0.0 && dot(d, sky.earth.xyz) > cos(sky.earth.w * 1.75) {
+    if sky.earth.w > 0.0 && sky.eclipse.x <= 0.0 && dot(d, sky.earth.xyz) > cos(sky.earth.w * 1.75) {
         col = draw_earth(d, col, px);
     }
     if sky.moons[0].w > 0.0 {
@@ -404,7 +478,9 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
     let glare = pow(clamp(toward_sun * 0.5 + 0.5, 0.0, 1.0), 5.0);
     let dusk = exp(-mu * mu * 22.0) * (0.30 + 0.70 * glare) * smoothstep(0.0, 0.1, sky.sun.w);
     var haze = mix(sky.air_night.rgb, mix(sky.air_day.rgb, sky.air_low.rgb, near), sun_up);
-    haze = mix(haze, sky.air_dusk.rgb, clamp(dusk * sky.air_dusk.w, 0.0, 1.0));
+    haze = mix(haze, sky.air_dusk.rgb, clamp(dusk * sky.air_dusk.w, 0.0, 1.0) * (1.0 - sky.eclipse.w));
+    // (in the shadow of the Earth it is evening whichever way he looks)
+    haze = mix(haze, mix(sky.air_dusk.rgb * vec3<f32>(0.62, 0.42, 0.56), sky.air_dusk.rgb, near), 0.86 * sky.eclipse.w * ease(0.34, 0.16, air));
     col = mix(col, haze, air);
 
     // ---- the sun, over the haze: it is the light the haze is made of
@@ -423,9 +499,10 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
                 let r1 = 1.36 + 0.05 * cos(spin * 12.0 + globals.time * 0.22);
                 let r2 = 2.10 + 0.06 * cos(spin * 7.0 - globals.time * 0.13);
                 let r3 = 3.30 + 0.09 * cos(spin * 5.0 + globals.time * 0.07);
-                col = mix(col, mix(sky.sun_ring.rgb, sky.air_low.rgb, 0.7), 0.13 * (1.0 - ease(r3, 0.22, t)));
-                col = mix(col, mix(sky.sun_ring.rgb, sky.air_low.rgb, 0.3), 0.26 * (1.0 - ease(r2, 0.10, t)));
-                col = mix(col, sky.sun_ring.rgb, 0.80 * (1.0 - ease(r1, 0.05, t)));
+                let out = 1.0 - sky.eclipse.w;
+                col = mix(col, mix(sky.sun_ring.rgb, sky.air_low.rgb, 0.7), out * 0.13 * (1.0 - ease(r3, 0.22, t)));
+                col = mix(col, mix(sky.sun_ring.rgb, sky.air_low.rgb, 0.3), out * 0.26 * (1.0 - ease(r2, 0.10, t)));
+                col = mix(col, sky.sun_ring.rgb, out * 0.80 * (1.0 - ease(r1, 0.05, t)));
                 col = mix(col, sky.sun_disc.rgb, 1.0 - smoothstep(1.0 - e, 1.0 + e, t));
             } else {
                 // eclipsed: a hole with a burning edge
@@ -436,6 +513,10 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
                 col = mix(col, sky.sun_disc.rgb, 1.0 - smoothstep(0.03, 0.075, abs(t - 1.03)));
             }
         }
+    }
+
+    if sky.eclipse.x > 0.0 {
+        col = draw_eclipse(d, col, haze, air, px);
     }
 
     if sky.eye_paint.w > 0.0 {

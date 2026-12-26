@@ -110,12 +110,14 @@ pub struct FinalSheet {
     pub cursed_rocks: u32,
     pub silver_gain: f32,
     pub static_silver: f32,
+    /// Who he was.
+    pub suit: Option<AstronautKind>,
 }
 
 impl Default for FinalSheet {
     /// A fresh level-1 sheet: what a run that never spawned an astronaut banks.
     fn default() -> Self {
-        Self { level: 1, gold: 0, cursed_rocks: 0, silver_gain: 1.0, static_silver: 1.0 }
+        Self { level: 1, gold: 0, cursed_rocks: 0, silver_gain: 1.0, static_silver: 1.0, suit: None }
     }
 }
 
@@ -127,6 +129,7 @@ impl FinalSheet {
             cursed_rocks: ps.item_count(ItemKind::CursedMoonRock),
             silver_gain: ps.stats.silver_gain,
             static_silver: ps.stats.static_silver,
+            suit: Some(ps.character),
         }
     }
 }
@@ -218,6 +221,9 @@ pub struct RunState {
     pub sun_shrink: f32,
     /// HOST: seconds since the sun was last eaten.
     pub sun_eat_secs: f32,
+    /// How much of the sun the Earth is holding back just now, 0..1. Every machine works it out for
+    /// itself from what is on (`events::eclipse::cast_shade`); it never crosses the wire.
+    pub shade: f32,
     /// The §13 "difficulty as options" in force right now — the HOST's, kept current from
     /// its settings by `director::sync_assist_options` and streamed to joiners.
     pub assist: AssistOptions,
@@ -398,6 +404,7 @@ impl RunState {
             sun_phase: 0.0,
             sun_shrink: 0.0,
             sun_eat_secs: 0.0,
+            shade: 0.0,
             assist: save.assist,
             assisted: save.assist.is_assisted(),
             character,

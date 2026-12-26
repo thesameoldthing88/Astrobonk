@@ -24,6 +24,21 @@ LIST='2400 --weapons
 2400 --coop2 --dropin
 2400 --coop2 --comet-peer
 2400 --coop2 --storm-peer --planet mars
+1200 --event eclipse
+1200 --event stars
+1200 --event storm
+1200 --event devils
+1200 --event bloom
+1200 --event whiteout
+1200 --coop2 --event eclipse
+1200 --coop2 --event stars
+1200 --coop2 --event storm
+1200 --coop2 --event devils
+1200 --coop2 --event bloom
+1200 --coop2 --event whiteout
+3600 --skies
+3600 --skies --planet mars
+3600 --coop2 --skies --planet darkmoon
 2400 --choices
 1200 --minibossnow
 1800 --staticnow

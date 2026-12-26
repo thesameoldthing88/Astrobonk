@@ -96,6 +96,8 @@ pub struct GroundUniform {
     world: Vec4,
     /// xyz = a plate's middle; the first one's w = `Relief::seam_scale` (0 = a whole crust).
     plates: [Vec4; PLATES],
+    /// How alive it is just now, in a spore bloom; all nought the rest of the time.
+    pub bloom: crate::events::bloom::looks::Life,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -147,7 +149,14 @@ fn warm_up() {
 
 /// The drawable half of each world's ground, once it has been handed to the renderer.
 #[derive(Resource, Default)]
-struct Laid([Option<(Vec<(Handle<Mesh>, Vec3, f32)>, Handle<GroundMaterial>)>; PlanetKind::ALL.len()]);
+pub struct Laid([Option<(Vec<(Handle<Mesh>, Vec3, f32)>, Handle<GroundMaterial>)>; PlanetKind::ALL.len()]);
+
+impl Laid {
+    /// What this world's ground is painted with, if it has been laid.
+    pub fn paint(&self, kind: PlanetKind) -> Option<&Handle<GroundMaterial>> {
+        self.0[slot(kind)].as_ref().map(|(_, paint)| paint)
+    }
+}
 
 fn lay_ground(
     mut commands: Commands,
@@ -196,7 +205,39 @@ fn lay_ground(
             RenderLayers::layer(SHADE_LAYER),
             ChildOf(root),
         ));
+        // ...and what goes past the sun in an eclipse, rolled up until then
+        if kind.def().has_earthrise {
+            commands.spawn((
+                crate::events::eclipse::Blind,
+                Mesh3d(meshes.add(blind())),
+                MeshMaterial3d(material.clone()),
+                Transform::IDENTITY,
+                Visibility::Hidden,
+                RenderLayers::layer(SHADE_LAYER),
+                ChildOf(root),
+            ));
+        }
     }
+}
+
+/// A slab with straight edges, `events::eclipse::BLIND` across, flat to the sun.
+fn blind() -> Mesh {
+    let h = Vec3::new(crate::events::eclipse::BLIND * 0.5, 0.5, crate::events::eclipse::BLIND * 0.5);
+    let (mut pos, mut nrm, mut idx) = (Vec::new(), Vec::new(), Vec::new());
+    for n in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z] {
+        let a = n.any_orthonormal_vector();
+        let b = n.cross(a);
+        let first = pos.len() as u32;
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            pos.push(((n + a * x + b * y) * h).to_array());
+            nrm.push(n.to_array());
+        }
+        idx.extend([0u32, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 /// A ball a hand's breadth under the deepest place on the world.
@@ -277,6 +318,7 @@ fn material(kind: PlanetKind, [paint, noise, lamps, crust]: [Handle<Image>; 4]) 
                 glow: c(g.glow.0, g.glow.1),
                 world: Vec4::new(kind.def().radius, slot(kind) as f32, g.wet, kind.look().night_ground),
                 plates,
+                bloom: default(),
             },
             noise,
             paint,
