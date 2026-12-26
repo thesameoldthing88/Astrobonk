@@ -4923,9 +4923,13 @@ fn party_probe(
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     fresh: Query<(&Enemy, Option<&crate::enemies::Boss>), (Added<Enemy>, Without<crate::interact::Pot>)>,
+    mut before: Local<Option<f32>>,
 ) {
     let living = crate::run::scaling::living_party(squad.iter());
     let sc = crate::run::scaling::Scaling::for_run(&run, living);
+    // (whoever goes down or gets up does it between a spawn and this: it was meant for the squad of a
+    // frame ago)
+    let was = before.replace(sc.hp).unwrap_or(sc.hp);
     for (en, boss) in &fresh {
         if let Some(b) = boss {
             if b.kind.def().is_stage_boss && probe.boss_ratio.is_none() {
@@ -4938,7 +4942,7 @@ fn party_probe(
         }
         probe.crowd_checked += 1;
         let ratio = en.max_hp / en.kind.def().hp;
-        if (ratio - sc.hp).abs() > sc.hp * 0.01 {
+        if [sc.hp, was].iter().all(|hp| (ratio - hp).abs() > hp * 0.01) {
             probe.crowd_bad += 1;
         }
     }
