@@ -171,7 +171,7 @@ pub fn remarks(
     let far = |d: Vec3| sphere::arc_dist(p.dir, d, planet.radius);
     for m in said.read() {
         match m.fx {
-            NeighbourFx::Opened { dir, .. } if far(dir) < 16.0 => control.moment("doll"),
+            NeighbourFx::Opened { dir, .. } if far(dir) < 16.0 => control.moment("nest"),
             _ => {}
         }
     }
