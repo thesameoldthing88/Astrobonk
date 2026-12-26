@@ -1621,13 +1621,15 @@ fn tech_probe(
                 }
             }
             x if x > TECH_PLOW && x < TECH_PLOW_CHECK => {
-                // keep the slide going, as the slope or a held line would
+                // keep the slide going, as the slope or a held line would, and his feet on the ground:
+                // over the lip of a crater he flies, and who flies ploughs nobody
                 p.slide_timer = p.slide_timer.max(0.1);
+                (p.height, p.vel_r, p.grounded) = (0.0, 0.0, true);
             }
             TECH_PLOW_CHECK if pid.0 == 0 => {
                 let shoved = telemetry.plowed - probe.plowed_at;
                 if shoved < 3 {
-                    probe.fail.push(format!("the slides through a staged line shoved {shoved} Shamblers aside"));
+                    probe.fail.push(format!("the slides through a staged line shoved {shoved} Shamblers aside ({:.1} m/s at the end of it)", p.vel_t.length()));
                 } else {
                     probe.ok.push(format!("slide plow shoved {shoved} Shamblers aside"));
                 }
@@ -3295,6 +3297,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         )
         .init_resource::<GuestEars>()
         .add_systems(PostUpdate, guests_ears)
+        .init_resource::<ByHisHand>()
+        .add_systems(PostUpdate, by_his_hand)
         // `--dropin`: the drop-in is driven through its intent, as a joiner's body is on a
         // host — the host's autopilot writes that intent while its player is idle
         .add_systems(
@@ -3934,9 +3938,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("FAIL: {} crowd-kill hitstops in {played:.0}s (cap {crowd_cap}) — not sparse", hs.granted[0]);
             ok = false;
         }
-        // (in company somebody else may have done all of it, after this one went down)
-        if run.kills >= 30 && local_kills == 0 && peers.len() < 2 {
-            println!("FAIL: {} kills and not one asked for a hitstop (§13: your kills freeze)", run.kills);
+        // (only a game of one freezes)
+        let his = world.resource::<ByHisHand>().0;
+        if his > 0 && local_kills == 0 && peers.len() < 2 {
+            println!("FAIL: he bonked {his} of {} and not one asked for a hitstop (§13: your kills freeze)", run.kills);
             ok = false;
         }
     }
@@ -4169,6 +4174,15 @@ fn pin(p: &mut Player, dir: Vec3) {
     p.vel_r = 0.0;
     p.height = 0.0;
     p.grounded = true;
+}
+
+/// How many of the horde he has bonked himself. (The big ones tread on more of them than he does
+/// while he is new here, and what they tread on stops nobody's picture.)
+#[derive(Resource, Default)]
+struct ByHisHand(u32);
+
+fn by_his_hand(mut n: ResMut<ByHisHand>, mut kills: MessageReader<crate::messages::KillMsg>, me: Query<(), With<crate::player::LocalPlayer>>) {
+    n.0 += kills.read().filter(|k| !k.is_pot && k.by.is_some_and(|who| me.contains(who))).count() as u32;
 }
 
 /// What the guests' probe has overheard. The game's own listeners are never behind a panel, and

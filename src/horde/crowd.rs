@@ -7,6 +7,7 @@
 //! | `--crowd-caps` | no more of any kind than may be about at once in a run (a Shambler takes the place of the rest) |
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
+//! | `--crowd-behind` | they come from right behind him instead, between him and the lens: who hides him, and does the porthole open? |
 //! | `--crowd-watch` | the camera keeps looking where they came from (it is left alone otherwise, so that two timings are of the same view) |
 //! | `--crowd-pitch RAD` | how steeply the camera looks down (0.12 to 1.25, as the mouse allows; a run starts at 0.55): a boss is looked in the face from about 0.2 |
 //! | `--crowd-static` | The Static has risen already (its ghosts fade after dark) |
@@ -158,12 +159,15 @@ fn walk_in(
     let mut rng = StdRng::seed_from_u64(99);
     let ahead = p.facing;
     let side = ahead.cross(p.dir).normalize_or_zero();
+    // (or all of them at his back, which is where the lens is)
+    let behind = std::env::args().any(|a| a == "--crowd-behind");
+    let (way, near, far, wide) = if behind { (-ahead, 1.0f32, 6.0f32, 0.22) } else { (ahead, 6.0, 30.0, 1.05) };
     for i in 0..n {
         // even over the ground ahead, from arm's reach to past the horizon
         let u: f32 = rng.gen_range(0.0..1.0);
-        let arc = (6.0f32.powi(2) + u * (30.0f32.powi(2) - 6.0f32.powi(2))).sqrt();
-        let a: f32 = rng.gen_range(-1.05..1.05);
-        let dir = sphere::offset_dir(p.dir, ahead * a.cos() + side * a.sin(), arc, planet.radius);
+        let arc = (near.powi(2) + u * (far.powi(2) - near.powi(2))).sqrt();
+        let a: f32 = rng.gen_range(-wide..wide);
+        let dir = sphere::offset_dir(p.dir, way * a.cos() + side * a.sin(), arc, planet.radius);
         let one_of = if mixed { rng.gen_range(0..kinds.len()) } else { i % kinds.len() };
         let kind = if left[one_of] == 0 { EnemyKind::Shambler } else { kinds[one_of] };
         left[one_of] = left[one_of].saturating_sub(1);
