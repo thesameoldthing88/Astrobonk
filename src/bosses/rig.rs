@@ -1480,8 +1480,15 @@ pub fn dress(mut commands: Commands, assets: Option<Res<EnemyAssets>>, mut meshe
                 cloth.push(Bolt { piece: i, mesh: mesh.clone(), pos, nrm });
             }
             let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(assets.horde_mat.clone()), MeshTag(0), Transform::default(), Visibility::Visible, NoFrustumCulling, ChildOf(id)));
-            if b.kind == BossKind::Ballerina && i == china::SKIRT {
+            let thin = match b.kind {
                 // (three sheets of it a hand's breadth apart: they would shade each other in stripes)
+                BossKind::Ballerina => i == china::SKIRT,
+                // (light goes through nylon. And what the shadow map makes of the dark side of anything
+                // that round and that tall is a knitting pattern)
+                BossKind::WelcomeCommittee => i != nylon::FAN,
+                _ => false,
+            };
+            if thin {
                 piece.insert(NotShadowReceiver);
             }
             pieces.push(piece.id());
