@@ -12,6 +12,7 @@ use crate::config::*;
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::{Behavior, WeaponKind};
+use crate::input::Act;
 use crate::player::LocalPlayer;
 use crate::run::{PlayerState, PowerupKind, RunState};
 use crate::save::MetaSave;
@@ -87,7 +88,7 @@ pub fn spawn(root: &mut Nest, kit: &Kit) {
     // the far side of the planet, over his head
     root.spawn((MidHud, Node { position_type: PositionType::Absolute, left: Val::Px(RIM), bottom: Val::Px(134.0), ..default() })).with_children(|p| {
         p.spawn((Dial, Node { align_items: AlignItems::Center, ..column(2.0) }, Visibility::Hidden)).with_children(|p| {
-            kit.tape(p, Tape::Ink, "FAR SIDE", 11.0, -0.03);
+            kit.tape(p, Tape::Ink, "FAR SIDE", 13.0, -0.03);
             p.spawn(Node { width: Val::Px(62.0), height: Val::Px(62.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
                 let inset = Val::Px(6.0);
                 p.spawn((Node { position_type: PositionType::Absolute, left: inset, top: inset, right: inset, bottom: inset, border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(hex(0x2C2C5C))));
@@ -97,7 +98,7 @@ pub fn spawn(root: &mut Nest, kit: &Kit) {
             });
             p.spawn((DialBand, Sticker::new("", 14.0, CREAM)));
             p.spawn((DialKey, row(5.0))).with_children(|p| {
-                kit.key(p, "Q", 14.0);
+                kit.key(p, Act::Blink, 14.0);
                 p.spawn((DialWords, Sticker::new("", 14.0, CREAM)));
             });
         });
@@ -428,10 +429,10 @@ pub fn update_assist_hud(mut commands: Commands, kit: Res<Kit>, run: Res<RunStat
         return;
     }
     commands.entity(at).with_children(|p| {
-        kit.tape(p, Tape::Cream, "ASSISTED", 11.0, 0.02);
+        kit.tape(p, Tape::Cream, "ASSISTED", 13.0, 0.02);
         if let Some(ready) = token {
             let (tape, words) = if ready { (Tape::Mint, "ONE MORE CHANCE") } else { (Tape::Ink, "CHANCE USED") };
-            kit.tape(p, tape, words, 11.0, -0.015);
+            kit.tape(p, tape, words, 13.0, -0.015);
         }
     });
 }

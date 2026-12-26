@@ -76,7 +76,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P24 VFX & HUD pass | ☐ |
 | P25 NG+ "The Copy" + the Static as your dead runs | ☐ |
 | P26 Codex, mastery & skins, Unlock Web, daily lives | ☐ |
-| P27 Gamepad parity, remapping, rumble, aim assist | ☐ |
+| P27 Gamepad parity, remapping, rumble, aim assist | ✅ built (Act IV, lane-hands). One table of what a hand does (`input.rs`); a pad for everything, his glove as the one focus on every page (`ui/finger.rs`, `ui/glove.rs`); the pages HANDS and FEEL; `rumble`, `lean`, `pace`; and two tests that play: `--pad`, `--reach`. How and why: "Hands" in `PRESENTATION.md`. Gaps: all of it was played with a pad that is not there. How the motors feel, and whether the right stick turns as a thumb expects, is for a person with a real one to say |
 | P28 Performance, robustness, dev gating | ☐ |
 | P30 Known issues sweep — solo, save, world, combat | ✅ (landed by the lead after the weekly agent limit hit, before an independent review ran). Closed H1-H3, M12-M14, M16-M20, M22, L1, L3-L9, L14-L16, L24-L30 (see KNOWN_ISSUES). Gaps: overflow/cap numbers not human-playtested; the wrench sweep visual is an opaque flash (P12/P24) |
 | P31 Known issues sweep — co-op | ✅ the world runs on behind a player's panel (D6), and with P14 the rest of the co-op list; what is left has a number in `KNOWN_ISSUES.md` |

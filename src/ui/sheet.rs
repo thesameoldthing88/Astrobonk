@@ -11,6 +11,7 @@ use crate::content::items::ItemKind;
 use crate::content::palettes::Palette;
 use crate::content::weapons::WeaponKind;
 use crate::content::Rarity;
+use crate::input::Act;
 use crate::run::{PlayerState, UpgradeOption, WeaponInstance};
 use crate::save::MetaSave;
 use bevy::prelude::*;
@@ -113,6 +114,25 @@ fn lay_out(
                         let half = all.len().div_ceil(2);
                         let part = if name == "deck" { &all[..half] } else { &all[half..] };
                         p.spawn((Node { padding: UiRect::all(Val::Px(4.0)), ..pane(100.0) }, ground(0x2A2C44))).with_children(|p| deck(p, &kit, part, 11));
+                    }
+                    // what is in his hand, as large as it is drawn and as small as it is read
+                    "marks" => {
+                        for (c, w) in [(0xB9BBC8, 50.0), (0x0C0C18, 50.0)] {
+                            p.spawn((pane(w), ground(c))).with_children(|p| {
+                                for size in [84.0, 38.0, 26.0, 21.0, 16.0] {
+                                    p.spawn(Node { flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(5.0), ..row(5.0) }).with_children(|p| {
+                                        for m in crate::input::Mark::ALL {
+                                            p.spawn(kit.patch(Patch::Pad(m), size));
+                                        }
+                                    });
+                                }
+                                p.spawn(Node { flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(5.0), ..row(5.0) }).with_children(|p| {
+                                    for (w, size) in [("E", 26.0), ("SHIFT", 26.0), ("E", 19.0), ("SPACE", 19.0), ("E", 13.0), ("WASD", 13.0), ("PG DN", 13.0)] {
+                                        super::caps::cap(p, &kit, &crate::input::Face::Word(w.into()), size, Motion::default());
+                                    }
+                                });
+                            });
+                        }
                     }
                     "parts" => {
                         p.spawn((pane(100.0), ground(0xC1683C))).with_children(|p| parts(p, &kit));
@@ -221,7 +241,7 @@ fn parts(p: &mut Nest, kit: &Kit) {
         }
     });
     p.spawn(row(14.0)).with_children(|p| {
-        for (t, k, s) in [(Tape::Mint, Some("R"), "REFRESH"), (Tape::Pink, Some("B"), "BANISH"), (Tape::Gold, Some("ESC"), "RESUME"), (Tape::Sky, None, "SETTINGS")] {
+        for (t, k, s) in [(Tape::Mint, Some(Act::Again), "REFRESH"), (Tape::Pink, Some(Act::Ban), "BANISH"), (Tape::Gold, Some(Act::Back), "RESUME"), (Tape::Sky, None, "SETTINGS")] {
             kit.button(p, t, k, s, 24.0);
         }
     });

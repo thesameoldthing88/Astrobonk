@@ -19,7 +19,8 @@
    4 bosses.
 3. **What is missing for the whole game** (Acts II to IV): planet events, the second batch of enemies and most of the
    bosses (being built now), the journey as a place (crash site, home), two more worlds, visible suit upgrades,
-   about 35 quests, difficulty beyond the three tiers, the codex, New Game+ and a gamepad. See section 5.
+   about 35 quests, difficulty beyond the three tiers, the codex and New Game+. See section 5. (A pad does everything
+   since the first lane of Act IV; nobody has held a real one to it yet.)
 4. **Nobody has play-tested the new build yet.** Everything below was verified by automated runs, films and photographs
    made on a virtual display, and measurements. How it feels in the hand and in the ear is for a person to say.
 
@@ -71,16 +72,19 @@ cargo build --release     # full speed
 The program opens in full screen; F11 or Alt+Enter gives a window. A fresh clone has no recordings (section 4 of
 `docs/SOUND.md` says why) and plays the synthesised sound.
 
-| Input | What it does |
-|---|---|
-| W A S D, mouse | move, look |
-| Space | jump; hold it to go higher; jump as you land to keep your speed |
-| Shift, Ctrl or C | slide; in the air, slam |
-| E | chests, shops, shrines, the way to the next planet |
-| F, Q | flashlight; blink to the other side of the planet, with the item for it |
-| 1 to 4, R, B, X | cards: pick, deal again, ban, skip |
-| Esc | pause and settings |
-| arrow keys, Enter | every page of the menus, without the mouse |
+| Keys | A pad | What it does |
+|---|---|---|
+| W A S D, mouse | left stick (or D-pad), right stick | move, look |
+| Space | lower button, left trigger | jump; hold it to go higher; jump as you land to keep your speed |
+| Shift, Ctrl or C | right button, right trigger | slide; in the air, slam |
+| E | left button | chests, shops, shrines, the way to the next planet |
+| F, Q | upper button, right bumper | flashlight; blink to the other side of the planet, with the item for it |
+| 1 to 4, R, B, X | the glove; left button, upper button, left bumper | cards: pick, deal again, ban, skip |
+| Esc | menu button; back is the right button | pause and settings |
+| arrow keys, Enter | stick or D-pad, lower button | every page of the menus, without the mouse |
+
+Each of them can be changed on the page HANDS of the settings (`src/input.rs` has the table, `docs/PRESENTATION.md` the
+reasons).
 
 **Tests.** `tools/dev/` has everything: `build.sh`, `smoke.sh` (six runs without a window), `win.sh` (the real game on a virtual
 display, with pictures), `film.sh` (a scene as a film, with sound), `coop.sh` (two windows on one machine),

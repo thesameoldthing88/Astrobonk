@@ -103,10 +103,12 @@ pub fn update_edge_markers(
     (role, mine, squad): (Res<crate::net::NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
     (time, strips): (Res<Time<Real>>, Query<(&super::radio::Strip, &ComputedNode, &UiGlobalTransform)>),
     (tray, purse, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
-    (boss_bar, plate, strip): (
+    (boss_bar, plate, strip, prompt, papers): (
         Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>,
         Query<(&ComputedNode, &super::kit::Motion), With<super::hud::BossPatch>>,
         Query<(&ComputedNode, &UiGlobalTransform), With<super::coop_hud::SquadStrip>>,
+        Query<&Children, With<super::hud::PromptBox>>,
+        Query<(&ComputedNode, &UiGlobalTransform)>,
     ),
     // what is on each of them, and how far each has been pushed off the rim
     mut kept: Local<([Drawn; POOL], Vec<(Key, Vec2)>)>,
@@ -190,6 +192,8 @@ pub fn update_edge_markers(
         if ps.dead { Rect::new(room.x * 0.5 - 280.0, room.y - 240.0, room.x * 0.5 + 280.0, room.y) } else { Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y) },
         // the squad
         strip.iter().filter_map(|(n, at)| super::place_of(n, at)).fold(Rect::default(), |_, r| Rect::new(0.0, 0.0, r.max.x, r.max.y)),
+        // and what there is to do right here
+        prompt.iter().flatten().filter_map(|e| papers.get(*e).ok()).filter_map(|(n, at)| super::place_of(n, at)).fold(Rect::default(), |_, r| r),
     ];
     // (more than a line under the clock, and there is no going under it)
     let deep = (hung.max.y > room.y * 0.2).then_some(4);
@@ -386,7 +390,8 @@ pub fn self_check() -> Result<(), String> {
         let room = Vec2::new(1280.0, 720.0) / ui;
         let mid = room.x * 0.5;
         let (clock, boss) = (Rect::new(mid - 104.0, 0.0, mid + 104.0, 74.0), Rect::new(mid - 248.0, 0.0, mid + 248.0, 116.0));
-        for (hung, squad) in [(clock, Rect::default()), (boss, Rect::default()), (clock, Rect::new(0.0, 0.0, 300.0, 175.0)), (boss, Rect::new(0.0, 0.0, 300.0, 175.0))] {
+        let prompt = Rect::new(mid - 160.0, room.y - 134.0, mid + 160.0, room.y - 88.0);
+        for (hung, squad, prompt) in [(clock, Rect::default(), prompt), (boss, Rect::default(), prompt), (clock, Rect::new(0.0, 0.0, 300.0, 175.0), prompt), (boss, Rect::new(0.0, 0.0, 300.0, 175.0), Rect::default())] {
             let taken = [
                 Rect::new(0.0, room.y - 132.0, 392.0, room.y),
                 Rect::new(room.x - RIM - 240.0, room.y - 86.0 - super::tray::LIFT, room.x, room.y),
@@ -394,6 +399,7 @@ pub fn self_check() -> Result<(), String> {
                 hung,
                 Rect::new(mid - 34.0, room.y - 70.0, mid + 34.0, room.y),
                 squad,
+                prompt,
             ];
             let deep = (hung.max.y > room.y * 0.2).then_some(3);
             for (half, grown) in [(SMALL * 0.5, Vec2::splat(SMALL * 0.5 + 8.0)), (BIG * 0.5, Vec2::new(54.0, BIG * 0.5 + 8.0))] {

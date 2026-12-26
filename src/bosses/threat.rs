@@ -74,6 +74,21 @@ impl Threat {
         self.throws = Some((up, out));
         self
     }
+    /// Seconds until it lands on somebody who stays where he is, `him`, with his boots `high` over the
+    /// ground; or not at all (and what has him already is no news to him). `peril` says it to his
+    /// eyes, `rumble` to his hands.
+    pub fn lands_on(&self, him: Vec3, high: f32, ground: Ground) -> Option<f32> {
+        if high >= self.high {
+            return None;
+        }
+        // (that one is under way: as long as its front still has to go)
+        if let (Shape::Wave { at, r, deep, pace }, true) = (self.shape, self.left <= 0.0) {
+            let left = (sphere::arc_dist(at, him, ground.planet.radius) - r - deep * 0.5) / pace.max(0.1);
+            return (left > 0.0).then_some(left);
+        }
+        (self.left > 0.0 && self.shape.depth(him, ground) > -0.3).then_some(self.left)
+    }
+
     /// How far along its announcement is, 0 to 1.
     pub fn told(&self) -> f32 {
         1.0 - (self.left / self.whole).clamp(0.0, 1.0)
@@ -256,6 +271,13 @@ pub fn self_check() -> Result<(), String> {
             let flood = Shape::Flood { at, way: x, half: 2.0, long: 12.0 };
             if flood.depth(spot(6.0, 0.5), ground) > 0.0 || flood.depth(spot(-4.0, 0.0), ground) < 0.0 || flood.depth(spot(6.0, 3.0), ground) < 0.0 {
                 return Err(format!("{kind:?}: the only shade in the flood is not the one behind him"));
+            }
+            // what his hands are told: how soon it lands on him, and nothing about what will not
+            let (blow, wave) = (Threat::once(disc, 0.3, 1.0), Threat::during(Shape::Wave { at, r: 4.0, deep: 1.0, pace: 10.0 }).high(1.0));
+            let told = [blow.lands_on(spot(3.0, 0.0), 0.0, ground), blow.lands_on(spot(1.0, 0.0), 0.0, ground), blow.lands_on(spot(3.0, 0.0), 3.5, ground), Threat::during(disc).lands_on(spot(3.0, 0.0), 0.0, ground)];
+            let far = [6.5, 4.0, 2.0].map(|s| wave.lands_on(spot(s, 0.0), 0.0, ground));
+            if told != [Some(0.3), None, None, None] || far[1..] != [None, None] || far[0].is_none_or(|t| (t - 0.2).abs() > 0.02) || wave.lands_on(spot(6.5, 0.0), 1.5, ground).is_some() {
+                return Err(format!("{kind:?}: his hands are told {told:?} of a blow and {far:?} of what comes along the ground"));
             }
         }
         // a rock three metres high: dark behind it, light in front of it and to the side

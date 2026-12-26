@@ -949,7 +949,8 @@ pub struct HostPort(pub u16);
 /// matching astronaut and simulates the result.
 #[derive(Message, Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct PlayerInputMsg {
-    /// Desired move direction in world space (tangent to the sphere), already normalized.
+    /// Desired move direction in world space (tangent to the sphere), as long as he pushes the
+    /// stick: 1 is a run (`player::InputIntent`).
     pub wish: Vec3,
     /// Camera forward, so the host can resolve aim/facing the same way the client sees it.
     pub forward: Vec3,
@@ -2405,7 +2406,7 @@ pub(crate) fn apply_remote_input(
     seen.retain(|client, _| slots.player_id(*client).is_some());
     if dbg.log && time.elapsed_secs() >= *next {
         *next = time.elapsed_secs() + 1.0;
-        info!("NET rx: {} input msgs this second", *got);
+        info!("NET rx: {} input msgs this second, wishes {:.2?}", *got, astronauts.iter().map(|(id, i)| (id.0, i.wish.length())).collect::<Vec<_>>());
         *got = 0;
     }
     for FromClient { client_id, message } in incoming.read() {

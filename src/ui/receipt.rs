@@ -26,6 +26,7 @@ use crate::content::quests::Reward;
 use crate::content::tomes::TomeKind;
 use crate::director::ResultsData;
 use crate::farewell::Farewell;
+use crate::input::Act;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue};
 use crate::net::NetRole;
@@ -119,7 +120,8 @@ pub fn spawn_results(
         p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(28.0), right: Val::Px(28.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
             // (what is fitted is one thing: the three of them side by side)
             p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
-                p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(26.0) }).with_children(|p| {
+                // (AGAIN grows when he is on it, and there is a line round it then)
+                p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(22.0) }).with_children(|p| {
                     let guest = *role == NetRole::Client;
                     p.spawn((Verdict { guest }, Node { width: Val::Px(WORD), flex_shrink: 0.0, align_items: AlignItems::FlexStart, padding: UiRect::bottom(Val::Px(16.0)), ..column(6.0) })).with_children(|p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
                     p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
@@ -201,14 +203,14 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
     });
     // (somebody who joined goes again when the host does: he is told so, and has the time to change)
     let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Again, "AGAIN", Patch::Sign(Sign::Rocket), 46.0) };
-    big_button(p, kit, words, patch, size, Some("ENTER")).insert((big, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
+    big_button(p, kit, words, patch, size, Some(Act::Big)).insert((big, super::finger::First::default(), Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
     p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
         if !guest {
             kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
             // (the only thing silver is for)
             kit.button(p, Tape::Violet, None, "TOMES", 18.0).insert(ResultsBtn::Tomes);
         }
-        kit.button(p, Tape::Ink, Some("ESC"), "TITLE", 18.0).insert(ResultsBtn::Title);
+        kit.button(p, Tape::Ink, Some(Act::Back), "TITLE", 18.0).insert(ResultsBtn::Title);
         if guest {
             p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(14.0), top: Val::Px(4.0), bottom: Val::Px(8.0) }, ..default() }), Motion::pop(0.45).leaning(-0.010)))
                 .with_children(|p| {
@@ -225,12 +227,12 @@ fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
         p.spawn(Node { width: Val::Px(TILL + 24.0), height: Val::Px(74.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceEvenly, ..row(10.0) }).with_children(|p| {
             // (one is the rule, and there is room for two)
             let n = data.new_suits.len();
-            let (name, head) = if n == 1 { (34.0, 122.0) } else { (22.0, 84.0) };
+            let (name, head): (f32, f32) = if n == 1 { (34.0, 122.0) } else { (22.0, 84.0) };
             for (i, suit) in data.new_suits.iter().enumerate() {
                 let wait = 0.9 + 0.16 * i as f32;
                 p.spawn((Node { height: Val::Percent(100.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(0.0) }, Motion::from(Vec2::new(0.0, -460.0), wait).leaning(-0.018), super::clicks::Rustle::after(Sfx::Stamp, wait))).with_children(|p| {
                     p.spawn((Node { padding: UiRect { left: Val::Px(head * 0.72), right: Val::Px(20.0), top: Val::Px(6.0), bottom: Val::Px(9.0) }, margin: UiRect::left(Val::Px(head * 0.36)), align_items: AlignItems::Baseline, ..row(12.0) }, kit.strip(Tape::Gold))).with_children(|p| {
-                        p.spawn((Text::new("NEW SUIT"), kit.font(&kit.label, name * 0.5), TextColor(INK), TextLayout::new_with_no_wrap()));
+                        p.spawn((Text::new("NEW SUIT"), kit.font(&kit.label, (name * 0.5).max(13.0)), TextColor(INK), TextLayout::new_with_no_wrap()));
                         p.spawn((Text::new(suit.def().name), kit.font(&kit.display, name), TextColor(INK), TextLayout::new_with_no_wrap(), TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::srgb(1.0, 0.88, 0.55) }));
                     });
                     // (over the end of the tape, and over its edges: it is what the line is about)
@@ -318,7 +320,7 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
                     if let Some(now) = &data.assisted {
                         // §13: an assisted run still earns its Silver, but says so, and ranks apart
                         p.spawn((Node::default(), super::kit::Tip { head: "Assisted".into(), body: now.clone(), aside: "help is help.".into() })).with_children(|p| {
-                            kit.tape(p, Tape::Violet, "ASSISTED", 12.0, 0.03);
+                            kit.tape(p, Tape::Violet, "ASSISTED", 13.0, 0.03);
                         });
                     }
                     p.spawn((kit.print(format!("No. {:04}", save.counters.runs_started), 14.0, FADED), TextLayout::new_with_no_wrap()));
@@ -366,7 +368,7 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
         p.spawn(kit.slate(Node { width: Val::Px(TILL + 24.0), height: Val::Px(30.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, padding: UiRect { left: Val::Px(16.0), right: Val::Px(20.0), ..default() }, margin: UiRect::top(Val::Px(-6.0)), ..row(10.0) })).with_children(|p| {
             p.spawn((Node { width: Val::Px(9.0), height: Val::Px(9.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(MINT), Outline { width: Val::Px(2.0), offset: Val::Px(0.0), color: INK }, Motion::default().throbbing(0.22, 1.6)));
             p.spawn((Node { flex_grow: 1.0, height: Val::Px(6.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(hex(0x14142C))));
-            p.spawn(kit.print("no refunds", 12.0, CREAM.with_alpha(0.7)));
+            p.spawn(kit.print("no refunds", 13.0, CREAM.with_alpha(0.7)));
         });
     });
 }

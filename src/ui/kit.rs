@@ -17,7 +17,7 @@
 //!                 p.spawn(kit.scrawl("do not lick this one again. - Milo", 18.0));
 //!                 p.spawn(kit.patch(Patch::Item(ItemKind::MoonCheese), 64.0));
 //!             });
-//!         kit.button(p, Tape::Mint, Some("ENTER"), "GO", 22.0).insert(MyGoButton);
+//!         kit.button(p, Tape::Mint, Some(Act::Big), "GO", 22.0).insert(MyGoButton);
 //!     });
 //! }
 //! ```
@@ -65,6 +65,7 @@
 //! **Colour.** The palette is below. `palette.danger()` is for danger and nothing else; on
 //! anything dark put it through `legible`, because not every player's danger is a bright red.
 
+use super::caps::{CapFor, Does, Keycap};
 use super::patches::{self, hue, Patch, Sheet};
 use super::stock::{self, Trim};
 use super::{still, typeface};
@@ -168,6 +169,7 @@ pub struct Kit {
     /// Two of them, to be swapped and turned over ([`stock::snow`]).
     pub snow: [Handle<Image>; 2],
     pub edges: Handle<Image>,
+    lasso: Handle<Image>,
     /// How wide the letters are, by [`Script`].
     widths: Arc<[typeface::Widths; 4]>,
 }
@@ -326,6 +328,11 @@ impl Kit {
         }
     }
 
+    /// The line of a marker round something ([`stock::lasso`]).
+    pub fn lasso(&self) -> ImageNode {
+        self.sliced(&self.lasso, stock::LASSO, Color::WHITE)
+    }
+
     /// The stitching for a rarity.
     pub fn trim(&self, r: Rarity) -> &Handle<Image> {
         &self.trims[Trim::ALL.iter().position(|t| *t == trim_of(r)).unwrap_or(0)]
@@ -363,36 +370,26 @@ impl Kit {
         e
     }
 
-    /// A key you can press.
-    pub fn key<'a>(&self, p: &'a mut Nest, key: &str, size: f32) -> EntityCommands<'a> {
-        let mut e = p.spawn((
-            Node {
-                min_width: Val::Px(size * 1.55),
-                padding: UiRect::axes(Val::Px(size * 0.36), Val::Px(size * 0.02)),
-                border: UiRect { left: Val::Px(2.0), right: Val::Px(2.0), top: Val::Px(2.0), bottom: Val::Px(4.0) },
-                border_radius: BorderRadius::all(Val::Px(size * 0.42)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.0,
-                ..default()
-            },
-            BackgroundColor(CREAM),
-            BorderColor::all(INK),
-        ));
-        e.with_children(|p| {
-            p.spawn((Text::new(key), self.font(&self.display, size), TextColor(INK), TextLayout::new_with_no_wrap()));
-        });
-        e
+    /// The key for something: never a letter, but what it does. It says whatever does that now,
+    /// on whatever he has in his hand (`caps.rs`).
+    pub fn key<'a>(&self, p: &'a mut Nest, does: impl Into<Does>, size: f32) -> EntityCommands<'a> {
+        p.spawn((Keycap::new(does.into(), size, false), Node { flex_shrink: 0.0, ..row(size * 0.3) }))
+    }
+
+    /// And every key there is for it.
+    pub fn keys<'a>(&self, p: &'a mut Nest, does: impl Into<Does>, size: f32) -> EntityCommands<'a> {
+        p.spawn((Keycap::new(does.into(), size, true), Node { flex_shrink: 0.0, ..row(size * 0.3) }))
     }
 
     /// A button: a strip of tape, with its key beside the word. What is returned is the part
     /// that is clicked: it carries `Button`, holds still, and is where your marker goes.
-    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
+    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: impl Into<CapFor>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
         self.button_with(p, tape, key, words, size, |_| {})
     }
 
     /// A button with something after the word: a count, a price, a patch.
-    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: impl Into<CapFor>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+        let CapFor(key) = key.into();
         let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
         e.with_children(|p| {
             p.spawn((
@@ -1058,13 +1055,20 @@ fn show_tips(
     time: Res<Time<Real>>,
     mut asked: Local<(f32, f32)>,
     kit: Res<Kit>,
-    tips: Query<(&Tip, &Interaction, &InheritedVisibility)>,
+    (tips, notes): (Query<(&Tip, &Interaction, &InheritedVisibility)>, Query<&Tip>),
+    (finger, kids, places): (Res<super::finger::Finger>, Query<&Children>, Query<(&ComputedNode, &bevy::ui::UiGlobalTransform)>),
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     mut note: Query<(&mut Node, &ComputedNode, &mut Visibility), With<TipNote>>,
     mut parts: Query<(&TipPart, &mut Text, &mut Node), Without<TipNote>>,
 ) {
-    let tip = tips.iter().find(|(t, i, v)| **i != Interaction::None && v.get() && !t.head.is_empty()).map(|(t, ..)| t);
+    // (what the finger is on may only have one inside it: a row, and the patch at the end of it)
+    let on = finger.on().filter(|_| finger.is_out());
+    let tip = if finger.is_out() {
+        on.and_then(|e| std::iter::once(e).chain(kids.iter_descendants(e)).filter_map(|e| notes.get(e).ok()).find(|t| !t.head.is_empty()))
+    } else {
+        tips.iter().find(|(t, i, v)| **i != Interaction::None && v.get() && !t.head.is_empty()).map(|(t, ..)| t)
+    };
     let Ok((mut node, size, mut vis)) = note.single_mut() else {
         if tip.is_some() {
             commands
@@ -1110,17 +1114,25 @@ fn show_tips(
         node.width = width;
     }
     let Some(w) = windows.iter().next() else { return };
-    let Some(at) = w.cursor_position() else { return };
     let k = ui_scale.0.max(0.01);
-    let (at, room) = (at / k, Vec2::new(w.width(), w.height()) / k);
+    let room = Vec2::new(w.width(), w.height()) / k;
     let size = size.size * size.inverse_scale_factor;
-    let mut to = at + Vec2::new(18.0, 14.0);
-    if to.x + size.x > room.x - 6.0 {
-        to.x = (at.x - size.x - 12.0).max(6.0);
-    }
-    if to.y + size.y > room.y - 6.0 {
-        to.y = (at.y - size.y - 12.0).max(6.0);
-    }
+    let to = if let Some((node, at)) = on.and_then(|e| places.get(e).ok()) {
+        let (scale, _, mid) = at.to_scale_angle_translation();
+        let s = node.inverse_scale_factor;
+        beside(mid * s, node.size * scale * s * 0.5, size, room)
+    } else {
+        let Some(at) = w.cursor_position() else { return };
+        let at = at / k;
+        let mut to = at + Vec2::new(18.0, 14.0);
+        if to.x + size.x > room.x - 6.0 {
+            to.x = (at.x - size.x - 12.0).max(6.0);
+        }
+        if to.y + size.y > room.y - 6.0 {
+            to.y = (at.y - size.y - 12.0).max(6.0);
+        }
+        to
+    };
     let (l, t) = (Val::Px(to.x.round()), Val::Px(to.y.round()));
     if node.left != l || node.top != t {
         (node.left, node.top) = (l, t);
@@ -1129,6 +1141,22 @@ fn show_tips(
         *talking = TALKING;
         vis.set_if_neq(Visibility::Inherited);
     }
+}
+
+/// Where a note goes that is about the thing under the finger: not over it, and not under his hand,
+/// which comes from below on the right.
+fn beside(mid: Vec2, half: Vec2, size: Vec2, room: Vec2) -> Vec2 {
+    const OFF: f32 = 16.0;
+    const HAND: f32 = 54.0;
+    let across = |y: f32| Vec2::new((mid.x - size.x * 0.5).clamp(6.0, (room.x - size.x - 6.0).max(6.0)), y);
+    let along = |x: f32| Vec2::new(x, (mid.y - half.y).clamp(6.0, (room.y - size.y - 6.0).max(6.0)));
+    let above = across(mid.y - half.y - OFF - size.y);
+    let below = across(mid.y + half.y + HAND);
+    let (left, right) = (along(mid.x - half.x - OFF - size.x), along(mid.x + half.x + HAND));
+    let fits = |at: &Vec2| at.cmpge(Vec2::splat(5.0)).all() && (*at + size).cmple(room - 5.0).all();
+    // (over a line of a list is the line he reads next)
+    let order = if super::finger::is_a_line(half) { [right, left, above, below] } else { [above, right, left, below] };
+    order.into_iter().find(fits).unwrap_or(above.max(Vec2::splat(6.0)))
 }
 
 // ------------------------------------------------------------------ making it all
@@ -1149,10 +1177,11 @@ impl Plugin for KitPlugin {
             // this frame
             // (and before anybody works out what can be seen and what lies over what: the letters
             // of a sticker are cut in here, and on a page that was laid out again they were under
-            // the dark behind it for a frame, headline and prices and all)
+            // the dark behind it for a frame, headline and prices and all; and a key that is drawn
+            // after that is blank for a frame)
             .add_systems(
                 PostUpdate,
-                (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
+                (super::caps::print, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
                     .chain()
                     .before(UiSystems::Prepare)
                     .before(UiSystems::Stack)
@@ -1199,6 +1228,7 @@ fn make(world: &mut World) -> Kit {
                 white(stock::burst(), hue::INK),
             ];
             v.extend(Trim::ALL.map(|t| white(stock::trim(t), hue::INK)));
+            v.push(white(stock::lasso(), hue::INK));
             v
         });
         let sheet = Sheet::make(finish);
@@ -1213,6 +1243,7 @@ fn make(world: &mut World) -> Kit {
     let mut next = |picture: &mut dyn FnMut(u32, u32, Vec<u8>) -> Handle<Image>| stock.next().map(|(w, h, d)| picture(w, h, d)).unwrap_or_default();
     let [paper, slate, strip, card, back, stamp, burst] = std::array::from_fn(|_| next(&mut picture));
     let trims = std::array::from_fn(|_| next(&mut picture));
+    let lasso = next(&mut picture);
     let glow = picture(128, 128, soft_disc());
     let snow = [0x2545_F491, 0x9E37_79B1].map(|seed| {
         let (w, h, d) = stock::snow(seed);
@@ -1267,6 +1298,7 @@ fn make(world: &mut World) -> Kit {
         glow,
         snow,
         edges,
+        lasso,
         widths,
     };
     // Bevy's own font is a monospace with half the characters missing (KNOWN_ISSUES L66: an em

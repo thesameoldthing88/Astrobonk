@@ -215,7 +215,7 @@ pub struct Laid {
     /// (a panel laid out again).
     pub at: Option<f32>,
     /// The key that picks it.
-    pub key: Option<&'static str>,
+    pub key: Option<crate::input::Act>,
     /// What it costs, and whether he has that much.
     pub price: Option<(u64, bool)>,
     /// Struck across it, if it is not to be had.

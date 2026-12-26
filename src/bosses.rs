@@ -607,6 +607,14 @@ pub fn threats(kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlanet, out
     }
 }
 
+/// Seconds until the next thing of theirs lands on somebody who stays where he is, his boots `high`
+/// over the ground, if anything will: what `paint` says to his eyes, for his hands (`rumble`).
+pub fn next_on_him(kind: BossKind, f: &Fight, dir: Vec3, him: (Vec3, f32), ground: Ground, all: &mut Vec<Threat>) -> Option<f32> {
+    all.clear();
+    threats(kind, f, dir, ground.planet, all);
+    all.iter().filter_map(|t| t.lands_on(him.0, him.1, ground)).min_by(f32::total_cmp)
+}
+
 /// Where the move itself takes it (nowhere: it is walked), and how many metres its feet are off
 /// the ground, or under it.
 pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>, f32) {

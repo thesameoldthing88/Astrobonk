@@ -6,12 +6,15 @@
 //! It is laid out once a page. After that everything on it moves where it stands ([`follow`]):
 //! a fader that was taken down and put up again under your hand would not be a fader.
 
+use super::finger::{Finger, First, Spot};
+use super::hands::{self, Asking};
 use super::kit::{column, hex, legible, row, say, Dim, Kit, Meter, Motion, Nest, Sticker, Tactile, Tape, CREAM, GOLD, INK, MINT, PINK, SKY, VIOLET};
 use super::scraps::Scraps;
 use super::settings::{effective_ui_scale, Hands, Kind, Setting, SettingsClose, SettingsRoot, SettingsStep, SettingsTab, SettingsTabBtn};
 use super::{overlay_root, FitToScreen};
 use crate::content::palettes::Palette;
 use crate::content::Rarity;
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::save::{MetaSave, NumberMode};
 use bevy::prelude::*;
@@ -24,6 +27,8 @@ const SIDE: f32 = 196.0;
 /// How much of a page is for the rows, and for the window under them. (What is left of the panel
 /// when DONE has its line: a page that wants more pushes it off the metal.)
 const PAGE: f32 = 380.0;
+/// All there is, where a page has no words over it but one line (`hands.rs` has a table to lay out).
+pub const ROOM: f32 = 384.0;
 /// How long a fader's slot is, and how wide its cap.
 const GROOVE: f32 = 236.0;
 const CAP: f32 = 25.0;
@@ -39,6 +44,8 @@ fn light(tab: SettingsTab) -> (Tape, Color) {
     match tab {
         SettingsTab::General => (Tape::Mint, MINT),
         SettingsTab::Display => (Tape::Sky, SKY),
+        SettingsTab::Hands => (Tape::Gold, GOLD),
+        SettingsTab::Feel => (Tape::Of(hex(0xF08B3E)), hex(0xFFA85C)),
         SettingsTab::Vision => (Tape::Violet, VIOLET.mix(&Color::WHITE, 0.2)),
         SettingsTab::Assist => (Tape::Pink, PINK),
     }
@@ -49,6 +56,8 @@ fn aside(tab: SettingsTab) -> &'static str {
     match tab {
         SettingsTab::General => "turn the music right\ndown and you can\nhear me humming.",
         SettingsTab::Display => "bigger is not braver.\nit is bigger, though.",
+        SettingsTab::Hands => "whoever put the brake\nnext to the horn\nwas having a day.",
+        SettingsTab::Feel => "loose is good.\ntoo loose is a satellite.",
         SettingsTab::Vision => "if anything on this glass\nhurts your eyes, change it.\nthat's an order.",
         SettingsTab::Assist => "a handrail is not cheating.\nit's a handrail.",
     }
@@ -65,9 +74,9 @@ pub struct TabFace {
     lit: bool,
 }
 
-/// What is behind a row: it lights up under the arrow keys.
+/// What is behind a row: it lights up under the finger, for which it is all one thing.
 #[derive(Component)]
-pub struct Band(usize);
+pub struct Band(pub usize);
 
 /// What a fader runs in. `Interaction::Pressed` on it is a hand on the fader.
 #[derive(Component)]
@@ -131,15 +140,22 @@ pub struct Memo {
 /// How far apart a page's rows are, and how high its window is. (Sound has nothing to show.)
 fn shares(tab: SettingsTab) -> (f32, Option<f32>) {
     let n = tab.settings().len();
-    if tab == SettingsTab::General {
+    if matches!(tab, SettingsTab::General | SettingsTab::Hands) {
         return (53.0, None);
     }
     let pitch = match n {
         0..=4 => 53.0,
         5 => 51.0,
-        _ => 46.0,
+        6 => 46.0,
+        7 => 42.0,
+        _ => 39.0,
     };
     (pitch, Some((PAGE - 8.0 - n as f32 * pitch).clamp(80.0, 136.0)))
+}
+
+/// Pages so full that what a name does not say has no room under it: it is said at the foot.
+fn is_full(tab: SettingsTab) -> bool {
+    tab.settings().len() > 7
 }
 
 fn along(s: Setting, v: f32) -> f32 {
@@ -205,7 +221,7 @@ pub fn open(commands: &mut Commands, kit: &Kit, scraps: &Scraps, tab: SettingsTa
                         .with_children(|p| page(p, kit, tab, save));
                         p.spawn(Node { min_height: Val::Px(46.0), align_items: AlignItems::Center, ..row(14.0) }).with_children(|p| {
                             p.spawn((Memo::default(), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), align_items: AlignItems::Center, ..row(7.0) }));
-                            kit.button(p, Tape::Gold, Some("ESC"), "DONE", 22.0).insert(SettingsClose);
+                            kit.button(p, Tape::Gold, Some(Act::Back), "DONE", 22.0).insert(SettingsClose);
                         });
                     });
                 });
@@ -225,7 +241,7 @@ fn side(p: &mut Nest, kit: &Kit) {
             }
         }
         p.spawn(Node { align_items: AlignItems::Center, margin: UiRect::top(Val::Px(5.0)), ..row(8.0) }).with_children(|p| {
-            kit.key(p, "TAB", 13.0);
+            kit.key(p, Act::TabRight, 13.0);
             p.spawn(kit.print("next page", 14.0, CREAM.with_alpha(0.8)));
         });
         p.spawn(Node { flex_grow: 1.0, ..default() });
@@ -238,7 +254,10 @@ pub struct Aside;
 
 /// Everything on one page.
 pub fn page(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave) {
-    p.spawn((kit.print(tab.blurb(), 14.0, CREAM.with_alpha(0.82)), LineHeight::RelativeToFont(1.15), Node { min_height: Val::Px(36.0), margin: UiRect { left: Val::Px(10.0), bottom: Val::Px(4.0), ..default() }, ..default() }));
+    p.spawn((kit.print(tab.blurb(), 14.0, CREAM.with_alpha(0.82)), LineHeight::RelativeToFont(1.15), Node { min_height: Val::Px(if is_full(tab) { 18.0 } else { 36.0 }), margin: UiRect { left: Val::Px(10.0), bottom: Val::Px(4.0), ..default() }, ..default() }));
+    if tab == SettingsTab::Hands {
+        hands::page(p, kit);
+    }
     let (pitch, glass) = shares(tab);
     for (i, s) in tab.settings().iter().enumerate() {
         control(p, kit, i, pitch, *s, s.get(save), light(tab).1);
@@ -256,9 +275,18 @@ pub fn page(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave) {
 
 fn control(p: &mut Nest, kit: &Kit, i: usize, pitch: f32, s: Setting, v: f32, c: Color) {
     let tilt = 0.013 * ((i * 5 + 2) as f32).sin();
-    p.spawn((Band(i), Node { height: Val::Px(pitch), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE))).with_children(|p| {
+    let mut band = p.spawn((Band(i), Spot { sideways: true, pressed: !matches!(s.kind(), Kind::Slider { .. }) }, Node { height: Val::Px(pitch), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE)));
+    if i == 0 {
+        band.insert(First::default());
+    }
+    band.with_children(|p| {
         p.spawn(Node { width: Val::Px(214.0), flex_shrink: 0.0, align_items: AlignItems::FlexStart, ..column(2.0) }).with_children(|p| {
-            kit.tape(p, Tape::Cream, s.label(), 15.5, tilt);
+            p.spawn(row(9.0)).with_children(|p| {
+                kit.tape(p, Tape::Cream, s.label(), 15.5, tilt);
+                if s == Setting::Fullscreen {
+                    kit.key(p, Act::Screen, 13.0);
+                }
+            });
             if !s.says().is_empty() {
                 p.spawn((kit.print(s.says(), 13.0, CREAM.with_alpha(0.82)), TextLayout::new_with_no_wrap(), Node { margin: UiRect::left(Val::Px(5.0)), ..default() }));
             }
@@ -381,8 +409,10 @@ fn switch(p: &mut Nest, kit: &Kit, s: Setting, v: f32, c: Color) {
 }
 
 /// What there is to say about a page, besides what is on it.
-fn memo(tab: SettingsTab, save: &MetaSave, role: NetRole, fit: f32) -> String {
+fn memo(tab: SettingsTab, save: &MetaSave, role: NetRole, fit: f32, asking: &Asking, on: Option<usize>) -> String {
     match tab {
+        SettingsTab::Hands => asking.said.clone(),
+        SettingsTab::Feel => on.and_then(|i| tab.settings().get(i)).map_or(String::new(), |s| s.tells().into()),
         SettingsTab::Display if fit < save.accessibility.ui_scale - 0.004 => format!("This window has room for {:.0}%. The rest comes with a bigger one.", fit * 100.0),
         SettingsTab::Assist if role == NetRole::Client => "In a squad it goes by what the host has set.".into(),
         SettingsTab::Assist if save.assist.is_assisted() => format!("Helping: {}", save.assist.summary()),
@@ -393,7 +423,7 @@ fn memo(tab: SettingsTab, save: &MetaSave, role: NetRole, fit: f32) -> String {
 
 /// What a page changes, changed: nobody should have to go and be hurt to find out what a hurt
 /// looks like now.
-fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, high: f32, words: &str) {
+fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, high: f32, words: &str, pad: bool) {
     let a = &save.accessibility;
     let note = |p: &mut Nest, size: f32, color: Color, wide: f32| {
         if !words.is_empty() {
@@ -426,6 +456,7 @@ fn preview(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave, high: f32
             });
             note(p, 14.0, light(tab).1, 250.0);
         }
+        SettingsTab::Feel => hands::gate(p, kit, pad, save.hands.southpaw, light(tab).1),
         SettingsTab::Vision => {
             let danger = a.palette.danger();
             // where something is about to land
@@ -514,12 +545,13 @@ fn swatches(p: &mut Nest, kit: &Kit, palette: Palette) {
 pub fn follow(
     mut commands: Commands,
     kit: Res<Kit>,
-    (save, tab, hands, role): (Res<MetaSave>, Res<SettingsTab>, Res<Hands>, Res<NetRole>),
+    (save, tab, hands, role, finger, asking): (Res<MetaSave>, Res<SettingsTab>, Res<Hands>, Res<NetRole>, Res<Finger>, Res<Asking>),
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (pads, bands): (Query<(), With<Gamepad>>, Query<(Entity, &Interaction, &Band)>),
     mut texts: Query<(&mut Text, Option<&Readout>), Or<(With<Readout>, With<Aside>)>>,
     mut tubes: Query<(&Tube, &mut Meter)>,
     mut caps: Query<&mut Cap>,
-    mut lights: Query<(&mut BackgroundColor, Option<&Lit>, Option<&Band>), Or<(With<Lit>, With<Band>)>>,
+    mut lights: Query<(Entity, &mut BackgroundColor, Option<&Lit>), Or<(With<Lit>, With<Band>)>>,
     mut halos: Query<(&Halo, &mut ImageNode)>,
     mut faces: Query<(&TabFace, &mut Node)>,
     mut memos: Query<(Entity, &mut Memo)>,
@@ -543,11 +575,11 @@ pub fn follow(
             c.to = to;
         }
     }
-    for (mut c, lit, band) in &mut lights {
-        let want = match (lit, band) {
-            (Some(l), _) => l.color(read),
-            (_, Some(b)) if hands.row == Some(b.0) => CREAM.with_alpha(0.13),
-            _ => Color::NONE,
+    for (e, mut c, lit) in &mut lights {
+        let want = match lit {
+            Some(l) => l.color(read),
+            None if finger.on() == Some(e) => CREAM.with_alpha(0.13),
+            None => Color::NONE,
         };
         c.set_if_neq(BackgroundColor(want));
     }
@@ -563,21 +595,24 @@ pub fn follow(
             n.display = d;
         }
     }
+    // (which row he is on, with whatever he points)
+    let on = bands.iter().find(|(e, i, _)| finger.on() == Some(*e) || **i != Interaction::None).map(|(.., b)| b.0);
     for (e, mut m) in &mut memos {
         let a = &save.accessibility;
-        let mut words = memo(*tab, &save, *role, effective_ui_scale(a.ui_scale, windows.iter().next()));
-        if m.glass.is_none() && shares(*tab).1.is_some() {
-            // (it is said in the window)
+        let mut words = memo(*tab, &save, *role, effective_ui_scale(a.ui_scale, windows.iter().next()), &asking, on);
+        let pad = *tab == SettingsTab::Feel && !pads.is_empty();
+        if (m.glass.is_none() && shares(*tab).1.is_some()) != is_full(*tab) {
+            // (it is said in the window; or the window is for a picture, and it is said at the foot)
             words.clear();
         }
         // everything a picture could be of; and it has to have been drawn once
-        let now = if m.glass.is_some() { format!("{:?} {words} {:?} {} {} {} {} {:?}", *tab, a.palette, a.high_contrast, a.photosensitive, a.numbers.name(), a.number_size, save.assist) } else { format!("{words}.") };
+        let now = if m.glass.is_some() { format!("{:?} {words} {:?} {} {} {} {} {:?} {pad} {}", *tab, a.palette, a.high_contrast, a.photosensitive, a.numbers.name(), a.number_size, save.assist, save.hands.southpaw) } else { format!("{words}.") };
         if m.now != now {
             m.now = now;
             let glass = m.glass;
             commands.entity(e).despawn_related::<Children>().with_children(|p| {
                 if let Some(high) = glass {
-                    preview(p, &kit, *tab, &save, high, &words);
+                    preview(p, &kit, *tab, &save, high, &words, pad);
                 } else {
                     p.spawn((kit.print(words, 15.0, CREAM), LineHeight::RelativeToFont(1.1)));
                 }

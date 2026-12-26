@@ -1477,3 +1477,84 @@ pub const WHITEOUT_LIFT: f32 = 0.32;
 /// So high up the lens tips down, for whoever wants to see where he is going to land: metres at
 /// which it begins, metres at which it is done, radians.
 pub const CAM_LOFT_LOOK: (f32, f32, f32) = (5.0, 14.0, 0.42);
+
+// ---------------------------------------------------------------- hands (`input.rs`)
+/// How much of a stick's way says nothing. New sticks come back to within 0.08 of the middle and
+/// worn ones to 0.15; past 0.3 a small step is no longer one a thumb can make.
+pub const STICK_DEAD: f32 = 0.18;
+pub const STICK_DEAD_MIN: f32 = 0.06;
+pub const STICK_DEAD_MAX: f32 = 0.48;
+/// Where it counts as all the way (many never get to 1).
+pub const STICK_RIM: f32 = 0.95;
+pub const STICK_SPEED_MIN: f32 = 0.4;
+pub const STICK_SPEED_MAX: f32 = 2.0;
+/// The long triggers are down past the first of these and up again under the second.
+pub const TRIGGER_DOWN: f32 = 0.35;
+pub const TRIGGER_UP: f32 = 0.25;
+/// Looking round with a stick, radians a second: all the way over, up and down, and what the rim
+/// adds once it has wound itself up. Half a turn takes about as long as it takes with a mouse.
+pub const LOOK_TURN: f32 = 3.7;
+pub const LOOK_TILT: f32 = 1.9;
+pub const LOOK_EDGE: f32 = 3.6;
+/// The power a push is raised to: a third of the way over is a seventh of the speed.
+pub const LOOK_CURVE: f32 = 1.75;
+pub const LOOK_RIM: f32 = 0.9;
+pub const LOOK_WIND_SECS: f32 = 0.22;
+pub const LOOK_UNWIND_SECS: f32 = 0.08;
+/// How much of a push along one axis is taken off the other.
+pub const LOOK_CROSS: f32 = 0.14;
+/// A stick further than this from where it has been lying is in somebody's hand. Where it lies is
+/// learned this fast while nobody pushes it, and this slowly while somebody does (or it is worn
+/// out, and then it has always been pushed). Plugged in with it further over than that, it is held.
+pub const STICK_TOUCH: f32 = 0.3;
+pub const STICK_REST_SECS: f32 = 0.8;
+pub const STICK_WEAR_SECS: f32 = 20.0;
+pub const STICK_LIES: f32 = 0.6;
+/// A stick takes the words on the glass over from a key, and the mouse from a pad, only when
+/// nobody has touched that for this long. (A key and a button take them at once.)
+pub const GRIP_SECS: f32 = 0.5;
+/// So many counts of a mouse in a moment are a hand, and so many a second a desk that trembles.
+pub const NUDGE: f32 = 18.0;
+pub const NUDGE_FORGOTTEN: f32 = 60.0;
+/// A page nobody asked for does not listen to the keys he jumps, slides and blinks with for this
+/// long (the results: until they have landed), nor to one he has only just hit.
+pub const REFLEX_SECS: f32 = 0.5;
+pub const REFLEX_RESULTS_SECS: f32 = 1.0;
+pub const REST_SECS: f32 = 0.35;
+/// PRESS ONCE: how long it takes to leave the ground, or to be sliding.
+pub const ONCE_SECS: f32 = 0.15;
+/// The finger, on a page: how far a stick has to go for it to go, how far back before it has let
+/// go, how far round (radians) for another way; and when a way that is held goes on by itself.
+pub const POINT_TAKES: f32 = 0.6;
+pub const POINT_LET_GO: f32 = 0.4;
+pub const POINT_TURNED: f32 = 0.9;
+pub const POINT_AFTER: f32 = 0.38;
+pub const POINT_EVERY: f32 = 0.13;
+/// How fast the stick that looks round turns a list that is longer than its page, units a second.
+pub const SCROLL_SPEED: f32 = 900.0;
+/// What can be felt, to begin with, and how much the camera helps a stick (`rumble`, `lean`).
+pub const RUMBLE: f32 = 0.7;
+pub const LEAN: f32 = 0.5;
+/// One blow of his after a rest, how long that rest has to be before there is another, and how long
+/// for a whole one; and what a horde of them comes to.
+pub const RUMBLE_TAP: f32 = 0.36;
+pub const RUMBLE_TAP_REST: f32 = 0.11;
+pub const RUMBLE_TAP_FULL: f32 = 0.30;
+pub const RUMBLE_PURR: f32 = 0.20;
+/// Metres past which nothing that is hit or falls is felt.
+pub const RUMBLE_FAR: f32 = 26.0;
+/// How long before something comes down on him his hands know, and how that climbs, on the heavy
+/// motor and on the light one.
+pub const HUM_SECS: f32 = 0.4;
+pub const HUM_LOW: (f32, f32) = (0.16, 0.72);
+pub const HUM_HIGH: (f32, f32) = (0.10, 0.34);
+/// The help for a stick: how far trouble may be, how far round, how far off the middle of the view
+/// is near enough, how hard it pulls (a second) and the most it ever turns, radians a second with
+/// the slider all the way up; how long the stick has to have been at rest, and how softly it comes.
+pub const LEAN_FAR: f32 = 22.0;
+pub const LEAN_WIDE: f32 = 2.1;
+pub const LEAN_ENOUGH: f32 = 0.22;
+pub const LEAN_PULL: f32 = 1.3;
+pub const LEAN_MOST: f32 = 0.9;
+pub const LEAN_REST: f32 = 0.4;
+pub const LEAN_EASE: f32 = 0.35;

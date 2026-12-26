@@ -22,10 +22,11 @@ use super::menus::{CoopNote, CoopNoteText};
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
 use super::scraps::Scraps;
-use super::{console, dark, logo, peel, receipt, route, settings, shelf, title};
+use super::{console, dark, dial, hands, logo, peel, receipt, route, settings, shelf, title};
 use crate::content::quests::Reward;
 use crate::net::NetRole;
 use crate::AppState;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::prelude::*;
 
 pub struct FrontPlugin;
@@ -39,14 +40,19 @@ impl Plugin for FrontPlugin {
             .init_resource::<shelf::InHand>()
             .init_resource::<receipt::Remembered>()
             .init_resource::<settings::Hands>()
+            .init_resource::<hands::Asking>()
             .add_message::<Thud>()
             .add_systems(Update, (logo::drop_letters, logo::thuds).chain().run_if(any_with_component::<Logo>))
             .add_systems(Update, (title::slip, title::checklist, title::in_session, title::snore, title::caret, title::jolted).run_if(in_state(AppState::MainMenu)))
+            .add_systems(Update, (dial::hand_over, dial::punch.run_if(in_sight)).run_if(in_state(AppState::MainMenu)))
             .add_systems(Update, (route::eager, route::redeal).run_if(in_state(AppState::PlanetSelect)))
             .add_systems(OnEnter(AppState::InRun), receipt::forget)
             .add_systems(Update, receipt::remember.run_if(in_state(AppState::InRun)))
             .add_systems(Update, (receipt::print, receipt::redeal).run_if(in_state(AppState::Results)))
-            .add_systems(Update, (settings::settings_hands, console::follow, console::slide).chain().after(settings::settings_panel).run_if(any_with_component::<settings::SettingsRoot>))
+            // (always: whoever has been asked for a key must be let go when the panel is taken away)
+            .add_systems(Update, hands::ask.after(settings::settings_panel))
+            .add_systems(Update, (settings::settings_hands, console::follow, console::slide, hands::sticks).chain().after(hands::ask).run_if(any_with_component::<settings::SettingsRoot>))
+            .add_systems(PostUpdate, hands::fill.before(bevy::ui::UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate).run_if(any_with_component::<hands::Slot>))
             // (the hole does not open behind the note about it)
             .add_systems(Update, (peel::peel, dark::walk.after(crate::curtain::wait_in_the_dark)));
     }

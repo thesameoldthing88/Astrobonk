@@ -200,7 +200,7 @@ fn with_me(world: &mut World, f: impl FnOnce(&mut PlayerState)) {
 }
 
 /// Back to plain running about.
-fn clear(world: &mut World) {
+pub fn clear(world: &mut World) {
     world.resource_mut::<ChoicePanel>().options.clear();
     world.resource_mut::<ChestPanel>().open = false;
     world.resource_mut::<ShopPanel>().open = false;
@@ -211,6 +211,15 @@ fn clear(world: &mut World) {
     for e in mates {
         world.despawn(e);
     }
+}
+
+/// He gets no further and no worse while somebody looks at his glass: a hand of cards over it would be
+/// another picture.
+pub fn hold(world: &mut World) {
+    if *world.resource::<RunPhase>() != RunPhase::Playing {
+        clear(world);
+    }
+    with_me(world, |ps| (ps.xp, ps.hp, ps.dead) = (0.0, ps.stats.max_hp, false));
 }
 
 /// A teammate who is only there to be drawn.
@@ -260,7 +269,7 @@ fn hand(world: &mut World, title: &str, levelup: bool, options: Vec<UpgradeOptio
 }
 
 /// Put the run in the state `name`. Called every frame of the stop; `first` on the first.
-fn pose(world: &mut World, name: &str, first: bool) {
+pub fn pose(world: &mut World, name: &str, first: bool) {
     use UpgradeOption::*;
     match name {
         "full" if first => kit_out(world),
@@ -349,6 +358,7 @@ fn pose(world: &mut World, name: &str, first: bool) {
             hand(world, "LEVEL 23", true, deal.collect());
         }
         "moai" if first => hand(world, "THE MOAI SPEAKS", false, vec![NewItem(ItemKind::GoldenAntenna, Rarity::Rare), NewItem(ItemKind::StarChart, Rarity::Common), NewItem(ItemKind::OrbitalYoYo, Rarity::Epic)]),
+        "microwave" if first => hand(world, "MICROWAVE: DUPLICATE", false, vec![ItemUp(ItemKind::SpaceBorgar, Rarity::Common), ItemUp(ItemKind::MoonCheese, Rarity::Common), ItemUp(ItemKind::OverclockedCpu, Rarity::Rare)]),
         "chest" | "cursedchest" if first => {
             let item = if name == "chest" { (ItemKind::LittleBlackHole, Rarity::Legendary) } else { (ItemKind::CursedMoonRock, Rarity::Cursed) };
             *world.resource_mut::<ChestPanel>() = ChestPanel { open: true, item: Some(item), cost: 36, ..default() };

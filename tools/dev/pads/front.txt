@@ -1,0 +1,22 @@
+# Once round the front of the house with a pad, and a photograph of everything.
+#   SIZE=1280x800 tools/dev/win.sh 560 PREFIX --dev --hurry --pad tools/dev/pads/front.txt
+until title 120; wait 1.5
+expect keys                         # it is plugged in, and nobody has touched it
+press south; expect pad             # whoever picks it up is shown where he is, and that is all
+wait 0.5; expect page title; expect on LAUNCH; shot title
+take QUESTS; wait 1; shot quests
+press down; press down; wait 0.4; shot quests-3
+press east; wait 0.7; expect on QUESTS
+take SETTINGS; until settings; wait 1; shot settings
+press down; press right; press right; wait 0.4; shot settings-row
+press rb; wait 0.8; shot settings-next
+press east; until title; expect on SETTINGS
+take JOIN; until wardrobe; wait 1; press south    # (a suit first, and then whose run it is)
+until join; wait 1; shot join; press east; until title; wait 0.5; expect on JOIN
+take TOMES; until tomes; wait 1.5; shot tomes
+press south; wait 0.8; shot tomes-open; press east; until title
+take LAUNCH; until wardrobe; wait 1; shot wardrobe
+press right; wait 1; shot wardrobe-2; press left; wait 0.5
+press start; until chart; wait 1; shot chart
+press down; wait 0.6; shot chart-2
+press east; until wardrobe; press east; until title; end

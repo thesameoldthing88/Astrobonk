@@ -241,12 +241,18 @@ pub struct MetaSave {
     /// Everybody who talks.
     pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
+    /// Which key does what, and how his sticks are (`input.rs`): only what he has changed.
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub hands: crate::input::Habits,
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
     pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
     /// How many pixels the world is painted with, as a share of the screen's side: 0 leaves it to
     /// the clock (`picture.rs`), which keeps where it ended up next to it.
     pub picture: f32,
     pub picture_auto: f32,
+    /// How many of them a second (`pace.rs`).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub pace: crate::pace::Pace,
     pub accessibility: Accessibility,
     pub assist: AssistOptions,
     // --- daily seeded planet ---
@@ -317,10 +323,12 @@ impl Default for MetaSave {
             sfx_volume: 1.0,
             voice_volume: 1.0,
             sensitivity: 1.0,
+            hands: crate::input::Habits::default(),
             shake_scale: 1.0,
             fullscreen: true,
             picture: crate::picture::AUTO,
             picture_auto: 1.0,
+            pace: crate::pace::Pace::default(),
             accessibility: Accessibility::default(),
             assist: AssistOptions::default(),
             daily_day: 0,
@@ -461,6 +469,7 @@ impl MetaSave {
             1.0
         };
         self.assist = self.assist.clamped();
+        self.hands.mend();
         self.migrate_tomes();
         self.version = SAVE_VERSION;
     }

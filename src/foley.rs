@@ -59,7 +59,7 @@ pub struct Going<'w> {
 }
 
 impl Going<'_> {
-    pub(crate) fn on(&self) -> bool {
+    pub fn on(&self) -> bool {
         self.live() && bosses::loud(self.hush.as_ref().map(Res::clone))
     }
 

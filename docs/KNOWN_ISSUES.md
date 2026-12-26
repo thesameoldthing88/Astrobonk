@@ -1445,7 +1445,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Where:** `src/ui/panels.rs:183` (Skip on `just_pressed(KeyS)`) and `:208-212` (+10 gold, the level is consumed); `src/player.rs:400` (S is backward movement).
 - **Symptom:** Pressing S while backing away as a panel appears throws away the level-up for 10 gold.
 - **Suggested fix:** Bind Skip to a key that is not used for movement, or require a short delay after the panel opens before keys count.
-- **Resolution:** Skip is X, and `choice_input` takes no key and no click in the first 0.3 s of a new hand (`Hand::seen`).
+- **Resolution:** Skip is X, and `choice_input` takes no key and no click in the first 0.3 s of a new hand (`Hand::seen`). Since P27 the wait is `Acts::deaf`: half a second for whatever he jumps, slides or blinks with, and as long as he goes on hammering it; the figures, R, B and X count at once.
 
 #### L32. Four stats are never granted by anything
 
@@ -1672,7 +1672,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - These systems sit in unordered groups (`src/main.rs:235` vs `:302-305`).
 - **Symptom:** Closing the shop with E can reopen it in the same frame. ESC out of a chest or the shop can also open the pause menu.
 - **Suggested fix:** Order the panel systems before `interact_system` and `pause_panel`, and consume the key (for example `ButtonInput::clear_just_pressed`) once handled.
-- **Resolution:** The key that closes the chest or the shop is consumed (`panels::put_away`). The 1 and 2 that answer a chest were not until L75.
+- **Resolution:** The key that closes the chest or the shop is consumed (`panels::put_away`). The 1 and 2 that answer a chest were not until L75. Since P27 it is `Acts::spend_all`: every press of that frame is used up until it is let go of. `tools/dev/pads/shut.txt` tries it with keys and with a pad.
 
 #### L51. Clicks pass through the settings and join overlays (can spend silver)
 
@@ -1763,7 +1763,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - The panels stand in an unordered tuple (`src/main.rs:836-857`), so nothing rules this order out.
 - **Symptom:** Mostly on a co-op host, whose world runs on behind the chest: he presses 1 to take the item, and the first level-up card is taken too, before he has seen the hand.
 - **Suggested fix:** Let `put_away` clear the digit keys as well, or let `choice_input` ignore keys on the frame a hand is dealt.
-- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt.
+- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt. Since P27 both are `input.rs`'s (`Acts::spend_all`, `Acts::deaf`); the table in `PRESENTATION.md`, "One press is one answer", has the whole family.
 
 #### L76. A joiner whose own machine hangs for six seconds blames the host and leaves the session
 

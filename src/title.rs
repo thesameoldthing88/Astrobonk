@@ -20,6 +20,7 @@
 
 use crate::config;
 use crate::content::planets::PlanetKind;
+use crate::input::Acts;
 use crate::meshkit::{at, tone, MeshData};
 use crate::milo::{Face, MiloPart, Puppet};
 use crate::planet::CurrentPlanet;
@@ -330,6 +331,7 @@ fn turn(
     time: Res<Time<Real>>,
     state: Res<State<AppState>>,
     feel: Res<crate::ui::kit::Feel>,
+    finger: Res<crate::ui::finger::Finger>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut stage: Query<&mut Diorama>,
     mut placed: ParamSet<(
@@ -344,11 +346,11 @@ fn turn(
     let Ok(mut d) = stage.single_mut() else { return };
     let dt = time.delta_secs().min(0.1);
     d.age += dt;
-    // the picture leans after the cursor, a little, for whoever does not mind
+    // the picture leans after whatever he points with, a little, for whoever does not mind
     let want = window
         .single()
         .ok()
-        .and_then(|w| w.cursor_position().map(|c| (c / Vec2::new(w.width().max(1.0), w.height().max(1.0)) * 2.0 - 1.0).clamp(Vec2::NEG_ONE, Vec2::ONE)))
+        .and_then(|w| finger.pointer(w).map(|c| (c / Vec2::new(w.width().max(1.0), w.height().max(1.0)) * 2.0 - 1.0).clamp(Vec2::NEG_ONE, Vec2::ONE)))
         .unwrap_or(Vec2::ZERO)
         * feel.shake.clamp(0.0, 1.0);
     let lean = d.lean + (want - d.lean) * (1.0 - (-2.2 * dt).exp());
@@ -431,11 +433,10 @@ pub struct Restless(pub f32);
 fn restless(
     time: Res<Time<Real>>,
     mut quiet: ResMut<Restless>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    acts: Res<Acts>,
     mut moved: MessageReader<bevy::window::CursorMoved>,
 ) {
-    let touched = moved.read().count() > 0 || keys.get_pressed().len() > 0 || mouse.get_pressed().len() > 0;
+    let touched = moved.read().count() > 0 || acts.stirred();
     quiet.0 = if touched { 0.0 } else { quiet.0 + time.delta_secs().min(0.25) };
 }
 
@@ -528,7 +529,7 @@ fn dress(
 /// What he is looking at, and whether he has noticed you.
 fn mind(
     time: Res<Time<Real>>,
-    quiet: Res<Restless>,
+    (quiet, finger): (Res<Restless>, Res<crate::ui::finger::Finger>),
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     eye: Query<(&Camera, &GlobalTransform), With<MoonEye>>,
     mut thuds: MessageReader<crate::ui::logo::Thud>,
@@ -575,10 +576,11 @@ fn mind(
         }
         let (_, facing, head) = tf.to_scale_rotation_translation();
         let head = head + facing * Vec3::Y * 0.4 * HIM;
-        // the cursor, on a sheet of glass a little in front of him
-        let cursor = w.cursor_position().and_then(|c| cam.viewport_to_world(eye, c).ok()).map(|r| {
+        // the cursor, or a glove, on a sheet of glass a little in front of him
+        let at = finger.pointer(w);
+        let cursor = at.and_then(|c| cam.viewport_to_world(eye, c).ok()).map(|r| {
             let far = (head - r.origin).dot(*r.direction) * 0.80;
-            (r.origin + r.direction * far, w.cursor_position().unwrap_or_default())
+            (r.origin + r.direction * far, at.unwrap_or_default())
         });
         let near = cursor.and_then(|(_, c)| cam.world_to_viewport(eye, head).ok().map(|h| h.distance(c) / w.height().max(1.0))).unwrap_or(9.0);
         let asleep = quiet.0 > NODS_OFF;

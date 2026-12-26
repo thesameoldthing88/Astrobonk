@@ -194,7 +194,7 @@ pub fn feet(
     mut people: Query<(Entity, &mut Player, &PlayerState, &PlayerId, &mut InputIntent, Has<LocalPlayer>)>,
     mut minds: Local<HashMap<Entity, Mind>>,
     mut uses: MessageWriter<Use>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<crate::input::Acts>,
     mut rig: Option<ResMut<crate::player::CamRig>>,
     mut chart: ResMut<Chart>,
 ) {
@@ -231,7 +231,7 @@ pub fn feet(
             mind.rang = now + 0.7;
             let thing = if b.kind == BossKind::PartyLine { party_line::PHONE } else { cosmonaut::ANSWER };
             if me {
-                keys.press(KeyCode::KeyE);
+                acts.poke(crate::input::Act::Use);
                 intent.interact = true;
             } else {
                 // (as it comes from a joiner)

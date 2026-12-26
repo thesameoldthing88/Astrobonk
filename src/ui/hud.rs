@@ -14,6 +14,7 @@
 //!
 //! None of it simulates anything, and none of it writes a value that has not changed.
 
+use super::caps::{Does, Piece};
 use super::kit::{hex, legible, liquid, row, set, Entrance, Feel, Kit, Meter, Motion, Nest, Rolling, Sticker, Tape, CREAM, GOLD, INK, MINT, PINK, SKY};
 use super::patches::{Patch, Sign};
 use super::visor::Visor;
@@ -243,7 +244,7 @@ fn clock(root: &mut Nest, kit: &Kit) {
                     Motion::tilted(-0.018),
                 ))
                 .with_children(|t| {
-                    t.spawn((WorldName, kit.punched(Tape::Ink, "", 12.0)));
+                    t.spawn((WorldName, kit.punched(Tape::Ink, "", 13.0)));
                 });
             });
         });
@@ -319,7 +320,7 @@ fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) 
             c.spawn((Says::Shield, Sticker::new("", 18.0, hex(0xD6F3FF)), Motion::default()));
         });
         c.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(HEAD + 2.0), bottom: Val::Px(TUBE_H + 21.0), ..default() }).with_children(|c| {
-            kit.tape(c, Tape::Ink, "OXYGEN", 11.0, -0.03);
+            kit.tape(c, Tape::Ink, "OXYGEN", 13.0, -0.03);
         });
         c.spawn((Portrait, Visor::new(suit, HEAD), Node { position_type: PositionType::Absolute, left: Val::Px(0.0), bottom: Val::Px(0.0), ..default() }));
     });
@@ -335,7 +336,7 @@ fn level(root: &mut Nest, kit: &Kit) {
             n.position_type = PositionType::Absolute;
             hoop.color = GOLD;
             c.spawn((n, hoop));
-            c.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(10.0), ..default() }, kit.punched(Tape::Ink, "LV", 11.0)));
+            c.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(10.0), ..default() }, kit.punched(Tape::Ink, "LV", 13.0)));
             c.spawn((Says::Level, Sticker::new("1", 22.0, CREAM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
         });
     });
@@ -804,11 +805,11 @@ pub fn update_boss_bar(
 
 // ------------------------------------------------------------------ what E does here
 
-/// "[E] Open chest (36 gold)": the key, the words, and the small print.
-fn read_prompt(line: &str) -> (Option<&str>, &str, Option<&str>) {
-    let (key, rest) = match line.strip_prefix('[').and_then(|r| r.split_once("] ")) {
-        Some((k, rest)) => (Some(k), rest),
-        None => (None, line),
+/// "[use] Open chest (36 gold)": what does it, the words, and the small print.
+fn read_prompt(line: &str) -> (Option<Does>, &str, Option<&str>) {
+    let (key, rest) = match super::caps::read(line)[..] {
+        [Piece::Cap(does), Piece::Words(rest)] => (Some(does), rest.trim_start()),
+        _ => (None, line),
     };
     match rest.strip_suffix(')').and_then(|r| r.split_once(" (")) {
         Some((words, note)) => (key, words, Some(note)),

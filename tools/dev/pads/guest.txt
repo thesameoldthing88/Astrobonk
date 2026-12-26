@@ -1,0 +1,12 @@
+# A GUEST WITH A PAD, in somebody else's run. (The host's log says how long his wishes are when they
+# get there: `NET rx: ... wishes [(1, 0.42)]`.)
+#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" tools/dev/coop.sh 1200 PREFIX
+until ground 600; wait 1
+stick left 0 0.5; wait 2; expect pad; expect walk 0.42; stick left 0 1; wait 1.5; expect walk 1; stick left 0 0; wait 0.5; expect walk 0
+hands 2; shot guest-after-cards
+near chest; expect cap use Dot(Left); shot guest-chestside
+go chest; wait 1; shot guest-chest; press south; until ground 30; stay feet 0.3
+press start; until pause 10; wait 1; expect on BACK TO IT; shot guest-pause; press start; until ground 10
+unplug; until pause 10; wait 1; expect says THE PAD IS GONE; shot guest-unplugged
+plug; wait 1; press start; until ground 10; stay ground 1
+fight 10; shot guest; end

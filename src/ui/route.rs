@@ -10,6 +10,7 @@
 //! the line under the buttons follows the gold one ([`redeal`]), and what he has never seen is
 //! covered up on it, as it is everywhere else on the page.
 
+use super::finger::First;
 use super::front::{chalk, heading, hosting_slip, page};
 use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, Tip, CREAM, FADED, GOLD, INK, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, PlanetCard, Selected};
@@ -17,6 +18,7 @@ use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::content::planets::PlanetKind;
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::save::MetaSave;
 use crate::worlds::{Globes, ROOM};
@@ -91,7 +93,7 @@ pub fn spawn_planet_select(mut commands: Commands, save: Res<MetaSave>, selected
                 p.spawn((chalk(&kit, "it is not far. it is just a lot of it.", 20.0), Motion::from(Vec2::new(-40.0, 0.0), 0.06)));
             });
             p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(4.0), bottom: Val::Px(2.0), ..default() }).with_children(|p| {
-                kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(BackBtn);
+                kit.button(p, Tape::Ink, Some(Act::Back), "BACK", 19.0).insert(BackBtn);
             });
             hosting_slip(p, &kit, &role, &note, UiRect { right: Val::Px(0.0), bottom: Val::Px(0.0), ..UiRect::AUTO });
             });
@@ -180,10 +182,13 @@ fn world(p: &mut Nest, kit: &Kit, globes: &Globes, s: &Stop, i: usize, met: bool
     }
 }
 
-/// Whichever is pointed at goes round a little faster.
-pub(super) fn eager(q: Query<(&Interaction, &WorldPicture), Changed<Interaction>>, mut globes: ResMut<Globes>) {
+/// Whichever is pointed at goes round a little faster, or has one of its tiers pointed at.
+pub(super) fn eager(q: Query<(&Interaction, &WorldPicture)>, tiers: Query<(&Interaction, &PlanetCard)>, mut globes: ResMut<Globes>) {
     for (i, w) in &q {
-        globes.eager[w.0] = *i != Interaction::None;
+        let on = *i != Interaction::None || tiers.iter().any(|(i, c)| *i != Interaction::None && c.0 == STOPS[w.0].kind);
+        if globes.eager[w.0] != on {
+            globes.eager[w.0] = on;
+        }
     }
 }
 
@@ -196,7 +201,7 @@ fn label(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, selected: &S
     let wide = if PlanetKind::max_tier(s.kind) > 1 { 424.0 } else { 372.0 };
     p.spawn((
         super::Taken,
-        kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(s.at.x - wide * 0.5), top: Val::Px(top), width: Val::Px(wide), padding: UiRect { top: Val::Px(26.0), ..SHEET_PAD }, align_items: AlignItems::Stretch, ..column(8.0) }),
+        kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(s.at.x - wide * 0.5), top: Val::Px(top), width: Val::Px(wide), padding: UiRect { top: Val::Px(26.0), ..SHEET_PAD }, align_items: AlignItems::Stretch, ..column(13.0) }),
         Motion::from(Vec2::new(0.0, 360.0), 0.12).leaning(if s.kind == PlanetKind::Moon { -0.010 } else { 0.012 }),
     ))
     .with_children(|p| {
@@ -247,12 +252,15 @@ fn depths(p: &mut Nest, kit: &Kit, save: &MetaSave, selected: &Selected, kind: P
             }
             let next = (selected.planet, selected.tier) == (kind, tier);
             let tape = if next { Tape::Gold } else { Tape::Mint };
-            kit.button_with(p, tape, next.then_some("ENTER"), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
+            let mut e = kit.button_with(p, tape, next.then_some(Act::Big), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
                 if done {
                     p.spawn((kit.patch_image(Patch::Sign(Sign::Flag)), Node { width: Val::Px(21.0), height: Val::Px(21.0), margin: UiRect { left: Val::Px(-3.0), right: Val::Px(-4.0), top: Val::Px(-5.0), bottom: Val::Px(-5.0) }, ..default() }));
                 }
-            })
-            .insert(PlanetCard(kind, tier));
+            });
+            e.insert(PlanetCard(kind, tier));
+            if next {
+                e.insert(First { shown: true });
+            }
         }
     });
     // where that goes. (The worlds after it are what a tier is.)

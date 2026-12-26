@@ -1,0 +1,22 @@
+# THE GLOVE, FILMED: round the title, over a hand of cards, round the pause page. Nobody touches a
+# mouse or a key.
+#   LIMIT=2400 EVERY=2 tools/dev/reel.sh PREFIX --pad tools/dev/pads/film.txt
+until title 400; wait 3
+film on; wait 0.4
+press south; wait 0.7                                   # taken up: here he is
+press down; wait 0.3; press down; wait 0.3; press right; wait 0.4; press down; wait 0.3; press left; wait 0.35
+press down; wait 0.3; press right; wait 0.35; press up; wait 0.3; press up; wait 0.3; press up; wait 0.6
+press south; until wardrobe 60; wait 1
+press right; wait 0.7; press right; wait 0.7; press down; wait 0.5; press right; wait 0.7
+film off
+press up; wait 0.3; press left; wait 0.3; press left; wait 0.3; press left; wait 0.5
+press start; until chart 60; wait 1; press start; until ground 400
+fight to cards 200
+film on; wait 1.3; press right; wait 0.7; press right; wait 0.7; press left; wait 0.6; press south; wait 1.2
+film off
+fight 2
+press start; until pause 20
+film on; wait 0.9; press down; wait 0.5; press right; wait 0.4; press right; wait 0.8; press up; wait 0.4; press up; wait 0.8
+press down; wait 0.3; press down; wait 0.3; press down; wait 0.4; take ABANDON; wait 1.4; press east; wait 0.8
+to BACK TO IT; wait 0.4; press south; wait 0.8
+film off; end
