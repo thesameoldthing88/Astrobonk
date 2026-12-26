@@ -719,8 +719,8 @@ pub fn interact_system(
             }
         }
         InteractKind::Cage => "[E] Open the cage".into(),
-        InteractKind::Teleporter if squad => "[E] TELEPORT EVERYBODY OUT".into(),
-        InteractKind::Teleporter => "[E] TELEPORT OUT".into(),
+        InteractKind::Teleporter if squad => "[E] Take everybody through the door".into(),
+        InteractKind::Teleporter => "[E] Go through the door".into(),
         InteractKind::RewardChest => "[E] Open the miniboss cache (free)".into(),
     };
     if prompt.0.as_ref() != Some(&line) {

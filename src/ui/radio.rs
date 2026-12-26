@@ -5,14 +5,22 @@
 //! is on the line for most of it, and anybody else with a voice (`voice.rs` decides who speaks
 //! and when; this prints it, with the name of whoever it is on a strip of tape). The words
 //! arrive the way a teleprinter sends them, with a signal dancing beside them while they do.
-//! Never across the middle of the screen: under the clock, or, while a panel has that place,
-//! just over the XP line (on it, under the table of the pause, which has buttons all the way
-//! down). Where there is no run there is no clock and nothing happening, but there may still be
-//! a voice in a kitchen: then the strip is at the foot of the page.
+//!
+//! **Never across the middle of the screen, and never on top of anything** ([`room_for`]). Under
+//! the clock while he runs; while he reads a page, wherever that page has left room for a strip,
+//! and if it has left none, the strip waits until he looks up. Where there is no run there is no
+//! clock and nothing happening, but there may still be a voice in a kitchen: then it is at the
+//! foot of the page. Where the glass is crowded (a boss is up, a page is open, the writing is
+//! made large) there is one strip at a time: whoever has it finishes, and only a warning does not
+//! wait its turn.
+//!
+//! **The news** ([`BannerQueue`]) says a thing once however often it happens while it is being
+//! said, says what is dangerous first, and does not say what has stopped being news.
 
-use super::hud::{across, BossBar};
-use super::kit::{column, legible, row, Kit, Motion, Tape, CREAM, GOLD, MINT, SKY};
+use super::hud::{BossBar, BossPatch, RIM, ROOM_FOR_BOTH};
+use super::kit::{column, legible, row, Entrance, Kit, Motion, Script, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
+use super::Glass;
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
@@ -20,7 +28,7 @@ use crate::messages::BannerMsg;
 use crate::run::RunPhase;
 use crate::save::MetaSave;
 use crate::stats::StatKind;
-use crate::voice::{Control, Who};
+use crate::voice::{Caption, Control, Who};
 use crate::AppState;
 use bevy::prelude::*;
 
@@ -32,11 +40,61 @@ const TYPE_RATE: f32 = 78.0;
 /// than she talks; and how long if it had an instruction in it.
 const LINGER: (f32, f32) = (0.9, 2.6);
 
-/// News still to be read out.
+/// How long a lesson has to have been up before he can have read it. If a page came up over it,
+/// it comes back for the rest.
+const TO_READ: f32 = 3.4;
+/// What has waited this long is not news any more; a warning may wait a little longer.
+const STALE: (f32, f32) = (7.0, 11.0);
+
+/// One line of it.
+struct News {
+    line: String,
+    waited: f32,
+    /// How much longer it stays up.
+    left: f32,
+}
+
+/// News still to be read out. The first is the one that is up.
 #[derive(Resource, Default)]
-pub struct BannerQueue {
-    pub current: Option<(String, f32)>,
-    pub queue: Vec<String>,
+pub struct BannerQueue(Vec<News>);
+
+impl BannerQueue {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Something has happened. (In capitals, whatever it was called where it came from.)
+    fn hear(&mut self, line: &str) {
+        let line = line.to_uppercase();
+        if self.0.iter().any(|n| n.line == line) {
+            return;
+        }
+        let news = News { waited: 0.0, left: NEWS_SECS, line };
+        if !grim(&news.line) {
+            self.0.push(news);
+            return;
+        }
+        // a warning goes in front of whatever can wait, and what is up now has been read by the
+        // time it has been up this long
+        if self.0.first().is_some_and(|n| !grim(&n.line) && n.left < NEWS_SECS - 0.9) {
+            self.0.remove(0);
+        }
+        let up = self.0.first().is_some_and(|n| n.left < NEWS_SECS) as usize;
+        let at = self.0.iter().skip(up).position(|n| !grim(&n.line)).map_or(self.0.len(), |i| i + up);
+        self.0.insert(at, news);
+    }
+
+    /// Time passes, for the one that is up if it can be seen, and for all who wait.
+    fn turn(&mut self, dt: f32, seen: bool) {
+        for (i, n) in self.0.iter_mut().enumerate() {
+            if i == 0 && seen {
+                n.left -= dt;
+            } else {
+                n.waited += dt;
+            }
+        }
+        self.0.retain(|n| n.left > 0.0 && n.waited < if grim(&n.line) { STALE.1 } else { STALE.0 });
+    }
 }
 
 #[derive(Component)]
@@ -48,6 +106,22 @@ pub enum Channel {
     Control,
 }
 
+impl Channel {
+    /// The face and the size its words are set in.
+    fn set_in(self) -> (Script, f32) {
+        match self {
+            Channel::News => (Script::Display, 20.0),
+            Channel::Control => (Script::Text, 16.0),
+        }
+    }
+}
+
+/// What it means in buttons is set in the display face, this big.
+const HINT: f32 = 16.0;
+/// The speaker's tape sticks out over the top of the strip by the one, and the words begin the
+/// other further down for it.
+const TAPE: (f32, f32) = (9.0, 7.0);
+
 /// A strip and how far through its line the printer is.
 #[derive(Component)]
 pub struct Strip {
@@ -56,14 +130,24 @@ pub struct Strip {
     printed: f32,
     shown: usize,
     open: bool,
-    /// How much longer it stays up with nobody talking.
-    linger: f32,
 }
 
 impl Strip {
     pub fn is_open(&self) -> bool {
         self.open
     }
+}
+
+/// What the radio has to remember from one frame to the next.
+#[derive(Default)]
+pub struct Memory {
+    /// Whoever spoke last, and how much longer their words stay up now that they have stopped.
+    last: Option<Caption>,
+    linger: f32,
+    /// A lesson, and how long he still needs to read it.
+    owed: Option<(Caption, f32)>,
+    /// Where the strips are.
+    room: Option<Room>,
 }
 
 #[derive(Component)]
@@ -83,15 +167,16 @@ pub enum Beside {
 pub struct Dance(Channel, f32);
 
 fn spawn(commands: &mut Commands, kit: &Kit) {
-    commands.spawn((RadioRoot, across(Node { top: Val::Px(72.0), ..default() }), GlobalZIndex(60), Pickable::IGNORE)).with_children(|c| {
+    let root = Node { position_type: PositionType::Absolute, width: Val::Px(SPAN), justify_content: JustifyContent::Center, ..default() };
+    commands.spawn((RadioRoot, root, GlobalZIndex(60), Pickable::IGNORE)).with_children(|c| {
         c.spawn(Node { align_items: AlignItems::Center, ..column(5.0) }).with_children(|c| {
             for channel in [Channel::News, Channel::Control] {
                 let control = channel == Channel::Control;
                 c.spawn((
-                    Strip { channel, line: String::new(), printed: 0.0, shown: 0, open: false, linger: 0.0 },
+                    Strip { channel, line: String::new(), printed: 0.0, shown: 0, open: false },
                     kit.slate(Node {
                         padding: UiRect { left: Val::Px(12.0), right: Val::Px(20.0), top: Val::Px(6.0), bottom: Val::Px(10.0) },
-                        max_width: Val::Px(700.0),
+                        max_width: Val::Px(WIDE[0]),
                         display: Display::None,
                         ..row(10.0)
                     }),
@@ -109,20 +194,21 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
                             ));
                         }
                     });
-                    let (font, size) = if control { (&kit.text, 16.0) } else { (&kit.display, 20.0) };
+                    let (script, size) = channel.set_in();
+                    let font = if script == Script::Text { &kit.text } else { &kit.display };
                     // (the tape hangs over the top edge: the words begin below it)
-                    let below = UiRect::top(Val::Px(if control { 7.0 } else { 0.0 }));
+                    let below = UiRect::top(Val::Px(if control { TAPE.1 } else { 0.0 }));
                     c.spawn(Node { flex_shrink: 1.0, padding: below, ..column(2.0) }).with_children(|c| {
                         c.spawn((Printed(channel), Text::default(), kit.font(font, size), TextColor(CREAM), Node { flex_shrink: 1.0, ..default() }))
                             .with_child((ToCome(channel), TextSpan::default(), kit.font(font, size), TextColor(Color::NONE)));
                         if control {
-                            c.spawn((Beside::Hint, Text::default(), kit.font(&kit.display, 16.0), TextColor(GOLD), Node { display: Display::None, ..default() }));
+                            c.spawn((Beside::Hint, Text::default(), kit.font(&kit.display, HINT), TextColor(GOLD), Node { display: Display::None, ..default() }));
                         }
                     });
                     if control {
                         // who is speaking, stuck over the corner
                         c.spawn((
-                            Node { position_type: PositionType::Absolute, left: Val::Px(52.0), top: Val::Px(-9.0), padding: UiRect { left: Val::Px(8.0), right: Val::Px(8.0), top: Val::Px(2.4), bottom: Val::Px(3.3) }, ..default() },
+                            Node { position_type: PositionType::Absolute, left: Val::Px(52.0), top: Val::Px(-TAPE.0), padding: UiRect { left: Val::Px(8.0), right: Val::Px(8.0), top: Val::Px(2.4), bottom: Val::Px(3.3) }, ..default() },
                             kit.strip(Tape::Sky),
                             Motion::tilted(-0.02),
                         ))
@@ -148,11 +234,11 @@ fn about(line: &str) -> Patch {
     let of = |w: &str| line.contains(w);
     // named after a thing he has: the thing itself
     if of("EVOLVED") {
-        if let Some(kind) = (0..=u8::MAX).map_while(WeaponKind::from_code).find(|k| line.ends_with(k.def().name)) {
+        if let Some(kind) = (0..=u8::MAX).map_while(WeaponKind::from_code).find(|k| line.ends_with(&k.def().name.to_uppercase())) {
             return Patch::Weapon(kind);
         }
     }
-    if let Some(kind) = ItemKind::ALL.into_iter().find(|k| line.contains(&k.def().name.to_ascii_uppercase())) {
+    if let Some(kind) = ItemKind::ALL.into_iter().find(|k| line.contains(&k.def().name.to_uppercase())) {
         return Patch::Item(kind);
     }
     match () {
@@ -167,7 +253,7 @@ fn about(line: &str) -> Patch {
             _ if of("MIMIC") => Sign::Chest,
             _ if of("RISES") || of("APPROACHES") || of("SUMMONED") => Sign::Boss,
             _ if of("ELITE:") || of("TAGGED") => Sign::Elite,
-            _ if of("TELEPORTER") => Sign::Portal,
+            _ if of("THE DOOR") => Sign::Portal,
             _ if of("CACHE") => Sign::Cache,
             _ if of("LOOT") => Sign::Chest,
             _ if of("SHRINE") => Sign::Shrine,
@@ -194,6 +280,81 @@ fn face_of(who: Who) -> Patch {
     })
 }
 
+// ------------------------------------------------------------------ where there is room
+
+/// How wide a strip may be cut: as wide as it likes, and narrower where there is less room.
+const WIDE: [f32; 4] = [700.0, 540.0, 420.0, 330.0];
+/// Between a strip and whatever is next to it, and between two strips.
+const GAP: f32 = 5.0;
+/// What a strip is besides its words, across and down.
+const ROUND: Vec2 = Vec2::new(111.0, 16.0);
+/// The node the strips are centred in.
+const SPAN: f32 = 800.0;
+
+/// The line across the glass that the strips hang from, or stand on: so far from the edge.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Edge {
+    Top(f32),
+    Bottom(f32),
+}
+
+/// A place for the strips: the middle of it, and how wide they may be.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Room {
+    edge: Edge,
+    mid: f32,
+    wide: f32,
+}
+
+/// How big a strip comes out with this on it, if it may be this wide.
+fn size_of(kit: &Kit, channel: Channel, line: &str, hint: Option<&str>, wide: f32) -> Vec2 {
+    let set = |script: Script, words: &str, size: f32| {
+        let room = wide - ROUND.x;
+        let n = kit.lines(script, words, size, room);
+        Vec2::new(if n > 1 { room } else { kit.measure(script, words, size) }, n as f32 * size * 1.2)
+    };
+    let (script, size) = channel.set_in();
+    let mut words = set(script, line, size);
+    if let Some(hint) = hint {
+        let hint = set(Script::Display, hint, HINT);
+        words = Vec2::new(words.x.max(hint.x), words.y + 2.0 + hint.y);
+    }
+    if channel == Channel::Control {
+        words.y += TAPE.1;
+    }
+    Vec2::new(words.x, words.y.max(34.0)) + ROUND
+}
+
+/// Whether strips of this size, tape and all, stand on nothing there, nothing on them, and the
+/// whole of them on the glass.
+fn free(glass: Vec2, taken: &[Rect], edge: Edge, mid: f32, size: Vec2) -> bool {
+    let top = match edge {
+        Edge::Top(y) => y,
+        Edge::Bottom(y) => glass.y - y - size.y,
+    };
+    let here = Rect::new(mid - 0.5 * size.x, top, mid + 0.5 * size.x, top + size.y);
+    let whole = Rect::from_corners(Vec2::ZERO, glass);
+    whole.contains(here.min) && whole.contains(here.max) && taken.iter().all(|r| r.intersect(here.inflate(GAP - 1.0)).is_empty())
+}
+
+/// The first of these lines with room on it: as near the middle of the glass as the strips will
+/// go, and folded over one more line rather than put somewhere else altogether.
+fn room_for(glass: Vec2, taken: &[Rect], edges: &[Edge], size: impl Fn(f32) -> Vec2) -> Option<Room> {
+    let middle = 0.5 * glass.x;
+    edges.iter().find_map(|edge| {
+        WIDE.iter().find_map(|wide| {
+            let size = size(*wide);
+            let half = 0.5 * size.x + GAP;
+            // in the middle, or hard up against something, or against the rim
+            let mids = taken.iter().flat_map(|r| [r.min.x - half, r.max.x + half]).chain([middle, RIM - GAP + half, glass.x - RIM + GAP - half]);
+            let mid = mids.filter(|m| free(glass, taken, *edge, *m, size)).min_by(|a, b| (a - middle).abs().total_cmp(&(b - middle).abs()))?;
+            Some(Room { edge: *edge, mid, wide: *wide })
+        })
+    })
+}
+
+// ------------------------------------------------------------------ on the air
+
 /// Read out the news, print what is said, and keep the strips where they are not in anybody's
 /// way.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -203,7 +364,7 @@ pub fn update_banners(
     (kit, save, control, phase, state, shop, farewell): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>),
     mut queue: ResMut<BannerQueue>,
     mut reader: MessageReader<BannerMsg>,
-    boss_bar: Query<&Visibility, (With<BossBar>, Without<RadioRoot>)>,
+    (glass, boss_bar, plate): (Glass, Query<&Visibility, With<BossBar>>, Query<&Motion, (With<BossPatch>, Without<Strip>)>),
     mut root: Query<&mut Node, (With<RadioRoot>, Without<Strip>, Without<Beside>)>,
     mut strips: Query<(&mut Strip, &mut Node, &mut Motion), Without<Beside>>,
     mut texts: Query<(&Printed, &mut Text, &mut TextColor), Without<Beside>>,
@@ -211,76 +372,129 @@ pub fn update_banners(
     mut spans: Query<(&ToCome, &mut TextSpan)>,
     mut patches: Query<(&StripPatch, &mut ImageNode)>,
     mut bars: Query<(&Dance, &mut UiTransform)>,
+    mut memory: Local<Memory>,
 ) {
     if root.is_empty() {
         spawn(&mut commands, &kit);
         return;
     }
+    let memory = &mut *memory;
     // (a hitch must not eat a line before anybody has read it)
     let dt = time.delta_secs().min(0.1);
-    // one line at a time
-    queue.queue.extend(reader.read().map(|m| m.0.clone()));
     let playing = *state.get() == AppState::InRun;
-    if !playing {
-        // yesterday's news
-        *queue = BannerQueue::default();
+    let page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
+    let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
+    let whole = glass.size();
+
+    // ---- what there is to print
+    reader.read().for_each(|m| queue.hear(&m.0));
+    if !playing || *phase == RunPhase::Dead {
+        // yesterday's news, and yesterday's lesson: nobody is left to use either
+        queue.clear();
+        memory.owed = None;
+        memory.last = memory.last.filter(|c| c.hint.is_none());
     }
-    if let Some((_, left)) = queue.current.as_mut() {
-        *left -= dt;
-        if *left <= 0.0 {
-            queue.current = None;
-        }
+    // (her watch stands still in a pause, and she with it, in the middle of a word)
+    let on_air = control.caption().filter(|_| !(playing && *phase == RunPhase::Paused));
+    let owed = memory.owed.filter(|(_, left)| *left > 0.0 && !page).map(|(c, _)| c);
+    let mut said = on_air.or(owed);
+    if said.is_some() {
+        memory.last = said;
+        memory.linger = if said.is_some_and(|c| c.hint.is_some()) { LINGER.1 } else { LINGER.0 };
+    } else {
+        memory.linger -= dt;
+        said = memory.last.filter(|_| memory.linger > 0.0 && !page);
     }
-    if queue.current.is_none() && !queue.queue.is_empty() {
-        queue.current = Some((queue.queue.remove(0), NEWS_SECS));
+    // Whoever is in the shop can read the bubble. And whoever wants no captions still wants to
+    // know which button it was.
+    let captions = save.accessibility.captions;
+    let mut caption = said.filter(|c| !(c.who == Who::Shady && shop.open)).and_then(|c| if captions { Some(c) } else { c.hint.map(|h| Caption { text: h, hint: None, ..c }) });
+    let mut news = queue.0.first().map(|n| n.line.clone());
+    let crowded = page || boss || whole.y < ROOM_FOR_BOTH;
+    if crowded && news.is_some() && caption.is_some() {
+        let has_it = |channel: Channel| strips.iter().any(|(s, ..)| s.channel == channel && s.open);
+        let first = news.as_deref().is_some_and(grim) || has_it(Channel::News) || !has_it(Channel::Control);
+        if first { caption = None } else { news = None }
     }
 
-    // under the clock, or under the boss under the clock, or out of the way of the cards
-    let panel = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
-    let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
-    if let Ok(mut n) = root.single_mut() {
-        let (top, bottom) = match () {
-            // (the results have the foot of the page if he has the sky)
-            _ if !playing && farewell.room() == Some(JustifyContent::FlexEnd) => (Val::Px(34.0), Val::Auto),
-            _ if !playing => (Val::Auto, Val::Px(34.0)),
-            // (the table fills everything down to the XP line, buttons and all, and has his
-            // level written on it: the strip may have the place of the patch)
-            _ if *phase == RunPhase::Paused => (Val::Auto, Val::Px(14.0)),
-            _ if panel => (Val::Auto, Val::Px(70.0)),
-            _ if boss => (Val::Px(128.0), Val::Auto),
-            _ => (Val::Px(76.0), Val::Auto),
-        };
-        if n.top != top || n.bottom != bottom {
-            (n.top, n.bottom) = (top, bottom);
+    // ---- and where
+    // (the speaker's tape is over the edge of the strip, and has to go somewhere too)
+    let over = if news.is_none() && caption.is_some() { TAPE.0 } else { 0.0 };
+    let size = |wide: f32| {
+        let news = news.as_ref().map(|n| size_of(&kit, Channel::News, n, None, wide));
+        let caption = caption.map(|c| size_of(&kit, Channel::Control, c.text, c.hint, wide));
+        match (news, caption) {
+            (Some(a), Some(b)) => Vec2::new(a.x.max(b.x), a.y + GAP + b.y),
+            (a, b) => a.or(b).unwrap_or_default() + Vec2::new(0.0, over),
+        }
+    };
+    let edges: &[Edge] = match () {
+        // (the results have the foot of the page if he has the sky)
+        _ if !playing && farewell.room() == Some(JustifyContent::FlexEnd) => &[Edge::Top(34.0), Edge::Bottom(34.0)],
+        _ if !playing => &[Edge::Bottom(34.0), Edge::Bottom(14.0), Edge::Top(20.0)],
+        // where the level is, if it has stepped aside for the page, or over it; or beside the clock
+        _ if page && (*phase == RunPhase::Paused || whole.y < ROOM_FOR_BOTH) => &[Edge::Bottom(14.0), Edge::Top(12.0)],
+        _ if page => &[Edge::Bottom(70.0), Edge::Top(12.0)],
+        // under the clock, or under the boss under the clock
+        _ if boss => &[Edge::Top(126.0)],
+        _ => &[Edge::Top(75.0)],
+    };
+    // (while a boss is being announced, his name is the news: `hud::update_boss_bar`)
+    let announced = boss && plate.iter().any(|m| m.size > 1.02);
+    let room = if (news.is_none() && caption.is_none()) || announced {
+        None
+    } else {
+        let taken = glass.taken();
+        let still = memory.room.filter(|r| edges.contains(&r.edge) && free(whole, &taken, r.edge, r.mid, size(r.wide)));
+        still.or_else(|| room_for(whole, &taken, edges, size)).or((playing && !page).then_some(Room { edge: edges[0], mid: 0.5 * whole.x, wide: WIDE[0] }))
+    };
+    if room.is_none() {
+        (news, caption) = (None, None);
+    }
+    queue.turn(dt, news.is_some());
+    if let Some(c) = said.filter(|_| caption.is_some()) {
+        match &mut memory.owed {
+            Some((o, left)) if *o == c => *left -= dt,
+            owed => *owed = c.hint.is_some().then_some((c, TO_READ)),
         }
     }
-    // Over the cards there is room for one strip, and the news is shorter. And whoever is in the
-    // shop can read the bubble.
-    let caption = control.caption().filter(|c| save.accessibility.captions && !(panel && queue.current.is_some()) && !(c.who == Who::Shady && shop.open));
+    let moved = room.is_some() && room != memory.room;
+    if let (Some(r), Ok(mut n)) = (room, root.single_mut()) {
+        let (top, bottom) = match r.edge {
+            Edge::Top(y) => (Val::Px(y + over), Val::Auto),
+            Edge::Bottom(y) => (Val::Auto, Val::Px(y)),
+        };
+        let left = Val::Px((r.mid - 0.5 * SPAN).round());
+        if (n.top, n.bottom, n.left) != (top, bottom, left) {
+            (n.top, n.bottom, n.left) = (top, bottom, left);
+        }
+    }
+    memory.room = room.or(memory.room);
 
     for (mut strip, mut node, mut motion) in &mut strips {
         let strip = strip.bypass_change_detection();
         let line = match strip.channel {
-            Channel::News => queue.current.as_ref().map(|(s, _)| s.as_str()),
+            Channel::News => news.as_deref(),
             Channel::Control => caption.map(|c| c.text),
         };
-        let Some(line) = line else {
-            strip.linger -= dt;
-            if strip.open && (strip.linger <= 0.0 || panel) {
+        let (Some(line), Some(room)) = (line, room) else {
+            if strip.open {
                 strip.open = false;
                 strip.line.clear();
                 node.display = Display::None;
             }
             continue;
         };
+        if node.max_width != Val::Px(room.wide) {
+            node.max_width = Val::Px(room.wide);
+        }
         let fresh = strip.line != line || !strip.open;
-        if let Some(c) = caption.filter(|_| fresh && strip.channel == Channel::Control) {
-            strip.linger = if c.hint.is_some() { LINGER.1 } else { LINGER.0 };
-            for (which, mut t, mut n) in &mut beside {
-                let words = if *which == Beside::Speaker { c.who.label() } else { c.hint.unwrap_or("") };
-                super::kit::say(&mut t, words);
-                n.display = if words.is_empty() { Display::None } else { Display::Flex };
-            }
+        if !strip.open || moved {
+            // in from the edge it belongs to
+            motion.entrance = Entrance::From(Vec2::new(0.0, if matches!(room.edge, Edge::Top(_)) { -26.0 } else { 26.0 }));
+            motion.replay();
+        } else if fresh {
+            motion.punch(0.25);
         }
         if fresh {
             strip.line = line.to_string();
@@ -288,9 +502,13 @@ pub fn update_banners(
             if !strip.open {
                 strip.open = true;
                 node.display = Display::Flex;
-                motion.replay();
-            } else {
-                motion.punch(0.25);
+            }
+            if let Some(c) = caption.filter(|_| strip.channel == Channel::Control) {
+                for (which, mut t, mut n) in &mut beside {
+                    let words = if *which == Beside::Speaker { c.who.label() } else { c.hint.unwrap_or("") };
+                    super::kit::say(&mut t, words);
+                    n.display = if words.is_empty() { Display::None } else { Display::Flex };
+                }
             }
             for (p, mut img) in &mut patches {
                 if p.0 == strip.channel {
@@ -344,4 +562,68 @@ pub fn update_banners(
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ proof
+
+/// The news says a thing once, what is dangerous first, and nothing that is over; and a strip is
+/// never put on top of anything, whatever is on the glass and however large it is written.
+pub fn self_check() -> Result<(), String> {
+    let mut q = BannerQueue::default();
+    for line in ["NOT ENOUGH GOLD", "Not enough gold", "DUO: PIGGYBACK", "NOT ENOUGH GOLD", "P2 IS DOWN! STAND IN THEIR RING TO REVIVE"] {
+        q.hear(line);
+    }
+    let order = |q: &BannerQueue| q.0.iter().map(|n| n.line.chars().take(3).collect::<String>()).collect::<Vec<_>>().join(" ");
+    if order(&q) != "P2  NOT DUO" {
+        return Err(format!("the news comes in the order {:?}", order(&q)));
+    }
+    // one that is up is read before a warning takes its place, and one warning waits for another
+    let mut q = BannerQueue::default();
+    q.hear("STAGE 2: MARS");
+    q.turn(0.2, true);
+    q.hear("THE STATIC IS GATHERING");
+    if order(&q) != "STA THE" {
+        return Err("a line is torn down before anybody can have read it".into());
+    }
+    q.turn(1.0, true);
+    q.hear("P3 IS DOWN");
+    if order(&q) != "THE P3 " {
+        return Err(format!("a warning waits behind {:?}", order(&q)));
+    }
+    q.turn(STALE.1 + 0.1, false);
+    if !q.0.is_empty() {
+        return Err("news that nobody could be shown is still news".into());
+    }
+    // a page of one hundred and ten things, at every size the writing can be
+    let mut seed = 7u32;
+    let mut roll = |n: f32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32 * n
+    };
+    let (mut found, mut tries) = (0, 0);
+    for scale in [0.75, 1.0, 1.25, 1.5] {
+        let glass = Vec2::new(1280.0, 720.0) / scale;
+        for _ in 0..200 {
+            let things = 1 + roll(9.0) as usize;
+            let taken: Vec<Rect> = (0..things).map(|_| Rect::from_center_size(Vec2::new(roll(glass.x), roll(glass.y)), Vec2::new(40.0 + roll(360.0), 20.0 + roll(200.0)))).collect();
+            let area = 60_000.0 + roll(20_000.0);
+            let size = |wide: f32| Vec2::new(wide, area / wide * 0.6);
+            tries += 1;
+            if let Some(r) = room_for(glass, &taken, &[Edge::Bottom(70.0), Edge::Bottom(14.0), Edge::Top(12.0)], size) {
+                found += 1;
+                let top = match r.edge {
+                    Edge::Top(y) => y,
+                    Edge::Bottom(y) => glass.y - y - size(r.wide).y,
+                };
+                let here = Rect::from_center_size(Vec2::new(r.mid, top + 0.5 * size(r.wide).y), size(r.wide));
+                if let Some(on) = taken.iter().find(|t| !t.intersect(here).is_empty()) {
+                    return Err(format!("a strip at {here:?} is on top of {on:?}"));
+                }
+            }
+        }
+    }
+    if found < tries / 4 {
+        return Err(format!("room for a strip in {found} of {tries} pages"));
+    }
+    Ok(())
 }

@@ -62,21 +62,17 @@ pub fn sync_assist_options(save: Res<MetaSave>, mut run: ResMut<RunState>) {
 
 /// The run clock's announcements, one text per beat. (The clock is the host's, and says them to
 /// everybody; the way out is announced on each machine by what raises it there,
-/// `interact::sync_teleporter`, so whoever drops in late hears of it too.)
-pub const TELEPORTER_BANNER: &str = "TELEPORTER ONLINE: OR STAY AND FARM";
-
-/// A boss or miniboss arriving: a stage boss RISES, a miniboss APPROACHES.
-pub fn boss_banner(kind: BossKind) -> String {
-    let def = kind.def();
-    format!("{} {}", def.name, if def.is_stage_boss { "RISES" } else { "APPROACHES" })
-}
+/// `interact::sync_teleporter`, so whoever drops in late hears of it too. A boss needs no line:
+/// his name comes down under the clock, `ui::hud::update_boss_bar`.) Mission Control calls the
+/// way out a door, so that is what it is called wherever it is written.
+pub const TELEPORTER_BANNER: &str = "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE.";
 
 /// The clock ran out (or, with The Static Radio in the party, was called in early).
 pub fn static_banner(radio: bool) -> &'static str {
     if radio {
         "THE RADIO CALLED IT IN. THE STATIC RISES EARLY."
     } else {
-        "THE STATIC RISES. RUN OR FARM SILVER."
+        "THE STATIC RISES. RUN, OR STAY FOR THE SILVER."
     }
 }
 
@@ -136,7 +132,6 @@ pub fn run_clock(
                 // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whatever
                 // kind a world's miniboss table (P20) puts there.
                 commands.entity(e).insert(MinibossSlot(i as u8));
-                everybody.write(Everybody::hears(boss_banner(kind)));
             }
         }
 
@@ -149,7 +144,6 @@ pub fn run_clock(
             };
             enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
-            everybody.write(Everybody::hears(boss_banner(kind)));
         }
     }
 
@@ -422,11 +416,6 @@ pub fn bank_results(
     } else {
         None
     };
-
-    // a completed non-daily run means the player has seen the ropes
-    if !run.is_daily {
-        save.tutorial_done = true;
-    }
 
     let newly = save.check_quests();
     // Quest Silver is paid into the save by check_quests; list it under the formula so the

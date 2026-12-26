@@ -18,6 +18,9 @@ use bevy::prelude::*;
 
 #[derive(Component)]
 pub struct CoopHudRoot;
+/// Everybody else, and what is happening to us, top left.
+#[derive(Component)]
+pub struct SquadStrip;
 
 /// One teammate in the squad strip, and the parts of their row.
 #[derive(Component)]
@@ -79,7 +82,7 @@ pub fn spawn_coop_hud(mut commands: Commands, kit: Res<Kit>) {
     commands.spawn((CoopHudRoot, whole(), Pickable::IGNORE)).with_children(|root| {
         root.spawn((DownTint, whole(), kit.picture(&kit.edges, Color::NONE), super::hud::ON_THE_GLASS, Pickable::IGNORE));
         // the squad, the cascade's link and our own status, top left
-        root.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(RIM), top: Val::Px(RIM - 2.0), align_items: AlignItems::FlexStart, ..column(6.0) }).with_children(|p| {
+        root.spawn((SquadStrip, super::Taken, Node { position_type: PositionType::Absolute, left: Val::Px(RIM), top: Val::Px(RIM - 2.0), align_items: AlignItems::FlexStart, ..column(6.0) })).with_children(|p| {
             for i in 0..MAX_MATES {
                 p.spawn((SquadRow(i), Node { display: Display::None, ..row(8.0) })).with_children(|p| {
                     p.spawn((SquadFace(i), Visor::new(AstronautKind::Buzz, FACE)));

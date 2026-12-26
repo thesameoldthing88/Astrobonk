@@ -3,8 +3,9 @@
   {"id": "first_2", "who": "dot", "when": "first", "text": "Whatever that is in your hand, it works by itself. All you have to do is not get cornered.", "hint": "Your weapon attacks on its own. Keep moving.", "how": "a dry instruction to a man she does not fully trust with a spoon"},
   {"id": "first_3", "who": "dot", "when": "first", "text": "The green ones are yours. Pick them up, fill the bar, choose a card. Don't overthink it.", "hint": "Green gems are XP.", "how": "matter of fact, last sentence a shrug"},
   {"id": "first_4", "who": "dot", "when": "first", "text": "Slide. Then jump the second you land, and you keep the speed. You'll look ridiculous. Do it anyway.", "hint": "Shift to slide. Space as you land.", "how": "deadpan; 'do it anyway' with a trace of pride"},
+  {"id": "first_door", "who": "dot", "when": "first", "text": "Watch the clock. Near the end something big comes up. Put it down, and a door opens. Go through it. That's the job.", "hint": "At 1:30 comes the boss. Beat it, then take THE DOOR.", "how": "the whole briefing in one breath, as if it were on the back of an envelope; 'that's the job' is a shrug", "later": true},
   {"id": "first_5", "who": "dot", "when": "first", "text": "It's dark round the back. There's a lamp on your gun. Nobody's judging.", "hint": "F for the lamp.", "how": "quieter, kind without admitting it"},
-  {"id": "first_6", "who": "dot", "when": "first", "text": "Big one coming. Don't trade punches with it. Run, hit it, run. It'll leave you a chest.", "hint": "Kite it.", "how": "clipped, professional, a little faster"},
+  {"id": "first_6", "who": "dot", "when": "first", "text": "Big one coming. Don't trade punches with it. Run, hit it, run. It'll leave you a chest.", "hint": "A ring on the ground? Get out of it.", "how": "clipped, professional, a little faster"},
 
   {"id": "start_moon_1", "who": "dot", "when": "start_moon", "text": "Morning, Milo. It isn't morning. I say it to be nice.", "how": "flat; the joke is that she explains it"},
   {"id": "start_moon_2", "who": "dot", "when": "start_moon", "text": "Same rock. Different ending, please.", "how": "dry, tired, polite"},

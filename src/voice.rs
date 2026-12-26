@@ -315,11 +315,23 @@ pub struct Caption {
     pub hint: Option<&'static str>,
 }
 
+/// Whether he has a page in front of him, and whether the world waits while he reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Reading {
+    #[default]
+    Nothing,
+    /// The world has stopped for it.
+    AtLeisure,
+    /// In company it does not.
+    InAHurry,
+}
+
 /// Who is on the air, who is waiting, and what has been said already.
 #[derive(Resource)]
 pub struct Control {
     /// His watch. It stands still while the game does.
     now: f32,
+    reading: Reading,
     wishes: Vec<Wish>,
     said: Option<Said>,
     /// When somebody last stopped talking, and when small talk is next in order.
@@ -339,7 +351,7 @@ pub struct Control {
 
 impl Default for Control {
     fn default() -> Self {
-        Control { now: 100.0, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0 }
+        Control { now: 100.0, reading: Reading::Nothing, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0 }
     }
 }
 
@@ -430,9 +442,22 @@ impl Control {
         }
         let on_air = self.said.is_some_and(|s| script()[s.part].who.radio());
         self.air = (self.air + if on_air { dt } else { 0.0 }) * (-dt / 60.0).exp();
+        // While he reads she does not start on him, unless it cannot wait. If the world has
+        // stopped as well, nothing she had to say has gone stale when he looks up; and a lesson
+        // keeps in any case.
+        let reading = self.reading;
+        let can_wait = |w: &Wish| reading != Reading::Nothing && script()[w.part].who == Who::Dot && w.rank < 8;
+        for w in self.wishes.iter_mut().filter(|w| can_wait(w)) {
+            if reading == Reading::AtLeisure || script()[w.part].hint.is_some() {
+                (w.at, w.until) = (w.at + dt, w.until + dt);
+            }
+        }
         self.wishes.retain(|w| w.until > now);
         let quiet = now - self.hush;
         let may = |w: &Wish| {
+            if can_wait(w) {
+                return false;
+            }
             let radio = script()[w.part].who.radio();
             // the more has been said, the better a reason it takes to say more
             if radio && self.air > room(w.rank) {
@@ -557,6 +582,12 @@ pub fn cue_the_actors(
     let paused = *stage.phase == RunPhase::Paused;
     let dt = if paused { 0.0 } else { time.delta_secs().min(0.1) };
     let state = stage.state.as_ref().map_or(AppState::InRun, |s| *s.get());
+    control.reading = match *stage.phase {
+        RunPhase::LevelUp | RunPhase::Modal if state == AppState::InRun => if client.is_networked() { Reading::InAHurry } else { Reading::AtLeisure },
+        _ => Reading::Nothing,
+    };
+    // (nobody has been standing about for as long as he has been reading)
+    let field = if control.reading == Reading::AtLeisure { 0.0 } else { dt };
     let heard: Vec<Sfx> = sounds.read().map(|s| s.0).collect();
     let launched: Vec<Heft> = gone.read().filter(|g| g.wait <= 0.0).map(|g| g.heft).collect();
     let mates: Vec<CoopFx> = coop.read().map(|m| m.fx).collect();
@@ -565,7 +596,11 @@ pub fn cue_the_actors(
     match state {
         AppState::InRun => {
             if let (Some(run), Ok((p, ps))) = (&stage.run, stage.me.single()) {
-                in_the_field(&stage, run, p, ps, was, &mut control, &mut save, *client, dt, (&heard, &launched, &mates), &desk);
+                if ps.dead {
+                    // (how to go on is for somebody who is going on: it is told him next time)
+                    control.keep(|when, _| when != "first");
+                }
+                in_the_field(&stage, run, p, ps, was, &mut control, &mut save, *client, field, (&heard, &launched, &mates), &desk);
             }
             was.results = false;
         }
@@ -663,7 +698,7 @@ fn in_the_field(
 ) {
     let world = run.planet();
     let judge = world != PlanetKind::Moon;
-    let lesson = stage.lesson.as_ref().is_some_and(|t| t.active);
+    let lesson = stage.lesson.as_ref().is_some_and(|t| t.early());
     let crew = (stage.everyone.iter().count(), stage.everyone.iter().filter(|p| p.dead).count());
 
     // ---- a new world, or the same one again
@@ -744,7 +779,8 @@ fn in_the_field(
                 control.moment_from("rover_arrive", pan, db);
                 control.moment("rover");
             }
-            (BossKind::CraterpillarJr, None) if !lesson => control.moment("mini"),
+            // (the first of them is a lesson)
+            (BossKind::CraterpillarJr, None) if !stage.lesson.as_ref().is_some_and(|t| t.active) => control.moment("mini"),
             (BossKind::Anubot, Some((_, phase, _))) if phase == 0 && boss.phase > 0 => control.moment_from("judge_half", pan, db),
             _ => {}
         }
@@ -992,6 +1028,16 @@ pub fn self_check() -> Result<(), String> {
     c.keep(|when, _| !ARRIVALS.contains(&when));
     if wished != ARRIVALS.len() + 1 || c.wishes.len() != 1 {
         return Err(format!("{} of {wished} things are left to say about a boss who is gone", c.wishes.len()));
+    }
+    // he is reading: she does not start on him, and when he looks up it is still worth saying
+    let mut c = Control { reading: Reading::AtLeisure, ..Control::default() };
+    c.line("first_2");
+    (0..600).for_each(|_| _ = c.tick(0.05));
+    let waited = !c.busy();
+    c.reading = Reading::Nothing;
+    (0..20).for_each(|_| _ = c.tick(0.05));
+    if !waited || !c.busy() {
+        return Err(format!("a lesson during a hand of cards: {}", if waited { "never given" } else { "given at once" }));
     }
     let mut c = Control::default();
     let (mut said, mut before): (Vec<(usize, f32)>, Option<Said>) = (Vec::new(), None);

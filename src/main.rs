@@ -169,6 +169,7 @@ fn main() {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),
+                resolution: screen::opening_size(),
                 ..default()
             }),
             ..default()
@@ -1223,12 +1224,8 @@ fn enter_run(
     }
     *comet_res = comet::Comet::default();
     *storm = events_world::DustStorm::default();
-    // first-run onboarding, only for a brand-new player on a normal run
-    *tut = tutorial::Tutorial {
-        active: !save.tutorial_done && !run_state.is_daily,
-        step: 0,
-        timer: 0.0,
-    };
+    // whatever of the first run's lessons he has not had
+    *tut = tutorial::Tutorial::from(&save, run_state.is_daily);
     sync.world_built = true;
     sync.built_for = Some((run_state.run_seed, run_state.stage));
     // A joiner stands in its OWN slot (client_follow_host_run waits for the id), which is
@@ -1577,6 +1574,5 @@ fn clear_panels(
     chest.open = false;
     shop.open = false;
     prompt.0 = None;
-    banners.current = None;
-    banners.queue.clear();
+    banners.clear();
 }
