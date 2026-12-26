@@ -50,7 +50,7 @@ pub fn happens(
     mut shake: ResMut<Shake>,
     mut errands: ResMut<Errands>,
     me: Query<&PlayerId, With<LocalPlayer>>,
-    crowd: Query<(Entity, &Enemy), (Without<crate::interact::Pot>, Without<Boss>)>,
+    crowd: Query<(Entity, &Enemy), (Without<crate::interact::Pot>, Without<Boss>, Without<crate::bosses::Part>)>,
 ) {
     let Some(planet) = planet else {
         said.clear();
@@ -338,7 +338,7 @@ fn draught(b: &mut Bits, planet: &CurrentPlanet, e: &Enemy, vis: &EnemyVis, tf: 
 pub fn swallow(
     planet: Option<Res<CurrentPlanet>>,
     vacuums: Query<(&Enemy, &EnemyVis)>,
-    mut crowd: Query<(&Enemy, &mut Transform), (Without<EnemyVis>, Without<Boss>, Without<crate::interact::Pot>, Without<Buried>)>,
+    mut crowd: Query<(&Enemy, &mut Transform), (Without<EnemyVis>, Without<Boss>, Without<crate::bosses::Part>, Without<crate::interact::Pot>, Without<Buried>)>,
 ) {
     let Some(planet) = planet else { return };
     for (v, vis) in &vacuums {

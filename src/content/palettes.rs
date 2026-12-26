@@ -13,6 +13,8 @@
 //!     read as text on a dark card and none of them red (red is reserved for danger, §12).
 //!     Canon grey/blue/purple/gold collapses to ΔE 9.6 for deuteranopes (purple reads blue);
 //!     the remapped sets hold ΔE 44 (deut/prot) and 42 (trit).
+//!     (On cream paper a pearl is nothing at all, ΔE 11: there Epic is a deep plum, 44 from the
+//!     nearest of the others and 93 from the paper, [`Palette::on_paper`].)
 //!   * cursed (P03's off-ladder family) — against the four grades AND the danger colors.
 //!     Standard's static-magenta collapses to ΔE 3.6 against a grade for a deuteranope, so
 //!     red-green dichromats get a sickly olive (min ΔE 40.7 for both deut and prot, 54 from
@@ -65,22 +67,16 @@ impl Palette {
         }
     }
 
-    /// The verdict beam while it charges: a see-through warning, not yet the hit.
-    pub fn danger_charge(&self) -> Color {
-        match self {
-            Palette::Standard => Color::srgba(1.0, 0.7, 0.2, 0.35),
-            _ => self.danger().with_alpha(0.35),
+    /// The same grade in thread, ink and tape on cream paper, where light goes for nothing: what
+    /// is the palest of them on the glass is the darkest of them here.
+    pub fn on_paper(&self, r: Rarity) -> Color {
+        match (self, r) {
+            (Palette::Deuteranopia | Palette::Protanopia, Rarity::Epic) => Color::srgb(0.29, 0.08, 0.44),
+            _ => self.rarity(r),
         }
     }
 
-    /// The verdict beam once it fires.
-    pub fn beam_fire(&self) -> Color {
-        match self {
-            Palette::Standard => Color::srgb(1.0, 0.3, 0.15),
-            _ => self.danger(),
-        }
-    }
-
+    /// On the glass, and out in the world.
     pub fn rarity(&self, r: Rarity) -> Color {
         let [common, rare, epic, legendary, cursed] = match self {
             // Cursed (P03's off-ladder family) is static-magenta: it reads "wrong" next to the

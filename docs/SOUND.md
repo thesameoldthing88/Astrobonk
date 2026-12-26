@@ -144,3 +144,35 @@ next credits should go.
 | `v_death_1` to `v_death_3` | 5 | she reads it instead of meaning it |
 | `fight_moon` (first take), `whoopee` | 6 | could be from any game |
 | `pot` | unsure | the listener hears a latch or a crate giving way, never crockery. It suits a supply canister |
+
+And these have never been recorded at all. They are synthesised, or something else played an octave down, and they will do;
+but the bosses' third fights stand or fall by them, so they come before anything in the table above.
+
+| What | What it does now | What it should be |
+|---|---|---|
+| `hollow_answer` | printed on the radio strip | **the first line to record in January.** Dot, close, no hurry, no hiss: *We hear you, cosmonaut. You can stop walking now.* |
+| `hollow_1`, `hollow_front`, `hollow_nobody`, `hollow_fall`, `hollow_wait`, `hollow_gone` | printed | the rest of what she says to him and about him, in one sitting with the line above |
+| `tube_1`, `drill_1`, `drill_through`, `phone_1`, `phone_up`, `doll_1` | printed | one line for each of the four, two for the two that need explaining |
+| `Heart` | two driven sines behind a wall, and the skin they knock on (a laptop hears only that) | a heart inside a suit: three beats that climb by a tone, and one that drops. It is the only thing in the third fight that tells a player what is coming |
+| `Tread` | `slam` at half speed behind a wall | an empty boot the size of a car, set down with care |
+| `Comb` | `i_box` where there is one | the same music box, single teeth, wound nearly down (the Ballerina's tune, and the last thing in the game's saddest minute) |
+| `PhoneRing`, `PickUp` | two struck bells; bakelite and hiss | an old wall telephone in a box; the same one, lifted, and nobody there |
+| `Aah` | `i_choir` where there is one | twelve small helmets with their mouths open, one note each |
+| `Rip`, `Sob` | noise, and a voice made of formants | the air tearing along a seam; something very big having a small cry |
+
+Nor were these. They are the six things the sky does (`src/events.rs`), written when there were no credits left: every
+one of them plays, from the recipe in `src/sfx/sky.rs`, and the recipe says what the recording has to do.
+(The two that hum ask the bank for their names already; the others have an empty pair of brackets in their row of
+`src/sfx.rs`, which is where the name goes.)
+
+| What | Now | Ask for |
+|---|---|---|
+| `umbra` | arithmetic, and the recorded choir if the bank has it | eight seconds. A crowd breathing in for 1.7 s on an open fifth, then something enormous sitting down far below hearing, and one thin glass note going round and round |
+| `diamond` | arithmetic and the glockenspiel | the bead of sun: one bright note on the rim of a glass, a third of a second, then a warm swell of strings that lets everybody breathe out |
+| `starfall`, `starhit` | arithmetic; the hit has the recorded boom under it | one second of glass sliding down through air, cut off by the ground; and a soft round thump with a drawer of glass in it |
+| `hold_devil` | filtered noise, two and a half seconds, loops | wind with crockery in it, that turns: it must loop, and take being played a fifth of an octave up and down |
+| `unfold` | arithmetic | fifty-five wet umbrellas opening, one after another, further and further away |
+| `let_go` | arithmetic, the recorded choir and glockenspiel if the bank has them | a planet breathing out for three seconds, and a handful of small bells going up into the air, each a little further off than the last |
+| `hold_snow` | filtered noise, loops | a television after the programmes, in the next room |
+| `one_finger` | arithmetic: an old upright at the other end of a long line | the lullaby on one finger, slowly, by somebody who learned it for this |
+| `v_eclipse_1`, `v_stars_1`, `v_storm_1`, `v_devils_1`, `v_bloom_1`, `v_whiteout_1` | printed, not heard | Dot's six lines. Take the most time over `v_whiteout_1`: nothing dry in it |

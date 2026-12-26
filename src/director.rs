@@ -2,10 +2,10 @@
 //! modal flow, stage transitions, and results banking.
 
 use crate::config::*;
-use crate::content::enemies::BossKind;
-use crate::content::planets::PlanetKind;
+use crate::content::enemies::{minibosses, stage_boss};
 use crate::content::tomes::TomeKind;
-use crate::enemies::{self, Director, EnemyAssets, MinibossSlot};
+use crate::bosses::{self, MinibossSlot};
+use crate::enemies::{Director, EnemyAssets};
 use crate::interact;
 use crate::messages::*;
 use crate::planet::{self, CurrentPlanet, StageScoped};
@@ -34,7 +34,7 @@ pub struct ResultsData {
     pub time: f32,
     /// The suit the local astronaut wore this run.
     pub suit: crate::content::characters::SuitKind,
-    pub quests_completed: Vec<String>,
+    pub quests_completed: Vec<crate::content::quests::QuestKind>,
     /// Suits this run's quests put in the wardrobe.
     pub new_suits: Vec<crate::content::characters::SuitKind>,
     pub daily: Option<(String, u64, bool)>, // (world name, best score, is-new-best)
@@ -62,21 +62,17 @@ pub fn sync_assist_options(save: Res<MetaSave>, mut run: ResMut<RunState>) {
 
 /// The run clock's announcements, one text per beat. (The clock is the host's, and says them to
 /// everybody; the way out is announced on each machine by what raises it there,
-/// `interact::sync_teleporter`, so whoever drops in late hears of it too.)
-pub const TELEPORTER_BANNER: &str = "TELEPORTER ONLINE: OR STAY AND FARM";
-
-/// A boss or miniboss arriving: a stage boss RISES, a miniboss APPROACHES.
-pub fn boss_banner(kind: BossKind) -> String {
-    let def = kind.def();
-    format!("{} {}", def.name, if def.is_stage_boss { "RISES" } else { "APPROACHES" })
-}
+/// `interact::sync_teleporter`, so whoever drops in late hears of it too. A boss needs no line:
+/// his name comes down under the clock, `ui::hud::update_boss_bar`.) Mission Control calls the
+/// way out a door, so that is what it is called wherever it is written.
+pub const TELEPORTER_BANNER: &str = "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE.";
 
 /// The clock ran out (or, with The Static Radio in the party, was called in early).
 pub fn static_banner(radio: bool) -> &'static str {
     if radio {
         "THE RADIO CALLED IT IN. THE STATIC RISES EARLY."
     } else {
-        "THE STATIC RISES. RUN OR FARM SILVER."
+        "THE STATIC RISES. RUN, OR STAY FOR THE SILVER."
     }
 }
 
@@ -86,7 +82,6 @@ pub fn run_clock(
     mut commands: Commands,
     time: Res<Time>,
     mut run: ResMut<RunState>,
-    mut meshes: ResMut<Assets<Mesh>>,
     enemy_assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     props: Option<Res<crate::planet::PropColliders>>,
@@ -123,6 +118,8 @@ pub fn run_clock(
         .or_else(|| dirs.first().copied());
 
     let scaling = Scaling::for_run(&run, dirs.len().max(1));
+    // ...and it comes from where the squad is looking: seen before it is dangerous
+    let looking = anchor.map(|a| bosses::flat(q_player.iter().filter(|(_, ps)| !ps.dead).map(|(p, _)| p.facing).sum(), a));
 
     // The marks belong to the clock, and the clock stops when The Static rises.
     if !run.static_active {
@@ -131,25 +128,20 @@ pub fn run_clock(
             let Some(anchor) = anchor else { break };
             if run.timer <= *mark && !run.minibosses_spawned[i] {
                 run.minibosses_spawned[i] = true;
-                let kind = if i == 0 { BossKind::CraterpillarJr } else { BossKind::RoverGoneWrong };
-                let e = enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor, kind, &scaling);
-                // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whatever
-                // kind a world's miniboss table (P20) puts there.
+                let kind = minibosses(planet.kind)[i];
+                let e = bosses::spawn_boss(&mut commands, &enemy_assets, &planet, anchor, looking, kind, &scaling);
+                // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whichever
+                // of a world's pair (`content::enemies::minibosses`) that is.
                 commands.entity(e).insert(MinibossSlot(i as u8));
-                everybody.write(Everybody::hears(boss_banner(kind)));
             }
         }
 
         // stage boss
         if run.timer <= BOSS_MARK && !run.boss_spawned && anchor.is_some() {
             run.boss_spawned = true;
-            let kind = match planet.kind {
-                PlanetKind::Moon => BossKind::Craterpillar,
-                _ => BossKind::Anubot,
-            };
-            enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
+            let kind = stage_boss(planet.kind);
+            bosses::spawn_boss(&mut commands, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), looking, kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
-            everybody.write(Everybody::hears(boss_banner(kind)));
         }
     }
 
@@ -186,7 +178,12 @@ pub fn levelup_trigger(
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let Ok(mut ps) = q_ps.single_mut() else { return };
-    if *phase != RunPhase::Playing || ps.pending_levelups == 0 {
+    // (somebody who is down has other things on his mind: it waits until he is up)
+    if *phase != RunPhase::Playing || ps.pending_levelups == 0 || ps.dead {
+        return;
+    }
+    if panel.set_aside() {
+        *phase = RunPhase::LevelUp;
         return;
     }
     let mut rng = rand::thread_rng();
@@ -384,6 +381,10 @@ pub fn bank_results(
     save.counters.best_level = save.counters.best_level.max(p_level);
     save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer).min(did.static_secs));
     save.counters.runs_started += 1;
+    // (and whoever he was tonight is one of those who walk past in a whiteout)
+    if let Some(suit) = sheet.suit {
+        save.hang_up(suit);
+    }
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
         save.counters.runs_won += 1;
@@ -423,11 +424,6 @@ pub fn bank_results(
         None
     };
 
-    // a completed non-daily run means the player has seen the ropes
-    if !run.is_daily {
-        save.tutorial_done = true;
-    }
-
     let newly = save.check_quests();
     // Quest Silver is paid into the save by check_quests; list it under the formula so the
     // screen accounts for every Silver the run moved (kept out of `payout`, which is also
@@ -444,13 +440,6 @@ pub fn bank_results(
     if quest_silver > 0 {
         silver_lines.push(("Quest rewards".into(), format!("+{quest_silver}")));
     }
-    let quests_completed: Vec<String> = newly
-        .iter()
-        .map(|q| {
-            let d = q.def();
-            format!("{} - {}", d.name, d.desc)
-        })
-        .collect();
     let new_suits = newly
         .iter()
         .flat_map(|q| q.def().rewards.iter())
@@ -471,7 +460,7 @@ pub fn bank_results(
         silver_lines,
         time: did.secs,
         suit: run.character,
-        quests_completed,
+        quests_completed: newly,
         new_suits,
         daily,
         assisted: run.assisted.then(|| {
@@ -575,15 +564,15 @@ pub fn silver_payout(
 
 /// `--minibossnow` (test harness; the windowed game also needs `--dev`): wind the clock to
 /// just before the 7:00 mark, then — once miniboss #1 has stood a few seconds — finish it
-/// through the REAL HitMsg → apply_hits path, so the guaranteed-cache pipeline (kill →
-/// RunState → sync_reward_cache → RunSnapMsg) runs end to end without a 3-minute fight.
-/// Host/solo only.
+/// through the REAL HitMsg → apply_hits path, one of its fights after the other, so the
+/// guaranteed-cache pipeline (kill → RunState → sync_reward_cache → RunSnapMsg) runs end to
+/// end without a 3-minute fight. Host/solo only.
 pub fn dev_miniboss_now(
     time: Res<Time>,
     mut run: ResMut<RunState>,
     mut wound: Local<bool>,
     mut alive_for: Local<f32>,
-    q: Query<(Entity, &enemies::Enemy, &MinibossSlot)>,
+    q: Query<(Entity, &crate::enemies::Enemy, &MinibossSlot)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
     if !*wound {
@@ -600,8 +589,10 @@ pub fn dev_miniboss_now(
             continue;
         }
         *alive_for += time.delta_secs();
+        // (a blow takes it down to the line of its fight and no further, and none while it
+        // changes: `bosses::Guard`)
         if *alive_for > 6.0 {
-            hits.write(HitMsg { source: None, target: e, amount: enemy.hp + 1.0, crit: false, knock: Vec3::ZERO, by: HitBy::Other });
+            hits.write(HitMsg { source: None, target: e, amount: enemy.max_hp * 0.2, crit: false, knock: Vec3::ZERO, by: HitBy::Other });
         }
     }
 }

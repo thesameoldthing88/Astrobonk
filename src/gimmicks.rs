@@ -110,16 +110,35 @@ pub fn spore_bundle(planet: &CurrentPlanet, burst: SporeBurst) -> impl Bundle {
     (burst, tf, Visibility::default(), StageScoped)
 }
 
-/// Every machine: age each cycle; a cap that has regrown is ripe again.
+/// HOST: light the fuse of cap `plant`, which stands at `dir`.
+pub fn prime_spore(commands: &mut Commands, planet: &CurrentPlanet, sc: &Scaling, plant: u16, dir: Vec3) {
+    commands.spawn(spore_bundle(planet, SporeBurst::new(plant, dir, true)));
+    // the danger disc IS the fuse (and streams to joiners on its own, like every telegraph)
+    commands.spawn(crate::enemies::telegraph_bundle(
+        planet,
+        Telegraph { timer: SPORE_FUSE, max: SPORE_FUSE, radius: SPORE_RADIUS, damage: SPORE_BURST_DAMAGE * sc.dmg, dir, ring: false },
+    ));
+}
+
+/// Every machine: age each cycle; a cap that has regrown is ripe again. (In a bloom it does not get
+/// that far: the wave comes back, and a cap has only one thing to do at a time.)
 pub fn spore_clock(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut SporeBurst)>) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
+    let fresh: Vec<(Entity, u16)> = q.iter_mut().filter(|(_, b)| b.is_added()).map(|(e, b)| (e, b.plant)).collect();
+    if !fresh.is_empty() {
+        for (e, b) in &q {
+            if fresh.iter().any(|(new, plant)| *new != e && *plant == b.plant) {
+                commands.entity(e).try_despawn();
+            }
+        }
+    }
     for (e, mut b) in &mut q {
         b.age += dt;
         if b.age >= SPORE_FUSE + SPORE_REGROW {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
     }
 }
@@ -136,11 +155,13 @@ pub fn spore_sim(
     astronauts: Query<(Entity, &Player, &PlayerState, &Transform)>,
     mut bursts: Query<(&mut SporeBurst, &Transform)>,
     (mut hits, mut player_hits, mut telemetry): (MessageWriter<HitMsg>, MessageWriter<PlayerHitMsg>, ResMut<GimmickTelemetry>),
+    event: Res<crate::events::Event>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 || flora.style != Some(FloraStyle::GlowShrooms) {
         return;
     }
+    let bloom = event.on(crate::events::EventKind::Bloom);
     let standing: Vec<(Entity, Vec3)> = astronauts.iter().filter(|(_, _, ps, _)| !ps.dead).map(|(e, p, _, _)| (e, p.dir)).collect();
     let sc = Scaling::for_run(&run, astronauts.iter().count());
 
@@ -160,11 +181,12 @@ pub fn spore_sim(
             b.popped = true;
             telemetry.spore_pops += 1;
             let at = tf.translation;
-            for (e, pos) in hash.near(at, SPORE_RADIUS) {
+            let (blow, reach, knock) = bloom.map_or((SPORE_ENEMY_DAMAGE, SPORE_RADIUS, 14.0), |on| crate::events::bloom::burst(on, b.dir));
+            for (e, pos) in hash.near(at, reach) {
                 let off = pos - at;
-                if off.length() < SPORE_RADIUS {
+                if off.length() < reach {
                     let out = (off - b.dir * off.dot(b.dir)).normalize_or_zero();
-                    hits.write(HitMsg { source: None, target: e, amount: SPORE_ENEMY_DAMAGE * sc.hp, crit: false, knock: out * 14.0, by: HitBy::Other });
+                    hits.write(HitMsg { source: None, target: e, amount: blow * sc.hp, crit: false, knock: out * knock, by: HitBy::Other });
                     telemetry.spore_enemy_hits += 1;
                 }
             }
@@ -184,18 +206,17 @@ pub fn spore_sim(
         }
     }
 
-    // prime the ripe caps somebody is standing near
+    // prime the ripe caps somebody is standing near. (Not in a bloom: there they wait for a blow,
+    // and then for one another)
+    if bloom.is_some() {
+        return;
+    }
     for (i, pl) in flora.plants.iter().enumerate() {
         if spent[i] || !standing.iter().any(|(_, d)| sphere::arc_dist(*d, pl.dir, planet.radius) < SPORE_TRIGGER) {
             continue;
         }
         telemetry.spore_primes += 1;
-        commands.spawn(spore_bundle(&planet, SporeBurst::new(i as u16, pl.dir, true)));
-        // the danger disc IS the fuse (and streams to joiners on its own, like every telegraph)
-        commands.spawn(crate::enemies::telegraph_bundle(
-            &planet,
-            Telegraph { timer: SPORE_FUSE, max: SPORE_FUSE, radius: SPORE_RADIUS, damage: SPORE_BURST_DAMAGE * sc.dmg, dir: pl.dir, ring: false },
-        ));
+        prime_spore(&mut commands, &planet, &sc, i as u16, pl.dir);
     }
 }
 

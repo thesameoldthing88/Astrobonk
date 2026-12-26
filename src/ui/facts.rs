@@ -3,6 +3,12 @@
 //! gives it to him (`PlayerState::apply_upgrade`, `combat::weapon_numbers`), so a card cannot
 //! promise what the run will not pay.
 //!
+//! Two more things a card does not do. It does not promise a wrench a second swing: what more
+//! shots and more size are to a weapon, if they are anything, its behaviour says
+//! (`Behavior::many`, `Behavior::bigger`). And it does not print a number nobody can read: armor
+//! and evasion are points on a curve in there, and out here the share of a hit, or of the hits,
+//! that they take away.
+//!
 //! Used by the level-up cards, the chest, the shop and the build sheet, and good for anything
 //! else that explains a thing in plain words.
 
@@ -11,7 +17,7 @@ use crate::combat::weapon_numbers;
 use crate::content::weapons::WeaponKind;
 use crate::run::{PlayerState, UpgradeOption, WeaponInstance};
 use crate::save::MetaSave;
-use crate::stats::{StatKind, Stats};
+use crate::stats::{share, StatKind, Stats};
 
 /// One number that moves.
 #[derive(Clone, PartialEq, Debug)]
@@ -64,10 +70,10 @@ fn sheet(s: &Stats) -> [(StatKind, &'static str, f32, As, bool); 48] {
         (MaxHp, "Max HP", s.max_hp, Whole, true),
         (Regen, "HP a minute", s.regen, Whole, true),
         (Shield, "Shield", s.shield, Whole, true),
-        (Armor, "Armor", s.armor, Whole, true),
-        (Evasion, "Evasion", s.evasion, Whole, true),
+        (Armor, "Off every hit", share(s.armor), Percent, true),
+        (Evasion, "Dodges", share(s.evasion), Percent, true),
         (Lifesteal, "Lifesteal", s.lifesteal, Percent, true),
-        (Thorns, "Thorns", s.thorns, Whole, true),
+        (Thorns, "Hits back for", s.thorns, Whole, true),
         (Damage, "Damage", s.damage, Times, true),
         (AttackSpeed, "Attack speed", s.attack_speed, Times, true),
         (CritChance, "Crit chance", s.crit_chance, Percent, true),
@@ -94,7 +100,7 @@ fn sheet(s: &Stats) -> [(StatKind, &'static str, f32, As, bool); 48] {
         (NightDamage, "At night", s.night_damage, Percent, true),
         (Flashlight, "Flashlight", s.flashlight, Times, true),
         (FallSpeed, "Fall speed", s.fall_speed, Times, true),
-        (ProcRate, "Proc rate", s.proc_rate, Times, true),
+        (ProcRate, "Timed items", s.proc_rate, Times, true),
         (Ricochet, "Ricochet", s.ricochet, Percent, true),
         (MomentumDamage, "At a run", s.momentum_damage, Percent, true),
         (VisorBoost, "Vampire Visor", s.visor_boost, Percent, true),
@@ -158,8 +164,8 @@ pub fn weapon_facts(ps: &PlayerState, kind: WeaponKind, level: u32) -> Vec<Chang
     let (dmg, count, _, gap) = weapon_line(ps, &WeaponInstance { kind, level, cd: 0.0 });
     let plain = |k, what, to| Change { patch: Patch::Stat(k), what, from: String::new(), to, good: true };
     let mut out = vec![plain(StatKind::Damage, "Damage", format!("{dmg:.0}"))];
-    if count > 1 {
-        out.push(plain(StatKind::Projectiles, "At once", count.to_string()));
+    if let Some((what, n)) = kind.def().behavior.many(count).filter(|(_, n)| *n > 1) {
+        out.push(plain(StatKind::Projectiles, what, n.to_string()));
     }
     if gap > 0.05 {
         out.push(plain(StatKind::AttackSpeed, "Every", every(gap)));
@@ -176,10 +182,26 @@ fn weapon_step(ps: &PlayerState, a: &WeaponInstance, b: &WeaponInstance) -> Vec<
         }
     };
     add(StatKind::Damage, "Damage", format!("{d0:.0}"), format!("{d1:.0}"), d1 > d0);
-    add(StatKind::Projectiles, "At once", n0.to_string(), n1.to_string(), n1 > n0);
-    add(StatKind::Size, "Size", format!("{s0:.2}x"), format!("{s1:.2}x"), s1 > s0);
+    let (was, is) = (a.kind.def().behavior, b.kind.def().behavior);
+    if let (Some((_, n0)), Some((what, n1))) = (was.many(n0), is.many(n1)) {
+        add(StatKind::Projectiles, what, n0.to_string(), n1.to_string(), n1 > n0);
+    }
+    if let (Some(_), Some(what)) = (was.bigger(), is.bigger()) {
+        add(StatKind::Size, what, format!("{s0:.2}x"), format!("{s1:.2}x"), s1 > s0);
+    }
     add(StatKind::AttackSpeed, "Every", every(g0), every(g1), g1 < g0);
     out
+}
+
+/// Which of his weapons have a use for one more shot, said when it is not all of them.
+pub fn shots_for(ps: &PlayerState) -> Option<String> {
+    let able: Vec<&str> = ps.weapons.iter().map(|w| w.kind.def()).filter(|d| d.behavior.many(1).is_some()).map(|d| d.name).collect();
+    match able.len() {
+        n if n == ps.weapons.len() => None,
+        0 => Some("Nothing in the bag can use it yet.".into()),
+        1 => Some(format!("Only the {} can use it.", able[0])),
+        n => Some(format!("For the {} and the {}.", able[..n - 1].join(", the "), able[n - 1])),
+    }
 }
 
 /// What picking this would change, before and after, worked out by picking it on a copy.

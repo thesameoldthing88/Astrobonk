@@ -52,9 +52,12 @@ pub(crate) mod bosses;
 mod cast;
 mod neighbours;
 mod crowd;
+pub(crate) mod figures;
+mod marks;
 pub mod sheets;
 
 pub use acting::{act, come_round, overhear, Acting};
+pub use marks::{cold_material, marks, struck_material};
 
 const HORDE_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0006");
 
@@ -118,9 +121,14 @@ struct Row {
     skin: Vec4,
 }
 
-/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of.
+/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of. From
+/// `RIGS` on they are put together out of pieces every frame (`bosses::rig`), all but the last.
 const ROWS: usize = 64;
 const BOSSES: usize = 32;
+const RIGS: usize = 36;
+
+/// ...and what a fight brings with it (a jury, a gavel: `figures::props`), under the last of those.
+const PROPS: usize = 62;
 
 /// What a vertex says of itself in one float: its limb (5 bits), whose it is, and the way out of
 /// the body (14, `outward`). That and half a row is all the whole numbers a float has, so whoever
@@ -282,7 +290,7 @@ pub enum Body {
 }
 
 /// How many different helmets the Craterpillar is strung from: every one of its segments.
-pub const BEADS: usize = crate::enemies::WORM_SEGMENTS;
+pub const BEADS: usize = crate::bosses::WORM_SEGMENTS;
 
 impl Body {
     /// The same body cut half as fine, for when it is a few dozen pixels tall (`detail`).
@@ -299,11 +307,16 @@ impl Body {
             Body::Boss(BossKind::RoverGoneWrong) => BOSSES + 1,
             Body::Boss(BossKind::Craterpillar) => BOSSES + 2,
             Body::Boss(BossKind::Anubot) => BOSSES + 3,
+            Body::Boss(BossKind::HollowCosmonaut) => BOSSES + 4,
+            Body::Boss(BossKind::WelcomeCommittee) => BOSSES + 5,
+            Body::Boss(BossKind::Prospector9) => BOSSES + 6,
+            Body::Boss(BossKind::PartyLine) => BOSSES + 7,
+            Body::Boss(BossKind::Ballerina) => BOSSES + 8,
             Body::Bead(_) => ROWS - 1,
         }
     }
 
-    pub const BOSSES: [BossKind; 4] = [BossKind::CraterpillarJr, BossKind::RoverGoneWrong, BossKind::Craterpillar, BossKind::Anubot];
+    pub const BOSSES: [BossKind; 9] = BossKind::ALL;
 
     /// How far under its middle the ground is, at size 1: everybody stands 0.6 over it
     /// (`enemies::animate_crowd`) but the two that `bestiary::bestiary_pose` places.
@@ -331,19 +344,23 @@ impl Body {
 
     /// Its mesh, as `HordeMat` reads it: every vertex also says whose it is.
     pub fn mesh(self) -> Mesh {
-        let mut clay = self.clay();
-        // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
-        clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
-        clay.weld();
-        let mut mesh = clay.build();
-        let (row, out) = (self.row(), outward(&mesh));
-        if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
-            for (v, out) in l.iter_mut().zip(out) {
-                v[3] = code(v[3] as u32, row, out);
-            }
-        }
-        mesh
+        coded(self.clay(), self.row())
     }
+}
+
+/// A finished model (or a piece of one) as `HordeMat` reads it, for whoever has this row.
+fn coded(mut clay: MeshData, row: usize) -> Mesh {
+    // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
+    clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
+    clay.weld();
+    let mut mesh = clay.build();
+    let out = outward(&mesh);
+    if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
+        for (v, out) in l.iter_mut().zip(out) {
+            v[3] = code(v[3] as u32, row, out);
+        }
+    }
+    mesh
 }
 
 /// How many times an elite's body is drawn round itself to make its light (`Body::edge_mesh`):
@@ -390,7 +407,7 @@ const OFF_STAGE: (f32, f32) = (3.0, 1.2);
 fn detail(
     assets: Res<crate::enemies::EnemyAssets>,
     eye: Query<(&Camera, &GlobalTransform), With<crate::player::PlayerRig>>,
-    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>)>,
+    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>, Without<crate::bosses::Part>)>,
 ) {
     let Ok((cam, eye)) = eye.single() else { return };
     let Some(size) = cam.physical_viewport_size() else { return };
@@ -525,6 +542,19 @@ enum Part {
     Fringe = 19,
     /// Polished paint.
     Shine = 13,
+    // (what only a body in pieces has: `horde/figures.rs`. Everybody else goes on from 14)
+    /// A small television. What is on it is its piece's `own` (`figures::picture`).
+    Tele = 20,
+    /// A pane of a telephone box, and all that is behind it: lit by `own`.
+    Booth = 21,
+    /// A china eye, 0 her right one and 2 her left, as far open as `own`.
+    Doll = 22,
+    /// Printed on cloth: 0 a face, then W E L C O M.
+    Print = 23,
+    /// The links of a track, going round with the gait (the parameter: how many a turn of it).
+    Tread = 24,
+    /// A lamp as bright as `own` (1: in the danger colour).
+    Own = 25,
 }
 
 impl Part {
@@ -690,6 +720,7 @@ pub fn material() -> HordeMat {
         }
         .into();
     }
+    kinds[PROPS] = figures::prop_manner().into();
     let look = Look { danger: Vec4::ONE, flash: Vec4::ONE, mode: Vec4::ZERO, aura, heart, kinds };
     let mut m = HordeMat {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.62, reflectance: 0.35, ..default() },
@@ -781,6 +812,8 @@ pub fn self_check() -> Result<String, String> {
             // never more than a handful of these in the world
             Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald) => 1400,
             Body::Crowd(_) => 1000,
+            // one at a time as well, and as high as a house
+            Body::Boss(k) if crate::bosses::rig::has(k) => 9000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,
         };
@@ -824,7 +857,7 @@ pub fn self_check() -> Result<String, String> {
         if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || !limbs(c & 31)) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
-        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
+        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor, Part::Tele, Part::Booth, Part::Doll, Part::Print].map(|p| p as i32);
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
             // (three of the new neighbours have theirs in one piece)
             let whole = [Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
@@ -849,14 +882,17 @@ pub fn self_check() -> Result<String, String> {
     }
     // and it counts the table as it is counted here
     let judge = Body::Boss(BossKind::Anubot).row();
-    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;")];
+    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;"), format!("RIGS: u32 = {RIGS}u;")];
     if let Some(line) = counted.iter().find(|line| !include_str!("horde.wgsl").contains(*line)) {
         return Err(format!("the shader's table of the horde is not the one it is given: no `{line}` in it"));
     }
-    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).collect();
+    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).chain([PROPS]).collect();
     rows.sort_unstable();
     if EnemyKind::ALL.len() > BOSSES || rows.windows(2).any(|w| w[0] == w[1]) {
         return Err("two of the horde read the same row of the shader's table".into());
+    }
+    if let Some(k) = Body::BOSSES.into_iter().find(|k| crate::bosses::rig::has(*k) != (Body::Boss(*k).row() >= RIGS)) {
+        return Err(format!("the shader and `bosses::rig` do not agree on who puts {k:?} together"));
     }
     // (the furthest a float has to reach: the last limb of the last row, pointing the last way)
     if code(31, ROWS - 1, 16383) != -16_777_216.0 || code(30, ROWS - 1, 16383) != -16_777_215.0 {

@@ -37,16 +37,22 @@ pub fn world_tune(world: PlanetKind) -> Tune {
 /// What its boss is played on with, if that was recorded; if not, the world's own score has a
 /// part for him (`Song::has_boss`). `boss_of` and this must agree about who he is.
 pub fn boss_tune(world: PlanetKind) -> Option<Tune> {
-    Some([Tune::Worm, Tune::Judge][boss_of(world) as usize]).filter(|t| t.exists())
+    Some([Tune::Worm, Tune::Judge][boss_of(world)? as usize]).filter(|t| t.exists())
 }
 
-/// Which family of a boss's sounds is his: the Craterpillar's, or the Judge's.
-pub fn boss_of(world: PlanetKind) -> u8 {
+/// Which family of a boss's sounds is his: the Craterpillar's, or the Judge's. The Cosmonaut has
+/// none: nobody announces him, and nobody strikes him down.
+pub fn boss_of(world: PlanetKind) -> Option<u8> {
     match world {
-        PlanetKind::Moon => 0,
-        PlanetKind::Mars | PlanetKind::DarkMoon => 1,
+        PlanetKind::Moon => Some(0),
+        PlanetKind::Mars => Some(1),
+        PlanetKind::DarkMoon => None,
     }
 }
+
+/// Seconds between the band falling silent and the first bar with him in it: time enough to hear
+/// that something is walking.
+const FOOTSTEPS: f32 = 5.0;
 
 /// Arc metres within which a foe is at your throat, and how many of them make a horde of it.
 const CLOSE: f32 = 15.0;
@@ -66,6 +72,8 @@ pub struct Scene {
     ending: Option<RunResult>,
     boss: bool,
     felled: bool,
+    /// Everything on the planet has stopped (`bosses::Hush`).
+    hushed: bool,
     /// Seconds The Static has been here.
     haunted: Option<f32>,
     foes: usize,
@@ -78,6 +86,8 @@ pub struct Scene {
     down: bool,
     /// The Shady Guy has opened his coat.
     shopping: bool,
+    /// The sky does something, and this is how quiet it wants to have it (`events::Event::still`).
+    still: f32,
 }
 
 #[derive(Default)]
@@ -214,7 +224,11 @@ impl Conductor {
         }
         if let Some((world, _)) = now.world {
             let (of, theirs) = (boss_of(world), boss_tune(world));
-            if now.boss && !w.boss && !now.felled {
+            if now.boss && !w.boss && !now.felled && of.is_none() {
+                say(Cmd::Song(None, 0.9));
+                self.later.push((FOOTSTEPS, Cmd::Song(Some(world_tune(world)), 0.6)));
+            }
+            if let Some(of) = of.filter(|_| now.boss && !w.boss && !now.felled) {
                 self.met = self.met.wrapping_add(1);
                 let name = crate::sfx::shelf(Sfx::BossArrive)[of as usize];
                 let take = self.met as usize % crate::bank::bank().count(name).max(1);
@@ -233,9 +247,16 @@ impl Conductor {
                 if theirs.is_some() {
                     self.later.retain(|(_, c)| !matches!(c, Cmd::Song(..)));
                     say(Cmd::Song(None, 0.12));
+                }
+                if theirs.is_some() || of.is_none() {
                     self.later.push((4.4, Cmd::Song(Some(world_tune(world)), 0.3)));
                 }
             }
+        }
+        // everything has stopped: so do they, and what they had in mind
+        if now.hushed && !w.hushed {
+            self.later.retain(|(_, c)| !matches!(c, Cmd::Song(..)));
+            say(Cmd::Song(None, 1.6));
         }
         if now.haunted.is_some() && w.haunted.is_none() {
             say(Cmd::Play(Cue::new(Sfx::StaticRise)));
@@ -254,7 +275,7 @@ impl Conductor {
             let still = !matches!(now.phase, RunPhase::Playing);
             let rate = if still { 0.0 } else if heat > self.mood.heat { 1.0 / 1.4 } else { 1.0 / 7.0 };
             want.heat = self.mood.heat + (heat - self.mood.heat) * (rate * dt).min(1.0);
-            want.boss = now.boss && !now.felled;
+            want.boss = now.boss && !now.felled && !now.hushed;
             want.hush = match now.phase {
                 RunPhase::Paused => 1.0,
                 RunPhase::LevelUp | RunPhase::Modal => 0.7,
@@ -263,12 +284,12 @@ impl Conductor {
             };
             // Whose heart is it? The Static's quickens for as long as you stay. Yours only
             // makes itself heard when there is not much left of you.
-            if let Some(secs) = now.haunted {
+            if let Some(secs) = now.haunted.filter(|_| !now.hushed) {
                 want.sour = 1.0;
                 want.pulse = 64.0 + 58.0 * ramp(secs, 0.0, 150.0);
                 want.fear = 0.55 + 0.4 * ramp(secs, 0.0, 100.0);
             }
-            let faint = if now.down { 0.0 } else { 1.0 - ramp(now.hp, 0.12, 0.34) };
+            let faint = if now.down || now.hushed { 0.0 } else { 1.0 - ramp(now.hp, 0.12, 0.34) };
             if faint > 0.0 {
                 want.pulse = want.pulse.max(92.0 + 34.0 * faint);
                 want.fear = want.fear.max(0.4 + 0.5 * faint);
@@ -276,6 +297,7 @@ impl Conductor {
                 want.pulse = 46.0;
                 want.fear = 0.6;
             }
+            want.still = now.still;
         }
         // (and the gnomes make no sound at all: what one hears is oneself, knowing)
         let Nerves { library, watched } = if playing { now.nerves } else { Nerves::default() };
@@ -289,8 +311,8 @@ impl Conductor {
             say(Cmd::Mood(want));
         }
         self.mood = want;
-        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
-        if far || (want.boss, want.sour, want.hush, want.fear > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0) {
+        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02 || (want.still - self.told.still).abs() > 0.02;
+        if far || (want.boss, want.sour, want.hush, want.fear > 0.0, want.still > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0, self.told.still > 0.0) {
             self.told = want;
             say(Cmd::Mood(want));
         }
@@ -319,7 +341,8 @@ pub fn conduct(
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
-    shop: Option<Res<crate::interact::ShopPanel>>,
+    (shop, hush): (Option<Res<crate::interact::ShopPanel>>, Option<Res<crate::bosses::Hush>>),
+    sky: Option<Res<crate::events::Event>>,
     mut conductor: Local<Conductor>,
     mut levels: Local<Option<[f32; 4]>>,
     mut logged: Local<Option<Tune>>,
@@ -341,6 +364,7 @@ pub fn conduct(
         ending: run.result,
         boss: run.boss_spawned,
         felled: run.boss_dead,
+        hushed: in_run && hush.is_some_and(|h| h.0),
         haunted: run.static_active.then_some(run.static_timer),
         foes: if in_run { foes.iter().len() } else { 0 },
         close: near.filter(|_| in_run).map_or(0, |(dir, edge)| foes.iter().filter(|e| e.dir.dot(dir) > edge).count()),
@@ -348,6 +372,7 @@ pub fn conduct(
         nerves: nerves.filter(|_| in_run).map_or(Nerves::default(), |n| *n),
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
+        still: sky.map_or(0.0, |s| s.still()),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -379,6 +404,7 @@ pub fn self_check() -> Result<(), String> {
         ending: None,
         boss: false,
         felled: false,
+        hushed: false,
         haunted: None,
         foes: 0,
         close: 0,
@@ -386,6 +412,7 @@ pub fn self_check() -> Result<(), String> {
         nerves: Nerves::default(),
         down: false,
         shopping: false,
+        still: 0.0,
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order
@@ -409,6 +436,7 @@ pub fn self_check() -> Result<(), String> {
     let library = Scene { nerves: Nerves { library: 1.0, watched: 0.0 }, ..mars };
     let garden = Scene { nerves: Nerves { library: 0.0, watched: 0.8 }, ..mars };
     let dead = Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..haunted };
+    let walks = Scene { world: Some((PlanetKind::DarkMoon, 2)), ..fight };
     let results = Scene { ending: Some(RunResult::Death), ..menu };
     // (a boss whose own music was recorded stops the band and brings it)
     let (comes, goes) = if boss_tune(PlanetKind::Moon).is_some() { ("BossArrive - Worm", "- Moon") } else { ("BossArrive", "") };
@@ -435,6 +463,11 @@ pub fn self_check() -> Result<(), String> {
         ("a new host", mars, 9.0, "- Rewind Mars"),
         ("home free", Scene { ending: Some(RunResult::Victory), ..menu }, 6.0, "- Complete Title"),
         ("a world nobody has rehearsed yet", Scene { ready: false, ..moon }, 3.0, "Moon"),
+        ("the dark", Scene { boss: false, ..walks }, 6.0, "- Complete DarkMoon"),
+        ("somebody walking", walks, 9.0, "- DarkMoon"),
+        ("The Static, at his heels", Scene { haunted: Some(5.0), ..walks }, 3.0, "StaticRise"),
+        ("somebody waiting", Scene { hushed: true, haunted: Some(9.0), ..walks }, 40.0, "-"),
+        ("nobody there", Scene { felled: true, ..walks }, 9.0, "DarkMoon"),
     ];
     for (what, scene, secs, want) in evening {
         let (heard, mood) = sit(scene, secs);
@@ -450,6 +483,8 @@ pub fn self_check() -> Result<(), String> {
             "a garden at night" => mood.library == 0.0 && mood.fear > 0.5 && mood.pulse > 80.0,
             "and out of it" => mood.library == 0.0 && mood.fear == 0.0,
             "The Static" => mood.sour == 1.0 && mood.fear > 0.5 && mood.pulse > 60.0,
+            "somebody walking" => mood.boss,
+            "somebody waiting" => !mood.boss && mood.sour == 0.0 && mood.pulse == 0.0,
             _ => true,
         };
         if !ok {

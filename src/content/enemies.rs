@@ -38,6 +38,11 @@ pub enum BossKind {
     RoverGoneWrong, // miniboss
     Craterpillar,   // Moon stage boss
     Anubot,         // Mars stage boss
+    HollowCosmonaut,  // Dark Moon stage boss: the first man here. You do not kill him, you answer
+    WelcomeCommittee, // Mars: the tube man put up for the first landing, waving ever since
+    Prospector9,      // Mars: a drill that found something once and cannot stop
+    PartyLine,        // Dark Moon: a telephone box, ringing. Somebody should pick up
+    Ballerina,        // Dark Moon: off the music box that plays the lullaby, one arm missing
 }
 
 pub struct EnemyDef {
@@ -579,6 +584,24 @@ pub fn table_self_check() -> Result<(), String> {
     Ok(())
 }
 
+/// Who comes to which world: the big one at 1:30, and the two that come before it, at 7:00 and
+/// at 2:00 (`config::MINIBOSS_MARKS`). What each of them does is `bosses`.
+pub fn stage_boss(world: PlanetKind) -> BossKind {
+    match world {
+        PlanetKind::Moon => BossKind::Craterpillar,
+        PlanetKind::Mars => BossKind::Anubot,
+        PlanetKind::DarkMoon => BossKind::HollowCosmonaut,
+    }
+}
+
+pub fn minibosses(world: PlanetKind) -> [BossKind; 2] {
+    match world {
+        PlanetKind::Moon => [BossKind::CraterpillarJr, BossKind::RoverGoneWrong],
+        PlanetKind::Mars => [BossKind::WelcomeCommittee, BossKind::Prospector9],
+        PlanetKind::DarkMoon => [BossKind::PartyLine, BossKind::Ballerina],
+    }
+}
+
 pub struct BossDef {
     pub kind: BossKind,
     pub name: &'static str,
@@ -597,7 +620,7 @@ impl BossKind {
             CraterpillarJr => BossDef {
                 kind: *self,
                 name: "Craterpillar Jr",
-                hp: 700.0,
+                hp: 1100.0,
                 speed: 3.4,
                 damage: 16.0,
                 scale: 2.6,
@@ -607,7 +630,7 @@ impl BossKind {
             RoverGoneWrong => BossDef {
                 kind: *self,
                 name: "Rover Gone Wrong",
-                hp: 1100.0,
+                hp: 1700.0,
                 speed: 5.2,
                 damage: 20.0,
                 scale: 2.2,
@@ -617,7 +640,7 @@ impl BossKind {
             Craterpillar => BossDef {
                 kind: *self,
                 name: "THE CRATERPILLAR",
-                hp: 5200.0,
+                hp: 7400.0,
                 speed: 3.0,
                 damage: 26.0,
                 scale: 4.6,
@@ -627,14 +650,99 @@ impl BossKind {
             Anubot => BossDef {
                 kind: *self,
                 name: "JUDGE ANUBOT",
-                hp: 8200.0,
+                hp: 13000.0,
                 speed: 3.6,
                 damage: 32.0,
                 scale: 4.2,
                 color: Color::srgb(0.96, 0.74, 0.28),
                 is_stage_boss: true,
             },
+            HollowCosmonaut => BossDef {
+                kind: *self,
+                name: "THE HOLLOW COSMONAUT",
+                hp: 8400.0,
+                speed: 3.6,
+                damage: 30.0,
+                scale: 3.4,
+                color: Color::srgb(0.86, 0.42, 0.20),
+                is_stage_boss: true,
+            },
+            WelcomeCommittee => BossDef {
+                kind: *self,
+                name: "THE WELCOME COMMITTEE",
+                hp: 1250.0,
+                speed: 2.4,
+                damage: 18.0,
+                scale: 2.6,
+                color: Color::srgb(0.90, 0.16, 0.14),
+                is_stage_boss: false,
+            },
+            Prospector9 => BossDef {
+                kind: *self,
+                name: "PROSPECTOR-9",
+                hp: 1450.0,
+                speed: 3.0,
+                damage: 20.0,
+                scale: 2.4,
+                color: Color::srgb(0.95, 0.66, 0.16),
+                is_stage_boss: false,
+            },
+            PartyLine => BossDef {
+                kind: *self,
+                name: "THE PARTY LINE",
+                hp: 1600.0,
+                speed: 1.0,
+                damage: 17.0,
+                scale: 2.5,
+                color: Color::srgb(0.84, 0.12, 0.13),
+                is_stage_boss: false,
+            },
+            Ballerina => BossDef {
+                kind: *self,
+                name: "THE BALLERINA",
+                hp: 1250.0,
+                speed: 6.0,
+                damage: 20.0,
+                scale: 2.6,
+                color: Color::srgb(0.96, 0.72, 0.78),
+                is_stage_boss: false,
+            },
         }
+    }
+
+    /// Every one of them, in the order of their numbers on the wire (`netenemy::boss_code`).
+    pub const ALL: [BossKind; 9] = [
+        BossKind::CraterpillarJr,
+        BossKind::RoverGoneWrong,
+        BossKind::Craterpillar,
+        BossKind::Anubot,
+        BossKind::HollowCosmonaut,
+        BossKind::WelcomeCommittee,
+        BossKind::Prospector9,
+        BossKind::PartyLine,
+        BossKind::Ballerina,
+    ];
+
+    /// The world it lives on.
+    pub fn home(self) -> PlanetKind {
+        PlanetKind::ALL.into_iter().find(|w| stage_boss(*w) == self || minibosses(*w).contains(&self)).unwrap_or(PlanetKind::Moon)
+    }
+
+    /// By whatever somebody calls it on a command line (`--boss judge`).
+    pub fn called(name: &str) -> Option<BossKind> {
+        let name = name.to_ascii_lowercase();
+        let nick = |k: BossKind| match k {
+            BossKind::CraterpillarJr => "jr",
+            BossKind::RoverGoneWrong => "rover",
+            BossKind::Craterpillar => "worm craterpillar",
+            BossKind::Anubot => "judge anubot",
+            BossKind::HollowCosmonaut => "cosmonaut hollow",
+            BossKind::WelcomeCommittee => "welcome tubeman",
+            BossKind::Prospector9 => "prospector drill",
+            BossKind::PartyLine => "phone partyline",
+            BossKind::Ballerina => "ballerina",
+        };
+        Self::ALL.into_iter().find(|k| nick(*k).split(' ').any(|n| n == name))
     }
 }
 

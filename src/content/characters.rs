@@ -61,7 +61,7 @@ pub enum Passive {
 /// changes is the shell's shape detail, its trim and what glows (`suits::helmet_meshes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Helmet {
-    /// NASA dome, visor rim and a comm box.
+    /// The dome everybody draws, a visor rim and a comm box.
     Classic,
     /// Sokol pressure hood: a crest stripe over the top.
     Sokol,
@@ -178,7 +178,7 @@ impl SuitKind {
             Buzz => SuitDef {
                 kind: *self,
                 name: "BUZZ",
-                origin: "NASA surplus, retired and angry",
+                origin: "Government surplus, retired and angry",
                 desc: "Fixes problems. Percussively.",
                 weapon: WeaponKind::Wrench,
                 passive: Passive::DamageMult(0.10),
@@ -192,7 +192,7 @@ impl SuitKind {
             Valentina => SuitDef {
                 kind: *self,
                 name: "VALENTINA",
-                origin: "Roscosmos flight suit, legend grade",
+                origin: "Flight suit, legend grade",
                 desc: "First suit to bonk in orbit. It remembers how.",
                 weapon: WeaponKind::LaserPistol,
                 passive: Passive::AttackSpeed(0.15),
@@ -220,11 +220,11 @@ impl SuitKind {
             Yuki => SuitDef {
                 kind: *self,
                 name: "YUKI",
-                origin: "JAXA special-ops stealth weave",
+                origin: "Stealth weave. Hand wash only",
                 desc: "The vacuum makes no sound. This suit makes less.",
                 weapon: WeaponKind::Kunai,
                 passive: Passive::SlideFrenzy { bonus: 0.30, secs: 3.0 },
-                passive_desc: "Slide grants +30% Attack Speed for 3s",
+                passive_desc: "Every slide: +30% Attack Speed for 3 s",
                 suit: Color::srgb(0.25, 0.28, 0.35),
                 visor: Color::srgb(1.0, 0.4, 0.7),
                 trim: Color::srgb(0.85, 0.16, 0.26),
@@ -234,7 +234,7 @@ impl SuitKind {
             ChimpO => SuitDef {
                 kind: *self,
                 name: "CHIMP-O",
-                origin: "Project Mercury, let out at the seams",
+                origin: "Test-flight suit, let out at the seams",
                 desc: "Its first owner never made it home. It waited for you.",
                 weapon: WeaponKind::Boomerang,
                 passive: Passive::ExtraJumps(1),
@@ -266,7 +266,7 @@ impl SuitKind {
                 desc: "Never misses. The scope keeps watching after you look away.",
                 weapon: WeaponKind::LaserPistol,
                 passive: Passive::CritChance(0.10),
-                passive_desc: "+10% Crit; a guaranteed-crit focus pulse every ~1.5s",
+                passive_desc: "+10% Crit Chance; for a moment every 1.5 s, everything crits",
                 suit: Color::srgb(0.20, 0.30, 0.25),
                 visor: Color::srgb(1.0, 0.25, 0.25),
                 trim: Color::srgb(0.80, 0.64, 0.30),
@@ -276,11 +276,11 @@ impl SuitKind {
             Nova => SuitDef {
                 kind: *self,
                 name: "SLIPSTREAM NOVA",
-                origin: "Artemis racing skin",
+                origin: "Racing skin, one sponsor left",
                 desc: "Stop moving and you stop living.",
                 weapon: WeaponKind::CryoVent,
                 passive: Passive::MoveSpeed(0.15),
-                passive_desc: "+15% Move; weapons barely cool down while sprinting",
+                passive_desc: "+15% Move Speed; +130% Attack Speed in a slide or on a rail",
                 suit: Color::srgb(0.25, 0.85, 0.80),
                 visor: Color::srgb(1.0, 0.4, 0.9),
                 trim: Color::srgb(0.95, 0.97, 1.0),
@@ -290,7 +290,7 @@ impl SuitKind {
             Ironclad => SuitDef {
                 kind: *self,
                 name: "OLD IRONCLAD",
-                origin: "Apollo-era diving iron, once welded shut",
+                origin: "Diving iron, once welded shut",
                 desc: "Does not move. Cannot be moved. Creaks at night.",
                 weapon: WeaponKind::RocketPod,
                 passive: Passive::MaxHp(90.0),
@@ -308,7 +308,7 @@ impl SuitKind {
                 desc: "The house always bonks.",
                 weapon: WeaponKind::Boomerang,
                 passive: Passive::Luck(0.30),
-                passive_desc: "+30% Luck; a free level-up refresh every level",
+                passive_desc: "+30% Luck; one free refresh at every level",
                 suit: Color::srgb(0.85, 0.20, 0.55),
                 visor: Color::srgb(1.0, 0.85, 0.3),
                 trim: Color::srgb(0.98, 0.78, 0.26),
@@ -322,7 +322,7 @@ impl SuitKind {
                 desc: "Hums hymns into the static. You get used to it.",
                 weapon: WeaponKind::StaticCling,
                 passive: Passive::Size(0.20),
-                passive_desc: "+20% Size; auras swell by +35% while sprinting",
+                passive_desc: "+20% Size; auras are 35% wider in a slide or on a rail",
                 suit: Color::srgb(0.55, 0.45, 0.90),
                 visor: Color::srgb(0.7, 1.0, 1.0),
                 trim: Color::srgb(1.0, 0.90, 0.60),
@@ -332,11 +332,11 @@ impl SuitKind {
             Gristle => SuitDef {
                 kind: *self,
                 name: "SGT. GRISTLE",
-                origin: "ESA marine plate, one lung short",
+                origin: "Marine plate, one lung short",
                 desc: "Solves crowding with a shockwave.",
                 weapon: WeaponKind::SonicWhoopee,
                 passive: Passive::DamageMult(0.15),
-                passive_desc: "+15% Damage; +40% more while below half HP",
+                passive_desc: "+15% Damage; 40% more below half HP",
                 suit: Color::srgb(0.35, 0.42, 0.30),
                 visor: Color::srgb(1.0, 0.55, 0.2),
                 trim: Color::srgb(0.72, 0.62, 0.42),

@@ -33,6 +33,10 @@ impl Rarity {
     pub fn color(&self, palette: palettes::Palette) -> bevy::prelude::Color {
         palette.rarity(*self)
     }
+    /// The same, printed on a card.
+    pub fn on_paper(&self, palette: palettes::Palette) -> bevy::prelude::Color {
+        palette.on_paper(*self)
+    }
     pub fn name(&self) -> &'static str {
         match self {
             Rarity::Common => "Common",

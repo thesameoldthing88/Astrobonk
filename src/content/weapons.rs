@@ -87,6 +87,52 @@ pub enum Behavior {
     Tether { radius: f32, deg_per_sec: f32, garrote: bool },
 }
 
+/// What the numbers that grow with a weapon's level (`combat::weapon_numbers`: how many, how big) are
+/// to it, in words for a card. Nothing here fires anything; `combat::volley_self_check` fires all
+/// of them and holds them to it.
+impl Behavior {
+    /// What there are more of when the sheet says more shots, and how many that makes. `None`:
+    /// one swing is one swing.
+    pub fn many(&self, count: u32) -> Option<(&'static str, u32)> {
+        match *self {
+            Behavior::Shot { .. }
+            | Behavior::Seek { .. }
+            | Behavior::Boomerang { .. }
+            | Behavior::Rocket { .. }
+            | Behavior::Lob { .. }
+            | Behavior::Disc { .. }
+            | Behavior::Orbit { .. }
+            | Behavior::Tether { .. } => Some(("At once", count)),
+            Behavior::Chain { jumps, .. } => Some(("Foes a zap", jumps + count)),
+            Behavior::Toll { wisps: true, .. } => Some(("Wisps a toll", count)),
+            Behavior::MeleeArc { .. }
+            | Behavior::Beam { .. }
+            | Behavior::Aura { .. }
+            | Behavior::Hug { .. }
+            | Behavior::Cone { .. }
+            | Behavior::Repulsor { .. }
+            | Behavior::Toll { .. } => None,
+        }
+    }
+
+    /// What grows when it is bigger. `None`: nothing does.
+    pub fn bigger(&self) -> Option<&'static str> {
+        match self {
+            Behavior::Chain { .. } => None,
+            Behavior::MeleeArc { .. }
+            | Behavior::Beam { .. }
+            | Behavior::Aura { .. }
+            | Behavior::Hug { .. }
+            | Behavior::Cone { .. }
+            | Behavior::Repulsor { .. }
+            | Behavior::Toll { .. }
+            | Behavior::Tether { .. } => Some("Reach"),
+            Behavior::Rocket { .. } | Behavior::Lob { .. } => Some("Blast"),
+            Behavior::Shot { .. } | Behavior::Seek { .. } | Behavior::Boomerang { .. } | Behavior::Disc { .. } | Behavior::Orbit { .. } => Some("Size"),
+        }
+    }
+}
+
 pub struct WeaponDef {
     pub kind: WeaponKind,
     pub name: &'static str,
@@ -465,7 +511,7 @@ impl WeaponKind {
             CosmonautsBell => WeaponDef {
                 kind: *self,
                 name: "Cosmonaut's Bell",
-                desc: "Tolls every 4s; the tolled are marked for crits",
+                desc: "Whoever it tolls for is marked for crits",
                 damage: 18.0,
                 cooldown: 4.0,
                 projectiles: 1,

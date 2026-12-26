@@ -96,8 +96,8 @@ pub struct Beam {
 }
 
 /// The foes a weapon can see: every enemy-side body above ground (pots included — they
-/// piggyback on `Enemy`; the targeting skips them).
-pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<Player>)>;
+/// piggyback on `Enemy`; the targeting skips them), but for those who watch television.
+pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<Player>)>;
 
 /// Nearest live enemy to `pos` within `max_d` meters — pottery is scenery, not a target.
 fn nearest_enemy(
@@ -107,12 +107,14 @@ fn nearest_enemy(
     pots: &Query<(), With<Pot>>,
 ) -> Option<(Entity, Vec3)> {
     let mut best: Option<(Entity, Vec3, f32)> = None;
-    for (e, tf, _) in enemies.iter() {
+    for (e, tf, body) in enemies.iter() {
         if pots.get(e).is_ok() {
             continue;
         }
-        let d = tf.translation.distance_squared(pos);
-        if d < max_d * max_d && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
+        // (to the skin of it, as every blow is measured: a boss's middle is three metres up, and
+        // somebody who stood at his feet had everybody else for a nearer target)
+        let d = (tf.translation.distance(pos) - body.scale * 0.5).max(0.0);
+        if d < max_d && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
             best = Some((e, tf.translation, d));
         }
     }
@@ -352,21 +354,24 @@ fn fire_volley(
         }
         Behavior::Chain { jumps, range, link_range } => {
             let mut chain: Vec<(Entity, Vec3)> = Vec::new();
+            // (what you see of it goes from head to head)
+            let mut path = vec![origin];
             let mut from = v.center;
             let mut max_d = range;
             for _ in 0..=(jumps + count - 1) {
-                let mut best: Option<(Entity, Vec3, f32)> = None;
+                let mut best: Option<(Entity, Vec3, f32, f32)> = None;
                 for (e, tf, _) in enemies.iter() {
                     if chain.iter().any(|(ce, _)| *ce == e) || pots.get(e).is_ok() {
                         continue;
                     }
                     let d = tf.translation.distance_squared(from);
-                    if d < max_d * max_d && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
-                        best = Some((e, tf.translation, d));
+                    if d < max_d * max_d && best.is_none_or(|b| d < b.2) {
+                        best = Some((e, tf.translation, d, tf.scale.y));
                     }
                 }
-                let Some((e, pos, _)) = best else { break };
+                let Some((e, pos, _, tall)) = best else { break };
                 chain.push((e, pos));
+                path.push(pos + pos.normalize_or(up) * tall * 0.45);
                 from = pos;
                 max_d = link_range;
             }
@@ -384,7 +389,6 @@ fn fire_volley(
                 });
             }
             if !chain.is_empty() {
-                let path = std::iter::once(origin).chain(chain.iter().map(|c| c.1)).collect();
                 arced.write(Arced { owner: v.owner, kind: v.kind, path, held: !v.ghost });
             }
         }
@@ -507,7 +511,8 @@ pub fn weapon_fire(
         MessageWriter<Arced>,
     ),
     role: Res<crate::net::NetRole>,
-    (hash, planet): (Res<SpatialHash>, Res<CurrentPlanet>),
+    // (a boss there is always somebody nearer than)
+    (hash, planet, limelight): (Res<SpatialHash>, Res<CurrentPlanet>, Res<crate::bosses::Limelight>),
 ) {
     use crate::content::items::ItemKind;
     let dt = time.delta_secs();
@@ -559,7 +564,7 @@ pub fn weapon_fire(
     let atk_speed = run.attack_speed();
     let stats = run.live_stats();
     let crit_ch = run.crit_chance(); // captured before the &mut weapons loop (Reticle pulse)
-    let aura_sc = run.aura_scale(); // Aurora's fields swell while sprinting
+    let aura_sc = run.aura_scale(); // Aurora's fields swell at speed
     let overheat = run.has_item(ItemKind::TheOverheat);
     let ring = run.airborne && run.has_item(ItemKind::AntiGravBoots);
     procs.jam = (procs.jam - dt).max(0.0);
@@ -686,7 +691,7 @@ pub fn weapon_fire(
         wi.cd = def.cooldown;
         wprocs.went_off(slot);
 
-        let aim = aim_from(ptf.translation, up, facing, &enemies, &q_pots);
+        let aim = limelight.aim(ptf.translation).unwrap_or_else(|| aim_from(ptf.translation, up, facing, &enemies, &q_pots));
         let v = Volley {
             owner: pe,
             pid,
@@ -746,7 +751,7 @@ pub fn weapon_fire(
                 center: gpos,
                 origin: gpos,
                 up: gup,
-                aim: aim_from(gpos, gup, facing, &enemies, &q_pots),
+                aim: limelight.aim(gpos).unwrap_or_else(|| aim_from(gpos, gup, facing, &enemies, &q_pots)),
                 ring: false,
                 ghost: true,
                 crit_ch,
@@ -1083,7 +1088,7 @@ pub fn beam_update(
     mut commands: Commands,
     time: Res<Time>,
     (sheets, bodies): (Sheets, Query<&Transform, Or<(With<Player>, With<Echo>)>>),
-    enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<Beam>, Without<Player>)>,
+    enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<Beam>, Without<Player>)>,
     mut q: Query<(Entity, &mut Beam)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
@@ -1147,7 +1152,8 @@ pub fn apply_hits(
         (
             &mut Enemy,
             &Transform,
-            Option<&Boss>,
+            // (what gets through to one of the big ones, and what is strung on it: `bosses`)
+            (Option<&Boss>, Option<&mut crate::bosses::Guard>, Option<&crate::bosses::Part>),
             Option<&crate::enemies::MinibossSlot>,
             Option<&mut crate::bestiary::AegisShield>,
             Option<&crate::bestiary::Mimic>,
@@ -1175,12 +1181,13 @@ pub fn apply_hits(
         MessageWriter<crate::affixes::AffixFxMsg>,
         ResMut<crate::affixes::AffixTelemetry>,
     ),
-    (mut gone, mut bits): (MessageWriter<crate::orbit::Gone>, Option<ResMut<crate::bits::Bits>>),
+    (mut gone, mut bits, planet): (MessageWriter<crate::orbit::Gone>, Option<ResMut<crate::bits::Bits>>, Option<Res<CurrentPlanet>>),
 ) {
     let mut rng = rand::thread_rng();
     let now = time.elapsed_secs();
     let sun = crate::daynight::Sun::of(&run);
     let mut stars = 0;
+    let mut strung = crate::bosses::Strung::default();
     // the §11 duo combos need a teammate: solo keeps no marks
     let squad = q_ps.iter().count() > 1;
     ledger.prune(now);
@@ -1212,10 +1219,21 @@ pub fn apply_hits(
             commands.entity(msg.target).despawn();
             continue;
         }
-        if let Ok((mut e, tf, boss, slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
+        // a blow at a bead is a blow at whoever it is strung on
+        let mut on_the_string = None;
+        if let Ok((mut e, tf, (_, _, Some(part)), ..)) = enemies.get_mut(msg.target) {
+            if let Some(boss) = part.answers_for() {
+                e.flash = 1.0;
+                on_the_string = Some((boss, tf.translation, e.scale));
+            }
+        }
+        let (bead, hit) = (msg.target, HitMsg { target: on_the_string.map_or(msg.target, |(boss, ..)| boss), ..*msg });
+        let msg = &hit;
+        if let Ok((mut e, tf, (boss, guard, _), slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
                 continue;
             }
+            let (at, wide) = on_the_string.map_or((tf.translation, e.scale), |(_, at, wide)| (at, wide));
             let set = affixes.map(|a| a.0).unwrap_or_default();
             // Cosmonaut's Bell: a tolled foe takes crits more easily — from anyone's hit
             let (mut amount, mut crit) = (msg.amount, msg.crit);
@@ -1278,6 +1296,16 @@ pub fn apply_hits(
                     crate::affixes::Guard::Open => {}
                 }
             }
+            if let (Some(mut guard), Some(planet)) = (guard, planet.as_deref()) {
+                let from = msg.source.and_then(|s| shooters.get(s).ok()).map(|p| p.dir);
+                amount = guard.through(strung.once(msg, bead, amount), from, e.hp, planet);
+                if amount <= 0.0 {
+                    if msg.source.is_some_and(|s| q_local.contains(s)) && guard.speaks(now) {
+                        numbers.write(NumberMsg { pos: at, amount: 0.0, kind: NumKind::Immune });
+                    }
+                    continue;
+                }
+            }
             e.hp -= amount;
             let lands = lands(msg);
             if !blocked {
@@ -1317,7 +1345,7 @@ pub fn apply_hits(
             // (what a friend's cost it is between the two of them, on the host's screen as on anybody's)
             if !blocked && msg.source.is_none_or(|s| q_local.contains(s)) {
                 numbers.write(NumberMsg {
-                    pos: tf.translation,
+                    pos: at,
                     amount,
                     kind: if crit { NumKind::Crit } else { NumKind::Hit },
                 });
@@ -1328,7 +1356,7 @@ pub fn apply_hits(
             if let Some(bits) = bits.as_deref_mut() {
                 if e.hp > 0.0 && !blocked && (lands || crit) && stars < STARS {
                     stars += 1;
-                    bits.of(msg.source, |b| star(b, &e, tf.translation, msg, crit, boss.is_some()));
+                    bits.of(msg.source, |b| star(b, &e, (at, wide), msg, amount, crit, boss.is_some()));
                 }
             }
             // lifesteal: chance to heal 1 — heals the SHOOTER, not an arbitrary player
@@ -1423,16 +1451,21 @@ fn tint(hit: &HitMsg) -> Vec3 {
     hit.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color))
 }
 
-/// What a blow looks like: a star where it landed, on the side it came from.
-fn star(bits: &mut crate::bits::Bits, e: &Enemy, at: Vec3, hit: &HitMsg, crit: bool, boss: bool) {
+/// What a blow looks like: a star where it landed, on the side it came from. On the skin: it used
+/// to be half a body further in, where nobody has ever seen one.
+/// (Of the Craterpillar that is the bead it landed on: where that is, and how wide.)
+fn star(bits: &mut crate::bits::Bits, e: &Enemy, (at, wide): (Vec3, f32), hit: &HitMsg, amount: f32, crit: bool, boss: bool) {
     let from = hit.knock.normalize_or_zero();
+    // (what a joiner sees of the crowd is not told how much it had: 1)
+    let had = if e.max_hp > 1.0 { e.max_hp } else { e.kind.def().hp.max(1.0) };
     bits.hit(&crate::bits::Blow {
-        pos: at + e.dir * 0.15 - from * 0.35 * e.scale,
+        pos: at + e.dir * 0.20 - from * (0.62 * wide + 0.08),
         up: e.dir,
         way: hit.knock,
         tint: tint(hit),
         body: tint(hit),
         weight: if boss { 2.4 } else if e.elite { 1.5 } else { 1.0 },
+        force: (amount / had).clamp(0.0, 1.0).sqrt(),
         crit,
     });
 }
@@ -1453,7 +1486,7 @@ pub fn foresee_hits(
         (
             &mut Enemy,
             &Transform,
-            Has<Boss>,
+            (Has<Boss>, Option<&mut crate::bosses::Guard>, Option<&crate::bosses::Part>),
             Has<arsenal::BellMark>,
             Option<&crate::bestiary::EnemyVis>,
             (Option<&crate::affixes::Affixes>, Option<&crate::affixes::AffixVis>),
@@ -1464,13 +1497,25 @@ pub fn foresee_hits(
     mut bits: Option<ResMut<crate::bits::Bits>>,
     mut numbers: MessageWriter<NumberMsg>,
     mut sfx: MessageWriter<SfxAt>,
+    planet: Option<Res<CurrentPlanet>>,
 ) {
     use crate::content::enemies::{Affix, EnemyKind};
     let mut rng = rand::thread_rng();
     let sun = crate::daynight::Sun::of(&run);
     let mut stars = 0;
+    let mut strung = crate::bosses::Strung::default();
     for hit in hits.read() {
-        let Ok((mut e, tf, boss, marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
+        // (a bead is whoever it is strung on, as the host has it)
+        let mut on_the_string = None;
+        if let Ok((mut e, tf, (_, _, Some(part)), ..)) = foes.get_mut(hit.target) {
+            if let Some(boss) = part.answers_for() {
+                e.flash = 1.0;
+                on_the_string = Some((boss, tf.translation, e.scale));
+            }
+        }
+        let (bead, hit) = (hit.target, &HitMsg { target: on_the_string.map_or(hit.target, |(boss, ..)| boss), ..*hit });
+        let Ok((mut e, tf, (boss, guard, _), marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
+        let (at, wide) = on_the_string.map_or((tf.translation, e.scale), |(_, at, wide)| (at, wide));
         let shooter = hit.source.and_then(|s| shooters.get(s));
         let from = shooter.map(|(dir, _)| dir);
         let his = !hit.source.is_some_and(|s| shooters.echo(s));
@@ -1495,11 +1540,20 @@ pub fn foresee_hits(
             }
             continue;
         }
+        if let (Some(mut guard), Some(planet)) = (guard, planet.as_deref()) {
+            amount = guard.through(strung.once(hit, bead, amount), from, f32::MAX, planet);
+            if amount <= 0.0 {
+                if his && guard.speaks(time.elapsed_secs()) {
+                    numbers.write(NumberMsg { pos: at, amount: 0.0, kind: NumKind::Immune });
+                }
+                continue;
+            }
+        }
         if his {
-            numbers.write(NumberMsg { pos: tf.translation, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
+            numbers.write(NumberMsg { pos: at, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
         }
         if crit {
-            sfx.write(SfxAt { by: hit.source, ..SfxAt::new(Sfx::Crit, tf.translation) });
+            sfx.write(SfxAt { by: hit.source, ..SfxAt::new(Sfx::Crit, at) });
         }
         let lands = lands(hit) || crit;
         if his {
@@ -1517,7 +1571,7 @@ pub fn foresee_hits(
         }
         if let Some(bits) = bits.as_deref_mut().filter(|_| lands && stars < STARS) {
             stars += 1;
-            bits.of(hit.source, |b| star(b, &e, tf.translation, hit, crit, boss));
+            bits.of(hit.source, |b| star(b, &e, (at, wide), hit, amount, crit, boss));
         }
     }
 }
@@ -1700,4 +1754,116 @@ fn move_astronaut(body: &mut Player, procs: &mut crate::items::ItemProcs, tech: 
     body.vel_r = 0.0;
     body.height = 0.0;
     procs.forget_altitude();
+}
+
+/// Headless self-check: what the cards say a weapon does with its numbers (`Behavior::many`,
+/// `Behavior::bigger`) is what it does with them. Every volley is fired three times, each in a
+/// world of its own full of foes: as it is, with two more in it, and half as big again.
+pub fn volley_self_check() -> Result<(), String> {
+    use bevy::ecs::{message::Messages, system::SystemState};
+    use crate::content::enemies::EnemyKind;
+    use rand::SeedableRng;
+    let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
+    // what comes of one: how many of what `many` counts, how far or how big it all is, and
+    // everything there is of it, down to the last blow
+    let fire = |kind: WeaponKind, count: u32, size: f32| -> (u32, f32, usize) {
+        let mut world = World::new();
+        world.init_resource::<Messages<HitMsg>>();
+        world.init_resource::<Messages<Arced>>();
+        world.init_resource::<Messages<crate::coop::FriendlyForce>>();
+        world.init_resource::<Messages<arsenal::WeaponFxMsg>>();
+        world.init_resource::<Messages<SfxAt>>();
+        let owner = world.spawn_empty().id();
+        let (up, aim) = (Vec3::Y, Vec3::X);
+        let mut members = Vec::new();
+        for i in 1..400 {
+            let (way, far) = (Quat::from_axis_angle(up, i as f32 * 2.4) * aim, i as f32 * 0.16);
+            let dir = sphere::offset_dir(up, way, far, planet.radius);
+            let at = planet.surface_point(dir);
+            let foe = Enemy {
+                kind: EnemyKind::Shambler,
+                dir,
+                hover: 0.0,
+                speed: 1.0,
+                damage: 1.0,
+                xp: 1.0,
+                hp: 1.0,
+                max_hp: 1.0,
+                elite: false,
+                contact_cd: 0.0,
+                slow: 1.0,
+                knock: Vec3::ZERO,
+                flash: 0.0,
+                scale: 1.0,
+                wobble: 0.0,
+                stride: 0.0,
+            };
+            members.push((world.spawn((foe, Transform::from_translation(at))).id(), at));
+        }
+        let mut hash = SpatialHash::default();
+        hash.fill(members.into_iter());
+        let mut kills = arsenal::RecentKills::default();
+        kills.list.extend((0..40).map(|_| (0.0, up)));
+        let center = planet.surface_point(up);
+        let v = Volley { owner, pid: 0, kind, dmg: 1.0, count, size, center, origin: center + up, up, aim, ring: false, ghost: false, crit_ch: 0.0 };
+        let (mut tm, live_discs) = (arsenal::ArsenalTelemetry::default(), HashMap::new());
+        #[allow(clippy::type_complexity)]
+        let mut state: SystemState<(Foes, Query<(), With<Pot>>, Commands, MessageWriter<HitMsg>, MessageWriter<Arced>, MessageWriter<crate::coop::FriendlyForce>, MessageWriter<arsenal::WeaponFxMsg>)> = SystemState::new(&mut world);
+        {
+            let (foes, pots, mut commands, mut hits, mut arced, mut forces, mut fx) = state.get_mut(&mut world);
+            let mut ax = arsenal::ArsenalCx { hash: &hash, planet: &planet, kills: &mut kills, fx: &mut fx, tm: &mut tm, simulating: true, now: 0.0, live_discs: &live_discs };
+            let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+            fire_volley(&v, &crate::stats::Stats::default(), &foes, &pots, &mut commands, &mut hits, &mut arced, &mut forces, &mut ax, &mut rng);
+        }
+        state.apply(&mut world);
+        let hits = world.resource::<Messages<HitMsg>>().len();
+        let arcs: usize = world.resource::<Messages<Arced>>().iter_current_update_messages().map(|a| a.path.len() - 1).sum();
+        let wisps = world.resource::<Messages<arsenal::WeaponFxMsg>>().len();
+        // a swing, a cone or a bell is as big as the crowd it reaches; the rest say so themselves
+        let (mut n, mut big) = (arcs + wisps, if arcs == 0 { hits as f32 } else { 0.0 });
+        for p in world.query::<&Projectile>().iter(&world) {
+            n += 1;
+            big = big.max(if let ProjKind::Rocket { aoe } = p.kind { aoe } else { p.size });
+        }
+        for m in world.query::<&arsenal::Meatball>().iter(&world) {
+            n += 1;
+            big = big.max(m.aoe);
+        }
+        for d in world.query::<&arsenal::Disc>().iter(&world) {
+            n += 1;
+            big = big.max(d.size);
+        }
+        let mut fields = 0;
+        for b in world.query::<&Beam>().iter(&world) {
+            fields += 1;
+            big = big.max(b.range);
+        }
+        for r in world.query::<&arsenal::Repulsor>().iter(&world) {
+            fields += 1;
+            big = big.max(r.max);
+        }
+        (n as u32, big, n + hits + fields)
+    };
+    for kind in WeaponKind::BASE.into_iter().flat_map(|w| [Some(w), w.def().evolves_to]).flatten() {
+        let b = kind.def().behavior;
+        if matches!(b, Behavior::Orbit { .. } | Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Tether { .. }) {
+            continue; // (always on: these are not fired)
+        }
+        let name = kind.def().name;
+        let (one, three) = (fire(kind, 1, 1.0), fire(kind, 3, 1.0));
+        for (count, n) in [(1, one.0), (3, three.0)] {
+            let said = b.many(count).map_or(0, |m| m.1);
+            if n != said {
+                return Err(format!("{name}: a card would say {said} with {count} on the sheet, and it is {n}"));
+            }
+        }
+        if b.many(1).is_none() && one.2 != three.2 {
+            return Err(format!("{name}: two more shots come to something ({} -> {}), and no card says what", one.2, three.2));
+        }
+        let (small, large) = (fire(kind, 1, 1.0).1, fire(kind, 1, 1.5).1);
+        if (large > small) != b.bigger().is_some() {
+            return Err(format!("{name}: {small} -> {large} when it is bigger, and a card would say {:?}", b.bigger()));
+        }
+    }
+    Ok(())
 }

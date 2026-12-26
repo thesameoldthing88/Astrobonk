@@ -27,13 +27,8 @@ use crate::content::Rarity;
 use crate::messages::Sfx;
 use crate::run::{PlayerState, UpgradeOption};
 use crate::save::MetaSave;
+use crate::stats::StatKind;
 use bevy::prelude::*;
-
-/// Said instead of a hint once every evolution slot is taken, so that nobody levels a weapon
-/// to the top for something the cap will refuse.
-fn no_slot() -> (Patch, String, bool) {
-    (Patch::Sign(Sign::Lock), "no evolution slot left".into(), false)
-}
 
 /// Everything written on a card.
 #[derive(Component, Clone, PartialEq, Debug)]
@@ -50,7 +45,9 @@ pub struct CardSpec {
     pub words: String,
     pub changes: Vec<Change>,
     /// What it could become: the other half's patch, and a line about it. `true` if he has
-    /// that half already.
+    /// that half already. (Nothing at all once he has evolved as many as a run allows, or he
+    /// would level a weapon to the top for something the cap refuses. Why it is gone is said once,
+    /// beside the buttons, and not four times over on a hand of four.)
     pub hint: Option<(Patch, String, bool)>,
     /// Milo, in the margin.
     pub aside: String,
@@ -77,7 +74,7 @@ impl CardSpec {
             let d = w.def();
             let (evo, item) = (d.evolves_to?, d.evo_item?);
             if full {
-                return Some(no_slot());
+                return None;
             }
             let has = ps.has_item(item);
             let line = if has { format!("{} at\u{a0}level\u{a0}{MAX_WEAPON_LEVEL}", evo.def().name) } else { format!("{} \u{2192} {}", item.def().name, unbroken(evo.def().name)) };
@@ -146,18 +143,21 @@ impl CardSpec {
     pub fn loot(item: ItemKind, grade: Rarity, ps: &PlayerState, mut changes: Vec<Change>) -> Self {
         let m = item.grade_mult(grade);
         let have = ps.item_count(item);
-        let effect = item.effect(m).unwrap_or_default();
+        // what it does once he has it: together with the ones that are in the bag already
+        let now = ps.item_power(item);
+        let effect = item.effect(now + m).unwrap_or_default();
+        // (more shots are nothing to a wrench)
+        let effect = if effect.is_empty() && changes.iter().any(|c| c.patch == Patch::Stat(StatKind::Projectiles)) { facts::shots_for(ps).unwrap_or_default() } else { effect };
         if have > 0 && changes.is_empty() && !effect.is_empty() {
             // it does the same thing, harder: say by how much
-            let now = ps.item_power(item);
             changes.push(Change { patch: Patch::Item(item), what: "Strength", from: format!("{now:.1}x"), to: format!("{:.1}x", now + m), good: true });
         }
         let full = ps.evolutions_used() >= ps.evo_cap();
         let pairs = WeaponKind::catalyst_for(item);
         let mine = pairs.iter().find(|w| ps.weapons.iter().any(|x| x.kind == **w));
         let hint = match (mine, pairs.first()) {
+            _ if full => None,
             (None, None) => None,
-            _ if full => Some(no_slot()),
             (Some(w), _) => Some((Patch::Weapon(*w), format!("evolves your {}", w.def().name), true)),
             (None, Some(w)) => w.def().evolves_to.map(|evo| (Patch::Weapon(*w), format!("{} \u{2192} {}", w.def().name, unbroken(evo.def().name)), false)),
         };
@@ -326,7 +326,7 @@ pub fn halo(p: &mut Nest, kit: &Kit, color: Color, mid: Vec2, at: Option<f32>) {
 /// Everything on the front. `at` is when it is first seen, for the things that arrive after
 /// it: the stamp of a NEW, the pip that fills.
 pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Option<f32>) {
-    let colour = spec.grade.color(palette);
+    let colour = spec.grade.on_paper(palette);
     let danger = palette.danger();
     let mid = CARD * 0.5 + WINDOW.0 + Vec2::new(-1.0, -1.0);
     let later = |d: f32| at.map(|a| a + d);
@@ -383,8 +383,9 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
     const WIDE: f32 = CARD.x - 45.0;
     let title = if kit.measure(Script::Display, &spec.name, 22.0) <= WIDE - 9.0 { 22.0 } else { 18.0 };
     let deep = kit.lines(Script::Display, &spec.name, title, WIDE) as f32 * title * 1.2;
-    let say = |size: f32| kit.lines(Script::Text, &spec.words, size, WORDS) as f32 * size * 1.2;
-    let words = if spec.words.is_empty() { 0.0 } else { say(14.0) + GAP };
+    let does = super::kit::whole(&spec.words);
+    let say = |size: f32| kit.lines(Script::Text, &does, size, WORDS) as f32 * size * 1.2;
+    let words = if does.is_empty() { 0.0 } else { say(14.0) + GAP };
     let hint = spec.hint.as_ref().map_or(0.0, |h| (kit.lines(Script::Text, &h.1, 13.0, WIDE - 56.0) as f32 * 15.6).max(24.0) + GAP);
     let level = if matches!(spec.tag, Tag::Level(_)) { 21.0 + GAP } else { 0.0 };
     let room = CARD.y - bottom - 14.0 - FOOT - deep - GAP - words - hint - level;
@@ -410,9 +411,10 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
             if let Tag::Level(from) = spec.tag {
                 pips(p, from, later(0.16));
             }
-            if !spec.words.is_empty() {
+            if !does.is_empty() {
                 let size = if spec.changes.is_empty() && say(16.0) < room + words { 16.0 } else { 14.0 };
-                p.spawn((kit.print(&spec.words, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(WORDS), ..default() }));
+                let wide = kit.snug(Script::Text, &does, size, WORDS);
+                p.spawn((kit.print(&does, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(wide), ..default() }));
             }
             if !spec.changes.is_empty() {
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
@@ -432,7 +434,8 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         });
         // and at the bottom what he thinks, and what it could be
         if aside {
-            p.spawn((kit.scrawl(&spec.aside, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(184.0), ..default() }, Motion::tilted(-0.02)));
+            let (words, wide) = kit.typeset(Script::Hand, &spec.aside, 16.0, 184.0);
+            p.spawn((kit.scrawl(words, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: wide, ..default() }, Motion::tilted(-0.02)));
         }
         if let Some((patch, line, has)) = &spec.hint {
             p.spawn(Node { flex_shrink: 0.0, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..row(5.0) }).with_children(|p| {

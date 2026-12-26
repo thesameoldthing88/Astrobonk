@@ -5,13 +5,13 @@
 //! What the buttons do is `menus::main_menu_input`; the address is typed in
 //! `menus::join_addr_input`.
 
-use super::front::{chalk, figures, page, parts, slip_words, SLIP};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
+use super::front::{chalk, figures, page, parts, prize, slip_words, SLIP};
+use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
-use super::menus::{CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
+use super::menus::{About, CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
-use super::{menu_column, wheel_scroll_list, FitToScreen};
+use super::{menu_column, wheel_scroll_list, FitToScreen, Taken};
 use crate::content::characters::PROTAGONIST;
 use crate::content::quests::{QuestKind, Reward};
 use crate::net::NetRole;
@@ -30,14 +30,14 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
     let late = if fresh { SETTLED - 0.45 } else { 0.0 };
     commands.spawn((MenuRoot, Node { align_items: AlignItems::Center, padding: UiRect { left: Val::Px(40.0), right: Val::Px(8.0), top: Val::Px(8.0), bottom: Val::Px(8.0) }, ..page() })).with_children(|p| {
         p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { align_items: AlignItems::FlexStart, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
-            logo(p, &kit, &cut, fresh);
-            p.spawn(Node { margin: UiRect { left: Val::Px(30.0), top: Val::Px(-8.0), bottom: Val::Px(4.0), ..default() }, ..default() }).with_children(|p| {
+            logo(p, &kit, &cut, fresh).insert(Taken);
+            p.spawn((Taken, Node { margin: UiRect { left: Val::Px(30.0), top: Val::Px(-8.0), bottom: Val::Px(4.0), ..default() }, ..default() })).with_children(|p| {
                 p.spawn((chalk(&kit, "one astronaut. one turtle. some distance between them.", 20.0), Motion::from(Vec2::new(-30.0, 0.0), late)));
             });
             labels(p, &kit, &save, late);
         });
         // ---- the corner
-        p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
+        p.spawn((Taken, Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
             television(p, &kit, &cabinet, SET, crate::turtle::signal(&save));
         });
         // (two units of a blend nobody will find: this page is first drawn behind the curtain, and
@@ -107,10 +107,14 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     let day = crate::run::today();
     let name = crate::run::daily_name(crate::run::daily_seed(day));
     let (best, assisted) = if save.daily_day == day { (save.daily_best, save.daily_best_assisted) } else { (0, 0) };
-    let mut score = if best > 0 { format!("best today {}", commas(best as i64)) } else { "nobody has tried today's yet".into() };
+    // (what it is, which its name does not say, and once there is one, his best in what it pays)
+    let mut score = "same rock for everyone".to_string();
+    if best > 0 {
+        score += &format!("\nmy best: {} silver", commas(best as i64));
+    }
     if assisted > 0 {
         // the assisted board only shows once it has a score: most players never see it
-        score = format!("best today {}\nassisted {}", commas(best as i64), commas(assisted as i64));
+        score += &format!("\nwith help: {} silver", commas(assisted as i64));
     }
     shelf(p, 0.012, late + 0.05, |p| {
         kit.button(p, Tape::Pink, None, format!("DAILY {name}"), 20.0).insert(MenuBtn::Daily);
@@ -120,8 +124,9 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
         kit.button(p, Tape::Sky, None, "HOST CO-OP", 20.0).insert(MenuBtn::HostCoop);
         kit.button(p, Tape::Sky, None, "JOIN CO-OP", 20.0).insert(MenuBtn::JoinCoop);
         // what came of it. Beside, so that nothing jumps when it turns up; without it a failed
-        // host (port already in use) or a bad address is completely silent
-        p.spawn((Slip, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
+        // host (port already in use) or a bad address is completely silent. (It grows downwards: over
+        // it stands what the DAILY is)
+        p.spawn((Slip, Taken, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), top: Val::Px(-8.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
     });
     let done = QuestKind::ALL.iter().filter(|q| save.quests_done.contains(q)).count();
     shelf(p, 0.008, late + 0.13, |p| {
@@ -151,7 +156,7 @@ pub(super) struct Slip;
 
 #[allow(clippy::type_complexity)]
 pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut slips: Query<(&mut Node, &mut Motion), With<Slip>>, mut words: Query<(&CoopNoteText, &mut Text, &mut TextFont, &mut Node), Without<Slip>>) {
-    let parts = parts(&note.0);
+    let parts = parts(&note.words);
     let mut news = false;
     for (part, mut t, mut font, mut n) in &mut words {
         let want = &parts[part.0];
@@ -172,24 +177,29 @@ pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut 
             m.replay();
         }
         // (while an address is being typed it is said there instead)
-        let d = if note.0.is_empty() || open.0 { Display::None } else { Display::Flex };
+        let d = if note.words.is_empty() || open.0 { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
         }
     }
 }
 
-/// The labels say what they would do now: in a session, the one you pressed ends it.
+/// The labels say what they would do now: in a session, the one you pressed ends it, and the other,
+/// which could only have said no, is gone until then.
 pub(super) fn in_session(
     role: Res<NetRole>,
     kit: Res<Kit>,
     selected: Res<Selected>,
-    buttons: Query<(&MenuBtn, &Children)>,
+    mut buttons: Query<(&MenuBtn, &Children, &mut Node)>,
     kids: Query<&Children>,
     mut words: Query<&mut Text, With<ButtonWords>>,
     mut patches: Query<&mut ImageNode, With<ButtonPatch>>,
 ) {
-    for (b, strip) in &buttons {
+    for (b, strip, mut node) in &mut buttons {
+        let show = if matches!((b, *role), (MenuBtn::HostCoop, NetRole::Client) | (MenuBtn::JoinCoop, NetRole::Host)) { Display::None } else { Display::Flex };
+        if node.display != show {
+            node.display = show;
+        }
         let want = match b {
             // (the host launches: what is left to him is what he does it in)
             MenuBtn::Launch if *role == NetRole::Client => "WARDROBE",
@@ -275,7 +285,7 @@ pub(super) fn checklist(
     commands.entity(page).with_children(|p| {
         p.spawn((SidePanel, Node { position_type: PositionType::Absolute, right: Val::Px(SET + 24.0), top: Val::Px(26.0), bottom: Val::Px(8.0), align_items: AlignItems::FlexStart, ..row(0.0) })).with_children(|p| {
             p.spawn((FitToScreen::Menu, Node { width: Val::Px(LIST), max_height: Val::Percent(100.0), ..column(0.0) })).with_children(|p| {
-                p.spawn((kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {
+                p.spawn((Taken, kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {
                     // pinned, and labelled
                     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(-15.0), justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
                         kit.tape(p, Tape::Gold, "QUESTS", 21.0, -0.03);
@@ -308,25 +318,18 @@ fn quest(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, q: QuestKind
             p.spawn((Text::new(d.name), kit.font(&kit.display, 15.0), TextColor(ink), TextLayout::new_with_no_wrap()));
             p.spawn((Text::new(d.desc), kit.font(&kit.text, 13.0), TextColor(FADED), TextLayout::new_with_no_wrap()));
         });
-        // how far along, or what is waiting at the end of it
-        if !done {
-            if let Some((a, b)) = save.quest_progress(q).filter(|(_, b)| *b > 1) {
-                p.spawn(kit.print(format!("{}/{}", commas(a as i64), commas(b as i64)), 13.0, FADED));
+        // what it is worth, and how far along it is
+        let r = d.prize();
+        p.spawn(Node { flex_shrink: 0.0, align_items: AlignItems::FlexEnd, ..column(-1.0) }).with_children(|p| {
+            p.spawn((kit.print(r.label(), 13.0, ink), TextLayout::new_with_no_wrap()));
+            if let Some((a, b)) = save.quest_progress(q).filter(|(_, b)| !done && *b > 1) {
+                p.spawn((kit.print(format!("{} of {}", commas(a as i64), commas(b as i64)), 13.0, FADED), TextLayout::new_with_no_wrap()));
             }
-        }
-        for r in d.rewards {
-            // (there is silver in every one of them)
-            let patch = match r {
-                Reward::Silver(_) => continue,
-                Reward::UnlockSuit(k) => Patch::Head(*k),
-                Reward::UnlockWeapon(w) => Patch::Weapon(*w),
-                Reward::UnlockPlanet(_) => Patch::Sign(Sign::Rocket),
-                Reward::TomeSlot => Patch::Sign(Sign::Evolution),
-            };
-            let mut e = p.spawn((kit.patch(patch, 32.0), super::kit::Tip { head: r.label(), body: if done { "Yours.".into() } else { format!("{} to earn it.", d.desc) }, aside: String::new() }));
-            if done {
-                e.entry::<ImageNode>().and_modify(|mut i| i.color = Color::srgba(1.0, 1.0, 1.0, 0.45));
-            }
+        });
+        let all = d.rewards.iter().map(Reward::label).collect::<Vec<_>>().join(", ");
+        let mut e = p.spawn((kit.patch(prize(r), 32.0), Tip { head: d.name.into(), body: all, aside: if done { "had it. spent it.".into() } else { String::new() } }));
+        if done {
+            e.entry::<ImageNode>().and_modify(|mut i| i.color = Color::srgba(1.0, 1.0, 1.0, 0.45));
         }
     });
 }
@@ -359,12 +362,13 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
             GlobalZIndex(30),
             // nothing on the menu underneath may take a click meant for this
             bevy::ui::FocusPolicy::Block,
+            super::clicks::Opens,
             // (whatever takes us off the title takes it along: what puts it away only runs there)
             DespawnOnExit(crate::AppState::MainMenu),
         ))
         .with_children(|p| {
             p.spawn(menu_column()).with_children(|p| {
-                p.spawn((kit.paper(Node { width: Val::Px(590.0), padding: UiRect { left: Val::Px(34.0), right: Val::Px(36.0), top: Val::Px(34.0), bottom: Val::Px(30.0) }, ..column(12.0) }), Motion::from(Vec2::new(0.0, 420.0), 0.0).leaning(-0.006))).with_children(|p| {
+                p.spawn((Taken, kit.paper(Node { width: Val::Px(590.0), padding: UiRect { left: Val::Px(34.0), right: Val::Px(36.0), top: Val::Px(34.0), bottom: Val::Px(30.0) }, ..column(12.0) }), Motion::from(Vec2::new(0.0, 420.0), 0.0).leaning(-0.006))).with_children(|p| {
                     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(26.0), top: Val::Px(-20.0), ..default() }).with_children(|p| {
                         kit.tape(p, Tape::Sky, "JOIN CO-OP", 26.0, -0.03);
                     });
@@ -373,7 +377,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         p.spawn(kit.patch(Patch::Head(selected.character), 84.0));
                         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(1.0) }).with_children(|p| {
                             p.spawn((Text::new(format!("{PROTAGONIST}, in the {} suit", suit.name)), kit.font(&kit.display, 22.0), TextColor(INK)));
-                            p.spawn(kit.print("Type the address on the host's screen.", 16.0, FADED));
+                            p.spawn(kit.print("Type the address on the host's screen, or paste it.", 16.0, FADED));
                         });
                     });
                     p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(74.0), justify_content: JustifyContent::Center, ..row(0.0) }, kit.strip(Tape::Ink), UiTransform::from_rotation(Rot2::radians(0.010)))).with_children(|p| {
@@ -381,12 +385,9 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         p.spawn((Caret, Node { width: Val::Px(4.0), height: Val::Px(38.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() }, BackgroundColor(CREAM)));
                     });
                     p.spawn((JoinSaid, kit.print("", 15.0, INK), TextLayout::new_with_justify(Justify::Center), Node { display: Display::None, ..default() }));
-                    p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::SpaceBetween, padding: UiRect::horizontal(Val::Px(6.0)), ..row(10.0) }).with_children(|p| {
-                        p.spawn((kit.scrawl("same machine: 127.0.0.1", 18.0), TextLayout::new_with_no_wrap()));
-                        p.spawn((kit.scrawl("same house: the host's local IP", 18.0), TextLayout::new_with_no_wrap()));
-                    });
+                    p.spawn((kit.scrawl("you both have to be on the same Wi-Fi. a cable counts.", 19.0), TextLayout::new_with_no_wrap()));
                     p.spawn(Node { width: Val::Percent(100.0), margin: UiRect::top(Val::Px(4.0)), justify_content: JustifyContent::SpaceBetween, ..row(16.0) }).with_children(|p| {
-                        kit.button(p, Tape::Dull, Some("ESC"), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
+                        kit.button(p, Tape::Ink, Some("ESC"), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
                         kit.button(p, Tape::Mint, Some("ENTER"), "CONNECT", 23.0).insert(MenuBtn::JoinConfirm);
                     });
                 });
@@ -411,11 +412,12 @@ pub fn join_said(kit: &Kit, addr: &JoinAddr, note: &CoopNote, addr_text: &mut Qu
             font.font_size = punched(kit, &addr.0);
         }
     }
+    let words = note.on(About::Joining);
     for (mut t, mut n) in said.iter_mut() {
-        if t.0 != note.0 {
-            say(&mut t, &note.0);
+        if t.0 != words {
+            say(&mut t, words);
         }
-        let d = if note.0.is_empty() { Display::None } else { Display::Flex };
+        let d = if words.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
         }

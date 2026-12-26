@@ -14,10 +14,12 @@
 use crate::config;
 use crate::meshkit::{at, tone, MeshData};
 use crate::milo::GROUND;
+use crate::player::PlayerRig;
 use crate::scenery::kit::{put, turn_x, turn_y, turn_z, turtle_badge, v3, Dice};
 use crate::sets::{lumens, OnSet, OwnLook, CABIN};
 use crate::suits::{Mannequin, WardrobeScene, STAGE};
 use crate::ui::kit::Feel;
+use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::post_process::bloom::{Bloom, BloomPrefilter};
@@ -29,7 +31,18 @@ pub struct CabinPlugin;
 
 impl Plugin for CabinPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Cabin>().add_systems(Update, (swing, watch).run_if(any_with_component::<WardrobeScene>));
+        app.init_resource::<Cabin>()
+            .add_systems(OnEnter(AppState::CharSelect), stand_down)
+            .add_systems(Update, (swing, watch).run_if(any_with_component::<WardrobeScene>));
+    }
+}
+
+/// The game's own camera has nothing to look at here. (The title keeps it off while it is up; but
+/// a joiner comes in from the page that says how it went, and that page has it on: he paid for a
+/// second picture nobody could see.) Whatever wants it next switches it on, `title::strike`.
+fn stand_down(mut rig: Query<&mut Camera, With<PlayerRig>>) {
+    for mut c in &mut rig {
+        c.is_active = false;
     }
 }
 

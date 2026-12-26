@@ -5,6 +5,11 @@
 //! The big ones (a boss, a teammate who is down, the way out, the cache something dropped)
 //! always show, with their name. The rest are small, and only the nearest few of a kind: a rim
 //! full of chests is not information.
+//!
+//! A marker stays at the edge. What hangs under the clock pushes one that points straight ahead
+//! down a little while it is only the clock or one line, and out to the side when it is more than
+//! that: the ground in front of him is the last place for a sign. It glides there and back, and
+//! never stops over anything that is written on the glass ([`self_check`]).
 
 use super::hud::RIM;
 use super::kit::{legible, Kit, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
@@ -13,6 +18,7 @@ use crate::config::EDGE_MARKER_OCCLUDER_INSET;
 use crate::interact::InteractKind;
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 
 const POOL: usize = 12;
 /// How many of one kind of small thing: chests come in twos, the rest one at a time.
@@ -58,8 +64,12 @@ pub fn spawn(root: &mut Nest, kit: &Kit) {
     }
 }
 
+/// Which thing it is, from one frame to the next: the thing itself, or whose Beacon.
+type Key = (Option<Entity>, u8);
+
 /// Something worth pointing at.
 struct Target {
+    key: Key,
     at: Vec3,
     sign: Sign,
     name: &'static str,
@@ -82,20 +92,26 @@ pub fn update_edge_markers(
     (ui_scale, save, kit, phase): (Res<UiScale>, Res<crate::save::MetaSave>, Res<Kit>, Res<crate::run::RunPhase>),
     camera: Query<(&Camera, &GlobalTransform), With<PlayerRig>>,
     me: Query<(&Player, &crate::run::PlayerState), With<LocalPlayer>>,
-    q_boss: Query<(&Transform, &crate::enemies::Boss)>,
-    q_inter: Query<(&Transform, &crate::interact::Interactable)>,
-    q_charge: Query<(&Transform, &crate::interact::ChargeShrine)>,
+    q_boss: Query<(Entity, &Transform, &crate::enemies::Boss)>,
+    q_inter: Query<(Entity, &Transform, &crate::interact::Interactable)>,
+    q_charge: Query<(Entity, &Transform, &crate::interact::ChargeShrine)>,
     planet: Option<Res<crate::planet::CurrentPlanet>>,
     mut markers: Query<(&Marker, &mut UiTransform, &mut Visibility)>,
     mut patches: Query<(&MarkerPatch, &mut ImageNode, &mut UiTransform), (Without<Marker>, Without<MarkerArrow>)>,
     mut arrows: Query<(&MarkerArrow, &mut ImageNode, &mut UiTransform), Without<Marker>>,
     mut words: Query<(&MarkerWords, &mut Sticker, &mut UiTransform), (Without<Marker>, Without<MarkerPatch>, Without<MarkerArrow>)>,
     (role, mine, squad): (Res<crate::net::NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
-    (time, strips, boss_bar): (Res<Time<Real>>, Query<(&super::radio::Strip, &ComputedNode)>, Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>),
+    (time, strips): (Res<Time<Real>>, Query<(&super::radio::Strip, &ComputedNode, &UiGlobalTransform)>),
     (tray, purse, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
-    mut drawn: Local<[Drawn; POOL]>,
-    mut top: Local<f32>,
+    (boss_bar, plate, strip): (
+        Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>,
+        Query<&ComputedNode, With<super::hud::BossPatch>>,
+        Query<(&ComputedNode, &UiGlobalTransform), With<super::coop_hud::SquadStrip>>,
+    ),
+    // what is on each of them, and how far each has been pushed off the rim
+    mut kept: Local<([Drawn; POOL], Vec<(Key, Vec2)>)>,
 ) {
+    let (drawn, slid) = &mut *kept;
     let (Ok((cam, cam_tf)), Ok((me, ps))) = (camera.single(), me.single()) else { return };
     let Some(size) = cam.logical_viewport_size() else { return };
     let danger = legible(save.accessibility.palette.danger(), 3.0);
@@ -109,26 +125,26 @@ pub fn update_edge_markers(
     let mut targets: Vec<Target> = Vec::new();
     // (nothing to walk to while he is reading)
     let reading = matches!(*phase, crate::run::RunPhase::LevelUp | crate::run::RunPhase::Modal | crate::run::RunPhase::Paused);
-    for (tf, boss) in q_boss.iter().filter(|_| !reading) {
+    for (e, tf, boss) in q_boss.iter().filter(|_| !reading) {
         let at = tf.translation;
-        targets.push(Target { at, sign: Sign::Boss, name: if boss.kind.def().is_stage_boss { "BOSS" } else { "BIG ONE" }, color: danger, big: true, walk: walk(at) });
+        targets.push(Target { key: (Some(e), 0), at, sign: Sign::Boss, name: if boss.kind.def().is_stage_boss { "BOSS" } else { "BIG ONE" }, color: danger, big: true, walk: walk(at) });
     }
     // A teammate's Beacon: the far side of a planet is exactly where a flare can't be seen
     // (§11: "visible from anywhere"), and a marker is how you find it.
     let mates = super::coop_hud::squad_view(&role, &mine, &squad).1;
     for m in mates.iter().filter(|m| m.calling() && !reading) {
         let Some(at) = m.pos else { continue };
-        targets.push(Target { at, sign: Sign::Sos, name: ["P1 DOWN", "P2 DOWN", "P3 DOWN", "P4 DOWN"][m.pid.min(3) as usize], color: GOLD, big: true, walk: walk(at) });
+        targets.push(Target { key: (None, m.pid), at, sign: Sign::Sos, name: ["P1 DOWN", "P2 DOWN", "P3 DOWN", "P4 DOWN"][m.pid.min(3) as usize], color: GOLD, big: true, walk: walk(at) });
     }
     let mut small: Vec<Target> = Vec::new();
     // (and nothing to walk to it with)
     let idle = reading || ps.dead;
-    for (tf, inter) in &q_inter {
+    for (e, tf, inter) in &q_inter {
         if inter.used || idle {
             continue;
         }
         let (sign, name, color, big) = match inter.kind {
-            InteractKind::Teleporter => (Sign::Portal, "WAY OUT", MINT, true),
+            InteractKind::Teleporter => (Sign::Portal, "THE DOOR", MINT, true),
             InteractKind::RewardChest => (Sign::Cache, "CACHE", GOLD, true),
             InteractKind::Chest => (Sign::Chest, "", GOLD, false),
             InteractKind::ShadyGuy => (Sign::Vendor, "", VIOLET, false),
@@ -136,22 +152,24 @@ pub fn update_edge_markers(
             _ => continue, // the other shrines are found by walking into them
         };
         let at = tf.translation;
-        let t = Target { at, sign, name, color, big, walk: walk(at) };
+        let t = Target { key: (Some(e), 0), at, sign, name, color, big, walk: walk(at) };
         if big { &mut targets } else { &mut small }.push(t);
     }
-    small.extend(q_charge.iter().filter(|(_, s)| !s.done && !idle).map(|(tf, _)| Target { at: tf.translation, sign: Sign::Shrine, name: "", color: SKY, big: false, walk: walk(tf.translation) }));
+    small.extend(q_charge.iter().filter(|(.., s)| !s.done && !idle).map(|(e, tf, _)| Target { key: (Some(e), 0), at: tf.translation, sign: Sign::Shrine, name: "", color: SKY, big: false, walk: walk(tf.translation) }));
     small.sort_by(|a, b| a.walk.total_cmp(&b.walk));
-
-    // What hangs under the clock comes and goes: the markers are pushed down by it, and drift
-    // back up, rather than being read through it.
-    let hung: f32 = strips.iter().filter(|(s, _)| s.is_open()).map(|(_, n)| n.size.y * n.inverse_scale_factor + 6.0).sum();
-    let want = 74.0 + if hung > 0.0 { 12.0 } else { 0.0 } + if boss_bar.iter().any(|v| *v != Visibility::Hidden) { 52.0 } else { 0.0 } + hung;
-    let haste = if want > *top { 26.0 } else { 9.0 };
-    *top = if *top == 0.0 || (want - *top).abs() < 0.5 { want } else { *top + (want - *top) * (time.delta_secs() * haste).min(1.0) };
 
     let inv = cam_tf.affine().inverse();
     let room = size / ui;
     let across = |c: Option<&ComputedNode>| c.map_or(Vec2::ZERO, |c| c.size() * c.inverse_scale_factor());
+    // the clock, and whatever hangs under it, which comes and goes
+    let mid = room.x * 0.5;
+    let mut hung = Rect::new(mid - 104.0, 0.0, mid + 104.0, 74.0);
+    if boss_bar.iter().any(|v| *v != Visibility::Hidden) {
+        hung = hung.union(Rect::from_center_size(Vec2::new(mid, 92.0), Vec2::new(across(plate.iter().next()).x, 48.0)));
+    }
+    for r in strips.iter().filter(|(s, ..)| s.is_open()).filter_map(|(_, n, at)| super::place_of(n, at)) {
+        hung = hung.union(r);
+    }
     let tray = across(tray.iter().next()).max(Vec2::new(240.0, 86.0));
     let purse = across(purse.iter().next()).max(Vec2::new(120.0, 100.0));
     let taken = [
@@ -163,13 +181,14 @@ pub fn update_edge_markers(
         Rect::new(room.x - RIM - tray.x, room.y - tray.y - super::tray::LIFT, room.x, room.y),
         // the tally, which is as wide as he is rich
         Rect::new(room.x - RIM - purse.x - 12.0, 0.0, room.x, purse.y + 14.0),
-        // the clock, and whatever is under it
-        Rect::new(room.x * 0.5 - 330.0, 0.0, room.x * 0.5 + 330.0, *top),
+        hung,
         // the level, or what it says there while we are down
         if ps.dead { Rect::new(room.x * 0.5 - 280.0, room.y - 240.0, room.x * 0.5 + 280.0, room.y) } else { Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y) },
         // the squad
-        Rect::new(0.0, 0.0, if mates.is_empty() { 0.0 } else { 210.0 }, 14.0 + 56.0 * mates.len() as f32),
+        strip.iter().filter_map(|(n, at)| super::place_of(n, at)).fold(Rect::default(), |_, r| Rect::new(0.0, 0.0, r.max.x, r.max.y)),
     ];
+    // (more than a line under the clock, and there is no going under it)
+    let deep = (hung.max.y > room.y * 0.2).then_some(4);
     let mut out: Vec<Placed> = Vec::new();
     let mut kinds: Vec<Sign> = Vec::new();
     for t in targets.into_iter().chain(small) {
@@ -203,14 +222,22 @@ pub fn update_edge_markers(
         }
         let way = way.try_normalize().unwrap_or(Vec2::Y);
         let half = if t.big { BIG } else { SMALL } * 0.5;
-        let Some(at) = place(way, room, half, &out, &taken) else { continue };
+        let was = slid.iter().find(|(k, _)| *k == t.key).map(|(_, by)| *by);
+        // (a name is wider than the patch it stands under)
+        let grown = Vec2::new(if t.name.is_empty() { half + 8.0 } else { 54.0 }, half + 8.0);
+        let Some((on_rim, at)) = place(way, room, half, &out, &Pushed { taken: &taken, deep, grown, was }) else { continue };
         kinds.push(t.sign);
-        out.push(Placed { t, at, way, half });
+        // however far it has been pushed off the rim, it does not get there at once
+        let by = at - on_rim;
+        let k = 1.0 - (-13.0 * time.delta_secs().min(0.1)).exp();
+        let by = was.map_or(by, |was| if was.distance(by) < 0.5 { by } else { was.lerp(by, k) });
+        out.push(Placed { t, at, shown: on_rim + by, by, way, half });
     }
+    *slid = out.iter().map(|o| (o.t.key, o.by)).collect();
 
     // and draw them, writing only what is different
     let now: [Drawn; POOL] = std::array::from_fn(|i| out.get(i).map(|o| Drawn { sign: Some(o.t.sign), name: o.t.name, danger: o.t.color == danger, metres: paces(o.t.walk) }).unwrap_or_default());
-    let was = std::mem::replace(&mut *drawn, now);
+    let was = std::mem::replace(drawn, now);
     let repaint = |i: usize| (was[i].sign, was[i].name, was[i].danger) != (now[i].sign, now[i].name, now[i].danger);
     for (m, mut tf, mut vis) in &mut markers {
         let Some(o) = out.get(m.0) else {
@@ -218,7 +245,7 @@ pub fn update_edge_markers(
             continue;
         };
         // whole units: a picture sliding along the rim by fractions of a pixel shimmers
-        tf.set_if_neq(UiTransform::from_translation(Val2::px(o.at.x.round(), o.at.y.round())));
+        tf.set_if_neq(UiTransform::from_translation(Val2::px(o.shown.x.round(), o.shown.y.round())));
         vis.set_if_neq(Visibility::Inherited);
     }
     for (m, mut img, mut tf) in &mut patches {
@@ -264,8 +291,22 @@ pub fn update_edge_markers(
 struct Placed {
     t: Target,
     at: Vec2,
+    /// Where it is on its way there, and how far that is from the rim.
+    shown: Vec2,
+    by: Vec2,
     way: Vec2,
     half: f32,
+}
+
+/// What there is to keep off.
+struct Pushed<'a> {
+    taken: &'a [Rect],
+    /// Which of them hangs so far down that a marker goes round it, never under it.
+    deep: Option<usize>,
+    /// How much of a berth it needs, from its middle.
+    grown: Vec2,
+    /// Which way it was pushed last, so that it does not change its mind on every step.
+    was: Option<Vec2>,
 }
 
 /// How far, as somebody would say it: to the metre when it is close, in fives and tens further
@@ -280,50 +321,90 @@ fn paces(walk: f32) -> i32 {
     ((walk / step).round() * step) as i32
 }
 
-/// Where on the rim: out along `way` to an ellipse that keeps clear of what is already in the
-/// corners, then slid along it until it is off its neighbours. `None` if there is no room.
-fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed], taken: &[Rect]) -> Option<Vec2> {
+/// Where on the rim: out along `way` as far as it goes, off what is already there, and then slid
+/// along it until it is off its neighbours. The point on the rim, and where the marker goes;
+/// `None` if there is no room.
+fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed], pushed: &Pushed) -> Option<(Vec2, Vec2)> {
     let mid = room * 0.5;
     let rim = RIM + ARM + half;
     let on_rim = |a: f32| {
         let d = Vec2::from_angle(a);
         let b = mid - Vec2::new(rim, rim);
         let k = (b.x / d.x.abs().max(1e-4)).min(b.y / d.y.abs().max(1e-4));
-        clear_of(taken, mid + d * k, room, half)
+        (mid + d * k, clear_of(pushed, mid + d * k, room))
     };
     let from = way.to_angle();
     for step in 0..14 {
         // 0, +1, -1, +2, -2 ... a few degrees at a time
         let side = if step % 2 == 0 { -1.0 } else { 1.0 };
-        let at = on_rim(from + side * ((step + 1) / 2) as f32 * 0.075);
+        let (rim, at) = on_rim(from + side * ((step + 1) / 2) as f32 * 0.075);
         if placed.iter().all(|p| p.at.distance(at) > p.half + half + 14.0) {
-            return Some(at);
+            return Some((rim, at));
         }
     }
     None
 }
 
-/// The corners and the top and bottom middles belong to the rest of the HUD: a marker that
-/// would land on it stops at its edge instead.
-fn clear_of(taken: &[Rect], mut p: Vec2, room: Vec2, half: f32) -> Vec2 {
-    let grown = half + 8.0;
-    for r in taken.iter().filter(|r| r.width() > 0.0) {
-        let r = r.inflate(grown);
-        if !r.contains(p) {
-            continue;
-        }
-        // out by the nearest side that is not the side of the screen
-        let ways = [
-            (r.min.x > 0.0, (p.x - r.min.x).abs(), Vec2::new(r.min.x, p.y)),
-            (r.max.x < room.x, (r.max.x - p.x).abs(), Vec2::new(r.max.x, p.y)),
-            (r.min.y > 0.0, (p.y - r.min.y).abs(), Vec2::new(p.x, r.min.y)),
-            (r.max.y < room.y, (r.max.y - p.y).abs(), Vec2::new(p.x, r.max.y)),
-        ];
-        if let Some((_, _, to)) = ways.into_iter().filter(|w| w.0).min_by(|a, b| a.1.total_cmp(&b.1)) {
-            p = to;
+/// The corners and the top and bottom middles belong to the rest of the HUD: a marker that would
+/// land on it stops at its edge instead. The way out of one thing may lead into the next (at 150 %
+/// nothing fits between a boss's name and the tally), and then it is not the way.
+fn clear_of(from: &Pushed, start: Vec2, room: Vec2) -> Vec2 {
+    let on = |p: Vec2| {
+        let there = from.taken.iter().enumerate().filter(|(_, r)| r.width() > 0.0);
+        there.map(|(i, r)| (i, Rect::from_corners(r.min - from.grown, r.max + from.grown))).find(|(_, r)| p.cmpgt(r.min).all() && p.cmplt(r.max).all())
+    };
+    // the shortest way; the same as last time, unless another is a good deal shorter
+    let cost = |to: Vec2| to.distance(start) - if from.was.is_some_and(|w| w.dot(to - start) > 0.6 * w.length() * to.distance(start)) { 70.0 } else { 0.0 };
+    let (mut here, mut best) = (vec![start], None::<Vec2>);
+    for _ in 0..4 {
+        for p in std::mem::take(&mut here) {
+            let Some((i, r)) = on(p) else {
+                best = best.filter(|b| cost(*b) <= cost(p)).or(Some(p));
+                continue;
+            };
+            // out by any side that is not the side of the screen
+            let ways = [
+                (r.min.x > 0.0, Vec2::new(r.min.x, p.y)),
+                (r.max.x < room.x, Vec2::new(r.max.x, p.y)),
+                (r.min.y > 0.0, Vec2::new(p.x, r.min.y)),
+                (r.max.y < room.y && from.deep != Some(i), Vec2::new(p.x, r.max.y)),
+            ];
+            here.extend(ways.into_iter().filter(|w| w.0).map(|w| w.1));
         }
     }
-    p
+    best.unwrap_or(start)
+}
+
+/// Whichever way a thing lies and however large the writing is: its marker is on the glass, and on
+/// nothing else that is there.
+pub fn self_check() -> Result<(), String> {
+    for ui in [0.75, 1.0, 1.25, 1.5] {
+        let room = Vec2::new(1280.0, 720.0) / ui;
+        let mid = room.x * 0.5;
+        let (clock, boss) = (Rect::new(mid - 104.0, 0.0, mid + 104.0, 74.0), Rect::new(mid - 248.0, 0.0, mid + 248.0, 116.0));
+        for (hung, squad) in [(clock, Rect::default()), (boss, Rect::default()), (clock, Rect::new(0.0, 0.0, 300.0, 175.0)), (boss, Rect::new(0.0, 0.0, 300.0, 175.0))] {
+            let taken = [
+                Rect::new(0.0, room.y - 132.0, 392.0, room.y),
+                Rect::new(room.x - RIM - 240.0, room.y - 86.0 - super::tray::LIFT, room.x, room.y),
+                Rect::new(room.x - RIM - 132.0, 0.0, room.x, 114.0),
+                hung,
+                Rect::new(mid - 34.0, room.y - 70.0, mid + 34.0, room.y),
+                squad,
+            ];
+            let deep = (hung.max.y > room.y * 0.2).then_some(3);
+            for (half, grown) in [(SMALL * 0.5, Vec2::splat(SMALL * 0.5 + 8.0)), (BIG * 0.5, Vec2::new(54.0, BIG * 0.5 + 8.0))] {
+                for i in 0..128 {
+                    let way = Vec2::from_angle(i as f32 / 128.0 * std::f32::consts::TAU);
+                    let Some((_, at)) = place(way, room, half, &[], &Pushed { taken: &taken, deep, grown, was: None }) else { return Err(format!("no room at {way} with writing at {ui}")) };
+                    let over = taken.iter().any(|r| r.width() > 0.0 && (at - r.center()).abs().cmplt(r.half_size() + grown - 0.5).all());
+                    if over || at.cmplt(Vec2::ZERO).any() || at.cmpgt(room).any() {
+                        return Err(format!("the marker towards {way} lies at {at}, over something, with writing at {ui}"));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The camera-to-target segment passes through the ball of radius `r` about the planet's

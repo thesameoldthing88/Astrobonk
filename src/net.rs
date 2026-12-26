@@ -25,6 +25,7 @@
 use crate::guests::{self, DealMsg, UseMsg};
 use crate::interact;
 use crate::player::{InputIntent, LocalPlayer, PlayerId};
+use crate::ui::menus::About;
 use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -352,6 +353,9 @@ pub struct RunSnapMsg {
     // ---- appended (P11) ----
     /// The gnomes the sun has found (`neighbours::gnome::Stones`): they are in everybody's way.
     pub stones: Vec<[f32; 4]>,
+    // ---- appended (P09) ----
+    /// What the sky is doing (`events::On`): the rest every machine works out for itself.
+    pub event: Option<crate::events::EventRec>,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -563,7 +567,7 @@ pub fn kept_self_check() -> Result<(), String> {
 }
 
 /// One boss on the wire. Bosses get their OWN lane rather than riding the crowd stream for
-/// two reasons: `spawn_boss` hardcodes `Enemy.kind = Bruiser` and picks the mesh from
+/// two reasons: every boss is a Bruiser to the crowd's side of the game and picks its mesh from
 /// `BossKind` instead, so a crowd record would draw THE CRATERPILLAR as a Bruiser; and the
 /// HUD edge marker has to point at a boss from the far side of the planet, so bosses must
 /// never be interest-culled.
@@ -578,15 +582,38 @@ pub struct BossRec {
     /// Fraction of max HP. The client's proxy carries max_hp = 1.0, so the boss bar
     /// (which reads Enemy.hp / Enemy.max_hp) is correct without sending absolute numbers.
     pub hp_frac: f32,
+    /// What it is at: the whole of its `bosses::Fight`, which a joiner runs on by himself
+    /// between two of these. Everything that is drawn, heard and felt of it follows from it.
     pub phase: u8,
-    /// Anubot's verdict beam: angle plus state (0 idle, 1 charging, 2 firing).
-    pub beam_angle: f32,
-    pub beam_state: u8,
+    pub step: u8,
+    pub at: u8,
+    pub n: u8,
+    pub t: f32,
+    pub clock: f32,
+    pub aim: [f32; 3],
+    pub mark: [f32; 3],
+    pub way: [f32; 3],
+    pub extra: f32,
+}
+
+/// Something of a boss that stands somewhere of its own (`bosses::Part`): a helmet of the choir,
+/// a shaft.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub struct PartRec {
+    pub boss: u16,
+    pub role: u8,
+    pub idx: u8,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub t: f32,
+    pub whole: f32,
+    pub hp_frac: f32,
 }
 
 #[derive(Message, Serialize, Deserialize, Clone, Debug)]
 pub struct BossSnapMsg {
     pub bosses: Vec<BossRec>,
+    pub parts: Vec<PartRec>,
 }
 
 /// CLIENT -> HOST: "this is my build".
@@ -808,6 +835,12 @@ pub enum HazardEvent {
     // ---- appended (P11): the seven new neighbours, see `neighbours::wire` ----
     /// One of `neighbours::NeighbourFx`, by its code.
     Neighbour { code: u8, a: [f32; 3], b: [f32; 3], n: u8, x: f32 },
+    // ---- appended (P09): the part of an event that hangs on where somebody is, `events::EventFx` ----
+    /// A star has been sent down on `dir`, to be there in `secs` (its ring is a Telegraph).
+    Star { dir: [f32; 3], secs: f32, big: bool },
+    /// Dust devil `who` threw astronaut `owner` into the air at `dir`: the joiner it names throws
+    /// his own predicted body, if he has not already.
+    Tossed { owner: u8, who: u8, dir: [f32; 3] },
 }
 
 #[derive(Message, Serialize, Deserialize, Clone, Debug)]
@@ -1282,7 +1315,7 @@ impl Plugin for NetPlugin {
             )
             .add_systems(
                 OnEnter(crate::AppState::Results),
-                // BEFORE banking: bank_results clears run.result, which is the reason we send.
+                // (first of all: the squad waits for it, and what follows writes a save)
                 announce_run_over
                     .before(crate::director::bank_results)
                     .run_if(is_hosting),
@@ -1340,16 +1373,16 @@ fn push_run_snapshot(
     (storm, stones): (Res<crate::events_world::DustStorm>, Res<crate::neighbours::gnome::Stones>),
     crawl: Res<crate::gimmicks::Crawl>,
     session: Res<SessionState>,
-    (time, ledger): (Res<Time<Real>>, Res<interact::Ledger>),
+    (time, ledger, event): (Res<Time<Real>>, Res<interact::Ledger>, Res<crate::events::Event>),
     mut out: MessageWriter<ToClients<RunSnapMsg>>,
-    mut said: Local<(f32, (u32, u32, u32, u128), u32)>,
+    mut said: Local<(f32, (u32, u32, u32, u128, u8), u32)>,
 ) {
     // It is over, and everybody has been told. Whoever comes in now waits for the next one.
     if run.result.is_some() {
         return;
     }
     let left = (ledger.of == Some((run.run_seed, run.stage))).then_some(ledger.left);
-    let news = (run.chest_opens, run.greed_stacks, ledger.left.fresh, ledger.left.pots);
+    let news = (run.chest_opens, run.greed_stacks, ledger.left.fresh, ledger.left.pots, event.news);
     let now = time.elapsed_secs();
     if now - said.0 < if said.1 == news { TELL_EVERY } else { TELL_SOON } {
         return;
@@ -1415,6 +1448,7 @@ fn push_run_snapshot(
                 chests: run.chests_opened,
                 shrines: run.shrines_charged,
             },
+            event: event.to_wire(),
         },
     });
 }
@@ -1427,7 +1461,7 @@ fn apply_run_snapshot(
     mut sync: ResMut<RunSync>,
     (mut storm, mut stones): (ResMut<crate::events_world::DustStorm>, ResMut<crate::neighbours::gnome::Stones>),
     mut crawl: ResMut<crate::gimmicks::Crawl>,
-    mut ledger: ResMut<interact::Ledger>,
+    (mut ledger, mut event): (ResMut<interact::Ledger>, ResMut<crate::events::Event>),
     save: Res<crate::save::MetaSave>,
     state: Res<State<crate::AppState>>,
     mut me: Query<(Entity, &mut crate::run::PlayerState), With<LocalPlayer>>,
@@ -1478,6 +1512,7 @@ fn apply_run_snapshot(
         storm.dir = Vec3::from(m.storm_dir);
         storm.heading = Vec3::from(m.storm_heading);
         storm.radius = m.storm_radius;
+        event.adopt(host_world, m.event);
         run.sun_shrink = m.sun_shrink;
         run.sun_phase = m.sun_phase;
         crawl.adopt(&m.crawl);
@@ -2766,16 +2801,16 @@ fn announce_run_over(
     mut residency: ResMut<crate::netenemy::ClientResidency>,
     mut out: MessageWriter<ToClients<RunOverMsg>>,
     mut note: ResMut<crate::ui::menus::CoopNote>,
+    squad: Query<(), With<ConnectedClient>>,
 ) {
     session.close_run(over_because(&run), &mut out);
     // Every joiner drops its streamed horde with its world; the next run's crowd stream
     // starts from nothing instead of diffing against enemies that no longer exist.
     residency.clear();
-    // Seen on our main menu once the results are dismissed.
-    note.0 = format!(
-        "YOUR SQUAD IS WAITING: LAUNCH or DAILY takes everyone into the next run.\n{}",
-        hosting_note(port.map(|p| p.0).unwrap_or(DEFAULT_PORT))
-    );
+    // Seen on our main menu once the results are dismissed. (Whoever has been waiting for somebody
+    // all evening is not told that they are waiting for him.)
+    let at = hosting_note(port.map(|p| p.0).unwrap_or(DEFAULT_PORT));
+    note.say(About::Session, if squad.is_empty() { at } else { format!("YOUR SQUAD IS WAITING: LAUNCH or DAILY takes everyone into the next run.\n{at}") });
 }
 
 /// CLIENT: the squad's run is over, and it ends here as it does on the host's machine: with the
@@ -2803,7 +2838,7 @@ pub fn receive_run_over(
     };
     // §11: the squad's callouts, as the host's results screen names them
     let squad: String = crate::director::squad_lines(&run.feats).iter().take(4).map(|l| format!("\n{l}")).collect();
-    note.0 = format!("{why}{squad}\nWaiting for the host's next run... or LEAVE SESSION.");
+    note.say(About::Session, format!("{why}{squad}\nWaiting for the host's next run... or LEAVE SESSION."));
     // Forget the run outright: nothing of it may seed the next world.
     *sync = RunSync { min_gen: m.run_gen + 1, ..default() };
     if *state.get() == crate::AppState::InRun {
@@ -2849,7 +2884,7 @@ fn handle_leave_session(
             // (nobody seated us yet), or in the lobby between two of the host's runs.
             let seated = *state.get() == crate::AppState::InRun || mine.0.is_some();
             session.end_note =
-                Some(if seated { "You left the session." } else { "Join cancelled." }.into());
+                Some(if seated { "You left the session." } else { "Join canceled." }.into());
             if let Some(mut transport) = client {
                 transport.disconnect();
             }
@@ -2883,6 +2918,7 @@ fn finish_session_close(
     server: Option<ResMut<RenetServer>>,
     transport: Option<ResMut<NetcodeServerTransport>>,
     mut note: ResMut<crate::ui::menus::CoopNote>,
+    state: Res<State<crate::AppState>>,
 ) {
     let Some(left) = session.closing.as_mut() else { return };
     left.secs -= time.delta_secs();
@@ -2896,8 +2932,10 @@ fn finish_session_close(
         transport.disconnect_all(&mut server);
     }
     disconnect(&mut commands);
-    // Replace the "HOSTING — tell the other player…" line, which is no longer true.
-    note.0 = "Co-op session over. HOST CO-OP to open a new one.".into();
+    // The address is no longer worth reading out. (In the middle of a run he has been told
+    // already, and by the time he is back on the title it is old news.)
+    let done = if *state.get() == crate::AppState::InRun { "" } else { "Not hosting any more. Nobody can join." };
+    note.say(About::Session, done);
     info!("NET session closed");
 }
 
@@ -3010,7 +3048,10 @@ fn watch_client_connection(
     });
     info!("NET session over: {text}");
     crate::playlog::line(format!("NET session over: {text}"));
-    note.0 = text;
+    // (somebody who never got in is told so where he typed the address; somebody who was in, on
+    // the page that says how it went)
+    let was_in = matches!(state.get(), crate::AppState::InRun | crate::AppState::Results);
+    note.say(if was_in { About::Parted } else { About::Joining }, text);
     disconnect(&mut commands);
     // A panel or the pause menu may be up; nothing after it must inherit a stopped clock.
     *phase = crate::run::RunPhase::Playing;
@@ -3119,12 +3160,11 @@ fn reset_after_session(
 //    shadow-casting spotlight).
 //
 // 2e. CLIENT PARITY — DONE: every astronaut's Comet Combo (NetComet), Mars's dust storm
-//    (RunSnapMsg + per-astronaut InStorm on the host), Anubot's verdict beam (BossRec
-//    angle/state -> the shared anubot_beam_visuals) and Beamer aim lines (hazard lane,
+//    (RunSnapMsg + per-astronaut InStorm on the host) and Beamer aim lines (hazard lane,
 //    locked-target form). Session lifecycle: see "session lifecycle" above.
 //    Pattern for the next one: a host-only SIM system plus an ungated VISUALS system both
-//    machines run on the replicated/streamed state (anubot_beam_visuals, aim_line_visuals,
-//    dust_storm_visuals, comet_presentation). Repro:
+//    machines run on the replicated/streamed state (aim_line_visuals, dust_storm_visuals,
+//    comet_presentation). Repro:
 //        headless: --coop2 --comet-peer | --coop2 --peer-hero valentina |
 //                  --fast-boss --coop2 --planet mars --storm-peer
 //        windowed: host  --host --autodrop --botinput --autopick --netlog --planet mars --bossnow
@@ -3269,6 +3309,19 @@ fn reset_after_session(
 //    Repro: windowed
 //        HOST_ARGS="--dev --give rocketpod,cosmonautsbell,ricochetdisc" coop.sh 90 /tmp/x
 //    and compare the two sides' VOLLEYS lines: p0's counts go up together.
+//
+// 2o. BOSSES (see bosses.rs, bosses/wire.rs) — twenty times a second, the whole of what every one
+//    of them is at (`BossRec` is a `Fight` and a place: which fight, which step of which move,
+//    how far into it, whom it is meant for), and the parts of it that stand somewhere of their
+//    own (`PartRec`: the choir, the shafts). In between a joiner runs its clock on, and all that
+//    is painted, posed, heard and felt of a boss is worked out from there by the code the host
+//    runs. Bosses are never culled. What takes hold of a body does it on the host to all of them
+//    and on a joiner's machine to his own, from the same fight: the ground letting go
+//    (`cosmonaut::fall`), the way through the planet (`prospector::ride`). A blow that throws is
+//    a `CoopFx::Shove`, like any other. A hand on the telephone, or on the Cosmonaut's, is a
+//    `UseMsg` (things 32 and 33: `party_line::PHONE`, `cosmonaut::ANSWER`), and what comes of
+//    it is a step of the fight, which everybody is sent anyway.
+//    Repro: `--boss NAME [--phase N]` with `--dev`, both sides `--netlog`: BOSS LOG lines.
 //
 // 3. ENEMY STREAMING — DONE (see netenemy.rs): compact quantized records with interest
 //    management, the near band at full rate, the far one in turns. An enemy's description is

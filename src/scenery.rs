@@ -71,6 +71,11 @@ pub struct SceneryUniform {
     world: Vec4,
     hero: Vec4,
     ducked: [Vec4; DUCKS],
+    /// How alive it is just now, in a spore bloom; all nought the rest of the time.
+    pub bloom: crate::events::bloom::looks::Life,
+    /// x = nothing stands further from the lens than this, metres (`events::whiteout`: what the snow
+    /// has swallowed may not stand in front of those who walk behind it). Nought: everything does.
+    pub swallowed: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -144,6 +149,13 @@ pub struct Tins {
     pub spark: Handle<LightMaterial>,
 }
 
+impl Tins {
+    /// What a world's own furniture is painted with, and what stands on any of them.
+    pub fn of(&self, kind: PlanetKind) -> [&Handle<SceneryMaterial>; 2] {
+        [&self.rock[PlanetKind::ALL.iter().position(|k| *k == kind).unwrap_or(0)], &self.made]
+    }
+}
+
 impl FromWorld for Tins {
     fn from_world(world: &mut World) -> Self {
         let noise = world.resource::<Painted>().noise.clone();
@@ -169,6 +181,8 @@ impl FromWorld for Tins {
                         world: Vec4::new(kind.def().radius, 5.2, broken, kind.look().night_ground),
                         hero: Vec4::ZERO,
                         ducked: [UPRIGHT; DUCKS],
+                        bloom: default(),
+                        swallowed: Vec4::ZERO,
                     },
                     noise: noise.clone(),
                 },

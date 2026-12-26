@@ -81,6 +81,13 @@ pub enum StatKind {
     EvoDamage,
 }
 
+/// What so many points of armor take off a hit, or of evasion off the number of them, as a share:
+/// every one is worth a little less than the last, and there is never a whole.
+pub fn share(points: f32) -> f32 {
+    let p = points.max(0.0);
+    p / (p + 100.0)
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub max_hp: f32,
@@ -260,10 +267,10 @@ impl StatKind {
             MaxHp => format!("+{v:.0} Max HP"),
             Regen => format!("+{v:.0} HP/min"),
             Shield => format!("+{v:.0} Shield"),
-            Armor => format!("+{v:.0} Armor"),
-            Evasion => format!("+{v:.0} Evasion"),
+            Armor => format!("{}% off every hit", pct(share(v))),
+            Evasion => format!("Dodges {}% of hits", pct(share(v))),
             Lifesteal => format!("+{}% Lifesteal", pct(v)),
-            Thorns => format!("+{v:.0} Thorns"),
+            Thorns => format!("Hits back for {v:.0}"),
             Damage => format!("+{}% Damage", pct(v)),
             CritChance => format!("+{}% Crit Chance", pct(v)),
             CritDamage => format!("+{:.1}x Crit Damage", v),
@@ -288,7 +295,7 @@ impl StatKind {
             MaxHpMult => format!("{:+.0}% Max HP", v * 100.0),
             Orbit => format!("+{}% Orbit & Return Size/Speed", pct(v)),
             CrowdDamage => format!(
-                "+{}% Damage per foe within {:.0}m (max {})",
+                "+{}% Damage per foe within {:.0} m (max {})",
                 pct(v),
                 crate::config::TOME_CROWD_RADIUS,
                 crate::config::TOME_CROWD_CAP
@@ -296,10 +303,10 @@ impl StatKind {
             NightDamage => format!("+{}% Damage on the night side", pct(v)),
             Flashlight => format!("+{}% Flashlight", pct(v)),
             FallSpeed => format!("+{}% Fall Speed", pct(v)),
-            ProcRate => format!("+{}% Proc Frequency", pct(v)),
+            ProcRate => format!("Timed items go off {}% more often", pct(v)),
             Ricochet => format!("{}% of shots skip off the ground", pct(v)),
             MomentumDamage => {
-                format!("Up to +{}% Damage after {:.0}s on the move", pct(v), crate::config::MOMENTUM_RAMP_SECS)
+                format!("Up to +{}% Damage after {:.0} s on the move", pct(v), crate::config::MOMENTUM_RAMP_SECS)
             }
             VisorBoost => format!("+{}% Vampire Visor", pct(v)),
             EliteLoot => format!("+{}% Elite Loot", pct(v)),

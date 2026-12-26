@@ -12,7 +12,7 @@ for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done
 D=$(cat "$DF"); rm -f "$DF"; [ -n "$D" ] || { echo "Xvfb did not start"; exit 2; }
 export DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-film-XXXX)}
 TAPE=(); SND=(); [ -n "$SOUND" ] && TAPE=(--tape "$PFX.wav") && SND=(-i "$PFX.wav" -c:a aac -b:a 192k -shortest)
-timeout ${LIMIT:-110} ./.astrobonk-bin --dev --autodrop --film "$SCENE" --photo-out "$PFX" "${TAPE[@]}" "$@" > "$PFX.log" 2>&1
+timeout ${LIMIT:-110} ${BIN:-./.astrobonk-bin} --dev --autodrop --film "$SCENE" --photo-out "$PFX" --window ${SIZE:-1280x720} "${TAPE[@]}" "$@" > "$PFX.log" 2>&1
 kill $XPID 2>/dev/null
 grep -E "^FILM|panicked|B0001" "$PFX.log"
 N=$(ls "$PFX"-[0-9][0-9][0-9][0-9].png 2>/dev/null | wc -l); [ "$N" -gt 0 ] || { echo "no frames"; tail -5 "$PFX.log"; exit 1; }

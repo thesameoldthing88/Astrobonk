@@ -85,6 +85,8 @@ pub struct SkyUniform {
     eye_paint: Vec4,
     streak: [Vec4; 2],
     grade: Vec4,
+    // an eclipse (`events::eclipse`): all of it nothing while there is none
+    eclipse: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -236,8 +238,7 @@ struct SkyLife {
 
 /// The Earth's axes over the Moon: leaning like the real one, turned so that home (`sky.wgsl`)
 /// faces the crash site as each stage opens and comes round again as it ends.
-fn earth_axes(phase: f32) -> [Vec3; 3] {
-    let earth = daynight::earth_dir();
+fn earth_axes(earth: Vec3, phase: f32) -> [Vec3; 3] {
     let up = (Vec3::Y - earth * earth.y).normalize_or(Vec3::Z);
     let north = Quat::from_axis_angle(earth, -0.30) * (up + earth * -0.22).normalize();
     // the meridian that faces us with no spin on it
@@ -256,6 +257,7 @@ fn drive_sky(
     cam: Query<&GlobalTransform, With<PlayerRig>>,
     mut sky: Query<(&MeshMaterial3d<SkyMaterial>, &mut Visibility), With<Sky>>,
     mut materials: ResMut<Assets<SkyMaterial>>,
+    (show, air): (Res<crate::events::eclipse::Show>, Res<crate::events::Air>),
     mut life: Local<SkyLife>,
 ) {
     let Ok((handle, mut vis)) = sky.single_mut() else { return };
@@ -281,14 +283,23 @@ fn drive_sky(
 
     let mut s = life.base;
     s.sun = toward.extend(whole);
+    // (an event may lay a colour of its own over all of the air)
+    if air.veil.w > 0.0 {
+        for tone in [&mut s.air_day, &mut s.air_low, &mut s.air_dusk, &mut s.air_night] {
+            *tone = tone.truncate().lerp(air.veil.truncate(), air.veil.w).extend(tone.w);
+        }
+    }
     // from space the air is drawn deeper than it is, or the halo would be a hair
     let away = ((cam.translation().length() - planet.radius - 12.0) / 90.0).clamp(0.0, 1.0);
     s.air = Vec4::new(planet.radius, p.air_height.lerp(p.air_height.max(4.2), away), p.air_thick, run.sun_shrink.min(0.99));
     s.ink.w = now * 0.0011;
 
     if daynight::has_farside(planet.kind) {
-        s.earth = daynight::earth_dir().extend(p.earth_radius.to_radians());
-        let [x, y, z] = earth_axes(run.sun_phase);
+        let (earth, swell, turned) = if show.on > 0.0 { (show.earth, show.swell, show.turned) } else { (daynight::earth_dir(), 1.0, run.sun_phase) };
+        s.earth = earth.extend(p.earth_radius.to_radians() * swell);
+        s.eclipse = Vec4::new(show.on, show.ring, show.diamond, show.dark);
+        s.stars.y *= 1.0 + 0.35 * show.dark;
+        let [x, y, z] = earth_axes(earth, turned);
         // the weather goes round a little faster than the ground; home's light breathes
         let breath = (now * 0.9).sin() * 0.5 + 0.5;
         s.earth_x = x.extend(run.sun_phase * 0.03);
@@ -323,7 +334,7 @@ fn drive_sky(
                 w.settle(cam, wait);
             }
             let (lid, look) = w.look();
-            s.eyes[i] = w.dir.extend(lid);
+            s.eyes[i] = w.dir.extend(lid * (1.0 - air.shut));
             s.gaze[i] = Vec4::new(look.x, look.y, w.size, w.tilt);
         }
     }

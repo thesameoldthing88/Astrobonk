@@ -157,7 +157,8 @@ pub fn tread(
     planet: Option<Res<CurrentPlanet>>,
     mut tracks: ResMut<Tracks>,
     mut bits: ResMut<Bits>,
-    who: Query<(Entity, &Milo, &Transform)>,
+    // (whoever walks past in a whiteout does not tread on this world)
+    who: Query<(Entity, &Milo, &Transform), Without<crate::events::whiteout::parade::Passer>>,
     mut seen: Local<HashMap<Entity, Seen>>,
 ) {
     let Some(planet) = planet else { return };

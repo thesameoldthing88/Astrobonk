@@ -10,6 +10,7 @@ mod band;
 mod bank;
 mod bestiary;
 mod bits;
+mod bosses;
 mod cabin;
 mod combat;
 mod comet;
@@ -24,6 +25,7 @@ mod duos;
 mod ears;
 mod echo;
 mod enemies;
+mod events;
 mod events_world;
 mod farewell;
 mod film;
@@ -37,6 +39,7 @@ mod guests;
 mod headless;
 mod home;
 mod horde;
+mod ignition;
 mod interact;
 mod items;
 mod meshkit;
@@ -151,7 +154,7 @@ fn main() {
         let planet = match args.iter().position(|a| a == "--planet").and_then(|p| args.get(p + 1)).map(|s| s.as_str()) {
             Some("mars") => content::planets::PlanetKind::Mars,
             Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-            _ => content::planets::PlanetKind::Moon,
+            _ => bosses::asked_world().unwrap_or_else(events::home_of_the_forced),
         };
         let seed = args.iter().position(|a| a == "--seed").and_then(|p| args.get(p + 1)).and_then(|s| s.parse().ok());
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
@@ -166,11 +169,16 @@ fn main() {
         std::process::exit(if ears::render(&dir, args.get(pos + 2).map(|s| s.as_str())) { 0 } else { 1 });
     }
 
+    // (a graphics card that will not start is the likeliest thing to go wrong on somebody else's
+    // machine: the log and the apology are there before it is asked)
+    playlog::open();
+    ignition::choose();
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
+        .add_plugins(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),
+                resolution: screen::opening_size(),
                 ..default()
             }),
             ..default()
@@ -196,14 +204,15 @@ fn main() {
         .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
-        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
+        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::finger::FingerPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         // the front of house
         .add_plugins((sets::SetsPlugin, turtle::TurtlePlugin, title::TitlePlugin, cabin::CabinPlugin, worlds::WorldsPlugin, ui::front::FrontPlugin, ui::visit::VisitPlugin))
         .add_plugins(net::NetPlugin)
         .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
-        .add_plugins(playlog::PlayLogPlugin)
+        .add_plugins((playlog::PlayLogPlugin, ignition::IgnitionPlugin))
+        .add_plugins((events::EventsPlugin, events::EventLooksPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
         .init_state::<AppState>()
@@ -387,7 +396,7 @@ fn main() {
         )
         .add_systems(
             Update,
-            (ui::menus::tome_library_input, ui::menus::refresh_tome_library)
+            (ui::menus::tome_library_input.run_if(ui::front::in_sight), ui::menus::refresh_tome_library)
                 .chain()
                 .run_if(in_state(AppState::Tomes)),
         )
@@ -409,15 +418,6 @@ fn main() {
                 // client this would steer them with local AI and fight drive_proxies for
                 // the transform.
                 enemies::enemy_move.run_if(net::is_simulating),
-                // KEPT on clients: this places the streamed worm's 12 segments from the
-                // head's trail. It writes PlayerHitMsg, which is inert now that
-                // apply_player_hits is host-only.
-                enemies::craterpillar_update,
-                enemies::anubot_beam_system.run_if(net::is_simulating),
-                // KEPT on clients: the beam's pose and slab, drawn from the streamed boss
-                // (after drive_boss_proxies has placed the proxy this frame).
-                enemies::anubot_beam_visuals.after(netenemy::drive_boss_proxies),
-                enemies::boss_phase_system.run_if(net::is_simulating),
                 enemies::burrower_emerge.run_if(net::is_simulating),
                 enemies::enemy_contact.run_if(net::is_simulating),
                 enemies::spitter_attack.run_if(net::is_simulating),
@@ -430,12 +430,15 @@ fn main() {
                 enemies::mortar_shells,
                 enemies::crack_decals,
                 enemies::enemy_projectiles,
-                enemies::boss_attacks.run_if(net::is_simulating),
                 enemies::telegraphs,
             )
                 .chain()
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // the bosses' rules are one list for this game and the headless one (`bosses::rules`)
+        .add_plugins(bosses::rules)
+        .add_plugins(bosses::looks)
         // ------------- §9 new enemies (P08, bestiary.rs): the host moves, fires and resolves
         // the new kinds for every astronaut; every machine poses and dresses them from their
         // EnemyVis (a client's comes on the enemy-state lane) and draws their one-shots
@@ -453,6 +456,7 @@ fn main() {
             )
                 .after(enemies::enemy_move)
                 .before(bestiary::bestiary_pose)
+                .run_if(bosses::loud)
                 .run_if(net::is_simulating)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
@@ -481,6 +485,7 @@ fn main() {
                 bestiary::tracker_beacons,
                 bestiary::reap_owned_telegraphs,
             )
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)
@@ -501,6 +506,7 @@ fn main() {
             )
                 .after(enemies::enemy_move)
                 .before(combat::apply_hits)
+                .run_if(bosses::loud)
                 .run_if(net::is_simulating)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
@@ -519,6 +525,7 @@ fn main() {
                 affixes::affix_callouts,
                 affixes::affix_census,
             )
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         .add_systems(Update, affixes::affix_fx_presentation.run_if(in_state(AppState::InRun)))
@@ -544,10 +551,11 @@ fn main() {
             (
                 player::gather_local_input,
                 player::player_input,
-                combat::weapon_fire,
-                combat::projectile_move,
-                combat::drone_update,
-                combat::beam_update,
+                // (in front of somebody who has asked for silence nobody shoots: `bosses::Hush`)
+                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud),
+                combat::projectile_move.run_if(bosses::loud),
+                combat::drone_update.run_if(bosses::loud),
+                combat::beam_update.run_if(bosses::loud),
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -572,6 +580,7 @@ fn main() {
             )
                 .chain()
                 .after(combat::beam_update)
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // (a joiner's own blows, as he sees them land; what they do is the host's `apply_hits`)
@@ -593,20 +602,21 @@ fn main() {
         .add_systems(
             Update,
             (
-                interact::charge_shrines.run_if(net::is_simulating),
+                interact::charge_shrines.run_if(net::is_simulating).run_if(bosses::loud),
                 // E, on every machine: his own hand on whatever is in reach, never from behind
-                // his own panel. What the squad has between them the host settles, just below.
-                interact::interact_system.run_if(playing),
+                // his own panel. What the squad has between them the host settles, just below. (And
+                // while somebody waits for an answer there is one thing to lay a hand on.)
+                interact::interact_system.run_if(playing).run_if(bosses::loud),
                 // Collection and the XP grant are the host's; a client animates its
                 // streamed loot with netenemy::animate_net_pickups instead. Left ungated
                 // this would collect locally and DOUBLE the XP a joiner receives.
                 pickups::pickup_update.run_if(net::is_simulating),
                 // The clock, boss marks and teleporter belong to the host — a client
                 // adopts them from RunSnapMsg instead of running a second, drifting copy.
-                director::run_clock.run_if(net::is_simulating),
-                director::levelup_trigger,
+                director::run_clock.run_if(net::is_simulating).run_if(bosses::loud),
+                director::levelup_trigger.run_if(bosses::loud),
                 // M14: a dev key, not a shipped one (B is also the level-up Banish key)
-                enemies::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
+                bosses::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -625,7 +635,8 @@ fn main() {
         )
         .add_systems(
             Update,
-            interact::open_hands
+            (interact::let_go, interact::open_hands)
+                .chain()
                 .after(interact::take_deals)
                 .before(director::levelup_trigger)
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -642,6 +653,7 @@ fn main() {
                 events_world::dust_storm_visuals,
             )
                 .chain()
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // (behind the curtain, so that the first storm finds its paint mixed)
@@ -660,10 +672,18 @@ fn main() {
                 items::trail_patches,
                 items::trail_client_drops.run_if(net::is_client),
                 items::singularity_update,
-                items::push_net_item_vis.run_if(net::is_simulating),
-                items::item_visuals,
             )
                 .chain()
+                .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (a ghost at his shoulder and the glow round him go where he goes, whatever else on the
+        // planet has stopped)
+        .add_systems(
+            Update,
+            (items::push_net_item_vis.run_if(net::is_simulating), items::item_visuals)
+                .chain()
+                .after(items::singularity_update)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // ------------- §4 day/night + §8 world gimmicks: the host turns and eats the sun,
@@ -678,10 +698,18 @@ fn main() {
                 enemies::receive.run_if(net::is_simulating),
                 gimmicks::crawl_sim.run_if(net::is_simulating).before(enemies::director_spawn),
                 gimmicks::crawl_drift.run_if(net::is_client),
-                gimmicks::spore_clock,
                 gimmicks::spore_sim.run_if(net::is_simulating).after(enemies::rebuild_hash),
             )
                 .chain()
+                .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (there is no asking a mushroom for silence: whatever was about to go off goes off)
+        .add_systems(
+            Update,
+            gimmicks::spore_clock
+                .after(gimmicks::crawl_drift)
+                .before(gimmicks::spore_sim)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // ...and what they look like, on every machine, from the run's sun and the streamed
@@ -806,8 +834,8 @@ fn main() {
             Update,
             (
                 techs::antipode_scan.run_if(net::is_simulating),
-                techs::slam_shockwave.run_if(net::is_simulating).after(player::player_physics),
-                techs::slide_plow.run_if(net::is_simulating),
+                techs::slam_shockwave.run_if(net::is_simulating).run_if(bosses::loud).after(player::player_physics),
+                techs::slide_plow.run_if(net::is_simulating).run_if(bosses::loud),
                 techs::grind_sparks,
                 techs::grind_hint,
                 techs::animate_tech_fx,
@@ -880,7 +908,7 @@ fn main() {
         // tag is written once, last (behind a card panel too: they are still standing there).
         .add_systems(
             Update,
-            (horde::overhear.run_if(net::is_client), horde::act)
+            (horde::overhear.run_if(net::is_client), (horde::act, horde::marks))
                 .chain()
                 .after(combat::apply_hits)
                 .after(enemies::telegraphs)
@@ -923,7 +951,7 @@ fn main() {
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
                 ui::panels::pause_panel,
-                ui::panels::show_gifts,
+                (ui::panels::ask, ui::panels::show_gifts),
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -958,7 +986,7 @@ fn main() {
             (orbit::fresh_sky, orbit::launch, orbit::fly, orbit::stain, bits::weather, bits::step)
                 .chain()
                 .after(combat::apply_hits)
-                .after(enemies::craterpillar_update)
+                .after(bosses::craterpillar_update)
                 .run_if(in_state(AppState::InRun).or(farewell::rolling)),
         )
         // ...and what a weapon looks like once it has left the hand
@@ -977,7 +1005,7 @@ fn main() {
         // of his is burning down there (`coop::beacon_flares` paints where to stand)
         .add_systems(
             Update,
-            (peril::danger, peril::elites, peril::friendly)
+            (peril::danger.run_if(bosses::loud), peril::elites, peril::friendly)
                 .chain()
                 .after(bits::step)
                 .after(enemies::telegraphs)
@@ -1035,6 +1063,7 @@ fn main() {
             ),
         )
         .run();
+    ignition::goodbye();
 }
 
 fn setup_camera(mut commands: Commands) {
@@ -1119,10 +1148,12 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let planet = match arg("--planet").as_deref() {
         Some("mars") => content::planets::PlanetKind::Mars,
         Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-        _ => content::planets::PlanetKind::Moon,
+        _ => bosses::asked_world().unwrap_or_else(events::home_of_the_forced),
     };
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);
+    commands.insert_resource(ui::menus::Selected::last(&save));
+    commands.insert_resource(ui::menus::JoinAddr::last(&save));
     // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
     if let Some(seed) = arg("--seed").and_then(|s| s.parse().ok()).filter(|_| dev_mode()) {
         run_state.run_seed = seed;
@@ -1202,7 +1233,7 @@ fn enter_run(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut run_state: ResMut<run::RunState>,
-    save: Res<save::MetaSave>,
+    mut save: ResMut<save::MetaSave>,
     mut director_res: ResMut<enemies::Director>,
     mut phase: ResMut<run::RunPhase>,
     mut comet_res: ResMut<comet::Comet>,
@@ -1210,10 +1241,16 @@ fn enter_run(
     mut tut: ResMut<tutorial::Tutorial>,
     (role, mut sync, mine, mut kept): (Res<net::NetRole>, ResMut<net::RunSync>, Res<net::MyPlayerId>, ResMut<net::Kept>),
     mut storm: ResMut<events_world::DustStorm>,
-    mut banners: MessageWriter<messages::BannerMsg>,
+    (mut banners, mut note): (MessageWriter<messages::BannerMsg>, ResMut<ui::menus::CoopNote>),
 ) {
     // a joiner walks into somebody else's run, with the suit he left it in, if he was in it
     let guest = *role == net::NetRole::Client;
+    // (and what he set out in is laid out for him the next time, and where to if he picked that)
+    let picked = !guest && !run_state.is_daily && !dev_mode();
+    save.remember(run_state.character, picked.then(|| (run_state.chain[0], run_state.tier)));
+    if !role.is_networked() {
+        note.clear();
+    }
     if guest {
         run_state.joined(&save);
     }
@@ -1229,12 +1266,8 @@ fn enter_run(
     }
     *comet_res = comet::Comet::default();
     *storm = events_world::DustStorm::default();
-    // first-run onboarding, only for a brand-new player on a normal run
-    *tut = tutorial::Tutorial {
-        active: !save.tutorial_done && !run_state.is_daily,
-        step: 0,
-        timer: 0.0,
-    };
+    // whatever of the first run's lessons he has not had
+    *tut = tutorial::Tutorial::from(&save, run_state.is_daily);
     sync.world_built = true;
     sync.built_for = Some((run_state.run_seed, run_state.stage));
     // A joiner stands in its OWN slot (client_follow_host_run waits for the id), which is
@@ -1583,6 +1616,5 @@ fn clear_panels(
     chest.open = false;
     shop.open = false;
     prompt.0 = None;
-    banners.current = None;
-    banners.queue.clear();
+    banners.clear();
 }

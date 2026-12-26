@@ -33,7 +33,7 @@ impl HitMsg {
 }
 
 /// Attribution for a `HitMsg`, beyond the astronaut in `source`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum HitBy {
     Weapon(WeaponKind),
     /// Thorns reflecting an enemy's hit back at it (`combat::apply_player_hits`).
@@ -256,6 +256,33 @@ pub enum Sfx {
     Boon,
     /// The yo-yo finds a shin, and goes home along its string.
     Yoyo,
+    // The sky does something (`events.rs`): a star on its way, and here; the light goes, and comes
+    // back; every cap on the planet opens; somebody plays the tune on one finger; every cap on the
+    // planet lets go.
+    Starfall,
+    Starhit,
+    Umbra,
+    Diamond,
+    Unfold,
+    OneFinger,
+    LetGo,
+    // ---- the bosses (P13, P20; `bosses/noise.rs`) ----
+    /// The Party Line rings: two bells and a hammer between them.
+    PhoneRing,
+    /// Somebody takes the handset off its hook, and there is nobody there.
+    PickUp,
+    /// Eight metres of empty suit put a foot down, behind a wall.
+    Tread,
+    /// The beat before the ground lets go.
+    Heart,
+    /// One tooth of a very large music box (`SfxAt::pitch` says which).
+    Comb,
+    /// One helmet of the choir on its note.
+    Aah,
+    /// The air, torn.
+    Rip,
+    /// The last helmet. It cries, a little.
+    Sob,
 }
 
 #[derive(Message)]

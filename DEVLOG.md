@@ -1,5 +1,105 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, lane Bosses: nine of them, and one who is not your enemy
+- **One machine for all** (`bosses.rs`, `bosses/`): a boss is a table of fights, a fight a list of moves, a move a warning,
+  a strike and a rest. What is painted on the ground, what hurts, what a joiner sees and what the bot gets out of the way of
+  are the same function of the same clock. Nothing gets through while it changes from one fight to the next, nothing
+  skips one, and the bar has a mark at every line.
+- **The Craterpillar:** the chase, the bloom, the choir. **Judge Anubot:** the verdict, the court, the sentence. His light is a
+  light now, and shade is shade: a hill between him and you is a dark place on the ground, drawn by asking what hurts.
+- **The Hollow Cosmonaut** on the Dark Moon. Eight metres, nobody in it, a television for a face. Nothing hurts him but in the
+  light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he sits, and
+  everything stops: the horde, the clock, whatever was in the air, and all that is written on the inside of a helmet. He waits
+  for as long as it takes. Whoever gets there first answers for everybody.
+- **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
+  can pick up (and then the horde stands round it and listens, too), and the Ballerina, who plays at statues.
+- **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.
+- **A blow at the worm was one blow, and so was a volley at anybody:** of three rivets two came to nothing, on every
+  boss. Their health is measured with a bot that has the cards of that minute and dodges like a man (`bosses/probe.rs`).
+- **Straight there:** `--boss NAME [--phase N]`, headless (it has to be beaten) and with `--dev` in a window.
+
+## 2026-12-26 — The face of the game, after three reviewers had been at it
+One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
+- **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
+  The strip looks for room the page has left, and waits if there is none (`radio::room_for`, `ui::Taken`).
+  The news says a thing once, what is dangerous first, and nothing that is over.
+- **He is told:** what the ten minutes are for (the door), what silver buys, what a finished quest opened, what
+  the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
+- **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
+  lines now, and a self-check fires every weapon to see whether they are true (`combat::volley_self_check`).
+  Suits do too: two of them were good "while sprinting", and nothing here sprints. It is a slide, or a rail.
+- **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
+  same cards when he is up (`interact::let_go`); the menu shuts over him too. A chest answers once its card has
+  turned over.
+- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
+  nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
+  at once, as before.
+- **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
+  question that comes up takes the finger to its answer; on the shelf he reads along with the arrows, and ENTER
+  takes the book to the till.
+- **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
+  has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
+- **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
+- **Markers go round what is written.** With large writing and a boss up, one direction in five put its marker
+  across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
+  is not announced across the heading of a page: he goes to his usual size when one opens.
+- **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
+- **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
+  has a light line where the level is.
+- **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
+
+## 2026-12-26 — The rushes: every weapon on film, and what it does to people
+Each weapon was filmed for a few seconds in the same crowd and looked at frame by frame. Most were good.
+Three things were not:
+- **Lightning could not be seen.** It ran from the middle of one body to the middle of the next, inside all of
+  them, and what you noticed was a crowd gone white for a frame. Now it is a cartoon bolt (`Shape::Bolt`: ink,
+  colour, a white wire, a side branch) that jumps from head to head, and whoever it hits shows his bones: a
+  spine and ribs on a gumdrop, on an alarm clock, on a boombox with fists (`horde::marks`).
+- **Cold was a carpet.** Nobody standing on it looked cold. Now they turn to ice from the field outward, snow
+  lies on whatever of them faces up, and they shiver.
+- **Ragu read as blood.** Dark red pools with pointed edges, in a game for everybody from ten up. Now it is
+  tomato, with spaghetti in it and two leaves of basil, and it is not the orange of a warning either.
+- The bones blink twice a shock and at most once a second, under the three a second that are safe for
+  everybody, and not at all for whoever asked for fewer flashes.
+- **Whoever stood in anything quick had no face.** A Shambler among nine discs was hit fifteen times a
+  second and was white for all of it: a crowd of paper cut-outs, and strobing on top. Now a body is white for
+  a tenth of a second in every third of one at most, and only flinches in between (`horde::acting`, `FLASH`).
+- **Nobody had ever seen the Laser Pistol fire**, and it is the first thing two of the suits hold. Its shot
+  is gone after three pictures, it starts behind his back, it was taken away a metre and a half short of
+  whoever it hit, and the star that marks the hit was drawn inside him. Now the muzzle flash reaches out from
+  behind him, the shot's line hangs in the air for a sixth of a second and is pulled in after it, all the way
+  to the body, and the star sits on the skin, on the side it came from, as big as what it cost. The same for
+  the Kunai, the Rivet Gun, the Gatling Laser and what they grow into; and the star is every weapon's.
+
+## 2026-12-26 — The old compiler
+A laptop without a Vulkan driver draws by DirectX 12, and there Microsoft's old shader compiler turns ours
+into its own. Nobody had ever asked it. Asked, with every shader of all three worlds: it takes them all.
+But it takes its time, half a minute for the crowd alone, and the curtain used to give up after two and a half
+seconds without progress: **the first run on such a machine would have been a fight against nobody you
+could see.**
+- Where that compiler works the curtain waits for it (`curtain::PATIENCE`), HIM walking his little walk in the
+  dark, and after eight seconds the note says why. It happens once each time the game is started, not at
+  every curtain.
+- Shaders were being built by one thread out of four. Now by all but one (`ignition::hands`), everywhere.
+
+## 2026-12-26 — The first second of the program
+Two Windows builds had gone out, and nobody had ever opened one of them in a window: under Wine only the
+smoke without a picture had run. So it was opened. No window, no message, no log, nothing: the library
+picked DirectX 12, the driver gave the device up, and the program was gone before the panic hook that
+would have said so existed.
+- **The log and the box that apologises come first now** (`playlog::open`, before the app is built), and
+  before the first picture the box talks about the graphics driver, because that is what it nearly always is.
+- **There are two ways into a graphics card on Windows, and the game tries both** (`ignition.rs`): what
+  falls over before the first picture starts itself again by the next way, in the same log. What worked is
+  noted beside the save. A start that took the whole program with it leaves a note that says "trying", and
+  the next start goes the other way.
+- **Dot says so when there is no graphics card** and the processor is painting everything (`by_hand`; her
+  line waits for the next recording, until then it is a caption).
+- The log says which driver draws, and how long the first picture took.
+- **No Windows build leaves without having shown its title** (`tools/dev/windows.sh` opens the exe in a
+  window under Wine and waits for the first picture; it keeps a photograph of it).
+- `film.sh ring` looked the wrong way since the ring became a collar. From where he lands it stands behind him.
+
 ## 2026-12-25 — Act I, lane I-A: the three worlds, looked at again
 Somebody else went through the worlds and brought back thirteen things. All of them were real.
 - **Night takes nobody away any more.** On the Moon's far side his helmet was 1.05 to 1 against the

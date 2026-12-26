@@ -5,17 +5,22 @@
 //! `cards.rs`; the second reads the keys and the clicks and does what they do. The second half
 //! does not wait for the first to finish: a card can be picked while it is still in the air. Only
 //! for the blink it takes to see that there are cards at all (`BLINK`) is a key not an answer: he
-//! was running a moment ago, and his fingers do not know yet.
+//! was running a moment ago, and his fingers do not know yet. The chest waits until its card has
+//! turned (`TURNED`), because the key that takes it is the one that opened the lid.
+//!
+//! In a squad nothing stands still behind any of them, and they say so (`hurry`); whoever goes
+//! down over one is let go of it (`interact::let_go`). What would end a run asks first ([`ask`]).
 
 use super::cards::{self, CardSpec, Fate, Home, Laid};
-use super::kit::{self, column, commas, row, Kit, Motion, Nest, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
 use crate::interact::{ChestPanel, Gift, Interactable, ShopPanel, Use};
 use crate::messages::{BannerMsg, Sfx, SfxMsg};
+use crate::net::NetRole;
 use crate::player::PlayerId;
-use crate::run::{roll_upgrades, ChoicePanel, PlayerState, RefreshPrice, RunPhase, RunResult, RunState, UpgradeOption};
+use crate::run::{item_available, roll_upgrades, ChoicePanel, PlayerState, RefreshPrice, RunPhase, RunResult, RunState, UpgradeOption};
 use crate::save::MetaSave;
 use crate::voice::{Control, Who};
 use bevy::prelude::*;
@@ -65,6 +70,11 @@ const DEAL_STEP: f32 = 0.075;
 const KEYS: [&str; 4] = ["1", "2", "3", "4"];
 /// Real seconds a new hand lies there before it can be answered.
 const BLINK: f32 = 0.3;
+/// ...and what came out of a chest, which has to turn over first. Whoever hits E twice over a lid
+/// has not decided anything yet, and it can be something cursed.
+const TURNED: f32 = 0.5;
+/// What a card panel says in a squad, where nothing stands still behind it.
+const NOT_WAITING: &str = "THEY ARE NOT WAITING";
 
 /// What the hand on screen still owes the eye. The input knows what just happened to it, the
 /// layout only what it holds now.
@@ -91,10 +101,58 @@ fn whereabouts(at: &UiGlobalTransform, node: &ComputedNode) -> (Vec2, f32) {
     (mid * node.inverse_scale_factor, size.x)
 }
 
+/// A strip that ends something. Pressed, it only asks ([`ask`]); the one that turns up over it is
+/// the one that means it.
+#[derive(Component)]
+pub struct AskBtn;
+
+/// ...with the button in it, and until when it is up, in real seconds.
+#[derive(Component)]
+pub struct Sure(pub f32);
+
+/// How long the question stands. (A finger that asked it is taken to the answer.)
+const ASKING: f32 = 6.0;
+
+#[allow(clippy::type_complexity)]
+pub fn ask(
+    time: Res<Time<Real>>,
+    asks: Query<(Entity, Ref<Interaction>, &ChildOf), With<AskBtn>>,
+    answers: Query<(Entity, &ChildOf), Or<(With<AbandonBtn>, With<LeaveSessionBtn>)>>,
+    mut sure: Query<(Entity, &ChildOf, &mut Sure, &mut Node, &mut Motion)>,
+    mut finger: ResMut<super::finger::Finger>,
+) {
+    let (now, then) = (time.elapsed_secs(), time.elapsed_secs() - time.delta_secs());
+    let which = asks.iter().find(|(_, i, _)| i.is_changed() && **i == Interaction::Pressed).map(|(.., at)| at.parent());
+    for (e, at, mut s, mut n, mut m) in &mut sure {
+        // what the finger is taken to, and back from when nobody has said yes
+        let ends = asks.iter().find(|(.., p)| p.parent() == at.parent()).map(|a| a.0).zip(answers.iter().find(|(_, p)| p.parent() == e).map(|a| a.0));
+        let up = |t: f32| t < s.0;
+        let read = |t: f32| up(t) && s.0 - t < ASKING - super::finger::SETTLE;
+        match ends {
+            Some((asks, answer)) if read(now) && !read(then) => finger.lead(asks, answer),
+            Some((asks, answer)) if up(then) && !up(now) => finger.lead(answer, asks),
+            _ => {}
+        }
+        if let Some(which) = which {
+            // (one question at a time)
+            s.0 = if at.parent() == which { now + ASKING } else { 0.0 };
+            m.replay();
+        }
+        let d = if now < s.0 { Display::Flex } else { Display::None };
+        if n.display != d {
+            n.display = d;
+        }
+    }
+}
+
 /// The dark that comes up behind a panel; there already if the panel was.
 fn backdrop(alpha: f32, fresh: bool) -> impl Bundle {
     (run_overlay_root(), BackgroundColor(INK.with_alpha(if fresh { 0.0 } else { alpha })), kit::Dim(alpha))
 }
+
+/// What he wrote beside the words over a panel (`hud::keep_panels_clear_of_hud` takes it down).
+#[derive(Component)]
+pub struct Remark;
 
 /// The words over a panel: big lettering, a picture if there is one, a strip of tape under it
 /// and what Milo wrote in the margin.
@@ -125,16 +183,23 @@ fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
         if !h.note.is_empty() {
             // off to the side: it is a remark, not an instruction
             p.spawn((
+                (super::Taken, Remark),
                 Node { position_type: PositionType::Absolute, left: Val::Percent(100.0), top: Val::Px(-6.0), width: Val::Px(208.0), margin: UiRect::left(Val::Px(26.0)), ..default() },
                 if h.fresh { Motion::slap(0.045, 0.34) } else { Motion::tilted(0.045) },
             ))
             .with_children(|p| {
                 p.spawn(kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(9.0), bottom: Val::Px(13.0) }, ..default() })).with_children(|p| {
-                    p.spawn(kit.scrawl(h.note, 18.0));
+                    let (note, wide) = kit.typeset(Script::Hand, h.note, 18.0, 177.0);
+                    p.spawn((kit.scrawl(note, 18.0), Node { max_width: wide, ..default() }));
                 });
             });
         }
     });
+}
+
+/// What a hand of cards says under its name where the world runs on without him.
+fn hurry(role: &NetRole) -> Option<(Tape, String)> {
+    role.is_networked().then(|| (Tape::Pink, NOT_WAITING.into()))
 }
 
 /// A small count after the word on a button.
@@ -186,7 +251,7 @@ pub fn sync_choice_panel(
     q_root: Query<Entity, With<ChoiceRoot>>,
     save: Res<MetaSave>,
     global: Res<RunState>,
-    kit: Res<Kit>,
+    (kit, role): (Res<Kit>, Res<NetRole>),
     mut hand: ResMut<Hand>,
     fit: Res<super::LastFit>,
     time: Res<Time<Real>>,
@@ -221,7 +286,7 @@ pub fn sync_choice_panel(
                 if panel.banishing {
                     Heading { patch: None, words: &panel.title, color: PINK, tape: Some((Tape::Pink, "PICK ONE TO BANISH".into())), note: "they know.", fresh }
                 } else {
-                    Heading { patch, words: &panel.title, color, tape: None, note, fresh }
+                    Heading { patch, words: &panel.title, color, tape: hurry(&role), note, fresh }
                 },
             );
 
@@ -261,9 +326,11 @@ pub fn sync_choice_panel(
                         count(p, &kit, "+XP", None);
                     })
                     .insert(SkipBtn);
-                    p.spawn(Node { margin: UiRect::left(Val::Px(6.0)), ..row(4.0) }).with_children(|p| {
+                    p.spawn((Node { margin: UiRect::left(Val::Px(6.0)), align_items: AlignItems::Center, ..row(4.0) }, table::evolutions())).with_children(|p| {
                         p.spawn(kit.patch(Patch::Sign(Sign::Evolution), 28.0));
-                        p.spawn(Sticker::small(format!("evolved {}/{}", run.evolutions_used(), run.evo_cap()), 14.0, CREAM));
+                        let (used, cap) = (run.evolutions_used(), run.evo_cap());
+                        // (said here, once: the cards keep quiet about it from now on)
+                        p.spawn(Sticker::small(format!("evolved {used} of {cap}{}", if used >= cap { "\nno more this run" } else { "" }), 14.0, CREAM));
                     });
                 });
             }
@@ -436,7 +503,7 @@ fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut Run
 /// back up, Escape would put the pause menu where the chest was (L50), and the number would take
 /// a card of whatever hand was waiting behind it (L75).
 fn put_away(keys: &mut ButtonInput<KeyCode>) {
-    for key in [KeyCode::KeyE, KeyCode::Escape, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3] {
+    for key in [KeyCode::KeyE, KeyCode::Escape, KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3] {
         keys.clear_just_pressed(key);
     }
 }
@@ -456,8 +523,9 @@ pub fn chest_panel(
     leave: Query<&Interaction, (Changed<Interaction>, With<ChestLeave>)>,
     mut uses: MessageWriter<Use>,
     mut sfx: MessageWriter<SfxMsg>,
-    kit: Res<Kit>,
+    (kit, role, time): (Res<Kit>, Res<NetRole>, Res<Time<Real>>),
     placed: Placed<Prize>,
+    mut dealt: Local<f32>,
 ) {
     if !chest.open {
         for e in &q_root {
@@ -469,6 +537,7 @@ pub fn chest_panel(
     let palette = save.accessibility.palette;
     if q_root.is_empty() {
         let Some((item, grade)) = chest.item else { return };
+        *dealt = time.elapsed_secs();
         let cost = chest.cost;
         let changes = facts::changes(&run, &UpgradeOption::NewItem(item, grade), &save, global.greed_stacks);
         let spec = CardSpec::loot(item, grade, &run, changes);
@@ -483,31 +552,33 @@ pub fn chest_panel(
         commands.spawn((ChestRoot, backdrop(0.56, true), GlobalZIndex(10))).with_children(|overlay| {
             overlay.spawn(fit_column(None)).with_children(|root| {
                 let color = grade.color(palette).mix(&Color::WHITE, 0.12);
-                heading(root, &kit, Heading { patch: Some(Patch::Sign(Sign::Chest)), words, color, tape: None, note, fresh: true });
+                heading(root, &kit, Heading { patch: Some(Patch::Sign(Sign::Chest)), words, color, tape: hurry(&role), note, fresh: true });
                 cards::deal(root, &kit, palette, CARD_GAP, &[(spec, Laid { at: Some(0.05), ..default() })], |_, e| {
                     // the card itself is not a button here: TAKE and LEAVE are
                     e.remove::<(Button, Interaction, kit::Tactile)>().insert(Prize);
                 });
                 root.spawn(Node { justify_content: JustifyContent::Center, ..row(14.0) }).with_children(|p| {
-                    kit.button_with(p, Tape::Mint, Some("1"), "TAKE IT", 22.0, |p| {
+                    // (1 and 2 do it too, and ENTER takes it)
+                    kit.button_with(p, Tape::Mint, Some("E"), "TAKE IT", 22.0, |p| {
                         if cost > 0 {
                             count(p, &kit, &format!("-{}", commas(cost as i64)), Some(Patch::Sign(Sign::Gold)));
                         }
                     })
                     .insert(ChestTake);
-                    kit.button(p, Tape::Cream, Some("2"), "LEAVE IT", 22.0).insert(ChestLeave);
+                    kit.button(p, Tape::Cream, Some("ESC"), "LEAVE IT", 22.0).insert(ChestLeave);
                 });
             });
         });
         return;
     }
 
-    let mut do_take = keys.just_pressed(KeyCode::Digit1) || keys.just_pressed(KeyCode::KeyE);
+    let mut do_take = keys.any_just_pressed([KeyCode::Digit1, KeyCode::KeyE, KeyCode::Enter, KeyCode::NumpadEnter]);
     for i in &take {
         if *i == Interaction::Pressed {
             do_take = true;
         }
     }
+    do_take &= time.elapsed_secs() - *dealt >= TURNED;
     let mut do_leave = keys.just_pressed(KeyCode::Digit2) || keys.just_pressed(KeyCode::Escape);
     for i in &leave {
         if *i == Interaction::Pressed {
@@ -563,6 +634,11 @@ pub struct Prize;
 #[derive(Component)]
 pub struct Bubble;
 
+/// How those are set.
+fn bubble_words(kit: &Kit, words: &str) -> (String, Val) {
+    kit.typeset(Script::Hand, words, 20.0, 171.0)
+}
+
 /// What Shady Guy mutters when there is nothing to be heard from him.
 fn patter(offers: &[(crate::content::items::ItemKind, Rarity, u64, bool)], gold: u64, just_bought: bool) -> &'static str {
     let left: Vec<u64> = offers.iter().filter(|o| !o.3).map(|o| o.2).collect();
@@ -605,8 +681,8 @@ pub fn shop_panel(
     mut q_inter: Query<&mut Interactable>,
     mut sfx: MessageWriter<SfxMsg>,
     mut rebuild: Local<bool>,
-    (kit, fit, control): (Res<Kit>, Res<super::LastFit>, Res<Control>),
-    (placed, mut bubble): (Placed<ShopBuy>, Query<&mut Text, With<Bubble>>),
+    (kit, fit, control, role): (Res<Kit>, Res<super::LastFit>, Res<Control>, Res<NetRole>),
+    (placed, mut bubble): (Placed<ShopBuy>, Query<(&mut Text, &mut Node), With<Bubble>>),
 ) {
     if !shop.open {
         for e in &q_root {
@@ -627,22 +703,22 @@ pub fn shop_panel(
             .enumerate()
             .map(|(i, (item, grade, price, sold))| {
                 let changes = facts::changes(&run, &UpgradeOption::NewItem(*item, *grade), &save, global.greed_stacks);
-                // L24: an offer the buyer has capped since the stock was rolled says so, instead
-                // of a price that silently refuses
-                let maxed = run.item_count(*item) >= item.def().max_stacks;
-                let gone = if *sold { Some("SOLD") } else { maxed.then_some("MAXED") };
+                // L24, L26: an offer the buyer has capped or banished since the stock was rolled
+                // says so, instead of a price that silently refuses
+                let why = if run.item_count(*item) >= item.def().max_stacks { "MAXED" } else { "BANISHED" };
+                let gone = if *sold { Some("SOLD") } else { (!item_available(&run, *item)).then_some(why) };
                 let laid = Laid { at: (!bought).then_some(0.05 + DEAL_STEP * i as f32), key: KEYS.get(i).copied(), price: Some((*price, run.gold >= *price)), gone, ..default() };
                 (CardSpec::loot(*item, *grade, &run, changes), laid)
             })
             .collect();
-        let says = control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought));
+        let (says, wide) = bubble_words(&kit, control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought)));
         commands.spawn((ShopRoot, super::clicks::Opens, backdrop(0.56, !bought), GlobalZIndex(10))).with_children(|overlay| {
             overlay.spawn(fit_column(bought.then_some(fit.0))).with_children(|root| {
                 root.spawn(Node { flex_shrink: 0.0, ..row(20.0) }).with_children(|p| {
                     // himself, and what he says
                     p.spawn(Node { width: Val::Px(214.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
                         p.spawn((kit.paper(Node { padding: SHEET_PAD, min_height: Val::Px(92.0), justify_content: JustifyContent::Center, ..column(0.0) }), Motion::slap(-0.025, if bought { 0.0 } else { 0.22 }))).with_children(|p| {
-                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center)));
+                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: wide, ..default() }));
                             // the point of the bubble: a corner of paper, folded out at him
                             p.spawn((
                                 Node {
@@ -685,6 +761,9 @@ pub fn shop_panel(
                         p.spawn(Sticker::new(commas(run.gold as i64), 22.0, GOLD));
                     });
                     kit.button(p, Tape::Cream, Some("E"), "WALK AWAY", 22.0).insert(ShopClose);
+                    if let Some((tape, words)) = hurry(&role) {
+                        kit.tape(p, tape, words, 16.0, 0.02);
+                    }
                 });
             });
         });
@@ -692,8 +771,12 @@ pub fn shop_panel(
     }
 
     // the bubble has in it what he is saying, or was last heard to say in here
-    if let (Some(words), Ok(mut t)) = (control.words_of(Who::Shady), bubble.single_mut()) {
-        kit::say(&mut t, words);
+    if let (Some(words), Ok((mut t, mut n))) = (control.words_of(Who::Shady), bubble.single_mut()) {
+        let (words, wide) = bubble_words(&kit, words);
+        if t.0 != words {
+            n.max_width = wide;
+            t.0 = words;
+        }
     }
 
     let mut buy_idx: Option<usize> = None;
@@ -710,8 +793,9 @@ pub fn shop_panel(
     if let Some(i) = buy_idx {
         if i < shop.offers.len() {
             let (item, grade, price, sold) = shop.offers[i];
-            // a capped item can't be bought again (the stock was rolled before you capped it)
-            if !sold && run.gold >= price && run.item_count(item) < item.def().max_stacks {
+            // nor what he can no longer be dealt (the stock was rolled before he capped it, or
+            // banished it)
+            if !sold && run.gold >= price && item_available(&run, item) {
                 run.gold -= price;
                 run.add_item(item, grade);
                 let save_c = save.clone();
@@ -778,7 +862,7 @@ pub fn pause_panel(
     abandon: Query<&Interaction, (Changed<Interaction>, With<AbandonBtn>)>,
     psettings: Query<&Interaction, (Changed<Interaction>, With<PauseSettingsBtn>)>,
     leave: Query<&Interaction, (Changed<Interaction>, With<LeaveSessionBtn>)>,
-    role: Res<crate::net::NetRole>,
+    (role, mine, squad): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
     mut leave_out: MessageWriter<crate::net::LeaveSession>,
     mut settings_were_open: Local<bool>,
     save_c: Res<crate::save::MetaSave>,
@@ -817,7 +901,10 @@ pub fn pause_panel(
             if q_root.is_empty() {
                 let Ok(ps) = q_ps.single() else { return };
                 commands.spawn((PauseRoot, super::clicks::Opens, backdrop(0.66, true), GlobalZIndex(20))).with_children(|overlay| {
-                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role));
+                    // (whoever is down does not count: the horde is as big as the squad that stands)
+                    let (_, mates) = super::coop_hud::squad_view(&role, &mine, &squad);
+                    let standing = mates.iter().filter(|m| !m.v.down).count() + usize::from(!ps.dead);
+                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
                 });
             }
             let mut do_resume = keys.just_pressed(KeyCode::Escape);

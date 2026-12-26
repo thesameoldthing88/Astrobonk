@@ -194,6 +194,8 @@ pub const CAM_DISTANCE_AIR_MAX: f32 = 4.0;
 /// extra height of the lens, and the point over and ahead of him it looks at (metres).
 pub const CAM_PITCH: f32 = 0.55;
 pub const CAM_LIFT: f32 = 1.0;
+/// Metres it stands further back for every radian it is tipped back for a giant.
+pub const CAM_LIFT_BACK: f32 = 14.0;
 pub const CAM_AIM_UP: f32 = 0.8;
 pub const CAM_AIM_AHEAD: f32 = 0.5;
 pub const CAM_STIFFNESS: f32 = 14.0;
@@ -547,6 +549,15 @@ pub const BIG_GEM_XP: f32 = 10.0;
 pub const STAGE_SECONDS: [f32; 3] = [600.0, 540.0, 480.0];
 pub const MINIBOSS_MARKS: [f32; 2] = [420.0, 120.0]; // timer values (counting down)
 pub const BOSS_MARK: f32 = 90.0;
+/// A boss comes from the way the squad is looking (this far to either side of it, in radians), this
+/// many metres off: near enough to be seen as it comes over the horizon, too far to have done
+/// anything yet. Every new fight it begins it hits this much harder (`bosses`).
+pub const BOSS_ARRIVES_M: f32 = 30.0;
+pub const BOSS_ARRIVES_WITHIN: f32 = 0.7;
+pub const BOSS_ANGRIER: f32 = 1.15;
+/// Whoever steps into a shaft that goes right through a planet comes up out of the other end of it
+/// this fast (m/s, `bosses::ride`).
+pub const RIDE_UP_VEL: f32 = 13.0;
 
 // ── Difficulty scaling (GDD §3 "Difficulty scaling model") ────────────────────
 // t = run minutes (whole chain), d = chain depth (stage index), T = planet threat,
@@ -1414,3 +1425,46 @@ pub const ORBIT_DUST_ALPHA: f32 = 0.62;
 /// Bodies in flight at once, and bodies kept whole in the ring (older ones are its dust).
 pub const ORBIT_FLIERS: usize = 140;
 pub const ORBIT_RIDERS: usize = 420;
+
+// ── The sky does something (docs/ACT_TWO.md §1, `events.rs`) ─────────────────
+/// ECLIPSE: how much faster than at any dusk the light from everywhere goes, and how much of the
+/// night's own fill goes with it; and the light the ring of fire puts along the edges of things
+/// (added on the screen, so a black shape gets as much of it as a pale one).
+pub const ECLIPSE_HASTE: f32 = 3.2;
+pub const ECLIPSE_DEEP: f32 = 0.62;
+pub const ECLIPSE_RIM: f32 = 2.2;
+pub const ECLIPSE_WRAP: f32 = 0.6;
+pub const ECLIPSE_EMBER: bevy::math::Vec3 = bevy::math::Vec3::new(1.0, 0.36, 0.13);
+/// ...and the light it throws on the ground, lux: every sunset on Earth, on the Moon.
+pub const ECLIPSE_GLOW_LUX: f32 = 2100.0;
+/// FALLING STARS: what one does to him (the big one half as much again) and to the horde, as the
+/// hour's scaling has it; and what lies in the hole: this share of what the next chest costs, but
+/// never less than the first nor more than the second (nobody else drops that much gold in one
+/// piece: that is how it is known for a star). The big one has silver in it, too.
+pub const STAR_DAMAGE: f32 = 17.0;
+pub const STAR_BLOW: f32 = 95.0;
+pub const STAR_CHEST_SHARE: f32 = 0.14;
+pub const STAR_GOLD: (u64, u64) = (26, 150);
+pub const STAR_SILVER: u64 = 6;
+/// DUST DEVILS: how fast one throws him (that is fifteen metres), how long he comes down like a
+/// seed instead of like a man in a suit, on what share of the pull and no faster than this, and how
+/// long nothing can touch him; what a slam out of it counts for (the ring reaches further by less
+/// than it hits harder); and what the ride does to one of the horde.
+pub const DEVIL_THROW: f32 = 24.8;
+pub const DEVIL_FLOAT_SECS: f32 = 2.6;
+pub const DEVIL_FLOAT_PULL: f32 = 0.30;
+pub const DEVIL_FLOAT_FALL: f32 = 6.5;
+pub const DEVIL_IFRAMES: f32 = 0.9;
+pub const DEVIL_SLAM: f32 = 1.5;
+pub const DEVIL_SLAM_RADIUS: f32 = 1.3;
+pub const DEVIL_SLAM_POWER: f32 = SLAM_FULL_POWER * DEVIL_SLAM;
+pub const DEVIL_BLOW: f32 = 70.0;
+/// SPORE BLOOM: what a cap that the wave has set off does to one of the horde, and how fast it sends
+/// him off (m/s). Not the few points an ordinary cap is worth: this is what they were led there for.
+pub const BLOOM_BLOW: f32 = 80.0;
+pub const BLOOM_KNOCK: f32 = 20.0;
+/// WHITEOUT: how far the lens goes up to look at those who walk past, radians.
+pub const WHITEOUT_LIFT: f32 = 0.32;
+/// So high up the lens tips down, for whoever wants to see where he is going to land: metres at
+/// which it begins, metres at which it is done, radians.
+pub const CAM_LOFT_LOOK: (f32, f32, f32) = (5.0, 14.0, 0.42);
