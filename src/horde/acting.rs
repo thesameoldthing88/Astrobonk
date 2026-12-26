@@ -346,8 +346,9 @@ pub fn act(
             _ => 3,
         };
 
-        // (whoever watches television is anything but, and so is whoever sees somebody wait)
-        if stunned && !watches && !hush.0 || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
+        // (whoever watches television is anything but, and so is whoever sees somebody wait; and of a
+        // garden gnome nobody has ever seen anything move)
+        if stunned && !watches && !hush.0 && e.kind != EnemyKind::Tidewalker || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }
         a.met = true;

@@ -58,7 +58,7 @@ pub fn hear(
     desk: Res<Desk>,
     ear: Ear,
     planet: Option<Res<CurrentPlanet>>,
-    going: Going,
+    (going, hush): (Going, Res<crate::bosses::Hush>),
     mut said: MessageReader<NeighbourFxMsg>,
     q: Query<(Entity, &Enemy, &EnemyVis, &PoseMemo, &Transform), Without<Buried>>,
     stones: Query<&Transform, Added<gnome::StoneGnome>>,
@@ -94,7 +94,7 @@ pub fn hear(
             NeighbourFx::Thrown { .. } => {}
         }
     }
-    let on = going.on();
+    let on = going.on() && !hush.0;
     was.retain(|e, _| q.contains(*e));
     let mut want = (0.0f32, 1.0f32);
     for (id, e, vis, memo, tf) in &q {
@@ -118,7 +118,7 @@ pub fn hear(
                 say(Sfx::Bonk, pos, -3.0, 5.0);
                 say(Sfx::Ping, pos, 3.0, -4.0);
             }
-            (EnemyKind::OrbiterWisp, _) if new && before == Some(wisp::AIMS) => say(Sfx::Pew, pos, 5.0, -5.0),
+            (EnemyKind::OrbiterWisp, wisp::CIRCLES) if new && before == Some(wisp::AIMS) => say(Sfx::Pew, pos, 5.0, -5.0),
             (EnemyKind::StaticHerald, _) if before.is_none() && ear.far(pos) < HERALD_HUSH.0 + 20.0 => say(Sfx::Shush, pos, -2.0, -1.0),
             (EnemyKind::GlowsporeHorror, pinata::RUNS) if new => say(Sfx::Giggle, pos, 0.0, 2.0),
             _ => {}
@@ -208,7 +208,7 @@ impl Plugin for NeighbourNoise {
         app.init_resource::<Nerves>()
             .add_systems(
                 Update,
-                (nerves, hear, remarks.before(crate::voice::cue_the_actors)).after(look::pose).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)),
+                (nerves, hear, remarks.before(crate::voice::cue_the_actors).run_if(crate::bosses::loud)).after(look::pose).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)),
             )
             .add_systems(OnExit(crate::AppState::InRun), |mut n: ResMut<Nerves>, desk: Res<Desk>| {
                 *n = Nerves::default();

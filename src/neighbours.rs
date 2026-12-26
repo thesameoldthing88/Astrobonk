@@ -203,6 +203,8 @@ pub struct Mark {
     pub gaze: Vec3,
     /// The way his lamp points and how far it reaches, if it is on.
     pub lamp: Option<(Vec3, f32)>,
+    /// In the dust, or in the snow of a whiteout: nobody can aim at him (`events_world::InStorm`).
+    pub hidden: bool,
 }
 
 /// Every astronaut this machine moves: all of them on the host, on a joiner's only his own.
@@ -211,7 +213,7 @@ pub struct Astronauts<'w, 's> {
     q: Query<
         'w,
         's,
-        (Entity, &'static mut Player, &'static PlayerState, &'static PlayerId, &'static Transform, Option<&'static InputIntent>),
+        (Entity, &'static mut Player, &'static PlayerState, &'static PlayerId, &'static Transform, Option<&'static InputIntent>, Has<crate::events_world::InStorm>),
         Without<Enemy>,
     >,
 }
@@ -222,7 +224,7 @@ impl Astronauts<'_, '_> {
         self.q
             .iter()
             .filter(|(_, _, ps, ..)| !ps.dead)
-            .map(|(entity, p, ps, pid, tf, input)| {
+            .map(|(entity, p, ps, pid, tf, input, hidden)| {
                 let gaze = input.map_or(Vec3::ZERO, |i| flat(i.forward, p.dir));
                 Mark {
                     entity,
@@ -234,6 +236,7 @@ impl Astronauts<'_, '_> {
                     frail: ps.stats.damage_taken.max(1.0),
                     gaze: if gaze == Vec3::ZERO { flat(p.look, p.dir) } else { gaze },
                     lamp: input.is_none_or(|i| i.light).then(|| (flat(p.look, p.dir), FLASHLIGHT_RANGE * (1.0 + (ps.stats.flashlight - 1.0) * 0.5))),
+                    hidden,
                 }
             })
             .collect()
@@ -327,12 +330,15 @@ impl Plugin for NeighbourRules {
             .add_observer(shroom::comes_open)
             .add_observer(vacuum::bursts)
             .add_observer(pinata::breaks)
+            .add_observer(gnome::too_heavy)
             .add_systems(
                 Update,
                 (shroom::hop, node::call, wisp::orbit, vacuum::clean, gnome::creep, herald::point, herald::hurry, pinata::run, night::shift)
                     .after(enemies::enemy_move)
                     .before(crate::bestiary::bestiary_pose)
                     .run_if(crate::net::is_simulating)
+                    // (when somebody asks for silence, a vacuum cleaner is the first to be quiet)
+                    .run_if(crate::bosses::loud)
                     .run_if(live),
             )
             .add_systems(
@@ -340,10 +346,13 @@ impl Plugin for NeighbourRules {
                 (
                     // a joiner is thrown by what he hears, and dragged by what he sees
                     wire::thrown.before(crate::player::player_physics).run_if(crate::net::is_client),
-                    vacuum::draught.after(wire::thrown).before(crate::player::player_physics),
+                    vacuum::draught.after(wire::thrown).before(crate::player::player_physics).run_if(crate::bosses::loud),
                     gnome::set_in_stone.after(gnome::creep),
                     gnome::cover.after(enemies::enemy_projectiles),
                     gnome::withdraw,
+                    look::afloat.before(crate::bestiary::skimmer_update).run_if(crate::net::is_simulating),
+                    // (it goes on when everything has stopped: a joiner's horde is stood up anew
+                    // every frame, and without it a wisp would lie on the ground there)
                     look::pose.after(crate::bestiary::bestiary_pose).before(crate::horde::act),
                 )
                     .run_if(live),

@@ -210,11 +210,10 @@ pub fn show(
                             b.add(Bit::new(Shape::Star, at, up, 0.15, 1.0, GOLD * 1.9).spin(a, 0.0).held());
                         }
                     }
-                    _ => {
-                        if changed && before == wisp::AIMS {
-                            b.add(Bit::new(Shape::Burst { points: 6 }, eye, up, 0.55, 0.11, b.foe * 1.8));
-                        }
+                    wisp::CIRCLES if changed && before == wisp::AIMS => {
+                        b.add(Bit::new(Shape::Burst { points: 6 }, eye, up, 0.55, 0.11, b.foe * 1.8));
                     }
+                    _ => {}
                 }
             }
             EnemyKind::Graviton if matches!(vis.state, vacuum::WINDS_UP | vacuum::BREATHES) => {
@@ -366,11 +365,13 @@ pub struct NeighbourShow;
 
 impl Plugin for NeighbourShow {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Errands>().add_systems(
+        app.init_resource::<Errands>().init_resource::<look::Unmoved>().add_systems(
             Update,
             (
                 swallow.after(look::pose).before(crate::horde::act),
-                (happens, show)
+                look::remember.after(crate::horde::act).before(crate::events::gaze::everybody_looks),
+                look::stay_put.after(crate::events::gaze::everybody_looks),
+                (happens, show.run_if(crate::bosses::loud))
                     .chain()
                     .after(crate::bits::step)
                     .after(look::pose)

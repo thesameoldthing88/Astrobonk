@@ -81,7 +81,8 @@ pub fn run(
             *vis = EnemyVis { state: ROCKS, alt: 0.0, heading: p.heading };
             continue;
         }
-        let left = p.left.unwrap_or(0.0) - dt;
+        // (as long as somebody holds it, or the sky does, it is not running)
+        let left = p.left.unwrap_or(0.0) - if stunned { 0.0 } else { dt };
         p.left = Some(left);
         if left <= 0.0 {
             told.escapes += 1;

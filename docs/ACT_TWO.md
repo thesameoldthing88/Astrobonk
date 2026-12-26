@@ -122,6 +122,10 @@ piñata at a time. New kind codes are added at the end and never moved.
   3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.
 - **On a joiner's machine** the vacuum's draught runs on his own body off what he is told of the vacuum, and a shove is said to him by
   name; so neither tugs him between two truths. The stones ride the run's snapshot, so he who comes late runs into them too.
+- **With the rest of the act.** What holds everybody holds them, and they look up like everybody; but a gnome does not, and an
+  answering machine cannot. The dark of an eclipse is dark enough for a gnome to turn up in, and the light after it makes a stone of
+  him. No dust devil carries off either of those two. In the dust and in the snow none of them can aim. In the Cosmonaut's silence all of
+  them stop, the vacuum cleaner first.
 
 ## 3. Mini-bosses (P20)
 
