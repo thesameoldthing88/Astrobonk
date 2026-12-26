@@ -16,6 +16,7 @@
 //! | `horde-run:A+B` | eight moments of a run |
 //! | `horde-bite:A+B` | eight moments of an attack (a wind-up for the ones that shoot) |
 //! | `horde-moods:A+B` | their faces: at rest, winding up, about to, biting, hit, stunned, dead |
+//! | `horde-gnome` | the six ways in which a gnome may be found standing, and the day getting to him from the feet up |
 //! | `horde-many:A` | eighteen of the same kind: do they look like eighteen people? |
 
 use super::*;
@@ -173,6 +174,16 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                 put(Body::Boss(b), x, 0.0, if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, ..seeded(i) });
             }
             lens(29.0, 0.20, 2.5)
+        }
+        "horde-gnome" => {
+            let him = Body::Crowd(EnemyKind::Tidewalker);
+            let stone = [(0, 4), (0, 8), (0, 12), (2, 15), (4, 15), (5, 15)];
+            for (i, (pose, much)) in (0..6).map(|p| (p, 0)).chain(stone).enumerate() {
+                let (c, r) = (i % 6, i / 6);
+                let turn = if pose == 5 { 0.12 } else { 0.42 };
+                put(him, (c as f32 - 2.5) * 2.15, 1.7 - 4.4 * r as f32, turn, 1.0, Act { word: Some(pose + 8 * much), ..default() });
+            }
+            Lens { fov: 12.0, ..lens(14.2, 0.36, 0.55) }
         }
         "horde-judge" => {
             for (r, turn) in [0.35, PI * 0.5].into_iter().enumerate() {

@@ -29,6 +29,13 @@ impl Default for NightShift {
     }
 }
 
+impl NightShift {
+    /// Nobody for a while (a film brings its own cast).
+    pub fn hold(&mut self) {
+        (self.gnome, self.herald, self.party) = (60.0, 60.0, 60.0);
+    }
+}
+
 /// HOST: knock knock.
 #[allow(clippy::too_many_arguments)]
 pub fn shift(

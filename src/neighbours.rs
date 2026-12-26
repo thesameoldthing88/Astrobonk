@@ -33,6 +33,7 @@ use bevy::prelude::*;
 use rand::Rng;
 use std::f32::consts::{PI, TAU};
 
+pub mod film;
 pub mod gnome;
 pub mod herald;
 pub mod look;
@@ -154,6 +155,18 @@ pub fn costs(kind: EnemyKind) -> f32 {
         EnemyKind::Graviton => 2.0,
         EnemyKind::ChorusNode => 1.0,
         _ => 0.0,
+    }
+}
+
+/// No more of `kind` than this are ever about at once, for one astronaut on any world.
+pub fn at_most(kind: EnemyKind) -> Option<u32> {
+    match kind {
+        EnemyKind::Tidewalker => Some(GNOME_CAP),
+        EnemyKind::StaticHerald | EnemyKind::GlowsporeHorror => Some(1),
+        _ => {
+            let rows = crate::content::planets::PlanetKind::ALL.into_iter().flat_map(crate::content::enemies::spawn_table);
+            rows.filter(|r| r.kind == kind).map(|r| r.cap as u32).max().filter(|c| *c < u16::MAX as u32)
+        }
     }
 }
 
