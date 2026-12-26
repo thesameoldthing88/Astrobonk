@@ -761,6 +761,10 @@ pub(super) fn facing(f: &Fight, up: Vec3) -> Quat {
     };
     sphere::frame_quat(up, way)
 }
+/// While he waits: when that telephone rings for the first time, and how often. (`noise` says it to the
+/// ears, and `paint` to somebody on the other side of the world.)
+pub const RINGS: (f32, f32) = (1.2, 5.2);
+
 /// How long after the answer that is; when his lamp comes on; when he looks up, at whoever it was;
 /// and when he looks up.
 pub const LIFTS: f32 = 9.4;

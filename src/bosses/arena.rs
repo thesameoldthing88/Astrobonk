@@ -472,7 +472,7 @@ pub fn dev_boss(
                 (run.timer, run.boss_spawned) = (probe::timer().unwrap_or(BOSS_MARK - 0.1), true);
             }
             let sc = Scaling::for_run(&run, scaling::living_party(people.iter().map(|(_, ps)| ps)));
-            let far = arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 };
+            let far = probe::afar().unwrap_or(arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 });
             let dir = match stroke(kind) {
                 Some(_) if phase == 0 => enters_at(&planet, rocks.as_deref(), p.dir, Some(p.facing), kind),
                 _ => sphere::offset_dir(p.dir, p.facing, far, planet.radius),

@@ -514,6 +514,11 @@ impl Bits {
         self.strip(rows, FLAT);
     }
 
+    /// Which spot of the world the lens is over.
+    pub fn over(&self) -> Option<Vec3> {
+        self.lens.map(|l| l.0)
+    }
+
     /// Is everything on the ground within `wide` metres of `dir` behind the world? Then whoever paints
     /// there can save himself the soundings. (Most of a planet this small always is: when every cap
     /// on it goes off, there are four rings behind the horizon for one that anybody sees.)

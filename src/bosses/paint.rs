@@ -597,7 +597,7 @@ pub fn paint(
     bosses: Query<(&Enemy, &Boss, &Fight)>,
     parts: Query<&Part>,
     me: Query<&Player, With<LocalPlayer>>,
-    (mut dark, mut out): (Local<Dark>, Local<Vec<Threat>>),
+    (mut dark, mut out, mut waited): (Local<Dark>, Local<Vec<Threat>>, Local<f32>),
 ) {
     let Some(planet) = planet else { return };
     let _clock = probe::stopwatch("paint", !bosses.is_empty());
@@ -626,7 +626,16 @@ pub fn paint(
                 tear(b, planet, f.aim, toward(f.aim, e.dir).unwrap_or(f.way), k.clamp(0.0, 1.0), &taste);
             }
             (BossKind::HollowCosmonaut, _, Does::Fall) if f.step != Step::Enter => heartbeat(b, planet, f, e.dir, me.map(|p| p.dir), &taste),
-            (BossKind::HollowCosmonaut, ..) if f.phase == 3 => quiet_light(b, planet, f, e, &taste),
+            (BossKind::HollowCosmonaut, ..) if f.phase == 3 => {
+                let gone = him::since_answered(f);
+                *waited = match (gone, does) {
+                    (Some(_), _) => *waited + time.delta_secs(),
+                    (_, Does::Wait) => f.t,
+                    _ => 0.0,
+                };
+                rings_out(b, planet, f.mark, *waited, *waited - gone.unwrap_or(0.0));
+                quiet_light(b, planet, f, e, &taste);
+            }
             (BossKind::Craterpillar, Step::Warn, Does::Bloom) => star_of_cracks(b, planet, f.mark, f.aim, 4.7, t),
             (BossKind::Prospector9, ..) => {
                 for (i, (at, k)) in prospector::ways(f).into_iter().flatten().enumerate() {
@@ -737,6 +746,49 @@ fn quiet_light(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, e: &Enemy, taste
     let lamp = ease((gone - him::LAMP) / 1.6) * (1.0 - ease((gone - him::LIFTS - 1.0) / 5.0));
     if lamp > 0.0 {
         pool(b, &Paper::at(planet, sphere::offset_dir(f.mark, f.way, 1.6, planet.radius)), 15.0, WARM * 2.2, 0.24 * lamp);
+    }
+}
+
+/// Nothing on a glass says where he sits: the helmet is off. So whenever that telephone rings it goes out over
+/// the ground as well, once round the world: one line of the light of his screen, and wherever you stand it
+/// comes from him. (All through the fall they came in, his heart's. Now they go out.) `now` are the seconds
+/// he has been waiting, and `until` the last of them: what was under way when he was answered goes on.
+fn rings_out(b: &mut Bits, planet: &CurrentPlanet, him_at: Vec3, now: f32, until: f32) {
+    /// Metres a second; how much of it is drawn, to either side of whoever looks; and how far the ground
+    /// stays lit behind it.
+    const PACE: f32 = 9.0;
+    const WIDE: f32 = 34.0;
+    const TAIL: f32 = 2.4;
+    let Some(over) = b.over() else { return };
+    let round = planet.radius * PI;
+    let (first, every) = him::RINGS;
+    let on = Paper::at(planet, him_at);
+    let (x, z) = sphere::tangent_frame(him_at);
+    let near = (over - him_at * over.dot(him_at)).normalize_or(x);
+    let to_me = near.dot(z).atan2(near.dot(x));
+    let far = sphere::arc_dist(him_at, over, planet.radius);
+    let mut at = first + every * ((now - round / PACE - first) / every).ceil().max(0.0);
+    while at <= until.min(now) {
+        let r = (now - at) * PACE;
+        at += every;
+        if r < 1.0 || r > round - 4.0 || (r - far).abs() > WIDE + 6.0 {
+            continue;
+        }
+        let alpha = 0.55 * ((r - 1.0) / 3.0).min(1.0) * ((round - 4.0 - r) / 12.0).min(1.0);
+        // (metres along the line for every radian round him: near him it is a small circle, and all of it)
+        let long = planet.radius * (r / planet.radius).sin();
+        let half = (WIDE / long).min(PI);
+        let n = (half * long / 0.65).ceil().clamp(12.0, 53.0) as usize;
+        let mut lay = |from: f32, to: f32, a0: f32, a1: f32| {
+            b.floor((0..=2 * n).map(|i| {
+                let s = i as f32 / n as f32 - 1.0;
+                let end = if half < PI { 1.0 - s.powi(4) } else { 1.0 };
+                let a = to_me + s * half;
+                [(on.spot(a, from), TUBE * 1.5, a0 * alpha * end), (on.spot(a, to), TUBE * 1.5, a1 * alpha * end)]
+            }));
+        };
+        lay((r - TAIL).max(0.4), r - 0.13, 0.0, 0.32);
+        lay(r - 0.13, r, 1.0, 1.0);
     }
 }
 
