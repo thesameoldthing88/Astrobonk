@@ -472,8 +472,8 @@ static MARS_TABLE: [SpawnEntry; 13] = concat(
 /// elsewhere — the last world of a chain starts hunting at once. Four of the neighbours are always
 /// here; the other three come with the dark and The Static, on every world (`neighbours::night`).
 /// A doll's cap counts every body that came out of one, and as each of them is seven, this little
-/// weight makes a fifth of the street dolls. (With a third, there were half as many Spitters, who
-/// are who hurts, and a world of nothing but dolls is not a joke for ten minutes.)
+/// weight makes a quarter of the street dolls. (With a third, the Spitters got rare, whose shots
+/// are half of all that hurts, and a world of nothing but dolls is not a joke for ten minutes.)
 static DARK_MOON_TABLE: [SpawnEntry; 13] = concat(
     classic_rows!(),
     [
