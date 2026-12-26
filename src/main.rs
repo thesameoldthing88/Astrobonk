@@ -919,7 +919,7 @@ fn main() {
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
                 ui::panels::pause_panel,
-                (ui::panels::ask, ui::panels::show_gifts),
+                (ui::panels::ask, ui::panels::show_gifts, ui::table::meanwhile),
             )
                 .run_if(in_state(AppState::InRun)),
         )
