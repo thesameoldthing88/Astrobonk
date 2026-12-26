@@ -381,13 +381,15 @@ pub struct Control {
     told: HashMap<&'static str, i32>,
     /// The last thing each of them said.
     last: HashMap<&'static str, usize>,
-    /// Lines said, for the log and the smoke.
+    /// Lines said, for the log and the smoke; and how often somebody was cut off in one, for the
+    /// strip it is printed on.
     pub count: u32,
+    pub cut: u32,
 }
 
 impl Default for Control {
     fn default() -> Self {
-        Control { now: 100.0, reading: Reading::Nothing, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0 }
+        Control { now: 100.0, reading: Reading::Nothing, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0, cut: 0 }
     }
 }
 
@@ -433,7 +435,16 @@ impl Control {
     /// stopped in the middle of a word.
     pub fn forget(&mut self) -> bool {
         self.wishes.clear();
-        self.said.take().is_some()
+        self.stop()
+    }
+
+    /// Not another word of what is being said. (What is still to be said is.)
+    fn stop(&mut self) -> bool {
+        let cut = self.said.take().is_some();
+        if cut {
+            (self.cut, self.hush) = (self.cut + 1, self.now);
+        }
+        cut
     }
 
     /// Things have moved on: of what is still waiting to be said, only this much matters.
@@ -647,11 +658,7 @@ pub fn cue_the_actors(
         }
         AppState::Results => {
             if !std::mem::replace(&mut was.results, true) {
-                // (he has left the field, whatever there was to say about it. Except goodbye.)
-                control.keep(|_, rank| rank >= 9);
-                // and how to go on is nothing to somebody who is looking at his receipt
-                if control.said.is_some_and(|s| script()[s.part].hint.is_some()) {
-                    (control.said, control.hush) = (None, control.now);
+                if leaves_the_field(stage.run.as_ref().and_then(|r| r.result), &mut control) {
                     desk.say(Cmd::Quiet);
                 }
                 if let (Some(run), Some(end)) = (&stage.run, &stage.ended) {
@@ -714,6 +721,18 @@ fn the_kitchen(was: &mut Seen, control: &mut Control, save: &MetaSave, bumped: b
         // and sometimes he gets no answer
         _ => {}
     }
+}
+
+/// He has left the field, whatever there was to say about it. (Except goodbye.) Says whether somebody
+/// has to be stopped in the middle of a word: a joiner who walks out, or loses his host, is on this
+/// page at once, and had her explaining his weapon to him over the receipt.
+fn leaves_the_field(ending: Option<RunResult>, control: &mut Control) -> bool {
+    if matches!(ending, Some(RunResult::Abandoned) | None) {
+        return control.forget(); // (he has hung up on her)
+    }
+    control.keep(|_, rank| rank >= 9);
+    let lesson = control.caption().is_some_and(|c| c.hint.is_some());
+    lesson && control.stop()
 }
 
 /// What she makes of it: how it ended, and how long he was there for it (a joiner's own share of
@@ -1120,6 +1139,32 @@ pub fn self_check() -> Result<(), String> {
     c.keep(|when, _| !ARRIVALS.contains(&when));
     if wished != ARRIVALS.len() + 1 || c.wishes.len() != 1 {
         return Err(format!("{} of {wished} things are left to say about a boss who is gone", c.wishes.len()));
+    }
+    // he leaves: a lesson is over in the middle of a word, however it ended; anything else only if
+    // he has hung up on her
+    for (id, ending, stops) in [("first_2", RunResult::Victory, true), ("first_2", RunResult::Abandoned, true), ("down_1", RunResult::Victory, false), ("down_1", RunResult::Abandoned, true)] {
+        let mut c = Control::default();
+        c.line(id);
+        for _ in 0..200 {
+            if !c.busy() {
+                c.tick(0.05);
+            }
+        }
+        let on = c.busy();
+        if !on || leaves_the_field(Some(ending), &mut c) != stops || c.busy() == stops {
+            return Err(format!("{id:?} on the air ({on}), and the run is over, {ending:?}: it is {}", if c.busy() { "still on" } else { "off" }));
+        }
+    }
+    // ...and what is said over his body is said, whatever it was she was explaining when he fell
+    let mut c = Control::default();
+    c.line("first_2");
+    (0..80).for_each(|_| _ = c.tick(0.05));
+    let lesson = c.busy();
+    c.line("judge_wins");
+    let cut = leaves_the_field(Some(RunResult::Death), &mut c);
+    (0..40).for_each(|_| _ = c.tick(0.05));
+    if !lesson || !cut || c.said.is_none_or(|s| script()[s.part].id != "judge_wins") {
+        return Err(format!("he falls during a lesson ({lesson}, cut {cut}), and over his body is said {:?}", c.said.map(|s| &script()[s.part].id)));
     }
     // he is reading: she does not start on him, and when he looks up it is still worth saying
     let mut c = Control { reading: Reading::AtLeisure, ..Control::default() };
