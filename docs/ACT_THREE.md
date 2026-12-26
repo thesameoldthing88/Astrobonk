@@ -88,11 +88,13 @@ the same world: one more run must never be further away than one key.
   notes run round the planet as two rings on the ground, and heads turn as the first one comes past. He can walk.
 - **The tomes in the lunch box are lent.** In this game a tome is bought for Silver and slotted before the drop, so one that
   he is handed on the way down is his for this run and is not written into his save.
-- **Two thirds of what?** Of what he can do. A bot walked the whole road, and what it can deal and take is twice as much
-  behind every door, and more: two thirds of its *cards* were a quarter of its strength, and somebody with that lies on
-  his back in six seconds. So the six cards are the best part of the box (weapons one or two cards
-  short of finished, tomes of a high rank), and under them lies a whole layer of small things. The table is in
-  `lunch.rs`, next to the bot's. He falls from 70 m, so that the box is empty just before he is down.
+- **Two thirds of what?** Of what he can do. Bots that cannot die have walked the whole road and said at every door how
+  much it takes to knock them down and what they can deal, and whoever has eaten the box has two thirds of either. (Two
+  thirds of their *cards* are a quarter of that, and somebody with a quarter lies on his back in six seconds.) So the six
+  cards are the best part of the box (weapons one to three cards short of finished, tomes of a high rank), and under them
+  lies a layer of small things. It is no lucky dip: a thing in fourteen is cursed, and nobody packs that for somebody he
+  likes. The table is in `lunch.rs`, next to the walkers'. He falls from 70 m, so that the box is empty just before he is
+  down.
 - **And the horde needs a minute to notice him.** Whoever walks through a door comes out of a storm into a storm. Whoever
   starts on Pebble came out of a capsule into thirty of them a second, with a bag he had only just looked into. So a quarter
   of them comes at first and all of them after sixty seconds (`LATE_START_QUIET`); how tough they are and how hard they

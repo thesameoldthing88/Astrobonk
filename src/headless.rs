@@ -140,6 +140,12 @@ fn staged() -> bool {
     std::env::args().any(|a| SCENES.contains(&a.as_str())) && !std::env::args().any(|a| a == "--journey")
 }
 
+/// `--balance`, of somebody who walks the whole road, or has set out further along it.
+fn balanced(run: &RunState) -> bool {
+    let asked = |flag: &str| std::env::args().any(|a| a == flag);
+    asked("--balance") && (run.from > 0 || asked("--journey"))
+}
+
 /// Simple bot: run in a slowly-rotating direction, hop sometimes, take option 1
 /// of every choice panel, and walk to + open the miniboss cache when one drops.
 #[allow(clippy::too_many_arguments)]
@@ -188,7 +194,10 @@ fn bot_drive(
                 }
             }
             if !panel.options.is_empty() {
-                let opt = panel.options[0].clone();
+                // (whoever walks the road to be measured leaves what is cursed, as most people do)
+                let harmless = |o: &crate::run::UpgradeOption| o.item_kind().is_none_or(crate::lunch::harmless);
+                let at = if balanced(&global) { panel.options.iter().position(harmless).unwrap_or(0) } else { 0 };
+                let opt = panel.options[at].clone();
                 run.apply_upgrade(&opt, &save, global.greed_stacks);
                 if panel.is_levelup {
                     run.pending_levelups = run.pending_levelups.saturating_sub(1);

@@ -135,6 +135,9 @@ pub fn plugin(app: &mut App) {
     let road = Road::from_args(&args);
     let (on, measures) = (road.on, road.measures);
     app.insert_resource(road);
+    if args.iter().any(|a| a == "--balance") {
+        app.add_systems(Update, sheet.run_if(crate::playing));
+    }
     if !on {
         return;
     }
@@ -155,6 +158,15 @@ pub fn plugin(app: &mut App) {
             .run_if(crate::playing),
     )
     .add_systems(PostUpdate, watches);
+}
+
+/// `--balance`, every half a minute: what a blow at him has to get through, and what he is worth.
+fn sheet(time: Res<Time>, run: Res<RunState>, me: Query<&PlayerState, With<LocalPlayer>>, mut since: Local<f32>) {
+    *since += time.delta_secs();
+    if let (true, Ok(ps)) = (*since >= 30.0, me.single()) {
+        *since = 0.0;
+        println!("  SHEET t={:>4.0}s stage={} health={:.0} takes={:.0} worth={:.0}", run.total_elapsed, run.stage, ps.stats.max_hp, crate::lunch::takes(ps), crate::lunch::worth(ps));
+    }
 }
 
 type Horde<'w, 's> = Query<'w, 's, (Entity, &'static mut Enemy, Option<(&'static Boss, &'static Fight)>), Without<crate::interact::Pot>>;
@@ -525,8 +537,8 @@ fn strolls(
         road.next(Does::Lands);
         let (weapons, things) = (ps.weapons.iter().map(|w| w.level).sum::<u32>(), ps.items.iter().map(|i| i.count()).sum::<u32>());
         println!(
-            "  HOLDS at {:?}: t={:.0}s level={} weapons={} of {} things={things} gold={} chests={} kills={} worth={:.0}",
-            planet.kind, run.total_elapsed, ps.level, weapons, ps.weapons.len(), ps.gold, run.chest_opens, run.kills, crate::lunch::worth(&ps)
+            "  HOLDS at {:?}: t={:.0}s level={} weapons={} of {} things={things} gold={} chests={} kills={} takes={:.0} worth={:.0}",
+            planet.kind, run.total_elapsed, ps.level, weapons, ps.weapons.len(), ps.gold, run.chest_opens, run.kills, crate::lunch::takes(&ps), crate::lunch::worth(&ps)
         );
     }
     let quick = PLAYER_RUN_SPEED * ps.move_speed_mult() * 0.85;
