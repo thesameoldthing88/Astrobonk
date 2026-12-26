@@ -32,6 +32,8 @@ LIST='2400 --weapons
 1200 --event devils
 1200 --event bloom
 1200 --event whiteout
+4500 --event eclipse --boss jr --seed 11
+4500 --event whiteout --boss ballerina --seed 11
 1200 --coop2 --event eclipse
 1200 --coop2 --event stars
 1200 --coop2 --event storm
