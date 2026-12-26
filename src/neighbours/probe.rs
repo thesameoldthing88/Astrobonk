@@ -546,6 +546,9 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 let went = creep(world) - p.was.1;
                 p.check(went < 0.25, "Tidewalker: his friend looks at it, and it stands still for him too".into(), format!("Tidewalker: his friend looks at it and it goes {went:.2} m"));
             }
+        }
+        // (his friend has gone, and so has his lamp: where he stands is a frame behind)
+        203 => {
             if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
                 g.dazzled = 0.0;
             }

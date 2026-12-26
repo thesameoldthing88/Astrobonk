@@ -76,6 +76,9 @@ piñata at a time. New kind codes are added at the end and never moved.
   points at wears a hoop and a lane until he sets off. If nobody is about to be pointed at, somebody climbs out.
 - **The vacuum** cannot swallow a man: it bites him once and coughs him up. Small enemies (nobody taller than a man, no elites, nobody of
   the seven) are pulled harder than he is, or they would walk out of it. It fires at nobody, so standing beside it is safe.
+- **The wisps** back off nearly as fast as he runs, so running after one over open ground takes all day: a rock, or a slope steeper than
+  one in three, at its back is the way to have it, and it sees stars for 1.7 seconds. Left alone they find their way round the
+  back of a rock on their ring, and three that came from one side are a cage four seconds later.
 - **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
 - **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is paid for as five, a
   vacuum as three, a node as two, and whoever answers a node was on his way anyhow. The gnomes, the librarian and the piñata come on

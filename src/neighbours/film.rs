@@ -15,7 +15,7 @@ use crate::run::RunPhase;
 const SCENES: [(&str, f32, f32); 7] = [
     ("doll", 0.5, 7.8),
     ("node", 0.6, 8.0),
-    ("wisps", 1.0, 9.0),
+    ("wisps", 1.0, 8.8),
     ("vacuum", 0.8, 7.6),
     ("gnome", 0.6, 13.6),
     ("librarian", 0.6, 7.4),
@@ -34,7 +34,7 @@ fn walks(scene: &str, t: f32) -> Option<f32> {
         // he goes and has a look at what is on the display
         "node" if (2.6..3.5).contains(&t) => Some(8.0),
         // he has had enough of standing in a cage
-        "wisps" if (5.0..9.0).contains(&t) => Some(0.0),
+        "wisps" if (4.8..8.8).contains(&t) => Some(0.0),
         // away, once he has noticed; not soon enough
         "vacuum" if (2.7..3.5).contains(&t) => Some(180.0),
         "librarian" if (4.4..5.2).contains(&t) => Some(-80.0),
@@ -88,10 +88,10 @@ fn stage(
     mut director: ResMut<enemies::Director>,
     mut night: ResMut<super::night::NightShift>,
     mut me: Query<(Entity, &mut Player, &mut PlayerState), With<LocalPlayer>>,
-    mut cast: Query<(&mut Enemy, Option<&mut gnome::Gnome>, Option<&mut vacuum::Vacuum>, Option<&mut node::Node>, Option<&mut herald::Herald>, Option<&shroom::Shroom>)>,
+    mut cast: Query<(&mut Enemy, Option<&mut gnome::Gnome>, Option<&mut vacuum::Vacuum>, Option<&mut node::Node>, Option<&mut herald::Herald>, Option<&shroom::Shroom>, Option<&mut wisp::Orbiter>)>,
     extras: Query<(Entity, Has<crate::interact::Pot>), (With<Enemy>, Without<Player>)>,
     mut hits: MessageWriter<HitMsg>,
-    mut front: Local<Vec3>,
+    (mut front, mut prey): (Local<Vec3>, Local<Option<Entity>>),
 ) {
     let Ok((me, mut p, mut ps)) = me.single_mut() else { return };
     if *phase != RunPhase::Playing {
@@ -151,7 +151,7 @@ fn stage(
             for (at, size) in [(1.5, 0), (3.7, 1), (6.7, 2)] {
                 if cue(&reel, at) {
                     for (id, _) in &extras {
-                        if let Ok((e, .., Some(s))) = cast.get(id) {
+                        if let Ok((e, .., Some(s), _)) = cast.get(id) {
                             if s.size == size {
                                 strike(id, e, 1.0e6, &mut hits);
                             }
@@ -174,6 +174,14 @@ fn stage(
             if cue(&reel, 0.1) {
                 for deg in [-20.0, 105.0, 218.0] {
                     put(&mut commands, &mut reel, EnemyKind::OrbiterWisp, deg, 9.0);
+                }
+            }
+            if cue(&reel, 0.2) {
+                // (one after the other, and he has seen it twice before he does something about it)
+                for (i, id) in reel.cast().clone().into_iter().enumerate() {
+                    if let Ok((.., Some(mut o))) = cast.get_mut(id) {
+                        o.cd = [1.9, 0.3, 3.3][i % 3];
+                    }
                 }
             }
         }
@@ -261,11 +269,24 @@ fn stage(
         }
     }
     if name == "wisps" && t > 4.4 {
-        // at whichever has the hill behind it
-        let steep = |d: Vec3| planet.terrain.slope(d, planet.radius).dot(flat(d - up, d));
-        let best = reel.cast().iter().filter_map(|id| cast.get(*id).ok().map(|c| c.0.dir)).max_by(|a, b| steep(*a).total_cmp(&steep(*b)));
-        if let Some(d) = best {
-            rig.forward = turn_toward(rig.forward, flat(d - up, up), up, 3.0 / crate::film::FPS);
+        // one of them has something at its back that it does not know of: at that one, and then he
+        // has it
+        let wall = |d: Vec3| {
+            let on = flat(d - up, d);
+            let behind = (2..10).find(|m| {
+                let at = sphere::offset_dir(d, on, *m as f32, planet.radius);
+                props.resolve(at, 0.0, 0.4, planet.radius).is_some() || planet.terrain.slope(at, planet.radius).dot(on) > ORBITER_HILL
+            });
+            behind.unwrap_or(20)
+        };
+        if prey.is_none_or(|id| cast.get(id).is_err()) && t < 7.0 {
+            *prey = reel.cast().iter().filter_map(|id| cast.get(*id).ok().map(|c| (*id, wall(c.0.dir)))).min_by_key(|c| c.1).map(|c| c.0);
+        }
+        if let Some((id, Ok((e, .., Some(o))))) = prey.map(|id| (id, cast.get(id))) {
+            rig.forward = turn_toward(rig.forward, flat(e.dir - up, up), up, 3.6 / crate::film::FPS);
+            if o.dizzy > 0.0 && sphere::arc_dist(up, e.dir, planet.radius) < 2.6 {
+                strike(id, e, 1.0e6, &mut hits);
+            }
         }
         *front = rig.forward;
     }
