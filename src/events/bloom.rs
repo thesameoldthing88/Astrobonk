@@ -42,6 +42,10 @@ const POLITE: f32 = 9.0;
 /// size 1).
 const STRUCK: f32 = 1.35;
 const TOUCHED: f32 = 1.05;
+/// It is home: everything alive lets go of what light it has left, all over the world at once, and
+/// shuts. Seconds that takes, and then the bloom is over, however long it might have gone on waiting
+/// for somebody to dare.
+const LAST: f32 = 2.0;
 /// A cap goes off again when the wave comes home, unless that would be on top of the first time.
 const TWICE: f32 = SPORE_FUSE + 1.1;
 /// The one that started it, for the horde: whoever led them there has earned it.
@@ -85,6 +89,16 @@ pub fn register_looks(app: &mut App) {
 /// Where it was set off, and how many seconds ago.
 pub fn struck(on: &On) -> Option<(Vec3, f32)> {
     on.cue.map(|(dir, at)| (dir, on.age - at))
+}
+
+/// The second of it at which the wave is home.
+pub fn home(on: &On) -> Option<f32> {
+    on.cue.map(|(_, at)| at + BREATH + LAP)
+}
+
+/// The second of it at which that is that.
+pub fn over(on: &On) -> f32 {
+    home(on).map_or(f32::MAX, |h| h + LAST)
 }
 
 /// Metres a second.
@@ -235,7 +249,7 @@ fn lift_them(event: Res<Event>, planet: Res<CurrentPlanet>, mut q: Query<(&Enemy
 pub fn self_check() -> Result<(), String> {
     let row = EventKind::Bloom.row();
     let r = row.world.def().radius;
-    if PATIENCE <= row.warn + 2.5 || PATIENCE + BREATH + LAP > row.secs - 0.8 * row.out {
+    if PATIENCE <= row.warn + 2.5 || PATIENCE + BREATH + LAP + LAST > row.secs + 1e-3 || LAST < row.out {
         return Err("bloom: the wave is not home before it is over".into());
     }
     let mut last = -1.0f32;

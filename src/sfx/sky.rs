@@ -126,6 +126,29 @@ pub fn unfold(_: u32) -> Take {
     t.fade(0.0, 0.6)
 }
 
+/// The wave is home, and the whole planet breathes out: the chord it opened with, the sore note in it
+/// put right, going down like a chest; and what light there was goes up, one after another, each a
+/// little further apart than the last and a little further away.
+pub fn let_go(_: u32) -> Take {
+    let mut r = Rand::new(6450);
+    let mut t = Take::new(4.6);
+    let out = |t: f32| ramp(t, 0.16) * (1.0 - ramp(t - 0.30, 2.6)).powf(1.5);
+    for (i, (n, pan)) in [(43.0f32, 0.0f32), (50.0, -0.5), (58.0, 0.5), (62.0, 0.0), (69.0, 0.3)].into_iter().enumerate() {
+        t.lay(&choir(n, 2.9, &AH, &OO, 6460 + i as u32).loud(-25.0).swung(pan).each(|s, l, r| (l * out(s), r * out(s))), 0.0, 1.0);
+    }
+    for (i, pan) in [(0u32, -0.6), (1, 0.6)] {
+        let (mut n, mut throat) = (Pink::new(6470 + i), Throat::default());
+        t.add(&sound(2.2, |t| throat.say(n.next(), &AH, &OO, ramp(t, 1.6)) * ramp(t, 0.10) * (1.0 - ramp(t - 0.2, 1.9))), 0.0, 1.1, pan);
+    }
+    let scale = [74.0f32, 79.0, 82.0, 86.0, 91.0, 93.0, 98.0, 103.0];
+    for i in 0..15usize {
+        let x = i as f32 / 14.0;
+        let n = scale[(i * scale.len() / 15 + (r.bits() as usize & 1)).min(scale.len() - 1)];
+        t.lay(&struck_or("i_glock", n, 1.4, i as u32, -27.0 - 13.0 * x).swung(r.range(-0.9, 0.9)), 0.12 + 1.5 * x + 1.2 * x * x + r.range(0.0, 0.05), 1.0);
+    }
+    t.fade(0.0, 0.9)
+}
+
 /// "My Bonnie lies over the ocean, my Bonnie lies over the sea." Somebody plays it on one finger, on
 /// a piano nobody has tuned since, at the other end of a very long line. He does not play the rest.
 /// (Beats, and the note; three to a bar.)

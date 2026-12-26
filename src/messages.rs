@@ -242,13 +242,15 @@ pub enum Sfx {
     /// The yo-yo finds a shin, and goes home along its string.
     Yoyo,
     // The sky does something (`events.rs`): a star on its way, and here; the light goes, and comes
-    // back; every cap on the planet opens; somebody plays the tune on one finger.
+    // back; every cap on the planet opens; somebody plays the tune on one finger; every cap on the
+    // planet lets go.
     Starfall,
     Starhit,
     Umbra,
     Diamond,
     Unfold,
     OneFinger,
+    LetGo,
 }
 
 #[derive(Message)]

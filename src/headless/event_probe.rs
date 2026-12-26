@@ -3,8 +3,8 @@
 //! promises. (When there is to be one, on two hundred seeds, is `events::self_check`'s; so is
 //! everything that can be asked of a table.)
 //!
-//! * all six: it begins once, three seconds after the landing, lasts as long as its row says and is
-//!   gone.
+//! * all six: it begins once, three seconds after the landing, lasts as long as it says it will and
+//!   is gone.
 //! * `eclipse`: the horde stands still while it looks up; then it is night wherever one stands, and
 //!   when it is over it is not.
 //! * `stars`: the squad is never without one for more than two seconds, each of them has its whole
@@ -61,7 +61,9 @@ pub struct EventProbe {
     /// What has begun, and when.
     began: Vec<(EventKind, f32)>,
     seed: Option<u32>,
+    /// How long it was seen, and how long it had said it would be.
     lasted: f32,
+    whole: f32,
     men: HashMap<u8, Man>,
     /// Seconds of the event at which a star was sent to somebody, and the warning it came with.
     sent: Vec<(f32, f32)>,
@@ -170,7 +172,7 @@ pub fn event_probe_watch(
         probe.seed = Some(on.seed);
         probe.began.push((on.kind, at));
     }
-    probe.lasted = probe.lasted.max(on.age);
+    (probe.lasted, probe.whole) = (probe.lasted.max(on.age), on.secs());
     let blows: Vec<(Entity, Vec3)> = blows.read().filter(|b| b.attacker.is_none() && b.amount > 0.0).map(|b| (b.victim, b.from)).collect();
     for (e, pid, p, ps, tech, hidden) in &men {
         let lost = (ps.stats.max_hp - ps.hp).max(0.0);
@@ -237,8 +239,8 @@ pub fn report(world: &mut World) -> bool {
         [(k, at)] if *k == kind && (2.5..5.0).contains(at) => said.push(format!("began {at:.1} s after the landing")),
         other => bad.push(format!("it was to begin once, three seconds after the landing: {other:?}")),
     }
-    if probe.lasted < row.secs - 0.2 || !over {
-        bad.push(format!("it was to last {} s and be gone: seen until {:.1} s, {}", row.secs, probe.lasted, if over { "gone" } else { "still on" }));
+    if probe.lasted < probe.whole - 0.2 || !over {
+        bad.push(format!("it was to last {:.1} s and be gone: seen until {:.1} s, {}", probe.whole, probe.lasted, if over { "gone" } else { "still on" }));
     }
     let mut men: Vec<(&u8, &Man)> = probe.men.iter().collect();
     men.sort_by_key(|(id, _)| **id);

@@ -47,6 +47,40 @@ banner names it, the light or the sky changes for the whole planet two seconds b
 `--event <name>` forces one, headless too. The state (which, since when, seed) rides the run snapshot so that both
 machines work the rest out by themselves.
 
+**As built** (`src/events.rs`, a row each in `ROWS`; a later world's RECESS or BLACK ICE is another row). Where it is not
+what the table above says, this is why:
+
+- **When.** The whole of an event lies inside its window, not only its beginning, so it is over before the next
+  mini-boss. A mini-boss does not hold one up; a stage boss does, and one that is rung for early (Act III) sends it off
+  at once, through its ending. What the squad's machines cannot work out from the seed is only this: where the squad was,
+  and which way somebody was looking as it began. **What comes over the horizon comes over that one.**
+- **Eclipse.** The sun may stand over anybody's head or under his feet, and the best thing in the sky is no use behind
+  him. So for those twenty-four seconds the sky is a stage: on every machine sun and Earth come to where its own player
+  looks, low over the horizon and a little to one side (the middle is where the radio is), and stay there however far he
+  runs. When it is dark is the same for everybody. The ring throws a low copper light of its own, so that whoever comes
+  from there has it at his back; and every edge has a rim of it. **It counts as night, everywhere:** the shadow rides on the run
+  (`RunState::shade`) and `daynight::Sun` counts it in, so the horde is as fast, comes in as close and pays as well as at
+  night, and whoever is on the night side already gets nothing twice. Once the sun has been eaten (Cursed Δ, the Sun
+  Shard) there is nothing to cover, and stars fall instead.
+- **Falling stars.** Every other one comes down where he will be if he does nothing about it, the rest where the crowd
+  stands thickest in front of him, and all of them inside his picture: a ring behind his back is no warning. One that he
+  cannot have seen, or cannot get away from, does no harm. The shard is a seventh of what the next chest costs; the big
+  one, once an event, has silver in it as well.
+- **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
+  horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
+  wherever he is. Whoever would have liked to shoot at him can be seen looking for him.
+- **Dust devils.** They come after the squad, slowly. A slam out of one does one and a half times the harm, but reaches
+  only a third further (half as far again was the whole screen). He cannot be hurt for nine tenths of a second after a
+  throw. The lens looks down when he is up there, and a ring shows what he would come down on.
+- **Spore bloom.** The wave itself hurts nobody: it lifts whoever it goes under. What hurts is the caps it sets off, each
+  with its ring for the whole of its fuse. If nobody has dared by 6.4 seconds one goes off by itself, not beside anybody.
+  The fungus drinks the daylight for as long as it is open: by full sun nobody could see that it glows. When the wave is
+  home the bloom is over, however soon somebody dared: everything alive lights up once more, all over the world at the
+  same moment, and lets go of it: petals, going up.
+- **Whiteout.** Nothing attacks for six seconds, not four, because the last of the twelve has to have the time to stop. The
+  lens goes up to look, he puts his head back too, and nobody can aim through the snow. The banner says WHITEOUT and
+  explains nothing. Dot speaks when they have gone.
+
 ## 2. New neighbours (P11)
 
 | Kind | Object | Where | What it does | The way to beat it |

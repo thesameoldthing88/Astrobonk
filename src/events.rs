@@ -293,9 +293,16 @@ impl On {
         self.kind.row()
     }
 
+    /// How long this one is. (As its row says; but a bloom is over when the wave is home, and that
+    /// depends on how soon somebody dared.)
+    pub fn secs(&self) -> f32 {
+        let row = self.row().secs;
+        if self.kind == EventKind::Bloom { row.min(bloom::over(self)) } else { row }
+    }
+
     /// Seconds still to go.
     pub fn left(&self) -> f32 {
-        self.row().secs - self.age
+        self.secs() - self.age
     }
 
     /// It has begun to hurt, and has not begun to leave.
@@ -387,7 +394,7 @@ impl Event {
     /// Something bigger is here: whatever is on goes straight to its own ending.
     fn bow_out(&mut self) {
         if let Some(o) = self.now.as_mut().filter(|o| o.left() > o.row().out) {
-            o.age = o.row().secs - o.row().out;
+            o.age = o.secs() - o.row().out;
             self.news = self.news.wrapping_add(1);
         }
     }

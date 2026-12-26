@@ -3,7 +3,7 @@
 //! the seconds out for itself. What goes on for as long as it goes on (a dust devil, a dust storm, the
 //! snow) is held as loud as it is near. And the band puts its instruments down (`Event::still`).
 
-use super::{devils, eclipse, storm, whiteout, Beats, Event, EventKind};
+use super::{bloom, devils, eclipse, storm, whiteout, Beats, Event, EventKind};
 use crate::audio::Desk;
 use crate::foley::{say_held, Going};
 use crate::messages::{Sfx, SfxMsg};
@@ -31,6 +31,10 @@ fn cues(event: Res<Event>, mut beats: Local<Beats>, mut out: MessageWriter<SfxMs
         if beats.passed(*at) {
             out.write(SfxMsg(*sfx));
         }
+    }
+    // (when a wave is home is up to whoever set it off)
+    if on.kind == EventKind::Bloom && bloom::home(on).is_some_and(|at| beats.passed(at)) {
+        out.write(SfxMsg(Sfx::LetGo));
     }
 }
 

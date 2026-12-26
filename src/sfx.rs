@@ -239,6 +239,7 @@ rows! {
     Diamond    []                1,     -16.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.35, true,  |v, _| sky::diamond(v);
     Unfold     []                1,     -18.0, 0.0,   1.000, 1,    9,   5.0,  0.10, 0.30, true,  |v, _| sky::unfold(v);
     OneFinger  []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.10, 0.10, true,  |_, m| sky::one_finger(m);
+    LetGo      []                1,     -19.0, 0.0,   1.000, 1,    9,   4.0,  0.10, 0.35, true,  |v, _| sky::let_go(v);
     // ---- the score's own words, with the face the world has ----
     Complete   []                1,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  |_, m| stings::complete(m).unwrap_or_else(|| complete(m.into()));
     Death      []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  |_, m| stings::death(m).unwrap_or_else(|| death(m.into()));

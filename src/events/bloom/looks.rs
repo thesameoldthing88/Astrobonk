@@ -6,7 +6,7 @@
 //! came by where it stands. Ahead of the wave everything is alight, behind it everything is dark:
 //! that is how it can be seen coming from the horizon, and how it can be seen that it will be back.
 
-use super::{front, gone_by, sprouts, struck, BREATH, LAP};
+use super::{front, gone_by, sprouts, struck, BREATH, LAP, LAST};
 use crate::bits::{Bit, Bits, Shape};
 use crate::config::{SPORE_FUSE, SPORE_RADIUS};
 use crate::events::{along, level, ramp, roll, Air, Beats, Event, EventKind, On};
@@ -80,7 +80,11 @@ fn life_of(on: &On, r: f32) -> Life {
     if let Some((_, since)) = struck(on) {
         // ...in, and holds it...
         light *= along(&[(0.0, 1.0), (0.40, 0.26), (BREATH - 0.25, 0.20), (BREATH, 1.45), (BREATH + 1.0, 1.0)], since).clamp(0.15, 1.5);
-        if since >= BREATH {
+        let home = since - BREATH - LAP;
+        if home >= 0.0 {
+            // ...and when it has been round, everything lets go of what is left, wherever it stands
+            light = last_light(home);
+        } else if since >= BREATH {
             ran = (since - BREATH) * speed;
         }
     }
@@ -88,12 +92,18 @@ fn life_of(on: &On, r: f32) -> Life {
     Life { life: Vec4::new(light, ran, speed, PI * r), from: from.extend(opened) }
 }
 
+/// The last of it: the whole world at once, `home` seconds after the wave got there.
+fn last_light(home: f32) -> f32 {
+    along(&[(0.0, 0.10), (0.22, 1.40), (0.75, 1.20), (LAST, 0.0)], home)
+}
+
 /// The light of it, on everything: they drink the daylight, whatever there is of it here, and what
 /// is left is a rose-coloured dusk by their own light, which goes when the wave has gone by.
 pub fn air(on: &On, r: f32) -> Air {
     let l = life_of(on, r);
     let drunk = l.from.w;
-    let much = l.life.x.min(1.3) * drunk * struck(on).map_or(1.0, |(_, since)| 1.0 - 0.75 * ramp(BREATH + 0.4, BREATH + 3.0, since));
+    let gone = |since: f32| if since < BREATH + LAP { 0.75 * ramp(BREATH + 0.4, BREATH + 3.0, since) } else { 0.0 };
+    let much = l.life.x.min(1.3) * drunk * struck(on).map_or(1.0, |(_, since)| 1.0 - gone(since));
     Air {
         sun: 1.0 - 0.66 * drunk,
         light: 1.0 - 0.18 * drunk + 0.42 * much,
@@ -249,6 +259,25 @@ fn what_flies(
                 b.add(Bit::new(Shape::Star, pos + from * 0.6, from, 0.16 + 0.22 * dice(18), 1.5 + 0.9 * dice(19), heart()).to(rose()).vel(from * up + aside).falls(9.0).spin(way, 5.0));
             }
             shake.add(0.45 * (1.0 - sphere::arc_dist(from, at, r) / 45.0).max(0.0));
+        }
+    }
+    // Home. What light they have left goes up, all over the world at the same moment, and takes its
+    // time about it. (By now the ground is dark, and nothing else is in the sky.)
+    let last = since - BREATH - LAP;
+    if (0.0..1.3).contains(&last) {
+        *sparks += 215.0 * dt;
+        while *sparks >= 1.0 {
+            *sparks -= 1.0;
+            // (the further off the bigger: one on the horizon has to be seen at all, and one beside the
+            // lens must not be the moon)
+            let (way, off) = (dice(40) * TAU, 5.0 + 37.0 * dice(41).sqrt());
+            let dir = sphere::offset_dir(at, t * way.cos() + side * way.sin(), off, r);
+            let drift = (t * (dice(42) - 0.5) + side * (dice(43) - 0.5)) * 1.1;
+            let (size, up) = ((0.05 + 0.0100 * off) * (0.6 + 0.7 * dice(44)), 1.6 + 3.2 * dice(46));
+            // (sparks, which are light, and at this pace no streaks but petals. A puff would be as dark
+            // as the evening)
+            let hot = if dice(47) > 0.4 { heart() * 1.15 } else { rose() * 1.35 };
+            b.add(Bit::new(Shape::Spark, planet.surface_point(dir) + dir * 0.4, dir, size, 4.2 + 1.8 * dice(48), hot).to(rose() * 1.2).vel(dir * up + drift).drag(0.10).filler());
         }
     }
     // the big ones between

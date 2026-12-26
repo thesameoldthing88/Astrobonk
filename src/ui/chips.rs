@@ -159,7 +159,7 @@ fn read(ps: &PlayerState, run: &RunState, sky: Option<&crate::events::On>, farsi
     }
     // what the sky is doing, and how long it means to. (Whoever walks by in the snow is not timed.)
     if let Some(on) = sky.filter(|on| on.kind != crate::events::EventKind::Whiteout) {
-        out.push(Going { patch: Patch::Sign(Sign::Sky(on.kind)), words: format!("{:.0}s", on.left().ceil()), left: Some(on.age / on.row().secs), mood: Mood::Plain });
+        out.push(Going { patch: Patch::Sign(Sign::Sky(on.kind)), words: format!("{:.0}s", on.left().ceil()), left: Some(on.age / on.secs()), mood: Mood::Plain });
     }
     let mut add = |patch: Patch, words: String, mood: Mood| out.push(Going { patch, words, left: None, mood });
     // the ground's own rules, where he is standing
