@@ -46,7 +46,7 @@ pub fn call(
             // (until it has said something it may still be lying any way it likes)
             vis.heading = flat(m.dir - e.dir, e.dir);
         }
-        if stunned || sphere::arc_dist(m.dir, e.dir, planet.radius) > NODE_HEARS {
+        if stunned || sphere::arc_dist(m.dir, e.dir, planet.radius) > crate::reach::over(NODE_HEARS, planet.radius) {
             // nobody there: it waits for somebody to pick up
             continue;
         }

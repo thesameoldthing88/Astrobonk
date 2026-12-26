@@ -1,5 +1,4 @@
 use super::characters::SuitKind;
-use super::planets::PlanetKind;
 use super::weapons::WeaponKind;
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +16,8 @@ pub enum QuestKind {
     EvolveWeapon,
     FreeChimp,
     SurviveStatic2Min,
+    // (named for the tiers there used to be, and so are they in every save. What they ask for is
+    // said in `def`)
     ClearMoonT1,
     ClearMoonT2,
     ClearMoonT3,
@@ -29,7 +30,6 @@ pub enum Reward {
     /// A suit joins the wardrobe (quests unlock suits, not heroes: locked direction #4).
     UnlockSuit(SuitKind),
     UnlockWeapon(WeaponKind),
-    UnlockPlanet(PlanetKind),
     TomeSlot,
 }
 
@@ -40,7 +40,6 @@ impl Reward {
             Reward::Silver(s) => format!("{s} silver"),
             Reward::UnlockSuit(k) => format!("the {} suit", k.def().name),
             Reward::UnlockWeapon(w) => w.def().name.into(),
-            Reward::UnlockPlanet(p) => format!("the way to {}", p.def().name),
             Reward::TomeSlot => "one more tome".into(),
         }
     }
@@ -97,10 +96,10 @@ impl QuestKind {
             EvolveWeapon => QuestDef { kind: *self, name: "Ascension", desc: "Evolve any weapon", rewards: &[Silver(100)] },
             FreeChimp => QuestDef { kind: *self, name: "Cold Case", desc: "Open the cage on the Moon", rewards: &[Silver(40), UnlockSuit(SuitKind::ChimpO)] },
             SurviveStatic2Min => QuestDef { kind: *self, name: "Signal In The Noise", desc: "Survive THE STATIC for 2:00", rewards: &[Silver(150), TomeSlot] },
-            ClearMoonT1 => QuestDef { kind: *self, name: "One Small Bonk", desc: "Clear MOON Tier 1", rewards: &[Silver(50), UnlockSuit(SuitKind::B0nk)] },
-            ClearMoonT2 => QuestDef { kind: *self, name: "One Giant Bonk", desc: "Clear MOON Tier 2", rewards: &[Silver(120), UnlockPlanet(PlanetKind::Mars)] },
-            ClearMoonT3 => QuestDef { kind: *self, name: "The Full Tour", desc: "Clear MOON Tier 3", rewards: &[Silver(300)] },
-            ClearMarsT1 => QuestDef { kind: *self, name: "Red Planet Standing", desc: "Clear MARS Tier 1", rewards: &[Silver(120), UnlockSuit(SuitKind::Yuki)] },
+            ClearMoonT1 => QuestDef { kind: *self, name: "One Small Bonk", desc: "Beat the Craterpillar", rewards: &[Silver(50), UnlockSuit(SuitKind::B0nk)] },
+            ClearMoonT2 => QuestDef { kind: *self, name: "One Giant Bonk", desc: "Put two worlds behind you in one run", rewards: &[Silver(120), TomeSlot] },
+            ClearMoonT3 => QuestDef { kind: *self, name: "The Scenic Route", desc: "Put three worlds behind you in one run", rewards: &[Silver(300)] },
+            ClearMarsT1 => QuestDef { kind: *self, name: "Red Planet Standing", desc: "Beat Judge Anubot", rewards: &[Silver(120), UnlockSuit(SuitKind::Yuki)] },
         }
     }
 }

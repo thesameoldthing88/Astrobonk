@@ -16,7 +16,7 @@
 use crate::config::*;
 
 /// The radius (m) from which up everything means what it says: the smallest of the first three.
-const FULL: f32 = 54.0;
+pub const FULL: f32 = 54.0;
 
 fn small(radius: f32) -> f32 {
     (radius / FULL).min(1.0)

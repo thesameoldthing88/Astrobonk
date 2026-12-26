@@ -1092,7 +1092,7 @@ pub fn prime_attack(
         }
         vis.state = EnemyVis::IDLE;
         b.cd -= dt;
-        if b.cd <= 0.0 && arc < PRIME_RANGE {
+        if b.cd <= 0.0 && arc < crate::reach::over(PRIME_RANGE, planet.radius) {
             b.charging = PRIME_CHARGE_SECS;
             b.target = Some(mark.entity);
             b.aim = tangent(lead_dir - e.dir, e.dir);
@@ -1387,7 +1387,7 @@ pub fn skimmer_whine(
             continue;
         }
         now.insert(e);
-        if !diving.contains(&e) && mine.is_some_and(|d| sphere::arc_dist(d, en.dir, planet.radius) < SKIM_WHINE_ARC) {
+        if !diving.contains(&e) && mine.is_some_and(|d| sphere::arc_dist(d, en.dir, planet.radius) < crate::reach::over(SKIM_WHINE_ARC, planet.radius)) {
             sfx.write(SfxAt::new(Sfx::Whine, tf.translation));
         }
     }

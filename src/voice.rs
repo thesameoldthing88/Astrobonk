@@ -185,6 +185,12 @@ const RULES: &[Rule] = &[
     on("start_moon",       5,   1.0,  0.0,    3.0,  7.0),
     on("start_mars",       5,   1.0,  0.0,    3.0,  7.0),
     on("start_dark",       5,   1.0,  0.0,    3.0,  7.0),
+    on("start_pebble",     5,   1.0,  0.0,    3.0,  7.0),
+    on("start_brrrr",      5,   1.0,  0.0,    3.0,  7.0),
+    // (what she says to somebody who has never been there: once, and it does not wait)
+    on("land_pebble",      6,   1.0,  0.0,    2.4,  9.0),
+    on("land_brrrr",       6,   1.0,  0.0,    2.4,  9.0),
+    on("lunch",            6,   1.0,  0.0,    1.2,  9.0),
     on("rewind",           5,   1.0,  0.0,    2.2,  6.0),
     // ---- The Static ----
     on("static",           8,   1.0,  30.0,   2.8,  6.0),
@@ -209,6 +215,9 @@ const RULES: &[Rule] = &[
     on("hollow_gone",      8,   1.0,  20.0,   3.0,  9.0),
     on("boss_down",        6,   1.0,  20.0,   3.8,  6.0),
     on("door",             5,   0.8,  20.0,   10.0, 9.0),
+    // (he has been at the bell. The second note has to be over: nobody talks into a doorbell)
+    on("rang",             7,   1.0,  1200.0, 3.6,  3.0),
+    on("rang_early",       7,   1.0,  1200.0, 3.6,  3.0),
     on("mini",             5,   0.9,  30.0,   0.9,  3.0),
     on("rover_arrive",     6,   1.0,  20.0,   1.1,  2.0),
     on("rover",            5,   1.0,  1200.0, 4.6,  6.0),
@@ -569,6 +578,7 @@ pub struct Seen {
     /// How the last one ended, if one has.
     died: bool,
     dead: bool,
+    rang: bool,
     boss: bool,
     felled: bool,
     haunted: bool,
@@ -602,6 +612,8 @@ pub struct Seen {
     bosses: HashMap<Entity, (BossKind, u8, Vec3)>,
 }
 
+/// Seconds into a world within which nobody in his right mind rings.
+const SO_SOON: f32 = 75.0;
 /// Bodies in the ring at which it is worth mentioning.
 const RINGS: [u32; 2] = [90, 320];
 
@@ -765,8 +777,13 @@ fn in_the_field(
         *was = Seen { at: Some(at), booted, crew, whisper: 9.0, evolved: evolved(ps), owns: owns(ps), caged: save.counters.chimp_freed, ..Seen::default() };
         was.combos = stage.comet.as_ref().map_or(0, |c| c.fires);
         was.rings = stage.ring.as_ref().map_or(0, |r| r.count);
+        // whether he has never been here: nobody has come through the door before this one, or he has
+        // now, for the first time
+        let new_to_him = run.stage > 0 && !save.counters.behind(world) && save.counters.doors.get(&crate::content::journey::stop(run.stage - 1).world).is_none_or(|n| *n < 2);
         if lesson {
             // (she has a lesson to give)
+        } else if crate::lunch::packed(run) && ps.lunch != crate::lunch::Lunch::Eaten && run.total_elapsed < crate::config::DROPIN_MIN_ELAPSED {
+            control.moment("lunch");
         } else if fled {
             control.moment("static_over");
         } else if !onward && crew.0 > 1 && rand::random::<f32>() < 0.5 {
@@ -778,6 +795,12 @@ fn in_the_field(
                 PlanetKind::Moon => "start_moon",
                 PlanetKind::Mars => "start_mars",
                 PlanetKind::DarkMoon => "start_dark",
+                PlanetKind::Pebble if new_to_him => "land_pebble",
+                PlanetKind::Brrrr9 if new_to_him => "land_brrrr",
+                PlanetKind::Pebble => "start_pebble",
+                PlanetKind::Brrrr9 => "start_brrrr",
+                // (what is said at Home and in the camp is not said by a rule about landings)
+                PlanetKind::Home | PlanetKind::Camp => return,
             });
         }
         return;
@@ -796,6 +819,11 @@ fn in_the_field(
     }
     if dead {
         return;
+    }
+
+    // ---- somebody is at the door
+    if run.rung.is_some() && !std::mem::replace(&mut was.rang, true) && !run.nobody_fights() {
+        control.moment(if run.elapsed < SO_SOON { "rang_early" } else { "rang" });
     }
 
     // ---- the big ones

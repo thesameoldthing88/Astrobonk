@@ -906,71 +906,6 @@ pub fn cage_helmet() -> Transform {
     put(0.07, 1.08, -0.42, turn_z(-17.0) * turn_x(16.0) * turn_y(180.0))
 }
 
-// ------------------------------------------------------------------------------ the way out
-
-/// Half across the landing pad.
-pub const PAD_R: f32 = 2.7;
-
-/// A landing pad: twelve sides, lamps pointing at the middle of it, three arms that hold the
-/// ring (`pad_ring`) up by not touching it.
-pub fn pad(p: &Paints) -> MeshData {
-    let mut m = MeshData::new();
-    let (hull, dim, dark, gold) = (p.lit(0xEFEDE6), p.lit(0xBFC2D8), p.lit(0x3A3F66), p.lit(GOLD));
-    let sides = |r: f32| -> Vec<Vec2> { circle(12, r, r) };
-    slab(&mut m, &sides(PAD_R), 1.0, 0.0, -0.42, dim);
-    slab(&mut m, &sides(PAD_R), 0.10, 0.045, 0.10, hull);
-    slab(&mut m, &sides(PAD_R - 0.32), 0.04, 0.0, 0.142, dark);
-    slab(&mut m, &sides(1.24), 0.05, 0.02, 0.150, hull);
-    slab(&mut m, &sides(1.08), 0.05, 0.0, 0.158, dark);
-    // ticks round the rim, in blue: nothing here will hurt you
-    for i in 0..24 {
-        let a = (i as f32 + 0.5) / 24.0 * TAU;
-        let tf = Transform::from_rotation(Quat::from_rotation_y(a)) * put(0.0, 0.153, PAD_R - 0.20, turn_x(-90.0));
-        print(&mut m, &[Vec2::new(-0.17, -0.09), Vec2::new(0.03, -0.09), Vec2::new(0.17, 0.09), Vec2::new(-0.03, 0.09)], tf, p.lit(BLUE));
-    }
-    for i in 0..3 {
-        let k = m.mark();
-        m.add_pillow(Vec3::new(0.34, 0.26, 0.40), 4.5, 6, at(Vec3::new(0.0, 0.14, PAD_R - 0.12)), hull);
-        let path = through(&[Vec3::new(0.0, 0.2, PAD_R - 0.05), Vec3::new(0.0, 1.05, PAD_R + 0.14), Vec3::new(0.0, 1.95, PAD_R - 0.16), Vec3::new(0.0, 2.42, PAD_R - 0.62)], 4);
-        let radii: Vec<f32> = (0..path.len()).map(|i| 0.21 - 0.13 * i as f32 / (path.len() - 1) as f32).collect();
-        m.add_tube(&path, &radii, 10, HERE, hull);
-        m.add_lathe(&[(0.20, 0.0), (0.245, 0.02), (0.245, 0.12), (0.20, 0.14)], 14, put(0.0, 0.62, PAD_R + 0.055, turn_x(9.0)), gold);
-        m.add_sphere(0.115, 2, at(Vec3::new(0.0, 2.44, PAD_R - 0.66)), p.glow(MINT, Glow::Breathe));
-        set(&mut m, k, Transform::from_rotation(turn_y(i as f32 * 120.0 + 30.0)));
-    }
-    // two chevrons a side, all saying: here
-    for i in 0..6 {
-        for (j, r) in [2.18f32, 1.76].into_iter().enumerate() {
-            let w = 0.46 - 0.10 * j as f32;
-            let o = [Vec2::new(0.0, 0.0), Vec2::new(w, 0.24), Vec2::new(w, 0.42), Vec2::new(0.0, 0.18), Vec2::new(-w, 0.42), Vec2::new(-w, 0.24)];
-            let tf = Transform::from_rotation(turn_y(i as f32 * 60.0)) * put(0.0, 0.168, r - 0.14, turn_x(-90.0) * turn_z(180.0));
-            print(&mut m, &o, tf, p.glow(if j == 1 { 0xE4FFF6 } else { MINT }, Glow::Breathe));
-        }
-    }
-    turtle_badge(&mut m, 0.86, put(0.0, 0.20, 0.0, turn_x(-90.0)), p.lit(0x62B95C), p.lit(0xA9D574), p.lit(0x2C5A3A));
-    m
-}
-
-/// The ring, lying level at its own origin. It turns.
-pub fn pad_ring(p: &Paints) -> MeshData {
-    let mut m = MeshData::new();
-    let (hull, dark) = (p.lit(0xF4F1EA), p.lit(0x3A3F66));
-    let r = 1.62;
-    // six segments of casing over a hoop of light
-    m.add_torus(r, 0.12, 48, 8, HERE, p.glow(0xB9FFEA, Glow::Steady));
-    for i in 0..6 {
-        let mid = i as f32 / 6.0 * TAU;
-        let path: Vec<Vec3> = (0..=5).map(|k| mid - 0.29 + k as f32 * 0.116).map(|a| Vec3::new(a.cos() * r, 0.0, a.sin() * r)).collect();
-        let k = m.mark();
-        m.add_tube(&path, &[0.19, 0.215, 0.22, 0.22, 0.215, 0.19], 10, HERE, hull);
-        m.deform_since(k, |q| Vec3::new(q.x, q.y * 0.72, q.z));
-        // a window in the top of each
-        let c = Vec3::new(mid.cos() * r, 0.145, mid.sin() * r);
-        m.add_pillow(Vec3::new(0.09, 0.03, 0.20), 4.0, 4, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(-mid)), if i % 2 == 0 { p.glow(MINT, Glow::Blink) } else { dark });
-    }
-    m
-}
-
 // ------------------------------------------------------------------------------ the charge ring
 
 /// One of the posts round a charge ring. Lit, it has had its share.
@@ -1130,7 +1065,6 @@ pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
         ("moai", whole(vec![(moai(p), HERE), (moai_live(p), HERE)])),
         ("microwave", whole(vec![(microwave(p), HERE), (microwave_live(p), HERE)])),
         ("cage", whole(vec![(cage(p), HERE), (cage_door(p), cage_hang(0.0)), (cage_suit(p, p.lit(0xF08A3C), p.lit(CREAM)), HERE)])),
-        ("teleporter", whole(vec![(pad(p), HERE), (pad_ring(p), at(Vec3::Y * 2.45))])),
         ("post", whole(vec![(post(p, false), at(Vec3::X * -0.5)), (post(p, true), at(Vec3::X * 0.5)), (spark(p), at(Vec3::Y * 1.2))])),
         ("can", whole(vec![(canister(p, 0), at(Vec3::X * -0.9)), (canister(p, 1), HERE), (canister(p, 2), at(Vec3::X * 0.9))])),
         ("jar", whole(vec![(jar(p), at(Vec3::X * -0.5)), (silver(p), at(Vec3::X * 0.5)), (glints(p), at(Vec3::X * 0.5))])),

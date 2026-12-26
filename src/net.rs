@@ -286,11 +286,10 @@ pub struct RunSnapMsg {
     /// would shut the way out again for a moment, and have it announced twice (L35).
     pub seq: u32,
     pub run_seed: u64,
+    /// The place on the road (a row of `content::journey`, so nobody has to be told which world
+    /// that is), and where on it the run began.
     pub stage: u8,
-    /// Planet chain as kind codes. Sent rather than derived: the chain comes from the
-    /// start planet and tier picked in each machine's OWN menu, so a joiner would
-    /// otherwise generate a different sequence of worlds.
-    pub chain: Vec<u8>,
+    pub from: u8,
     pub timer: f32,
     pub elapsed: f32,
     pub total_elapsed: f32,
@@ -337,9 +336,6 @@ pub struct RunSnapMsg {
     /// when the run ends. A handful of records at most.
     pub feats: Vec<FeatRec>,
     // ---- appended (P31) ----
-    /// Where the exit teleporter stands once the boss falls (M3): a joiner raises its own
-    /// from this (`interact::sync_teleporter`) — the spot is host-rolled, not seeded.
-    pub teleporter_dir: Option<[f32; 3]>,
     /// Greed Shrines taken this run (L23): each one raises EVERY sheet's luck and difficulty,
     /// so a joiner folds them into its own stats (and so into the build it sends up).
     pub greed_stacks: u32,
@@ -356,13 +352,19 @@ pub struct RunSnapMsg {
     // ---- appended (P09) ----
     /// What the sky is doing (`events::On`): the rest every machine works out for itself.
     pub event: Option<crate::events::EventRec>,
+    // ---- appended (P33) ----
+    /// Somebody has rung at the door (`door::Rung`): who, and how long ago.
+    pub rung: Option<(u8, f32)>,
+    /// The chest of whoever waited here (`door::Hoard`): where, and how many cards are in it.
+    pub hoard: Option<([f32; 3], u8)>,
+    /// They are between two worlds (`passage::Between`).
+    pub between: Option<(u8, u8, f32, f32)>,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
 /// his own machine, out of the squad's work and off his own sheet (D5).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct ScoreRec {
-    pub tier: u32,
     pub daily: bool,
     pub boss_kills: u64,
     pub static_secs: f32,
@@ -507,7 +509,7 @@ pub fn kept_self_check() -> Result<(), String> {
     use crate::interact::{Hands, InteractKind, Interactable, Spent, Thing};
     let save = crate::save::MetaSave::default();
     let suit = SuitKind::Buzz;
-    let mut run = crate::run::RunState::new(suit, PlanetKind::Moon, 2, &save);
+    let mut run = crate::run::RunState::new(suit, PlanetKind::Moon, &save);
     let sync = RunSync { min_gen: 3, ..default() };
     let coat = |sold| vec![(ItemKind::SpaceBorgar, Rarity::Common, 30, sold)];
     let stall = |kind, used, stock| Interactable { kind, used, chest_item: None, stock };
@@ -1382,7 +1384,10 @@ fn push_run_snapshot(
         return;
     }
     let left = (ledger.of == Some((run.run_seed, run.stage))).then_some(ledger.left);
-    let news = (run.chest_opens, run.greed_stacks, ledger.left.fresh, ledger.left.pots, event.news);
+    // (what is said at the door is news too)
+    let door = [run.teleporter_open, run.rung.is_some(), run.hoard.is_some(), run.between.is_some(), run.between.is_some_and(|b| b.t < b.shot)];
+    let door = door.iter().fold(0, |all, one| all << 1 | u32::from(*one));
+    let news = (run.chest_opens | door << 24, run.greed_stacks, ledger.left.fresh, ledger.left.pots, event.news);
     let now = time.elapsed_secs();
     if now - said.0 < if said.1 == news { TELL_EVERY } else { TELL_SOON } {
         return;
@@ -1395,7 +1400,7 @@ fn push_run_snapshot(
             seq: said.2,
             run_seed: run.run_seed,
             stage: run.stage as u8,
-            chain: run.chain.iter().map(|k| planet_code(*k)).collect(),
+            from: run.from as u8,
             timer: run.timer,
             elapsed: run.elapsed,
             total_elapsed: run.total_elapsed,
@@ -1432,13 +1437,11 @@ fn push_run_snapshot(
                     count: f.count.min(u16::MAX as u32) as u16,
                 })
                 .collect(),
-            teleporter_dir: run.teleporter_dir.map(|d| d.to_array()),
             greed_stacks: run.greed_stacks,
             left,
             stones: stones.to_wire(),
             chest_opens: run.chest_opens,
             score: ScoreRec {
-                tier: run.tier,
                 daily: run.is_daily,
                 boss_kills: run.boss_kills,
                 static_secs: run.static_secs_total,
@@ -1449,6 +1452,9 @@ fn push_run_snapshot(
                 shrines: run.shrines_charged,
             },
             event: event.to_wire(),
+            rung: run.rung.map(|r| (r.by, r.ago)),
+            hoard: run.hoard.map(|h| (h.at.to_array(), h.cards)),
+            between: run.between.map(|b| b.to_wire()),
         },
     });
 }
@@ -1489,10 +1495,7 @@ fn apply_run_snapshot(
         if sync.world_built && sync.built_for != Some(host_world) {
             sync.pending_stage = Some(m.stage as usize);
         }
-        run.stage = m.stage as usize;
-        if !m.chain.is_empty() {
-            run.chain = m.chain.iter().map(|c| planet_from_code(*c)).collect();
-        }
+        (run.stage, run.from) = (m.stage as usize, m.from as usize);
         run.timer = m.timer;
         run.elapsed = m.elapsed;
         run.total_elapsed = m.total_elapsed;
@@ -1532,11 +1535,9 @@ fn apply_run_snapshot(
                 })
             })
             .collect();
-        run.teleporter_dir = m.teleporter_dir.map(Vec3::from_array);
         run.greed_stacks = m.greed_stacks;
         *ledger = m.left.map_or_else(default, |left| interact::Ledger { of: Some(host_world), left });
         run.chest_opens = m.chest_opens;
-        run.tier = m.score.tier;
         run.is_daily = m.score.daily;
         run.boss_kills = m.score.boss_kills;
         run.static_secs_total = m.score.static_secs;
@@ -1546,6 +1547,9 @@ fn apply_run_snapshot(
         run.chests_opened = m.score.chests;
         run.shrines_charged = m.score.shrines;
         stones.adopt(&m.stones, host_world);
+        run.rung = m.rung.map(|(by, ago)| crate::door::Rung::told(run.rung, by, ago));
+        run.hoard = m.hoard.map(|(at, cards)| crate::door::Hoard { at: Vec3::from_array(at), cards });
+        run.between = m.between.map(|b| crate::passage::Between::told(run.between, b));
         sync.seeded = true;
         if first {
             info!("NET adopted host run: seed={} stage={}", m.run_seed, m.stage);
@@ -1562,26 +1566,8 @@ fn apply_run_snapshot(
     }
 }
 
-/// Explicit wire codes — this is a wire format, so it must not shift if the enum is
-/// ever reordered.
-fn planet_code(k: crate::content::planets::PlanetKind) -> u8 {
-    use crate::content::planets::PlanetKind::*;
-    match k {
-        Moon => 0,
-        Mars => 1,
-        DarkMoon => 2,
-    }
-}
-fn planet_from_code(c: u8) -> crate::content::planets::PlanetKind {
-    use crate::content::planets::PlanetKind::*;
-    match c {
-        1 => Mars,
-        2 => DarkMoon,
-        _ => Moon,
-    }
-}
-
-/// Explicit hero wire codes (NetHero). Same rule as planets: never renumber, only append.
+/// Explicit hero wire codes (NetHero): this is a wire format, so it must not shift if the enum is
+/// ever reordered. Never renumber, only append.
 pub fn hero_code(k: crate::content::characters::AstronautKind) -> u8 {
     use crate::content::characters::AstronautKind::*;
     match k {
@@ -2086,8 +2072,8 @@ impl Errands<'_, '_> {
                 && !asked
                 && match i.kind {
                     K::Chest => ps.gold >= price,
-                    K::GreedShrine | K::MagnetShrine | K::Moai | K::RewardChest => true,
-                    K::ShadyGuy | K::Microwave | K::Cage | K::Teleporter => false,
+                    K::GreedShrine | K::MagnetShrine | K::Moai | K::RewardChest | K::Hoard => true,
+                    K::ShadyGuy | K::Microwave | K::Cage | K::Teleporter | K::Bell => false,
                 }
         });
         let rings = self.rings.iter().filter(|(_, r)| !r.done);

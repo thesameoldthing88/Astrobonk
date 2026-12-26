@@ -572,7 +572,8 @@ fn spawn_orbit(
 
 /// The swing radius on this world: §7 "bigger world, wider swing".
 pub fn yoyo_radius(planet: &CurrentPlanet) -> f32 {
-    YOYO_RADIUS * planet.radius / YOYO_REF_PLANET_RADIUS
+    // (and on a marble as wide as on the smallest of the others: it has to get past his own belt)
+    YOYO_RADIUS * planet.radius.max(crate::reach::FULL) / YOYO_REF_PLANET_RADIUS
 }
 
 /// HOST: Orbital Yo-Yo — every YOYO_PERIOD s, debris laps each carrier once.

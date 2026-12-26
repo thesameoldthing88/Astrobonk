@@ -3,6 +3,7 @@
 
 use crate::config::*;
 use crate::content::enemies::{minibosses, stage_boss};
+use crate::content::journey;
 use crate::content::tomes::TomeKind;
 use crate::bosses::{self, MinibossSlot};
 use crate::enemies::{Director, EnemyAssets};
@@ -16,7 +17,8 @@ use crate::save::MetaSave;
 use crate::AppState;
 use bevy::prelude::*;
 
-/// Set to request a stage change (teleporter). `usize::MAX`-safe: >= chain len = victory.
+/// Set to ask for another world: a row of the road, or [`journey::DONE`] when there is none after
+/// this one and the run is won.
 #[derive(Resource, Default)]
 pub struct PendingStage(pub Option<usize>);
 
@@ -64,7 +66,7 @@ pub fn sync_assist_options(save: Res<MetaSave>, mut run: ResMut<RunState>) {
 /// everybody; the way out is announced on each machine by what raises it there,
 /// `interact::sync_teleporter`, so whoever drops in late hears of it too. A boss needs no line:
 /// his name comes down under the clock, `ui::hud::update_boss_bar`.) Mission Control calls the
-/// way out a door, so that is what it is called wherever it is written.
+/// way out a door, because that is what it is.
 pub const TELEPORTER_BANNER: &str = "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE.";
 
 /// The clock ran out (or, with The Static Radio in the party, was called in early).
@@ -84,7 +86,6 @@ pub fn run_clock(
     mut run: ResMut<RunState>,
     enemy_assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
-    props: Option<Res<crate::planet::PropColliders>>,
     q_player: Query<(&Player, &PlayerState)>,
     mut telemetry: ResMut<crate::items::ItemTelemetry>,
     mut everybody: MessageWriter<Everybody>,
@@ -121,10 +122,13 @@ pub fn run_clock(
     // ...and it comes from where the squad is looking: seen before it is dangerous
     let looking = anchor.map(|a| bosses::flat(q_player.iter().filter(|(_, ps)| !ps.dead).map(|(p, _)| p.facing).sum(), a));
 
+    // The Static comes STATIC_RADIO_LEAD_SECS early if someone carries The Static Radio (§7)
+    let lead = if run.static_radio { STATIC_RADIO_LEAD_SECS } else { 0.0 };
+    let (minis, last) = journey::marks(run.stage);
     // The marks belong to the clock, and the clock stops when The Static rises.
     if !run.static_active {
         // miniboss marks
-        for (i, mark) in MINIBOSS_MARKS.iter().enumerate() {
+        for (i, mark) in minis.iter().enumerate() {
             let Some(anchor) = anchor else { break };
             if run.timer <= *mark && !run.minibosses_spawned[i] {
                 run.minibosses_spawned[i] = true;
@@ -135,27 +139,27 @@ pub fn run_clock(
                 commands.entity(e).insert(MinibossSlot(i as u8));
             }
         }
-
-        // stage boss
-        if run.timer <= BOSS_MARK && !run.boss_spawned && anchor.is_some() {
-            run.boss_spawned = true;
-            let kind = stage_boss(planet.kind);
-            bosses::spawn_boss(&mut commands, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), looking, kind, &scaling);
-            // (`music::conduct` hears it arrive, on every machine)
-        }
     }
 
-    // boss died -> teleporter (once). Checked in The Static too: a boss the squad finally
-    // drops in overtime still opens the way out — and with The Static Radio (§7) the boss
-    // and The Static arrive together, so otherwise the stage could never be left.
-    if let (true, false, Some(anchor)) = (run.boss_dead, run.teleporter_open, anchor) {
+    // stage boss: when somebody has rung for him (`door`), or else by himself; and never after The
+    // Static, however early that is, or there would be no way out of this world any more
+    let rung = run.rung.is_some_and(|r| r.answered());
+    if (run.timer <= last.max(lead) || rung) && !run.boss_spawned && anchor.is_some() {
+        run.boss_spawned = true;
+        let kind = stage_boss(planet.kind);
+        bosses::spawn_boss(&mut commands, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), looking, kind, &scaling);
+        // (`music::conduct` hears it arrive, on every machine)
+    }
+
+    // he is down -> the door opens (`door`, and `interact::sync_teleporter` on every machine).
+    // Checked in The Static too: a boss the squad finally drops in overtime still opens the way
+    // out — and with The Static Radio (§7) the boss and The Static arrive together, so otherwise
+    // the stage could never be left.
+    if run.boss_dead && !run.teleporter_open {
         run.teleporter_open = true;
-        // raised by `interact::sync_teleporter`, here and (from RunSnapMsg) on every joiner
-        run.teleporter_dir = Some(interact::teleporter_spot(&planet, props.as_deref(), anchor, &mut rand::thread_rng()));
     }
 
-    // clock ran out — STATIC_RADIO_LEAD_SECS early if someone carries The Static Radio
-    let lead = if run.static_radio { STATIC_RADIO_LEAD_SECS } else { 0.0 };
+    // the clock ran out, or somebody carries the Radio
     if !run.static_active && run.timer <= lead {
         run.timer = run.timer.max(0.0);
         run.static_active = true;
@@ -223,7 +227,7 @@ pub fn stage_transition(
     let Some(target) = pending.0 else { return };
     pending.0 = None;
 
-    if target >= run.chain.len() {
+    if target == journey::DONE {
         // VICTORY
         run.result = Some(RunResult::Victory);
         table.clear();
@@ -255,9 +259,12 @@ pub fn stage_transition(
         commands.entity(e).try_despawn();
     }
 
-    // set up the new one
+    // set up the new one (and whoever walks out of the camp begins there, wherever that is)
+    if run.stage == journey::CAMP {
+        run.from = target;
+    }
     run.stage = target;
-    run.timer = STAGE_SECONDS[target.min(STAGE_SECONDS.len() - 1)];
+    run.timer = journey::clock(target);
     run.elapsed = 0.0;
     run.boss_spawned = false;
     run.boss_dead = false;
@@ -265,7 +272,7 @@ pub fn stage_transition(
     run.static_active = false;
     run.static_timer = 0.0;
     run.teleporter_open = false;
-    run.teleporter_dir = None;
+    (run.rung, run.hoard) = (None, None);
     run.microwave_used = false;
     run.reward_chest = None;
     // a new world, a new morning (the eaten sun stays eaten: the world keeps dying)
@@ -296,7 +303,7 @@ pub fn stage_transition(
     commands.insert_resource(rails);
     commands.insert_resource(planet);
 
-    banners.write(BannerMsg(format!("STAGE {} — {}", target + 1, run.planet().def().name)));
+    banners.write(BannerMsg(run.planet().def().name.into()));
     // Somebody else may have had his hand on the way out while the man at this machine was bent
     // over a chest. His cards he may finish reading here.
     table.step_back();
@@ -357,6 +364,28 @@ pub fn snapshot_local_sheet(mut run: ResMut<RunState>, q_ps: Query<&PlayerState,
     }
 }
 
+/// EVERY MACHINE: whoever waits on this world is down, and so it is behind everybody who was there
+/// for it, for good. Written down there and then: a run that ends with the power going out has
+/// still got him that far.
+pub fn put_behind(run: Res<RunState>, mut save: ResMut<MetaSave>, mut was: Local<Option<(u64, usize, bool)>>) {
+    let now = (run.run_seed, run.stage, run.boss_dead);
+    let before = was.replace(now);
+    // (somebody who drops in when it is over has only heard of it)
+    if !run.boss_dead || before != Some((run.run_seed, run.stage, false)) || run.nobody_fights() {
+        return;
+    }
+    let did = run.earned().worlds;
+    let whole = run.from == 0 && did == run.tally().worlds;
+    let world = run.planet();
+    let c = &mut save.counters;
+    *c.beaten.entry(world).or_default() += 1;
+    c.best_road = c.best_road.max(did);
+    if whole {
+        c.golden.insert(world);
+    }
+    save.save();
+}
+
 /// Bank the run into the save when Results opens. On every machine: a joiner is paid like the
 /// host, out of what the squad did while he was there, off his own sheet and into his own save
 /// (D5; the host's level, gold and tomes never come near it).
@@ -388,20 +417,12 @@ pub fn bank_results(
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
         save.counters.runs_won += 1;
-        // the planet it began on, at the tier it was and at every one below it (a joiner may never
-        // have done those: his next tier must not open over a locked one); the ones after it, at
-        // the first
-        for tier in 1..=run.tier.max(1) {
-            save.counters.cleared.insert((run.chain[0], tier));
-        }
-        for p in run.chain.iter().skip(1) {
-            save.counters.cleared.insert((*p, 1));
-        }
     }
+    // (what he has beaten was written down as it fell: `put_behind`)
 
     // silver payout: the §10 formula plus the Silver physically picked up this run
     let golden_tome = save.tome_rank_equipped(TomeKind::Golden);
-    let silver = silver_payout(&run, victory, golden_tome, sheet.cursed_rocks, sheet.silver_gain, sheet.static_silver);
+    let silver = silver_payout(&run, golden_tome, sheet.cursed_rocks, sheet.silver_gain, sheet.static_silver);
     let payout = silver.total;
     save.silver += payout;
 
@@ -497,20 +518,19 @@ pub struct SilverPayout {
 
 /// ```text
 /// Silver = (survival_seconds / 6) + (kills / 4) + (boss_kills × 150)
-///        + (tier_bonus × 50) + Static_overtime_seconds
+///        + (worlds_put_behind_him × 50) + Static_overtime_seconds
 ///        × (1 + GoldenTome×0.05) × (1 + CursedMoonRock×0.15)
 /// ```
 /// The two multipliers scale the WHOLE sum: read literally they would bind to the Static
 /// term alone, which would make a Golden Tome worthless to anyone who takes the teleporter.
 /// Added on top: the Silver picked up in the run (pots, The Static's ghosts), already
-/// multiplied by Silver gain when it was collected. `tier_bonus` is the Tier on a chain
-/// clear and 0 otherwise — a death still banks every other term (§3: death is never a zero).
+/// multiplied by Silver gain when it was collected. (A death banks all of it: §3, death is never
+/// a zero.)
 /// `static_silver` is Tome of Static ("The Static pays double Silver"): it multiplies both
 /// things The Static pays — the overtime term and the ghosts' Silver — the latter as one
 /// total here, since a 1-Silver coin cannot carry a x1.1.
 pub fn silver_payout(
     run: &RunState,
-    victory: bool,
     golden_tome: u32,
     cursed_rocks: u32,
     silver_gain: f32,
@@ -521,10 +541,10 @@ pub fn silver_payout(
     let survival = (did.secs / SILVER_SURVIVAL_SECS_PER) as u64;
     let kills = (did.kills as f32 / SILVER_KILLS_PER) as u64;
     let bosses = did.bosses * SILVER_PER_BOSS;
-    let tier = if victory { run.tier as u64 * SILVER_PER_TIER } else { 0 };
+    let worlds = did.worlds as u64 * SILVER_PER_WORLD;
     let static_tome = static_silver.max(0.0);
     let overtime = (did.static_secs * SILVER_PER_STATIC_SEC * static_tome) as u64;
-    let base = survival + kills + bosses + tier + overtime;
+    let base = survival + kills + bosses + worlds + overtime;
 
     let mut lines = vec![
         (format!("Survived {}", clock(did.secs)), format!("+{survival}")),
@@ -533,8 +553,8 @@ pub fn silver_payout(
     if did.bosses > 0 {
         lines.push((format!("Bosses {} x {SILVER_PER_BOSS}", did.bosses), format!("+{bosses}")));
     }
-    if tier > 0 {
-        lines.push((format!("Tier {} clear", run.tier), format!("+{tier}")));
+    if worlds > 0 {
+        lines.push((format!("Worlds behind you {} x {SILVER_PER_WORLD}", did.worlds), format!("+{worlds}")));
     }
     if overtime > 0 {
         let tome = if (static_tome - 1.0).abs() > 1e-3 { format!(" (Tome of Static x{static_tome:.1})") } else { String::new() };
@@ -563,7 +583,7 @@ pub fn silver_payout(
 }
 
 /// `--minibossnow` (test harness; the windowed game also needs `--dev`): wind the clock to
-/// just before the 7:00 mark, then — once miniboss #1 has stood a few seconds — finish it
+/// just before the first mark, then — once miniboss #1 has stood a few seconds — finish it
 /// through the REAL HitMsg → apply_hits path, one of its fights after the other, so the
 /// guaranteed-cache pipeline (kill → RunState → sync_reward_cache → RunSnapMsg) runs end to
 /// end without a 3-minute fight. Host/solo only.
@@ -577,9 +597,9 @@ pub fn dev_miniboss_now(
 ) {
     if !*wound {
         *wound = true;
-        run.timer = MINIBOSS_MARKS[0] + 3.0;
+        run.timer = journey::marks(run.stage).0[0] + 3.0;
         // keep the spawn mix and the §3 run-time term consistent with the wound clock
-        run.elapsed = STAGE_SECONDS[0] - run.timer;
+        run.elapsed = journey::clock(run.stage) - run.timer;
         run.total_elapsed = run.total_elapsed.max(run.elapsed);
         info!("DEV --minibossnow: clock wound to {:.0}s", run.timer);
         return;

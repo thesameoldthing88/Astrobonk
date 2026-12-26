@@ -103,6 +103,9 @@ pub struct Milo {
     anim: Anim,
     /// What his boots are up to, for whoever follows them (`prints`).
     pub gait: Gait,
+    /// Something in the world he puts out his free hand to, a doorbell for one (`door::look`): to be
+    /// said again every frame, for [`animate`] takes it.
+    pub wants: Option<Vec3>,
 }
 
 /// An astronaut's movement as it is drawn, in the world's own frame.
@@ -400,6 +403,7 @@ pub fn build(
             face: Face::Open,
             anim: Anim::default(),
             gait: Gait::default(),
+                    wants: None,
         });
     }
 }
@@ -865,6 +869,8 @@ struct Anim {
     /// The antenna's tip in the world, its speed, and where it was wanted last frame.
     whip: (Vec3, Vec3, Vec3),
     loose: (Vec3, Vec3, Vec3),
+    /// Where that thing is, as he sees it, and how far his hand is on its way there.
+    wants: (Vec3, f32),
 }
 
 impl Default for Anim {
@@ -898,6 +904,7 @@ impl Default for Anim {
             seed: 0.0,
             whip: (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
             loose: (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
+            wants: (Vec3::ZERO, 0.0),
         }
     }
 }
@@ -1681,6 +1688,13 @@ pub fn animate(
         pivot.scale = Vec3::new(sx, sy, sx);
         pivot.translation = boots + (pivot.translation - boots) * Vec3::new(1.0, sy, 1.0);
 
+        // ---- something he puts out his free hand to
+        let wants = milo.wants.take();
+        if let Some(w) = wants {
+            a.wants.0 = pivot.compute_affine().inverse().transform_point3(root.compute_affine().inverse().transform_point3(w));
+        }
+        ease(&mut a.wants.1, if wants.is_some() { standing } else { 0.0 }, 15.0, dt);
+
         let mut set = |e: Entity, tf: Transform| {
             if let Ok(mut x) = parts.get_mut(e) {
                 *x = tf;
@@ -1700,7 +1714,10 @@ pub fn animate(
 
         for (i, s) in [(0usize, -1.0f32), (1, 1.0)] {
             let shoulder = on_torso(Vec3::new(SHOULDER.x * s, SHOULDER.y, SHOULDER.z));
-            let hand = p.hand[i] + p.bob * 0.7;
+            let mut hand = p.hand[i] + p.bob * 0.7;
+            if i == 0 && a.wants.1 > 1e-3 {
+                hand = hand.lerp(shoulder + (a.wants.0 - shoulder).clamp_length_max(0.66), a.wants.1);
+            }
             set(pt.sleeves[i], reach(shoulder, hand));
             let wrist = (shoulder - hand).normalize_or(Vec3::Y);
             // the cuff faces the sleeve and the thumb leads; a hand on a weapon turns with it

@@ -275,7 +275,6 @@ pub fn spawn_player(
         let a = id as f32 * 1.7;
         crate::sphere::offset_dir(Vec3::Y, (t * a.cos() + b * a.sin()).normalize(), 3.5, planet.radius)
     };
-    let pos = planet.surface_point(dir) + dir * PLAYER_HEIGHT;
     // a carried sheet arrives through a teleporter: refill its per-stage grants
     let sheet = carried
         .map(|mut ps| {
@@ -283,6 +282,9 @@ pub fn spawn_player(
             ps
         })
         .unwrap_or_else(|| PlayerState::new(character, save));
+    // (whoever sets out from a world further along opens his lunch box on the way down: `lunch`)
+    let high = if crate::lunch::due(run, &sheet) { crate::lunch::high(planet.kind) } else { 0.0 };
+    let pos = planet.surface_point(dir) + dir * (PLAYER_HEIGHT + high);
     // The replicated vitals start as the sheet says, not blank: a joiner reads its drop-in
     // level from the very first copy of its body it receives (`coop::adopt_drop_in`), and what
     // it has counted of blows and dodges (`net::adopt_my_vitals`).
@@ -290,7 +292,7 @@ pub fn spawn_player(
 
     let root = commands
         .spawn((
-            Player::standing(dir, Vec3::ZERO),
+            Player { height: high, grounded: high == 0.0, ..Player::standing(dir, Vec3::ZERO) },
             sheet,
             PlayerId(id),
             InputIntent::default(),
@@ -301,7 +303,7 @@ pub fn spawn_player(
             crate::arsenal::WeaponProcs::default(),
             // what crosses the wire (bundled: a flat tuple would pass Bevy's 15-element cap)
             (
-                crate::net::NetTransform { dir, height: 0.0, facing: sphere::tangent_frame(dir).0, sliding: false, grinding: false, light: true },
+                crate::net::NetTransform { dir, height: high, facing: sphere::tangent_frame(dir).0, sliding: false, grinding: false, light: true },
                 vitals,
                 crate::net::NetHero(crate::net::hero_code(character)),
                 crate::net::NetComet::default(),
@@ -380,52 +382,18 @@ pub fn gather_local_input(
     intent.light = light.0;
 }
 
-/// Acceleration a movement wish asks for. On the ground, all of it. In the air (§4 table:
-/// "~60% authority — curve over a crater lip, not cheese a full 180") PLAYER_AIR_CONTROL of
-/// it to curve with, but only PLAYER_AIR_BRAKE of that against your own momentum: a hop can
-/// be bent and slowed, never turned round.
-pub fn wish_accel(vel: Vec3, wish: Vec3, grounded: bool) -> Vec3 {
-    let mut a = wish * PLAYER_ACCEL;
-    if grounded {
-        // plant and push: the harder the wish runs against the momentum, the more it bites
-        let against = vel.try_normalize().map_or(0.0, |v| (-wish.dot(v)).max(0.0));
-        return a * (1.0 + PLAYER_TURN_BITE * against);
-    }
-    a *= PLAYER_AIR_CONTROL;
-    if let Some(v) = vel.try_normalize() {
-        let back = a.dot(v);
-        if back < 0.0 {
-            a -= v * back * (1.0 - PLAYER_AIR_BRAKE);
-        }
-    }
-    a
-}
-
-/// One frame of a movement wish on `vel`. A wish drives you up to `drive` (your run speed,
-/// or a slide's) and steers you above it, but never ADDS to it: §4's bunny-hop "preserves
-/// momentum" and air control "curves", so speed past a run is only ever banked — by a
-/// slide, a slope, a rail — and then kept or spent. Without this, 60% air authority plus
-/// the airborne hard cap redlined every plain hop in a third of a second (and every bhop
-/// landing's window added more), and the Slam was a full bomb off flat ground.
-pub fn steer(vel: Vec3, wish: Vec3, grounded: bool, drive: f32, dt: f32) -> Vec3 {
-    let limit = vel.length().max(drive);
-    let v = vel + wish_accel(vel, wish, grounded) * dt;
-    if v.length() > limit {
-        v.normalize() * limit
-    } else {
-        v
-    }
-}
-
 /// Apply intent -> motion for EVERY astronaut we simulate (all of them on the host;
-/// just the local one on a client, as prediction).
+/// just the local one on a client, as prediction). What his boots can do with the push is the
+/// world's to say (`gait`).
 pub fn player_input(
     mut commands: Commands,
     time: Res<Time>,
+    planet: Res<CurrentPlanet>,
     mut sfx: MessageWriter<crate::messages::SfxMsg>,
     mut q: Query<(&mut Player, &mut PlayerState, &Transform, &InputIntent, &mut crate::techs::MoveTech)>,
 ) {
     let dt = time.delta_secs();
+    let gait = planet.kind.def().gait;
     for (mut p, mut run, ptf, intent, mut tech) in &mut q {
         // A downed astronaut is a Tumbling Beacon: no input moves it, only the ground
         // (`coop::tumble`) — and nobody revives themselves (§11).
@@ -434,8 +402,9 @@ pub fn player_input(
         }
         let p = &mut *p;
         let wish = intent.wish;
-        let run_speed = PLAYER_RUN_SPEED * run.move_speed_mult();
-        let hard_cap = run_speed * SPEED_HARD_CAP;
+        let on = gait.under(p.dir);
+        let run_speed = PLAYER_RUN_SPEED * run.move_speed_mult() * on.top;
+        let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
         let sliding = p.slide_timer > 0.0;
         let coasting = sliding && p.slide_age >= SLIDE_TIME;
         // what a wish can drive you to; a coasting slide is steered, never driven
@@ -446,18 +415,12 @@ pub fn player_input(
         };
 
         if wish != Vec3::ZERO {
-            p.vel_t = steer(p.vel_t, wish, p.grounded, drive, dt);
+            p.vel_t = on.steer(p.vel_t, wish, p.grounded, drive, dt);
         }
         // Drag, on the ground and outside the bhop window (jump again inside it and the
         // speed is yours to keep): standing still stops you; too fast for a run bleeds.
         if p.grounded && !sliding && p.land_timer > BHOP_WINDOW {
-            let v = p.vel_t.length();
-            let slowed = if wish == Vec3::ZERO {
-                (v - PLAYER_FRICTION * dt).max(0.0)
-            } else {
-                v.min((v - PLAYER_OVERSPEED_DRAG * dt).max(run_speed))
-            };
-            p.vel_t = p.vel_t.normalize_or_zero() * slowed;
+            p.vel_t = on.slow(p.vel_t, wish, run_speed, dt);
         }
         p.vel_t = p.vel_t.clamp_length_max(hard_cap);
 
@@ -569,8 +532,10 @@ pub fn player_physics(
         return;
     }
     let sun = crate::daynight::Sun::of(&global);
+    let gait = planet.kind.def().gait;
     for (mut p, mut run, mut procs, mut tech, intent, mut tf, is_local) in &mut q {
         let p = &mut *p;
+        let on = gait.under(p.dir);
         p.slide_age += dt;
         p.slide_timer = (p.slide_timer - dt).max(0.0);
         p.slide_cd = (p.slide_cd - dt).max(0.0);
@@ -582,7 +547,7 @@ pub fn player_physics(
         run.frenzy_timer = (run.frenzy_timer - dt).max(0.0);
         let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
         // above base run speed? (Nova's "no cooldown while sprinting")
-        run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * 1.08;
+        run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * on.top * 1.08;
         // whoever put this body in the air (a jump, an uppercut, a drop pod) did it here
         if p.height > 0.02 || p.vel_r > 0.0 {
             p.grounded = false;
@@ -647,7 +612,7 @@ pub fn player_physics(
                 && run.has_item(crate::content::items::ItemKind::AntiGravBoots);
             // Tome of Gravity pulls harder on the way down only, so the jump's apex (the air
             // builds' firing window) is kept and the landing comes sooner
-            let mut pull = gravity(p.vel_r, p.rising, intent.jump_held, run.stats.fall_speed.max(0.1), speed, r);
+            let mut pull = gravity(gait.gravity, p.vel_r, p.rising, intent.jump_held, run.stats.fall_speed.max(0.1), speed, r);
             // Out of a dust devil he comes down like a seed, until he makes up his mind to slam.
             let floats = tech.float > 0.0 && p.vel_r < 0.0 && tech.slam.is_none();
             if floats {
@@ -775,14 +740,14 @@ pub fn player_physics(
                 if grade > 1e-4 {
                     let fall = -uphill / grade;
                     let sin = grade / (1.0 + grade * grade).sqrt();
-                    p.vel_t = (p.vel_t + fall * PLAYER_GRAVITY * sin * SLIDE_SLOPE_GAIN * dt).clamp_length_max(hard_cap);
+                    p.vel_t = (p.vel_t + fall * gait.gravity * sin * SLIDE_SLOPE_GAIN * dt).clamp_length_max(hard_cap);
                     let heading_down = p.vel_t.normalize_or_zero().dot(fall);
                     if grade * heading_down > SLIDE_SUSTAIN_SLOPE {
                         p.slide_timer = p.slide_timer.max(0.1);
                     }
                 }
                 if p.slide_age >= SLIDE_TIME {
-                    p.vel_t *= (-SLIDE_COAST_DRAG * dt).exp();
+                    p.vel_t *= (-SLIDE_COAST_DRAG * on.rub() * dt).exp();
                 }
                 if intent.slide_held && p.vel_t.length() > SLIDE_COAST_MIN {
                     p.slide_timer = p.slide_timer.max(0.1);
@@ -840,10 +805,9 @@ pub fn player_physics(
     }
 }
 
-/// The gravity a body feels, m/s². `rising` is a jump the key still holds up or cuts short;
+/// The gravity a body feels, m/s², on a world that pulls at `g`. `rising` is a jump the key still holds up or cuts short;
 /// `fall` is the build's own fall speed; `speed` over a world `r` from its core is lift.
-fn gravity(vel_r: f32, rising: bool, held: bool, fall: f32, speed: f32, r: f32) -> f32 {
-    let mut g = PLAYER_GRAVITY;
+fn gravity(mut g: f32, vel_r: f32, rising: bool, held: bool, fall: f32, speed: f32, r: f32) -> f32 {
     if rising && held && vel_r.abs() < PLAYER_APEX_SPEED {
         g *= PLAYER_APEX_GRAVITY;
     } else if vel_r < 0.0 {
@@ -1030,7 +994,7 @@ pub fn camera_rig(
     let lead = lead - fwd * lead.dot(fwd) * (1.0 - CAM_LEAD_AHEAD);
     let focus = focus + lead - up * rig.dip.0;
 
-    let dist = CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX);
+    let dist = (CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX)) * planet.kind.def().view;
     // (from so high up it is the ground right under him that he has to choose from)
     let (from, to, tip) = CAM_LOFT_LOOK;
     let pitch = (rig.pitch + tip * ((rig.loft - from) / (to - from)).clamp(0.0, 1.0)).min(1.25);

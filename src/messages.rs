@@ -283,6 +283,15 @@ pub enum Sfx {
     Rip,
     /// The last helmet. It cries, a little.
     Sob,
+    // ---- the door (`door::bell`) ----
+    /// Ding, dong: for whoever has rung, and for whoever is anywhere else on the planet.
+    Doorbell,
+    BellAfar,
+    /// A thumb on the button.
+    BellPush,
+    /// The latch, and a hand's breadth of hinge; and it falls shut behind him.
+    Ajar,
+    DoorShut,
 }
 
 #[derive(Message)]

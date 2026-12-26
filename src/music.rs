@@ -11,12 +11,14 @@
 //! A new world needs one new row, in `world_tune`.
 
 use crate::audio::{Desk, Rack};
+use crate::content::enemies::BossKind;
 use crate::content::planets::PlanetKind;
 use crate::enemies::{Boss, Enemy};
 use crate::farewell::HOLD;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue, Mood};
 use crate::neighbours::noise::Nerves;
+use crate::passage::Part;
 use crate::player::{LocalPlayer, Player};
 use crate::run::{PlayerState, RunPhase, RunResult, RunState};
 use crate::save::MetaSave;
@@ -31,6 +33,10 @@ pub fn world_tune(world: PlanetKind) -> Tune {
         PlanetKind::Moon => Tune::Moon,
         PlanetKind::Mars => Tune::Mars,
         PlanetKind::DarkMoon => Tune::DarkMoon,
+        PlanetKind::Pebble => Tune::Pebble,
+        PlanetKind::Brrrr9 => Tune::Brrrr9,
+        PlanetKind::Home => Tune::Home,
+        PlanetKind::Camp => Tune::Camp,
     }
 }
 
@@ -43,10 +49,10 @@ pub fn boss_tune(world: PlanetKind) -> Option<Tune> {
 /// Which family of a boss's sounds is his: the Craterpillar's, or the Judge's. The Cosmonaut has
 /// none: nobody announces him, and nobody strikes him down.
 pub fn boss_of(world: PlanetKind) -> Option<u8> {
-    match world {
-        PlanetKind::Moon => Some(0),
-        PlanetKind::Mars => Some(1),
-        PlanetKind::DarkMoon => None,
+    match crate::content::journey::fight(world)?.boss {
+        BossKind::Craterpillar => Some(0),
+        BossKind::Anubot => Some(1),
+        _ => None,
     }
 }
 
@@ -74,6 +80,10 @@ pub struct Scene {
     felled: bool,
     /// Everything on the planet has stopped (`bosses::Hush`).
     hushed: bool,
+    /// Somebody has rung at the door, and nobody has come yet (`door::Rung`).
+    bell: bool,
+    /// They have gone through it: how far they are, and what is on the other side (`passage`).
+    through: Option<(Part, PlanetKind)>,
     /// Seconds The Static has been here.
     haunted: Option<f32>,
     foes: usize,
@@ -108,6 +118,8 @@ pub struct Conductor {
     shopping: bool,
     /// Bosses met, so that two in a row do not make the same entrance.
     met: u8,
+    /// The band put its instruments down for a doorbell, and has not picked them up again.
+    listening: bool,
 }
 
 impl Conductor {
@@ -128,6 +140,8 @@ impl Conductor {
             (None, Some(w)) => self.set_out(w, now.ready, say),
             // (a joiner whose host starts over may be pulled from one run into the next)
             (Some(_), Some(w)) if was.is_some_and(|w| w.phase == RunPhase::Dead) && now.phase != RunPhase::Dead => self.set_out(w, now.ready, say),
+            // (they came through the dark, and the page has been turned in there)
+            (Some(a), Some(b)) if a != b && was.is_some_and(|w| w.through.is_some()) => self.mood = Mood::default(),
             (Some(a), Some(b)) if a != b => {
                 // one planet nearer
                 self.turn_the_page(Sfx::Complete, world_tune(b.0), 4.1, say);
@@ -219,11 +233,40 @@ impl Conductor {
 
     /// Another frame on the same world.
     fn follow(&mut self, w: Scene, now: Scene, say: &mut dyn FnMut(Cmd)) {
+        // Through the door: the band is on this side of it. The sting belongs to the chart, to the
+        // stretch of road he has behind him, and the next band waits until he is down
+        if now.through.is_some() && w.through.is_none() {
+            self.later.clear();
+            self.listening = false;
+            say(Cmd::Song(None, 0.9));
+        }
+        if let Some((Part::Chart, next)) = now.through.filter(|_| w.through.is_none_or(|t| t.0 != Part::Chart)) {
+            if now.world.is_some_and(|(k, _)| crate::content::journey::fight(k).is_some()) {
+                self.turn_the_page(Sfx::Complete, world_tune(next), 4.1, say);
+            } else {
+                self.later.push((1.9, Cmd::Song(Some(world_tune(next)), 0.3)));
+            }
+        }
         if now.phase == RunPhase::Dead && w.phase != RunPhase::Dead {
             self.stop(now.ending, true, say);
         }
         if let Some((world, _)) = now.world {
             let (of, theirs) = (boss_of(world), boss_tune(world));
+            // The second note of a doorbell is heard by itself, on every planet there is. Whoever is
+            // coming brings his own music; and if nobody is, they go on with theirs
+            if now.bell && !w.bell {
+                self.listening = true;
+                self.later.retain(|(_, c)| !matches!(c, Cmd::Song(..)));
+                say(Cmd::Song(None, 0.30));
+            } else if self.listening && !now.bell && w.bell {
+                self.later.push((1.2, Cmd::Song(Some(world_tune(world)), 1.4)));
+            }
+            if now.boss && !w.boss && std::mem::take(&mut self.listening) {
+                self.later.retain(|(_, c)| !matches!(c, Cmd::Song(..)));
+                if of.is_some() && theirs.is_none() {
+                    self.later.push((FOOTSTEPS, Cmd::Song(Some(world_tune(world)), 0.6)));
+                }
+            }
             if now.boss && !w.boss && !now.felled && of.is_none() {
                 say(Cmd::Song(None, 0.9));
                 self.later.push((FOOTSTEPS, Cmd::Song(Some(world_tune(world)), 0.6)));
@@ -365,6 +408,8 @@ pub fn conduct(
         boss: run.boss_spawned,
         felled: run.boss_dead,
         hushed: in_run && hush.is_some_and(|h| h.0),
+        bell: in_run && run.rung.is_some_and(|r| !r.answered()),
+        through: run.between.filter(|_| in_run).map(|b| (b.part(), crate::content::journey::stop(b.to as usize).world)),
         haunted: run.static_active.then_some(run.static_timer),
         foes: if in_run { foes.iter().len() } else { 0 },
         close: near.filter(|_| in_run).map_or(0, |(dir, edge)| foes.iter().filter(|e| e.dir.dot(dir) > edge).count()),
@@ -405,6 +450,8 @@ pub fn self_check() -> Result<(), String> {
         boss: false,
         felled: false,
         hushed: false,
+        bell: false,
+        through: None,
         haunted: None,
         foes: 0,
         close: 0,
@@ -446,7 +493,9 @@ pub fn self_check() -> Result<(), String> {
         ("the boss", fight, 9.0, comes),
         ("its end", after, 6.0, goes),
         ("a card", Scene { phase: RunPhase::LevelUp, ..after }, 1.0, ""),
-        ("the next world", mars, 6.0, "- Complete Mars"),
+        ("the door", Scene { through: Some((Part::Leaving, PlanetKind::Mars)), ..after }, 1.7, "-"),
+        ("the road", Scene { through: Some((Part::Chart, PlanetKind::Mars)), ..after }, 1.5, "- Complete"),
+        ("the next world", mars, 6.0, "Mars"),
         ("a library", library, 2.0, ""),
         ("a garden at night", garden, 2.0, ""),
         ("and out of it", mars, 2.0, ""),
@@ -463,7 +512,10 @@ pub fn self_check() -> Result<(), String> {
         ("a new host", mars, 9.0, "- Rewind Mars"),
         ("home free", Scene { ending: Some(RunResult::Victory), ..menu }, 6.0, "- Complete Title"),
         ("a world nobody has rehearsed yet", Scene { ready: false, ..moon }, 3.0, "Moon"),
-        ("the dark", Scene { boss: false, ..walks }, 6.0, "- Complete DarkMoon"),
+        ("a world that is swept away from under him", Scene { boss: false, ..walks }, 6.0, "- Complete DarkMoon"),
+        ("the bell", Scene { boss: false, bell: true, ..walks }, 2.7, "-"),
+        ("and nobody comes", Scene { boss: false, ..walks }, 3.0, "DarkMoon"),
+        ("the bell again", Scene { boss: false, bell: true, ..walks }, 2.7, "-"),
         ("somebody walking", walks, 9.0, "- DarkMoon"),
         ("The Static, at his heels", Scene { haunted: Some(5.0), ..walks }, 3.0, "StaticRise"),
         ("somebody waiting", Scene { hushed: true, haunted: Some(9.0), ..walks }, 40.0, "-"),

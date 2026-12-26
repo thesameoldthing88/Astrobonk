@@ -1,7 +1,10 @@
 //! Persistent meta progression: silver, unlocks, tome levels, quest counters.
 
+mod ages;
+
 use crate::config;
 use crate::content::characters::SuitKind;
+use crate::content::journey;
 use crate::content::palettes::Palette;
 use crate::content::planets::PlanetKind;
 use crate::content::quests::{QuestKind, Reward};
@@ -34,9 +37,38 @@ pub struct Counters {
     pub furthest_secs: f32,
     /// How many times Mission Control has told him how the turtle is (`voice`).
     pub turtle_reports: u32,
-    /// (planet, tier) cleared flags, e.g. ("Moon", 2)
+    /// How often he has beaten whoever waits on each world. Once, and it is behind him for good.
+    #[serde(deserialize_with = "lenient::map")]
+    pub beaten: HashMap<PlanetKind, u32>,
+    /// The worlds he has got through on a run that began on the Moon.
     #[serde(deserialize_with = "lenient::set")]
-    pub cleared: HashSet<(PlanetKind, u32)>,
+    pub golden: HashSet<PlanetKind>,
+    /// How often he has gone in at each world's door (`passage`).
+    #[serde(deserialize_with = "lenient::map")]
+    pub doors: HashMap<PlanetKind, u32>,
+    /// The most worlds he has put behind him in one run.
+    pub best_road: u32,
+    /// What there was before there was a road: (world, tier), and from the Moon a tier was a chain
+    /// of so many worlds. Read, never written: `migrate` folds it into the four above.
+    #[serde(rename = "cleared", deserialize_with = "lenient::set", skip_serializing)]
+    pub(crate) legacy_cleared: HashSet<(PlanetKind, u32)>,
+}
+
+impl Counters {
+    /// He has beaten whoever waits there: the world is behind him.
+    pub fn behind(&self, world: PlanetKind) -> bool {
+        self.beaten.contains_key(&world)
+    }
+
+    /// How many worlds are behind him.
+    pub fn worlds_behind(&self) -> usize {
+        journey::fights().filter(|(w, _)| self.behind(*w)).count()
+    }
+
+    /// All of them are, and so the last door goes home: he has a piece of the mast from each.
+    pub fn way_is_open(&self) -> bool {
+        journey::fights().all(|(w, _)| self.behind(w))
+    }
 }
 
 /// Tolerant loading for the save's content-keyed fields (M13). Suits, weapons, planets,
@@ -66,6 +98,13 @@ mod lenient {
             .into_iter()
             .filter_map(|(k, v)| Some((K::deserialize(Value::String(k)).ok()?, V::deserialize(v).ok()?)))
             .collect())
+    }
+
+    /// A world, by itself or the way it was written while it had a tier: `["Moon", 2]`.
+    pub fn world<'de, D: Deserializer<'de>>(d: D) -> Result<Option<crate::content::planets::PlanetKind>, D::Error> {
+        let v = Value::deserialize(d)?;
+        let name = if let Value::Array(pair) = &v { pair.first().cloned().unwrap_or_default() } else { v };
+        Ok(Deserialize::deserialize(name).ok())
     }
 
     /// A single value this build can't read falls back to its default.
@@ -203,7 +242,8 @@ impl AssistOptions {
 /// bump (`#[serde(default)]` covers it).
 /// 2 (P32): the hero roster became the Suit Wardrobe, `unlocked_chars` -> `unlocked_suits`.
 /// 3: the first run's lessons are counted one by one; before, any run at all was all of them.
-pub const SAVE_VERSION: u32 = 3;
+/// 4: the road: the worlds behind him, where there were tiers cleared.
+pub const SAVE_VERSION: u32 = 4;
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug)]
 #[serde(default)] // missing fields (e.g. from older saves) fall back to Default — never wipe progress
@@ -262,8 +302,8 @@ pub struct MetaSave {
     /// for him when he opens the game again ([`Self::remember`]).
     #[serde(deserialize_with = "lenient::or_default")]
     pub last_suit: Option<SuitKind>,
-    #[serde(deserialize_with = "lenient::or_default")]
-    pub last_trip: Option<(PlanetKind, u32)>,
+    #[serde(deserialize_with = "lenient::world")]
+    pub last_trip: Option<PlanetKind>,
     #[serde(deserialize_with = "lenient::or_default")]
     pub last_address: String,
     /// The suits he wore in the last runs that ended, the oldest first, and no more than
@@ -295,8 +335,8 @@ impl Default for MetaSave {
         ] {
             unlocked_weapons.insert(w);
         }
-        // (the others are charted by quests. Mars used to be open from the start, for playtesting,
-        // while a quest promised it: `--planet mars` does for that)
+        // (what else is in here was given away once: Mars used to be open from the start, and then
+        // it was a quest's prize. Now the road opens them, one after the other: `is_open`)
         let unlocked_planets = HashSet::from([PlanetKind::Moon]);
         Self {
             version: SAVE_VERSION,
@@ -364,6 +404,13 @@ fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let there = beside(path, &format!(".bak-{secs}"));
     std::fs::rename(path, &there).map(|_| there)
+}
+
+/// This evening is played by a bot (`headless`), and nothing of it belongs in anybody's save.
+static NOBODYS: AtomicBool = AtomicBool::new(false);
+
+pub fn write_nothing_down() {
+    NOBODYS.store(true, Ordering::Relaxed);
 }
 
 /// The save could be neither read nor moved when the game started (another program had it open,
@@ -461,6 +508,7 @@ impl MetaSave {
             1.0
         };
         self.assist = self.assist.clamped();
+        self.migrate_road();
         self.migrate_tomes();
         self.version = SAVE_VERSION;
     }
@@ -482,6 +530,37 @@ impl MetaSave {
             })
             .collect();
         self.unlocked_suits.extend(earned);
+    }
+
+    /// Whatever he had cleared is behind him. From the Moon a tier was a chain of worlds (tier 2 the
+    /// Moon and Mars, tier 3 the Dark Moon as well), from anywhere else it was that one world. How
+    /// often he had beaten each of them nobody ever wrote down: once is what is certain.
+    fn migrate_road(&mut self) {
+        const CHAIN: [PlanetKind; 3] = [PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon];
+        let c = &mut self.counters;
+        let mut cleared = std::mem::take(&mut c.legacy_cleared);
+        // (and what a quest was paid for he did, whatever else has become of the file)
+        let paid = [
+            (QuestKind::ClearMoonT1, (PlanetKind::Moon, 1)),
+            (QuestKind::ClearMoonT2, (PlanetKind::Moon, 2)),
+            (QuestKind::ClearMoonT3, (PlanetKind::Moon, 3)),
+            (QuestKind::ClearMarsT1, (PlanetKind::Mars, 1)),
+        ];
+        if self.version < 4 {
+            cleared.extend(paid.iter().filter(|(q, _)| self.quests_done.contains(q)).map(|(_, c)| *c));
+        }
+        for (world, tier) in cleared {
+            let n = (tier as usize).clamp(1, CHAIN.len());
+            let whole = if world == PlanetKind::Moon { &CHAIN[..n] } else { &[world][..] };
+            for w in whole {
+                c.beaten.entry(*w).or_insert(1);
+                if world == PlanetKind::Moon {
+                    c.golden.insert(*w);
+                }
+            }
+            c.best_road = c.best_road.max(whole.len() as u32);
+        }
+        c.beaten.retain(|w, n| *n > 0 && journey::fight(*w).is_some());
     }
 
     /// Tomes: 20 levels became 10 ranks worth two levels each (P05), so an old level L is
@@ -514,6 +593,9 @@ impl MetaSave {
     }
 
     pub fn save(&self) {
+        if NOBODYS.load(Ordering::Relaxed) {
+            return;
+        }
         let path = save_path();
         if IN_THE_WAY.load(Ordering::Relaxed) {
             match set_aside(&path) {
@@ -582,19 +664,25 @@ impl MetaSave {
         }
     }
 
-    /// Whether he can set out for this one: a world that has been charted, at its first tier or
-    /// at the one after the last he has cleared there.
-    pub fn is_open(&self, planet: PlanetKind, tier: u32) -> bool {
-        self.unlocked_planets.contains(&planet) && (1..=PlanetKind::max_tier(planet)).contains(&tier) && (tier == 1 || self.counters.cleared.contains(&(planet, tier - 1)))
+    /// Whether he can set out for this one: any world up to the first he has not beaten; any that
+    /// is behind him; and what somebody gave him once, he keeps.
+    pub fn is_open(&self, world: PlanetKind) -> bool {
+        let before = journey::STOPS.iter().take_while(|s| s.world != world);
+        journey::fight(world).is_some()
+            && (self.counters.behind(world) || self.unlocked_planets.contains(&world) || before.map(|s| s.world).all(|w| self.counters.behind(w)))
     }
 
-    /// That one, or as deep into it as he can go; and if he cannot go there at all, the Moon.
-    pub fn as_far_as(&self, planet: PlanetKind, tier: u32) -> (PlanetKind, u32) {
-        (1..=tier).rev().find(|t| self.is_open(planet, *t)).map_or((PlanetKind::Moon, 1), |t| (planet, t))
+    /// That one, or as near to it as he can get.
+    pub fn as_far_as(&self, world: PlanetKind) -> PlanetKind {
+        if self.is_open(world) {
+            return world;
+        }
+        let before = journey::STOPS.iter().take_while(|s| s.world != world);
+        before.map(|s| s.world).filter(|w| self.is_open(*w)).last().unwrap_or(PlanetKind::Moon)
     }
 
     /// He sets out in this suit, and for there if it was he who picked it.
-    pub fn remember(&mut self, suit: SuitKind, trip: Option<(PlanetKind, u32)>) {
+    pub fn remember(&mut self, suit: SuitKind, trip: Option<PlanetKind>) {
         let trip = trip.or(self.last_trip);
         if (self.last_suit, self.last_trip) != (Some(suit), trip) {
             (self.last_suit, self.last_trip) = (Some(suit), trip);
@@ -637,10 +725,10 @@ impl MetaSave {
             EvolveWeapon => c.evolves >= 1,
             FreeChimp => c.chimp_freed,
             SurviveStatic2Min => c.static_secs_best >= 120.0,
-            ClearMoonT1 => c.cleared.contains(&(PlanetKind::Moon, 1)),
-            ClearMoonT2 => c.cleared.contains(&(PlanetKind::Moon, 2)),
-            ClearMoonT3 => c.cleared.contains(&(PlanetKind::Moon, 3)),
-            ClearMarsT1 => c.cleared.contains(&(PlanetKind::Mars, 1)),
+            ClearMoonT1 => c.behind(PlanetKind::Moon),
+            ClearMoonT2 => c.best_road >= 2,
+            ClearMoonT3 => c.best_road >= 3,
+            ClearMarsT1 => c.behind(PlanetKind::Mars),
         }
     }
 
@@ -652,9 +740,6 @@ impl MetaSave {
             }
             Reward::UnlockWeapon(w) => {
                 self.unlocked_weapons.insert(w);
-            }
-            Reward::UnlockPlanet(p) => {
-                self.unlocked_planets.insert(p);
             }
             Reward::TomeSlot => self.tome_slots = (self.tome_slots + 1).min(config::TOME_SLOTS_MAX),
         }
@@ -673,6 +758,8 @@ impl MetaSave {
             Chests10 => (c.chests.min(10), 10),
             Shrines5 => (c.shrines.min(5), 5),
             Gold5000 => (c.gold.min(5000), 5000),
+            ClearMoonT2 => (c.best_road.min(2) as u64, 2),
+            ClearMoonT3 => (c.best_road.min(3) as u64, 3),
             _ => return None,
         })
     }
@@ -726,8 +813,9 @@ pub fn format_self_check() -> Result<(), String> {
     // A save written before a counter existed (here: every counter but `kills`) keeps what
     // it has; the rest default.
     let old = r#"{"silver": 77, "counters": {"kills": 4321, "cleared": [["Moon", 1]]}}"#;
-    let s: MetaSave = serde_json::from_str(old).map_err(|e| format!("a save missing counters was rejected: {e}"))?;
-    if s.silver != 77 || s.counters.kills != 4321 || s.counters.best_level != 0 || !s.counters.cleared.contains(&(PlanetKind::Moon, 1)) {
+    let mut s: MetaSave = serde_json::from_str(old).map_err(|e| format!("a save missing counters was rejected: {e}"))?;
+    s.migrate();
+    if s.silver != 77 || s.counters.kills != 4321 || s.counters.best_level != 0 || !s.counters.behind(PlanetKind::Moon) {
         return Err("a save missing counters lost its progress".into());
     }
     // Content renamed or removed since the save was written: that ENTRY goes, the rest stays.
@@ -755,22 +843,15 @@ pub fn format_self_check() -> Result<(), String> {
         || f.accessibility.numbers != NumberMode::default()
         || (f.accessibility.ui_scale - 1.25).abs() > 1e-6
         || f.counters.kills != 9
-        || f.counters.cleared.len() != 1
+        || f.counters.legacy_cleared.len() != 1
         || (f.last_suit, f.last_trip) != (None, None)
         || !f.last_address.is_empty()
     {
         return Err(format!("unknown entries were not dropped one by one: {f:?}"));
     }
 
-    // What he may set out for: nothing nobody has charted, no tier over one he has not cleared,
-    // and from anywhere else as near to it as he can get.
-    let mut c = MetaSave::default();
-    c.counters.cleared.insert((PlanetKind::Moon, 1));
-    let (moon, mars) = (PlanetKind::Moon, PlanetKind::Mars);
-    let open = [c.is_open(moon, 1), c.is_open(moon, 2), c.is_open(moon, 3), c.is_open(mars, 1), c.is_open(PlanetKind::DarkMoon, 1)];
-    if open != [true, true, false, false, false] || [c.as_far_as(moon, 3), c.as_far_as(mars, 1)] != [(moon, 2), (moon, 1)] {
-        return Err(format!("the wrong worlds are open: {open:?}"));
-    }
+    // Every save there ever was, and what he may set out for.
+    ages::self_check()?;
     // Before version 3 one run was all the lessons there were; since, they are counted.
     let old = |version: u32| {
         let mut s = MetaSave { version, ..default() };

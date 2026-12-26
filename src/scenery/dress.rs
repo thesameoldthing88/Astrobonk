@@ -3,7 +3,7 @@
 //! `interact`); this hangs a model on it, on machines that have a screen, and keeps the parts of
 //! it that move in step with what the rules say. Nothing here is ever read back.
 
-use super::kit::{put, turn_x, turn_y, v3, Glow, Paints};
+use super::kit::{turn_x, turn_y, v3, Glow, Paints};
 use super::{darkmoon, helmet_of, mars, mesh, paints, things, Tins};
 use crate::bestiary::MimicDisguise;
 use crate::content::characters::SuitKind;
@@ -115,7 +115,6 @@ enum Part {
     Paw,
     Door(f32),
     Swarm,
-    Hoop,
     Spark,
     Glints,
 }
@@ -145,8 +144,9 @@ fn beacon(kind: InteractKind) -> u32 {
         InteractKind::Moai => 0xDCE4FF,
         InteractKind::Microwave => 0xFFF6D2,
         InteractKind::Cage => 0xD4C6FF,
-        InteractKind::Teleporter => 0x9CFFE0,
-        InteractKind::RewardChest => 0xFFF0A8,
+        InteractKind::RewardChest | InteractKind::Hoard => 0xFFF0A8,
+        // (it has a lamp)
+        InteractKind::Teleporter | InteractKind::Bell => 0xFFFFFF,
     }
 }
 
@@ -170,6 +170,8 @@ struct Stance {
     /// How much of the world it takes up: metres out from its foot, metres up.
     reach: f32,
     tall: f32,
+    /// How big it is, next to the model.
+    size: f32,
 }
 
 impl Stance {
@@ -178,7 +180,9 @@ impl Stance {
         let up = (dir - planet.terrain.slope(dir, planet.radius) * self.lean).normalize_or(dir);
         let level = tf.rotation.inverse();
         let askew = if watchful { 0.0 } else { (dir.x * 91.7 + dir.y * 47.3 + dir.z * 13.1).sin() * 0.6 };
-        let foot = Transform::from_translation(level * (-dir * (self.over + self.sink))).with_rotation(level * sphere::frame_quat(up, sphere::tangent_frame(dir).0));
+        let foot = Transform::from_translation(level * (-dir * (self.over + self.sink)))
+            .with_rotation(level * sphere::frame_quat(up, sphere::tangent_frame(dir).0))
+            .with_scale(Vec3::splat(self.size));
         commands.spawn((
             Stand { dir, up, level, askew, watchful, known: false, seen: false },
             foot,
@@ -207,16 +211,20 @@ fn dress_things(
     let p = paints(planet.kind);
     use InteractKind as K;
     for (root, it, tf) in &fresh {
+        // (`door::look`: it stands there from the first second, whatever one can do to it)
+        if matches!(it.kind, K::Bell | K::Teleporter) {
+            continue;
+        }
         let (over, lean, sink, reach) = match it.kind {
-            K::Teleporter => (2.0, 1.0, 0.05, things::PAD_R + 0.6),
             K::Chest | K::RewardChest | K::Microwave => (0.25, 1.0, 0.02, 1.8),
+            K::Hoard => (0.25, 1.0, 0.03, 2.6),
             K::ShadyGuy => (0.25, 0.7, 0.03, 1.6),
             K::Moai => (0.25, 0.4, 0.10, 1.6),
             _ => (0.25, 0.6, 0.0, 1.6),
         };
         let (shaft, tall, wide) = match it.kind {
-            K::Teleporter => (Some(&tins.shaft), 46.0, 1.25),
             K::RewardChest => (Some(&tins.shaft), 24.0, 0.55),
+            K::Hoard => (Some(&tins.shaft), 30.0, 0.80),
             _ => (Some(&tins.sign), 13.0, 0.42),
         };
         let mut get = |name: &'static str, make: &dyn Fn(&Paints) -> MeshData| wardrobe.get(&mut meshes, name, make);
@@ -224,8 +232,8 @@ fn dress_things(
         // (mesh, where, what it does, whether it is light rather than a thing)
         let mut parts: Vec<(Handle<Mesh>, Transform, Option<Part>, Option<&Handle<super::LightMaterial>>)> = Vec::new();
         match it.kind {
-            K::Chest | K::RewardChest => {
-                let royal = it.kind == K::RewardChest;
+            K::Chest | K::RewardChest | K::Hoard => {
+                let royal = it.kind != K::Chest;
                 let (hull, lid, seam) = if royal { ("cache", "cache lid", "cache seam") } else { ("chest", "chest lid", "chest seam") };
                 parts.push((get(hull, &|p| things::chest(p, royal).hull), id, None, None));
                 parts.push((get(lid, &|p| moved(things::chest(p, royal).lid, -things::HINGE)), at(things::HINGE), Some(Part::Lid(0.0, 0.0)), None));
@@ -269,13 +277,10 @@ fn dress_things(
                 };
                 parts.push((get("cage suit", &suit), id, None, None));
             }
-            K::Teleporter => {
-                parts.push((get("pad", &things::pad), id, None, None));
-                parts.push((get("hoop", &things::pad_ring), at(Vec3::Y * HOOP_HIGH), Some(Part::Hoop), None));
-            }
+            K::Bell | K::Teleporter => {}
         }
         if let Some(tin) = shaft {
-            let light = veil(&p, beacon(it.kind)) * if it.kind == K::Teleporter || it.kind == K::RewardChest { 2.4 } else { 1.0 };
+            let light = veil(&p, beacon(it.kind)) * if matches!(it.kind, K::Hoard | K::RewardChest) { 2.4 } else { 1.0 };
             let name = match it.kind {
                 K::Chest => "sign chest",
                 K::ShadyGuy => "sign shady",
@@ -284,14 +289,17 @@ fn dress_things(
                 K::Moai => "sign moai",
                 K::Microwave => "sign microwave",
                 K::Cage => "sign cage",
-                K::Teleporter => "sign teleporter",
+                K::Hoard => "sign hoard",
+                K::Bell | K::Teleporter => "",
                 K::RewardChest => "sign cache",
             };
             // over a thing, not through it
-            let from = if it.kind == K::RewardChest { 1.3 } else { 0.0 };
+            let from = if matches!(it.kind, K::RewardChest | K::Hoard) { 1.3 } else { 0.0 };
             parts.push((get(name, &|_| things::shaft(rgb_of(light), wide, tall)), at(Vec3::Y * from), Some(Part::Live), Some(tin)));
         }
-        Stance { over, lean, sink, reach, tall }.on(&mut commands, &planet, root, tf, it.kind == K::Moai).with_children(|s| {
+        // (whoever waited here had more to keep in it)
+        let size = if it.kind == K::Hoard { 1.4 } else { 1.0 };
+        Stance { over, lean, sink, reach, tall, size }.on(&mut commands, &planet, root, tf, it.kind == K::Moai).with_children(|s| {
             for (m, tf, part, light) in parts {
                 let mut e = s.spawn((Mesh3d(m), tf));
                 match light {
@@ -312,9 +320,6 @@ fn dress_things(
         });
     }
 }
-
-/// How high the way out's ring hangs over its pad.
-const HOOP_HIGH: f32 = 2.45;
 
 fn rgb_of(v: Vec3) -> Color {
     Color::linear_rgb(v.x, v.y, v.z)
@@ -387,7 +392,7 @@ fn dress_rings(
                 }
             }
         });
-        Stance { over: 0.2, lean: 0.0, sink: 0.0, reach: 0.6, tall: 13.0 }.on(&mut commands, &planet, root, tf, false).with_children(|s| {
+        Stance { over: 0.2, lean: 0.0, sink: 0.0, reach: 0.6, tall: 13.0, size: 1.0 }.on(&mut commands, &planet, root, tf, false).with_children(|s| {
             s.spawn((Part::Spark, Mesh3d(spark.clone()), MeshMaterial3d(tins.made.clone()), at(Vec3::Y * 2.6)));
             s.spawn((Part::Live, Mesh3d(sign.clone()), MeshMaterial3d(tins.sign.clone()), Transform::IDENTITY));
         });
@@ -421,7 +426,7 @@ fn dress_pots(
     for (root, pot, tf) in &fresh {
         let at = tf.translation;
         let pick = ((at.x * 3.7 + at.y * 5.3 + at.z * 7.1).sin() * 1000.0).rem_euclid(4.0) as usize;
-        Stance { over: 0.3, lean: 1.0, sink: 0.03, reach: 0.6, tall: 1.2 }.on(&mut commands, &planet, root, tf, false).with_children(|s| {
+        Stance { over: 0.3, lean: 1.0, sink: 0.03, reach: 0.6, tall: 1.2, size: 1.0 }.on(&mut commands, &planet, root, tf, false).with_children(|s| {
             s.spawn((Mesh3d(if pot.silver { silver.0.clone() } else { looks[pick].clone() }), MeshMaterial3d(tins.made.clone()), Transform::IDENTITY));
             if pot.silver {
                 s.spawn((Part::Glints, Mesh3d(silver.1.clone()), MeshMaterial3d(tins.twinkle.clone()), Transform::IDENTITY));
@@ -442,7 +447,7 @@ fn about_face(planet: Option<Res<CurrentPlanet>>, cam: Query<&Transform, (With<P
     let above = eye.normalize_or(Vec3::Y);
     for (mut s, mut tf) in &mut stands {
         let arc = above.angle_between(s.dir);
-        let near = arc * planet.radius < NEAR;
+        let near = arc * planet.radius < crate::reach::share(NEAR, planet.radius);
         let to = s.dir * planet.radius - eye;
         let far = to.length();
         let sees = arc < seen_from(eye.length(), planet.radius, 3.5) && (far < 3.0 || cam.forward().dot(to / far) > 0.25);
@@ -533,9 +538,6 @@ fn perform(
                 show(!spent);
                 tf.rotation = Quat::from_rotation_y(t * 0.8);
                 tf.translation.y = 0.06 * (t * 1.7).sin();
-            }
-            Part::Hoop => {
-                *tf = put(0.0, HOOP_HIGH + 0.09 * (t * 1.3).sin(), 0.0, Quat::from_rotation_z(0.05 * (t * 0.9).sin()) * Quat::from_rotation_y(t * 0.55));
             }
             Part::Spark => {
                 show(!spent);

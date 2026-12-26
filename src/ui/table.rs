@@ -45,12 +45,13 @@ pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &
                         weapon(p, kit, ps, ps.weapons.get(i), 0.06 + 0.03 * i as f32);
                     }
                 });
-                if !save.tome_loadout.is_empty() {
+                let tomes = ps.tomes(save);
+                if !tomes.is_empty() {
                     p.spawn(Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::FlexEnd, row_gap: Val::Px(8.0), max_width: Val::Px(TOME * 4.0 + 30.0), ..row(8.0) }).with_children(|p| {
-                        for (i, t) in save.tome_loadout.iter().enumerate() {
-                            let (d, rank) = (t.def(), save.tome_level(*t));
+                        for (i, (t, rank)) in tomes.into_iter().enumerate() {
+                            let d = t.def();
                             let body: Vec<String> = d.effects.iter().filter(|e| e.at(rank) != 0.0).map(|e| e.stat.label(e.at(rank))).collect();
-                            thing(p, kit, Patch::Tome(*t), TOME, None, Some((rank.to_string(), GOLD)), 0.16 + 0.025 * i as f32, Tip { head: format!("{}, rank {rank}", d.name), body: body.join("\n"), aside: d.desc.into() });
+                            thing(p, kit, Patch::Tome(t), TOME, None, Some((rank.to_string(), GOLD)), 0.16 + 0.025 * i as f32, Tip { head: format!("{}, rank {rank}", d.name), body: body.join("\n"), aside: d.desc.into() });
                         }
                     });
                 }

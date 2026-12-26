@@ -22,7 +22,7 @@ use super::menus::{CoopNote, CoopNoteText};
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
 use super::scraps::Scraps;
-use super::{console, dark, logo, peel, receipt, route, settings, shelf, title};
+use super::{console, dark, leg, logo, peel, receipt, route, settings, shelf, title};
 use crate::content::quests::Reward;
 use crate::net::NetRole;
 use crate::AppState;
@@ -36,6 +36,7 @@ impl Plugin for FrontPlugin {
             .init_resource::<Scraps>()
             .init_resource::<Peel>()
             .init_resource::<dark::Reel>()
+            .init_resource::<leg::Marbles>()
             .init_resource::<shelf::InHand>()
             .init_resource::<receipt::Remembered>()
             .init_resource::<settings::Hands>()
@@ -47,7 +48,7 @@ impl Plugin for FrontPlugin {
             .add_systems(Update, receipt::remember.run_if(in_state(AppState::InRun)))
             .add_systems(Update, (receipt::print, receipt::redeal).run_if(in_state(AppState::Results)))
             .add_systems(Update, (settings::settings_hands, console::follow, console::slide).chain().after(settings::settings_panel).run_if(any_with_component::<settings::SettingsRoot>))
-            .add_systems(Update, (peel::peel, dark::walk));
+            .add_systems(Update, (peel::peel, dark::walk, leg::draw));
     }
 }
 
@@ -74,7 +75,6 @@ pub fn prize(r: Reward) -> Patch {
         Reward::Silver(_) => Patch::Sign(Sign::Silver),
         Reward::UnlockSuit(k) => Patch::Head(k),
         Reward::UnlockWeapon(w) => Patch::Weapon(w),
-        Reward::UnlockPlanet(_) => Patch::Sign(Sign::Rocket),
         Reward::TomeSlot => Patch::Sign(Sign::Pocket),
     }
 }

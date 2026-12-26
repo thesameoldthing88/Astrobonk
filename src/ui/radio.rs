@@ -254,7 +254,7 @@ fn about(line: &str) -> Patch {
             _ if of("MIMIC") => Sign::Chest,
             _ if of("RISES") || of("APPROACHES") || of("SUMMONED") => Sign::Boss,
             _ if of("ELITE:") || of("TAGGED") => Sign::Elite,
-            _ if of("THE DOOR") => Sign::Portal,
+            _ if of("THE DOOR") => Sign::Door,
             _ if of("CACHE") => Sign::Cache,
             _ if of("LOOT") => Sign::Chest,
             _ if of("SHRINE") => Sign::Shrine,

@@ -1,9 +1,10 @@
-//! What the buttons on the out-of-run screens DO: the title, the wardrobe, the planet and tier
-//! select, the results, the address entry. How the pages look is `front.rs` and the modules it
+//! What the buttons on the out-of-run screens DO: the title, the wardrobe, the chart, the
+//! results, the address entry. How the pages look is `front.rs` and the modules it
 //! lists; the tomes keep their own buttons (`shelf.rs`).
 
 use super::peel::Peel;
 use crate::content::characters::SuitKind;
+use crate::content::journey;
 use crate::content::planets::PlanetKind;
 use crate::messages::{Sfx, SfxMsg};
 use crate::run::RunState;
@@ -17,8 +18,8 @@ use bevy::prelude::*;
 pub struct Selected {
     /// The suit picked in the wardrobe.
     pub character: SuitKind,
+    /// The world he sets out from.
     pub planet: PlanetKind,
-    pub tier: u32,
     pub daily: bool,
     /// Picking a suit to JOIN someone's run in: the pick returns to the address entry
     /// instead of going on to the planet select (the host picks the world).
@@ -27,7 +28,7 @@ pub struct Selected {
 
 impl Default for Selected {
     fn default() -> Self {
-        Self { character: SuitKind::Buzz, planet: PlanetKind::Moon, tier: 1, daily: false, joining: false }
+        Self { character: SuitKind::Buzz, planet: PlanetKind::Moon, daily: false, joining: false }
     }
 }
 
@@ -35,8 +36,7 @@ impl Selected {
     /// The suit he wore the last time, and where he went in it, as far as he still may.
     pub fn last(save: &MetaSave) -> Self {
         let character = save.last_suit.filter(|s| save.unlocked_suits.contains(s)).unwrap_or(SuitKind::Buzz);
-        let (planet, tier) = save.last_trip.map_or((PlanetKind::Moon, 1), |(p, t)| save.as_far_as(p, t));
-        Self { character, planet, tier, ..default() }
+        Self { character, planet: save.as_far_as(save.last_trip.unwrap_or(PlanetKind::Moon)), ..default() }
     }
 }
 
@@ -144,7 +144,7 @@ pub enum MenuTab {
 #[derive(Component)]
 pub struct SuitCard(pub SuitKind, pub bool);
 #[derive(Component)]
-pub struct PlanetCard(pub PlanetKind, pub u32);
+pub struct PlanetCard(pub PlanetKind);
 #[derive(Component)]
 pub struct BackBtn;
 /// Wear what he has on.
@@ -356,13 +356,13 @@ pub fn char_select_input(
             } else if selected.joining {
                 // A fresh sheet in the picked suit; the seed, world and clock all arrive
                 // from the host's snapshots once connected, but the suit is ours.
-                *run = RunState::new(suit, crate::content::planets::PlanetKind::Moon, 1, &save);
+                *run = RunState::new(suit, PlanetKind::Moon, &save);
                 join_open.0 = true;
                 next.set(AppState::MainMenu);
                 sfx.write(SfxMsg(Sfx::Click));
             } else if selected.daily {
-                // build the daily run directly: today's shared seed, fixed Moon T1
-                *run = RunState::new(suit, crate::content::planets::PlanetKind::Moon, 1, &save);
+                // build the daily run directly: today's shared seed, from the Moon
+                *run = RunState::new(suit, PlanetKind::Moon, &save);
                 run.run_seed = crate::run::daily_seed(crate::run::today());
                 run.is_daily = true;
                 next.set(AppState::InRun);
@@ -384,8 +384,9 @@ pub fn char_select_input(
 
 pub use super::route::spawn_planet_select;
 
-/// A click goes. The keys move the gold button about, the arrows from one tier that is open to
-/// the next and the figures to a tier of the world it is on; ENTER and SPACE go where it is.
+/// A click goes. The keys move the gold button along the road, the arrows from one world that is
+/// open to the next and the figures to the first, the second and so on; ENTER and SPACE go where
+/// it is.
 pub fn planet_select_input(
     keys: Res<ButtonInput<KeyCode>>,
     cards: Query<(Ref<Interaction>, &PlanetCard)>,
@@ -397,35 +398,35 @@ pub fn planet_select_input(
     mut sfx: MessageWriter<SfxMsg>,
     role: Res<crate::net::NetRole>,
 ) {
-    let deepest = PlanetKind::max_tier(selected.planet);
-    let figure = [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 3)].into_iter().find(|(k, t)| *t <= deepest && keys.just_pressed(*k)).map(|(_, t)| (selected.planet, t));
+    let road: Vec<_> = journey::fights().map(|(w, _)| w).collect();
+    let figures = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+    let figure = figures.iter().zip(&road).find(|(k, _)| keys.just_pressed(**k)).map(|(_, w)| *w);
     let step = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowUp, -1), (KeyCode::ArrowRight, 1), (KeyCode::ArrowDown, 1)].into_iter().find(|(k, _)| keys.just_pressed(*k)).map(|(_, d)| d);
     let along = step.map(|d| {
-        let open: Vec<_> = PlanetKind::ALL.into_iter().flat_map(|p| (1..=PlanetKind::max_tier(p)).map(move |t| (p, t))).filter(|(p, t)| save.is_open(*p, *t)).collect();
-        let at = open.iter().position(|s| *s == (selected.planet, selected.tier)).unwrap_or(0) as i32;
+        let open: Vec<_> = road.iter().copied().filter(|w| save.is_open(*w)).collect();
+        let at = open.iter().position(|w| *w == selected.planet).unwrap_or(0) as i32;
         open[(at + d).clamp(0, open.len() as i32 - 1) as usize]
     });
-    if let Some((planet, tier)) = figure.or(along).filter(|s| *s != (selected.planet, selected.tier)) {
-        // (a tier with a lock on it stays where it is)
-        let open = save.is_open(planet, tier);
+    if let Some(world) = figure.or(along).filter(|w| *w != selected.planet) {
+        // (one that he has not got to yet stays where it is)
+        let open = save.is_open(world);
         if open {
-            (selected.planet, selected.tier) = (planet, tier);
+            selected.planet = world;
         }
         sfx.write(SfxMsg(if open { Sfx::Hover } else { Sfx::Deny }));
     }
-    // the big keys mean the tier with the big button (there is one card for every open tier)
+    // the big keys mean the world with the big button (there is one card for every open one)
     let big = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
     // (once, not for as long as the button is down: every time is another world)
     let clicked = cards.iter().find(|(i, _)| i.is_changed() && **i == Interaction::Pressed);
-    let meant = clicked.or_else(|| cards.iter().find(|(_, c)| big && (c.0, c.1) == (selected.planet, selected.tier)));
+    let meant = clicked.or_else(|| cards.iter().find(|(_, c)| big && c.0 == selected.planet));
     if let Some((_, c)) = meant {
         if *role == crate::net::NetRole::Client {
             // Same backstop as char_select_input: the host picks a joiner's world.
             next.set(AppState::MainMenu);
         } else {
             selected.planet = c.0;
-            selected.tier = c.1;
-            *run = RunState::new(selected.character, selected.planet, selected.tier, &save);
+            *run = RunState::new(selected.character, selected.planet, &save);
             next.set(AppState::InRun);
             sfx.write(SfxMsg(Sfx::Teleport));
         }
@@ -439,6 +440,8 @@ pub fn planet_select_input(
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum ResultsBtn {
+    /// Nothing has happened, and it is morning.
+    Wake,
     /// The same again, now.
     Again,
     WhereTo,
@@ -452,11 +455,12 @@ pub enum ResultsBtn {
 /// Seconds the page has to be up before SPACE is an answer to it.
 const LANDED: f32 = 1.0;
 
-/// ENTER goes again from the first frame the page is up: the run that has just ended, in the same
-/// suit, from the crash site. A joiner goes when his host goes, from wherever he is waiting
-/// (`client_follow_host_run`), so to him it means the wardrobe, which is what his page says.
-/// SPACE means the same, but it is also how he jumps, and he may have been in the middle of one
-/// when the last of them went through the door: it counts when the page has been up for a moment,
+/// ENTER is the big button from the first frame the page is up, and he wakes. R goes again, straight
+/// off: the run that has just ended, in the same suit, from the world it began on, for one more must
+/// never be further away than one key. A joiner goes when his host goes, from wherever he is waiting
+/// (`client_follow_host_run`), so to him the big button is the wardrobe, which is what his page says.
+/// SPACE means the same as ENTER, but it is also how he jumps, and he may have been in the middle of
+/// one when the last of them went through the door: it counts when the page has been up for a moment,
 /// and after a run that was won, not before the receipt is out.
 #[allow(clippy::too_many_arguments)]
 pub fn results_input(
@@ -487,19 +491,27 @@ pub fn results_input(
     let landed = since > LANDED && (!data.victory || receipt.iter().all(|r| r.is_out()));
     let mut way = ways.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, w)| *w);
     if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) || (landed && keys.just_pressed(KeyCode::Space)) {
-        way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Again | ResultsBtn::Wardrobe));
+        way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Wake | ResultsBtn::Wardrobe));
+    } else if keys.just_pressed(KeyCode::KeyR) {
+        way = page.iter().copied().find(|b| *b == ResultsBtn::Again);
     } else if keys.just_pressed(KeyCode::Escape) {
         way = Some(ResultsBtn::Title);
     }
     if *role == crate::net::NetRole::Client && matches!(way, Some(ResultsBtn::Again | ResultsBtn::WhereTo)) {
         way = Some(ResultsBtn::Wardrobe); // (a world of his own would never meet the host's)
     }
-    // (the world of a host who has gone may be one that he has not charted himself)
+    // (the world of a host who has gone may be one that he has not got to himself)
     let (suit, daily) = (run.character, run.is_daily);
-    let (planet, tier) = save.as_far_as(run.chain.first().copied().unwrap_or(PlanetKind::Moon), run.tier);
+    let planet = save.as_far_as(journey::stop(run.from).world);
     match way {
+        Some(ResultsBtn::Wake) => {
+            // (THE CAMP takes it from here: he wakes at the crash site, `journey::CAMP`. Until there is
+            // one, the edge of the moon he sits on is as near to it as one gets)
+            next.set(AppState::MainMenu);
+            sfx.write(SfxMsg(Sfx::Click));
+        }
         Some(ResultsBtn::Again) => {
-            *run = RunState::new(suit, planet, tier, &save);
+            *run = RunState::new(suit, planet, &save);
             if daily {
                 // today's, which after midnight is another one
                 run.run_seed = crate::run::daily_seed(crate::run::today());
@@ -509,15 +521,16 @@ pub fn results_input(
             sfx.write(SfxMsg(Sfx::Teleport));
         }
         Some(ResultsBtn::WhereTo) => {
-            // in what he has on; and whoever has just opened the next tier wants to go there
-            let tier = if data.victory && save.is_open(planet, tier + 1) { tier + 1 } else { tier };
-            *selected = Selected { character: suit, planet, tier, daily: false, joining: false };
+            // in what he has on; and whoever has just got further than ever wants to go on there
+            let furthest = save.as_far_as(run.planet());
+            let planet = if run.earned().worlds > 0 { furthest } else { planet };
+            *selected = Selected { character: suit, planet, daily: false, joining: false };
             next.set(AppState::PlanetSelect);
             sfx.write(SfxMsg(Sfx::Click));
         }
         Some(ResultsBtn::Wardrobe) => {
             // (and should the host have left meanwhile, he goes on from there on his own)
-            *selected = Selected { character: suit, planet, tier, daily: false, joining: false };
+            *selected = Selected { character: suit, planet, daily: false, joining: false };
             next.set(AppState::CharSelect);
             sfx.write(SfxMsg(Sfx::Click));
         }

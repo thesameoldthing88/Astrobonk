@@ -18,6 +18,7 @@ use crate::bestiary::{MimicDisguise, MimicSprung, RefundMsg};
 use crate::config::*;
 use crate::content::items::ItemKind;
 use crate::content::Rarity;
+use crate::door;
 use crate::fx::{self, Pcolor, ParticleAssets};
 use crate::messages::*;
 use crate::net::NetRole;
@@ -51,9 +52,12 @@ pub struct Pot {
 pub struct Thing(pub u8);
 
 impl Thing {
-    /// The two that are not part of the layout: the miniboss's cache, and the way out.
+    /// Those that are no part of the layout: the miniboss's cache, and the way out; the bell beside
+    /// it, and the chest of whoever waited there (`door`).
     pub const CACHE: Self = Self(30);
     pub const WAY_OUT: Self = Self(31);
+    pub const BELL: Self = Self(29);
+    pub const HOARD: Self = Self(28);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -68,6 +72,11 @@ pub enum InteractKind {
     Teleporter,
     /// The guaranteed cache miniboss #1 drops (§3 run arc): free, pick one of three.
     RewardChest,
+    /// The bell at the door: a finger has to be kept on it (`door::HOLD`).
+    Bell,
+    /// The chest of whoever waited on this world: free, and as many picks of three as there are
+    /// cards in it (`door::Hoard`).
+    Hoard,
 }
 
 #[derive(Component)]
@@ -114,6 +123,8 @@ pub enum Owed {
     Greed,
     /// ...or has called home all the loot there is.
     Magnet,
+    /// The chest of whoever waited here is open: that many picks of three for everybody.
+    Hoard(u8),
 }
 
 /// LOCAL: the host's word to `to` about what `from` has done.
@@ -282,7 +293,7 @@ impl Table<'_> {
         self.hand.options.clear();
     }
 
-    fn lay(&mut self, title: &str, options: Vec<UpgradeOption>) {
+    pub fn lay(&mut self, title: &str, options: Vec<UpgradeOption>) {
         *self.hand = ChoicePanel { title: title.into(), options, banishing: false, is_levelup: false };
         *self.phase = RunPhase::Modal;
     }
@@ -364,7 +375,7 @@ pub fn sync_reward_cache(
 
 /// `dir`, or the nearest place to it with `by` metres between it and anything solid: nobody
 /// chooses where a miniboss falls down, and a prize inside a rock is nobody's.
-fn out_of_the_rocks(planet: &CurrentPlanet, props: &PropColliders, mut dir: Vec3, by: f32) -> Vec3 {
+pub fn out_of_the_rocks(planet: &CurrentPlanet, props: &PropColliders, mut dir: Vec3, by: f32) -> Vec3 {
     // (out of one can be into the next)
     for _ in 0..8 {
         let deep = |c: &crate::planet::PropCollider| c.radius + by - sphere::arc_dist(c.dir, dir, planet.radius);
@@ -399,9 +410,10 @@ fn price(grade: Rarity, discount: f32) -> u64 {
 }
 
 /// Where interactables may not stand: the Grind-Lines — a chest or a shrine on a rail would
-/// be ridden straight through — and the solid props (L7: one inside a big boulder could be
-/// neither reached nor jumped onto). Both are the terrain's and the stage seed's, the same on
-/// every machine, so the retries they cost keep the layout stream machine-independent.
+/// be ridden straight through — the solid props (L7: one inside a big boulder could be
+/// neither reached nor jumped onto), and somebody's doorstep. All of it is the terrain's and the
+/// stage seed's, the same on every machine, so the retries it costs keep the layout stream
+/// machine-independent.
 pub struct Keepout<'a> {
     pub rails: &'a GrindLines,
     pub props: &'a PropColliders,
@@ -410,6 +422,7 @@ pub struct Keepout<'a> {
 impl Keepout<'_> {
     fn clear(&self, d: Vec3, planet: &CurrentPlanet, by: f32) -> bool {
         self.rails.closest(d).is_none_or(|(arc, ..)| arc > GRIND_INTERACT_CLEARANCE)
+            && sphere::arc_dist(d, door::stands(planet.kind), planet.radius) > door::YARD
             && self.props.0.iter().all(|c| {
                 // compare cosines: no acos per prop per try
                 let reach = (c.radius + by) / planet.radius;
@@ -450,6 +463,11 @@ pub fn spawn_interactables(
     props: &PropColliders,
     player_dir: Vec3,
 ) {
+    door::raise(commands, planet);
+    // (and where nobody fights there is nothing else to be had)
+    if run.nobody_fights() {
+        return;
+    }
     let def = planet.kind.def();
     let keep = Keepout { rails, props };
     // deterministic interactable layout from the run seed — every draw of it the same on
@@ -556,47 +574,30 @@ pub fn spawn_interactables(
     }
 }
 
-/// Marks the exit teleporter, so `sync_teleporter` can tell whether it stands.
+/// The way out, as long as there is one: what can be done to the door once it is open.
 #[derive(Component)]
 pub struct Teleporter;
 
-/// Where the exit teleporter opens once the boss falls: 18 m from the squad's centroid, at a
-/// random bearing — one with nothing solid standing in the ring, while there is one. HOST-rolled
-/// — the spot then rides `RunState::teleporter_dir`.
-pub fn teleporter_spot(planet: &CurrentPlanet, props: Option<&PropColliders>, anchor: Vec3, rng: &mut impl Rng) -> Vec3 {
-    let (t, b) = sphere::tangent_frame(anchor);
-    let mut spot = || {
-        let a = rng.gen_range(0.0..std::f32::consts::TAU);
-        sphere::offset_dir(anchor, t * a.cos() + b * a.sin(), 18.0, planet.radius)
-    };
-    let clear = |d: &Vec3| props.is_none_or(|p| p.0.iter().all(|c| sphere::arc_dist(c.dir, *d, planet.radius) > c.radius + TELEPORTER_CLEARANCE));
-    (0..24).map(|_| spot()).find(clear).unwrap_or_else(spot)
-}
-
-/// Keep the exit teleporter in step with `RunState::teleporter_dir`, on host AND client —
-/// the `sync_reward_cache` pattern. It used to be spawned only inside the host's clock at a
-/// `thread_rng` bearing, so a joiner never had one: no ring, no edge marker, no way home (M3).
-#[allow(clippy::too_many_arguments)]
-pub fn sync_teleporter(
-    mut commands: Commands,
-    run: Res<RunState>,
-    planet: Res<CurrentPlanet>,
-    q: Query<Entity, With<Teleporter>>,
-    mut banners: MessageWriter<BannerMsg>,
-) {
-    match (run.teleporter_dir, q.iter().next()) {
-        (Some(dir), None) => {
+/// Keep the way out in step with `RunState::teleporter_open`, on host AND client — the
+/// `sync_reward_cache` pattern. It is at the door, and every machine knows where that is
+/// (`door::stands`): nobody has to be told, and nobody can be told wrong (M3).
+pub fn sync_teleporter(mut commands: Commands, run: Res<RunState>, planet: Res<CurrentPlanet>, q: Query<Entity, With<Teleporter>>, mut banners: MessageWriter<BannerMsg>) {
+    match (run.teleporter_open, q.iter().next()) {
+        (true, None) => {
             commands.spawn((
                 Teleporter,
                 Thing::WAY_OUT,
                 Interactable { kind: InteractKind::Teleporter, used: false, chest_item: None, stock: Vec::new() },
-                stood(&planet, dir, 2.0),
+                stood(&planet, door::stands(planet.kind), 1.2),
             ));
-            banners.write(BannerMsg(crate::director::TELEPORTER_BANNER.into()));
+            // (the camp's has never been anything else)
+            if !run.nobody_fights() {
+                banners.write(BannerMsg(crate::director::TELEPORTER_BANNER.into()));
+            }
         }
-        // a client learns of a stage change in the snapshot that clears the field; the
-        // stage sweep may take it this same frame
-        (None, Some(e)) => {
+        // a client learns of a stage change in the snapshot that shuts it; the stage sweep may
+        // take it this same frame
+        (false, Some(e)) => {
             commands.entity(e).try_despawn();
         }
         _ => {}
@@ -663,8 +664,8 @@ pub fn chest_price(opened: u32, discount: f32) -> u64 {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn interact_system(
     mut commands: Commands,
-    (keys, time, role): (Res<ButtonInput<KeyCode>>, Res<Time<Real>>, Res<NetRole>),
-    mut prompt: ResMut<InteractPrompt>,
+    (keys, time, played, role): (Res<ButtonInput<KeyCode>>, Res<Time<Real>>, Res<Time>, Res<NetRole>),
+    (mut prompt, mut thumb): (ResMut<InteractPrompt>, ResMut<door::Thumb>),
     mut run: ResMut<RunState>,
     mut save: ResMut<MetaSave>,
     mut table: Table,
@@ -677,6 +678,8 @@ pub fn interact_system(
     particles: Option<Res<ParticleAssets>>,
 ) {
     let Ok((ptf, id, intent, mut ps)) = me.single_mut() else { return };
+    // (a bell that is let go of begins again)
+    let held = std::mem::take(&mut thumb.0);
     // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate)
     if ps.dead {
         prompt.0 = None;
@@ -718,12 +721,23 @@ pub fn interact_system(
         InteractKind::Teleporter if squad => "[E] Take everybody through the door".into(),
         InteractKind::Teleporter => "[E] Go through the door".into(),
         InteractKind::RewardChest => "[E] Open the miniboss cache (free)".into(),
+        InteractKind::Bell => "[HOLD E] Ring the bell".into(),
+        InteractKind::Hoard => format!("[E] Open his chest ({})", run.hoard.map_or(1, |h| h.cards)),
     };
     if prompt.0.as_ref() != Some(&line) {
         prompt.0 = Some(line);
     }
 
-    if !(keys.just_pressed(KeyCode::KeyE) || intent.interact) {
+    // (nobody rings by brushing past: the finger has to stay on it)
+    let bell = inter.kind == InteractKind::Bell;
+    if bell && (keys.pressed(KeyCode::KeyE) || intent.interact) {
+        thumb.0 = held + played.delta_secs().min(0.1);
+        if held == 0.0 && thumb.0 > 0.0 {
+            sfx.write(SfxMsg(Sfx::BellPush));
+        }
+    }
+    let pressed = if bell { thumb.0 >= door::HOLD } else { keys.just_pressed(KeyCode::KeyE) || intent.interact };
+    if !pressed {
         return;
     }
 
@@ -738,6 +752,11 @@ pub fn interact_system(
         InteractKind::GreedShrine | InteractKind::MagnetShrine => ask(Sfx::Shrine, 0),
         InteractKind::RewardChest => ask(Sfx::Chest, 0),
         InteractKind::Teleporter => ask(Sfx::Teleport, 0),
+        InteractKind::Hoard => ask(Sfx::Chest, 0),
+        InteractKind::Bell => {
+            thumb.0 = 0.0;
+            ask(Sfx::Doorbell, 0);
+        }
         InteractKind::Chest => {
             if ps.gold < cost_now {
                 banners.write(BannerMsg("NOT ENOUGH GOLD".into()));
@@ -842,6 +861,7 @@ pub fn resolve_uses(
     mut deals: MessageWriter<Deal>,
     mut refunds: MessageWriter<RefundMsg>,
     (mut sfx, mut sfx_at): (MessageWriter<SfxMsg>, MessageWriter<SfxAt>),
+    mut word: MessageWriter<Everybody>,
 ) {
     for u in uses.read() {
         let Some((body, stood, up, mine)) = squad.iter().find(|(_, id, ..)| id.0 == u.by).map(|(e, _, tf, ps, l)| (e, tf.translation, !ps.dead, l)) else { continue };
@@ -909,10 +929,23 @@ pub fn resolve_uses(
             }
             InteractKind::Teleporter => {
                 // everybody goes, whoever is standing and whoever is not
-                pending.0 = Some(run.stage + 1);
+                pending.0 = Some(door::leads_to(run.stage, save.counters.way_is_open()));
                 if !mine {
                     sfx.write(SfxMsg(Sfx::Teleport));
                 }
+            }
+            // (the two notes everybody hears for himself, where he is: `door::rings`)
+            InteractKind::Bell => {
+                run.rung = Some(door::Rung { by: u.by, ago: 0.0 });
+                if everybody.len() > 1 {
+                    word.write(Everybody::hears(format!("P{} IS AT THE DOOR", u.by + 1)));
+                }
+            }
+            InteractKind::Hoard => {
+                let cards = run.hoard.take().map_or(1, |h| h.cards);
+                run.chests_opened += 1;
+                heard(Sfx::Chest);
+                deal(Owed::Hoard(cards), &|_| true);
             }
             // his own business: nobody asks
             InteractKind::ShadyGuy | InteractKind::Moai | InteractKind::Microwave | InteractKind::Cage => continue,
@@ -942,11 +975,15 @@ pub fn take_deals(
             (Owed::Cache, who) => who.map(|p| format!("{p} OPENED THE CACHE: EVERYBODY PICKS ONE")),
             (Owed::Greed, None) => Some("GREED: +12% DIFFICULTY, +8% LUCK".into()),
             (Owed::Greed, Some(p)) => Some(format!("{p} WAS GREEDY: +12% DIFFICULTY, +8% LUCK")),
+            (Owed::Hoard(_), who) => who.map(|p| format!("{p} OPENED HIS CHEST: EVERYBODY PICKS")),
             (Owed::Magnet, None) => Some("THE PLANET GIVES".into()),
             (Owed::Magnet, Some(p)) => Some(format!("THE PLANET GIVES TO {p}")),
         };
-        if matches!(d.what, Owed::Blessing | Owed::Cache) {
-            hands.picks.push_back(d.what);
+        match d.what {
+            Owed::Blessing | Owed::Cache => hands.picks.push_back(d.what),
+            // (one after the other)
+            Owed::Hoard(n) => hands.picks.extend((0..n).map(|_| d.what)),
+            _ => {}
         }
         if let Some(line) = line {
             banners.write(BannerMsg(line));
@@ -993,6 +1030,11 @@ pub fn open_hands(
     let mut rng = rand::thread_rng();
     match hands.picks.pop_front() {
         Some(Owed::Cache) => table.lay("MINIBOSS CACHE", reward_cache_options(ps, &mut rng)),
+        Some(Owed::Hoard(n)) => {
+            let left = hands.picks.iter().take_while(|o| matches!(o, Owed::Hoard(_))).count() as u8;
+            let title = if n > 1 { format!("HIS CHEST: {} OF {n}", n - left.min(n - 1)) } else { "HIS CHEST".into() };
+            table.lay(&title, reward_cache_options(ps, &mut rng));
+        }
         _ => {
             table.lay("SHRINE BLESSING", item_hand(ps, ps.stats.luck + 0.3, 3, &mut rng));
             sfx.write(SfxMsg(Sfx::Shrine));
@@ -1014,7 +1056,7 @@ pub fn self_check() -> Result<(), String> {
         w.init_resource::<ShopPanel>();
         w.init_resource::<Hands>();
         w.init_resource::<Messages<SfxMsg>>();
-        w.insert_resource(RunState::new(SuitKind::Buzz, PlanetKind::Moon, 1, &save));
+        w.insert_resource(RunState::new(SuitKind::Buzz, PlanetKind::Moon, &save));
         w.insert_resource(save.clone());
         let me = w.spawn((sheet, LocalPlayer)).id();
         (w, me)

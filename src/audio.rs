@@ -641,6 +641,9 @@ pub fn hear_body(
         PlanetKind::Moon => 0,
         PlanetKind::Mars => 1,
         PlanetKind::DarkMoon => 2,
+        // (nearest there is: glass is rock, snow is dust, and so is a lawn)
+        PlanetKind::Pebble | PlanetKind::Camp => 0,
+        PlanetKind::Brrrr9 | PlanetKind::Home => 1,
     });
     if let Ok((p, ps, tech, milo)) = me.single() {
         let speed = p.vel_t.length();
@@ -770,6 +773,7 @@ pub fn self_check() -> Result<(), String> {
         .init_resource::<PropColliders>()
         .init_resource::<RunPhase>()
         .init_resource::<NetRole>()
+        .insert_resource(crate::run::RunState::new(crate::content::characters::SuitKind::Buzz, PlanetKind::Moon, &crate::save::MetaSave::default()))
         .add_message::<Gone>()
         .add_message::<SfxMsg>()
         .add_message::<SfxAt>()

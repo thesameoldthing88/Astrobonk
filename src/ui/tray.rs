@@ -56,7 +56,7 @@ pub fn update_tray(mut commands: Commands, kit: Res<Kit>, save: Res<MetaSave>, q
     let new = Packed {
         tray,
         weapons: ps.weapons.iter().map(|w| (w.kind, w.level)).collect(),
-        tomes: save.tome_loadout.iter().map(|t| (*t, save.tome_level(*t))).collect(),
+        tomes: ps.tomes(&save),
         items: ps.items.iter().map(|s| (s.kind, s.count(), s.best())).collect(),
         tether_spent: ps.tether_used,
         palette: save.accessibility.palette,

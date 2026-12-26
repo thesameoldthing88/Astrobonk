@@ -4,9 +4,9 @@
 //!
 //! He is never told that a game is over. When he goes down the tape goes back and nothing has
 //! happened yet; when he gets there the signal is clearer than it was. Either way the biggest
-//! thing on the page is the button that goes again, and ENTER means it from the first frame.
-//! (SPACE too, once nobody can be in the middle of a jump any more: `menus::results_input`,
-//! which is what the buttons do.)
+//! thing on the page is WAKE UP, and ENTER means it from the first frame. (SPACE too, once nobody
+//! can be in the middle of a jump any more: `menus::results_input`, which is what the buttons do.)
+//! And R goes again there and then, in the same suit, from the same world.
 //!
 //! What he has won is over the receipt: a suit has a line to itself and is read across the room,
 //! every quest says what it opened, and until he owns a book the receipt says how far off the
@@ -21,7 +21,7 @@ use super::scraps::{Scraps, TILL};
 use super::title::big_button;
 use super::FitToScreen;
 use crate::comet::Comet;
-use crate::content::planets::PlanetKind;
+use crate::content::journey;
 use crate::content::quests::Reward;
 use crate::content::tomes::TomeKind;
 use crate::director::ResultsData;
@@ -199,15 +199,18 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
         p.spawn(kit.scrawl(line, size));
     });
     // (somebody who joined goes again when the host does: he is told so, and has the time to change)
-    let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Again, "AGAIN", Patch::Sign(Sign::Rocket), 46.0) };
+    let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Wake, "WAKE UP", Patch::Head(data.suit), 42.0) };
     big_button(p, kit, words, patch, size, Some("ENTER")).insert((big, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
-    p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
+    p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(if guest { 12.0 } else { 6.0 }) }).with_children(|p| {
+        // (one more run is one key away, and the biggest of the small ones)
+        let small = if guest { 18.0 } else { 14.0 };
         if !guest {
-            kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
+            kit.button(p, Tape::Mint, Some("R"), "AGAIN", 18.0).insert(ResultsBtn::Again);
+            kit.button(p, Tape::Sky, None, "WHERE TO", small).insert(ResultsBtn::WhereTo);
             // (the only thing silver is for)
-            kit.button(p, Tape::Violet, None, "TOMES", 18.0).insert(ResultsBtn::Tomes);
+            kit.button(p, Tape::Violet, None, "TOMES", small).insert(ResultsBtn::Tomes);
         }
-        kit.button(p, Tape::Ink, Some("ESC"), "TITLE", 18.0).insert(ResultsBtn::Title);
+        kit.button(p, Tape::Ink, Some("ESC"), "TITLE", small).insert(ResultsBtn::Title);
         if guest {
             p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(14.0), top: Val::Px(4.0), bottom: Val::Px(8.0) }, ..default() }), Motion::pop(0.45).leaning(-0.010)))
                 .with_children(|p| {
@@ -295,7 +298,7 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
     // on the receipt too, and a receipt adds up
     let paid = data.silver_earned + data.silver_lines.iter().filter(|(what, _)| what == "Quest rewards").filter_map(|(_, n)| n.trim_start_matches('+').parse::<u64>().ok()).sum::<u64>();
     let (tall, foot) = (HEAD + lines as f32 * LINE, 62.0);
-    let world = run.chain.first().copied().unwrap_or(PlanetKind::Moon);
+    let (set_out, got_to) = (journey::stop(run.from).world, run.planet());
     p.spawn(Node { width: Val::Px(TILL + 24.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..column(0.0) }).with_children(|p| {
         // the paper, and the window it is seen through: it comes up from behind the till
         p.spawn(Node { width: Val::Px(TILL + 8.0), height: Val::Px(tall + foot), overflow: Overflow::clip(), ..default() }).with_children(|p| {
@@ -310,7 +313,8 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
                     p.spawn((kit.patch_image(Patch::Head(data.suit)), Node { width: Val::Px(50.0), height: Val::Px(50.0), margin: UiRect { left: Val::Px(-9.0), right: Val::Px(-5.0), top: Val::Px(-9.0), ..default() }, flex_shrink: 0.0, ..default() }));
                     p.spawn(column(0.0)).with_children(|p| {
                         p.spawn((Text::new("MISSION EXPENSES"), kit.font(&kit.display, 17.0), TextColor(INK)));
-                        let where_to = format!("{}, tier {}, in the {} suit", world.def().name, run.tier, data.suit.def().name);
+                        let way = if got_to == set_out { set_out.def().name.to_string() } else { format!("{} to {}", set_out.def().name, got_to.def().name) };
+                        let where_to = format!("{way}, in the {} suit", data.suit.def().name);
                         p.spawn((kit.print(where_to, 13.0, FADED), TextLayout::new_with_no_wrap()));
                     });
                     p.spawn(Node { flex_grow: 1.0, ..default() });

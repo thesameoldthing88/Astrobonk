@@ -167,16 +167,13 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             let unlocked = save.unlocked_suits.contains(&suit);
             world.insert_resource(crate::suits::WardrobeFocus { suit, unlocked });
         }
-        // `where`, `where:mars` with everything as far as that cleared, `where:all`
+        // `where`, `where:mars` with everything before that behind him, `where:all`
         "where" => {
-            use crate::content::planets::PlanetKind::{Mars, Moon};
-            let mut save = world.resource_mut::<crate::save::MetaSave>();
-            if arg == "mars" || arg == "all" {
-                save.unlocked_planets.insert(Mars);
-                save.counters.cleared.extend([(Moon, 1), (Moon, 2)]);
-            }
-            if arg == "all" {
-                save.counters.cleared.extend([(Moon, 3), (Mars, 1)]);
+            use crate::content::{journey, planets::PlanetKind};
+            let to = PlanetKind::called(arg);
+            let done = journey::fights().map(|(w, _)| w).take_while(|w| arg == "all" || to.is_some_and(|t| t != *w));
+            for w in done {
+                world.resource_mut::<crate::save::MetaSave>().counters.beaten.insert(w, 1);
             }
             if *world.resource::<State<AppState>>().get() == AppState::PlanetSelect {
                 go(world, AppState::Tomes);

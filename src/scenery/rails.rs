@@ -27,7 +27,9 @@ const HIGH: f32 = GRIND_RAIL_LIFT - UNDER;
 pub fn tie(p: &Paints, kind: PlanetKind, n: usize, more: f32) -> MeshData {
     let mut m = MeshData::new();
     match kind {
-        PlanetKind::Moon => {
+        // (no crest on any of the others is sharp enough to run a rail along; whoever gives one of
+        // them a rail begins with the Moon's)
+        PlanetKind::Moon | PlanetKind::Pebble | PlanetKind::Brrrr9 | PlanetKind::Home | PlanetKind::Camp => {
             // a slat out of somebody's packing case, bolted down
             m.add_extrude(&card(0.66, 0.18, 0.05), 0.07, 0.015, put(0.0, 0.04, 0.0, turn_x(-90.0)), p.lit(0xEFEDF2));
             m.add_extrude(&card(0.24, 0.15, 0.04), 0.09, 0.02, put(0.0, 0.10, 0.0, turn_x(-90.0)), p.lit(0x4A60BE));
@@ -89,7 +91,7 @@ pub fn lay(p: &Paints, planet: &CurrentPlanet, line: &Spine, part: RangeInclusiv
         }
         let hole = on(0.80);
         into.solid.add_torus(BAR * 1.7, 0.045, 12, 6, Transform::from_translation(ground(hole, 0.01)).with_rotation(sphere::frame_quat(hole, way)), p.lit(match planet.kind {
-            PlanetKind::Moon => 0x4A60BE,
+            PlanetKind::Moon | PlanetKind::Pebble | PlanetKind::Brrrr9 | PlanetKind::Home | PlanetKind::Camp => 0x4A60BE,
             PlanetKind::Mars => 0xE6D3B2,
             PlanetKind::DarkMoon => 0x584868,
         }));

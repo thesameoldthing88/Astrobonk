@@ -4,6 +4,7 @@
 
 use crate::config::*;
 use crate::content::characters::AstronautKind;
+use crate::content::journey::somebody_fights;
 use crate::content::planets::PlanetKind;
 use crate::enemies::Enemy;
 use crate::planet::CurrentPlanet;
@@ -20,6 +21,7 @@ use std::time::Duration;
 
 mod feel;
 mod event_probe;
+mod road;
 mod world_probe;
 
 /// `--choices`: what the bot's scripted level-up economy has exercised so far.
@@ -134,7 +136,8 @@ fn staged() -> bool {
         "--weapons", "--tomes", "--items", "--suits", "--techs", "--bestiary", "--overflow", "--enemydist", "--deathsave",
         "--assist", "--daynight", "--hazards", "--comet-peer", "--storm-peer", "--revive", "--cascade", "--duos", "--guests",
     ];
-    std::env::args().any(|a| SCENES.contains(&a.as_str()))
+    // (on the way home everybody is received as he always is, guests or not)
+    std::env::args().any(|a| SCENES.contains(&a.as_str())) && !std::env::args().any(|a| a == "--journey")
 }
 
 /// Simple bot: run in a slowly-rotating direction, hop sometimes, take option 1
@@ -156,7 +159,7 @@ fn bot_drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
-    (tech_probe, bestiary_probe, neighbours): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>),
+    (tech_probe, bestiary_probe, neighbours, road): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>, Res<road::Road>),
 ) {
     let dt = time.delta_secs();
     // E is "tapped" fresh each frame the bot wants it, so interact_system sees just_pressed.
@@ -198,7 +201,7 @@ fn bot_drive(
         *phase = RunPhase::Playing;
         return;
     }
-    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding {
+    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding || road.holding {
         return;
     }
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
@@ -1166,11 +1169,11 @@ fn overflow_probe(
         let me_dir = me.dir;
         probe.near_spawns += q_crowd
             .iter_mut()
-            .filter(|(_, e, _)| e.is_added() && crate::sphere::arc_dist(e.dir, me_dir, planet.radius) < STATIC_RECYCLE_ARC)
+            .filter(|(_, e, _)| e.is_added() && crate::sphere::arc_dist(e.dir, me_dir, planet.radius) < crate::reach::recycled(planet.radius))
             .count();
     }
-    if probe.phase == 3 {
-        // the bot is not the test: keep it standing while The Static pours out
+    if probe.phase > 0 {
+        // the bot is not the test: keep it standing
         for mut ps in &mut q_ps {
             ps.hp = ps.stats.max_hp;
         }
@@ -1774,7 +1777,7 @@ fn tech_probe(
                 // what player_input does with W held (in the air: `steer`, 60% authority)
                 if !p.grounded && tech.slam.is_none() {
                     let drive = run_speed * ps.move_speed_mult();
-                    p.vel_t = crate::player::steer(p.vel_t, intent.wish, false, drive, 0.033);
+                    p.vel_t = crate::gait::Footing::FIRM.steer(p.vel_t, intent.wish, false, drive, 0.033);
                     let top = probe.hop_top.entry(pid.0).or_default();
                     *top = top.max(p.vel_t.length());
                 }
@@ -2592,6 +2595,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         planet_kind,
         seed
     );
+    crate::save::write_nothing_down();
     // The rules are pure data: pin them before simulating anything.
     let rules = crate::run::scaling::self_check()
         .and_then(|_| crate::run::rules_self_check(&MetaSave::default()))
@@ -2647,9 +2651,17 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check())
-        .and_then(|_| crate::events::self_check());
+        .and_then(|_| crate::events::self_check())
+        .and_then(|_| crate::content::journey::self_check())
+        .and_then(|_| crate::gait::self_check())
+        .and_then(|_| crate::reach::self_check())
+        .and_then(|_| crate::ui::route::self_check())
+        .and_then(|_| crate::door::self_check())
+        .and_then(|_| crate::passage::self_check())
+        .and_then(|_| crate::ui::leg::self_check())
+        .and_then(|_| crate::lunch::self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events, the road)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2721,13 +2733,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             .filter(|_| coop2),
         ..default()
     };
-    let mut run = RunState::new(hero, planet_kind, 1, &save);
+    let mut run = RunState::new(hero, planet_kind, &save).put_down(&args);
     if let Some(s) = seed {
         run.run_seed = s;
     }
     if fast_boss {
-        run.timer = 95.0; // just above the boss mark: boss arrives ~5s in
-        // the late-game spawn mix (`scaling::mix_secs` reads the 95 s countdown: Beamers,
+        run.timer = crate::content::journey::marks(run.stage).1 + 5.0; // the boss arrives ~5 s in
+        // the late-game spawn mix (`scaling::mix_secs` reads the countdown: Beamers,
         // UFOs, Burrowers, and Lobbers from 1:00 on)
         run.elapsed = 570.0;
         run.total_elapsed = 570.0; // and the §3 run-time scaling that goes with it
@@ -2831,7 +2843,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::enemies::rebuild_hash,
-                crate::enemies::director_spawn,
+                crate::enemies::director_spawn.run_if(somebody_fights),
                 crate::enemies::enemy_move,
                 crate::enemies::burrower_emerge,
                 crate::enemies::enemy_contact,
@@ -2848,19 +2860,19 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
-        // the bosses' rules are one list for both games (`bosses::rules`)
-        .add_plugins(crate::bosses::rules)
+        // the bosses' rules are one list for both games (`bosses::rules`), and so are the door's
+        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, road::plugin))
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire.run_if(crate::events::weapons_out).run_if(crate::bosses::loud),
+                crate::combat::weapon_fire.run_if(crate::events::weapons_out).run_if(crate::bosses::loud).run_if(crate::door::no_bell_rings).run_if(somebody_fights),
                 crate::combat::projectile_move.run_if(crate::bosses::loud),
                 crate::combat::drone_update.run_if(crate::bosses::loud),
                 crate::combat::beam_update.run_if(crate::bosses::loud),
                 crate::interact::charge_shrines,
                 crate::interact::interact_system,
                 crate::pickups::pickup_update,
-                crate::director::run_clock.run_if(crate::bosses::loud),
+                crate::director::run_clock.run_if(crate::bosses::loud).run_if(somebody_fights),
                 crate::director::levelup_trigger,
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
@@ -2944,7 +2956,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         )
         .add_systems(
             Update,
-            (crate::interact::let_go, crate::interact::open_hands.run_if(crate::playing))
+            (crate::interact::let_go, (crate::lunch::unpack, crate::interact::open_hands).chain().run_if(crate::playing))
                 .chain()
                 .after(crate::interact::take_deals)
                 .before(crate::director::levelup_trigger),
@@ -3040,7 +3052,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::daynight::advance_sun,
-                crate::enemies::receive.run_if(|| !staged()),
+                crate::enemies::receive.run_if(|| !staged()).run_if(somebody_fights),
                 crate::gimmicks::crawl_sim.before(crate::enemies::director_spawn),
                 crate::gimmicks::spore_sim.after(crate::enemies::rebuild_hash),
                 crate::daynight::farside_gems,
@@ -3208,7 +3220,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::milo::refit,
                 crate::net::push_net_hero,
                 crate::player::player_upkeep,
-                crate::director::stage_transition,
+                crate::director::stage_transition.run_if(crate::passage::dark_enough),
                 crate::interact::sync_reward_cache.before(crate::director::stage_transition),
                 bot_watchdog,
                 balance_probe
@@ -3288,6 +3300,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::director::snapshot_local_sheet,
+                crate::director::put_behind.before(crate::director::stage_transition),
                 crate::player::tick_player_timers,
                 crate::interact::sync_teleporter.before(crate::director::stage_transition),
             ),
@@ -3318,7 +3331,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         heard.pass(0.033);
         // stop early on death, and when the one who was asked for (`--boss`) has gone
         let phase = *app.world().resource::<RunPhase>();
-        if phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
+        let over = app.world().resource::<road::Road>().over();
+        if over || phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
             break;
         }
     }
@@ -3373,10 +3387,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             .as_ref()
             .map(|p| (p.item_count(crate::content::items::ItemKind::CursedMoonRock), p.stats.silver_gain, p.stats.static_silver))
             .unwrap_or((0, 1.0, 1.0));
-        crate::director::silver_payout(&run, false, golden, rocks, gain, static_silver)
+        crate::director::silver_payout(&run, golden, rocks, gain, static_silver)
     };
     // L7: nothing placed by the stage layout may stand inside a solid prop (the boss-drop
-    // teleporter and the miniboss cache land where a corpse fell, so they are exempt).
+    // teleporter and the miniboss cache land where a corpse fell, so they are exempt). The door
+    // is a solid thing itself: only what else stands there would be in its way.
     let buried_in_props = {
         let props: Vec<(Vec3, f32)> = world.resource::<crate::planet::PropColliders>().0.iter().map(|c| (c.dir, c.radius)).collect();
         let radius = world.resource::<CurrentPlanet>().radius;
@@ -3390,7 +3405,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             })
             .map(|(tf, ..)| tf.translation.normalize_or_zero())
             .collect();
-        placed.iter().filter(|d| props.iter().any(|(c, r)| sphere::arc_dist(**d, *c, radius) < *r)).count()
+        placed.iter().filter(|d| props.iter().any(|(c, r)| (0.05..*r).contains(&sphere::arc_dist(**d, *c, radius)))).count()
     };
     // H1: Results bank from `RunState::final_sheet` AFTER OnExit(InRun) has despawned the
     // stage, astronaut included. Tear the stage down the same way and make sure what would
@@ -3690,7 +3705,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         let tel = tome_probe;
         let items_tel = world.resource::<crate::items::ItemTelemetry>();
         // what Tome of Static adds at banking, by the banker's own sheet
-        let static_pay = |mult: f32| crate::director::silver_payout(&run, false, 0, 0, 1.0, mult).total;
+        let static_pay = |mult: f32| crate::director::silver_payout(&run, 0, 0, 1.0, mult).total;
         let static_mult = ps.as_ref().map(|p| p.stats.static_silver).unwrap_or(1.0);
         println!(
             "TOMES crowd=+{:.0}% night={:.1}s fast_fall={:.1}s momentum=+{:.0}% ricochets={} horizon[calls={} home={}] elite[kills={} richer={} boss_richer={}] drone_scale={:.2} yoyo_swing=x{:.2} yoyo_throws={}",
@@ -3935,7 +3950,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("FAIL: the revive nova pushed none of {} nearby enemies", probe.nova_near.len());
             ok = false;
         }
-        if cap != ENEMY_CAP / 2 {
+        if cap != ENEMY_CAP.min(run.planet().def().crowd) / 2 {
             println!("FAIL: 50% density should halve the live cap, got {cap}");
             ok = false;
         }
@@ -3943,13 +3958,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("ASSIST OK: density, damage, one more chance, run flagged");
         }
     }
-    if !world_probe::report(world) {
+    if !world_probe::report(world) || !road::report(world) {
         ok = false;
     }
     if !event_probe::report(world) || !event_probe::skies_report(world) {
         ok = false;
     }
-    if enemies == 0 && !run.boss_dead {
+    if enemies == 0 && !run.boss_dead && !run.nobody_fights() {
         println!("FAIL: spawner produced no live enemies");
         ok = false;
     }
@@ -4004,23 +4019,27 @@ fn headless_enter(
     commands.insert_resource(planet);
 }
 
-/// The §10 formula on a known run: 10:00 survived, 1,000 kills, one boss, a Tier-2 clear,
+/// The §10 formula on a known run: 10:00 survived, 1,000 kills, one boss, two worlds behind him,
 /// 30 s of Static, 7 Silver picked up, Golden Tome 2 and two Cursed Moon Rocks.
 fn silver_self_check() -> Result<(), String> {
-    let mut run = RunState::new(AstronautKind::Buzz, PlanetKind::Moon, 2, &MetaSave::default());
+    let mut run = RunState::new(AstronautKind::Buzz, PlanetKind::Moon, &MetaSave::default());
+    (run.stage, run.boss_dead) = (1, true);
     run.total_elapsed = 600.0;
     run.kills = 1000;
     run.boss_kills = 1;
     run.static_secs_total = 30.0;
     run.silver_run = 7;
-    let p = crate::director::silver_payout(&run, true, 2, 2, 1.0, 1.0);
+    let p = crate::director::silver_payout(&run, 2, 2, 1.0, 1.0);
     // (100 + 250 + 150 + 100 + 30) × 1.10 × 1.30 = 900.9 → 901, + 7 found
     if p.total != 908 {
         return Err(format!("silver formula gave {} for the reference run, want 908", p.total));
     }
-    let dead = crate::director::silver_payout(&run, false, 0, 0, 1.0, 1.0);
-    if dead.total != 100 + 250 + 150 + 30 + 7 {
-        return Err(format!("a death should bank everything but the tier bonus, got {}", dead.total));
+    // (and however far he got: one world more is worth so much more, and none is worth nothing)
+    let plain = crate::director::silver_payout(&run, 0, 0, 1.0, 1.0).total;
+    (run.stage, run.boss_dead) = (0, false);
+    let none = crate::director::silver_payout(&run, 0, 0, 1.0, 1.0).total;
+    if (plain, none) != (100 + 250 + 150 + 100 + 30 + 7, 100 + 250 + 150 + 30 + 7) {
+        return Err(format!("two worlds behind him pay {plain}, and none {none}"));
     }
     Ok(())
 }
@@ -4052,6 +4071,8 @@ struct CoopProbe18 {
     dropin: bool,
     coop4: bool,
     ticks: u32,
+    /// The place on the road it began at.
+    began: usize,
     stage: u8,
     t0: u32,
     fails: Vec<String>,
@@ -4090,7 +4111,7 @@ impl CoopProbe18 {
             revive: peer && has("--revive"),
             cascade: peer && has("--cascade"),
             duos: peer && has("--duos"),
-            guests: peer && has("--guests"),
+            guests: peer && has("--guests") && !has("--journey"),
             dropin: has("--dropin") && !has("--coop2") && !has("--coop4"),
             coop4: has("--coop4"),
             ..default()
@@ -4192,6 +4213,9 @@ fn guests_probe(
     }
     probe.ticks += 1;
     let tick = probe.ticks;
+    if tick == 1 {
+        probe.began = run.stage;
+    }
     seen.deals.append(&mut ears.deals);
     seen.refunds.append(&mut ears.refunds);
     // nobody dies in here, and the host's bot stands where it is put
@@ -4220,10 +4244,6 @@ fn guests_probe(
     let listed = |t: Thing| ledger.left.fresh & (1 << t.0) != 0;
     match probe.stage {
         0 if tick >= 45 => {
-            // two worlds, so the way out leads somewhere
-            let next = if planet.kind == PlanetKind::Mars { PlanetKind::Moon } else { PlanetKind::Mars };
-            run.chain = vec![run.chain[0], next];
-            run.tier = 2;
             let mut chests = things.iter().filter(|(_, _, i, _, mimic)| i.kind == K::Chest && !i.used && !mimic).map(|(e, t, ..)| (e, *t));
             (seen.chest, seen.mimic) = (chests.next(), chests.next());
             let greed = things.iter().find(|(_, _, i, ..)| i.kind == K::GreedShrine && !i.used).map(|(_, t, ..)| *t);
@@ -4347,7 +4367,7 @@ fn guests_probe(
         8 if waited == 4 => by(1, Thing::WAY_OUT, 0),
         8 if waited >= 9 => {
             let whole = things.iter().all(|(_, t, i, ..)| !crate::interact::listed(*t, i.kind) || listed(*t));
-            if run.stage != 1 || ledger.of != Some((run.run_seed, 1)) || !whole {
+            if run.stage != probe.began + 1 || ledger.of != Some((run.run_seed, probe.began + 1)) || !whole {
                 let (stage, of) = (run.stage, ledger.of);
                 probe.fail(format!("a guest took the way out: on stage {stage}, the ledger is of {of:?}, and whole {whole}"));
                 return;
@@ -4364,7 +4384,7 @@ fn guests_probe(
 fn revive_probe(
     mut commands: Commands,
     mut probe: ResMut<CoopProbe18>,
-    mut run: ResMut<RunState>,
+    run: Res<RunState>,
     mut pending: ResMut<crate::director::PendingStage>,
     planet: Res<CurrentPlanet>,
     telemetry: Res<crate::coop::CoopTelemetry>,
@@ -4379,10 +4399,7 @@ fn revive_probe(
     probe.ticks += 1;
     let tick = probe.ticks;
     if tick == 1 {
-        // a two-world chain, so the rejoin has a teleporter to go through
-        let next = if planet.kind == PlanetKind::Mars { PlanetKind::Moon } else { PlanetKind::Mars };
-        run.chain = vec![run.chain[0], next];
-        run.tier = 2;
+        probe.began = run.stage;
         return;
     }
     let find = |q: &Query<(Entity, &crate::player::PlayerId, &mut Player, &mut PlayerState, &Visibility)>, id: u8| {
@@ -4566,7 +4583,7 @@ fn revive_probe(
         }
         // through the teleporter: back at REJOIN_HP_FRAC
         5 => {
-            if run.stage != 1 {
+            if run.stage != probe.began + 1 {
                 return;
             }
             let Ok((_, _, _, ps, _)) = q.get(peer_e) else { return };
@@ -4640,7 +4657,7 @@ fn cascade_probe(
                 let d = if k < 5 {
                     (Quat::from_axis_angle(axis, (k as f32 - 2.0) * 0.05) * mid).normalize()
                 } else {
-                    (mid + axis * 0.3).normalize()
+                    sphere::offset_dir(mid, axis, 19.0, planet.radius)
                 };
                 if let Ok((_, mut en, mut tf)) = crowd.get_mut(*e) {
                     en.dir = d;
@@ -5024,7 +5041,7 @@ fn coop_probe_report(world: &mut World) -> bool {
             four.live_cap
         );
         let boss_ok = probe.boss_ratio.is_none_or(|(got, want)| (got - want).abs() <= want * 0.01);
-        if probe.crowd_checked == 0 || probe.crowd_bad > 0 || !boss_ok || four.live_cap != (ENEMY_CAP as f32 * PARTY_SPAWN_SCALE[3]) as usize {
+        if probe.crowd_checked == 0 || probe.crowd_bad > 0 || !boss_ok || four.live_cap != ((ENEMY_CAP as f32 * PARTY_SPAWN_SCALE[3]) as usize).min(run.planet().def().crowd) {
             println!("FAIL: the party of four is not scaled per §11");
             ok = false;
         } else {

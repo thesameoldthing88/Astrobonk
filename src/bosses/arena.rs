@@ -212,7 +212,7 @@ impl Arena<'_, '_> {
         let (t, b) = sphere::tangent_frame(victim.dir);
         for i in 0..many {
             let a = i as f32 / many as f32 * TAU + rng.gen_range(-0.2..0.2);
-            let dir = sphere::offset_dir(victim.dir, t * a.cos() + b * a.sin(), rng.gen_range(SPAWN_ARC_MIN..SPAWN_ARC_MAX), self.planet.radius);
+            let dir = sphere::offset_dir(victim.dir, t * a.cos() + b * a.sin(), crate::reach::over(rng.gen_range(SPAWN_ARC.0..SPAWN_ARC.1), self.planet.radius), self.planet.radius);
             let Some(row) = crate::content::enemies::pick_spawn(table, late, &by_kind, sc.party_spawn, &mut rng) else { continue };
             by_kind[row.kind.index()] += 1;
             spawn_enemy_at(&mut self.commands, &self.assets, &self.planet, row.kind, dir, false, &sc, &mut rng);
@@ -420,8 +420,9 @@ pub fn dev_boss(
     match *done {
         0 => {
             // the marks are past, and nobody else comes
-            run.timer = if big { BOSS_MARK + 1.0 } else { MINIBOSS_MARKS[usize::from(probe::late())] - 2.0 };
-            run.elapsed = STAGE_SECONDS[0] - run.timer;
+            let (minis, last) = crate::content::journey::marks(run.stage);
+            run.timer = if big { last + 1.0 } else { minis[usize::from(probe::late())] - 2.0 };
+            run.elapsed = crate::content::journey::clock(run.stage) - run.timer;
             run.total_elapsed = run.total_elapsed.max(run.elapsed);
             run.minibosses_spawned = [true; 2];
             *done = 1;
@@ -429,14 +430,14 @@ pub fn dev_boss(
         1 => {
             let Some((p, _)) = people.iter().find(|(p, ps)| p.grounded && !ps.dead) else {
                 // (and not the one the clock would bring: this one is asked for)
-                run.timer = run.timer.max(if big { BOSS_MARK + 1.0 } else { 0.0 });
+                run.timer = run.timer.max(if big { crate::content::journey::marks(run.stage).1 + 1.0 } else { 0.0 });
                 return;
             };
             if big {
-                (run.timer, run.boss_spawned) = (BOSS_MARK - 0.1, true);
+                (run.timer, run.boss_spawned) = (crate::content::journey::marks(run.stage).1 - 0.1, true);
             }
             let sc = Scaling::for_run(&run, scaling::living_party(people.iter().map(|(_, ps)| ps)));
-            let far = arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 };
+            let far = crate::reach::over(arrives_at(kind), planet.radius) * if phase == 0 { 1.0 } else { 0.6 };
             let dir = sphere::offset_dir(p.dir, p.facing, far, planet.radius);
             let id = stand(&mut commands, &assets, &planet, dir, toward(dir, p.dir).unwrap_or(p.facing), kind, &sc);
             commands.entity(id).queue(move |mut it: EntityWorldMut| {

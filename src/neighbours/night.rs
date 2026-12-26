@@ -81,7 +81,7 @@ pub fn shift(
         // somewhere in front of him, if there is room
         for _ in 0..6 {
             let way = Quat::from_axis_angle(m.dir, dice.gen_range(-spread..spread)) * m.gaze;
-            let dir = sphere::offset_dir(m.dir, way, dice.gen_range(band.0..band.1), planet.radius);
+            let dir = sphere::offset_dir(m.dir, way, crate::reach::over(dice.gen_range(band.0..band.1), planet.radius), planet.radius);
             if (dark && !sun.is_night(dir)) || props.resolve(dir, 0.0, 1.2, planet.radius).is_some() {
                 continue;
             }

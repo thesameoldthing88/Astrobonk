@@ -17,6 +17,7 @@
 
 use crate::content::planets::PlanetKind;
 use crate::sphere::{arc_dist, fib_sphere, hash_dir, offset_dir, tangent_frame};
+use crate::worlds::{brrrr9, camp, home, pebble};
 use bevy::prelude::*;
 use std::sync::OnceLock;
 
@@ -402,6 +403,10 @@ impl Relief {
             PlanetKind::Moon => &[(5.0, 0.8), (7.0, 0.75), (9.0, 0.62), (11.0, 0.5), (14.0, 0.36), (18.0, 0.24)],
             PlanetKind::Mars => &[(4.0, 1.0), (6.0, 0.8), (9.0, 0.5), (13.0, 0.3), (19.0, 0.18)],
             PlanetKind::DarkMoon => &[(4.0, 0.7), (7.0, 0.45), (11.0, 0.25)],
+            PlanetKind::Pebble => pebble::SWELL,
+            PlanetKind::Brrrr9 => brrrr9::SWELL,
+            PlanetKind::Home => home::SWELL,
+            PlanetKind::Camp => camp::SWELL,
         };
         let mut land = Relief {
             radius,
@@ -415,6 +420,7 @@ impl Relief {
                 PlanetKind::Moon => 1.4,
                 PlanetKind::Mars => 2.6,
                 PlanetKind::DarkMoon => 1.9,
+                _ => 0.0,
             },
             face: (Vec3::Y, Vec3::NEG_Z),
             marks: Vec::new(),
@@ -423,10 +429,17 @@ impl Relief {
             mark_grid: Buckets::default(),
             plate_grid: Buckets::default(),
         };
+        // a level place for the door, before anything is laid out that would have to keep off it
+        let step = crate::door::step(radius);
+        land.put(Shape::Basin { radius: step, floor: step - 1.5, depth: 0.0, lip: 0.0 }, crate::door::stands(kind), Vec3::X);
         match kind {
             PlanetKind::Moon => land.the_moon(),
             PlanetKind::Mars => land.mars(),
             PlanetKind::DarkMoon => land.the_dark_moon(),
+            PlanetKind::Pebble => pebble::land(&mut land),
+            PlanetKind::Brrrr9 => brrrr9::land(&mut land),
+            PlanetKind::Home => home::land(&mut land),
+            PlanetKind::Camp => camp::land(&mut land),
         }
         // a mark stands on the plain as it is around it, not on whatever bump its middle found
         for i in 0..land.marks.len() {
@@ -446,7 +459,7 @@ impl Relief {
         land
     }
 
-    fn put(&mut self, shape: Shape, at: Vec3, x: Vec3) {
+    pub fn put(&mut self, shape: Shape, at: Vec3, x: Vec3) {
         let reach = match shape {
             Shape::Bowl { radius, .. } => radius + (radius * 0.7).min(7.0),
             Shape::Basin { radius, .. } => radius + 8.0,
@@ -460,7 +473,7 @@ impl Relief {
     }
 
     /// Dig a trench along `line`, rounding its corners.
-    fn dig(&mut self, line: &[Vec3], floor: f32, half: f32, depth: f32, lip: f32) {
+    pub fn dig(&mut self, line: &[Vec3], floor: f32, half: f32, depth: f32, lip: f32) {
         // twice round with Chaikin's knife: corners you can run
         let mut pts = line.to_vec();
         for _ in 0..2 {
@@ -491,7 +504,7 @@ impl Relief {
 
     /// A stable scatter of `n` spots that keep `gap` metres from every mark there is (each
     /// other included) and out of the drop zone.
-    fn scatter(&mut self, n: usize, salt: u32, gap: f32, mut make: impl FnMut(f32) -> Shape) {
+    pub fn scatter(&mut self, n: usize, salt: u32, gap: f32, mut make: impl FnMut(f32) -> Shape) {
         let mut placed = 0;
         for i in 0..6000u32 {
             if placed == n {
@@ -504,7 +517,7 @@ impl Relief {
                 Shape::Eye { half, .. } => half,
                 _ => 0.0,
             };
-            let clear = arc_dist(d, Vec3::Y, self.radius) > 21.0 + own
+            let clear = arc_dist(d, Vec3::Y, self.radius) > crate::reach::share(21.0, self.radius) + own
                 && self.marks.iter().all(|m| {
                     let theirs = match m.shape {
                         Shape::Leg { path, run, .. } => self.paths[path as usize].half + run.length() * self.radius * 0.5,

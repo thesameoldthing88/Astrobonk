@@ -107,6 +107,12 @@ pub fn stands(kind: PlanetKind) -> Vec3 {
     }
 }
 
+/// Which way it looks from there. (Where he has come for it: at him.)
+pub fn front(kind: PlanetKind) -> Vec3 {
+    let at = stands(kind);
+    (Vec3::Y - at * at.y).normalize_or(sphere::tangent_frame(at).0)
+}
+
 /// The level ground in front of it (m).
 pub fn step(radius: f32) -> f32 {
     (radius * 0.17).clamp(4.0, 8.0)
@@ -144,7 +150,8 @@ pub fn no_bell_rings(run: Res<RunState>) -> bool {
 pub fn spares(kind: PlanetKind, radius: f32, who: &Transform) -> f32 {
     let to = stands(kind) * (radius + 1.2) - who.translation;
     let near = (to.length() / 9.0).min(1.0).powi(2).max(0.03);
-    let faces = ((to.normalize_or_zero().dot(who.rotation * Vec3::NEG_Z) - 0.35) / 0.4).clamp(0.0, 1.0);
+    // (and whoever is in it lights nothing behind it: there is no house, but one need not see that)
+    let faces = ((to.normalize_or_zero().dot(who.rotation * Vec3::NEG_Z) - 0.35) / 0.4).clamp(0.0, 1.0).max(1.0 - (to.length() - 1.6).clamp(0.0, 1.0));
     1.0 + (near - 1.0) * faces
 }
 
@@ -155,7 +162,7 @@ pub fn raise(commands: &mut Commands, planet: &CurrentPlanet) {
         FrontDoor,
         Thing::BELL,
         Interactable { kind: InteractKind::Bell, used: false, chest_item: None, stock: Vec::new() },
-        Transform::from_translation(planet.surface_point(dir)).with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0)),
+        Transform::from_translation(planet.surface_point(dir)).with_rotation(sphere::frame_quat(dir, front(planet.kind))),
         Visibility::default(),
         StageScoped,
     ));

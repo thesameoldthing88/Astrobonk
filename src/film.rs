@@ -26,6 +26,7 @@
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
 //! | `doll` `node` `wisps` `vacuum` `gnome` `librarian` `pinata` | a new neighbour does its thing to him (`neighbours::film`) |
+//! | `bell` `ajar` `through` | he rings; what falls out once the way is open; he goes (`door::film`) |
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
@@ -59,7 +60,7 @@ impl Plugin for FilmPlugin {
         if !crate::dev_flag("--film") {
             return;
         }
-        app.add_plugins(crate::neighbours::film::plugin);
+        app.add_plugins((crate::neighbours::film::plugin, crate::door::film::plugin));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
@@ -124,6 +125,7 @@ impl Reel {
             "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
             who if crate::neighbours::film::length(who).is_some() => crate::neighbours::film::length(who).unwrap_or_default(),
+            at_the_door if crate::door::film::length(at_the_door).is_some() => crate::door::film::length(at_the_door).unwrap_or_default(),
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),
@@ -151,13 +153,17 @@ impl Reel {
     }
 }
 
+/// The root of something on the glass that belongs to the scene and not to the interface: a film shows it.
+#[derive(Component)]
+pub struct InThePicture;
+
 pub fn shoot(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     state: Res<State<AppState>>,
     phase: Option<Res<RunPhase>>,
     curtain: Res<crate::curtain::Curtain>,
-    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>,
+    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>, Without<InThePicture>)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if !reel.hud {

@@ -15,6 +15,7 @@ mod neighbours;
 
 use crate::bank;
 use crate::bosses::noise;
+use crate::door::bell as doorbell;
 use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
 use crate::stings;
@@ -264,6 +265,12 @@ rows! {
     Aah        []                1,     -21.0, 0.0,   0.050, 5,    6,   0.0,  0.20, 0.20, true,  |v, _| noise::aah(v);
     Rip        []                1,     -16.0, 0.3,   0.300, 1,    9,   5.0,  0.10, 0.24, false, |v, _| noise::rip(v);
     Sob        []                3,     -21.5, 0.5,   0.300, 1,    7,   1.0,  0.30, 0.10, false, |v, _| noise::sob(v);
+    // ---- the door (P33): in no key but its own, on every world (`door/bell.rs`) ----
+    Doorbell   []                1,     -13.0, 0.0,   0.500, 1,    10,  12.0, 0.03, 0.06, false, |v, _| doorbell::here(v);
+    BellAfar   []                1,     -15.5, 0.0,   0.500, 1,    10,  12.0, 0.00, 0.06, false, |v, _| doorbell::afar(v);
+    BellPush   []                3,     -29.0, 0.2,   0.080, 2,    5,   0.0,  0.10, 0.00, false, |v, _| doorbell::push(v);
+    Ajar       []                1,     -16.0, 0.0,   0.500, 1,    9,   4.0,  0.05, 0.12, false, |v, _| doorbell::ajar(v);
+    DoorShut   []                1,     -16.0, 0.0,   0.500, 1,    9,   3.0,  0.10, 0.10, false, |v, _| doorbell::shut(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.

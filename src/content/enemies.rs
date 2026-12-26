@@ -408,12 +408,12 @@ pub struct SpawnEntry {
     pub can_elite: bool,
 }
 
-const fn row(kind: EnemyKind, join: f32, weight: f32, cap: u16, can_elite: bool) -> SpawnEntry {
+pub const fn row(kind: EnemyKind, join: f32, weight: f32, cap: u16, can_elite: bool) -> SpawnEntry {
     SpawnEntry { kind, join, weight, cap, can_elite }
 }
 
 /// No per-kind ceiling beyond the horde's own live cap.
-const NO_CAP: u16 = u16::MAX;
+pub const NO_CAP: u16 = u16::MAX;
 
 /// The built eight's §3 arc — the same join marks the global mix used, at equal weight —
 /// which every world shares; each world then adds its §9 kinds.
@@ -490,6 +490,10 @@ pub fn spawn_table(planet: PlanetKind) -> &'static [SpawnEntry] {
         PlanetKind::Moon => &MOON_TABLE,
         PlanetKind::Mars => &MARS_TABLE,
         PlanetKind::DarkMoon => &DARK_MOON_TABLE,
+        PlanetKind::Pebble => &crate::worlds::pebble::HORDE,
+        PlanetKind::Brrrr9 => &crate::worlds::brrrr9::HORDE,
+        // (nobody fights there)
+        PlanetKind::Home | PlanetKind::Camp => &[],
     }
 }
 
@@ -531,10 +535,12 @@ pub fn live_cap(r: &SpawnEntry, party_scale: f32) -> f32 {
 /// picker honours join times, weights and caps.
 pub fn table_self_check() -> Result<(), String> {
     use EnemyKind::*;
-    let want: [(PlanetKind, &[EnemyKind]); 3] = [
+    let want: [(PlanetKind, &[EnemyKind]); 5] = [
         (PlanetKind::Moon, &[Rollo, Trencher, BeaconTick, ChorusNode]),
         (PlanetKind::Mars, &[AegisDrone, Sunskimmer, BeamerPrime, BeaconTick, OrbiterWisp]),
         (PlanetKind::DarkMoon, &[BeaconTick, Splitshroom, OrbiterWisp, ChorusNode, Graviton]),
+        (PlanetKind::Pebble, &[Rollo, Splitshroom]),
+        (PlanetKind::Brrrr9, &[Rollo, AegisDrone]),
     ];
     for (planet, kinds) in want {
         let t = spawn_table(planet);
@@ -584,22 +590,15 @@ pub fn table_self_check() -> Result<(), String> {
     Ok(())
 }
 
-/// Who comes to which world: the big one at 1:30, and the two that come before it, at 7:00 and
-/// at 2:00 (`config::MINIBOSS_MARKS`). What each of them does is `bosses`.
+/// Who comes to which world: the big one, and the two that come before him (`journey`, which also
+/// says when). What each of them does is `bosses`. (Where nobody fights, nobody comes: whoever asks
+/// all the same is told about the Moon.)
 pub fn stage_boss(world: PlanetKind) -> BossKind {
-    match world {
-        PlanetKind::Moon => BossKind::Craterpillar,
-        PlanetKind::Mars => BossKind::Anubot,
-        PlanetKind::DarkMoon => BossKind::HollowCosmonaut,
-    }
+    super::journey::fight(world).map_or(BossKind::Craterpillar, |f| f.boss)
 }
 
 pub fn minibosses(world: PlanetKind) -> [BossKind; 2] {
-    match world {
-        PlanetKind::Moon => [BossKind::CraterpillarJr, BossKind::RoverGoneWrong],
-        PlanetKind::Mars => [BossKind::WelcomeCommittee, BossKind::Prospector9],
-        PlanetKind::DarkMoon => [BossKind::PartyLine, BossKind::Ballerina],
-    }
+    super::journey::fight(world).map_or([BossKind::CraterpillarJr, BossKind::RoverGoneWrong], |f| f.minis)
 }
 
 pub struct BossDef {

@@ -172,6 +172,7 @@ pub fn tread(
         return;
     }
     let mut rng = rand::thread_rng();
+    let under = planet.kind.def().gait;
     seen.retain(|e, _| who.contains(*e));
     // where the light is, for the lip of a print
     let sun = bits.sun.map_or(Vec3::Y, |s| s.toward);
@@ -202,10 +203,20 @@ pub fn tread(
         // ---- boots
         let (pace, on_foot) = (speed / crate::config::PLAYER_RUN_SPEED, g.grounded && matches!(g.stance, Stance::Foot));
         let half = |g: &Gait| (g.phase * 2.0).floor();
+        // (ice takes no print; and a stop on it throws up what the edges of his boots shave off)
+        let ice = under.under(up).rub() < 0.5;
+        if ice && on_foot && speed > 2.0 && (was.gait.vel - g.vel).dot(way) > 16.0 * dt {
+            for side in [-1.0, 1.0] {
+                let v = way * rng.gen_range(3.0..6.5) + right * side * rng.gen_range(0.2..2.6) + up * rng.gen_range(1.4..3.4);
+                bits.puff(feet(0.18 * side, 0.2) + up * 0.05, up, v, rng.gen_range(0.16..0.30), rng.gen_range(0.30..0.55));
+            }
+        }
         if on_foot && was.gait.grounded && speed > 0.9 && half(&g) != half(&was.gait) {
             let side = if g.phase < 0.5 { -1.0 } else { 1.0 };
             let foot = feet(0.125 * side, 0.30 * pace.min(1.0));
-            press(foot, -0.10 * side, 0.9);
+            if !ice {
+                press(foot, -0.10 * side, 0.9);
+            }
             let n = if pace > 1.25 { 2 } else { usize::from(pace > 0.6) };
             for _ in 0..n {
                 let out = right * rng.gen_range(-0.7..0.7) - way * rng.gen_range(0.4..1.1) + up * rng.gen_range(0.25..0.7);

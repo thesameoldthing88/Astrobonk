@@ -21,6 +21,7 @@ mod curtain;
 mod daynight;
 mod deck;
 mod director;
+mod door;
 mod duos;
 mod ears;
 mod echo;
@@ -31,6 +32,7 @@ mod farewell;
 mod film;
 mod foley;
 mod fx;
+mod gait;
 mod gallery;
 mod ghosts;
 mod gimmicks;
@@ -42,6 +44,7 @@ mod horde;
 mod ignition;
 mod interact;
 mod items;
+mod lunch;
 mod meshkit;
 mod messages;
 mod milo;
@@ -55,10 +58,12 @@ mod pickups;
 mod picture;
 mod planet;
 mod prints;
+mod reach;
 mod reels;
 mod player;
 mod netenemy;
 mod orbit;
+mod passage;
 mod playlog;
 mod remote;
 mod run;
@@ -90,6 +95,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::view::Hdr;
 use bevy::time::common_conditions::on_timer;
+use content::journey::somebody_fights;
 use std::time::Duration;
 
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -106,9 +112,10 @@ pub enum AppState {
 }
 
 /// Convenience run-condition: this machine's player is in play — no panel, pause menu or
-/// wipe in front of them. Gates what the LOCAL player does (keys, the E prompt, the tutorial).
-pub fn playing(phase: Res<run::RunPhase>) -> bool {
-    *phase == run::RunPhase::Playing
+/// wipe in front of them, nor the dark between two worlds. Gates what the LOCAL player does
+/// (keys, the E prompt, the tutorial).
+pub fn playing(phase: Res<run::RunPhase>, run: Res<run::RunState>) -> bool {
+    *phase == run::RunPhase::Playing && run.between.is_none()
 }
 
 /// Run-condition: the world simulates (and is drawn moving) this frame.
@@ -120,9 +127,11 @@ pub fn playing(phase: Res<run::RunPhase>) -> bool {
 /// their horde). The astronaut of a player behind a panel fights on autopilot
 /// (`coop::autopilot_local`). Only the wipe/abandon beat (`Dead`) holds everyone.
 ///
-/// And nothing happens to a player on his own who cannot see it yet (`curtain.rs`).
-pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>, curtain: Option<Res<curtain::Curtain>>) -> bool {
+/// And nothing happens to a player on his own who cannot see it yet (`curtain.rs`), nor to
+/// anybody between two worlds (`passage`).
+pub fn world_live(phase: Res<run::RunPhase>, role: Res<net::NetRole>, curtain: Option<Res<curtain::Curtain>>, run: Res<run::RunState>) -> bool {
     match *phase {
+        _ if run.between.is_some() => false,
         run::RunPhase::Playing => role.is_networked() || curtain.is_none_or(|c| !c.holds_the_world()),
         run::RunPhase::Dead => false,
         _ => role.is_networked(),
@@ -151,11 +160,7 @@ fn main() {
         let ticks: u64 = args.get(pos + 1).and_then(|s| s.parse().ok()).unwrap_or(1500);
         let fast_boss = args.iter().any(|a| a == "--fast-boss");
         let hero = content::characters::SuitKind::from_args(&args).unwrap_or(content::characters::SuitKind::Buzz);
-        let planet = match args.iter().position(|a| a == "--planet").and_then(|p| args.get(p + 1)).map(|s| s.as_str()) {
-            Some("mars") => content::planets::PlanetKind::Mars,
-            Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-            _ => bosses::asked_world().unwrap_or_else(events::home_of_the_forced),
-        };
+        let planet = content::planets::PlanetKind::from_args(&args).or_else(bosses::asked_world).unwrap_or_else(events::home_of_the_forced);
         let seed = args.iter().position(|a| a == "--seed").and_then(|p| args.get(p + 1)).and_then(|s| s.parse().ok());
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
         return;
@@ -413,7 +418,7 @@ fn main() {
             Update,
             (
                 enemies::rebuild_hash,
-                enemies::director_spawn.run_if(net::is_simulating),
+                enemies::director_spawn.run_if(net::is_simulating).run_if(somebody_fights),
                 // enemy_move MUST be gated: streamed proxies carry a real Enemy, so on a
                 // client this would steer them with local AI and fight drive_proxies for
                 // the transform.
@@ -436,9 +441,10 @@ fn main() {
                 .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
-        // the bosses' rules are one list for this game and the headless one (`bosses::rules`)
-        .add_plugins(bosses::rules)
-        .add_plugins(bosses::looks)
+        // the bosses' rules are one list for this game and the headless one (`bosses::rules`), and
+        // so are the door's, and what lies behind it
+        .add_plugins((bosses::rules, door::rules, passage::rules))
+        .add_plugins((bosses::looks, door::look::DoorPlugin))
         // ------------- §9 new enemies (P08, bestiary.rs): the host moves, fires and resolves
         // the new kinds for every astronaut; every machine poses and dresses them from their
         // EnemyVis (a client's comes on the enemy-state lane) and draws their one-shots
@@ -552,7 +558,7 @@ fn main() {
                 player::gather_local_input,
                 player::player_input,
                 // (in front of somebody who has asked for silence nobody shoots: `bosses::Hush`)
-                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud),
+                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud).run_if(door::no_bell_rings).run_if(somebody_fights),
                 combat::projectile_move.run_if(bosses::loud),
                 combat::drone_update.run_if(bosses::loud),
                 combat::beam_update.run_if(bosses::loud),
@@ -612,7 +618,7 @@ fn main() {
                 pickups::pickup_update.run_if(net::is_simulating),
                 // The clock, boss marks and teleporter belong to the host — a client
                 // adopts them from RunSnapMsg instead of running a second, drifting copy.
-                director::run_clock.run_if(net::is_simulating).run_if(bosses::loud),
+                director::run_clock.run_if(net::is_simulating).run_if(bosses::loud).run_if(somebody_fights),
                 director::levelup_trigger,
                 // M14: a dev key, not a shipped one (B is also the level-up Banish key)
                 bosses::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
@@ -634,7 +640,7 @@ fn main() {
         )
         .add_systems(
             Update,
-            (interact::let_go, interact::open_hands)
+            (interact::let_go, lunch::unpack, interact::open_hands)
                 .chain()
                 .after(interact::take_deals)
                 .before(director::levelup_trigger)
@@ -694,7 +700,7 @@ fn main() {
             (
                 daynight::advance_sun.run_if(net::is_simulating),
                 daynight::drift_sun.run_if(net::is_client),
-                enemies::receive.run_if(net::is_simulating),
+                enemies::receive.run_if(net::is_simulating).run_if(somebody_fights),
                 gimmicks::crawl_sim.run_if(net::is_simulating).before(enemies::director_spawn),
                 gimmicks::crawl_drift.run_if(net::is_client),
                 gimmicks::spore_sim.run_if(net::is_simulating).after(enemies::rebuild_hash),
@@ -887,7 +893,7 @@ fn main() {
                 player::player_upkeep.run_if(net::is_simulating),
                 // ...but every machine runs its sheets' powerup and i-frame clocks (M6)
                 player::tick_player_timers,
-                director::stage_transition.run_if(curtain::dark_enough),
+                director::stage_transition.run_if(passage::dark_enough),
                 // Host AND client: spawns/pops the miniboss cache from RunState, which a
                 // client adopts from RunSnapMsg.
                 interact::sync_reward_cache.before(director::stage_transition),
@@ -900,6 +906,8 @@ fn main() {
                 director::death_watch,
                 // what Results banks, kept on RunState: the astronaut is gone by then (H1)
                 director::snapshot_local_sheet,
+                // and whose world is behind him, in his own save, the moment it is
+                director::put_behind.before(director::stage_transition),
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -936,7 +944,7 @@ fn main() {
                 ui::hud::update_tally,
                 ui::hud::update_vitals,
                 ui::hud::update_boss_bar,
-                ui::hud::update_prompt,
+                (ui::hud::update_prompt, ui::hud::fill_prompt).chain(),
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
                 (ui::hud::update_dust_overlay, ui::hud::helmet),
@@ -1132,25 +1140,15 @@ fn client_follow_host_run(
 /// Load the save; a placeholder RunState keeps Res<RunState> alive in menus.
 fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let mut save = save::MetaSave::load();
-    // --stagenow needs a MULTI-planet chain to advance into: tier 1 is Moon-only, so
-    // advancing from it hits the victory branch instead. Tier 3 gives Moon -> Mars ->
-    // DarkMoon, which also exercises the planet RADIUS change (140 -> 160) that would
-    // otherwise decode the streamed horde at the wrong arc scale.
-    let dev_tier = if std::env::args().any(|a| a == "--stagenow" || a == "curtain") { 3 } else { 1 };
-    let dev_tier = std::env::args().skip_while(|a| a != "--tier").nth(1).and_then(|n| n.parse().ok()).filter(|_| dev_mode()).unwrap_or(dev_tier);
     // Harness flags for the windowed/co-op tests, mirroring the headless ones: which hero
     // this instance plays (a joiner's own pick is what the host must seat), and which world
     // an --autodrop run lands on.
     let args: Vec<String> = std::env::args().collect();
     let arg = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let hero = content::characters::SuitKind::from_args(&args).unwrap_or(content::characters::SuitKind::Buzz);
-    let planet = match arg("--planet").as_deref() {
-        Some("mars") => content::planets::PlanetKind::Mars,
-        Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-        _ => bosses::asked_world().unwrap_or_else(events::home_of_the_forced),
-    };
+    let planet = content::planets::PlanetKind::from_args(&args).or_else(bosses::asked_world).unwrap_or_else(events::home_of_the_forced);
     dev_settings(&mut save, &args);
-    let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);
+    let mut run_state = run::RunState::new(hero, planet, &save).put_down(&args);
     commands.insert_resource(ui::menus::Selected::last(&save));
     commands.insert_resource(ui::menus::JoinAddr::last(&save));
     // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
@@ -1246,7 +1244,7 @@ fn enter_run(
     let guest = *role == net::NetRole::Client;
     // (and what he set out in is laid out for him the next time, and where to if he picked that)
     let picked = !guest && !run_state.is_daily && !dev_mode();
-    save.remember(run_state.character, picked.then(|| (run_state.chain[0], run_state.tier)));
+    save.remember(run_state.character, picked.then(|| run_state.planet()));
     if !role.is_networked() {
         note.clear();
     }
@@ -1340,10 +1338,10 @@ fn dev_stage_now(
         return;
     }
     *fired += time.delta_secs();
-    if *fired > 20.0 && run.stage == 0 {
+    if *fired > 20.0 && run.stage == run.from {
         *fired = -1.0e9; // once
-        pending.0 = Some(1);
-        info!("DEV --stagenow: advancing to stage 2");
+        pending.0 = content::journey::next(run.stage);
+        info!("DEV --stagenow: on to the next world");
     }
 }
 
@@ -1358,15 +1356,15 @@ fn dev_fast_boss(
         return;
     }
     if std::env::args().any(|a| a == "--bossnow") {
-        run.timer = config::BOSS_MARK + 4.0;
+        run.timer = content::journey::marks(run.stage).1 + 4.0;
         // ...and the spawn mix with it: a real boss arrives ~8 minutes in, with Beamers,
         // Burrowers and UFOs in the horde. Without this the boss is fought among a
         // minute-one crowd of shamblers, which tests none of the late-game lanes.
-        run.elapsed = config::STAGE_SECONDS[0] - run.timer;
+        run.elapsed = content::journey::clock(run.stage) - run.timer;
         // ...and the §3 run-time scaling term (run::scaling reads total_elapsed), exactly
         // as the headless --fast-boss and --minibossnow wind it.
         run.total_elapsed = run.total_elapsed.max(run.elapsed);
-        // Winding past MINIBOSS_MARKS would fire BOTH minibosses on the next tick as well,
+        // Winding past their marks would fire BOTH minibosses on the next tick as well,
         // burying a level-1 test player under three bosses at once. Mark them done.
         run.minibosses_spawned = [true; 2];
         info!("DEV --bossnow: clock wound to {:.0}s (minibosses skipped)", run.timer);
@@ -1463,7 +1461,7 @@ fn dev_again(time: Res<Time<Real>>, mut run: ResMut<run::RunState>, save: Res<sa
     *waited += time.delta_secs().min(0.25);
     if *waited > after {
         *waited = 0.0;
-        *run = run::RunState::new(run.character, run.chain[0], run.tier, &save);
+        *run = run::RunState::new(run.character, content::journey::stop(run.from).world, &save);
         next.set(AppState::InRun);
         info!("DEV --again: another run");
     }

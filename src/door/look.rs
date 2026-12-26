@@ -9,13 +9,14 @@
 
 use super::model::{self, FLAP, HINGE, PANE, SHADE, SILL, WINDOW};
 use super::{bell, FrontDoor, Rung, Thumb, DONG, HIGH, HOLD, HUSH, LAMP, ROUND};
+use crate::config::CAM_PITCH;
 use crate::content::planets::PlanetKind;
 use crate::ground::{seen_from, GroundMaterial, Laid, Regional};
 use crate::messages::{Sfx, SfxAt, SfxMsg};
 use crate::milo::{self, Milo};
 use crate::passage::LEAVES;
 use crate::planet::CurrentPlanet;
-use crate::player::{LocalPlayer, PlayerId, PlayerRig};
+use crate::player::{turn_after, CamRig, LocalPlayer, Player, PlayerId, PlayerRig};
 use crate::run::RunState;
 use crate::save::MetaSave;
 use crate::scenery::{mesh, paints, LightMaterial, Tins};
@@ -46,6 +47,7 @@ impl Plugin for DoorPlugin {
             .add_systems(Update, (hang, act, (dress, light_the_ground, ring_out)).chain())
             .add_systems(Update, everybody_turns.after(crate::horde::act).run_if(resource_exists::<CurrentPlanet>))
             .add_systems(Update, puts_out_his_hand.after(act).before(milo::animate))
+            .add_systems(Update, look_round.run_if(resource_exists::<CurrentPlanet>))
             .add_systems(
                 PostUpdate,
                 (turn_round, go_in, halos, super::says::say.run_if(resource_exists::<Kit>)).chain().after(crate::player::camera_rig).after(crate::photo::Posing).before(bevy::transform::TransformSystems::Propagate),
@@ -228,7 +230,7 @@ fn hang(
     let Some(m) = made.as_ref() else { return };
     let dir = tf.translation.normalize_or(Vec3::NEG_Y);
     // (until he has come near enough to see it, `turn_round` has the last word)
-    let front = sphere::tangent_frame(dir).0;
+    let front = super::front(planet.kind);
     let foot = Transform::from_translation(planet.surface_point(dir) - dir * 0.02).with_rotation(sphere::frame_quat(dir, -front));
     let open = if run.teleporter_open { AJAR } else { 0.0 };
     let warm = if run.teleporter_open { 1.0 } else { 0.0 };
@@ -584,6 +586,19 @@ fn halos(cam: Query<&GlobalTransform, With<PlayerRig>>, look: Res<Facade>, mut q
         // (a hand in front of the bulb, or the shade would cut it in half)
         *tf = Transform::from_translation(SHADE + foot.rotation.inverse() * to.normalize_or(Vec3::Y) * 0.55).with_rotation(turn).with_scale(Vec3::splat(2.0 + far * 0.055));
     }
+}
+
+/// Whoever is at the door when somebody goes in turns his eyes to it, from wherever he was looking:
+/// the dark is going to close on its window.
+fn look_round(time: Res<Time<Real>>, run: Res<RunState>, planet: Res<CurrentPlanet>, me: Query<&Player, With<LocalPlayer>>, mut rig: ResMut<CamRig>) {
+    let Some(into) = run.between.filter(|b| b.t < 0.0).map(|b| b.t + LEAVES) else { return };
+    let (Ok(me), door) = (me.single(), super::stands(planet.kind)) else { return };
+    if sphere::arc_dist(me.dir, door, planet.radius) > NEAR {
+        return;
+    }
+    let (dt, rate) = (time.delta_secs().min(0.05), 7.0 * (into / 0.25).clamp(0.0, 1.0));
+    rig.forward = turn_after(rig.forward, door - me.dir, me.dir, rate, dt);
+    rig.pitch += (CAM_PITCH - 0.06 - rig.pitch) * (1.0 - (-rate * dt).exp());
 }
 
 /// He goes in. (His body stands where it stood: the world does not run any more. It is the picture

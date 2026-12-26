@@ -471,7 +471,7 @@ pub fn spawn_boss(
     let (t, b) = sphere::tangent_frame(player_dir);
     let a = rng.gen_range(0.0..std::f32::consts::TAU);
     let ahead = looking.map(|l| Quat::from_axis_angle(player_dir, rng.gen_range(-BOSS_ARRIVES_WITHIN..BOSS_ARRIVES_WITHIN)) * l);
-    let dir = sphere::offset_dir(player_dir, ahead.unwrap_or(t * a.cos() + b * a.sin()), arrives_at(kind), planet.radius);
+    let dir = sphere::offset_dir(player_dir, ahead.unwrap_or(t * a.cos() + b * a.sin()), crate::reach::over(arrives_at(kind), planet.radius), planet.radius);
     stand(commands, assets, planet, dir, toward(dir, player_dir).unwrap_or(t), kind, sc)
 }
 
@@ -644,7 +644,7 @@ pub fn look_up(
     let up = rig.focus.normalize_or_zero();
     let mut want = 0.0f32;
     if up != Vec3::ZERO {
-        let (eye, at) = crate::player::chase_pose(rig.focus, up, rig.forward, crate::config::CAM_DISTANCE, rig.pitch);
+        let (eye, at) = crate::player::chase_pose(rig.focus, up, rig.forward, crate::config::CAM_DISTANCE * planet.kind.def().view, rig.pitch);
         let steep = |to: Vec3| to.dot(up).atan2((to - up * to.dot(up)).length());
         let top = steep(at - eye) + (crate::config::CAM_FOV_DEG * 0.5).to_radians();
         for (b, f, e) in &q {

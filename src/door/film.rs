@@ -2,7 +2,7 @@
 //! and rings, and everybody on the planet turns his head; what falls out on the ground once whoever
 //! waited there is down; and him going in, with the piece of the road behind it.
 
-use super::{stands, DONG, HOLD};
+use super::{front, stands, DONG, HOLD};
 use crate::config::*;
 use crate::content::enemies::EnemyKind;
 use crate::enemies;
@@ -51,7 +51,7 @@ fn stage(
     director.spawn_bank = -50.0;
     let name = reel.scene().to_owned();
     let (door, r, t) = (stands(planet.kind), planet.radius, reel.t());
-    let from = sphere::tangent_frame(door).0;
+    let from = front(planet.kind);
     if cue(&reel, 0.0) {
         // he stands where the scene begins, and the camera has always been behind him
         let far = match name.as_str() {

@@ -468,7 +468,7 @@ pub fn crawl_sim(
         let rng = &mut rng.0;
         let (t, b) = sphere::tangent_frame(anchor);
         let a = rng.gen_range(0.0..std::f32::consts::TAU);
-        let arc = rng.gen_range(CRAWL_ARC_MIN..CRAWL_ARC_MAX);
+        let arc = crate::reach::over(rng.gen_range(CRAWL_ARC.0..CRAWL_ARC.1), planet.radius);
         let dir = sphere::offset_dir(anchor, t * a.cos() + b * a.sin(), arc, planet.radius);
         // Before The Static, a site masses exactly until it rises; once it is up, from zero.
         let mass = if run.static_active { 0.0 } else { (1.0 - until_static / CRAWL_MASS_SECS).clamp(0.0, 1.0) };

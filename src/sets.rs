@@ -23,8 +23,8 @@ use bevy::render::view::ColorGrading;
 pub const TITLE: usize = 11;
 pub const TANK: usize = 12;
 pub const CABIN: usize = 16;
-/// The worlds on the chart: this and the next two, in the order of `PlanetKind::ALL`.
-pub const WORLDS: usize = 13;
+/// The worlds on the chart: this one and one after the other, in the order of the road.
+pub const WORLDS: usize = 17;
 
 pub struct SetsPlugin;
 

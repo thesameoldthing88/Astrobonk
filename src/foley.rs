@@ -52,11 +52,12 @@ pub struct Going<'w> {
     phase: Res<'w, RunPhase>,
     role: Res<'w, crate::net::NetRole>,
     curtain: Option<Res<'w, crate::curtain::Curtain>>,
+    run: Res<'w, crate::run::RunState>,
 }
 
 impl Going<'_> {
     pub(crate) fn on(&self) -> bool {
-        crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
+        crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone), Res::clone(&self.run))
     }
 }
 
