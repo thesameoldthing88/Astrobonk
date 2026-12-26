@@ -8,7 +8,8 @@
 //! * `eclipse`: the horde stands still while it looks up; then it is night wherever one stands, and
 //!   when it is over it is not.
 //! * `stars`: the squad is never without one for more than two seconds, each of them has its whole
-//!   warning, whoever stays in a ring is hit, and there is gold in the hole.
+//!   warning, somebody has to get out of the way of some, whoever stays in a ring is hit, and there is
+//!   gold in the hole.
 //! * `storm`: nobody can aim at whoever stands in it, and at whoever does not anybody can.
 //! * `devils`: whoever touches one goes up as high as a house and a half, takes his time coming down
 //!   and has not been hurt by it.
@@ -46,10 +47,13 @@ struct Man {
     cost: f32,
     /// Ticks in which that is still to be seen (a blow may land in one and be felt in the next).
     sore: u32,
-    /// A devil: thrown, how high, and seconds until he was down again (of the first time: nobody
-    /// here gets out of its way, and it comes after him).
+    /// Stars that were sent to where he was going.
+    meant: u32,
+    /// A devil: thrown, how high, and seconds until he was down again, or had come down on another of
+    /// them, who threw him from there (nobody here gets out of their way, and they come after him).
     thrown: bool,
     down: bool,
+    again: bool,
     peak: f32,
     aloft: f32,
     /// The storm: ticks inside it and outside it, and how many of them said so.
@@ -112,8 +116,12 @@ pub fn event_probe_stage(
         return;
     };
     let r = planet.radius;
-    let sent = told.read().filter(|m| !m.from_wire);
-    probe.sent.extend(sent.filter_map(|m| if let EventFx::Star { secs, .. } = m.fx { Some((on.age, secs)) } else { None }));
+    let sent: Vec<(Vec3, f32)> = told
+        .read()
+        .filter(|m| !m.from_wire)
+        .filter_map(|m| if let EventFx::Star { dir, secs, .. } = m.fx { Some((dir, secs)) } else { None })
+        .collect();
+    probe.sent.extend(sent.iter().map(|s| (on.age, s.1)));
     // (one that somebody could not have seen in time does nobody any harm, and proves nothing)
     let stars: Vec<(Vec3, f32)> = rings
         .iter()
@@ -123,6 +131,7 @@ pub fn event_probe_stage(
     for (pid, mut p, mut ps, mut procs, tech) in &mut q {
         let man = probe.men.entry(pid.0).or_default();
         let nth = pid.0 as usize;
+        man.meant += sent.iter().filter(|(dir, secs)| sphere::arc_dist(sphere::advance(p.dir, p.vel_t, r, *secs).0, *dir, r) < 3.0).count() as u32;
         // (nobody here dies of anything else, and whatever he loses is lost in this one tick)
         ps.hp = ps.stats.max_hp;
         let out = |from: Vec3, metres: f32| sphere::offset_dir(from, sphere::tangent_frame(from).0, metres, r);
@@ -195,12 +204,13 @@ pub fn event_probe_watch(
             man.sore -= 1;
             man.cost = man.cost.max(lost);
         }
+        man.again |= !man.down && man.aloft > 1.0 && tech.toss_cd >= devils::AGAIN;
+        man.down |= man.again || man.thrown && p.grounded;
         if tech.lofted && !man.down {
             man.thrown = true;
             man.peak = man.peak.max(p.height);
             man.aloft += dt;
         }
-        man.down |= man.thrown && p.grounded;
         if on.kind == EventKind::Storm && storm.active {
             let far = sphere::arc_dist(p.dir, storm.dir, r);
             // (at the edge it is anybody's guess for a tick)
@@ -303,8 +313,13 @@ pub fn report(world: &mut World) -> bool {
             if probe.shards < 8 {
                 bad.push("there is nothing in the holes".into());
             }
+            // (how many it is for each of them hangs on where he looks while he runs: `stars::self_check`
+            // is who counts his turns)
+            if men.iter().all(|(_, m)| m.meant == 0) {
+                bad.push("nobody has had to get out of the way of any".into());
+            }
             for (id, m) in &men {
-                said.push(format!("P{id} stood in a ring and lost {:.0}", m.cost));
+                said.push(format!("P{id} was sent {} where he was going, stood in a ring and lost {:.0}", m.meant, m.cost));
                 if m.got == 0 || m.cost < 8.0 {
                     bad.push(format!("P{id} stood in a ring until it landed, and was hit {} times for {:.1}", m.got, m.cost));
                 }
@@ -321,8 +336,9 @@ pub fn report(world: &mut World) -> bool {
         EventKind::Devils => {
             said.push(format!("{} of the horde in the air at once", probe.flew));
             for (id, m) in &men {
-                said.push(format!("P{id} thrown {:.1} m up, {:.1} s in the air", m.peak, m.aloft));
-                if !m.thrown || !(12.0..19.0).contains(&m.peak) || m.aloft < 2.4 {
+                said.push(format!("P{id} thrown {:.1} m up, {:.1} s in the air{}", m.peak, m.aloft, if m.again { ", and up again" } else { "" }));
+                // (fifteen, and the ground is not flat; and his legs are his own up there: a jump is four more)
+                if !m.thrown || !(12.0..23.0).contains(&m.peak) || m.aloft < 2.4 && !m.again {
                     bad.push(format!("P{id} was put in the way of one: thrown {}, {:.1} m, {:.1} s", m.thrown, m.peak, m.aloft));
                 }
             }

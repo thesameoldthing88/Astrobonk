@@ -2,8 +2,8 @@
 //!
 //! `--netlog` prints, at every full second of an event, what this machine has of it and where
 //! everything in it is at that second, every star as it is sent, and what becomes of its own
-//! astronaut: thrown by a devil, back on the ground, hit by a star. `tools/dev/sky_twice.sh` holds a
-//! host's log and a joiner's next to each other.
+//! astronaut: thrown by a devil, back on the ground, hit by a star. The host also says whom a star has
+//! come down on. `tools/dev/sky_twice.sh` holds a host's log and a joiner's next to each other.
 //!
 //! `--chase` (with `--dev`) sends this machine's own astronaut to where it happens, again and
 //! again: under the star, into the devil (and down again with a slam), into the storm. A bot that
@@ -11,10 +11,12 @@
 
 use super::stars::{Crater, FallingStar};
 use super::{bloom, devils, eclipse, level, whiteout, Event, EventFx, EventFxMsg, EventKind, On};
+use crate::config::STAR_DAMAGE;
 use crate::events_world::DustStorm;
+use crate::messages::PlayerHitMsg;
 use crate::net::{NetDebug, NetRole};
 use crate::planet::CurrentPlanet;
-use crate::player::{InputIntent, LocalPlayer, Player};
+use crate::player::{InputIntent, LocalPlayer, Player, PlayerId};
 use crate::run::{PlayerState, RunState};
 use crate::sphere;
 use crate::techs::MoveTech;
@@ -58,6 +60,8 @@ struct Said {
     second: i32,
     aloft: Option<(f32, f32)>,
     hp: f32,
+    /// Where one has been sent.
+    stars: Vec<Vec3>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -67,13 +71,15 @@ fn tell(
     planet: Res<CurrentPlanet>,
     storm: Res<DustStorm>,
     run: Res<RunState>,
-    mut fx: MessageReader<EventFxMsg>,
+    (mut fx, mut blows): (MessageReader<EventFxMsg>, MessageReader<PlayerHitMsg>),
     me: Query<(&Player, &PlayerState, &MoveTech), With<LocalPlayer>>,
-    burns: Query<&Crater>,
+    names: Query<&PlayerId>,
+    (burns, falling): (Query<&Crater>, Query<&FallingStar>),
     mut said: Local<Said>,
 ) {
     let Some(on) = event.now() else {
         fx.clear();
+        blows.clear();
         return;
     };
     let (what, r) = (on.row().flag, planet.radius);
@@ -92,8 +98,18 @@ fn tell(
     }
     for m in fx.read() {
         match m.fx {
-            EventFx::Star { dir, secs, big } => info!("EVENT[{:?}] star at={} lands={:.1}{}{}", *role, spot(dir), on.age + secs, if big { " big" } else { "" }, if m.from_wire { "" } else { " sent" }),
+            EventFx::Star { dir, secs, big } => {
+                said.stars.push(dir);
+                info!("EVENT[{:?}] star at={} lands={:.1}{}{}", *role, spot(dir), on.age + secs, if big { " big" } else { "" }, if m.from_wire { "" } else { " sent" });
+            }
             EventFx::Tossed { owner, who, dir } => info!("EVENT[{:?}] devil {who} has thrown P{owner} at {}{}", *role, spot(dir), if m.from_wire { ", as I hear" } else { "" }),
+        }
+    }
+    // (only the host deals them out, and he knows a star from a bite)
+    for b in blows.read() {
+        let star = b.amount > 0.0 && said.stars.iter().any(|d| sphere::arc_dist(*d, b.from.normalize_or(Vec3::Y), r) < 0.3);
+        if let (true, Ok(id)) = (star, names.get(b.victim)) {
+            info!("EVENT[{:?}] a star has come down on P{}: {:.0}", *role, id.0, b.amount);
         }
     }
     let Some((p, ps, tech)) = me.iter().next() else { return };
@@ -109,8 +125,9 @@ fn tell(
         }
         (None, false) => {}
     }
-    let burnt = burns.iter().any(|c| c.age < 1.2 && sphere::arc_dist(c.dir, p.dir, r) < 7.0);
-    if ps.hp < said.hp - 4.0 && burnt {
+    // (too much for a bite; and a joiner may have heard of the blow before his own star is down)
+    let there = burns.iter().filter(|c| c.age < 1.2).map(|c| c.dir).chain(falling.iter().filter(|s| s.left < 1.2).map(|s| s.dir)).any(|d| sphere::arc_dist(d, p.dir, r) < 7.0);
+    if ps.hp < said.hp - 0.7 * STAR_DAMAGE && there {
         info!("EVENT[{:?}] I was hit where a star came down: {:.0} -> {:.0}", *role, said.hp, ps.hp);
     }
     said.hp = ps.hp;
@@ -137,7 +154,7 @@ fn chase(
             i.slide |= *up > 2.1 && *up - time.delta_secs() <= 2.1;
             (!tech.lofted && on.at_work()).then(|| devils::nearest(on, r, p.dir))
         }
-        EventKind::Stars => falling.iter().filter(|s| s.left < 1.7 && far(s.dir) < 11.0).min_by(|a, b| far(a.dir).total_cmp(&far(b.dir))).map(|s| s.dir),
+        EventKind::Stars => falling.iter().filter(|s| s.left < 2.2 && far(s.dir) < 11.0).min_by(|a, b| far(a.dir).total_cmp(&far(b.dir))).map(|s| s.dir),
         EventKind::Storm => storm.active.then_some(storm.dir).filter(|d| far(*d) > 6.0),
         _ => None,
     };

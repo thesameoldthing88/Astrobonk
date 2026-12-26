@@ -22,9 +22,10 @@ key AltLeft+Enter; stay title 1.5
 key AltLeft+Enter; stay title 1.5
 
 say 4. one press after the other while the tape is still going across: one page, not two
-press north; expect pad; to LAUNCH; press south; press south; until wardrobe 15; stay wardrobe 1
+# (halves of a press, or the second one comes when the new page is there, and that listens)
+press north; expect pad; to LAUNCH; down south; up south; down south; up south; until wardrobe 15; stay wardrobe 1
 press east; until title 15; wait 1
-press start; press start; until wardrobe 15; stay wardrobe 1
+down start; up start; down start; up start; until wardrobe 15; stay wardrobe 1
 
 say 5. into a run
 press start; until chart 60; wait 1; press start; until ground 240; stay ground 1

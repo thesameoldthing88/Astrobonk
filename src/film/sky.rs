@@ -22,7 +22,8 @@ const SEED: u32 = 0x5EED_0007;
 
 /// The scene is one of the six: which, and what to keep of it.
 pub fn scene(name: &str) -> Option<(EventKind, f32, f32)> {
-    crate::events::named(name).map(|k| (k, 0.4, k.row().secs + 2.0))
+    // (the devils leave something behind)
+    crate::events::named(name).map(|k| (k, 0.4, k.row().secs + if k == EventKind::Devils { 5.0 } else { 2.0 }))
 }
 
 /// Where he stands as it begins, and which way the lens looks: by day, with room round him and
@@ -75,9 +76,11 @@ fn mark(kind: EventKind, planet: &CurrentPlanet, flora: &WorldFlora, solids: &Pr
     Some((stand, level(c, stand)))
 }
 
-/// Which of the three devils he is after by then: each of them gets its scene.
+/// Which of the three devils he is after by then: each of them gets its scene, or `--who N` all of it.
 fn after(t: f32) -> usize {
-    if t < 8.0 {
+    if let Some(who) = super::number("--who") {
+        who as usize % devils::DEVILS.len()
+    } else if t < 8.0 {
         1
     } else if t < 16.0 {
         0
