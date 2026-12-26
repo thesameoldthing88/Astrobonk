@@ -6,6 +6,8 @@ HOW TO START
 3. Windows may say it protected your PC, because this build is not signed.
    Click "More info", then "Run anyway".
 4. Turn the sound on.
+The curtain opens once everything has been drawn behind it. On an older computer the first
+start of an evening can take up to a minute. Somebody walks up and down for you meanwhile.
 
 CONTROLS
 W A S D        move
@@ -17,10 +19,12 @@ F              flashlight
 Q              blink, once you own the item for it
 1 2 3 4        pick a card (R deals again, B bans one, X skips)
 Esc            pause and settings
+Arrows, Enter  every menu, if you would rather leave the mouse alone
 F11            full screen, or a window
 
 Your weapons fire by themselves. You steer.
 To go fast: slide down into a crater and jump on the way out.
+A new save starts with the Moon alone. Win there once, and the next run can go on to Mars.
 
 PLAYING WITH A FRIEND (up to four)
 You all need this same build (the version beside QUIT on the title screen has to be the
@@ -28,8 +32,8 @@ same for everybody), and to be on the same home network.
 1. One of you chooses HOST CO-OP on the title screen and starts a run. If Windows asks
    about the firewall, allow it on private networks.
    The address to read out is on the title screen and in the pause menu.
-2. The others choose JOIN CO-OP, type that address and press Enter. You can come in
-   while a run is going on.
+2. The others choose JOIN CO-OP, type that address (or paste the message it came in with
+   Ctrl V) and press Enter. You can come in while a run is going on.
 Not on the same network? The host has to forward UDP port 5011 in the router, or all of
 you use the same VPN.
 
