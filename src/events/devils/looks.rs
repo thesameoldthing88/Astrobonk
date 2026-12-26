@@ -1,8 +1,8 @@
 //! What the three of them look like: turns of dust that climb and go round, each at a speed of its
 //! own, on a spine that leans where it is going (it is where the foot will be in a moment: they
 //! look before they step). A face that floats on all that and never goes round with it, something on
-//! the head, and what they have picked up. When one runs down, all of it comes down with it, and
-//! the hat stays on the ground for a while.
+//! the head, and what they have picked up. When one runs down, all of that comes down with it, and
+//! lies about for a while: hats on their brims, tins on their sides, cactuses standing.
 //!
 //! Something as big as a house that goes where it likes will stand in front of the lens sooner or
 //! later: there is a hole in it wherever one has to look through it ([`room`]).
@@ -17,7 +17,8 @@ use crate::milo;
 use crate::planet::StageScoped;
 use crate::player::PlayerRig;
 use crate::scenery::kit::Paints;
-use std::f32::consts::PI;
+use bevy::light::NotShadowCaster;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 pub fn register(app: &mut App) {
     app.add_systems(Startup, make).add_systems(
@@ -50,14 +51,20 @@ fn wide(who: usize, k: f32) -> f32 {
 const TURNS: [usize; 3] = [12, 8, 10];
 const FACE: [f32; 3] = [0.62, 0.47, 0.64];
 const HEAD: [f32; 3] = [2.65, 1.25, 1.15];
+/// How much of that is left of it once it lies there. (He is not as big as he was, either, and nobody
+/// can see over a hat five metres wide.)
+const LEFT: f32 = 0.6;
+/// The inside of any hat.
+const LINING: u32 = 0x33211F;
 
 enum What {
     /// One turn of the dust: where on its way up it began.
     Turn(f32),
     /// The hem of it, `how wide`, dragging over the ground.
     Hem(f32),
-    /// Something it has picked up: how high, how far out, from where, how fast round, how big.
-    Loot { k: f32, off: f32, from: f32, round: f32, size: f32 },
+    /// Something it has picked up: how high, how far out, from where, how fast round, how big, and
+    /// how it will lie there.
+    Loot { k: f32, off: f32, from: f32, round: f32, size: f32, lies: Lies },
     Eyes,
     Face,
     Badge,
@@ -70,11 +77,17 @@ struct Part {
     what: What,
 }
 
+/// How something comes to rest: how far its middle is over the ground then (of its size), and whether
+/// it is on its side.
+#[derive(Clone, Copy)]
+struct Lies(f32, bool);
+
 /// Lying about, after they have gone.
 #[derive(Component)]
 struct Lost {
     age: f32,
-    size: Vec3,
+    size: f32,
+    lies: Lies,
 }
 
 /// Everything they are made of, modelled before anybody needs it.
@@ -204,7 +217,10 @@ fn worry(p: &Paints) -> MeshData {
 fn cowboy(p: &Paints, felt: u32, band: u32) -> MeshData {
     let mut m = MeshData::new();
     let c = p.lit(felt);
-    m.add_lathe(&[(0.0, -0.02), (0.55, -0.02), (0.92, 0.0), (1.0, 0.035), (0.92, 0.075), (0.56, 0.06), (0.50, 0.10), (0.47, 0.58), (0.38, 0.72), (0.18, 0.70), (0.0, 0.66)], 32, Transform::IDENTITY, c);
+    m.add_lathe(&[(0.47, -0.02), (0.55, -0.02), (0.92, 0.0), (1.0, 0.035), (0.92, 0.075), (0.56, 0.06), (0.50, 0.10), (0.47, 0.58), (0.38, 0.72), (0.18, 0.70), (0.0, 0.66)], 32, Transform::IDENTITY, c);
+    // (they turn over as they go round, and half of the time it is the hole for the head one sees)
+    m.add_lathe(&[(0.0, 0.50), (0.34, 0.48), (0.42, 0.34), (0.445, 0.10)], 32, Transform::IDENTITY, p.lit(LINING));
+    m.add_lathe(&[(0.445, 0.10), (0.455, -0.005), (0.47, -0.02)], 32, Transform::IDENTITY, p.lit(band));
     m.add_lathe(&[(0.495, 0.075), (0.535, 0.09), (0.525, 0.22), (0.488, 0.235)], 32, Transform::IDENTITY, p.lit(band));
     m.deform_since(0, |q| {
         let brim = (((q.x * q.x + q.z * q.z).sqrt() - 0.52) / 0.48).clamp(0.0, 1.0);
@@ -223,7 +239,9 @@ fn cowboy(p: &Paints, felt: u32, band: u32) -> MeshData {
 fn bucket(p: &Paints) -> MeshData {
     let mut m = MeshData::new();
     let (zinc, dark) = (p.lit(0xB9C4CE), p.lit(0x74808F));
-    m.add_lathe(&[(0.0, 0.02), (1.02, 0.0), (1.08, 0.05), (1.02, 0.10), (0.96, 0.12), (0.84, 0.86), (0.88, 0.90), (0.84, 0.96), (0.76, 1.42), (0.66, 1.46), (0.0, 1.44)], 26, Transform::from_rotation(Quat::from_rotation_z(0.16)), zinc);
+    let aslant = Transform::from_rotation(Quat::from_rotation_z(0.16));
+    m.add_lathe(&[(0.94, 0.02), (1.02, 0.0), (1.08, 0.05), (1.02, 0.10), (0.96, 0.12), (0.84, 0.86), (0.88, 0.90), (0.84, 0.96), (0.76, 1.42), (0.66, 1.46), (0.0, 1.44)], 26, aslant, zinc);
+    m.add_lathe(&[(0.0, 1.34), (0.64, 1.34), (0.94, 0.02)], 26, aslant, dark);
     let handle: Vec<Vec3> = (0..=16).map(|i| i as f32 / 16.0 * PI).map(|a| Vec3::new(a.cos() * 1.06, 0.12 - 0.92 * a.sin(), 0.34 * a.sin())).collect();
     m.add_tube(&handle, &[0.045; 17], 6, Transform::IDENTITY, dark);
     for s in [-1.0f32, 1.0] {
@@ -298,16 +316,22 @@ fn cactus(p: &Paints) -> MeshData {
 // ─── on stage ───────────────────────────────────────────────────────────────
 
 /// They come when it begins, and when it is over only what they dropped is left.
-#[allow(clippy::type_complexity)]
-fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>, parts: Query<(Entity, &Part, &Transform)>, mut here: Local<Option<u32>>) {
+fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>, parts: Query<(Entity, &Part)>, mut here: Local<Option<u32>>) {
     let on = event.on(EventKind::Devils);
     if on.map(|o| o.seed) == *here {
         return;
     }
     *here = on.map(|o| o.seed);
-    for (e, part, tf) in &parts {
-        if matches!(part.what, What::Hat | What::Loot { .. }) && on.is_none() {
-            commands.entity(e).remove::<Part>().insert(Lost { age: 0.0, size: tf.scale });
+    for (i, (e, part)) in parts.iter().enumerate() {
+        let dropped = match part.what {
+            // (a brim goes down in front and behind, and that is what it stands on)
+            What::Hat => Some((HEAD[part.who] * LEFT, Lies([0.26, 0.02, 0.05][part.who], false))),
+            What::Loot { size, lies, .. } => Some((size, lies)),
+            _ => None,
+        };
+        if let (Some((size, lies)), None) = (dropped, on) {
+            // (they will not all be gone in the same moment)
+            commands.entity(e).remove::<(Part, NotShadowCaster)>().insert((Lost { age: -0.13 * (i % 12) as f32, size, lies }, Visibility::Inherited));
         } else {
             commands.entity(e).despawn();
         }
@@ -315,7 +339,13 @@ fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>,
     let Some(on) = on else { return };
     for who in 0..DEVILS.len() {
         let mut put = |what: What, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>| {
-            commands.spawn((Part { who, what }, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_scale(Vec3::ZERO), StageScoped));
+            // (the dust has a shadow, and what he has on his head. The rest is small and goes round in
+            // that one; and whatever throws one is drawn three times)
+            let small = !matches!(what, What::Turn(_) | What::Hem(_) | What::Hat);
+            let part = commands.spawn((Part { who, what }, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_scale(Vec3::ZERO), StageScoped)).id();
+            if small {
+                commands.entity(part).insert(NotShadowCaster);
+            }
         };
         for i in 0..TURNS[who] {
             put(What::Turn(i as f32 / TURNS[who] as f32), &things.turns[[0, 1, 2, 1][(i + who) % 4]], &things.paint);
@@ -333,16 +363,18 @@ fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>,
         let n = [7usize, 10, 8][who];
         for i in 0..n {
             let die = |k: u32| on.roll((who * 32 + i) as u32, 40 + k);
-            let (mesh, size) = match (who, i) {
-                (0, 0..5) => (hat[i % 2], 0.62),
-                (0, 5) | (2, 0) => (tin[i % 2], 0.62),
-                (1, 0) => (hat[1], 0.62),
-                (1, 1) | (0, _) => (cactus, 0.80),
-                (1, _) => (tin[i % 2], 0.66),
-                _ => (cactus, 0.95),
+            // (a hat on its brim, a tin on its side, and a cactus wherever it is)
+            let (on_brim, on_side, planted) = (Lies(0.26, false), Lies(0.35, true), Lies(0.52, false));
+            let (mesh, size, lies) = match (who, i) {
+                (0, 0..5) => (hat[i % 2], 0.62, on_brim),
+                (0, 5) | (2, 0) => (tin[i % 2], 0.62, on_side),
+                (1, 0) => (hat[1], 0.62, on_brim),
+                (1, 1) | (0, _) => (cactus, 0.80, planted),
+                (1, _) => (tin[i % 2], 0.66, on_side),
+                _ => (cactus, 0.95, planted),
             };
             let k = 0.10 + 0.84 * (i as f32 + 0.6 * die(0)) / n as f32;
-            put(What::Loot { k, off: 0.45 + 0.55 * die(1), from: i as f32 * 2.399, round: 4.4 - 1.6 * k + 0.8 * die(2), size: size * (0.85 + 0.35 * die(3)) }, mesh, &things.paint);
+            put(What::Loot { k, off: 0.45 + 0.55 * die(1), from: i as f32 * 2.399, round: 4.4 - 1.6 * k + 0.8 * die(2), size: size * (0.85 + 0.35 * die(3)), lies }, mesh, &things.paint);
         }
     }
 }
@@ -352,7 +384,9 @@ struct Spine<'a> {
     on: &'a On,
     planet: &'a CurrentPlanet,
     who: usize,
-    /// How much of him is standing.
+    /// How far he has come up, how far he has run down again, and how much of him that leaves.
+    come: f32,
+    spent: f32,
     up: f32,
     foot: Vec3,
     ground: f32,
@@ -361,7 +395,8 @@ struct Spine<'a> {
 impl<'a> Spine<'a> {
     fn of(on: &'a On, planet: &'a CurrentPlanet, who: usize) -> Self {
         let foot = foot(on, who, on.age, planet.radius, false);
-        Self { on, planet, who, up: standing(on, who), foot, ground: planet.surface(foot) }
+        let (come, spent) = come_and_spent(on, who);
+        Self { on, planet, who, come, spent, up: come * (1.0 - spent), foot, ground: planet.surface(foot) }
     }
 
     fn at(&self, k: f32) -> Vec3 {
@@ -405,7 +440,7 @@ fn dance(
     cam: Query<&Transform, (With<PlayerRig>, Without<Part>)>,
     me: Query<&Transform, (With<LocalPlayer>, Without<PlayerRig>, Without<Part>)>,
     mut look: Local<[Vec3; 3]>,
-    mut parts: Query<(&Part, &mut Transform)>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility)>,
 ) {
     let (Some(on), Ok(cam)) = (event.on(EventKind::Devils), cam.single()) else { return };
     let eye = cam.translation;
@@ -423,11 +458,17 @@ fn dance(
         look[i] = if was == Vec3::ZERO { want } else { was.lerp(want, 0.12).normalize_or(want) };
     }
     let age = on.age;
-    for (part, mut tf) in &mut parts {
+    let gone = |s: &Spine| eye.angle_between(s.foot) > crate::ground::seen_from(eye.length(), planet.radius, 6.0 + 1.3 * DEVILS[s.who].high) + 0.05;
+    let gone: Vec<bool> = spines.iter().map(gone).collect();
+    for (part, mut tf, mut vis) in &mut parts {
         let s = &spines[part.who];
         let (who, up) = (part.who, s.up);
-        if up <= 0.001 {
-            tf.scale = Vec3::ZERO;
+        // (not before he has got up; then not a moment longer than he stands, but for what he drops; and
+        // never when he is behind the world, hat and all)
+        let there = if matches!(part.what, What::Hat | What::Loot { .. }) { s.come } else { up };
+        let drawn = there > 0.001 && !gone[who];
+        vis.set_if_neq(if drawn { Visibility::Inherited } else { Visibility::Hidden });
+        if !drawn {
             continue;
         }
         *tf = match part.what {
@@ -456,16 +497,24 @@ fn dance(
                     scale: Vec3::new(r, 0.95 * up, r),
                 }
             }
-            What::Loot { k, off, from, round, size } => {
+            What::Loot { k, off, from, round, size, .. } => {
                 let a = from + age * round;
                 let (t, b) = sphere::tangent_frame(s.foot);
                 // (it goes round the way the dust does: `add_tube`'s head leads)
                 let out = t * a.cos() + b * a.sin();
                 let bob = 0.35 * (age * 2.2 + from).sin();
+                // when there is nothing to hold it any more it flies off to the side
+                let flung = s.spent * (0.8 + 2.0 * off);
+                let mut c = s.at(k) + out * (s.wide(k) + off * (0.4 + 0.6 * s.come) + flung) + s.foot * (bob * up + 0.25);
+                if s.spent > 0.0 {
+                    // (and out there the ground is not as high as it was under his foot)
+                    let d = c.normalize_or(s.foot);
+                    c += d * (planet.surface(d) - s.ground) * s.spent;
+                }
                 Transform {
-                    translation: s.at(k) + out * (s.wide(k) + off * (0.4 + 0.6 * up)) + s.foot * (bob * up + 0.25),
+                    translation: c,
                     rotation: facing(s.foot, out) * Quat::from_rotation_x(age * 2.7 * up + from) * Quat::from_rotation_z(age * 1.9 * up),
-                    scale: Vec3::splat(size * (0.2 + 0.8 * up)),
+                    scale: Vec3::splat(size * (0.2 + 0.8 * s.come)),
                 }
             }
             What::Eyes | What::Face => {
@@ -494,7 +543,7 @@ fn dance(
                 let loose = 1.0 - up;
                 let rock = (age * 5.2).sin() * 0.42 * loose + (age * 3.3).sin() * 0.05;
                 let hop = 0.10 * (age * 6.1).sin().abs() * up;
-                let size = HEAD[who] * (0.35 + 0.65 * (on.age / 1.4).min(1.0));
+                let size = HEAD[who] * (0.35 + 0.65 * (on.age / 1.4).min(1.0)) * (1.0 - (1.0 - LEFT) * s.spent);
                 Transform {
                     translation: s.at(1.0) + y * (hop - 0.25 * up) + s.foot * 0.06,
                     rotation: facing(y, f) * Quat::from_rotation_z(rock) * Quat::from_rotation_x(rock * 0.6 - 0.08 * up),
@@ -514,19 +563,31 @@ fn dance(
 }
 
 /// What they dropped lies about, and is gone when nobody is looking any more.
-fn what_is_left(mut commands: Commands, time: Res<Time>, planet: Res<CurrentPlanet>, mut q: Query<(Entity, &mut Lost, &mut Transform)>) {
+#[allow(clippy::type_complexity)]
+fn what_is_left(
+    mut commands: Commands,
+    time: Res<Time>,
+    planet: Res<CurrentPlanet>,
+    cam: Query<&Transform, (With<PlayerRig>, Without<Lost>)>,
+    me: Query<&Transform, (With<LocalPlayer>, Without<PlayerRig>, Without<Lost>)>,
+    mut q: Query<(Entity, &mut Lost, &mut Transform)>,
+) {
+    let eye = cam.iter().next().map(|tf| tf.translation);
+    let him = me.iter().next().map(|tf| tf.translation + tf.translation.normalize_or_zero() * 0.9);
     for (e, mut l, mut tf) in &mut q {
         l.age += time.delta_secs();
         let up = tf.translation.normalize_or(Vec3::Y);
-        // it settles on the brim, or on its side
-        let floor = planet.surface_point(up) + up * (0.05 + 0.10 * l.size.x.min(1.0));
+        let Lies(over, side) = l.lies;
+        let floor = planet.surface_point(up) + up * (over * l.size);
         tf.translation = tf.translation.lerp(floor, (time.delta_secs() * 9.0).min(1.0));
-        let lies = sphere::frame_quat(up, tf.rotation * Vec3::NEG_Z);
+        let lies = sphere::frame_quat(up, tf.rotation * Vec3::NEG_Z) * Quat::from_rotation_z(if side { FRAC_PI_2 } else { 0.0 });
         tf.rotation = tf.rotation.slerp(lies, (time.delta_secs() * 6.0).min(1.0));
         let going = ((l.age - 6.0) / 0.35).clamp(0.0, 1.0);
-        tf.scale = l.size * (1.0 - going);
+        // (one could lose him behind the sheriff's)
+        let room = eye.zip(him).filter(|_| l.size > 1.0).map_or(1.0, |(eye, him)| room(tf.translation, l.size, eye, him));
+        tf.scale = Vec3::splat(l.size * (1.0 - going) * room);
         if going >= 1.0 {
-            let (at, size) = (tf.translation, l.size.x);
+            let (at, size) = (tf.translation, l.size);
             crate::fx::draw(&mut commands, move |b| b.dust(at, up, Vec3::ZERO, 4, 1.6, 0.35 + 0.2 * size));
             commands.entity(e).despawn();
         }

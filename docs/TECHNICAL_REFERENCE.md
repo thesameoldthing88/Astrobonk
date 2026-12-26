@@ -1386,7 +1386,8 @@ cut short, and each module's own arithmetic.
 order the seed decides, one in each of `WINDOWS` (shares of the stage's length, so a shorter stage has shorter windows),
 the whole of it inside. `conduct` (host) begins what is due if no stage boss is alive; one that arrives in the middle of an
 event sends it into its ending (`bow_out`). `clear` takes it away on every way into and out of a run, a new stage lays down
-a new programme. (Nothing here draws from `run::GameRng`.)
+a new programme. (Nothing here draws from `run::GameRng`.) The staged tests `--techs` and `--bestiary` outlast the first
+window and look at what somebody does whom nobody holds: nothing is on in those two unless it was asked for (`rehearsal`).
 
 **What there is to know about it** is `Event::now()`: an `On { kind, age, seed, at, north, cue }`. `at` is where the squad was
 as it began, `north` which way the first of them was looking, and `cue` a place and a second that the host adds later: where
@@ -1398,7 +1399,7 @@ since, is an `EventFx` on the hazard lane: a star sent down on somebody, and som
 | Event | Rules | What else it touches |
 |---|---|---|
 | Eclipse | `eclipse::shade` goes into `RunState::shade`, and `daynight::Sun` counts it as night everywhere: speed, spawn band, pay, Nightfall. The horde stands still from 3.55 to 5.25 s (`Event::spellbound`, `hold_everyone`) | `eclipse::Show` stages sun and Earth for `sky`, `daynight`, `toon` (embers along the edges of things) and `ground` (the slab whose shadow is the edge of the dark) |
-| Falling stars | `send_down` (host) picks a spot in somebody's picture every 1.75 to 1.05 s; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`; to the horde, `STAR_BLOW` | `pickups`: a star's gold does not fall out of anybody, and nothing pulls it in until he goes for it |
+| Falling stars | `send_down` (host) picks a spot in the picture of each of the squad every 1.75 to 1.05 s, and every other one of his is aimed at him; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`; to the horde, `STAR_BLOW` | `pickups`: a star's gold does not fall out of anybody, and nothing pulls it in until he goes for it |
 | Dust storm | `events_world`: 24 m, 26 s, 3.2 m/s; `InStorm` on every astronaut inside | `gaze::they_look_for_him` |
 | Dust devils | `devils::foot(on, i, age, r)` is where the foot of each is. `sweep_players` throws whoever touches one, on the machine that moves him; the host's word (`EventFx::Tossed`) goes for a joiner who has not noticed. `ride` carries the horde up | `techs::MoveTech` `lofted`, `float`: how he falls, `DEVIL_SLAM` |
 | Spore bloom | `bloom::front(since, r)` is where the wave is; the caps are the stage's own (`gimmicks::prime_spore`) | `SproutMaterial` (`bloom.wgsl`), and `life.wgsl`, by which the ground, the rocks and the big caps glow and let the wave through. Their paint is told of a bloom when it comes on and when a cap is struck (`looks::Told`), and goes by the game's clock from there: paint that is changed every frame costs the engine a round of everything that wears it |
@@ -2336,6 +2337,7 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | Particles | Not pooled: each burst spawns and despawns entities | `src/fx.rs:132-162` |
 | Warnings on the ground | Every corner of a ring is a sounding of the land, a few hundred to a ring, every frame. Two bands that share a circle share its soundings (`Paper::slice`), and what is behind the world is not laid at all (`Bits::behind_the_world`): when every cap on the Dark Moon goes off, that is most of them | `src/peril.rs`; `src/bits.rs` |
 | Spore clouds | Eight and a half thousand triangles each, and a dozen at once in a bloom: those behind the world are not drawn | `spore_visuals` in `src/gimmicks.rs` |
+| Small things that throw a shadow | Whatever does is drawn three times: once, and once into each of the two shadow maps. Since the twenty-five hats, tins and cactuses that go round in the dust devils throw none of their own, all three devils together cost a little over half of what they had (measured in software) | `come_and_go` in `src/events/devils/looks.rs` |
 | Paint that changes | Whoever changes a tin of paint every frame has everything that wears it gone round every frame: section 20, no. 16 | `src/events/bloom/looks.rs`; `make_way` in `src/scenery.rs` |
 | UI | `update_hud` rewrites 8 texts every frame even when unchanged | `src/ui/hud.rs:336-372` |
 | Pickups | Idle pickups rewrite their transform every frame | `src/pickups.rs:197-202`; `src/netenemy.rs:755-760` |
