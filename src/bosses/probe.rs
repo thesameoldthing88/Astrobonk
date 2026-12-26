@@ -321,6 +321,19 @@ fn foresee(kind: BossKind, f: &Fight, e: &Enemy, parts: &Query<(&Part, Option<(&
     (ahead, lands)
 }
 
+/// How far the best of what he carries reaches: nobody with a wrench in his hand stands five metres
+/// off and hopes.
+fn reaches(ps: &PlayerState) -> f32 {
+    use crate::content::weapons::{Behavior::*, WeaponDef};
+    // (what goes round him has no cooldown: it bites whoever it touches so often)
+    let worth = |(d, level): &(WeaponDef, u32)| d.damage * d.projectiles as f32 / if d.cooldown > 0.0 { d.cooldown } else { 0.6 } * (1.0 + 0.2 * *level as f32);
+    let best = ps.weapons.iter().map(|w| (w.kind.def(), w.level)).max_by(|a, b| worth(a).total_cmp(&worth(b)));
+    best.map_or(f32::MAX, |(d, _)| match d.behavior {
+        MeleeArc { range: r, .. } | Cone { range: r, .. } | Aura { radius: r, .. } | Hug { radius: r, .. } | Orbit { radius: r, .. } | Tether { radius: r, .. } | Repulsor { radius: r } | Toll { radius: r, .. } => r * ps.stats.size.max(1.0),
+        _ => f32::MAX,
+    })
+}
+
 /// Every way he could go, on foot or with a jump, and the one that costs least.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn decide(
@@ -358,9 +371,11 @@ fn decide(
         BossKind::HollowCosmonaut if f.phase == 0 => {
             let across = f.way.cross(e.dir);
             let side = if across.dot(p.dir) < 0.0 { -1.0 } else { 1.0 };
-            (sphere::offset_dir(e.dir, (f.way * 7.6 + across * 4.3 * side).normalize(), 8.7, radius), 0.0)
+            // (with short arms it has to be much nearer, and on the side where the other boot is)
+            let (on, beside, side) = if reaches(ps) < 6.0 { (3.9, 2.4, -cosmonaut::foot(f)) } else { (7.6, 4.3, side) };
+            (sphere::offset_dir(e.dir, (f.way * on + across * beside * side).normalize(), Vec2::new(on, beside).length(), radius), 0.0)
         }
-        BossKind::HollowCosmonaut => (e.dir, 5.6),
+        BossKind::HollowCosmonaut => (e.dir, (e.scale * 0.55 + reaches(ps) - 1.0).clamp(3.6, 5.6)),
         BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) || f.does(kind) == Does::Surprised => (e.dir, 2.9),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
         BossKind::Craterpillar if f.does(kind) == Does::Choir => {
@@ -368,7 +383,7 @@ fn decide(
             let them = parts.iter().filter(|(q, _)| q.role == Role::Choir).filter_map(|(_, e)| e).filter(|(e, _)| e.hp > 0.0);
             (them.max_by(|a, b| a.0.dir.dot(p.dir).total_cmp(&b.0.dir.dot(p.dir))).map_or(e.dir, |(e, _)| e.dir), 4.0)
         }
-        _ => (e.dir, e.scale * 0.55 + 3.2),
+        _ => (e.dir, e.scale * 0.55 + (reaches(ps) - 1.0).clamp(1.6, 3.2)),
     };
     let want = keeps_off().unwrap_or(want);
     // which way, and how far that way he goes before he stands still

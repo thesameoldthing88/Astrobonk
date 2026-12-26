@@ -99,6 +99,14 @@ pub struct Beam {
 /// piggyback on `Enemy`; the targeting skips them), but for those who watch television.
 pub type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<Player>)>;
 
+/// What a man swings, and the cold that comes off him, reach from the middle of him to the middle of
+/// somebody else. A boss's middle is two metres up and two behind his skin: whoever had only a wrench
+/// would have had to stand inside him. So much nearer he is (nobody in the crowd is wide enough for it
+/// to count).
+fn girth(en: &Enemy) -> f32 {
+    0.8 * (en.scale - 1.7).max(0.0)
+}
+
 /// Nearest live enemy to `pos` within `max_d` meters — pottery is scenery, not a target.
 fn nearest_enemy(
     pos: Vec3,
@@ -198,7 +206,7 @@ fn fire_volley(
             let cos_half = (arc_deg.to_radians() / 2.0).cos();
             for (e, tf, en) in enemies.iter() {
                 let d = tf.translation - v.center;
-                if d.length_squared() > r * r {
+                if d.length_squared() > (r + girth(en)).powi(2) {
                     continue;
                 }
                 let vt = (d - up * d.dot(up)).normalize_or_zero();
@@ -605,7 +613,7 @@ pub fn weapon_fire(
                         });
                     }
                     for (e, tf, en) in enemies.iter() {
-                        if tf.translation.distance_squared(ptf.translation) < r * r {
+                        if tf.translation.distance_squared(ptf.translation) < (r + girth(en)).powi(2) {
                             let (cm, crit) = roll_crit(crit_ch, stats.crit_damage, &mut rng);
                             let elite = if en.elite { stats.elite_damage } else { 1.0 };
                             hits.write(HitMsg {
@@ -682,7 +690,7 @@ pub fn weapon_fire(
             // after the contact it was for: whoever ran past was bitten and did not get to answer.
             if let Behavior::MeleeArc { range, .. } = def.behavior {
                 let r = range * size;
-                if !enemies.iter().any(|(_, tf, _)| tf.translation.distance_squared(ptf.translation) < r * r) {
+                if !enemies.iter().any(|(_, tf, en)| tf.translation.distance_squared(ptf.translation) < (r + girth(en)).powi(2)) {
                     wi.cd = 0.0;
                     continue;
                 }
