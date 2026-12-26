@@ -345,6 +345,11 @@ impl Finger {
         }
     }
 
+    /// He writes with the keys now, and does not point: ENTER is the page's big button again.
+    pub fn put_down(&mut self) {
+        self.out = false;
+    }
+
     /// He is being asked something else: it starts again where the page says.
     pub fn start_over(&mut self) {
         (self.on, self.home, self.led, self.fresh, self.at) = (None, None, None, true, FAR);

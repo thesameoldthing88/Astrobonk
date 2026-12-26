@@ -208,7 +208,7 @@ than it ever did: YES is the jump and BACK is the slide. Whoever acts on a press
 |---|---|---|
 | ENTER on the finger, on a page with a big button | cleared for this frame | the press is the finger's (`take(Yes)`): the big button does not hear it |
 | ESC in the settings, over the title or the pause | cleared for this frame | used up: the page under them stays |
-| ESC, ENTER on the join card | cleared for this frame | used up; while he types, letters are letters and only ESC and ENTER are verbs |
+| ESC, ENTER on the join card | cleared for this frame | used up; while he types, letters are letters and only ESC and ENTER are verbs; and who types does not point, so ENTER is CONNECT wherever the finger was |
 | ALT+ENTER | ENTER cleared | a verb of its own (`Act::Screen`), and nothing else hears either key |
 | two presses while a tape is going across | the first one wins (`Peel`) | the same |
 | a hand of cards comes up (L31, L75) | deaf for 0.3 s, to every key | deaf for half a second to whatever he jumps, slides or blinks with, and for as long as he goes on hammering it; the figures and R, B, X count at once |
@@ -231,14 +231,15 @@ tools/dev/film.sh arms  /tmp/shots/bell --arms "cosmonautsbell"
 LIMIT=400 tools/dev/film.sh death /tmp/shots/death --seed 7 --every 8
 tools/dev/win.sh 60 /tmp/shots/run --dev --autodrop --botinput --autopick
 ./.astrobonk-bin --dev --gallery suits,faces,arms --photo-out /tmp/shots/g
-SIZE=1280x800 tools/dev/win.sh 2400 /tmp/shots/e --dev --hurry --pad tools/dev/pads/evening.txt   # somebody plays
-SIZE=1280x800 tools/dev/win.sh 1500 /tmp/shots/r --dev --autodrop --hurry --reach                 # can he get there
+SIZE=1280x800 tools/dev/win.sh 7200 /tmp/shots/e --dev --hurry --pad tools/dev/pads/evening.txt   # somebody plays
+SIZE=1280x800 tools/dev/win.sh 7200 /tmp/shots/r --dev --autodrop --hurry --reach                 # can he get there
 ```
 
 `--pad` takes a script or a line of one (`"wait 2; press south; stick left 0 1 for 1.5"`; `input::robot` has the
-words) and ends with `PAD OK` or with the line it could not do. `--reach broken` lays a button where no finger
-gets and shuts a door, to show that `--reach` would notice. `--felt` prints what both motors do, `--paced 8`
-holds the game to eight pictures a second and counts them.
+words) and ends with `PAD OK` or with the line it could not do. Give both of them time, they end by themselves: an
+evening has taken half an hour here and all the pages an hour, on a day when the machine had others to serve.
+`--reach broken` lays a button where no finger gets and shuts a door, to show that `--reach` would notice.
+`--felt` prints what both motors do, `--paced 8` holds the game to eight pictures a second and counts them.
 
 `film.rs` lists the scenes and `gallery.rs` the sheets. A new effect gets a scene.
 

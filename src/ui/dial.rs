@@ -6,7 +6,7 @@
 //!
 //! What is written is [`JoinAddr`]'s, whoever writes it: these keys, or `menus::join_addr_input`.
 
-use super::finger::First;
+use super::finger::{Finger, First};
 use super::kit::{column, hex, row, Kit, Motion, Nest, Tactile, CREAM, GOLD, INK};
 use super::menus::{paste, CoopNote, JoinAddr, JoinAddrText, JoinOpen};
 use crate::audio::Desk;
@@ -98,12 +98,17 @@ fn key<'a>(p: &'a mut Nest, k: DialKey, size: Vec2, color: Color, inside: impl F
     button
 }
 
-/// On the glass as long as there is a pad in his hand.
-pub(super) fn hand_over(acts: Res<Acts>, mut dials: Query<&mut Node, With<Dial>>) {
+/// On the glass as long as there is a pad in his hand. (The finger that was on one of them goes
+/// with them: the next thing to it is the button that says no, and ENTER behind the address he had
+/// typed was that.)
+pub(super) fn hand_over(acts: Res<Acts>, mut finger: ResMut<Finger>, mut dials: Query<&mut Node, With<Dial>>) {
     let there = if acts.on_pad() { Display::Flex } else { Display::None };
     for mut n in &mut dials {
         if n.display != there {
             n.display = there;
+            if !acts.on_pad() {
+                finger.put_down();
+            }
         }
     }
 }

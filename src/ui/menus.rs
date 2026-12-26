@@ -674,6 +674,7 @@ pub fn join_addr_input(
     mut save: ResMut<MetaSave>,
     mut sfx: MessageWriter<SfxMsg>,
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut finger: ResMut<super::finger::Finger>,
 ) {
     // (whatever a key does elsewhere, here it writes)
     if acts.typing != open.0 {
@@ -693,6 +694,7 @@ pub fn join_addr_input(
     // One by one, in the order they were struck: the set of keys that went down this frame has no
     // order, and an address typed quickly on a slow machine came out shuffled.
     let (ctrl, alt) = (keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]), keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]));
+    let had = (addr.0.clone(), addr.1);
     for k in typed.read().filter(|k| k.state.is_pressed()) {
         if ctrl && !alt {
             if !k.repeat && matches!(&k.logical_key, bevy::input::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("v")) {
@@ -734,6 +736,10 @@ pub fn join_addr_input(
         };
         note.clear();
         addr.write(wrote);
+    }
+    // (who writes does not point: ENTER behind an address is CONNECT, wherever the arrows were)
+    if (&had.0, had.1) != (&addr.0, addr.1) {
+        finger.put_down();
     }
     if acts.take(Act::Big) {
         let on = try_join(&mut commands, &channels, &addr.0, selected.character, &mut note, &mut open, *role, &mut save);
