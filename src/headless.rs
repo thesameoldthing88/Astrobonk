@@ -3322,6 +3322,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             break;
         }
     }
+    // (a page that came up on the very last tick is not one he is stuck in)
+    for _ in 0..10 {
+        if !matches!(*app.world().resource::<RunPhase>(), RunPhase::LevelUp | RunPhase::Modal) {
+            break;
+        }
+        app.update();
+    }
     heard.pass(7.0); // (what was still ringing)
 
     let world = app.world_mut();
