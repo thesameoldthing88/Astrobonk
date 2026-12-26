@@ -82,7 +82,7 @@ fn stage(
         let at = sphere::offset_dir(door, Quat::from_axis_angle(door, 1.0) * from, 13.0, r);
         (run.boss_spawned, run.boss_dead) = (true, true);
         let affixes = crate::content::enemies::AffixSet::EMPTY;
-        kills.write(KillMsg { pos: planet.surface_point(at), dir: at, kind: None, elite: false, xp: 0.0, is_boss: true, is_miniboss: false, is_pot: false, affixes, by: None });
+        kills.write(KillMsg { pos: planet.surface_point(at), dir: at, kind: None, boss: None, elite: false, xp: 0.0, is_boss: true, is_miniboss: false, is_pot: false, affixes, by: None });
     }
     // he keeps his eyes on it, and a little to one side of it
     let Some((window, _)) = look.window() else { return };

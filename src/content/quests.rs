@@ -1,4 +1,5 @@
 use super::characters::SuitKind;
+use super::hats::HatKind;
 use super::weapons::WeaponKind;
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,8 @@ pub enum Reward {
     UnlockSuit(SuitKind),
     UnlockWeapon(WeaponKind),
     TomeSlot,
+    /// One of those nobody can buy.
+    Hat(HatKind),
 }
 
 impl Reward {
@@ -41,6 +44,7 @@ impl Reward {
             Reward::UnlockSuit(k) => format!("the {} suit", k.def().name),
             Reward::UnlockWeapon(w) => w.def().name.into(),
             Reward::TomeSlot => "one more tome".into(),
+            Reward::Hat(h) => format!("a hat: {}", h.def().name.to_lowercase()),
         }
     }
 }

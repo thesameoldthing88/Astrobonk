@@ -291,6 +291,7 @@ pub fn spawn_player(
     // level from the very first copy of its body it receives (`coop::adopt_drop_in`), and what
     // it has counted of blows and dodges (`net::adopt_my_vitals`).
     let vitals = crate::net::PlayerVitals::of(&sheet);
+    let worn = sheet.worn;
 
     let root = commands
         .spawn((
@@ -298,7 +299,7 @@ pub fn spawn_player(
             sheet,
             PlayerId(id),
             InputIntent::default(),
-            crate::milo::RigHero(character),
+            crate::milo::RigHero(character, worn),
             crate::comet::CometState::default(),
             crate::items::ItemProcs::default(),
             crate::techs::MoveTech::default(),
@@ -308,6 +309,7 @@ pub fn spawn_player(
                 crate::net::NetTransform { dir, height: high, facing: sphere::tangent_frame(dir).0, sliding: false, grinding: false, light: true },
                 vitals,
                 crate::net::NetHero(crate::net::hero_code(character)),
+                crate::worn::NetWorn::from(worn),
                 crate::net::NetComet::default(),
                 crate::net::NetItemVis::default(),
                 crate::echo::NetWeaponVis::default(),
@@ -321,7 +323,7 @@ pub fn spawn_player(
         .insert_if(LocalPlayer, || is_local)
         .id();
     let beam = if is_local { crate::milo::Beam::Shadows } else { crate::milo::Beam::Plain };
-    crate::milo::build(commands, root, meshes, materials, character.look(), beam);
+    crate::milo::build(commands, root, meshes, materials, character.look_in(worn), beam);
     root
 }
 

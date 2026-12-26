@@ -50,6 +50,7 @@ mod lean;
 mod lunch;
 mod meshkit;
 mod messages;
+mod met;
 mod milo;
 mod mixer;
 mod music;
@@ -95,6 +96,7 @@ mod tutorial;
 mod ui;
 mod voice;
 mod worlds;
+mod worn;
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -889,6 +891,16 @@ fn main() {
                     .and(on_timer(Duration::from_secs(1))),
             ),
         )
+        // whom he has bonked, and who got him (`met`; what a joiner has is told by `NetPlugin`)
+        .init_resource::<met::Untold>()
+        .add_systems(
+            Update,
+            (
+                met::count.after(combat::apply_hits).run_if(net::is_simulating),
+                met::goes_down.after(combat::apply_player_hits).after(net::adopt_my_vitals),
+            )
+                .run_if(in_state(AppState::InRun)),
+        )
         // ------------- consumers + always-on-in-run
         .add_systems(
             Update,
@@ -1465,7 +1477,7 @@ fn dev_doom(run: Res<run::RunState>, q: Query<(Entity, &run::PlayerState), With<
     } else if run.elapsed >= *next {
         *next = run.elapsed + 1.0;
         for (victim, _) in q.iter().filter(|(_, ps)| !ps.dead) {
-            hits.write(messages::PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+            hits.write(messages::PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
         }
     }
 }

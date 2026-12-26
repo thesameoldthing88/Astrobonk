@@ -467,7 +467,7 @@ fn stage(
                     commands.spawn(telegraph_bundle(&planet, Telegraph { timer: secs, max: secs, radius, damage: 0.0, dir: spot(deg, far), ring }));
                 }
                 spawn_crack_decal(&mut commands, spot(-4.0, 6.5), 2.2);
-                crate::affixes::spawn_well(&mut commands, spot(-18.0, 26.0), 2.6, 0.0);
+                crate::affixes::spawn_well(&mut commands, spot(-18.0, 26.0), 2.6, 0.0, None);
                 for (deg, cd) in [(-14.0, 0.05), (6.0, 0.9)] {
                     let e = crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, EnemyKind::Beamer, spot(deg, 17.0), false, &sc, &mut rng);
                     commands.entity(e).insert(Beamer { cd, charging: 0.0, aim: Vec3::ZERO, target: None });
@@ -542,7 +542,7 @@ fn stage(
                 for mut ps in &mut party {
                     (ps.hp, ps.iframes, ps.shield) = (1.0, 0.0, 0.0);
                 }
-                hurts.write(PlayerHitMsg { victim: me, amount: 1.0e6, from: planet.surface_point(sphere::offset_dir(up, fwd, 2.0, planet.radius)), attacker: None });
+                hurts.write(PlayerHitMsg { victim: me, amount: 1.0e6, from: planet.surface_point(sphere::offset_dir(up, fwd, 2.0, planet.radius)), attacker: None, who: None });
             }
             if cue(&reel, 5.0) && reel.scene == "won" {
                 win.0 = Some(usize::MAX);

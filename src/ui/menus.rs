@@ -615,7 +615,7 @@ pub fn try_join(
     }
     let addr = addr.trim();
     match crate::net::parse_address(addr) {
-        Some((ip, port)) => match crate::net::start_join(commands, channels, ip, port, hero) {
+        Some((ip, port)) => match crate::net::start_join(commands, channels, ip, port, hero, crate::worn::Worn::of(save, hero)) {
             Ok(()) => {
                 // Deliberately NO state change: a client must not build a world from its own
                 // seed. `client_follow_host_run` enters the run once the host's snapshot lands.

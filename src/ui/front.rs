@@ -83,6 +83,8 @@ pub fn prize(r: Reward) -> Patch {
         Reward::UnlockSuit(k) => Patch::Head(k),
         Reward::UnlockWeapon(w) => Patch::Weapon(w),
         Reward::TomeSlot => Patch::Sign(Sign::Pocket),
+        // (until it has a patch of its own: some of them do come out of a tin)
+        Reward::Hat(_) => Patch::Sign(Sign::Lunch),
     }
 }
 

@@ -11,6 +11,7 @@ use crate::fx::{self, Hitstop, Pcolor, ParticleAssets, Shake};
 use crate::netenemy::{NetBoss, NetEnemy, FORESEEN_SECS};
 use crate::interact::Pot;
 use crate::messages::*;
+use crate::met::Who;
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::run::{PlayerState, RunState};
@@ -1215,6 +1216,7 @@ pub fn apply_hits(
                 pos: tf.translation,
                 dir: tf.translation.normalize_or_zero(),
                 kind: None,
+                boss: None,
                 elite: false,
                 xp: 0.0,
                 is_boss: false,
@@ -1389,6 +1391,7 @@ pub fn apply_hits(
                     pos: tf.translation,
                     dir: e.dir,
                     kind: Some(e.kind),
+                    boss: boss.map(|b| b.kind),
                     elite: e.elite || is_mini || e.kind.elite_loot(),
                     xp: e.xp,
                     is_boss,
@@ -1608,7 +1611,7 @@ pub fn apply_player_hits(
         Has<crate::player::LocalPlayer>,
         &mut arsenal::WeaponProcs,
     )>,
-    mut q_crowd: Query<(&mut Enemy, Has<Boss>), Without<Pot>>,
+    mut q_crowd: Query<(&mut Enemy, Option<&Boss>), Without<Pot>>,
     mut shake: ResMut<Shake>,
     mut hits: MessageWriter<HitMsg>,
     mut numbers: MessageWriter<NumberMsg>,
@@ -1654,11 +1657,14 @@ pub fn apply_player_hits(
         // so are the tomes' (Elite, Static) against the kind of foe that swung; the §13
         // enemy-damage assist eases the hit itself. A boss or miniboss head carries the elite
         // flag for its loot, but it is not the "elite" Tome of the Elite hunts.
-        let (by_elite, by_static) = msg
+        let (by_elite, by_static, who) = msg
             .attacker
             .and_then(|a| q_crowd.get(a).ok())
-            .map(|(en, boss)| (en.elite && !boss, en.kind == crate::content::enemies::EnemyKind::Ghost))
-            .unwrap_or((false, false));
+            .map(|(en, boss)| {
+                let who = boss.map_or(Who::Enemy(en.kind), |b| Who::Boss(b.kind));
+                (en.elite && boss.is_none(), en.kind == crate::content::enemies::EnemyKind::Ghost, Some(who))
+            })
+            .unwrap_or((false, false, msg.who));
         let mut amount = msg.amount
             * run.assist.enemy_damage
             * run_ps.stats.damage_taken.max(0.0)
@@ -1674,6 +1680,7 @@ pub fn apply_player_hits(
         run_ps.hp -= amount;
         run_ps.iframes = HIT_IFRAMES;
         run_ps.blows = run_ps.blows.wrapping_add(1);
+        run_ps.got_by = who;
         // a hit that lands (shield or not — a dodge is not a hit) breaks the Yo-Yo combo
         if wprocs.combo >= 1.0 {
             arsenal_tm.combo_breaks += 1;
@@ -1736,13 +1743,13 @@ pub fn apply_player_hits(
 /// same crowd that closed the first. Crowd only — bosses and pots hold their ground.
 fn revive_nova(
     hash: &SpatialHash,
-    q_crowd: &mut Query<(&mut Enemy, Has<Boss>), Without<Pot>>,
+    q_crowd: &mut Query<(&mut Enemy, Option<&Boss>), Without<Pot>>,
     at: Vec3,
     dir: Vec3,
     planet_radius: f32,
 ) {
     for (e, _) in hash.near(at, REVIVE_NOVA_RADIUS) {
-        let Ok((mut en, false)) = q_crowd.get_mut(e) else { continue };
+        let Ok((mut en, None)) = q_crowd.get_mut(e) else { continue };
         let arc = sphere::arc_dist(en.dir, dir, planet_radius);
         if arc >= REVIVE_NOVA_RADIUS {
             continue;

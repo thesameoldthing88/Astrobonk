@@ -10,6 +10,7 @@
 //!   * `NetTransform`    — position/facing/slide of each astronaut
 //!   * `PlayerVitals`    — hp / max_hp / level, for teammate HUD + the down-state
 //!   * `NetHero`         — which hero it is, so every machine draws the right suit
+//!   * `NetWorn`         — what he has on besides: parts, a hat, a dye (`worn`)
 //!   * `NetComet`        — its Comet Combo, for its owner's HUD and everyone's tail sparks
 //!   * `NetItemVis`      — what its items look like (ghost co-pilot, burning trail, hover,
 //!                         Widow halo) and the host-owned item state its owner's HUD shows
@@ -26,6 +27,7 @@ use crate::guests::{self, DealMsg, UseMsg};
 use crate::interact;
 use crate::player::{InputIntent, LocalPlayer, PlayerId};
 use crate::ui::menus::About;
+use crate::worn::{NetWorn, Worn};
 use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -216,6 +218,8 @@ pub struct PlayerVitals {
     /// `PlayerState::blows` and `dodges`: a joiner feels, hears and reads each one as it is counted.
     pub blows: u8,
     pub dodges: u8,
+    /// Whose the last of those blows was (`met::Who::code`; 0 = nobody's).
+    pub got_by: u8,
 }
 
 impl PlayerVitals {
@@ -239,6 +243,7 @@ impl PlayerVitals {
             shield: ps.shield,
             blows: ps.blows,
             dodges: ps.dodges,
+            got_by: ps.got_by.map_or(0, crate::met::Who::code),
         }
     }
 }
@@ -640,6 +645,8 @@ pub struct PlayerBuildMsg {
     /// as this hero; the heartbeat keeps it so, and would correct the sheet, the host-side
     /// rig (`milo::refit`) and, through NetHero, every client's view of it.
     pub character: crate::content::characters::AstronautKind,
+    /// `worn::Worn::to_wire`: off HIS save, which the host has never seen.
+    pub worn: [u8; 4],
     pub level: u32,
     pub stats: crate::stats::Stats,
     /// (weapon, level) pairs. Cooldowns are deliberately NOT sent — they are host-side
@@ -1046,6 +1053,8 @@ pub struct PeerSlots {
     /// current by its PlayerBuildMsg. Kept per SLOT so an astronaut re-embodied after a
     /// stage change, or in the squad's next run, comes back as the same hero.
     heroes: HashMap<u8, crate::content::characters::AstronautKind>,
+    /// ...and what he has on, which comes the same two ways.
+    worn: HashMap<u8, Worn>,
     /// The world last known to stand on each peer's machine (`PlayerBuildMsg::world`).
     worlds: HashMap<u8, (u32, u8)>,
 }
@@ -1061,6 +1070,7 @@ impl PeerSlots {
     fn release(&mut self, client: Entity) -> Option<u8> {
         let id = self.map.remove(&client)?;
         self.heroes.remove(&id);
+        self.worn.remove(&id);
         self.worlds.remove(&id);
         Some(id)
     }
@@ -1069,6 +1079,12 @@ impl PeerSlots {
     /// through `milo::refit`.
     fn hero_for(&self, id: u8, fallback: crate::content::characters::AstronautKind) -> crate::content::characters::AstronautKind {
         self.heroes.get(&id).copied().unwrap_or(fallback)
+    }
+    /// The sheet to embody this slot with. Nothing of the host's gets into it: not the tomes on his
+    /// shelf, and not the hat on his head.
+    fn sheet_for(&self, id: u8, fallback: crate::content::characters::AstronautKind, save: &crate::save::MetaSave) -> crate::run::PlayerState {
+        let worn = self.worn.get(&id).copied().unwrap_or_default();
+        crate::run::PlayerState { worn, ..crate::run::PlayerState::new(self.hero_for(id, fallback), save) }
     }
     /// Reverse lookup: which connected client owns this PlayerId. Needed to address
     /// collector-only loot at the right machine.
@@ -1100,6 +1116,7 @@ impl Plugin for NetPlugin {
             .replicate::<NetTransform>()
             .replicate::<PlayerVitals>()
             .replicate::<NetHero>()
+            .replicate::<NetWorn>()
             .replicate::<NetComet>()
             .replicate::<NetItemVis>()
             .replicate::<crate::echo::NetWeaponVis>()
@@ -1127,6 +1144,10 @@ impl Plugin for NetPlugin {
             // Independent like the snapshots it retires: it must not wait on a ServerTick.
             .add_server_message::<RunOverMsg>(Channel::Ordered)
             .make_message_independent::<RunOverMsg>()
+            // (`tell` whoever plays: what somebody was owed who has hung up is not for the next one)
+            .add_server_message::<crate::met::MetMsg>(Channel::Ordered)
+            .make_message_independent::<crate::met::MetMsg>()
+            .add_systems(Update, (crate::met::tell, crate::met::hear.run_if(is_client)))
             .add_server_message::<DealMsg>(Channel::Ordered)
             .make_message_independent::<DealMsg>()
             .add_server_message::<guests::WordMsg>(Channel::Ordered)
@@ -1176,7 +1197,8 @@ impl Plugin for NetPlugin {
             .add_server_message::<EnemyStateMsg>(Channel::Unreliable)
             .make_message_independent::<EnemyStateMsg>()
             .init_resource::<MyPlayerId>()
-            .add_systems(Startup, apply_cli_net)
+            // (what he has on goes along, so his save has to be open)
+            .add_systems(Startup, apply_cli_net.after(crate::boot))
             .init_resource::<PeerSlots>()
             .add_systems(
                 Update,
@@ -1608,23 +1630,25 @@ pub fn hero_from_code(c: u8) -> crate::content::characters::AstronautKind {
 /// nothing) must not read as hero code 0, Buzz.
 const JOIN_DATA_HERO_TAG: u8 = b'H';
 
-/// CLIENT: the netcode connect token's user data — which hero we are joining as.
+/// CLIENT: the netcode connect token's user data — which hero we are joining as, and what he has on.
 ///
 /// The host seats a joiner with a body the moment it connects (its PlayerId, the crowd
 /// stream's interest centre and its drop slot all hang off that body), and the token is
 /// the only thing it holds about the joiner at that moment: client messages flow only
 /// after the handshake. Riding the token is what lets the host seat a peer as THEIR hero
 /// from the first frame, instead of as the host's hero until a build heartbeat corrects it.
-fn join_user_data(hero: crate::content::characters::AstronautKind) -> [u8; NETCODE_USER_DATA_BYTES] {
+fn join_user_data(hero: crate::content::characters::AstronautKind, worn: Worn) -> [u8; NETCODE_USER_DATA_BYTES] {
     let mut data = [0u8; NETCODE_USER_DATA_BYTES];
     data[0] = JOIN_DATA_HERO_TAG;
     data[1] = hero_code(hero);
+    data[2..6].copy_from_slice(&worn.to_wire());
     data
 }
 
-/// HOST: the hero a connect token names, if it names one.
-fn hero_from_user_data(data: &[u8; NETCODE_USER_DATA_BYTES]) -> Option<crate::content::characters::AstronautKind> {
-    (data[0] == JOIN_DATA_HERO_TAG).then(|| hero_from_code(data[1]))
+/// HOST: the hero a connect token names, if it names one, and what he has on.
+fn hero_from_user_data(data: &[u8; NETCODE_USER_DATA_BYTES]) -> Option<(crate::content::characters::AstronautKind, Worn)> {
+    let [tag, hero, a, b, c, d, ..] = *data;
+    (tag == JOIN_DATA_HERO_TAG).then(|| (hero_from_code(hero), Worn::from_wire([a, b, c, d])))
 }
 
 /// CLIENT: take our OWN hp from the host.
@@ -1634,7 +1658,7 @@ fn hero_from_user_data(data: &[u8; NETCODE_USER_DATA_BYTES]) -> Option<crate::co
 /// nearly dead. The host already replicates PlayerVitals for every astronaut; this reads the
 /// one carrying OUR PlayerId (the server's copy of us, which remote.rs deliberately skips
 /// when drawing teammates) and mirrors it into the local sheet the HUD reads.
-fn adopt_my_vitals(
+pub fn adopt_my_vitals(
     mine: Res<MyPlayerId>,
     vitals: Query<(&crate::player::PlayerId, &PlayerVitals), Without<crate::player::Player>>,
     mut q: Query<(&mut crate::run::PlayerState, &Transform), With<crate::player::LocalPlayer>>,
@@ -1661,7 +1685,7 @@ fn adopt_my_vitals(
             if known && ps.dodges != v.dodges {
                 numbers.write(crate::messages::NumberMsg { pos: at.translation, amount: 0.0, kind: crate::messages::NumKind::Dodge });
             }
-            (ps.blows, ps.dodges) = (v.blows, v.dodges);
+            (ps.blows, ps.dodges, ps.got_by) = (v.blows, v.dodges, crate::met::Who::from_code(v.got_by));
             // §11: the Beacon's meters, and the timers our own prediction runs with
             ps.claimed = v.status & VITALS_CLAIMED != 0;
             ps.static_meter = v.static_meter as f32 / 255.0;
@@ -1824,6 +1848,7 @@ fn send_player_build(
         tether_used: ps.tether_used,
         revives: ps.revives.min(u8::MAX as u32) as u8,
         character: ps.character,
+        worn: ps.worn.to_wire(),
         level: ps.level,
         stats: ps.stats.clone(),
         weapons: ps.weapons.iter().map(|w| (w.kind, w.level)).collect(),
@@ -1865,11 +1890,13 @@ fn apply_player_build(
         if slots.heroes.insert(pid, message.character).is_some_and(|had| had != message.character) {
             crate::playlog::line(format!("NET player {pid} comes in another suit: {}", message.character.def().name));
         }
+        let worn = Worn::from_wire(message.worn);
+        slots.worn.insert(pid, worn);
         for (id, mut ps) in &mut q {
             if id.0 != pid {
                 continue;
             }
-            ps.character = message.character;
+            (ps.character, ps.worn) = (message.character, worn);
             ps.level = message.level;
             // (of this run: a last word about the one before it is not to stick)
             if message.world.is_some_and(|(run_gen, _)| run_gen == session.run_gen) {
@@ -2291,16 +2318,16 @@ fn seat_joining_players(
             .zip(transport.as_deref())
             .and_then(|(nid, t)| t.user_data(nid.get()))
             .and_then(|data| hero_from_user_data(&data));
-        if let Some(hero) = token_hero {
+        if let Some((hero, worn)) = token_hero {
             slots.heroes.insert(id, hero);
+            slots.worn.insert(id, worn);
         }
-        let hero = slots.hero_for(id, run.character);
+        let mut sheet = slots.sheet_for(id, run.character, &peer_save());
+        let hero = sheet.character;
         let drop_in = crate::coop::drop_in_level(&run, &squad_levels);
-        let sheet = drop_in.map(|level| {
-            let mut ps = crate::run::PlayerState::new(hero, &peer_save());
-            crate::coop::drop_in_sheet(&mut ps, level, &peer_save());
-            ps
-        });
+        if let Some(level) = drop_in {
+            crate::coop::drop_in_sheet(&mut sheet, level, &peer_save());
+        }
         let body = crate::player::spawn_player(
             &mut commands,
             &mut meshes,
@@ -2311,7 +2338,7 @@ fn seat_joining_players(
             id,
             hero,
             false, // remote: no LocalPlayer marker, no camera, driven by their input
-            sheet,
+            Some(sheet),
         );
         if drop_in.is_some() {
             commands.entity(body).insert(crate::coop::OrbitalDrop::default());
@@ -2325,7 +2352,8 @@ fn seat_joining_players(
     // Re-embody peers whose astronaut was reaped: by a stage change, or by the end of the
     // last run (the session outlives it, and the squad drops into the next one together).
     for (id, client) in respawn {
-        let hero = slots.hero_for(id, run.character);
+        let sheet = slots.sheet_for(id, run.character, &peer_save());
+        let hero = sheet.character;
         crate::player::spawn_player(
             &mut commands,
             &mut meshes,
@@ -2336,7 +2364,7 @@ fn seat_joining_players(
             id,
             hero,
             false,
-            None,
+            Some(sheet),
         );
         info!("NET re-seated client {client} as player {id} ({}) in the new world", hero.def().name);
     }
@@ -2559,6 +2587,34 @@ pub fn addresses_self_check() -> Result<(), String> {
     Ok(())
 }
 
+/// Headless self-check: a joiner is seated as who he says he is, in what he has on, from his first
+/// frame on; and nothing of the host's gets onto him.
+pub fn handshake_self_check() -> Result<(), String> {
+    use crate::content::hats::HatKind;
+    let blank = [0u8; NETCODE_USER_DATA_BYTES];
+    if hero_from_user_data(&blank).is_some() {
+        return Err("a token that names nobody seats somebody".into());
+    }
+    let mut mine = crate::save::MetaSave::default();
+    mine.give_hat(HatKind::Snail);
+    mine.wear(Some(HatKind::Snail));
+    mine.counters.beaten.insert(crate::content::planets::PlanetKind::Moon, 3);
+    for (id, hero) in crate::content::characters::AstronautKind::ALL.into_iter().enumerate() {
+        let his = if id % 2 == 0 { Worn::of(&mine, hero) } else { Worn { hat: Some(HatKind::TeaCosy), ..Default::default() } };
+        let Some((seated, worn)) = hero_from_user_data(&join_user_data(hero, his)) else {
+            return Err(format!("a token does not say that he is {hero:?}"));
+        };
+        let mut slots = PeerSlots::default();
+        let empty = slots.sheet_for(1, hero, &mine);
+        (_, _) = (slots.heroes.insert(1, seated), slots.worn.insert(1, worn));
+        let sheet = slots.sheet_for(1, crate::content::characters::AstronautKind::Buzz, &mine);
+        if (sheet.character, sheet.worn) != (hero, his) || empty.worn != Worn::default() {
+            return Err(format!("he joins as {hero:?} in {his:?} and is seated as {:?} in {:?} (without a word: {:?})", sheet.character, sheet.worn, empty.worn));
+        }
+    }
+    Ok(())
+}
+
 /// The menu's "you are hosting" line: the address a machine on the SAME NETWORK must type.
 /// Without it the other player has to go find ipconfig. (On a line of its own: the menus print
 /// such a line large, it is going to be read out to somebody.)
@@ -2604,13 +2660,15 @@ pub fn start_host(commands: &mut Commands, channels: &RepliconChannels, port: u1
     Ok(())
 }
 
-/// Join a host at `addr:port`, as `hero` — the connect token tells the host who to seat.
+/// Join a host at `addr:port`, as `hero` in what he has on — the connect token tells the host who to
+/// seat.
 pub fn start_join(
     commands: &mut Commands,
     channels: &RepliconChannels,
     addr: IpAddr,
     port: u16,
     hero: crate::content::characters::AstronautKind,
+    worn: Worn,
 ) -> Result<(), String> {
     let client = RenetClient::new(ConnectionConfig {
         server_channels_config: channels.server_configs(),
@@ -2630,7 +2688,7 @@ pub fn start_join(
         current_time.as_millis() as u64,
         crate::config::NET_TIMEOUT_SECS,
         vec![SocketAddr::new(addr, port)],
-        Some(&join_user_data(hero)),
+        Some(&join_user_data(hero, worn)),
         &[0; NETCODE_KEY_BYTES],
     )
     .map_err(|e| e.to_string())?;
@@ -2659,7 +2717,7 @@ pub fn disconnect(commands: &mut Commands) {
 }
 
 /// Convenience for the CLI/test path: `--host` or `--join <ip>` at startup.
-pub fn apply_cli_net(mut commands: Commands, channels: Res<RepliconChannels>) {
+pub fn apply_cli_net(mut commands: Commands, channels: Res<RepliconChannels>, save: Res<crate::save::MetaSave>) {
     let args: Vec<String> = std::env::args().collect();
     commands.insert_resource(NetDebug {
         bot: args.iter().any(|a| a == "--botinput"),
@@ -2691,7 +2749,7 @@ pub fn apply_cli_net(mut commands: Commands, channels: Res<RepliconChannels>) {
             .unwrap_or(port);
         // The same `--suit` that `boot` builds this instance's RunState from.
         let hero = crate::content::characters::SuitKind::from_args(&args).unwrap_or(crate::content::characters::SuitKind::Buzz);
-        if let Err(e) = start_join(&mut commands, &channels, ip, port, hero) {
+        if let Err(e) = start_join(&mut commands, &channels, ip, port, hero, Worn::of(&save, hero)) {
             error!("join failed: {e}");
         }
     }
@@ -2713,15 +2771,13 @@ fn push_net_transform(
     }
 }
 
-/// Host: keep each astronaut's replicated hero in step with its sheet. Compared before
-/// writing, because replicon sends a component whenever it is touched and this one only
-/// changes once, when a peer's first build heartbeat lands.
-pub fn push_net_hero(mut q: Query<(&crate::run::PlayerState, &mut NetHero)>) {
-    for (ps, mut hero) in &mut q {
-        let code = hero_code(ps.character);
-        if hero.0 != code {
-            hero.0 = code;
-        }
+/// Host: keep each astronaut's replicated hero, and what he has on, in step with its sheet.
+/// Compared before writing, because replicon sends a component whenever it is touched and these
+/// only change once, when a peer's first build heartbeat lands.
+pub fn push_net_hero(mut q: Query<(&crate::run::PlayerState, &mut NetHero, &mut NetWorn)>) {
+    for (ps, mut hero, mut worn) in &mut q {
+        hero.set_if_neq(NetHero(hero_code(ps.character)));
+        worn.set_if_neq(ps.worn.into());
     }
 }
 

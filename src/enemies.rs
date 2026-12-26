@@ -8,6 +8,7 @@ use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
 use crate::horde::{self, Body, HordeMat, Taste};
 use crate::messages::*;
+use crate::met::{Who, Whose};
 use crate::reach;
 use crate::planet::{random_dir, CurrentPlanet, StageScoped};
 use crate::player::Player;
@@ -1038,7 +1039,7 @@ pub fn burrower_emerge(
             // eruption damage to anyone standing on top of it
             for (pe, pp) in ppos.iter().copied() {
                 if tf.translation.distance(pp) < BURROW_ERUPT_RADIUS {
-                    writer.write(PlayerHitMsg { victim: pe, amount: enemy.damage, from: tf.translation, attacker: Some(e) });
+                    writer.write(PlayerHitMsg { victim: pe, amount: enemy.damage, from: tf.translation, attacker: Some(e), who: None });
                 }
             }
             commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir: enemy.dir, ring: false }));
@@ -1079,6 +1080,7 @@ pub fn enemy_contact(
                 amount: e.damage,
                 from: tf.translation,
                 attacker: Some(entity),
+                who: None,
             });
         }
     }
@@ -1131,6 +1133,7 @@ pub fn spitter_attack(
             let h = if heading_t == Vec3::ZERO { to } else { heading_t };
             commands.spawn((
                 EnemyProjectile { dir: e.dir, heading: h, speed, damage: e.damage, life: 4.0, hover: 1.0 },
+                Whose(Who::Enemy(e.kind)),
                 Mesh3d(assets.proj_mesh.clone()),
                 MeshMaterial3d(assets.proj_mat.clone()),
                 Transform::from_translation(tf.translation),
@@ -1238,6 +1241,7 @@ pub fn beamer_attack(
                         life: 1.4,
                         hover: 1.0,
                     },
+                    Whose(Who::Enemy(e.kind)),
                     Transform::from_translation(tf.translation + e.dir * 1.2),
                     StageScoped,
                 ));
@@ -1330,7 +1334,7 @@ pub fn lobber_attack(
         if arc < range {
             l.cd = cooldown;
             let target = player.dir;
-            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: flight, max: flight, radius: 3.2, damage: e.damage, dir: target, ring: false }));
+            commands.spawn((telegraph_bundle(&planet, Telegraph { timer: flight, max: flight, radius: 3.2, damage: e.damage, dir: target, ring: false }), Whose(Who::Enemy(e.kind))));
             commands.spawn((
                 MortarShell { from: e.dir, to: target, t: 0.0, dur: flight },
                 Mesh3d(assets.proj_mesh.clone()),
@@ -1372,7 +1376,7 @@ pub fn enemy_projectiles(
     planet: Res<CurrentPlanet>,
     q_player: Query<(Entity, &Transform, &crate::run::PlayerState), With<Player>>,
     friends: Query<(&Transform, &crate::echo::Echo), Without<EnemyProjectile>>,
-    mut q: Query<(Entity, &mut EnemyProjectile, &mut Transform, Option<&mut crate::bestiary::CurveShot>), Without<Player>>,
+    mut q: Query<(Entity, &mut EnemyProjectile, &mut Transform, Option<&mut crate::bestiary::CurveShot>, Option<&Whose>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
     particles: Option<Res<ParticleAssets>>,
     mut telemetry: ResMut<crate::bestiary::BestiaryTelemetry>,
@@ -1385,7 +1389,7 @@ pub fn enemy_projectiles(
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().filter(|(_, _, ps)| !ps.dead).map(|(e, t, _)| (e, t.translation)).collect();
     // (what it did to a joiner's friend is the host's to say, but it goes no further than him)
     let friends: Vec<Vec3> = friends.iter().filter(|(_, echo)| !echo.sheet.dead).map(|(t, _)| t.translation).collect();
-    for (e, mut p, mut tf, curve) in &mut q {
+    for (e, mut p, mut tf, curve, whose) in &mut q {
         p.life -= dt;
         if p.life <= 0.0 {
             commands.entity(e).despawn();
@@ -1425,7 +1429,7 @@ pub fn enemy_projectiles(
             .copied()
             .find(|(_, pp)| tf.translation.distance_squared(*pp) < 1.1)
         {
-            writer.write(PlayerHitMsg { victim: pe, amount: p.damage, from: tf.translation, attacker: None });
+            writer.write(PlayerHitMsg { victim: pe, amount: p.damage, from: tf.translation, attacker: None, who: whose.map(|w| w.0) });
             commands.entity(e).despawn();
         } else if friends.iter().any(|f| tf.translation.distance_squared(*f) < 1.1) {
             commands.entity(e).despawn();
@@ -1478,7 +1482,7 @@ pub fn telegraphs(
     mut shake: ResMut<Shake>,
     particles: Option<Res<ParticleAssets>>,
     q_player: Query<(Entity, &Transform, Has<crate::player::LocalPlayer>), With<Player>>,
-    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>), Without<Player>>,
+    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>, Option<&Whose>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
@@ -1487,7 +1491,7 @@ pub fn telegraphs(
     }
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t, _)| (e, t.translation)).collect();
     let me = q_player.iter().find(|(_, _, local)| *local).map(|(_, t, _)| t.translation);
-    for (e, mut tg, tf, thud) in &mut q {
+    for (e, mut tg, tf, thud, whose) in &mut q {
         tg.timer -= dt;
         if tg.timer <= 0.0 {
             if tg.damage > 0.0 || thud {
@@ -1499,7 +1503,7 @@ pub fn telegraphs(
                         d < tg.radius + 0.6
                     };
                     if hit {
-                        writer.write(PlayerHitMsg { victim: pe, amount: tg.damage, from: tf.translation, attacker: None });
+                        writer.write(PlayerHitMsg { victim: pe, amount: tg.damage, from: tf.translation, attacker: None, who: whose.map(|w| w.0) });
                     }
                 }
                 // §13 budget: an elite/boss slam kicks 0.22–0.35 (a boss's ring slam the

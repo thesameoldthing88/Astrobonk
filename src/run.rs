@@ -105,21 +105,34 @@ pub enum RunResult {
 
 /// What banking needs from the local astronaut's sheet, kept on `RunState` so it outlives
 /// the astronaut (see `RunState::final_sheet`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FinalSheet {
     pub level: u32,
     pub gold: u64,
     pub cursed_rocks: u32,
     pub silver_gain: f32,
     pub static_silver: f32,
-    /// Who he was.
+    /// Who he was, what he had on, in his hands, and out of the lunch box (`save::Past`).
     pub suit: Option<AstronautKind>,
+    pub worn: crate::worn::Worn,
+    pub weapons: Vec<(WeaponKind, u32)>,
+    pub lent: Vec<(TomeKind, u32)>,
 }
 
 impl Default for FinalSheet {
     /// A fresh level-1 sheet: what a run that never spawned an astronaut banks.
     fn default() -> Self {
-        Self { level: 1, gold: 0, cursed_rocks: 0, silver_gain: 1.0, static_silver: 1.0, suit: None }
+        Self {
+            level: 1,
+            gold: 0,
+            cursed_rocks: 0,
+            silver_gain: 1.0,
+            static_silver: 1.0,
+            suit: None,
+            worn: default(),
+            weapons: Vec::new(),
+            lent: Vec::new(),
+        }
     }
 }
 
@@ -132,6 +145,9 @@ impl FinalSheet {
             silver_gain: ps.stats.silver_gain,
             static_silver: ps.stats.static_silver,
             suit: Some(ps.character),
+            worn: ps.worn,
+            weapons: ps.weapons.iter().map(|w| (w.kind, w.level)).collect(),
+            lent: ps.lent.clone(),
         }
     }
 }
@@ -202,6 +218,8 @@ pub struct RunState {
     /// `director::snapshot_local_sheet`. Results bank from here: the astronaut is
     /// StageScoped, so by OnEnter(Results) it has already been despawned (H1).
     pub final_sheet: FinalSheet,
+    /// Whom the man at this machine has met in it, and who got him. His own, on every machine.
+    pub met: crate::met::Met,
     /// Of `silver_run`, the Silver The Static's ghosts dropped (`pickups::StaticSilver`) —
     /// what Tome of Static multiplies at banking. HOST state: only the host banks.
     pub static_silver_found: u64,
@@ -279,6 +297,10 @@ pub struct PlayerState {
     /// is told of each (`net::PlayerVitals`), since his own machine never swings at him.
     pub blows: u8,
     pub dodges: u8,
+    /// Whose the last of those blows was. While he is down that is who got him (`met`).
+    pub got_by: Option<crate::met::Who>,
+    /// What he has on besides the suit (`worn`). Of a friend it is what his machine says.
+    pub worn: crate::worn::Worn,
     /// Banish charges left this run.
     pub banishes: u32,
     /// FREE refreshes left this run; once spent, refreshes cost Gold (`refresh_price`).
@@ -408,6 +430,7 @@ impl RunState {
             static_secs_total: 0.0,
             static_secs_peak: 0.0,
             final_sheet: FinalSheet::default(),
+            met: default(),
             static_silver_found: 0,
             reward_chest: None,
             result: None,
@@ -551,6 +574,8 @@ impl PlayerState {
             iframes: 0.0,
             blows: 0,
             dodges: 0,
+            got_by: None,
+            worn: crate::worn::Worn::of(save, character),
             // + Tome of Banishment's, once the sheet knows its stats (below)
             banishes: config::BANISH_CHARGES,
             refreshes: config::FREE_REFRESHES,

@@ -665,7 +665,7 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
         (Step::Rest, Does::Leave) if !w.run.boss_dead && me.f.t > 0.6 => {
             w.run.boss_dead = true;
             w.run.boss_kills += 1;
-            w.gone_home(me.id, me.f.mark);
+            w.gone_home(me.id, me.kind, me.f.mark);
         }
         _ => {}
     }

@@ -114,7 +114,8 @@ you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbli
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events` what the sky does twice a stage: the table of planetary events, their
 schedule and their dice (a new one is a row in `ROWS` and a module; `events_world` is the storm's rules) · `comet` Comet Combo · `content/`
-data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
+data tables · `save` meta save (`save/past` what is remembered of a run) · `worn` what he has on besides the suit, and how everybody's
+machine knows · `met` whom he has bonked, and who got him · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
 graphics driver draws it, and what happens when that one will not · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
 fires everybody's · `playlog` session log · `headless` smoke bot.

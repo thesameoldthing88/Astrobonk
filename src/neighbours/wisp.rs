@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::enemies::EnemyProjectile;
+use crate::met::{Who, Whose};
 use crate::planet::PropCollider;
 
 /// `EnemyVis::state`; `alt` is how high it hangs, `heading` where its eye points.
@@ -180,6 +181,7 @@ pub fn orbit(
                 told.shots += 1;
                 commands.spawn((
                     EnemyProjectile { dir: e.dir, heading: flat(m.dir - e.dir, e.dir), speed: ORBITER_SHOT, damage: e.damage, life: 1.9, hover: 1.0 },
+                    Whose(Who::Enemy(e.kind)),
                     Mesh3d(assets.proj_mesh.clone()),
                     MeshMaterial3d(assets.proj_mat.clone()),
                     Transform::from_translation(planet.surface_point(e.dir) + e.dir * o.alt),

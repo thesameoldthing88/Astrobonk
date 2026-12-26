@@ -141,6 +141,7 @@ pub fn world_probe_stage(
                 pos: planet.surface_point(dir),
                 dir,
                 kind: Some(EnemyKind::Shambler),
+                boss: None,
                 elite: true,
                 xp: 0.0,
                 is_boss: false,

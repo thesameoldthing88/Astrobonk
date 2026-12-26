@@ -1,15 +1,22 @@
 //! Persistent meta progression: silver, unlocks, tome levels, quest counters.
 
 mod ages;
+mod past;
+
+pub use past::{Past, LAST};
 
 use crate::config;
 use crate::content::characters::SuitKind;
+use crate::content::dyes::{self, DyeKind};
+use crate::content::enemies::{BossKind, EnemyKind};
+use crate::content::hats::{self, HatKind};
 use crate::content::journey;
 use crate::content::palettes::Palette;
 use crate::content::planets::PlanetKind;
 use crate::content::quests::{QuestKind, Reward};
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
+use crate::met::{Score, Who};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -75,7 +82,7 @@ impl Counters {
 /// tomes, quests and palettes are stored by NAME; one renamed or removed in a later build
 /// used to fail the whole parse. Now the entry this build cannot read is dropped on its own
 /// and everything around it loads.
-mod lenient {
+pub(crate) mod lenient {
     use serde::de::DeserializeOwned;
     use serde::{Deserialize, Deserializer};
     use serde_json::Value;
@@ -312,11 +319,51 @@ pub struct MetaSave {
     pub last_trip: Option<PlanetKind>,
     #[serde(deserialize_with = "lenient::or_default")]
     pub last_address: String,
-    /// The suits he wore in the last runs that ended, the oldest first, and no more than
-    /// [`LAST_SUITS`] of them: everybody he has ever been, as far as anybody here remembers
-    /// (`events::whiteout`).
+    /// The last runs that ended, the oldest first, and the best there ever were, the best first
+    /// ([`Self::write_down`]).
     #[serde(deserialize_with = "lenient::vec")]
-    pub last_suits: Vec<SuitKind>,
+    pub runs: Vec<Past>,
+    #[serde(deserialize_with = "lenient::vec")]
+    pub best: Vec<Past>,
+    /// The suits of the last runs, which was all that was kept of them once. Read, never written:
+    /// `migrate_past` makes runs of them.
+    #[serde(rename = "last_suits", deserialize_with = "lenient::vec", skip_serializing)]
+    pub(crate) legacy_last_suits: Vec<SuitKind>,
+    /// Whom he has met, and how it went (`met`).
+    #[serde(deserialize_with = "lenient::map")]
+    pub met: HashMap<Who, Score>,
+    /// What each suit has to show for itself ([`Hook`]).
+    #[serde(deserialize_with = "lenient::map")]
+    pub wardrobe: HashMap<SuitKind, Hook>,
+    /// The hats that are his, and the one he has on, on every suit.
+    #[serde(deserialize_with = "lenient::set")]
+    pub hats: HashSet<HatKind>,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub hat: Option<HatKind>,
+}
+
+/// What hangs on a suit's hook in the wardrobe.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Hook {
+    /// The bonks done in it: its stars (`dyes::stars`).
+    pub bonks: u64,
+    /// The biggest story that was believed of him in it (`docs/ACT_FOUR.md` §1).
+    pub story: u32,
+    /// The dye it is in. Ask [`Self::dye`].
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub dyed: Option<DyeKind>,
+}
+
+impl Hook {
+    pub fn stars(self) -> usize {
+        dyes::stars(self.bonks)
+    }
+
+    /// The dye it is in, if it has the star for it.
+    pub fn dye(self) -> Option<DyeKind> {
+        self.dyed.filter(|d| d.star() <= self.stars())
+    }
 }
 
 impl Default for MetaSave {
@@ -379,20 +426,59 @@ impl Default for MetaSave {
             last_suit: None,
             last_trip: None,
             last_address: String::new(),
-            last_suits: Vec::new(),
+            runs: Vec::new(),
+            best: Vec::new(),
+            legacy_last_suits: Vec::new(),
+            met: HashMap::new(),
+            wardrobe: HashMap::new(),
+            hats: HashSet::new(),
+            hat: None,
         }
     }
 }
 
-/// How many ended runs' suits are remembered.
-pub const LAST_SUITS: usize = 12;
-
+/// What he has to wear, and what he has on (`worn::Worn::of`). None of it writes the save.
 impl MetaSave {
-    /// A run has ended, and this is what he wore.
-    pub fn hang_up(&mut self, suit: SuitKind) {
-        self.last_suits.push(suit);
-        let old = self.last_suits.len().saturating_sub(LAST_SUITS);
-        self.last_suits.drain(..old);
+    pub fn hook(&self, suit: SuitKind) -> Hook {
+        self.wardrobe.get(&suit).copied().unwrap_or_default()
+    }
+
+    /// A hat is his from now on. False if it was already.
+    pub fn give_hat(&mut self, hat: HatKind) -> bool {
+        self.hats.insert(hat)
+    }
+
+    /// What this one costs him at the folding table: nothing to be had for silver, or not yet, or
+    /// his already, is None.
+    pub fn hat_price(&self, hat: HatKind) -> Option<u64> {
+        match hat.def().by {
+            hats::By::Silver(price, after) if !self.hats.contains(&hat) && after.is_none_or(|w| self.counters.behind(w)) => Some(price),
+            _ => None,
+        }
+    }
+
+    pub fn buy_hat(&mut self, hat: HatKind) -> bool {
+        let Some(price) = self.hat_price(hat).filter(|p| *p <= self.silver) else { return false };
+        self.silver -= price;
+        self.give_hat(hat)
+    }
+
+    /// He puts it on, or takes off what he has on. False if it is not his.
+    pub fn wear(&mut self, hat: Option<HatKind>) -> bool {
+        let his = hat.is_none_or(|h| self.hats.contains(&h));
+        if his {
+            self.hat = hat;
+        }
+        his
+    }
+
+    /// This suit in that dye, or as it was made. False if it has not got the star for it.
+    pub fn dye(&mut self, suit: SuitKind, dye: Option<DyeKind>) -> bool {
+        let earned = dye.is_none_or(|d| d.star() <= self.hook(suit).stars());
+        if earned && self.hook(suit).dyed != dye {
+            self.wardrobe.entry(suit).or_default().dyed = dye;
+        }
+        earned
     }
 }
 
@@ -518,6 +604,7 @@ impl MetaSave {
         self.assist = self.assist.clamped();
         self.hands.mend();
         self.migrate_road();
+        self.migrate_past();
         self.migrate_tomes();
         self.version = SAVE_VERSION;
     }
@@ -751,6 +838,9 @@ impl MetaSave {
                 self.unlocked_weapons.insert(w);
             }
             Reward::TomeSlot => self.tome_slots = (self.tome_slots + 1).min(config::TOME_SLOTS_MAX),
+            Reward::Hat(h) => {
+                self.give_hat(h);
+            }
         }
     }
 
@@ -836,6 +926,9 @@ pub fn format_self_check() -> Result<(), String> {
         "tome_levels": {"Damage": 3, "Mystery": 9},
         "tome_loadout": ["Damage", "Mystery"],
         "last_suits": ["Buzz", "SomeRetiredHero", "Yuki"],
+        "met": {"Shambler": {"bonked": 12, "got_him": 1}, "SomebodyNew": {"bonked": 3}, "Craterpillar": {"bonked": 2, "sang_along": 1}},
+        "wardrobe": {"Yuki": {"bonks": 2100, "dyed": "InsideOut"}, "Buzz": {"bonks": 9, "dyed": "Plaid"}, "SomeRetiredHero": {"bonks": 1}},
+        "hats": ["Bucket", "Fez"], "hat": "Fez",
         "accessibility": {"palette": "Infrared", "numbers": "Holographic", "ui_scale": 1.25},
         "last_suit": "SomeRetiredHero", "last_trip": ["Pluto", 2], "last_address": 7,
         "counters": {"kills": 9, "cleared": [["Moon", 1], ["Pluto", 1]], "some_future_counter": 3}}"#;
@@ -847,7 +940,10 @@ pub fn format_self_check() -> Result<(), String> {
         || !f.quests_done.contains(&QuestKind::Kill100)
         || f.tome_level(TomeKind::Damage) != 3
         || f.tome_loadout != vec![TomeKind::Damage]
-        || f.last_suits != vec![SuitKind::Buzz, SuitKind::Yuki]
+        || f.legacy_last_suits != vec![SuitKind::Buzz, SuitKind::Yuki]
+        || f.met != HashMap::from([(Who::Enemy(EnemyKind::Shambler), Score { bonked: 12, got_him: 1, ..default() }), (Who::Boss(BossKind::Craterpillar), Score { bonked: 2, ..default() })])
+        || (f.wardrobe.len(), f.hook(SuitKind::Yuki).dye(), f.hook(SuitKind::Buzz).bonks) != (2, Some(DyeKind::InsideOut), 9)
+        || (f.hats.len(), f.hat) != (1, None)
         || f.accessibility.palette != Palette::default()
         || f.accessibility.numbers != NumberMode::default()
         || (f.accessibility.ui_scale - 1.25).abs() > 1e-6
@@ -859,8 +955,11 @@ pub fn format_self_check() -> Result<(), String> {
         return Err(format!("unknown entries were not dropped one by one: {f:?}"));
     }
 
-    // Every save there ever was, and what he may set out for.
+    // Every save there ever was, and what he may set out for; what is remembered of a run; and what
+    // he can buy and put on.
     ages::self_check()?;
+    past::self_check()?;
+    dressing_self_check()?;
     // Before version 3 one run was all the lessons there were; since, they are counted.
     let old = |version: u32| {
         let mut s = MetaSave { version, ..default() };
@@ -959,6 +1058,31 @@ pub fn suits_self_check() -> Result<(), String> {
     let fresh = MetaSave::default();
     if SuitKind::ALL.iter().any(|k| fresh.unlocked_suits.contains(k) != k.starts_unlocked()) {
         return Err("a fresh wardrobe disagrees with starts_unlocked".into());
+    }
+    Ok(())
+}
+
+/// Silver, beaten judges and bonks each open what they open, and nothing else does.
+fn dressing_self_check() -> Result<(), String> {
+    let mut s = MetaSave { silver: 2_600, ..default() };
+    let (pot, wig, bucket) = (HatKind::PotPlant, HatKind::JudgesWig, HatKind::Bucket);
+    if s.wear(Some(pot)) || s.hat_price(bucket).is_some() || s.buy_hat(bucket) || s.buy_hat(wig) || s.buy_hat(HatKind::Crown) {
+        return Err("he has a hat that is not his, is not for sale, or is the Judge's".into());
+    }
+    if !s.buy_hat(pot) || s.buy_hat(pot) || s.silver != 2_000 || !s.wear(Some(pot)) || s.hat != Some(pot) {
+        return Err(format!("a pot plant is not six hundred, once: {} left, {:?} on his head", s.silver, s.hat));
+    }
+    s.counters.beaten.insert(PlanetKind::Mars, 1);
+    if !s.buy_hat(wig) || s.silver != 0 || !s.wear(None) || s.hat.is_some() {
+        return Err("the Judge is beaten, and his wig is still not for sale".into());
+    }
+    let suit = SuitKind::Doug;
+    if s.dye(suit, Some(DyeKind::InsideOut)) || !s.dye(suit, None) || !s.wardrobe.is_empty() {
+        return Err("a suit nobody has bonked in is dyed".into());
+    }
+    s.wardrobe.entry(suit).or_default().bonks = dyes::STARS[1];
+    if !s.dye(suit, Some(DyeKind::NightShift)) || s.dye(suit, Some(DyeKind::MintCondition)) || s.hook(suit).dye() != Some(DyeKind::NightShift) {
+        return Err(format!("a suit with two stars is in {:?}", s.hook(suit)));
     }
     Ok(())
 }

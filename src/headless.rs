@@ -384,6 +384,7 @@ fn peer_hero_swap(
     for (pid, mut ps) in &mut q {
         if pid.0 == 1 {
             ps.character = hero;
+            ps.worn.hat = Some(crate::content::hats::HatKind::Bucket);
             probe.hero_swapped = true;
         }
     }
@@ -1289,7 +1290,7 @@ fn deathsave_probe(
     // Past the i-frames of the previous save (the token's grace is the longest), keep swinging.
     *waited += 1;
     if *waited as f32 * 0.033 > REVIVE_TOKEN_IFRAMES.max(2.0) {
-        hits.write(crate::messages::PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+        hits.write(crate::messages::PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
     }
     if *waited > 600 {
         probe.ds_fail = Some(format!("stage {stage}: no lethal hit landed in 20 s"));
@@ -1352,7 +1353,7 @@ fn assist_probe_hit(
                 * ps.stats.damage_taken.max(0.0)
                 * (1.0 - ps.effective_armor_fraction());
             probe.pending = Some((ps.hp, expected));
-            hits.write(crate::messages::PlayerHitMsg { victim: e, amount: ASSIST_PROBE_DAMAGE, from: Vec3::ZERO, attacker: None });
+            hits.write(crate::messages::PlayerHitMsg { victim: e, amount: ASSIST_PROBE_DAMAGE, from: Vec3::ZERO, attacker: None, who: None });
         }
         1 => {
             probe.nova_near = q_enemies
@@ -1366,11 +1367,11 @@ fn assist_probe_hit(
             }
             ps.iframes = 0.0;
             ps.shield = 0.0;
-            hits.write(crate::messages::PlayerHitMsg { victim: e, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+            hits.write(crate::messages::PlayerHitMsg { victim: e, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
         }
         2 if ps.iframes <= 0.0 => {
             ps.shield = 0.0;
-            hits.write(crate::messages::PlayerHitMsg { victim: e, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+            hits.write(crate::messages::PlayerHitMsg { victim: e, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
         }
         _ => {}
     }
@@ -1850,7 +1851,7 @@ fn tech_probe(
         for (e, pid, _, ps, _, _, _, _) in &q {
             if probe.insuring.contains(&pid.0) {
                 let amount = ps.stats.max_hp * 0.1 / (ps.stats.damage_taken.max(0.1) * (1.0 - ps.effective_armor_fraction()).max(0.05));
-                hits.write(crate::messages::PlayerHitMsg { victim: e, amount, from: Vec3::ZERO, attacker: None });
+                hits.write(crate::messages::PlayerHitMsg { victim: e, amount, from: Vec3::ZERO, attacker: None, who: None });
             }
         }
     }
@@ -2490,7 +2491,7 @@ struct BalanceWindow {
     spawned: u32,
     spawned_hp: f32,
     kills: u32,
-    /// What the blows he took would have cost him, in lives, and whose they were (nobody signs a shot).
+    /// What the blows he took would have cost him, in lives, and whose they were.
     lost: f32,
     to: std::collections::BTreeMap<&'static str, f32>,
 }
@@ -2511,7 +2512,7 @@ fn balance_probe(
         .map(|h| match h.attacker.map(|a| q_alive.get(a)) {
             Some(Ok((_, true))) => (h.victim, "a boss", h.amount),
             Some(Ok((e, _))) => (h.victim, e.kind.def().name, h.amount),
-            _ => (h.victim, "a shot", h.amount),
+            _ => (h.victim, h.who.map_or("nobody", |w| w.name()), h.amount),
         })
         .collect();
     // Runs between apply_player_hits and downed_watch, so a lethal hit never ends the run.
@@ -2644,6 +2645,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::guests::self_check())
         .and_then(|_| crate::interact::self_check())
         .and_then(|_| crate::net::addresses_self_check())
+        .and_then(|_| crate::net::handshake_self_check())
+        .and_then(|_| crate::worn::self_check())
+        .and_then(|_| crate::met::self_check())
+        .and_then(|_| crate::director::bank_self_check())
         .and_then(|_| crate::net::silence_self_check().and_then(|_| crate::net::kept_self_check()))
         .and_then(|_| crate::home::self_check())
         .and_then(|_| crate::ignition::self_check())
@@ -3218,6 +3223,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .after(crate::bosses::craterpillar_update)
                 .run_if(crate::playing),
         )
+        // whom everybody has met, and who got him
+        .init_resource::<crate::met::Untold>()
+        .add_systems(
+            Update,
+            (crate::met::count.after(crate::combat::apply_hits), crate::met::goes_down.after(crate::combat::apply_player_hits)).run_if(crate::playing),
+        )
         // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or
         // a NaN in it must not wait for a window to be found.
         .add_systems(
@@ -3393,10 +3404,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .iter(world)
         .filter(|p| matches!(p.kind, crate::pickups::PickupKind::Xp(_)))
         .count();
-    let peers: Vec<(u8, crate::content::characters::AstronautKind, crate::milo::RigHero, crate::net::NetHero, u32, crate::net::NetComet)> = world
-        .query::<(&crate::player::PlayerId, &PlayerState, &crate::milo::RigHero, &crate::net::NetHero, &crate::comet::CometState, &crate::net::NetComet)>()
+    type Suited = (crate::content::characters::AstronautKind, crate::worn::Worn);
+    let peers: Vec<(u8, Suited, crate::milo::RigHero, (crate::net::NetHero, crate::worn::NetWorn), u32, crate::net::NetComet)> = world
+        .query::<(&crate::player::PlayerId, &PlayerState, &crate::milo::RigHero, (&crate::net::NetHero, &crate::worn::NetWorn), &crate::comet::CometState, &crate::net::NetComet)>()
         .iter(world)
-        .map(|(id, ps, rig, nh, c, nc)| (id.0, ps.character, *rig, *nh, c.fires, *nc))
+        .map(|(id, ps, rig, (nh, nw), c, nc)| (id.0, (ps.character, ps.worn), *rig, (*nh, *nw), c.fires, *nc))
         .collect();
     // every piece of every astronaut is where a piece could be, and the weapon is in his hand
     let rigs = world.query::<&crate::milo::Milo>().iter(world).filter(|m| m.holding().is_some()).count();
@@ -3446,7 +3458,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         let _ = world.run_system_once(crate::planet::despawn_stage);
         world.flush();
     }
-    let banked = world.resource::<RunState>().final_sheet;
+    let banked = world.resource::<RunState>().final_sheet.clone();
     let stale_bank = ps.as_ref().is_some_and(|p| banked.level != p.level || banked.gold != p.gold);
     let storm = world.resource::<crate::events_world::DustStorm>();
     let storm_state = format!("spawned={} active={}", storm.spawned_vis, storm.active);
@@ -3560,9 +3572,9 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     }
     // Every astronaut's replicated mirrors must agree with its simulated state — this is
     // exactly what a joiner's HUD and rigs are drawn from.
-    for (id, hero, rig, net_hero, fires, nc) in &peers {
-        if rig.0 != *hero || net_hero.0 != crate::net::hero_code(*hero) {
-            println!("FAIL: player {id} is {} but its rig/NetHero disagree", hero.def().name);
+    for (id, (hero, worn), rig, (net_hero, net_worn), fires, nc) in &peers {
+        if (rig.0, rig.1) != (*hero, *worn) || net_hero.0 != crate::net::hero_code(*hero) || *net_worn != (*worn).into() {
+            println!("FAIL: player {id} is {} in {worn:?} but its rig/NetHero/NetWorn disagree", hero.def().name);
             ok = false;
         }
         if nc.fires as u32 != *fires {
@@ -3573,11 +3585,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     let probe = world.resource::<CoopProbe>();
     if let Some(hero) = probe.peer_hero {
         let peer = peers.iter().find(|p| p.0 == 1);
-        if !probe.hero_swapped || peer.map(|p| p.1 != hero || p.2.0 != hero).unwrap_or(true) {
+        let bucket = Some(crate::content::hats::HatKind::Bucket);
+        if !probe.hero_swapped || peer.map(|p| p.1.0 != hero || p.2.0 != hero || p.2.1.hat != bucket).unwrap_or(true) {
             println!("FAIL: peer never re-suited as {}", hero.def().name);
             ok = false;
         } else {
-            println!("PEERHERO OK: player 1 re-suited as {} (NetHero {})", hero.def().name, crate::net::hero_code(hero));
+            println!("PEERHERO OK: player 1 re-suited as {} (NetHero {}), with a bucket on", hero.def().name, crate::net::hero_code(hero));
         }
     }
     match crate::suits::probe_report(world.resource::<crate::suits::SuitsProbe>()) {
@@ -4463,7 +4476,7 @@ fn revive_probe(
             if let Ok((_, _, mut p, _, _)) = q.get_mut(peer_e) {
                 pin(&mut p, best.0);
             }
-            hits.write(crate::messages::PlayerHitMsg { victim: peer_e, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+            hits.write(crate::messages::PlayerHitMsg { victim: peer_e, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
             probe.next();
         }
         // alone for two seconds: it rolls, the meter fills at its rate
@@ -4537,7 +4550,7 @@ fn revive_probe(
             }
             if !peer_dead {
                 // down again, as soon as the revive's grace (iframes) runs out
-                hits.write(crate::messages::PlayerHitMsg { victim: peer_e, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+                hits.write(crate::messages::PlayerHitMsg { victim: peer_e, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
                 probe.t0 = probe.ticks;
                 return;
             }

@@ -199,7 +199,7 @@ impl Set<'_, '_> {
             Shot::Won => Puppet { arms: sheet.weapons.iter().take(1).map(|w| w.kind).collect(), face: Some(Face::Glee), ..default() },
         };
         let milo = self.commands.spawn((puppet, at, Visibility::default())).id();
-        milo::build(&mut self.commands, milo, &mut self.meshes, &mut self.materials, sheet.character.look(), milo::Beam::Off);
+        milo::build(&mut self.commands, milo, &mut self.meshes, &mut self.materials, sheet.character.look_in(sheet.worn), milo::Beam::Off);
         let lux = self.sun.iter().next().map_or(0.0, |l| l.illuminance);
         Some(Take { shot, age: 0.0, from, to, milo, stand: at, way, tint: self.bits.danger, sun: sun.toward, lux, key, beats: 0 })
     }

@@ -25,6 +25,7 @@ use crate::content::characters::AstronautKind;
 use crate::planet::CurrentPlanet;
 use crate::player::Player;
 use crate::sphere;
+use crate::worn::{NetWorn, Worn};
 use bevy::prelude::*;
 
 /// A replicated astronaut we are DRAWING (never simulating). Holds the smoothed pose plus
@@ -44,8 +45,9 @@ pub struct RemoteAstronaut {
     /// Touchdowns seen, and how hard the last one was (m/s): the landing squash.
     pub landings: u32,
     pub impact: f32,
-    /// The suit this rig wears; rebuilt if the replicated NetHero changes.
+    /// The suit this rig wears, and with what on; rebuilt if the replicated NetHero or NetWorn changes.
     pub hero: AstronautKind,
+    pub worn: Worn,
 }
 
 pub struct RemoteVisualsPlugin;
@@ -76,7 +78,7 @@ fn spawn_remote_rigs(
     planet: Res<CurrentPlanet>,
     mine: Res<crate::net::MyPlayerId>,
     q_new: Query<
-        (Entity, &crate::player::PlayerId, &crate::net::NetTransform, Option<&crate::net::NetHero>),
+        (Entity, &crate::player::PlayerId, &crate::net::NetTransform, Option<&crate::net::NetHero>, Option<&NetWorn>),
         (Without<Player>, Without<RemoteAstronaut>),
     >,
 ) {
@@ -84,14 +86,14 @@ fn spawn_remote_rigs(
     // copy of ourselves, so we draw NOBODY rather than risk a ghost twin.
     let Some(my_id) = mine.0 else { return };
 
-    for (e, pid, nt, hero) in &q_new {
+    for (e, pid, nt, hero, worn) in &q_new {
         if pid.0 == my_id {
             continue; // the server's copy of us — we already draw our own predicted body
         }
         // The teammate's own suit, from the replicated NetHero (it rides in with the
         // entity, so the fallback only covers a pre-hero host).
         let hero = hero.map(|h| crate::net::hero_from_code(h.0)).unwrap_or(AstronautKind::Buzz);
-        let def = hero.def();
+        let worn = worn.map(|w| Worn::from_wire(w.0)).unwrap_or_default();
 
         let up = nt.dir;
         let tf = Transform {
@@ -112,6 +114,7 @@ fn spawn_remote_rigs(
                 landings: 0,
                 impact: 0.0,
                 hero,
+                worn,
             },
             tf,
             Visibility::default(),
@@ -119,7 +122,7 @@ fn spawn_remote_rigs(
         // No StageScoped: this entity belongs to the server. Letting despawn_stage reap it
         // would pull a replicated entity out from under replicon.
         // a teammate's flashlight lights the ground but casts no shadow (L9)
-        crate::milo::build(&mut commands, e, &mut meshes, &mut materials, def.look(), crate::milo::Beam::Plain);
+        crate::milo::build(&mut commands, e, &mut meshes, &mut materials, hero.look_in(worn), crate::milo::Beam::Plain);
         info!("NET remote visual: built rig for player {}", pid.0);
     }
 }
@@ -131,19 +134,18 @@ fn refit_remote_rigs(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(Entity, &crate::net::NetHero, &mut RemoteAstronaut)>,
+    mut q: Query<(Entity, &crate::net::NetHero, Option<&NetWorn>, &mut RemoteAstronaut)>,
 ) {
-    for (e, hero, mut r) in &mut q {
-        let want = crate::net::hero_from_code(hero.0);
-        if r.hero == want {
+    for (e, hero, worn, mut r) in &mut q {
+        let want = (crate::net::hero_from_code(hero.0), worn.map(|w| Worn::from_wire(w.0)).unwrap_or_default());
+        if (r.hero, r.worn) == want {
             continue;
         }
-        r.hero = want;
-        let def = want.def();
+        (r.hero, r.worn) = want;
         commands.entity(e).despawn_related::<Children>();
         // a teammate's flashlight lights the ground but casts no shadow (L9)
-        crate::milo::build(&mut commands, e, &mut meshes, &mut materials, def.look(), crate::milo::Beam::Plain);
-        info!("NET remote visual: re-suited a teammate in the {} suit", def.name);
+        crate::milo::build(&mut commands, e, &mut meshes, &mut materials, r.hero.look_in(r.worn), crate::milo::Beam::Plain);
+        info!("NET remote visual: re-suited a teammate in the {} suit", r.hero.def().name);
     }
 }
 

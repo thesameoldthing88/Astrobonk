@@ -319,6 +319,7 @@ pub fn self_check() -> Result<(), String> {
                     pos: Vec3::ZERO,
                     dir: Vec3::Y,
                     kind: None,
+                    boss: None,
                     elite: true,
                     xp: 0.0,
                     is_boss,

@@ -411,7 +411,7 @@ pub fn pose(world: &mut World, name: &str, first: bool) {
             match mate {
                 None => (t.here, t.frames) = (0.0, 0),
                 Some((victim, false)) if t.here < 1.0 => {
-                    world.write_message(PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+                    world.write_message(PlayerHitMsg { victim, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
                 }
                 _ => {}
             }

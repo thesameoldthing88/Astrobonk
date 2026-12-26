@@ -850,7 +850,7 @@ pub fn dev_down_peer(
         return;
     }
     if now >= *due {
-        hits.write(crate::messages::PlayerHitMsg { victim: e, amount: 1.0e6, from: Vec3::ZERO, attacker: None });
+        hits.write(crate::messages::PlayerHitMsg { victim: e, amount: 1.0e6, from: Vec3::ZERO, attacker: None, who: None });
         info!("DEV --downpeer: downing a joiner");
         *due = now + 1.0; // re-sent until it lands (a revive's iframes can eat one)
     }

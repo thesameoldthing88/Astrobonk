@@ -248,7 +248,8 @@ fn unlit_lamp(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMateri
     shared_mat(materials, "lamp off", || StandardMaterial { base_color: Color::srgb(0.16, 0.16, 0.2), unlit: true, ..default() })
 }
 
-/// Key of a look's colours and helmet.
+/// Key of a look's colours and helmet. (And of whatever he has on, as soon as it is made into one
+/// mesh with them: two looks with one key are drawn with the same meshes.)
 fn look_key(look: &SuitLook) -> (u128, u8) {
     let c = |c: Color| u32::from_le_bytes(c.to_srgba().to_u8_array()) as u128;
     (c(look.suit) | c(look.trim) << 32 | c(look.visor) << 64, look.helmet as u8)
@@ -435,10 +436,11 @@ pub fn build(
     }
 }
 
-/// Which suit an astronaut's rig was built in. Compared against the sheet by `refit`, because
-/// on a co-op host a peer is seated before its first build heartbeat says which suit it wears.
+/// Which suit an astronaut's rig was built in, and with what on. Compared against the sheet by
+/// `refit`, because on a co-op host a peer is seated before its first build heartbeat says which
+/// suit it wears.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub struct RigHero(pub crate::content::characters::SuitKind);
+pub struct RigHero(pub crate::content::characters::SuitKind, pub crate::worn::Worn);
 
 /// Rebuild an astronaut's rig in its suit whenever the sheet's suit and the rig disagree.
 /// Every child of an astronaut is rig, so the swap is clear-and-rebuild.
@@ -449,13 +451,12 @@ pub fn refit(
     mut q: Query<(Entity, &PlayerState, &mut RigHero, Has<crate::player::LocalPlayer>)>,
 ) {
     for (e, ps, mut rig, local) in &mut q {
-        if rig.0 == ps.character {
+        if !rig.set_if_neq(RigHero(ps.character, ps.worn)) {
             continue;
         }
-        rig.0 = ps.character;
         commands.entity(e).despawn_related::<Children>();
         let beam = if local { Beam::Shadows } else { Beam::Plain };
-        build(&mut commands, e, &mut meshes, &mut materials, ps.character.look(), beam);
+        build(&mut commands, e, &mut meshes, &mut materials, ps.character.look_in(ps.worn), beam);
     }
 }
 

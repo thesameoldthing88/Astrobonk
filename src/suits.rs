@@ -12,6 +12,7 @@
 use crate::content::characters::{Helmet, SuitKind, SuitLook};
 use crate::meshkit::{at, mix, tone, MeshData};
 use crate::milo::{Drive, Milo, MiloPart, Puppet};
+use crate::worn::Worn;
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -469,7 +470,7 @@ pub struct WardrobeScene;
 /// Milo on the wardrobe stage: what he has on, and for how long.
 #[derive(Component, Default)]
 pub struct Mannequin {
-    wearing: Option<(SuitKind, bool)>,
+    wearing: Option<(SuitKind, bool, Worn)>,
     since: f32,
 }
 
@@ -507,18 +508,18 @@ pub fn despawn_wardrobe_scene(mut commands: Commands, q: Query<Entity, With<Ward
 pub fn dress_mannequin(
     mut commands: Commands,
     time: Res<Time>,
-    focus: Res<WardrobeFocus>,
+    (focus, save): (Res<WardrobeFocus>, Res<crate::save::MetaSave>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut q: Query<(Entity, &mut Mannequin, &mut Transform, Option<&mut Puppet>)>,
 ) {
     let dt = time.delta_secs();
     for (e, mut m, mut tf, puppet) in &mut q {
-        let want = (focus.suit, focus.unlocked);
+        let want = (focus.suit, focus.unlocked, Worn::of(&save, focus.suit));
         if m.wearing != Some(want) {
             let first = m.wearing.is_none();
             *m = Mannequin { wearing: Some(want), since: 0.0 };
-            let look = if focus.unlocked { focus.suit.look() } else { focus.suit.look().silhouette() };
+            let look = if focus.unlocked { focus.suit.look_in(want.2) } else { focus.suit.look().silhouette() };
             commands.entity(e).despawn_related::<Children>();
             crate::milo::build(&mut commands, e, &mut meshes, &mut materials, look, crate::milo::Beam::Off);
             // face the camera again: the helmet is the first thing to see
@@ -600,7 +601,7 @@ pub fn suits_probe(
             let want = ps.character;
             let mut found = Vec::new();
             rig_parts(e, &children, &parts, &mut found);
-            let look = want.look();
+            let look = want.look_in(ps.worn);
             let helmet_ok = found.iter().any(|(p, _)| *p == MiloPart::Helmet(look.helmet));
             // the painted body, shell and all, is this suit's own mesh
             let body_ok = found.iter().any(|(p, m)| *p == MiloPart::Body(look) && *m == crate::milo::body_mesh_of(&look));
@@ -608,7 +609,7 @@ pub fn suits_probe(
             // and what is in his hand is the weapon on his sheet
             let hand = milo.and_then(|m| m.holding());
             let hand_ok = hand == ps.weapons.first().map(|w| w.kind);
-            if rig.0 != want || !helmet_ok || !body_ok || !hand_ok || helmets != 1 {
+            if (rig.0, rig.1) != (want, ps.worn) || !helmet_ok || !body_ok || !hand_ok || helmets != 1 {
                 probe.errors.push(format!(
                     "player {} in the {} suit: rig={:?} helmet={helmet_ok} ({helmets} helmets) body={body_ok} holding={hand:?}",
                     pid.0,

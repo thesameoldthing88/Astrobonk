@@ -1,7 +1,8 @@
 //! Cross-module messages (Bevy 0.18 Message API).
 
-use crate::content::enemies::EnemyKind;
+use crate::content::enemies::{BossKind, EnemyKind};
 use crate::content::weapons::WeaponKind;
+use crate::met::Who;
 use bevy::prelude::*;
 
 /// Damage dealt to an enemy-side entity (enemies, bosses, pots). `amount` is final.
@@ -53,6 +54,9 @@ pub struct PlayerHitMsg {
     pub amount: f32,
     pub from: Vec3,
     pub attacker: Option<Entity>,
+    /// Whose blow it is, where `attacker` cannot say: a shot and a circle on the ground outlive
+    /// whoever made them (`met::Whose`). Of an attacker who is named nobody has to be told.
+    pub who: Option<Who>,
 }
 
 /// Something enemy-side died.
@@ -61,6 +65,9 @@ pub struct KillMsg {
     pub pos: Vec3,
     pub dir: Vec3,
     pub kind: Option<EnemyKind>,
+    /// Which of the bosses, if it is one. His `kind` says nothing about him, but that somebody
+    /// bonked him: he who has none went by himself ([`Self::in_peace`]).
+    pub boss: Option<BossKind>,
     /// An elite of the horde, a miniboss or the stage boss (they share the elite loot).
     pub elite: bool,
     pub xp: f32,
@@ -74,6 +81,18 @@ pub struct KillMsg {
     /// The astronaut whose hit killed it, if one did (§11: a Legendary elite drop goes to
     /// the killing blow).
     pub by: Option<Entity>,
+}
+
+impl KillMsg {
+    /// Who it was. A pot is nobody.
+    pub fn who(&self) -> Option<Who> {
+        self.boss.map(Who::Boss).or(self.kind.map(Who::Enemy))
+    }
+
+    /// Nobody has bonked him. He has been told that he can stop now.
+    pub fn in_peace(&self) -> bool {
+        self.boss.is_some() && self.kind.is_none()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

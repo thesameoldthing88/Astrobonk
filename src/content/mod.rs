@@ -1,6 +1,8 @@
 pub mod characters;
 pub mod duos;
+pub mod dyes;
 pub mod enemies;
+pub mod hats;
 pub mod items;
 pub mod journey;
 pub mod palettes;
@@ -137,5 +139,9 @@ pub fn self_check() -> Result<(), String> {
     rows(items::ItemKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
     rows(items::ItemKind::ALL.iter().map(|k| (*k, *k, k.def().tag)))?;
     rows(planets::PlanetKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
-    rows(quests::QuestKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))
+    rows(quests::QuestKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
+    rows(hats::HatKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
+    rows(dyes::DyeKind::ALL.iter().map(|k| (*k, *k, k.name())))?;
+    hats::self_check()?;
+    dyes::self_check()
 }

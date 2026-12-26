@@ -204,7 +204,7 @@ pub fn creep(
                     let away = if away == Vec3::ZERO { g.face } else { away };
                     let amount = blow(e.damage, m.hp, m.frail);
                     if amount > 0.0 {
-                        hits.write(PlayerHitMsg { victim: m.entity, amount, from: tf.translation, attacker: Some(id) });
+                        hits.write(PlayerHitMsg { victim: m.entity, amount, from: tf.translation, attacker: Some(id), who: None });
                     }
                     astro.throw(m.entity, away * GNOME_SHOVE.0, GNOME_SHOVE.1);
                     fx.write(say(NeighbourFx::Thrown { who: m.pid, vel: away * GNOME_SHOVE.0, pop: GNOME_SHOVE.1 }));

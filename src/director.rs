@@ -14,7 +14,7 @@ use crate::planet::{self, CurrentPlanet, StageScoped};
 use crate::player::{self, Player};
 use crate::run::scaling::Scaling;
 use crate::run::{self, ChoicePanel, PlayerState, RunPhase, RunResult, RunState};
-use crate::save::MetaSave;
+use crate::save::{MetaSave, Past};
 use crate::AppState;
 use bevy::prelude::*;
 
@@ -397,7 +397,7 @@ pub fn bank_results(
     mut phase: ResMut<RunPhase>,
 ) {
     let victory = run.result == Some(RunResult::Victory);
-    let sheet = run.final_sheet;
+    let sheet = &run.final_sheet;
     let (p_level, p_gold) = (sheet.level, sheet.gold);
     let did = run.earned();
 
@@ -411,9 +411,29 @@ pub fn bank_results(
     save.counters.best_level = save.counters.best_level.max(p_level);
     save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer).min(did.static_secs));
     save.counters.runs_started += 1;
-    // (and whoever he was tonight is one of those who walk past in a whiteout)
+    // whom he has met tonight, and how it went; what the suit has to show for it; and whoever he
+    // was is somebody he has been from now on
+    for (who, score) in &run.met.scores {
+        *save.met.entry(*who).or_default() += *score;
+    }
     if let Some(suit) = sheet.suit {
-        save.hang_up(suit);
+        let bonks = run.met.bonks();
+        save.wardrobe.entry(suit).or_default().bonks += bonks;
+        let own: Vec<_> = save.tome_loadout.iter().map(|t| (*t, save.tome_rank_equipped(*t))).collect();
+        save.write_down(Past {
+            suit,
+            worn: sheet.worn,
+            level: p_level,
+            weapons: sheet.weapons.clone(),
+            tomes: own.into_iter().chain(sheet.lent.iter().copied()).filter(|t| t.1 > 0).collect(),
+            from: Some(journey::stop(run.from).world),
+            to: Some(run.planet()),
+            worlds: did.worlds,
+            secs: did.secs,
+            bonks,
+            home: victory,
+            got_by: run.met.got_by.filter(|_| run.result == Some(RunResult::Death)),
+        });
     }
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
@@ -493,6 +513,70 @@ pub fn bank_results(
     });
 
     *phase = RunPhase::Playing; // reset for next run
+}
+
+/// Headless self-check: what is written down of a run when it is over is what it was, and is his.
+pub fn bank_self_check() -> Result<(), String> {
+    use crate::content::characters::SuitKind;
+    use crate::content::enemies::{BossKind, EnemyKind};
+    use crate::content::hats::HatKind;
+    use crate::content::planets::PlanetKind;
+    use crate::content::weapons::WeaponKind;
+    use crate::met::{Score, Who};
+    use bevy::ecs::system::RunSystemOnce;
+    let (rollo, judge) = (Who::Enemy(EnemyKind::Rollo), Who::Boss(BossKind::Anubot));
+    let mut save = MetaSave::default();
+    save.give_hat(HatKind::Bucket);
+    save.wear(Some(HatKind::Bucket));
+    save.met.insert(rollo, Score { bonked: 40, got_him: 1, ..default() });
+    let mut ps = PlayerState::new(SuitKind::Doug, &save);
+    ps.level = 21;
+    ps.lent = vec![(TomeKind::Damage, 2)];
+    let hers = Past {
+        suit: SuitKind::Doug,
+        worn: crate::worn::Worn { hat: Some(HatKind::Bucket), ..default() },
+        level: 21,
+        weapons: vec![(SuitKind::Doug.def().weapon, 1)],
+        tomes: vec![(TomeKind::Damage, 2)],
+        from: Some(PlanetKind::Mars),
+        to: Some(PlanetKind::Mars),
+        bonks: 520,
+        got_by: Some(judge),
+        ..default()
+    };
+    // he goes down on Mars; and once more, and this time it is somebody else who gives up
+    for (result, got_by, more) in [(RunResult::Death, Some(judge), 520), (RunResult::Abandoned, None, 0)] {
+        let mut run = RunState::new(SuitKind::Doug, PlanetKind::Mars, &save);
+        run.final_sheet = crate::run::FinalSheet::of(&ps);
+        run.met.got_by = Some(judge);
+        run.result = Some(result);
+        if more > 0 {
+            run.met.scores.insert(rollo, Score { bonked: more, ..default() });
+            run.met.scores.insert(judge, Score { got_him: 1, ..default() });
+        }
+        let mut w = World::new();
+        w.insert_resource(run);
+        w.insert_resource(save);
+        w.insert_resource(RunPhase::Dead);
+        w.run_system_once(bank_results).map_err(|e| format!("a run is not banked: {e}"))?;
+        save = w.remove_resource::<MetaSave>().unwrap_or_default();
+        if save.runs.last() != Some(&Past { bonks: more, got_by, ..hers.clone() }) {
+            return Err(format!("a run is written down as {:?}", save.runs.last()));
+        }
+    }
+    let (hook, buzz) = (save.hook(SuitKind::Doug), save.hook(SuitKind::Buzz));
+    if save.met.get(&rollo) != Some(&Score { bonked: 560, got_him: 1, ..default() }) || save.met.get(&judge) != Some(&Score { got_him: 1, ..default() }) {
+        return Err(format!("whom he has met is written down as {:?}", save.met));
+    }
+    if (hook.bonks, hook.stars(), buzz.bonks) != (520, 1, 0) || save.runs.len() != 2 || save.best.len() != 2 || save.best[0].bonks != 520 {
+        return Err(format!("the suit has {hook:?} to show for it, and the best of him is {:?}", save.best));
+    }
+    // (a weapon is remembered with its level)
+    ps.weapons.push(crate::run::WeaponInstance { kind: WeaponKind::Tesla, level: 5, cd: 0.0 });
+    if crate::run::FinalSheet::of(&ps).weapons.last() != Some(&(WeaponKind::Tesla, 5)) {
+        return Err("what he had in his hands is not remembered".into());
+    }
+    Ok(())
 }
 
 /// He has read it. (Until then the run remembers how it ended: the band plays by that, and Mission

@@ -221,7 +221,7 @@ pub fn clean(
             if let Some(m) = marks.iter().find(|m| sphere::arc_dist(m.dir, e.dir, planet.radius) < VAC_MOUTH && m.height < 2.5) {
                 let away = flat(m.dir - e.dir, e.dir);
                 let away = if away == Vec3::ZERO { v.aim } else { away };
-                hits.write(PlayerHitMsg { victim: m.entity, amount: e.damage, from: tf.translation, attacker: Some(id) });
+                hits.write(PlayerHitMsg { victim: m.entity, amount: e.damage, from: tf.translation, attacker: Some(id), who: None });
                 astro.throw(m.entity, away * VAC_COUGH.0, VAC_COUGH.1);
                 fx.write(say(NeighbourFx::Thrown { who: m.pid, vel: away * VAC_COUGH.0, pop: VAC_COUGH.1 }));
                 fx.write(say(NeighbourFx::Coughed { dir: e.dir }));

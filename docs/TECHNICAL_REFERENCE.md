@@ -542,6 +542,41 @@ Systems that deliberately use `Time<Real>` and keep running while paused: `shake
 
 **Proof.** `--headless 20000 --journey` (alone, `--coop2`, `--coop2 --guests`) walks all of it and looks at every promise on every stop; `journey`, `gait`, `reach`, `door`, `passage`, `lunch`, `worlds` and `save/ages` each have a self-check in `--headless 1`.
 
+### 6.6 What he has on, whom he has met, and what is remembered of a run
+
+Four paths that everything in Acts III and IV goes along. Each of them is there on every machine; whoever adds something to one
+adds a value and no message.
+
+**What he has on** (`worn.rs`). `Worn { parts, hat, dye }` is four bytes: the five pieces he brought back from the bosses, each
+scuffed, clean or gold (`Parts::earned(&counters)`; ask `parts.shine(Part::Lamp)`, and `parts.plate(world)` for the shell on his
+back), a hat (`content/hats.rs`) and a dye (`content/dyes.rs`).
+
+| From | To | By |
+|---|---|---|
+| the save | his sheet, `PlayerState::worn` | `Worn::of(&save, suit)`; what he has not earned he does not wear, whatever the file says |
+| a joiner's sheet | the host's copy of it | the handshake (`join_user_data`: he stands there in it from the first frame) and `PlayerBuildMsg::worn` |
+| the host's sheets | everybody | `NetWorn`, replicated next to `NetHero` |
+| any of those | the rig | `SuitKind::look_in(worn)` is the `SuitLook` that `milo::build` is given. `suit.look()` is the suit on its hook. `milo::refit` and `remote::refit_remote_rigs` build him again when the suit or what is on it changes |
+
+What it looks like is for `milo` and `suits`. Meshes are kept by their look (`milo::look_key`): whatever of it changes a mesh has
+to be in the key. What a piece DOES is asked of the sheet and never of the save, for a joiner's save is on his own machine.
+
+**Whom he has met** (`met.rs`). `Who::{Enemy, Boss}` is anybody there is a label for. A blow says whose it is by its `attacker`,
+or, where the thing that hits outlives whoever sent it, by `PlayerHitMsg::who`: a shot and a painted circle wear a `Whose`. The
+sky and a mushroom are nobody. `KillMsg::who()` and `KillMsg::by` say who bonked whom. The host counts for everybody
+(`met::count`; a boss counts for all who are there, and `KillMsg::in_peace` is one who was let go), tells the joiners four times a
+second (`MetMsg`), and it collects in each machine's own `RunState::met`: a `Score { bonked, got_him, in_peace }` for each of
+them, and `got_by`, who brought him down.
+
+**What is remembered of a run** (`save/past.rs`). `director::bank_results` writes a `Past` on every machine, out of its own man's
+last sheet (`FinalSheet`): suit, what he had on, level, weapons and tomes with their ranks, where from and where to, how many
+worlds, how long, his own bonks, whether he got home and who got him. `save.runs` are the last twelve, `save.best` the best five
+(home first, then worlds, level, bonks). `save.been()` is everybody he has ever been, the last of them first; of runs from before
+this there is only the suit (`Past::whole` is false).
+
+**What a suit has to show** (`save.wardrobe`, a `Hook` per suit): bonks, and with them its stars (`dyes::STARS`); the best story
+that was told in it; the dye it is in. `save.hats` are his, `save.hat` is on his head, whatever the suit.
+
 ---
 
 ## 7. Schedules and systems (every system)
@@ -1038,8 +1073,8 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 |---|---|---|---|---|
 | `EventFxMsg` | `fx: EventFx` (a star sent down, somebody thrown by a devil), `from_wire` | `events::stars`, `events::devils`; `receive_hazards` | the same, and `stream_hazards` | `EventsPlugin` |
 | `HitMsg` | `source: Option<Entity>` (the shooter; `None` = world, e.g. comet), `target: Entity`, `amount: f32` (final), `crit: bool`, `knock: Vec3` | `weapon_fire` (melee, aura, chain), `projectile_move` and `explode`, `drone_update`, `beam_update`, `comet_system`, `apply_player_hits` (thorns) | `apply_hits` | `src/messages.rs:7-17`; `src/main.rs:113` |
-| `PlayerHitMsg` | `victim: Entity` (mandatory), `amount` (pre-mitigation), `from: Vec3`, `attacker: Option<Entity>` | `bosses::arena`, `burrower_emerge`, `enemy_contact`, `enemy_projectiles`, `telegraphs` | `apply_player_hits` | `src/messages.rs:20-29`; `:114` |
-| `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
+| `PlayerHitMsg` | `victim: Entity` (mandatory), `amount` (pre-mitigation), `from: Vec3`, `attacker: Option<Entity>`, `who: Option<met::Who>` (whose it is, where the attacker cannot say) | `bosses::arena`, `burrower_emerge`, `enemy_contact`, `enemy_projectiles`, `telegraphs` | `apply_player_hits` | `src/messages.rs:20-29`; `:114` |
+| `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `boss: Option<BossKind>` (`who()` is either of them), `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot`, `by` | `apply_hits` | `kill_drops`, `met::count` | `src/messages.rs:32-41`; `:115` |
 | `NumberMsg` | `pos`, `amount`, `kind: NumKind` (Hit, Crit, Heal, Dodge) | `apply_hits`, `apply_player_hits` (Dodge), `collect` (Heal) | `claim_numbers` | `src/messages.rs:43-57`; `:116` |
 | `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `debug_spawn_boss`, whatever is said to `Everybody` (a boss's next fight has its name there; the boss himself is announced by his own plate, `hud::update_boss_bar`), `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
 | `SfxMsg(Sfx)` | One of 80 sounds, his own or the page's: in the middle of his head | About 20 systems | `play_sfx` | `src/messages.rs`; section 17.3 |
@@ -1462,7 +1497,7 @@ since, is an `EventFx` on the hazard lane: a star sent down on somebody, and som
 | Dust storm | `events_world`: 24 m, 26 s, 3.2 m/s; `InStorm` on every astronaut inside | `gaze::they_look_for_him` |
 | Dust devils | `devils::foot(on, i, age, r)` is where the foot of each is. `sweep_players` throws whoever touches one, on the machine that moves him; the host's word (`EventFx::Tossed`) goes for a joiner who has not noticed. `ride` carries the horde up | `techs::MoveTech` `lofted`, `float`: how he falls, `DEVIL_SLAM` |
 | Spore bloom | `bloom::front(since, r)` is where the wave is; the caps are the stage's own (`gimmicks::prime_spore`) | `SproutMaterial` (`bloom.wgsl`), and `life.wgsl`, by which the ground, the rocks and the big caps glow and let the wave through. Their paint is told of a bloom when it comes on and when a cap is struck (`looks::Told`), and goes by the game's clock from there: paint that is changed every frame costs the engine a round of everything that wears it |
-| Whiteout | Nobody moves or hurts anybody from 3.5 to 9.7 s (`Event::truce`); nobody can aim until it lifts (`InStorm` again) | `ToonInk.snow` (`toon_outline.wgsl`), `MetaSave::last_suits`, the lens (`whiteout::lift`) |
+| Whiteout | Nobody moves or hurts anybody from 3.5 to 9.7 s (`Event::truce`); nobody can aim until it lifts (`InStorm` again) | `ToonInk.snow` (`toon_outline.wgsl`), `MetaSave::been` (who walks past, and what he had on), the lens (`whiteout::lift`) |
 
 `Air` is what the event that is on does to the light and the air of the place (`daynight` and `sky` read it; neutral while there
 is none), `Event::still` how much of the band has put its instruments down, `events::ears` what hums and what rings.
@@ -1585,7 +1620,11 @@ A death still pays out. Quests are checked only here.
 | `lessons` | usize | 0 | How many of the first run's lessons he has had |
 | `tutorial_done` | bool | false | He has had all of them |
 | `last_suit`, `last_trip`, `last_address` | options | none | What he set out in, for where, and whom he tried to join the last time; laid out for him when the game opens (`remember`) |
-| `last_suits` | list of SuitKind | empty | The suits of the last twelve runs that ended, the newest last (`MetaSave::hang_up`, from `bank_results` on every machine, so a joiner's are his own). They are who walks by in a WHITEOUT; whoever has none yet sees himself |
+| `runs`, `best` | lists of `Past` | empty | The last twelve runs that ended, the newest last, and the best five, the best first (section 6.6). From `bank_results` on every machine, so a joiner's are his own. Who walks by in a WHITEOUT is `been()`; whoever has not been anybody yet sees himself |
+| `last_suits` (read as `legacy_last_suits`) | list of SuitKind | empty | What there was before `runs`: `migrate_past` makes runs of them. Never written |
+| `met` | map Who → `Score` | empty | Whom he has bonked, who got him, whom he let go home. The key is the name of the kind |
+| `wardrobe` | map SuitKind → `Hook` | empty | What each suit has to show: `bonks`, `story`, `dyed` |
+| `hats`, `hat` | set of HatKind, one of them | empty, none | His hats, and the one he has on |
 
 ### 13.3 `Counters` schema
 

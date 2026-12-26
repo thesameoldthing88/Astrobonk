@@ -8,6 +8,7 @@ use crate::player::PlayerId;
 use bevy::ecs::system::SystemParam;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
+use crate::met::{Who, Whose};
 
 /// What went on, for the tests.
 #[derive(Resource, Default, Debug)]
@@ -140,7 +141,7 @@ impl Arena<'_, '_> {
         let amount = damage * th.worth;
         for s in caught {
             if amount > 0.0 {
-                self.hurts.write(PlayerHitMsg { victim: s.id, amount, from, attacker: Some(by) });
+                self.hurts.write(PlayerHitMsg { victim: s.id, amount, from, attacker: Some(by), who: None });
                 self.ledger.landed += 1;
             }
             // (somebody who is on his way up already does not go up twice)
@@ -221,11 +222,12 @@ impl Arena<'_, '_> {
     }
 
     /// Somebody has gone who was never beaten: what he leaves is as much as if he had been.
-    pub fn gone_home(&mut self, id: Entity, dir: Vec3) {
+    pub fn gone_home(&mut self, id: Entity, who: BossKind, dir: Vec3) {
         self.kills.write(KillMsg {
             pos: self.planet.surface_point(dir) + dir,
             dir,
             kind: None,
+            boss: Some(who),
             elite: true,
             xp: 50.0,
             is_boss: true,
@@ -245,6 +247,7 @@ impl Arena<'_, '_> {
             let a = i as f32 / many as f32 * TAU;
             self.commands.spawn((
                 crate::enemies::EnemyProjectile { dir: me.e.dir, heading: t * a.cos() + b * a.sin(), speed, damage: me.e.damage * worth, life: 5.0, hover: 1.0 },
+                Whose(Who::Boss(me.kind)),
                 Mesh3d(self.assets.proj_mesh.clone()),
                 MeshMaterial3d(self.assets.proj_mat.clone()),
                 Transform::from_translation(from),

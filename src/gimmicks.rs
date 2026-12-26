@@ -198,7 +198,7 @@ pub fn spore_sim(
                 for (e, d) in &standing {
                     if sphere::arc_dist(*d, b.dir, planet.radius) < SPORE_CLOUD_RADIUS {
                         // chip damage: no knock (camera law 9)
-                        player_hits.write(PlayerHitMsg { victim: *e, amount: SPORE_CLOUD_DPS * SPORE_TICK * sc.dmg, from: tf.translation, attacker: None });
+                        player_hits.write(PlayerHitMsg { victim: *e, amount: SPORE_CLOUD_DPS * SPORE_TICK * sc.dmg, from: tf.translation, attacker: None, who: None });
                         telemetry.spore_player_hits += 1;
                     }
                 }

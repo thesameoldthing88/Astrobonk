@@ -34,6 +34,7 @@ use crate::content::enemies::{Affix, AffixSet, EnemyKind};
 use crate::enemies::{self, Beamer, Boss, Buried, Enemy, EnemyAssets, Lobber, Spitter, Stunned, Telegraph};
 use crate::fx::{self, ParticleAssets, Pcolor};
 use crate::messages::*;
+use crate::met::{Who, Whose};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::{LocalPlayer, Player, PlayerId};
 use crate::run::{PlayerState, RunState};
@@ -130,6 +131,8 @@ pub struct GravityWell {
     /// Damage per contact tick in the core (0 on a client's copy).
     pub crush: f32,
     pub tick: f32,
+    /// Whose last word it is.
+    pub whose: Option<Who>,
 }
 
 /// An elite already named on this machine's callout banner.
@@ -486,6 +489,7 @@ pub fn meteor_leaps(
                 },
             ),
             TelegraphOwner(entity),
+            Whose(Who::Enemy(e.kind)),
         ));
     }
 }
@@ -514,7 +518,7 @@ pub fn affix_deaths(
         let sc = *sc.get_or_insert_with(|| crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(q_ps.iter().map(|(_, _, ps, _)| ps))));
         if k.affixes.has(Affix::Leaden) {
             let bite = k.kind.map_or(10.0, |kind| kind.def().damage) * crate::content::enemies::EliteMods::DMG * sc.dmg;
-            spawn_well(&mut commands, k.dir, LEADEN_WELL_SECS, bite * LEADEN_WELL_CRUSH);
+            spawn_well(&mut commands, k.dir, LEADEN_WELL_SECS, bite * LEADEN_WELL_CRUSH, k.who());
             tele.wells += 1;
             fx_out.write(AffixFxMsg { fx: AffixFx::Well { dir: k.dir, secs: LEADEN_WELL_SECS }, from_wire: false });
         }
@@ -572,8 +576,8 @@ pub fn contagious_splits(
 }
 
 /// Open a Leaden well at `dir` (host with its crush, a client's copy with none).
-pub fn spawn_well(commands: &mut Commands, dir: Vec3, secs: f32, crush: f32) {
-    commands.spawn((GravityWell { dir, left: secs, max: secs, crush, tick: CONTACT_TICK }, StageScoped));
+pub fn spawn_well(commands: &mut Commands, dir: Vec3, secs: f32, crush: f32, whose: Option<Who>) {
+    commands.spawn((GravityWell { dir, left: secs, max: secs, crush, tick: CONTACT_TICK, whose }, StageScoped));
 }
 
 /// Every machine: each gravity well drags the astronauts THIS machine moves toward its core
@@ -624,7 +628,7 @@ pub fn gravity_wells(
             p.dir = sphere::step_toward(p.dir, w.dir, step / r);
             tele.dragged += step;
             if crush_now && arc < LEADEN_WELL_CORE {
-                hits.write(PlayerHitMsg { victim: pe, amount: w.crush, from: ptf.translation, attacker: None });
+                hits.write(PlayerHitMsg { victim: pe, amount: w.crush, from: ptf.translation, attacker: None, who: w.whose });
                 tele.crushes += 1;
             }
         }
@@ -737,7 +741,7 @@ pub fn affix_fx_presentation(
         match m.fx {
             AffixFx::Well { dir, secs } => {
                 if m.from_wire {
-                    spawn_well(&mut commands, dir, secs, 0.0);
+                    spawn_well(&mut commands, dir, secs, 0.0, None);
                 }
                 burst(&mut commands, dir, Pcolor::Gold, 14, 5.0);
                 commands.write_message(SfxAt::new(Sfx::Slam, planet.surface_point(dir)));

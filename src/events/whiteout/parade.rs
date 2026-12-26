@@ -1,7 +1,7 @@
 //! Everybody he has ever been.
 //!
 //! Each machine shows its own player his own: whoever sat at it as the last twelve runs ended
-//! (`save::MetaSave::last_suits`), the oldest in front. Somebody who has yet to end one sees one man,
+//! (`save::MetaSave::runs`), the oldest in front. Somebody who has yet to end one sees one man,
 //! and that is himself.
 //!
 //! They are not on this world, nor on any: they walk round him, on nothing, as far away as makes a
@@ -22,6 +22,7 @@ use crate::run::PlayerState;
 use crate::save::MetaSave;
 use crate::sphere;
 use crate::toon::ToonInk;
+use crate::worn::Worn;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
@@ -63,7 +64,7 @@ pub struct Parade {
     /// Toward where they are looking.
     gaze: Option<Vec3>,
     /// Who is still to be dressed.
-    waiting: Vec<(usize, SuitKind)>,
+    waiting: Vec<(usize, (SuitKind, Worn))>,
 }
 
 impl Parade {
@@ -118,9 +119,9 @@ fn bearing(i: usize, age: f32, seed: u32) -> f32 {
     FROM + APART * i as f32 + own + (age - BEGINS).max(0.0) * PACE * (0.985 + 0.03 * roll(seed, i as u32, 1))
 }
 
-/// Who walks past somebody with this save, the last of them first.
-fn who(save: &MetaSave, himself: SuitKind) -> Vec<SuitKind> {
-    let mut all: Vec<SuitKind> = save.last_suits.iter().rev().copied().collect();
+/// Who walks past somebody with this save, and what he had on, the last of them first.
+fn who(save: &MetaSave, himself: (SuitKind, Worn)) -> Vec<(SuitKind, Worn)> {
+    let mut all: Vec<_> = save.been().collect();
     if all.is_empty() {
         all.push(himself);
     }
@@ -150,11 +151,11 @@ fn rehearse(
     *due = false;
     let root = commands.spawn((Transform::IDENTITY, Visibility::Hidden, StageScoped)).id();
     let mut had = Vec::new();
-    for suit in who(&save, me.character) {
-        if !had.contains(&suit) {
-            had.push(suit);
+    for (suit, worn) in who(&save, (me.character, me.worn)) {
+        if !had.contains(&(suit, worn)) {
+            had.push((suit, worn));
             let one = commands.spawn((Puppet::default(), Transform::IDENTITY, Visibility::Inherited, ChildOf(root))).id();
-            milo::build(&mut commands, one, &mut meshes, &mut materials, suit.look(), milo::Beam::Off);
+            milo::build(&mut commands, one, &mut meshes, &mut materials, suit.look_in(worn), milo::Beam::Off);
         }
     }
     *fitting = Some(root);
@@ -178,12 +179,12 @@ fn gather(
         }
         *parade = Parade { seed: on.map(|o| o.seed), ..default() };
         if let (Some(_), Some(me)) = (on, me.iter().next()) {
-            parade.waiting = who(&save, me.character).into_iter().enumerate().collect();
+            parade.waiting = who(&save, (me.character, me.worn)).into_iter().enumerate().collect();
         }
     }
-    if let Some((place, suit)) = parade.waiting.pop() {
+    if let Some((place, (suit, worn))) = parade.waiting.pop() {
         let e = commands.spawn((Passer(place), Puppet { face: Some(Face::Open), ..default() }, Transform::IDENTITY, Visibility::Hidden, StageScoped)).id();
-        milo::build(&mut commands, e, &mut meshes, &mut materials, suit.look(), milo::Beam::Off);
+        milo::build(&mut commands, e, &mut meshes, &mut materials, suit.look_in(worn), milo::Beam::Off);
     }
 }
 
@@ -297,14 +298,16 @@ fn let_it_snow(
 pub fn self_check() -> Result<(), String> {
     // somebody new sees himself; somebody old sees the last twelve he has been, and the newest last
     let mut save = MetaSave::default();
-    if who(&save, SuitKind::Yuki) != [SuitKind::Yuki] {
+    let boat = Worn { hat: Some(crate::content::hats::HatKind::PaperBoat), ..default() };
+    if who(&save, (SuitKind::Yuki, boat)) != [(SuitKind::Yuki, boat)] {
         return Err("whiteout: a first-time player does not see himself".into());
     }
     for i in 0..30 {
-        save.hang_up(SuitKind::ALL[i % SuitKind::ALL.len()]);
+        let worn = if i == 29 { boat } else { default() };
+        save.write_down(crate::save::Past { suit: SuitKind::ALL[i % SuitKind::ALL.len()], worn, ..default() });
     }
-    let all = who(&save, SuitKind::Buzz);
-    if all.len() != crate::save::LAST_SUITS || all[0] != SuitKind::ALL[29 % SuitKind::ALL.len()] {
+    let all = who(&save, (SuitKind::Buzz, default()));
+    if all.len() != crate::save::LAST || all[0] != (SuitKind::ALL[29 % SuitKind::ALL.len()], boat) {
         return Err(format!("whiteout: {} walk past, the last of them {:?}", all.len(), all.first()));
     }
     // he stops nearly in the middle of the picture, while they stand still, and stays a while
@@ -319,7 +322,7 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("whiteout: the last of them jumps at {age:.2} s"));
         }
         // nobody walks into the back of anybody
-        for i in 1..crate::save::LAST_SUITS {
+        for i in 1..crate::save::LAST {
             if bearing(i, age, 5) - bearing(i - 1, age, 5) < 6.0 {
                 return Err(format!("whiteout: number {i} is on the heels of the one in front at {age:.2} s"));
             }

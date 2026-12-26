@@ -1,5 +1,18 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The seams of Act IV: who he is, whom he has met, what he will tell
+Nothing of this can be seen yet. The next ten packages stand on it side by side, and none of them should have to invent it
+twice.
+- **What he has on goes wherever he goes** (`worn.rs`): five pieces off five bosses, a hat, a dye, four bytes in all. It is on
+  his sheet, a joiner brings it along when he knocks, and his friends see him in it, on the title and in a whiteout too. What he
+  has not earned he does not wear, whatever his save says.
+- **Every blow has a name on it.** A shot in the air and a circle on the ground outlive whoever made them, so they wear a tag:
+  it is known now who got him, and each machine knows whom its own man has bonked (`met.rs`). Until today only the squad's
+  total went over the wire. Nobody bonks the first man on the Moon: that one is written down as let go home.
+- **A run is written down when it is over** (`save/past.rs`): who, in what, with which weapons, how far, how long, who got him. The
+  last twelve and the best five. Whoever has walked past in a whiteout so far was only a suit.
+- **Two tables**: seventeen hats, and five dyes that no silver buys (`content/hats.rs`, `content/dyes.rs`).
+
 ## 2026-12-26 — Hands: a pad, every key where he wants it, and what can be felt (P27)
 Until today the game was played with a keyboard and a mouse, and which key did what stood in fourteen files.
 - **One table** (`input.rs`): everything a hand can do, what does it, and the only place that looks at a device.

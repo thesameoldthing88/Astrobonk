@@ -38,7 +38,7 @@ impl NetBossIndex {
 }
 
 /// Explicit numbers: this is a wire format (`BossKind::ALL` is in their order, `self_check`).
-fn code(k: BossKind) -> u8 {
+pub fn code(k: BossKind) -> u8 {
     match k {
         BossKind::CraterpillarJr => 0,
         BossKind::RoverGoneWrong => 1,

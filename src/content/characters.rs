@@ -8,6 +8,7 @@
 //! says `SuitKind`; the variant names are the save's and the wire's keys, so they stay.
 
 use super::weapons::WeaponKind;
+use crate::worn::Worn;
 use bevy::prelude::Color;
 use serde::{Deserialize, Serialize};
 
@@ -116,6 +117,8 @@ pub struct SuitLook {
     pub helmet: Helmet,
     /// Nobody is wearing it: no eyes in the glass (a suit still locked in the wardrobe).
     pub empty: bool,
+    /// What he has on besides ([`SuitKind::look_in`]).
+    pub worn: Worn,
 }
 
 impl SuitLook {
@@ -127,6 +130,7 @@ impl SuitLook {
             trim: Color::srgb(0.11, 0.11, 0.14),
             helmet: self.helmet,
             empty: true,
+            worn: Worn::default(),
         }
     }
 }
@@ -150,7 +154,7 @@ pub struct SuitDef {
 
 impl SuitDef {
     pub fn look(&self) -> SuitLook {
-        SuitLook { suit: self.suit, visor: self.visor, trim: self.trim, helmet: self.helmet, empty: false }
+        SuitLook { suit: self.suit, visor: self.visor, trim: self.trim, helmet: self.helmet, empty: false, worn: Worn::default() }
     }
 }
 
@@ -346,8 +350,16 @@ impl SuitKind {
         }
     }
 
+    /// The suit itself, as it hangs on the hook: whoever wants to know what is painted on it, or
+    /// what shape its helmet has.
     pub fn look(&self) -> SuitLook {
         self.def().look()
+    }
+
+    /// The suit with somebody in it, and what he has on (`worn::Worn`). Whoever puts HIM on a
+    /// screen asks for this one.
+    pub fn look_in(&self, worn: Worn) -> SuitLook {
+        SuitLook { worn, ..self.look() }
     }
 
     /// Parse a suit from a short lowercase name (the `--suit`/`--hero` flags).

@@ -155,7 +155,7 @@ fn square_to(a: Vec3, up_a: Vec3, b: Vec3, up_b: Vec3) -> Quat {
 pub fn raise(
     mut commands: Commands,
     up: Query<(), With<Diorama>>,
-    selected: Res<crate::ui::menus::Selected>,
+    (selected, save): (Res<crate::ui::menus::Selected>, Res<crate::save::MetaSave>),
     tins: Res<crate::scenery::Tins>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -234,14 +234,15 @@ pub fn raise(
     seat.rotation *= Quat::from_rotation_y(18f32.to_radians());
     commands.spawn((Mesh3d(meshes.add(crate::scenery::mesh(ledge()))), MeshMaterial3d(tins.made.clone()), seat, ChildOf(ground)));
     let suit = selected.character;
+    let worn = crate::worn::Worn::of(&save, suit);
     let mut him = seat;
     him.translation += seat.rotation * Vec3::new(0.0, LEDGE.y + 0.475 * HIM, 0.0);
     him.rotation *= Quat::from_rotation_y(PI);
     him.scale = Vec3::splat(HIM);
     let sitter = commands
-        .spawn((Sitter { suit, limbs: None, mood: Mood::default() }, Puppet { face: Some(Face::Open), ..default() }, him, Visibility::default(), ChildOf(ground)))
+        .spawn((Sitter { suit, worn, limbs: None, mood: Mood::default() }, Puppet { face: Some(Face::Open), ..default() }, him, Visibility::default(), ChildOf(ground)))
         .id();
-    crate::milo::build(&mut commands, sitter, &mut meshes, &mut materials, suit.look(), crate::milo::Beam::Off);
+    crate::milo::build(&mut commands, sitter, &mut meshes, &mut materials, suit.look_in(worn), crate::milo::Beam::Off);
 
     // ---- the sun, which is where the picture wants it, and home, which shines a little
     commands.spawn((
@@ -443,6 +444,7 @@ fn restless(
 #[derive(Component)]
 pub struct Sitter {
     suit: crate::content::characters::SuitKind,
+    worn: crate::worn::Worn,
     limbs: Option<Limbs>,
     pub mood: Mood,
 }
@@ -508,20 +510,22 @@ impl Default for Mood {
     }
 }
 
-/// In whatever suit is on the hook.
+/// In whatever suit is on the hook, and whatever he has put on.
 fn dress(
     mut commands: Commands,
     selected: Res<crate::ui::menus::Selected>,
+    save: Res<crate::save::MetaSave>,
     mut him: Query<(Entity, &mut Sitter)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     for (e, mut s) in &mut him {
-        if s.suit != selected.character {
-            s.suit = selected.character;
+        let want = (selected.character, crate::worn::Worn::of(&save, selected.character));
+        if (s.suit, s.worn) != want {
+            (s.suit, s.worn) = want;
             s.limbs = None;
             commands.entity(e).despawn_related::<Children>();
-            crate::milo::build(&mut commands, e, &mut meshes, &mut materials, s.suit.look(), crate::milo::Beam::Off);
+            crate::milo::build(&mut commands, e, &mut meshes, &mut materials, s.suit.look_in(s.worn), crate::milo::Beam::Off);
         }
     }
 }

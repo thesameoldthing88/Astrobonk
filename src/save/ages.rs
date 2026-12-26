@@ -161,6 +161,26 @@ fn ages() -> Vec<Age> {
                 5,
             )
         },
+        // (what he has beaten, where there were tiers; of the last runs still nothing but the suit)
+        Age {
+            last: Some(Mars),
+            ..row(
+                "version 4, the road",
+                later(
+                    4,
+                    wardrobe,
+                    r#", "lessons": 7, "last_suit": "B0nk", "last_trip": "Mars", "last_address": "", "last_suits": ["B0nk", "Yuki"]"#,
+                    one,
+                    "[]",
+                    r#""beaten": {"Moon": 3, "Mars": 1}, "golden": ["Moon"], "doors": {"Moon": 2}, "best_road": 2,"#,
+                ),
+                &[Moon, Mars],
+                &[Moon],
+                2,
+                &[Moon, Mars, Pebble],
+                5,
+            )
+        },
     ]
 }
 
@@ -175,6 +195,20 @@ pub(super) fn self_check() -> Result<(), String> {
     for a in ages() {
         let mut s: MetaSave = serde_json::from_str(&a.file).map_err(|e| format!("a save of \"{}\" does not open: {e}", a.from))?;
         s.migrate();
+        // (everybody he has been is still one of the last twelve, the last of them last)
+        let been: Vec<SuitKind> = s.runs.iter().map(|r| r.suit).collect();
+        let was = if a.file.contains(r#""last_suits": ["Buzz", "B0nk"]"#) {
+            vec![SuitKind::Buzz, SuitKind::B0nk]
+        } else if a.file.contains(r#""last_suits": ["B0nk", "Yuki"]"#) {
+            vec![SuitKind::B0nk, SuitKind::Yuki]
+        } else if a.file.contains("last_suits") {
+            vec![SuitKind::B0nk]
+        } else {
+            Vec::new()
+        };
+        if been != was || !s.best.is_empty() {
+            return Err(format!("a save of \"{}\": he has been {been:?}, and was {was:?}", a.from));
+        }
         let look = |s: &MetaSave| -> Result<(), String> {
             let wrong = |what: &str, is: String, want: String| Err(format!("a save of \"{}\": {what} is {is}, and was {want}", a.from));
             let (behind, golden) = (all(&|w| s.counters.behind(w)), all(&|w| s.counters.golden.contains(&w)));
@@ -203,7 +237,7 @@ pub(super) fn self_check() -> Result<(), String> {
         // and again, from what this build writes, as often as you like
         for _ in 0..2 {
             let text = serde_json::to_string(&s).map_err(|e| e.to_string())?;
-            if text.contains("\"cleared\"") || text.contains("unlocked_chars") {
+            if text.contains("\"cleared\"") || text.contains("unlocked_chars") || text.contains("last_suits") {
                 return Err(format!("a save of \"{}\" is written down in the old way as well", a.from));
             }
             s = serde_json::from_str(&text).map_err(|e| format!("a save of \"{}\", written anew, does not open: {e}", a.from))?;

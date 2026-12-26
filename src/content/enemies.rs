@@ -717,7 +717,7 @@ impl BossKind {
         }
     }
 
-    /// Every one of them, in the order of their numbers on the wire (`netenemy::boss_code`).
+    /// Every one of them, in the order of their numbers on the wire (`bosses::code`).
     pub const ALL: [BossKind; 9] = [
         BossKind::CraterpillarJr,
         BossKind::RoverGoneWrong,

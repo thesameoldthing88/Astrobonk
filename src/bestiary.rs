@@ -21,6 +21,7 @@ use crate::enemies::{self, AimLine, Beamer, Buried, Enemy, EnemyAssets, EnemyPro
 use crate::events_world::InStorm;
 use crate::fx::{self, ParticleAssets, Pcolor, Shake};
 use crate::messages::*;
+use crate::met::{Who, Whose};
 use crate::planet::{CurrentPlanet, PropColliders, StageScoped};
 use crate::player::{LocalPlayer, Player, PlayerId};
 use crate::run::scaling::Scaling;
@@ -613,6 +614,7 @@ pub fn trencher_update(
                             amount: e.damage * TRENCH_DAMAGE_MULT,
                             from: planet.surface_point(e.dir),
                             attacker: Some(entity),
+                            who: None,
                         });
                         launches.push(m.entity);
                         launched |= 1 << m.pid.min(7);
@@ -755,7 +757,7 @@ pub fn skimmer_update(
             if f >= 1.0 {
                 for m in &marks {
                     if sphere::arc_dist(s.to, m.dir, planet.radius) <= SKIM_BLAST_RADIUS && m.height < SKIM_BLAST_CLEAR_HEIGHT {
-                        hits.write(PlayerHitMsg { victim: m.entity, amount: e.damage, from: planet.surface_point(s.to), attacker: Some(entity) });
+                        hits.write(PlayerHitMsg { victim: m.entity, amount: e.damage, from: planet.surface_point(s.to), attacker: Some(entity), who: None });
                         telemetry.skim_blast_hits += 1;
                     }
                 }
@@ -913,9 +915,9 @@ pub fn mimic_spring(
         let m = enemies::spawn_enemy_at(&mut commands, &assets, &planet, EnemyKind::Mimic, dir, false, &sc, &mut rng);
         commands.entity(m).insert(Mimic { payer: Some(sprung.payer), paid: sprung.paid, left: MIMIC_FLEE_SECS });
         let damage = EnemyKind::Mimic.def().damage * sc.dmg * MIMIC_SHOCK_DAMAGE_MULT;
-        commands.spawn(enemies::telegraph_bundle(
-            &planet,
-            Telegraph { timer: MIMIC_SHOCK_SECS, max: MIMIC_SHOCK_SECS, radius: MIMIC_SHOCK_RADIUS, damage, dir, ring: false },
+        commands.spawn((
+            enemies::telegraph_bundle(&planet, Telegraph { timer: MIMIC_SHOCK_SECS, max: MIMIC_SHOCK_SECS, radius: MIMIC_SHOCK_RADIUS, damage, dir, ring: false }),
+            Whose(Who::Enemy(EnemyKind::Mimic)),
         ));
         if let Some(pa) = &particles {
             fx::burst(&mut commands, pa, tf.translation, dir, Pcolor::Gold, 16, 7.0);
@@ -1080,6 +1082,7 @@ pub fn prime_attack(
                         life: (span + 12.0) / PRIME_BOLT_SPEED,
                         hover: 1.0,
                     },
+                    Whose(Who::Enemy(e.kind)),
                     shot,
                     Transform::from_translation(e.dir * shot.r0),
                     StageScoped,
