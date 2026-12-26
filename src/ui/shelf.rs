@@ -275,8 +275,8 @@ fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave, gap: Entity) {
     p.spawn(Node { align_items: AlignItems::Center, ..row(16.0) }).with_children(|p| {
         p.spawn((kit.patch_image(Patch::Tome(t)), Node { width: Val::Px(134.0), height: Val::Px(134.0), flex_shrink: 0.0, ..default() }, Motion::pop(0.0)));
         p.spawn(Node { flex_shrink: 1.0, align_items: AlignItems::FlexStart, ..column(9.0) }).with_children(|p| {
-            let wide = kit.snug(Script::Hand, d.desc, 24.0, 202.0);
-            p.spawn((kit.scrawl(d.desc, 24.0), LineHeight::RelativeToFont(0.98), Node { max_width: Val::Px(wide), ..default() }));
+            let (words, wide) = kit.typeset(Script::Hand, d.desc, 24.0, 202.0);
+            p.spawn((kit.scrawl(words, 24.0), LineHeight::RelativeToFont(0.98), Node { max_width: wide, ..default() }));
             p.spawn(kit.print(if rank == 0 { "not yours yet".to_string() } else { format!("rank {rank} of {TOME_MAX_RANK}") }, 15.0, INK));
             p.spawn(row(4.0)).with_children(|p| {
                 for i in 0..TOME_MAX_RANK {

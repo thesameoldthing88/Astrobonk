@@ -1180,7 +1180,7 @@ Party size scales the spawn count (`PARTY_SPAWN_SCALE`), the crowd's HP a little
 | Telegraph | Grows over its timer, then detonates | Ring: hits `0.35·r < d < r + 1`; disc: `d < r + 0.6` | `src/enemies.rs:1608-1647` |
 | Splitshroom | Comes open when it dies: two at 42% of its health, and four at 18% out of those; they are in the air for 0.55 s and bite nobody before they have landed for 0.3 s | Damage 11 / 7 / 4, speed 2.5 / 3.6 / 6.4 m/s, a whole one is worth 8 xp for 112 health | `src/neighbours/shroom.rs` |
 | Chorus Node | Every 4 s somebody comes out of the ground beside it, as long as anybody is within 44 m | Never hits | `node.rs` |
-| Orbiter Wisp | Circles at 9 m, backs off at 7.4 m/s, takes aim for 0.7 s once a lap and fires at 13 m/s; driven into a hill or a rock it is dizzy for 1.7 s | | `wisp.rs` |
+| Orbiter Wisp | Circles at 9 m, backs off at 7.4 m/s, takes aim for 0.7 s once a lap and fires at 13 m/s; driven into a hill or a rock it is dizzy for 1.7 s. Left alone it goes round the back of a rock on its ring, and over the top of one that has held it up for 1.5 s; three share the ring out within four seconds | | `wisp.rs` |
 | Graviton | From 11 m: 0.9 s of filling its lungs, 3 s of breathing in (16 m, 26 degrees to either side, up to 5 m/s for a man, 7.5 for small enemies, 9 for loot); who gets as far as its mouth is bitten once and thrown out again | Holds 60 things and 8 bodies; all of it comes out when it breaks | `vacuum.rs` |
 | Tidewalker | Moves at 3.4 m/s while nobody has it in his picture or his lamp on it. From the edge of the picture (9.4 m, 1.2 s) a disc under his boots for 0.9 s, radius 2.1 m; still in it, and still not looking: a shove (9 m/s) and 14 x the damage multiplier, never his last hit point. In daylight 1.4 s to stone (`gnome::Stones`): a prop collider on every machine that stops shots | | `gnome.rs` |
 | Static Herald | Points for 1.5 s at the toughest of the crowd within 30 m: he comes at 2.2 times his speed (9.5 m/s at most) for 5 s. Nobody there: somebody climbs out | Within 18 m of her the desk plays everything through a wall (17.2) | `herald.rs` |
@@ -2598,10 +2598,10 @@ These tables summarise the content the systems above operate on. `docs/CONTENT_C
 | CHIMP-O (`ChimpO`) | Boomerang Antenna | +1 jump | Quest FreeChimp (open the Moon cage) |
 | DOUG (`Doug`) | Mining Laser | +25% gold gain | Quest Kill2500 |
 | DR. RETICLE (`Reticle`) | Laser Pistol | +10% crit; guaranteed-crit pulse every 1.5 s | From the start (its "500 crits" unlock text is not implemented) |
-| SLIPSTREAM NOVA (`Nova`) | Cryo Vent | +15% move; +1.3 attack speed while sprinting | From the start (unlock text not implemented) |
+| SLIPSTREAM NOVA (`Nova`) | Cryo Vent | +15% move; +1.3 attack speed while faster than a run (`fast_move`) | From the start (unlock text not implemented) |
 | OLD IRONCLAD (`Ironclad`) | Rocket Pod | +90 max HP; armor ×2 below 30% HP | From the start (unlock text not implemented) |
-| LADY FORTUNA (`Fortuna`) | Boomerang Antenna | +30% luck; free, unlimited refreshes (+2 refresh charges) | From the start (unlock text not implemented) |
-| AURORA PRIME (`Aurora`) | Static Cling | +20% size; auras ×1.35 while sprinting | From the start (unlock text not implemented) |
+| LADY FORTUNA (`Fortuna`) | Boomerang Antenna | +30% luck; one free refresh at every level-up, before the run's own two | From the start (unlock text not implemented) |
+| AURORA PRIME (`Aurora`) | Static Cling | +20% size; auras ×1.35 while faster than a run | From the start (unlock text not implemented) |
 | SGT. GRISTLE (`Gristle`) | Sonic Whoopee | +15% damage; ×1.4 below 50% HP | From the start (unlock text not implemented) |
 
 ### B.2 Weapons (`src/content/weapons.rs:100-491`)

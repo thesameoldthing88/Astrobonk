@@ -244,7 +244,7 @@ impl ItemKind {
             ),
             TheOverheat => format!("Every {OVERHEAT_JAM_EVERY}th volley your weapons jam for {OVERHEAT_JAM_SECS:.0} s"),
             DownhillMomentum => format!(
-                "+{:.1}% damage for every metre you came down in the last second",
+                "+{:.1}% damage for every meter you came down in the last second",
                 DOWNHILL_DMG_PER_M * m * 100.0
             ),
             SecondAstronaut => format!(

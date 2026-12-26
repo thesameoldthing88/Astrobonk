@@ -150,6 +150,10 @@ fn backdrop(alpha: f32, fresh: bool) -> impl Bundle {
     (run_overlay_root(), BackgroundColor(INK.with_alpha(if fresh { 0.0 } else { alpha })), kit::Dim(alpha))
 }
 
+/// What he wrote beside the words over a panel (`hud::keep_panels_clear_of_hud` takes it down).
+#[derive(Component)]
+pub struct Remark;
+
 /// The words over a panel: big lettering, a picture if there is one, a strip of tape under it
 /// and what Milo wrote in the margin.
 struct Heading<'a> {
@@ -179,13 +183,14 @@ fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
         if !h.note.is_empty() {
             // off to the side: it is a remark, not an instruction
             p.spawn((
-                super::Taken,
+                (super::Taken, Remark),
                 Node { position_type: PositionType::Absolute, left: Val::Percent(100.0), top: Val::Px(-6.0), width: Val::Px(208.0), margin: UiRect::left(Val::Px(26.0)), ..default() },
                 if h.fresh { Motion::slap(0.045, 0.34) } else { Motion::tilted(0.045) },
             ))
             .with_children(|p| {
                 p.spawn(kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(9.0), bottom: Val::Px(13.0) }, ..default() })).with_children(|p| {
-                    p.spawn((kit.scrawl(h.note, 18.0), Node { max_width: Val::Px(kit.snug(Script::Hand, h.note, 18.0, 177.0)), ..default() }));
+                    let (note, wide) = kit.typeset(Script::Hand, h.note, 18.0, 177.0);
+                    p.spawn((kit.scrawl(note, 18.0), Node { max_width: wide, ..default() }));
                 });
             });
         }
@@ -629,9 +634,9 @@ pub struct Prize;
 #[derive(Component)]
 pub struct Bubble;
 
-/// How wide those are set.
-fn bubble_wide(kit: &Kit, words: &str) -> Val {
-    Val::Px(kit.snug(Script::Hand, words, 20.0, 171.0))
+/// How those are set.
+fn bubble_words(kit: &Kit, words: &str) -> (String, Val) {
+    kit.typeset(Script::Hand, words, 20.0, 171.0)
 }
 
 /// What Shady Guy mutters when there is nothing to be heard from him.
@@ -706,14 +711,14 @@ pub fn shop_panel(
                 (CardSpec::loot(*item, *grade, &run, changes), laid)
             })
             .collect();
-        let says = control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought));
+        let (says, wide) = bubble_words(&kit, control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought)));
         commands.spawn((ShopRoot, super::clicks::Opens, backdrop(0.56, !bought), GlobalZIndex(10))).with_children(|overlay| {
             overlay.spawn(fit_column(bought.then_some(fit.0))).with_children(|root| {
                 root.spawn(Node { flex_shrink: 0.0, ..row(20.0) }).with_children(|p| {
                     // himself, and what he says
                     p.spawn(Node { width: Val::Px(214.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
                         p.spawn((kit.paper(Node { padding: SHEET_PAD, min_height: Val::Px(92.0), justify_content: JustifyContent::Center, ..column(0.0) }), Motion::slap(-0.025, if bought { 0.0 } else { 0.22 }))).with_children(|p| {
-                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: bubble_wide(&kit, says), ..default() }));
+                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: wide, ..default() }));
                             // the point of the bubble: a corner of paper, folded out at him
                             p.spawn((
                                 Node {
@@ -767,9 +772,10 @@ pub fn shop_panel(
 
     // the bubble has in it what he is saying, or was last heard to say in here
     if let (Some(words), Ok((mut t, mut n))) = (control.words_of(Who::Shady), bubble.single_mut()) {
+        let (words, wide) = bubble_words(&kit, words);
         if t.0 != words {
-            n.max_width = bubble_wide(&kit, words);
-            t.0 = words.into();
+            n.max_width = wide;
+            t.0 = words;
         }
     }
 

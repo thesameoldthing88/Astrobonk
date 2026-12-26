@@ -511,7 +511,7 @@ impl WeaponKind {
             CosmonautsBell => WeaponDef {
                 kind: *self,
                 name: "Cosmonaut's Bell",
-                desc: "Tolls every 4s; the tolled are marked for crits",
+                desc: "Whoever it tolls for is marked for crits",
                 damage: 18.0,
                 cooldown: 4.0,
                 projectiles: 1,

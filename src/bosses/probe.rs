@@ -23,6 +23,15 @@ use std::f32::consts::TAU;
 /// What a bot has come to by each of the marks (`--balance`, and rather less: that one never has to
 /// run away): the first of the small ones, the second, and the big one.
 const LEVELS: [u32; 3] = [13, 32, 34];
+
+/// ...and by any other second of a first stage.
+pub fn level_by(elapsed: f32) -> u32 {
+    let [first, second] = MINIBOSS_MARKS.map(|m| STAGE_SECONDS[0] - m);
+    let along = |from: (f32, u32), to: (f32, u32)| from.1 as f32 + (to.1 as f32 - from.1 as f32) * ((elapsed - from.0) / (to.0 - from.0)).clamp(0.0, 1.0);
+    let (a, b, c) = ((first, LEVELS[0]), (second, LEVELS[1]), (STAGE_SECONDS[0] - BOSS_MARK, LEVELS[2]));
+    let level = if elapsed < a.0 { along((0.0, 1), a) } else if elapsed < b.0 { along(a, b) } else { along(b, c) };
+    level.round() as u32
+}
 /// How long he takes to notice, and to change his mind; and how far ahead he thinks.
 const NOTICES: f32 = 0.33;
 const DECIDES: f32 = 0.14;
@@ -74,6 +83,20 @@ fn daft() -> bool {
     *YES.get_or_init(|| flag("--daft"))
 }
 
+/// Up to that level, with the first card off every hand on the way there.
+pub fn gather(ps: &mut PlayerState, level: u32, save: &MetaSave, greed: u32, rng: &mut impl Rng) {
+    while ps.level < level {
+        ps.level += 1;
+        // (all but The Static Radio: it winds the clock out, and that is another test's fight)
+        let hand = crate::run::roll_upgrades(ps, save, rng);
+        if let Some(card) = hand.into_iter().find(|c| !matches!(c, crate::run::UpgradeOption::NewItem(crate::content::items::ItemKind::StaticRadio, _))) {
+            ps.apply_upgrade(&card, save, greed);
+        }
+    }
+    ps.xp_needed = crate::run::xp_needed(level);
+    ps.hp = ps.stats.max_hp;
+}
+
 /// The level and the cards he would have.
 pub fn arm(save: Res<MetaSave>, run: Res<RunState>, mut q: Query<(&mut PlayerState, Has<LocalPlayer>)>, mut armed: Local<u32>) {
     let Some((kind, _)) = asked_for() else { return };
@@ -95,16 +118,7 @@ pub fn arm(save: Res<MetaSave>, run: Res<RunState>, mut q: Query<(&mut PlayerSta
         if !(me || headless()) || ps.level > 1 {
             continue;
         }
-        while ps.level < level {
-            ps.level += 1;
-            // (all but The Static Radio: it winds the clock out, and that is another test's fight)
-            let hand = crate::run::roll_upgrades(&ps, &save, &mut rng);
-            if let Some(card) = hand.into_iter().find(|c| !matches!(c, crate::run::UpgradeOption::NewItem(crate::content::items::ItemKind::StaticRadio, _))) {
-                ps.apply_upgrade(&card, &save, run.greed_stacks);
-            }
-        }
-        ps.xp_needed = crate::run::xp_needed(level);
-        ps.hp = ps.stats.max_hp;
+        gather(&mut ps, level, &save, run.greed_stacks, &mut rng);
         *armed += 1;
         let has: Vec<String> = ps.weapons.iter().map(|w| format!("{} {}", w.kind.def().name, w.level)).collect();
         println!(

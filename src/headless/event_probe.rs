@@ -81,8 +81,9 @@ pub struct EventProbe {
     looked: bool,
     /// The most of the horde that was in the air at once.
     flew: usize,
-    /// A boss who was about while they all looked up: what his clock said, and the furthest it got.
-    fights: HashMap<Entity, (f32, f32)>,
+    /// A boss who was about while they all looked up: what his clock said a tick ago, and how far it
+    /// has got since, of the ticks in which it should have stood (they look up more than once).
+    fights: HashMap<Entity, (Option<f32>, f32)>,
 }
 
 impl EventProbe {
@@ -238,11 +239,13 @@ pub fn event_probe_watch(
 /// Whoever has a fight on when everybody looks up looks up as well.
 pub fn event_probe_fights(mut probe: ResMut<EventProbe>, event: Res<Event>, q: Query<(Entity, &crate::bosses::Fight)>) {
     if !event.spellbound() {
+        probe.fights.values_mut().for_each(|f| f.0 = None);
         return;
     }
     for (id, f) in &q {
-        let was = probe.fights.entry(id).or_insert((f.clock, f.clock));
-        was.1 = was.1.max(f.clock);
+        let was = probe.fights.entry(id).or_default();
+        was.1 += was.0.map_or(0.0, |then| f.clock - then);
+        was.0 = Some(f.clock);
     }
 }
 
@@ -262,7 +265,7 @@ pub fn report(world: &mut World) -> bool {
         bad.push(format!("it was to last {:.1} s and be gone: seen until {:.1} s, {}", probe.whole, probe.lasted, if over { "gone" } else { "still on" }));
     }
     if !probe.fights.is_empty() {
-        let on = probe.fights.values().map(|(was, is)| is - was).fold(0.0, f32::max);
+        let on = probe.fights.values().map(|f| f.1).fold(0.0, f32::max);
         said.push(format!("{} of the big ones looked up, their fights went on for {on:.2} s", probe.fights.len()));
         if on > 0.05 {
             bad.push(format!("somebody fights on while everybody looks up: {on:.2} s of it"));

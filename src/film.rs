@@ -10,6 +10,8 @@
 //! | `--hud` | off | leave the HUD on |
 //! | `--clock` | off | save nothing, and log what a drawn frame costs, second by second |
 //! | `--without` | off | an event's scene, and no event: what `--clock` is to be compared with |
+//! | `--late S` | off | that much is left on the clock, the horde and what he carries are what they would be by then (`play`; give the horde a quarter of a minute to get there) |
+//! | `--unhurt` | off | he does not go down (`play`) |
 //! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
 //! | scene | what happens |
@@ -67,6 +69,7 @@ impl Plugin for FilmPlugin {
             .add_systems(Update, sky::stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, sky::stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, clear_the_set.before(crate::enemies::receive))
+            .add_systems(Update, (late.run_if(|| number("--late").is_some()), unhurt.run_if(|| crate::dev_flag("--unhurt"))).run_if(in_state(AppState::InRun)).run_if(|r: Res<Reel>| r.scene == "play").before(crate::enemies::director_spawn))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, fight.run_if(in_state(AppState::InRun)).run_if(|r: Res<Reel>| r.scene == "fight").before(crate::enemies::director_spawn));
@@ -215,6 +218,44 @@ fn blink(reel: Res<Reel>, mut cams: Query<(Entity, &mut Camera)>, mut shut: Loca
                 cam.is_active = true;
             }
         }
+    }
+}
+
+/// What comes after `--flag`, if it is a number.
+fn number(flag: &str) -> Option<f32> {
+    std::env::args().skip_while(|a| a != flag).nth(1).and_then(|v| v.parse().ok())
+}
+
+/// Straight into the thick of it.
+fn late(
+    mut run: ResMut<RunState>,
+    save: Res<crate::save::MetaSave>,
+    mut director: ResMut<crate::enemies::Director>,
+    mut men: Query<&mut crate::run::PlayerState>,
+    mut done: Local<bool>,
+) {
+    if *done || men.is_empty() {
+        return;
+    }
+    let Some(left) = number("--late") else { return };
+    *done = true;
+    let whole = crate::events::stage_length(run.stage);
+    run.timer = left.min(whole);
+    run.elapsed = whole - run.timer;
+    run.total_elapsed = run.total_elapsed.max(run.elapsed);
+    // (whoever should have been by has been)
+    run.minibosses_spawned = crate::config::MINIBOSS_MARKS.map(|m| run.timer <= m);
+    director.received = true;
+    let level = crate::bosses::probe::level_by(run.elapsed);
+    for mut ps in &mut men {
+        crate::bosses::probe::gather(&mut ps, level, &save, run.greed_stacks, &mut rand::thread_rng());
+    }
+}
+
+/// The show goes on.
+fn unhurt(mut men: Query<&mut crate::run::PlayerState>) {
+    for mut ps in men.iter_mut().filter(|ps| !ps.dead) {
+        ps.hp = ps.hp.max(ps.stats.max_hp * 0.55);
     }
 }
 

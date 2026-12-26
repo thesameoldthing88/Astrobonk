@@ -41,7 +41,8 @@
 //! are set by `tape` and `button`. The reading face is also the app's DEFAULT font, so a bare
 //! `Text` is never wrong, only plain. Keep to the few sizes already in use: every new size of
 //! every face is another glyph atlas on the GPU. To make words grow, scale them ([`Motion`]).
-//! [`Kit::measure`] and [`Kit::lines`] say how much room words will need before they are laid out.
+//! [`Kit::measure`] and [`Kit::lines`] say how much room words will need before they are laid out;
+//! [`Kit::typeset`] breaks a sentence or two the way a person would, for anything that wraps.
 //!
 //! **Units.** Lay out for 1280x720. `settings::apply_ui_scale` multiplies the player's UI scale
 //! by the size of the window, so 1080p and 4K are the same picture, sharper.
@@ -267,6 +268,15 @@ impl Kit {
             w -= 3.0;
         }
         (w + 3.0).min(wide)
+    }
+
+    /// Words for a column at most this wide, and how wide to make it: no more lines than they need,
+    /// all of one length; and where two sentences make two lines of it, a line for each.
+    pub fn typeset(&self, script: Script, words: &str, size: f32, wide: f32) -> (String, Val) {
+        let two = !words.contains('\n') && self.lines(script, words, size, wide) == 2;
+        let set = two.then(|| breath(words, wide, |s| self.measure(script, s, size))).flatten().unwrap_or_else(|| words.into());
+        let wide = self.snug(script, &set, size, wide);
+        (set, Val::Px(wide))
     }
 
     /// A patch, `size` units across.
@@ -985,6 +995,27 @@ fn sweep(mut q: Query<(&Sweep, &mut BackgroundGradient), Changed<Sweep>>) {
 
 // ------------------------------------------------------------------ notes that follow the pointer
 
+/// A number and what it is a number of are one word: no line ends between the 2 and the s.
+pub fn whole(words: &str) -> String {
+    let mut out = String::with_capacity(words.len() + 4);
+    for word in words.split(' ') {
+        let unit = matches!(word.trim_end_matches(['.', ',', ':']), "s" | "m" | "HP");
+        if !out.is_empty() {
+            out.push(if unit && out.ends_with(|c: char| c.is_ascii_digit()) { '\u{a0}' } else { ' ' });
+        }
+        out += word;
+    }
+    out
+}
+
+/// Two lines, broken where whoever says it draws breath, if both of them fit; the evenest pair.
+fn breath(words: &str, wide: f32, measure: impl Fn(&str) -> f32) -> Option<String> {
+    let stops = words.match_indices(' ').filter(|(i, _)| words[..*i].ends_with(['.', '?', '!', ';', ':']));
+    let long = |i: usize| measure(&words[..i]).max(measure(&words[i + 1..]));
+    let (at, _) = stops.map(|(i, _)| (i, long(i))).filter(|(_, w)| *w <= wide).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some(format!("{}\n{}", &words[..at], &words[at + 1..]))
+}
+
 /// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
 /// With nothing in it, nothing turns up.
 #[derive(Component, Clone, Default)]
@@ -1045,8 +1076,8 @@ fn show_tips(
     };
     *rest += time.delta_secs();
     for (part, mut text, mut n) in &mut parts {
-        let s = [&tip.head, &tip.body, &tip.aside][part.0 as usize];
-        say(&mut text, s);
+        let s = whole([&tip.head, &tip.body, &tip.aside][part.0 as usize]);
+        say(&mut text, &s);
         let d = if s.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
@@ -1248,6 +1279,22 @@ pub fn self_check() -> Result<(), String> {
         let gone = typeface::missing(w);
         if !gone.is_empty() {
             return Err(format!("the typeface has no {gone:?} for {w:?}"));
+        }
+    }
+    let bound = "Stand still 2\u{a0}s, and it goes up. At 1\u{a0}HP: once, within 9\u{a0}m. Or a s";
+    if whole(&bound.replace('\u{a0}', " ")) != bound {
+        return Err(format!("{:?} is what becomes of {bound:?}", whole(&bound.replace('\u{a0}', " "))));
+    }
+    // (a letter is one wide here)
+    for (words, want) in [
+        ("Hang on by a thread. Thrive there", Some("Hang on by a thread.\nThrive there")),
+        ("one. two of them. and three", Some("one. two of them.\nand three")),
+        ("Never misses. The scope keeps watching after", None),
+        ("Paid by the rock and no more", None),
+    ] {
+        let got = breath(words, 24.0, |s| s.len() as f32);
+        if got.as_deref() != want {
+            return Err(format!("{words:?} is broken as {got:?}"));
         }
     }
     if SuitKind::ALL.iter().any(|k| still::window(*k).half.min_element() < 0.05) {

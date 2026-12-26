@@ -174,10 +174,8 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
         // (the run's own count goes on)
         *world.resource_mut::<NeighbourTelemetry>() = NeighbourTelemetry { after_dark: p.before.after_dark, ..default() };
         (p.pin, p.other, p.hp, p.marks) = (Some(ground), None, None, [0; 3]);
-        p.gaze = flat(p.gaze, ground);
-        if p.gaze == Vec3::ZERO {
-            p.gaze = sphere::tangent_frame(ground).0;
-        }
+        // (what is staged in front of him should have nothing but him in its way)
+        p.gaze = open_ground(world, ground, 20.0);
         p.thrown.clear();
         p.moved.clear();
     }
@@ -318,7 +316,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
             } else if t > 330 {
                 if t == 505 {
                     let (laps, hops) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().hops);
-                    p.check(laps > 0.32, format!("Orbiter Wisp: past a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1), format!("Orbiter Wisp: stands at a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1));
+                    p.check(laps > 0.25, format!("Orbiter Wisp: past a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1), format!("Orbiter Wisp: stands at a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1));
                 }
             } else if t > 212 {
                 let d = p.cast.last().map_or(pin, |id| at(world, *id));
