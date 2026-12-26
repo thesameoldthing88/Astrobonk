@@ -1196,8 +1196,8 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | Boss | HP | Speed | Contact dmg | Scale | Role | File |
 |---|---|---|---|---|---|---|
 | Craterpillar Jr | 1100 | 3.4 | 16 | 2.6 | Moon, 7:00 | `small` |
-| Rover Gone Wrong | 1700 | 5.2 | 20 | 2.2 | Moon, 2:00 | `small` |
-| THE CRATERPILLAR | 7400 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
+| Rover Gone Wrong | 2500 | 5.2 | 20 | 2.2 | Moon, 2:00 | `small` |
+| THE CRATERPILLAR | 9200 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
 | THE WELCOME COMMITTEE | 1250 | 2.4 | 18 | 2.6 | Mars, 7:00 | `welcome` |
 | PROSPECTOR-9 | 1450 | 3.0 | 20 | 2.4 | Mars, 2:00 | `prospector` |
 | JUDGE ANUBOT | 13000 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |
@@ -1235,7 +1235,7 @@ the same function: `cosmonaut::fall` (on the fourth beat whoever has his feet on
 0.62 s) and `prospector::ride` (into the great shaft and out on the other side of the planet, with a cut to black in between). A
 blow that throws somebody goes through `coop::CoopFx::Shove`. The horde slides with them, and every one of it his hands close on
 then takes 0.2 % of his health with it, 2 % a beat at the most (`cosmonaut::comes_down_on_him`). Every time he stops
-and nobody answers it costs him 0.043 % for every second since he came (`TIRES`), so that nobody is stuck for long with a poor hand.
+and nobody answers it costs him 0.07 % for every second since he came (`TIRES`), so that nobody is stuck for long with a poor hand.
 
 **Where the horde stands still** (`cosmonaut::spell`): in the light of the Cosmonaut's screen, and within ten metres of the Party
 Line for as long as somebody has its receiver in his hand. Whoever of them gets in there stops and stares (`Watches`, and `Stunned` for

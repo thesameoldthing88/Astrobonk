@@ -80,7 +80,7 @@ const IN_THE_LIGHT: f32 = 2.4;
 /// Every time he stops and nobody answers, something goes out of him, and more every time: so much of
 /// him for every second since he came. (Whoever is here with nothing much in his hands has only to
 /// stay in the light, and on his feet.)
-const TIRES: f32 = 0.00043;
+const TIRES: f32 = 0.0007;
 /// A call goes out from him along the ground.
 const CALL: (f32, f32, f32) = (12.0, 1.4, 0.8);
 /// The fall: how fast the ground slides, for how much of the beat, from how far; and what his

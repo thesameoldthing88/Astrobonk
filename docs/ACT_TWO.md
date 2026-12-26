@@ -224,10 +224,11 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   where he is, for as long as he is in it, hurts nobody, and is aimed at by nobody. The light is where it is safe, and where he
   can be reached; and what kills you there is his boots, which do not look. It is also the first time in the game that
   anybody of the horde is seen to want something.
-- **And it wears him down.** Every time he stops and nobody answers, something goes out of him, and more every time: one percent
-  after half a minute, five after two. About one bot in fifteen comes to him with four short weapons that nobody ever bought
-  anything for, and was still in front of him after three minutes. Whoever can stay on his feet gets to the end of the walk,
-  whatever he has in his hand; whoever has something in it hardly notices.
+- **And it wears him down.** Every time he stops and nobody answers, something goes out of him, and more every time: two percent
+  after half a minute, eight after two. About one bot in fifteen comes to him with four short weapons that nobody ever bought
+  anything for, and was still in front of him after three minutes; and at the end of a whole stage, with a crowd to the horizon,
+  two out of four were still at it when The Static came up. Whoever can stay on his feet gets to the end of the walk, whatever
+  he has in his hand; whoever has something in it hardly notices.
 - **Nobody there:** nothing reaches him. Twelve of The Static hold on to his legs (more for a squad), and every one that is cleared
   off is a line of his picture; that is all that takes him through this fight.
 - **The fall:** three beats that climb by a tone, with a ring on the ground that closes a third of the way on each of them, and
