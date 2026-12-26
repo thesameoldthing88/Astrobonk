@@ -63,7 +63,8 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    of the picture is filmed and measured: `tools/dev/flashes.py` must not say FAIL.
 7. **Nothing you fire hides what comes for you.** Clouds, stars and lasers keep to a share of the
    picture however near the lens they are (`bits::CLOUD_SHARE` and its neighbours); smoke goes
-   outward and leaves the middle open.
+   outward and leaves the middle open. And whatever is his on the ground lies under the warnings:
+   a `band` does that by itself, everything else is painted inside `bits.under(|b| ...)`.
 8. **Budgets.** `MAX_BITS`, `MAX_STROKES`, 900 prints, one mesh each. Decorative bits are
    `.filler()`, which gives way first when the sky is full.
 9. **Pick the colour the screen should show.** The sun, the exposure and the tone curve are undone
