@@ -71,7 +71,8 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    A lamp is a `ground::Lamp`; whatever moves goes on the glow sheet of `bits`, which the ground
    may poke up through without cutting it.
 11. **Nothing in front of the lens.** What stands tall in `scenery/` ducks out of it by itself
-   (`make_way`). Anything else that can come between the camera and him has to think of it.
+   (`make_way`). The big ones
+   of the horde do the same (`horde/sight.rs`, `porthole` in horde.wgsl). Anything else that can come between the camera and him has to think of it.
 12. **What is there for three pictures has not been seen.** At 30 metres a second a shot has arrived
    after a tenth of a second, and it left from behind his back. Whatever is that quick leaves its line
    in the air a moment longer than itself (`shots::AFTERGLOW`), pulled in after it from behind, and

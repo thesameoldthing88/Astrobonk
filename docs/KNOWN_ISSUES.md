@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 124 fixed, 20 partly fixed, 10 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 127 fixed, 18 partly fixed, 9 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -176,7 +176,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L8 | Terrain mesh is rebuilt synchronously on every stage entry | Low | perf | Fixed (e4404df, P30; 1a7d083, Act I) |
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
 | L10 | Craterpillar Jr looks different on host and joiner | Low | co-op | Fixed (9659f18, Act I) |
-| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Fixed (9659f18, Act I, the rotation; P13, the pick) |
+| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Fixed (9659f18, Act I, the facing; 3c01073, the bar) |
 | L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Fixed (1e77895, P14) |
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
@@ -1166,8 +1166,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** Every planet's space backdrop is Bevy's default clear colour `srgb_u8(43,44,47)`, a mid gray after tonemapping, not the near-black per-planet sky. There is no meteor system.
 - **Root cause:** The fields were defined but never wired up. The build's `dead_code` warning at `src/content/planets.rs:23` flags them.
 - **Suggested fix:** Insert `ClearColor(planet.sky)` in `enter_run` and at stage changes (host and client). Track meteor showers as content (§7).
-- **Resolution:** `planet::spawn_stage` sets `ClearColor(def.sky)` on every machine. `meteor_showers` stays unread until P09 builds the Moon's METEOR SHOWER event. (Act I, lane I-A: each world's sky is painted by `sky.rs` now, from `PlanetKind::paint`; `def.sky` is only what shows until it is.)
-- **Now:** The clear colour is set by `toon::apply_world_look` (`src/toon.rs:421`) on every machine, and `sky.rs` paints over it. `meteor_showers` stands only in `src/content/planets.rs` (55, 153, 179, 205), and nothing reads it. (P09: the Moon's FALLING STARS are a row in `events::ROWS`, which names its world itself; the field is gone.)
+- **Resolution:** The clear colour is set by `toon::apply_world_look` on every machine, and each world's sky is painted over it by `sky.rs`, from `PlanetKind::paint` (Act I, lane I-A). The Moon's FALLING STARS (P09) are a row in `events::ROWS`, which names its world itself; the `meteor_showers` field is gone.
 
 #### L7. Interactables can spawn inside large boulders
 
@@ -1214,7 +1213,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L11. Boss proxies: arbitrary boss-bar pick and fixed rotation
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (9659f18, Act I, the rotation; P13, the pick)
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (9659f18, Act I, the facing; 3c01073, the bar)
 - **Where:**
   - `src/ui/hud.rs:576-580`: the pick is the "beefiest" boss by strict `max_hp >`.
   - `src/netenemy.rs:941`: every boss proxy has `max_hp: 1.0`.
@@ -1223,7 +1222,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - Two or more bosses can be alive at once: Craterpillar Jr (timer 7:00) or Rover Gone Wrong (timer 2:00) if it has not been killed, plus the stage boss from timer 1:30 (`src/config.rs:41-42`). The joiner's boss bar then shows whichever proxy comes first in query order.
   - Boss proxies never face their heading.
 - **Suggested fix:** Put the boss's absolute `max_hp` (or a priority, such as stage boss over miniboss) on the proxy. Derive the facing from the motion between snapshots.
-- **Resolution:** Which way a boss faces is a part of its fight and is streamed with it (`bosses::wire`). The bar picks the stage boss first and then whoever has the most health in the table (`ui::hud::update_boss_bar`), which every machine has.
+- **Resolution:** Which way a boss faces is a part of its fight and is streamed with it (`bosses::wire`). The bar shows whoever is the stage boss, and then whoever has the most HP in the table of kinds (`BossKind::def`), on the host and on a joiner alike: the one at the door comes before anything he brought along.
 
 #### L12. Buried burrowers can be hit by some weapons; the joiner draws them above ground
 
@@ -1843,10 +1842,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L58. `--fast-boss` spawns all three bosses together; the solo check passes weakly
 
-- **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Fixed (P13). All three at once is
-  the crush, and stays; somebody has to have been hurt in it now. Whether a boss can be beaten is what
-  `--headless 6000 --boss NAME [--phase N] [--coop2]` is for: one of them, somebody armed as he would be by then, and
-  the run fails if it is still standing at the end.
+- **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Fixed (P13)
 - **Where:**
   - `src/headless.rs:213-216`: the timer is set to 95, below both `MINIBOSS_MARKS` of 420 and 120 (`src/config.rs:41`), without marking the minibosses spawned. `--bossnow` does mark them (`src/main.rs:516`).
   - `src/headless.rs:338-341`: the zero-kills check is skipped for `--fast-boss`.
@@ -1854,7 +1850,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - CraterpillarJr and RoverGoneWrong spawn on the first tick, and the stage boss about 5 s later.
   - The solo fast-boss smoke died at level 1 with 0 kills and still printed SMOKE OK. It proves the boss spawns, but not that combat works.
 - **Suggested fix:** Mark `minibosses_spawned = [true, true]` in `--fast-boss`, and assert on some kills or boss damage.
-- **Now:** Unchanged (`src/headless.rs:2676-2682`, and the skipped check at `:3359`). Set `minibosses_spawned = [true; 2]` and ask for some boss damage in the verdict.
+- **Resolution:** All three at once is the crush, and stays; somebody has to have been hurt in it now. Whether a boss can be beaten is what `--headless 6000 --boss NAME [--phase N] [--coop2]` is for: one of them, somebody armed as he would be by then, and the run fails if it is still standing at the end.
 
 #### L59. Dead code and no-op bindings
 

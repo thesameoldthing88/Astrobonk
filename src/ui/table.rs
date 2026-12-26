@@ -260,6 +260,22 @@ fn last(p: &mut Nest, kit: &Kit, tape: Tape, words: &str, sure: &str, yes: &str,
     });
 }
 
+/// What goes on out there while he is in here, where there is a squad: nothing waits for him. He can
+/// have been lying down when he opened this, and be hauled up while he reads it.
+#[derive(Component)]
+pub struct Meanwhile;
+
+fn goes_on(down: bool) -> &'static str {
+    if down { "the squad plays on without you, for now" } else { "the squad plays on: your astronaut fights on autopilot while this menu is open" }
+}
+
+pub fn meanwhile(me: Query<&PlayerState, With<crate::player::LocalPlayer>>, mut note: Query<&mut Sticker, With<Meanwhile>>) {
+    let (Ok(me), Ok(mut note)) = (me.single(), note.single_mut()) else { return };
+    if note.text != goes_on(me.dead) {
+        note.text = goes_on(me.dead).into();
+    }
+}
+
 fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette, down: bool) {
     let danger = palette.danger();
     p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..row(14.0) }).with_children(|p| {
@@ -279,8 +295,7 @@ fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette, down: bool
         }
     });
     if role.is_networked() {
-        let meanwhile = if down { "the squad plays on without you, for now" } else { "the squad plays on: your astronaut fights on autopilot while this menu is open" };
-        p.spawn(Sticker::small(meanwhile, 14.0, CREAM).wrapped(Justify::Center));
+        p.spawn((Meanwhile, Sticker::small(goes_on(down), 14.0, CREAM).wrapped(Justify::Center)));
         if role == NetRole::Host {
             // (large: it is going to be read out across a room)
             p.spawn(row(9.0)).with_children(|p| {

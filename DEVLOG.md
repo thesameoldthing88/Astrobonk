@@ -17,6 +17,13 @@ the plan was after. Two things in it were wrong, and both were old.
   ground was strewn with bright crumbs, as loud as whatever can hurt you. They are threads now, which wander and never
   break (`thread` in `ground.wgsl`): they come creeping out of the veins and grow pale toward the tips, and the middle of
   every plate stays calm.
+- **A boombox's back is as good as a wall.** The horde comes up from behind him, which is where the camera is, and
+  whoever is big enough stood in front of him with all of the picture behind. A big one that gets into the line from the
+  eye to him has a porthole cut in it now, as an arch has always had, ink line and all. It is only as wide as he is
+  tall, so the rim of whoever is there stays, and it opens and shuts like an iris as they pass. The small ones are never
+  cut (they hide his knees, and are about to bite them), nor is a boss anywhere near him. Where he stands goes round the
+  material, in a buffer of sixteen bytes (`horde/sight.rs`): a material that changes every frame would have twelve
+  hundred bodies looked at afresh.
 - **To look at it:** `film.sh play ... --late S` leaves that much on the clock, with the horde and the pockets he would
   have by then; `--unhurt` keeps him on his feet; `--give comettail` hands out items as well as weapons.
 
@@ -65,6 +72,12 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
   across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
   is not announced across the heading of a page: he goes to his usual size when one opens.
 - **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
+- **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
+  brightness for three frames; with every card banished or bought the headline went out for one; and the strip
+  lay across the menu as it shut. A page goes in the frame it is over (`panels::clear_away`), one that is laid out
+  again is whole from its first frame (`kit::settled`), and the menu lies where it was when the settings go.
+- **A joiner's bar** shows the boss at the door, not whoever comes first (L11). And the menu says which help is
+  switched on: it always did, on a tape that hung on nothing and was never seen.
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
