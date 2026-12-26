@@ -188,9 +188,11 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
   has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
 - **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
-- **Markers go round what is written.** With large writing and a boss up, one direction in five put its marker
-  across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
-  is not announced across the heading of a page: he goes to his usual size when one opens.
+- **Markers go round what is written, and round each other.** With large writing and a boss up, one direction in
+  five put its marker across something; two big ones on the same side printed BIG ONE over BIG ONE, and the door
+  behind them had no marker at all. A self-check tries every direction now, with half a dozen things in it and at
+  four sizes of writing (`markers::place`). And a boss is not announced across the heading of a page: he goes to
+  his usual size when one opens.
 - **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
 - **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
   brightness for three frames; with every card banished or bought the headline went out for one; and the strip
