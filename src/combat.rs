@@ -1147,7 +1147,8 @@ pub fn apply_hits(
         (
             &mut Enemy,
             &Transform,
-            Option<&Boss>,
+            // (what gets through to one of the big ones, and what is strung on it: `bosses`)
+            (Option<&Boss>, Option<&mut crate::bosses::Guard>, Option<&crate::bosses::Part>),
             Option<&crate::enemies::MinibossSlot>,
             Option<&mut crate::bestiary::AegisShield>,
             Option<&crate::bestiary::Mimic>,
@@ -1175,12 +1176,13 @@ pub fn apply_hits(
         MessageWriter<crate::affixes::AffixFxMsg>,
         ResMut<crate::affixes::AffixTelemetry>,
     ),
-    (mut gone, mut bits): (MessageWriter<crate::orbit::Gone>, Option<ResMut<crate::bits::Bits>>),
+    (mut gone, mut bits, planet): (MessageWriter<crate::orbit::Gone>, Option<ResMut<crate::bits::Bits>>, Option<Res<CurrentPlanet>>),
 ) {
     let mut rng = rand::thread_rng();
     let now = time.elapsed_secs();
     let sun = crate::daynight::Sun::of(&run);
     let mut stars = 0;
+    let mut strung = crate::bosses::Strung::default();
     // the §11 duo combos need a teammate: solo keeps no marks
     let squad = q_ps.iter().count() > 1;
     ledger.prune(now);
@@ -1212,10 +1214,21 @@ pub fn apply_hits(
             commands.entity(msg.target).despawn();
             continue;
         }
-        if let Ok((mut e, tf, boss, slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
+        // a blow at a bead is a blow at whoever it is strung on
+        let mut on_the_string = None;
+        if let Ok((mut e, tf, (_, _, Some(part)), ..)) = enemies.get_mut(msg.target) {
+            if let Some(boss) = part.answers_for() {
+                e.flash = 1.0;
+                on_the_string = Some((boss, tf.translation));
+            }
+        }
+        let hit = HitMsg { target: on_the_string.map_or(msg.target, |(boss, _)| boss), ..*msg };
+        let msg = &hit;
+        if let Ok((mut e, tf, (boss, guard, _), slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
                 continue;
             }
+            let at = on_the_string.map_or(tf.translation, |(_, at)| at);
             let set = affixes.map(|a| a.0).unwrap_or_default();
             // Cosmonaut's Bell: a tolled foe takes crits more easily — from anyone's hit
             let (mut amount, mut crit) = (msg.amount, msg.crit);
@@ -1278,6 +1291,16 @@ pub fn apply_hits(
                     crate::affixes::Guard::Open => {}
                 }
             }
+            if let (Some(mut guard), Some(planet)) = (guard, planet.as_deref()) {
+                let from = msg.source.and_then(|s| shooters.get(s).ok()).map(|p| p.dir);
+                amount = guard.through(strung.once(msg, amount), from, e.hp, planet);
+                if amount <= 0.0 {
+                    if msg.source.is_some_and(|s| q_local.contains(s)) && guard.speaks(now) {
+                        numbers.write(NumberMsg { pos: at, amount: 0.0, kind: NumKind::Immune });
+                    }
+                    continue;
+                }
+            }
             e.hp -= amount;
             let lands = lands(msg);
             if !blocked {
@@ -1317,7 +1340,7 @@ pub fn apply_hits(
             // (what a friend's cost it is between the two of them, on the host's screen as on anybody's)
             if !blocked && msg.source.is_none_or(|s| q_local.contains(s)) {
                 numbers.write(NumberMsg {
-                    pos: tf.translation,
+                    pos: at,
                     amount,
                     kind: if crit { NumKind::Crit } else { NumKind::Hit },
                 });
@@ -1453,7 +1476,7 @@ pub fn foresee_hits(
         (
             &mut Enemy,
             &Transform,
-            Has<Boss>,
+            (Has<Boss>, Option<&mut crate::bosses::Guard>, Option<&crate::bosses::Part>),
             Has<arsenal::BellMark>,
             Option<&crate::bestiary::EnemyVis>,
             (Option<&crate::affixes::Affixes>, Option<&crate::affixes::AffixVis>),
@@ -1464,13 +1487,25 @@ pub fn foresee_hits(
     mut bits: Option<ResMut<crate::bits::Bits>>,
     mut numbers: MessageWriter<NumberMsg>,
     mut sfx: MessageWriter<SfxAt>,
+    planet: Option<Res<CurrentPlanet>>,
 ) {
     use crate::content::enemies::{Affix, EnemyKind};
     let mut rng = rand::thread_rng();
     let sun = crate::daynight::Sun::of(&run);
     let mut stars = 0;
+    let mut strung = crate::bosses::Strung::default();
     for hit in hits.read() {
-        let Ok((mut e, tf, boss, marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
+        // (a bead is whoever it is strung on, as the host has it)
+        let mut on_the_string = None;
+        if let Ok((mut e, tf, (_, _, Some(part)), ..)) = foes.get_mut(hit.target) {
+            if let Some(boss) = part.answers_for() {
+                e.flash = 1.0;
+                on_the_string = Some((boss, tf.translation));
+            }
+        }
+        let hit = &HitMsg { target: on_the_string.map_or(hit.target, |(boss, _)| boss), ..*hit };
+        let Ok((mut e, tf, (boss, guard, _), marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
+        let at = on_the_string.map_or(tf.translation, |(_, at)| at);
         let shooter = hit.source.and_then(|s| shooters.get(s));
         let from = shooter.map(|(dir, _)| dir);
         let his = !hit.source.is_some_and(|s| shooters.echo(s));
@@ -1495,11 +1530,20 @@ pub fn foresee_hits(
             }
             continue;
         }
+        if let (Some(mut guard), Some(planet)) = (guard, planet.as_deref()) {
+            amount = guard.through(strung.once(hit, amount), from, f32::MAX, planet);
+            if amount <= 0.0 {
+                if his && guard.speaks(time.elapsed_secs()) {
+                    numbers.write(NumberMsg { pos: at, amount: 0.0, kind: NumKind::Immune });
+                }
+                continue;
+            }
+        }
         if his {
-            numbers.write(NumberMsg { pos: tf.translation, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
+            numbers.write(NumberMsg { pos: at, amount, kind: if crit { NumKind::Crit } else { NumKind::Hit } });
         }
         if crit {
-            sfx.write(SfxAt { by: hit.source, ..SfxAt::new(Sfx::Crit, tf.translation) });
+            sfx.write(SfxAt { by: hit.source, ..SfxAt::new(Sfx::Crit, at) });
         }
         let lands = lands(hit) || crit;
         if his {
@@ -1517,7 +1561,7 @@ pub fn foresee_hits(
         }
         if let Some(bits) = bits.as_deref_mut().filter(|_| lands && stars < STARS) {
             stars += 1;
-            bits.of(hit.source, |b| star(b, &e, tf.translation, hit, crit, boss));
+            bits.of(hit.source, |b| star(b, &e, at, hit, crit, boss));
         }
     }
 }

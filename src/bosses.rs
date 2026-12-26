@@ -1,33 +1,83 @@
 //! The big ones: minibosses and stage bosses. Who they are is a table (`content::enemies`:
-//! `BossKind`), what they look like is `horde/bosses.rs`; here is what they DO.
+//! `BossKind`), what they look like is `horde/bosses.rs` and `bosses/rig.rs`; here is what they DO.
 //!
-//! `worm` the Craterpillar's body · `judge` Judge Anubot's beam.
+//! **One machine for all of them.** A boss is a table of [`Phase`]s, a phase is a list of
+//! [`Move`]s, and a move is a warning, a strike and a rest. Which of those is on, for how long, and
+//! where it is meant for is its [`Fight`]; and everything that can be seen, heard or felt of a boss
+//! follows from that and from where it stands. The host runs it (`arena::run_fights`); a joiner is
+//! sent it twenty times a second, runs its clock on in between (`follow_fights`), and draws the
+//! same fight with the same code.
+//!
+//! | piece | where |
+//! |---|---|
+//! | the shapes that hurt: painted, dealt and dodged from one definition | `threat` |
+//! | the host's half: whose turn it is, whom it lands on | `arena` |
+//! | the Craterpillar: the chase, the bloom, the choir | `worm` |
+//! | Judge Anubot: the verdict, the court, the sentence, and what is shade | `judge` |
+//! | the Hollow Cosmonaut: the long walk, nobody there, the fall, the answer | `cosmonaut` |
+//! | the two of Mars | `welcome` (the tube man), `prospector` |
+//! | the two of the Dark Moon | `party_line` (the telephone), `ballerina` |
+//! | Craterpillar Jr. and the Rover | `small` |
+//! | bodies that are put together every frame (the suit, nine metres of nylon) | `rig` |
+//! | what is painted, sparks, light | `paint` |
+//! | what it sounds like | `noise` |
+//! | what of it a joiner is told | `wire` |
+//! | the staged tests, and a pair of good feet | `probe` |
+//!
+//! Rules that hold for every one of them: it is seen before it is dangerous; whatever a step
+//! announces comes down as that step ends, on exactly the ground that was painted; its health runs
+//! down to a phase's line and no further, so nobody misses a fight; for the second and a half in
+//! which it changes nothing can hurt it; and whatever it brings down on Milo it brings down on the
+//! horde as well.
 
+mod arena;
+mod ballerina;
+mod cosmonaut;
 mod judge;
+pub mod noise;
+mod paint;
+mod party_line;
+pub mod probe;
+mod prospector;
+mod rig;
+mod small;
+pub mod threat;
+mod welcome;
+pub mod wire;
 mod worm;
 
+pub use arena::Ledger;
+pub use cosmonaut::{loud, Clings, Hush};
 pub use judge::*;
+pub use threat::{toward, Dose, Ground, Shape, Threat};
 pub use worm::*;
 
 use crate::config::*;
-use crate::content::enemies::{BossKind, EnemyKind};
-use crate::enemies::{spawn_enemy_at, telegraph_bundle, Enemy, EnemyAssets, EnemyProjectile, Stunned, Telegraph};
+use crate::content::enemies::{stage_boss, BossKind, EnemyKind};
+use crate::enemies::{Buried, Enemy, EnemyAssets};
 use crate::horde;
 use crate::messages::*;
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::run::scaling::{self, Scaling};
-use crate::run::RunState;
+use crate::run::{PlayerState, RunState};
 use crate::sphere;
 use bevy::prelude::*;
 use rand::Rng;
 
+/// What half the game knows a boss by.
 #[derive(Component)]
 pub struct Boss {
     pub kind: BossKind,
-    pub attack_timer: f32,
-    pub burst_timer: f32,
-    pub phase: u8, // 0 = P1 (>66% HP), 1 = P2 (33-66%), 2 = P3 (<33%)
+    /// Which of its fights this is (`Fight::phase`).
+    pub phase: u8,
+}
+
+impl Boss {
+    /// There is somebody there still, and no fight in him.
+    pub fn is_done(&self) -> bool {
+        self.kind == BossKind::HollowCosmonaut && self.phase == 3
+    }
 }
 
 /// Which stage mark a miniboss was summoned for (0 = the 7:00 spike, 1 = the 2:00 one).
@@ -35,167 +85,713 @@ pub struct Boss {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MinibossSlot(pub u8);
 
-/// Spawn a boss or miniboss 30 m from `player_dir`; returns the head entity.
+// ─── the table ──────────────────────────────────────────────────────────────
+
+/// Everything any of them can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Does {
+    // Craterpillar Jr. and the Rover
+    Follow,
+    Stomp,
+    Spray,
+    Rush,
+    // the Craterpillar
+    Train,
+    Charge,
+    Coil,
+    Bloom,
+    Stuck,
+    Choir,
+    Alone,
+    // Judge Anubot
+    Verdict,
+    Gavel,
+    Jury,
+    Objection,
+    Sentence,
+    // the Hollow Cosmonaut
+    Walk,
+    Listen,
+    Call,
+    Nobody,
+    Fall,
+    Kneel,
+    Wait,
+    Leave,
+    // the Welcome Committee
+    Slap,
+    Whirl,
+    Snake,
+    StandUp,
+    // Prospector-9
+    Dig,
+    ComeUp,
+    Through,
+    // the Party Line
+    Ring,
+    Lit,
+    Hop,
+    Surprised,
+    // the Ballerina
+    Dance,
+    Look,
+    Leap,
+    Lost,
+}
+
+/// One thing a boss does, start to finish: it says so, it does it, it gets its breath back.
+#[derive(Clone, Copy, Debug)]
+pub struct Move {
+    pub does: Does,
+    pub warn: f32,
+    pub strike: f32,
+    pub rest: f32,
+}
+
+const fn m(does: Does, warn: f32, strike: f32, rest: f32) -> Move {
+    Move { does, warn, strike, rest }
+}
+
+/// What is this many seconds off as a step ends has landed.
+pub(crate) const LANDS: f32 = 0.02;
+/// Until something else puts an end to it.
+pub const FOREVER: f32 = 1.0e6;
+
+pub struct Phase {
+    /// What goes across every helmet as it begins (nothing: it says so itself).
+    pub name: &'static str,
+    /// The share of its health this phase ends at.
+    pub until: f32,
+    /// Seconds of the change, in which nothing can hurt it and it does something worth looking at.
+    pub enter: f32,
+    /// It does the first `round` of these over and over. The rest it only does when something
+    /// makes it (`Fight::call`).
+    pub moves: &'static [Move],
+    pub round: usize,
+}
+
+pub fn phases(kind: BossKind) -> &'static [Phase] {
+    match kind {
+        BossKind::CraterpillarJr => &small::JR,
+        BossKind::RoverGoneWrong => &small::ROVER,
+        BossKind::Craterpillar => &worm::PHASES,
+        BossKind::Anubot => &judge::PHASES,
+        BossKind::HollowCosmonaut => &cosmonaut::PHASES,
+        BossKind::WelcomeCommittee => &welcome::PHASES,
+        BossKind::Prospector9 => &prospector::PHASES,
+        BossKind::PartyLine => &party_line::PHASES,
+        BossKind::Ballerina => &ballerina::PHASES,
+    }
+}
+
+/// The lines on its health bar: where one fight ends and the next begins.
+pub fn marks(kind: BossKind) -> impl Iterator<Item = f32> {
+    phases(kind).iter().map(|p| p.until).filter(|u| *u > 0.02)
+}
+
+// ─── the fight ──────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Step {
+    /// Changing: nothing hurts it.
+    #[default]
+    Enter = 0,
+    Warn = 1,
+    Strike = 2,
+    Rest = 3,
+}
+
+impl Step {
+    pub fn from_code(c: u8) -> Self {
+        [Step::Enter, Step::Warn, Step::Strike, Step::Rest][(c & 3) as usize]
+    }
+}
+
+/// Everything there is to know about a boss besides where it stands and how much of it is left.
+/// The whole of it goes over the wire (`net::BossRec`).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Fight {
+    pub phase: u8,
+    pub step: Step,
+    /// Which of the phase's moves.
+    pub at: u8,
+    /// How many moves it has begun, round and round.
+    pub n: u8,
+    /// Seconds into this step, and since it came.
+    pub t: f32,
+    pub clock: f32,
+    /// Where it is meant for, and where it came from (what they are is the move's to say).
+    pub aim: Vec3,
+    pub mark: Vec3,
+    /// Which way it faces: a tangent where it stands.
+    pub way: Vec3,
+    /// One more number, for whoever needs one.
+    pub extra: f32,
+    /// The host's own: begin the step it is in.
+    fresh: bool,
+}
+
+impl Fight {
+    pub fn new(dir: Vec3, way: Vec3) -> Self {
+        Self { phase: 0, step: Step::Enter, at: 0, n: 0, t: 0.0, clock: 0.0, aim: dir, mark: dir, way, extra: 0.0, fresh: true }
+    }
+
+    pub fn doing(&self, kind: BossKind) -> &'static Move {
+        let table = phases(kind);
+        let ph = &table[(self.phase as usize).min(table.len() - 1)];
+        &ph.moves[(self.at as usize).min(ph.moves.len() - 1)]
+    }
+
+    pub fn does(&self, kind: BossKind) -> Does {
+        self.doing(kind).does
+    }
+
+    /// Is it at this step of this move?
+    pub fn is(&self, kind: BossKind, does: Does, step: Step) -> bool {
+        self.step == step && self.does(kind) == does
+    }
+
+    /// How long the step it is in lasts.
+    pub fn whole(&self, kind: BossKind) -> f32 {
+        let mv = self.doing(kind);
+        match self.step {
+            Step::Enter => phases(kind)[(self.phase as usize).min(phases(kind).len() - 1)].enter,
+            Step::Warn => mv.warn,
+            Step::Strike => mv.strike,
+            Step::Rest => mv.rest,
+        }
+    }
+
+    /// How far through that step it is, 0 to 1.
+    pub fn through(&self, kind: BossKind) -> f32 {
+        (self.t / self.whole(kind).max(0.001)).clamp(0.0, 1.0)
+    }
+
+    /// Seconds of it left.
+    pub fn left(&self, kind: BossKind) -> f32 {
+        (self.whole(kind) - self.t).max(0.0)
+    }
+
+    /// Let go of whatever it is at, and do this one of its moves now.
+    pub fn call(&mut self, at: u8) {
+        (self.at, self.step, self.t, self.fresh) = (at, Step::Warn, 0.0, true);
+        self.n = self.n.wrapping_add(1);
+    }
+
+    pub fn enter(&mut self, phase: u8) {
+        (self.phase, self.step, self.at, self.t, self.fresh) = (phase, Step::Enter, 0, 0.0, true);
+        self.n = self.n.wrapping_add(1);
+    }
+
+    /// The next step after this one.
+    fn go_on(&mut self, kind: BossKind) {
+        let ph = &phases(kind)[self.phase as usize];
+        self.step = match self.step {
+            Step::Enter => Step::Warn,
+            Step::Warn => Step::Strike,
+            Step::Strike => Step::Rest,
+            Step::Rest => {
+                self.at = if (self.at as usize) + 1 < ph.round { self.at + 1 } else { 0 };
+                self.n = self.n.wrapping_add(1);
+                Step::Warn
+            }
+        };
+        self.fresh = true;
+    }
+
+    /// The same fight so many seconds on, as far as anybody can tell: to the end of this move. (What
+    /// comes after that is not painted anywhere yet.)
+    pub fn later(&self, kind: BossKind, secs: f32) -> Option<Fight> {
+        let mut f = Fight { t: self.t + secs, clock: self.clock + secs, ..*self };
+        loop {
+            let whole = f.whole(kind);
+            if f.t < whole {
+                return Some(f);
+            }
+            f.t -= whole;
+            f.step = match f.step {
+                Step::Warn => Step::Strike,
+                Step::Strike => Step::Rest,
+                Step::Enter | Step::Rest => return None,
+            };
+        }
+    }
+
+    /// Which step of which move of which phase, counted: anything else about it only runs on.
+    pub fn stamp(&self) -> (u8, u8, u8, u8) {
+        (self.phase, self.step as u8, self.at, self.n)
+    }
+}
+
+/// What a blow at it comes to: worked out from the fight on every machine (`guard`), and read where
+/// blows are settled (`combat::apply_hits`, and `foresee_hits` on a joiner's).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Guard {
+    /// What gets through of it: nothing while it changes, more when it is soft.
+    pub take: f32,
+    /// Its health does not go below this: a phase is fought to its end.
+    pub floor: f32,
+    /// Only somebody who stands in this light can hurt it.
+    pub light: Option<Shape>,
+    /// Whoever hits it in vain is told so, but not with every shot.
+    pub said: f32,
+}
+
+impl Default for Guard {
+    fn default() -> Self {
+        Self { take: 1.0, floor: 0.0, light: None, said: 0.0 }
+    }
+}
+
+impl Guard {
+    /// What is left of a blow from somebody who stands at `from`.
+    pub fn through(&self, amount: f32, from: Option<Vec3>, hp: f32, planet: &CurrentPlanet) -> f32 {
+        let seen = match (self.light, from) {
+            (Some(light), Some(from)) => light.depth(from, Ground::bare(planet)) > -0.5,
+            _ => true,
+        };
+        if seen { (amount * self.take).min((hp - self.floor).max(0.0)) } else { 0.0 }
+    }
+
+    /// May he be told again that it did nothing?
+    pub fn speaks(&mut self, now: f32) -> bool {
+        let yes = (now - self.said).abs() > 0.5;
+        if yes {
+            self.said = now;
+        }
+        yes
+    }
+}
+
+/// This frame's blows at each of them, by whoever dealt them: something that burns a whole piece of
+/// ground (a field, a wave) finds the Craterpillar in twelve places at once, and is one blow all the
+/// same. The hardest of them counts.
+#[derive(Default)]
+pub struct Strung(std::collections::HashMap<(Entity, Option<Entity>), f32>);
+
+impl Strung {
+    /// What is left of this one.
+    pub fn once(&mut self, hit: &HitMsg, amount: f32) -> f32 {
+        let hardest = self.0.entry((hit.target, hit.source)).or_default();
+        let left = (amount - *hardest).max(0.0);
+        *hardest = hardest.max(amount);
+        left
+    }
+}
+
+/// Something that is part of a boss and stands somewhere of its own.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Part {
+    pub boss: Entity,
+    pub idx: u8,
+    pub role: Role,
+    /// A hop: from where, to where, how long so far and in all (a shaft only has a `to`).
+    pub from: Vec3,
+    pub to: Vec3,
+    pub t: f32,
+    pub whole: f32,
+    /// Metres its feet are off the ground.
+    pub high: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// A bead on the string: whatever hits it hits the boss.
+    Body = 0,
+    /// A helmet on its own, with its own health.
+    Choir = 1,
+    /// A hole the drill left. Not somebody at all.
+    Shaft = 2,
+}
+
+impl Role {
+    pub fn from_code(c: u8) -> Self {
+        [Role::Body, Role::Choir, Role::Shaft][(c as usize).min(2)]
+    }
+}
+
+impl Part {
+    /// Whose health a blow at it comes off.
+    pub fn answers_for(&self) -> Option<Entity> {
+        (self.role == Role::Body).then_some(self.boss)
+    }
+
+    /// Where it is about to come down, or is breathing fire.
+    pub fn threat(&self) -> Option<Threat> {
+        match self.role {
+            Role::Body => None,
+            Role::Choir => worm::landing(self),
+            Role::Shaft => prospector::breath(self),
+        }
+    }
+}
+
+/// A step has begun, on whichever machine this is: what is heard, said and thrown up hangs on it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Began {
+    pub id: Entity,
+    pub kind: BossKind,
+    pub fight: Fight,
+    pub dir: Vec3,
+}
+
+/// The last step this machine made something of.
+#[derive(Component, Default)]
+pub struct Told(Option<(u8, u8, u8, u8)>);
+
+// ─── somebody comes ─────────────────────────────────────────────────────────
+
+/// Spawn a boss or miniboss some way off from `player_dir`; returns the entity its health is on.
+/// If somebody says which way he is looking, it comes from there: it is seen before it is
+/// dangerous.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_boss(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     assets: &EnemyAssets,
     planet: &CurrentPlanet,
     player_dir: Vec3,
+    looking: Option<Vec3>,
+    kind: BossKind,
+    sc: &Scaling,
+) -> Entity {
+    let mut rng = rand::thread_rng();
+    let (t, b) = sphere::tangent_frame(player_dir);
+    let a = rng.gen_range(0.0..std::f32::consts::TAU);
+    let ahead = looking.map(|l| Quat::from_axis_angle(player_dir, rng.gen_range(-BOSS_ARRIVES_WITHIN..BOSS_ARRIVES_WITHIN)) * l);
+    let dir = sphere::offset_dir(player_dir, ahead.unwrap_or(t * a.cos() + b * a.sin()), arrives_at(kind), planet.radius);
+    stand(commands, meshes, assets, planet, dir, toward(dir, player_dir).unwrap_or(t), kind, sc)
+}
+
+/// How far off it first shows itself: the taller, the further.
+fn arrives_at(kind: BossKind) -> f32 {
+    if kind == BossKind::HollowCosmonaut { BOSS_ARRIVES_M * 1.35 } else { BOSS_ARRIVES_M }
+}
+
+/// ...exactly there, facing that way, with all the health it has at this point of a run.
+#[allow(clippy::too_many_arguments)]
+pub fn stand(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    assets: &EnemyAssets,
+    planet: &CurrentPlanet,
+    dir: Vec3,
+    way: Vec3,
     kind: BossKind,
     sc: &Scaling,
 ) -> Entity {
     let def = kind.def();
-    let mut rng = rand::thread_rng();
-    let heading = {
-        let (t, b) = sphere::tangent_frame(player_dir);
-        let a = rng.gen_range(0.0..std::f32::consts::TAU);
-        t * a.cos() + b * a.sin()
-    };
-    let dir = sphere::offset_dir(player_dir, heading, 30.0, planet.radius);
     let hp = def.hp * sc.boss_hp;
-    let pos = planet.surface_point(dir) + dir * def.scale * 0.8;
-    let is_worm = kind == BossKind::Craterpillar;
-    let is_anubot = kind == BossKind::Anubot;
-    let contact_dmg = def.damage * sc.boss_dmg;
-    let head = commands
-        .spawn((
-            Enemy {
-                kind: EnemyKind::Bruiser,
-                dir,
-                hover: 0.0,
-                speed: def.speed,
-                damage: contact_dmg,
-                xp: 50.0,
-                hp,
-                max_hp: hp,
-                elite: true,
-                contact_cd: 0.0,
-                slow: 0.0,
-                knock: Vec3::ZERO,
-                flash: 0.0,
-                scale: def.scale,
-                wobble: 0.0,
-                stride: 0.0,
-            },
-            Boss { kind, attack_timer: 4.0, burst_timer: 7.0, phase: 0 },
-            horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
-            Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
-            StageScoped,
-        ))
-        .id();
-
-    if is_worm {
-        commands
-            .entity(head)
-            .insert(CraterpillarHead { trail: std::collections::VecDeque::new() });
-        // Body chunks trail behind, tapering toward the tail.
-        for i in 0..WORM_SEGMENTS {
-            let seg_scale = def.scale * (0.85 - 0.03 * i as f32).max(0.4);
-            commands.spawn((
-                CraterpillarSegment { head, idx: i, damage: contact_dmg * 0.7, scale: seg_scale },
-                horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
-                Transform::from_translation(pos).with_scale(Vec3::splat(seg_scale)),
-                StageScoped,
-            ));
-        }
-    }
-
-    if is_anubot {
-        commands.entity(head).insert(AnubotBeam::default());
-        spawn_anubot_beam_vis(commands, meshes, assets, planet, head);
-    }
-    head
+    let e = Enemy { speed: def.speed, damage: def.damage * sc.boss_dmg, xp: 50.0, hp, max_hp: hp, ..body_of(kind, dir) };
+    let id = commands.spawn(e).id();
+    raise(commands, meshes, assets, planet, id, kind, Fight::new(dir, way), dir);
+    id
 }
 
-/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder, their
-/// next slam and burst at once) and erupt a ring of adds around the player — the Craterpillar's
-/// "burrow bloom" and Anubot's "sandstorm court". Reads as the fight changing shape.
+/// The `Enemy` that a boss is to the rest of the game, with nothing in it yet.
+pub fn body_of(kind: BossKind, dir: Vec3) -> Enemy {
+    Enemy {
+        kind: EnemyKind::Bruiser,
+        dir,
+        hover: 0.0,
+        speed: 0.0,
+        damage: 0.0,
+        xp: 0.0,
+        hp: 1.0,
+        max_hp: 1.0,
+        elite: true,
+        contact_cd: 0.0,
+        slow: 0.0,
+        knock: Vec3::ZERO,
+        flash: 0.0,
+        scale: kind.def().scale,
+        wobble: 0.0,
+        stride: 0.0,
+    }
+}
+
+/// Everything else that is on it, on the host and on a joiner's machine alike.
 #[allow(clippy::too_many_arguments)]
-pub fn boss_phase_system(
-    mut commands: Commands,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    run: Res<RunState>,
-    q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
-    mut q_boss: Query<(&mut Enemy, &mut Boss)>,
-    q_live: Query<(), With<Enemy>>,
-    q_horde: Query<&Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
-    mut everybody: MessageWriter<Everybody>,
+pub fn raise(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    assets: &EnemyAssets,
+    planet: &CurrentPlanet,
+    id: Entity,
+    kind: BossKind,
+    fight: Fight,
+    dir: Vec3,
 ) {
-    let snaps: Vec<crate::player::AstronautSnap> = q_player
-        .iter()
-        .filter(|(_, _, ps)| !ps.dead)
-        .map(|(e, p, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
-        .collect();
-    let mut rng = rand::thread_rng();
-    let sc = Scaling::for_run(&run, scaling::living_party(q_player.iter().map(|(_, _, ps)| ps)));
-    // the phase rings respect the live cap like every other spawn (L20)
-    let mut room = sc.live_cap.saturating_sub(q_live.iter().count());
-
-    for (mut enemy, mut boss) in &mut q_boss {
-        if enemy.hp <= 0.0 || enemy.max_hp <= 0.0 {
-            continue;
+    let scale = kind.def().scale;
+    let pos = planet.surface_point(dir) + dir * scale * 0.6;
+    commands.entity(id).insert((
+        Boss { kind, phase: fight.phase },
+        fight,
+        Guard { take: 0.0, ..default() },
+        Told::default(),
+        // (it goes where its fight takes it, and not where `enemy_move` would)
+        crate::bestiary::SelfSteered,
+        horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
+        Transform::from_translation(pos).with_rotation(sphere::frame_quat(dir, fight.way)).with_scale(Vec3::splat(scale)),
+        // (they rear up, lean and swell out of the box their mesh was measured in)
+        bevy::camera::visibility::NoFrustumCulling,
+        StageScoped,
+    ));
+    match kind {
+        BossKind::Craterpillar => worm::string(commands, assets, id, dir, pos),
+        BossKind::Anubot => {
+            commands.entity(id).insert(AnubotBeam::default());
+            judge::light(commands, meshes, assets, planet, id);
         }
-        let frac = enemy.hp / enemy.max_hp;
-        let want = if frac < 0.33 { 2 } else if frac < 0.66 { 1 } else { 0 };
-        if want <= boss.phase {
-            continue;
+        _ => {}
+    }
+    rig::raise(commands, meshes, assets, id, kind);
+}
+
+// ─── on every machine ───────────────────────────────────────────────────────
+
+/// What it is about to do to the ground, and is doing: from its fight and where it stands.
+pub fn threats(kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlanet, out: &mut Vec<Threat>) {
+    match kind {
+        BossKind::CraterpillarJr | BossKind::RoverGoneWrong => small::threats(kind, f, dir, out),
+        BossKind::Craterpillar => worm::threats(f, dir, out),
+        BossKind::Anubot => judge::threats(f, dir, out),
+        BossKind::HollowCosmonaut => cosmonaut::threats(f, dir, out),
+        BossKind::WelcomeCommittee => welcome::threats(f, dir, planet, out),
+        BossKind::Prospector9 => prospector::threats(f, dir, out),
+        BossKind::PartyLine => party_line::threats(f, dir, out),
+        BossKind::Ballerina => ballerina::threats(f, dir, out),
+    }
+}
+
+/// Where the move itself takes it (nowhere: it is walked), and how many metres its feet are off
+/// the ground, or under it.
+pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>, f32) {
+    match kind {
+        BossKind::CraterpillarJr | BossKind::RoverGoneWrong => small::track(kind, f),
+        BossKind::Craterpillar => worm::track(f, planet),
+        BossKind::Anubot => (None, 0.0),
+        BossKind::Prospector9 => prospector::track(f),
+        BossKind::PartyLine => party_line::track(f),
+        BossKind::Ballerina => ballerina::track(f),
+        BossKind::WelcomeCommittee => welcome::track(f),
+        BossKind::HollowCosmonaut => cosmonaut::track(f),
+    }
+}
+
+/// Its body, from where it stands and what it is at. (What limbs it has is the shader's, or
+/// `rig`'s.)
+pub fn place(kind: BossKind, e: &mut Enemy, f: &Fight, tf: &mut Transform, planet: &CurrentPlanet, dt: f32) {
+    let was = tf.translation;
+    let (on, high) = track(kind, f, planet);
+    e.dir = on.unwrap_or(e.dir);
+    let up = e.dir;
+    let gone = was.normalize_or(up).angle_between(up) * planet.radius;
+    let speed = (gone / dt.max(1.0e-4)).min(30.0);
+    e.stride = (e.stride + gone * horde::STRIDE_RATE) % std::f32::consts::TAU;
+    let walks = matches!(kind, BossKind::CraterpillarJr | BossKind::Craterpillar | BossKind::RoverGoneWrong | BossKind::Anubot);
+    // walkers rise between footfalls (the shader takes this back out: `horde::Hop::Stomp`)
+    let bob = if walks && high.abs() < 0.01 {
+        (1.0 - (e.stride + e.wobble).sin().abs()) * 0.12 * e.scale * (speed / 6.0).clamp(0.0, 1.4)
+    } else {
+        0.0
+    };
+    tf.translation = planet.surface_point(up) + up * (high + e.scale * 0.6 + bob);
+    tf.rotation = match kind {
+        BossKind::Craterpillar => worm::facing(f, tf.rotation, up, tf.translation - was, dt),
+        BossKind::Ballerina => ballerina::facing(f, up),
+        BossKind::PartyLine => party_line::facing(f, up),
+        BossKind::Prospector9 => prospector::facing(f, up),
+        BossKind::HollowCosmonaut | BossKind::WelcomeCommittee => sphere::frame_quat(up, f.way),
+        _ => horde::come_round(tf.rotation, up, f.way, e.scale * 0.4, dt),
+    };
+    tf.scale = Vec3::splat(e.scale);
+}
+
+/// `way` (a tangent at `up`), turned toward `want` by at most `angle`.
+pub fn turned(way: Vec3, want: Vec3, up: Vec3, angle: f32) -> Vec3 {
+    let off = way.cross(want).dot(up).atan2(way.dot(want));
+    let now = Quat::from_axis_angle(up, off.clamp(-angle, angle)) * way;
+    (now - up * now.dot(up)).normalize_or(way)
+}
+
+/// `metres` along `way` from `dir`: where that is, and which way is straight on from there.
+pub fn walked(dir: Vec3, way: Vec3, metres: f32, radius: f32) -> (Vec3, Vec3) {
+    let axis = dir.cross(way).normalize_or_zero();
+    if axis == Vec3::ZERO {
+        return (dir, way);
+    }
+    let q = Quat::from_axis_angle(axis, metres / radius);
+    let now = (q * dir).normalize();
+    let way = q * way;
+    (now, (way - now * way.dot(now)).normalize_or(way))
+}
+
+/// `way`, as a tangent at `dir`.
+pub fn flat(way: Vec3, dir: Vec3) -> Vec3 {
+    (way - dir * way.dot(dir)).try_normalize().unwrap_or_else(|| sphere::tangent_frame(dir).0)
+}
+
+/// A JOINER: the clocks run on between two snapshots, and it stands where they say
+/// (`wire::receive` puts them right, `wire::drive` eases the rest).
+pub fn follow_fights(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut q: Query<(&mut Enemy, &mut Boss, &mut Fight, &mut Transform)>, mut parts: Query<&mut Part>) {
+    let Some(planet) = planet else { return };
+    let dt = time.delta_secs();
+    if dt <= 0.0 {
+        return;
+    }
+    for (mut e, mut b, mut f, mut tf) in &mut q {
+        f.clock += dt;
+        // (never past the end of a step: the next one is the host's to begin)
+        f.t = (f.t + dt).min(f.whole(b.kind));
+        f.way = flat(f.way, e.dir);
+        b.phase = f.phase;
+        e.flash = crate::enemies::fade(e.flash, dt);
+        place(b.kind, &mut e, &f, &mut tf, &planet, dt);
+    }
+    for mut p in &mut parts {
+        p.t = if p.role == Role::Shaft { p.t + dt } else { (p.t + dt).min(p.whole) };
+    }
+}
+
+/// On every machine, after the fight has been run or followed: what gets through to it, whether it
+/// can be reached at all, and the word that a step has begun.
+#[allow(clippy::type_complexity)]
+pub fn tell(
+    mut commands: Commands,
+    mut q: Query<(Entity, &Enemy, &Boss, &Fight, &mut Guard, &mut Told, Has<Buried>, Option<&mut AnubotBeam>)>,
+    planet: Res<CurrentPlanet>,
+    mut began: MessageWriter<Began>,
+) {
+    for (id, e, b, f, mut g, mut told, buried, beam) in &mut q {
+        if told.0 != Some(f.stamp()) {
+            told.0 = Some(f.stamp());
+            began.write(Began { id, kind: b.kind, fight: *f, dir: e.dir });
         }
-        boss.phase = want;
-
-        // enrage
-        enemy.speed *= 1.28;
-        enemy.damage *= 1.22;
-        boss.attack_timer = boss.attack_timer.min(1.5);
-        boss.burst_timer = boss.burst_timer.min(2.0);
-
-        // announce + juice
-        let name = boss.kind.def().name;
-        let label = match want {
-            1 => match boss.kind {
-                BossKind::Craterpillar => "BURROW BLOOM",
-                BossKind::Anubot => "SANDSTORM COURT",
-                _ => "ENRAGED",
-            },
-            _ => match boss.kind {
-                BossKind::Craterpillar => "HELMET CHOIR",
-                BossKind::Anubot => "FINAL JUDGMENT",
-                _ => "ENRAGED",
-            },
-        };
-        // (what it says about it is `foley::hear_the_bosses`)
-        everybody.write(Everybody::hears(format!("{name} — {label}!")).and_feels(SHAKE_ENEMY_SLAM_MAX));
-
-        // encirclement burst: a ring of adds crests the horizon around the player
-        let ring = (8 + want as usize * 3).min(room);
-        room -= ring;
-        // Encircle whoever this boss is closest to; if nobody is up, skip the ring but
-        // keep the enrage above — phases must not depend on finding a player.
-        let Some(victim) = crate::player::nearest_astronaut(enemy.dir, &snaps, planet.radius) else {
-            continue;
-        };
-        let (t, b) = sphere::tangent_frame(victim.dir);
-        // the ring is drawn from the world's table (its per-kind caps included), at least as
-        // late in the stage as a mid-fight mix
-        let table = crate::content::enemies::spawn_table(planet.kind);
-        let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
-        for e in &q_horde {
-            by_kind[e.kind.index()] += 1;
+        *g = guard(b.kind, f, e, g.said);
+        let under = hidden(b.kind, f, &planet);
+        if under && !buried {
+            commands.entity(id).insert(Buried { timer: f32::INFINITY });
+        } else if buried && !under {
+            commands.entity(id).remove::<Buried>();
         }
-        for i in 0..ring {
-            let a = i as f32 / ring as f32 * std::f32::consts::TAU + rng.gen_range(-0.2..0.2);
-            let heading = t * a.cos() + b * a.sin();
-            let arc = rng.gen_range(SPAWN_ARC_MIN..SPAWN_ARC_MAX);
-            let dir = sphere::offset_dir(victim.dir, heading, arc, planet.radius);
-            let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage).max(300.0), &by_kind, sc.party_spawn, &mut rng) else {
-                continue;
-            };
-            by_kind[row.kind.index()] += 1;
-            let elite = want == 2 && row.can_elite && rng.gen_bool(0.25);
-            spawn_enemy_at(&mut commands, &assets, &planet, row.kind, dir, elite, &sc, &mut rng);
+        if let Some(mut beam) = beam {
+            judge::follow(&mut beam, f, e.dir);
         }
     }
+}
+
+/// What a blow at it comes to, at this point of its fight.
+pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
+    let mut g = Guard { said, floor: phases(kind)[f.phase as usize].until * e.max_hp, ..default() };
+    match kind {
+        BossKind::Craterpillar => worm::guard(f, e, &mut g),
+        BossKind::HollowCosmonaut => cosmonaut::guard(f, e, &mut g),
+        BossKind::PartyLine => party_line::guard(f, &mut g),
+        BossKind::Ballerina => ballerina::guard(f, &mut g),
+        BossKind::WelcomeCommittee => welcome::guard(f, &mut g),
+        _ => {}
+    }
+    if f.step == Step::Enter {
+        g.take = 0.0;
+    }
+    g
+}
+
+/// Under the ground, or nowhere at all: nothing reaches it, and nothing goes for it.
+pub fn hidden(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
+    match kind {
+        BossKind::PartyLine => party_line::away(f),
+        BossKind::Craterpillar | BossKind::Prospector9 => track(kind, f, planet).1 < -1.6,
+        _ => false,
+    }
+}
+
+/// How far a body is wound up: what `horde::act` puts in its face.
+pub fn wound(kind: BossKind, f: &Fight) -> f32 {
+    let mv = f.doing(kind);
+    let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow);
+    match f.step {
+        Step::Warn if mv.warn > 0.2 && glows => f.through(kind).max(0.03),
+        Step::Strike if mv.does == Does::Verdict || mv.does == Does::Sentence => 1.0,
+        _ => 0.0,
+    }
+}
+
+// ─── registered in both games ───────────────────────────────────────────────
+
+/// Everything of this that is rules: the windowed game and the headless one run the same list, in
+/// the same order, from here.
+pub fn rules(app: &mut App) {
+    use crate::{coop, enemies, interact, net, player};
+    let live = || in_state(crate::AppState::InRun).and(crate::world_live);
+    app.init_resource::<Ledger>()
+        .init_resource::<Hush>()
+        .add_message::<Began>()
+        .add_systems(
+            Update,
+            (
+                arena::run_fights.run_if(net::is_simulating),
+                follow_fights.run_if(net::is_client).after(wire::drive),
+                craterpillar_update,
+                worm::beads_bite.run_if(net::is_simulating),
+                cosmonaut::cling.run_if(net::is_simulating),
+                tell,
+                cosmonaut::hush,
+            )
+                .chain()
+                .after(enemies::burrower_emerge)
+                .before(enemies::enemy_contact)
+                .run_if(live())
+                .run_if(resource_exists::<CurrentPlanet>),
+        )
+        .add_systems(
+            Update,
+            (
+                party_line::phones.after(interact::interact_system).before(interact::resolve_uses),
+                arena::hands.run_if(net::is_simulating).after(party_line::phones),
+                // what takes hold of a body does it on the host to every one of them, and on a
+                // joiner's machine to his own
+                cosmonaut::fall.before(player::player_physics).before(coop::friendly_physics),
+                prospector::ride.before(player::player_physics),
+            )
+                .run_if(live())
+                .run_if(resource_exists::<CurrentPlanet>),
+        )
+        .add_plugins(probe::plug);
+}
+
+/// ...and everything of it that needs somebody to look and to listen: the windowed game's.
+pub fn looks(app: &mut App) {
+    use crate::{bits, player};
+    app.add_systems(
+        Update,
+        (paint::thrown_up, paint::stirred_up, paint::paint)
+            .chain()
+            .after(bits::step)
+            .after(tell)
+            .after(craterpillar_update)
+            .after(player::player_physics)
+            .run_if(in_state(crate::AppState::InRun)),
+    );
+}
+
+// ─── the test harness ───────────────────────────────────────────────────────
+
+/// `--boss NAME [--phase N]` (with `--dev`, or headless): that one, in that fight, now.
+pub fn asked_for() -> Option<(BossKind, u8)> {
+    static ASKED: std::sync::OnceLock<Option<(BossKind, u8)>> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        if !crate::dev_mode() && !args.iter().any(|a| a == "--headless") {
+            return None;
+        }
+        let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+        let kind = after("--boss").and_then(|n| BossKind::called(&n))?;
+        // (the first fight is phase 1 to whoever types it)
+        let phase = after("--phase").and_then(|n| n.parse::<u8>().ok()).unwrap_or(1).max(1) - 1;
+        Some((kind, phase.min(phases(kind).len() as u8 - 1)))
+    })
 }
 
 /// DEV (`--dev` only): press B during play to summon the current planet's stage boss
@@ -209,57 +805,81 @@ pub fn debug_spawn_boss(
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
     q_player: Query<&Player, With<crate::player::LocalPlayer>>,
-    q_party: Query<&crate::run::PlayerState, With<Player>>,
-    mut banners: MessageWriter<crate::messages::BannerMsg>,
+    q_party: Query<&PlayerState, With<Player>>,
+    mut banners: MessageWriter<BannerMsg>,
 ) {
     if !keys.just_pressed(KeyCode::KeyB) {
         return;
     }
     let Ok(p) = q_player.single() else { return };
-    let kind = match planet.kind {
-        crate::content::planets::PlanetKind::Moon => BossKind::Craterpillar,
-        _ => BossKind::Anubot,
-    };
+    let kind = stage_boss(planet.kind);
     let sc = Scaling::for_run(&run, scaling::living_party(q_party.iter()));
-    spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
+    spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, Some(p.facing), kind, &sc);
     run.boss_spawned = true;
-    banners.write(crate::messages::BannerMsg(format!("[DEV] {} SUMMONED", kind.def().name)));
+    banners.write(BannerMsg(format!("[DEV] {} SUMMONED", kind.def().name)));
 }
 
-/// Boss specials: expanding slam telegraph + radial projectile bursts.
-pub fn boss_attacks(
-    mut commands: Commands,
-    time: Res<Time>,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    // (bosses are immune to stuns; the filter keeps "stunned foes don't attack" universal)
-    mut q: Query<(&Enemy, &mut Boss, &Transform), Without<Stunned>>,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    for (e, mut boss, tf) in &mut q {
-        boss.attack_timer -= dt;
-        boss.burst_timer -= dt;
-        if boss.attack_timer <= 0.0 {
-            boss.attack_timer = 6.5;
-            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true }));
+/// Rules-check: every table can be played. Every phase has moves, ends where the next begins, and
+/// changes for at least a second and a half; and nothing comes down on anybody that was not on the
+/// ground for half a second first.
+pub fn self_check() -> Result<(), String> {
+    threat::self_check()?;
+    wire::self_check()?;
+    for kind in BossKind::ALL {
+        let table = phases(kind);
+        let name = kind.def().name;
+        let planet = CurrentPlanet::from_kind(kind.home());
+        if table.last().is_none_or(|p| p.until != 0.0) {
+            return Err(format!("{name} has no last fight"));
         }
-        if boss.burst_timer <= 0.0 {
-            boss.burst_timer = 9.0;
-            let (t, b) = sphere::tangent_frame(e.dir);
-            for i in 0..12 {
-                let a = i as f32 / 12.0 * std::f32::consts::TAU;
-                let h = t * a.cos() + b * a.sin();
-                commands.spawn((
-                    EnemyProjectile { dir: e.dir, heading: h, speed: 9.0, damage: e.damage * 0.8, life: 5.0, hover: 1.0 },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.proj_mat.clone()),
-                    Transform::from_translation(tf.translation),
-                    StageScoped,
-                ));
+        if table.len() < if kind.def().is_stage_boss { 3 } else { 2 } {
+            return Err(format!("{name} has only {} fights", table.len()));
+        }
+        let mut above = 1.0;
+        for (i, ph) in table.iter().enumerate() {
+            if ph.until >= above {
+                return Err(format!("{name}'s fight {} ends before it has begun", i + 1));
+            }
+            above = ph.until;
+            if ph.enter < 1.5 {
+                return Err(format!("{name}'s fight {} begins in {:.1} s: nobody sees it change", i + 1, ph.enter));
+            }
+            if ph.round == 0 || ph.round > ph.moves.len() || ph.moves[..ph.round].iter().map(|m| m.warn + m.strike + m.rest).sum::<f32>() < 1.0 {
+                return Err(format!("{name}'s fight {} goes round {} of {} moves in no time", i + 1, ph.round, ph.moves.len()));
+            }
+            for (at, mv) in ph.moves.iter().enumerate() {
+                let mut f = Fight::new(Vec3::Y, Vec3::X);
+                (f.phase, f.at) = (i as u8, at as u8);
+                let mut asked = |step: Step, t: f32| {
+                    (f.step, f.t) = (step, t);
+                    let mut out = Vec::new();
+                    threats(kind, &f, Vec3::Y, &planet, &mut out);
+                    out
+                };
+                // what comes down as a step ends was announced for as long as it says
+                for (step, secs) in [(Step::Warn, mv.warn), (Step::Strike, mv.strike), (Step::Rest, mv.rest)] {
+                    if secs >= FOREVER {
+                        continue;
+                    }
+                    // (or goes on being announced in the next one)
+                    if let Some(th) = asked(step, secs).iter().find(|th| th.dose == Dose::Once && th.left > LANDS) {
+                        let next = [Step::Warn, Step::Strike, Step::Rest][(step as usize).min(2)];
+                        if !asked(next, 0.0).iter().any(|on| on.dose == Dose::Once && (on.left - th.left).abs() < 0.05) {
+                            return Err(format!("{name}'s {:?} is announced for {:.2} s more, and then it is not", mv.does, th.left));
+                        }
+                    }
+                    if asked(step, secs).iter().any(|th| th.dose == Dose::Once && th.whole < 0.5) {
+                        return Err(format!("{name}'s {:?} comes down on whoever is looking the other way", mv.does));
+                    }
+                }
+                // what burns the moment a strike begins had a warning before it (a wave has
+                // nowhere to be yet: it is its own)
+                let burns = asked(Step::Strike, 0.0).iter().any(|th| th.dose == Dose::While && th.left <= 0.0 && !matches!(th.shape, Shape::Wave { .. }));
+                if burns && mv.warn < 0.5 {
+                    return Err(format!("{name}'s {:?} burns {:.2} s after it was announced", mv.does, mv.warn));
+                }
             }
         }
     }
+    Ok(())
 }

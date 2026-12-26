@@ -841,7 +841,8 @@ pub fn enemy_move(
     run: Res<RunState>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform, Has<crate::bestiary::Tracked>), Without<Enemy>>,
     mut q: Query<
-        (Entity, &mut Enemy, &mut Transform, Has<Stunned>, Has<Boss>, Option<&AnubotBeam>),
+        (Entity, &mut Enemy, &mut Transform, Has<Stunned>),
+        // (a boss goes where its fight takes it: `bosses`)
         (Without<Buried>, Without<crate::interact::Pot>, Without<crate::bestiary::SelfSteered>),
     >,
 ) {
@@ -867,10 +868,10 @@ pub fn enemy_move(
         .map(|(_, _, ps, _, tracked)| (horde_lure(ps.revealed(), tracked), tracked))
         .unzip();
     let t_now = time.elapsed_secs();
-    // §4 night risk: the horde is faster on the night side (bosses keep their authored pace)
+    // §4 night risk: the horde is faster on the night side
     let sun = crate::daynight::Sun::of(&run);
 
-    for (entity, mut e, mut tf, stunned, is_boss, beam) in &mut q {
+    for (entity, mut e, mut tf, stunned) in &mut q {
         // Each enemy chases whoever is closest ALONG THE SURFACE (as the lure reads it).
         let pick = chase_target(e.dir, &snaps, &lure, planet.radius);
         let target = snaps[pick];
@@ -879,8 +880,7 @@ pub fn enemy_move(
         tick_enemy(&mut e, dt);
 
         let r = planet.surface(e.dir);
-        let night = if is_boss { 1.0 } else { sun.enemy_speed(e.dir) };
-        let mut eff_speed = e.speed * (1.0 - e.slow) * night;
+        let mut eff_speed = e.speed * (1.0 - e.slow) * sun.enemy_speed(e.dir);
         // A tracked astronaut is a beacon: the far horde closes on it faster (§9 Beacon Tick).
         let to_player_arc = sphere::arc_dist(e.dir, player_dir, planet.radius);
         if tracked[pick] && to_player_arc > TRACKER_SPEEDUP_ARC {
@@ -944,8 +944,7 @@ pub fn enemy_move(
         }
 
         e.dir = new_dir;
-        let look = beam.map_or(player_pos, |b| b.faces(new_dir, tf.translation, player_pos));
-        animate_crowd(&mut e, &mut tf, &planet, look, eff_speed, dt, t_now);
+        animate_crowd(&mut e, &mut tf, &planet, player_pos, eff_speed, dt, t_now);
     }
 }
 

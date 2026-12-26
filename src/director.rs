@@ -2,8 +2,7 @@
 //! modal flow, stage transitions, and results banking.
 
 use crate::config::*;
-use crate::content::enemies::BossKind;
-use crate::content::planets::PlanetKind;
+use crate::content::enemies::{minibosses, stage_boss, BossKind};
 use crate::content::tomes::TomeKind;
 use crate::bosses::{self, MinibossSlot};
 use crate::enemies::{Director, EnemyAssets};
@@ -124,6 +123,8 @@ pub fn run_clock(
         .or_else(|| dirs.first().copied());
 
     let scaling = Scaling::for_run(&run, dirs.len().max(1));
+    // ...and it comes from where the squad is looking: seen before it is dangerous
+    let looking = anchor.map(|a| bosses::flat(q_player.iter().filter(|(_, ps)| !ps.dead).map(|(p, _)| p.facing).sum(), a));
 
     // The marks belong to the clock, and the clock stops when The Static rises.
     if !run.static_active {
@@ -132,10 +133,10 @@ pub fn run_clock(
             let Some(anchor) = anchor else { break };
             if run.timer <= *mark && !run.minibosses_spawned[i] {
                 run.minibosses_spawned[i] = true;
-                let kind = if i == 0 { BossKind::CraterpillarJr } else { BossKind::RoverGoneWrong };
-                let e = bosses::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor, kind, &scaling);
-                // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whatever
-                // kind a world's miniboss table (P20) puts there.
+                let kind = minibosses(planet.kind)[i];
+                let e = bosses::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor, looking, kind, &scaling);
+                // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whichever
+                // of a world's pair (`content::enemies::minibosses`) that is.
                 commands.entity(e).insert(MinibossSlot(i as u8));
                 everybody.write(Everybody::hears(boss_banner(kind)));
             }
@@ -144,11 +145,8 @@ pub fn run_clock(
         // stage boss
         if run.timer <= BOSS_MARK && !run.boss_spawned && anchor.is_some() {
             run.boss_spawned = true;
-            let kind = match planet.kind {
-                PlanetKind::Moon => BossKind::Craterpillar,
-                _ => BossKind::Anubot,
-            };
-            bosses::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
+            let kind = stage_boss(planet.kind);
+            bosses::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), looking, kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
             everybody.write(Everybody::hears(boss_banner(kind)));
         }
@@ -576,9 +574,9 @@ pub fn silver_payout(
 
 /// `--minibossnow` (test harness; the windowed game also needs `--dev`): wind the clock to
 /// just before the 7:00 mark, then — once miniboss #1 has stood a few seconds — finish it
-/// through the REAL HitMsg → apply_hits path, so the guaranteed-cache pipeline (kill →
-/// RunState → sync_reward_cache → RunSnapMsg) runs end to end without a 3-minute fight.
-/// Host/solo only.
+/// through the REAL HitMsg → apply_hits path, one of its fights after the other, so the
+/// guaranteed-cache pipeline (kill → RunState → sync_reward_cache → RunSnapMsg) runs end to
+/// end without a 3-minute fight. Host/solo only.
 pub fn dev_miniboss_now(
     time: Res<Time>,
     mut run: ResMut<RunState>,
@@ -601,8 +599,10 @@ pub fn dev_miniboss_now(
             continue;
         }
         *alive_for += time.delta_secs();
+        // (a blow takes it down to the line of its fight and no further, and none while it
+        // changes: `bosses::Guard`)
         if *alive_for > 6.0 {
-            hits.write(HitMsg { source: None, target: e, amount: enemy.hp + 1.0, crit: false, knock: Vec3::ZERO, by: HitBy::Other });
+            hits.write(HitMsg { source: None, target: e, amount: enemy.max_hp * 0.2, crit: false, knock: Vec3::ZERO, by: HitBy::Other });
         }
     }
 }

@@ -12,6 +12,7 @@
 //! the bank was a list somebody had to remember.)
 
 use crate::bank;
+use crate::bosses::noise;
 use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
 use crate::stings;
@@ -233,6 +234,15 @@ rows! {
     // ---- the score's own words, with the face the world has ----
     Complete   []                1,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  |_, m| stings::complete(m).unwrap_or_else(|| complete(m.into()));
     Death      []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  |_, m| stings::death(m).unwrap_or_else(|| death(m.into()));
+    // ---- the bosses (P13, P20). Nobody has recorded these yet: made up out of what there is ----
+    PhoneRing  []                2,     -17.5, 0.0,   0.100, 2,    8,   3.0,  0.25, 0.22, false, |v, _| noise::phone(v);
+    PickUp     []                2,     -20.0, 0.2,   0.200, 1,    8,   3.0,  0.10, 0.04, false, |v, _| noise::pick_up(v);
+    Tread      []                3,     -14.5, 0.5,   0.200, 2,    8,   3.0,  0.10, 0.26, false, |v, _| noise::tread(v);
+    Heart      []                1,     -14.0, 0.0,   0.200, 1,    9,   4.0,  0.00, 0.10, false, |v, _| noise::heart(v);
+    Comb       []                1,     -19.0, 0.0,   0.060, 4,    8,   1.5,  0.08, 0.34, true,  |v, _| noise::comb(v);
+    Aah        []                2,     -21.0, 0.0,   0.050, 5,    6,   0.0,  0.20, 0.20, true,  |v, _| noise::aah(v);
+    Rip        []                1,     -16.0, 0.3,   0.300, 1,    9,   5.0,  0.10, 0.24, false, |v, _| noise::rip(v);
+    Sob        []                3,     -21.5, 0.5,   0.300, 1,    7,   1.0,  0.30, 0.10, false, |v, _| noise::sob(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.

@@ -777,6 +777,7 @@ pub fn self_check() -> Result<(), String> {
         .add_message::<NumberMsg>()
         .add_message::<WeaponFired>()
         .add_message::<Arced>()
+        .add_message::<crate::bosses::Began>()
         .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
         .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons, foley::hear_the_bosses, foley::hear_the_misses));
     let world = app.world_mut();
@@ -953,8 +954,8 @@ pub fn self_check() -> Result<(), String> {
         w.insert_resource(NetRole::Host);
     })?;
     step("and there is the Judge, looking for him", "Verdict on", &mut |w| {
-        let judge = crate::enemies::Boss { kind: crate::content::enemies::BossKind::Anubot, attack_timer: 9.0, burst_timer: 9.0, phase: 0 };
-        w.entity_mut(foe).insert((judge, crate::enemies::AnubotBeam { angle: 0.0, state: 2, timer: 3.0 }));
+        let judge = crate::enemies::Boss { kind: crate::content::enemies::BossKind::Anubot, phase: 0 };
+        w.entity_mut(foe).insert((judge, crate::enemies::AnubotBeam { way: Vec3::X, state: 2, since: 3.0, whole: 7.0 }));
         on::<Enemy>(w, foe, |f| f.hp = 1000.0);
     })?;
     step("and finding him: whatever was on is still on, and nobody hears it", "Beam off, Verdict off", &mut |w| w.insert_resource(RunPhase::Dead))?;

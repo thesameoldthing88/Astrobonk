@@ -447,6 +447,15 @@ pub const BIG_GEM_XP: f32 = 10.0;
 pub const STAGE_SECONDS: [f32; 3] = [600.0, 540.0, 480.0];
 pub const MINIBOSS_MARKS: [f32; 2] = [420.0, 120.0]; // timer values (counting down)
 pub const BOSS_MARK: f32 = 90.0;
+/// A boss comes from the way the squad is looking (this far to either side of it, in radians), this
+/// many metres off: near enough to be seen as it comes over the horizon, too far to have done
+/// anything yet. Every new fight it begins it hits this much harder (`bosses`).
+pub const BOSS_ARRIVES_M: f32 = 30.0;
+pub const BOSS_ARRIVES_WITHIN: f32 = 0.7;
+pub const BOSS_ANGRIER: f32 = 1.15;
+/// Whoever steps into a shaft that goes right through a planet comes up out of the other end of it
+/// this fast (m/s, `bosses::ride`).
+pub const RIDE_UP_VEL: f32 = 13.0;
 
 // ── Difficulty scaling (GDD §3 "Difficulty scaling model") ────────────────────
 // t = run minutes (whole chain), d = chain depth (stage index), T = planet threat,

@@ -241,6 +241,23 @@ pub enum Sfx {
     Boon,
     /// The yo-yo finds a shin, and goes home along its string.
     Yoyo,
+    // ---- the bosses (P13, P20; `bosses/noise.rs`) ----
+    /// The Party Line rings: two bells and a hammer between them.
+    PhoneRing,
+    /// Somebody takes the handset off its hook, and there is nobody there.
+    PickUp,
+    /// Eight metres of empty suit put a foot down, behind a wall.
+    Tread,
+    /// The beat before the ground lets go.
+    Heart,
+    /// One tooth of a very large music box (`SfxAt::pitch` says which).
+    Comb,
+    /// One helmet of the choir on its note.
+    Aah,
+    /// The air, torn.
+    Rip,
+    /// The last helmet. It cries, a little.
+    Sob,
 }
 
 #[derive(Message)]

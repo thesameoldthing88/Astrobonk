@@ -31,11 +31,11 @@
 use crate::config::*;
 use crate::content::enemies::EnemyKind;
 use crate::enemies::{Enemy, EnemyAssets};
-use crate::content::enemies::BossKind;
-use crate::bosses::{AnubotBeam, Boss, CraterpillarHead, CraterpillarSegment, WORM_SEGMENTS};
+use crate::bosses::wire::{self, NetBossIndex};
+use crate::bosses::CraterpillarSegment;
 use crate::enemies::{AimLine, Beamer, Buried, CrackDecal, EnemyProjectile, MortarShell, Telegraph, Thud};
 use crate::net::{
-    BossRec, BossSnapMsg, EnemySnapMsg, HazardEvent, HazardEventMsg, MyPlayerId, NetRole,
+    EnemySnapMsg, HazardEvent, HazardEventMsg, MyPlayerId, NetRole,
     PeerSlots, PickupEvent, PickupEventMsg,
 };
 use crate::pickups::{Pickup, PickupAssets, PickupKind};
@@ -141,22 +141,8 @@ pub struct NetEnemy {
 #[derive(Resource, Default)]
 pub struct NetEnemyIndex(HashMap<u16, Entity>);
 
-/// A streamed BOSS on a client. Kept separate from NetEnemy because a boss proxy carries a
-/// real `Boss` component, which is what makes `update_boss_bar` and `update_edge_markers`
-/// work unchanged on the joiner.
-#[derive(Component)]
-pub struct NetBoss {
-    pub target: Vec3,
-    pub shown: Vec3,
-    /// Smoothed surface speed, finite-differenced like a crowd proxy's: it walks, too.
-    pub speed: f32,
-    pub last_seen: f32,
-    /// As `NetEnemy::told`.
-    pub told: f32,
-}
-
-#[derive(Resource, Default)]
-pub struct NetBossIndex(HashMap<u16, Entity>);
+/// (The bosses have a lane of their own.)
+pub use crate::bosses::wire::NetBoss;
 
 /// Rolling receive counters, printed under --netlog.
 #[derive(Resource, Default)]
@@ -193,7 +179,7 @@ impl Plugin for EnemyStreamPlugin {
                     assign_net_ids,
                     stream_pickups,
                     stream_hazards,
-                    stream_bosses,
+                    wire::stream,
                     stream_enemies.after(assign_net_ids),
                     // after the crowd: it only sends ids that are resident on each client
                     stream_enemy_states.after(stream_enemies),
@@ -210,12 +196,12 @@ impl Plugin for EnemyStreamPlugin {
                 Update,
                 (
                     client_stage_transition,
-                    receive_bosses,
+                    wire::receive,
                     receive_pickups,
                     receive_hazards,
                     receive_enemies,
                     receive_enemy_states,
-                    drive_boss_proxies,
+                    wire::drive,
                     drive_proxies,
                     drive_net_aim_lines,
                     animate_net_pickups,
@@ -241,7 +227,7 @@ fn clear_stream_indices(
     mut pickups: ResMut<NetPickupIndex>,
 ) {
     enemies.0.clear();
-    bosses.0.clear();
+    bosses.clear();
     pickups.clear();
 }
 
@@ -302,7 +288,7 @@ fn stream_enemies(
     slots: Res<PeerSlots>,
     clients: Query<Entity, (With<ConnectedClient>, With<AuthorizedClient>)>,
     astronauts: Query<(&Player, &PlayerId)>,
-    enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>, Has<Buried>)>,
+    enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>, Has<Buried>), Without<crate::bosses::Part>>,
     mut out: MessageWriter<ToClients<EnemySnapMsg>>,
     mut slain: Local<HashSet<u16>>,
     mut gone: MessageReader<crate::orbit::Gone>,
@@ -1517,7 +1503,7 @@ fn client_stage_transition(
         commands.entity(e).try_despawn();
     }
     indices.0 .0.clear();
-    indices.1 .0.clear();
+    indices.1.clear();
     indices.2.clear();
 
     let stage_seed = run.run_seed.wrapping_add(stage as u64);
@@ -1562,201 +1548,6 @@ fn client_stage_transition(
     crate::playlog::line(format!("NET client rebuilt world for stage {stage}"));
 }
 
-fn boss_code(k: BossKind) -> u8 {
-    match k {
-        BossKind::CraterpillarJr => 0,
-        BossKind::RoverGoneWrong => 1,
-        BossKind::Craterpillar => 2,
-        BossKind::Anubot => 3,
-    }
-}
-fn boss_from_code(c: u8) -> BossKind {
-    match c {
-        1 => BossKind::RoverGoneWrong,
-        2 => BossKind::Craterpillar,
-        3 => BossKind::Anubot,
-        _ => BossKind::CraterpillarJr,
-    }
-}
-
-/// HOST: broadcast every boss to every client, never interest-culled — the HUD edge marker
-/// must point at a boss from the far side of the planet. CLIENTS_ONLY so the host does not
-/// receive its own snapshot back on top of the authoritative fight.
-fn stream_bosses(
-    time: Res<Time>,
-    mut acc: Local<f32>,
-    q: Query<(&Enemy, &NetId, &Boss, Option<&AnubotBeam>)>,
-    mut out: MessageWriter<ToClients<BossSnapMsg>>,
-) {
-    *acc += time.delta_secs();
-    if *acc < 1.0 / 20.0 {
-        return;
-    }
-    *acc = 0.0;
-    let bosses: Vec<BossRec> = q
-        .iter()
-        .map(|(e, nid, b, beam)| BossRec {
-            id: nid.0,
-            kind: boss_code(b.kind),
-            dir: [e.dir.x, e.dir.y, e.dir.z],
-            hp_frac: if e.max_hp > 0.0 { (e.hp / e.max_hp).clamp(0.0, 1.0) } else { 0.0 },
-            phase: b.phase,
-            beam_angle: beam.map(|x| x.angle).unwrap_or(0.0),
-            beam_state: beam.map(|x| x.state).unwrap_or(0),
-        })
-        .collect();
-    // Sent even when empty: an empty list is how a client learns the boss died.
-    out.write(ToClients { targets: SendTargets::CLIENTS_ONLY, message: BossSnapMsg { bosses } });
-}
-
-/// CLIENT: reconcile boss proxies. The proxy carries `Enemy` with max_hp = 1.0 and
-/// hp = the streamed fraction, which is exactly what the boss bar divides.
-fn receive_bosses(
-    mut commands: Commands,
-    mut msgs: MessageReader<BossSnapMsg>,
-    mut index: ResMut<NetBossIndex>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    assets: Option<Res<EnemyAssets>>,
-    planet: Option<Res<CurrentPlanet>>,
-    time: Res<Time>,
-    mut q: Query<(&mut Enemy, &mut Boss, &mut NetBoss, Option<&mut AnubotBeam>)>,
-    looks: Query<(&Transform, &Mesh3d, &MeshMaterial3d<crate::horde::HordeMat>, &bevy::mesh::MeshTag), With<NetBoss>>,
-    mut gone_msgs: MessageWriter<crate::orbit::Gone>,
-) {
-    let (Some(assets), Some(planet)) = (assets, planet) else { return };
-    let now = time.elapsed_secs();
-
-    for m in msgs.read() {
-        let mut seen: HashSet<u16> = HashSet::new();
-        for r in &m.bosses {
-            seen.insert(r.id);
-            let dir = Vec3::from(r.dir);
-            let kind = boss_from_code(r.kind);
-            if let Some(ent) = index.0.get(&r.id).copied() {
-                if let Ok((mut e, mut b, mut nb, beam)) = q.get_mut(ent) {
-                    nb.target = dir;
-                    nb.last_seen = now;
-                    // nobody streams a boss's hits: losing health is how a joiner sees one
-                    if r.hp_frac < e.hp && now > nb.told {
-                        e.flash = 1.0;
-                    }
-                    e.hp = r.hp_frac;
-                    b.phase = r.phase;
-                    if let Some(mut beam) = beam {
-                        // A new state restarts the local timer the charge-up pose reads;
-                        // the angle is re-anchored every snapshot and spun in between by
-                        // drive_boss_proxies with the host's own sweep speeds.
-                        if beam.state != r.beam_state {
-                            beam.state = r.beam_state;
-                            beam.timer = AnubotBeam::state_secs(r.beam_state, r.phase);
-                        }
-                        beam.angle = r.beam_angle;
-                    }
-                }
-                continue;
-            }
-            // Mesh comes from BossKind, NOT Enemy.kind: spawn_boss hardcodes Enemy.kind to
-            // Bruiser and selects the real look from BossKind, so trusting the crowd path
-            // here would draw THE CRATERPILLAR as a grunt.
-            let def = kind.def();
-            let pos = planet.surface_point(dir) + dir * def.scale * 0.8;
-            let ent = commands
-                .spawn((
-                    Enemy {
-                        kind: crate::content::enemies::EnemyKind::Bruiser,
-                        dir,
-                        hover: 0.0,
-                        speed: def.speed,
-                        damage: 0.0,
-                        xp: 0.0,
-                        hp: r.hp_frac,
-                        max_hp: 1.0,
-                        elite: true,
-                        contact_cd: 0.0,
-                        slow: 0.0,
-                        knock: Vec3::ZERO,
-                        flash: 0.0,
-                        scale: def.scale,
-                        wobble: 0.0,
-                        stride: 0.0,
-                    },
-                    // INERT timers: 0.0 would make `boss_attacks` fire every frame on the client.
-                    // The host owns attack scheduling; the proxy only wears the marker.
-                    Boss { kind, attack_timer: f32::INFINITY, burst_timer: f32::INFINITY, phase: r.phase },
-                    NetBoss { target: dir, shown: dir, speed: 0.0, last_seen: now, told: 0.0 },
-                    NetId(r.id),
-                    crate::horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
-                    Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
-                    crate::planet::StageScoped,
-                ))
-                .id();
-            // THE WORM'S BODY COSTS NOTHING ON THE WIRE. Segments carry no Enemy, no Boss
-            // and are not in the spatial hash - they are pure decoration placed from the
-            // head's trail. So the client grows its own body: attach a CraterpillarHead to
-            // the proxy, spawn the 12 segments, and the existing `craterpillar_update`
-            // (which needs only those two components) animates them exactly as on the host.
-            if kind == BossKind::Craterpillar {
-                commands
-                    .entity(ent)
-                    .insert(CraterpillarHead { trail: std::collections::VecDeque::new() });
-                for i in 0..WORM_SEGMENTS {
-                    let seg_scale = def.scale * (0.85 - 0.03 * i as f32).max(0.4);
-                    commands.spawn((
-                        CraterpillarSegment {
-                            head: ent,
-                            idx: i,
-                            damage: 0.0, // visual only - the host resolves contact damage
-                            scale: seg_scale,
-                        },
-                        crate::horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
-                        Transform::from_translation(pos).with_scale(Vec3::splat(seg_scale)),
-                        crate::planet::StageScoped,
-                    ));
-                }
-            }
-            // THE VERDICT BEAM rides the boss record (angle + state), not the hazard lane:
-            // it is continuous, and a proxy wearing a real AnubotBeam gets the shared pose
-            // (horde::act) and light (anubot_beam_visuals) for free.
-            if kind == BossKind::Anubot {
-                commands.entity(ent).insert(AnubotBeam {
-                    angle: r.beam_angle,
-                    state: r.beam_state,
-                    timer: AnubotBeam::state_secs(r.beam_state, r.phase),
-                });
-                crate::bosses::spawn_anubot_beam_vis(&mut commands, &mut meshes, &assets, &planet, ent);
-            }
-            index.0.insert(r.id, ent);
-            info!("NET boss proxy spawned: {:?} (id {})", kind, r.id);
-        }
-        let gone: Vec<u16> = index.0.keys().copied().filter(|k| !seen.contains(k)).collect();
-        for id in gone {
-            if let Some(ent) = index.0.remove(&id) {
-                // a boss is never culled, so one that stopped arriving is one that died
-                if let (Ok((tf, mesh, mat, tag)), Ok((_, b, ..))) = (looks.get(ent), q.get(ent)) {
-                    let def = b.kind.def();
-                    gone_msgs.write(crate::orbit::Gone {
-                        mesh: mesh.0.clone(),
-                        mat: mat.0.clone(),
-                        tag: tag.clone(),
-                        pos: tf.translation,
-                        scale: def.scale,
-                        way: Vec3::ZERO,
-                        heft: if def.is_stage_boss { crate::orbit::Heft::Boss } else { crate::orbit::Heft::Elite },
-                        crit: false,
-                        tint: Vec3::ZERO,
-                        body: crate::bits::lin(def.color),
-                        wait: 0.0,
-                        net: None,
-                    });
-                }
-                if let Ok(mut ec) = commands.get_entity(ent) {
-                    ec.despawn();
-                }
-            }
-        }
-    }
-}
-
 /// Everyone a joiner's streamed enemies may be after: our own predicted astronaut, and the
 /// replicated teammates. (Facing is derived, not sent: an enemy looks at the nearest of them.)
 fn quarry<'a>(
@@ -1766,45 +1557,6 @@ fn quarry<'a>(
 ) -> Vec<crate::player::AstronautSnap> {
     let snap = |dir, pos| crate::player::AstronautSnap { entity: Entity::PLACEHOLDER, dir, pos };
     here.map(|(p, tf)| snap(p.dir, tf.translation)).chain(there.map(|r| snap(r.dir, planet.surface_point(r.dir)))).collect()
-}
-
-/// CLIENT: ease boss proxies toward their streamed position, walk them there exactly as the
-/// host's walk (`enemies::animate_crowd`), and keep Anubot's beam sweeping between snapshots.
-pub fn drive_boss_proxies(
-    time: Res<Time>,
-    planet: Option<Res<CurrentPlanet>>,
-    q_players: Query<(&Player, &Transform), Without<NetBoss>>,
-    q_remote: Query<&crate::remote::RemoteAstronaut>,
-    mut q: Query<(&mut Enemy, &mut NetBoss, &mut Transform, &Boss, Option<&mut AnubotBeam>)>,
-) {
-    let Some(planet) = planet else { return };
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    let now = time.elapsed_secs();
-    let k = 1.0 - (-NET_ENEMY_SMOOTH_RATE * dt).exp();
-    let snaps = quarry(&planet, q_players.iter(), q_remote.iter());
-    for (mut e, mut nb, mut tf, b, mut beam) in &mut q {
-        if let Some(beam) = &mut beam {
-            beam.angle = (beam.angle + AnubotBeam::spin(beam.state, b.phase) * dt) % std::f32::consts::TAU;
-            beam.timer = (beam.timer - dt).max(0.0);
-        }
-        let prev = nb.shown;
-        let ang = nb.shown.angle_between(nb.target);
-        nb.shown = if ang * planet.radius > NET_ENEMY_SNAP_ARC {
-            nb.target
-        } else {
-            sphere::step_toward(nb.shown, nb.target, ang * k)
-        };
-        e.dir = nb.shown;
-        let inst = (nb.shown - prev).length() * planet.surface(nb.shown) / dt;
-        nb.speed += (inst - nb.speed) * (1.0 - (-9.0 * dt).exp());
-        e.flash = crate::enemies::fade(e.flash, dt);
-        let after = crate::player::nearest_astronaut(e.dir, &snaps, planet.radius).map_or(Vec3::ZERO, |s| s.pos);
-        let look = beam.map_or(after, |b| b.faces(e.dir, tf.translation, after));
-        crate::enemies::animate_crowd(&mut e, &mut tf, &planet, look, nb.speed, dt, now);
-    }
 }
 
 fn planet_index(planet: &CurrentPlanet) -> usize {
@@ -2112,7 +1864,7 @@ pub fn log_stream_stats(
     mut stats: ResMut<NetEnemyStats>,
     residency: Res<ClientResidency>,
     proxies: Query<(), With<NetEnemy>>,
-    local_sim: Query<(), (With<Enemy>, Without<NetEnemy>, Without<NetBoss>, Without<crate::interact::Pot>)>,
+    local_sim: Query<(), (With<Enemy>, Without<NetEnemy>, Without<NetBoss>, Without<crate::bosses::Part>, Without<crate::interact::Pot>)>,
     enemies: Query<(), With<Enemy>>,
     breakdown: Query<(&Enemy, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>)>,
     anchors: Query<(&PlayerId, &Player)>,

@@ -2607,6 +2607,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::daynight::self_check())
         .and_then(|_| crate::gimmicks::self_check())
         .and_then(|_| crate::bestiary::self_check())
+        .and_then(|_| crate::bosses::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::guests::self_check())
         .and_then(|_| crate::net::addresses_self_check())
@@ -2630,7 +2631,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2811,10 +2812,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::enemies::rebuild_hash,
                 crate::enemies::director_spawn,
                 crate::enemies::enemy_move,
-                crate::bosses::craterpillar_update,
-                crate::bosses::anubot_beam_system,
-                crate::bosses::anubot_beam_visuals,
-                crate::bosses::boss_phase_system,
                 crate::enemies::burrower_emerge,
                 crate::enemies::enemy_contact,
                 crate::enemies::spitter_attack,
@@ -2824,23 +2821,27 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::enemies::mortar_shells,
                 crate::enemies::crack_decals,
                 crate::enemies::enemy_projectiles,
-                crate::bosses::boss_attacks,
                 crate::enemies::telegraphs,
             )
                 .chain()
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
+        // the bosses' rules are one list for both games (`bosses::rules`); of what is drawn of
+        // them, the light of the Judge has a query worth running
+        .add_plugins(crate::bosses::rules)
+        .add_systems(Update, crate::bosses::anubot_beam_visuals.after(crate::bosses::tell).run_if(crate::playing))
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire,
-                crate::combat::projectile_move,
-                crate::combat::drone_update,
-                crate::combat::beam_update,
+                crate::combat::weapon_fire.run_if(crate::bosses::loud),
+                crate::combat::projectile_move.run_if(crate::bosses::loud),
+                crate::combat::drone_update.run_if(crate::bosses::loud),
+                crate::combat::beam_update.run_if(crate::bosses::loud),
                 crate::interact::charge_shrines,
                 crate::interact::interact_system,
                 crate::pickups::pickup_update,
-                crate::director::run_clock,
+                crate::director::run_clock.run_if(crate::bosses::loud),
                 crate::director::levelup_trigger,
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
@@ -2871,6 +2872,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .chain()
                 .after(crate::combat::drone_update)
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -2906,6 +2908,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .after(crate::enemies::enemy_move)
                 .before(crate::bestiary::bestiary_pose)
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::resolve_uses).run_if(crate::playing))
@@ -2938,6 +2941,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::bestiary::tracker_beacons,
                 crate::bestiary::reap_owned_telegraphs,
             )
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         // what every body is doing, packed into its tag: nothing here draws it, but every probe
@@ -2960,6 +2964,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .after(crate::enemies::enemy_move)
                 .before(crate::combat::apply_hits)
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -2975,6 +2980,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::affixes::affix_callouts,
                 crate::affixes::affix_census,
             )
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -2999,6 +3005,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::items::item_visuals,
             )
                 .chain()
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         // §4 day/night + §8 world gimmicks — the host's half as main.rs runs it (headless IS
@@ -3015,6 +3022,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::daynight::night_static.after(crate::enemies::enemy_move),
             )
                 .chain()
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         // --daynight / --hazards (P07)
@@ -3151,7 +3159,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                bot_drive,
+                bot_drive.before(crate::bosses::probe::feet),
                 crate::combat::apply_hits,
                 crate::combat::apply_player_hits,
                 crate::director::downed_watch,
@@ -3267,9 +3275,9 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         app.update();
         line.iter().flat_map(|l| l.try_iter()).for_each(|cmd| heard.note(cmd));
         heard.pass(0.033);
-        // stop early on death
+        // stop early on death, and when the one who was asked for (`--boss`) has gone
         let phase = *app.world().resource::<RunPhase>();
-        if phase == RunPhase::Dead {
+        if phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
             break;
         }
     }
@@ -3277,6 +3285,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
 
     let world = app.world_mut();
     let run = world.resource::<RunState>().clone();
+    // (before the stage is torn down: is he still standing?)
+    let boss_report = crate::bosses::probe::report(world);
     // The LOCAL astronaut's sheet: with `--coop2` an arbitrary one could be the peer.
     let ps = world
         .query_filtered::<&PlayerState, With<crate::player::LocalPlayer>>()
@@ -3413,6 +3423,14 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     if silver.total == 0 && run.total_elapsed > SILVER_SURVIVAL_SECS_PER {
         println!("FAIL: the run banked zero Silver (§10: no run ever pays out zero)");
         ok = false;
+    }
+    match boss_report {
+        Some(Ok(line)) => println!("BOSS OK {line}"),
+        Some(Err(line)) => {
+            println!("FAIL: {line}");
+            ok = false;
+        }
+        None => {}
     }
     if std::env::args().any(|a| a == "--minibossnow") && run.chests_opened == 0 {
         println!("FAIL: miniboss #1 cache never dropped/opened (reward_chest={:?})", run.reward_chest);

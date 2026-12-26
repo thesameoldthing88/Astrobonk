@@ -117,9 +117,11 @@ struct Row {
     skin: Vec4,
 }
 
-/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of.
+/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of. From
+/// `RIGS` on they are put together out of pieces every frame (`bosses::rig`), all but the last.
 const ROWS: usize = 64;
 const BOSSES: usize = 32;
+const RIGS: usize = 36;
 
 /// What a vertex says of itself in one float: its limb (5 bits), whose it is, and the way out of
 /// the body (14, `outward`). That and half a row is all the whole numbers a float has, so whoever
@@ -298,11 +300,16 @@ impl Body {
             Body::Boss(BossKind::RoverGoneWrong) => BOSSES + 1,
             Body::Boss(BossKind::Craterpillar) => BOSSES + 2,
             Body::Boss(BossKind::Anubot) => BOSSES + 3,
+            Body::Boss(BossKind::HollowCosmonaut) => BOSSES + 4,
+            Body::Boss(BossKind::WelcomeCommittee) => BOSSES + 5,
+            Body::Boss(BossKind::Prospector9) => BOSSES + 6,
+            Body::Boss(BossKind::PartyLine) => BOSSES + 7,
+            Body::Boss(BossKind::Ballerina) => BOSSES + 8,
             Body::Bead(_) => ROWS - 1,
         }
     }
 
-    pub const BOSSES: [BossKind; 4] = [BossKind::CraterpillarJr, BossKind::RoverGoneWrong, BossKind::Craterpillar, BossKind::Anubot];
+    pub const BOSSES: [BossKind; 9] = BossKind::ALL;
 
     /// How far under its middle the ground is, at size 1: everybody stands 0.6 over it
     /// (`enemies::animate_crowd`) but the two that `bestiary::bestiary_pose` places.
@@ -389,7 +396,7 @@ const OFF_STAGE: (f32, f32) = (3.0, 1.2);
 fn detail(
     assets: Res<crate::enemies::EnemyAssets>,
     eye: Query<(&Camera, &GlobalTransform), With<crate::player::PlayerRig>>,
-    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>)>,
+    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>, Without<crate::bosses::Part>)>,
 ) {
     let Ok((cam, eye)) = eye.single() else { return };
     let Some(size) = cam.physical_viewport_size() else { return };
@@ -511,6 +518,19 @@ enum Part {
     Visor = 12,
     /// Polished paint.
     Shine = 13,
+    // (what only a body in pieces has: `horde/figures.rs`. Everybody else goes on from 14)
+    /// A small television. What is on it is its piece's `own` (`figures::picture`).
+    Tele = 20,
+    /// A pane of a telephone box, and all that is behind it: lit by `own`.
+    Booth = 21,
+    /// A china eye, 0 her right one and 2 her left, as far open as `own`.
+    Doll = 22,
+    /// Printed on cloth: 0 a face, then W E L C O M.
+    Print = 23,
+    /// The links of a track, going round with the gait (the parameter: how many a turn of it).
+    Tread = 24,
+    /// A lamp as bright as `own` (1: in the danger colour).
+    Own = 25,
 }
 
 impl Part {

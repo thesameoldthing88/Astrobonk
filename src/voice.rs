@@ -14,13 +14,13 @@
 //! bare checkout has a silent Mission Control, but it has one.
 
 use crate::audio::{Desk, Ear};
-use crate::bestiary::TelegraphOwner;
+use crate::bosses::{Began, Does, Step};
 use crate::content::enemies::BossKind;
 use crate::content::planets::PlanetKind;
 use crate::content::weapons::WeaponKind;
 use crate::coop::{CoopFx, CoopFxMsg};
 use crate::director::ResultsData;
-use crate::enemies::{Boss, Enemy, Telegraph};
+use crate::enemies::{Boss, Enemy};
 use crate::foley::Mic;
 use crate::interact::{ChestPanel, Pot, ShopPanel};
 use crate::messages::{Sfx, SfxMsg};
@@ -495,7 +495,6 @@ pub struct Stage<'w, 's> {
     everyone: Query<'w, 's, &'static PlayerState>,
     bosses: Query<'w, 's, (Entity, &'static Boss, &'static Transform)>,
     crowd: Query<'w, 's, &'static Enemy, (Without<Boss>, Without<Pot>)>,
-    painted: Query<'w, 's, &'static Telegraph, (Added<Telegraph>, Without<TelegraphOwner>)>,
     ear: Ear<'w, 's>,
 }
 
@@ -549,7 +548,7 @@ pub fn cue_the_actors(
     mut save: ResMut<MetaSave>,
     mut control: ResMut<Control>,
     mut mic: ResMut<Mic>,
-    (mut gone, mut sounds, mut coop, mut knocks): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>, MessageReader<Knock>),
+    (mut gone, mut sounds, mut coop, mut knocks, mut began): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>, MessageReader<Knock>, MessageReader<Began>),
     client: Res<crate::net::NetRole>,
     mut was: Local<Seen>,
 ) {
@@ -560,12 +559,13 @@ pub fn cue_the_actors(
     let heard: Vec<Sfx> = sounds.read().map(|s| s.0).collect();
     let launched: Vec<Heft> = gone.read().filter(|g| g.wait <= 0.0).map(|g| g.heft).collect();
     let mates: Vec<CoopFx> = coop.read().map(|m| m.fx).collect();
+    let begun: Vec<Began> = began.read().copied().collect();
     let bumped = knocks.read().last().is_some_and(|k| !k.again);
 
     match state {
         AppState::InRun => {
             if let (Some(run), Ok((p, ps))) = (&stage.run, stage.me.single()) {
-                in_the_field(&stage, run, p, ps, was, &mut control, &mut save, *client, dt, (&heard, &launched, &mates), &desk);
+                in_the_field(&stage, run, p, ps, was, &mut control, &mut save, *client, dt, (&heard, &launched, &mates, &begun), &desk);
             }
             was.results = false;
         }
@@ -658,11 +658,11 @@ fn in_the_field(
     save: &mut ResMut<MetaSave>,
     role: crate::net::NetRole,
     dt: f32,
-    (heard, launched, mates): (&[Sfx], &[Heft], &[CoopFx]),
+    (heard, launched, mates, begun): (&[Sfx], &[Heft], &[CoopFx], &[Began]),
     desk: &Desk,
 ) {
     let world = run.planet();
-    let judge = world != PlanetKind::Moon;
+    let judge = world == PlanetKind::Mars;
     let lesson = stage.lesson.as_ref().is_some_and(|t| t.active);
     let crew = (stage.everyone.iter().count(), stage.everyone.iter().filter(|p| p.dead).count());
 
@@ -757,15 +757,12 @@ fn in_the_field(
         }
         here
     });
-    for tg in stage.painted.iter().filter(|t| t.ring) {
-        let near = was.bosses.values().max_by(|a, b| a.2.normalize_or_zero().dot(tg.dir).total_cmp(&b.2.normalize_or_zero().dot(tg.dir)));
-        if let Some((kind, _, pos)) = near {
-            let (pan, db) = there(*pos);
-            match kind {
-                BossKind::Anubot => control.moment_from("judge_attack", pan, db),
-                BossKind::RoverGoneWrong => control.moment_from("rover_attack", pan, db),
-                _ => {}
-            }
+    for b in begun {
+        let (pan, db) = there(b.dir * 60.0);
+        match (b.kind, b.fight.step, b.fight.does(b.kind)) {
+            (BossKind::Anubot, Step::Warn, Does::Gavel | Does::Verdict | Does::Objection) => control.moment_from("judge_attack", pan, db),
+            (BossKind::RoverGoneWrong, Step::Warn, Does::Stomp | Does::Rush) => control.moment_from("rover_attack", pan, db),
+            _ => {}
         }
     }
 

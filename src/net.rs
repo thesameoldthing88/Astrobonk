@@ -560,7 +560,7 @@ pub fn kept_self_check() -> Result<(), String> {
 }
 
 /// One boss on the wire. Bosses get their OWN lane rather than riding the crowd stream for
-/// two reasons: `spawn_boss` hardcodes `Enemy.kind = Bruiser` and picks the mesh from
+/// two reasons: every boss is a Bruiser to the crowd's side of the game and picks its mesh from
 /// `BossKind` instead, so a crowd record would draw THE CRATERPILLAR as a Bruiser; and the
 /// HUD edge marker has to point at a boss from the far side of the planet, so bosses must
 /// never be interest-culled.
@@ -575,15 +575,38 @@ pub struct BossRec {
     /// Fraction of max HP. The client's proxy carries max_hp = 1.0, so the boss bar
     /// (which reads Enemy.hp / Enemy.max_hp) is correct without sending absolute numbers.
     pub hp_frac: f32,
+    /// What it is at: the whole of its `bosses::Fight`, which a joiner runs on by himself
+    /// between two of these. Everything that is drawn, heard and felt of it follows from it.
     pub phase: u8,
-    /// Anubot's verdict beam: angle plus state (0 idle, 1 charging, 2 firing).
-    pub beam_angle: f32,
-    pub beam_state: u8,
+    pub step: u8,
+    pub at: u8,
+    pub n: u8,
+    pub t: f32,
+    pub clock: f32,
+    pub aim: [f32; 3],
+    pub mark: [f32; 3],
+    pub way: [f32; 3],
+    pub extra: f32,
+}
+
+/// Something of a boss that stands somewhere of its own (`bosses::Part`): a helmet of the choir,
+/// a shaft.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub struct PartRec {
+    pub boss: u16,
+    pub role: u8,
+    pub idx: u8,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub t: f32,
+    pub whole: f32,
+    pub hp_frac: f32,
 }
 
 #[derive(Message, Serialize, Deserialize, Clone, Debug)]
 pub struct BossSnapMsg {
     pub bosses: Vec<BossRec>,
+    pub parts: Vec<PartRec>,
 }
 
 /// CLIENT -> HOST: "this is my build".

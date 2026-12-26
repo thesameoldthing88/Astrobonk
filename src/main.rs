@@ -407,15 +407,6 @@ fn main() {
                 // client this would steer them with local AI and fight drive_proxies for
                 // the transform.
                 enemies::enemy_move.run_if(net::is_simulating),
-                // KEPT on clients: this places the streamed worm's 12 segments from the
-                // head's trail. It writes PlayerHitMsg, which is inert now that
-                // apply_player_hits is host-only.
-                bosses::craterpillar_update,
-                bosses::anubot_beam_system.run_if(net::is_simulating),
-                // KEPT on clients: the beam's pose and slab, drawn from the streamed boss
-                // (after drive_boss_proxies has placed the proxy this frame).
-                bosses::anubot_beam_visuals.after(netenemy::drive_boss_proxies),
-                bosses::boss_phase_system.run_if(net::is_simulating),
                 enemies::burrower_emerge.run_if(net::is_simulating),
                 enemies::enemy_contact.run_if(net::is_simulating),
                 enemies::spitter_attack.run_if(net::is_simulating),
@@ -428,12 +419,17 @@ fn main() {
                 enemies::mortar_shells,
                 enemies::crack_decals,
                 enemies::enemy_projectiles,
-                bosses::boss_attacks.run_if(net::is_simulating),
                 enemies::telegraphs,
             )
                 .chain()
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
+        // the bosses' rules are one list for this game and the headless one (`bosses::rules`)
+        .add_plugins(bosses::rules)
+        .add_plugins(bosses::looks)
+        // KEPT on clients: the beam's pose and slab, drawn from the streamed boss
+        .add_systems(Update, bosses::anubot_beam_visuals.after(bosses::tell).run_if(in_state(AppState::InRun).and(world_live)))
         // ------------- §9 new enemies (P08, bestiary.rs): the host moves, fires and resolves
         // the new kinds for every astronaut; every machine poses and dresses them from their
         // EnemyVis (a client's comes on the enemy-state lane) and draws their one-shots
@@ -451,6 +447,7 @@ fn main() {
             )
                 .after(enemies::enemy_move)
                 .before(bestiary::bestiary_pose)
+                .run_if(bosses::loud)
                 .run_if(net::is_simulating)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
@@ -479,6 +476,7 @@ fn main() {
                 bestiary::tracker_beacons,
                 bestiary::reap_owned_telegraphs,
             )
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)
@@ -496,6 +494,7 @@ fn main() {
             )
                 .after(enemies::enemy_move)
                 .before(combat::apply_hits)
+                .run_if(bosses::loud)
                 .run_if(net::is_simulating)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
@@ -514,6 +513,7 @@ fn main() {
                 affixes::affix_callouts,
                 affixes::affix_census,
             )
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         .add_systems(Update, affixes::affix_fx_presentation.run_if(in_state(AppState::InRun)))
@@ -539,10 +539,11 @@ fn main() {
             (
                 player::gather_local_input,
                 player::player_input,
-                combat::weapon_fire,
-                combat::projectile_move,
-                combat::drone_update,
-                combat::beam_update,
+                // (in front of somebody who has asked for silence nobody shoots: `bosses::Hush`)
+                combat::weapon_fire.run_if(bosses::loud),
+                combat::projectile_move.run_if(bosses::loud),
+                combat::drone_update.run_if(bosses::loud),
+                combat::beam_update.run_if(bosses::loud),
             )
                 .chain()
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -567,6 +568,7 @@ fn main() {
             )
                 .chain()
                 .after(combat::beam_update)
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // (a joiner's own blows, as he sees them land; what they do is the host's `apply_hits`)
@@ -598,7 +600,7 @@ fn main() {
                 pickups::pickup_update.run_if(net::is_simulating),
                 // The clock, boss marks and teleporter belong to the host — a client
                 // adopts them from RunSnapMsg instead of running a second, drifting copy.
-                director::run_clock.run_if(net::is_simulating),
+                director::run_clock.run_if(net::is_simulating).run_if(bosses::loud),
                 director::levelup_trigger,
                 // M14: a dev key, not a shipped one (B is also the level-up Banish key)
                 bosses::debug_spawn_boss.run_if(net::is_simulating).run_if(dev_mode).run_if(playing),
@@ -637,6 +639,7 @@ fn main() {
                 events_world::dust_storm_visuals,
             )
                 .chain()
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // (behind the curtain, so that the first storm finds its paint mixed)
@@ -659,6 +662,7 @@ fn main() {
                 items::item_visuals,
             )
                 .chain()
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // ------------- §4 day/night + §8 world gimmicks: the host turns and eats the sun,
@@ -677,6 +681,7 @@ fn main() {
                 gimmicks::spore_sim.run_if(net::is_simulating).after(enemies::rebuild_hash),
             )
                 .chain()
+                .run_if(bosses::loud)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // ...and what they look like, on every machine, from the run's sun and the streamed
