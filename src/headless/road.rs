@@ -154,7 +154,22 @@ pub fn plugin(app: &mut App) {
             .before(crate::director::run_clock)
             .run_if(crate::playing),
     )
+    .add_systems(Update, presses.before(crate::director::stage_transition))
     .add_systems(PostUpdate, watches);
+}
+
+/// The row of the road behind whose door he does not want to see it to the end, and the seconds after
+/// which he presses something. (He has pressed something before that as well, and nothing came of it.)
+const IMPATIENT: usize = 2;
+const HAS_SEEN_IT: f32 = 1.4;
+
+fn presses(run: Res<RunState>, mut acts: ResMut<crate::input::Acts>) {
+    let Some(b) = run.between else { return };
+    acts.clear();
+    let t = if b.part() == passage::Part::Shot && b.door as usize == IMPATIENT { b.t } else { 0.0 };
+    if (0.3..0.4).contains(&t) || t > HAS_SEEN_IT {
+        acts.poke(crate::input::Act::Big);
+    }
 }
 
 type Horde<'w, 's> = Query<'w, 's, (Entity, &'static mut Enemy, Option<(&'static Boss, &'static Fight)>), Without<crate::interact::Pot>>;
@@ -480,8 +495,9 @@ fn watches(
         }
         (None, Some((b, from, ..))) => {
             *before = None;
-            let (took, all) = (road.dark, passage::LEAVES + b.shot + passage::CHART);
-            road.need((took - all).abs() < 0.25, format!("it was {took:.2} s from the door to the next world, and not {all:.2}"));
+            let seen = if from == IMPATIENT { HAS_SEEN_IT } else { b.shot };
+            let (took, all) = (road.dark, passage::LEAVES + seen + passage::CHART);
+            road.need(b.shot > 5.0 && (took - all).abs() < 0.25, format!("it was {took:.2} s from the door to the next world, and not {all:.2} ({:.1} s of it on the television)", b.shot));
             road.need(run.stage == b.to as usize, format!("they came out on {}", run.stage));
             let doors = save.counters.doors.get(&journey::stop(from).world).copied();
             road.need(doors == Some(1), format!("he has been through that door once, and the save says {doors:?}"));

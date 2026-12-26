@@ -1,9 +1,9 @@
 # THE WAY DOWN, FILMED: the title, GET UP, out of the stars and in behind his back; he gets up, dusts his
 # knees, and somebody walks him about. Nothing in it is cut.
 #   APPDATA=<a save that has been away> LIMIT=3000 tools/dev/reel.sh PREFIX --pad tools/dev/pads/down.txt
-until title 600; wait 4
-film on; wait 1.2
-take GET UP; until camp 120
+until title 600; wait 2.5
+film on; wait 0.7
+key Enter; until camp 120                               # (a key, so that no glove points at anything)
 wait 3.4                                                # (up he gets)
 stick left 0 1 for 1.5; stick left 0.8 0.6 for 1.0; stick left 0 0; wait 0.8
 film off; end

@@ -540,9 +540,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let quiet = select(1.0, 0.0, kind > MARS);
     if kind <= MARS {
         let wob = (grain.g - 0.5) * 0.16;
-        var small = pock(turn * up, turn * sun, 9.0, 0.10, 0.34, 2.5, px, (brush.g - 0.5) * 0.22 + wob * 0.4) * step(2.8, edge);
-        small = max(small, pock(up, sun, 19.0, 0.05, 0.82, 1.15, px, wob) * step(1.0, edge));
-        small = max(small, pock(turn * turn * up, turn * turn * sun, 47.0, 0.04, 0.74, 0.46, px, wob));
+        // (on a world smaller than the Moon there are fewer to a face of it, and they are smaller:
+        // by the same, so that one goes on having a cell to itself)
+        let less = sqrt(min(ground.world.x / 64.0, 1.0));
+        var small = pock(turn * up, turn * sun, round(9.0 * less), 0.10, 0.34, 2.5 * less, px, (brush.g - 0.5) * 0.22 + wob * 0.4) * step(2.8 * less, edge);
+        small = max(small, pock(up, sun, round(19.0 * less), 0.05, 0.82, 1.15 * less, px, wob) * step(1.0, edge));
+        small = max(small, pock(turn * turn * up, turn * turn * sun, round(47.0 * less), 0.04, 0.74, 0.46 * less, px, wob));
         col = mix(col, col * 0.90, small.z);
         col = mix(col, ground.pit.rgb, small.x * 0.85);
         col = mix(col, ground.tones[3].rgb, small.y * 0.80);

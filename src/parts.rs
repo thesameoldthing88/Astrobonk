@@ -291,6 +291,30 @@ pub fn self_check(save: &crate::save::MetaSave) -> Result<(), String> {
     if brought(had, has) != [(Part::Blades, Shine::Scuffed), (Part::Lamp, Shine::Gold)] || !brought(has, has).is_empty() {
         return Err(format!("parts: he comes home with {:?}", brought(had, has)));
     }
+    // whatever he has brought back, and in whatever state of repair: the wire carries it, and a save
+    // that is written with it is read with it
+    for n in 0..4u32.pow(ALL.len() as u32) {
+        let mut mine = crate::save::MetaSave::default();
+        let mut want = crate::worn::Parts::default();
+        for (i, (world, fight)) in crate::content::journey::fights().enumerate() {
+            let Some(s) = (n >> (2 * i) & 3).checked_sub(1).map(|k| all[k as usize]) else { continue };
+            mine.counters.beaten.insert(world, if s == Shine::Scuffed { 1 } else { crate::worn::CLEAN });
+            if s == Shine::Gold {
+                mine.counters.golden.insert(world);
+            }
+            want = want.with(fight.part, s);
+        }
+        let worn = Worn { parts: want, ..Worn::default() };
+        if Worn::from_wire(worn.to_wire()) != worn {
+            return Err(format!("parts: {want:?} is something else on the other machine"));
+        }
+        if n % 31 == 0 {
+            let read = serde_json::to_string(&mine).and_then(|s| serde_json::from_str::<crate::save::MetaSave>(&s));
+            if !read.as_ref().is_ok_and(|back| Worn::of(back, SuitKind::Buzz) == worn) {
+                return Err(format!("parts: a save with {want:?} in it does not come back: {:?}", read.err()));
+            }
+        }
+    }
     // it leans at the nearest thing it cares for, along the ground, whatever else is nearer
     let here = Vec3::Y;
     let at = |deg: f32| Quat::from_rotation_z(-deg.to_radians()) * here;

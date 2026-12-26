@@ -16,7 +16,7 @@ use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::cabin::Cabin;
 use crate::content::characters::{Passive, SuitKind};
-use crate::content::journey;
+use crate::content::journey::{self, Part};
 use crate::input::Act;
 use crate::net::NetRole;
 use crate::parts;
@@ -24,7 +24,7 @@ use crate::run::{daily_name, daily_seed, today};
 use crate::save::MetaSave;
 use crate::stats::StatKind;
 use crate::suits::WardrobeFocus;
-use crate::worn::Worn;
+use crate::worn::{Shine, Worn};
 use bevy::prelude::*;
 use bevy::text::LineHeight;
 
@@ -225,6 +225,11 @@ fn peg(p: &mut Nest, kit: &Kit, scraps: &Scraps, k: SuitKind, unlocked: bool, wo
     });
 }
 
+/// What is written on the label of something he has brought back.
+pub(super) fn label(part: Part, s: Shine) -> Tip {
+    Tip { head: parts::name(part).into(), body: parts::does(part, s), aside: parts::aside(s).into() }
+}
+
 /// What he wears whatever suit it is: the five things he has brought back, in the order he comes by them,
 /// and where the others are to be had. (None of it before there is one.)
 fn brought(p: &mut Nest, kit: &Kit, save: &MetaSave) {
@@ -236,7 +241,7 @@ fn brought(p: &mut Nest, kit: &Kit, save: &MetaSave) {
         for (i, (world, fight)) in journey::fights().enumerate() {
             let part = fight.part;
             let (patch, tip) = match has.shine(part) {
-                Some(s) => (Patch::Part(part, s), Tip { head: parts::name(part).into(), body: parts::does(part, s), aside: parts::aside(s).into() }),
+                Some(s) => (Patch::Part(part, s), label(part, s)),
                 None => {
                     let body = if save.is_open(world) { format!("Whoever waits on {} is still wearing it.", world.def().name) } else { "Further along.".into() };
                     (Patch::Sign(Sign::Hoop), Tip { head: "???".into(), body, aside: "there is a hook free.  M.".into() })

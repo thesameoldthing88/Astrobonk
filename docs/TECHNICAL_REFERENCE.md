@@ -175,6 +175,7 @@ marked *headless* do nothing in a window.
 | `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
 | `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom` or `whiteout`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
 | `--journey` | headless | **the whole road**, from the Moon to the garden: a clock wound on, a bell rung on some worlds and left alone on others, every boss finished, every door gone through, and every promise of `docs/ACT_THREE.md` §1 looked at on every stop (`src/headless/road.rs`). `JOURNEY OK` or one `FAIL: the journey: ...` line for each that was not kept. Also with `--coop2` and `--coop2 --guests`, where the second astronaut rings and goes first. `--journey --balance` walks it at the game's own pace with a bot who cannot die, and prints what he holds at each door (what the lunch box is measured against) |
+| `--evening` | headless, with `--planet camp` | an evening at the camp, step by step, alone or with `--coop2` (section 6.7) |
 | `--skies` | headless | a whole stage with nothing asked for, on the game's own clock, turned forward where there is nothing to see: two events, each inside its window, and the boss by himself (3600 ticks are enough) |
 | `--chase` | windowed, dev | this machine's own astronaut goes to where the event happens: into a devil, under a star, into the storm. With `--netlog` every machine then says once for each second of the event where everything in it is, and what became of its man (`src/events/witness.rs`). The event is put on again eight seconds after it is over, for a joiner who came late |
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
@@ -212,7 +213,7 @@ marked *headless* do nothing in a window.
 | `win.sh SECS PREFIX [args]` | the real game on a virtual display, a screenshot every 8 s (`EVERY=n`, `SIZE=WxH`) |
 | `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
 | `reel.sh PREFIX --visit title/5` or `--autodrop --tour cards:3` | the same of any page or any state of a run (`ui/reel.rs`); `--hands 2:Digit2,3:click@230x414` presses keys on the way |
-| `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
+| `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`, `HOST_BOT=0`; `HOST_HOME` and `CLIENT_HOME` are the saves they bring) |
 | `sky_twice.sh EVENT PREFIX [SECS] [args]` | a planetary event in two windows over loopback, and the two logs held next to each other: the same event, the same second, the same places, and a joiner who went looking for a devil or a star has met it |
 | `windows.sh OUT.zip` | a Windows build that can be double-clicked: built afresh, with its icon and without a console, smoke-tested under wine. `windows.sh --check` only compiles, for whatever stands under `#[cfg(windows)]` |
 | `shaders.sh [OUTDIR]` | would Microsoft's old shader compiler take every shader of ours? The game writes them down (a build of its own that pretends to be a DirectX 12 machine, `src/dump.rs`: title, a run on a weak machine, every world with a fight), `tools/shaders` translates them as wgpu does and asks the real thing under wine. Before a Windows build, whenever a shader or a material has changed |
@@ -373,6 +374,10 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/door.rs`, `src/door/` | | The way out of every world: its bell, its lamp, who is paid what (`model`, `look`, `says`, `bell`, `film`) | Section 6.5 |
 | `src/passage.rs`, `src/ui/leg.rs` | | Between two worlds: the dark, the hole for the television, the piece of the chart | Section 6.5 |
 | `src/lunch.rs` | | What he is given who starts further along | Section 6.5 |
+| `src/title.rs`, `src/title/flight.rs` | | The camp from under the stars, and the way down to it | Section 6.7 |
+| `src/camp.rs`, `src/camp/` | | The camp: its rules; `page` the pages over it, `door` the way out, `porch` who is there; `house`, `looks`, `mast`, `wires`, `line`, `ring`, `alive`, `view` what one sees | Section 6.7 |
+| `src/turtle.rs`, `src/turtle/` | | HIM, his tank and kitchen; `shots` the five between the worlds, `air` how they are shown | Section 6.7 |
+| `src/parts.rs`, `src/milo/gear.rs` | | What he brought back: what it does, what it looks like | Section 6.7 |
 | `src/gait.rs` | | How he moves: a row per world, and per ground on Brrrr-9 | Section 6.5 |
 | `src/reach.rs` | | What a distance comes to on a world of another size | Section 6.5 |
 | `src/worlds/` | | Pebble, Brrrr-9, Home and the camp, a file each: everything about that world the tables ask for | Section 6.5 |
@@ -535,7 +540,7 @@ Systems that deliberately use `Time<Real>` and keep running while paused: `shake
 2. *He falls*: `pay_out` lays 60 gold for every full minute still on the clock, puts one card and one more for every two of those minutes into his chest (`run.hoard`), and the door opens a hand's breadth.
 3. *Somebody goes in*: below.
 
-**Between two worlds** (`passage.rs`). `run.between` is `Some` from the hand on the door until the curtain opens on the next world. `Part::Leaving`: he steps in, the door shuts, the curtain closes on the round window (`door::look::go_in`); the camera of everybody who is there with him turns to it (`look_round`), so the window is in the picture. `Part::Shot`: **the hole for the television**, `passage::shot_secs(door, times)` seconds long and nought for now. `Part::Chart`: the next world is built and the chart draws one more piece of its dashed line over it (`ui/leg.rs`). Whoever wants to show something in the hole says how long it is there, draws while `passage::on_air`, and finds in `RunState::between` which door it was and in `counters.doors` how often he has been through it. Any key after `NOT_YET` goes on; in a squad the host's does it for all. As long as `between` is some, nothing on the world moves (`world_live`).
+**Between two worlds** (`passage.rs`). `run.between` is `Some` from the hand on the door until the curtain opens on the next world. `Part::Leaving`: he steps in, the door shuts, the curtain closes on the round window (`door::look::go_in`); the camera of everybody who is there with him turns to it (`look_round`), so the window is in the picture. `Part::Shot`: **the television** (section 6.7), `passage::shot_secs(door)` seconds long. `Part::Chart`: the next world is built and the chart draws one more piece of its dashed line over it (`ui/leg.rs`). What is on is drawn while `passage::on_air`; which door it was is in `RunState::between`, and how often he has been through it in `counters.doors`. Any key after `NOT_YET` goes on; in a squad the host's does it for all. As long as `between` is some, nothing on the world moves (`world_live`).
 
 **Starting further along** (`lunch.rs`). `RunState::from` above 0 and a sheet of level 1 mean a lunch box: he begins to fall from high enough (`lunch::high`) for six hands of cards on the way down (two weapons, three tomes on loan, one thing out of a chest). Then the levels are shared out over what he took, and the rest lies at the bottom, as small things. What is in it is a table, `ROWS`, next to what an ordinary run holds at that door, which was measured with a bot that walks the whole road (`--headless 90000 --journey --balance`); the self-check asks that whoever has eaten it can do about two thirds (`worth`: what his weapons deal, times the root of what he can take). It is on the sheet (`PlayerState::lunch`), so everybody unpacks his own.
 
@@ -577,6 +582,87 @@ this there is only the suit (`Past::whole` is false).
 
 **What a suit has to show** (`save.wardrobe`, a `Hook` per suit): bonks, and with them its stars (`dyes::STARS`); the best story
 that was told in it; the dye it is in. `save.hats` are his, `save.hat` is on his head, whatever the suit.
+
+### 6.7 The title, the camp and the television (P33, P34)
+
+**One place.** The camp is a world like the others (`journey::CAMP`, a row behind the end of the road; `worlds/camp.rs` has its
+ground and where everything stands, `[right, ahead]` in metres from the slab he wakes up on). The title (`title.rs`) puts up *the same
+ground, the same plan and the same things*, and looks at them from 212 of its own metres off. What could not be made out from there is
+drawn larger: him, the slab, the ship, the mast (`HIM`, `SHIP`, `MAST`). The layout of the camp is drawn from seed 0, whatever the run's
+seed is, or the stones would jump as the one becomes the other.
+
+**The way down** (`title/flight.rs`, `Flight`). `Leg::Down`: 4.6 s in which one camera goes from the title's place to the one
+`player::chase_pose` will work out for him, round his right side (`between`; the self-check flies it 200 pictures long: he stays 70 to
+170 pixels tall and in the picture, nobody turns faster than 2.6 degrees a step, it does not go through the ship). On the way the
+large things shrink to what they are (`placed`) and the small ones fold out (`turns_up` says when). `Leg::Landed`: the picture stands
+still in front of everything, `AppState` becomes `InRun` (the curtain lets that one through, `curtain::hold_the_door`), the run's own
+camp is put up behind it, and once nothing of it is still being made (`curtain::Kitchen::is_quiet`, six pictures in a row, three
+seconds at most) the picture goes. Whoever asks for `Flight` takes `Option<Res<Flight>>`: there is none in the headless app and none
+in the gallery. Where it cannot be flown (`Flight::may`: not on the title, no shaking, a page still up), `begin` says no and the
+iris does it. The papers of the title get out of the way by themselves (`ui::title::Aside`).
+
+**Its rules** (`camp.rs`, both apps) and its looks (`camp/house.rs`, `LooksPlugin`, windowed only).
+
+| What | Where | On another machine |
+|---|---|---|
+| What one can lay a hand on | `camp::Place` (hatch, shelf, set, mast, line) and `InteractKind::Camp`; `Touched` for whoever sits at this machine | everybody opens his own pages; a knock on the mast goes round as `Owed::Knock` |
+| Whose camp it is | `camp::Host(Parts)`, off what player 0 wears | off his `NetWorn`; the ring, the photographs, the books and the television are each machine's own |
+| Sitting | `InputIntent::seat` says which seat he would like, `camp::sit` puts him there on every machine that moves a body | `NetTransform::sat`; two on one chair: the host knows who was first |
+| The dummy | an `Enemy` that is a broken `Pot`, so nobody chases with him and nobody can kill him; `camp::spar` wakes the weapons of whoever stands within 3.4 m of him | the numbers are the business of whoever hit (`take_it`) |
+| Bending over a picture | `camp::Bent` | nobody else's business |
+| What there is | `house::House { parts, books, of, times }`, put up as a `Yard`; another `House`, another `Yard` | |
+
+**The pages over it** (`camp/page.rs`). A page has two addresses: `AppState` is the title's, `camp::page::Over` the camp's.
+`camp::page::Page` is up while either says so; hang an `OnEnter` or a run condition on that. `Front::state()` answers for both,
+`page::shown(..)` and `page::nothing_over` are the conditions. A page is opened with `Peel::over` and shut with `Peel::back`, which knows where
+it came from. The world goes on behind it; whoever has a page in front of him does not walk (`page::hold`).
+
+**The door** (`camp/door.rs`). Alone with one world open he just goes; with a choice the chart comes first, and what he picks is said as
+`There(world)`. In a squad a hand on the door is a bit in `Ready` (in `RunSnapMsg`, because the paper at the foot of everybody's
+glass says it); they go when all are ready or when the host lays his hand on it twice. Then it is `PendingStage` like any other
+door, with `RunState::from` set to where it leads, so the lunch box and the gold work as if the chart of the title had been used.
+`camp/porch.rs` lists at the top left who is there and who is ready, and at the top right the address, for as long as there are two.
+
+**Who goes where.**
+
+| | |
+|---|---|
+| never been away (`MetaSave::has_been_away`) | LAUNCH: the Moon, through the iris |
+| otherwise | GET UP: the camp, by air. WHERE TO (with more than one world open) and WARDROBE are buttons of their own |
+| HOST | the session opens, and down to the camp |
+| JOIN | the address, and then wherever the host is |
+| WAKE UP on the receipt | the camp, for everybody. A guest may go on reading until the squad leaves the camp (`client_follow_host_run`) |
+| ESC at the camp | gets him up from what he sits on or is bent over; then, alone, back to the title (iris); in a squad, the pause page |
+
+**The television** (`turtle.rs`, `turtle/`). `TankCam::on` is a `Reel`: `Night` (the title, the receipt, the camp) or `Shot { door, take }`, one
+of the five between two worlds. `shots::TABLE` has how long each is and what is said; `shots::stage` how the kitchen stands when it comes
+on; and one function per shot says where everything is at every second (`Scene`), so it can be asked for any second
+(`--visit shot:mars@4.5`). `shots::take` is 0 the first two times and a small variation after that. `air` shows it in the dark, over the
+curtain; `shots::Left` is how he has left the tank by now, for the title and for the camp.
+
+**What he brought back.** `parts.rs` has what the five do and what is said about them (`name`, `does`, `news`); `milo/gear.rs` what they look
+like in three states of repair. Every piece is an entity of its own under the limb it hangs on, so the suit's meshes do not
+know of it; `gear::sense` tells each rig what it needs (the nearest thing not found, whether a blow was overruled, whether the lamp
+is spent: `VITALS_OVERRULED`, `VITALS_LAMP_OUT`), `gear::act` moves it. The lamp is a line in `items::resolve_death_save`. The shell on
+his back is painted by `gear::painted`, a brush stroke at a time.
+
+**What is said about them**, and nowhere else: a strip of gold tape on the receipt for what is new (`ui::receipt::news`), a row of five in the
+wardrobe with what each does and what would make it better (`ui::wardrobe::brought`; there is no row before there is a first), and the one a
+world has given up, stuck to its ticket on the chart. All three draw `Patch::Part(part, shine)`, which is a photograph of the model itself.
+
+**Room for the lens.** The camp has a radius of seventeen metres, and the chase camera comes up against its furniture. What is
+tall and stands between the lens and him folds down to a stump while it does (`camp::alive::make_way`: the shelf, the awning, the set, the dummy); a
+photograph that would brush the glass is not there. What he goes up to and looks at from close by is painted with `Tins::close`:
+the scenery's shader cuts everything else open where it touches the lens.
+
+**Proof.** `--headless 2400 --evening --planet camp`, alone and with `--coop2`, is an evening there: he wakes on his slab, gets up, sits
+down and gets up again, hits the dummy, knocks on the mast, goes to the door (in a squad he waits there for the other one) and is on the Moon.
+`EVENING OK`, or a line for every step that did not come. `--journey` walks out through the five shots at the length they have, and
+cuts one of them short as an impatient player would.
+
+**To look at it**: `--planet camp --photo crash,look:television` (landmarks: slab, shelf, television, mast, line, dummy, capsule);
+`--visit title,title:away,down:2.3,camp:chair,camp:picture:0,camp:dummy,camp:door,camp:wardrobe,shot:moon:3@2.5`; `--gallery gear`;
+`tools/dev/pads/down.txt` films the way down, `lobby-host.txt` and `lobby-guest.txt` are an evening of two.
 
 ---
 

@@ -1,5 +1,28 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The camp, the television, and what he brings back (P33 second half, P34)
+Somewhere to sit down. Until today a run ended on a page and began on another one.
+- **The title is a place now, and one can go there.** GET UP takes the lens out of the stars, round his right side and in behind
+  his back; on the way the ship comes down to its size and what was too small to see from up there folds out, one thing after
+  the other; he gets up, dusts his knees, and somebody is walking. There is no cut in it: the title stands on the camp's own ground,
+  metre for metre, and the last picture of the way down is the first of the run (`title/flight.rs`). A first-time player sees none
+  of it: LAUNCH is the Moon.
+- **Seventeen metres of moon with half a ship on it** (`camp/`). The hatch is the wardrobe, the shelf is the tomes, the chart hangs on
+  the door; the pages are laid over the place and closed again, and he stands where he stood. There is somebody in a judge's
+  wig who is there to be hit. On the washing line hang photographs of his last runs, taken again out of what is remembered
+  of them: him, running at the lens, and right behind him whoever it was.
+- **It gets nicer with every piece on the mast, and nobody says so.** A flag, half the lights; an awning, a kettle, a cactus in a
+  boot; a windmill; music, thin, as from a fairground two hills away; and with the fifth piece a second chair.
+- **Five shots between the worlds** (`turtle/shots.rs`). He is on the television after every door, for seven seconds, and he is up to
+  something. From the third time on they are not quite the same.
+- **What he takes off whoever waited there he wears from then on**, on every suit, scuffed, clean and gold: a feeler that leans at
+  chests, a judge's gavels that overrule one blow, a white glove that waves by itself, blades, a lamp that gets him up once. Where
+  he has been he paints on his own back. The receipt says what is new, and the wardrobe what it does.
+- **The camp is the lobby.** HOST and JOIN lead there. A friend walks about in it with his own things on, sits down on the next chair, and
+  they go when everybody has had his hand on the door. Afterwards all of them wake up there.
+- What it cost: a page needed a second address (`camp::page`), for a wardrobe that opens over a world is not a state of the app; and
+  whatever is decided at the title about the camp has to come out the same twice, or something jumps at the end of the way down.
+
 ## 2026-12-26 — The seams of Act IV: who he is, whom he has met, what he will tell
 Nothing of this can be seen yet. The next ten packages stand on it side by side, and none of them should have to invent it
 twice.

@@ -147,6 +147,10 @@ pub struct Tins {
     rock: [Handle<SceneryMaterial>; PlanetKind::ALL.len()],
     /// For what does: the same light, nothing that would swim over it.
     pub made: Handle<SceneryMaterial>,
+    /// The same, for what somebody goes up to and looks at (`camp::view`). Everything else is cut open
+    /// where it comes up against the lens; this is not, so whoever uses it sees to it that it never
+    /// does by accident.
+    pub close: Handle<SceneryMaterial>,
     /// Marks on the ground, held a hair in front of it.
     flat: [Handle<SceneryMaterial>; PlanetKind::ALL.len()],
     /// A shaft that says where something is, and one that is still there when you get to it.
@@ -198,10 +202,12 @@ impl FromWorld for Tins {
         let rock = PlanetKind::ALL.map(|k| mix(k, 0.8, 0.09, 0.0));
         let (made, flat) = (mix(PlanetKind::Moon, 0.0, 0.0, 0.0), PlanetKind::ALL.map(|k| mix(k, 0.0, 0.0, 60_000.0)));
         let mut tins = world.resource_mut::<Assets<SceneryMaterial>>();
-        let (rock, made, flat) = (rock.map(|m| tins.add(m)), tins.add(made), flat.map(|m| tins.add(m)));
+        let mut close = made.clone();
+        close.extension.scenery.swallowed.y = 1.0;
+        let (rock, made, close, flat) = (rock.map(|m| tins.add(m)), tins.add(made), tins.add(close), flat.map(|m| tins.add(m)));
         let mut lights = world.resource_mut::<Assets<LightMaterial>>();
         let mut light = |what: f32, fades: f32| lights.add(LightMaterial { how: Vec4::new(what, fades, 0.0, 0.0) });
-        Self { rock, made, flat, sign: light(1.0, 1.0), shaft: light(1.0, 0.6), twinkle: light(2.0, 0.0), spark: light(3.0, 0.0) }
+        Self { rock, made, close, flat, sign: light(1.0, 1.0), shaft: light(1.0, 0.6), twinkle: light(2.0, 0.0), spark: light(3.0, 0.0) }
     }
 }
 

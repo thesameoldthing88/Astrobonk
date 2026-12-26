@@ -22,6 +22,7 @@ use crate::input::Act;
 use crate::net::NetRole;
 use crate::save::MetaSave;
 use crate::worlds::{met, Globes, ROOM};
+use crate::worn::Parts;
 use bevy::prelude::*;
 
 /// The page is laid out on this.
@@ -290,6 +291,13 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, selected: &S
 fn ticket(p: &mut Nest, kit: &Kit, save: &MetaSave, kind: PlanetKind) {
     let Some(fight) = journey::fight(kind) else { return };
     let beaten = save.counters.beaten.get(&kind).copied().unwrap_or(0);
+    // what he has from there is stuck on the edge of it: what it does, and what would make it better
+    if let Some(s) = Parts::earned(&save.counters).shine(fight.part) {
+        let edge = Node { position_type: PositionType::Absolute, left: Val::Px(-64.0), top: Val::Px(8.0), ..default() };
+        p.spawn((edge, Motion::slap(-0.11, 0.34))).with_children(|p| {
+            p.spawn((kit.patch(Patch::Part(fight.part, s), 86.0), super::wardrobe::label(fight.part, s)));
+        });
+    }
     p.spawn((kit.print(kind.def().desc, 14.0, FADED), TextLayout::new_with_justify(Justify::Center)));
     let clock = format!("{}:{:02} on the clock", (fight.clock / 60.0) as u32, (fight.clock % 60.0) as u32);
     let who = fight.boss.def().name;

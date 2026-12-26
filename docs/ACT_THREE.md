@@ -182,6 +182,58 @@ every suit, and his friends see them on him.
   scuffed, clean or gold, and the plates), four bytes beside `NetHero`, with a hat and a dye for Act IV in them. The
   meshes are kept by what they are made of (`milo::look_key`).
 
+### As built (P33 second half, P34): sections 2 to 4, where it is not quite what stands above
+
+**The five shots** (`src/turtle/shots.rs`)
+- **They are a little longer**: 6.8 to 8.4 seconds. Dot needs four for her first line and he does not turn his head any
+  faster than that; and four seconds of an empty tank only begin when somebody has understood that it is empty.
+- **"The kitchen door" is a front door**, down the hall behind him, with a round window and a light on outside: the one that
+  waits at the end of the road. In the last shot the small flap at the bottom of it is still swinging. It is a second's
+  worth, it is out of focus, and nobody says anything about it.
+- From the third time on something is different: another leaf of salad, the raincoat, how he sits. The words stay.
+- Captions stand under the set, in the dark, where the radio's strip does not reach.
+
+**The way down and the way up**
+- **Down is flown** (`src/title/flight.rs`): 4.6 s, or a third of that for whoever presses something. The title's picture
+  stands on the camp's own ground, metre for metre, so nothing has to be hidden: what is drawn large for the front of the
+  book (he, the slab, the ship) comes down to the size it is, and what is too small to be seen from the stars folds out on
+  the way, one thing after the other, like a page in a pop-up book. The run is put up behind the last picture of
+  it, which is, to the pixel, the first of his own camera.
+- **Up is the iris**, from his helmet to his helmet. Flown backwards it would have to take the world down behind a picture
+  that is not up yet, and somebody who presses ESC twice wants to be there and not on his way.
+- **Whoever has the shaking turned off** gets the iris in both directions. Somebody who does not want to be thrown about does
+  not want to be flown about either.
+- **The big button says GET UP** (and LAUNCH to somebody who has never been away). Before his first run is over there is no
+  camp: LAUNCH goes to the Moon, through the iris, with nothing in between. The wardrobe used to stand on that road; it has a
+  button of its own now, next to WHERE TO.
+
+**The camp**
+- The thing with the postcards has photographs on it from the first run on. They are not the farewell's last picture, which is
+  a picture of a planet: each is **taken again** out of what is remembered of the run (`save/past.rs`), on a small set of its
+  own: him in that suit, running at the lens, that world behind him, and right behind him whoever got him. E bends over
+  them; left and right turn them over. Postcards (section 8) have a place between them, `camp::line::Card`.
+- **A knock on the mast** makes the picture on the television better for a while, as with any aerial. Dot can see his feet then.
+- **His own front door stands ajar and warm** from the first moment, and does not ring: there is nobody to call.
+- The chase camera has little room there. The shelf, the awning, the set and the one in the wig fold down while they stand in front of him.
+- On the slab somebody has scratched a line for every run. On the back of the shelf there is a drawing in chalk.
+- The big ones in his ring snore. Nobody is in it whom *this* player has not bonked, on a friend's screen as well: the ring, the
+  photographs, the books and what the turtle is up to are everybody's own; the mast and what has turned up since are the host's.
+- **The door does not carry anybody off who has one boot in the wardrobe.** In a squad a hand on it says I AM READY; when all are,
+  they go. The host's second hand on it goes without waiting. Who is there and who is ready hangs at the top left of the
+  glass, and the address for the next friend at the top right, for as long as they are here.
+- **JOIN goes straight to the address**, in whatever he has on: there is a hatch where he is going. A guest who is still reading how
+  it went when his host wakes up is not dragged off; he comes when he presses WAKE UP, or when the squad leaves the camp.
+
+**The suit**
+- The feeler, the lamp and the gavels move by themselves on every rig there is, and none of them is part of the suit's own mesh,
+  so `milo::look_key` did not have to learn anything. The crown of every helmet is free: a hat goes there.
+- **The feeler does not point through the planet.** It leans along the ground, the way he would have to walk, and quivers inside of
+  eleven metres.
+- **What he has is said in words in two places.** The receipt has a strip of gold tape for what is new or better since he set out;
+  the wardrobe has a row of five, with what each does and what would make it better. Before there is a first one there is no row:
+  nobody is told what he has not got. On the chart the thing a world has given up is stuck to that world's ticket.
+- A part does what it does on every suit, and off the sheet: a friend's does it on the host's machine as well.
+
 ## 5. Pebble
 
 *Somebody was playing marbles with worlds and lost this one behind something.*

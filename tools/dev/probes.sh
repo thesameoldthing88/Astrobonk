@@ -48,6 +48,8 @@ LIST='2400 --weapons
 1200 --minibossnow
 1800 --staticnow
 2400 --coop4
+2400 --evening --planet camp
+2400 --coop2 --evening --planet camp
 2400 --enemydist
 4500 --boss jr --seed 11
 4500 --boss rover --seed 11

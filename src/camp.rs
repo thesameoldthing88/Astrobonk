@@ -96,6 +96,9 @@ pub struct Touched(pub Place);
 /// Whose camp it is, by what he has brought back.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
 pub struct Host(pub Parts);
+/// ...and whether anybody knows by now. (Nothing is put up before that, or it would be put up twice.)
+#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+pub struct HostIsHere(pub bool);
 
 /// What has just been knocked, and how long ago (seconds).
 #[derive(Resource, Clone, Copy, Debug)]
@@ -122,7 +125,8 @@ pub fn smokes_from() -> Vec3 {
 pub struct Bent(pub Option<usize>);
 
 /// What somebody behind the camera wants him to do here (`--visit camp:chair`, `camp:picture:2`,
-/// `camp:dummy`). Nothing asks for it in a game.
+/// `camp:dummy`; `camp:pieces:3` is the place as it was when he had brought back three). Nothing asks
+/// for it in a game.
 #[derive(Resource, Default, Clone, PartialEq, Debug)]
 pub struct Asked {
     pub of: String,
@@ -130,13 +134,14 @@ pub struct Asked {
 }
 
 /// He does as he is told: he is there, and lays a hand on it.
-fn told(asked: Option<ResMut<Asked>>, run: Res<RunState>, mut bent: ResMut<Bent>, mut touch: MessageWriter<Touched>, mut me: Query<(&mut Player, &mut InputIntent), With<LocalPlayer>>, mut rig: ResMut<crate::player::CamRig>) {
-    let (Some(mut asked), Ok((mut p, mut intent))) = (asked, me.single_mut()) else { return };
-    if asked.of.is_empty() || run.stage != journey::CAMP {
+fn told(mut asked: ResMut<Asked>, run: Res<RunState>, mut bent: ResMut<Bent>, mut touch: MessageWriter<Touched>, mut me: Query<(&mut Player, &mut InputIntent, &mut PlayerState, Ref<LocalPlayer>)>, mut rig: ResMut<crate::player::CamRig>) {
+    let Ok((mut p, mut intent, mut sheet, mark)) = me.single_mut() else { return };
+    // (first he wakes up: [`wake`], a picture before this one)
+    if asked.of.is_empty() || run.stage != journey::CAMP || mark.is_added() {
         return;
     }
     let mut stand = |at: Spot, to: Spot| {
-        (p.dir, p.vel_t, intent.seat, p.sat) = (ground::spot(at), Vec3::ZERO, 0, false);
+        (p.dir, p.vel_t, intent.seat, p.sat, bent.0) = (ground::spot(at), Vec3::ZERO, 0, false, None);
         let to = ground::spot(to);
         p.facing = (to - p.dir * to.dot(p.dir)).normalize_or(p.facing);
         rig.forward = p.facing;
@@ -152,6 +157,11 @@ fn told(asked: Option<ResMut<Asked>>, run: Res<RunState>, mut bent: ResMut<Bent>
         }
         "dummy" => stand((ground::DUMMY.0 - 1.5, ground::DUMMY.1 + 1.0), ground::DUMMY),
         "door" => stand((0.0, 4.6), (0.0, 7.0)),
+        "pieces" => {
+            stand((0.0, 0.0), (0.0, 7.0));
+            (p.sat, intent.seat) = (true, ON_THE_SLAB);
+            sheet.worn.parts = crate::parts::ALL.into_iter().take(asked.nth).fold(Parts::default(), |all, p| all.with(p, crate::worn::Shine::Scuffed));
+        }
         "mast" => {
             stand((ground::MAST.0 - 1.6, ground::MAST.1 + 0.4), ground::MAST);
             touch.write(Touched(Place::Mast));
@@ -198,6 +208,7 @@ impl Plugin for CampPlugin {
         page::rules(app);
         door::rules(app);
         app.init_resource::<Host>()
+            .init_resource::<HostIsHere>()
             .init_resource::<Stirred>()
             .init_resource::<Sparring>()
             .init_resource::<Bent>()
@@ -206,13 +217,12 @@ impl Plugin for CampPlugin {
             .add_systems(PreUpdate, whose.run_if(in_state(InRun)))
             .add_systems(
                 Update,
-                (straighten_up, wake, bend, sit, spar)
+                (straighten_up, wake, told.run_if(resource_exists::<Asked>), bend, sit, spar)
                     .chain()
                     .after(crate::player::gather_local_input)
                     .before(crate::player::player_input)
                     .run_if(in_state(InRun).and(crate::world_live).and(nothing_over)),
             )
-            .add_systems(Update, told.before(straighten_up).run_if(in_state(InRun)).run_if(resource_exists::<Asked>))
             .add_systems(Update, (take_it, settle).chain().after(crate::combat::weapon_fire).run_if(in_state(InRun)).run_if(here));
     }
 }
@@ -270,12 +280,13 @@ fn bend(acts: Res<Acts>, run: Res<RunState>, save: Res<crate::save::MetaSave>, m
 }
 
 /// The host is player 0 on everybody's machine; on a joiner's what is his comes over the wire.
-fn whose(mut host: ResMut<Host>, sheets: Query<(&PlayerId, &PlayerState), With<Player>>, wire: Query<(&PlayerId, &NetWorn), Without<Player>>, role: Res<crate::net::NetRole>) {
+fn whose((mut host, mut here): (ResMut<Host>, ResMut<HostIsHere>), sheets: Query<(&PlayerId, &PlayerState), With<Player>>, wire: Query<(&PlayerId, &NetWorn), Without<Player>>, role: Res<crate::net::NetRole>) {
     let parts = if *role == crate::net::NetRole::Client {
         wire.iter().find(|(id, _)| id.0 == 0).map(|(_, w)| Worn::from_wire(w.0).parts)
     } else {
         sheets.iter().find(|(id, _)| id.0 == 0).map(|(_, ps)| ps.worn.parts)
     };
+    here.set_if_neq(HostIsHere(parts.is_some()));
     if let Some(parts) = parts {
         host.set_if_neq(Host(parts));
     }
@@ -376,6 +387,8 @@ fn wake(
         *sits = (run.stage == journey::CAMP && id.0 == 0).then_some(0.0);
         if sits.is_some() {
             (p.sat, intent.seat) = (true, ON_THE_SLAB);
+            (p.dir, p.facing) = (ground::spot((0.0, 0.0)), looks_ahead());
+            p.look = p.facing;
         }
     }
     let Some(t) = sits.as_mut() else { return };
@@ -394,6 +407,19 @@ fn wake(
             m.does(crate::milo::Gesture::DustsHimself);
         }
     }
+}
+
+/// From the slab: out over his own front door.
+fn looks_ahead() -> Vec3 {
+    let (at, to) = (ground::spot((0.0, 0.0)), ground::spot((0.0, 4.0)));
+    (to - at * to.dot(at)).normalize()
+}
+
+/// So much of the way round from one way of looking to another. (Between two opposite ones a straight line
+/// goes through him, and he would stand there for ever.)
+fn turned(from: Vec3, to: Vec3, up: Vec3, k: f32) -> Vec3 {
+    let a = from.cross(to).dot(up).atan2(from.dot(to));
+    Quat::from_axis_angle(up, a * k) * from
 }
 
 /// How much of a step it takes to get him up.
@@ -461,8 +487,8 @@ pub fn sit(
         p.dir = p.dir.lerp(at, k).normalize_or(at);
         let to = (set - at * set.dot(at)).normalize_or(p.facing);
         p.facing = {
-            let f = p.facing.lerp(to, k);
-            (f - p.dir * f.dot(p.dir)).normalize_or(to)
+            let (up, f) = (p.dir, turned(p.facing, to, p.dir, k));
+            (f - up * f.dot(up)).normalize_or(to)
         };
         p.look = p.facing;
         p.vel_t = Vec3::ZERO;
@@ -553,6 +579,14 @@ pub fn self_check() -> Result<(), String> {
             Some(s) if (id as usize) < SEATS.len() => taken.push((id, s)),
             None if id as usize == SEATS.len() => {}
             other => return Err(format!("the camp: the {id}th to sit down gets {other:?}")),
+        }
+    }
+    // whoever sits down with his back to it turns round to it
+    for from in [Vec3::X, Vec3::Z, Vec3::NEG_Z, Vec3::new(0.6, 0.0, 0.8)] {
+        let to = looks_ahead();
+        let round = (0..40).fold(from, |f, _| turned(f, to, Vec3::Y, 0.3));
+        if round.dot(to) < 0.999 {
+            return Err(format!("the camp: he sits down looking {from} and ends up looking {round}, not {to}"));
         }
     }
     if (0..SEATS.len()).any(|i| seat_at(ground::spot(SEATS[i])) != i) {

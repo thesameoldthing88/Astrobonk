@@ -162,7 +162,7 @@ pub fn hang(
         for i in 0..album_.shots.len() {
             let home = house::card_at(&site, i);
             let card = commands.spawn((Stand { what: Thing::Card(i), home, about: Vec3::ZERO }, home, Visibility::Inherited, ChildOf(yard))).id();
-            commands.spawn((Does::Hangs(i as f32 + 1.0), Mesh3d(back.clone()), MeshMaterial3d(tins.made.clone()), Transform::IDENTITY, ChildOf(card))).with_children(|c| {
+            commands.spawn((Does::Hangs(i as f32 + 1.0), Mesh3d(back.clone()), MeshMaterial3d(tins.close.clone()), Transform::IDENTITY, ChildOf(card))).with_children(|c| {
                 c.spawn((Mesh3d(print.clone()), MeshMaterial3d(album_.prints[i].clone())));
                 c.spawn((Mesh3d(line.clone()), MeshMaterial3d(album_.words[i].clone())));
             });

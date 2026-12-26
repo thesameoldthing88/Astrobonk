@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 mod feel;
+mod evening;
 mod event_probe;
 mod road;
 mod world_probe;
@@ -159,7 +160,7 @@ fn bot_drive(
     mut acts: ResMut<crate::input::Acts>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
-    (tech_probe, bestiary_probe, neighbours, road): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>, Res<road::Road>),
+    (tech_probe, bestiary_probe, neighbours, road, evening): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>, Res<road::Road>, Res<evening::Evening>),
 ) {
     let dt = time.delta_secs();
     // USE is "tapped" fresh each frame the bot wants it, so interact_system sees it done.
@@ -200,7 +201,7 @@ fn bot_drive(
         *phase = RunPhase::Playing;
         return;
     }
-    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding || road.holding {
+    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding || road.holding || evening.on {
         return;
     }
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
@@ -2893,7 +2894,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::playing),
         )
         // the bosses' rules are one list for both games (`bosses::rules`), and so are the door's
-        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, road::plugin))
+        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, road::plugin, evening::plugin))
         .add_systems(
             Update,
             (
@@ -3370,7 +3371,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         heard.pass(0.033);
         // stop early on death, and when the one who was asked for (`--boss`) has gone
         let phase = *app.world().resource::<RunPhase>();
-        let over = app.world().resource::<road::Road>().over();
+        let over = app.world().resource::<road::Road>().over() || app.world().resource::<evening::Evening>().over();
         if over || phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
             break;
         }
@@ -4006,7 +4007,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("ASSIST OK: density, damage, one more chance, run flagged");
         }
     }
-    if !world_probe::report(world) || !road::report(world) {
+    if !world_probe::report(world) || !road::report(world) || !evening::report(world) {
         ok = false;
     }
     if !event_probe::report(world) || !event_probe::skies_report(world) {

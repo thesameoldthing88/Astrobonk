@@ -29,7 +29,7 @@ pub use flight::Flight;
 use crate::camp::house::{house_of, Pictured, Stand, Thing, Yard};
 use crate::config;
 use crate::content::planets::PlanetKind;
-use crate::curtain::Kitchen;
+use crate::curtain::{Curtain, Kitchen};
 use crate::daynight::SunDisc;
 use crate::audio::Desk;
 use crate::input::Acts;
@@ -168,6 +168,10 @@ struct Large {
 }
 #[derive(Component)]
 struct Aboard;
+/// The one sort of light that is not lit before he is on his way (his front door's), past the lens while it
+/// is dark.
+#[derive(Component)]
+struct Rehearses;
 
 /// Whose eye it is that looks at the camp just now: the one under the stars, or his own camera's.
 #[derive(SystemParam)]
@@ -315,6 +319,9 @@ pub fn raise(
         .spawn((Sitter { suit, worn, limbs: None, mood: Mood::default(), upright: 0.0 }, Puppet { face: Some(Face::Open), ..default() }, him, Visibility::default(), ChildOf(ground)))
         .id();
     crate::milo::build(&mut commands, sitter, &mut meshes, &mut materials, suit.look_in(worn), crate::milo::Beam::Off);
+    let mut spark = MeshData::new();
+    spark.add_sphere(0.5, 1, Transform::IDENTITY, Color::WHITE);
+    commands.spawn((Rehearses, Mesh3d(meshes.add(crate::scenery::mesh(spark))), MeshMaterial3d(tins.shaft.clone()), him.with_scale(Vec3::splat(1.0e-3)), Visibility::Inherited, ChildOf(ground)));
 
     // ---- the sun, which is where the picture wants it, and home, which shines a little
     commands.spawn((
@@ -453,9 +460,11 @@ fn show(
     mut ground: Query<&mut Visibility, With<Ground>>,
 ) {
     let shown = Shown::behind(state.get());
-    let behind = flight.is_down() && *state.get() == AppState::InRun;
+    let in_run = *state.get() == AppState::InRun;
+    let behind = flight.is_down() && in_run;
     for (mut c, game) in &mut eyes {
-        let on = if game { behind } else { shown != Shown::Nothing };
+        // (in the picture after the last one of these there is nobody left to switch his own on again)
+        let on = if game { in_run } else { shown != Shown::Nothing };
         if c.is_active != on {
             c.is_active = on;
         }
@@ -595,7 +604,7 @@ const DOOR: f32 = 0.40;
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn shape(
     mut commands: Commands,
-    flight: Res<Flight>,
+    (flight, curtain): (Res<Flight>, Option<Res<Curtain>>),
     stage: Query<&Diorama>,
     world: Res<CurrentPlanet>,
     ground: Query<Entity, With<Ground>>,
@@ -606,12 +615,16 @@ fn shape(
     mut large: Query<(&Large, &mut Transform), (Without<Sitter>, Without<Ledge>, Without<Stand>)>,
     mut door: Query<(&ChildOf, &mut Transform, &mut Visibility, Has<Children>), (With<crate::door::FrontDoor>, Without<StageScoped>, Without<Sitter>, Without<Ledge>, Without<Large>)>,
     mut lamp: Query<&mut PointLight, With<Aboard>>,
+    rehearses: Query<Entity, With<Rehearses>>,
     desk: Res<Desk>,
-    mut notes: Local<usize>,
+    (mut notes, mut off): (Local<usize>, Local<bool>),
 ) {
     let Ok(d) = stage.single() else { return };
     if flight.is_over() {
-        *notes = 0;
+        (*notes, *off) = (0, false);
+    } else if !std::mem::replace(&mut *off, true) {
+        // (a long low one: there is a lot of air to come through, for somebody without any)
+        desk.say(Cmd::Play(Cue { db: 7.0, pitch: -9.0, ..Cue::new(Sfx::Whoosh) }));
     }
     // (every one of them a little higher than the last, on the steps of a scale without a wrong note in it)
     let mut there = || {
@@ -621,6 +634,12 @@ fn shape(
         desk.say(Cmd::Play(Cue { db: -13.0, pitch: -5.0 + STEPS[i % 5] + 12.0 * (i / 5) as f32 * 0.5, ..Cue::new(Sfx::Deal) }));
     };
     let (s, w) = (flight.far(), smooth(flight.far()));
+    // (while it is dark everything that will fold out is there, too small to be seen: whatever is drawn for
+    // the first time is a hole in the picture until it has been mixed, `curtain`)
+    let dark = curtain.is_some_and(|c| c.is_dark());
+    if !dark {
+        rehearses.iter().for_each(|e| commands.entity(e).despawn());
+    }
     // ---- what folds out, and the mast
     for (stand, up, mut tf, mut vis) in &mut stands {
         if !yards.contains(up.parent()) {
@@ -634,11 +653,16 @@ fn shape(
             continue;
         }
         let k = folds_out(s, turns_up(stand.what));
+        if dark && k <= 0.0 {
+            tf.set_if_neq(stand.grown(1.0e-3));
+            vis.set_if_neq(Visibility::Inherited);
+            continue;
+        }
         if vis.set_if_neq(if k > 0.0 { Visibility::Inherited } else { Visibility::Hidden }) && k > 0.0 {
             there();
         }
         if k > 0.0 {
-            tf.set_if_neq(Transform { translation: stand.home.transform_point(stand.about * (1.0 - k)), rotation: stand.home.rotation, scale: Vec3::splat(k) });
+            tf.set_if_neq(stand.grown(k));
         }
     }
     // ---- his front door, which is always there

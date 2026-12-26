@@ -38,7 +38,8 @@ struct Scenery {
     ducked: array<vec4<f32>, 4>,
     // the spore bloom that is on (life.wgsl); nought if there is none
     bloom: Bloom,
-    // x = nothing stands further from the lens than this, metres (0 = everything does)
+    // x = nothing stands further from the lens than this, metres (0 = everything does);
+    // y = this one is there to be looked at from close by, and is not cut open for it
     swallowed: vec4<f32>,
 }
 
@@ -54,7 +55,7 @@ fn hides_him(p: vec3<f32>) -> bool {
     return false;
 #else
     let v = p - view.world_position.xyz;
-    if dot(v, v) < 7.0 {
+    if dot(v, v) < 7.0 && scenery.swallowed.y <= 0.0 {
         return true;
     }
     // (nor may what the snow has swallowed stand in front of those who walk behind it: whiteout.rs)

@@ -177,6 +177,19 @@ one of them plays, from the recipe in `src/sfx/sky.rs`, and the recipe says what
 | `one_finger` | arithmetic: an old upright at the other end of a long line | the lullaby on one finger, slowly, by somebody who learned it for this |
 | `v_eclipse_1`, `v_stars_1`, `v_storm_1`, `v_devils_1`, `v_bloom_1`, `v_whiteout_1` | printed, not heard | Dot's six lines. Take the most time over `v_whiteout_1`: nothing dry in it |
 
+The kitchen's, the camp's and those of what he brought back (`src/turtle/noise.rs`, `src/camp/noise.rs`, `src/parts/noise.rs`):
+
+| What | Now | Ask for |
+|---|---|---|
+| `shot_dark` | printed | **the most important six words in the game.** Dot, in the next room, on her way back to bed, not into any microphone, and not worried: *...Now where did I put him?* Then a lamp is switched off |
+| `shot_moon`, `shot_mars`, `shot_pebble`, `shot_brrrr` | printed | what she says to him at the set. They have to fit under the picture: 5.2, 3.0, 3.0 and 2.4 seconds |
+| `camp_telly`, `camp_mast` | printed | the only two lines at the camp. To the turtle, not to him |
+| `SetOn`, `SetOff` | arithmetic | an old portable set, close: the thump, the whistle coming up, a picture that takes its time; and the click and the dot going out |
+| `KitchenClock` | arithmetic | a kitchen clock with a dry tick, one room, night. It has to loop on the second |
+| `Gravel`, `Munch`, `Flap` | arithmetic | a stone the size of a fist pushed through gravel; salad; a cat flap that has just stopped swinging |
+| `Chair`, `Clang` | arithmetic | a canvas chair that is sat down in; a fist on a pole with a dish, a spring and a loudspeaker on it |
+| `Tock`, `LampOn` | arithmetic | one stroke of a gavel, with a judge behind it; a big old lamp that is switched on and hums |
+
 And the front door's (`src/door/bell.rs`), which is arithmetic as well. The bell is the one sound of this game that nobody may
 forget: record it only if the recording is better, and give it an afternoon.
 

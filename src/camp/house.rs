@@ -72,6 +72,13 @@ pub struct Stand {
     pub about: Vec3,
 }
 
+impl Stand {
+    /// Folded up as far as this (1: as it stands), into what it grows out of.
+    pub fn grown(&self, k: f32) -> Transform {
+        Transform { translation: self.home.transform_point(self.about * (1.0 - k)), rotation: self.home.rotation, scale: Vec3::splat(k) }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Thing {
     Slab,
@@ -188,7 +195,7 @@ pub struct Kit<'a> {
 /// Put up everything that a camp like this one has.
 pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site, kit: &mut Kit) {
     let n = house.pieces();
-    let made = kit.tins.made.clone();
+    let (made, close) = (kit.tins.made.clone(), kit.tins.close.clone());
     let mut grown = |commands: &mut Commands, what: Thing, home: Transform, about: Vec3, parts: Vec<(MeshData, Transform, Option<Does>)>| -> Entity {
         let e = commands.spawn((Stand { what, home, about }, home, Visibility::Inherited, ChildOf(root))).id();
         for (m, tf, does) in parts {
@@ -196,7 +203,9 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
             let mut part = commands.spawn((Mesh3d(kit.meshes.add(m)), tf, ChildOf(e)));
             // (the glass has a paint of its own: `turtle::tube`)
             if does != Some(Does::Glass) {
-                part.insert(MeshMaterial3d(made.clone()));
+                // (what the lens goes up to when he sits down is all there from close by)
+                let near = matches!(what, Thing::Set | Thing::Chair(_) | Thing::Wires | Thing::Sock | Thing::Mugs);
+                part.insert(MeshMaterial3d(if near { close.clone() } else { made.clone() }));
             }
             if let Some(does) = does {
                 part.insert(does);
@@ -365,7 +374,7 @@ impl Plugin for LooksPlugin {
         page::looks(app);
         app.init_resource::<line::Album>()
             .init_resource::<view::Lens>()
-            .add_systems(Update, stand_here.before(keep).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
+            .add_systems(Update, stand_here.before(keep).run_if(in_state(crate::AppState::InRun)).run_if(super::here).run_if(resource_equals(super::HostIsHere(true))))
             // (the one in the picture on the title page is as much alive as the other)
             .add_systems(Update, ((keep, line::hang, line::develop).chain(), alive::move_things, ring::hang, ring::turn, view::glaze, view::tune).run_if(any_with_component::<Yard>))
             .add_systems(Update, (alive::breathe, view::tap.after(crate::player::gather_local_input)).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
@@ -373,7 +382,8 @@ impl Plugin for LooksPlugin {
             .add_systems(Update, view::chatter.run_if(in_state(crate::AppState::InRun).and(crate::world_live)).run_if(super::here))
             .add_systems(
                 PostUpdate,
-                view::lean_in
+                (view::lean_in, view::light_it, alive::make_way)
+                    .chain()
                     .after(crate::player::camera_rig)
                     .after(crate::photo::Posing)
                     .before(TransformSystems::Propagate)

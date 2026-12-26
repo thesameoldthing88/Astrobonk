@@ -232,8 +232,7 @@ fn hang(
     // (until he has come near enough to see it, `turn_round` has the last word)
     let front = super::front(planet.kind);
     let foot = Transform::from_translation(planet.surface_point(dir) - dir * 0.02).with_rotation(sphere::frame_quat(dir, -front));
-    let open = if run.teleporter_open { AJAR } else { 0.0 };
-    let warm = if run.teleporter_open { 1.0 } else { 0.0 };
+    let (open, warm) = if stands_open(&run, &planet) { (AJAR, 1.0) } else { (0.0, 0.0) };
     *look = Facade { foot: Some(foot), hinge: Swing { at: open, speed: 0.0 }, small: 5.0, warm, burns: 1.0, note: 99.0, ..default() };
     let home = tf.to_matrix().inverse() * foot.to_matrix();
     let shade = Transform::from_translation(SHADE).with_rotation(model::lamp_leans());
@@ -278,11 +277,17 @@ fn hang(
 #[derive(Component)]
 struct OnTheLeaf;
 
+/// The one at the camp has never been shut, and one can see that from the stars: whatever the last run
+/// thinks about its own (`title` puts the camp up long before there is another).
+fn stands_open(run: &RunState, planet: &CurrentPlanet) -> bool {
+    run.teleporter_open || planet.kind == PlanetKind::Camp
+}
+
 /// What it is doing: how far open, how warm, and whether anything hangs still.
 #[allow(clippy::too_many_arguments)]
 fn act(
     real: Res<Time<Real>>,
-    run: Res<RunState>,
+    (run, planet): (Res<RunState>, Option<Res<CurrentPlanet>>),
     save: Res<MetaSave>,
     door: Query<(), With<FrontDoor>>,
     mut look: ResMut<Facade>,
@@ -299,7 +304,7 @@ fn act(
     let dt = real.delta_secs().min(0.05);
     let look = &mut *look;
     let leaving = run.between.filter(|b| b.t < 0.0).map(|b| b.t + LEAVES);
-    let open = run.teleporter_open;
+    let open = planet.as_deref().is_some_and(|p| stands_open(&run, p));
 
     // ---- the hinge
     let last = FIRST + LEAP + NEXT;
@@ -321,7 +326,8 @@ fn act(
         look.hinge = Swing::default();
     }
     let pos = foot.transform_point(Vec3::new(0.3, 1.2, 0.0));
-    if open && !std::mem::replace(&mut was.0, open) && leaving.is_none() {
+    // (nobody has opened one that was never shut)
+    if open && !std::mem::replace(&mut was.0, open) && leaving.is_none() && !planet.is_some_and(|p| p.kind == PlanetKind::Camp) {
         placed.write(SfxAt::new(Sfx::Ajar, pos));
         look.flap.speed += 300.0;
     }

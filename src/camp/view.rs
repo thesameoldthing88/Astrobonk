@@ -23,7 +23,7 @@ const RISES: f32 = 1.1;
 const BENDS: f32 = 0.9;
 /// How far off the glass, and off a picture, it ends (metres), and through how long a lens.
 const NEAR_GLASS: f32 = 0.92;
-const NEAR_CARD: f32 = 0.82;
+const NEAR_CARD: f32 = 1.10;
 const LONG: f32 = 46.0;
 
 /// How far in it is, both ways of it (0..1, eased on the way out to the picture).
@@ -127,6 +127,28 @@ pub fn lean_in(
         }
     } else {
         lens.card = None;
+    }
+}
+
+/// The lamp on his helmet, for whoever holds his nose to a picture that hangs in the shade.
+#[derive(Component)]
+pub struct Lamp;
+
+/// How much light it gives a picture (lux), and where it is from the lens, metres.
+const LIT: f32 = 2_600.0;
+const FROM_THE_LENS: Vec3 = Vec3::new(0.30, 0.42, 0.10);
+
+pub fn light_it(mut commands: Commands, lens: Res<Lens>, cam: Query<&Transform, (With<PlayerRig>, Without<Lamp>)>, mut lamp: Query<(Entity, &mut PointLight, &mut Transform), With<Lamp>>) {
+    let Ok(cam) = cam.single() else { return };
+    let (at, k) = (Transform::from_translation(cam.transform_point(FROM_THE_LENS)), smooth(lens.line));
+    let lumens = k * crate::sets::lumens(LIT, NEAR_CARD);
+    match lamp.iter_mut().next() {
+        Some((e, ..)) if lens.line <= 0.0 => commands.entity(e).despawn(),
+        Some((_, mut light, mut tf)) => (light.intensity, *tf) = (lumens, at),
+        None if lens.line > 0.0 => {
+            commands.spawn((Lamp, PointLight { color: Color::srgb(1.0, 0.95, 0.84), intensity: lumens, range: 5.0, shadows_enabled: false, ..default() }, at, crate::planet::StageScoped));
+        }
+        None => {}
     }
 }
 

@@ -1,13 +1,14 @@
 //! What moves at the camp by itself, or because somebody has touched it. (Presentation: it reads what
 //! has happened, [`Stirred`], and nothing reads it.)
 
-use super::house::{Does, Stand, Thing, Yard};
+use super::house::{Does, Pictured, Stand, Thing, Yard};
 use super::{looks, mast, Stirred};
 use crate::bits::Bits;
-use crate::player::{LocalPlayer, Player};
+use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::run::RunState;
 use crate::turtle::TankCam;
 use crate::ui::kit::Feel;
+use bevy::camera::primitives::Aabb;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::f32::consts::TAU;
@@ -135,7 +136,124 @@ pub fn breathe(time: Res<Time>, run: Option<Res<RunState>>, bits: Option<ResMut<
     }
 }
 
+/// Seconds: what is given to go by itself, how fast it folds up, and how fast it unfolds again; and what
+/// is left standing of it (for he can still walk into it).
+const PATIENCE: f32 = 0.30;
+const DOWN: f32 = 0.16;
+const UP: f32 = 0.40;
+const STUMP: f32 = 0.16;
+/// The lens has so much room round it (m), or whatever it is fills the picture; and so much from a card
+/// on the washing line.
+const ROOM: f32 = 2.2;
+const CARD_ROOM: f32 = 1.8;
+
+/// Whether a box is in the way of somebody who looks from here to there: `mid` and `half` are the box, and
+/// everything is in the box's own frame.
+fn hides(eye: Vec3, him: Vec3, mid: Vec3, half: Vec3) -> bool {
+    let way = him - eye;
+    let long = way.length();
+    if long < 1.0 {
+        return false;
+    }
+    // as good as in front of the glass?
+    let nearest = eye.clamp(mid - half, mid + half) - eye;
+    if nearest.length() < ROOM && nearest.dot(way) >= 0.0 {
+        return true;
+    }
+    // between the two? (his own arm's length does not count: he may stand in front of it)
+    let half = half + 0.15;
+    let (mut from, mut till) = (0.0f32, 1.0 - 0.9 / long);
+    for i in 0..3 {
+        let (a, w) = (eye[i] - mid[i], way[i]);
+        if w.abs() < 1e-5 {
+            if a.abs() > half[i] {
+                return false;
+            }
+            continue;
+        }
+        let (p, q) = ((-half[i] - a) / w, (half[i] - a) / w);
+        (from, till) = (from.max(p.min(q)), till.min(p.max(q)));
+    }
+    from < till
+}
+
+/// Nothing tall gets to stand in front of the lens. What is built into the world ducks by itself
+/// (`scenery::make_way`); this is the same, with the same patience, for what stands here on feet of
+/// its own.
+#[allow(clippy::type_complexity)]
+pub fn make_way(
+    time: Res<Time>,
+    lens: Res<super::view::Lens>,
+    cam: Query<&Transform, (With<PlayerRig>, Without<Stand>)>,
+    me: Query<&Transform, (With<LocalPlayer>, Without<Stand>, Without<PlayerRig>)>,
+    yards: Query<(), (With<Yard>, Without<Pictured>)>,
+    mut stands: Query<(Entity, &Stand, &ChildOf, &Children, &mut Transform, &mut Visibility)>,
+    boxes: Query<(&Aabb, &Transform), (Without<Stand>, Without<LocalPlayer>, Without<PlayerRig>)>,
+    mut ducks: Local<Vec<(Entity, f32, f32)>>,
+) {
+    let (Ok(cam), Ok(me)) = (cam.single(), me.single()) else { return };
+    let him = me.translation + me.translation.normalize_or(Vec3::Y) * 0.7;
+    // (over his shoulder, or bent over a picture, the lens knows where it is going)
+    let looks = lens.over <= 0.0 && lens.line <= 0.0;
+    let dt = time.delta_secs().min(0.1);
+    ducks.retain(|d| stands.contains(d.0));
+    for (e, stand, up, kids, mut tf, mut vis) in &mut stands {
+        if !yards.contains(up.parent()) {
+            continue;
+        }
+        if matches!(stand.what, Thing::Card(_) | Thing::Sock) {
+            let gone = looks && stand.home.translation.distance(cam.translation) < CARD_ROOM;
+            vis.set_if_neq(if gone { Visibility::Hidden } else { Visibility::Inherited });
+        }
+        if !matches!(stand.what, Thing::Shelf | Thing::Awning | Thing::Set | Thing::Dummy) {
+            continue;
+        }
+        let bad = looks
+            && kids.iter().any(|k| {
+                boxes.get(k).is_ok_and(|(b, own)| {
+                    let into = (stand.home.to_matrix() * own.to_matrix()).inverse();
+                    hides(into.transform_point3(cam.translation), into.transform_point3(him), b.center.into(), b.half_extents.into())
+                })
+            });
+        let nth = match ducks.iter().position(|d| d.0 == e) {
+            Some(n) => n,
+            None if bad => {
+                ducks.push((e, 0.0, 1.0));
+                ducks.len() - 1
+            }
+            None => continue,
+        };
+        let (_, since, left) = &mut ducks[nth];
+        *since = if bad { since.max(0.0) + dt } else { since.min(0.0) - dt };
+        if *since > if *left < 1.0 { 0.0 } else { PATIENCE } {
+            *left = (*left - dt / DOWN).max(0.0);
+        } else if *since < -PATIENCE {
+            *left = (*left + dt / UP).min(1.0);
+        }
+        let k = STUMP + (1.0 - STUMP) * *left * *left * (3.0 - 2.0 * *left);
+        tf.set_if_neq(stand.grown(k));
+        if *left >= 1.0 && *since < 0.0 {
+            ducks.swap_remove(nth);
+        }
+    }
+}
+
 pub fn self_check() -> Result<(), String> {
+    // a shelf between the lens and him, behind the lens, behind him, beside the two, and in front of the glass
+    let (eye, him) = (Vec3::new(0.0, 3.0, 8.0), Vec3::new(0.0, 1.0, 0.0));
+    let half = Vec3::new(0.8, 0.9, 0.3);
+    for (mid, want) in [
+        (Vec3::new(0.0, 1.6, 4.0), true),
+        (Vec3::new(0.0, 0.9, 11.0), false),
+        (Vec3::new(0.0, 0.9, -1.2), false),
+        (Vec3::new(3.0, 0.9, 4.0), false),
+        (Vec3::new(1.4, 2.6, 6.8), true),
+        (Vec3::new(1.4, 2.6, 9.9), false),
+    ] {
+        if hides(eye, him, mid, half) != want {
+            return Err(format!("the camp: something at {mid} is in the way of the lens: {}", !want));
+        }
+    }
     // the lantern: something of a night in which it is on, something in which it is not, and never
     // three changes in a second
     let (mut lit, mut was, mut turns) = (0, works(0.0) > 0.5, Vec::new());
