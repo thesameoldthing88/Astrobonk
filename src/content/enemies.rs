@@ -504,7 +504,7 @@ impl BossKind {
             CraterpillarJr => BossDef {
                 kind: *self,
                 name: "Craterpillar Jr",
-                hp: 700.0,
+                hp: 1100.0,
                 speed: 3.4,
                 damage: 16.0,
                 scale: 2.6,
@@ -514,7 +514,7 @@ impl BossKind {
             RoverGoneWrong => BossDef {
                 kind: *self,
                 name: "Rover Gone Wrong",
-                hp: 1100.0,
+                hp: 1700.0,
                 speed: 5.2,
                 damage: 20.0,
                 scale: 2.2,
@@ -524,7 +524,7 @@ impl BossKind {
             Craterpillar => BossDef {
                 kind: *self,
                 name: "THE CRATERPILLAR",
-                hp: 6400.0,
+                hp: 7400.0,
                 speed: 3.0,
                 damage: 26.0,
                 scale: 4.6,
@@ -534,7 +534,7 @@ impl BossKind {
             Anubot => BossDef {
                 kind: *self,
                 name: "JUDGE ANUBOT",
-                hp: 9600.0,
+                hp: 13000.0,
                 speed: 3.6,
                 damage: 32.0,
                 scale: 4.2,
@@ -544,7 +544,7 @@ impl BossKind {
             HollowCosmonaut => BossDef {
                 kind: *self,
                 name: "THE HOLLOW COSMONAUT",
-                hp: 8400.0,
+                hp: 9000.0,
                 speed: 3.6,
                 damage: 30.0,
                 scale: 3.4,
@@ -554,7 +554,7 @@ impl BossKind {
             WelcomeCommittee => BossDef {
                 kind: *self,
                 name: "THE WELCOME COMMITTEE",
-                hp: 1000.0,
+                hp: 1250.0,
                 speed: 2.4,
                 damage: 18.0,
                 scale: 2.6,
@@ -564,7 +564,7 @@ impl BossKind {
             Prospector9 => BossDef {
                 kind: *self,
                 name: "PROSPECTOR-9",
-                hp: 1300.0,
+                hp: 1600.0,
                 speed: 3.0,
                 damage: 20.0,
                 scale: 2.4,
@@ -574,7 +574,7 @@ impl BossKind {
             PartyLine => BossDef {
                 kind: *self,
                 name: "THE PARTY LINE",
-                hp: 1000.0,
+                hp: 1300.0,
                 speed: 1.0,
                 damage: 17.0,
                 scale: 2.5,
@@ -584,7 +584,7 @@ impl BossKind {
             Ballerina => BossDef {
                 kind: *self,
                 name: "THE BALLERINA",
-                hp: 1300.0,
+                hp: 1500.0,
                 speed: 6.0,
                 damage: 20.0,
                 scale: 2.6,

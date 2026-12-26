@@ -20,14 +20,14 @@ use std::f32::consts::{PI, TAU};
 pub const PHASES: [Phase; 3] = [
     Phase {
         name: "",
-        until: 0.66,
+        until: 0.62,
         enter: 2.4,
         moves: &[m(Does::Train, 0.0, 4.0, 0.0), m(Does::Charge, 1.05, 1.7, 0.7), m(Does::Train, 0.0, 2.4, 0.0), m(Does::Coil, 0.9, 3.4, 1.2)],
         round: 4,
     },
     Phase {
         name: "THE BLOOM",
-        until: 0.33,
+        until: 0.29,
         enter: 1.8,
         moves: &[m(Does::Bloom, 1.75, 2.7, 0.0), m(Does::Bloom, 1.35, 2.5, 0.0), m(Does::Bloom, 1.0, 1.55, 0.0), m(Does::Stuck, 0.0, 4.8, 1.1)],
         round: 4,
@@ -82,7 +82,7 @@ const ARCH: (f32, f32, f32) = (13.5, 6.6, 1.5);
 /// How deep it goes.
 const DEEP: f32 = 7.0;
 /// Of the last third: how much the choir carries between them, and the head on its own.
-pub const ALONE: f32 = 0.11;
+pub const ALONE: f32 = 0.10;
 /// The choir: a bar of twelve notes, one for every helmet, sung as it comes down. Half the bar it
 /// is in the air, and half of it it sits there.
 pub const NOTE_SECS: f32 = 0.24;
@@ -234,23 +234,32 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
             if many == 0 {
                 me.f.call(1);
             } else if let Some(s) = quarry {
-                // it keeps its distance, and beats time
-                if w.arc(me.e.dir, s.dir) < 11.0 {
+                // It keeps its distance, and beats time. (And it goes where its choir goes: whoever
+                // leads them half round the world has it behind him when the last of them is gone.)
+                let far = w.arc(me.e.dir, s.dir);
+                if far < 11.0 {
                     me.turn(-me.toward(s.dir), 2.4);
                     me.go(&w.planet, 4.4);
                 } else {
                     me.turn(me.toward(s.dir), 2.4);
+                    me.go(&w.planet, 10.0 * ((far - 14.0) / 3.0).clamp(0.0, 1.0));
                 }
             }
         }
         (_, Does::Alone) => {
-            // nobody left to follow it. It runs, not very fast, and looks back
+            // Nobody left to follow it. It runs, not very fast; and when it has got away it stops,
+            // because it would like to know whether anybody is coming
             if let Some(s) = quarry {
+                let far = w.arc(me.e.dir, s.dir);
+                let runs = ((14.0 - far) / 3.0).clamp(0.0, 1.0);
                 let away = -me.toward(s.dir);
-                let weave = Quat::from_axis_angle(me.e.dir, (me.f.clock * 1.7).sin() * 0.9) * away;
-                me.turn(weave, 3.0);
+                if runs > 0.0 {
+                    me.turn(Quat::from_axis_angle(me.e.dir, (me.f.clock * 1.7).sin() * 0.9) * away, 3.0);
+                } else {
+                    me.turn(-away, 2.0);
+                }
+                me.go(&w.planet, 4.6 * runs);
             }
-            me.go(&w.planet, 4.6);
         }
         _ => {}
     }
