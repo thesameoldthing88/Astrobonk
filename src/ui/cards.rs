@@ -34,8 +34,8 @@ use bevy::prelude::*;
 /// weapon to the top for something the cap will refuse.
 fn no_slot(ps: &PlayerState) -> (Patch, String, bool) {
     let n = ps.evo_cap();
-    let words = if n == 1 { "evolves nothing more: one a run".into() } else { format!("evolves nothing more: {n} a run") };
-    (Patch::Sign(Sign::Lock), words, false)
+    let many = if n == 1 { "one evolution".into() } else { format!("{n} evolutions") };
+    (Patch::Sign(Sign::Lock), format!("{many} a run, and that was it"), false)
 }
 
 /// Everything written on a card.
