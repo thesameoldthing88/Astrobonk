@@ -109,25 +109,43 @@ fn stem(m: &mut MeshData, p: &Paints, high: f32, thick: f32, lean: Vec2) {
 
 /// Rings of one colour each, from the middle out: a dish that turns up at the edge. `fine`: how many
 /// corners the edge of a petal has, two or four. (There are more than two thousand of these flowers,
-/// and a third of them can be seen at once: they have as few corners as nobody will miss.)
+/// and a third of them can be seen at once: they have as few corners as nobody will miss. But where
+/// two rings meet they have the very same ones: through a seam that does not quite close one sees the
+/// ground, and round every pinhole in a petal there is a dot of ink.)
 fn dish(m: &mut MeshData, p: &Paints, at: Vec3, r: f32, rise: f32, (petals, fine): (usize, usize), colors: &[(f32, u32)]) {
+    let circle = |q: f32, n: usize, torn: bool| -> (Vec<Vec3>, Vec<Vec3>) {
+        let corner = |i: usize| {
+            let turn = -((i % n) as f32 / n as f32) * TAU;
+            // (the last of them is cut into petals)
+            let q = if torn { q * (1.0 - 0.30 * (0.5 - 0.5 * (turn * petals as f32).cos())) } else { q };
+            let (x, z, steep) = (turn.cos(), turn.sin(), 3.0 * rise * q * q);
+            (Vec3::new(x * q, rise * q * q * q, z * q) * r, Vec3::new(x * steep, -1.0, z * steep).normalize())
+        };
+        (0..=n).map(corner).unzip()
+    };
+    let n = petals * 2;
     let mut from = 0.0;
     for (k, (to, hex)) in colors.iter().enumerate() {
-        let (a, b) = (from, *to);
         let edge = k + 1 == colors.len();
-        let n = petals * if edge { fine } else { 2 };
-        let ring = |u: f32, v: f32| {
-            let turn = -u * TAU;
-            // (the last ring is cut into petals)
-            let cut = if edge { 1.0 - 0.30 * v * (0.5 - 0.5 * (turn * petals as f32).cos()) } else { 1.0 };
-            let q = (a + (b - a) * v) * cut;
-            // (and on its inside, where it has a corner and its neighbour has none, it keeps to the
-            // straight line between two of his)
-            let between = v == 0.0 && n > petals * 2 && (u * n as f32).round() as usize % 2 == 1;
-            let out = q * r * if between { (TAU / n as f32).cos() } else { 1.0 };
-            Vec3::new(turn.cos() * out, rise * q * q * q * r, turn.sin() * out)
-        };
-        m.add_patch(n, 1, ring, Transform::from_translation(at), p.glow(*hex, Glow::Steady).with_alpha(LIGHT));
+        // corners outside for every one inside
+        let step = if edge { fine / 2 } else { 1 };
+        let ((mut verts, mut norms), outside) = (circle(from, n, false), circle(*to, n * step, edge));
+        let first = verts.len() as u32;
+        verts.extend(outside.0);
+        norms.extend(outside.1);
+        let mut tris = Vec::new();
+        for i in 0..n as u32 {
+            let (a, b, c, d) = (i, i + 1, first + i * step as u32, first + (i + 1) * step as u32);
+            let mid = c + step as u32 / 2;
+            if mid != c {
+                tris.extend([a, mid, c]);
+            }
+            if from > 0.0 {
+                tris.extend([a, b, mid]);
+            }
+            tris.extend([b, d, mid]);
+        }
+        m.push(&verts, &norms, &tris, Transform::from_translation(at), p.glow(*hex, Glow::Steady).with_alpha(LIGHT));
         from = *to;
     }
 }
