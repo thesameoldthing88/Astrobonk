@@ -306,7 +306,7 @@ fn milo(root: &mut Nest, kit: &Kit, suit: crate::content::characters::SuitKind) 
                 BorderColor::all(hex(0xE9FAFF)),
             ));
         });
-        kit.meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(CHEEK), bottom: Val::Px(15.0), width: Val::Px(TUBE_W), ..default() }, TUBE_H, SKY, 1.0).insert((Oxygen, Motion::default()));
+        kit.marked_meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(CHEEK), bottom: Val::Px(15.0), width: Val::Px(TUBE_W), ..default() }, TUBE_H, SKY, 1.0).insert((Oxygen, Motion::default()));
         c.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(HEAD + 12.0), bottom: Val::Px(17.0), align_items: AlignItems::FlexEnd, column_gap: Val::Px(7.0), ..default() }).with_children(|c| {
             c.spawn((Says::Oxygen, Sticker::new("100", 22.0, CREAM), Motion::default()));
             c.spawn((Says::Shield, Sticker::new("", 18.0, hex(0xD6F3FF)), Motion::default()));
@@ -626,7 +626,8 @@ pub fn update_vitals(
         if p.shade != shade {
             if let Ok((mut bg, mut body)) = liquids.get_mut(tube.fill()) {
                 p.shade = shade;
-                let c = SKY.mix(&legible(danger, 3.0), (shade as f32 / 12.0 * 2.0).min(1.0));
+                // (against the tube, which is lighter than ink)
+                let c = SKY.mix(&legible(danger, 4.5), (shade as f32 / 12.0 * 2.0).min(1.0));
                 (bg.0, *body) = (c, liquid(c));
             }
         }
@@ -634,7 +635,9 @@ pub fn update_vitals(
     for (says, mut s, m) in &mut words {
         match says {
             Says::Oxygen => {
-                Sticker::say(&mut s, format!("{:.0}/{:.0}", ps.hp.max(0.0).ceil(), max));
+                // (never none while he stands, and never more than there is)
+                let full = max.round();
+                Sticker::say(&mut s, format!("{:.0}/{full:.0}", ps.hp.max(0.0).ceil().min(full)));
             }
             Says::Shield => {
                 Sticker::say(&mut s, if ps.shield >= 0.5 { format!("+{:.0}", ps.shield) } else { String::new() });

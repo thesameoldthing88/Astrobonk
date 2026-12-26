@@ -332,7 +332,7 @@ pub fn halo(p: &mut Nest, kit: &Kit, color: Color, mid: Vec2, at: Option<f32>) {
 /// Everything on the front. `at` is when it is first seen, for the things that arrive after
 /// it: the stamp of a NEW, the pip that fills.
 pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Option<f32>) {
-    let colour = spec.grade.color(palette);
+    let colour = spec.grade.on_paper(palette);
     let danger = palette.danger();
     let mid = CARD * 0.5 + WINDOW.0 + Vec2::new(-1.0, -1.0);
     let later = |d: f32| at.map(|a| a + d);
