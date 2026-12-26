@@ -70,6 +70,7 @@ use crate::content::characters::SuitKind;
 use crate::content::Rarity;
 use crate::save::MetaSave;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -777,6 +778,21 @@ impl Motion {
     }
 }
 
+/// Everything on this page turned up long ago: for one that is laid out again over itself, and
+/// was there all along as far as anybody could see. (`commands.spawn(page).queue(kit::settled)`)
+pub fn settled(mut page: EntityWorldMut) {
+    let root = page.id();
+    page.world_scope(|world| {
+        let mut line = vec![root];
+        while let Some(e) = line.pop() {
+            if let Some(mut m) = world.get_mut::<Motion>(e) {
+                m.age = 1.0e3;
+            }
+            line.extend(world.get::<Children>(e).into_iter().flat_map(|kids| kids.iter()));
+        }
+    });
+}
+
 /// Out past the end and back: 0 to 1 with one overshoot.
 pub fn overshoot(t: f32, k: f32) -> f32 {
     let u = t.clamp(0.0, 1.0) - 1.0;
@@ -1016,10 +1032,11 @@ fn breath(words: &str, wide: f32, measure: impl Fn(&str) -> f32) -> Option<Strin
     Some(format!("{}\n{}", &words[..at], &words[at + 1..]))
 }
 
-/// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
+/// Point at this to read about it. Needs an `Interaction` on a node (both added for you: what
+/// hangs on something that is no node is laid out nowhere, and the word ASSISTED once hung there).
 /// With nothing in it, nothing turns up.
 #[derive(Component, Clone, Default)]
-#[require(Interaction)]
+#[require(Interaction, Node)]
 pub struct Tip {
     pub head: String,
     pub body: String,
@@ -1126,7 +1143,17 @@ impl Plugin for KitPlugin {
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen
             // this frame
-            .add_systems(PostUpdate, (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
+            // (and before anybody works out what can be seen and what lies over what: the letters
+            // of a sticker are cut in here, and on a page that was laid out again they were under
+            // the dark behind it for a frame, headline and prices and all)
+            .add_systems(
+                PostUpdate,
+                (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
+                    .chain()
+                    .before(UiSystems::Prepare)
+                    .before(UiSystems::Stack)
+                    .before(VisibilitySystems::VisibilityPropagate),
+            );
     }
 }
 

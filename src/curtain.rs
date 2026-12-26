@@ -88,7 +88,7 @@ impl Plugin for CurtainPlugin {
 
 /// What the renderer still has on the stove. Shared with its world, which runs beside ours.
 #[derive(Resource, Clone, Default)]
-struct Kitchen(Arc<Stove>);
+pub struct Kitchen(Arc<Stove>);
 
 #[derive(Default)]
 struct Stove {
@@ -290,7 +290,7 @@ fn call_for_dark(mut c: ResMut<Curtain>, pending: Res<PendingStage>, run: Option
 }
 
 /// Up, once there is nothing left to build.
-fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen: Res<Kitchen>, card: Option<Res<RenderAdapterInfo>>, mut c: ResMut<Curtain>, cast: Query<(), With<Understudy>>) {
+pub fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen: Res<Kitchen>, card: Option<Res<RenderAdapterInfo>>, mut c: ResMut<Curtain>, cast: Query<(), With<Understudy>>) {
     kitchen.0.open.store(c.opening && c.clock > PEEK.0, Relaxed);
     if !c.is_dark() || c.planet || c.waiting.is_some() || *state.get() == AppState::Boot {
         return;
@@ -314,7 +314,7 @@ fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen:
 
 /// Somebody who will be needed later, led past the lens in the dark.
 #[derive(Component)]
-struct Understudy;
+pub struct Understudy;
 
 /// Paint and vertex layout: what the renderer builds a pipeline for.
 fn sort_of<M: Material>(mesh: &Handle<Mesh>, paint: &Handle<M>, meshes: &Assets<Mesh>) -> (AssetId<M>, u64) {
