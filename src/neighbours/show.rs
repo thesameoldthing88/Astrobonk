@@ -121,12 +121,28 @@ pub fn happens(
                     b.ring(ground(dir), dir, 5.0, 0.55, 0.20, GOLD * 1.6);
                     b.cheer(at, dir, 14, 6.5, GOLD * 1.8);
                 } else {
-                    b.dust(ground(dir), dir, Vec3::ZERO, 8, 3.0, 0.24);
+                    // up, and away
+                    b.dust(ground(dir), dir, Vec3::ZERO, 16, 5.0, 0.30);
+                    b.ring(ground(dir), dir, 3.6, 0.40, 0.18, CREAM);
+                    b.add(Bit::new(Shape::Star, at + dir * 0.8, dir, 0.7, 0.5, GOLD * 2.0).vel(dir * 2.4).spin(0.2, 3.0));
                 }
             }
             NeighbourFx::Thrown { who, .. } => {
                 if me.iter().any(|id| id.0 == who) {
                     shake.add(0.45);
+                }
+            }
+            // (nothing at all: that is what is the matter with it)
+            NeighbourFx::Grabbed { .. } => {}
+            NeighbourFx::Unplugged { dir, many } => {
+                // all of its tape at once, by the metre
+                let at = ground(dir) + dir * 0.7;
+                b.add(Bit::new(Shape::Burst { points: 9 }, at, dir, 1.1 + 0.06 * many as f32, 0.18, CREAM * 1.7));
+                b.ring(ground(dir), dir, 2.0 + 0.16 * many as f32, 0.42, 0.14, CREAM);
+                for i in 0..8 + 2 * many as usize {
+                    let out = (anyhow(dir, rng) * rng.gen_range(0.5..1.4) + dir * rng.gen_range(1.0..2.8)) * rng.gen_range(2.2..4.8);
+                    let col = if i % 4 == 3 { Vec3::new(0.80, 0.74, 0.60) } else { Vec3::new(0.16, 0.075, 0.045) };
+                    b.chip(at, dir, out, rng.gen_range(0.10..0.21), col);
                 }
             }
         }
@@ -144,6 +160,7 @@ pub fn show(
     mut errands: ResMut<Errands>,
     here: Query<&Player>,
     there: Query<&RemoteAstronaut>,
+    lens: Query<&Transform, (With<crate::player::PlayerRig>, Without<Player>)>,
     q: Query<(Entity, &Enemy, &EnemyVis, &PoseMemo, &Transform), (Without<Player>, Without<Buried>)>,
     crowd: Query<(&Enemy, &Transform), Without<Player>>,
     mut seen: Local<HashMap<Entity, Seen>>,
@@ -158,9 +175,22 @@ pub fn show(
         return;
     }
     let (b, a11y, rng) = (&mut *bits, &save.accessibility, &mut rand::thread_rng());
+    let eye = lens.iter().next().map(|tf| tf.translation);
     let men: Vec<Vec3> = here.iter().map(|p| p.dir).chain(there.iter().map(|r| r.dir)).collect();
     let nearest = |d: Vec3| men.iter().copied().max_by(|x, y| x.dot(d).total_cmp(&y.dot(d))).unwrap_or(d);
     seen.retain(|e, _| q.contains(*e));
+    // who goes round whom: chalk on the ground, or nobody knows that he is in the middle of something
+    for m in &men {
+        let near = |d: Vec3| nearest(d) == *m && sphere::arc_dist(d, *m, planet.radius) < ORBITER_RING * 1.6;
+        let them: Vec<(f32, f32)> = q
+            .iter()
+            .filter(|(_, e, vis, ..)| e.kind == EnemyKind::OrbiterWisp && matches!(vis.state, wisp::CIRCLES | wisp::AIMS) && near(e.dir))
+            .map(|(_, e, vis, memo, _)| (wisp::bearing(*m, e.dir), if vis.state == wisp::AIMS { (memo.age / ORBITER_AIM).clamp(0.05, 1.0) } else { 0.0 }))
+            .collect();
+        if !them.is_empty() {
+            peril::orbit(b, &planet, *m, ORBITER_RING, &them, 1.0);
+        }
+    }
     for (id, e, vis, memo, tf) in &q {
         if !is_one(e.kind) {
             continue;
@@ -246,6 +276,15 @@ pub fn show(
                 }
             }
             EnemyKind::StaticHerald => {
+                // The one cold light in the place is the one she reads by. It is as big in the picture
+                // from the far side of a crowd as it is from here, which is how to find her again.
+                if let Some(eye) = eye {
+                    let glass = tf.transform_point(Vec3::new(0.0, 1.11, -0.20));
+                    let far = eye.distance(glass);
+                    let flick = if a11y.photosensitive { 1.0 } else { 0.92 + 0.08 * (now * 7.3 + tf.translation.x).sin() };
+                    let size = (far * 0.030).clamp(0.30, 1.15) * flick;
+                    b.add(Bit::new(Shape::Glint, glass, up, size, 1.0, Vec3::new(0.46, 0.74, 1.0) * 1.9).spin(0.35 + 0.05 * now, 0.0).held());
+                }
                 // how far it is quiet, for whoever has the sound off: a chalk line, broken like a
                 // library's "please wait here"
                 let me = here.iter().next().map_or(f32::MAX, |p| sphere::arc_dist(p.dir, up, planet.radius));
@@ -254,13 +293,29 @@ pub fn show(
                     peril::hush(b, &planet, up, HERALD_HUSH.0, now, near);
                 }
             }
-            EnemyKind::GlowsporeHorror if vis.state == pinata::RUNS => {
-                if changed {
+            EnemyKind::GlowsporeHorror if vis.state != pinata::ROCKS => {
+                if changed && vis.state == pinata::BOLTS && before == pinata::RUNS {
+                    // ...and that was all you were ever going to see of it but its back
+                    b.add(Bit::new(Shape::Burst { points: 9 }, ground + up * 0.4 - memo.heading, up, 0.9, 0.18, CREAM * 1.7));
+                    b.dust(ground, up, -memo.heading, 14, 4.5, 0.26);
+                }
+                if changed && before == pinata::LEAPS {
+                    b.dust(ground, up, Vec3::ZERO, 9, 3.4, 0.24);
+                }
+                if vis.state != pinata::RUNS {
+                    // so fast that it leaves some of itself behind
+                    for i in 0..4 {
+                        let back = tf.translation + up * (0.75 * i as f32 - 0.9) * 0.55 * e.scale - memo.heading * 0.6;
+                        let long = 2.2 + 1.3 * (now * 11.0 + i as f32 * 1.9).sin().abs();
+                        b.streak(back, back - memo.heading * long, 0.10, PAPER[i % 5], 0.8);
+                    }
+                }
+                if changed && before == pinata::ROCKS {
                     // it has seen you
                     b.add(Bit::new(Shape::Star, tf.translation + up * 1.4 * e.scale, up, 0.55, 0.5, GOLD * 2.0).vel(up * 1.6).spin(0.2, 3.0));
                     b.dust(ground, up, -memo.heading, 7, 3.0, 0.20);
                 }
-                for _ in 0..many(&mut was.owed, 13.0, dt) {
+                for _ in 0..many(&mut was.owed, if vis.state == pinata::RUNS { 13.0 } else { 34.0 }, dt) {
                     let at = tf.translation + up * rng.gen_range(0.0..0.7) - memo.heading * 0.5;
                     let out = -memo.heading * rng.gen_range(0.4..1.6) + anyhow(up, rng) * 0.7 + up * rng.gen_range(0.3..1.4);
                     b.add(Bit::new(Shape::Chip, at, up, rng.gen_range(0.07..0.12), rng.gen_range(0.6..1.1), PAPER[rng.gen_range(0..5)]).vel(out).falls(4.0).drag(1.6).spin(rng.gen_range(0.0..TAU), 9.0).filler());

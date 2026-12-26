@@ -25,12 +25,12 @@ const UNEASY: f32 = 20.0;
 /// EVERY machine with ears: what it is like to be him, just now.
 pub fn nerves(
     planet: Option<Res<CurrentPlanet>>,
-    me: Query<(&Player, &InputIntent), With<LocalPlayer>>,
+    me: Query<(&Player, &InputIntent, Has<Held>), With<LocalPlayer>>,
     q: Query<(&Enemy, &EnemyVis)>,
     mut nerves: ResMut<Nerves>,
 ) {
     let mut now = Nerves::default();
-    if let (Some(planet), Ok((p, intent))) = (planet, me.single()) {
+    if let (Some(planet), Ok((p, intent, held))) = (planet, me.single()) {
         for (e, vis) in &q {
             let far = sphere::arc_dist(p.dir, e.dir, planet.radius);
             match e.kind {
@@ -47,6 +47,10 @@ pub fn nerves(
                 }
                 _ => {}
             }
+        }
+        if held {
+            // somebody has got hold of him. It is very quiet; even his heart is
+            now = Nerves { library: 1.0, watched: 0.0 };
         }
     }
     nerves.set_if_neq(now);
@@ -90,8 +94,14 @@ pub fn hear(
                     say(Sfx::Giggle, pos, 7.0, 0.0);
                 }
             }
-            // that one is his to be surprised about
-            NeighbourFx::Thrown { .. } => {}
+            // (the last one it takes)
+            NeighbourFx::Unplugged { dir, .. } => {
+                let pos = planet.surface_point(dir);
+                say(Sfx::Pot, pos, 1.0, 5.0);
+                say(Sfx::Beep, pos, 1.0, -9.0);
+            }
+            // those are his to be surprised about
+            NeighbourFx::Thrown { .. } | NeighbourFx::Grabbed { .. } => {}
         }
     }
     let on = going.on() && !hush.0;
@@ -121,6 +131,8 @@ pub fn hear(
             (EnemyKind::OrbiterWisp, wisp::CIRCLES) if new && before == Some(wisp::AIMS) => say(Sfx::Pew, pos, 5.0, -5.0),
             (EnemyKind::StaticHerald, _) if before.is_none() && ear.far(pos) < HERALD_HUSH.0 + 20.0 => say(Sfx::Shush, pos, -2.0, -1.0),
             (EnemyKind::GlowsporeHorror, pinata::RUNS) if new => say(Sfx::Giggle, pos, 0.0, 2.0),
+            // (it has thought of something)
+            (EnemyKind::GlowsporeHorror, pinata::BOLTS) if before == Some(pinata::RUNS) => say(Sfx::Giggle, pos, 2.0, 5.0),
             _ => {}
         }
         // the motor: up to speed, and down again

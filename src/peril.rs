@@ -116,6 +116,14 @@ impl Taste {
     }
 }
 
+/// Whether danger paint at `up` wants a pale line round it, and not an inky one: for whoever asks for
+/// outlines, always. And at night for whoever's danger is a dark colour: navy blue on a navy blue
+/// night is a warning nobody gets, and there are blows that only ever fall there (`neighbours::gnome`).
+fn pale(b: &Bits, up: Vec3, contrast: bool) -> bool {
+    let dark = b.danger.dot(Vec3::new(0.2126, 0.7152, 0.0722)) < 0.15;
+    contrast || dark && b.sun.is_some_and(|s| s.is_night(up))
+}
+
 /// The hoop round something that is going to hurt: `r` metres is where it stops, `hole` where it
 /// starts, `t` runs from 0 to 1 when it lands, `left` seconds from now.
 #[allow(clippy::too_many_arguments)]
@@ -130,7 +138,7 @@ fn target(b: &mut Bits, on: &Paper, r: f32, hole: f32, t: f32, left: f32, bite: 
     if edge > hole + 0.12 && t < 0.97 {
         on.hoop(b, edge - 0.09, edge, hot.lerp(WHITE_HOT, 0.35), 0.95);
     }
-    let (rim, ink, thick) = if taste.contrast { (hot, Vec3::ONE * 1.6, 0.15) } else { (hot, INK, 0.075) };
+    let (rim, ink, thick) = if pale(b, on.up, taste.contrast) { (hot, Vec3::ONE * 1.6, 0.15) } else { (hot, INK, 0.075) };
     let turn = if taste.calm { 0.0 } else { taste.clock * 0.35 };
     let teeth = |r: f32| (r * 5.0).round().max(8.0) as usize;
     let deep = (0.26 + 0.035 * r) * bite;
@@ -244,7 +252,7 @@ fn lane(b: &mut Bits, planet: &CurrentPlanet, from: Vec3, aim: Vec3, start: f32,
             [(spot(at, -half), deep, wash * fade(at)), (spot(at, half), deep, wash * fade(at))]
         }));
         for side in [-1.0, 1.0] {
-            let (ink, col) = if taste.contrast { (Vec3::ONE * 1.6, hot) } else { (INK, hot) };
+            let (ink, col) = if pale(b, from, taste.contrast) { (Vec3::ONE * 1.6, hot) } else { (INK, hot) };
             for (inner, outer, c) in [(half, half + 0.08, ink), (half - 0.09, half, col)] {
                 b.floor((0..=rows).map(|i| {
                     let at = start + (long - start) * i as f32 / rows as f32;
@@ -288,7 +296,7 @@ pub fn breath(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, way: Vec3, half: 
         on.slice(b, (near, edge), fan, deep.lerp(hot, 0.35), 0.26);
         on.slice(b, ((edge - 0.10).max(near), edge), fan, hot.lerp(WHITE_HOT, 0.35), 0.9);
     }
-    let (rim, ink, thick) = if contrast { (hot, Vec3::ONE * 1.6, 0.16) } else { (hot, INK, 0.08) };
+    let (rim, ink, thick) = if pale(b, dir, contrast) { (hot, Vec3::ONE * 1.6, 0.16) } else { (hot, INK, 0.08) };
     for side in [-1.0f32, 1.0] {
         for (from, to, col, k) in [(-thick, 0.0, ink, 0.8), (0.0, 0.13, rim, 1.0)] {
             b.floor((0..=14).map(|i| {
@@ -348,6 +356,43 @@ pub fn hush(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, r: f32, clock: f32,
     }
 }
 
+/// The way round somebody, `r` metres from him (`neighbours::wisp`). Whoever goes round draws it
+/// behind himself, a third of the circle each: one of them is a line in the dust, two leave a way out,
+/// and three are a cage. `them`: where on it each of them is, and how far along his aim (0: he takes
+/// none); the arrow in front of him says so, and grows toward the man in the middle.
+pub fn orbit(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, r: f32, them: &[(f32, f32)], alpha: f32) {
+    let on = Paper::at(planet, dir);
+    let behind = |at: f32| them.iter().map(|t| (at - t.0).rem_euclid(TAU)).filter(|gap| *gap > 0.02).fold(TAU, f32::min);
+    // (one after the other all the way round, a car's length more or less)
+    let shut = them.len() > 2 && them.iter().all(|t| behind(t.0) < TAU / 3.0 + 0.45);
+    let edge = if pale(b, dir, false) { None } else { Some((INK, 0.09, 0.45)) };
+    for (at, aim) in them {
+        let share = if shut { behind(*at) } else { behind(*at).min(TAU / 3.0) };
+        for (col, grow, k) in edge.into_iter().chain([(Vec3::new(0.90, 1.0, 0.94) * 1.6, 0.0, 0.92)]) {
+            // a point in front, as a comet has; and chalk runs out toward the end of a line, unless
+            // the next one takes it up there
+            b.floor((0..=26).map(|i| {
+                let f = (i as f32 - 2.0) / 24.0;
+                let (a, wide) = match i {
+                    0 => (at + 0.10 + grow / r, 0.0),
+                    1 => (at + 0.01, 0.34 + grow),
+                    _ => (at - share * f, if shut { 0.11 } else { 0.13 - 0.11 * f } + grow),
+                };
+                [(on.spot(a, r - wide), col, k * alpha), (on.spot(a, r + wide), col, k * alpha)]
+            }));
+        }
+        if *aim > 0.0 {
+            let (half, deep) = (0.30 + 0.40 * aim, 0.8 + 2.4 * aim);
+            for (grow, col, k) in [(0.10, if pale(b, dir, false) { Vec3::ONE * 1.6 } else { INK }, 0.8), (0.0, b.danger * BRIGHT, 1.0)] {
+                b.floor((0..=1).map(|i| {
+                    let (wide, near) = [(half + 1.6 * grow, r - 0.45 + grow), (0.0, r - 0.45 - deep - 3.0 * grow)][i];
+                    [-1.0, 1.0].map(|s| (on.spot(at + s * wide / r, near), col, k * alpha))
+                }));
+            }
+        }
+    }
+}
+
 /// Everything in it goes round and in.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn whirl(b: &mut Bits, on: &Paper, r: f32, core: f32, arms: usize, turn: f32, col: Vec3, alpha: f32) {
@@ -393,7 +438,7 @@ pub(crate) fn threat(b: &mut Bits, planet: &CurrentPlanet, th: &Threat, taste: &
             for (from, to, alpha) in [(0.0, 1.6, 0.40), (1.6, 3.6, 0.27), (3.6, 6.4, 0.15)] {
                 on.hoop(b, r + from, r + to, col, alpha * k);
             }
-            on.hoop(b, r - 0.09, r, if taste.contrast { Vec3::ONE * 1.6 } else { INK }, 0.8);
+            on.hoop(b, r - 0.09, r, if pale(b, on.up, taste.contrast) { Vec3::ONE * 1.6 } else { INK }, 0.8);
             on.hoop(b, r, r + 0.22, hot, k);
             let turn = if taste.calm { 0.0 } else { taste.clock * 0.05 };
             on.teeth(b, r + 0.15, -0.75 * chatter, (r * 3.4) as usize, turn, hot, k);
@@ -430,7 +475,7 @@ fn strip(b: &mut Bits, planet: &CurrentPlanet, (from, way): (Vec3, Vec3), (start
     if t < 0.97 {
         lay(b, (edge - 0.12, edge), (-half, half), hot.lerp(WHITE_HOT, 0.35), 0.95);
     }
-    let (rim, ink, thick) = if taste.contrast { (hot, Vec3::ONE * 1.6, 0.15) } else { (hot, INK, 0.075) };
+    let (rim, ink, thick) = if pale(b, from, taste.contrast) { (hot, Vec3::ONE * 1.6, 0.15) } else { (hot, INK, 0.075) };
     let line = 0.13;
     for s in [-1.0f32, 1.0] {
         let side = |b: &mut Bits, a: f32, z: f32, col: Vec3, alpha: f32| lay(b, (start, long), ((s * a).min(s * z), (s * a).max(s * z)), col, alpha);
@@ -502,7 +547,7 @@ fn wave(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, r: f32, deep: f32, high:
     on.hoop(b, (back - 1.6).max(0.0), back, col, 0.16 * k);
     on.hoop(b, back, front, col.lerp(hot, 0.5), 0.72 * k);
     on.hoop(b, front - 0.16, front, hot.lerp(WHITE_HOT, 0.4), k);
-    on.hoop(b, front, front + 0.09, if taste.contrast { Vec3::ONE * 1.6 } else { INK }, 0.8 * k);
+    on.hoop(b, front, front + 0.09, if pale(b, on.up, taste.contrast) { Vec3::ONE * 1.6 } else { INK }, 0.8 * k);
     on.teeth(b, front - 0.05, -0.55, ((r * 3.0) as usize).clamp(14, 90), 0.0, hot, k);
     // the wall of it
     let n = (18.0 + r * 5.0).min(110.0) as usize;
