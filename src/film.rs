@@ -6,7 +6,7 @@
 //! | flag | default | what |
 //! |---|---|---|
 //! | `--from S` `--secs S` | scene's own | which stretch of the scene to keep |
-//! | `--every N` | 1 | keep every Nth frame |
+//! | `--every N` | 1 | keep every Nth frame (the ones between happen, and are not drawn) |
 //! | `--hud` | off | leave the HUD on |
 //! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
@@ -25,6 +25,7 @@
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
+//! | `eclipse` `stars` `storm` `devils` `bloom` `whiteout` | a planetary event from start to end (`film/sky.rs`) |
 
 use crate::content::enemies::{BossKind, EnemyKind};
 use crate::content::weapons::WeaponKind;
@@ -41,6 +42,8 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
+mod sky;
+
 pub const FPS: f32 = 30.0;
 /// Frames drawn before the clapper, once the curtain is up: the drop settles.
 const LEADER: u32 = 30;
@@ -55,7 +58,9 @@ impl Plugin for FilmPlugin {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
-            .add_systems(Update, shoot.after(stage).after(stunt))
+            .add_systems(Update, (shoot, blink).chain().after(stage).after(stunt).after(sky::stage).after(sky::stunt))
+            .add_systems(Update, sky::stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
+            .add_systems(Update, sky::stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, clear_the_set.before(crate::enemies::receive))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input));
@@ -75,6 +80,8 @@ struct Reel {
     frame: u32,
     kept: u32,
     after: u32,
+    /// Nobody will see this frame.
+    unseen: bool,
     cast: Vec<Entity>,
 }
 
@@ -97,7 +104,7 @@ impl Reel {
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),
-            _ => (0.0, 10.0),
+            other => sky::scene(other).map_or((0.0, 10.0), |(_, from, secs)| (from, secs)),
         };
         let leader = if scene == "curtain" { 1 } else { LEADER };
         Self {
@@ -111,6 +118,7 @@ impl Reel {
             frame: 0,
             kept: 0,
             after: 0,
+            unseen: false,
             cast: Vec::new(),
         }
     }
@@ -146,6 +154,7 @@ fn shoot(
         return;
     }
     let t = reel.t();
+    reel.unseen = true;
     if t >= reel.from + reel.secs {
         // let the last pictures reach the disk
         reel.after += 1;
@@ -159,8 +168,28 @@ fn shoot(
         let file = format!("{}-{:04}.png", reel.out, reel.kept);
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
         reel.kept += 1;
+        reel.unseen = false;
     }
     reel.frame += 1;
+}
+
+/// A frame that is not kept is not drawn: every lens is shut for it. (Drawing is nearly all of the
+/// time that a film takes on a machine without a graphics card.)
+fn blink(reel: Res<Reel>, mut cams: Query<(Entity, &mut Camera)>, mut shut: Local<Vec<Entity>>) {
+    if reel.unseen {
+        for (e, mut cam) in &mut cams {
+            if cam.is_active {
+                cam.is_active = false;
+                shut.push(e);
+            }
+        }
+    } else {
+        for e in shut.drain(..) {
+            if let Ok((_, mut cam)) = cams.get_mut(e) {
+                cam.is_active = true;
+            }
+        }
+    }
 }
 
 /// A scene that brings its own cast wants no reception (`enemies::receive`).
