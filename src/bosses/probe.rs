@@ -251,7 +251,11 @@ pub fn feet(
         let wish = flat(mind.wish, up) * mind.wish.length().min(1.0);
         let tries = mind.detour.tries;
         let wish = mind.detour.way(up, wish, p.grounded && !mind.jump, now, radius);
-        chart.round += u32::from(mind.detour.tries > tries);
+        if mind.detour.tries > tries {
+            chart.round += 1;
+            let touches = ground.rocks.iter().filter(|r| sphere::arc_dist(r.dir, up, radius) < r.radius + PLAYER_RADIUS + 0.3).count();
+            println!("  BOSS PROBE he gets nowhere: {far:.0} m off in fight {}, up against {touches} things ({} tries)", f.phase + 1, tries + 1);
+        }
         intent.wish = wish;
         intent.jump = mind.jump && p.grounded;
         intent.jump_held = true;
@@ -493,6 +497,8 @@ pub struct Tally {
     by: [HashMap<&'static str, (u32, f32)>; 4],
     lost: [f32; 4],
     off: [(f32, f32); 4],
+    /// Where it stands.
+    him: Vec3,
 }
 
 #[allow(clippy::type_complexity)]
@@ -507,6 +513,7 @@ pub fn tally(
 ) {
     let Some((kind, _)) = asked_for() else { return };
     for (_, e, f, ..) in bosses.iter().filter(|(b, ..)| b.kind == kind) {
+        tally.him = e.dir;
         for p in &men {
             let off = &mut tally.off[f.phase as usize];
             *off = (off.0 + sphere::arc_dist(p.dir, e.dir, planet.radius) * time.delta_secs(), off.1 + time.delta_secs());
@@ -616,12 +623,31 @@ pub fn over(world: &mut World) -> bool {
     chart.gone > 8.0
 }
 
+/// Where he is left standing, if it is not over in the end.
+fn whereabouts(world: &mut World) -> String {
+    let (him, r) = (world.resource::<Tally>().him, world.resource::<CurrentPlanet>().radius);
+    let mut q = world.query_filtered::<(&Player, &PlayerState, &crate::techs::MoveTech, &InputIntent), With<LocalPlayer>>();
+    let Some((p, ps, tech, intent)) = q.iter(world).next() else { return String::new() };
+    let things = world.get_resource::<PropColliders>().map_or(0, |c| c.0.iter().filter(|c| sphere::arc_dist(c.dir, p.dir, r) < c.radius + PLAYER_RADIUS + 0.3).count());
+    format!(
+        "{:.0} m off, wants to go {:.1} and goes {:.1} m/s (x{:.2}), {:.2} m up{}, {:?}, {things} things at him",
+        sphere::arc_dist(p.dir, him, r),
+        intent.wish.length(),
+        p.vel_t.length(),
+        ps.move_speed_mult(),
+        p.height,
+        if p.grounded { "" } else { " in the air" },
+        tech.grind
+    )
+}
+
 /// What came of it, and whether that is a fight. `None`: nobody asked.
 pub fn report(world: &mut World) -> Option<Result<String, String>> {
     let (kind, from) = asked_for()?;
     world.resource::<Tally>().say();
     let left = world.query::<(&Boss, &Enemy, &Fight)>().iter(world).find(|(b, ..)| b.kind == kind).map(|(b, e, f)| (e.hp / e.max_hp, f.phase, f.does(b.kind)));
     let coop = world.query::<&PlayerId>().iter(world).count() > 1;
+    let me = left.map(|_| whereabouts(world)).unwrap_or_default();
     let ledger = world.resource::<Ledger>();
     let chart = world.resource::<Chart>();
     let name = kind.def().name;
@@ -647,7 +673,7 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
     let line = if ledger.lit > 0.0 { format!("{line}; {:.0} s in his light", ledger.lit) } else { line };
     let line = if chart.round > 0 { format!("{line}; went round something {} times", chart.round) } else { line };
     if let Some((hp, phase, does)) = left {
-        return Some(Err(format!("{line}. It is still standing: {:.0}% of it, at {does:?} in fight {}", hp * 100.0, phase + 1)));
+        return Some(Err(format!("{line}. It is still standing: {:.0}% of it, at {does:?} in fight {}, and he is {me}", hp * 100.0, phase + 1)));
     }
     let met: Vec<u8> = ledger.entered.iter().filter(|(k, _)| *k == kind).map(|(_, p)| *p).collect();
     if met != (from..table.len() as u8).collect::<Vec<_>>() {
@@ -722,16 +748,23 @@ pub fn witness(
 
 /// `--balance`: when each of them came, in a stage that nobody has staged, how far he had got by then,
 /// and how long it stood, fight by fight.
-fn minutes(run: Res<RunState>, ledger: Res<Ledger>, bosses: Query<(&Boss, &Enemy)>, me: Query<&PlayerState, With<LocalPlayer>>, mut here: Local<Vec<BossKind>>) {
+fn minutes(run: Res<RunState>, ledger: Res<Ledger>, bosses: Query<(&Boss, &Enemy, &Fight)>, me: Query<&PlayerState, With<LocalPlayer>>, mut here: Local<Vec<(BossKind, u8)>>) {
     let now = format!("  BOSS t={:>4.0}s lvl={}", run.total_elapsed, me.iter().next().map_or(0, |ps| ps.level));
-    for (b, e) in &bosses {
-        if !here.contains(&b.kind) {
-            println!("{now} {} has come, {:.0} HP", b.kind.def().name, e.max_hp);
-            here.push(b.kind);
+    for (b, e, f) in &bosses {
+        match here.iter_mut().find(|(kind, _)| *kind == b.kind) {
+            None => {
+                println!("{now} {} has come, {:.0} HP", b.kind.def().name, e.max_hp);
+                here.push((b.kind, f.phase));
+            }
+            Some((_, phase)) if *phase != f.phase => {
+                *phase = f.phase;
+                println!("{now} {} begins fight {}", b.kind.def().name, f.phase + 1);
+            }
+            _ => {}
         }
     }
-    here.retain(|kind| {
-        let there = bosses.iter().any(|(b, _)| b.kind == *kind);
+    here.retain(|(kind, _)| {
+        let there = bosses.iter().any(|(b, ..)| b.kind == *kind);
         if !there {
             let stood: Vec<String> = ledger.stood.get(kind).iter().flat_map(|s| s.iter()).filter(|s| **s > 0.0).map(|s| format!("{s:.0}")).collect();
             println!("{now} {} is gone, after {} s", kind.def().name, stood.join(" + "));
