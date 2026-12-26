@@ -12,7 +12,7 @@
 //! down over one is let go of it (`interact::let_go`). What would end a run asks first ([`ask`]).
 
 use super::cards::{self, CardSpec, Fate, Home, Laid};
-use super::kit::{self, column, commas, row, Kit, Motion, Nest, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
@@ -185,7 +185,7 @@ fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
             ))
             .with_children(|p| {
                 p.spawn(kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(9.0), bottom: Val::Px(13.0) }, ..default() })).with_children(|p| {
-                    p.spawn(kit.scrawl(h.note, 18.0));
+                    p.spawn((kit.scrawl(h.note, 18.0), Node { max_width: Val::Px(kit.snug(Script::Hand, h.note, 18.0, 177.0)), ..default() }));
                 });
             });
         }
@@ -627,6 +627,11 @@ pub struct Prize;
 #[derive(Component)]
 pub struct Bubble;
 
+/// How wide those are set.
+fn bubble_wide(kit: &Kit, words: &str) -> Val {
+    Val::Px(kit.snug(Script::Hand, words, 20.0, 171.0))
+}
+
 /// What Shady Guy mutters when there is nothing to be heard from him.
 fn patter(offers: &[(crate::content::items::ItemKind, Rarity, u64, bool)], gold: u64, just_bought: bool) -> &'static str {
     let left: Vec<u64> = offers.iter().filter(|o| !o.3).map(|o| o.2).collect();
@@ -670,7 +675,7 @@ pub fn shop_panel(
     mut sfx: MessageWriter<SfxMsg>,
     mut rebuild: Local<bool>,
     (kit, fit, control, role): (Res<Kit>, Res<super::LastFit>, Res<Control>, Res<NetRole>),
-    (placed, mut bubble): (Placed<ShopBuy>, Query<&mut Text, With<Bubble>>),
+    (placed, mut bubble): (Placed<ShopBuy>, Query<(&mut Text, &mut Node), With<Bubble>>),
 ) {
     if !shop.open {
         for e in &q_root {
@@ -706,7 +711,7 @@ pub fn shop_panel(
                     // himself, and what he says
                     p.spawn(Node { width: Val::Px(214.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
                         p.spawn((kit.paper(Node { padding: SHEET_PAD, min_height: Val::Px(92.0), justify_content: JustifyContent::Center, ..column(0.0) }), Motion::slap(-0.025, if bought { 0.0 } else { 0.22 }))).with_children(|p| {
-                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center)));
+                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: bubble_wide(&kit, says), ..default() }));
                             // the point of the bubble: a corner of paper, folded out at him
                             p.spawn((
                                 Node {
@@ -759,8 +764,11 @@ pub fn shop_panel(
     }
 
     // the bubble has in it what he is saying, or was last heard to say in here
-    if let (Some(words), Ok(mut t)) = (control.words_of(Who::Shady), bubble.single_mut()) {
-        kit::say(&mut t, words);
+    if let (Some(words), Ok((mut t, mut n))) = (control.words_of(Who::Shady), bubble.single_mut()) {
+        if t.0 != words {
+            n.max_width = bubble_wide(&kit, words);
+            t.0 = words.into();
+        }
     }
 
     let mut buy_idx: Option<usize> = None;

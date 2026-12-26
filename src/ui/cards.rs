@@ -418,7 +418,8 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
             }
             if !spec.words.is_empty() {
                 let size = if spec.changes.is_empty() && say(16.0) < room + words { 16.0 } else { 14.0 };
-                p.spawn((kit.print(&spec.words, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(WORDS), ..default() }));
+                let wide = kit.snug(Script::Text, &spec.words, size, WORDS);
+                p.spawn((kit.print(&spec.words, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(wide), ..default() }));
             }
             if !spec.changes.is_empty() {
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
@@ -438,7 +439,8 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         });
         // and at the bottom what he thinks, and what it could be
         if aside {
-            p.spawn((kit.scrawl(&spec.aside, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(184.0), ..default() }, Motion::tilted(-0.02)));
+            let wide = kit.snug(Script::Hand, &spec.aside, 16.0, 184.0);
+            p.spawn((kit.scrawl(&spec.aside, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(wide), ..default() }, Motion::tilted(-0.02)));
         }
         if let Some((patch, line, has)) = &spec.hint {
             p.spawn(Node { flex_shrink: 0.0, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..row(5.0) }).with_children(|p| {
