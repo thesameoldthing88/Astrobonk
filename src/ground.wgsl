@@ -35,7 +35,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::{globals, lights, view},
 }
-#import astrobonk::life::{Life, gone_by, flash, spent}
+#import astrobonk::life::{Bloom, life_now, gone_by, flash, spent}
 
 struct Ground {
     // dark to light; w = the tone it starts at
@@ -52,8 +52,8 @@ struct Ground {
     // xyz = the middle of a plate of the crust, w = metres from a seam per unit that two plates'
     // cosines differ by (Relief::seam_scale)
     plates: array<vec4<f32>, 192>,
-    // how alive it is, in a spore bloom (life.wgsl); nought the rest of the time
-    bloom: Life,
+    // the spore bloom that is on (life.wgsl); nought if there is none
+    bloom: Bloom,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> ground: Ground;
@@ -322,10 +322,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var glow = 0.0;
     var air = vec3<f32>(0.0);
     // how far everything that lives here has opened, and how bright it is, times what it always is
-    let open = ground.bloom.from_.w;
+    let bloom = life_now(ground.bloom, globals.time);
+    let open = bloom.from_.w;
     var live = 1.0;
     if open > 0.0 {
-        live = mix(1.0, 2.1 * ground.bloom.life.x * (1.0 - spent(gone_by(ground.bloom, up, 0.0), broad.g)), open);
+        live = mix(1.0, 2.1 * bloom.life.x * (1.0 - spent(gone_by(bloom, up, 0.0), broad.g)), open);
     }
 
     // ---- holes: darker by steps the further in, and a drawn line where the ground lets go
@@ -408,7 +409,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             glow += (web * 0.42 * (1.0 - smoothstep(0.10, 0.34, px)) + hair * 0.15 * (1.0 - smoothstep(0.02, 0.07, px))) * live * grown;
             // ...until the wave has been: a white line with a torn edge, and flat bands of its light
             // that run after it
-            let back = gone_by(ground.bloom, up, tear * 1.3).x * ground.bloom.life.z;
+            let back = gone_by(bloom, up, tear * 1.3).x * bloom.life.z;
             if back > -1.0 && back < 14.0 {
                 let wb = clamp(px, 0.03, 1.2);
                 let wash = 0.30 * (1.0 - above(2.1, back, wb)) + 0.20 * (1.0 - above(5.6, back, wb)) + 0.12 * (1.0 - above(12.0, back, wb));
