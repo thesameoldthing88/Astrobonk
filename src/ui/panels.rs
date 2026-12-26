@@ -150,6 +150,10 @@ fn backdrop(alpha: f32, fresh: bool) -> impl Bundle {
     (run_overlay_root(), BackgroundColor(INK.with_alpha(if fresh { 0.0 } else { alpha })), kit::Dim(alpha))
 }
 
+/// What he wrote beside the words over a panel (`hud::keep_panels_clear_of_hud` takes it down).
+#[derive(Component)]
+pub struct Remark;
+
 /// The words over a panel: big lettering, a picture if there is one, a strip of tape under it
 /// and what Milo wrote in the margin.
 struct Heading<'a> {
@@ -179,7 +183,7 @@ fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
         if !h.note.is_empty() {
             // off to the side: it is a remark, not an instruction
             p.spawn((
-                super::Taken,
+                (super::Taken, Remark),
                 Node { position_type: PositionType::Absolute, left: Val::Percent(100.0), top: Val::Px(-6.0), width: Val::Px(208.0), margin: UiRect::left(Val::Px(26.0)), ..default() },
                 if h.fresh { Motion::slap(0.045, 0.34) } else { Motion::tilted(0.045) },
             ))
