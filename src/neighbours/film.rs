@@ -17,7 +17,7 @@ const SCENES: [(&str, f32, f32); 7] = [
     ("node", 0.6, 8.0),
     ("wisps", 1.0, 9.0),
     ("vacuum", 0.8, 7.6),
-    ("gnome", 0.6, 12.4),
+    ("gnome", 0.6, 13.6),
     ("librarian", 0.6, 7.4),
     ("pinata", 0.6, 8.4),
 ];
@@ -47,13 +47,13 @@ fn looks(scene: &str, t: f32) -> f32 {
     let turn = |from: f32, to: f32, at: f32, secs: f32| from + (to - from) * smooth(((t - at) / secs).clamp(0.0, 1.0));
     match scene {
         // there is one on the horizon. (He looks behind him.) There is one over there. (He looks
-        // behind him again.) And then he does not turn round
+        // behind him again.) And then he does not turn round, until he has to (`stage`)
         "gnome" => match t {
             t if t < 3.6 => turn(0.0, 172.0, 2.2, 0.45),
             t if t < 5.2 => turn(172.0, 344.0, 3.6, 0.40),
             t if t < 6.4 => turn(-16.0, 172.0, 5.2, 0.40),
             t if t < 7.6 => turn(172.0, 352.0, 6.4, 0.40),
-            _ => turn(-8.0, 187.0, 7.6, 0.45),
+            _ => turn(-8.0, 166.0, 7.6, 0.45),
         },
         "librarian" => turn(0.0, 16.0, 2.4, 1.2),
         _ => 0.0,
@@ -97,7 +97,8 @@ fn stage(
     *front = flat(*front, up);
     let ahead = *front;
     let name = reel.scene().to_owned();
-    if name != "pinata" && name != "wisps" {
+    let whirls = name == "gnome" && t > 10.9;
+    if name != "pinata" && name != "wisps" && !whirls {
         rig.forward = Quat::from_axis_angle(up, looks(&name, t).to_radians()) * ahead;
         if walks(&name, t).is_none() {
             // (and his lamp is on his forehead)
@@ -192,7 +193,7 @@ fn stage(
             let first = reel.cast.first().copied();
             if let Some(Ok((mut e, Some(mut g), ..))) = first.map(|id| cast.get_mut(id)) {
                 // (he has less patience than a player has)
-                e.speed = 13.0;
+                e.speed = if t < 6.4 { 13.0 } else { GNOME_SPEED };
                 g.dazzled = 0.0;
                 g.seen = 9.0;
                 if t < 6.4 && sphere::arc_dist(e.dir, up, planet.radius) < if t < 5.0 { 17.0 } else { 9.0 } {
@@ -200,6 +201,12 @@ fn stage(
                 }
                 if t < 7.7 {
                     g.near = 0.0;
+                }
+                if whirls {
+                    let to = flat(e.dir - up, up);
+                    rig.forward = turn_toward(rig.forward, to, up, 5.0 / crate::film::FPS);
+                    p.facing = turn_toward(p.facing, to, up, 7.0 / crate::film::FPS);
+                    *front = rig.forward;
                 }
             }
         }

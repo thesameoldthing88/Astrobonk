@@ -65,10 +65,12 @@ pub struct Gnome {
 const LENS: (f32, f32) = (6.4, 3.6);
 
 /// Has `m` got a point (from the core) in his picture? The picture is a good bit narrower than
-/// this on every screen: what it says is nobody has seen it, nobody has.
+/// this on every screen: what it says is nobody has seen it, nobody has. (Right under the lens is
+/// out of the picture as well: one that he backed his camera over is not held by it.)
 pub fn sees(m: &Mark, at: Vec3, ground: &Ground) -> bool {
     let eye = m.pos + m.dir * LENS.1 - m.gaze * LENS.0;
-    flat(at - eye, m.dir).angle_between(m.gaze) < GNOME_GAZE && !hidden(eye, at, ground)
+    let out = at - eye - m.dir * (at - eye).dot(m.dir);
+    out.length() > 1.0 && out.angle_between(m.gaze) < GNOME_GAZE && !hidden(eye, at, ground)
 }
 
 /// Whether a step from `up` towards `to` does not take it in front of (or into) the camera of `m`.
@@ -77,6 +79,15 @@ fn clear_of_the_lens(m: &Mark, up: Vec3, to: Vec3, radius: f32) -> bool {
     let gap = |d: Vec3| sphere::arc_dist(d, eye, radius);
     let step = gap(sphere::offset_dir(up, to, 0.3, radius));
     step > GNOME_LENS || step > gap(up)
+}
+
+/// At his shoulder, on the side `from` is on: beside him and a little behind. That is where he is
+/// sure to see who it was. Between him and his camera it would be a wall in front of the picture,
+/// and in front of him it cannot have come from.
+fn shoulder(m: &Mark, from: Vec3, radius: f32) -> Vec3 {
+    let right = m.gaze.cross(m.dir);
+    let side = if (from - m.dir).dot(right) < 0.0 { -right } else { right };
+    sphere::offset_dir(m.dir, (side - m.gaze * 0.3).normalize_or(flat(from - m.dir, m.dir)), 2.0, radius)
 }
 
 /// Does the lamp of `m` shine on a point (from the core)?
@@ -166,8 +177,7 @@ pub fn creep(
                 if let Some(m) = caught.iter().max_by(|a, b| a.dir.dot(up).total_cmp(&b.dir.dot(up))) {
                     // there it is
                     (g.rest, g.pose, jumped) = (GNOME_REST, FOUND_YOU, true);
-                    let side = flat(up - m.dir, m.dir);
-                    let there = sphere::offset_dir(m.dir, side, 2.0, planet.radius);
+                    let there = shoulder(m, up, planet.radius);
                     e.dir = props.resolve(there, 0.0, e.scale * 0.4, planet.radius).unwrap_or(there);
                     g.face = flat(m.dir - e.dir, e.dir);
                 }
@@ -388,6 +398,9 @@ pub fn self_check() -> Result<(), String> {
     if sees(&m, at(Vec3::NEG_X, 20.0), &flat_world) || lights(&m, at(Vec3::NEG_X, 20.0), &flat_world) {
         return Err("he sees a gnome behind his back".into());
     }
+    if sees(&m, at(Vec3::NEG_X, LENS.0 - 0.5), &flat_world) {
+        return Err("he sees a gnome that stands right under his camera".into());
+    }
     if !sees(&m, at((Vec3::X + Vec3::Z * 0.8).normalize(), 20.0), &flat_world) || lights(&m, at((Vec3::X + Vec3::Z * 0.8).normalize(), 20.0), &flat_world) {
         return Err("the edge of his picture is not wider than his lamp".into());
     }
@@ -396,6 +409,15 @@ pub fn self_check() -> Result<(), String> {
     let near = Mark { pos: up * 64.6, ..m };
     if !sees(&near, far(25.0), &small) || sees(&near, far(60.0), &small) {
         return Err("a gnome is seen through the edge of the world, or not over it".into());
+    }
+    // wherever it came from, he sees who it was, and it does not stand between him and his camera
+    for a in [0.3, 1.6, 2.8, 3.3, 4.7, 6.0] {
+        let from = sphere::offset_dir(up, Quat::from_axis_angle(up, a) * Vec3::X, 8.0, 64.0);
+        let there = shoulder(&near, from, 64.0) * 66.0;
+        let aside = flat(there - near.pos + near.gaze * LENS.0, up).angle_between(near.gaze);
+        if !sees(&near, there, &small) || aside < 0.2 {
+            return Err(format!("a gnome that touched him from {a:.1} rad stands where he cannot see it, or him"));
+        }
     }
     Ok(())
 }
