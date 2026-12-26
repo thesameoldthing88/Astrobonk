@@ -2334,7 +2334,8 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | Shadows | The sun plus one shadow-casting spotlight per astronaut rig (four players means four shadowed spotlights) | `src/player.rs:298-311` |
 | Rig allocation | 8 meshes and 5 materials per astronaut spawn (every stage change respawns every astronaut); nothing is cached | `src/player.rs:183-313` |
 | Particles | Not pooled: each burst spawns and despawns entities | `src/fx.rs:132-162` |
-| Warnings on the ground | Every corner of a ring is a sounding of the land, a few hundred to a ring, every frame. What is behind the world is not laid (`Bits::behind_the_world`): when every cap on the Dark Moon goes off, that is most of them | `src/peril.rs`; `src/bits.rs` |
+| Warnings on the ground | Every corner of a ring is a sounding of the land, a few hundred to a ring, every frame. Two bands that share a circle share its soundings (`Paper::slice`), and what is behind the world is not laid at all (`Bits::behind_the_world`): when every cap on the Dark Moon goes off, that is most of them | `src/peril.rs`; `src/bits.rs` |
+| Spore clouds | Eight and a half thousand triangles each, and a dozen at once in a bloom: those behind the world are not drawn | `spore_visuals` in `src/gimmicks.rs` |
 | Paint that changes | Whoever changes a tin of paint every frame has everything that wears it gone round every frame: section 20, no. 16 | `src/events/bloom/looks.rs`; `make_way` in `src/scenery.rs` |
 | UI | `update_hud` rewrites 8 texts every frame even when unchanged | `src/ui/hud.rs:336-372` |
 | Pickups | Idle pickups rewrite their transform every frame | `src/pickups.rs:197-202`; `src/netenemy.rs:755-760` |
