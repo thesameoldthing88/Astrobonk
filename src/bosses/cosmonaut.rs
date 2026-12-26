@@ -29,6 +29,7 @@ use crate::netenemy::NetEnemy;
 use crate::ui::coop_hud::CoopHudRoot;
 use crate::ui::hud::{HudRoot, PromptBox};
 use crate::ui::radio::RadioRoot;
+use crate::ui::Taken;
 
 /// Seconds to a beat of his heart, and to a step.
 pub const BEAT: f32 = 0.8;
@@ -149,14 +150,21 @@ pub fn hush(
     }
 }
 
+/// A piece of the glass where nothing is to be printed just now.
+#[derive(Component)]
+pub struct Margin;
+
 /// Every machine with a picture. What is written on the inside of a helmet is about a fight, and there
 /// is none: he takes it off. It goes past him on both sides, as it does at the end of a run
 /// (`ui::hud::helmet`, which has only just said how big it is), and he has it on again by the time the
 /// others move. One thing is left in front of him, and that is the key.
 ///
-/// (And the radio has nothing to say until there is an answer: that is the one thing it says.)
+/// (And the radio has nothing to say until there is an answer: that is the one thing it says, and it says
+/// it in the middle, wherever there may have been room for the last thing it said: both sides of the
+/// glass are taken until then.)
 #[allow(clippy::type_complexity)]
 pub fn helmet_off(
+    mut commands: Commands,
     time: Res<Time<Real>>,
     hush: Res<Hush>,
     feel: Res<crate::ui::kit::Feel>,
@@ -164,6 +172,7 @@ pub fn helmet_off(
     mut roots: Query<(&mut UiTransform, &mut Visibility), (Or<(With<HudRoot>, With<CoopHudRoot>)>, Without<PromptBox>, Without<RadioRoot>)>,
     mut key: Query<&mut Visibility, (With<PromptBox>, Without<RadioRoot>)>,
     mut radio: Query<(&mut UiTransform, &mut Visibility), With<RadioRoot>>,
+    margins: Query<Entity, With<Margin>>,
     // (how far off it is; and whether it is we who hid it, or somebody with a camera)
     (mut off, mut ours, mut silent): (Local<f32>, Local<bool>, Local<bool>),
 ) {
@@ -174,6 +183,14 @@ pub fn helmet_off(
         return;
     }
     let gone = *off >= 1.0;
+    if gone && margins.is_empty() {
+        for (left, right) in [(Val::ZERO, Val::Auto), (Val::Auto, Val::ZERO)] {
+            let side = Node { position_type: PositionType::Absolute, top: Val::ZERO, left, right, width: Val::Percent(22.0), height: Val::Percent(40.0), ..default() };
+            commands.spawn((Margin, Taken, side, Pickable::IGNORE, StageScoped));
+        }
+    } else if !gone {
+        margins.iter().for_each(|e| commands.entity(e).try_despawn());
+    }
     for (mut tf, mut v) in &mut roots {
         if gone {
             *ours |= *v != Visibility::Hidden;
@@ -309,6 +326,8 @@ pub fn spellbound(
 const ROOM: [(f32, f32, f32); 2] = [(3.8, 1.3, 1.3), (9.0, 11.5, 5.0)];
 /// From further off than that nobody can be on his way to him.
 const AISLE: f32 = 34.0;
+/// The way begins that far behind his back: it is over his shoulder that the rest of us look on.
+const BEHIND: f32 = 6.0;
 
 /// Somebody who is held where he is: how wide he is, and does he fly?
 #[derive(Clone, Copy)]
@@ -335,7 +354,7 @@ pub fn in_the_way(at: Vec3, Held(body, flies): Held, him: Vec3, men: &[Vec3], ra
         go += off(man, about);
         let side = him.cross(along);
         let (x, y) = (at.dot(along).atan2(at.dot(him)) * radius, at.dot(side).clamp(-1.0, 1.0).asin() * radius);
-        if x > 0.0 && x < far {
+        if x > 0.0 && x < far + BEHIND {
             go += flat(side, at) * (aside + body - y.abs()).max(0.0) * if y < 0.0 { -1.0 } else { 1.0 };
         }
     }
