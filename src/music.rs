@@ -73,11 +73,11 @@ pub struct Scene {
     /// His health, 0..1.
     hp: f32,
     /// He is a turtle shell with a light on it, and his friends fight on.
+    /// A librarian is near; so is a gnome (`neighbours::noise`).
+    nerves: Nerves,
     down: bool,
     /// The Shady Guy has opened his coat.
     shopping: bool,
-    /// A librarian is near; so is a gnome (`neighbours::noise`).
-    nerves: Nerves,
 }
 
 #[derive(Default)]
@@ -268,13 +268,6 @@ impl Conductor {
                 want.pulse = 64.0 + 58.0 * ramp(secs, 0.0, 150.0);
                 want.fear = 0.55 + 0.4 * ramp(secs, 0.0, 100.0);
             }
-            // (and the gnomes make no sound at all: what one hears is oneself, knowing)
-            let Nerves { library, watched } = now.nerves;
-            want.library = library;
-            if library.max(watched) > 0.05 {
-                want.pulse = want.pulse.max(56.0 + 8.0 * library + 58.0 * watched);
-                want.fear = want.fear.max(0.42 * library).max(0.78 * watched);
-            }
             let faint = if now.down { 0.0 } else { 1.0 - ramp(now.hp, 0.12, 0.34) };
             if faint > 0.0 {
                 want.pulse = want.pulse.max(92.0 + 34.0 * faint);
@@ -284,8 +277,19 @@ impl Conductor {
                 want.fear = 0.6;
             }
         }
+        // (and the gnomes make no sound at all: what one hears is oneself, knowing)
+        let Nerves { library, watched } = if playing { now.nerves } else { Nerves::default() };
+        want.library = library;
+        if library.max(watched) > 0.05 && !now.down {
+            want.pulse = want.pulse.max(56.0 + 8.0 * library + 58.0 * watched);
+            want.fear = want.fear.max(0.42 * library).max(0.78 * watched);
+        }
+        if (library - self.told.library).abs() > 0.02 || (library > 0.0) != (self.told.library > 0.0) {
+            self.told = want;
+            say(Cmd::Mood(want));
+        }
         self.mood = want;
-        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.library - self.told.library).abs() > 0.02 || (want.library > 0.0) != (self.told.library > 0.0) || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
+        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
         if far || (want.boss, want.sour, want.hush, want.fear > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0) {
             self.told = want;
             say(Cmd::Mood(want));
@@ -311,11 +315,11 @@ pub fn conduct(
     time: Res<Time<Real>>,
     state: Option<Res<State<AppState>>>,
     phase: Res<RunPhase>,
-    (run, save): (Option<Res<RunState>>, Option<Res<MetaSave>>),
+    (run, save, nerves): (Option<Res<RunState>>, Option<Res<MetaSave>>, Option<Res<Nerves>>),
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
-    (shop, nerves): (Option<Res<crate::interact::ShopPanel>>, Option<Res<Nerves>>),
+    shop: Option<Res<crate::interact::ShopPanel>>,
     mut conductor: Local<Conductor>,
     mut levels: Local<Option<[f32; 4]>>,
     mut logged: Local<Option<Tune>>,
@@ -341,9 +345,9 @@ pub fn conduct(
         foes: if in_run { foes.iter().len() } else { 0 },
         close: near.filter(|_| in_run).map_or(0, |(dir, edge)| foes.iter().filter(|e| e.dir.dot(dir) > edge).count()),
         hp: sheet.map_or(1.0, |(_, ps)| ps.hp / ps.stats.max_hp.max(1.0)),
+        nerves: nerves.filter(|_| in_run).map_or(Nerves::default(), |n| *n),
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
-        nerves: nerves.filter(|_| in_run).map_or(Nerves::default(), |n| *n),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -379,9 +383,9 @@ pub fn self_check() -> Result<(), String> {
         foes: 0,
         close: 0,
         hp: 1.0,
+        nerves: Nerves::default(),
         down: false,
         shopping: false,
-        nerves: Nerves::default(),
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order

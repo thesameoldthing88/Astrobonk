@@ -1074,6 +1074,8 @@ fn receive_hazards(
                         NetHazard,
                     ));
                 }
+                // (`neighbours::wire` listens for its own)
+                HazardEvent::Neighbour { .. } => {}
                 // handled above, as ItemFxMsg / TechFxMsg / BestiaryFxMsg / WeaponFxMsg
                 HazardEvent::ItemOrbit { .. }
                 | HazardEvent::Singularity { .. }
@@ -1095,9 +1097,7 @@ fn receive_hazards(
                 | HazardEvent::AffixSplit { .. }
                 | HazardEvent::AffixShieldBreak { .. }
                 | HazardEvent::AffixSlam { .. }
-                | HazardEvent::AffixCursed { .. }
-                // (and `neighbours::wire` listens for its own)
-                | HazardEvent::Neighbour { .. } => {}
+                | HazardEvent::AffixCursed { .. } => {}
                 HazardEvent::Mortar { from, to, dur } => {
                     let from = Vec3::from(from);
                     commands.spawn((

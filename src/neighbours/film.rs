@@ -124,7 +124,7 @@ fn stage(
     }
     if quiet {
         for (id, pot) in &extras {
-            if !reel.cast.contains(&id) && (!pot || name == "gnome") {
+            if !reel.cast().contains(&id) && (!pot || name == "gnome") {
                 commands.entity(id).try_despawn();
             }
         }
@@ -134,7 +134,7 @@ fn stage(
     let spot = |deg: f32, far: f32| sphere::offset_dir(up, Quat::from_axis_angle(up, -deg.to_radians()) * ahead, far, planet.radius);
     let mut put = |commands: &mut Commands, reel: &mut Reel, kind: EnemyKind, deg: f32, far: f32| -> Entity {
         let e = enemies::spawn_enemy_at(commands, &assets, &planet, kind, spot(deg, far), false, &sc, rng);
-        reel.cast.push(e);
+        reel.cast().push(e);
         e
     };
     let strike = |e: Entity, en: &Enemy, much: f32, hits: &mut MessageWriter<HitMsg>| {
@@ -148,7 +148,7 @@ fn stage(
             }
             for (at, size) in [(1.5, 0), (2.9, 1), (4.7, 2)] {
                 if cue(&reel, at) {
-                    let ids: Vec<Entity> = reel.cast.clone();
+                    let ids: Vec<Entity> = reel.cast().clone();
                     for id in ids {
                         if let Ok((e, .., Some(s))) = cast.get(id) {
                             if s.size == size {
@@ -163,7 +163,7 @@ fn stage(
             if cue(&reel, 0.1) {
                 put(&mut commands, &mut reel, EnemyKind::ChorusNode, 8.0, 10.0);
             }
-            if let Some(Ok((_, _, _, Some(mut n), ..))) = reel.cast.first().map(|e| cast.get_mut(*e)) {
+            if let Some(Ok((_, _, _, Some(mut n), ..))) = reel.cast().first().map(|e| cast.get_mut(*e)) {
                 if cue(&reel, 0.4) {
                     (n.count, n.cd) = (7, 1.0);
                 }
@@ -193,7 +193,7 @@ fn stage(
                 }
                 ps.stats.pickup_range = 0.05;
             }
-            let first = reel.cast.first().copied();
+            let first = reel.cast().first().copied();
             if let Some((id, Ok((mut e, _, Some(mut v), ..)))) = first.map(|id| (id, cast.get_mut(id))) {
                 if cue(&reel, 0.2) {
                     (v.timer, v.aim) = (0.9, flat(up - e.dir, e.dir));
@@ -209,7 +209,7 @@ fn stage(
             if cue(&reel, 0.1) {
                 put(&mut commands, &mut reel, EnemyKind::Tidewalker, 7.0, 34.0);
             }
-            let first = reel.cast.first().copied();
+            let first = reel.cast().first().copied();
             if let Some(Ok((mut e, Some(mut g), ..))) = first.map(|id| cast.get_mut(id)) {
                 // (he has less patience than a player has)
                 e.speed = if t < 6.4 { 13.0 } else { GNOME_SPEED };
@@ -246,7 +246,7 @@ fn stage(
                     put(&mut commands, &mut reel, EnemyKind::Shambler, deg, far);
                 }
             }
-            let first = reel.cast.first().copied();
+            let first = reel.cast().first().copied();
             if let Some((id, Ok((e, ..)))) = first.map(|id| (id, cast.get(id))) {
                 // he keeps his eyes on it
                 let to = flat(e.dir - up, up);
@@ -262,7 +262,7 @@ fn stage(
     if name == "wisps" && t > 4.4 {
         // at whichever has the hill behind it
         let steep = |d: Vec3| planet.terrain.slope(d, planet.radius).dot(flat(d - up, d));
-        let best = reel.cast.iter().filter_map(|id| cast.get(*id).ok().map(|c| c.0.dir)).max_by(|a, b| steep(*a).total_cmp(&steep(*b)));
+        let best = reel.cast().iter().filter_map(|id| cast.get(*id).ok().map(|c| c.0.dir)).max_by(|a, b| steep(*a).total_cmp(&steep(*b)));
         if let Some(d) = best {
             rig.forward = turn_toward(rig.forward, flat(d - up, up), up, 3.0 / crate::film::FPS);
         }

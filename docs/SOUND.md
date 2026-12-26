@@ -123,6 +123,14 @@ Keep a copy of the bank somewhere safe. The takes can be fetched again only from
 
 ## 5. What to record again first
 
+The new neighbours of Act II (`src/neighbours/`) were never recorded at all: they came when the credits had gone. Theirs is arithmetic
+(`src/sfx/neighbours.rs`), and a recording takes the place of each as soon as the bank has one of that name: `nest` (4 takes: a lid
+that has been on for forty years, and "hup" from inside), `beep` (2: the answering machine), `sonar` (2: the little satellite, about
+to fire), `choke` (2: a vacuum cleaner gets hold of something too big), `bag` (2: its bag goes), `shush` (3: a librarian), `sweets` (4),
+`giggle` (3: a paper donkey who got away with it; Milo's laugh is lent to it until then) and `hold_suction`, which has to go round
+without a seam. The garden gnomes have none, and are never to get one. Seven lines of the radio's wait with them
+(`"later": true`).
+
 Nothing here is broken, but these scored below 7 out of 10 in the last blind hearing, and they are where the
 next credits should go.
 
@@ -136,11 +144,3 @@ next credits should go.
 | `v_death_1` to `v_death_3` | 5 | she reads it instead of meaning it |
 | `fight_moon` (first take), `whoopee` | 6 | could be from any game |
 | `pot` | unsure | the listener hears a latch or a crate giving way, never crockery. It suits a supply canister |
-
-**Never recorded yet.** The new neighbours (Act II) came after the last of the credits, so theirs are all arithmetic
-(`src/sfx/neighbours.rs`), and a recording takes the place of each as soon as the bank has one of that name: `nest` (4 takes: a lid
-that has been on for forty years, and "hup" from inside), `beep` (2: the answering machine), `sonar` (2: the little satellite, about
-to fire), `choke` (2: a vacuum cleaner gets hold of something too big), `bag` (2: its bag goes), `shush` (3: a librarian), `sweets` (4),
-`giggle` (3: a paper donkey who got away with it; Milo's laugh is lent to it until then) and `hold_suction`, which has to go round
-without a seam. The garden gnomes have none, and are never to get one. Seven lines of the radio's wait with them
-(`"later": true`).

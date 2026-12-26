@@ -1337,10 +1337,10 @@ const TELL_SOON: f32 = 0.05;
 /// then apply its own snapshot back over its authoritative RunState.
 fn push_run_snapshot(
     run: Res<crate::run::RunState>,
-    storm: Res<crate::events_world::DustStorm>,
+    (storm, stones): (Res<crate::events_world::DustStorm>, Res<crate::neighbours::gnome::Stones>),
     crawl: Res<crate::gimmicks::Crawl>,
     session: Res<SessionState>,
-    (time, ledger, stones): (Res<Time<Real>>, Res<interact::Ledger>, Res<crate::neighbours::gnome::Stones>),
+    (time, ledger): (Res<Time<Real>>, Res<interact::Ledger>),
     mut out: MessageWriter<ToClients<RunSnapMsg>>,
     mut said: Local<(f32, (u32, u32, u32, u128), u32)>,
 ) {
@@ -1402,6 +1402,7 @@ fn push_run_snapshot(
             teleporter_dir: run.teleporter_dir.map(|d| d.to_array()),
             greed_stacks: run.greed_stacks,
             left,
+            stones: stones.to_wire(),
             chest_opens: run.chest_opens,
             score: ScoreRec {
                 tier: run.tier,
@@ -1414,7 +1415,6 @@ fn push_run_snapshot(
                 chests: run.chests_opened,
                 shrines: run.shrines_charged,
             },
-            stones: stones.to_wire(),
         },
     });
 }
@@ -1425,9 +1425,9 @@ fn apply_run_snapshot(
     mut msgs: MessageReader<RunSnapMsg>,
     mut run: ResMut<crate::run::RunState>,
     mut sync: ResMut<RunSync>,
-    mut storm: ResMut<crate::events_world::DustStorm>,
+    (mut storm, mut stones): (ResMut<crate::events_world::DustStorm>, ResMut<crate::neighbours::gnome::Stones>),
     mut crawl: ResMut<crate::gimmicks::Crawl>,
-    (mut ledger, mut stones): (ResMut<interact::Ledger>, ResMut<crate::neighbours::gnome::Stones>),
+    mut ledger: ResMut<interact::Ledger>,
     save: Res<crate::save::MetaSave>,
     state: Res<State<crate::AppState>>,
     mut me: Query<(Entity, &mut crate::run::PlayerState), With<LocalPlayer>>,

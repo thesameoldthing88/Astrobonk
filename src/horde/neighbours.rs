@@ -87,7 +87,7 @@ fn splitshroom(cap: Color) -> MeshData {
     };
     sheet(&mut m, 14, 1, band, lacquer);
     let row = (m.mark() - mark) / 2;
-    m.uv_since(mark, |i, _| Part::Doll.uv(1, Vec2::new((i % row) as f32 / (row - 1) as f32 * 2.0 - 1.0, (i / row) as f32 * 2.0 - 1.0)));
+    m.uv_since(mark, |i, _| Part::Nest.uv(1, Vec2::new((i % row) as f32 / (row - 1) as f32 * 2.0 - 1.0, (i / row) as f32 * 2.0 - 1.0)));
     // what is in there: the dark, the next one's cap, and the next one
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.432, SEAM), (0.0, SEAM - 0.04)], 12, MAW);
     let mark = m.mark();
@@ -119,7 +119,7 @@ fn splitshroom(cap: Color) -> MeshData {
     turned(&mut m, Vec3::ZERO, Vec3::Y, &[(0.430, SEAM - 0.004), (0.474, SEAM + 0.010), (0.468, SEAM + 0.048), (0.418, SEAM + 0.058)], 14, gold);
     let (win, out) = (v(0.0, 0.285, -0.275), v(0.0, 0.24, -1.0).normalize());
     turned(&mut m, win, out, &[(0.272, -0.10), (0.300, 0.040), (0.292, 0.062), (0.246, 0.070)], 14, gold);
-    disc(&mut m, win + out * 0.058, out, 0.254, 0.035, 14, Part::Doll, 0, rgb(1.0, 0.87, 0.76));
+    disc(&mut m, win + out * 0.058, out, 0.254, 0.035, 14, Part::Nest, 0, rgb(1.0, 0.87, 0.76));
     // and the cap: pushed to the back of its head, or nobody would ever see it smile
     let mut top = MeshData::new();
     turned(&mut top, Vec3::ZERO, Vec3::Y, &[(0.27, 0.045), (0.615, 0.0)], 15, cream);

@@ -192,6 +192,9 @@ pub fn act(
             if s.still {
                 (act.phase, act.go) = (act.seed as f32 / 128.0, 0.0);
             }
+            if s.dizzy {
+                act.fate = Fate::Stunned;
+            }
         }
 
         // ---- the eyes: how far round its mark still is
@@ -294,11 +297,11 @@ pub fn act(
         }
 
         // ---- the bite
+        // (some of the new neighbours would never: nobody is near enough for them)
         let bites = says.as_ref().is_none_or(|s| s.bites);
-        let mut teeth = e.contact_cd;
-        if !bites {
-            teeth = 0.0;
-        } else if proxy {
+        let gap = if bites { gap } else { f32::MAX };
+        let mut teeth = if bites { e.contact_cd } else { 0.0 };
+        if proxy {
             // nobody streams a joiner the bites of a crowd: close enough is close enough
             teeth = (a.teeth - dt).max(0.0);
             if teeth <= 0.0 && gap < 0.0 && !stunned {
@@ -323,10 +326,8 @@ pub fn act(
         } else if teeth > 0.0 {
             // chewing: back again for the next one
             0.32 * (1.0 - teeth / (CONTACT_TICK - SNAP_SECS)).clamp(0.0, 1.0)
-        } else if bites {
-            0.32 * (1.0 - gap / 1.4).clamp(0.0, 1.0)
         } else {
-            0.0
+            0.32 * (1.0 - gap / 1.4).clamp(0.0, 1.0)
         };
         act.heat = if a.snap > 0.0 { 0.0 } else { a.heat };
         if let (EnemyKind::Trencher, EnemyVis::ERUPT, Some(m)) = (e.kind, state, memo) {
@@ -353,7 +354,7 @@ pub fn act(
             }
         };
 
-        if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) || says.as_ref().is_some_and(|s| s.dizzy) {
+        if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }
         a.met = true;

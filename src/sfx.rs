@@ -11,13 +11,13 @@
 //! new `Sfx` without a row here does not compile. (Four weapons once shipped silent because
 //! the bank was a list somebody had to remember.)
 
+mod neighbours;
+
 use crate::bank;
 use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
 use crate::stings;
 use crate::synth::*;
-
-mod neighbours;
 
 /// How one sound behaves in the crowd.
 #[derive(Clone, Copy, Debug)]
@@ -223,15 +223,6 @@ rows! {
     Rewind     ["rewind"]        1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, |v, _| rewind(v);
     Whoosh     ["whoosh"]        3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, |v, _| whoosh(v);
     Twinkle    []                3,     -37.0, 0.0,   0.300, 2,    0,   0.0,  0.00, 0.50, true,  |v, _| stings::twinkle(v).unwrap_or_else(|| twinkle(v));
-    // ---- Milo, who has no words ----
-    Hup        ["m_hup"]         1,     -30.0, 0.5,   0.300, 1,    4,   0.0,  0.10, 0.00, false, |_, _| nobody();
-    Oof        ["m_oof"]         1,     -25.0, 0.4,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
-    Whoa       ["m_whoa"]        1,     -26.0, 0.4,   0.300, 1,    5,   0.0,  0.10, 0.03, false, |_, _| nobody();
-    Laugh      ["m_laugh"]       1,     -26.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
-    Gasp       ["m_gasp"]        1,     -26.0, 0.3,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
-    Sigh       ["m_sigh"]        1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
-    Shiver     ["m_shiver"]      1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
-    Yelp       ["m_yelp"]        1,     -24.0, 0.4,   0.300, 1,    7,   0.0,  0.10, 0.00, false, |_, _| nobody();
     // ---- the new neighbours (nobody has recorded these yet: `sfx/neighbours.rs`) ----
     Nest       ["nest"]          4,     -18.0, 0.5,   0.060, 3,    7,   0.0,  0.35, 0.04, false, |v, _| neighbours::nest(v);
     Beep       ["beep"]          2,     -21.0, 0.0,   0.120, 3,    7,   0.0,  0.06, 0.24, false, |v, _| neighbours::beep(v);
@@ -241,6 +232,15 @@ rows! {
     Shush      ["shush"]         3,     -20.0, 0.3,   0.400, 1,    8,   2.0,  0.05, 0.30, false, |v, _| neighbours::shush(v);
     Sweets     ["sweets"]        4,     -24.0, 0.8,   0.070, 3,    4,   0.0,  0.30, 0.00, false, |v, _| neighbours::sweets(v);
     Giggle     ["giggle"]        3,     -21.0, 0.6,   0.300, 1,    7,   0.0,  0.05, 0.28, false, |v, _| neighbours::giggle(v);
+    // ---- Milo, who has no words ----
+    Hup        ["m_hup"]         1,     -30.0, 0.5,   0.300, 1,    4,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Oof        ["m_oof"]         1,     -25.0, 0.4,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Whoa       ["m_whoa"]        1,     -26.0, 0.4,   0.300, 1,    5,   0.0,  0.10, 0.03, false, |_, _| nobody();
+    Laugh      ["m_laugh"]       1,     -26.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Gasp       ["m_gasp"]        1,     -26.0, 0.3,   0.300, 1,    6,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Sigh       ["m_sigh"]        1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Shiver     ["m_shiver"]      1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
+    Yelp       ["m_yelp"]        1,     -24.0, 0.4,   0.300, 1,    7,   0.0,  0.10, 0.00, false, |_, _| nobody();
     // ---- the score's own words, with the face the world has ----
     Complete   []                1,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  |_, m| stings::complete(m).unwrap_or_else(|| complete(m.into()));
     Death      []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  |_, m| stings::death(m).unwrap_or_else(|| death(m.into()));
@@ -1933,10 +1933,10 @@ pub enum Hold {
     Breath,
     /// The Mining Laser, for as long as it is on.
     Beam,
-    /// The Judge's light, coming round.
-    Verdict,
     /// Somebody's vacuum cleaner.
     Suction,
+    /// The Judge's light, coming round.
+    Verdict,
 }
 
 impl Hold {
@@ -1949,8 +1949,8 @@ impl Hold {
             Hold::Radio => -30.5,
             Hold::Breath => -23.0,
             Hold::Beam => -33.0,
-            Hold::Verdict => -23.0,
             Hold::Suction => -20.0,
+            Hold::Verdict => -23.0,
         }
     }
 
@@ -1959,9 +1959,9 @@ impl Hold {
             Hold::Slide => "hold_slide",
             Hold::Grind => "hold_grind",
             Hold::Radio => "hold_radio",
+            Hold::Suction => "hold_suction",
             Hold::Breath => "hold_breath",
             Hold::Beam | Hold::Verdict => "beam",
-            Hold::Suction => "hold_suction",
         }
     }
 
@@ -1990,9 +1990,9 @@ impl Hold {
             Hold::Grind => seamless(scrape(2.4, 4100), 0.4),
             Hold::Radio => radio(),
             Hold::Breath => breath(),
+            Hold::Suction => neighbours::suction(),
             Hold::Beam => seamless(zing(1.7, 220.0), 0.5),
             Hold::Verdict => seamless(zing(2.6, 98.0), 0.6),
-            Hold::Suction => neighbours::suction(),
         }
     }
 }

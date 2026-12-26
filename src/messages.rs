@@ -237,10 +237,6 @@ pub enum Sfx {
     Sigh,
     Shiver,
     Yelp,
-    /// Something nice that is not a level: a power-up, an opened cage, a cursed elite's loot.
-    Boon,
-    /// The yo-yo finds a shin, and goes home along its string.
-    Yoyo,
     // ---- the new neighbours (`neighbours::noise`) ----
     /// A nesting doll comes open.
     Nest,
@@ -256,6 +252,10 @@ pub enum Sfx {
     /// A piñata is hit, and thinks it is funny.
     Sweets,
     Giggle,
+    /// Something nice that is not a level: a power-up, an opened cage, a cursed elite's loot.
+    Boon,
+    /// The yo-yo finds a shin, and goes home along its string.
+    Yoyo,
 }
 
 #[derive(Message)]

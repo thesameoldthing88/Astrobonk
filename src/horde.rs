@@ -510,21 +510,21 @@ enum Part {
     Edge = 11,
     /// A helmet's visor: the parameter says what is behind it.
     Visor = 12,
+    // (the new neighbours' own, `neighbours.rs`, one picture to a parameter)
+    /// A nesting doll: 0 its face, whose smile is the wider the smaller it is; 1 a row of flowers.
+    Nest = 14,
+    /// An answering machine: 0 the tape in its window, 1 how many messages, 2 the one light.
+    Machine = 15,
+    /// Down a vacuum cleaner.
+    Maw = 16,
+    /// A garden gnome: 0 and 2 his eyes, 1 his smile.
+    Gnome = 17,
+    /// A librarian: 0 and 2 her spectacles, 1 her lips.
+    Specs = 18,
+    /// A piñata: 0 paper fringe, 1 what somebody drew on its muzzle.
+    Fringe = 19,
     /// Polished paint.
     Shine = 13,
-    /// ---- the new neighbours' own (`neighbours.rs`), one picture to a parameter
-    /// A nesting doll: 0 its face, whose smile is the wider the smaller it is; 1 a row of flowers.
-    Doll = 20,
-    /// An answering machine: 0 the tape in its window, 1 how many messages, 2 the one light.
-    Machine = 21,
-    /// Down a vacuum cleaner.
-    Maw = 22,
-    /// A garden gnome: 0 and 2 his eyes, 1 his smile.
-    Gnome = 23,
-    /// A librarian: 0 and 2 her spectacles, 1 her lips.
-    Specs = 24,
-    /// A piñata: 0 paper fringe, 1 what somebody drew on its muzzle.
-    Fringe = 25,
 }
 
 impl Part {
@@ -824,9 +824,13 @@ pub fn self_check() -> Result<String, String> {
         if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || !limbs(c & 31)) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
-        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor, Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
+        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
-            return Err(format!("{b:?} has no face"));
+            // (three of the new neighbours have theirs in one piece)
+            let whole = [Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
+            if !uv.iter().any(|u| whole.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
+                return Err(format!("{b:?} has no face"));
+            }
         }
         // (a flier may trail as low as its hover lets it)
         let hover = if let Body::Crowd(k) = b { k.def().hover / k.def().scale } else { 0.0 };

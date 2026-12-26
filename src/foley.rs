@@ -51,7 +51,7 @@ pub struct Going<'w> {
 }
 
 impl Going<'_> {
-    pub fn on(&self) -> bool {
+    pub(crate) fn on(&self) -> bool {
         crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }
