@@ -253,7 +253,7 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   on the fourth the ground slides toward him for six tenths of a second. His hands close on whoever is under him then, the
   horde as well, and all of them come down on him at once: that takes something off him every time, whatever anybody has in his
   hand. (With a wrench and a sock this fight was two minutes long. Now it is half of that, and it is won by whoever keeps on
-  his feet and lets the others fall.) Every fifth bar is a rest.
+  his feet and lets the others fall.) Every fifth bar is a rest. Whoever has a pad in his hands has that heart in them, too.
 - **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. First he sees
   that there is somebody, and turns round to him; then he sits, for as long as it takes; he looks up at whoever it was, and
   then at the ring; and he stays up there, a warm star among all that junk, for the rest of the stage. His last note is not
@@ -263,6 +263,9 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   small ones is still about comes down and stands by. The horde steps back: for the first time that day there is an open way from
   one end of the picture to the other, and nobody in it takes his eyes off him. If nobody sends him anywhere, Milo turns to him and
   looks up as well.
+- **He can be found from the other side of the world.** Whatever points at somebody is written on the helmet, and that is off. So
+  whenever his telephone rings, one line of the light of his screen goes out over the ground and once round the planet: wherever
+  one stands, it comes from him. All through the fall the rings came in. Now they go out.
 - **They stand forty-five seconds to two minutes** against a bot with the cards he has by then.
 
 ## 5. Sound

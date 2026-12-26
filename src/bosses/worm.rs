@@ -541,7 +541,7 @@ pub fn craterpillar_update(
                     net: None,
                 });
             }
-            commands.entity(id).despawn();
+            commands.entity(id).try_despawn();
             continue;
         };
         let high;
@@ -593,7 +593,7 @@ pub fn craterpillar_update(
             if under {
                 commands.entity(id).try_insert(Buried { timer: f32::INFINITY });
             } else {
-                commands.entity(id).remove::<Buried>();
+                commands.entity(id).try_remove::<Buried>();
             }
         }
     }

@@ -78,6 +78,11 @@ pub fn timer() -> Option<f32> {
     std::env::args().skip_while(|a| a != "--timer").nth(1).and_then(|n| n.parse().ok())
 }
 
+/// `--afar METRES`: so far round the world from him it begins (does he find his way there?).
+pub fn afar() -> Option<f32> {
+    std::env::args().skip_while(|a| a != "--afar").nth(1).and_then(|n| n.parse().ok())
+}
+
 /// `--off METRES`: he would rather keep that far away (a film of the light wants room for it).
 fn keeps_off() -> Option<f32> {
     static OFF: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
@@ -375,6 +380,8 @@ fn decide(
             let (on, beside, side) = if reaches(ps) < 6.0 { (3.9, 2.4, -cosmonaut::foot(f)) } else { (7.6, 4.3, side) };
             (sphere::offset_dir(e.dir, (f.way * on + across * beside * side).normalize(), Vec2::new(on, beside).length(), radius), 0.0)
         }
+        // (whoever is talking has stepped back a little: under his hands he would jump all the same)
+        BossKind::HollowCosmonaut if talking && f.phase == 2 => (e.dir, 11.0),
         BossKind::HollowCosmonaut => (e.dir, (e.scale * 0.55 + reaches(ps) - 1.0).clamp(3.6, 5.6)),
         BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) || f.does(kind) == Does::Surprised => (e.dir, 2.9),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
