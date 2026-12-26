@@ -564,7 +564,7 @@ impl BossKind {
             Prospector9 => BossDef {
                 kind: *self,
                 name: "PROSPECTOR-9",
-                hp: 1600.0,
+                hp: 1450.0,
                 speed: 3.0,
                 damage: 20.0,
                 scale: 2.4,
