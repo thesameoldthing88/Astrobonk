@@ -235,9 +235,11 @@ fn sheet(p: &mut Nest, kit: &Kit, scraps: &Scraps, f: WardrobeFocus) {
                     line(p, kit, f, Sample::Passive, None, Fact::Passive);
                 } else {
                     p.spawn(Node { justify_content: JustifyContent::Center, ..row(12.0) }).with_children(|p| {
+                        // (over the fold, to the line that says how)
+                        let arrow = Node { width: Val::Px(54.0), height: Val::Px(36.0), margin: UiRect::top(Val::Px(28.0)), flex_shrink: 0.0, ..default() };
+                        p.spawn((arrow, kit.picture(&scraps.arrow, super::kit::PEN), UiTransform { scale: Vec2::new(-1.0, 1.0), ..default() }));
                         p.spawn(kit.patch(Patch::Sign(Sign::Lock), 62.0));
                         p.spawn(kit.scrawl("it is out there.\nso am I.", 21.0));
-                        p.spawn((Node { width: Val::Px(54.0), height: Val::Px(36.0), ..default() }, kit.picture(&scraps.arrow, super::kit::PEN), UiTransform { scale: Vec2::new(-1.0, 1.0), ..default() }));
                     });
                 }
             });

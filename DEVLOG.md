@@ -4,7 +4,8 @@
 One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
 - **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
   The strip looks for room the page has left, and waits if there is none (`radio::room_for`, `ui::Taken`).
-  The news says a thing once, what is dangerous first, and nothing that is over.
+  The news says a thing once, what is dangerous first, and nothing that is over; and she no longer explains his
+  weapon to somebody who is reading how it went (`voice::leaves_the_field`).
 - **He is told:** what the ten minutes are for (the door), what silver buys, what a finished quest opened, what
   the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
 - **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
@@ -13,9 +14,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
   same cards when he is up (`interact::let_go`); the menu shuts over him too. A chest answers once its card has
   turned over.
-- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
-  nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
-  at once, as before.
+- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once, and a hitch does not eat the question.
+  SPACE, which is the jump key, does nothing for the first second of the results, and after a win nothing before
+  the receipt is out; ENTER goes on at once, as before.
 - **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
   question that comes up takes the finger to its answer; on the shelf he reads along with the arrows, and ENTER
   takes the book to the till.
