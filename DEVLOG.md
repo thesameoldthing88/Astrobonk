@@ -26,8 +26,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Markers go round what is written, and round each other.** With large writing and a boss up, one direction in
   five put its marker across something; two big ones on the same side printed BIG ONE over BIG ONE, and the door
   behind them had no marker at all. A self-check tries every direction now, with half a dozen things in it and at
-  four sizes of writing (`markers::place`). And a boss is not announced across the heading of a page: he goes to
-  his usual size when one opens.
+  four sizes of writing (`markers::place`). While a boss is announced, what his name lies on is not shown: first
+  who, then where. And he is not announced across the heading of a page: the name goes to its usual size when one
+  opens.
 - **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
 - **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
   brightness for three frames; with every card banished or bought the headline went out for one; and the strip
