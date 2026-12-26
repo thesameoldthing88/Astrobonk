@@ -1239,24 +1239,20 @@ fn test_card(p: vec2<f32>, w: f32) -> vec3<f32> {
 }
 
 // Four beats across the screen, three small ones and the one that counts: how near a place is to
-// the line, and whether it is on that last one.
+// the line, and whether it is on that last one. (Only the beat it is nearest to is looked at. Going
+// round all four was a loop that Microsoft's old compiler could not get out of, and then there is
+// no horde at all.)
 fn heart_line(p: vec2<f32>) -> vec2<f32> {
-    var d = abs(p.y);
-    var last = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let x = -0.72 + 0.48 * f32(i);
-        let h = select(0.34, 0.80, i == 3);
-        let a = vec2<f32>(x - 0.13, 0.0);
-        let b = vec2<f32>(x - 0.07, -0.16);
-        let c = vec2<f32>(x, h);
-        let e = vec2<f32>(x + 0.07, -0.42 * h);
-        let f = vec2<f32>(x + 0.13, 0.0);
-        if abs(p.x - x) < 0.13 { d = 9.0; }
-        let near = min(min(segment(p, a, b), segment(p, b, c)), min(segment(p, c, e), segment(p, e, f)));
-        if near < d { last = f32(i == 3); }
-        d = min(d, near);
-    }
-    return vec2<f32>(d, last);
+    let i = clamp(floor((p.x + 0.96) / 0.48), 0.0, 3.0);
+    let counts = step(2.5, i);
+    let h = mix(0.34, 0.80, counts);
+    let q = vec2<f32>(p.x + 0.72 - 0.48 * i, p.y);
+    let down = vec2<f32>(-0.07, -0.16);
+    let top = vec2<f32>(0.0, h);
+    let low = vec2<f32>(0.07, -0.42 * h);
+    let beat = min(min(segment(q, vec2<f32>(-0.13, 0.0), down), segment(q, down, top)), min(segment(q, top, low), segment(q, low, vec2<f32>(0.13, 0.0))));
+    let between = max(abs(p.y), step(abs(q.x), 0.13) * 9.0);
+    return vec2<f32>(min(beat, between), counts * step(beat, between));
 }
 
 // A telephone, and it is for you: under nought is on it.
