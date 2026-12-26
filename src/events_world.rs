@@ -1,7 +1,10 @@
-//! Planetary events — per-world hazards that make each rock feel alive. First one:
-//! Mars's MIGRATING DUST STORM. A storm-cell wanders the surface; while you're inside it,
+//! Mars's MIGRATING DUST STORM: the oldest of the events, and a row of their table like the rest
+//! (`events::ROWS`, which says when). A storm-cell wanders the surface; while you're inside it,
 //! ranged enemies can't see you (a mobile stealth bubble to ride or flee), and the screen
 //! hazes over. Ride it to break Beamer/Lobber lines, or flee it if it drifts onto a pack.
+//!
+//! It gets up out on the horizon, where everybody can see it, and comes his way: a storm on the
+//! far side of the world was nobody's scene.
 //!
 //! CO-OP: the HOST owns the storm — when it forms, where, which way it drifts — and marks
 //! every astronaut standing in it with `InStorm`, which is what the ranged horde checks.
@@ -10,11 +13,11 @@
 //! screen from the local astronaut's own position.
 
 use crate::content::planets::PlanetKind;
+use crate::events::{Event, EventKind};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::sphere;
 use bevy::prelude::*;
-use rand::Rng;
 
 #[derive(Resource, Default)]
 pub struct DustStorm {
@@ -22,8 +25,8 @@ pub struct DustStorm {
     pub dir: Vec3,        // storm center (unit direction on the sphere)
     pub radius: f32,      // meters
     pub heading: Vec3,    // tangent drift direction
-    pub timer: f32,       // HOST: time left in the current phase (active or gap)
-    /// HOST: the first-storm delay has been armed for this Mars stage.
+    pub timer: f32,       // HOST: how long it still has
+    /// HOST: the event that is on has let it loose.
     pub primed: bool,
     /// The LOCAL astronaut is inside — drives this machine's HUD haze only. Gameplay asks
     /// the per-astronaut `InStorm` marker instead.
@@ -41,8 +44,11 @@ pub struct DustStormVis;
 
 const STORM_RADIUS: f32 = 24.0;
 const STORM_ACTIVE_SECS: f32 = 26.0;
-const STORM_GAP_SECS: f32 = 20.0;
 const STORM_DRIFT: f32 = 3.2; // m/s
+/// How far from the squad it gets up, and how far to one side of them it may be heading, radians.
+/// (It has drifted over them when a third of it is gone, if they wait for it.)
+const STORM_FROM: f32 = 46.0;
+const STORM_WIDE: f32 = 0.35;
 
 /// Carry the cell along its great circle, re-projecting the heading to stay tangent.
 /// The one drift step both the host's simulation and a client's dead reckoning take.
@@ -54,11 +60,12 @@ fn drift(storm: &mut DustStorm, dt: f32, radius: f32) {
     }
 }
 
-/// HOST: the storm's life cycle, and who is standing in it.
+/// HOST: the storm while it is on, and who is standing in it.
 pub fn dust_storm_sim(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
+    event: Res<Event>,
     mut storm: ResMut<DustStorm>,
     q_astronauts: Query<(Entity, &Player, Has<InStorm>)>,
 ) {
@@ -70,7 +77,7 @@ pub fn dust_storm_sim(
     // Storms only blow on Mars — elsewhere, make sure it's off and nobody stays hidden.
     if planet.kind != PlanetKind::Mars {
         storm.active = false;
-        storm.primed = false; // the next Mars stage gets the full first-storm delay again
+        storm.primed = false;
         for (e, _, hidden) in &q_astronauts {
             if hidden {
                 commands.entity(e).try_remove::<InStorm>();
@@ -79,29 +86,33 @@ pub fn dust_storm_sim(
         return;
     }
 
-    let mut rng = rand::thread_rng();
-    if !storm.primed {
-        storm.primed = true;
-        storm.active = false;
-        storm.timer = STORM_GAP_SECS * 0.5; // first storm arrives fairly soon
-    }
-
-    storm.timer -= dt;
-    if storm.active {
-        drift(&mut storm, dt, planet.radius);
-        if storm.timer <= 0.0 {
-            storm.active = false;
-            storm.timer = STORM_GAP_SECS;
+    match event.on(EventKind::Storm) {
+        Some(on) if on.age < on.row().warn => {}
+        Some(on) if !storm.primed => {
+            let (t, b) = sphere::tangent_frame(on.at);
+            let round = on.roll_in(0, 0, 0.0, std::f32::consts::TAU);
+            let out = t * round.cos() + b * round.sin();
+            storm.dir = sphere::offset_dir(on.at, out, STORM_FROM, planet.radius);
+            // back the way it came from, or a little to the side of it
+            let back = (on.at - storm.dir * on.at.dot(storm.dir)).normalize_or(t);
+            storm.heading = Quat::from_axis_angle(storm.dir, on.roll_in(0, 1, -STORM_WIDE, STORM_WIDE)) * back;
+            storm.radius = STORM_RADIUS;
+            storm.timer = STORM_ACTIVE_SECS;
+            storm.active = true;
+            storm.primed = true;
         }
-    } else if storm.timer <= 0.0 {
-        // spawn a new storm somewhere on the planet, drifting a random way
-        storm.active = true;
-        storm.timer = STORM_ACTIVE_SECS;
-        storm.radius = STORM_RADIUS;
-        storm.dir = crate::planet::random_dir(&mut rng);
-        let (t, b) = sphere::tangent_frame(storm.dir);
-        let a = rng.gen_range(0.0..std::f32::consts::TAU);
-        storm.heading = (t * a.cos() + b * a.sin()).normalize();
+        // (cut short, it lies down with the event)
+        Some(on) => storm.timer = storm.timer.min(on.left()),
+        None if storm.primed => {
+            storm.active = false;
+            storm.primed = false;
+        }
+        None => {}
+    }
+    if storm.active {
+        storm.timer -= dt;
+        drift(&mut storm, dt, planet.radius);
+        storm.active = storm.timer > 0.0;
     }
 
     // Every astronaut, not just the local one: a joiner riding the storm must be as

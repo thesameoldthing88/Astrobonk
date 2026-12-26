@@ -292,7 +292,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     for (var i = 0u; i < lights.n_directional_lights; i++) {
         if (lights.directional_lights[i].flags & 1u) != 0u {
             sun = lights.directional_lights[i].direction_to_light.xyz;
-            burning = step(1.0, lights.directional_lights[i].color.g);
+            // (one or nothing; and in an eclipse, for half a second, on its way from one to the other)
+            burning = clamp(lights.directional_lights[i].color.g / 600.0, 0.0, 1.0);
         }
     }
 

@@ -218,6 +218,9 @@ pub struct RunState {
     pub sun_shrink: f32,
     /// HOST: seconds since the sun was last eaten.
     pub sun_eat_secs: f32,
+    /// How much of the sun the Earth is holding back just now, 0..1. Every machine works it out for
+    /// itself from what is on (`events::eclipse::cast_shade`); it never crosses the wire.
+    pub shade: f32,
     /// The §13 "difficulty as options" in force right now — the HOST's, kept current from
     /// its settings by `director::sync_assist_options` and streamed to joiners.
     pub assist: AssistOptions,
@@ -398,6 +401,7 @@ impl RunState {
             sun_phase: 0.0,
             sun_shrink: 0.0,
             sun_eat_secs: 0.0,
+            shade: 0.0,
             assist: save.assist,
             assisted: save.assist.is_assisted(),
             character,

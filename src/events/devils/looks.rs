@@ -1,0 +1,595 @@
+//! What the three of them look like: turns of dust that climb and go round, each at a speed of its
+//! own, on a spine that leans where it is going (it is where the foot will be in a moment: they
+//! look before they step). A face that floats on all that and never goes round with it, something on
+//! the head, and what they have picked up. When one runs down, all of it comes down with it, and
+//! the hat stays on the ground for a while.
+
+use super::*;
+use crate::bits::{Band, Bit, Bits, Shape, CREAM};
+use crate::content::planets::PlanetKind;
+use crate::events::level;
+use crate::messages::{Sfx, SfxAt, SfxMsg};
+use crate::meshkit::{at, MeshData};
+use crate::milo;
+use crate::planet::StageScoped;
+use crate::player::PlayerRig;
+use crate::scenery::kit::Paints;
+use std::f32::consts::PI;
+
+pub fn register(app: &mut App) {
+    app.add_systems(Startup, make).add_systems(
+        Update,
+        (come_and_go, dance, what_is_left, kick_up)
+            .chain()
+            .after(super::ride)
+            .after(super::lift_proxies)
+            .after(crate::bits::step)
+            .before(crate::bits::paint)
+            .run_if(in_state(crate::AppState::InRun).and(resource_exists::<CurrentPlanet>)),
+    );
+}
+
+// ─── the costumes ───────────────────────────────────────────────────────────
+
+/// How wide each of them is at `k` of its height, metres from the middle.
+fn wide(who: usize, k: f32) -> f32 {
+    match who {
+        // no hips, and shoulders
+        0 => 0.34 + 0.30 * k + 1.05 * k.powf(2.4),
+        // all belly
+        1 => 0.46 + 0.85 * k + 1.30 * (-((k - 0.42) / 0.25).powi(2)).exp(),
+        // a zigzag
+        _ => 0.36 + 1.15 * k.powf(1.3),
+    }
+}
+
+/// How many turns of dust, how high up the face is, and how big what they have on their heads.
+const TURNS: [usize; 3] = [12, 8, 10];
+const FACE: [f32; 3] = [0.62, 0.47, 0.64];
+const HEAD: [f32; 3] = [2.65, 1.25, 1.15];
+
+enum What {
+    /// One turn of the dust: where on its way up it began.
+    Turn(f32),
+    /// The hem of it, `how wide`, dragging over the ground.
+    Hem(f32),
+    /// Something it has picked up: how high, how far out, from where, how fast round, how big.
+    Loot { k: f32, off: f32, from: f32, round: f32, size: f32 },
+    Eyes,
+    Face,
+    Badge,
+    Hat,
+}
+
+#[derive(Component)]
+struct Part {
+    who: usize,
+    what: What,
+}
+
+/// Lying about, after they have gone.
+#[derive(Component)]
+struct Lost {
+    age: f32,
+    size: Vec3,
+}
+
+/// Everything they are made of, modelled before anybody needs it.
+#[derive(Resource)]
+struct Wardrobe {
+    paint: Handle<StandardMaterial>,
+    glow: Handle<StandardMaterial>,
+    turns: [Handle<Mesh>; 3],
+    eyes: [Handle<Mesh>; 3],
+    faces: [Handle<Mesh>; 3],
+    heads: [Handle<Mesh>; 3],
+    badge: Handle<Mesh>,
+    hats: [Handle<Mesh>; 2],
+    tins: [Handle<Mesh>; 2],
+    cactus: Handle<Mesh>,
+}
+
+fn make(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let p = crate::scenery::paints(PlanetKind::Mars);
+    let mut own = |m: MeshData| meshes.add(m.build());
+    commands.insert_resource(Wardrobe {
+        paint: milo::paint(&mut materials),
+        glow: milo::glow(&mut materials),
+        turns: [0xF4CF98, 0xDE9450, 0xB05C38].map(|c| own(turn(p.lit(c)))),
+        eyes: [own(eyes(&p, [(-0.40, 0.0, 0.36), (0.40, 0.0, 0.36)], 0.0)), own(eyes(&p, [(-0.52, 0.10, 0.50), (0.46, -0.06, 0.38)], 0.35)), own(eyes(&p, [(-0.36, 0.0, 0.33), (0.36, 0.0, 0.33)], -0.1))],
+        faces: [own(moustache(&p)), own(grin(&p)), own(worry(&p))],
+        heads: [own(cowboy(&p, 0x4A2F2A, 0xF2B233)), own(bucket(&p)), own(flower(&p))],
+        badge: own(badge(&p)),
+        hats: [own(cowboy(&p, 0xF1E3C6, 0xB5462E)), own(cowboy(&p, 0x7A4A32, 0xEBC27A))],
+        tins: [own(tin(&p, 0xD8402E)), own(tin(&p, 0x2E7FA8))],
+        cactus: own(cactus(&p)),
+    });
+}
+
+/// One turn of the dust, a metre from the middle to the middle of it. (All they wear is what Milo
+/// wears, `milo::paint` and `milo::glow`, so there is nothing new to cook when they come on.)
+fn turn(c: Color) -> MeshData {
+    // a fat head, and a tail that runs out just before it gets round to it
+    const N: usize = 44;
+    let along = |i: usize| i as f32 / N as f32;
+    let path: Vec<Vec3> = (0..=N)
+        .map(|i| {
+            let (t, a) = (along(i), along(i) * TAU * 0.94);
+            Vec3::new(a.cos(), -0.16 * t, a.sin()) * Vec3::new(1.0 - 0.05 * t, 1.0, 1.0 - 0.05 * t)
+        })
+        .collect();
+    let radii: Vec<f32> = (0..=N).map(|i| 0.27 * (along(i) / 0.10).min(1.0).sqrt() * (1.0 - along(i)).powf(0.42)).collect();
+    let mut m = MeshData::new();
+    m.add_tube(&path, &radii, 8, Transform::IDENTITY, c);
+    m
+}
+
+/// Two of them, wherever and however big: (x, y, r). `odd` turns the left one out and the right one
+/// in, for somebody who cannot decide what to look at.
+fn eyes(p: &Paints, two: [(f32, f32, f32); 2], odd: f32) -> MeshData {
+    let mut m = MeshData::new();
+    let see = |c: u32| {
+        let c = p.glow(c, crate::scenery::kit::Glow::Steady).to_linear();
+        Color::linear_rgb(c.red, c.green, c.blue)
+    };
+    for (i, (x, y, r)) in two.into_iter().enumerate() {
+        let side = if i == 0 { -1.0 } else { 1.0 };
+        m.add_ellipsoid(Vec3::new(r * 0.82, r, r * 0.42), 3, at(Vec3::new(x, y, 0.0)), see(0xFFFBEF));
+        let look = Vec2::new(-side * 0.10 + side * odd, -0.05 - odd * 0.3);
+        m.add_ellipsoid(Vec3::new(r * 0.36, r * 0.44, r * 0.18), 2, at(Vec3::new(x + look.x * r * 2.0, y + look.y * r * 2.0, r * 0.32)), see(0x1C1020));
+        m.add_ellipsoid(Vec3::new(r * 0.12, r * 0.13, r * 0.08), 1, at(Vec3::new(x + look.x * r * 2.0 - r * 0.12, y + look.y * r * 2.0 + r * 0.17, r * 0.46)), see(0xFFFFFF));
+    }
+    m
+}
+
+/// A stroke of a thick pen, from thin to thick to thin.
+fn stroke(m: &mut MeshData, pts: &[Vec3], thick: f32, c: Color) {
+    let n = pts.len() - 1;
+    let radii: Vec<f32> = (0..=n).map(|i| thick * (0.25 + 0.75 * (i as f32 / n as f32 * PI).sin())).collect();
+    m.add_tube(pts, &radii, 6, Transform::IDENTITY, c);
+}
+
+/// He has seen a lot, and has a moustache.
+fn moustache(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let hair = p.lit(0x4A2F2A);
+    for s in [-1.0f32, 1.0] {
+        stroke(&mut m, &[Vec3::new(s * 0.12, 0.30, 0.10), Vec3::new(s * 0.42, 0.44, 0.10), Vec3::new(s * 0.80, 0.40, -0.02)], 0.105, hair);
+        let half: Vec<Vec3> = (0..=8)
+            .map(|i| {
+                let t = i as f32 / 8.0;
+                Vec3::new(s * (0.03 + 1.02 * t), -0.46 - 0.16 * (t * PI).sin() + 0.36 * t.powi(3), 0.20 - 0.34 * t * t)
+            })
+            .collect();
+        let radii: Vec<f32> = (0..=8).map(|i| 0.21 * (1.0 - (i as f32 / 8.0)).powf(0.7) + 0.015).collect();
+        m.add_tube(&half, &radii, 8, Transform::IDENTITY, hair);
+    }
+    m
+}
+
+/// He is pleased to see everything, and two teeth short.
+fn grin(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let dark = p.lit(0x3A1822);
+    let k = m.mark();
+    // the mouth: a slice of something, open, and what he has for teeth hanging into it
+    m.add_ellipsoid(Vec3::new(0.62, 0.44, 0.16), 3, at(Vec3::new(0.0, -0.62, 0.05)), dark);
+    m.deform_since(k, |q| Vec3::new(q.x, q.y.min(-0.52 + 0.24 * q.x * q.x), q.z));
+    for (x, w) in [(-0.30f32, 0.17f32), (-0.09, 0.19), (0.27, 0.17)] {
+        m.add_box(Vec3::new(w, 0.20, 0.10), at(Vec3::new(x, -0.57 + 0.24 * x * x, 0.18)), p.lit(0xFFF3D6));
+    }
+    for (x, y, tip) in [(-0.62f32, 0.78f32, 0.10f32), (0.50, 0.46, -0.06)] {
+        stroke(&mut m, &[Vec3::new(x - 0.34, y - tip, 0.0), Vec3::new(x, y + 0.10, 0.08), Vec3::new(x + 0.34, y + tip, 0.0)], 0.09, p.lit(0x7A3B28));
+    }
+    m
+}
+
+/// He did not ask for any of this.
+fn worry(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let ink = p.lit(0x3A1822);
+    for s in [-1.0f32, 1.0] {
+        stroke(&mut m, &[Vec3::new(s * 0.10, 0.60, 0.06), Vec3::new(s * 0.36, 0.50, 0.06), Vec3::new(s * 0.68, 0.30, -0.04)], 0.085, ink);
+    }
+    let mouth: Vec<Vec3> = (0..=10).map(|i| i as f32 / 10.0 * 2.0 - 1.0).map(|x| Vec3::new(x * 0.40, -0.58 + 0.07 * (x * 7.5).sin() - 0.05 * x * x, 0.14 - 0.10 * x * x)).collect();
+    m.add_tube(&mouth, &[0.055; 11], 6, Transform::IDENTITY, ink);
+    m
+}
+
+/// A hat that has been in the family. Its brim is one metre from the middle.
+fn cowboy(p: &Paints, felt: u32, band: u32) -> MeshData {
+    let mut m = MeshData::new();
+    let c = p.lit(felt);
+    m.add_lathe(&[(0.0, -0.02), (0.55, -0.02), (0.92, 0.0), (1.0, 0.035), (0.92, 0.075), (0.56, 0.06), (0.50, 0.10), (0.47, 0.58), (0.38, 0.72), (0.18, 0.70), (0.0, 0.66)], 32, Transform::IDENTITY, c);
+    m.add_lathe(&[(0.495, 0.075), (0.535, 0.09), (0.525, 0.22), (0.488, 0.235)], 32, Transform::IDENTITY, p.lit(band));
+    m.deform_since(0, |q| {
+        let brim = (((q.x * q.x + q.z * q.z).sqrt() - 0.52) / 0.48).clamp(0.0, 1.0);
+        let a = q.z.atan2(q.x);
+        // up at the sides, down in front and behind; and a crown that has been picked up by its
+        // front a great many times
+        let top = ((q.y - 0.34) / 0.38).clamp(0.0, 1.0);
+        let pinch = top * (0.4 + 0.6 * (q.z / 0.45).clamp(0.0, 1.0));
+        let crease = top * (1.0 - (q.x / 0.17).powi(2)).max(0.0);
+        Vec3::new(q.x * (1.0 - 0.34 * pinch) * (1.0 - 0.13 * brim), q.y + brim.powf(1.4) * (0.30 * (2.0 * a).cos() - 0.03) - 0.13 * crease, q.z * (1.0 + 0.10 * brim))
+    });
+    m
+}
+
+/// Somebody else's bucket, upside down, its handle round his chin.
+fn bucket(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let (zinc, dark) = (p.lit(0xB9C4CE), p.lit(0x74808F));
+    m.add_lathe(&[(0.0, 0.02), (1.02, 0.0), (1.08, 0.05), (1.02, 0.10), (0.96, 0.12), (0.84, 0.86), (0.88, 0.90), (0.84, 0.96), (0.76, 1.42), (0.66, 1.46), (0.0, 1.44)], 26, Transform::from_rotation(Quat::from_rotation_z(0.16)), zinc);
+    let handle: Vec<Vec3> = (0..=16).map(|i| i as f32 / 16.0 * PI).map(|a| Vec3::new(a.cos() * 1.06, 0.12 - 0.92 * a.sin(), 0.34 * a.sin())).collect();
+    m.add_tube(&handle, &[0.045; 17], 6, Transform::IDENTITY, dark);
+    for s in [-1.0f32, 1.0] {
+        m.add_ellipsoid(Vec3::splat(0.12), 2, at(Vec3::new(s * 1.05, 0.13, 0.0)), dark);
+    }
+    m
+}
+
+/// The one nice thing he owns.
+fn flower(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    for (n, size, up, c) in [(9usize, 1.0f32, 0.35f32, 0xE8508Fu32), (7, 0.72, 0.75, 0xFF86B4)] {
+        for i in 0..n {
+            let turn = Quat::from_rotation_y((i as f32 + size) / n as f32 * TAU);
+            let petal = Transform::from_rotation(turn * Quat::from_rotation_x(-up)) * at(Vec3::new(0.0, 0.05, 0.52 * size));
+            m.add_ellipsoid(Vec3::new(0.24, 0.07, 0.50) * size, 2, petal, p.lit(c));
+        }
+    }
+    m.add_ellipsoid(Vec3::new(0.26, 0.20, 0.26), 2, at(Vec3::Y * 0.20), p.lit(0xFFD34E));
+    m
+}
+
+fn badge(p: &Paints) -> MeshData {
+    let star: Vec<Vec2> = (0..10).map(|i| Vec2::from_angle(TAU * (0.25 + i as f32 / 10.0)) * if i % 2 == 0 { 0.46 } else { 0.20 }).collect();
+    let mut m = MeshData::new();
+    m.add_extrude(&star, 0.12, 0.03, Transform::from_rotation(Quat::from_rotation_z(-0.14)), p.lit(0xF2B233));
+    for i in 0..5 {
+        m.add_ellipsoid(Vec3::splat(0.075), 1, at((Vec2::from_angle(TAU * (0.25 + i as f32 / 5.0) - 0.14) * 0.46).extend(0.06)), p.lit(0xFFE08A));
+    }
+    m
+}
+
+/// Beans, by the look of it.
+fn tin(p: &Paints, label: u32) -> MeshData {
+    let mut m = MeshData::new();
+    let zinc = p.lit(0xD3DCE4);
+    m.add_lathe(&[(0.0, -0.5), (0.36, -0.5), (0.38, -0.46), (0.35, -0.42), (0.35, 0.42), (0.38, 0.46), (0.36, 0.5), (0.31, 0.5), (0.31, 0.40), (0.0, 0.40)], 18, Transform::IDENTITY, zinc);
+    m.add_lathe(&[(0.355, -0.34), (0.372, -0.33), (0.372, 0.33), (0.355, 0.34)], 18, Transform::IDENTITY, p.lit(label));
+    m.add_ellipsoid(Vec3::new(0.20, 0.20, 0.05), 2, at(Vec3::new(0.0, 0.0, 0.355)), p.lit(0xFFF3D6));
+    // the lid, up on its hinge
+    m.add_cylinder(0.33, 0.03, 16, Transform::from_xyz(0.0, 0.72, -0.40).with_rotation(Quat::from_rotation_x(-1.15)), zinc);
+    m
+}
+
+fn cactus(p: &Paints) -> MeshData {
+    let mut m = MeshData::new();
+    let (green, spine) = (p.lit(0x3FA98B), p.lit(0xE9F6DE));
+    let k = m.mark();
+    m.add_lathe(&[(0.0, 0.0), (0.17, 0.0), (0.22, 0.20), (0.24, 0.85), (0.20, 1.16), (0.11, 1.32), (0.0, 1.36)], 24, Transform::IDENTITY, green);
+    m.deform_since(k, |q| {
+        let rib = 1.0 + 0.10 * (8.0 * q.z.atan2(q.x)).cos();
+        Vec3::new(q.x * rib, q.y, q.z * rib)
+    });
+    for (s, y, high) in [(-1.0f32, 0.62f32, 0.42f32), (1.0, 0.46, 0.60)] {
+        let path = [Vec3::new(s * 0.18, y, 0.0), Vec3::new(s * 0.36, y + 0.01, 0.0), Vec3::new(s * 0.47, y + 0.10, 0.0), Vec3::new(s * 0.49, y + 0.26, 0.0), Vec3::new(s * 0.49, y + high, 0.0)];
+        m.add_tube(&path, &[0.115, 0.12, 0.125, 0.125, 0.10], 9, Transform::IDENTITY, green);
+    }
+    for i in 0..22 {
+        let (a, y) = (i as f32 * 2.399, 0.12 + 1.08 * (i as f32 * 0.618).fract());
+        let out = Vec3::new(a.cos(), 0.12, a.sin()).normalize();
+        m.add_cone(0.018, 0.15, 3, Transform::from_translation(Vec3::new(a.cos() * 0.24, y, a.sin() * 0.24)).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), spine);
+    }
+    for i in 0..6 {
+        let turn = Quat::from_rotation_y(i as f32 / 6.0 * TAU);
+        m.add_ellipsoid(Vec3::new(0.05, 0.03, 0.10), 1, Transform::from_translation(Vec3::Y * 1.36) * Transform::from_rotation(turn * Quat::from_rotation_x(-0.6)) * at(Vec3::Z * 0.09), p.lit(0xFF86B4));
+    }
+    // (about its middle, because it is going to be turned round a lot)
+    m.deform_since(0, |q| q - Vec3::Y * 0.68);
+    m
+}
+
+// ─── on stage ───────────────────────────────────────────────────────────────
+
+/// They come when it begins, and when it is over only what they dropped is left.
+#[allow(clippy::type_complexity)]
+fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>, parts: Query<(Entity, &Part, &Transform)>, mut here: Local<Option<u32>>) {
+    let on = event.on(EventKind::Devils);
+    if on.map(|o| o.seed) == *here {
+        return;
+    }
+    *here = on.map(|o| o.seed);
+    for (e, part, tf) in &parts {
+        if matches!(part.what, What::Hat | What::Loot { .. }) && on.is_none() {
+            commands.entity(e).remove::<Part>().insert(Lost { age: 0.0, size: tf.scale });
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+    let Some(on) = on else { return };
+    for who in 0..DEVILS.len() {
+        let mut put = |what: What, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>| {
+            commands.spawn((Part { who, what }, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_scale(Vec3::ZERO), StageScoped));
+        };
+        for i in 0..TURNS[who] {
+            put(What::Turn(i as f32 / TURNS[who] as f32), &things.turns[[0, 1, 2, 1][(i + who) % 4]], &things.paint);
+        }
+        for (i, w) in [0.82f32, 0.56].into_iter().enumerate() {
+            put(What::Hem(w), &things.turns[1 + i], &things.paint);
+        }
+        put(What::Eyes, &things.eyes[who], &things.glow);
+        put(What::Face, &things.faces[who], &things.paint);
+        put(What::Hat, &things.heads[who], &things.paint);
+        if who == 0 {
+            put(What::Badge, &things.badge, &things.paint);
+        }
+        let (hat, tin, cactus) = ([&things.hats[0], &things.hats[1]], [&things.tins[0], &things.tins[1]], &things.cactus);
+        let n = [7usize, 10, 8][who];
+        for i in 0..n {
+            let die = |k: u32| on.roll((who * 32 + i) as u32, 40 + k);
+            let (mesh, size) = match (who, i) {
+                (0, 0..5) => (hat[i % 2], 0.62),
+                (0, 5) | (2, 0) => (tin[i % 2], 0.62),
+                (1, 0) => (hat[1], 0.62),
+                (1, 1) | (0, _) => (cactus, 0.80),
+                (1, _) => (tin[i % 2], 0.66),
+                _ => (cactus, 0.95),
+            };
+            let k = 0.10 + 0.84 * (i as f32 + 0.6 * die(0)) / n as f32;
+            put(What::Loot { k, off: 0.45 + 0.55 * die(1), from: i as f32 * 2.399, round: 4.4 - 1.6 * k + 0.8 * die(2), size: size * (0.85 + 0.35 * die(3)) }, mesh, &things.paint);
+        }
+    }
+}
+
+/// A point of devil `who`'s spine, `k` of the way up, and which way it goes there.
+struct Spine<'a> {
+    on: &'a On,
+    planet: &'a CurrentPlanet,
+    who: usize,
+    /// How much of him is standing.
+    up: f32,
+    foot: Vec3,
+    ground: f32,
+}
+
+impl<'a> Spine<'a> {
+    fn of(on: &'a On, planet: &'a CurrentPlanet, who: usize) -> Self {
+        let foot = foot(on, who, on.age, planet.radius, false);
+        Self { on, planet, who, up: standing(on, who), foot, ground: planet.surface(foot) }
+    }
+
+    fn at(&self, k: f32) -> Vec3 {
+        // it is over the place where it is going to be
+        let ahead = foot(self.on, self.who, self.on.age + 0.42 * k * self.up, self.planet.radius, true);
+        let k2 = (k * 1.25).clamp(0.0, 1.0);
+        let dir = self.foot.lerp(ahead, k2 * k2 * (3.0 - 2.0 * k2)).normalize_or(self.foot);
+        // and it sways, as anybody would
+        let (t, b) = sphere::tangent_frame(self.foot);
+        let (a, w) = (self.on.age * (1.9 + 0.5 * self.who as f32) + self.who as f32 * 2.0, 0.34 * k * self.up);
+        dir * (self.ground + DEVILS[self.who].high * k * self.up) + (t * (a + k * 2.4).sin() + b * (a * 0.8 + k * 3.1).cos()) * w
+    }
+
+    fn along(&self, k: f32) -> Vec3 {
+        let (a, b) = ((k - 0.06).max(0.0), (k + 0.06).min(1.0));
+        (self.at(b) - self.at(a)).normalize_or(self.foot)
+    }
+
+    fn wide(&self, k: f32) -> f32 {
+        wide(self.who, k) * (0.30 + 0.70 * self.up)
+    }
+}
+
+/// +Y along `up`, +Z along `fwd` as far as that goes: the way every model here is built.
+fn facing(up: Vec3, fwd: Vec3) -> Quat {
+    sphere::frame_quat(up, -fwd)
+}
+
+fn dance(event: Res<Event>, planet: Res<CurrentPlanet>, cam: Query<&Transform, (With<PlayerRig>, Without<Part>)>, mut look: Local<[Vec3; 3]>, mut parts: Query<(&Part, &mut Transform)>) {
+    let (Some(on), Ok(cam)) = (event.on(EventKind::Devils), cam.single()) else { return };
+    let spines: Vec<Spine> = (0..DEVILS.len()).map(|i| Spine::of(on, &planet, i)).collect();
+    for (i, s) in spines.iter().enumerate() {
+        // He looks where he goes, but never so far round that whoever is watching could not see his
+        // face: it is not joined on to anything.
+        let up = s.foot;
+        let go = level(going(on, i, planet.radius), up);
+        let us = level(cam.translation - up * s.ground, up);
+        let off = us.cross(go).dot(up).atan2(us.dot(go)).clamp(-0.95, 0.95);
+        let want = Quat::from_axis_angle(up, off) * us;
+        let was = level(look[i], up);
+        look[i] = if was == Vec3::ZERO { want } else { was.lerp(want, 0.12).normalize_or(want) };
+    }
+    let age = on.age;
+    for (part, mut tf) in &mut parts {
+        let s = &spines[part.who];
+        let (who, up) = (part.who, s.up);
+        if up <= 0.001 {
+            tf.scale = Vec3::ZERO;
+            continue;
+        }
+        *tf = match part.what {
+            What::Turn(from) => {
+                // they climb: out of the ground at the bottom, gone at the top
+                let k = (from + age * [0.085, 0.13, 0.10][who]).fract();
+                let there = (k / 0.07).min(1.0) * ((1.0 - k) / 0.10).min(1.0);
+                let high = DEVILS[who].high * up / TURNS[who] as f32;
+                let w = s.wide(k);
+                let y = s.along(k);
+                let (t, b) = sphere::tangent_frame(s.foot);
+                // one of them has no idea how to be round
+                let jag = if who == 2 { (t * 0.24 + b * 0.10) * if ((from * TURNS[2] as f32).round() as i32) % 2 == 0 { up } else { -up } } else { Vec3::ZERO };
+                let spin = from * 40.0 + age * (3.6 + 4.2 / (0.4 + w));
+                Transform {
+                    translation: s.at(k) + jag,
+                    rotation: facing(y, t) * Quat::from_rotation_y(spin) * Quat::from_rotation_x(0.10 * (from * 17.0).sin()),
+                    scale: Vec3::new(w, (high * 2.45) * (0.25 + 0.75 * there), w) * (0.35 + 0.65 * there),
+                }
+            }
+            What::Hem(w) => {
+                let r = DEVILS[who].reach * w * (0.4 + 0.6 * up);
+                Transform {
+                    translation: s.at(0.0) + s.foot * (0.10 + 0.30 * (1.0 - w)),
+                    rotation: facing(s.foot, sphere::tangent_frame(s.foot).0) * Quat::from_rotation_y(age * (5.0 + 5.0 * (1.0 - w)) + w * 9.0) * Quat::from_rotation_z(0.05),
+                    scale: Vec3::new(r, 1.15 * up, r),
+                }
+            }
+            What::Loot { k, off, from, round, size } => {
+                let a = from + age * round;
+                let (t, b) = sphere::tangent_frame(s.foot);
+                // (it goes round the way the dust does: `add_tube`'s head leads)
+                let out = t * a.cos() + b * a.sin();
+                let bob = 0.35 * (age * 2.2 + from).sin();
+                Transform {
+                    translation: s.at(k) + out * (s.wide(k) + off * (0.4 + 0.6 * up)) + s.foot * (bob * up + 0.25),
+                    rotation: facing(s.foot, out) * Quat::from_rotation_x(age * 2.7 * up + from) * Quat::from_rotation_z(age * 1.9 * up),
+                    scale: Vec3::splat(size * (0.2 + 0.8 * up)),
+                }
+            }
+            What::Eyes | What::Face => {
+                let k = FACE[who];
+                let y = s.along(k);
+                let f = level(look[who], y);
+                let mut scale = Vec3::splat([1.05, 1.0, 0.95][who] * (0.2 + 0.8 * up));
+                if matches!(part.what, What::Eyes) {
+                    let shut = (age * 0.31 + who as f32 * 0.37).fract();
+                    if shut < 0.035 {
+                        scale.y *= 0.12;
+                    }
+                }
+                Transform { translation: s.at(k) + f * (s.wide(k) + 0.10), rotation: facing(y, f), scale }
+            }
+            What::Badge => {
+                let k = 0.40;
+                let y = s.along(k);
+                let f = Quat::from_axis_angle(y, -0.5) * level(look[who], y);
+                Transform { translation: s.at(k) + f * (s.wide(k) + 0.14), rotation: facing(y, f), scale: Vec3::splat(up) }
+            }
+            What::Hat => {
+                // it rides a little above, and comes down like a leaf when there is nothing under it
+                let y = s.along(1.0);
+                let f = level(look[who], y);
+                let loose = 1.0 - up;
+                let rock = (age * 5.2).sin() * 0.42 * loose + (age * 3.3).sin() * 0.05;
+                let hop = 0.10 * (age * 6.1).sin().abs() * up;
+                let size = HEAD[who] * (0.35 + 0.65 * (on.age / 1.4).min(1.0));
+                Transform {
+                    translation: s.at(1.0) + y * (hop - 0.25 * up) + s.foot * 0.06,
+                    rotation: facing(y, f) * Quat::from_rotation_z(rock) * Quat::from_rotation_x(rock * 0.6 - 0.08 * up),
+                    scale: Vec3::splat(size),
+                }
+            }
+        };
+    }
+}
+
+/// What they dropped lies about, and is gone when nobody is looking any more.
+fn what_is_left(mut commands: Commands, time: Res<Time>, planet: Res<CurrentPlanet>, mut q: Query<(Entity, &mut Lost, &mut Transform)>) {
+    for (e, mut l, mut tf) in &mut q {
+        l.age += time.delta_secs();
+        let up = tf.translation.normalize_or(Vec3::Y);
+        // it settles on the brim, or on its side
+        let floor = planet.surface_point(up) + up * (0.05 + 0.10 * l.size.x.min(1.0));
+        tf.translation = tf.translation.lerp(floor, (time.delta_secs() * 9.0).min(1.0));
+        let lies = sphere::frame_quat(up, tf.rotation * Vec3::NEG_Z);
+        tf.rotation = tf.rotation.slerp(lies, (time.delta_secs() * 6.0).min(1.0));
+        let going = ((l.age - 6.0) / 0.35).clamp(0.0, 1.0);
+        tf.scale = l.size * (1.0 - going);
+        if going >= 1.0 {
+            let (at, size) = (tf.translation, l.size.x);
+            crate::fx::draw(&mut commands, move |b| b.dust(at, up, Vec3::ZERO, 4, 1.6, 0.35 + 0.2 * size));
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+/// The dust they raise, the light on it, and the ring that says how near is near enough.
+fn kick_up(time: Res<Time>, event: Res<Event>, planet: Res<CurrentPlanet>, me: Query<&Player, With<LocalPlayer>>, up_there: Query<(&GlobalTransform, &Player, &MoveTech, Entity)>, mut owed: Local<f32>, mut bits: ResMut<Bits>) {
+    // whoever is on his way up takes some of it with him
+    for (tf, p, tech, e) in &up_there {
+        if !tech.lofted || p.vel_r < 3.0 {
+            continue;
+        }
+        let (at, up, t) = (tf.translation(), p.dir, time.elapsed_secs());
+        let (a, b) = sphere::tangent_frame(up);
+        let long = (p.vel_r * 0.16).min(p.height);
+        bits.of(e, |bits| {
+            for side in [0.0f32, PI] {
+                let pts = (0..=12).map(|i| {
+                    let k = i as f32 / 12.0;
+                    let turn = t * 15.0 - k * 5.5 + side;
+                    at - up * (0.3 + long * k) + (a * turn.cos() + b * turn.sin()) * (0.55 + 0.5 * k)
+                });
+                bits.ribbon(pts, 0.26, CREAM * 1.1, 0.6);
+            }
+        });
+    }
+    let (Some(on), Some(me)) = (event.on(EventKind::Devils), me.iter().next()) else { return };
+    let dt = time.delta_secs();
+    *owed = (*owed + dt * 15.0).min(3.0);
+    let puffs = *owed as usize;
+    *owed -= puffs as f32;
+    for i in 0..DEVILS.len() {
+        let s = Spine::of(on, &planet, i);
+        if s.up < 0.02 || sphere::arc_dist(me.dir, s.foot, planet.radius) > 75.0 {
+            continue;
+        }
+        let up = s.foot;
+        let (t, b) = sphere::tangent_frame(up);
+        let (dust, age) = (bits.dust, on.age);
+        // (his colour, not danger's: nobody is hurt by it. It is out before there is anything to touch)
+        let ready = if on.at_work() { 1.0 } else { 0.45 };
+        bits.band(Band { dir: up, radius: DEVILS[i].reach * (0.5 + 0.5 * s.up), line: 0.13, inner: 0.9, col: CREAM * 1.15, alpha: 0.75 * ready * s.up, wash: 0.10, teeth: 0, turn: age });
+        for (n, lap) in [(0u32, 0.0f32), (1, 2.6)] {
+            let from = age * (7.4 - n as f32) + lap;
+            let pts = (0..=16).map(|j| {
+                let j = j as f32 / 16.0;
+                let (k, a) = (0.06 + 0.26 * n as f32 + 0.40 * (1.0 - j), from - j * 4.2);
+                s.at(k) + (t * a.cos() + b * a.sin()) * (s.wide(k) * 1.12 + 0.22)
+            });
+            bits.ribbon(pts, 0.22, CREAM * 1.05, 0.55 * s.up);
+        }
+        for _ in 0..puffs {
+            let a = rand::random::<f32>() * TAU;
+            let (out, round) = (t * a.cos() + b * a.sin(), t * -a.sin() + b * a.cos());
+            let r = DEVILS[i].reach * (0.35 + 0.6 * rand::random::<f32>());
+            let v = round * 5.2 + out * 1.3 + up * (0.6 + 1.5 * rand::random::<f32>());
+            bits.add(
+                Bit::new(Shape::Puff, planet.surface_point(up) + out * r + up * 0.25, up, 0.42 + 0.40 * rand::random::<f32>(), 0.75, dust * 1.12)
+                    .to(dust * 0.9)
+                    .vel(v)
+                    .drag(1.6)
+                    .spin(a, 0.0)
+                    .filler(),
+            );
+        }
+    }
+}
+
+/// Somebody has been thrown: what there is to see and hear of it where he was. (`who` is his body, if
+/// this machine moves it.)
+pub fn thrown(commands: &mut Commands, who: Option<Entity>, mine: bool, at: Vec3, up: Vec3) {
+    crate::fx::draw(commands, move |b| {
+        let all = |b: &mut Bits| {
+            b.ring(at + up * 0.15, up, 3.4, 0.34, 0.20, CREAM);
+            b.dust(at, up, up * 2.0, 12, 5.5, 0.62);
+            b.cheer(at + up * 0.5, up, 5, 9.0, CREAM);
+        };
+        match who {
+            Some(who) => b.of(who, all),
+            None => all(b),
+        }
+    });
+    let placed = |sfx| who.map_or(SfxAt::new(sfx, at), |w| SfxAt::of(w, sfx, at));
+    commands.write_message(SfxAt { db: 5.0, pitch: -3.0, ..placed(Sfx::Whoosh) });
+    if mine {
+        commands.write_message(SfxMsg(Sfx::Whoa));
+        commands.queue(|w: &mut World| {
+            if let Some(mut s) = w.get_resource_mut::<crate::fx::Shake>() {
+                s.add(0.28);
+            }
+        });
+    } else {
+        commands.write_message(placed(Sfx::Whoa));
+    }
+}

@@ -474,6 +474,7 @@ fn track_sun(
     suns: Query<(&DirectionalLight, &GlobalTransform), With<crate::daynight::SunLight>>,
     planet: Option<Res<CurrentPlanet>>,
     here: Res<crate::daynight::NightHere>,
+    show: Res<crate::events::eclipse::Show>,
     mut cams: Query<&mut ToonInk>,
 ) {
     let mut want = ToonInk::default();
@@ -487,6 +488,12 @@ fn track_sun(
         let n = planet.kind.look().night.to_linear();
         want.night = (Vec3::new(n.red, n.green, n.blue) * TOON_NIGHT_RIM * here.deep).extend(here.deep);
         want.up = here.up.extend(0.0);
+        if show.on > 0.0 {
+            // (in an eclipse the light along the edges is the fire's, and comes from where it is)
+            let fire = show.ring * show.dark;
+            want.rim = show.disc.extend(TOON_RIM_STRENGTH * share.max(fire) + ECLIPSE_RIM * fire);
+            want.rim_color = want.rim_color.lerp(ECLIPSE_EMBER.extend(1.0), fire);
+        }
     }
     for mut toon in &mut cams {
         if toon.rim != want.rim || toon.rim_color != want.rim_color || toon.night != want.night || toon.up != want.up {

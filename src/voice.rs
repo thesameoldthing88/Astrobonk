@@ -802,7 +802,8 @@ fn in_the_field(
     if was.still > 11.0 {
         control.moment("idle");
     }
-    let night = ps.night;
+    // (the night that belongs to the place: not the one that is over in half a minute)
+    let night = crate::daynight::Sun::over(run).is_night(p.dir);
     if night && !was.night && run.elapsed > 20.0 {
         control.moment("night");
     }

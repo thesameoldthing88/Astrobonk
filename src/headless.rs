@@ -393,7 +393,6 @@ const STORM_PROBE_RADIUS: f32 = 2.5;
 /// `--storm-peer`: keep a tight storm centred on the peer.
 fn storm_peer_pin(mut storm: ResMut<crate::events_world::DustStorm>, q: Query<(&crate::player::PlayerId, &Player)>) {
     let Some(dir) = q.iter().find(|(pid, _)| pid.0 == 1).map(|(_, p)| p.dir) else { return };
-    storm.primed = true;
     storm.active = true;
     storm.timer = 999.0;
     storm.radius = STORM_PROBE_RADIUS;
@@ -2628,9 +2627,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::orbit::self_check())
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
-        .and_then(|_| crate::save::suits_self_check());
+        .and_then(|_| crate::save::suits_self_check())
+        .and_then(|_| crate::events::self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -3260,6 +3260,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     // The sound systems run as they do in the game, down to the line to the desk. Nobody mixes
     // it here, but somebody writes down what was asked for.
     app.add_plugins(crate::audio::SoundPlugin);
+    // (the same list of systems for both apps: `events.rs`)
+    app.add_plugins(crate::events::EventsPlugin);
     let line = app.world().resource::<crate::audio::Rack>().listen();
     let mut heard = crate::ears::Heard::at_the_smoke();
 

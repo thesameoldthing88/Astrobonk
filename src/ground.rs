@@ -196,7 +196,39 @@ fn lay_ground(
             RenderLayers::layer(SHADE_LAYER),
             ChildOf(root),
         ));
+        // ...and what goes past the sun in an eclipse, rolled up until then
+        if kind.def().has_earthrise {
+            commands.spawn((
+                crate::events::eclipse::Blind,
+                Mesh3d(meshes.add(blind())),
+                MeshMaterial3d(material.clone()),
+                Transform::IDENTITY,
+                Visibility::Hidden,
+                RenderLayers::layer(SHADE_LAYER),
+                ChildOf(root),
+            ));
+        }
     }
+}
+
+/// A slab with straight edges, `events::eclipse::BLIND` across, flat to the sun.
+fn blind() -> Mesh {
+    let h = Vec3::new(crate::events::eclipse::BLIND * 0.5, 0.5, crate::events::eclipse::BLIND * 0.5);
+    let (mut pos, mut nrm, mut idx) = (Vec::new(), Vec::new(), Vec::new());
+    for n in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z] {
+        let a = n.any_orthonormal_vector();
+        let b = n.cross(a);
+        let first = pos.len() as u32;
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            pos.push(((n + a * x + b * y) * h).to_array());
+            nrm.push(n.to_array());
+        }
+        idx.extend([0u32, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 /// A ball a hand's breadth under the deepest place on the world.

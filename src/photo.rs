@@ -235,7 +235,7 @@ fn stage_props(
     }
     if shot.starts_with("storm") && planet.kind == crate::content::planets::PlanetKind::Mars {
         let dir = storm_spot(&planet);
-        *storm = crate::events_world::DustStorm { active: true, dir, radius: 24.0, heading: sphere::tangent_frame(dir).0, timer: 9.0, primed: true, spawned_vis: true, ..default() };
+        *storm = crate::events_world::DustStorm { active: true, dir, radius: 24.0, heading: sphere::tangent_frame(dir).0, timer: 9.0, spawned_vis: true, ..default() };
     }
 }
 
