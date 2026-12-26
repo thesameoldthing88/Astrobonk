@@ -31,6 +31,14 @@ impl HitMsg {
             _ => None,
         }
     }
+
+    /// Whose bonk it is if this is the end of somebody: whoever struck the blow, or brought it about.
+    pub fn credit(&self) -> Option<Entity> {
+        match self.by {
+            HitBy::Deed(who) => Some(who),
+            _ => self.source,
+        }
+    }
 }
 
 /// Attribution for a `HitMsg`, beyond the astronaut in `source`.
@@ -39,7 +47,11 @@ pub enum HitBy {
     Weapon(WeaponKind),
     /// Thorns reflecting an enemy's hit back at it (`combat::apply_player_hits`).
     Thorns,
-    /// Items, movement techs, the Comet Combo, co-op set-pieces, the world, dev/test kills.
+    /// Something this astronaut brought about that is no blow of his: the Comet Combo, a duo that
+    /// shatters. `source` is nobody then, so it does nothing that a blow of his would (no lifesteal,
+    /// no hitstop); whoever it was the end of is his bonk all the same ([`HitMsg::credit`]).
+    Deed(Entity),
+    /// Items, movement techs, co-op set-pieces, the world, dev/test kills.
     #[default]
     Other,
 }
@@ -54,8 +66,9 @@ pub struct PlayerHitMsg {
     pub amount: f32,
     pub from: Vec3,
     pub attacker: Option<Entity>,
-    /// Whose blow it is, where `attacker` cannot say: a shot and a circle on the ground outlive
-    /// whoever made them (`met::Whose`). Of an attacker who is named nobody has to be told.
+    /// Whose blow it is: who got him, if it was the last one. Everybody who knows says so, for the
+    /// `attacker` may be gone by the time it is asked (a Sunskimmer is, whenever it hits), and a
+    /// shot and a circle on the ground outlive whoever made them (`met::Whose`).
     pub who: Option<Who>,
 }
 
@@ -64,6 +77,7 @@ pub struct PlayerHitMsg {
 pub struct KillMsg {
     pub pos: Vec3,
     pub dir: Vec3,
+    /// Nobody of the horde: a pot, or a piece of somebody (a helmet off the Craterpillar's string).
     pub kind: Option<EnemyKind>,
     /// Which of the bosses, if it is one. His `kind` says nothing about him, but that somebody
     /// bonked him: he who has none went by himself ([`Self::in_peace`]).
@@ -78,8 +92,8 @@ pub struct KillMsg {
     /// An affixed elite's Glitched affixes (§9, P10; empty for everything else) — they
     /// shape its loot and what it leaves behind (`affixes::affix_deaths`).
     pub affixes: crate::content::enemies::AffixSet,
-    /// The astronaut whose hit killed it, if one did (§11: a Legendary elite drop goes to
-    /// the killing blow).
+    /// The astronaut whose bonk it is, if it is anybody's ([`HitMsg::credit`]; §11: a Legendary
+    /// elite drop goes to the killing blow).
     pub by: Option<Entity>,
 }
 

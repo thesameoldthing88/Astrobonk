@@ -214,7 +214,7 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
         (Step::Enter, _) if me.f.phase == 0 => {
             if just_there(me.kind, me.f, me.dt) {
                 let floor = Shape::Disc { at: me.e.dir, r: 7.0, hole: 0.0 };
-                w.land(me.id, 0.0, &Threat::once(floor, 0.0, 1.0).throws(7.0, 7.0), 0.0, me.dt);
+                w.land((me.id, me.kind), 0.0, &Threat::once(floor, 0.0, 1.0).throws(7.0, 7.0), 0.0, me.dt);
             }
             if !coming(me.kind, me.f) {
                 me.turn(to, 2.0);

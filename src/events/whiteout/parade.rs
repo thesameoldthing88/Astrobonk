@@ -304,7 +304,7 @@ pub fn self_check() -> Result<(), String> {
     }
     for i in 0..30 {
         let worn = if i == 29 { boat } else { default() };
-        save.write_down(crate::save::Past { suit: SuitKind::ALL[i % SuitKind::ALL.len()], worn, ..default() });
+        save.write_down(crate::save::Past { suit: SuitKind::ALL[i % SuitKind::ALL.len()], worn, ..default() }, false);
     }
     let all = who(&save, (SuitKind::Buzz, default()));
     if all.len() != crate::save::LAST || all[0] != (SuitKind::ALL[29 % SuitKind::ALL.len()], boat) {

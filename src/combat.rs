@@ -11,7 +11,7 @@ use crate::fx::{self, Hitstop, Pcolor, ParticleAssets, Shake};
 use crate::netenemy::{NetBoss, NetEnemy, FORESEEN_SECS};
 use crate::interact::Pot;
 use crate::messages::*;
-use crate::met::Who;
+use crate::met::{Who, Whose};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::run::{PlayerState, RunState};
@@ -1239,7 +1239,7 @@ pub fn apply_hits(
         }
         let (bead, hit) = (msg.target, HitMsg { target: on_the_string.map_or(msg.target, |(boss, ..)| boss), ..*msg });
         let msg = &hit;
-        if let Ok((mut e, tf, (boss, guard, _), slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
+        if let Ok((mut e, tf, (boss, guard, bead_of), slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
                 continue;
             }
@@ -1390,7 +1390,7 @@ pub fn apply_hits(
                 kills.write(KillMsg {
                     pos: tf.translation,
                     dir: e.dir,
-                    kind: Some(e.kind),
+                    kind: bead_of.is_none().then_some(e.kind),
                     boss: boss.map(|b| b.kind),
                     elite: e.elite || is_mini || e.kind.elite_loot(),
                     xp: e.xp,
@@ -1398,7 +1398,7 @@ pub fn apply_hits(
                     is_miniboss: is_mini,
                     is_pot: false,
                     affixes: set,
-                    by: msg.source,
+                    by: msg.credit(),
                 });
                 // §3: the 7:00 spike pays out a guaranteed chest where the miniboss fell.
                 if slot.map(|s| s.0) == Some(0) {
@@ -1611,7 +1611,7 @@ pub fn apply_player_hits(
         Has<crate::player::LocalPlayer>,
         &mut arsenal::WeaponProcs,
     )>,
-    mut q_crowd: Query<(&mut Enemy, Option<&Boss>), Without<Pot>>,
+    mut q_crowd: Query<(&mut Enemy, Option<&Boss>, Option<&Whose>), Without<Pot>>,
     mut shake: ResMut<Shake>,
     mut hits: MessageWriter<HitMsg>,
     mut numbers: MessageWriter<NumberMsg>,
@@ -1660,8 +1660,9 @@ pub fn apply_player_hits(
         let (by_elite, by_static, who) = msg
             .attacker
             .and_then(|a| q_crowd.get(a).ok())
-            .map(|(en, boss)| {
-                let who = boss.map_or(Who::Enemy(en.kind), |b| Who::Boss(b.kind));
+            .map(|(en, boss, whose)| {
+                // (a bead of the Craterpillar's is the Craterpillar)
+                let who = whose.map(|w| w.0).unwrap_or(boss.map_or(Who::Enemy(en.kind), |b| Who::Boss(b.kind)));
                 (en.elite && boss.is_none(), en.kind == crate::content::enemies::EnemyKind::Ghost, Some(who))
             })
             .unwrap_or((false, false, msg.who));
@@ -1743,13 +1744,13 @@ pub fn apply_player_hits(
 /// same crowd that closed the first. Crowd only — bosses and pots hold their ground.
 fn revive_nova(
     hash: &SpatialHash,
-    q_crowd: &mut Query<(&mut Enemy, Option<&Boss>), Without<Pot>>,
+    q_crowd: &mut Query<(&mut Enemy, Option<&Boss>, Option<&Whose>), Without<Pot>>,
     at: Vec3,
     dir: Vec3,
     planet_radius: f32,
 ) {
     for (e, _) in hash.near(at, REVIVE_NOVA_RADIUS) {
-        let Ok((mut en, None)) = q_crowd.get_mut(e) else { continue };
+        let Ok((mut en, None, _)) = q_crowd.get_mut(e) else { continue };
         let arc = sphere::arc_dist(en.dir, dir, planet_radius);
         if arc >= REVIVE_NOVA_RADIUS {
             continue;

@@ -186,7 +186,7 @@ impl Echo {
 
     fn follow(&mut self, body: &RemoteAstronaut, guns: &NetWeaponVis, volleys: &NetVolleys, items: &NetItemVis, vitals: &PlayerVitals) {
         (self.dir, self.facing) = (body.dir, body.facing);
-        self.sheet.character = body.hero;
+        (self.sheet.character, self.sheet.worn) = (body.hero, body.worn);
         self.sheet.airborne = !body.grounded;
         self.sheet.dead = vitals.down;
         // (an Overheat that has jammed takes his fields with it)

@@ -177,6 +177,9 @@ pub struct RunState {
     /// Which world of the road he is on (a row of `content::journey`), and on which this run began.
     pub stage: usize,
     pub from: usize,
+    /// ...and on which the man at this machine came in: later, if he dropped in on somebody
+    /// ([`Self::set_out`]).
+    pub came: usize,
     pub timer: f32,
     pub elapsed: f32,
     pub total_elapsed: f32,
@@ -402,6 +405,7 @@ impl RunState {
         Self {
             stage: from,
             from,
+            came: from,
             timer: journey::clock(from),
             elapsed: 0.0,
             total_elapsed: 0.0,
@@ -455,7 +459,7 @@ impl RunState {
     /// some other flag, only puts him down there with nothing, as if the run had begun on the Moon.
     pub fn put_down(mut self, args: &[String]) -> Self {
         if PlanetKind::after(args, "--from").is_none() {
-            self.from = 0;
+            (self.from, self.came) = (0, 0);
         }
         self
     }
@@ -468,6 +472,11 @@ impl RunState {
     /// which is the same question as a run condition.
     pub fn nobody_fights(&self) -> bool {
         journey::stop(self.stage).fight.is_none()
+    }
+
+    /// Where he set out, as it is told afterwards. (Whoever was there in the camp set out with the rest.)
+    pub fn set_out(&self) -> PlanetKind {
+        journey::stop(if self.came == journey::CAMP { self.from } else { self.came }).world
     }
 
     /// What the squad has done so far.
@@ -514,6 +523,7 @@ impl RunState {
         *self = Self {
             stage: told.stage,
             from: told.from,
+            came: told.stage,
             timer: told.timer,
             elapsed: told.elapsed,
             total_elapsed: told.total_elapsed,

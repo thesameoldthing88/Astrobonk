@@ -89,11 +89,20 @@ pub(crate) mod lenient {
     use std::collections::{HashMap, HashSet};
     use std::hash::Hash;
 
+    // (All of this is about a file somebody may have written years ago. What two machines of the
+    // same build say to each other is read as it is: there is no `Value` in it.)
+
     pub fn set<'de, D: Deserializer<'de>, T: DeserializeOwned + Eq + Hash>(d: D) -> Result<HashSet<T>, D::Error> {
+        if !d.is_human_readable() {
+            return Deserialize::deserialize(d);
+        }
         Ok(Vec::<Value>::deserialize(d)?.into_iter().filter_map(|v| T::deserialize(v).ok()).collect())
     }
 
     pub fn vec<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+        if !d.is_human_readable() {
+            return Deserialize::deserialize(d);
+        }
         Ok(Vec::<Value>::deserialize(d)?.into_iter().filter_map(|v| T::deserialize(v).ok()).collect())
     }
 
@@ -101,6 +110,9 @@ pub(crate) mod lenient {
     pub fn map<'de, D: Deserializer<'de>, K: DeserializeOwned + Eq + Hash, V: DeserializeOwned>(
         d: D,
     ) -> Result<HashMap<K, V>, D::Error> {
+        if !d.is_human_readable() {
+            return Deserialize::deserialize(d);
+        }
         Ok(serde_json::Map::<String, Value>::deserialize(d)?
             .into_iter()
             .filter_map(|(k, v)| Some((K::deserialize(Value::String(k)).ok()?, V::deserialize(v).ok()?)))
@@ -109,6 +121,9 @@ pub(crate) mod lenient {
 
     /// A world, by itself or the way it was written while it had a tier: `["Moon", 2]`.
     pub fn world<'de, D: Deserializer<'de>>(d: D) -> Result<Option<crate::content::planets::PlanetKind>, D::Error> {
+        if !d.is_human_readable() {
+            return Deserialize::deserialize(d);
+        }
         let v = Value::deserialize(d)?;
         let name = if let Value::Array(pair) = &v { pair.first().cloned().unwrap_or_default() } else { v };
         Ok(Deserialize::deserialize(name).ok())
@@ -116,6 +131,9 @@ pub(crate) mod lenient {
 
     /// A single value this build can't read falls back to its default.
     pub fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+        if !d.is_human_readable() {
+            return T::deserialize(d);
+        }
         Ok(T::deserialize(Value::deserialize(d)?).unwrap_or_default())
     }
 }
@@ -575,6 +593,7 @@ impl MetaSave {
     pub(crate) fn migrate(&mut self) {
         let fresh = Self::default();
         self.migrate_suits(&fresh);
+        self.migrate_hats();
         for w in &fresh.unlocked_weapons {
             self.unlocked_weapons.insert(*w);
         }
@@ -626,6 +645,15 @@ impl MetaSave {
             })
             .collect();
         self.unlocked_suits.extend(earned);
+    }
+
+    /// ...and so does the hat rack: a quest that was done before there was a hat in it owes him one.
+    fn migrate_hats(&mut self) {
+        let earned = self.quests_done.iter().flat_map(|q| q.def().rewards.iter());
+        self.hats.extend(earned.filter_map(|r| match r {
+            Reward::Hat(h) => Some(*h),
+            _ => None,
+        }));
     }
 
     /// Whatever he had cleared is behind him. From the Moon a tier was a chain of worlds (tier 2 the
@@ -1083,6 +1111,14 @@ fn dressing_self_check() -> Result<(), String> {
     s.wardrobe.entry(suit).or_default().bonks = dyes::STARS[1];
     if !s.dye(suit, Some(DyeKind::NightShift)) || s.dye(suit, Some(DyeKind::MintCondition)) || s.hook(suit).dye() != Some(DyeKind::NightShift) {
         return Err(format!("a suit with two stars is in {:?}", s.hook(suit)));
+    }
+    // whoever had done it before there was a hat in it has the hat
+    for q in QuestKind::ALL {
+        let mut old = MetaSave { quests_done: HashSet::from([q]), ..default() };
+        old.migrate();
+        if q.def().rewards.iter().any(|r| matches!(r, Reward::Hat(h) if !old.hats.contains(h))) {
+            return Err(format!("{q:?} was done long ago, and the hat in it is gone for good"));
+        }
     }
     Ok(())
 }

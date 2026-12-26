@@ -6,6 +6,7 @@
 use super::*;
 use crate::met::Who;
 use crate::worn::Worn;
+use bevy_replicon::postcard;
 
 /// How many ended runs are remembered, and how many of the best.
 pub const LAST: usize = 12;
@@ -39,6 +40,9 @@ pub struct Past {
     /// Who got him, if somebody did and it is known who.
     #[serde(deserialize_with = "lenient::or_default")]
     pub got_by: Option<Who>,
+    /// Which run it was (`RunState::run_seed`): somebody who loses the line and comes back is still
+    /// in it. (All of a day's tries at the challenge have the same.)
+    pub seed: u64,
 }
 
 impl Past {
@@ -48,15 +52,36 @@ impl Past {
         !self.weapons.is_empty()
     }
 
-    /// The better the run, the bigger this is.
-    fn good(&self) -> (bool, u32, u32, u64) {
-        (self.home, self.worlds, self.level, self.bonks)
+    /// The better the run, the bigger this is. How far he walked counts for more than where it
+    /// ended: whoever drops in on the last door gets home as well, and has not put a world behind him.
+    fn good(&self) -> (u32, bool, u32, u64) {
+        (self.worlds, self.home, self.level, self.bonks)
+    }
+
+    /// The rest of a run he had lost the line to: where he set out and what he had done till then
+    /// are in the first half, and what became of him in this one.
+    fn after(mut self, first: Past) -> Self {
+        self.from = first.from;
+        self.worlds = self.worlds.saturating_add(first.worlds);
+        self.secs += first.secs;
+        self.bonks = self.bonks.saturating_add(first.bonks);
+        self
     }
 }
 
 impl MetaSave {
-    /// A run has ended, and this is what there is to say about it.
-    pub fn write_down(&mut self, run: Past) {
+    /// A run has ended, and this is what there is to say about it. `back` is somebody who had walked
+    /// out of it, or lost the line, and got his suit back at the door (`net::Kept`): what is written
+    /// down of his first half is made whole.
+    pub fn write_down(&mut self, mut run: Past, back: bool) {
+        if back {
+            let same = |r: &Past| (r.seed, r.suit) == (run.seed, run.suit);
+            if let Some(i) = self.runs.iter().rposition(same) {
+                let first = self.runs.remove(i);
+                self.best.retain(|b| *b != first);
+                run = run.after(first);
+            }
+        }
         if run.whole() {
             // (of two that are as good the newer one is told first)
             let at = self.best.iter().position(|b| run.good() >= b.good()).unwrap_or(self.best.len());
@@ -91,18 +116,19 @@ pub(super) fn self_check() -> Result<(), String> {
     let mut s = MetaSave::default();
     let run = |level: u32, worlds: u32, home: bool| Past { level, worlds, home, weapons: vec![(WeaponKind::Wrench, 3)], ..Default::default() };
     for i in 0..30 {
-        s.write_down(run(i % 7, i % 4, i == 3));
+        // (no. 2 got home from the last world but one)
+        s.write_down(run(i % 7, i % 4, i == 2 || i == 3), false);
     }
     let levels: Vec<u32> = s.runs.iter().map(|r| r.level).collect();
     if levels != (18..30).map(|i| i % 7).collect::<Vec<u32>>() {
         return Err(format!("the last twelve runs are not the last twelve: {levels:?}"));
     }
-    let best: Vec<(bool, u32, u32)> = s.best.iter().map(|r| (r.home, r.worlds, r.level)).collect();
-    if best.len() != BEST || best[0] != (true, 3, 3) || best.windows(2).any(|w| w[0] < w[1]) || best[1..] != [(false, 3, 6), (false, 3, 5), (false, 3, 4), (false, 3, 2)][..] {
+    let best: Vec<(u32, bool, u32)> = s.best.iter().map(|r| (r.worlds, r.home, r.level)).collect();
+    if best != [(3, true, 3), (3, false, 6), (3, false, 5), (3, false, 4), (3, false, 2)] {
         return Err(format!("the best five runs are not the best five: {best:?}"));
     }
     // a run nobody knows anything about is in the parade, and is not told as one of the best
-    s.write_down(Past { suit: SuitKind::Yuki, level: 99, home: true, ..Default::default() });
+    s.write_down(Past { suit: SuitKind::Yuki, level: 99, worlds: 9, home: true, ..Default::default() }, false);
     if s.best[0].level == 99 || s.been().next().map(|b| b.0) != Some(SuitKind::Yuki) || s.been().count() != LAST {
         return Err("a run nobody knows anything about is one of the best, or is forgotten".into());
     }
@@ -134,6 +160,30 @@ pub(super) fn self_check() -> Result<(), String> {
     let back: MetaSave = serde_json::from_str(&text.replace("\"Nova\"", "\"SomeRetiredHero\"")).map_err(|e| format!("a run in a suit nobody knows does not open: {e}"))?;
     if !back.runs.is_empty() || back.best.len() != s.best.len() {
         return Err("a run in a suit nobody knows is somebody else's".into());
+    }
+    // from one machine to another it goes as it is
+    let mut parcel = [0u8; 512];
+    let sent = postcard::to_slice(&s.runs[0], &mut parcel).map_err(|e| format!("a run cannot be sent: {e}"))?;
+    let back: Past = postcard::from_bytes(sent).map_err(|e| format!("a run that was sent does not arrive: {e}"))?;
+    if back != s.runs[0] {
+        return Err(format!("a run arrives as {back:?}"));
+    }
+    // he loses the line on Mars, does somebody else's daily, and comes back: that is one run. (Another
+    // try at the same challenge in the same suit is another.)
+    let mut s = MetaSave::default();
+    let half = |seed, from, to, worlds, bonks, level| Past { seed, from: Some(from), to: Some(to), bonks, secs: 60.0, ..run(level, worlds, false) };
+    let (moon, mars, dark) = (PlanetKind::Moon, PlanetKind::Mars, PlanetKind::DarkMoon);
+    s.write_down(half(7, moon, mars, 1, 300, 12), false);
+    s.write_down(half(8, moon, moon, 0, 40, 3), false);
+    let end = Past { got_by: Some(Who::Boss(crate::content::enemies::BossKind::Anubot)), ..half(7, mars, dark, 2, 500, 25) };
+    s.write_down(end.clone(), true);
+    let whole = Past { from: Some(moon), worlds: 3, bonks: 800, secs: 120.0, ..end };
+    if s.runs != [half(8, moon, moon, 0, 40, 3), whole.clone()] || s.best != [whole, half(8, moon, moon, 0, 40, 3)] {
+        return Err(format!("somebody who lost the line in the middle of a run has done {:?}, and his best are {:?}", s.runs, s.best));
+    }
+    s.write_down(half(8, moon, moon, 0, 40, 3), false);
+    if s.runs.len() != 3 {
+        return Err("two tries at one day's challenge are one".into());
     }
     Ok(())
 }

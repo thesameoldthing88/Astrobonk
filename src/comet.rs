@@ -65,7 +65,7 @@ pub fn comet_system(
     hash: Res<SpatialHash>,
     planet: Res<crate::planet::CurrentPlanet>,
     mut run: ResMut<RunState>,
-    mut q: Query<(&Player, &PlayerState, &Transform, &mut CometState, &mut NetComet)>,
+    mut q: Query<(Entity, &Player, &PlayerState, &Transform, &mut CometState, &mut NetComet)>,
     enemies: Query<&Enemy, Without<Pot>>,
     mut hits: MessageWriter<HitMsg>,
 ) {
@@ -73,13 +73,13 @@ pub fn comet_system(
     if dt <= 0.0 {
         return;
     }
-    for (p, ps, ptf, mut comet, mut net) in &mut q {
+    for (e, p, ps, ptf, mut comet, mut net) in &mut q {
         if ps.dead {
             // a downed astronaut drags no tail; their combo is simply dropped
             let (fires, last_peak) = (comet.fires, comet.last_peak);
             *comet = CometState { fires, last_peak, ..Default::default() };
         } else {
-            advance(&mut comet, p, ps, ptf.translation, planet.radius, dt, &hash, &enemies, &mut run, &mut hits);
+            advance(&mut comet, e, p, ps, ptf.translation, planet.radius, dt, &hash, &enemies, &mut run, &mut hits);
         }
         let n = comet.to_net();
         if *net != n {
@@ -91,6 +91,7 @@ pub fn comet_system(
 #[allow(clippy::too_many_arguments)]
 fn advance(
     comet: &mut CometState,
+    whose: Entity,
     p: &Player,
     ps: &PlayerState,
     ppos: Vec3,
@@ -135,12 +136,12 @@ fn advance(
                 if enemies.get(e).map(|en| en.speed > 0.0).unwrap_or(false) {
                     let kdir = (epos - ppos).normalize_or_zero();
                     hits.write(HitMsg {
-                        source: None, // world event, not an astronaut
+                        source: None, // (no blow of his, but his doing)
                         target: e,
                         amount: 300.0 + peak as f32 * 18.0,
                         crit: true,
                         knock: kdir * 12.0 * ps.stats.knockback,
-                        by: HitBy::Other,
+                        by: HitBy::Deed(whose),
                     });
                 }
             }

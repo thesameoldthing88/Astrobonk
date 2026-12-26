@@ -102,7 +102,7 @@ impl DuoLedger {
     /// somebody else — you cannot combo with yourself — then records this hit's own setup
     /// mark, if it is a setup family.
     pub fn hit(&mut self, target: Entity, pid: u8, by: HitBy, now: f32) -> Option<(CoopFeat, u8)> {
-        if by == HitBy::Other {
+        if matches!(by, HitBy::Other | HitBy::Deed(_)) {
             return None;
         }
         let mut done = None;
@@ -147,7 +147,7 @@ pub struct DuoMsg {
 
 /// HOST: pay each landed duo off — tally it for the pair, shatter the chilled ranks around a
 /// Deep Freeze kill (a burst of the fallen foe's max HP × DUO_SHATTER_FRAC to every foe
-/// within DUO_SHATTER_RADIUS; `HitBy::Other`, so a shatter never chains into another), and
+/// within DUO_SHATTER_RADIUS; `HitBy::Deed`, so a shatter never chains into another), and
 /// tell every machine (the first of a pair's duo with a banner; later ones as a burst, at
 /// most one per DUO_FX_MIN_INTERVAL on the wire).
 #[allow(clippy::too_many_arguments)]
@@ -157,7 +157,7 @@ pub fn duo_payoffs(
     mut run: ResMut<RunState>,
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
-    squad: Query<(&PlayerId, &PlayerState)>,
+    squad: Query<(Entity, &PlayerId, &PlayerState)>,
     enemies: Query<&Enemy, Without<Pot>>,
     mut hits: MessageWriter<HitMsg>,
     mut fx: MessageWriter<CoopFxMsg>,
@@ -167,20 +167,22 @@ pub fn duo_payoffs(
     let now = time.elapsed_secs();
     let fallback = run.character;
     for m in msgs.read() {
-        let hero = |id: u8| squad.iter().find(|(p, _)| p.0 == id).map(|(_, ps)| ps.character).unwrap_or(fallback);
+        let hero = |id: u8| squad.iter().find(|(_, p, _)| p.0 == id).map(|(_, _, ps)| ps.character).unwrap_or(fallback);
         let (a, b) = ((m.setup, hero(m.setup)), (m.finisher, hero(m.finisher)));
         let first = tally(&mut run.feats, m.feat, a, b);
         telemetry.feats[m.feat.code() as usize] += 1;
         if m.feat == CoopFeat::DeepFreeze {
             let at = planet.surface_point(m.dir);
             let burst = m.max_hp * DUO_SHATTER_FRAC;
+            // (whoever it is the end of is the bonk of the one who struck last)
+            let by = squad.iter().find(|(_, p, _)| p.0 == m.finisher).map_or(HitBy::Other, |(e, ..)| HitBy::Deed(e));
             for (te, _) in hash.near(at, DUO_SHATTER_RADIUS + 1.5) {
                 let Ok(en) = enemies.get(te) else { continue };
                 if en.hp <= 0.0 || sphere::arc_dist(en.dir, m.dir, planet.radius) > DUO_SHATTER_RADIUS {
                     continue;
                 }
                 let away = (en.dir - m.dir * en.dir.dot(m.dir)).normalize_or_zero();
-                hits.write(HitMsg { source: None, target: te, amount: burst, crit: false, knock: away * 6.0, by: HitBy::Other });
+                hits.write(HitMsg { source: None, target: te, amount: burst, crit: false, knock: away * 6.0, by });
                 telemetry.shatter_hits += 1;
             }
         }

@@ -128,7 +128,7 @@ impl Arena<'_, '_> {
 
     /// Bring it down on everybody who is in it: Milo, whoever is with him, and the horde (of whom
     /// it caught so many).
-    pub fn land(&mut self, by: Entity, damage: f32, th: &Threat, clock: f32, dt: f32) -> u32 {
+    pub fn land(&mut self, (by, kind): (Entity, BossKind), damage: f32, th: &Threat, clock: f32, dt: f32) -> u32 {
         let beat = (clock / TICKS).floor() != ((clock - dt) / TICKS).floor();
         let wave = matches!(th.shape, Shape::Wave { .. });
         // (a wave is on a man for a tenth of a second)
@@ -141,7 +141,7 @@ impl Arena<'_, '_> {
         let amount = damage * th.worth;
         for s in caught {
             if amount > 0.0 {
-                self.hurts.write(PlayerHitMsg { victim: s.id, amount, from, attacker: Some(by), who: None });
+                self.hurts.write(PlayerHitMsg { victim: s.id, amount, from, attacker: Some(by), who: Some(Who::Boss(kind)) });
                 self.ledger.landed += 1;
             }
             // (somebody who is on his way up already does not go up twice)
@@ -327,7 +327,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
             deals.clear();
             threats(kind, &last, me.e.dir, &w.planet, &mut deals);
             for th in deals.iter().filter(|th| th.dose == Dose::Once && th.left <= LANDS) {
-                let mowed = w.land(id, me.e.damage, th, 0.0, dt);
+                let mowed = w.land((id, kind), me.e.damage, th, 0.0, dt);
                 if (kind, last.does(kind)) == (BossKind::HollowCosmonaut, Does::Fall) {
                     cosmonaut::comes_down_on_him(me.e, mowed);
                 }
@@ -343,7 +343,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
         deals.clear();
         threats(kind, me.f, me.e.dir, &w.planet, &mut deals);
         for th in deals.iter().filter(|th| th.dose == Dose::While && th.left <= 0.0) {
-            w.land(id, me.e.damage, th, me.f.clock, dt);
+            w.land((id, kind), me.e.damage, th, me.f.clock, dt);
         }
         boss.phase = f.phase;
         // (`enemy_contact` asks for a speed)

@@ -8,9 +8,11 @@
 //! has from the host with his vitals. It all collects in `RunState::met`, which begins anew with
 //! every run, and `director::bank_results` adds it to the save.
 //!
-//! What knows by itself who it belongs to says nothing: a blow or a kill names its `attacker` or
-//! its kind. A shot in the air or a circle on the ground outlives whoever made it, so it wears a
-//! [`Whose`].
+//! Whoever strikes says who he is (`PlayerHitMsg::who`), for he may be gone before the blow is
+//! settled. A shot in the air or a circle on the ground outlives whoever made it, so it wears a
+//! [`Whose`]; and so does every bead of the Craterpillar, which is one of the horde to everybody
+//! else. What came down by somebody's doing and not by a blow of his is his bonk too
+//! (`HitMsg::credit`).
 
 use crate::content::enemies::{BossKind, EnemyKind};
 use crate::messages::KillMsg;
@@ -74,7 +76,7 @@ impl Who {
     }
 }
 
-/// On a shot or a painted circle: whose it is (`PlayerHitMsg::who`).
+/// On a shot, a painted circle or a piece of somebody: whose it is (`PlayerHitMsg::who`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Whose(pub Who);
 
@@ -91,9 +93,9 @@ pub struct Score {
 
 impl std::ops::AddAssign for Score {
     fn add_assign(&mut self, more: Score) {
-        self.bonked += more.bonked;
-        self.got_him += more.got_him;
-        self.in_peace += more.in_peace;
+        self.bonked = self.bonked.saturating_add(more.bonked);
+        self.got_him = self.got_him.saturating_add(more.got_him);
+        self.in_peace = self.in_peace.saturating_add(more.in_peace);
     }
 }
 
@@ -179,6 +181,7 @@ pub fn hear(mut inbox: MessageReader<MetMsg>, mut run: ResMut<RunState>) {
 }
 
 pub fn self_check() -> Result<(), String> {
+    use crate::messages::{HitBy, HitMsg};
     // everybody has a number and a name of his own, on the wire and in the save
     let (mut codes, mut names) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     for w in Who::all() {
@@ -241,6 +244,11 @@ pub fn self_check() -> Result<(), String> {
     }
     if said(&his) != [bonked(1), bonked(1), let_go] || his.len() != 3 {
         return Err(format!("met: a friend's one, a boss, and one who went home were counted as {his:?}"));
+    }
+    // a blow is whoever's struck it, and what comes of something he did is his as well
+    let bonk = |source, by| HitMsg { source, target: me, amount: 1.0, crit: false, knock: Vec3::ZERO, by }.credit();
+    if (bonk(Some(me), HitBy::Thorns), bonk(None, HitBy::Deed(friend)), bonk(None, HitBy::Other)) != (Some(me), Some(friend), None) {
+        return Err("met: a blow, a deed and the weather are not whose they are".into());
     }
     // he goes down once, however long he lies there, and to whoever it was
     let mut fall = |w: &mut World, dead: bool, by: Option<Who>| {

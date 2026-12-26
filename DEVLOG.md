@@ -12,6 +12,15 @@ twice.
 - **A run is written down when it is over** (`save/past.rs`): who, in what, with which weapons, how far, how long, who got him. The
   last twelve and the best five. Whoever has walked past in a whiteout so far was only a suit.
 - **Two tables**: seventeen hats, and five dyes that no silver buys (`content/hats.rs`, `content/dyes.rs`).
+- **Two reviewers read it and tried it out**, and a third tried to prove them wrong. Thirteen of fifteen finds held:
+  - What he earned on the road he would only have worn in his next run. He has it on when he walks through the door
+    (`worn::keep_up`).
+  - The Craterpillar's body bit him in the name of the Bruiser, a Sunskimmer that hits is gone before anybody asks who it was, and
+    what his comet swept away (a quarter of an evening) was nobody's bonk. Whoever strikes says who he is now, and what comes of
+    something he did is his.
+  - A run given up at the first rock pushed a real one out of the last twelve; one run with a lost line in it was told as two; and
+    whoever dropped in on the last door had the best run of all.
+  - A quest that was done before there was a hat in it owes him the hat.
 
 ## 2026-12-26 — Hands: a pad, every key where he wants it, and what can be felt (P27)
 Until today the game was played with a keyboard and a mouse, and which key did what stood in fourteen files.

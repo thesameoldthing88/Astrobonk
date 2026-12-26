@@ -123,7 +123,7 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
         }
     }
     for th in fires {
-        w.land(me.id, me.e.damage, &th, me.f.clock, me.dt);
+        w.land((me.id, me.kind), me.e.damage, &th, me.f.clock, me.dt);
     }
     let Some(s) = w.nearest(me.e.dir) else { return };
     let to = me.toward(s.dir);

@@ -614,7 +614,7 @@ pub fn trencher_update(
                             amount: e.damage * TRENCH_DAMAGE_MULT,
                             from: planet.surface_point(e.dir),
                             attacker: Some(entity),
-                            who: None,
+                            who: Some(Who::Enemy(e.kind)),
                         });
                         launches.push(m.entity);
                         launched |= 1 << m.pid.min(7);
@@ -757,7 +757,7 @@ pub fn skimmer_update(
             if f >= 1.0 {
                 for m in &marks {
                     if sphere::arc_dist(s.to, m.dir, planet.radius) <= SKIM_BLAST_RADIUS && m.height < SKIM_BLAST_CLEAR_HEIGHT {
-                        hits.write(PlayerHitMsg { victim: m.entity, amount: e.damage, from: planet.surface_point(s.to), attacker: Some(entity), who: None });
+                        hits.write(PlayerHitMsg { victim: m.entity, amount: e.damage, from: planet.surface_point(s.to), attacker: Some(entity), who: Some(Who::Enemy(e.kind)) });
                         telemetry.skim_blast_hits += 1;
                     }
                 }

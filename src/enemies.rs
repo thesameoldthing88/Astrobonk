@@ -1039,7 +1039,7 @@ pub fn burrower_emerge(
             // eruption damage to anyone standing on top of it
             for (pe, pp) in ppos.iter().copied() {
                 if tf.translation.distance(pp) < BURROW_ERUPT_RADIUS {
-                    writer.write(PlayerHitMsg { victim: pe, amount: enemy.damage, from: tf.translation, attacker: Some(e), who: None });
+                    writer.write(PlayerHitMsg { victim: pe, amount: enemy.damage, from: tf.translation, attacker: Some(e), who: Some(Who::Enemy(enemy.kind)) });
                 }
             }
             commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 0.25, max: 0.25, radius: 0.0, damage: 0.0, dir: enemy.dir, ring: false }));
@@ -1051,7 +1051,7 @@ pub fn burrower_emerge(
 pub fn enemy_contact(
     time: Res<Time>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform), Without<Enemy>>,
-    mut q: Query<(Entity, &mut Enemy, &Transform), (Without<Buried>, Without<Stunned>)>,
+    mut q: Query<(Entity, &mut Enemy, &Transform, Option<&Boss>, Option<&Whose>), (Without<Buried>, Without<Stunned>)>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     if time.delta_secs() <= 0.0 {
@@ -1065,7 +1065,7 @@ pub fn enemy_contact(
     if snaps.is_empty() {
         return;
     }
-    for (entity, mut e, tf) in &mut q {
+    for (entity, mut e, tf, boss, whose) in &mut q {
         // no bite at all (a Beacon Tick's touch is `bestiary::tick_latch`'s): a zero hit would
         // still spend the victim's i-frames and shield recharge
         if e.contact_cd > 0.0 || e.speed == 0.0 || e.damage <= 0.0 {
@@ -1080,7 +1080,7 @@ pub fn enemy_contact(
                 amount: e.damage,
                 from: tf.translation,
                 attacker: Some(entity),
-                who: None,
+                who: Some(whose.map(|w| w.0).unwrap_or(boss.map_or(Who::Enemy(e.kind), |b| Who::Boss(b.kind)))),
             });
         }
     }

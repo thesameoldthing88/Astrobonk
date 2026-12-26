@@ -14,8 +14,10 @@ use crate::content::dyes::DyeKind;
 use crate::content::hats::HatKind;
 use crate::content::journey::{self, Part};
 use crate::content::planets::PlanetKind;
+use crate::player::LocalPlayer;
+use crate::run::PlayerState;
 use crate::save::{Counters, MetaSave};
-use bevy::prelude::Component;
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// How a part looks, and how well it does what it does: as it came off its owner; after he has been
@@ -114,6 +116,17 @@ impl Worn {
     }
 }
 
+/// What he earns on the road, buys at the table or takes off the hook he has on from that moment,
+/// and everybody sees it. (A sheet that goes on through a door, or comes back with him after he lost
+/// the line, was dressed when the run began.)
+pub fn keep_up(save: Res<MetaSave>, mut me: Query<&mut PlayerState, With<LocalPlayer>>) {
+    let Ok(mut ps) = me.single_mut() else { return };
+    let now = Worn::of(&save, ps.character);
+    if ps.worn != now {
+        ps.worn = now;
+    }
+}
+
 /// [`Worn`] on the wire, on every astronaut next to his `NetHero`.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NetWorn(pub [u8; 4]);
@@ -175,6 +188,23 @@ pub fn self_check() -> Result<(), String> {
     let (yuki, buzz) = (Worn::of(&save, SuitKind::Yuki), Worn::of(&save, SuitKind::Buzz));
     if (yuki.hat, yuki.dye, buzz.hat, buzz.dye) != (Some(HatKind::Crown), Some(DyeKind::Golden), Some(HatKind::Crown), None) {
         return Err(format!("worn: a hat is for every suit and a dye for one: {yuki:?}, {buzz:?}"));
+    }
+    // he set out in nothing much. What he brings back from the first world he has on when he walks
+    // through the door, and nobody else has it on; and what he takes off is off
+    let mut w = World::new();
+    let bare = PlayerState::new(SuitKind::Yuki, &MetaSave::default());
+    let (me, friend) = (w.spawn((bare.clone(), LocalPlayer)).id(), w.spawn(bare).id());
+    save.counters.beaten.insert(PlanetKind::Mars, 1);
+    let mut kept_up = Schedule::default();
+    kept_up.add_systems(keep_up);
+    for hat in [Some(HatKind::Crown), None] {
+        save.hat = hat;
+        w.insert_resource(save.clone());
+        kept_up.run(&mut w);
+        let on = |who: Entity| w.get::<PlayerState>(who).map(|ps| ps.worn).unwrap_or_default();
+        if on(me) != Worn::of(&save, SuitKind::Yuki) || on(me).hat != hat || !on(me).parts.plate(PlanetKind::Mars) || on(friend) != Worn::default() {
+            return Err(format!("worn: he has earned {:?}, and has on {:?} (and his friend {:?})", Worn::of(&save, SuitKind::Yuki), on(me), on(friend)));
+        }
     }
     Ok(())
 }

@@ -2509,11 +2509,7 @@ fn balance_probe(
 ) {
     let blows: Vec<(Entity, &'static str, f32)> = hits
         .read()
-        .map(|h| match h.attacker.map(|a| q_alive.get(a)) {
-            Some(Ok((_, true))) => (h.victim, "a boss", h.amount),
-            Some(Ok((e, _))) => (h.victim, e.kind.def().name, h.amount),
-            _ => (h.victim, h.who.map_or("nobody", |w| w.name()), h.amount),
-        })
+        .map(|h| (h.victim, h.who.map_or("nobody", |w| w.name()), h.amount))
         .collect();
     // Runs between apply_player_hits and downed_watch, so a lethal hit never ends the run.
     for (me, mut ps, local) in &mut q_ps {
@@ -3227,7 +3223,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .init_resource::<crate::met::Untold>()
         .add_systems(
             Update,
-            (crate::met::count.after(crate::combat::apply_hits), crate::met::goes_down.after(crate::combat::apply_player_hits)).run_if(crate::playing),
+            (crate::met::count.after(crate::combat::apply_hits), crate::met::goes_down.after(crate::combat::apply_player_hits)).run_if(in_state(crate::AppState::InRun)),
         )
         // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or
         // a NaN in it must not wait for a window to be found.
@@ -3334,6 +3330,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             (
                 crate::director::snapshot_local_sheet,
                 crate::director::put_behind.before(crate::director::stage_transition),
+                crate::worn::keep_up.after(crate::director::put_behind).before(crate::director::snapshot_local_sheet),
                 crate::player::tick_player_timers,
                 crate::interact::sync_teleporter.before(crate::director::stage_transition),
             ),

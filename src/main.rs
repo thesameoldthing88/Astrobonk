@@ -932,8 +932,10 @@ fn main() {
                 director::death_watch,
                 // what Results banks, kept on RunState: the astronaut is gone by then (H1)
                 director::snapshot_local_sheet,
-                // and whose world is behind him, in his own save, the moment it is
+                // and whose world is behind him, in his own save, the moment it is; and what that
+                // earns him to wear he has on
                 director::put_behind.before(director::stage_transition),
+                worn::keep_up.after(director::put_behind).before(director::snapshot_local_sheet),
             )
                 .run_if(in_state(AppState::InRun)),
         )
@@ -1278,6 +1280,7 @@ fn enter_run(
     if guest {
         run_state.joined(&save);
     }
+    kept.back = false;
     let back = if guest { kept.hand_back(&run_state, &sync) } else { None };
     let (carried, spent, owed) = back.map_or((None, None, default()), |b| (Some(b.sheet), b.spent, b.owed));
     // (and whatever he was still to pick from)

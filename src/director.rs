@@ -379,7 +379,8 @@ pub fn put_behind(run: Res<RunState>, mut save: ResMut<MetaSave>, mut was: Local
     let whole = run.from == 0 && did == run.tally().worlds;
     let world = run.planet();
     let c = &mut save.counters;
-    *c.beaten.entry(world).or_default() += 1;
+    let times = c.beaten.entry(world).or_default();
+    *times = times.saturating_add(1);
     c.best_road = c.best_road.max(did);
     if whole {
         c.golden.insert(world);
@@ -395,6 +396,7 @@ pub fn bank_results(
     run: Res<RunState>,
     mut save: ResMut<MetaSave>,
     mut phase: ResMut<RunPhase>,
+    kept: Option<Res<crate::net::Kept>>,
 ) {
     let victory = run.result == Some(RunResult::Victory);
     let sheet = &run.final_sheet;
@@ -402,15 +404,16 @@ pub fn bank_results(
     let did = run.earned();
 
     // meta counters
-    save.counters.kills += did.kills;
-    save.counters.pots += did.pots;
-    save.counters.chests += did.chests;
-    save.counters.shrines += did.shrines;
-    save.counters.gold += did.gold;
-    save.counters.evolves += run.evolves;
-    save.counters.best_level = save.counters.best_level.max(p_level);
+    let c = &mut save.counters;
+    c.kills = c.kills.saturating_add(did.kills);
+    c.pots = c.pots.saturating_add(did.pots);
+    c.chests = c.chests.saturating_add(did.chests);
+    c.shrines = c.shrines.saturating_add(did.shrines);
+    c.gold = c.gold.saturating_add(did.gold);
+    c.evolves = c.evolves.saturating_add(run.evolves);
+    c.best_level = c.best_level.max(p_level);
     save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer).min(did.static_secs));
-    save.counters.runs_started += 1;
+    save.counters.runs_started = save.counters.runs_started.saturating_add(1);
     // whom he has met tonight, and how it went; what the suit has to show for it; and whoever he
     // was is somebody he has been from now on
     for (who, score) in &run.met.scores {
@@ -418,26 +421,32 @@ pub fn bank_results(
     }
     if let Some(suit) = sheet.suit {
         let bonks = run.met.bonks();
-        save.wardrobe.entry(suit).or_default().bonks += bonks;
+        let hook = save.wardrobe.entry(suit).or_default();
+        hook.bonks = hook.bonks.saturating_add(bonks);
         let own: Vec<_> = save.tome_loadout.iter().map(|t| (*t, save.tome_rank_equipped(*t))).collect();
-        save.write_down(Past {
+        let past = Past {
             suit,
             worn: sheet.worn,
             level: p_level,
             weapons: sheet.weapons.clone(),
             tomes: own.into_iter().chain(sheet.lent.iter().copied()).filter(|t| t.1 > 0).collect(),
-            from: Some(journey::stop(run.from).world),
+            from: Some(run.set_out()),
             to: Some(run.planet()),
             worlds: did.worlds,
             secs: did.secs,
             bonks,
             home: victory,
             got_by: run.met.got_by.filter(|_| run.result == Some(RunResult::Death)),
-        });
+            seed: run.run_seed,
+        };
+        // (whoever thinks better of it at the first rock has nothing to tell)
+        if past.worlds > 0 || past.bonks > 0 || run.result != Some(RunResult::Abandoned) {
+            save.write_down(past, kept.is_some_and(|k| k.back));
+        }
     }
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
-        save.counters.runs_won += 1;
+        save.counters.runs_won = save.counters.runs_won.saturating_add(1);
     }
     // (what he has beaten was written down as it fell: `put_behind`)
 
@@ -544,14 +553,18 @@ pub fn bank_self_check() -> Result<(), String> {
         got_by: Some(judge),
         ..default()
     };
-    // he goes down on Mars; and once more, and this time it is somebody else who gives up
-    for (result, got_by, more) in [(RunResult::Death, Some(judge), 520), (RunResult::Abandoned, None, 0)] {
+    // he goes down on Mars; once more, and this time he gives up; and once he thinks better of it at
+    // the first rock, which is nothing to write down
+    for (result, got_by, more) in [(RunResult::Death, Some(judge), 520), (RunResult::Abandoned, None, 3), (RunResult::Abandoned, None, 0)] {
         let mut run = RunState::new(SuitKind::Doug, PlanetKind::Mars, &save);
+        run.run_seed = 77 + more;
         run.final_sheet = crate::run::FinalSheet::of(&ps);
         run.met.got_by = Some(judge);
         run.result = Some(result);
         if more > 0 {
             run.met.scores.insert(rollo, Score { bonked: more, ..default() });
+        }
+        if got_by.is_some() {
             run.met.scores.insert(judge, Score { got_him: 1, ..default() });
         }
         let mut w = World::new();
@@ -560,16 +573,27 @@ pub fn bank_self_check() -> Result<(), String> {
         w.insert_resource(RunPhase::Dead);
         w.run_system_once(bank_results).map_err(|e| format!("a run is not banked: {e}"))?;
         save = w.remove_resource::<MetaSave>().unwrap_or_default();
-        if save.runs.last() != Some(&Past { bonks: more, got_by, ..hers.clone() }) {
-            return Err(format!("a run is written down as {:?}", save.runs.last()));
+        let told = Past { bonks: more, got_by, seed: 77 + more, ..hers.clone() };
+        if save.runs.last().is_some_and(|r| *r == told) != (more > 0) {
+            return Err(format!("a run of {more} bonks ({result:?}) is written down as {:?}", save.runs.last()));
         }
     }
     let (hook, buzz) = (save.hook(SuitKind::Doug), save.hook(SuitKind::Buzz));
-    if save.met.get(&rollo) != Some(&Score { bonked: 560, got_him: 1, ..default() }) || save.met.get(&judge) != Some(&Score { got_him: 1, ..default() }) {
+    if save.met.get(&rollo) != Some(&Score { bonked: 563, got_him: 1, ..default() }) || save.met.get(&judge) != Some(&Score { got_him: 1, ..default() }) {
         return Err(format!("whom he has met is written down as {:?}", save.met));
     }
-    if (hook.bonks, hook.stars(), buzz.bonks) != (520, 1, 0) || save.runs.len() != 2 || save.best.len() != 2 || save.best[0].bonks != 520 {
+    if (hook.bonks, hook.stars(), buzz.bonks) != (523, 1, 0) || save.runs.len() != 2 || save.best.len() != 2 || save.best[0].bonks != 520 {
         return Err(format!("the suit has {hook:?} to show for it, and the best of him is {:?}", save.best));
+    }
+    // a friend who drops in on Mars has not come from the Moon; whoever was there in the camp has
+    let mut run = RunState::new(SuitKind::Doug, PlanetKind::Moon, &save);
+    run.stage = journey::place(PlanetKind::Mars);
+    run.joined(&save);
+    let dropped_in = run.set_out();
+    run.stage = journey::CAMP;
+    run.joined(&save);
+    if (dropped_in, run.set_out()) != (PlanetKind::Mars, PlanetKind::Moon) {
+        return Err(format!("whoever drops in on Mars set out from {dropped_in:?}, and from the camp they set out from {:?}", run.set_out()));
     }
     // (a weapon is remembered with its level)
     ps.weapons.push(crate::run::WeaponInstance { kind: WeaponKind::Tesla, level: 5, cd: 0.0 });

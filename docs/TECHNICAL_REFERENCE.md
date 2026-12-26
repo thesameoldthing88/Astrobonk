@@ -554,7 +554,7 @@ back), a hat (`content/hats.rs`) and a dye (`content/dyes.rs`).
 
 | From | To | By |
 |---|---|---|
-| the save | his sheet, `PlayerState::worn` | `Worn::of(&save, suit)`; what he has not earned he does not wear, whatever the file says |
+| the save | his sheet, `PlayerState::worn` | `Worn::of(&save, suit)`; what he has not earned he does not wear, whatever the file says. `worn::keep_up` does it again whenever the save says something else: what he brings back from a boss he has on when he goes through the door |
 | a joiner's sheet | the host's copy of it | the handshake (`join_user_data`: he stands there in it from the first frame) and `PlayerBuildMsg::worn` |
 | the host's sheets | everybody | `NetWorn`, replicated next to `NetHero` |
 | any of those | the rig | `SuitKind::look_in(worn)` is the `SuitLook` that `milo::build` is given. `suit.look()` is the suit on its hook. `milo::refit` and `remote::refit_remote_rigs` build him again when the suit or what is on it changes |
@@ -562,9 +562,11 @@ back), a hat (`content/hats.rs`) and a dye (`content/dyes.rs`).
 What it looks like is for `milo` and `suits`. Meshes are kept by their look (`milo::look_key`): whatever of it changes a mesh has
 to be in the key. What a piece DOES is asked of the sheet and never of the save, for a joiner's save is on his own machine.
 
-**Whom he has met** (`met.rs`). `Who::{Enemy, Boss}` is anybody there is a label for. A blow says whose it is by its `attacker`,
-or, where the thing that hits outlives whoever sent it, by `PlayerHitMsg::who`: a shot and a painted circle wear a `Whose`. The
-sky and a mushroom are nobody. `KillMsg::who()` and `KillMsg::by` say who bonked whom. The host counts for everybody
+**Whom he has met** (`met.rs`). `Who::{Enemy, Boss}` is anybody there is a label for. Whoever strikes says who he is
+(`PlayerHitMsg::who`): his `attacker` may be gone when the blow is settled, as a Sunskimmer always is. A shot, a painted circle and
+a bead of the Craterpillar wear a `Whose`. The sky and a mushroom are nobody. `KillMsg::who()` and `KillMsg::by` say who bonked
+whom; a loose helmet is a piece of somebody and has no `kind`. What came down by his doing and not by a blow of his (the comet, a
+duo that shatters) is written with no `source` and `HitBy::Deed(him)`, and `HitMsg::credit` makes it his bonk. The host counts for everybody
 (`met::count`; a boss counts for all who are there, and `KillMsg::in_peace` is one who was let go), tells the joiners four times a
 second (`MetMsg`), and it collects in each machine's own `RunState::met`: a `Score { bonked, got_him, in_peace }` for each of
 them, and `got_by`, who brought him down.
@@ -572,8 +574,10 @@ them, and `got_by`, who brought him down.
 **What is remembered of a run** (`save/past.rs`). `director::bank_results` writes a `Past` on every machine, out of its own man's
 last sheet (`FinalSheet`): suit, what he had on, level, weapons and tomes with their ranks, where from and where to, how many
 worlds, how long, his own bonks, whether he got home and who got him. `save.runs` are the last twelve, `save.best` the best five
-(home first, then worlds, level, bonks). `save.been()` is everybody he has ever been, the last of them first; of runs from before
-this there is only the suit (`Past::whole` is false).
+(worlds first, then whether he got home, level, bonks: whoever drops in on the last door gets home as well). `save.been()` is
+everybody he has ever been, the last of them first; of runs from before this there is only the suit (`Past::whole` is false). A run
+he gave up before anything had happened is not written down. Whoever loses the line and gets his suit back at the door is still in
+the same run (`net::Kept::back`, `Past::seed`), and it is told as one.
 
 **What a suit has to show** (`save.wardrobe`, a `Hook` per suit): bonks, and with them its stars (`dyes::STARS`); the best story
 that was told in it; the dye it is in. `save.hats` are his, `save.hat` is on his head, whatever the suit.

@@ -131,7 +131,7 @@ pub(super) fn string(commands: &mut Commands, assets: &EnemyAssets, head: Entity
         commands.spawn((
             Enemy { kind: EnemyKind::Bruiser, scale: scale * 0.86, xp: 3.0, elite: false, ..body_of(Craterpillar, dir) },
             Part { boss: head, idx: i as u8, role: Role::Body, from: dir, to: dir, t: 0.0, whole: 1.0, high: -DEEP },
-            CraterpillarSegment { head, idx: i, scale },
+            (CraterpillarSegment { head, idx: i, scale }, crate::met::Whose(crate::met::Who::Boss(Craterpillar))),
             Buried { timer: f32::INFINITY },
             crate::bestiary::SelfSteered,
             horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
@@ -209,9 +209,9 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
             // whoever of the horde stood on top of it goes up with the ground
             let (hole, dent) = (Shape::Disc { at: me.f.mark, r: 5.5, hole: 0.0 }, Shape::Disc { at: me.e.dir, r: 3.6, hole: 0.0 });
             if just_there(me.kind, me.f, me.dt) {
-                w.land(me.id, 0.0, &Threat::once(hole, 0.0, 1.0).throws(9.0, 7.0), 0.0, me.dt);
+                w.land((me.id, me.kind), 0.0, &Threat::once(hole, 0.0, 1.0).throws(9.0, 7.0), 0.0, me.dt);
             } else if toppled(me.f, me.dt) {
-                w.land(me.id, 0.0, &Threat::once(dent, 0.0, 1.0).throws(6.0, 8.0), 0.0, me.dt);
+                w.land((me.id, me.kind), 0.0, &Threat::once(dent, 0.0, 1.0).throws(6.0, 8.0), 0.0, me.dt);
             }
         }
         (Step::Enter, _) => {}
@@ -359,7 +359,7 @@ fn sing(me: &Me, w: &mut Arena, hunting: bool) -> (usize, f32) {
         p.to = to;
     }
     for th in down {
-        w.land(me.id, me.e.damage, &th, 0.0, dt);
+        w.land((me.id, me.kind), me.e.damage, &th, 0.0, dt);
     }
     (many, health)
 }
