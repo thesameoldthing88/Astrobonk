@@ -6,11 +6,14 @@
 //! itself, last of all, after whatever placed the bodies and said what they do (`horde::act`): one
 //! after the other, as people in a street do, and back again when it is over.
 
-use super::{eclipse, whiteout, Event, EventKind};
+use super::whiteout::parade::Parade;
+use super::{eclipse, Event, EventKind};
 use crate::bestiary::EnemyVis;
 use crate::content::enemies::EnemyKind;
 use crate::enemies::{Buried, CraterpillarSegment, Enemy};
 use crate::horde::{Act, EdgeLight, Fate};
+use crate::milo::{Milo, MiloPart};
+use crate::player::{InputIntent, Player};
 use crate::sphere;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
@@ -23,6 +26,9 @@ const TURNS: f32 = 0.20;
 /// gets to awe.
 const LEANS: f32 = 0.24;
 const AWE: f32 = 0.125;
+/// How far back he puts his own head, radians, and the seconds that takes him.
+const HIS: f32 = 0.42;
+const NODS: f32 = 0.45;
 
 /// Where they look, and since when they have (or have not any more).
 #[derive(Default)]
@@ -49,7 +55,7 @@ pub fn everybody_looks(
     time: Res<Time>,
     event: Res<Event>,
     show: Res<eclipse::Show>,
-    parade: Res<whiteout::Parade>,
+    parade: Res<Parade>,
     mut sight: Local<Sight>,
     mut q: Query<(Entity, &Enemy, &mut Transform, &mut MeshTag, Option<&EnemyVis>), (Without<Buried>, Without<crate::interact::Pot>, Without<EdgeLight>)>,
     mut edges: Query<(&ChildOf, &mut MeshTag), (With<EdgeLight>, Without<Enemy>)>,
@@ -115,6 +121,38 @@ pub fn everybody_looks(
     for (_, mut tag) in &mut beads {
         let new = MeshTag(struck(tag.0, 0.0));
         tag.set_if_neq(new);
+    }
+}
+
+/// And so does he, for as long as nobody sends him anywhere: he turns to it where he stands, and
+/// puts his head back. Whoever moves him has him back at once. (Every body this machine moves
+/// itself; the others are turned over the wire, by the machine that moves them.)
+pub fn he_looks_too(
+    time: Res<Time>,
+    event: Res<Event>,
+    show: Res<eclipse::Show>,
+    parade: Res<Parade>,
+    mut men: Query<(&Milo, &mut Player, &InputIntent)>,
+    mut heads: Query<&mut Transform, (With<MiloPart>, Without<Milo>)>,
+    mut back: Local<f32>,
+) {
+    let at = event.spellbound().then(|| if event.on(EventKind::Eclipse).is_some() { show.gaze() } else { parade.gaze() }).flatten();
+    let step = time.delta_secs() / NODS;
+    *back = (*back + if at.is_some() { step } else { -step }).clamp(0.0, 1.0);
+    if *back <= 0.0 {
+        return;
+    }
+    let k = *back * *back * (3.0 - 2.0 * *back);
+    for (milo, mut p, intent) in &mut men {
+        if intent.wish != Vec3::ZERO || p.vel_t.length() > 0.5 || !p.grounded {
+            continue;
+        }
+        if let Some(to) = at.map(|at| super::level(at, p.dir)).filter(|to| *to != Vec3::ZERO) {
+            p.facing = to;
+        }
+        if let Ok(mut head) = heads.get_mut(milo.head()) {
+            head.rotation *= Quat::from_rotation_x(HIS * k);
+        }
     }
 }
 

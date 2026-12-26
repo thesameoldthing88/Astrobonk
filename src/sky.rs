@@ -257,7 +257,7 @@ fn drive_sky(
     cam: Query<&GlobalTransform, With<PlayerRig>>,
     mut sky: Query<(&MeshMaterial3d<SkyMaterial>, &mut Visibility), With<Sky>>,
     mut materials: ResMut<Assets<SkyMaterial>>,
-    show: Res<crate::events::eclipse::Show>,
+    (show, air): (Res<crate::events::eclipse::Show>, Res<crate::events::Air>),
     mut life: Local<SkyLife>,
 ) {
     let Ok((handle, mut vis)) = sky.single_mut() else { return };
@@ -283,6 +283,12 @@ fn drive_sky(
 
     let mut s = life.base;
     s.sun = toward.extend(whole);
+    // (an event may lay a colour of its own over all of the air)
+    if air.veil.w > 0.0 {
+        for tone in [&mut s.air_day, &mut s.air_low, &mut s.air_dusk, &mut s.air_night] {
+            *tone = tone.truncate().lerp(air.veil.truncate(), air.veil.w).extend(tone.w);
+        }
+    }
     // from space the air is drawn deeper than it is, or the halo would be a hair
     let away = ((cam.translation().length() - planet.radius - 12.0) / 90.0).clamp(0.0, 1.0);
     s.air = Vec4::new(planet.radius, p.air_height.lerp(p.air_height.max(4.2), away), p.air_thick, run.sun_shrink.min(0.99));
@@ -328,7 +334,7 @@ fn drive_sky(
                 w.settle(cam, wait);
             }
             let (lid, look) = w.look();
-            s.eyes[i] = w.dir.extend(lid);
+            s.eyes[i] = w.dir.extend(lid * (1.0 - air.shut));
             s.gaze[i] = Vec4::new(look.x, look.y, w.size, w.tilt);
         }
     }

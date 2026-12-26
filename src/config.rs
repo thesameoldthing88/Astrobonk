@@ -1345,6 +1345,12 @@ pub const DEVIL_SLAM: f32 = 1.5;
 pub const DEVIL_SLAM_RADIUS: f32 = 1.3;
 pub const DEVIL_SLAM_POWER: f32 = SLAM_FULL_POWER * DEVIL_SLAM;
 pub const DEVIL_BLOW: f32 = 70.0;
+/// SPORE BLOOM: what a cap that the wave has set off does to one of the horde, and how fast it sends
+/// him off (m/s). Not the few points an ordinary cap is worth: this is what they were led there for.
+pub const BLOOM_BLOW: f32 = 80.0;
+pub const BLOOM_KNOCK: f32 = 20.0;
+/// WHITEOUT: how far the lens goes up to look at those who walk past, radians.
+pub const WHITEOUT_LIFT: f32 = 0.32;
 /// So high up the lens tips down, for whoever wants to see where he is going to land: metres at
 /// which it begins, metres at which it is done, radians.
 pub const CAM_LOFT_LOOK: (f32, f32, f32) = (5.0, 14.0, 0.42);

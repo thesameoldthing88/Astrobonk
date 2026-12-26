@@ -2833,7 +2833,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire,
+                crate::combat::weapon_fire.run_if(crate::events::weapons_out),
                 crate::combat::projectile_move,
                 crate::combat::drone_update,
                 crate::combat::beam_update,

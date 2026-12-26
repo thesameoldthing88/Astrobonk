@@ -20,7 +20,7 @@
 
 pub mod looks;
 
-use super::{level, Event, EventFx, EventFxMsg, EventKind, On};
+use super::{level, ramp, Air, Event, EventFx, EventFxMsg, EventKind, On};
 use crate::config::*;
 use crate::enemies::{Boss, Buried, Enemy, SpatialHash, Stunned};
 use crate::messages::{HitBy, HitMsg};
@@ -92,6 +92,12 @@ pub fn register(app: &mut App) {
 
 pub fn register_looks(app: &mut App) {
     looks::register(app);
+}
+
+/// The wind gets up, and there is something in it: the whole sky takes the colour of the ground.
+pub fn air(on: &On) -> Air {
+    let k = ramp(0.0, on.row().warn, on.age) * ramp(0.0, on.row().out, on.left());
+    Air { light: 1.0 + 0.10 * k, tint: Vec3::new(1.0, 0.66, 0.36), share: 0.30 * k, veil: Vec3::new(0.86, 0.55, 0.33).extend(0.55 * k), shut: 0.0 }
 }
 
 // ─── where they are ─────────────────────────────────────────────────────────
@@ -167,6 +173,11 @@ pub fn heard(on: &On, r: f32, dir: Vec3) -> (f32, f32) {
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .map_or((0.0, 1.0), |(level, rate)| (if level < 0.02 { 0.0 } else { level }, rate))
+}
+
+/// Where the nearest one stands. (The film's stunt double goes and finds it.)
+pub fn nearest(on: &On, r: f32, dir: Vec3) -> Vec3 {
+    (0..DEVILS.len()).map(|i| foot(on, i, on.age, r, true)).max_by(|a, b| a.dot(dir).total_cmp(&b.dot(dir))).unwrap_or(dir)
 }
 
 /// HOST: the point they go round goes after the squad.

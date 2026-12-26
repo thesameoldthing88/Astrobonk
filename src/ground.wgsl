@@ -35,6 +35,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::{globals, lights, view},
 }
+#import astrobonk::life::{Life, gone_by, flash, spent}
 
 struct Ground {
     // dark to light; w = the tone it starts at
@@ -51,6 +52,8 @@ struct Ground {
     // xyz = the middle of a plate of the crust, w = metres from a seam per unit that two plates'
     // cosines differ by (Relief::seam_scale)
     plates: array<vec4<f32>, 192>,
+    // how alive it is, in a spore bloom (life.wgsl); nought the rest of the time
+    bloom: Life,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> ground: Ground;
@@ -70,6 +73,9 @@ const MARS: f32 = 1.0;
 // a lantern is the one light here that is not one.
 const LANTERN: vec3<f32> = vec3<f32>(1.0, 0.70, 0.36);
 const FUNGUS: vec3<f32> = vec3<f32>(0.46, 0.13, 0.42);
+// what a bloom's wave is drawn in, and what it leaves on the ground behind it
+const FRONT: vec3<f32> = vec3<f32>(1.35, 1.02, 1.22);
+const WAKE: vec3<f32> = vec3<f32>(0.98, 0.22, 0.66);
 
 // The noise block at `p` tiles, no finer than the pixel (`lod`), with its lattice eased away.
 fn noise(p: vec3<f32>, lod: f32) -> vec4<f32> {
@@ -315,6 +321,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     col = mix(col, ground.tones[3].rgb, above(ground.tones[3].w, f, wf));
     var glow = 0.0;
     var air = vec3<f32>(0.0);
+    // how far everything that lives here has opened, and how bright it is, times what it always is
+    let open = ground.bloom.from_.w;
+    var live = 1.0;
+    if open > 0.0 {
+        live = mix(1.0, 2.1 * ground.bloom.life.x * (1.0 - spent(gone_by(ground.bloom, up, 0.0), broad.g)), open);
+    }
 
     // ---- holes: darker by steps the further in, and a drawn line where the ground lets go
     let edge = (paint.g - 0.5) * 16.0;
@@ -387,7 +399,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let run = fract(broad.r * 7.0 + broad.b * 6.0 + brush.g * 0.8 - globals.time * 0.11);
         let bead = above(0.52, run, clamp(fwidth(run), 0.004, 0.3)) * (1.0 - above(0.97, run, 0.01));
         let core = (1.0 - above(wide * mix(0.26, 0.56, bead), off, ws)) * there;
-        glow += vein * 0.50 + core * 0.62;
+        glow += (vein * 0.50 + core * 0.62) * live;
+        if open > 0.0 {
+            // a bloom: roots as fine as hair come out all over the crust, and glow...
+            let web = 1.0 - above(0.040, brush.a, clamp(px * 0.6, 0.012, 0.1));
+            let hair = 1.0 - above(0.045, grain.a, clamp(px * 1.9, 0.02, 0.2));
+            let grown = smoothstep(0.0, 0.16, open * 1.25 - broad.b) * dry;
+            glow += (web * 0.42 * (1.0 - smoothstep(0.10, 0.34, px)) + hair * 0.15 * (1.0 - smoothstep(0.02, 0.07, px))) * live * grown;
+            // ...until the wave has been: a white line with a torn edge, and flat bands of its light
+            // that run after it
+            let back = gone_by(ground.bloom, up, tear * 1.3).x * ground.bloom.life.z;
+            if back > -1.0 && back < 14.0 {
+                let wb = clamp(px, 0.03, 1.2);
+                let wash = 0.30 * (1.0 - above(2.1, back, wb)) + 0.20 * (1.0 - above(5.6, back, wb)) + 0.12 * (1.0 - above(12.0, back, wb));
+                let drawn = 0.45 + 0.55 * dot(col, LUMA) / dot(ground.tones[2].rgb, LUMA);
+                air += (FRONT * (1.0 - above(0.42, back, wb)) + WAKE * wash * drawn) * above(0.0, back, wb) * open;
+            }
+        }
         // Standing water, or something like it. The engine's own shine smears a grey over it and
         // burns out against a low sun, so it is drawn like all the rest, in flat steps. What it
         // shows is the air, which is as bright in the shade as out of it: so that is a glow, and
@@ -467,7 +495,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let w = vec2<f32>(max(px * 0.2, 0.004));
             let k = 0.22 * smoothstep(0.11 - w, 0.11 + w, a) + 0.26 * smoothstep(0.51 - w, 0.51 + w, a);
             let drawn = 0.40 + 0.60 * dot(col, LUMA) / dot(ground.tones[2].rgb, LUMA);
-            air += (LANTERN * k.r + FUNGUS * k.g) * drawn * (1.0 - 0.8 * burning * smoothstep(0.0, 0.25, dot(up, sun)));
+            air += (LANTERN * k.r + FUNGUS * k.g * live) * drawn * (1.0 - 0.8 * burning * smoothstep(0.0, 0.25, dot(up, sun)));
         }
     }
 

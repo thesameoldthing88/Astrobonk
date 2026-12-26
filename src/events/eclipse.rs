@@ -20,7 +20,7 @@
 //! the ground comes from where that machine's sun is, only higher, for from where it hangs in the
 //! picture it would not reach his feet.
 
-use super::{Event, EventKind};
+use super::{along, ramp, Event, EventKind};
 use crate::config::*;
 use crate::content::planets::PlanetKind;
 use crate::daynight::{self, Sun};
@@ -55,29 +55,6 @@ const ASIDE: (f32, f32) = (0.40, 0.50);
 const SWELLS: f32 = 1.16;
 /// Which way it goes over the sun (right, up), the way the shadow goes over the ground.
 const WAY: Vec2 = Vec2::new(0.92, 0.392);
-
-fn ramp(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// A smooth line through `keys` (x, y), flat at both ends.
-fn along(keys: &[(f32, f32)], x: f32) -> f32 {
-    let n = keys.len();
-    if x <= keys[0].0 {
-        return keys[0].1;
-    }
-    if x >= keys[n - 1].0 {
-        return keys[n - 1].1;
-    }
-    let i = (1..n).find(|&i| x <= keys[i].0).unwrap_or(n - 1);
-    let slope = |i: usize| if i == 0 || i == n - 1 { 0.0 } else { (keys[i + 1].1 - keys[i - 1].1) / (keys[i + 1].0 - keys[i - 1].0) };
-    let ((x0, y0), (x1, y1)) = (keys[i - 1], keys[i]);
-    let h = x1 - x0;
-    let t = (x - x0) / h;
-    let (t2, t3) = (t * t, t * t * t);
-    y0 * (2.0 * t3 - 3.0 * t2 + 1.0) + slope(i - 1) * h * (t3 - 2.0 * t2 + t) + y1 * (3.0 * t2 - 2.0 * t3) + slope(i) * h * (t3 - t2)
-}
 
 // ─── the rules ──────────────────────────────────────────────────────────────
 

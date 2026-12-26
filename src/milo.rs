@@ -134,6 +134,12 @@ impl Milo {
     pub fn arm(&self, kind: WeaponKind) -> Option<Entity> {
         self.mounted.iter().position(|m| *m == Some(kind)).map(|i| self.parts.arms[i].solid)
     }
+
+    /// His head, for whoever has something to show him (`events::gaze`): what turns it does so after
+    /// [`animate`], which says every frame where it belongs.
+    pub fn head(&self) -> Entity {
+        self.parts.head
+    }
 }
 
 /// The spotlight of an astronaut's flashlight, and whether it is lit right now.

@@ -908,7 +908,9 @@ pub fn camera_rig(
         (&Transform, Option<&PlayerState>, Option<&crate::net::PlayerVitals>),
         (Or<(With<Player>, With<crate::remote::RemoteAstronaut>)>, Without<LocalPlayer>, Without<PlayerRig>),
     >,
+    event: Res<crate::events::Event>,
 ) {
+    use crate::events::{whiteout, EventKind};
     let Ok((pe, p, ptf, ps)) = q_player.single() else { return };
     let Ok(mut cam) = q_cam.single_mut() else { return };
     let dt = time.delta_secs();
@@ -1028,6 +1030,9 @@ pub fn camera_rig(
     // (from so high up it is the ground right under him that he has to choose from)
     let (from, to, tip) = CAM_LOFT_LOOK;
     let pitch = (rig.pitch + tip * ((rig.loft - from) / (to - from)).clamp(0.0, 1.0)).min(1.25);
+    // (and when there is somebody on the horizon to look at, it looks: his hand on it still counts)
+    let lift = event.on(EventKind::Whiteout).map_or(0.0, |on| whiteout::lift(on.age));
+    let pitch = pitch - (pitch - 0.12).min(WHITEOUT_LIFT) * lift;
     let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist, pitch);
 
     // Clamp the TARGET above terrain (pre-lerp) so ground clearance is smoothed by the

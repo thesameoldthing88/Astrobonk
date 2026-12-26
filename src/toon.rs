@@ -252,6 +252,13 @@ pub struct ToonInk {
     pub night: Vec4,
     /// xyz = up, where the local astronaut stands
     pub up: Vec4,
+    /// Television snow (`events::whiteout`), instead of whatever is further off than that: x = how
+    /// much of the sky is (0 = there is none), y and z = the metres at which it begins and at which
+    /// there is nothing else, w = which picture of it this is, a whole number.
+    pub snow: Vec4,
+    /// x = how well what is bigger than the world comes through it, y = 1 where nothing may
+    /// flicker, z = how far down the picture the horizon is, w = and how much further at its sides.
+    pub signal: Vec4,
 }
 
 impl Default for ToonInk {
@@ -265,6 +272,8 @@ impl Default for ToonInk {
             rim_color: Vec4::ONE,
             night: Vec4::ZERO,
             up: Vec4::Y,
+            snow: Vec4::ZERO,
+            signal: Vec4::ZERO,
         }
     }
 }

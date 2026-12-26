@@ -24,6 +24,14 @@ struct ToonInk {
     night: vec4<f32>,
     // xyz = up, where he stands
     up: vec4<f32>,
+    // television snow, instead of whatever is further off than that: x = how much of the sky is
+    // (0 = there is none), y/z = the metres at which it begins and at which there is nothing else,
+    // w = which picture of it this is, a whole number
+    snow: vec4<f32>,
+    // x = how well what is bigger than the world comes through it, y = 1 where nothing may flicker,
+    // z = how far down the picture the horizon is in the middle of it, w = and how much further at
+    // its sides (times the square of the way there)
+    signal: vec4<f32>,
 }
 
 @group(0) @binding(0) var screen_texture: texture_2d<f32>;
@@ -56,12 +64,8 @@ fn turned(nc: vec3<f32>, p: vec2<i32>, dims: vec2<i32>) -> f32 {
     return select(1.0 - dot(nc, n), 0.0, soft(n));
 }
 
-@fragment
-fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let color = textureSample(screen_texture, screen_sampler, in.uv);
-    let dims = vec2<i32>(textureDimensions(depth_texture));
-    let p = vec2<i32>(in.position.xy);
-
+// The picture with its lines.
+fn inked(color: vec4<f32>, p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
     // Reverse-Z: 0 is infinitely far. The sky never gets ink; a silhouette's line lies on the
     // near object's side of the edge, so it hugs the shape instead of haloing it.
     let dc = depth_at(p, dims);
@@ -134,4 +138,106 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
     let a = max(silhouette, crease) * fade;
     return vec4<f32>(mix(lit, ink.color.rgb, a), color.a);
+}
+
+// ------------------------------------------------------------------ the picture goes (whiteout.rs)
+
+// How many lines a set has, and how many of them long a fleck of snow is.
+const LINES: f32 = 252.0;
+const FLECK: f32 = 3.0;
+// From so far off it is not of this world, metres.
+const BEYOND: f32 = 90.0;
+// An empty channel (linear): along the horizon, where the light is that it gives off, and overhead.
+const SNOW_LOW: vec3<f32> = vec3<f32>(0.66, 0.66, 0.77);
+const SNOW_HIGH: vec3<f32> = vec3<f32>(0.185, 0.175, 0.285);
+
+fn hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q.x + q.y * 57.31;
+    let s = fract(vec3<f32>(r, r * 1.371, r * 0.731) * vec3<f32>(443.897, 441.423, 437.195));
+    let d = dot(s, s.yzx + 19.19);
+    return fract((s.x + d) * (s.y + d) + s.z);
+}
+
+// Is there something bigger than the world at `uv`?
+fn beyond(uv: vec2<f32>, dims: vec2<i32>) -> f32 {
+    let d = depth_at(vec2<i32>(uv * vec2<f32>(dims)), dims);
+    return select(0.0, 1.0, d > 0.0 && ink.params.w / max(d, 1e-9) > BEYOND);
+}
+
+fn weather(clean: vec4<f32>, uv: vec2<f32>, p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
+    let dc = depth_at(p, dims);
+    let dist = select(1.0e6, ink.params.w / max(dc, 1e-9), dc > 0.0);
+    if dist < ink.snow.y {
+        return clean;
+    }
+    let beat = ink.snow.w;
+    let calm = ink.signal.y;
+    let aspect = f32(dims.x) / f32(dims.y);
+    // long flecks, one line high, and no line begins where the last one did
+    let line = floor(uv.y * LINES);
+    let along = uv.x * LINES * aspect / FLECK + hash(vec2<f32>(line, beat)) * 13.0;
+    let cell = vec2<f32>(floor(along), line);
+    let n = hash(cell + beat * vec2<f32>(17.0, 5.0));
+    let m = hash(cell.yx + beat * vec2<f32>(3.0, 11.0) + 0.5);
+
+    // how much of what is there is lost: nothing up to where it begins, all of it from where it is
+    // thick; and the sky as much as it says
+    let far = dist > BEYOND;
+    let lost = select(smoothstep(ink.snow.y, ink.snow.z, dist), ink.snow.x, far);
+    if m >= lost {
+        return clean;
+    }
+
+    // ---- light: it stands along the horizon like a wall of it, and is nearly dark overhead. The
+    // ground goes into it without an edge: there is nothing out there to be the edge of
+    let x = uv.x - 0.5;
+    let rise = ink.signal.z + ink.signal.w * x * x - uv.y;
+    let light = mix(SNOW_LOW, SNOW_HIGH, smoothstep(0.0, 0.58, rise)) * mix(0.62, 1.0, smoothstep(ink.snow.z, ink.snow.z * 3.5, dist));
+
+    // ---- the snow itself, and a bar of trouble that wanders up through it
+    let bar = fract(uv.y + beat * 0.0045);
+    let trouble = smoothstep(0.80, 0.90, bar) * (1.0 - smoothstep(0.93, 1.0, bar)) * (1.0 - calm);
+    let fleck = mix(0.56 + 0.72 * pow(n, 1.5) - 0.20 * step(0.90, m / max(lost, 0.01)), 0.80, 0.62 * calm);
+    var snow = light * (fleck + 0.35 * trouble);
+
+    // ---- and whoever comes through it, a line at a time and not quite where he ought to be: a
+    // shape before he is a man, and in it up to his knees
+    if ink.signal.x > 0.0 && far {
+        let slip = (hash(vec2<f32>(line, beat + 9.0)) - 0.5) * (0.0022 + 0.026 * trouble) * (1.0 - calm);
+        let at = uv + vec2<f32>(slip, 0.0);
+        let clear = smoothstep(-0.01, 0.135, rise);
+        if beyond(at, dims) > 0.0 {
+            let w = vec2<f32>(1.0 / aspect, 1.0) * 2.4 / 720.0;
+            let inside = min(min(beyond(at - vec2<f32>(w.x, 0.0), dims), beyond(at + vec2<f32>(w.x, 0.0), dims)), beyond(at - vec2<f32>(0.0, w.y), dims));
+            let c = textureSampleLevel(screen_texture, screen_sampler, at, 0.0).rgb;
+            let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+            var him = mix(vec3<f32>(lum), c, 0.74) * vec3<f32>(0.33, 0.33, 0.41);
+            him = mix(ink.color.rgb, him, 0.12 + 0.88 * inside);
+            // (all but his eyes, and they are the one warm thing out there)
+            him = mix(him, vec3<f32>(1.0, 0.93, 0.74), smoothstep(0.45, 0.62, lum) * smoothstep(0.10, 0.20, c.r - c.b));
+            // the further off, the paler
+            let air = 1.0 - (1.0 - 0.46 * smoothstep(170.0, 235.0, dist)) * clear;
+            him = mix(him, light * 0.86, 0.07 + 0.93 * air);
+            // and one fleck in eleven is still only snow
+            let through = ink.signal.x * (1.0 - step(0.91 - 0.35 * trouble - 0.5 * air, hash(cell.yx * 1.31 + beat * 7.0)));
+            snow = mix(snow, him, through);
+        } else {
+            // (and a ghost of him, off somebody else's roof)
+            snow *= 1.0 - 0.16 * ink.signal.x * clear * beyond(at - vec2<f32>(0.019, 0.0), dims);
+        }
+    }
+    return vec4<f32>(snow * (1.0 - 0.07 * f32(i32(line) & 1)), clean.a);
+}
+
+@fragment
+fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let color = textureSample(screen_texture, screen_sampler, in.uv);
+    let dims = vec2<i32>(textureDimensions(depth_texture));
+    let p = vec2<i32>(in.position.xy);
+    let out = inked(color, p, dims);
+    if ink.snow.x <= 0.0 {
+        return out;
+    }
+    return weather(out, in.uv, p, dims);
 }

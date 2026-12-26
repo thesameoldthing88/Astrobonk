@@ -540,7 +540,7 @@ fn main() {
             (
                 player::gather_local_input,
                 player::player_input,
-                combat::weapon_fire,
+                combat::weapon_fire.run_if(events::weapons_out),
                 combat::projectile_move,
                 combat::drone_update,
                 combat::beam_update,

@@ -285,7 +285,7 @@ pub fn apply_sky(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     mut ambient: ResMut<GlobalAmbientLight>,
-    (mut ease, mut here, show): (Local<SkyEase>, ResMut<NightHere>, Res<crate::events::eclipse::Show>),
+    (mut ease, mut here, show, air): (Local<SkyEase>, ResMut<NightHere>, Res<crate::events::eclipse::Show>, Res<crate::events::Air>),
     local: Query<&Player, With<LocalPlayer>>,
     mut lights: Query<(&mut DirectionalLight, &mut Transform), (With<SunLight>, Without<SunDisc>)>,
     mut discs: Query<(&mut Transform, &mut Visibility), (With<SunDisc>, Without<SunLight>)>,
@@ -335,9 +335,10 @@ pub fn apply_sky(
     let day_fill = light.ambient_day * (1.0 - FARSIDE_AMBIENT_DROP * ease.far);
     // (and this is the one dark that is darker than any night)
     let night_fill = look.night_brightness * (1.0 - ECLIPSE_DEEP * show.map_or(0.0, |s| s.dark));
-    let bright = night_fill + (day_fill - night_fill) * ease.day;
+    let bright = (night_fill + (day_fill - night_fill) * ease.day) * air.light;
     let (n, d) = (look.night.to_linear(), light.ambient_day_color.to_linear());
-    let color = Color::LinearRgba(n.mix(&d, ease.day));
+    let tint = LinearRgba::rgb(air.tint.x, air.tint.y, air.tint.z);
+    let color = Color::LinearRgba(n.mix(&d, ease.day).mix(&tint, air.share));
     if (ambient.brightness - bright).abs() > 0.05 {
         ambient.brightness = bright;
     }

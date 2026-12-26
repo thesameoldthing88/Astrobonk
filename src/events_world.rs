@@ -13,7 +13,7 @@
 //! screen from the local astronaut's own position.
 
 use crate::content::planets::PlanetKind;
-use crate::events::{Event, EventKind};
+use crate::events::{ramp, Air, Event, EventKind, On};
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::sphere;
@@ -74,12 +74,16 @@ pub fn dust_storm_sim(
         return;
     }
 
-    // Storms only blow on Mars — elsewhere, make sure it's off and nobody stays hidden.
+    // Storms only blow on Mars — elsewhere, make sure it's off and nobody stays hidden. (But a
+    // whiteout is as good to hide in: nobody can aim at what he cannot see.)
     if planet.kind != PlanetKind::Mars {
         storm.active = false;
         storm.primed = false;
+        let snow = event.on(EventKind::Whiteout).is_some_and(|on| crate::events::whiteout::blind(on.age));
         for (e, _, hidden) in &q_astronauts {
-            if hidden {
+            if snow && !hidden {
+                commands.entity(e).try_insert(InStorm);
+            } else if hidden && !snow {
                 commands.entity(e).try_remove::<InStorm>();
             }
         }
@@ -126,6 +130,12 @@ pub fn dust_storm_sim(
             commands.entity(e).try_remove::<InStorm>();
         }
     }
+}
+
+/// Every machine: the day goes brown a while before anything has got up, all over the world.
+pub fn air(on: &On) -> Air {
+    let k = ramp(0.0, on.row().warn, on.age) * ramp(0.0, on.row().out, on.left());
+    Air { light: 1.0 - 0.10 * k, tint: Vec3::new(1.0, 0.56, 0.28), share: 0.34 * k, veil: Vec3::new(0.72, 0.40, 0.24).extend(0.62 * k), shut: 0.0 }
 }
 
 /// Every machine, as soon as Mars is there: the (hidden) storm, for `scenery::dust` to hang its

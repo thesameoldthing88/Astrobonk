@@ -173,6 +173,32 @@ pub fn level(v: Vec3, up: Vec3) -> Vec3 {
     (v - up * v.dot(up)).normalize_or_zero()
 }
 
+// ─── curves ─────────────────────────────────────────────────────────────────
+
+/// 0 before `from`, 1 after `to`, and no corner anywhere.
+pub fn ramp(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A smooth line through `keys` (x, y), flat at both ends.
+pub fn along(keys: &[(f32, f32)], x: f32) -> f32 {
+    let n = keys.len();
+    if x <= keys[0].0 {
+        return keys[0].1;
+    }
+    if x >= keys[n - 1].0 {
+        return keys[n - 1].1;
+    }
+    let i = (1..n).find(|&i| x <= keys[i].0).unwrap_or(n - 1);
+    let slope = |i: usize| if i == 0 || i == n - 1 { 0.0 } else { (keys[i + 1].1 - keys[i - 1].1) / (keys[i + 1].0 - keys[i - 1].0) };
+    let ((x0, y0), (x1, y1)) = (keys[i - 1], keys[i]);
+    let h = x1 - x0;
+    let t = (x - x0) / h;
+    let (t2, t3) = (t * t, t * t * t);
+    y0 * (2.0 * t3 - 3.0 * t2 + 1.0) + slope(i - 1) * h * (t3 - 2.0 * t2 + t) + y1 * (3.0 * t2 - 2.0 * t3) + slope(i) * h * (t3 - t2)
+}
+
 // ─── when ───────────────────────────────────────────────────────────────────
 
 /// One of a stage's two.
@@ -468,8 +494,12 @@ pub struct Beats {
 
 impl Beats {
     pub fn look(&mut self, on: &On) {
+        /// Longer than any frame: the scene has been cut short (`Event::bow_out`), or the host's
+        /// word came late. What it has jumped over never happened; what it has landed on does.
+        const CUT: f32 = 1.0;
         let fresh = self.seed != Some(on.seed);
-        self.from = if !fresh { self.to } else if on.age < 1.0 { -1.0 } else { on.age };
+        let cut = !fresh && on.age - self.to > CUT;
+        self.from = if cut { on.age - 0.1 } else if !fresh { self.to } else if on.age < 1.0 { -1.0 } else { on.age };
         (self.seed, self.to) = (Some(on.seed), on.age.max(self.from));
     }
 
@@ -519,6 +549,7 @@ pub struct EventLooksPlugin;
 
 impl Plugin for EventLooksPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<Air>().add_systems(Update, breathe.after(tick).before(crate::daynight::apply_sky));
         eclipse::register_looks(app);
         stars::register_looks(app);
         devils::register_looks(app);
@@ -526,11 +557,48 @@ impl Plugin for EventLooksPlugin {
         whiteout::register_looks(app);
         app.add_systems(
             Update,
-            gaze::everybody_looks
-                .after(crate::horde::act)
+            (gaze::everybody_looks.after(crate::horde::act), gaze::he_looks_too.after(crate::milo::animate))
                 .run_if(in_state(crate::AppState::InRun).and(resource_exists::<CurrentPlanet>)),
         );
     }
+}
+
+/// What an event does to the light and the air of the place. (An eclipse has a stage of its own,
+/// [`eclipse::Show`].) Neutral while there is none, and both `daynight` and `sky` draw what they
+/// always did.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct Air {
+    /// The light that comes from everywhere: so many times as much of it, and what share of it is
+    /// in this colour (linear).
+    pub light: f32,
+    pub tint: Vec3,
+    pub share: f32,
+    /// The colour of the air over the ground, as the screen should show it, and how much of it.
+    pub veil: Vec4,
+    /// How far everything that looks down from up there has shut its eyes.
+    pub shut: f32,
+}
+
+impl Default for Air {
+    fn default() -> Self {
+        Self { light: 1.0, tint: Vec3::ONE, share: 0.0, veil: Vec4::ZERO, shut: 0.0 }
+    }
+}
+
+/// The last word on the air, once a frame: whoever is on says it.
+fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, mut air: ResMut<Air>) {
+    let want = match (event.now(), planet) {
+        (Some(on), Some(planet)) => match on.kind {
+            EventKind::Stars => stars::air(on),
+            EventKind::Bloom => bloom::looks::air(on, planet.radius),
+            EventKind::Whiteout => whiteout::air(on),
+            EventKind::Storm => crate::events_world::air(on),
+            EventKind::Devils => devils::air(on),
+            EventKind::Eclipse => Air::default(),
+        },
+        _ => Air::default(),
+    };
+    air.set_if_neq(want);
 }
 
 /// Every way out of a run, and into one.
@@ -593,6 +661,11 @@ fn hold_everyone(mut commands: Commands, event: Res<Event>, mut q: Query<(Entity
     }
 }
 
+/// Every machine: is anybody shooting? (There is one moment in this game when nobody is.)
+pub fn weapons_out(event: Res<Event>) -> bool {
+    !event.truce()
+}
+
 // ─── asked for ──────────────────────────────────────────────────────────────
 
 /// `--event <name>`, if it was passed and counts here: which one. An unknown name ends the
@@ -621,9 +694,17 @@ pub fn forced() -> Option<EventKind> {
     })
 }
 
-/// The world to land on when nobody said which: the one that has what was asked for.
+/// The event that is called this on a command line.
+pub fn named(flag: &str) -> Option<EventKind> {
+    ROWS.iter().find(|r| r.flag == flag).map(|r| r.kind)
+}
+
+/// The world to land on when nobody said which: the one that has what was asked for, or that is
+/// being filmed.
 pub fn home_of_the_forced() -> PlanetKind {
-    forced().map_or(PlanetKind::Moon, |k| k.row().world)
+    let args: Vec<String> = std::env::args().collect();
+    let scene = args.iter().position(|a| a == "--film").and_then(|at| named(args.get(at + 1)?));
+    forced().or(scene).map_or(PlanetKind::Moon, |k| k.row().world)
 }
 
 // ─── self-check ─────────────────────────────────────────────────────────────

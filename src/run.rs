@@ -110,12 +110,14 @@ pub struct FinalSheet {
     pub cursed_rocks: u32,
     pub silver_gain: f32,
     pub static_silver: f32,
+    /// Who he was.
+    pub suit: Option<AstronautKind>,
 }
 
 impl Default for FinalSheet {
     /// A fresh level-1 sheet: what a run that never spawned an astronaut banks.
     fn default() -> Self {
-        Self { level: 1, gold: 0, cursed_rocks: 0, silver_gain: 1.0, static_silver: 1.0 }
+        Self { level: 1, gold: 0, cursed_rocks: 0, silver_gain: 1.0, static_silver: 1.0, suit: None }
     }
 }
 
@@ -127,6 +129,7 @@ impl FinalSheet {
             cursed_rocks: ps.item_count(ItemKind::CursedMoonRock),
             silver_gain: ps.stats.silver_gain,
             static_silver: ps.stats.static_silver,
+            suit: Some(ps.character),
         }
     }
 }

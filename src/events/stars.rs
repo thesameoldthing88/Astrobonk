@@ -14,7 +14,7 @@
 //! do. It is out for at least [`WARNS`] seconds. And whoever is hemmed in gets his beside him, on
 //! top of whoever is hemming him in: it is the way out, not the end.
 
-use super::{level, Beats, Event, EventFx, EventFxMsg, EventKind, On};
+use super::{level, ramp, Air, Beats, Event, EventFx, EventFxMsg, EventKind, On};
 use crate::bits::{Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
 use crate::config::*;
 use crate::enemies::{SpatialHash, Telegraph};
@@ -93,6 +93,13 @@ pub fn register_looks(app: &mut App) {
             .before(crate::bits::paint)
             .run_if(in_state(crate::AppState::InRun).and(resource_exists::<CurrentPlanet>)),
     );
+}
+
+/// The sky gets out of their way: all of it goes a deeper blue, so that each of them is the
+/// brightest thing in it.
+pub fn air(on: &On) -> Air {
+    let k = ramp(0.0, on.row().warn, on.age) * ramp(0.0, on.row().out, on.left());
+    Air { light: 1.0 - 0.14 * k, tint: Vec3::new(0.55, 0.66, 1.0), share: 0.22 * k, veil: Vec3::new(0.09, 0.12, 0.35).extend(0.60 * k), shut: 0.0 }
 }
 
 // ─── where, and when ────────────────────────────────────────────────────────
