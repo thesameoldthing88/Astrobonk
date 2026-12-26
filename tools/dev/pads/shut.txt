@@ -6,12 +6,12 @@ until title 120; wait 1.5; press south; expect pad; wait 0.5
 say 1. the finger's own ENTER is not the page's big button as well
 to TOMES; key Enter; until tomes 15; stay tomes 1
 key Escape; until title 15; stay title 1
-press south; expect pad; to TOMES; press south; until tomes 15; stay tomes 1
+press north; expect pad; to TOMES; press south; until tomes 15; stay tomes 1
 press east; until title 15; stay title 1
 
 say 2. what shuts the settings leaves the page under them alone
 take SETTINGS; until settings 15; wait 0.5; key Escape; until title 15; stay title 1
-press south; expect pad; take SETTINGS; until settings 15; wait 0.5; press east; until title 15; stay title 1
+press north; expect pad; take SETTINGS; until settings 15; wait 0.5; press east; until title 15; stay title 1
 take SETTINGS; until settings 15; wait 0.5; press start; until title 15; stay title 1
 
 say 3. ALT and ENTER are the screen's, and nothing starts
@@ -19,7 +19,7 @@ key AltLeft+Enter; stay title 1.5
 key AltLeft+Enter; stay title 1.5
 
 say 4. one press after the other while the tape is still going across: one page, not two
-press south; expect pad; to LAUNCH; press south; press south; until wardrobe 15; stay wardrobe 1
+press north; expect pad; to LAUNCH; press south; press south; until wardrobe 15; stay wardrobe 1
 press east; until title 15; wait 1
 press start; press start; until wardrobe 15; stay wardrobe 1
 
@@ -47,7 +47,7 @@ press start; until pause 10; wait 0.6; press south; until ground 10; stay feet 0
 
 say 10. its settings lead back to it, and no further
 press start; until pause 10; wait 0.6; take SETTINGS; until settings 15; wait 0.5; key Escape; until pause 10; stay pause 1
-press south; expect pad; take SETTINGS; until settings 15; wait 0.5; press east; until pause 10; stay pause 1
+press north; expect pad; take SETTINGS; until settings 15; wait 0.5; press east; until pause 10; stay pause 1
 
 say 11. a no is a no to the question, and to nothing else
 take ABANDON; wait 0.3; expect says YES, END IT; press east; stay pause 0.6; expect on ABANDON

@@ -5,7 +5,7 @@ until title 120; wait 1.5; expect keys
 drift left 0.24 0.1; wait 3; expect keys                # worn out, and nobody has touched it
 press south; expect pad; wait 0.5; expect on LAUNCH
 key ArrowDown; expect keys; wait 1; expect keys         # it leans on, and the words stay with the keys
-press south; expect pad; to LAUNCH
+press north; expect pad; to LAUNCH
 drift left 0.13 0.08                                    # worn as they usually are: that is the dead zone's
 press south; until wardrobe 30; wait 1; press start; until chart 60; wait 1; press start; until ground 240; wait 1
 expect walk 0; expect pad                               # and he does not walk
@@ -19,5 +19,5 @@ unplug; until pause 10; wait 0.8; shot gone-too
 key KeyW; expect keys; key Escape; until ground 10; expect keys
 key KeyW for 1; mouse 60 0; expect keys
 pad 1; press north; expect pad
-press start; until pause 10; wait 0.8; stay pause 0.5; expect on BACK TO IT; press south; until ground 10
+press start; until pause 10; wait 0.6; expect on BACK TO IT; press south; until ground 10
 end

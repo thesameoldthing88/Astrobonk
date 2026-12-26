@@ -32,8 +32,9 @@
 //! end                     good night
 //! ```
 //!
-//! `PAD OK` when it has done everything, and `PAD FAIL` with the line it could not do. Dev-only, and
-//! not in `headless.rs`.
+//! `PAD OK` when it has done everything, and `PAD FAIL` with the line it could not do. A hand of
+//! cards that comes up while it waits for something else it answers, does the line before once more,
+//! and says so. Dev-only, and not in `headless.rs`.
 
 use super::*;
 use crate::enemies::{Enemy, SpatialHash};
@@ -291,9 +292,11 @@ struct Robot {
     stage: u32,
     pads: [Ghost; 2],
     hand: usize,
-    /// Hands of cards he has answered, and how long he has been looking at this one.
+    /// Hands of cards he has answered, and how long he has been looking at this one; and one came
+    /// up while he was waiting for something else.
     hands: u32,
     looked: f32,
+    cut: bool,
     /// How long each button is still held that was pressed on the way.
     taps: Vec<(GamepadButton, f32)>,
     walker: Walker,
@@ -305,6 +308,8 @@ struct Robot {
 enum Step {
     On,
     Done,
+    /// The line before this one has to be done once more.
+    Back,
     Fail(String),
 }
 
@@ -325,6 +330,7 @@ impl Robot {
             hand: 0,
             hands: 0,
             looked: 0.0,
+            cut: false,
             taps: Vec::new(),
             walker: default(),
             filming: false,
@@ -606,7 +612,28 @@ fn play(
     let (page, finger) = (glass.page(), glass.finger.on());
     let on = || finger.map_or(String::new(), |e| glass.words(e));
     let when = |done: bool| if done { Step::Done } else { Step::On };
+    // he levels up when he levels up, and be it between a press and what should come of it
+    let waits = match &deed {
+        Deed::Until(what, _) => what != "cards",
+        Deed::Stay(what, _) => what == "ground" || what == "feet",
+        _ => false,
+    };
     let step = match deed {
+        _ if waits && page == "cards" => {
+            // (a hand he has just answered takes its time to go)
+            r.looked += dt;
+            if r.looked > 2.5 && r.ready(&acts) {
+                info!("PAD {line}: a hand of cards came in between");
+                r.tap(B::South, &mut sockets);
+                (r.looked, r.here, r.cut) = (0.0, 0.0, true);
+            }
+            Step::On
+        }
+        _ if waits && r.cut && page == "ground" => {
+            (r.looked, r.here) = (0.0, 0.0);
+            r.cut = !r.taps.is_empty();
+            if !r.cut && matches!(&deed, Deed::Until(what, _) if what != "ground") { Step::Back } else { Step::On }
+        }
         Deed::Wait(secs) => when(r.here >= secs),
         Deed::Press(what, secs) => {
             // (nobody presses for one frame)
@@ -833,9 +860,10 @@ fn play(
     }
     match step {
         Step::On => {}
-        Step::Done => {
-            r.at += 1;
+        Step::Done | Step::Back => {
+            r.at = if matches!(step, Step::Back) { r.at.saturating_sub(1) } else { r.at + 1 };
             (r.here, r.frames, r.still, r.stage) = (0.0, 0, 0.0, 0);
+            (r.looked, r.cut) = (0.0, false);
         }
         Step::Fail(why) => {
             println!("PAD FAIL at {line}: {why} (page '{page}', finger on '{}')", on());

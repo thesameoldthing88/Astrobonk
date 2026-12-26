@@ -89,8 +89,9 @@ fn header(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, role: NetRo
                 }
             });
             if gone {
-                let words = if role.is_networked() { "plug it in, or take the keys. I walk for you till then." } else { "plug it in, or take the keys. nobody moves till then." };
-                p.spawn((Text::new(words), kit.font(&kit.hand, 19.0), TextColor(CREAM.with_alpha(0.9)), TextLayout::new_with_no_wrap()));
+                // (in two lines: what is left in his pocket stands on the other side)
+                let words = if role.is_networked() { "plug it in, or take the keys.\nI walk for you till then." } else { "plug it in, or take the keys.\nnobody moves till then." };
+                p.spawn((Text::new(words), kit.font(&kit.hand, 18.0), TextColor(CREAM.with_alpha(0.9)), TextLayout::new_with_no_wrap()));
             } else {
                 p.spawn(kit.print(format!("{}, level {}", ps.character.def().name, ps.level), 14.0, CREAM.with_alpha(0.85)));
             }

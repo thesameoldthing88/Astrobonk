@@ -5,7 +5,8 @@
 //! Bevy waits by the window's own clock (`WinitSettings`): the next frame begins one beat after the
 //! last one began, not one beat after it was done, so what a frame costs does not add up. What
 //! happens in between is kept and is there when it begins. `picture.rs` has to know: a frame that
-//! was told to wait is not a machine that cannot keep up.
+//! was told to wait is not a machine that cannot keep up. And a window that is not in front (he is
+//! somebody's host, and reads his mail) never draws more than he asked for either.
 //!
 //! `--dev --paced 4`: four a second, and every now and then what came of it. (On a machine that
 //! draws ten there is no other way to see whether thirty would be thirty.)
@@ -76,10 +77,13 @@ fn keep(save: Res<MetaSave>, mut winit: ResMut<WinitSettings>, mut windows: Quer
     // (whoever takes pictures of the game wants every one there is, unless it is this he looks at)
     let (posed, asked) = *told.get_or_insert_with(|| (crate::screen::posed() && asked().is_none(), asked().flatten()));
     let pace = if posed { Pace::Screen } else { save.pace };
-    let mode = asked.or(pace.beat()).map_or(UpdateMode::Continuous, wait);
-    if winit.focused_mode != mode {
-        info!("PACE {}", asked.map_or(pace.name().to_string(), |b| format!("{:.0}", 1.0 / b)));
-        winit.focused_mode = mode;
+    let beat = asked.or(pace.beat());
+    let mode = beat.map_or(UpdateMode::Continuous, wait);
+    // (without a limit: what Bevy does with a window that is not in front)
+    let behind = beat.map_or(UpdateMode::reactive_low_power(Duration::from_secs_f32(1.0 / 60.0)), wait);
+    if winit.focused_mode != mode || winit.unfocused_mode != behind {
+        info!("PACE {}", asked.map_or(pace.name().to_string(), |b| format!("{:.1}", 1.0 / b)));
+        (winit.focused_mode, winit.unfocused_mode) = (mode, behind);
     }
     let present = if pace == Pace::Free { PresentMode::AutoNoVsync } else { PresentMode::Fifo };
     for mut w in &mut windows {

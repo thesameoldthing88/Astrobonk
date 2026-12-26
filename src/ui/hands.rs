@@ -171,7 +171,8 @@ pub fn ask(
     let mut hop = None;
 
     if let Some((act, since)) = asking.line {
-        let since = since + time.delta_secs();
+        // (a frame that hangs is not him thinking about it)
+        let since = since + time.delta_secs().min(0.1);
         asking.line = (since < WAITS).then_some((act, since));
         if let Some(s) = acts.hear() {
             let over_it = lines.iter().any(|(i, l)| l.0 == act && *i != Interaction::None);
