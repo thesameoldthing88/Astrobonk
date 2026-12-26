@@ -76,6 +76,10 @@ pub const BOOT_R: f32 = 2.6;
 pub const SCREEN: (f32, f32) = (15.0, 0.62);
 /// ...and what a blow from there comes to.
 const IN_THE_LIGHT: f32 = 2.4;
+/// Every time he stops and nobody answers, something goes out of him, and more every time: so much of
+/// him for every second since he came. (Whoever is here with nothing much in his hands has only to
+/// stay in the light, and on his feet.)
+const TIRES: f32 = 0.00043;
 /// A call goes out from him along the ground.
 const CALL: (f32, f32, f32) = (12.0, 1.4, 0.8);
 /// The fall: how fast the ground slides, for how much of the beat, from how far; and what his
@@ -592,6 +596,11 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
         (Step::Warn, Does::Walk) => {
             me.f.extra = (me.f.extra + 1.0) % 64.0;
             me.f.aim = footfall(me.f, here, radius);
+        }
+        // (but for the time when he is not alone with it: then it is they who are taken off him)
+        (Step::Strike, Does::Listen | Does::Call) if me.f.phase != 1 => {
+            let tired = me.e.max_hp * TIRES * me.f.clock;
+            me.e.hp = (me.e.hp - tired).max(me.e.max_hp * PHASES[me.f.phase as usize].until);
         }
         _ => {}
     }
