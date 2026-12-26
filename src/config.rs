@@ -1367,6 +1367,8 @@ pub const POINT_LET_GO: f32 = 0.4;
 pub const POINT_TURNED: f32 = 0.9;
 pub const POINT_AFTER: f32 = 0.38;
 pub const POINT_EVERY: f32 = 0.13;
+/// How fast the stick that looks round turns a list that is longer than its page, units a second.
+pub const SCROLL_SPEED: f32 = 900.0;
 /// What can be felt, to begin with, and how much the camera helps a stick (`rumble`, `lean`).
 pub const RUMBLE: f32 = 0.7;
 pub const LEAN: f32 = 0.5;

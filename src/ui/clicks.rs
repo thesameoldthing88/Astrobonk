@@ -4,6 +4,7 @@
 //! thing that makes it: [`Rustle`] goes on a node beside its `Motion`, with the same delay, and
 //! whoever builds a screen has scored it. A panel with [`Opens`] on it is heard coming and going,
 //! but not being laid out again. And whatever can be pressed ticks under the pointer.
+//! (The finger is always on something, and says so itself when it goes: `finger.rs`.)
 //!
 //! Presentation only: not registered in `headless.rs`.
 
@@ -63,9 +64,9 @@ fn rustle(mut commands: Commands, time: Res<Time<Real>>, feel: Res<Feel>, desk: 
 /// Seconds between two ticks: a pointer dragged across a wardrobe is not a football rattle.
 const TICK: f32 = 0.055;
 
-fn under_the_pointer(time: Res<Time<Real>>, desk: Res<Desk>, q: Query<&Interaction, (Changed<Interaction>, With<Button>)>, mut last: Local<f32>) {
+fn under_the_pointer(time: Res<Time<Real>>, desk: Res<Desk>, finger: Res<super::finger::Finger>, q: Query<&Interaction, (Changed<Interaction>, With<Button>)>, mut last: Local<f32>) {
     let now = time.elapsed_secs();
-    if now - *last > TICK && q.iter().any(|i| *i == Interaction::Hovered) {
+    if !finger.is_out() && now - *last > TICK && q.iter().any(|i| *i == Interaction::Hovered) {
         *last = now;
         desk.say(Cmd::Play(Cue::new(Sfx::Hover)));
     }

@@ -263,7 +263,7 @@ fn last(p: &mut Nest, kit: &Kit, tape: Tape, words: &str, sure: &str, yes: &str,
 fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette) {
     let danger = palette.danger();
     p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..row(14.0) }).with_children(|p| {
-        kit.button(p, Tape::Mint, Some(Act::Back), "BACK TO IT", 24.0).insert(ResumeBtn);
+        kit.button(p, Tape::Mint, Some(Act::Back), "BACK TO IT", 24.0).insert((ResumeBtn, super::finger::First::default()));
         kit.button(p, Tape::Sky, None, "SETTINGS", 20.0).insert(PauseSettingsBtn);
         // A joiner's run is the HOST'S run: it cannot abandon it (nothing on a client ends a
         // run), only leave it, and the host plays on.

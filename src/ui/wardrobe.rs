@@ -7,6 +7,7 @@
 //! What a click does is `menus::char_select_input`; who the mannequin is wearing follows
 //! [`WardrobeFocus`], which is worked out here.
 
+use super::finger::{Finger, First};
 use super::front::{chalk, hosting_slip, page};
 use super::kit::{column, row, say, Kit, Motion, Nest, Script, Tape, CREAM, FADED, INK, LEAF, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, Selected, SuitCard, WearBtn};
@@ -15,7 +16,7 @@ use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::cabin::Cabin;
 use crate::content::characters::{Passive, SuitKind};
-use crate::input::{Act, Acts, Way};
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::run::{daily_name, daily_seed, today};
 use crate::save::MetaSave;
@@ -249,11 +250,12 @@ fn line(p: &mut Nest, kit: &Kit, f: WardrobeFocus, which: Sample, head: Option<F
     });
 }
 
-/// Point him, and the sheet, at the last patch the pointer was on.
-#[allow(clippy::type_complexity)]
+/// Point him, and the sheet, at the last patch the pointer was on, or the finger.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn wardrobe_focus(
-    acts: Res<Acts>,
-    cards: Query<(&Interaction, &SuitCard)>,
+    mut commands: Commands,
+    finger: Res<Finger>,
+    cards: Query<(Entity, &Interaction, &SuitCard)>,
     kit: Res<Kit>,
     mut focus: ResMut<WardrobeFocus>,
     mut facts: Query<(&Fact, &mut Text, &mut TextFont)>,
@@ -263,33 +265,30 @@ pub fn wardrobe_focus(
     mut pointer: MessageReader<CursorMoved>,
     mut last: Local<Option<SuitKind>>,
 ) {
-    // the patch the pointer has just come to. (One it has been resting on does not argue with
-    // somebody who is using the arrows; nor does one that has turned up underneath it, when he
-    // came in here by ENTER: he would leave in a suit he never looked at.)
-    let moved = pointer.read().count() > 0;
-    let under = cards.iter().find(|(i, _)| **i != Interaction::None);
-    let at = under.map(|(_, c)| c.0);
-    let pressed = under.is_some_and(|(i, _)| *i == Interaction::Pressed);
-    let come = at.is_some() && (pressed || (moved && at != *last));
-    let step = acts.way().map_or(0, |w| match w { Way::Left => -1, Way::Right => 1, Way::Up => -4, Way::Down => 4 });
-    let n = SuitKind::ALL.len() as i32;
-    let on = if come {
-        at
-    } else if step != 0 {
-        SuitKind::ALL.iter().position(|k| *k == focus.suit).map(|i| SuitKind::ALL[(i as i32 + step).rem_euclid(n) as usize])
-    } else {
-        None
-    };
+    // the patch he has just come to. (Not one that has turned up under a pointer nobody moves,
+    // when he came in here by ENTER: he would leave in a suit he never looked at.)
+    let moved = pointer.read().count() > 0 || finger.is_out();
+    let under = cards.iter().find(|(_, i, _)| **i != Interaction::None);
+    let at = under.map(|(.., c)| c.0);
+    let pressed = under.is_some_and(|(_, i, _)| *i == Interaction::Pressed);
+    if let Some((.., c)) = under.filter(|_| pressed || (moved && at != *last)) {
+        focus.set_if_neq(WardrobeFocus { suit: c.0, unlocked: c.1 });
+    }
     if moved || at.is_none() {
         *last = at;
-    }
-    if let Some((_, c)) = cards.iter().find(|(_, c)| Some(c.0) == on) {
-        focus.set_if_neq(WardrobeFocus { suit: c.0, unlocked: c.1 });
     }
     if !focus.is_changed() {
         return;
     }
     let want = *focus;
+    // (the light on its hook says so already: the first arrow goes on from there)
+    for (e, _, c) in &cards {
+        if c.0 == want.suit {
+            commands.entity(e).try_insert(First { shown: true });
+        } else {
+            commands.entity(e).try_remove::<First>();
+        }
+    }
     for (l, mut v) in &mut lights {
         v.set_if_neq(if l.0 == want.suit { Visibility::Inherited } else { Visibility::Hidden });
     }

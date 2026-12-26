@@ -9,6 +9,7 @@ pub mod dark;
 pub mod facts;
 pub mod finger;
 pub mod front;
+pub mod glove;
 pub mod hud;
 pub mod ink;
 pub mod kit;

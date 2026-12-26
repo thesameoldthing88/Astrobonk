@@ -5,6 +5,7 @@
 //! What the buttons do is `menus::main_menu_input`; the address is typed in
 //! `menus::join_addr_input`.
 
+use super::finger::{Finger, First, LedFrom, Spot};
 use super::front::{chalk, figures, page, parts, prize, slip_words, SLIP};
 use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
@@ -101,7 +102,7 @@ fn shelf(p: &mut Nest, tilt: f32, delay: f32, f: impl FnOnce(&mut Nest)) {
 fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     // the one you came for
     p.spawn((Node { margin: UiRect::vertical(Val::Px(3.0)), ..default() }, Motion::from(Vec2::new(-460.0, 0.0), late).leaning(-0.030).throbbing(0.012, 0.55))).with_children(|p| {
-        big_button(p, kit, "LAUNCH", Patch::Sign(Sign::Rocket), 54.0, None).insert(MenuBtn::Launch);
+        big_button(p, kit, "LAUNCH", Patch::Sign(Sign::Rocket), 54.0, None).insert((MenuBtn::Launch, First::default()));
     });
 
     // the same tiny world for everyone today
@@ -271,6 +272,8 @@ pub(super) fn checklist(
     scraps: Res<Scraps>,
     page: Query<Entity, With<MenuRoot>>,
     up: Query<Entity, With<SidePanel>>,
+    buttons: Query<(Entity, &MenuBtn)>,
+    mut finger: ResMut<Finger>,
 ) {
     let want = *tab == MenuTab::Quests;
     if want != up.is_empty() {
@@ -283,6 +286,8 @@ pub(super) fn checklist(
     if !want {
         return;
     }
+    let label = buttons.iter().find(|(_, b)| **b == MenuBtn::Quests).map(|(e, _)| e);
+    let mut top = None;
     commands.entity(page).with_children(|p| {
         p.spawn((SidePanel, Node { position_type: PositionType::Absolute, right: Val::Px(SET + 24.0), top: Val::Px(26.0), bottom: Val::Px(8.0), align_items: AlignItems::FlexStart, ..row(0.0) })).with_children(|p| {
             p.spawn((FitToScreen::Menu, Node { width: Val::Px(LIST), max_height: Val::Percent(100.0), ..column(0.0) })).with_children(|p| {
@@ -296,19 +301,28 @@ pub(super) fn checklist(
                     });
                     p.spawn((Node { flex_shrink: 1.0, min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), align_items: AlignItems::Stretch, ..column(0.0) }, wheel_scroll_list())).with_children(|p| {
                         for q in QuestKind::ALL {
-                            quest(p, &kit, &scraps, &save, q);
+                            let mut row = quest(p, &kit, &scraps, &save, q);
+                            if let Some(label) = label {
+                                row.insert(LedFrom(label));
+                            }
+                            top = top.or(Some(row.id()));
                         }
                     });
                 });
             });
         });
     });
+    if let Some((label, top)) = label.zip(top) {
+        finger.lead(label, top);
+    }
 }
 
-fn quest(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, q: QuestKind) {
+/// A line of it. (The finger goes down the lines; what a pointer is shown is under the patch.)
+fn quest<'a>(p: &'a mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, q: QuestKind) -> EntityCommands<'a> {
     let d = q.def();
     let done = save.quests_done.contains(&q);
-    p.spawn((Node { height: Val::Px(33.5), flex_shrink: 0.0, border: UiRect::top(Val::Px(1.0)), ..row(10.0) }, BorderColor::all(INK.with_alpha(0.12)))).with_children(|p| {
+    let mut row = p.spawn((Spot::default(), Node { height: Val::Px(33.5), flex_shrink: 0.0, border: UiRect::top(Val::Px(1.0)), ..row(10.0) }, BorderColor::all(INK.with_alpha(0.12))));
+    row.with_children(|p| {
         p.spawn((Node { width: Val::Px(18.0), height: Val::Px(18.0), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(5.0)), flex_shrink: 0.0, ..default() }, BorderColor::all(INK))).with_children(|p| {
             if done {
                 p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(-5.0), top: Val::Px(-13.0), width: Val::Px(31.0), height: Val::Px(31.0), ..default() }, kit.picture(&scraps.tick, LEAF)));
@@ -333,6 +347,7 @@ fn quest(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, q: QuestKind
             e.entry::<ImageNode>().and_modify(|mut i| i.color = Color::srgba(1.0, 1.0, 1.0, 0.45));
         }
     });
+    row
 }
 
 // ------------------------------------------------------------------ an address
@@ -389,7 +404,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                     p.spawn((kit.scrawl("you both have to be on the same Wi-Fi. a cable counts.", 19.0), TextLayout::new_with_no_wrap()));
                     p.spawn(Node { width: Val::Percent(100.0), margin: UiRect::top(Val::Px(4.0)), justify_content: JustifyContent::SpaceBetween, ..row(16.0) }).with_children(|p| {
                         kit.button(p, Tape::Ink, Some(Act::Back), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
-                        kit.button(p, Tape::Mint, Some(Act::Big), "CONNECT", 23.0).insert(MenuBtn::JoinConfirm);
+                        kit.button(p, Tape::Mint, Some(Act::Big), "CONNECT", 23.0).insert((MenuBtn::JoinConfirm, First::default()));
                     });
                 });
             });

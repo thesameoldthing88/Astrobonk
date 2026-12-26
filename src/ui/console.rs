@@ -6,6 +6,7 @@
 //! It is laid out once a page. After that everything on it moves where it stands ([`follow`]):
 //! a fader that was taken down and put up again under your hand would not be a fader.
 
+use super::finger::{Finger, First, Spot};
 use super::kit::{column, hex, legible, row, say, Dim, Kit, Meter, Motion, Nest, Sticker, Tactile, Tape, CREAM, GOLD, INK, MINT, PINK, SKY, VIOLET};
 use super::scraps::Scraps;
 use super::settings::{effective_ui_scale, Hands, Kind, Setting, SettingsClose, SettingsRoot, SettingsStep, SettingsTab, SettingsTabBtn};
@@ -66,9 +67,9 @@ pub struct TabFace {
     lit: bool,
 }
 
-/// What is behind a row: it lights up under the arrow keys.
+/// What is behind a row: it lights up under the finger, for which it is all one thing.
 #[derive(Component)]
-pub struct Band(usize);
+pub struct Band(pub usize);
 
 /// What a fader runs in. `Interaction::Pressed` on it is a hand on the fader.
 #[derive(Component)]
@@ -257,7 +258,11 @@ pub fn page(p: &mut Nest, kit: &Kit, tab: SettingsTab, save: &MetaSave) {
 
 fn control(p: &mut Nest, kit: &Kit, i: usize, pitch: f32, s: Setting, v: f32, c: Color) {
     let tilt = 0.013 * ((i * 5 + 2) as f32).sin();
-    p.spawn((Band(i), Node { height: Val::Px(pitch), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE))).with_children(|p| {
+    let mut band = p.spawn((Band(i), Spot { sideways: true }, Node { height: Val::Px(pitch), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), border_radius: BorderRadius::all(Val::Px(12.0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(12.0) }, BackgroundColor(Color::NONE)));
+    if i == 0 {
+        band.insert(First::default());
+    }
+    band.with_children(|p| {
         p.spawn(Node { width: Val::Px(214.0), flex_shrink: 0.0, align_items: AlignItems::FlexStart, ..column(2.0) }).with_children(|p| {
             kit.tape(p, Tape::Cream, s.label(), 15.5, tilt);
             if !s.says().is_empty() {
@@ -515,12 +520,12 @@ fn swatches(p: &mut Nest, kit: &Kit, palette: Palette) {
 pub fn follow(
     mut commands: Commands,
     kit: Res<Kit>,
-    (save, tab, hands, role): (Res<MetaSave>, Res<SettingsTab>, Res<Hands>, Res<NetRole>),
+    (save, tab, hands, role, finger): (Res<MetaSave>, Res<SettingsTab>, Res<Hands>, Res<NetRole>, Res<Finger>),
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut texts: Query<(&mut Text, Option<&Readout>), Or<(With<Readout>, With<Aside>)>>,
     mut tubes: Query<(&Tube, &mut Meter)>,
     mut caps: Query<&mut Cap>,
-    mut lights: Query<(&mut BackgroundColor, Option<&Lit>, Option<&Band>), Or<(With<Lit>, With<Band>)>>,
+    mut lights: Query<(Entity, &mut BackgroundColor, Option<&Lit>), Or<(With<Lit>, With<Band>)>>,
     mut halos: Query<(&Halo, &mut ImageNode)>,
     mut faces: Query<(&TabFace, &mut Node)>,
     mut memos: Query<(Entity, &mut Memo)>,
@@ -544,11 +549,11 @@ pub fn follow(
             c.to = to;
         }
     }
-    for (mut c, lit, band) in &mut lights {
-        let want = match (lit, band) {
-            (Some(l), _) => l.color(read),
-            (_, Some(b)) if hands.row == Some(b.0) => CREAM.with_alpha(0.13),
-            _ => Color::NONE,
+    for (e, mut c, lit) in &mut lights {
+        let want = match lit {
+            Some(l) => l.color(read),
+            None if finger.on() == Some(e) => CREAM.with_alpha(0.13),
+            None => Color::NONE,
         };
         c.set_if_neq(BackgroundColor(want));
     }

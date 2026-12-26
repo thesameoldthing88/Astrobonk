@@ -740,6 +740,8 @@ pub struct Acts {
     pulled: bool,
     latch: [Latch; 2],
     stirred: bool,
+    /// He has taken the mouse up this frame, or clicked with it.
+    moused: bool,
     dt: f32,
     /// What the sticks of the pad last touched really say, for the page that shows them.
     pub sticks: [Vec2; 2],
@@ -781,6 +783,7 @@ impl Default for Acts {
             pulled: false,
             latch: [Latch::default(); 2],
             stirred: false,
+            moused: false,
             dt: 0.0,
             sticks: [Vec2::ZERO; 2],
         }
@@ -866,6 +869,10 @@ impl Acts {
     /// Somebody is there: something was touched this frame.
     pub fn stirred(&self) -> bool {
         self.stirred
+    }
+    /// He has put the pad down for the mouse, or clicked with it: whoever points without one stops.
+    pub fn mouse_came(&self) -> bool {
+        self.moused
     }
     pub fn page(&self) -> &Page {
         &self.page
@@ -1130,6 +1137,7 @@ impl Acts {
 
         let mouse = self.nudge > NUDGE && self.quiet[1] > GRIP_SECS;
         self.stirred = keys || t.mouse != Vec2::ZERO || !t.down.is_empty() || self.quiet[1] == 0.0 || t.pads.iter().any(|p| !p.down.is_empty());
+        self.moused = t.just.iter().any(|s| matches!(s, Stroke::Mouse(_))) || (mouse && self.on_pad);
         if keys {
             self.quiet[0] = 0.0;
         }

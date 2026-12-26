@@ -13,6 +13,7 @@
 
 use super::cards::{self, CardSpec, Fate, Home, Laid};
 use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::finger::{Finger, First};
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
@@ -119,7 +120,7 @@ pub fn ask(
     asks: Query<(Entity, Ref<Interaction>, &ChildOf), With<AskBtn>>,
     answers: Query<(Entity, &ChildOf), Or<(With<AbandonBtn>, With<LeaveSessionBtn>)>>,
     mut sure: Query<(Entity, &ChildOf, &mut Sure, &mut Node, &mut Motion)>,
-    mut finger: ResMut<super::finger::Finger>,
+    mut finger: ResMut<Finger>,
 ) {
     let (now, then) = (time.elapsed_secs(), time.elapsed_secs() - time.delta_secs());
     let which = asks.iter().find(|(_, i, _)| i.is_changed() && **i == Interaction::Pressed).map(|(.., at)| at.parent());
@@ -296,6 +297,9 @@ pub fn sync_choice_panel(
                 .collect();
             cards::deal(root, &kit, palette, CARD_GAP, &cards, |i, e| {
                 e.insert(ChoiceCard(i));
+                if i == (cards.len() - 1) / 2 {
+                    e.insert(First::default());
+                }
             });
 
             if panel.is_levelup {
@@ -352,7 +356,7 @@ pub fn choice_input(
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
     (kit, mut hand, placed): (Res<Kit>, ResMut<Hand>, Placed<ChoiceCard>),
-    (time, table): (Res<Time<Real>>, Query<(), With<ChoiceRoot>>),
+    (time, table, mut finger): (Res<Time<Real>>, Query<(), With<ChoiceRoot>>, ResMut<Finger>),
 ) {
     if !matches!(*phase, RunPhase::LevelUp | RunPhase::Modal) || panel.options.is_empty() {
         return;
@@ -420,6 +424,10 @@ pub fn choice_input(
             // B toggles banish mode, so a misclick costs nothing.
             if panel.banishing || run.banishes > 0 {
                 panel.banishing = !panel.banishing;
+                if panel.banishing {
+                    // (which one: that is asked of the cards)
+                    finger.start_over();
+                }
                 sfx.write(SfxMsg(Sfx::Click));
             } else {
                 sfx.write(SfxMsg(Sfx::Deny));
@@ -429,6 +437,7 @@ pub fn choice_input(
         if do_skip {
             run.take_skip();
             finish_choice(&mut run, &mut panel, &mut phase, &save, &mut hand);
+            finger.start_over();
             acts.spend_all();
             sfx.write(SfxMsg(Sfx::Coin));
             return;
@@ -473,6 +482,7 @@ pub fn choice_input(
         sfx.write(SfxMsg(Sfx::Pick));
     }
     finish_choice(&mut run, &mut panel, &mut phase, &save, &mut hand);
+    finger.start_over();
     acts.spend_all();
 }
 
@@ -557,7 +567,7 @@ pub fn chest_panel(
                             count(p, &kit, &format!("-{}", commas(cost as i64)), Some(Patch::Sign(Sign::Gold)));
                         }
                     })
-                    .insert(ChestTake);
+                    .insert((ChestTake, First::default()));
                     kit.button(p, Tape::Cream, Some(Act::Back), "LEAVE IT", 22.0).insert(ChestLeave);
                 });
             });
@@ -705,6 +715,9 @@ pub fn shop_panel(
             })
             .collect();
         let says = control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought));
+        // (the finger starts in the middle of what he can pay for, or else at the way out)
+        let mine: Vec<usize> = (0..goods.len()).filter(|i| goods[*i].1.gone.is_none() && goods[*i].1.price.is_some_and(|p| p.1)).collect();
+        let first = mine.get(mine.len().saturating_sub(1) / 2).copied();
         commands.spawn((ShopRoot, super::clicks::Opens, backdrop(0.56, !bought), GlobalZIndex(10))).with_children(|overlay| {
             overlay.spawn(fit_column(bought.then_some(fit.0))).with_children(|root| {
                 root.spawn(Node { flex_shrink: 0.0, ..row(20.0) }).with_children(|p| {
@@ -743,6 +756,9 @@ pub fn shop_panel(
                         // (kept on a card that is gone too: the input knows not to sell it again)
                         if goods[i].1.gone.is_none() {
                             e.insert(ShopBuy(i));
+                            if first == Some(i) {
+                                e.insert(First::default());
+                            }
                         } else {
                             e.remove::<(Button, Interaction, kit::Tactile)>();
                         }
@@ -753,7 +769,11 @@ pub fn shop_panel(
                         p.spawn(kit.patch(Patch::Sign(Sign::Gold), 32.0));
                         p.spawn(Sticker::new(commas(run.gold as i64), 22.0, GOLD));
                     });
-                    kit.button(p, Tape::Cream, Some(Act::Use), "WALK AWAY", 22.0).insert(ShopClose);
+                    let mut out = kit.button(p, Tape::Cream, Some(Act::Use), "WALK AWAY", 22.0);
+                    out.insert(ShopClose);
+                    if first.is_none() {
+                        out.insert(First::default());
+                    }
                     if let Some((tape, words)) = hurry(&role) {
                         kit.tape(p, tape, words, 16.0, 0.02);
                     }

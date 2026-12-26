@@ -375,7 +375,7 @@ fn satchel(p: &mut Nest, kit: &Kit, save: &MetaSave) {
                 continue;
             };
             let (d, rank) = (t.def(), save.tome_level(*t));
-            p.spawn((TomeBtn::Slot(i), Button, Tactile, cell.clone(), Tip { head: format!("{}, rank {rank}", d.name), body: t.lines(rank).join("\n"), aside: "click to leave it at home.".into() })).with_children(|p| {
+            p.spawn((TomeBtn::Slot(i), Button, Tactile, cell.clone(), Tip { head: format!("{}, rank {rank}", d.name), body: t.lines(rank).join("\n"), aside: "take it out, and it stays at home.".into() })).with_children(|p| {
                 p.spawn((cell, Motion::pop(0.0).rising(4.0))).with_children(|p| {
                     p.spawn(kit.patch(Patch::Tome(*t), size));
                     p.spawn(Node { position_type: PositionType::Absolute, right: Val::Px(-2.0), bottom: Val::Px(-4.0), ..default() }).with_children(|p| {

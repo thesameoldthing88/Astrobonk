@@ -5,7 +5,7 @@
 use super::peel::Peel;
 use crate::content::characters::SuitKind;
 use crate::content::planets::PlanetKind;
-use crate::input::{Act, Acts, Way};
+use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
 use crate::run::RunState;
 use crate::save::MetaSave;
@@ -385,10 +385,12 @@ pub fn char_select_input(
 
 pub use super::route::spawn_planet_select;
 
-/// A click goes. The keys move the gold button about, the arrows from one tier that is open to
-/// the next and the figures to a tier of the world it is on; ENTER and SPACE go where it is.
+/// A click goes. The finger takes the gold button along to whichever tier it lies on, and the
+/// figures to a tier of the world it is on; ENTER and SPACE go where it is.
+#[allow(clippy::too_many_arguments)]
 pub fn planet_select_input(
     acts: Res<Acts>,
+    finger: Res<super::finger::Finger>,
     cards: Query<(Ref<Interaction>, &PlanetCard)>,
     back: Query<&Interaction, (Changed<Interaction>, With<BackBtn>)>,
     mut selected: ResMut<Selected>,
@@ -400,19 +402,16 @@ pub fn planet_select_input(
 ) {
     let deepest = PlanetKind::max_tier(selected.planet);
     let figure = (1..=3).find(|t| *t <= deepest && acts.just(Act::Card(*t as u8 - 1))).map(|t| (selected.planet, t));
-    let step = acts.way().map(|w| if matches!(w, Way::Left | Way::Up) { -1 } else { 1 });
-    let along = step.map(|d| {
-        let open: Vec<_> = PlanetKind::ALL.into_iter().flat_map(|p| (1..=PlanetKind::max_tier(p)).map(move |t| (p, t))).filter(|(p, t)| save.is_open(*p, *t)).collect();
-        let at = open.iter().position(|s| *s == (selected.planet, selected.tier)).unwrap_or(0) as i32;
-        open[(at + d).clamp(0, open.len() as i32 - 1) as usize]
-    });
-    if let Some((planet, tier)) = figure.or(along).filter(|s| *s != (selected.planet, selected.tier)) {
+    let now = (selected.planet, selected.tier);
+    if let Some((planet, tier)) = figure.filter(|s| *s != now) {
         // (a tier with a lock on it stays where it is)
         let open = save.is_open(planet, tier);
         if open {
             (selected.planet, selected.tier) = (planet, tier);
         }
         sfx.write(SfxMsg(if open { Sfx::Hover } else { Sfx::Deny }));
+    } else if let Some((_, c)) = finger.on().and_then(|e| cards.get(e).ok()).filter(|(_, c)| (c.0, c.1) != now) {
+        (selected.planet, selected.tier) = (c.0, c.1);
     }
     // the big keys mean the tier with the big button (there is one card for every open tier)
     let big = acts.just(Act::Big);

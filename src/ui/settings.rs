@@ -11,6 +11,7 @@
 //! somebody who has never opened a settings page.
 
 use super::console;
+use super::finger::Finger;
 use super::kit::Kit;
 use super::scraps::Scraps;
 use super::MenuFit;
@@ -243,10 +244,9 @@ pub struct SettingsTabBtn(pub SettingsTab);
 #[derive(Component)]
 pub struct SettingsClose;
 
-/// Where the hands are: the row the arrow keys are on, and the fader that is being held.
+/// Where a hand is: the fader that is being held.
 #[derive(Resource, Default)]
 pub struct Hands {
-    pub row: Option<usize>,
     /// With where it is held. The size of the interface is not set until it is let go of: it
     /// would move the fader out from under the hand.
     held: Option<(Setting, f32)>,
@@ -310,8 +310,8 @@ pub fn settings_panel(
     }
 }
 
-/// Everything that can be done to a row: its keys, its switch, the arrows, and a hand on the
-/// fader.
+/// Everything that can be done to a row: its keys, its switch, a hand on the fader; and with the
+/// finger on it, left and right, and YES for whatever is on or off or has a name.
 #[allow(clippy::too_many_arguments)]
 pub fn settings_hands(
     acts: Res<Acts>,
@@ -319,6 +319,7 @@ pub fn settings_hands(
     tab: Res<SettingsTab>,
     desk: Res<Desk>,
     steps: Query<(&Interaction, &SettingsStep), Changed<Interaction>>,
+    (finger, bands): (Res<Finger>, Query<(&Interaction, &console::Band)>),
     grooves: Query<(&Interaction, &console::Groove, &RelativeCursorPosition)>,
     mut hands: ResMut<Hands>,
     mut save: ResMut<MetaSave>,
@@ -341,16 +342,16 @@ pub fn settings_hands(
             step = Some((s.setting, s.dir));
         }
     }
-    let just = |w: Way| (acts.way() == Some(w)) as i32;
-    let rows = tab.settings();
-    let down = just(Way::Down) - just(Way::Up);
-    if down != 0 {
-        let from = hands.row.map_or(if down > 0 { -1 } else { rows.len() as i32 }, |r| r as i32);
-        hands.row = Some((from + down).rem_euclid(rows.len() as i32) as usize);
-    }
-    let side = just(Way::Right) - just(Way::Left);
-    if let Some(s) = hands.row.and_then(|r| rows.get(r)).filter(|_| side != 0) {
-        step = Some((*s, side as f32));
+    if let Some((i, s)) = finger.on().and_then(|e| bands.get(e).ok()).and_then(|(i, b)| Some((i, tab.settings().get(b.0)?))) {
+        let side = match acts.way() {
+            Some(Way::Left) => -1.0,
+            Some(Way::Right) => 1.0,
+            _ if *i == Interaction::Pressed && !matches!(s.kind(), Kind::Slider { .. }) => 1.0,
+            _ => 0.0,
+        };
+        if side != 0.0 {
+            step = Some((*s, side));
+        }
     }
     if let Some((s, dir)) = step {
         let was = s.get(&save);

@@ -18,6 +18,7 @@
 //! | no frame               | a currency, or something standing on the planet     |
 //! | a helmet               | somebody in a suit ([`Patch::Head`]), eyes separate |
 //! | cream, like a key      | what is in his hand ([`Patch::Pad`], `marks.rs`)    |
+//! | a glove                | his ([`Patch::Glove`], `glove.rs`)                  |
 //!
 //! They are drawn once at boot into one atlas with its own mip levels ([`Sheet`]), so a 24 px
 //! chip and a 200 px card art come out of the same picture. Warm red is never used here: it
@@ -147,6 +148,9 @@ pub enum Patch {
     Eyes(Face),
     /// A button of a pad, or of a mouse (`marks.rs`; put it on the glass with `caps.rs`).
     Pad(crate::input::Mark),
+    /// His glove, pointing up (`glove.rs`): the sticker it is cut out of, or the rubber, to be
+    /// tinted.
+    Glove { back: bool },
 }
 
 /// Every stat, in the order the enum declares them (`Patch::index` counts on it).
@@ -177,6 +181,7 @@ impl Patch {
             .chain(SuitKind::ALL.map(Patch::Head))
             .chain(Face::ALL.map(Patch::Eyes))
             .chain(crate::input::Mark::ALL.map(Patch::Pad))
+            .chain([true, false].map(|back| Patch::Glove { back }))
             .collect()
     }
 }
@@ -1371,6 +1376,7 @@ pub fn draw(p: Patch) -> Board {
         Patch::Head(_) => {}
         Patch::Eyes(k) => eyes(&mut b, k),
         Patch::Pad(m) => super::marks::draw(&mut b, m),
+        Patch::Glove { back } => super::glove::draw(&mut b, back),
     }
     b
 }

@@ -201,7 +201,7 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
     });
     // (somebody who joined goes again when the host does: he is told so, and has the time to change)
     let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Again, "AGAIN", Patch::Sign(Sign::Rocket), 46.0) };
-    big_button(p, kit, words, patch, size, Some(Act::Big)).insert((big, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
+    big_button(p, kit, words, patch, size, Some(Act::Big)).insert((big, super::finger::First::default(), Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
     p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
         if !guest {
             kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);

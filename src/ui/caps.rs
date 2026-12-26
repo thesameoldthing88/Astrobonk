@@ -57,13 +57,25 @@ pub struct Keycap {
     does: Does,
     size: f32,
     all: bool,
-    /// The [`Acts::version`] it was last drawn for.
+    /// The [`Acts::version`] it was last drawn for, and what it said then.
     drawn: u32,
+    says: Vec<Face>,
 }
 
 impl Keycap {
     pub fn new(does: Does, size: f32, all: bool) -> Self {
-        Self { does, size, all, drawn: 0 }
+        Self { does, size, all, drawn: 0, says: Vec::new() }
+    }
+
+    /// For the pad that plays by itself (`input::robot`): is this one for that, and is that on it?
+    pub fn is_for(&self, name: &str) -> bool {
+        Does::named(name) == Some(self.does)
+    }
+    pub fn says(&self, what: &str) -> bool {
+        self.says.iter().any(|f| match f {
+            Face::Word(w) => w == what,
+            Face::Mark(m) => format!("{m:?}") == what,
+        })
     }
 }
 
@@ -137,6 +149,7 @@ pub fn print(mut commands: Commands, kit: Res<Kit>, acts: Res<Acts>, mut caps: Q
                 cap(p, &kit, f, size, m);
             }
         });
+        cap_.says = faces;
     }
 }
 

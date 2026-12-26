@@ -123,7 +123,7 @@ fn go(world: &mut World, state: AppState) {
     }
 }
 
-fn pose(world: &mut World, name: &str, arg: &str) {
+pub fn pose(world: &mut World, name: &str, arg: &str) {
     world.resource_mut::<super::peel::Peel>().hold(None);
     // `title:guest`, `wardrobe:guest`, `results:guest`: as a friend sees them who has joined
     *world.resource_mut::<crate::net::NetRole>() = if arg == "guest" { crate::net::NetRole::Client } else { crate::net::NetRole::Solo };

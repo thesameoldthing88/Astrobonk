@@ -10,6 +10,7 @@
 //! the line under the buttons follows the gold one ([`redeal`]), and what he has never seen is
 //! covered up on it, as it is everywhere else on the page.
 
+use super::finger::First;
 use super::front::{chalk, heading, hosting_slip, page};
 use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, Tip, CREAM, FADED, GOLD, INK, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, PlanetCard, Selected};
@@ -181,10 +182,13 @@ fn world(p: &mut Nest, kit: &Kit, globes: &Globes, s: &Stop, i: usize, met: bool
     }
 }
 
-/// Whichever is pointed at goes round a little faster.
-pub(super) fn eager(q: Query<(&Interaction, &WorldPicture), Changed<Interaction>>, mut globes: ResMut<Globes>) {
+/// Whichever is pointed at goes round a little faster, or has one of its tiers pointed at.
+pub(super) fn eager(q: Query<(&Interaction, &WorldPicture)>, tiers: Query<(&Interaction, &PlanetCard)>, mut globes: ResMut<Globes>) {
     for (i, w) in &q {
-        globes.eager[w.0] = *i != Interaction::None;
+        let on = *i != Interaction::None || tiers.iter().any(|(i, c)| *i != Interaction::None && c.0 == STOPS[w.0].kind);
+        if globes.eager[w.0] != on {
+            globes.eager[w.0] = on;
+        }
     }
 }
 
@@ -248,12 +252,15 @@ fn depths(p: &mut Nest, kit: &Kit, save: &MetaSave, selected: &Selected, kind: P
             }
             let next = (selected.planet, selected.tier) == (kind, tier);
             let tape = if next { Tape::Gold } else { Tape::Mint };
-            kit.button_with(p, tape, next.then_some(Act::Big), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
+            let mut e = kit.button_with(p, tape, next.then_some(Act::Big), format!("TIER {tier}"), if next { 18.5 } else { 16.0 }, |p| {
                 if done {
                     p.spawn((kit.patch_image(Patch::Sign(Sign::Flag)), Node { width: Val::Px(21.0), height: Val::Px(21.0), margin: UiRect { left: Val::Px(-3.0), right: Val::Px(-4.0), top: Val::Px(-5.0), bottom: Val::Px(-5.0) }, ..default() }));
                 }
-            })
-            .insert(PlanetCard(kind, tier));
+            });
+            e.insert(PlanetCard(kind, tier));
+            if next {
+                e.insert(First { shown: true });
+            }
         }
     });
     // where that goes. (The worlds after it are what a tier is.)

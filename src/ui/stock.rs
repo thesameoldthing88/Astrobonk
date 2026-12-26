@@ -121,6 +121,19 @@ pub fn tape() -> Board {
     b
 }
 
+/// How much of the marker's line is its corners, pixels.
+pub const LASSO: Vec2 = Vec2::new(44.0, 44.0);
+
+/// A line drawn round something with a fat marker, in one go: its corners are not all alike, and
+/// where it closes it has gone a little too far both ways.
+pub fn lasso() -> Board {
+    let mut b = Board::new(104, 104, 52.0);
+    b.inked(2.1, INK, |b| {
+        b.draw("M20.4 -25 C19.6 -12 20.2 -2 20 5 C19.8 15 15 20 4 20 L-9 20 C-16.5 20 -20 16 -20 8 L-20 -5 C-20 -15 -15 -20 -6 -20 L6 -20 C13 -20 19 -20.6 25 -22", 4.6, CREAM);
+    });
+    b
+}
+
 /// A card's size, UI units, and where its window sits (centre, half size) from the middle.
 pub const CARD: Vec2 = Vec2::new(244.0, 372.0);
 pub const WINDOW: (Vec2, Vec2) = (Vec2::new(0.0, -102.0), Vec2::new(94.0, 58.0));
