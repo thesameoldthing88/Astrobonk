@@ -471,12 +471,14 @@ static MARS_TABLE: [SpawnEntry; 13] = concat(
 /// Dark Moon: the new neighbours' own street (P11), and the "Any" Beacon Tick earlier than
 /// elsewhere — the last world of a chain starts hunting at once. Four of the neighbours are always
 /// here; the other three come with the dark and The Static, on every world (`neighbours::night`).
-/// A doll's cap counts every body that came out of one.
+/// A doll's cap counts every body that came out of one, and as each of them is seven, this little
+/// weight makes a fifth of the street dolls. (With a third, there were half as many Spitters, who
+/// are who hurts, and a world of nothing but dolls is not a joke for ten minutes.)
 static DARK_MOON_TABLE: [SpawnEntry; 13] = concat(
     classic_rows!(),
     [
         row(EnemyKind::BeaconTick, 120.0, 0.25, 3, false),
-        row(EnemyKind::Splitshroom, 60.0, 0.35, 14, false),
+        row(EnemyKind::Splitshroom, 60.0, 0.25, 14, false),
         row(EnemyKind::OrbiterWisp, 90.0, 0.22, 5, false),
         row(EnemyKind::ChorusNode, 150.0, 0.10, 6, false),
         row(EnemyKind::Graviton, 210.0, 0.08, 2, false),
