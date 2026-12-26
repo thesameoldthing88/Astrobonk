@@ -65,8 +65,8 @@ pub struct FallingStar {
 /// What is left of it: a burn that is still hot.
 #[derive(Component)]
 pub struct Crater {
-    dir: Vec3,
-    age: f32,
+    pub dir: Vec3,
+    pub age: f32,
     big: bool,
     turn: f32,
 }

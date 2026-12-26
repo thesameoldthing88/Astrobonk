@@ -30,6 +30,7 @@ pub mod gaze;
 pub mod stars;
 pub mod storm;
 pub mod whiteout;
+pub mod witness;
 
 use crate::config::STAGE_SECONDS;
 use crate::content::planets::PlanetKind;
@@ -567,6 +568,7 @@ impl Plugin for EventLooksPlugin {
         devils::register_looks(app);
         bloom::register_looks(app);
         whiteout::register_looks(app);
+        witness::register(app);
         app.add_systems(
             Update,
             ((gaze::they_look_for_him, gaze::everybody_looks).chain().after(crate::horde::act), gaze::he_looks_too.after(crate::milo::animate))
@@ -635,13 +637,21 @@ fn tick(time: Res<Time>, run: Res<RunState>, planet: Option<Res<CurrentPlanet>>,
 }
 
 /// HOST: what begins now, and where the squad is as it does.
+#[allow(clippy::too_many_arguments)]
 fn conduct(
+    time: Res<Time>,
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     mut event: ResMut<Event>,
     squad: Query<(&Player, &PlayerState, &InputIntent)>,
     mut everybody: MessageWriter<Everybody>,
+    mut quiet: Local<f32>,
 ) {
+    // (what was asked for is put on again for a witness: he may have been late, `witness`)
+    *quiet = if event.now.is_some() { 0.0 } else { *quiet + time.delta_secs() };
+    if *quiet > 8.0 && crate::dev_flag("--chase") {
+        event.asked = false;
+    }
     let boss = run.boss_spawned && !run.boss_dead;
     let left = if run.static_active { 0.0 } else { run.timer };
     let asked = forced().filter(|k| k.row().world == planet.kind);
