@@ -621,6 +621,7 @@ pub fn friendly(
     waves: Query<&SlamWave>,
     flares: Query<&BlinkFlare>,
     fires: Query<&TrailPatch>,
+    men: Query<&Transform>,
     holes: Query<&Singularity>,
 ) {
     let Some(planet) = planet else { return };
@@ -639,28 +640,18 @@ pub fn friendly(
         let k = (f.age / BLINK_FLARE_SECS).clamp(0.0, 1.0);
         b.shaft(planet.surface_point(f.dir), BLINK_FLARE_HEIGHT, 2.2 * (1.0 - k), Vec3::new(0.5, 0.95, 1.0) * BRIGHT, 1.0 - 0.4 * k);
     }
-    // amber, not red (danger is red), and with no teeth: this is HIS fire
-    let (ash, ember, flame) = (Vec3::new(0.05, 0.03, 0.03), Vec3::new(1.0, 0.36, 0.06) * 1.3, Vec3::new(1.0, 0.72, 0.22) * BRIGHT);
-    for f in &fires {
-        let on = Paper::at(&planet, f.dir);
-        // it burns out from the edge inward, over its last second
-        let r = COMET_TAIL_RADIUS * f.life.min(1.0) * if f.ignited { 1.35 } else { 1.0 };
-        let own = f.dir.x * 41.0 + f.dir.z * 67.0;
-        let ragged = |a: f32, k: f32| k * r * (0.86 + 0.09 * (3.0 * a + own).sin() + 0.05 * (7.0 * a - own + t * 3.0).sin());
-        let lick = |b: &mut Bits, from: f32, to: f32, col: Vec3, alpha: f32| {
-            b.floor((0..=18).map(|i| {
-                let a = i as f32 / 18.0 * TAU;
-                [(on.spot(a, ragged(a, from)), col, alpha), (on.spot(a, ragged(a, to)), col, alpha)]
-            }));
-        };
-        lick(b, 0.0, 1.0, ash, 0.62);
-        lick(b, 0.62, 0.90, ember, 0.95);
-        lick(b, 0.70, 0.78, flame, 0.95);
-        let many = r * if f.ignited { 22.0 } else { 6.0 } * dt;
-        for _ in 0..many as usize + (rng.gen::<f32>() < many.fract()) as usize {
-            let at = on.spot(rng.gen_range(0.0..TAU), r * rng.gen_range(0.1..0.8));
-            b.smoke(at, f.dir, f.dir * rng.gen_range(1.4..2.8), rng.gen_range(0.16..0.34), rng.gen_range(0.28..0.50), flame, ember);
-        }
+    // each man's fire in the order he laid it, in as many pieces as he has stood still between
+    let mut fires: Vec<&TrailPatch> = fires.iter().collect();
+    fires.sort_by(|a, b| a.owner_pid.cmp(&b.owner_pid).then(a.laid.total_cmp(&b.laid)));
+    let goes_on = |a: &&TrailPatch, b: &&TrailPatch| a.owner_pid == b.owner_pid && b.laid - a.laid < 3.0 * COMET_TAIL_DROP_SECS && sphere::arc_dist(a.dir, b.dir, planet.radius) < WAKE_GAP;
+    for tail in fires.chunk_by(goes_on) {
+        let last = tail[tail.len() - 1];
+        let heels = men
+            .get(last.owner)
+            .map(|tf| tf.translation.normalize_or(last.dir))
+            .ok()
+            .filter(|d| last.life > COMET_TAIL_LIFE - 1.5 * COMET_TAIL_DROP_SECS && sphere::arc_dist(*d, last.dir, planet.radius) < WAKE_GAP);
+        wake(b, &planet, tail, heels, t, dt, &mut rng);
     }
     let col = lin(Color::srgb(0.7, 0.4, 1.0));
     for h in &holes {
@@ -670,6 +661,84 @@ pub fn friendly(
         whirl(b, &on, h.radius * 0.8 * k, 0.5 * k, 4, t * 3.4 + 0.5, col * 0.5, 0.45);
         on.hoop(b, h.radius * k - 0.10, h.radius * k, col * BRIGHT, 0.75);
         on.hoop(b, 0.0, 1.1 * k, INK, 0.9);
+    }
+}
+
+/// Further apart than this, m, two patches of fire are two fires (he blinked, or was thrown).
+const WAKE_GAP: f32 = 6.0;
+
+/// The fire he leaves behind him, oldest first: two ragged lines that start at his heels and part
+/// like a wake, to as wide as it burns, with scorched ground between them. They cool as they age
+/// and break up, and over its last second the whole of it goes out from the edge inward.
+///
+/// Amber, not red (danger is red), with no teeth, and nowhere a closed shape: a ring on the ground
+/// is where something is about to land, and sixteen of them in a row was all anybody could see.
+fn wake(b: &mut Bits, planet: &CurrentPlanet, tail: &[&TrailPatch], heels: Option<Vec3>, t: f32, dt: f32, rng: &mut impl Rng) {
+    const STEPS: usize = 4;
+    let (ash, ember, flame) = (Vec3::new(0.05, 0.03, 0.03), Vec3::new(1.0, 0.33, 0.03) * 2.3, Vec3::new(1.0, 0.74, 0.20) * 3.0);
+    // (where, how long it has left, when it was laid, whether it has gone up)
+    let mut way: Vec<(Vec3, f32, f32, f32)> = tail.iter().map(|f| (f.dir, f.life, f.laid, f32::from(f.ignited))).collect();
+    let newest = way[way.len() - 1];
+    match heels {
+        Some(d) => way.push((d, COMET_TAIL_LIFE, newest.2 + COMET_TAIL_LIFE - newest.1, 0.0)),
+        // (one patch by itself still burns: a short stroke of it)
+        None if way.len() == 1 => way.push((sphere::offset_dir(newest.0, sphere::tangent_frame(newest.0).0, 1.2, planet.radius), newest.1, newest.2 + 0.1, newest.3)),
+        None => {}
+    }
+    let n = way.len();
+    let spot = |d: Vec3, side: Vec3, out: f32| {
+        let d = sphere::offset_dir(d, side, out, planet.radius);
+        d * (planet.surface(d) + 0.10)
+    };
+    // (middle, to the right, half width, how old 0..1, gone up, where the pattern is)
+    let rows: Vec<(Vec3, Vec3, f32, f32, f32, f32)> = (0..=(n - 1) * STEPS)
+        .map(|k| {
+            let (i, f) = ((k / STEPS).min(n - 2), (k - (k / STEPS).min(n - 2) * STEPS) as f32 / STEPS as f32);
+            let at = |j: isize| way[(i as isize + j).clamp(0, n as isize - 1) as usize];
+            let (p, q, r, s) = (at(-1).0, at(0).0, at(1).0, at(2).0);
+            // a curve through where he has been, and which way he was going
+            let (c1, c2, c3) = (r - p, 2.0 * p - 5.0 * q + 4.0 * r - s, 3.0 * q - p - 3.0 * r + s);
+            let dir = (q + 0.5 * f * (c1 + f * (c2 + f * c3))).normalize_or(q);
+            let along = (c1 + f * (2.0 * c2 + 3.0 * f * c3)).normalize_or(r - q);
+            let mix = |a: f32, b: f32| a + (b - a) * f;
+            let (life, laid, up) = (mix(at(0).1, at(1).1), mix(at(0).2, at(1).2), mix(at(0).3, at(1).3));
+            // narrow at his heels, or closed where there are none; and closed at the far end
+            let since = COMET_TAIL_LIFE - life;
+            let head = if heels.is_some() { 0.26 + 0.74 * (since / 0.30).clamp(0.0, 1.0).sqrt() } else { ((n - 1) as f32 - i as f32 - f).clamp(0.0, 1.0).sqrt() };
+            let foot = (i as f32 + f).min(1.0).sqrt();
+            let wide = COMET_TAIL_RADIUS * (1.0 + 0.35 * up) * life.clamp(0.0, 1.0) * head * foot;
+            (dir, along.cross(dir).normalize_or_zero(), wide, since / COMET_TAIL_LIFE, up, laid)
+        })
+        .collect();
+    let ragged = |laid: f32, s: f32| 0.85 + 0.09 * (laid * 11.0 + s * 1.7).sin() + 0.08 * (laid * 29.0 - s * 2.3 + t * 5.0).sin();
+    for half in [-1.0f32, 1.0] {
+        b.floor(rows.iter().map(|&(d, side, w, old, _, laid)| {
+            let alpha = 0.46 * (1.0 - 0.45 * old);
+            [(spot(d, side, 0.0), ash, alpha), (spot(d, side, half * w * ragged(laid, half)), ash, alpha)]
+        }));
+        // the line: flame at his heels, embers behind, and then only here and there
+        let mut line = |from: f32, to: f32, hot: Vec3, cold: Vec3, ends: f32| {
+            b.floor(rows.iter().map(|&(d, side, w, old, up, laid)| {
+                let edge = w * ragged(laid, half);
+                let lasts = 0.5 + 0.28 * (laid * 19.0 + half).sin() + 0.22 * (laid * 43.0 - half * 2.0).sin();
+                let alpha = (((lasts - (old * 1.5 - 0.45)) * 5.0).clamp(0.0, 1.0) * (1.0 - old / ends)).max(up * 0.9).clamp(0.0, 0.95);
+                let col = hot.lerp(cold, (old * 2.2 * (1.0 - up)).min(1.0));
+                let thick = (0.24 + 0.08 * (laid * 37.0 + half * 2.0 - t * 7.0).sin()) * (1.0 - 0.45 * old);
+                [(spot(d, side, half * (edge - thick * from).max(0.0)), col, alpha), (spot(d, side, half * (edge - thick * to).max(0.0)), col, alpha)]
+            }))
+        };
+        line(1.0, 0.0, ember, ember * 0.55, 1.15);
+        line(0.72, 0.30, flame, ember, 0.55);
+    }
+    // flames standing on it, most of them, and the tallest, where he has just been
+    for &(d, side, w, old, up, laid) in &rows {
+        let fresh = ((1.0 - old) * (1.0 - old)).max(up);
+        let many = (fresh * 17.0 + 1.2) / STEPS as f32 * dt;
+        if w > 0.3 && rng.gen::<f32>() < many {
+            let s = if rng.gen::<bool>() { 1.0 } else { -1.0 };
+            let at = spot(d, side, s * w * ragged(laid, s) - s * 0.12);
+            b.lick(at, d, rng.gen_range(0.32..0.62) + 0.42 * fresh, rng.gen_range(0.34..0.58), flame, ember);
+        }
     }
 }
 

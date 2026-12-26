@@ -622,8 +622,7 @@ impl WeaponKind {
     }
     /// By the name the game prints, lower case, no spaces: for command-line flags.
     pub fn named(want: &str) -> Option<WeaponKind> {
-        let key = |n: &str| n.to_lowercase().replace([' ', '-', '\''], "").replace('ù', "u");
-        WeaponKind::all().find(|k| key(k.def().name) == key(want))
+        WeaponKind::all().find(|k| crate::content::typed(k.def().name) == crate::content::typed(want))
     }
     pub fn from_code(c: u8) -> Option<WeaponKind> {
         use WeaponKind::*;

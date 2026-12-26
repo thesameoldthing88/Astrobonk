@@ -1,5 +1,21 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, joined: the first film from the thick of a run
+The three lanes of Act II stand on one branch, and `film.sh play --late 330` shows what nobody had seen: the
+Moon with five minutes left on the clock, a crowd to the horizon and everything he would own by then. It is what
+the plan was after. Two things in it were wrong, and both were old.
+- **He was the darkest thing in the picture.** At night and in the eclipse a white suit has no light on it, and he is
+  who everybody is looking for. The bobble on his antenna is a lamp now, and comes on by itself where there is no
+  sun (`milo::light_bobbles`). The light hangs over him on the side you are looking from, as it does over the star of
+  a film. By day it is a bobble.
+- **His burning trail was a row of targets.** The Comet Tail drew sixteen amber eight-cornered rings behind him, and a
+  closed ring on the ground is where something is about to land. It is a wake now: two lines of flame that part at
+  his heels, cool, break up and go out, with scorched ground between them (`peril::wake`).
+- **Fire has a shape of its own** (`bits::Shape::Lick`): a tongue that snaps up, sways, and leaves off the top. What
+  burned before was made of puffs of smoke, which are shaded as smoke is, and at night were olive green.
+- **To look at it:** `film.sh play ... --late S` leaves that much on the clock, with the horde and the pockets he would
+  have by then; `--unhurt` keeps him on his feet; `--give comettail` hands out items as well as weapons.
+
 ## 2026-12-26 — Act II, lane Bosses: nine of them, and one who is not your enemy
 - **One machine for all** (`bosses.rs`, `bosses/`): a boss is a table of fights, a fight a list of moves, a move a warning,
   a strike and a rest. What is painted on the ground, what hurts, what a joiner sees and what the bot gets out of the way of
