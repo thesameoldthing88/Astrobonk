@@ -2975,7 +2975,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::bestiary::bestiary_pose.after(crate::enemies::enemy_move),
                 crate::bestiary::trencher_ridges.after(crate::bestiary::bestiary_pose),
                 crate::bestiary::skimmer_shadows.after(crate::bestiary::bestiary_pose),
                 crate::bestiary::skimmer_whine,
@@ -2986,6 +2985,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
+        .add_systems(Update, crate::bestiary::bestiary_pose.after(crate::enemies::enemy_move).run_if(crate::playing))
         // what every body is doing, packed into its tag: nothing here draws it, but every probe
         // and every smoke drives it through every kind, boss and affix there is
         .add_systems(

@@ -1909,6 +1909,7 @@ pub fn drive_proxies(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
     mut index: ResMut<NetEnemyIndex>,
+    hush: Option<Res<crate::bosses::Hush>>,
     q_players: Query<(&Player, &Transform), Without<NetEnemy>>,
     q_remote: Query<&crate::remote::RemoteAstronaut>,
     mut q: Query<(Entity, &NetId, &mut Enemy, &mut NetEnemy, &mut Transform)>,
@@ -1922,11 +1923,17 @@ pub fn drive_proxies(
     let k = 1.0 - (-NET_ENEMY_SMOOTH_RATE * dt).exp();
 
     let snaps = quarry(&planet, q_players.iter(), q_remote.iter());
+    let still = hush.is_some_and(|h| h.0);
 
     for (ent, nid, mut en, mut ne, mut tf) in &mut q {
         if now - ne.last_seen > NET_ENEMY_GRACE {
             index.0.remove(&nid.0);
             commands.entity(ent).despawn();
+            continue;
+        }
+        // where everything has stopped they stop here too, in the middle of a step, as they do for
+        // the host. (Whoever has only just come into sight has not been stood up yet.)
+        if still && tf.rotation != Quat::IDENTITY {
             continue;
         }
 

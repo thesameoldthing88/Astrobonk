@@ -83,8 +83,9 @@ pub fn register(app: &mut App) {
             lead_on.run_if(is_simulating).after(super::conduct).before(sweep_players),
             sweep_players.after(super::conduct).before(crate::player::player_physics),
             // (after everybody who moves the crowd, and before anybody looks at it)
-            ride.run_if(is_simulating).after(crate::enemies::enemy_move).after(crate::bestiary::skimmer_update).before(crate::horde::act),
-            lift_proxies.run_if(is_client).after(crate::netenemy::drive_proxies).before(crate::horde::act),
+            // (`bestiary_pose` puts a ball and a moth where they go by themselves: here they do not)
+            ride.run_if(is_simulating).after(crate::enemies::enemy_move).after(crate::bestiary::skimmer_update).after(crate::bestiary::bestiary_pose).before(crate::horde::act),
+            lift_proxies.run_if(is_client).after(crate::netenemy::drive_proxies).after(crate::bestiary::bestiary_pose).before(crate::horde::act),
         )
             .run_if(in_state(crate::AppState::InRun).and(crate::world_live)),
     );
