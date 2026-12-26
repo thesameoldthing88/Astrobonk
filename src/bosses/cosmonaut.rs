@@ -25,6 +25,8 @@ use crate::enemies::{AimLine, Beamer, EnemyProjectile, MortarShell, Stunned, Tel
 use crate::interact::Thing;
 use crate::items::{OrbitChunk, Singularity, TrailPatch};
 use crate::netenemy::NetEnemy;
+use crate::ui::coop_hud::CoopHudRoot;
+use crate::ui::hud::{HudRoot, PromptBox};
 
 /// Seconds to a beat of his heart, and to a step.
 pub const BEAT: f32 = 0.8;
@@ -110,25 +112,78 @@ type Ours = Or<(
     Or<(With<OrbitChunk>, With<Singularity>, With<TrailPatch>)>,
 )>;
 
+/// Every machine: does he sit there, and is it still quiet after him?
 #[allow(clippy::type_complexity)]
 pub fn hush(
     mut commands: Commands,
     time: Res<Time>,
+    planet: Res<CurrentPlanet>,
     q: Query<(&Boss, &Fight)>,
     mut hush: ResMut<Hush>,
     flying: Query<Entity, Or<(Theirs, Ours)>>,
-    mut aiming: Query<&mut Beamer>,
+    mut horde: Query<(&mut Enemy, Option<&mut Beamer>), Without<Boss>>,
 ) {
     let is = q.iter().any(|(b, f)| b.kind == HollowCosmonaut && f.phase == 3);
-    let left = if is { STILL } else { (hush.1 - time.delta_secs()).max(0.0) };
+    // (somebody who walked out on him is not followed by it to another world)
+    let still = if planet.is_changed() { 0.0 } else { hush.1 - time.delta_secs() };
+    let left = if is { STILL } else { still.max(0.0) };
     if left > 0.0 && !hush.0 {
         flying.iter().for_each(|e| commands.entity(e).try_despawn());
-        // (whoever was taking aim starts again from the beginning, so that it can be seen)
-        aiming.iter_mut().filter(|b| b.charging > 0.0).for_each(|mut b| (b.charging, b.target) = (0.0, None));
+        for (mut e, aims) in &mut horde {
+            // (or whoever was hit last would stand there white from head to foot)
+            e.flash = 0.0;
+            // (and whoever was taking aim starts again from the beginning, so that it can be seen)
+            if let Some(mut b) = aims.filter(|b| b.charging > 0.0) {
+                (b.charging, b.target) = (0.0, None);
+            }
+        }
     }
     if hush.0 != (left > 0.0) || hush.1 != left {
         *hush = Hush(left > 0.0, left);
     }
+}
+
+/// Every machine with a picture. What is written on the inside of a helmet is about a fight, and there
+/// is none: he takes it off. It goes past him on both sides, as it does at the end of a run
+/// (`ui::hud::helmet`, which has only just said how big it is), and he has it on again by the time the
+/// others move. One thing is left in front of him, and that is the key.
+#[allow(clippy::type_complexity)]
+pub fn helmet_off(
+    time: Res<Time<Real>>,
+    hush: Res<Hush>,
+    feel: Res<crate::ui::kit::Feel>,
+    mut roots: Query<(&mut UiTransform, &mut Visibility), (Or<(With<HudRoot>, With<CoopHudRoot>)>, Without<PromptBox>)>,
+    mut key: Query<&mut Visibility, With<PromptBox>>,
+    // (how far off it is; and whether it is we who hid it, or somebody with a camera)
+    (mut off, mut ours): (Local<f32>, Local<bool>),
+) {
+    let dt = time.delta_secs().min(feel.step);
+    let was = *off;
+    *off = (was + if hush.0 { dt / 1.1 } else { -dt / 0.5 }).clamp(0.0, 1.0);
+    if was <= 0.0 && *off <= 0.0 {
+        return;
+    }
+    let gone = *off >= 1.0;
+    for (mut tf, mut v) in &mut roots {
+        if gone {
+            *ours |= *v != Visibility::Hidden;
+            v.set_if_neq(Visibility::Hidden);
+        } else if *ours {
+            v.set_if_neq(Visibility::Inherited);
+        }
+        if !gone && feel.shake > 0.01 {
+            tf.scale *= 1.0 + 0.95 * *off * *off;
+        }
+    }
+    for mut v in &mut key {
+        // (a page over it still hides it: `ui::hud::hide_mid_hud_under_panels`)
+        if gone && *ours && *v == Visibility::Inherited {
+            *v = Visibility::Visible;
+        } else if !gone && *v == Visibility::Visible {
+            *v = Visibility::Inherited;
+        }
+    }
+    *ours &= gone;
 }
 
 /// Whoever of the horde has got into the light of his screen, and stands there, and watches (or
@@ -182,10 +237,14 @@ impl Limelight {
 /// as long as you mind his boots; they spare nobody.
 ///
 /// (And they have learned to stand still for a voice from a telephone before that, as he has.)
+///
+/// And when everything stops, so does whoever has a clock of his own: held the way the sky holds
+/// them (`events::hold_everyone`), which each of them knows how to be.
 #[allow(clippy::type_complexity)]
 pub fn spellbound(
     mut commands: Commands,
     planet: Res<CurrentPlanet>,
+    hush: Res<Hush>,
     him: Query<(&Boss, &Enemy, &Fight)>,
     mut q: Query<(Entity, &mut Enemy, Has<Watches>, Option<&mut Stunned>, Has<NetEnemy>), (Without<Boss>, Without<Part>, Without<crate::interact::Pot>)>,
     watchers: Query<(), With<Watches>>,
@@ -197,17 +256,19 @@ pub fn spellbound(
     if !(on.is_empty() && limelight.0.is_empty()) {
         *limelight = Limelight(on, planet.radius);
     }
-    if still.is_empty() && watchers.is_empty() {
+    if still.is_empty() && watchers.is_empty() && !hush.0 {
         return;
     }
     for (id, mut e, had, stunned, streamed) in &mut q {
         let is = still.iter().any(|(spell, _)| gapes(spell, &e, &planet));
-        if is && !streamed {
+        if (is || hush.0) && !streamed {
             // (whoever attacks asks for this, today's and tomorrow's; it wears off by itself)
             match stunned {
                 Some(mut s) => s.secs = s.secs.max(0.2),
                 None => _ = commands.entity(id).try_insert(Stunned { secs: 0.2 }),
             }
+        }
+        if is && !streamed {
             e.slow = e.slow.max(0.9);
         }
         if is && !had {

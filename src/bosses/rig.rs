@@ -1308,7 +1308,7 @@ mod doll {
 
     /// Turns a second of the key: only while the tune plays.
     pub fn turns(f: &Fight) -> f32 {
-        if f.does(Kind) == Does::Dance && f.step != Step::Enter { 0.55 } else { 0.0 }
+        if f.does(Kind) == Does::Dance && matches!(f.step, Step::Warn | Step::Strike) { 0.55 } else { 0.0 }
     }
 }
 

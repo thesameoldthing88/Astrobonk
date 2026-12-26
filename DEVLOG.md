@@ -9,7 +9,8 @@
   light now, and shade is shade: a hill between him and you is a dark place on the ground, drawn by asking what hurts.
 - **The Hollow Cosmonaut** on the Dark Moon. Eight metres, nobody in it, a television for a face. Nothing hurts him but in the
   light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he sits, and
-  everything stops, and he waits for as long as it takes. Whoever gets there first answers for everybody.
+  everything stops: the horde, the clock, whatever was in the air, and all that is written on the inside of a helmet. He waits
+  for as long as it takes. Whoever gets there first answers for everybody.
 - **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
   can pick up (and then the horde stands round it and listens, too), and the Ballerina, who plays at statues.
 - **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.

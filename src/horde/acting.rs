@@ -122,7 +122,7 @@ pub fn act(
     mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
     (save, mut gate): (Res<crate::save::MetaSave>, ResMut<crate::fx::FlashGate>),
-    (planet, assets): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>),
+    (planet, assets, hush): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>, Res<crate::bosses::Hush>),
     here: Query<(&Player, &Transform), Without<Enemy>>,
     there: Query<&RemoteAstronaut>,
     mut q: Query<
@@ -190,7 +190,7 @@ pub fn act(
             if s.still {
                 (act.phase, act.go) = (act.seed as f32 / 128.0, 0.0);
             }
-            if s.dizzy {
+            if s.dizzy && !hush.0 {
                 act.fate = Fate::Stunned;
             }
         }
@@ -346,8 +346,8 @@ pub fn act(
             _ => 3,
         };
 
-        // (whoever watches television is anything but)
-        if stunned && !watches || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
+        // (whoever watches television is anything but, and so is whoever sees somebody wait)
+        if stunned && !watches && !hush.0 || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }
         a.met = true;

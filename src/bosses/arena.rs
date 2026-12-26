@@ -67,6 +67,7 @@ pub struct Arena<'w, 's> {
     shoves: MessageWriter<'w, crate::coop::CoopFxMsg>,
     pub everybody: MessageWriter<'w, Everybody>,
     pub ledger: ResMut<'w, Ledger>,
+    hush: Res<'w, Hush>,
     sky: Res<'w, crate::events::Event>,
     pub souls: Local<'s, Vec<Soul>>,
 }
@@ -268,6 +269,8 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
         .map(|(id, p, ..)| Soul { id, dir: p.dir, high: p.height, vel: p.vel_t, grounded: p.grounded })
         .collect();
     *w.souls = souls;
+    // (somebody waits for an answer: whoever else is about waits with him)
+    let him = bosses.iter().find(|(_, _, b, ..)| b.is_done()).map(|(_, e, ..)| e.dir);
     for (id, mut e, mut boss, mut f, mut tf) in &mut bosses {
         if e.hp <= 0.0 {
             continue;
@@ -283,6 +286,12 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
             continue;
         }
         f.clock += dt;
+        if w.hush.0 && kind != BossKind::HollowCosmonaut {
+            stand_by(kind, &e, &mut f, him, &w.planet, dt);
+            (boss.phase, e.speed) = (f.phase, 0.0);
+            place(kind, &mut e, &f, &mut tf, &w.planet, dt);
+            continue;
+        }
         if !f.fresh {
             f.t += dt;
         }
@@ -338,6 +347,28 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
         e.speed = if bites(kind, &f) { kind.def().speed } else { 0.0 };
         place(kind, &mut e, &f, &mut tf, &w.planet, dt);
     }
+}
+
+/// There is a truce. Whoever of the others is in the air comes down first, on nobody; and then he
+/// stands there like everybody else, and looks at the one who waits. Whatever he was at he begins
+/// again when it is over.
+pub(super) fn stand_by(kind: BossKind, e: &Enemy, f: &mut Fight, him: Option<Vec3>, planet: &CurrentPlanet, dt: f32) {
+    if f.step == Step::Enter || hidden(kind, f, planet) || track(kind, f, planet).1.abs() > 0.2 {
+        f.t += dt;
+        if f.t >= f.whole(kind) {
+            f.go_on(kind);
+            f.t = 0.0;
+        }
+    } else {
+        if f.step != Step::Rest {
+            (f.step, f.n) = (Step::Rest, f.n.wrapping_add(1));
+        }
+        f.t = 0.0;
+        if let Some(to) = him.and_then(|him| toward(e.dir, him)) {
+            f.way = turned(flat(f.way, e.dir), to, e.dir, 1.3 * dt);
+        }
+    }
+    f.fresh = false;
 }
 
 /// A step begins.
@@ -449,6 +480,11 @@ pub fn dev_boss(
                     it.insert(MinibossSlot(u8::from(probe::late())));
                 }
             });
+            if let Some(other) = probe::also() {
+                let on = sphere::offset_dir(p.dir, Quat::from_axis_angle(p.dir, 0.7) * p.facing, far * 0.7, planet.radius);
+                let id = stand(&mut commands, &assets, &planet, on, toward(on, p.dir).unwrap_or(p.facing), other, &sc);
+                commands.entity(id).insert(MinibossSlot(1));
+            }
             *done = 2;
         }
         _ => {}

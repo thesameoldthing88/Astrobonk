@@ -694,7 +694,7 @@ pub fn flat(way: Vec3, dir: Vec3) -> Vec3 {
 pub fn follow_fights(
     time: Res<Time>,
     planet: Option<Res<CurrentPlanet>>,
-    sky: Res<crate::events::Event>,
+    (sky, hush): (Res<crate::events::Event>, Res<Hush>),
     mut q: Query<(&mut Enemy, &mut Boss, &mut Fight, &mut Transform)>,
     mut parts: Query<&mut Part>,
 ) {
@@ -712,8 +712,11 @@ pub fn follow_fights(
     }
     for (mut e, mut b, mut f, mut tf) in &mut q {
         f.clock += dt;
-        // (never past the end of a step: the next one is the host's to begin)
-        f.t = (f.t + dt).min(f.whole(b.kind));
+        // (never past the end of a step: the next one is the host's to begin. And whoever stands by
+        // while somebody else waits does not breathe: `arena::stand_by`)
+        if !(hush.0 && f.step == Step::Rest && b.kind != BossKind::HollowCosmonaut) {
+            f.t = (f.t + dt).min(f.whole(b.kind));
+        }
         f.way = flat(f.way, e.dir);
         b.phase = f.phase;
         e.flash = crate::enemies::fade(e.flash, dt);
@@ -857,10 +860,19 @@ pub fn looks(app: &mut App) {
     app.add_systems(Update, (prospector::blink.after(prospector::ride), look_up).chain().before(player::camera_rig).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
-        cosmonaut::everybody_looks.after(tell).after(crate::netenemy::drive_proxies).before(horde::act).run_if(in_state(crate::AppState::InRun)),
+        cosmonaut::everybody_looks
+            .after(tell)
+            .after(crate::netenemy::drive_proxies)
+            .after(crate::neighbours::look::pose)
+            .before(horde::act)
+            .run_if(in_state(crate::AppState::InRun)),
     );
     app.add_systems(Update, noise::listen.after(tell).after(craterpillar_update).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(
+        Update,
+        cosmonaut::helmet_off.after(tell).after(crate::ui::hud::helmet).after(crate::ui::hud::hide_mid_hud_under_panels).run_if(in_state(crate::AppState::InRun)),
+    );
     app.add_systems(Update, (rig::dress, rig::assemble, rig::his_lamp, rig::into_the_ring).chain().after(horde::act).after(bits::step).after(player::player_physics).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
@@ -985,6 +997,19 @@ pub fn self_check() -> Result<(), String> {
                     threats(kind, &f, Vec3::Y, &planet, &mut out);
                     out
                 };
+                // whatever a small one is at when there is a truce, it is on the ground soon after, and
+                // the ground is clean. (Two of the big ones never meet)
+                for step in [Step::Enter, Step::Warn, Step::Strike, Step::Rest].into_iter().filter(|_| !kind.def().is_stage_boss) {
+                    let mut by = Fight { step, t: 0.4 * mv.warn.min(1.0), ..Fight::new(Vec3::Y, Vec3::X) };
+                    (by.phase, by.at) = (i as u8, at as u8);
+                    let e = body_of(kind, Vec3::Y);
+                    (0..400).for_each(|_| arena::stand_by(kind, &e, &mut by, Some(Vec3::Z), &planet, 0.03));
+                    let mut left = Vec::new();
+                    threats(kind, &by, Vec3::Y, &planet, &mut left);
+                    if by.step != Step::Rest || hidden(kind, &by, &planet) || !left.is_empty() {
+                        return Err(format!("{name} is still {:?} ({:?}) in a truce that began in {:?} of {:?}", by.does(kind), by.step, step, mv.does));
+                    }
+                }
                 // what comes down as a step ends was announced for as long as it says
                 for (step, secs) in [(Step::Warn, mv.warn), (Step::Strike, mv.strike), (Step::Rest, mv.rest)] {
                     if secs >= FOREVER {

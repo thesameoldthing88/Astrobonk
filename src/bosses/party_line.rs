@@ -163,7 +163,12 @@ pub fn phones(
     mut sfx: MessageWriter<SfxMsg>,
     mut hung_up: Local<f32>,
     time: Res<Time<Real>>,
+    hush: Res<Hush>,
 ) {
+    // (nobody else has anything to say to him meanwhile, and nobody else clears the line)
+    if hush.0 {
+        prompt.0 = None;
+    }
     let Ok((p, id, intent, ps)) = me.single() else { return };
     if *phase != crate::run::RunPhase::Playing || ps.dead {
         return;
