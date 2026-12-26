@@ -33,6 +33,8 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, what lightning and cold leave on them (`marks`), and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
+| `input` | What a hand is doing, whatever it is holding (see "Hands") | keys, mouse, pads |
+| `rumble`, `lean` | What can be felt, and the help for a stick | `PlayerState.blows`, `Shake`, `TechFxMsg`, `Gone`, `Telegraph` ... |
 | `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
 | `film`, `gallery` | Dev cameras: see "Looking at it" | flags |
 
@@ -97,6 +99,115 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
   paint it in its vertices and give it `milo::paint()`, so it costs no new material.
 - Anything stage-scoped that should still be there behind the results is also `Keepsake`.
 
+## Hands
+
+Somebody can lie on a sofa with a pad and never touch anything else, and somebody left-handed can put
+every key where he wants it. The words on the glass are always about what is in his hands.
+
+**One table, one reader.** `input.rs` has every verb there is (`Act`) and what does it (`TABLE`: keys, the
+mouse, a pad), looks at the devices once a frame before anybody asks, and is the only place that does.
+Everybody else asks `Acts` whether he JUMPS, never whether SPACE is down. What he has changed is
+`MetaSave.hands` (`Habits`), on the pages HANDS and FEEL of the settings. The bots write `InputIntent`, as
+they always did, and answer a page with `Acts::poke`.
+
+**A verb in a line is its name in brackets.** `"[use] Open the chest (25 gold)"`, `"[walk] to move."`:
+`ui::caps` draws the key as it is set now, or the button of the pad, and draws it again within a frame of
+him taking up the other one. Never write a letter. A cap by itself is `kit.key(p, Act::Use, size)`; all the
+keys that do it, `kit.keys`. The buttons of a pad are shown by *where* they are, four dots and one of them
+filled, because that is right on every pad there is; what is no button has a drawing of its own
+(`ui::marks`, sheet `--dev --sheet marks`).
+
+### The finger
+
+There is one focus in this game and it is a glove: his, in the colour of the suit he has on, cut out like
+every other sticker (`ui::glove`), with a line drawn round what it points at, by hand, that does not
+quite close. It is not a frame, because a frame is what the pages are made of already: half of what lies on
+them is a rectangle with an outline, and one more is not seen. A hand is. It flies from tape to tape in a
+tenth of a second, a little too far and back; the line is thrown after it. On the wrist is what presses: the
+lower button, or ENTER; two arrows where there is something to push to and fro; nothing where there is
+only something to read.
+
+- It is laid down by the first arrow, D-pad or stick, on the one thing most people want (`First`), or where
+  it was when the page was last up. Whoever *takes up a pad* is shown where he is, and that press is no
+  answer yet. The mouse moves, and it is gone.
+- What a button does when it is pointed at (tips, the numbers before and after, the suit that turns round)
+  it does for the glove, because the glove sets the same `Interaction`.
+- The hand never lies on what is written: it comes from below on the right, or from whichever other side it
+  covers the least (`glove::Side`). The line under a tape is mostly about that tape.
+- Where it goes is `finger::step`: the nearest thing that way, where straight on counts for more than
+  near, a list is gone through first, and past the end of a page it stays. Pages lie on layers
+  (`GlobalZIndex`): it only ever sees the top one.
+- A line of a list is a `Spot` with `sideways`: LEFT and RIGHT move what is on it. A list longer than its
+  page scrolls along; the stick that looks round turns it, too.
+- YES is the lower button and BACK the right one, everywhere. The one big button of a page also answers to
+  the menu button (`Act::Big`), wherever the glove is.
+
+A new page gets a stop in `input::reach` and, if it is not obvious, a `First`; `--dev --reach` then says
+whether a pad gets everywhere on it and home again.
+
+### The pad, and why it lies like this
+
+| | in a run | on a page |
+|---|---|---|
+| left stick, D-pad | walk. A small push is a small step | the glove |
+| right stick | look round | turn a long list |
+| lower button, **left trigger** | jump; held, higher | yes |
+| right button, **right trigger** | slide; in the air, slam | back |
+| left button | use | deal again |
+| upper button | the lamp | never this card again |
+| right bumper | blink | next page |
+| left bumper | nothing | skip; page before |
+| menu | pause | the big button |
+
+The thumb that looks round is wanted on its stick all the time: half of what comes for him comes from
+behind. So the two verbs a run is made of lie under the first fingers as well, where they cost no thumb, and
+on the four buttons they lie next to each other, so that a thumb rolls from the jump into the slam. What is
+pressed once a minute has what is left. The left bumper does nothing in a fight, which is why it is the one
+that throws a hand of cards away.
+
+- **The look.** The push is raised to the power of 1.75 (a third of the way over is a seventh of the speed: to
+  aim), and at the rim it winds up in a fifth of a second to 7.3 radians a second: half a turn takes 0.6
+  s, as with a mouse. A push along one axis takes a little off the other.
+- **The dead zone** is 0.18 to begin with, round, and starts from nothing at its edge. New sticks come back to
+  within 0.08 of the middle, worn ones to 0.15. The page FEEL shows both sticks as they are.
+- **What is in his hand** is what he touched last, and a stick that leans by itself has not been touched: where
+  each one lies is learned while nobody pushes it.
+- **A little help** (`lean`): while the stick that looks rests and he walks, the view leans to the nearest
+  trouble, never faster than 0.9 radians a second, eased in and out, and never for a mouse.
+
+### What can be felt
+
+`rumble` listens to what the sound and the shake listen to, and nothing in the fight knows about it. The
+heavy motor is what hits him, by how much of him it takes. The light one is what he hits: a single blow is a
+tap, forty a second are a purr. A slam, a ground pound and a boss that falls are a thump; a level is two small
+knocks. In the 0.4 s before something comes down where he stands, both rise: it works in the dark and with
+the sound off, and it is only ever for what would hit *him* (it asks the same marks `peril` draws). It is
+silent under every page and after the end of a run. 70 percent to begin with; nothing, if he has turned the
+shake off and not said otherwise.
+
+### One press is one answer
+
+A key that shuts a page says nothing on the next one until it has been let go of. On a pad this matters more
+than it ever did: YES is the jump and BACK is the slide. Whoever acts on a press uses it up (`Acts::take`,
+`Acts::spend_all`); a page that nobody asked for does not listen to a thumb that is still jumping
+(`Acts::deaf`). Each of these was a bug once, or would be one now. `tools/dev/pads/shut.txt` tries them all.
+
+| | until now | now |
+|---|---|---|
+| ENTER on the finger, on a page with a big button | cleared for this frame | the press is the finger's (`take(Yes)`): the big button does not hear it |
+| ESC in the settings, over the title or the pause | cleared for this frame | used up: the page under them stays |
+| ESC, ENTER on the join card | cleared for this frame | used up; while he types, letters are letters and only ESC and ENTER are verbs |
+| ALT+ENTER | ENTER cleared | a verb of its own (`Act::Screen`), and nothing else hears either key |
+| two presses while a tape is going across | the first one wins (`Peel`) | the same |
+| a hand of cards comes up (L31, L75) | deaf for 0.3 s, to every key | deaf for half a second to whatever he jumps, slides or blinks with, and for as long as he goes on hammering it; the figures and R, B, X count at once |
+| E opens the shop, E shuts it (L50) | `put_away`: E, ESC, ENTER, 1 and 2 cleared for this frame | `spend_all`: everything pressed is used up until it is let go of; walking goes on |
+| ESC shuts the shop or a chest | the same, or the pause came up behind it | the same |
+| 1 answers a chest while a hand of cards waits behind it (L75) | cleared with the rest | the same, and the cards are deaf to it besides |
+| YES takes a card, BACK leaves a shop | there was no pad | no jump and no slide until the button has been let go of |
+| ESC on "sure? it ends here." | shut the whole pause page | a no: the question goes, the page stays |
+| the last picture of a run | SPACE, ENTER, ESC after 1.2 s | JUMP, the big button, BACK after 1.2 s |
+| the receipt | SPACE after it has landed, ENTER and ESC at once | whatever he jumps or slides with only after it has landed, the rest at once |
+
 ## Looking at it
 
 A picture nobody looked at is not done. All of these work on a software renderer.
@@ -108,7 +219,14 @@ tools/dev/film.sh arms  /tmp/shots/bell --arms "cosmonautsbell"
 LIMIT=400 tools/dev/film.sh death /tmp/shots/death --seed 7 --every 8
 tools/dev/win.sh 60 /tmp/shots/run --dev --autodrop --botinput --autopick
 ./.astrobonk-bin --dev --gallery suits,faces,arms --photo-out /tmp/shots/g
+SIZE=1280x800 tools/dev/win.sh 2400 /tmp/shots/e --dev --hurry --pad tools/dev/pads/evening.txt   # somebody plays
+SIZE=1280x800 tools/dev/win.sh 1500 /tmp/shots/r --dev --autodrop --hurry --reach                 # can he get there
 ```
+
+`--pad` takes a script or a line of one (`"wait 2; press south; stick left 0 1 for 1.5"`; `input::robot` has the
+words) and ends with `PAD OK` or with the line it could not do. `--reach broken` lays a button where no finger
+gets and shuts a door, to show that `--reach` would notice. `--felt` prints what both motors do, `--paced 8`
+holds the game to eight pictures a second and counts them.
 
 `film.rs` lists the scenes and `gallery.rs` the sheets. A new effect gets a scene.
 

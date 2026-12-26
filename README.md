@@ -43,15 +43,21 @@ cargo run --release
 
 The first build takes a while. Then:
 
-| | |
-|---|---|
-| **W A S D**, mouse | run, look |
-| **Space** | jump. Hold it to go higher, press it as you land to keep your speed |
-| **Shift** or **Ctrl** | slide. In the air: slam |
-| **E** | chests, shops, shrines, the way out |
-| **F** | flashlight |
-| **1** to **4** | pick a card (**R** deals again, **B** bans one, **X** skips) |
-| **Esc**, **F11** | pause and settings, full screen or window |
+| keys | a pad | |
+|---|---|---|
+| **W A S D**, mouse | left stick, right stick | run, look |
+| **Space** | lower button, or the left trigger | jump. Hold it to go higher, press it as you land to keep your speed |
+| **Shift** or **Ctrl** | right button, or the right trigger | slide. In the air: slam |
+| **E** | left button | chests, shops, shrines, the way out |
+| **F** | upper button | flashlight |
+| **Q** | right bumper | blink to the other side of the planet, once you have found the thing for it |
+| **1** to **4** | stick or D-pad, lower button | pick a card (**R** deals again, **B** bans one, **X** skips: left button, upper button, left bumper) |
+| **arrow keys**, **Enter** | stick or D-pad, lower button | every page of the menus (back is **Esc**, or the right button) |
+| **Esc** | menu button | pause and settings |
+| **F11** | | full screen or window |
+
+Every one of them can be changed: SETTINGS, HANDS. Plug a pad in whenever you like, and the words on the screen follow
+whatever you touched last. For tired hands, jump and slide can be PRESS ONCE instead of hold (SETTINGS, FEEL).
 
 **With friends:** one of you presses HOST CO-OP and reads out the address on the screen, the others press JOIN CO-OP and
 type it. Same home network, or UDP port 5011 forwarded by the host. Everybody needs the same build: the six letters

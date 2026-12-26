@@ -22,6 +22,20 @@ Esc            pause and settings
 Arrows, Enter  every menu, if you would rather leave the mouse alone
 F11            full screen, or a window
 
+WITH A PAD (any pad: plug it in and touch it, and the words on the glass turn to it)
+left stick     move (a small push is a small step)
+right stick    look
+the four on the right:
+  the lower    jump, and yes on every page
+  the left     use
+  the right    slide and slam, and back on every page
+  the upper    flashlight
+triggers       left one jumps, right one slides: for when a thumb is on the stick
+right bumper   blink
+menu button    pause, and the big button of whatever page you are on
+Settings, HANDS: every key and every button can be put somewhere else. FEEL: how fast it
+turns, upside down, how hard it shakes, jump and slide by pressing once.
+
 Your weapons fire by themselves. You steer.
 To go fast: slide down into a crater and jump on the way out.
 A new save starts with the Moon alone. Win there once, and the next run can go on to Mars.
@@ -52,6 +66,7 @@ WHAT I WOULD LOVE TO HEAR FROM YOU
 - What got you in the end, and did you see it coming?
 - Was there a moment when you did not know what to do?
 - Did any sound get on your nerves?
+- With a pad: did your thumbs ever look for a button that was somewhere else?
 - Did you press ENTER for another run, and why (or why not)?
 
 IF IT DOES NOT START OR LOOKS WRONG

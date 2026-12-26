@@ -1,5 +1,30 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Hands: a pad, every key where he wants it, and what can be felt (P27)
+Until today the game was played with a keyboard and a mouse, and which key did what stood in fourteen files.
+- **One table** (`input.rs`): everything a hand can do, what does it, and the only place that looks at a device.
+  Everybody else asks whether he JUMPS. What a press has answered is used up until it is let go of: on a pad YES is the
+  jump and BACK is the slide, and every bug of that kind this game ever had would have come back twice.
+- **Every key can be changed** (SETTINGS, HANDS): pick a line, press something. Two on one key change places, ESC always
+  pauses, one button puts everything back and brings his own again. FEEL has the speeds, both upside down if he likes, the
+  dead zone with both sticks drawn as they are, and PRESS ONCE for hands that get tired.
+- **The words follow his hands.** Every line names a verb (`[use] Open the chest`), and the cap shows the key as it is set,
+  or the pad's button by where it is: four dots, one of them filled. The one he touched last decides; a stick that leans by
+  itself has touched nothing.
+- **The finger is a glove now**: his, in the colour of the suit he has on, on every page there is. Whoever joins a friend
+  with a pad is handed the label maker the address comes out of.
+- **It can be felt.** Heavy is what hits him, light is what he hits, and for the last 0.4 seconds before something comes
+  down where he stands both motors climb. It asks what `peril` paints, so it works in the dark and with the sound off.
+- **A stick gets a little help** and a mouse none. 30, 40 or 60 pictures a second, if he would rather have the battery.
+- **Two tests that play.** `--dev --pad SCRIPT` is a pad that is not there and does what a thumb can; `--dev --reach` goes to
+  every page, walks the finger to everything on it, reads what is written there and wants to go home again. On its first
+  walk it found the tabs of the settings, which no finger could get to, and five labels too small for a handheld.
+- **What the pad found** that a mouse never would: a short press moved the finger two rows on a slow machine; from the quests
+  DOWN went back to QUESTS; BACK on "sure? it ends here." shut the whole pause page; a pad that went flat on the title
+  stopped the next run, which he had started with his keys.
+- Not proved: all of it was played with a pad that is not there. How the motors feel and whether the right stick turns the
+  way a thumb expects is for somebody with a real one to say.
+
 ## 2026-12-26 — The face of the game, after three reviewers had been at it
 One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
 - **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.

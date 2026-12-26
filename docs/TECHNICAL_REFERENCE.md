@@ -181,6 +181,10 @@ marked *headless* do nothing in a window.
 | `--a11y LIST` | windowed, dev | accessibility settings for one run |
 | `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--pad FILE` or `--pad "LINE; LINE"` | windowed, dev | a pad that is not there plays by itself (`input/robot.rs` has the words; scripts in `tools/dev/pads/`). Ends with `PAD OK`, or `PAD FAIL at` the line it could not do, and an error |
+| `--reach [STOPS]` | windowed, dev | goes through every page and every tab, walks the finger to everything on it and home again, and reads whether all of it is big enough and on the glass (`input/reach.rs`). With `--autodrop` the pages of a run come first. `--reach broken` breaks two of them on purpose |
+| `--felt` | windowed, dev | prints `FELT low high` whenever the motors of a pad are told something |
+| `--paced [N]` | windowed, dev | SETTINGS > DISPLAY > PICTURES A SECOND counts for a game started with arguments too (or N of them a second), and it prints how long forty of them took |
 | `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
 | `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
 | `--bank FILE` | dev | another set of recordings for one run (section 17) |
@@ -558,7 +562,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 
 | # | System | Defined | What it does |
 |---|---|---|---|
-| E1 | `gather_local_input` | `src/player.rs:382` | Keyboard to the `LocalPlayer`'s `InputIntent` (camera-relative WASD, Space, Left Ctrl or C, E) |
+| E1 | `gather_local_input` | `src/player.rs` | What his hands do (`input::Acts`) to the `LocalPlayer`'s `InputIntent`: camera-relative, and a small push of a stick is a small wish |
 | E2 | `player_input` | `src/player.rs:418` | Intent to velocity for every `Player`: accel, friction, speed caps, jumps, bunny-hop, slide |
 | E3 | `weapon_fire` | `src/combat.rs:212` | Cooldowns and firing for every living astronaut; reconciles drones and aura bubbles per (owner, weapon) |
 | E4 | `projectile_move` | `src/combat.rs:580` | Moves player projectiles over the sphere; homing, boomerang return, collisions, rocket explosions |
@@ -1403,6 +1407,8 @@ A death still pays out. Quests are checked only here.
 | `music_volume` | f32 | 1.0 | Music slider |
 | `sfx_volume` | f32 | 1.0 | SFX slider |
 | `sensitivity` | f32 | 1.0 | Mouse sensitivity multiplier (0.25-3.0) |
+| `hands` | `input::Habits` | as bought | What he has put on other keys (`keys`, `pad`: only what differs from `input::TABLE`, by name), what the keys of his keyboard are called, stick speed, flips, dead zone, which stick walks, PRESS ONCE, rumble, the help for a stick |
+| `pace` | `pace::Pace` | the screen's own | Pictures a second |
 | `shake_scale` | f32 | 1.0 | Screenshake multiplier (0-1.5) |
 | `daily_day` | u64 | 0 | Day number of the last daily |
 | `daily_best` | u64 | 0 | Best daily payout that day |
@@ -2100,8 +2106,9 @@ Rewritten on 2026-12-26 for the face Act I gave the game. The header of each mod
 - **Everything is made of the kit** (`src/ui/kit.rs`): embroidered patches, label tape and cream paper, in Bevy UI built from code. `kit.tape`, `button`, `button_with`, `paper`, `slate`, `patch`, `print` (for reading, never under 13), `scrawl` (Milo in the margin), `punched`, `strip`, `key`, `marked_meter`, and `Tip` for whatever is said when something is pointed at. `kit.rs`, `stock.rs`, `patches.rs`, `typeface.rs` and `lettering.rs` draw all of it into memory at start-up.
 - **Units.** Pages are laid out for 1280x720. `settings::full_ui_scale` multiplies the player's setting (0.75 to 1.5) by the size of the window, so 150 % is a page of 853x480 units on any screen. What does not fit is made smaller as a whole (`FitToScreen`, `fit_column`).
 - **Motion** (`kit::Motion`) owns `UiTransform` and nothing else does. Layout is never animated, a text or a node is written only when it changes, and all of it goes by `Time<Real>` and by the accessibility settings.
-- **Pressing.** Whatever can be pressed carries `Button` and `Tactile` (every button of the kit does). A full-screen node does NOT stop `Interaction` from reaching what lies under it (rule 12 in section 20), so whoever answers a page says whether it is the one on top. A key that has been answered is used up (`ButtonInput::clear_just_pressed`), or the page underneath hears it too. Pages take nothing in the dark (`front::in_sight`).
-- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a hand on the mouse takes it away (a knock on the desk does not). A new page needs nothing done for it. A question that comes up over a button leads the finger to its answer (`Finger::lead`); on the shelf whatever it is on is taken down to be read, ENTER leads it to the till, and an arrow back to that book (`LedFrom`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
+- **Pressing.** Whatever can be pressed carries `Button` and `Tactile` (every button of the kit does). A full-screen node does NOT stop `Interaction` from reaching what lies under it (rule 12 in section 20), so whoever answers a page says whether it is the one on top. A key that has been answered is used up (`Acts::take`, `Acts::spend_all`), or the page underneath hears it too. Pages take nothing in the dark (`front::in_sight`).
+- **Without a mouse** (`finger.rs`, `glove.rs`): an arrow key, a D-pad or a stick lays a finger on one of the buttons that are up, YES presses it, a hand on the mouse takes it away (a knock on the desk does not). It starts on the thing most people want (`First`) or where it was when the page was last up, and walks everywhere, the settings, the wardrobe and the chart included. A new page needs nothing done for it but a stop in `input::reach`. A question that comes up over a button leads the finger to its answer (`Finger::lead`); on the shelf whatever it is on is taken down to be read, YES leads it to the till, and an arrow back to that book (`LedFrom`). What it looks like, and why: `docs/PRESENTATION.md`, "Hands".
+- **The key in a line** is the verb's name in brackets (`"[use] Open the chest"`), drawn by `caps` as the key it is on now, or as the button of the pad if that is what he has in his hand.
 - **The radio keeps off everything** (`radio::room_for`): the strips go where the page has left room, and wait if it has left none. What a page's buttons and its fitted column take up is known; anything else to be read is marked with `ui::Taken`.
 - **What lies over what** (`GlobalZIndex`): the picture of the world at the very back, HUD -2, damage numbers -1, the hurt vignette 5, level-up, chest and shop 10, pause 20, the JOIN card 30, a card in flight 40, settings 50, the radio 60, the finger 850, a `Tip` 900, the tape between two pages 8000, the iris and its note about 9000.
 
@@ -2112,12 +2119,12 @@ What a button of the front of house does is in `menus.rs` for all of them; the p
 | Page | Module | What is on it | To look at it |
 |---|---|---|---|
 | Title | `title`, `logo` | LAUNCH; DAILY with today's name; HOST and JOIN CO-OP; TOMES with the silver, QUESTS with the count; SETTINGS, QUIT, the version; the TANK CAM. To a guest LAUNCH says WARDROBE and JOIN says LEAVE SESSION | `title`, `title:guest`, `title:quests` |
-| JOIN card | `title::join_card`, `menus::join_addr_input` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`). What went wrong with the last try | `title:join`, `title:joinport` |
+| JOIN card | `title::join_card`, `menus::join_addr_input`, `dial` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`), and somebody with a pad gets a label maker with twelve keys. What went wrong with the last try | `title:join`, `title:joinport` |
 | Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:daily` |
 | Where to | `route`, `worlds.rs` | The Moon, Mars (charted by One Giant Bonk) and the Dark Moon, which only the longest trip from the Moon goes to, a tier at a time; `MetaSave::is_open` says what can be set out for | `where`, `where:mars`, `where:all` |
 | Tomes | `shelf` | The books, what they cost, which four go along | `tomes`, `tomes:some` |
 | How it went | `receipt` | REWOUND, SIGNAL CLEARED or HOME EARLY, what was won, the receipt, one big button. `CoopNote` says on it why a session ended | `results:won`, `lost`, `early`, `suits`, `guest`, `gone` |
-| Settings | `settings` (the table), `console` (the panel) | GENERAL, DISPLAY, VISION, ASSIST. Each setting is one row of `Setting`: its name, what it does if the name does not say it (`Setting::says`), its kind | `settings:vision` |
+| Settings | `settings` (the table), `console` (the panel), `hands` (its page HANDS) | GENERAL, DISPLAY, HANDS, FEEL, VISION, ASSIST. HANDS is every verb with its keys and its button: pick a line, press something. Each other setting is one row of `Setting`: its name, what it does if the name does not say it (`Setting::says`), its kind | `settings:vision` |
 | Level-up, blessing, cache | `panels`, `cards`, `facts` | Up to four cards; REFRESH, BANISH and SKIP on a level-up. The numbers come from putting the real thing on a copy of the sheet; a weapon's lines are what its behaviour reads (`Behavior::many`, `bigger`), and `combat::volley_self_check` fires every weapon to see that they are | `cards`, `cards2`, `cards3`, `deal`, `banish` |
 | Chest, shop | `panels` | What was in it and its price; Shady Guy's three offers | `chest`, `cursedchest`, `shop` |
 | Pause | `panels`, `table` | The build as a kit on a table; BACK TO IT, SETTINGS and the way out, which asks once (`panels::ask`) | `pause` |
@@ -2143,27 +2150,32 @@ While he is down in a squad, the way back up has the lower half to itself (`coop
 
 ### 18.4 Controls
 
-| Input | Where | What it does | Read in |
-|---|---|---|---|
-| W A S D, mouse | in a run | move, look round | `player.rs` |
-| Space | in a run | jump; as he lands, hop on | `player.rs` |
-| Shift, Ctrl or C | in a run | slide; in the air, slam | `player.rs` |
-| Q, F, E | in a run | blink, lamp, use what is in front of him | `player.rs`, `interact.rs` |
-| Esc | in a run | pause, and back | `panels.rs` |
-| 1 to 4 | cards | that one | `panels.rs` |
-| R, B, X | a level-up | refresh, banish, skip | `panels.rs` |
-| E or Enter; Esc (also 1 and 2) | a chest, once its card has turned over (0.5 s) | take it; leave it | `panels.rs` |
-| 1 to 3; E or Esc | the shop | buy; walk away | `panels.rs` |
-| arrows, Enter | wherever something can be pressed | the finger | `finger.rs` |
-| Enter or Space | title, wardrobe, chart, results | the big gold button. On the results Space counts once the receipt is out: it is the jump key too | `menus.rs` |
-| arrows | wardrobe, chart, settings | the next suit; the next tier that is open (1 to 3 as well); rows and stops | `wardrobe.rs`, `menus.rs`, `settings.rs` |
-| Tab | settings | next page | `settings.rs` |
-| Esc | any page | back | `menus.rs`, `shelf.rs`, `settings.rs` |
-| Space, Enter, Esc | the farewell | skip it | `director.rs` |
-| F11, Alt+Enter | anywhere | window or whole screen | `screen.rs` |
-| B, T | in a run, with `--dev` | the boss, now; the lessons from the top | `enemies.rs`, `tutorial.rs` |
+Every verb is a row of `input::TABLE`, and `input.rs` is the only file that reads a device (typing an address is typing,
+and the `--dev` keys are nobody's business). Everybody else asks `Acts`. These are the keys as bought; all but the last six
+rows can be changed on SETTINGS > HANDS.
 
-There is no gamepad support and no key remapping.
+| Keys | A pad | Verb | What it does | Asked in |
+|---|---|---|---|---|
+| W A S D | left stick, D-pad | `Walk` | move. A stick has a length, and so has the step | `player.rs` |
+| mouse | right stick | `look` | look round | `player.rs`, `lean.rs` |
+| Space | lower button, left trigger | `Jump` | jump; as he lands, hop on. Held, or PRESS ONCE | `player.rs` |
+| Shift, Ctrl or C | right button, right trigger | `Slide` | slide; in the air, slam. The same | `player.rs` |
+| Q, F, E | right bumper, upper button, left button | `Blink`, `Light`, `Use` | blink, lamp, use what is in front of him; E also answers a chest and shuts the shop | `player.rs`, `interact.rs`, `panels.rs` |
+| Esc | menu | `Pause` | pause, and back. Esc always does | `panels.rs` |
+| Enter | lower button | `Yes` | what the finger is on. Enter always does | `finger.rs` |
+| Esc | right button | `Back` | back, or no. Esc always does | every page |
+| 1 to 4 | (the finger) | `Card` | that one; 1 to 3 in the shop, and 1 and 2 at a chest once its card has turned over (0.5 s) | `panels.rs` |
+| R, B, X | left button, upper button, left bumper | `Again`, `Ban`, `Skip` | refresh, banish, skip a level-up; `Again` rubs out on the label maker | `panels.rs`, `dial.rs` |
+| Page Up; Tab, Page Down | left bumper; right bumper | `TabLeft`, `TabRight` | the pages of the settings (Shift+Tab goes back) | `settings.rs` |
+| Space, Enter | menu | `Big` | the big gold button of the title, the wardrobe, the chart, the results. On the results whatever he jumps or slides with counts once the receipt is out | `menus.rs` |
+| arrows | D-pad, stick | `Point` | the finger; to and fro on a line of the settings | `finger.rs`, `settings.rs` |
+| 1 to 3 | | `Card` | the chart: that tier | `menus.rs` |
+| any of `Jump`, `Big`, `Back` | | | the farewell: skip it, after 1.2 s | `director.rs` |
+| F11, Alt+Enter | | `Screen` | window or whole screen | `screen.rs` |
+| B, T | | | in a run, with `--dev`: the boss, now; the lessons from the top | `enemies.rs`, `tutorial.rs` |
+
+A pad may be plugged in at any time and pulled out at any time (in a run the game pauses and says so); with two of them
+it is the one that was touched last. What the motors do is `rumble.rs`, and none of it is called from the fight.
 
 ---
 
