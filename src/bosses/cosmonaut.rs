@@ -448,25 +448,6 @@ pub fn make_way(
     }
 }
 
-/// HOST: and some of the neighbours have a clock of their own. Whoever does something is held already
-/// (`spellbound`); but nobody new turns up after dark, and nobody's party is over.
-pub fn neighbours_wait(
-    time: Res<Time>,
-    hush: Res<Hush>,
-    mut night: ResMut<crate::neighbours::night::NightShift>,
-    mut parties: Query<&mut crate::neighbours::pinata::Pinata>,
-) {
-    if !hush.0 {
-        return;
-    }
-    night.hold();
-    for mut p in &mut parties {
-        if let Some(left) = &mut p.left {
-            *left += time.delta_secs();
-        }
-    }
-}
-
 /// Every machine: whoever is in the light of his screen looks at it, and whoever stands round the
 /// telephone looks at that. At the end, whoever is left on the planet has turned round to him; and
 /// when he goes up, they look up after him. (Off how they stood when it began, for a joiner's horde
