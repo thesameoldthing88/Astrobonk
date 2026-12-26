@@ -27,7 +27,7 @@ use crate::player::{LocalPlayer, PlayerRig};
 use crate::sky::Painted;
 use crate::sphere;
 use crate::techs::GrindLines;
-use bevy::asset::uuid_handle;
+use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -71,8 +71,8 @@ pub struct SceneryUniform {
     world: Vec4,
     hero: Vec4,
     ducked: [Vec4; DUCKS],
-    /// How alive it is just now, in a spore bloom; all nought the rest of the time.
-    pub bloom: crate::events::bloom::looks::Life,
+    /// What it has been told of the spore bloom that is on; all nought if there is none.
+    pub bloom: crate::events::bloom::looks::Told,
     /// x = nothing stands further from the lens than this, metres (`events::whiteout`: what the snow
     /// has swallowed may not stand in front of those who walk behind it). Nought: everything does.
     pub swallowed: Vec4,
@@ -510,7 +510,12 @@ impl Baked {
             reach = reach.max((q / l).angle_between(mid));
             tall = tall.max(l - radius);
         }
-        Some(Self { reach, tall, tris: m.tris(), mesh: build(m) })
+        let (tris, mut mesh) = (m.tris(), build(m));
+        // (It never changes, so the GPU may have it to itself. The hole in the paint that he is seen
+        // through moves whenever he does, and whatever wears paint that changes is measured again by
+        // the engine: every corner of every rock, every frame, if it can still get at them.)
+        mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        Some(Self { reach, tall, tris, mesh })
     }
 }
 

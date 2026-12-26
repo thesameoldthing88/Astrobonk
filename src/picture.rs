@@ -117,8 +117,10 @@ impl Easel {
         self.spent = -SETTLE;
     }
 
-    /// One look is over and a usual frame took `took`. What the picture should be now.
-    fn judge(&mut self, took: f32) -> f32 {
+    /// One look is over and a usual frame took `took`; it was told to take `beat` at the least
+    /// (`pace.rs`). What the picture should be now.
+    fn judge(&mut self, took: f32, beat: f32) -> f32 {
+        let (too_long, right) = (TOO_LONG.max(beat * 1.15), RIGHT.max(beat));
         if let Some((was, then)) = self.before.take() {
             if took > then * WORTH_IT {
                 self.not_it = true;
@@ -126,12 +128,12 @@ impl Easel {
             }
         }
         let i = SHARES.iter().position(|s| *s <= self.share + 0.01).unwrap_or(0);
-        if took <= TOO_LONG || self.not_it || i + 1 == SHARES.len() {
+        if took <= too_long || self.not_it || i + 1 == SHARES.len() {
             return self.share;
         }
         self.before = Some((self.share, took));
         // (as if all of a frame were pixels: not quite so, but then there is another look)
-        let want = self.share * (RIGHT / took).sqrt();
+        let want = self.share * (right / took).sqrt();
         SHARES[i + 1..].iter().copied().find(|s| *s <= want + 0.02).unwrap_or(SHARES[SHARES.len() - 1])
     }
 }
@@ -184,7 +186,7 @@ fn watch_the_clock(
         return;
     }
     let took = usual(&mut e.frames);
-    let share = e.judge(took);
+    let share = e.judge(took, save.pace.beat().unwrap_or(0.0));
     if share == e.share {
         (e.spent, e.frames) = (0.0, Vec::new());
     } else {
@@ -338,13 +340,26 @@ mod tests {
         Easel { told: Some(AUTO), share, frames: Vec::new(), spent: 0.0, before: None, not_it: false, tried: false }
     }
 
-    /// A machine whose frame is `fixed` ms of everything else and `pixels` ms of a whole picture.
-    fn settle(fixed: f32, pixels: f32) -> f32 {
+    /// A machine whose frame is `fixed` ms of everything else and `pixels` ms of a whole picture,
+    /// and which begins no more than `pace` of them a second.
+    fn settle_at(fixed: f32, pixels: f32, pace: f32) -> f32 {
         let mut e = easel(1.0);
         for _ in 0..12 {
-            e.share = e.judge((fixed + pixels * e.share * e.share) / 1000.0);
+            e.share = e.judge(((fixed + pixels * e.share * e.share) / 1000.0).max(1.0 / pace), 1.0 / pace);
         }
         e.share
+    }
+
+    fn settle(fixed: f32, pixels: f32) -> f32 {
+        settle_at(fixed, pixels, f32::INFINITY)
+    }
+
+    #[test]
+    fn a_machine_that_was_told_to_wait_is_not_slow() {
+        assert_eq!(settle_at(6.0, 10.0, 30.0), 1.0);
+        assert_eq!(settle_at(5.0, 19.0, 40.0), 1.0);
+        let share = settle_at(5.0, 45.0, 40.0);
+        assert!((0.55..0.85).contains(&share), "{share}");
     }
 
     #[test]

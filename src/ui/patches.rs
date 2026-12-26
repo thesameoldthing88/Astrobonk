@@ -17,11 +17,14 @@
 //! | starburst              | a power-up                                         |
 //! | no frame               | a currency, or something standing on the planet     |
 //! | a helmet               | somebody in a suit ([`Patch::Head`]), eyes separate |
+//! | cream, like a key      | what is in his hand ([`Patch::Pad`], `marks.rs`)    |
+//! | a glove                | his ([`Patch::Glove`], `glove.rs`)                  |
 //!
 //! They are drawn once at boot into one atlas with its own mip levels ([`Sheet`]), so a 24 px
-//! chip and a 200 px card art come out of the same picture. Warm red is never used here: it
-//! means danger, and the two patches that are a threat (`Sign::Boss`, `Sign::Elite`) are
-//! tinted by whoever shows them, from the player's own palette.
+//! chip and a 120 px badge come out of the same picture; what is shown larger than that is drawn
+//! again, at its size (`kit::enlarge`). Warm red is never used here: it means danger, and the two
+//! patches that are a threat (`Sign::Boss`, `Sign::Elite`) are tinted by whoever shows them, from
+//! the player's own palette.
 //!
 //! Add an icon: give the kind an arm in [`item`], [`tome`] or [`stat`] (the compiler asks),
 //! drawn round the origin inside a circle of about 34 units, y down; then look at the contact
@@ -38,7 +41,7 @@ use crate::run::PowerupKind;
 use crate::stats::StatKind;
 use bevy::math::Vec2;
 
-/// A patch's pixels, across, at full size.
+/// A patch's pixels, across, in the atlas.
 pub const CELL: usize = 128;
 /// Mip levels: 128 down to 8.
 const LEVELS: usize = 5;
@@ -149,6 +152,11 @@ pub enum Patch {
     Head(SuitKind),
     /// A pair of eyes, white: tint them with the visor's light.
     Eyes(Face),
+    /// A button of a pad, or of a mouse (`marks.rs`; put it on the glass with `caps.rs`).
+    Pad(crate::input::Mark),
+    /// His glove, pointing up (`glove.rs`): the sticker it is cut out of, or the rubber, to be
+    /// tinted.
+    Glove { back: bool },
 }
 
 /// Every stat, in the order the enum declares them (`Patch::index` counts on it).
@@ -178,6 +186,8 @@ impl Patch {
             .chain(Sign::ALL.map(Patch::Sign))
             .chain(SuitKind::ALL.map(Patch::Head))
             .chain(Face::ALL.map(Patch::Eyes))
+            .chain(crate::input::Mark::ALL.map(Patch::Pad))
+            .chain([true, false].map(|back| Patch::Glove { back }))
             .collect()
     }
 }
@@ -1407,11 +1417,11 @@ fn eye_oval(c: Vec2, r: Vec2) -> Rings {
     vec![(0..40).map(|i| c + r * Vec2::from_angle(i as f32 / 40.0 * std::f32::consts::TAU)).collect()]
 }
 
-/// Draw one patch at its full size. A weapon's is only the cloth, and a head is nothing at
+/// Draw one patch, `px` pixels across. A weapon's is only the cloth, and a head is nothing at
 /// all: both are photographs of real models, laid on by whoever has the mesh kit (`still.rs`,
-/// called from `kit::make`).
-pub fn draw(p: Patch) -> Board {
-    let mut b = Board::new(CELL, CELL, UNITS);
+/// called from `kit::finish`).
+pub fn draw(p: Patch, px: usize) -> Board {
+    let mut b = Board::new(px, px, UNITS);
     match p {
         Patch::Weapon(k) => weapon_blank(&mut b, k),
         Patch::Item(k) => item(&mut b, k),
@@ -1421,6 +1431,8 @@ pub fn draw(p: Patch) -> Board {
         Patch::Sign(k) => sign(&mut b, k),
         Patch::Head(_) => {}
         Patch::Eyes(k) => eyes(&mut b, k),
+        Patch::Pad(m) => super::marks::draw(&mut b, m),
+        Patch::Glove { back } => super::glove::draw(&mut b, back),
     }
     b
 }
@@ -1439,8 +1451,13 @@ pub struct Sheet {
 
 impl Sheet {
     /// Where patch `i` is, in pixels of the largest level.
-    pub fn corner(i: usize) -> (u32, u32) {
-        ((i % COLUMNS * CELL) as u32, (i / COLUMNS * CELL) as u32)
+    pub fn corner(i: usize) -> Vec2 {
+        Vec2::new((i % COLUMNS * CELL) as f32, (i / COLUMNS * CELL) as f32)
+    }
+
+    /// Which patch has that corner.
+    pub fn index(corner: Vec2) -> usize {
+        corner.y as usize / CELL * COLUMNS + corner.x as usize / CELL
     }
 
     /// Draw every patch, a few threads at a time. `finish` gets each board before it is filed
@@ -1454,7 +1471,7 @@ impl Sheet {
             loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(p) = order.get(i) else { return done };
-                let mut b = draw(*p);
+                let mut b = draw(*p, CELL);
                 finish(*p, &mut b);
                 let mut mips = Vec::with_capacity(LEVELS);
                 for l in 0..LEVELS {

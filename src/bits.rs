@@ -285,8 +285,10 @@ pub struct Bits {
     pts: Vec<Vec3>,
     bands: Vec<Band>,
     shafts: Vec<(Vec3, f32, f32, Vec3, f32)>,
-    /// Paint on the ground, laid down in the order it was asked for, under everything else.
+    /// Paint on the ground, laid down in the order it was asked for, under everything that flies.
     floor: Sheet,
+    /// ...and the coat under that one (`under`).
+    bed: Sheet,
     /// Flash reduction dims everything that glows.
     pub dim: f32,
     /// The palette's colours for danger and for what the horde shoots (`apply_fx_settings`
@@ -306,6 +308,9 @@ pub struct Bits {
     aside: f32,
     /// The game's own clock, for whatever moves along a stroke.
     clock: f32,
+    /// Above which spot the lens is, how far round the world from there (radians) anything on the
+    /// ground can be seen, and how big the world is (`step` keeps it; nothing: nobody has said).
+    lens: Option<(Vec3, f32, f32)>,
     /// Killing blows and bodies leaving so far this frame.
     fresh: (u32, u32),
     /// Asked for and turned away because the sky was full.
@@ -343,6 +348,7 @@ impl Bits {
         self.bands.clear();
         self.shafts.clear();
         self.floor = Sheet::default();
+        self.bed = Sheet::default();
     }
 
     /// What `f` draws is `who`'s doing. If that is a friend it is all there, and quieter: four
@@ -509,6 +515,27 @@ impl Bits {
     /// it is how you know what is about to hurt.
     pub fn floor(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>) {
         self.strip(rows, FLAT);
+    }
+
+    /// Which spot of the world the lens is over.
+    pub fn over(&self) -> Option<Vec3> {
+        self.lens.map(|l| l.0)
+    }
+
+    /// What `f` paints on the ground is his, or a friend's: what somebody left behind him, dropped
+    /// or set off. It lies under every warning, whoever paints first: nothing that anybody fires
+    /// may hide what is coming for him. (The fields of `band` do the same by themselves.)
+    pub fn under(&mut self, f: impl FnOnce(&mut Bits)) {
+        std::mem::swap(&mut self.floor, &mut self.bed);
+        f(self);
+        std::mem::swap(&mut self.floor, &mut self.bed);
+    }
+
+    /// Is everything on the ground within `wide` metres of `dir` behind the world? Then whoever paints
+    /// there can save himself the soundings. (Most of a planet this small always is: when every cap
+    /// on it goes off, there are four rings behind the horizon for one that anybody sees.)
+    pub fn behind_the_world(&self, dir: Vec3, wide: f32) -> bool {
+        self.lens.is_some_and(|(over, far, r)| over.angle_between(dir) > far + wide / r)
     }
 
     /// The same, but standing up: a pane of glass, which the ground can hide.
@@ -1710,11 +1737,24 @@ pub fn weather(planet: Option<Res<CurrentPlanet>>, run: Option<Res<crate::run::R
     }
 }
 
+/// `Bits::lens` for somebody who looks from `eye`. (The ground is taken to stand as high as
+/// `ground::over_the_horizon` takes it.)
+fn lens(eye: Vec3, radius: f32) -> (Vec3, f32, f32) {
+    (eye.normalize_or(Vec3::Y), crate::ground::seen_from(eye.length(), radius, 6.0), radius)
+}
+
 /// Everything flies on, on the game's own clock: a hitstop holds the sparks in the air too.
 /// Whoever draws for one frame (`ribbon` and the rest) must do it after this.
-pub fn step(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, me: Query<Entity, With<crate::player::LocalPlayer>>, mut bits: ResMut<Bits>) {
+pub fn step(
+    time: Res<Time>,
+    planet: Option<Res<CurrentPlanet>>,
+    me: Query<Entity, With<crate::player::LocalPlayer>>,
+    cam: Query<&Transform, With<PlayerRig>>,
+    mut bits: ResMut<Bits>,
+) {
     bits.fresh = (0, 0);
     bits.me = me.iter().next();
+    bits.lens = cam.iter().next().zip(planet.as_ref()).map(|(c, p)| lens(c.translation, p.radius));
     let dt = time.delta_secs();
     bits.clock = time.elapsed_secs_wrapped();
     if dt <= 0.0 || bits.list.is_empty() {
@@ -1765,19 +1805,14 @@ pub fn paint(
     let planet = planet.as_deref();
     let (mut solid, mut sticker) = (Sheet::default(), Sheet::default());
     let dim = bits.dim;
-    // it is all laid down from the ground up: burns, paint, fields, then shafts, then what flies
+    // it is all laid down from the ground up: burns, what lies there, then shafts, then what flies
     let mut glow = Sheet::of_light();
     for b in bits.list.iter().filter(|b| b.wait <= 0.0 && b.shape == Shape::Scorch) {
         glow.thin = b.thin;
         draw(b, &eye, dim, planet, &mut solid, &mut sticker, &mut glow);
     }
     glow.thin = 0.0;
-    glow.over(std::mem::take(&mut bits.floor));
-    if let Some(planet) = planet {
-        for b in &bits.bands {
-            draw_band(b, planet, dim, &mut glow);
-        }
-    }
+    coats(&mut bits, planet, dim, &mut glow);
     for s in &bits.shafts {
         draw_shaft(s, &eye, dim, &mut glow);
     }
@@ -1825,6 +1860,19 @@ pub fn paint(
             s.write(m);
         }
     }
+}
+
+/// What lies on the ground, the lowest coat first: what is his, the fields of his weapons, and over
+/// both of them the warnings. (The fields used to come last, and a red circle round somebody who
+/// was cold enough had gone pale pink.)
+fn coats(bits: &mut Bits, planet: Option<&CurrentPlanet>, dim: f32, glow: &mut Sheet) {
+    glow.over(std::mem::take(&mut bits.bed));
+    if let Some(planet) = planet {
+        for b in &bits.bands {
+            draw_band(b, planet, dim, glow);
+        }
+    }
+    glow.over(std::mem::take(&mut bits.floor));
 }
 
 /// Nothing hangs in the air when the world under it is gone.
@@ -1954,6 +2002,40 @@ pub fn self_check() -> Result<(), String> {
         return Err(format!("yours, a friend's, nobody's and nobody's again came out {thin:?} thinner"));
     }
     bits.clear();
+    // whatever he fires lies under what is coming for him, whoever paints first
+    let patch = |b: &mut Bits, col: Vec3| b.floor([0.0, 1.0].map(|z| [(Vec3::new(-1.0, 64.2, z), col, 1.0), (Vec3::new(1.0, 64.2, z), col, 1.0)]));
+    patch(&mut bits, Vec3::X);
+    bits.band(Band { dir: up, radius: 5.0, line: 0.1, inner: 1.0, col: Vec3::Z, alpha: 1.0, wash: 0.3, teeth: 0, turn: 0.0 });
+    bits.under(|b| patch(b, Vec3::Y));
+    let mut down = Sheet::of_light();
+    coats(&mut bits, Some(&CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon)), 1.0, &mut down);
+    let coat = |i: usize| Vec3::from_slice(&down.col[down.idx[i] as usize][..3]);
+    if down.idx.len() < 100 || coat(0) != Vec3::Y || coat(down.idx.len() - 1) != Vec3::X {
+        return Err("what he fires does not lie under the warnings".into());
+    }
+    bits.clear();
+    // paint that nobody can see is not laid; paint that anybody can, from the ground or from a dust
+    // devil's hat, is
+    for kind in [crate::content::planets::PlanetKind::Moon, crate::content::planets::PlanetKind::Mars, crate::content::planets::PlanetKind::DarkMoon] {
+        let world = CurrentPlanet::from_kind(kind);
+        for (over, high) in [(Vec3::Y, 4.0), (Vec3::new(0.6, -0.5, 0.62).normalize(), 6.5), (Vec3::X, 24.0)] {
+            let eye = over * (world.surface(over) + high);
+            bits.lens = Some(lens(eye, world.radius));
+            let (mut spared, n) = (0, 500);
+            for d in sphere::fib_sphere(n).filter(|d| bits.behind_the_world(*d, 0.0)) {
+                spared += 1;
+                let spot = d * (world.surface(d) + 0.1);
+                let seen = (1..24).map(|i| eye.lerp(spot, i as f32 / 24.0)).all(|p| p.length() > world.surface(p.normalize()));
+                if seen {
+                    return Err(format!("{kind:?}: a warning {:.0} m off can be seen from {high} m up and is not painted", sphere::arc_dist(over, d, world.radius)));
+                }
+            }
+            if spared * 2 < n {
+                return Err(format!("{kind:?}: from {high} m up only {spared} of {n} places are behind the world"));
+            }
+        }
+    }
+    bits.lens = None;
     let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, force: 1.0, crit: false };
     for _ in 0..400 {
         bits.fresh = (0, 0);

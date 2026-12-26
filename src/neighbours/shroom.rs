@@ -41,7 +41,7 @@ pub fn comes_open(
     for way in [out, -out] {
         let id = enemies::spawn_enemy(&mut commands, &assets, &planet, EnemyKind::Splitshroom, e.dir, false, 1.0, 1.0, rng);
         let hp = e.max_hp * SHROOM_HP[i] / SHROOM_HP[was];
-        commands.entity(id).insert((
+        commands.entity(id).try_insert((
             Enemy {
                 kind: e.kind,
                 dir: e.dir,
@@ -92,7 +92,7 @@ pub fn hop(
         if f >= 1.0 {
             s.hop = None;
             *vis = EnemyVis { heading: way, ..default() };
-            commands.entity(id).remove::<SelfSteered>();
+            commands.entity(id).try_remove::<SelfSteered>();
         }
     }
 }

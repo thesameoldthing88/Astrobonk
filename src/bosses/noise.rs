@@ -145,6 +145,10 @@ fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
             (t, Sfx::Heart, -5.0 + 2.5 * n, 2.0 * n, It)
         }),
         (_, Step::Strike, Fall) => out.extend([(0.0, Sfx::Heart, 2.0, -5.0, It), (0.0, Sfx::Whoosh, 9.0, -11.0, It)]),
+        // (he turns round to somebody, one boot after the other)
+        (BossKind::HollowCosmonaut, Step::Enter, _) if f.phase == 3 && f.extra.abs() > 0.4 => {
+            out.extend([1.05, 1.48, 1.91, 2.34].map(|t| (t, Sfx::Tread, -9.0, 2.0, It)));
+        }
         // (one knee, the other, and then all of him)
         (_, Step::Warn, Kneel) => out.extend([(1.5, Sfx::Tread, -5.0, 0.0, It), (2.7, Sfx::Tread, -4.0, -2.0, It), (4.0, Sfx::Tread, -9.0, 3.0, It)]),
         (_, Step::Strike, Leave) => {
@@ -195,7 +199,7 @@ fn again(kind: BossKind, f: &Fight) -> Option<(f32, Note)> {
         (Step::Strike, Does::Alone) => Some((2.3, (0.8, Sfx::Sob, 0.0, 0.0, It))),
         // A telephone, a long way down inside of a helmet, for as long as it takes. It is the only
         // thing on the planet that makes a sound
-        (Step::Strike, Does::Wait) => Some((5.2, (1.2, Sfx::PhoneRing, -11.0, -5.0, It))),
+        (Step::Strike, Does::Wait) => Some((super::cosmonaut::RINGS.1, (super::cosmonaut::RINGS.0, Sfx::PhoneRing, -11.0, -5.0, It))),
         _ => None,
     }
 }
@@ -220,7 +224,7 @@ pub fn listen(
     mut out: MessageWriter<SfxAt>,
     (mut playing, mut down): (Local<HashMap<Entity, Playing>>, Local<HashMap<Entity, bool>>),
 ) {
-    let Some(planet) = planet.filter(|_| going.on()) else { return };
+    let Some(planet) = planet.filter(|_| going.live()) else { return };
     playing.retain(|id, _| fights.contains(*id));
     down.retain(|id, _| parts.contains(*id));
     let mut now: Vec<Note> = Vec::new();

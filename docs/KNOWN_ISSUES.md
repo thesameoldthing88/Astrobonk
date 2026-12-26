@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 127 fixed, 18 partly fixed, 9 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 128 fixed, 17 partly fixed, 9 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -181,7 +181,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
 | L15 | The aura bubble is drawn smaller than its damage radius | Low | solo, UI | Fixed (4356f89, the echo) |
-| L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots |
+| L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Fixed (6eaf5f8, P30; the boss's ring of helpers, P13) |
 | L17 | Downed astronauts still anchor spawns, party scale and boss placement | Low | co-op | Fixed (773ba9a, P18) |
 | L18 | A downed astronaut's body absorbs enemy shots | Low | co-op | Fixed (773ba9a, P18) |
 | L19 | A downed astronaut keeps charging shrine rings | Low | co-op | Fixed (773ba9a, P18) |
@@ -1222,7 +1222,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - Two or more bosses can be alive at once: Craterpillar Jr (timer 7:00) or Rover Gone Wrong (timer 2:00) if it has not been killed, plus the stage boss from timer 1:30 (`src/config.rs:41-42`). The joiner's boss bar then shows whichever proxy comes first in query order.
   - Boss proxies never face their heading.
 - **Suggested fix:** Put the boss's absolute `max_hp` (or a priority, such as stage boss over miniboss) on the proxy. Derive the facing from the motion between snapshots.
-- **Resolution:** Bosses turn towards the nearest astronaut (`drive_boss_proxies`). The bar shows whoever has the most HP in the table of kinds (`BossKind::def`), on the host and on a joiner alike: the one at the door comes before anything he brought along.
+- **Resolution:** Which way a boss faces is a part of its fight and is streamed with it (`bosses::wire`). The bar shows whoever is the stage boss, and then whoever has the most HP in the table of kinds (`BossKind::def`), on the host and on a joiner alike: the one at the door comes before anything he brought along.
 
 #### L12. Buried burrowers can be hit by some weapons; the joiner draws them above ground
 
@@ -1273,7 +1273,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L16. Pots and bosses count toward the enemy cap and the `enemies=` figure
 
-- **Severity:** Low · **Area:** solo, perf · **Evidence:** LIVE (the log's first line: `enemies=64` = 60 pots + 4 enemies) · **Status:** Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots
+- **Severity:** Low · **Area:** solo, perf · **Evidence:** LIVE (the log's first line: `enemies=64` = 60 pots + 4 enemies) · **Status:** Fixed (6eaf5f8, P30; the boss's ring of helpers, P13)
 - **Where:**
   - `src/interact.rs:161-193`: a pot is `Pot` plus `Enemy { speed 0, contact_cd INF, hp 1 }`.
   - `src/enemies.rs:548`, `:562`: the cap count is `Query<(), With<Enemy>>`.
@@ -1283,7 +1283,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** The effective horde cap is about 1140 on the Moon. The `enemies=` log figure and the music intensity include static pots, and on clients they also include proxies.
 - **Suggested fix:** Count `(With<Enemy>, Without<Pot>, Without<Boss>)` for the cap, the log and the music. Consider taking pots out of `Enemy` altogether (they still need the hash for hits).
 - **Resolution:** The live cap, the session log's `enemies=` and the music density count `(With<Enemy>, Without<Pot>, Without<Boss>)`. Pots stay `Enemy` (they need the hash for hits).
-- **Now:** `boss_phase_system` still works out the room for its helpers from `q_live`, a plain count of every `Enemy` (`src/enemies.rs:913`, `:925`). Nobody would notice: the ring is cut short only when the field is nearly full. Count `q_horde` there.
+- **And since P13:** the ring of helpers with which a fight begins (`bosses::arena::reinforce`) asks the crowd as well, without the pots.
 
 #### L17. Downed astronauts still anchor spawns, party scale and boss placement
 
@@ -1445,7 +1445,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Where:** `src/ui/panels.rs:183` (Skip on `just_pressed(KeyS)`) and `:208-212` (+10 gold, the level is consumed); `src/player.rs:400` (S is backward movement).
 - **Symptom:** Pressing S while backing away as a panel appears throws away the level-up for 10 gold.
 - **Suggested fix:** Bind Skip to a key that is not used for movement, or require a short delay after the panel opens before keys count.
-- **Resolution:** Skip is X, and `choice_input` takes no key and no click in the first 0.3 s of a new hand (`Hand::seen`).
+- **Resolution:** Skip is X, and `choice_input` takes no key and no click in the first 0.3 s of a new hand (`Hand::seen`). Since P27 the wait is `Acts::deaf`: half a second for whatever he jumps, slides or blinks with, and as long as he goes on hammering it; the figures, R, B and X count at once.
 
 #### L32. Four stats are never granted by anything
 
@@ -1672,7 +1672,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - These systems sit in unordered groups (`src/main.rs:235` vs `:302-305`).
 - **Symptom:** Closing the shop with E can reopen it in the same frame. ESC out of a chest or the shop can also open the pause menu.
 - **Suggested fix:** Order the panel systems before `interact_system` and `pause_panel`, and consume the key (for example `ButtonInput::clear_just_pressed`) once handled.
-- **Resolution:** The key that closes the chest or the shop is consumed (`panels::put_away`). The 1 and 2 that answer a chest were not until L75.
+- **Resolution:** The key that closes the chest or the shop is consumed (`panels::put_away`). The 1 and 2 that answer a chest were not until L75. Since P27 it is `Acts::spend_all`: every press of that frame is used up until it is let go of. `tools/dev/pads/shut.txt` tries it with keys and with a pad.
 
 #### L51. Clicks pass through the settings and join overlays (can spend silver)
 
@@ -1763,7 +1763,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - The panels stand in an unordered tuple (`src/main.rs:836-857`), so nothing rules this order out.
 - **Symptom:** Mostly on a co-op host, whose world runs on behind the chest: he presses 1 to take the item, and the first level-up card is taken too, before he has seen the hand.
 - **Suggested fix:** Let `put_away` clear the digit keys as well, or let `choice_input` ignore keys on the frame a hand is dealt.
-- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt.
+- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt. Since P27 both are `input.rs`'s (`Acts::spend_all`, `Acts::deaf`); the table in `PRESENTATION.md`, "One press is one answer", has the whole family.
 
 #### L76. A joiner whose own machine hangs for six seconds blames the host and leaves the session
 

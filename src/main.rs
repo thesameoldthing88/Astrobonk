@@ -21,6 +21,7 @@ mod curtain;
 mod daynight;
 mod deck;
 mod director;
+mod dump;
 mod duos;
 mod ears;
 mod echo;
@@ -40,8 +41,10 @@ mod headless;
 mod home;
 mod horde;
 mod ignition;
+mod input;
 mod interact;
 mod items;
+mod lean;
 mod meshkit;
 mod messages;
 mod milo;
@@ -59,8 +62,10 @@ mod reels;
 mod player;
 mod netenemy;
 mod orbit;
+mod pace;
 mod playlog;
 mod remote;
+mod rumble;
 mod run;
 mod save;
 mod scenery;
@@ -174,7 +179,8 @@ fn main() {
     playlog::open();
     ignition::choose();
     App::new()
-        .add_plugins(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
+        .set_error_handler(playlog::mishap)
+        .add_plugins(dump::like_theirs(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),
@@ -182,7 +188,7 @@ fn main() {
                 ..default()
             }),
             ..default()
-        }))
+        })))
         // dim enough that the night side is dark and the flashlight earns its keep (each
         // world re-grades it from its `ToonLook`, `toon::apply_world_look`)
         .insert_resource(GlobalAmbientLight {
@@ -201,7 +207,7 @@ fn main() {
         .add_plugins(film::FilmPlugin)
         .add_plugins(ghosts::GhostPlugin)
         // the hole in the dark that every change of scene is made behind
-        .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
+        .add_plugins((input::HandsPlugin, screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin, pace::PacePlugin, rumble::RumblePlugin, lean::LeanPlugin))
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
         .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::finger::FingerPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
@@ -215,6 +221,7 @@ fn main() {
         .add_plugins((events::EventsPlugin, events::EventLooksPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
+        .add_plugins(dump::DumpPlugin)
         .init_state::<AppState>()
         .init_resource::<run::RunPhase>()
         .init_resource::<run::ChoicePanel>()
@@ -477,7 +484,6 @@ fn main() {
         .add_systems(
             Update,
             (
-                bestiary::bestiary_pose.after(enemies::enemy_move).after(netenemy::drive_proxies),
                 bestiary::trencher_ridges.after(bestiary::bestiary_pose),
                 bestiary::skimmer_shadows.after(bestiary::bestiary_pose),
                 bestiary::skimmer_whine,
@@ -486,6 +492,14 @@ fn main() {
                 bestiary::reap_owned_telegraphs,
             )
                 .run_if(bosses::loud)
+                .run_if(in_state(AppState::InRun).and(world_live)),
+        )
+        // (in the Cosmonaut's silence too, when no time goes by for them)
+        .add_systems(
+            Update,
+            bestiary::bestiary_pose
+                .after(enemies::enemy_move)
+                .after(netenemy::drive_proxies)
                 .run_if(in_state(AppState::InRun).and(world_live)),
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)
@@ -952,12 +966,12 @@ fn main() {
                 ui::panels::choice_input,
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
-                ui::panels::pause_panel,
-                (ui::panels::ask, ui::panels::show_gifts, ui::table::meanwhile),
+                (ui::panels::ask, ui::panels::pause_panel).chain(),
+                (ui::panels::show_gifts, ui::table::meanwhile),
             )
                 .run_if(in_state(AppState::InRun)),
         )
-        .add_systems(PostUpdate, ui::panels::clear_away.before(bevy::ui::UiSystems::Prepare).run_if(in_state(AppState::InRun)))
+        .add_systems(PostUpdate, ui::panels::clear_away.before(ui::kit::LastTouch).run_if(in_state(AppState::InRun)))
         // Tome of Nightfall's beam on every astronaut drawn, dark while its F switch is off
         // (presentation: not in headless). After the switch is read, so a toggle lands the
         // same frame. And the lamp on his antenna, which nobody has to switch.

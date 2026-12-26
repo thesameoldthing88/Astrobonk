@@ -62,16 +62,19 @@ what the table above says, this is why:
   (`RunState::shade`) and `daynight::Sun` counts it in, so the horde is as fast, comes in as close and pays as well as at
   night, and whoever is on the night side already gets nothing twice. Once the sun has been eaten (Cursed Δ, the Sun
   Shard) there is nothing to cover, and stars fall instead.
-- **Falling stars.** Every other one comes down where he will be if he does nothing about it, the rest where the crowd
-  stands thickest in front of him, and all of them inside his picture: a ring behind his back is no warning. One that he
-  cannot have seen, or cannot get away from, does no harm. The shard is a seventh of what the next chest costs; the big
-  one, once an event, has silver in it as well.
+- **Falling stars.** Each of the squad is sent his own, and every other one of his comes down where he will be if he does
+  nothing about it, the rest where the crowd stands thickest in front of him, and all of them inside his picture: a ring
+  behind his back is no warning. One that he cannot have seen, or cannot get away from, does no harm. The shard is a
+  seventh of what the next chest costs; the big one, once an event, has silver in it as well. What one leaves is a hole in
+  the shape of a star, which cools; not a ring, because a ring is where something is about to land.
 - **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
   horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
   wherever he is. Whoever would have liked to shoot at him can be seen looking for him.
 - **Dust devils.** They come after the squad, slowly. A slam out of one does one and a half times the harm, but reaches
   only a third further (half as far again was the whole screen). He cannot be hurt for nine tenths of a second after a
-  throw. The lens looks down when he is up there, and a ring shows what he would come down on.
+  throw. The lens looks down when he is up there, and a ring shows what he would come down on. When there is no wind left,
+  everything they had comes down with them and lies about for a few seconds: hats on their brims, tins on their sides,
+  cactuses standing.
 - **Spore bloom.** The wave itself hurts nobody: it lifts whoever it goes under. What hurts is the caps it sets off, each
   with its ring for the whole of its fuse. If nobody has dared by 6.4 seconds one goes off by itself, not beside anybody.
   The fungus drinks the daylight for as long as it is open: by full sun nobody could see that it glows. When the wave is
@@ -259,16 +262,30 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   where he is, for as long as he is in it, hurts nobody, and is aimed at by nobody. The light is where it is safe, and where he
   can be reached; and what kills you there is his boots, which do not look. It is also the first time in the game that
   anybody of the horde is seen to want something.
+- **And it wears him down.** Every time he stops and nobody answers, something goes out of him, and more every time: two percent
+  after half a minute, eight after two. About one bot in fifteen comes to him with four short weapons that nobody ever bought
+  anything for, and was still in front of him after three minutes; and at the end of a whole stage, with a crowd to the horizon,
+  two out of four were still at it when The Static came up. Whoever can stay on his feet gets to the end of the walk, whatever
+  he has in his hand; whoever has something in it hardly notices.
 - **Nobody there:** nothing reaches him. Twelve of The Static hold on to his legs (more for a squad), and every one that is cleared
   off is a line of his picture; that is all that takes him through this fight.
 - **The fall:** three beats that climb by a tone, with a ring on the ground that closes a third of the way on each of them, and
   on the fourth the ground slides toward him for six tenths of a second. His hands close on whoever is under him then, the
   horde as well, and all of them come down on him at once: that takes something off him every time, whatever anybody has in his
   hand. (With a wrench and a sock this fight was two minutes long. Now it is half of that, and it is won by whoever keeps on
-  his feet and lets the others fall.) Every fifth bar is a rest.
-- **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. He sits for as
-  long as it takes; he looks up at whoever it was, and then at the ring; and he stays up there, a warm star among all that
-  junk, for the rest of the stage. His last note is not played, as nowhere in this game.
+  his feet and lets the others fall.) Every fifth bar is a rest. Whoever has a pad in his hands has that heart in them, too.
+- **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. First he sees
+  that there is somebody, and turns round to him; then he sits, for as long as it takes; he looks up at whoever it was, and
+  then at the ring; and he stays up there, a warm star among all that junk, for the rest of the stage. His last note is not
+  played, as nowhere in this game.
+- **And nothing stands in front of it.** The clock, the level, the weapons, the chest 45 metres off: all that is written on the inside
+  of a helmet goes past, and one thing is left, which is the key. The radio says nothing until there is an answer. Whoever of the
+  small ones is still about comes down and stands by. The horde steps back: for the first time that day there is an open way from
+  one end of the picture to the other, and nobody in it takes his eyes off him. If nobody sends him anywhere, Milo turns to him and
+  looks up as well.
+- **He can be found from the other side of the world.** Whatever points at somebody is written on the helmet, and that is off. So
+  whenever his telephone rings, one line of the light of his screen goes out over the ground and once round the planet: wherever
+  one stands, it comes from him. All through the fall the rings came in. Now they go out.
 - **They stand forty-five seconds to two minutes** against a bot with the cards he has by then.
 
 ## 5. Sound

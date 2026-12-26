@@ -3,7 +3,7 @@
 //! has picked up, small, in the order he found them.
 
 use super::hud::RIM;
-use super::kit::{column, hex, row, Kit, Motion, Nest, Sticker, Sweep, CREAM, GOLD, INK};
+use super::kit::{anew, column, hex, row, Kit, Motion, Nest, Sticker, Sweep, CREAM, GOLD, INK};
 use super::patches::{Patch, Sign};
 use crate::config::{MAX_WEAPON_LEVEL, WEAPON_SLOTS};
 use crate::content::items::ItemKind;
@@ -68,7 +68,7 @@ pub fn update_tray(mut commands: Commands, kit: Res<Kit>, save: Res<MetaSave>, q
     let old = cache.replace(new);
     let (Some(now), before) = (cache.as_ref(), old.filter(|o| o.tray == tray)) else { return };
     let arriving = |is_new: bool| if is_new && before.is_some() { Motion::slap(0.0, 0.0) } else { Motion::default() };
-    commands.entity(tray).despawn_related::<Children>().with_children(|p| {
+    anew(&mut commands, tray, |p| {
         if !now.items.is_empty() {
             // it grows upwards: what he has had longest stays where it was, next to the weapons
             p.spawn(Node { flex_wrap: FlexWrap::WrapReverse, justify_content: JustifyContent::FlexEnd, row_gap: Val::Px(4.0), ..row(5.0) }).with_children(|p| {

@@ -5,6 +5,7 @@
 use super::peel::Peel;
 use crate::content::characters::SuitKind;
 use crate::content::planets::PlanetKind;
+use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
 use crate::run::RunState;
 use crate::save::MetaSave;
@@ -125,9 +126,47 @@ impl Default for JoinAddr {
     }
 }
 
+/// As long as an address gets with a port behind it.
+const ADDR_LONG: usize = 21;
+
 impl JoinAddr {
     pub fn last(save: &MetaSave) -> Self {
         crate::net::parse_address(&save.last_address).map_or_else(Self::default, |_| Self(save.last_address.clone(), true))
+    }
+
+    /// One more figure (and what is marked goes for it).
+    pub fn write(&mut self, c: char) {
+        if std::mem::take(&mut self.1) {
+            self.0.clear();
+        }
+        if self.0.len() < ADDR_LONG {
+            self.0.push(c);
+        }
+    }
+
+    /// One less. (What is marked goes as one.)
+    pub fn rub_out(&mut self) {
+        if std::mem::take(&mut self.1) {
+            self.0.clear();
+        } else {
+            self.0.pop();
+        }
+    }
+}
+
+/// An address mostly arrives in a message, and there it is copied.
+pub fn paste(addr: &mut JoinAddr, note: &mut CoopNote) -> bool {
+    let copied = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+    match address_in(&copied) {
+        Some(a) => {
+            *addr = JoinAddr(a, false);
+            note.clear();
+            true
+        }
+        None => {
+            note.say(About::Joining, "There is no address in what you copied.");
+            false
+        }
     }
 }
 #[derive(Component)]
@@ -169,7 +208,7 @@ pub fn main_menu_input(
     mut selected: ResMut<Selected>,
     mut settings_open: ResMut<crate::ui::settings::SettingsOpen>,
     mut next: ResMut<Peel>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     mut exit: MessageWriter<AppExit>,
     mut sfx: MessageWriter<SfxMsg>,
     // Bundled: this system is at Bevy's 16-system-param cap and already uses this trick.
@@ -186,8 +225,8 @@ pub fn main_menu_input(
     let (channels, addr, join_open, coop_note, role, leave, save) = &mut coop;
     let clicked = menu_btns.iter().filter(|(i, _)| **i == Interaction::Pressed).map(|(_, b)| *b);
     // the big button answers to the big keys (the address entry has its own ENTER)
-    let big = (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space)) && !join_open.0;
-    if keys.just_pressed(KeyCode::Escape) && *tab == MenuTab::Quests && !settings_open.0 && !join_open.0 {
+    let big = acts.just(Act::Big) && !join_open.0;
+    if acts.just(Act::Back) && *tab == MenuTab::Quests && !settings_open.0 && !join_open.0 {
         *tab = MenuTab::None;
         sfx.write(SfxMsg(Sfx::Close));
     }
@@ -320,7 +359,7 @@ pub use super::wardrobe::{spawn_char_select, wardrobe_focus};
 
 #[allow(clippy::too_many_arguments)]
 pub fn char_select_input(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     cards: Query<(&Interaction, &SuitCard), Changed<Interaction>>,
     ways: Query<(&Interaction, Has<BackBtn>), (Changed<Interaction>, Or<(With<BackBtn>, With<WearBtn>)>)>,
     focus: Res<WardrobeFocus>,
@@ -337,7 +376,7 @@ pub fn char_select_input(
         pressed[back as usize] = true;
     }
     // the button, and the big keys, mean whichever he is trying on
-    let wear = pressed[0] || keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
+    let wear = pressed[0] || acts.just(Act::Big);
     let clicked = cards.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, c)| (c.0, c.1));
     if let Some((suit, unlocked)) = clicked.or(wear.then_some((focus.suit, focus.unlocked))) {
         // a locked suit is only tried on (the mannequin shows its silhouette)
@@ -373,7 +412,7 @@ pub fn char_select_input(
             }
         }
     }
-    if pressed[1] || keys.just_pressed(KeyCode::Escape) {
+    if pressed[1] || acts.just(Act::Back) {
         selected.joining = false;
         next.set(AppState::MainMenu);
         sfx.write(SfxMsg(Sfx::Click));
@@ -384,10 +423,12 @@ pub fn char_select_input(
 
 pub use super::route::spawn_planet_select;
 
-/// A click goes. The keys move the gold button about, the arrows from one tier that is open to
-/// the next and the figures to a tier of the world it is on; ENTER and SPACE go where it is.
+/// A click goes. The finger takes the gold button along to whichever tier it lies on, and the
+/// figures to a tier of the world it is on; ENTER and SPACE go where it is.
+#[allow(clippy::too_many_arguments)]
 pub fn planet_select_input(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
+    finger: Res<super::finger::Finger>,
     cards: Query<(Ref<Interaction>, &PlanetCard)>,
     back: Query<&Interaction, (Changed<Interaction>, With<BackBtn>)>,
     mut selected: ResMut<Selected>,
@@ -398,23 +439,20 @@ pub fn planet_select_input(
     role: Res<crate::net::NetRole>,
 ) {
     let deepest = PlanetKind::max_tier(selected.planet);
-    let figure = [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 3)].into_iter().find(|(k, t)| *t <= deepest && keys.just_pressed(*k)).map(|(_, t)| (selected.planet, t));
-    let step = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowUp, -1), (KeyCode::ArrowRight, 1), (KeyCode::ArrowDown, 1)].into_iter().find(|(k, _)| keys.just_pressed(*k)).map(|(_, d)| d);
-    let along = step.map(|d| {
-        let open: Vec<_> = PlanetKind::ALL.into_iter().flat_map(|p| (1..=PlanetKind::max_tier(p)).map(move |t| (p, t))).filter(|(p, t)| save.is_open(*p, *t)).collect();
-        let at = open.iter().position(|s| *s == (selected.planet, selected.tier)).unwrap_or(0) as i32;
-        open[(at + d).clamp(0, open.len() as i32 - 1) as usize]
-    });
-    if let Some((planet, tier)) = figure.or(along).filter(|s| *s != (selected.planet, selected.tier)) {
+    let figure = (1..=3).find(|t| *t <= deepest && acts.just(Act::Card(*t as u8 - 1))).map(|t| (selected.planet, t));
+    let now = (selected.planet, selected.tier);
+    if let Some((planet, tier)) = figure.filter(|s| *s != now) {
         // (a tier with a lock on it stays where it is)
         let open = save.is_open(planet, tier);
         if open {
             (selected.planet, selected.tier) = (planet, tier);
         }
         sfx.write(SfxMsg(if open { Sfx::Hover } else { Sfx::Deny }));
+    } else if let Some((_, c)) = finger.on().and_then(|e| cards.get(e).ok()).filter(|(_, c)| (c.0, c.1) != now) {
+        (selected.planet, selected.tier) = (c.0, c.1);
     }
     // the big keys mean the tier with the big button (there is one card for every open tier)
-    let big = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || keys.just_pressed(KeyCode::Space);
+    let big = acts.just(Act::Big);
     // (once, not for as long as the button is down: every time is another world)
     let clicked = cards.iter().find(|(i, _)| i.is_changed() && **i == Interaction::Pressed);
     let meant = clicked.or_else(|| cards.iter().find(|(_, c)| big && (c.0, c.1) == (selected.planet, selected.tier)));
@@ -429,7 +467,7 @@ pub fn planet_select_input(
             next.set(AppState::InRun);
             sfx.write(SfxMsg(Sfx::Teleport));
         }
-    } else if back.iter().any(|i| *i == Interaction::Pressed) || keys.just_pressed(KeyCode::Escape) {
+    } else if back.iter().any(|i| *i == Interaction::Pressed) || acts.just(Act::Back) {
         next.set(AppState::CharSelect);
         sfx.write(SfxMsg(Sfx::Click));
     }
@@ -461,7 +499,7 @@ const LANDED: f32 = 1.0;
 #[allow(clippy::too_many_arguments)]
 pub fn results_input(
     time: Res<Time<Real>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     ways: Query<(&Interaction, &ResultsBtn), Changed<Interaction>>,
     page: Query<&ResultsBtn>,
     receipt: Query<&super::receipt::Paper>,
@@ -486,9 +524,9 @@ pub fn results_input(
     };
     let landed = since > LANDED && (!data.victory || receipt.iter().all(|r| r.is_out()));
     let mut way = ways.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, w)| *w);
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) || (landed && keys.just_pressed(KeyCode::Space)) {
+    if acts.just(Act::Big) && (landed || !acts.by_reflex(Act::Big)) {
         way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Again | ResultsBtn::Wardrobe));
-    } else if keys.just_pressed(KeyCode::Escape) {
+    } else if acts.just(Act::Back) {
         way = Some(ResultsBtn::Title);
     }
     if *role == crate::net::NetRole::Client && matches!(way, Some(ResultsBtn::Again | ResultsBtn::WhereTo)) {
@@ -536,14 +574,14 @@ pub fn join_panel_sync(
     mut addr: ResMut<JoinAddr>,
     note: Res<CoopNote>,
     selected: Res<Selected>,
-    kit: Res<super::kit::Kit>,
+    (kit, acts): (Res<super::kit::Kit>, Res<Acts>),
     panel: Query<Entity, With<JoinPanel>>,
     mut typed: Query<(&mut Text, &mut TextFont, &mut BackgroundColor), (With<JoinAddrText>, Without<super::title::JoinSaid>)>,
     mut said: Query<(&mut Text, &mut Node), With<super::title::JoinSaid>>,
 ) {
     if open.0 && panel.is_empty() {
         addr.1 = true;
-        super::title::join_card(&mut commands, &kit, &selected, &addr);
+        super::title::join_card(&mut commands, &kit, &selected, &addr, acts.on_pad());
     } else if !open.0 {
         for e in &panel {
             commands.entity(e).despawn();
@@ -606,6 +644,19 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("the address in '{sent}' is not {:?}", address_in(sent)));
         }
     }
+    // one key at a time: what was there is only marked, and an address has an end
+    let mut a = JoinAddr("127.0.0.1".into(), true);
+    "10.0.0.71".chars().for_each(|c| a.write(c));
+    a.rub_out();
+    if a.0 != "10.0.0.7" {
+        return Err(format!("somebody wrote 10.0.0.7 and it says '{}'", a.0));
+    }
+    "777777777777777777777777".chars().for_each(|c| a.write(c));
+    let mut b = JoinAddr("127.0.0.1".into(), true);
+    b.rub_out();
+    if a.0.len() != ADDR_LONG || !b.0.is_empty() {
+        return Err(format!("an address of {} figures, and '{}' left of one that was marked", a.0.len(), b.0));
+    }
     Ok(())
 }
 
@@ -613,7 +664,7 @@ pub fn self_check() -> Result<(), String> {
 /// filtering here is simpler than validating a mess later, and it makes a typo impossible to submit.
 pub fn join_addr_input(
     mut commands: Commands,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    (mut acts, keys): (ResMut<Acts>, Res<ButtonInput<KeyCode>>),
     mut open: ResMut<JoinOpen>,
     mut addr: ResMut<JoinAddr>,
     mut note: ResMut<CoopNote>,
@@ -624,13 +675,17 @@ pub fn join_addr_input(
     mut sfx: MessageWriter<SfxMsg>,
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
 ) {
+    // (whatever a key does elsewhere, here it writes)
+    if acts.typing != open.0 {
+        acts.typing = open.0;
+    }
     if !open.0 {
         typed.clear();
         return;
     }
     // (whatever answers here is used up: with the card gone, the same ENTER was LAUNCH, and put the
     // joiner in the wardrobe while he waited for the host's world)
-    if keys.clear_just_pressed(KeyCode::Escape) {
+    if acts.take(Act::Back) {
         open.0 = false;
         selected.joining = false;
         return;
@@ -640,27 +695,14 @@ pub fn join_addr_input(
     let (ctrl, alt) = (keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]), keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]));
     for k in typed.read().filter(|k| k.state.is_pressed()) {
         if ctrl && !alt {
-            // (an address mostly arrives in a message)
             if !k.repeat && matches!(&k.logical_key, bevy::input::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("v")) {
-                let copied = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
-                match address_in(&copied) {
-                    Some(a) => {
-                        *addr = JoinAddr(a, false);
-                        note.clear();
-                    }
-                    None => note.say(About::Joining, "There is no address in what you copied."),
-                }
-                sfx.write(SfxMsg(if note.words.is_empty() { Sfx::Click } else { Sfx::Deny }));
+                sfx.write(SfxMsg(if paste(&mut addr, &mut note) { Sfx::Click } else { Sfx::Deny }));
             }
             continue;
         }
-        // (held down, it eats the rest of the line, as everywhere; and what is marked goes as one)
+        // (held down, it eats the rest of the line, as everywhere)
         if k.key_code == KeyCode::Backspace {
-            if std::mem::take(&mut addr.1) {
-                addr.0.clear();
-            } else {
-                addr.0.pop();
-            }
+            addr.rub_out();
             note.clear();
         }
         // what the keyboard says it wrote; where that is no use (the French have their digits on
@@ -690,16 +732,10 @@ pub fn join_addr_input(
             }
             continue;
         };
-        if std::mem::take(&mut addr.1) {
-            addr.0.clear();
-        }
         note.clear();
-        // (as long as an address gets with a port behind it)
-        if addr.0.len() < 21 {
-            addr.0.push(wrote);
-        }
+        addr.write(wrote);
     }
-    if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {
+    if acts.take(Act::Big) {
         let on = try_join(&mut commands, &channels, &addr.0, selected.character, &mut note, &mut open, *role, &mut save);
         sfx.write(SfxMsg(if on { Sfx::Click } else { Sfx::Deny }));
     }

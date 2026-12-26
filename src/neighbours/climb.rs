@@ -21,7 +21,7 @@ pub fn under(planet: &CurrentPlanet, dir: Vec3) -> (Buried, Transform) {
 
 /// `id` was just made, and is not up here yet. The ground cracks over him for as long as that is so.
 pub fn bury(commands: &mut Commands, planet: &CurrentPlanet, id: Entity, dir: Vec3) {
-    commands.entity(id).insert(under(planet, dir));
+    commands.entity(id).try_insert(under(planet, dir));
     enemies::spawn_crack_decal(commands, dir, BURROW_SECS);
 }
 

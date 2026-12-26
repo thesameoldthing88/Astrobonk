@@ -67,7 +67,7 @@ const FULL: usize = 12;
 /// A joiner only believes a throw this much further in, on his own machine.
 const SHY: f32 = 0.7;
 /// Nobody is thrown again for so long.
-const AGAIN: f32 = 1.4;
+pub const AGAIN: f32 = 1.4;
 
 /// The point they go round goes after the squad this fast, once the squad is so far from it, and
 /// looks where they are so often.
@@ -83,8 +83,9 @@ pub fn register(app: &mut App) {
             lead_on.run_if(is_simulating).after(super::conduct).before(sweep_players),
             sweep_players.after(super::conduct).before(crate::player::player_physics),
             // (after everybody who moves the crowd, and before anybody looks at it)
-            ride.run_if(is_simulating).after(crate::enemies::enemy_move).after(crate::bestiary::skimmer_update).before(crate::horde::act),
-            lift_proxies.run_if(is_client).after(crate::netenemy::drive_proxies).before(crate::horde::act),
+            // (`bestiary_pose` puts a ball and a moth where they go by themselves: here they do not)
+            ride.run_if(is_simulating).after(crate::enemies::enemy_move).after(crate::bestiary::skimmer_update).after(crate::bestiary::bestiary_pose).before(crate::horde::act),
+            lift_proxies.run_if(is_client).after(crate::netenemy::drive_proxies).after(crate::bestiary::bestiary_pose).before(crate::horde::act),
         )
             .run_if(in_state(crate::AppState::InRun).and(crate::world_live)),
     );
@@ -139,13 +140,20 @@ pub fn foot(on: &On, i: usize, age: f32, r: f32, steady: bool) -> Vec3 {
     sphere::offset_dir(mid, (north * p.y + east * p.x) / far, far, r)
 }
 
-/// How much of it is standing, 0..1: they spin up out of nothing, and at the end they run down.
-pub fn standing(on: &On, i: usize) -> f32 {
+/// How far it has come up, 0..1, and how far it has run down again: they spin up out of nothing, and
+/// at the end there is no wind left.
+pub fn come_and_spent(on: &On, i: usize) -> (f32, f32) {
     let row = on.row();
     let up = ((on.age - 0.25 * i as f32) / (row.warn - 0.6)).clamp(0.0, 1.0);
     let down = (on.left() / (row.out - 0.2)).clamp(0.0, 1.0);
     let ease = |x: f32| x * x * (3.0 - 2.0 * x);
-    ease(up) * ease(down)
+    (ease(up), 1.0 - ease(down))
+}
+
+/// How much of it is standing, 0..1.
+pub fn standing(on: &On, i: usize) -> f32 {
+    let (come, spent) = come_and_spent(on, i);
+    come * (1.0 - spent)
 }
 
 /// Which way it is going, metres a second.

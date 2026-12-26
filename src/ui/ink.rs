@@ -425,6 +425,12 @@ impl Board {
         }
     }
 
+    /// Whether anything on it reaches its edge.
+    pub fn runs_off(&self) -> bool {
+        let (w, h) = (self.w, self.h);
+        (0..w * h).any(|k| (k % w == 0 || k % w == w - 1 || k / w == 0 || k / w == h - 1) && self.px[k][3] > 0.02)
+    }
+
     /// A board half the size (the next mip down).
     pub fn halved(&self) -> Board {
         let (w, h) = (self.w / 2, self.h / 2);

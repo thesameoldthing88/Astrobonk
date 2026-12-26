@@ -57,7 +57,7 @@ pub fn load(app: &mut App) {
                     hands.push((at + 6, Deed::Mouse(ButtonState::Released)));
                 }
             }
-            None => match key(what) {
+            None => match crate::input::key_named(what) {
                 Some(k) => hands.extend([(at, Deed::Key(k, ButtonState::Pressed)), (at + 3, Deed::Key(k, ButtonState::Released))]),
                 None => warn!("--hands: no key called '{what}'"),
             },
@@ -70,11 +70,6 @@ pub fn load(app: &mut App) {
         kept: 0,
         hands,
     });
-}
-
-fn key(name: &str) -> Option<KeyCode> {
-    use KeyCode::*;
-    [Digit1, Digit2, Digit3, Digit4, Enter, Escape, Space, Tab, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, KeyR, KeyB, KeyX, KeyE, KeyQ].into_iter().find(|k| format!("{k:?}") == name)
 }
 
 /// One frame of it, at the top of the frame it shows.

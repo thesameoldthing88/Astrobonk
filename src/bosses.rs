@@ -48,7 +48,7 @@ pub mod wire;
 mod worm;
 
 pub use arena::Ledger;
-pub use cosmonaut::{loud, Clings, Hush, Limelight, Watches};
+pub use cosmonaut::{beat, loud, Clings, Hush, Limelight, Watches};
 pub use judge::*;
 pub use threat::{toward, Dose, Ground, Shape, Threat};
 pub use worm::*;
@@ -607,6 +607,14 @@ pub fn threats(kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlanet, out
     }
 }
 
+/// Seconds until the next thing of theirs lands on somebody who stays where he is, his boots `high`
+/// over the ground, if anything will: what `paint` says to his eyes, for his hands (`rumble`).
+pub fn next_on_him(kind: BossKind, f: &Fight, dir: Vec3, him: (Vec3, f32), ground: Ground, all: &mut Vec<Threat>) -> Option<f32> {
+    all.clear();
+    threats(kind, f, dir, ground.planet, all);
+    all.iter().filter_map(|t| t.lands_on(him.0, him.1, ground)).min_by(f32::total_cmp)
+}
+
 /// Where the move itself takes it (nowhere: it is walked), and how many metres its feet are off
 /// the ground, or under it.
 pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>, f32) {
@@ -782,10 +790,11 @@ pub fn tell(
         }
         *g = guard(b.kind, f, e, g.said);
         let under = out_of_reach(b.kind, f, &planet);
+        // (it may have been beaten a moment ago, and be gone by the time this is done to it)
         if under && !buried {
-            commands.entity(id).insert(Buried { timer: f32::INFINITY });
+            commands.entity(id).try_insert(Buried { timer: f32::INFINITY });
         } else if buried && !under {
-            commands.entity(id).remove::<Buried>();
+            commands.entity(id).try_remove::<Buried>();
         }
         if let Some(mut beam) = beam {
             judge::follow(&mut beam, f, e.dir);
@@ -872,6 +881,7 @@ pub fn rules(app: &mut App) {
                 cosmonaut::cling.run_if(net::is_simulating),
                 tell,
                 cosmonaut::spellbound,
+                cosmonaut::make_way.run_if(net::is_simulating),
                 cosmonaut::hush,
             )
                 .chain()
@@ -909,6 +919,7 @@ pub fn looks(app: &mut App) {
             .before(horde::act)
             .run_if(in_state(crate::AppState::InRun)),
     );
+    app.add_systems(Update, cosmonaut::he_looks.after(crate::milo::animate).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, noise::listen.after(tell).after(craterpillar_update).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
@@ -1040,6 +1051,7 @@ pub fn self_check() -> Result<(), String> {
     rig::self_check()?;
     furniture::self_check()?;
     arrivals_check()?;
+    cosmonaut::self_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;
@@ -1080,8 +1092,8 @@ pub fn self_check() -> Result<(), String> {
                 for step in [Step::Enter, Step::Warn, Step::Strike, Step::Rest].into_iter().filter(|_| !kind.def().is_stage_boss) {
                     let mut by = Fight { step, t: 0.4 * mv.warn.min(1.0), ..Fight::new(Vec3::Y, Vec3::X) };
                     (by.phase, by.at) = (i as u8, at as u8);
-                    let e = body_of(kind, Vec3::Y);
-                    (0..400).for_each(|_| arena::stand_by(kind, &e, &mut by, Some(Vec3::Z), &planet, 0.03));
+                    let mut e = body_of(kind, Vec3::Y);
+                    (0..400).for_each(|_| arena::stand_by(kind, &mut e, &mut by, Some(Vec3::Z), &[], &planet, 0.03));
                     let mut left = Vec::new();
                     threats(kind, &by, Vec3::Y, &planet, &mut left);
                     if by.step != Step::Rest || hidden(kind, &by, &planet) || !left.is_empty() {

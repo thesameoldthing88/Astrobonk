@@ -42,6 +42,11 @@ impl FromWorld for Scraps {
     }
 }
 
+/// Everything here but the till's paper, which has no end.
+pub(super) fn cuttings() -> [(&'static str, Board); 8] {
+    [("tick", tick()), ("arrow", arrow()), ("ring", ring()), ("pin", pin()), ("hook", hook()), ("screw", screw()), ("spine", spine()), ("rewind", rewind())]
+}
+
 /// `units` square, at so many pixels to the unit.
 fn sheet(w: f32, h: f32, fine: f32) -> Board {
     Board::new((w * fine) as usize, (h * fine) as usize, w)
@@ -107,8 +112,8 @@ fn screw() -> Board {
 fn spine() -> Board {
     let v = Vec2::new;
     let mut b = sheet(68.0, 204.0, 3.0);
-    b.fill(&cut_out(v(0.0, 0.0), v(33.6, 101.6), 8.0, 0.7, 3.0), INK);
-    let cover = cut_out(v(0.0, 0.0), v(30.6, 98.6), 6.0, 0.6, 3.0);
+    b.fill(&cut_out(v(0.0, 0.0), v(32.9, 100.9), 8.0, 0.7, 3.0), INK);
+    let cover = cut_out(v(0.0, 0.0), v(29.9, 97.9), 6.0, 0.6, 3.0);
     b.solid_by(&cover, 0xFFFFFF, 0xC4C4D8, v(-4.0, -2.0));
     b.within(&cover, |b| {
         // a light down the round of it

@@ -642,7 +642,7 @@ impl BossKind {
             RoverGoneWrong => BossDef {
                 kind: *self,
                 name: "Rover Gone Wrong",
-                hp: 1700.0,
+                hp: 3000.0,
                 speed: 5.2,
                 damage: 20.0,
                 scale: 2.2,
@@ -652,7 +652,7 @@ impl BossKind {
             Craterpillar => BossDef {
                 kind: *self,
                 name: "THE CRATERPILLAR",
-                hp: 7400.0,
+                hp: 9200.0,
                 speed: 3.0,
                 damage: 26.0,
                 scale: 4.6,
@@ -692,7 +692,7 @@ impl BossKind {
             Prospector9 => BossDef {
                 kind: *self,
                 name: "PROSPECTOR-9",
-                hp: 1450.0,
+                hp: 1300.0,
                 speed: 3.0,
                 damage: 20.0,
                 scale: 2.4,

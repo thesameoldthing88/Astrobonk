@@ -63,15 +63,22 @@ impl<'a> Paper<'a> {
         if to <= from || alpha <= 0.0 {
             return;
         }
+        if b.behind_the_world(self.up, to) {
+            return;
+        }
         let n = ((c - a).abs() / TAU * (12.0 + to * 5.0).min(76.0)).ceil().max(2.0) as usize;
         // a wide one has to follow the ground between its edges as well
         let steps = ((to - from) / 1.8).ceil().clamp(1.0, 5.0) as usize;
-        for k in 0..steps {
-            let (r0, r1) = (from + (to - from) * k as f32 / steps as f32, from + (to - from) * (k + 1) as f32 / steps as f32);
-            b.floor((0..=n).map(|i| {
-                let at = a + (c - a) * i as f32 / n as f32;
-                [(self.spot(at, r0), col, alpha), (self.spot(at, r1), col, alpha)]
-            }));
+        // (a sounding is what a ring costs: a circle between two bands is taken once, and the middle is
+        // one place, however many corners meet there)
+        let circle = |r: f32| -> Vec<Vec3> {
+            if r <= 0.0 { vec![self.spot(0.0, 0.0); n + 1] } else { (0..=n).map(|i| self.spot(a + (c - a) * i as f32 / n as f32, r)).collect() }
+        };
+        let mut inner = circle(from);
+        for k in 1..=steps {
+            let outer = circle(from + (to - from) * k as f32 / steps as f32);
+            b.floor(inner.iter().zip(&outer).map(|(p, q)| [(*p, col, alpha), (*q, col, alpha)]));
+            inner = outer;
         }
     }
 
@@ -83,6 +90,7 @@ impl<'a> Paper<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn teeth(&self, b: &mut Bits, r: f32, deep: f32, n: usize, turn: f32, col: Vec3, alpha: f32) {
         let half = 0.33 * TAU / n as f32;
+        let n = if b.behind_the_world(self.up, r) { 0 } else { n };
         for i in 0..n {
             let a = turn + i as f32 / n as f32 * TAU;
             let tip = self.spot(a, r - deep);
@@ -133,8 +141,15 @@ fn target(b: &mut Bits, on: &Paper, r: f32, hole: f32, t: f32, left: f32, bite: 
     let edge = hole + (r - hole) * t;
     // the last moment before it lands, everything in it goes white
     let last = if taste.calm { 0.0 } else { (1.0 - left / 0.13).clamp(0.0, 1.0) };
-    on.hoop(b, hole, r, deep, 0.17);
-    on.hoop(b, hole, edge, deep.lerp(hot, 0.35).lerp(WHITE_HOT * 1.3, 0.6 * last), 0.42 + 0.45 * last);
+    let (wash, coat, thick) = (0.17, deep.lerp(hot, 0.35).lerp(WHITE_HOT * 1.3, 0.6 * last), 0.42 + 0.45 * last);
+    if t < 1.0 {
+        on.hoop(b, hole, r, deep, wash);
+        on.hoop(b, hole, edge, coat, thick);
+    } else {
+        // (full, as over a cap that has gone off, the two are one: the same paint, laid once)
+        let both = 1.0 - (1.0 - wash) * (1.0 - thick);
+        on.hoop(b, hole, r, (coat * thick + deep * (wash * (1.0 - thick))) / both, both);
+    }
     if edge > hole + 0.12 && t < 0.97 {
         on.hoop(b, edge - 0.09, edge, hot.lerp(WHITE_HOT, 0.35), 0.95);
     }
@@ -361,34 +376,41 @@ pub fn hush(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, r: f32, clock: f32,
 /// and three are a cage. `them`: where on it each of them is, and how far along his aim (0: he takes
 /// none); the arrow in front of him says so, and grows toward the man in the middle.
 pub fn orbit(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, r: f32, them: &[(f32, f32)], alpha: f32) {
+    if b.behind_the_world(dir, r) {
+        return;
+    }
     let on = Paper::at(planet, dir);
     let behind = |at: f32| them.iter().map(|t| (at - t.0).rem_euclid(TAU)).filter(|gap| *gap > 0.02).fold(TAU, f32::min);
     // (one after the other all the way round, a car's length more or less)
     let shut = them.len() > 2 && them.iter().all(|t| behind(t.0) < TAU / 3.0 + 0.45);
-    let edge = if pale(b, dir, false) { None } else { Some((INK, 0.09, 0.45)) };
-    for (at, aim) in them {
-        let share = if shut { behind(*at) } else { behind(*at).min(TAU / 3.0) };
-        for (col, grow, k) in edge.into_iter().chain([(Vec3::new(0.90, 1.0, 0.94) * 1.6, 0.0, 0.92)]) {
-            // a point in front, as a comet has; and chalk runs out toward the end of a line, unless
-            // the next one takes it up there
-            b.floor((0..=26).map(|i| {
-                let f = (i as f32 - 2.0) / 24.0;
-                let (a, wide) = match i {
-                    0 => (at + 0.10 + grow / r, 0.0),
-                    1 => (at + 0.01, 0.34 + grow),
-                    _ => (at - share * f, if shut { 0.11 } else { 0.13 - 0.11 * f } + grow),
-                };
-                [(on.spot(a, r - wide), col, k * alpha), (on.spot(a, r + wide), col, k * alpha)]
-            }));
-        }
-        if *aim > 0.0 {
-            let (half, deep) = (0.30 + 0.40 * aim, 0.8 + 2.4 * aim);
-            for (grow, col, k) in [(0.10, if pale(b, dir, false) { Vec3::ONE * 1.6 } else { INK }, 0.8), (0.0, b.danger * BRIGHT, 1.0)] {
-                b.floor((0..=1).map(|i| {
-                    let (wide, near) = [(half + 1.6 * grow, r - 0.45 + grow), (0.0, r - 0.45 - deep - 3.0 * grow)][i];
-                    [-1.0, 1.0].map(|s| (on.spot(at + s * wide / r, near), col, k * alpha))
+    let lit = pale(b, dir, false);
+    let edge = if lit { None } else { Some((INK, 0.09, 0.45)) };
+    // chalk hurts nobody: whatever does lies on top of it
+    b.under(|b| {
+        for (at, _) in them {
+            let share = if shut { behind(*at) } else { behind(*at).min(TAU / 3.0) };
+            for (col, grow, k) in edge.into_iter().chain([(Vec3::new(0.90, 1.0, 0.94) * 1.6, 0.0, 0.92)]) {
+                // a point in front, as a comet has; and chalk runs out toward the end of a line, unless
+                // the next one takes it up there
+                b.floor((0..=26).map(|i| {
+                    let f = (i as f32 - 2.0) / 24.0;
+                    let (a, wide) = match i {
+                        0 => (at + 0.10 + grow / r, 0.0),
+                        1 => (at + 0.01, 0.34 + grow),
+                        _ => (at - share * f, if shut { 0.11 } else { 0.13 - 0.11 * f } + grow),
+                    };
+                    [(on.spot(a, r - wide), col, k * alpha), (on.spot(a, r + wide), col, k * alpha)]
                 }));
             }
+        }
+    });
+    for (at, aim) in them.iter().filter(|(_, aim)| *aim > 0.0) {
+        let (half, deep) = (0.30 + 0.40 * aim, 0.8 + 2.4 * aim);
+        for (grow, col, k) in [(0.10, if lit { Vec3::ONE * 1.6 } else { INK }, 0.8), (0.0, b.danger * BRIGHT, 1.0)] {
+            b.floor((0..=1).map(|i| {
+                let (wide, near) = [(half + 1.6 * grow, r - 0.45 + grow), (0.0, r - 0.45 - deep - 3.0 * grow)][i];
+                [-1.0, 1.0].map(|s| (on.spot(at + s * wide / r, near), col, k * alpha))
+            }));
         }
     }
 }
@@ -670,43 +692,46 @@ pub fn friendly(
     holes: Query<&Singularity>,
 ) {
     let Some(planet) = planet else { return };
-    let (b, t, dt) = (&mut *bits, time.elapsed_secs_wrapped(), time.delta_secs());
-    let mut rng = rand::thread_rng();
-    for w in &waves {
-        let on = Paper::at(&planet, w.dir);
-        let k = (w.age / SLAM_RING_SECS).clamp(0.0, 1.0);
-        let r = w.radius * (1.0 - (1.0 - k).powi(3)); // fast out, settling
-        let col = if w.dud { Vec3::splat(0.55) } else { Vec3::new(1.0, 0.80, 0.30) * BRIGHT };
-        let wide = (0.30 * w.radius * (1.0 - k)).max(0.02);
-        on.hoop(b, (r - wide).max(0.0), r, col, 0.85 * (1.0 - k * k));
-        on.hoop(b, r, r + 0.09, WHITE_HOT, 0.9 * (1.0 - k));
-    }
-    for f in &flares {
-        let k = (f.age / BLINK_FLARE_SECS).clamp(0.0, 1.0);
-        b.shaft(planet.surface_point(f.dir), BLINK_FLARE_HEIGHT, 2.2 * (1.0 - k), Vec3::new(0.5, 0.95, 1.0) * BRIGHT, 1.0 - 0.4 * k);
-    }
-    // each man's fire in the order he laid it, in as many pieces as he has stood still between
-    let mut fires: Vec<&TrailPatch> = fires.iter().collect();
-    fires.sort_by(|a, b| a.owner_pid.cmp(&b.owner_pid).then(a.laid.total_cmp(&b.laid)));
-    let goes_on = |a: &&TrailPatch, b: &&TrailPatch| a.owner_pid == b.owner_pid && b.laid - a.laid < 3.0 * COMET_TAIL_DROP_SECS && sphere::arc_dist(a.dir, b.dir, planet.radius) < WAKE_GAP;
-    for tail in fires.chunk_by(goes_on) {
-        let last = tail[tail.len() - 1];
-        let heels = men
-            .get(last.owner)
-            .map(|tf| tf.translation.normalize_or(last.dir))
-            .ok()
-            .filter(|d| last.life > COMET_TAIL_LIFE - 1.5 * COMET_TAIL_DROP_SECS && sphere::arc_dist(*d, last.dir, planet.radius) < WAKE_GAP);
-        wake(b, &planet, tail, heels, t, dt, &mut rng);
-    }
-    let col = lin(Color::srgb(0.7, 0.4, 1.0));
-    for h in &holes {
-        let on = Paper::at(&planet, h.dir);
-        let k = (h.life / 0.3).min(1.0) * ((h.max - h.life) / 0.3).min(1.0);
-        whirl(b, &on, h.radius * k, 0.7 * k, 4, t * 3.4, col * 1.5, 0.55);
-        whirl(b, &on, h.radius * 0.8 * k, 0.5 * k, 4, t * 3.4 + 0.5, col * 0.5, 0.45);
-        on.hoop(b, h.radius * k - 0.10, h.radius * k, col * BRIGHT, 0.75);
-        on.hoop(b, 0.0, 1.1 * k, INK, 0.9);
-    }
+    let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
+    // (all of it under the warnings, whoever paints first)
+    bits.under(|b| {
+        let mut rng = rand::thread_rng();
+        for w in &waves {
+            let on = Paper::at(&planet, w.dir);
+            let k = (w.age / SLAM_RING_SECS).clamp(0.0, 1.0);
+            let r = w.radius * (1.0 - (1.0 - k).powi(3)); // fast out, settling
+            let col = if w.dud { Vec3::splat(0.55) } else { Vec3::new(1.0, 0.80, 0.30) * BRIGHT };
+            let wide = (0.30 * w.radius * (1.0 - k)).max(0.02);
+            on.hoop(b, (r - wide).max(0.0), r, col, 0.85 * (1.0 - k * k));
+            on.hoop(b, r, r + 0.09, WHITE_HOT, 0.9 * (1.0 - k));
+        }
+        for f in &flares {
+            let k = (f.age / BLINK_FLARE_SECS).clamp(0.0, 1.0);
+            b.shaft(planet.surface_point(f.dir), BLINK_FLARE_HEIGHT, 2.2 * (1.0 - k), Vec3::new(0.5, 0.95, 1.0) * BRIGHT, 1.0 - 0.4 * k);
+        }
+        // each man's fire in the order he laid it, in as many pieces as he has stood still between
+        let mut fires: Vec<&TrailPatch> = fires.iter().collect();
+        fires.sort_by(|a, b| a.owner_pid.cmp(&b.owner_pid).then(a.laid.total_cmp(&b.laid)));
+        let goes_on = |a: &&TrailPatch, b: &&TrailPatch| a.owner_pid == b.owner_pid && b.laid - a.laid < 3.0 * COMET_TAIL_DROP_SECS && sphere::arc_dist(a.dir, b.dir, planet.radius) < WAKE_GAP;
+        for tail in fires.chunk_by(goes_on) {
+            let last = tail[tail.len() - 1];
+            let heels = men
+                .get(last.owner)
+                .map(|tf| tf.translation.normalize_or(last.dir))
+                .ok()
+                .filter(|d| last.life > COMET_TAIL_LIFE - 1.5 * COMET_TAIL_DROP_SECS && sphere::arc_dist(*d, last.dir, planet.radius) < WAKE_GAP);
+            wake(b, &planet, tail, heels, t, dt, &mut rng);
+        }
+        let col = lin(Color::srgb(0.7, 0.4, 1.0));
+        for h in &holes {
+            let on = Paper::at(&planet, h.dir);
+            let k = (h.life / 0.3).min(1.0) * ((h.max - h.life) / 0.3).min(1.0);
+            whirl(b, &on, h.radius * k, 0.7 * k, 4, t * 3.4, col * 1.5, 0.55);
+            whirl(b, &on, h.radius * 0.8 * k, 0.5 * k, 4, t * 3.4 + 0.5, col * 0.5, 0.45);
+            on.hoop(b, h.radius * k - 0.10, h.radius * k, col * BRIGHT, 0.75);
+            on.hoop(b, 0.0, 1.1 * k, INK, 0.9);
+        }
+    });
 }
 
 /// Further apart than this, m, two patches of fire are two fires (he blinked, or was thrown).

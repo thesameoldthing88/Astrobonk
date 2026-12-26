@@ -594,18 +594,22 @@ fn body_size(world_from_local: mat4x4<f32>) -> f32 {
 }
 
 // How wide a porthole this one leaves him, and how much nearer to the lens than he is whatever is
-// cut out for it has to be. In the crowd only the big ones do: a small one hides his knees, and is
-// about to bite them. And only as far as such a one does stand in the line from the eye to him, so
-// that the hole opens and shuts like an iris as they pass. A boss is not cut anywhere near him: what
-// is coming down on him he has to see.
+// cut out for it has to be. In the crowd only those do who LOOK big from there: a small one beside him
+// hides his knees, and is about to bite them, but a saucer goes by right in front of the glass. And
+// only as far as such a one does stand in the line from the eye to him, so that the hole opens and
+// shuts like an iris as they pass. A boss is not cut anywhere near him: what is coming down on him he
+// has to see.
 fn porthole(kind: u32, size: f32, centre: vec3<f32>) -> vec2<f32> {
     if him.w <= 0.0 { return vec2<f32>(0.0); }
     if kind >= BOSSES { return vec2<f32>(him.w, 3.0); }
     let to = him.xyz - view.world_position.xyz;
     let v = centre - view.world_position.xyz;
-    let nearer = length(to) - dot(v, normalize(to));
+    let far = length(to);
+    let near = dot(v, to / far);
+    let nearer = far - near;
     let aside = abs(dot(v, normalize(cross(to, centre))));
-    return vec2<f32>(him.w * smoothstep(1.30, 1.55, size) * smoothstep(0.0, 0.45, nearer)
+    let looks = size * far / clamp(near, 1.0, far);
+    return vec2<f32>(him.w * smoothstep(1.30, 1.55, looks) * smoothstep(0.0, 0.45, nearer)
         * (1.0 - smoothstep(0.50 * size, 0.65 * size + 0.45, aside)), 0.0);
 }
 

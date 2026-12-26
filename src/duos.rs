@@ -355,7 +355,7 @@ pub fn animate_cascade_belts(mut commands: Commands, time: Res<Time>, planet: Re
         let sky = Vec3::new(0.45, 0.72, 1.0);
         // everything standing in the lit strip has been hit
         for side in [-CASCADE_BAND, CASCADE_BAND] {
-            bits.floor((0..=BELT_JOINTS).map(|i| [(spot(angle(i), 0.0, 0.10), sky * 1.6, 0.55 * fade), (spot(angle(i), side, 0.10), sky * 1.2, 0.0)]));
+            bits.under(|b| b.floor((0..=BELT_JOINTS).map(|i| [(spot(angle(i), 0.0, 0.10), sky * 1.6, 0.55 * fade), (spot(angle(i), side, 0.10), sky * 1.2, 0.0)])));
         }
         let tick = if belt.calm { 0.0 } else { (t * 12.0).floor() };
         for (strand, width) in [(0.0f32, 0.62), (1.0, 0.26), (2.0, 0.26)] {

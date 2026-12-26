@@ -264,7 +264,7 @@ pub fn bursts(
         let dir = sphere::offset_dir(e.dir, way, 1.6, planet.radius);
         let id = enemies::spawn_enemy(&mut commands, &assets, &planet, o.kind, dir, false, 1.0, 1.0, rng);
         let o = *o;
-        commands.entity(id).insert(Stunned { secs: 2.4 }).entry::<Enemy>().and_modify(move |mut b| {
+        commands.entity(id).try_insert(Stunned { secs: 2.4 }).entry::<Enemy>().and_modify(move |mut b| {
             (b.hp, b.max_hp, b.speed, b.damage, b.xp) = (o.hp, o.max_hp, o.speed, o.damage, o.xp);
             b.knock = way * 11.0;
         });

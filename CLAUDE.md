@@ -34,9 +34,11 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
   `./.astrobonk-bin`; `smoke.sh` runs the smoke matrix, `probes.sh` every staged test, `pace.sh`
   puts several bots' runs side by side; `win.sh <secs> <prefix> [args]` runs the
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
-  runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
+  runs a host and a client over loopback. Look at the screenshots — they are the only visual check. `flashes.py FILM` says whether a film flashes
+  more than anybody may be shown.
 - What stands under `#[cfg(windows)]` is compiled by nobody here: after touching it, or a crate it calls,
-  run `tools/dev/windows.sh --check` (two minutes).
+  run `tools/dev/windows.sh --check` (two minutes). And a shader or material that is new or changed has to get past
+  Microsoft's old compiler as well: `tools/dev/shaders.sh`.
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.
 - Set `APPDATA` to a temp dir when running tests (any system), or logs and saves land in the real
   profile (`home.rs`: `~/.local/share/astrobonk` on Linux).
@@ -97,6 +99,11 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
 9. Camera law (GDD §4/§13): never snap, aim from the unshaken position, total shake offset is
    clamped; the player is never knocked back by chip damage.
 10. Dev-only keys/flags must not ship active in a normal build (gate behind `--dev`).
+11. **Whoever is given something may be gone by the time it is carried out.** For an enemy, a shot, a drop, a
+   page: `try_insert`, `try_despawn`, `queue_silenced`, never `insert` or `with_children` (the engine ends the
+   game over the one, and the other leaves orphans). What is on a page is laid out anew with `kit::anew` and added
+   to with `kit::onto`; a man is undressed with `milo::strip`. A player's evening outlives it (`playlog::mishap`);
+   a test does not, and that is on purpose. After a windowed test `grep MISHAP` in its log.
 
 ## Module map
 `sphere` math · `relief` the lay of the land (`Terrain::surface`: the mesh AND the collision, so
@@ -107,7 +114,8 @@ a file to a boss; `threat` what is painted on the ground IS what hurts there; `a
 together every frame; `paint`, `noise`, `wire`, `probe`) · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
 cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
-blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to
+blink · `bestiary` the seven later enemies · `neighbours` the seven after those: a file each, `night` who comes
+after dark, `wire` what a joiner is told, and their rules are ONE plugin for both apps · `affixes` elites · `daynight` + `gimmicks` what each world does to
 you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events` what the sky does twice a stage: the table of planetary events, their
@@ -129,7 +137,8 @@ module each, `gaze` everybody looking at it, `witness` two machines comparing no
 run that waits when you look away) · `picture` how many pixels the world gets on a slow machine (the page over it
 keeps them all) · `curtain` the iris between scenes, and getting ready in the dark:
 **whatever is drawn for the first time in a fight belongs in its understudies.**
-Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`).
+Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`) · `ghosts` (`--dev --ghosts`)
+whether anybody is drawn who is not there.
 
 What the front of house looks into: `sets` small stages away from the world, with a layer, a light and a
 look of their own · `title` the edge of the moon he sits on · `turtle` HIM, his tank, and a bad signal

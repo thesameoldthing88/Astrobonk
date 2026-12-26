@@ -150,10 +150,10 @@ pub(super) fn guard(f: &Fight, g: &mut Guard) {
 }
 
 /// Every machine, for the man who sits at it: a telephone within reach that wants picking up, and
-/// what E does to it. (After `interact_system`, which has the prompt before anybody else.)
+/// what USE does to it. (After `interact_system`, which has the prompt before anybody else.)
 #[allow(clippy::type_complexity)]
 pub fn phones(
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<crate::input::Acts>,
     phase: Res<crate::run::RunPhase>,
     planet: Res<CurrentPlanet>,
     bosses: Query<(&Boss, &Enemy, &Fight)>,
@@ -175,15 +175,15 @@ pub fn phones(
     }
     for (b, e, f) in &bosses {
         let (thing, reach, line) = match b.kind {
-            BossKind::PartyLine if rings_for(f) => (PHONE, REACH, "[E] Pick up"),
-            BossKind::HollowCosmonaut if f.is(b.kind, Does::Wait, Step::Strike) => (cosmonaut::ANSWER, cosmonaut::ANSWER_REACH, "[E] Answer"),
+            BossKind::PartyLine if rings_for(f) => (PHONE, REACH, "[use] Pick up"),
+            BossKind::HollowCosmonaut if f.is(b.kind, Does::Wait, Step::Strike) => (cosmonaut::ANSWER, cosmonaut::ANSWER_REACH, "[use] Answer"),
             _ => continue,
         };
         if sphere::arc_dist(p.dir, e.dir, planet.radius) > reach {
             continue;
         }
         prompt.0 = Some(line.into());
-        if (keys.just_pressed(KeyCode::KeyE) || intent.interact) && time.elapsed_secs() > *hung_up {
+        if (acts.just(crate::input::Act::Use) || intent.interact) && time.elapsed_secs() > *hung_up {
             // (once is enough: the host will say what comes of it)
             *hung_up = time.elapsed_secs() + 0.6;
             uses.write(Use { by: id.0, thing, paid: 0 });

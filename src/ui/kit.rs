@@ -17,7 +17,7 @@
 //!                 p.spawn(kit.scrawl("do not lick this one again. - Milo", 18.0));
 //!                 p.spawn(kit.patch(Patch::Item(ItemKind::MoonCheese), 64.0));
 //!             });
-//!         kit.button(p, Tape::Mint, Some("ENTER"), "GO", 22.0).insert(MyGoButton);
+//!         kit.button(p, Tape::Mint, Some(Act::Big), "GO", 22.0).insert(MyGoButton);
 //!     });
 //! }
 //! ```
@@ -45,13 +45,15 @@
 //! [`Kit::typeset`] breaks a sentence or two the way a person would, for anything that wraps.
 //!
 //! **Units.** Lay out for 1280x720. `settings::apply_ui_scale` multiplies the player's UI scale
-//! by the size of the window, so 1080p and 4K are the same picture, sharper.
+//! by the size of the window, so 1080p and 4K are the same picture, sharper (a patch, too: one that
+//! has more pixels here than in the atlas is drawn again at its size, by itself: `enlarge`).
 //!
 //! **Motion** ([`Motion`]) owns a node's `UiTransform`: how it arrives, how it leans when pointed
 //! at, squashes when pressed, and jumps when [`Motion::punch`]ed. It is real time (the world is
 //! stopped under a panel) and only ever how a thing LOOKS: the node that is clicked never moves,
 //! so nothing on screen can delay a key or a click. [`Feel`] carries the accessibility settings;
-//! ask it before anything shakes or flashes.
+//! ask it before anything shakes or flashes. A page laid out again over itself does not come in a
+//! second time: [`settled`].
 //!
 //! **Never animate a node's layout.** Moving, turning and growing are `UiTransform`; a `Node` that
 //! changes every frame lays the whole screen out again every frame.
@@ -63,6 +65,7 @@
 //! **Colour.** The palette is below. `palette.danger()` is for danger and nothing else; on
 //! anything dark put it through `legible`, because not every player's danger is a bright red.
 
+use super::caps::{CapFor, Does, Keycap};
 use super::patches::{self, hue, Patch, Sheet};
 use super::stock::{self, Trim};
 use super::{still, typeface};
@@ -75,6 +78,7 @@ use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::tasks::{futures::check_ready, AsyncComputeTaskPool, Task};
 use bevy::ui::widget::NodeImageMode;
 use bevy::ui::UiSystems;
 use std::sync::Arc;
@@ -165,6 +169,7 @@ pub struct Kit {
     /// Two of them, to be swapped and turned over ([`stock::snow`]).
     pub snow: [Handle<Image>; 2],
     pub edges: Handle<Image>,
+    lasso: Handle<Image>,
     /// How wide the letters are, by [`Script`].
     widths: Arc<[typeface::Widths; 4]>,
 }
@@ -288,8 +293,7 @@ impl Kit {
     /// The picture alone, for swapping one patch for another on a node that has one.
     pub fn patch_image(&self, p: Patch) -> ImageNode {
         let i = self.order.iter().position(|q| *q == p).unwrap_or(0);
-        let (x, y) = Sheet::corner(i);
-        let at = Vec2::new(x as f32, y as f32);
+        let at = Sheet::corner(i);
         ImageNode { image: self.atlas.clone(), rect: Some(Rect::from_corners(at, at + patches::CELL as f32)), image_mode: NodeImageMode::Stretch, ..default() }
     }
 
@@ -321,6 +325,11 @@ impl Kit {
             }),
             ..default()
         }
+    }
+
+    /// The line of a marker round something ([`stock::lasso`]).
+    pub fn lasso(&self) -> ImageNode {
+        self.sliced(&self.lasso, stock::LASSO, Color::WHITE)
     }
 
     /// The stitching for a rarity.
@@ -360,36 +369,26 @@ impl Kit {
         e
     }
 
-    /// A key you can press.
-    pub fn key<'a>(&self, p: &'a mut Nest, key: &str, size: f32) -> EntityCommands<'a> {
-        let mut e = p.spawn((
-            Node {
-                min_width: Val::Px(size * 1.55),
-                padding: UiRect::axes(Val::Px(size * 0.36), Val::Px(size * 0.02)),
-                border: UiRect { left: Val::Px(2.0), right: Val::Px(2.0), top: Val::Px(2.0), bottom: Val::Px(4.0) },
-                border_radius: BorderRadius::all(Val::Px(size * 0.42)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_shrink: 0.0,
-                ..default()
-            },
-            BackgroundColor(CREAM),
-            BorderColor::all(INK),
-        ));
-        e.with_children(|p| {
-            p.spawn((Text::new(key), self.font(&self.display, size), TextColor(INK), TextLayout::new_with_no_wrap()));
-        });
-        e
+    /// The key for something: never a letter, but what it does. It says whatever does that now,
+    /// on whatever he has in his hand (`caps.rs`).
+    pub fn key<'a>(&self, p: &'a mut Nest, does: impl Into<Does>, size: f32) -> EntityCommands<'a> {
+        p.spawn((Keycap::new(does.into(), size, false), Node { flex_shrink: 0.0, ..row(size * 0.3) }))
+    }
+
+    /// And every key there is for it.
+    pub fn keys<'a>(&self, p: &'a mut Nest, does: impl Into<Does>, size: f32) -> EntityCommands<'a> {
+        p.spawn((Keycap::new(does.into(), size, true), Node { flex_shrink: 0.0, ..row(size * 0.3) }))
     }
 
     /// A button: a strip of tape, with its key beside the word. What is returned is the part
     /// that is clicked: it carries `Button`, holds still, and is where your marker goes.
-    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
+    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: impl Into<CapFor>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
         self.button_with(p, tape, key, words, size, |_| {})
     }
 
     /// A button with something after the word: a count, a price, a patch.
-    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<&str>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: impl Into<CapFor>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+        let CapFor(key) = key.into();
         let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
         e.with_children(|p| {
             p.spawn((
@@ -594,16 +593,22 @@ fn cut_stickers(
             Some(j) => TextLayout::new_with_justify(j),
             None => TextLayout::new_with_no_wrap(),
         };
-        commands.entity(e).with_children(|p| {
-            p.spawn((Layer(true), Text::new(&s.text), kit.font(ink, s.size), TextColor(s.ink), layout));
-            p.spawn((
-                Layer(false),
-                Text::new(&s.text),
-                kit.font(front, s.size),
-                TextColor(s.color),
-                layout,
-                Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), ..default() },
-            ));
+        let under = (Layer(true), Text::new(&s.text), kit.font(ink, s.size), TextColor(s.ink), layout);
+        let over = (
+            Layer(false),
+            Text::new(&s.text),
+            kit.font(front, s.size),
+            TextColor(s.color),
+            layout,
+            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), ..default() },
+        );
+        // (only if the page is still there by the time this is carried out: letters cut for one that
+        // has just been taken away belong to nobody, and lie in the corner of the screen for good)
+        commands.entity(e).queue_silenced(move |mut it: EntityWorldMut| {
+            it.with_children(|p| {
+                p.spawn(under);
+                p.spawn(over);
+            });
         });
     }
 }
@@ -776,6 +781,34 @@ impl Motion {
     pub fn replay(&mut self) {
         self.age = 0.0;
     }
+}
+
+/// Lays something on a page that was there before. (`with_children` is for one that is made in the
+/// same breath: if somebody has just taken this one away, its new contents would lie in the corner
+/// of the screen for the rest of the evening.)
+pub fn onto(commands: &mut Commands, page: Entity, lay: impl FnOnce(&mut Nest)) {
+    hand_over(commands, page, false, lay);
+}
+
+/// Takes off whatever lies on a page and lays something else on it. (Not `despawn_related`: on a
+/// page that has just been taken away the engine ends the game over it.)
+pub fn anew(commands: &mut Commands, page: Entity, lay: impl FnOnce(&mut Nest)) {
+    hand_over(commands, page, true, lay);
+}
+
+/// It is all put on a tray first. If there is no page any more by the time this is carried out, it
+/// goes where the tray goes.
+fn hand_over(commands: &mut Commands, page: Entity, clear: bool, lay: impl FnOnce(&mut Nest)) {
+    let tray = commands.spawn(Node::default()).id();
+    commands.entity(tray).with_children(lay);
+    commands.entity(page).queue_silenced(move |mut page: EntityWorldMut| {
+        if clear {
+            page.despawn_related::<Children>();
+        }
+        let all: Vec<Entity> = page.world().get::<Children>(tray).map_or_else(Vec::new, |kids| kids.iter().collect());
+        page.add_children(&all);
+    });
+    commands.entity(tray).despawn();
 }
 
 /// Everything on this page turned up long ago: for one that is laid out again over itself, and
@@ -1055,13 +1088,20 @@ fn show_tips(
     time: Res<Time<Real>>,
     mut asked: Local<(f32, f32)>,
     kit: Res<Kit>,
-    tips: Query<(&Tip, &Interaction, &InheritedVisibility)>,
+    (tips, notes, acts): (Query<(&Tip, &Interaction, &InheritedVisibility)>, Query<&Tip>, Res<crate::input::Acts>),
+    (finger, kids, places): (Res<super::finger::Finger>, Query<&Children>, Query<(&ComputedNode, &bevy::ui::UiGlobalTransform)>),
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     mut note: Query<(&mut Node, &ComputedNode, &mut Visibility), With<TipNote>>,
     mut parts: Query<(&TipPart, &mut Text, &mut Node), Without<TipNote>>,
 ) {
-    let tip = tips.iter().find(|(t, i, v)| **i != Interaction::None && v.get() && !t.head.is_empty()).map(|(t, ..)| t);
+    // (what the finger is on may only have one inside it: a row, and the patch at the end of it)
+    let on = finger.on().filter(|_| finger.is_out());
+    let tip = if finger.is_out() {
+        on.and_then(|e| std::iter::once(e).chain(kids.iter_descendants(e)).filter_map(|e| notes.get(e).ok()).find(|t| !t.head.is_empty()))
+    } else {
+        tips.iter().find(|(t, i, v)| **i != Interaction::None && v.get() && !t.head.is_empty()).map(|(t, ..)| t)
+    };
     let Ok((mut node, size, mut vis)) = note.single_mut() else {
         if tip.is_some() {
             commands
@@ -1093,7 +1133,7 @@ fn show_tips(
     };
     *rest += time.delta_secs();
     for (part, mut text, mut n) in &mut parts {
-        let s = whole([&tip.head, &tip.body, &tip.aside][part.0 as usize]);
+        let s = whole(&super::caps::in_words([&tip.head, &tip.body, &tip.aside][part.0 as usize], &acts));
         say(&mut text, &s);
         let d = if s.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
@@ -1107,17 +1147,25 @@ fn show_tips(
         node.width = width;
     }
     let Some(w) = windows.iter().next() else { return };
-    let Some(at) = w.cursor_position() else { return };
     let k = ui_scale.0.max(0.01);
-    let (at, room) = (at / k, Vec2::new(w.width(), w.height()) / k);
+    let room = Vec2::new(w.width(), w.height()) / k;
     let size = size.size * size.inverse_scale_factor;
-    let mut to = at + Vec2::new(18.0, 14.0);
-    if to.x + size.x > room.x - 6.0 {
-        to.x = (at.x - size.x - 12.0).max(6.0);
-    }
-    if to.y + size.y > room.y - 6.0 {
-        to.y = (at.y - size.y - 12.0).max(6.0);
-    }
+    let to = if let Some((node, at)) = on.and_then(|e| places.get(e).ok()) {
+        let (scale, _, mid) = at.to_scale_angle_translation();
+        let s = node.inverse_scale_factor;
+        beside(mid * s, node.size * scale * s * 0.5, size, room)
+    } else {
+        let Some(at) = w.cursor_position() else { return };
+        let at = at / k;
+        let mut to = at + Vec2::new(18.0, 14.0);
+        if to.x + size.x > room.x - 6.0 {
+            to.x = (at.x - size.x - 12.0).max(6.0);
+        }
+        if to.y + size.y > room.y - 6.0 {
+            to.y = (at.y - size.y - 12.0).max(6.0);
+        }
+        to
+    };
     let (l, t) = (Val::Px(to.x.round()), Val::Px(to.y.round()));
     if node.left != l || node.top != t {
         (node.left, node.top) = (l, t);
@@ -1128,9 +1176,30 @@ fn show_tips(
     }
 }
 
+/// Where a note goes that is about the thing under the finger: not over it, and not under his hand,
+/// which comes from below on the right.
+fn beside(mid: Vec2, half: Vec2, size: Vec2, room: Vec2) -> Vec2 {
+    const OFF: f32 = 16.0;
+    const HAND: f32 = 54.0;
+    let across = |y: f32| Vec2::new((mid.x - size.x * 0.5).clamp(6.0, (room.x - size.x - 6.0).max(6.0)), y);
+    let along = |x: f32| Vec2::new(x, (mid.y - half.y).clamp(6.0, (room.y - size.y - 6.0).max(6.0)));
+    let above = across(mid.y - half.y - OFF - size.y);
+    let below = across(mid.y + half.y + HAND);
+    let (left, right) = (along(mid.x - half.x - OFF - size.x), along(mid.x + half.x + HAND));
+    let fits = |at: &Vec2| at.cmpge(Vec2::splat(5.0)).all() && (*at + size).cmple(room - 5.0).all();
+    // (over a line of a list is the line he reads next)
+    let order = if super::finger::is_a_line(half) { [right, left, above, below] } else { [above, right, left, below] };
+    order.into_iter().find(fits).unwrap_or(above.max(Vec2::splat(6.0)))
+}
+
 // ------------------------------------------------------------------ making it all
 
 pub struct KitPlugin;
+
+/// The last hand on every page before it is laid out. Whoever takes a page away after `Update` goes
+/// before this (`panels::clear_away`).
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct LastTouch;
 
 impl Plugin for KitPlugin {
     fn build(&self, app: &mut App) {
@@ -1138,6 +1207,7 @@ impl Plugin for KitPlugin {
         let kit = make(world);
         world.insert_resource(kit);
         app.init_resource::<Feel>()
+            .init_resource::<Enlarger>()
             .init_resource::<super::LastFit>()
             .add_systems(PreUpdate, read_feel)
             .add_systems(Update, (light_buttons, show_tips))
@@ -1145,26 +1215,44 @@ impl Plugin for KitPlugin {
             // this frame
             // (and before anybody works out what can be seen and what lies over what: the letters
             // of a sticker are cut in here, and on a page that was laid out again they were under
-            // the dark behind it for a frame, headline and prices and all)
+            // the dark behind it for a frame, headline and prices and all; and a key that is drawn
+            // after that is blank for a frame)
             .add_systems(
                 PostUpdate,
-                (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
+                (super::caps::print, super::caps::name_them, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
                     .chain()
+                    .in_set(LastTouch)
                     .before(UiSystems::Prepare)
                     .before(UiSystems::Stack)
                     .before(VisibilitySystems::VisibilityPropagate),
-            );
+            )
+            // (the layout says how large)
+            .add_systems(PostUpdate, enlarge.after(UiSystems::Layout));
     }
+}
+
+/// What is on a weapon's patch, and a head altogether, is a photograph of the model.
+fn finish(p: Patch, b: &mut super::ink::Board) {
+    match p {
+        Patch::Weapon(k) => still::weapon(b, k, patches::UNITS),
+        Patch::Head(k) => still::helmet(b, k, patches::UNITS),
+        _ => {}
+    }
+}
+
+/// A picture for the GPU: its bytes, and those of so many smaller copies of it behind them.
+fn texture(w: u32, h: u32, levels: u32, data: Vec<u8>) -> Image {
+    let size = Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+    let mut img = Image::new_fill(size, TextureDimension::D2, &[0; 4], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    img.sampler = ImageSampler::linear();
+    img.texture_descriptor.mip_level_count = levels;
+    img.data = Some(data);
+    img
 }
 
 /// Draw everything there is to draw. Half a second of one core; it is spread over several.
 fn make(world: &mut World) -> Kit {
     let started = std::time::Instant::now();
-    let finish = |p: Patch, b: &mut super::ink::Board| match p {
-        Patch::Weapon(k) => still::weapon(b, k, patches::UNITS),
-        Patch::Head(k) => still::helmet(b, k, patches::UNITS),
-        _ => {}
-    };
     let (faces, sheet, stock) = std::thread::scope(|s| {
         let faces = s.spawn(typeface::make_all);
         let stock = s.spawn(|| {
@@ -1179,6 +1267,7 @@ fn make(world: &mut World) -> Kit {
                 white(stock::burst(), hue::INK),
             ];
             v.extend(Trim::ALL.map(|t| white(stock::trim(t), hue::INK)));
+            v.push(white(stock::lasso(), hue::INK));
             v
         });
         let sheet = Sheet::make(finish);
@@ -1187,29 +1276,19 @@ fn make(world: &mut World) -> Kit {
     let mut stock = stock.unwrap_or_default().into_iter();
 
     let mut images = world.resource_mut::<Assets<Image>>();
-    let mut picture = |w: u32, h: u32, data: Vec<u8>, levels: Option<(u32, Vec<u8>)>| {
-        let mut img = Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
-        img.sampler = ImageSampler::linear();
-        if let Some((n, all)) = levels {
-            img.texture_descriptor.mip_level_count = n;
-            img.data = Some(all);
-        }
-        images.add(img)
-    };
+    let atlas = images.add(texture(sheet.width, sheet.height, sheet.levels, sheet.data));
     let order = Arc::new(sheet.order);
-    let atlas = {
-        let first = (sheet.width * sheet.height * 4) as usize;
-        picture(sheet.width, sheet.height, sheet.data[..first].to_vec(), Some((sheet.levels, sheet.data)))
-    };
-    let mut next = |picture: &mut dyn FnMut(u32, u32, Vec<u8>, Option<(u32, Vec<u8>)>) -> Handle<Image>| stock.next().map(|(w, h, d)| picture(w, h, d, None)).unwrap_or_default();
+    let mut picture = |w: u32, h: u32, data: Vec<u8>| images.add(texture(w, h, 1, data));
+    let mut next = |picture: &mut dyn FnMut(u32, u32, Vec<u8>) -> Handle<Image>| stock.next().map(|(w, h, d)| picture(w, h, d)).unwrap_or_default();
     let [paper, slate, strip, card, back, stamp, burst] = std::array::from_fn(|_| next(&mut picture));
     let trims = std::array::from_fn(|_| next(&mut picture));
-    let glow = picture(128, 128, soft_disc(), None);
+    let lasso = next(&mut picture);
+    let glow = picture(128, 128, soft_disc());
     let snow = [0x2545_F491, 0x9E37_79B1].map(|seed| {
         let (w, h, d) = stock::snow(seed);
-        picture(w, h, d, None)
+        picture(w, h, d)
     });
-    let [edges, rays] = [stock::edges(), stock::rays()].map(|(w, h, d)| picture(w, h, d, None));
+    let [edges, rays] = [stock::edges(), stock::rays()].map(|(w, h, d)| picture(w, h, d));
 
     for h in &snow {
         if let Some(i) = images.get_mut(h) {
@@ -1258,6 +1337,7 @@ fn make(world: &mut World) -> Kit {
         glow,
         snow,
         edges,
+        lasso,
         widths,
     };
     // Bevy's own font is a monospace with half the characters missing (KNOWN_ISSUES L66: an em
@@ -1267,6 +1347,68 @@ fn make(world: &mut World) -> Kit {
     }
     info!("the kit is made: {} patches, 6 cuts of type, in {:.0} ms", kit.order.len(), started.elapsed().as_secs_f32() * 1000.0);
     kit
+}
+
+/// The large pictures there are, and the ones that are being drawn.
+#[derive(Resource, Default)]
+struct Enlarger {
+    done: Vec<(Patch, usize, Handle<Image>)>,
+    drawing: Vec<(Patch, usize, Task<Vec<u8>>)>,
+}
+
+/// So many of them are kept for the next time.
+const KEPT: usize = 64;
+
+/// A patch that has more pixels on this screen than in the atlas is drawn again at the size it has
+/// here: a card's picture is three times the atlas's on a 4K screen, and was soft. It is done off to
+/// one side; the small one stands in for the few frames it takes, while the page is still arriving.
+/// Nobody has to ask for it, and whoever lays another patch on a node lays it as ever.
+fn enlarge(kit: Res<Kit>, mut e: ResMut<Enlarger>, mut images: ResMut<Assets<Image>>, mut shown: Query<(&ComputedNode, &mut ImageNode)>) {
+    let Enlarger { done, drawing } = &mut *e;
+    // too many: only those that somebody is looking at stay (asked before new ones come in, which
+    // nobody has a hold of yet)
+    if done.len() > KEPT {
+        done.retain(|(.., h)| matches!(h, Handle::Strong(h) if Arc::strong_count(h) > 1));
+    }
+    drawing.retain_mut(|(p, px, task)| {
+        let Some(data) = check_ready(task) else { return true };
+        done.push((*p, *px, images.add(texture(*px as u32, *px as u32, 2, data))));
+        false
+    });
+    for (node, mut image) in &mut shown {
+        let wide = node.size().max_element();
+        let (small, fits) = (image.image == kit.atlas, wide <= patches::CELL as f32);
+        if small && fits || !matches!(image.image_mode, NodeImageMode::Stretch) {
+            continue;
+        }
+        // which patch it is, the picture says
+        let which = if small { image.rect.and_then(|r| kit.order.get(Sheet::index(r.min)).copied()) } else { done.iter().find(|(.., h)| *h == image.image).map(|d| d.0) };
+        let Some(p) = which else { continue };
+        if fits {
+            // the window has been made smaller
+            let back = kit.patch_image(p);
+            (image.image, image.rect) = (back.image, back.rect);
+            continue;
+        }
+        // a little over, for one that is pointed at; and in steps, or a window that is being pulled
+        // larger would have them all drawn again at every pixel of it
+        let px = ((wide * 1.1) as usize).next_multiple_of(64).min(768);
+        if let Some((.., large)) = done.iter().find(|d| (d.0, d.1) == (p, px)) {
+            if image.image != *large {
+                image.image = large.clone();
+                image.rect = None;
+            }
+        } else if !drawing.iter().any(|d| (d.0, d.1) == (p, px)) {
+            let task = AsyncComputeTaskPool::get().spawn(async move {
+                let mut b = patches::draw(p, px);
+                finish(p, &mut b);
+                let mut data = b.bytes(hue::INK);
+                data.extend(b.halved().bytes(hue::INK));
+                data
+            });
+            drawing.push((p, px, task));
+        }
+    }
 }
 
 /// A soft round light, 128 across.
@@ -1280,11 +1422,44 @@ fn soft_disc() -> Vec<u8> {
         .collect()
 }
 
+/// A page that is laid out anew has the new things on it and nothing else; and of one that has been
+/// taken away in the same breath nothing is left.
+fn anew_check() -> Result<(), String> {
+    let mut w = World::new();
+    let two = |p: &mut Nest| {
+        p.spawn(Node::default()).with_child(Node::default());
+    };
+    let page = w.spawn(Node::default()).id();
+    for lay in [anew, anew, onto] {
+        lay(&mut w.commands(), page, two);
+        w.flush();
+    }
+    let count = |w: &mut World| w.query::<&Node>().iter(w).count();
+    let (on_it, there) = (w.get::<Children>(page).map_or(0, |kids| kids.len()), count(&mut w));
+    if (on_it, there) != (2, 5) {
+        return Err(format!("a page laid out twice and added to has {on_it} things on it, and there are {there} altogether"));
+    }
+    let mut commands = w.commands();
+    commands.entity(page).despawn();
+    for lay in [anew, onto] {
+        lay(&mut commands, page, two);
+    }
+    w.flush();
+    match count(&mut w) {
+        0 => Ok(()),
+        n => Err(format!("of a page that was taken away {n} things are left lying about")),
+    }
+}
+
 /// Everything there is a picture of, and nobody is missing one.
 pub fn self_check() -> Result<(), String> {
+    anew_check()?;
     let all = Patch::all();
     if let Some((i, p)) = all.iter().enumerate().find(|(i, p)| all[..*i].contains(p)) {
         return Err(format!("patch {i}, {p:?}, is on the sheet twice"));
+    }
+    if let Some(i) = (0..all.len()).find(|i| Sheet::index(Sheet::corner(*i)) != *i) {
+        return Err(format!("the atlas does not find patch {i} again"));
     }
     for (i, m) in typeface::make_all().into_iter().enumerate() {
         for bytes in [Some(m.front), m.ink].into_iter().flatten() {
@@ -1323,6 +1498,10 @@ pub fn self_check() -> Result<(), String> {
         if got.as_deref() != want {
             return Err(format!("{words:?} is broken as {got:?}"));
         }
+    }
+    let stock = [("paper", stock::paper()), ("tape", stock::tape()), ("card", stock::card()), ("card's back", stock::card_back()), ("stamp", stock::stamp()), ("burst", stock::burst())];
+    if let Some((what, _)) = stock.iter().chain(&super::scraps::cuttings()).find(|(_, b)| b.runs_off()) {
+        return Err(format!("the {what} runs over the edge of its own picture, and goes in steps at an angle"));
     }
     if SuitKind::ALL.iter().any(|k| still::window(*k).half.min_element() < 0.05) {
         return Err("a helmet on a patch has no window to put eyes in".into());

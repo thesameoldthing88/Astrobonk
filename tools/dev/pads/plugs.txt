@@ -1,0 +1,23 @@
+# PULLED OUT, PUT BACK, AND A SECOND ONE. A pad that goes in the middle of a fight stops the game and
+# says so; one that comes later is taken up like the first; a stick that leans by itself is nobody.
+#   tools/dev/win.sh 900 PREFIX --dev --hurry --pad tools/dev/pads/plugs.txt
+until title 120; wait 1.5; expect keys
+drift left 0.24 0.1; wait 3; expect keys                # worn out, and nobody has touched it
+press south; expect pad; wait 0.5; expect on LAUNCH
+key ArrowDown; expect keys; wait 1; expect keys         # it leans on, and the words stay with the keys
+press north; expect pad; to LAUNCH
+drift left 0.13 0.08                                    # worn as they usually are: that is the dead zone's
+press south; until wardrobe 30; wait 1; press start; until chart 60; wait 1; press start; until ground 240; wait 1
+expect walk 0; expect pad                               # and he does not walk
+drift left 0 0
+stick left 0 0.5; wait 1; expect walk 0.42; stick left 0 0
+fight 4
+unplug; until pause 10; wait 0.8; expect says THE PAD IS GONE; shot gone; stay pause 1
+plug; wait 1; stay pause 0.5; press start; until ground 10; expect pad; stay ground 1
+pad 2; press west; wait 0.3; expect pad; fight 3        # his little brother's
+unplug; until pause 10; wait 0.8; shot gone-too
+key KeyW; expect keys; key Escape; until ground 10; expect keys
+key KeyW for 1; mouse 60 0; expect keys
+pad 1; press north; expect pad
+press start; until pause 10; wait 0.6; expect on BACK TO IT; press south; until ground 10
+end

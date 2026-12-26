@@ -3,7 +3,9 @@
 //! Paper with an ink edge and a hard little shadow, embossed label tape, the stitching round a
 //! card, the rubber stamp, the glow and the snow. Pictures only: `kit.rs` turns them into
 //! nodes. Everything is drawn at twice the size it is used at ([`FINE`]) on a 1280x720 screen,
-//! so it still holds an edge at 4K.
+//! so it still holds an edge at 4K. Nothing may reach the edge of its own picture (a self-check
+//! looks): that edge is the node's, and goes in steps as soon as the thing lies at an angle, which
+//! here is nearly always.
 //!
 //! What a palette may recolour (tape, card trims, glows) is drawn in greys and tinted by the
 //! node that shows it: white comes out as the colour itself, grey as its shade, ink stays ink.
@@ -72,7 +74,7 @@ pub const DROP: Vec2 = Vec2::new(3.0, 4.0);
 
 fn sheet_of(fill: Rgb, shade: Rgb, lines: bool) -> Board {
     let mut b = Board::new(256, 256, 128.0);
-    let half = v(62.0, 61.5);
+    let half = v(61.2, 60.7);
     let c = v(-1.5, -2.0);
     b.fill(&cut_out(c + DROP, half, 17.0, 0.7, 1.0), INK);
     b.fill(&cut_out(c, half, 17.0, 0.7, 1.0), INK);
@@ -103,12 +105,12 @@ pub fn tape() -> Board {
     let mut b = Board::new(168, 72, 84.0);
     let end = |x: f32, s: f32| [v(x, -13.5), v(x + 1.6 * s, -6.0), v(x - 0.6 * s, 0.0), v(x + 1.2 * s, 7.0), v(x + 0.2 * s, 13.5)];
     let ring = |grow: f32| {
-        let mut p: Vec<Vec2> = end(38.0, 1.0).to_vec();
+        let mut p: Vec<Vec2> = end(36.0, 1.0).to_vec();
         p.extend(end(-38.0, 1.0).into_iter().rev());
         fatten(&p.iter().copied().chain([p[0]]).collect::<Vec<_>>(), grow).into_iter().chain([p]).collect::<Vec<_>>()
     };
     let lay = |b: &mut Board, d: Vec2, grow: f32, c: Paint| b.at(d, Vec2::ONE, 0.0, |b| ring(grow).into_iter().for_each(|r| b.fill(&[r], c)));
-    lay(&mut b, v(1.6, 2.4), 2.4, INK.into());
+    lay(&mut b, v(1.4, 1.6), 2.4, INK.into());
     lay(&mut b, v(0.0, 0.0), 2.4, INK.into());
     let face = ring(0.01).pop().map(|r| vec![r]).unwrap_or_default();
     b.fill(&face, 0xEDEDED);
@@ -117,6 +119,19 @@ pub fn tape() -> Board {
         b.fill(&slab(v(0.0, 12.4), v(60.0, 2.6), 0.0), 0xBDBDC6);
         b.fill(&slab(v(0.0, -9.4), v(60.0, 1.5), 0.0), 0xFFFFFF);
         b.fill(&slab(v(0.0, -13.2), v(60.0, 1.4), 0.0), 0xCFCFD6);
+    });
+    b
+}
+
+/// How much of the marker's line is its corners, pixels.
+pub const LASSO: Vec2 = Vec2::new(44.0, 44.0);
+
+/// A line drawn round something with a fat marker, in one go: its corners are not all alike, and
+/// where it closes it has gone a little too far both ways.
+pub fn lasso() -> Board {
+    let mut b = Board::new(104, 104, 52.0);
+    b.inked(2.1, INK, |b| {
+        b.draw("M20.4 -25 C19.6 -12 20.2 -2 20 5 C19.8 15 15 20 4 20 L-9 20 C-16.5 20 -20 16 -20 8 L-20 -5 C-20 -15 -15 -20 -6 -20 L6 -20 C13 -20 19 -20.6 25 -22", 4.6, CREAM);
     });
     b
 }

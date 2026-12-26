@@ -8,14 +8,22 @@
 //! was running a moment ago, and his fingers do not know yet. The chest waits until its card has
 //! turned (`TURNED`), because the key that takes it is the one that opened the lid.
 //!
+//! None of them takes its page down. It is over when the phase, or the lid, says so, whoever said
+//! it, and [`clear_away`] has it off the glass in that same frame. And one that is laid out again
+//! (a card banished, something sold, an assist switched on) is whole and in its place from its
+//! first frame: anything less is a blink.
+//!
 //! In a squad nothing stands still behind any of them, and they say so (`hurry`); whoever goes
 //! down over one is let go of it (`interact::let_go`). What would end a run asks first ([`ask`]).
 
+use super::caps::Does;
 use super::cards::{self, CardSpec, Fate, Home, Laid};
 use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::finger::{Finger, First};
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
+use crate::input::{Act, Acts};
 use crate::interact::{ChestPanel, Gift, Interactable, ShopPanel, Use};
 use crate::messages::{BannerMsg, Sfx, SfxMsg};
 use crate::net::NetRole;
@@ -67,7 +75,6 @@ pub struct LeaveSessionBtn;
 const CARD_GAP: f32 = 18.0;
 /// One card after another, seconds.
 const DEAL_STEP: f32 = 0.075;
-const KEYS: [&str; 4] = ["1", "2", "3", "4"];
 /// Real seconds a new hand lies there before it can be answered.
 const BLINK: f32 = 0.3;
 /// ...and what came out of a chest, which has to turn over first. Whoever hits E twice over a lid
@@ -106,7 +113,7 @@ fn whereabouts(at: &UiGlobalTransform, node: &ComputedNode) -> (Vec2, f32) {
 #[derive(Component)]
 pub struct AskBtn;
 
-/// ...with the button in it, and until when it is up, in real seconds.
+/// ...with the button in it, and how much longer it is up.
 #[derive(Component)]
 pub struct Sure(pub f32);
 
@@ -119,26 +126,31 @@ pub fn ask(
     asks: Query<(Entity, Ref<Interaction>, &ChildOf), With<AskBtn>>,
     answers: Query<(Entity, &ChildOf), Or<(With<AbandonBtn>, With<LeaveSessionBtn>)>>,
     mut sure: Query<(Entity, &ChildOf, &mut Sure, &mut Node, &mut Motion)>,
-    mut finger: ResMut<super::finger::Finger>,
+    mut finger: ResMut<Finger>,
+    (mut acts, settings): (ResMut<Acts>, Res<super::settings::SettingsOpen>),
 ) {
-    let (now, then) = (time.elapsed_secs(), time.elapsed_secs() - time.delta_secs());
+    // (a hitch must not eat a question before anybody has read it)
+    let dt = time.delta_secs().min(0.1);
+    // (BACK is a no: the question goes, and the page stays)
+    let no = !settings.0 && sure.iter().any(|(_, _, s, ..)| s.0 > 0.0) && acts.take(Act::Back);
     let which = asks.iter().find(|(_, i, _)| i.is_changed() && **i == Interaction::Pressed).map(|(.., at)| at.parent());
     for (e, at, mut s, mut n, mut m) in &mut sure {
         // what the finger is taken to, and back from when nobody has said yes
         let ends = asks.iter().find(|(.., p)| p.parent() == at.parent()).map(|a| a.0).zip(answers.iter().find(|(_, p)| p.parent() == e).map(|a| a.0));
-        let up = |t: f32| t < s.0;
-        let read = |t: f32| up(t) && s.0 - t < ASKING - super::finger::SETTLE;
+        let (then, now) = (s.0, if no { 0.0 } else { s.0 - dt });
+        let read = |left: f32| left > 0.0 && left < ASKING - super::finger::SETTLE;
         match ends {
             Some((asks, answer)) if read(now) && !read(then) => finger.lead(asks, answer),
-            Some((asks, answer)) if up(then) && !up(now) => finger.lead(answer, asks),
+            Some((asks, answer)) if then > 0.0 && now <= 0.0 => finger.lead(answer, asks),
             _ => {}
         }
+        s.0 = now.max(0.0);
         if let Some(which) = which {
             // (one question at a time)
-            s.0 = if at.parent() == which { now + ASKING } else { 0.0 };
+            s.0 = if at.parent() == which { ASKING } else { 0.0 };
             m.replay();
         }
-        let d = if now < s.0 { Display::Flex } else { Display::None };
+        let d = if s.0 > 0.0 { Display::Flex } else { Display::None };
         if n.display != d {
             n.display = d;
         }
@@ -167,8 +179,10 @@ struct Heading<'a> {
 
 fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
     let arrive = |delay: f32| if h.fresh { Motion::pop(delay) } else { Motion::default() };
-    // (over the light a good card throws)
-    p.spawn((Node { justify_content: JustifyContent::Center, flex_shrink: 0.0, ..row(12.0) }, ZIndex(1))).with_children(|p| {
+    // (over the light a good card throws; and with room under it for a card that comes up to meet
+    // the finger, with the line that is drawn round it)
+    let under = Val::Px(if h.tape.is_some() { 15.0 } else { 5.0 });
+    p.spawn((Node { justify_content: JustifyContent::Center, flex_shrink: 0.0, margin: UiRect::bottom(under), ..row(12.0) }, ZIndex(1))).with_children(|p| {
         if let Some(patch) = h.patch {
             p.spawn((kit.patch(patch, 78.0), arrive(0.0).leaning(-0.08)));
         }
@@ -315,12 +329,15 @@ pub fn sync_choice_panel(
                 .iter()
                 .enumerate()
                 .map(|(i, opt)| {
-                    let laid = Laid { at: fresh.then_some(0.03 + DEAL_STEP * i as f32), key: KEYS.get(i).copied(), doomed: panel.banishing, ..default() };
+                    let laid = Laid { at: fresh.then_some(0.03 + DEAL_STEP * i as f32), key: Some(Act::Card(i as u8)), doomed: panel.banishing, ..default() };
                     (CardSpec::of(opt, run, &save, global.greed_stacks), laid)
                 })
                 .collect();
             cards::deal(root, &kit, palette, CARD_GAP, &cards, |i, e| {
                 e.insert(ChoiceCard(i));
+                if i == (cards.len() - 1) / 2 {
+                    e.insert(First::default());
+                }
             });
 
             if panel.is_levelup {
@@ -335,13 +352,13 @@ pub fn sync_choice_panel(
                 let can_banish = run.banishes > 0 || panel.banishing;
                 let (skip_gold, _) = run.skip_reward();
                 root.spawn(Node { justify_content: JustifyContent::Center, margin: UiRect::top(Val::Px(8.0)), ..row(12.0) }).with_children(|p| {
-                    kit.button_with(p, rtape, Some("R"), "REFRESH", 20.0, |p| count(p, &kit, &rcount, rpatch)).insert(RefreshBtn);
+                    kit.button_with(p, rtape, Some(Act::Again), "REFRESH", 20.0, |p| count(p, &kit, &rcount, rpatch)).insert(RefreshBtn);
                     if panel.banishing {
-                        kit.button(p, Tape::Pink, Some("B"), "NEVER MIND", 20.0).insert(BanishBtn);
+                        kit.button(p, Tape::Pink, Some(Act::Ban), "NEVER MIND", 20.0).insert(BanishBtn);
                     } else {
-                        kit.button_with(p, if can_banish { Tape::Pink } else { Tape::Dull }, Some("B"), "BANISH", 20.0, |p| count(p, &kit, &run.banishes.to_string(), None)).insert(BanishBtn);
+                        kit.button_with(p, if can_banish { Tape::Pink } else { Tape::Dull }, Some(Act::Ban), "BANISH", 20.0, |p| count(p, &kit, &run.banishes.to_string(), None)).insert(BanishBtn);
                     }
-                    kit.button_with(p, Tape::Cream, Some("X"), "SKIP", 20.0, |p| {
+                    kit.button_with(p, Tape::Cream, Some(Act::Skip), "SKIP", 20.0, |p| {
                         count(p, &kit, &format!("+{}", commas(skip_gold as i64)), gold);
                         count(p, &kit, "+XP", None);
                     })
@@ -362,7 +379,7 @@ pub fn sync_choice_panel(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn choice_input(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     cards: Query<(&Interaction, &ChoiceCard), Changed<Interaction>>,
     (refresh, banish, skip): (
         Query<&Interaction, (Changed<Interaction>, With<RefreshBtn>)>,
@@ -377,7 +394,7 @@ pub fn choice_input(
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
     (kit, mut hand, placed): (Res<Kit>, ResMut<Hand>, Placed<ChoiceCard>),
-    (time, table): (Res<Time<Real>>, Query<(), With<ChoiceRoot>>),
+    (time, table, mut finger): (Res<Time<Real>>, Query<(), With<ChoiceRoot>>, ResMut<Finger>),
 ) {
     if !matches!(*phase, RunPhase::LevelUp | RunPhase::Modal) || panel.options.is_empty() {
         return;
@@ -395,8 +412,8 @@ pub fn choice_input(
     };
 
     let mut pick: Option<usize> = None;
-    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4].iter().enumerate() {
-        if keys.just_pressed(*key) && i < panel.options.len() {
+    for i in 0..panel.options.len().min(4) {
+        if acts.just(Act::Card(i as u8)) {
             pick = Some(i);
         }
     }
@@ -406,20 +423,20 @@ pub fn choice_input(
         }
     }
 
-    let mut do_refresh = keys.just_pressed(KeyCode::KeyR);
+    let mut do_refresh = acts.just(Act::Again);
     for i in &refresh {
         if *i == Interaction::Pressed {
             do_refresh = true;
         }
     }
-    let mut do_banish = keys.just_pressed(KeyCode::KeyB);
+    let mut do_banish = acts.just(Act::Ban) || (panel.banishing && acts.just(Act::Back));
     for i in &banish {
         if *i == Interaction::Pressed {
             do_banish = true;
         }
     }
     // (not S: that is how he walks away from things, and the cards come up while he does)
-    let mut do_skip = keys.just_pressed(KeyCode::KeyX);
+    let mut do_skip = acts.just(Act::Skip);
     for i in &skip {
         if *i == Interaction::Pressed {
             do_skip = true;
@@ -445,6 +462,10 @@ pub fn choice_input(
             // B toggles banish mode, so a misclick costs nothing.
             if panel.banishing || run.banishes > 0 {
                 panel.banishing = !panel.banishing;
+                if panel.banishing {
+                    // (which one: that is asked of the cards)
+                    finger.start_over();
+                }
                 sfx.write(SfxMsg(Sfx::Click));
             } else {
                 sfx.write(SfxMsg(Sfx::Deny));
@@ -454,6 +475,8 @@ pub fn choice_input(
         if do_skip {
             run.take_skip();
             finish_choice(&mut run, &mut panel, &mut phase, &save, &mut hand);
+            finger.start_over();
+            acts.spend_all();
             sfx.write(SfxMsg(Sfx::Coin));
             return;
         }
@@ -497,6 +520,8 @@ pub fn choice_input(
         sfx.write(SfxMsg(Sfx::Pick));
     }
     finish_choice(&mut run, &mut panel, &mut phase, &save, &mut hand);
+    finger.start_over();
+    acts.spend_all();
 }
 
 fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut RunPhase, save: &MetaSave, hand: &mut Hand) {
@@ -518,21 +543,17 @@ fn finish_choice(run: &mut PlayerState, panel: &mut ChoicePanel, phase: &mut Run
     *phase = RunPhase::Playing;
 }
 
-/// The key that closes a panel has done its work. Left where it lies, whoever looks next this
-/// frame finds the world running again and a key just pressed: E would open the shop straight
-/// back up, Escape would put the pause menu where the chest was (L50), and the number would take
-/// a card of whatever hand was waiting behind it (L75).
-fn put_away(keys: &mut ButtonInput<KeyCode>) {
-    for key in [KeyCode::KeyE, KeyCode::Escape, KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3] {
-        keys.clear_just_pressed(key);
-    }
-}
-
 /// Chest reveal panel lifecycle.
+///
+/// The key that closes a panel, this one or any other, has done its work ([`Acts::spend_all`]).
+/// Left where it lies, whoever looks next this frame finds the world running again and a key just
+/// pressed: E would open the shop straight back up, ESC would put the pause menu where the chest
+/// was (L50), the number would take a card of whatever hand was waiting behind it (L75), and the
+/// button that says yes on a pad would jump.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn chest_panel(
     mut commands: Commands,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     mut chest: ResMut<ChestPanel>,
     mut q_run: Query<(&PlayerId, &mut PlayerState), With<crate::player::LocalPlayer>>,
     global: Res<RunState>,
@@ -576,27 +597,27 @@ pub fn chest_panel(
                 });
                 root.spawn(Node { justify_content: JustifyContent::Center, ..row(14.0) }).with_children(|p| {
                     // (1 and 2 do it too, and ENTER takes it)
-                    kit.button_with(p, Tape::Mint, Some("E"), "TAKE IT", 22.0, |p| {
+                    kit.button_with(p, Tape::Mint, Does::Answer(Act::Use, Act::Yes), "TAKE IT", 22.0, |p| {
                         if cost > 0 {
                             count(p, &kit, &format!("-{}", commas(cost as i64)), Some(Patch::Sign(Sign::Gold)));
                         }
                     })
-                    .insert(ChestTake);
-                    kit.button(p, Tape::Cream, Some("ESC"), "LEAVE IT", 22.0).insert(ChestLeave);
+                    .insert((ChestTake, First::default()));
+                    kit.button(p, Tape::Cream, Some(Act::Back), "LEAVE IT", 22.0).insert(ChestLeave);
                 });
             });
         });
         return;
     }
 
-    let mut do_take = keys.any_just_pressed([KeyCode::Digit1, KeyCode::KeyE, KeyCode::Enter, KeyCode::NumpadEnter]);
+    let mut do_take = [Act::Card(0), Act::Use, Act::Yes].into_iter().any(|a| acts.just(a)) || acts.start();
     for i in &take {
         if *i == Interaction::Pressed {
             do_take = true;
         }
     }
     do_take &= time.elapsed_secs() - *dealt >= TURNED;
-    let mut do_leave = keys.just_pressed(KeyCode::Digit2) || keys.just_pressed(KeyCode::Escape);
+    let mut do_leave = acts.just(Act::Card(1)) || acts.just(Act::Back);
     for i in &leave {
         if *i == Interaction::Pressed {
             do_leave = true;
@@ -604,7 +625,7 @@ pub fn chest_panel(
     }
 
     if do_take || do_leave {
-        put_away(&mut keys);
+        acts.spend_all();
     }
     if do_take {
         if chest.take(*id, &mut run, &save, global.greed_stacks, &mut uses) {
@@ -686,7 +707,7 @@ fn patter(offers: &[(crate::content::items::ItemKind, Rarity, u64, bool)], gold:
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn shop_panel(
     mut commands: Commands,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     mut shop: ResMut<ShopPanel>,
     mut q_run: Query<&mut PlayerState, With<crate::player::LocalPlayer>>,
     global: Res<RunState>,
@@ -721,11 +742,14 @@ pub fn shop_panel(
                 // says so, instead of a price that silently refuses
                 let why = if run.item_count(*item) >= item.def().max_stacks { "MAXED" } else { "BANISHED" };
                 let gone = if *sold { Some("SOLD") } else { (!item_available(&run, *item)).then_some(why) };
-                let laid = Laid { at: (!bought).then_some(0.05 + DEAL_STEP * i as f32), key: KEYS.get(i).copied(), price: Some((*price, run.gold >= *price)), gone, ..default() };
+                let laid = Laid { at: (!bought).then_some(0.05 + DEAL_STEP * i as f32), key: Some(Act::Card(i as u8)), price: Some((*price, run.gold >= *price)), gone, ..default() };
                 (CardSpec::loot(*item, *grade, &run, changes), laid)
             })
             .collect();
         let (says, wide) = bubble_words(&kit, control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought)));
+        // (the finger starts in the middle of what he can pay for, or else at the way out)
+        let mine: Vec<usize> = (0..goods.len()).filter(|i| goods[*i].1.gone.is_none() && goods[*i].1.price.is_some_and(|p| p.1)).collect();
+        let first = mine.get(mine.len().saturating_sub(1) / 2).copied();
         commands.spawn((ShopRoot, super::clicks::Opens, backdrop(0.56, !bought), GlobalZIndex(10))).with_children(|overlay| {
             overlay.spawn(fit_column(bought.then_some(fit.0))).with_children(|root| {
                 root.spawn(Node { flex_shrink: 0.0, ..row(20.0) }).with_children(|p| {
@@ -764,6 +788,9 @@ pub fn shop_panel(
                         // (kept on a card that is gone too: the input knows not to sell it again)
                         if goods[i].1.gone.is_none() {
                             e.insert(ShopBuy(i));
+                            if first == Some(i) {
+                                e.insert(First::default());
+                            }
                         } else {
                             e.remove::<(Button, Interaction, kit::Tactile)>();
                         }
@@ -774,7 +801,11 @@ pub fn shop_panel(
                         p.spawn(kit.patch(Patch::Sign(Sign::Gold), 32.0));
                         p.spawn(Sticker::new(commas(run.gold as i64), 22.0, GOLD));
                     });
-                    kit.button(p, Tape::Cream, Some("E"), "WALK AWAY", 22.0).insert(ShopClose);
+                    let mut out = kit.button(p, Tape::Cream, Does::Answer(Act::Use, Act::Back), "WALK AWAY", 22.0);
+                    out.insert(ShopClose);
+                    if first.is_none() {
+                        out.insert(First::default());
+                    }
                     if let Some((tape, words)) = hurry(&role) {
                         kit.tape(p, tape, words, 16.0, 0.02);
                     }
@@ -794,9 +825,9 @@ pub fn shop_panel(
     }
 
     let mut buy_idx: Option<usize> = None;
-    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].iter().enumerate() {
-        if keys.just_pressed(*key) {
-            buy_idx = Some(i);
+    for i in 0..3 {
+        if acts.just(Act::Card(i)) {
+            buy_idx = Some(i as usize);
         }
     }
     for (interaction, b) in &buys {
@@ -835,14 +866,14 @@ pub fn shop_panel(
         }
     }
 
-    let mut close = keys.just_pressed(KeyCode::KeyE) || keys.just_pressed(KeyCode::Escape);
+    let mut close = acts.just(Act::Use) || acts.just(Act::Back) || acts.start();
     for i in &closes {
         if *i == Interaction::Pressed {
             close = true;
         }
     }
     if close {
-        put_away(&mut keys);
+        acts.spend_all();
         shop.open = false;
         *phase = RunPhase::Playing;
         sfx.write(SfxMsg(Sfx::Click));
@@ -866,7 +897,7 @@ pub fn despawn_panels(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn pause_panel(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut acts: ResMut<Acts>,
     mut phase: ResMut<RunPhase>,
     mut run: ResMut<RunState>,
     q_ps: Query<&PlayerState, With<crate::player::LocalPlayer>>,
@@ -876,7 +907,7 @@ pub fn pause_panel(
     abandon: Query<&Interaction, (Changed<Interaction>, With<AbandonBtn>)>,
     psettings: Query<&Interaction, (Changed<Interaction>, With<PauseSettingsBtn>)>,
     leave: Query<&Interaction, (Changed<Interaction>, With<LeaveSessionBtn>)>,
-    (role, mine, squad): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
+    (role, mine, squad, gone): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad, Res<crate::input::PadGone>),
     mut leave_out: MessageWriter<crate::net::LeaveSession>,
     mut before: Local<Option<(crate::content::palettes::Palette, crate::save::AssistOptions)>>,
     save_c: Res<crate::save::MetaSave>,
@@ -900,7 +931,7 @@ pub fn pause_panel(
     }
     match *phase {
         RunPhase::Playing => {
-            if keys.just_pressed(KeyCode::Escape) {
+            if acts.take(Act::Pause) {
                 *phase = RunPhase::Paused;
             }
         }
@@ -913,7 +944,7 @@ pub fn pause_panel(
                     // (whoever is down does not count: the horde is as big as the squad that stands)
                     let (_, mates) = super::coop_hud::squad_view(&role, &mine, &squad);
                     let standing = mates.iter().filter(|m| !m.v.down).count() + usize::from(!ps.dead);
-                    overlay.spawn(fit_column(fit)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
+                    overlay.spawn(fit_column(fit)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing, gone.0));
                 });
                 if let Some(was) = was {
                     page.queue(kit::settled);
@@ -921,13 +952,14 @@ pub fn pause_panel(
                     return;
                 }
             }
-            let mut do_resume = keys.just_pressed(KeyCode::Escape);
+            let mut do_resume = acts.just(Act::Back) || acts.just(Act::Pause);
             for i in &resume {
                 if *i == Interaction::Pressed {
                     do_resume = true;
                 }
             }
             if do_resume {
+                acts.spend_all();
                 *phase = RunPhase::Playing;
             }
             for i in &abandon {

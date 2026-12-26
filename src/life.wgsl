@@ -1,7 +1,20 @@
 // How alive the Dark Moon is just now: what ground.wgsl, scenery.wgsl and bloom.wgsl all go by in a
 // spore bloom, so that the veins, the hats and the small ones light up, hold their breath and go out
-// together. See src/events/bloom/looks.rs, which fills it in; all nought means that there is none.
+// together. See src/events/bloom/looks.rs; all nought means that there is none.
 #define_import_path astrobonk::life
+
+// What the ground and the furniture are told of a bloom, when it comes on and when somebody strikes
+// a cap (looks.rs, `Told`). The rest they work out by the clock: `life_now`.
+struct Bloom {
+    // when it came on (globals.time); seconds until all is open; seconds of it in all; seconds of
+    // them that it takes to shut (nought: there is no bloom)
+    span: vec4<f32>,
+    // when it was struck; seconds of breath held (nought: nobody has struck); seconds the wave
+    // takes, there and back; seconds the last of it takes
+    struck: vec4<f32>,
+    // where; metres from there to the far side
+    from_: vec4<f32>,
+}
 
 struct Life {
     // how bright whatever is alive is (1 = wide open); metres the wave has run, there and back in
@@ -10,6 +23,33 @@ struct Life {
     life: vec4<f32>,
     // where it was set off; how far everything has opened, 0..1
     from_: vec4<f32>,
+}
+
+// The eight numbers, just now. (looks.rs, `life_of`, says the same, line for line.)
+fn life_now(b: Bloom, now: f32) -> Life {
+    if b.span.w <= 0.0 {
+        return Life(vec4<f32>(0.0), vec4<f32>(0.0));
+    }
+    let age = now - b.span.x;
+    let opened = clamp((age - 0.05) / (b.span.y - 0.1), 0.0, 1.0) * clamp((b.span.z - age) / (b.span.w - 0.3), 0.0, 1.0);
+    // it comes on, and then it breathes
+    var light = smoothstep(0.2, b.span.y, age) * (1.0 + 0.09 * sin(age * 2.1));
+    var ran = -1.0;
+    let speed = 2.0 * b.from_.w / b.struck.z;
+    let held = b.struck.y;
+    if held > 0.0 {
+        // ...in, and holds it; and lets it out...
+        let since = now - b.struck.x;
+        light *= 1.0 - 0.78 * smoothstep(0.0, 0.42, since) + 1.23 * smoothstep(held - 0.25, held, since) - 0.45 * smoothstep(held, held + 1.0, since);
+        let home = since - held - b.struck.z;
+        if home >= 0.0 {
+            // ...and when it has been round, everything lets go of what is left, wherever it stands
+            light = 0.10 + 1.30 * smoothstep(0.0, 0.22, home) - 1.40 * smoothstep(0.45, b.struck.w, home);
+        } else if since >= held {
+            ran = (since - held) * speed;
+        }
+    }
+    return Life(vec4<f32>(light, ran, speed, b.from_.w), vec4<f32>(b.from_.xyz, opened));
 }
 
 // Seconds since the wave last came by here (less than nothing: it has yet to), and whether that was

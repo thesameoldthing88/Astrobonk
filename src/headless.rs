@@ -153,15 +153,14 @@ fn bot_drive(
     q_pickups: Query<(&crate::pickups::Pickup, &Transform), Without<Player>>,
     q_enemies: Query<(&Enemy, &Transform), (Without<Player>, Without<crate::pickups::Pickup>)>,
     q_cache: Query<&Transform, (With<crate::interact::RewardCache>, Without<Player>)>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut acts: ResMut<crate::input::Acts>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
     (tech_probe, bestiary_probe, neighbours): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>),
 ) {
     let dt = time.delta_secs();
-    // E is "tapped" fresh each frame the bot wants it, so interact_system sees just_pressed.
-    keys.release(KeyCode::KeyE);
-    keys.clear();
+    // USE is "tapped" fresh each frame the bot wants it, so interact_system sees it done.
+    acts.clear();
 
     // Panels are per-MACHINE, so only the local astronaut resolves them — mirroring the
     // real game, where a peer levelling up must not spend the host human's cards.
@@ -232,7 +231,7 @@ fn bot_drive(
         }
     } else if let Some(cpos) = cache {
         if cpos.distance(ptf.translation) < INTERACT_RANGE {
-            keys.press(KeyCode::KeyE);
+            acts.poke(crate::input::Act::Use);
         }
         let v = cpos - ptf.translation;
         let vt = (v - p.dir * v.dot(p.dir)).normalize_or_zero();
@@ -878,9 +877,9 @@ fn tome_probe_drive(
     mut crowd: Query<(Entity, &mut Enemy), Without<crate::enemies::Boss>>,
     mut hits: MessageWriter<crate::messages::HitMsg>,
     mut q: Query<(&crate::player::PlayerId, &mut Player, &mut crate::items::ItemProcs, &PlayerState, Has<crate::player::LocalPlayer>)>,
-    (interactables, mut keys, mut shots): (
+    (interactables, mut acts, mut shots): (
         Query<(&crate::interact::Interactable, &Transform)>,
-        ResMut<ButtonInput<KeyCode>>,
+        ResMut<crate::input::Acts>,
         Query<&mut crate::combat::Projectile>,
     ),
 ) {
@@ -929,7 +928,7 @@ fn tome_probe_drive(
                 p.vel_t = Vec3::ZERO;
                 procs.forget_altitude();
                 if t == 92 || t == 182 {
-                    keys.press(KeyCode::KeyE);
+                    acts.poke(crate::input::Act::Use);
                 }
             }
         }
@@ -1518,7 +1517,8 @@ fn tech_probe(
     let stage = |commands: &mut Commands, kind: EnemyKind, dir: Vec3, rng: &mut rand::rngs::ThreadRng| {
         crate::enemies::spawn_enemy(commands, &assets, &planet, kind, dir, false, 1.0, 1.0, rng);
     };
-    // A slide into a spire says nothing about slides, and some seeds stand one in the way.
+    // A slide into a spire says nothing about slides, and some seeds stand one in the way. (Nor does
+    // a blink into a rock about blinks: he is there, and the next moment he is beside it.)
     let open = |from: Vec3, way: Vec3, far: i32| {
         props.as_ref().is_none_or(|p| {
             (0..=far).map(|m| sphere::offset_dir(from, way, m as f32, r)).all(|at| p.0.iter().all(|c| sphere::arc_dist(c.dir, at, r) > c.radius + PLAYER_RADIUS + 0.3))
@@ -1555,7 +1555,7 @@ fn tech_probe(
             x if x == TECH_BLINK + 1 => {
                 let before = probe.before[&pid.0];
                 let off = sphere::arc_dist(p.dir, -before, r);
-                if tech.blinks != 1 || off > 1.0 || procs.blink_cd <= 0.0 {
+                if tech.blinks != 1 || (off > 1.0 && open(-before, p.facing, 1)) || procs.blink_cd <= 0.0 {
                     probe.fail.push(format!("{who}: the blink key landed {off:.2} m off the antipode (blinks {}, charge {:.1})", tech.blinks, procs.blink_cd));
                 }
                 intent.blink = true; // pressed again while it recharges
@@ -1621,13 +1621,15 @@ fn tech_probe(
                 }
             }
             x if x > TECH_PLOW && x < TECH_PLOW_CHECK => {
-                // keep the slide going, as the slope or a held line would
+                // keep the slide going, as the slope or a held line would, and his feet on the ground:
+                // over the lip of a crater he flies, and who flies ploughs nobody
                 p.slide_timer = p.slide_timer.max(0.1);
+                (p.height, p.vel_r, p.grounded) = (0.0, 0.0, true);
             }
             TECH_PLOW_CHECK if pid.0 == 0 => {
                 let shoved = telemetry.plowed - probe.plowed_at;
                 if shoved < 3 {
-                    probe.fail.push(format!("the slides through a staged line shoved {shoved} Shamblers aside"));
+                    probe.fail.push(format!("the slides through a staged line shoved {shoved} Shamblers aside ({:.1} m/s at the end of it)", p.vel_t.length()));
                 } else {
                     probe.ok.push(format!("slide plow shoved {shoved} Shamblers aside"));
                 }
@@ -1826,7 +1828,7 @@ fn tech_probe(
                     let off = sphere::arc_dist(p.dir, -probe.before[&pid.0], r);
                     probe.insuring.retain(|i| *i != pid.0);
                     probe.insured.push(pid.0);
-                    if off > 1.0 {
+                    if off > 1.0 && open(-probe.before[&pid.0], p.facing, 1) {
                         probe.fail.push(format!("{who}: Boomerang Insurance landed {off:.2} m off the antipode"));
                     } else {
                         probe.ok.push(format!("{who}: Boomerang Insurance paid at {:.0}% HP -> antipode", ps.hp / ps.stats.max_hp * 100.0));
@@ -1963,8 +1965,8 @@ fn bestiary_probe(
         Query<(), With<crate::bestiary::RidgeMound>>,
         Query<(), With<crate::bestiary::TrackerBeacon>>,
     ),
-    (mut keys, mut hits, mut grants): (
-        ResMut<ButtonInput<KeyCode>>,
+    (mut acts, mut hits, mut grants): (
+        ResMut<crate::input::Acts>,
         MessageWriter<crate::messages::HitMsg>,
         MessageReader<crate::net::GrantOut>,
     ),
@@ -2294,7 +2296,7 @@ fn bestiary_probe(
             if let Ok((.., mut ps, _, _)) = q_astro.get_mut(me) {
                 ps.gold = 500;
             }
-            keys.press(KeyCode::KeyE);
+            acts.poke(crate::input::Act::Use);
         }
         if t == BP_MIMIC + 6 {
             let gold = q_astro.get(me).map(|(.., ps, _, _)| ps.gold).unwrap_or(0);
@@ -2663,7 +2665,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::shots::self_check())
         .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check())
-        .and_then(|_| crate::events::self_check());
+        .and_then(|_| crate::events::self_check())
+        .and_then(|_| crate::input::self_check())
+        .and_then(|_| crate::ui::caps::self_check())
+        .and_then(|_| crate::ui::hands::self_check())
+        .and_then(|_| crate::rumble::self_check())
+        .and_then(|_| crate::lean::self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events)"),
         Err(e) => {
@@ -2759,6 +2766,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .init_resource::<crate::enemies::Director>()
         .init_resource::<crate::director::PendingStage>()
         .init_resource::<crate::director::ResultsData>()
+        .init_resource::<crate::input::Acts>()
         .init_resource::<crate::interact::InteractPrompt>()
         .init_resource::<crate::interact::ChestPanel>()
         .init_resource::<crate::interact::ShopPanel>()
@@ -2878,12 +2886,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::pickups::pickup_update,
                 crate::director::run_clock.run_if(crate::bosses::loud),
                 crate::director::levelup_trigger.run_if(crate::bosses::loud),
-                crate::comet::comet_system,
-                crate::comet::comet_presentation,
+                crate::comet::comet_system.run_if(crate::bosses::loud),
+                crate::comet::comet_presentation.run_if(crate::bosses::loud),
                 crate::events_world::raise_the_dome,
-                crate::events_world::dust_storm_sim,
+                crate::events_world::dust_storm_sim.run_if(crate::bosses::loud),
                 storm_peer_pin.run_if(|p: Res<CoopProbe>| p.storm_peer),
-                crate::events_world::dust_storm_visuals,
+                crate::events_world::dust_storm_visuals.run_if(crate::bosses::loud),
                 storm_peer_check.run_if(|p: Res<CoopProbe>| p.storm_peer),
             )
                 .chain()
@@ -2970,7 +2978,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::bestiary::bestiary_pose.after(crate::enemies::enemy_move),
                 crate::bestiary::trencher_ridges.after(crate::bestiary::bestiary_pose),
                 crate::bestiary::skimmer_shadows.after(crate::bestiary::bestiary_pose),
                 crate::bestiary::skimmer_whine,
@@ -2981,6 +2988,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
+        .add_systems(Update, crate::bestiary::bestiary_pose.after(crate::enemies::enemy_move).run_if(crate::playing))
         // what every body is doing, packed into its tag: nothing here draws it, but every probe
         // and every smoke drives it through every kind, boss and affix there is
         .add_systems(
@@ -3289,6 +3297,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         )
         .init_resource::<GuestEars>()
         .add_systems(PostUpdate, guests_ears)
+        .init_resource::<ByHisHand>()
+        .add_systems(PostUpdate, by_his_hand)
         // `--dropin`: the drop-in is driven through its intent, as a joiner's body is on a
         // host — the host's autopilot writes that intent while its player is idle
         .add_systems(
@@ -3337,6 +3347,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         if phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
             break;
         }
+    }
+    // (a page that came up on the very last tick is not one he is stuck in)
+    for _ in 0..10 {
+        if !matches!(*app.world().resource::<RunPhase>(), RunPhase::LevelUp | RunPhase::Modal) {
+            break;
+        }
+        app.update();
     }
     heard.pass(7.0); // (what was still ringing)
 
@@ -3921,9 +3938,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("FAIL: {} crowd-kill hitstops in {played:.0}s (cap {crowd_cap}) — not sparse", hs.granted[0]);
             ok = false;
         }
-        // (in company somebody else may have done all of it, after this one went down)
-        if run.kills >= 30 && local_kills == 0 && peers.len() < 2 {
-            println!("FAIL: {} kills and not one asked for a hitstop (§13: your kills freeze)", run.kills);
+        // (only a game of one freezes; and ten of them, because the comet's are his as well, and
+        // that has an end of its own)
+        let his = world.resource::<ByHisHand>().0;
+        if his >= 10 && local_kills == 0 && peers.len() < 2 {
+            println!("FAIL: he bonked {his} of {} and not one asked for a hitstop (§13: your kills freeze)", run.kills);
             ok = false;
         }
     }
@@ -4156,6 +4175,15 @@ fn pin(p: &mut Player, dir: Vec3) {
     p.vel_r = 0.0;
     p.height = 0.0;
     p.grounded = true;
+}
+
+/// How many of the horde he has bonked himself. (The big ones tread on more of them than he does
+/// while he is new here, and what they tread on stops nobody's picture.)
+#[derive(Resource, Default)]
+struct ByHisHand(u32);
+
+fn by_his_hand(mut n: ResMut<ByHisHand>, mut kills: MessageReader<crate::messages::KillMsg>, me: Query<(), With<crate::player::LocalPlayer>>) {
+    n.0 += kills.read().filter(|k| !k.is_pot && k.by.is_some_and(|who| me.contains(who))).count() as u32;
 }
 
 /// What the guests' probe has overheard. The game's own listeners are never behind a panel, and
@@ -4968,15 +4996,15 @@ fn dropin_probe(
 #[allow(clippy::type_complexity)]
 fn party_probe(
     mut probe: ResMut<CoopProbe18>,
+    mut before: Local<Option<f32>>,
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     fresh: Query<(&Enemy, Option<&crate::enemies::Boss>), (Added<Enemy>, Without<crate::interact::Pot>)>,
-    mut before: Local<Option<f32>>,
 ) {
     let living = crate::run::scaling::living_party(squad.iter());
     let sc = crate::run::scaling::Scaling::for_run(&run, living);
-    // (whoever goes down or gets up does it between a spawn and this: it was meant for the squad of a
-    // frame ago)
+    // (what is fresh was made up to a tick ago, and since then somebody may have gone down, or got up,
+    // or touched a shrine that makes them all worse: it was meant for the squad of then)
     let was = before.replace(sc.hp).unwrap_or(sc.hp);
     for (en, boss) in &fresh {
         if let Some(b) = boss {
@@ -4992,6 +5020,9 @@ fn party_probe(
         let ratio = en.max_hp / en.kind.def().hp;
         if [sc.hp, was].iter().all(|hp| (ratio - hp).abs() > hp * 0.01) {
             probe.crowd_bad += 1;
+            if probe.crowd_bad <= 3 {
+                probe.notes.push(format!("a {:?} came with x{ratio:.3} HP: it is x{:.3} for {living} standing, and was x{was:.3} the tick before", en.kind, sc.hp));
+            }
         }
     }
 }

@@ -129,7 +129,7 @@ pub fn everybody_looks(
 
 /// Whoever aims for a living.
 fn aims(kind: EnemyKind) -> bool {
-    matches!(kind, EnemyKind::Spitter | EnemyKind::Beamer | EnemyKind::Lobber | EnemyKind::BeamerPrime)
+    matches!(kind, EnemyKind::Spitter | EnemyKind::Beamer | EnemyKind::Lobber | EnemyKind::BeamerPrime | EnemyKind::OrbiterWisp)
 }
 
 /// In the dust and in the snow nobody can aim at him (`events_world::InStorm`). Whoever would have

@@ -4,6 +4,7 @@
 //!
 //! Only the laying out is here. The keys and clicks are `panels::pause_panel`.
 
+use super::caps::Does;
 use super::facts;
 use super::kit::{column, commas, row, Kit, Motion, Nest, Sticker, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, SHEET_PAD};
 use super::panels::{AbandonBtn, AskBtn, LeaveSessionBtn, PauseSettingsBtn, ResumeBtn, Sure};
@@ -14,6 +15,7 @@ use crate::config::{ELITE_PITY_SECS, ELITE_ROLL_SECS, MAX_WEAPON_LEVEL, WEAPON_S
 use crate::content::items::ItemKind;
 use crate::content::palettes::Palette;
 use crate::content::Rarity;
+use crate::input::Act;
 use crate::net::NetRole;
 use crate::run::{scaling, ItemStack, PlayerState, RefreshPrice, RunState, WeaponInstance};
 use crate::save::MetaSave;
@@ -32,13 +34,13 @@ pub fn evolutions() -> Tip {
 }
 
 /// Lay it all out. `standing` is how many of the squad are on their feet: the horde is as big as
-/// that.
+/// that. `gone`: he has not asked for this, the pad he was playing with has gone.
 #[allow(clippy::too_many_arguments)]
-pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &MetaSave, role: NetRole, standing: usize) {
+pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &MetaSave, role: NetRole, standing: usize, gone: bool) {
     let palette = save.accessibility.palette;
     p.spawn(Node { align_items: AlignItems::Stretch, flex_shrink: 0.0, ..row(12.0) }).with_children(|p| {
         p.spawn((kit.slate(Node { width: Val::Px(MAT + 44.0), padding: UiRect { left: Val::Px(22.0), right: Val::Px(22.0), top: Val::Px(14.0), bottom: Val::Px(20.0) }, ..column(10.0) }), Motion::from(Vec2::new(0.0, 60.0), 0.0))).with_children(|p| {
-            header(p, kit, ps, run, role);
+            header(p, kit, ps, run, role, gone);
             p.spawn(Node { align_items: AlignItems::FlexStart, justify_content: JustifyContent::SpaceBetween, ..row(10.0) }).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::FlexStart, ..row(8.0) }).with_children(|p| {
                     for i in 0..WEAPON_SLOTS.max(ps.weapons.len()) {
@@ -73,15 +75,26 @@ pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &
 }
 
 /// Who, how far along, and what is left in his pocket for a bad hand.
-fn header(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, role: NetRole) {
+fn header(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, role: NetRole, gone: bool) {
     p.spawn(Node { width: Val::Percent(100.0), ..row(12.0) }).with_children(|p| {
         p.spawn(Node { margin: UiRect::axes(Val::Px(-10.0), Val::Px(-14.0)), ..default() }).with_children(|p| {
             p.spawn(Visor::new(ps.character, 104.0));
         });
         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(2.0) }).with_children(|p| {
             // a squad's world never waits on one player's menu (D6)
-            kit.tape(p, Tape::Gold, if role.is_networked() { "MENU" } else { "PAUSED" }, 26.0, 0.0).insert(Motion::slap(-0.02, 0.04));
-            p.spawn(kit.print(format!("{}, level {}", ps.character.def().name, ps.level), 14.0, CREAM.with_alpha(0.85)));
+            p.spawn(Node { align_items: AlignItems::Center, ..row(10.0) }).with_children(|p| {
+                kit.tape(p, Tape::Gold, if role.is_networked() { "MENU" } else { "PAUSED" }, 26.0, 0.0).insert(Motion::slap(-0.02, 0.04));
+                if gone {
+                    kit.tape(p, Tape::Pink, "THE PAD IS GONE", 17.0, 0.0).insert(Motion::slap(0.025, 0.22));
+                }
+            });
+            if gone {
+                // (in two lines: what is left in his pocket stands on the other side)
+                let words = if role.is_networked() { "plug it in, or take the keys.\nI walk for you till then." } else { "plug it in, or take the keys.\nnobody moves till then." };
+                p.spawn((Text::new(words), kit.font(&kit.hand, 18.0), TextColor(CREAM.with_alpha(0.9)), TextLayout::new_with_no_wrap()));
+            } else {
+                p.spawn(kit.print(format!("{}, level {}", ps.character.def().name, ps.level), 14.0, CREAM.with_alpha(0.85)));
+            }
         });
         p.spawn(Node { flex_grow: 1.0, ..default() });
         let refresh = match ps.refresh_price() {
@@ -231,10 +244,8 @@ fn controls(p: &mut Nest, kit: &Kit) {
         Motion::from(Vec2::new(0.0, 90.0), 0.08),
     ))
     .with_children(|p| {
-        for (keys, what) in [(&["WASD"][..], "move"), (&["SPACE"], "jump"), (&["SHIFT", "CTRL"], "slide (held in the air: SLAM)"), (&["E"], "use"), (&["Q"], "blink"), (&["F"], "light")] {
-            for k in keys {
-                kit.key(p, k, 14.0);
-            }
+        for (does, what) in [(Does::Walk, "move"), (Act::Jump.into(), "jump"), (Act::Slide.into(), "slide (held in the air: SLAM)"), (Act::Use.into(), "use"), (Act::Blink.into(), "blink"), (Act::Light.into(), "light")] {
+            kit.keys(p, does, 14.0);
             p.spawn((kit.print(what, 14.0, INK), Node { margin: UiRect::right(Val::Px(8.0)), ..default() }, TextLayout::new_with_no_wrap()));
         }
         p.spawn((kit.scrawl("slide onto a rail: it carries you", 16.0), Motion::tilted(-0.012), TextLayout::new_with_no_wrap()));
@@ -279,7 +290,7 @@ pub fn meanwhile(me: Query<&PlayerState, With<crate::player::LocalPlayer>>, mut 
 fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette, down: bool) {
     let danger = palette.danger();
     p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..row(14.0) }).with_children(|p| {
-        kit.button(p, Tape::Mint, Some("ESC"), "BACK TO IT", 24.0).insert(ResumeBtn);
+        kit.button(p, Tape::Mint, Some(Act::Back), "BACK TO IT", 24.0).insert((ResumeBtn, super::finger::First::default()));
         kit.button(p, Tape::Sky, None, "SETTINGS", 20.0).insert(PauseSettingsBtn);
         // A joiner's run is the HOST'S run: it cannot abandon it (nothing on a client ends a
         // run), only leave it, and the host plays on.

@@ -7,12 +7,12 @@
 //! pictures then (a film, a bot, two of them side by side) and gave it a window to stay in.
 //! `--fullscreen` says otherwise, and `--window 1920x1080` how large that window is.
 
+use crate::input::{Act, Acts, Listening};
 use crate::net::NetRole;
 use crate::run::RunPhase;
 use crate::save::MetaSave;
 use crate::AppState;
 use bevy::ecs::system::NonSendMarker;
-use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
@@ -22,7 +22,7 @@ impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, hang_the_badge);
         if !posed() {
-            app.add_systems(PreUpdate, switch.after(InputSystems)).add_systems(Update, (follow, wait_for_him.run_if(in_state(AppState::InRun))));
+            app.add_systems(PreUpdate, switch.after(Listening)).add_systems(Update, (follow, wait_for_him.run_if(in_state(AppState::InRun))));
         }
     }
 }
@@ -66,13 +66,8 @@ pub fn opening_size() -> bevy::window::WindowResolution {
     asked.unwrap_or((WINDOW.x as u32, WINDOW.y as u32)).into()
 }
 
-fn switch(mut keys: ResMut<ButtonInput<KeyCode>>, mut save: ResMut<MetaSave>) {
-    let alt_enter = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) && keys.just_pressed(KeyCode::Enter);
-    if alt_enter {
-        // (it is not also an answer to whatever is being asked)
-        keys.clear_just_pressed(KeyCode::Enter);
-    }
-    if alt_enter || keys.just_pressed(KeyCode::F11) {
+fn switch(mut acts: ResMut<Acts>, mut save: ResMut<MetaSave>) {
+    if acts.take(Act::Screen) {
         save.fullscreen = !save.fullscreen;
         save.save();
     }

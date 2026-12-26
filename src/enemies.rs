@@ -1544,10 +1544,10 @@ pub fn outline_hazards(
         if !added && !toggled {
             continue;
         }
-        // `get_entity`: a hazard can be retired in the very frame it is first seen here
-        let Ok(mut ec) = commands.get_entity(e) else { continue };
-        ec.with_children(|c| {
-            c.spawn((Outline, Mesh3d(assets.proj_outline_mesh.clone()), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
+        // (silenced: a hazard can be retired in the very frame it is first seen here)
+        let hull = (Outline, Mesh3d(assets.proj_outline_mesh.clone()), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY);
+        commands.entity(e).queue_silenced(move |mut shot: EntityWorldMut| {
+            shot.with_child(hull);
         });
     }
 }

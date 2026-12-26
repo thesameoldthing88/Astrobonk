@@ -418,12 +418,12 @@ fn swing(time: Res<Time<Real>>, feel: Res<Feel>, him: Query<&Mannequin>, mut lam
 }
 
 /// Lean over and there is a little more of the room.
-fn watch(time: Res<Time<Real>>, feel: Res<Feel>, window: Query<&Window, With<bevy::window::PrimaryWindow>>, mut eyes: Query<(&mut Watcher, &mut Transform)>) {
+fn watch(time: Res<Time<Real>>, feel: Res<Feel>, finger: Res<crate::ui::finger::Finger>, window: Query<&Window, With<bevy::window::PrimaryWindow>>, mut eyes: Query<(&mut Watcher, &mut Transform)>) {
     let dt = time.delta_secs().min(0.1);
     let want = window
         .single()
         .ok()
-        .and_then(|w| w.cursor_position().map(|c| (c / Vec2::new(w.width().max(1.0), w.height().max(1.0)) * 2.0 - 1.0).clamp(Vec2::NEG_ONE, Vec2::ONE)))
+        .and_then(|w| finger.pointer(w).map(|c| (c / Vec2::new(w.width().max(1.0), w.height().max(1.0)) * 2.0 - 1.0).clamp(Vec2::NEG_ONE, Vec2::ONE)))
         .unwrap_or(Vec2::ZERO)
         * feel.shake.clamp(0.0, 1.0);
     for (mut w, mut tf) in &mut eyes {

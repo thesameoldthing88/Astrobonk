@@ -241,12 +241,18 @@ pub struct MetaSave {
     /// Everybody who talks.
     pub voice_volume: f32,
     pub sensitivity: f32, // camera-sensitivity multiplier
+    /// Which key does what, and how his sticks are (`input.rs`): only what he has changed.
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub hands: crate::input::Habits,
     pub shake_scale: f32, // screenshake slider, 0..=1 (§13 "0–100%")
     pub fullscreen: bool, // the whole screen, or a window (`screen.rs`)
     /// How many pixels the world is painted with, as a share of the screen's side: 0 leaves it to
     /// the clock (`picture.rs`), which keeps where it ended up next to it.
     pub picture: f32,
     pub picture_auto: f32,
+    /// How many of them a second (`pace.rs`).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub pace: crate::pace::Pace,
     pub accessibility: Accessibility,
     pub assist: AssistOptions,
     // --- daily seeded planet ---
@@ -317,10 +323,12 @@ impl Default for MetaSave {
             sfx_volume: 1.0,
             voice_volume: 1.0,
             sensitivity: 1.0,
+            hands: crate::input::Habits::default(),
             shake_scale: 1.0,
             fullscreen: true,
             picture: crate::picture::AUTO,
             picture_auto: 1.0,
+            pace: crate::pace::Pace::default(),
             accessibility: Accessibility::default(),
             assist: AssistOptions::default(),
             daily_day: 0,
@@ -359,9 +367,13 @@ fn beside(path: &Path, what: &str) -> PathBuf {
     name.into()
 }
 
-/// Out of the way with a save nobody could read, to `save.json.bak-<unix secs>`.
+/// Out of the way with a save nobody could read, to `save.json.bak-<unix secs>`: the next second that is
+/// free, so that nothing is ever put on top of what was set aside before.
 fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    while beside(path, &format!(".bak-{secs}")).exists() {
+        secs += 1;
+    }
     let there = beside(path, &format!(".bak-{secs}"));
     std::fs::rename(path, &there).map(|_| there)
 }
@@ -414,6 +426,10 @@ impl MetaSave {
             Err(why) => {
                 let aside = set_aside(path);
                 let before = read(&last).ok().flatten();
+                if aside.is_ok() && before.is_some() {
+                    // (it is there for the next start as well, whether anything is saved tonight or not)
+                    let _ = std::fs::copy(&last, path);
+                }
                 let said = format!(
                     "SAVE could not be read ({why}); {}; {}",
                     aside.as_ref().map_or_else(|e| format!("and not be set aside ({e})"), |p| format!("kept as {}", p.display())),
@@ -461,6 +477,7 @@ impl MetaSave {
             1.0
         };
         self.assist = self.assist.clamped();
+        self.hands.mend();
         self.migrate_tomes();
         self.version = SAVE_VERSION;
     }
@@ -535,7 +552,14 @@ impl MetaSave {
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| format!("serialize: {e}"))?;
         let tmp = beside(path, ".tmp");
-        std::fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        // (all the way down to the disk before it takes the old one's place: after a power cut the new name is there and the
+        // words may not be, and that is where an empty save comes from)
+        let put = |text: &str| {
+            let mut file = std::fs::File::create(&tmp)?;
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        };
+        put(&text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("replace {}: {e}", path.display()))
     }
 
@@ -794,11 +818,11 @@ pub fn format_self_check() -> Result<(), String> {
         if fresh.silver != 0 || stuck {
             return Err("an unreadable save did not start fresh".to_string());
         }
-        let kept = std::fs::read_dir(&dir)
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok())
-            .any(|e| e.file_name().to_string_lossy().starts_with("save.json.bak-"));
-        if !kept || path.exists() {
+        let aside = || {
+            let there = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok());
+            there.filter(|e| e.file_name().to_string_lossy().starts_with("save.json.bak-")).count()
+        };
+        if aside() != 1 || path.exists() {
             return Err("an unreadable save was not set aside as save.json.bak-<secs>".into());
         }
         let mut good = MetaSave::default();
@@ -816,15 +840,26 @@ pub fn format_self_check() -> Result<(), String> {
         // (half a file, in no language at all: a disk that filled up under some other program)
         std::fs::write(&path, [0x7b, 0xff, 0xfe, 0x00]).map_err(|e| e.to_string())?;
         let (again, stuck) = MetaSave::load_from(&path);
-        if again.silver != 99 || again.counters.best_level != 25 || stuck || path.exists() {
+        if again.silver != 99 || again.counters.best_level != 25 || stuck {
             return Err(format!("a spoilt save went on from {} silver, not from the copy of last time", again.silver));
         }
-        // (somebody else has it open and will not let go: a folder in its place cannot be read
-        // either, and this one is moved, so all that is asked is that nobody starts over silently)
+        // (and he shut the game again on the title, with nothing written, and starts it tomorrow)
+        let (tomorrow, _) = MetaSave::load_from(&path);
+        if tomorrow.silver != 99 {
+            return Err(format!("a spoilt save was made good for one evening: the next start has {} silver", tomorrow.silver));
+        }
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        // (a folder in its place cannot be opened at all. That goes out of the way too, beside the two that
+        // were set aside before it, and what lies there now is the copy of last time)
         std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
         let (held, stuck) = MetaSave::load_from(&path);
-        if held.silver != 99 || stuck != path.exists() {
-            return Err("a save that nobody can open counted as a new player's".into());
+        if held.silver != 99 || stuck || !path.is_file() || aside() != 3 {
+            let there = if path.is_file() { "a file" } else { "no file" };
+            return Err(format!(
+                "a save that nobody can open: he goes on with {} silver, stuck {stuck}, {there} in its place, {} set aside",
+                held.silver,
+                aside()
+            ));
         }
         Ok(())
     })();

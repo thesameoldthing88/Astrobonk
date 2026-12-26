@@ -96,8 +96,8 @@ pub struct GroundUniform {
     world: Vec4,
     /// xyz = a plate's middle; the first one's w = `Relief::seam_scale` (0 = a whole crust).
     plates: [Vec4; PLATES],
-    /// How alive it is just now, in a spore bloom; all nought the rest of the time.
-    pub bloom: crate::events::bloom::looks::Life,
+    /// What it has been told of the spore bloom that is on; all nought if there is none.
+    pub bloom: crate::events::bloom::looks::Told,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]

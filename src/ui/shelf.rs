@@ -16,7 +16,7 @@
 
 use super::finger::{Finger, LedFrom, SETTLE};
 use super::front::{chalk, heading, page};
-use super::kit::{column, commas, hex, row, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
+use super::kit::{anew, column, commas, hex, row, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
 use super::menus::MenuRoot;
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
@@ -24,6 +24,7 @@ use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::config::TOME_MAX_RANK;
 use crate::content::tomes::TomeKind;
+use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
 use crate::save::MetaSave;
 use crate::AppState;
@@ -139,7 +140,7 @@ pub fn spawn_tome_library(mut commands: Commands, save: Res<MetaSave>, kit: Res<
                 });
             });
             p.spawn(Node { width: Val::Percent(100.0), ..row(0.0) }).with_children(|p| {
-                kit.button(p, Tape::Ink, Some("ESC"), "BACK", 19.0).insert(TomeBtn::Back);
+                kit.button(p, Tape::Ink, Some(Act::Back), "BACK", 19.0).insert(TomeBtn::Back);
             });
         });
     });
@@ -273,7 +274,7 @@ fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave, gap: Entity) {
         kit.tape(p, Tape::Violet, d.name.to_uppercase(), 22.0, -0.025);
     });
     p.spawn(Node { align_items: AlignItems::Center, ..row(16.0) }).with_children(|p| {
-        p.spawn((kit.patch_image(Patch::Tome(t)), Node { width: Val::Px(134.0), height: Val::Px(134.0), flex_shrink: 0.0, ..default() }, Motion::pop(0.0)));
+        p.spawn((kit.patch(Patch::Tome(t), 134.0), Motion::pop(0.0)));
         p.spawn(Node { flex_shrink: 1.0, align_items: AlignItems::FlexStart, ..column(9.0) }).with_children(|p| {
             let (words, wide) = kit.typeset(Script::Hand, d.desc, 24.0, 202.0);
             p.spawn((kit.scrawl(words, 24.0), LineHeight::RelativeToFont(0.98), Node { max_width: wide, ..default() }));
@@ -374,7 +375,7 @@ fn satchel(p: &mut Nest, kit: &Kit, save: &MetaSave) {
                 continue;
             };
             let (d, rank) = (t.def(), save.tome_level(*t));
-            p.spawn((TomeBtn::Slot(i), Button, Tactile, cell.clone(), Tip { head: format!("{}, rank {rank}", d.name), body: t.lines(rank).join("\n"), aside: "click to leave it at home.".into() })).with_children(|p| {
+            p.spawn((TomeBtn::Slot(i), Button, Tactile, cell.clone(), Tip { head: format!("{}, rank {rank}", d.name), body: t.lines(rank).join("\n"), aside: "take it out, and it stays at home.".into() })).with_children(|p| {
                 p.spawn((cell, Motion::pop(0.0).rising(4.0))).with_children(|p| {
                     p.spawn(kit.patch(Patch::Tome(*t), size));
                     p.spawn(Node { position_type: PositionType::Absolute, right: Val::Px(-2.0), bottom: Val::Px(-4.0), ..default() }).with_children(|p| {
@@ -389,7 +390,7 @@ fn satchel(p: &mut Nest, kit: &Kit, save: &MetaSave) {
 #[allow(clippy::too_many_arguments)]
 pub fn tome_library_input(
     time: Res<Time<Real>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     btns: Query<(Entity, &Interaction, &TomeBtn), Changed<Interaction>>,
     (books, tills): (Query<&TomeBtn>, Query<(Entity, &LedFrom)>),
     settings_open: Res<crate::ui::settings::SettingsOpen>,
@@ -401,7 +402,7 @@ pub fn tome_library_input(
     mut next: ResMut<Peel>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) && !settings_open.0 {
+    if acts.just(Act::Back) && !settings_open.0 {
         next.set(AppState::MainMenu);
         sfx.write(SfxMsg(Sfx::Click));
         return;
@@ -499,15 +500,16 @@ pub fn refresh_tome_library(
         };
         let wide = if let Val::Px(w) = node.width { w } else { 64.0 };
         // (one that is pulled out stands in front of its neighbours)
-        commands.entity(e).despawn_related::<Children>().insert(ZIndex(if now.held { 2 } else { now.along as i32 })).with_children(|p| spine(p, &kit, &scraps, t, now, wide));
+        commands.entity(e).try_insert(ZIndex(if now.held { 2 } else { now.along as i32 }));
+        anew(&mut commands, e, |p| spine(p, &kit, &scraps, t, now, wide));
     }
     let gap = spines.iter().find(|(_, s, ..)| s.tome == hand.0).map_or(Entity::PLACEHOLDER, |s| s.0);
     for (e, _) in &sheets {
-        commands.entity(e).despawn_related::<Children>().with_children(|p| sheet(p, &kit, &hand, &save, gap));
+        anew(&mut commands, e, |p| sheet(p, &kit, &hand, &save, gap));
     }
     if fresh || save.is_changed() {
         for (e, _) in &satchels {
-            commands.entity(e).despawn_related::<Children>().with_children(|p| satchel(p, &kit, &save));
+            anew(&mut commands, e, |p| satchel(p, &kit, &save));
         }
     }
     for mut r in &mut purse {

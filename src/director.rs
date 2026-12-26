@@ -6,6 +6,7 @@ use crate::content::enemies::{minibosses, stage_boss};
 use crate::content::tomes::TomeKind;
 use crate::bosses::{self, MinibossSlot};
 use crate::enemies::{Director, EnemyAssets};
+use crate::input::{Act, Acts};
 use crate::interact;
 use crate::messages::*;
 use crate::planet::{self, CurrentPlanet, StageScoped};
@@ -329,13 +330,13 @@ pub fn death_watch(
     phase: Res<RunPhase>,
     mut timer: Local<f32>,
     time: Res<Time<Real>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    acts: Res<Acts>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     if *phase == RunPhase::Dead {
         *timer += time.delta_secs();
         // (the picture goes on behind the results, so nobody has to wait for it twice)
-        let hurry = *timer > FAREWELL_SKIP_AFTER && keys.any_just_pressed([KeyCode::Space, KeyCode::Enter, KeyCode::Escape]);
+        let hurry = *timer > FAREWELL_SKIP_AFTER && [Act::Big, Act::Jump, Act::Back].into_iter().any(|a| acts.just(a));
         if hurry || *timer > FAREWELL_SECS {
             *timer = 0.0;
             next.set(AppState::Results);
