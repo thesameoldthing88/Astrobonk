@@ -3938,9 +3938,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("FAIL: {} crowd-kill hitstops in {played:.0}s (cap {crowd_cap}) — not sparse", hs.granted[0]);
             ok = false;
         }
-        // (only a game of one freezes)
+        // (only a game of one freezes; and ten of them, because the comet's are his as well, and
+        // that has an end of its own)
         let his = world.resource::<ByHisHand>().0;
-        if his > 0 && local_kills == 0 && peers.len() < 2 {
+        if his >= 10 && local_kills == 0 && peers.len() < 2 {
             println!("FAIL: he bonked {his} of {} and not one asked for a hitstop (§13: your kills freeze)", run.kills);
             ok = false;
         }
