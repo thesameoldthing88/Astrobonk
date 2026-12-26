@@ -193,7 +193,7 @@ fn come_apart(me: &mut Me, w: &mut Arena) {
         // out of the ground one after another, like corks
         (p.t, p.whole) = (-0.7 - 0.10 * p.idx as f32, CORK_SECS);
         e.dir = here;
-        w.commands.entity(id).insert(Buried { timer: f32::INFINITY });
+        w.commands.entity(id).try_insert(Buried { timer: f32::INFINITY });
     }
 }
 
@@ -591,7 +591,7 @@ pub fn craterpillar_update(
         let under = high < -1.0;
         if under != buried {
             if under {
-                commands.entity(id).insert(Buried { timer: f32::INFINITY });
+                commands.entity(id).try_insert(Buried { timer: f32::INFINITY });
             } else {
                 commands.entity(id).remove::<Buried>();
             }

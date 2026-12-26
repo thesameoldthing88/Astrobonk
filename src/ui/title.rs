@@ -7,7 +7,7 @@
 
 use super::finger::{Finger, First, LedFrom, Spot};
 use super::front::{chalk, figures, page, parts, prize, slip_words, SLIP};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
+use super::kit::{column, commas, onto, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{About, CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
@@ -289,7 +289,7 @@ pub(super) fn checklist(
     }
     let label = buttons.iter().find(|(_, b)| **b == MenuBtn::Quests).map(|(e, _)| e);
     let mut top = None;
-    commands.entity(page).with_children(|p| {
+    onto(&mut commands, page, |p| {
         p.spawn((SidePanel, Node { position_type: PositionType::Absolute, right: Val::Px(SET + 24.0), top: Val::Px(26.0), bottom: Val::Px(8.0), align_items: AlignItems::FlexStart, ..row(0.0) })).with_children(|p| {
             p.spawn((FitToScreen::Menu, Node { width: Val::Px(LIST), max_height: Val::Percent(100.0), ..column(0.0) })).with_children(|p| {
                 p.spawn((Taken, kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {

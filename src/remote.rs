@@ -102,7 +102,7 @@ fn spawn_remote_rigs(
             ..default()
         };
 
-        commands.entity(e).insert((
+        commands.entity(e).try_insert((
             RemoteAstronaut {
                 dir: nt.dir,
                 height: nt.height,
@@ -142,7 +142,7 @@ fn refit_remote_rigs(
             continue;
         }
         (r.hero, r.worn) = want;
-        commands.entity(e).despawn_related::<Children>();
+        crate::milo::strip(&mut commands, e);
         // a teammate's flashlight lights the ground but casts no shadow (L9)
         crate::milo::build(&mut commands, e, &mut meshes, &mut materials, r.hero.look_in(r.worn), crate::milo::Beam::Plain);
         info!("NET remote visual: re-suited a teammate in the {} suit", r.hero.def().name);

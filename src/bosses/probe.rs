@@ -641,7 +641,8 @@ impl Tally {
     }
 }
 
-/// He has come, and he has been gone for a while: there is nothing more to see.
+/// He has come, he has been gone for a while, and nothing is on in the sky either (`--event` with
+/// `--boss`): there is nothing more to see.
 pub fn over(world: &mut World) -> bool {
     let Some((kind, _)) = asked_for() else { return false };
     if !world.resource::<Ledger>().stood.contains_key(&kind) || world.query::<&Boss>().iter(world).any(|b| b.kind == kind) {
@@ -650,7 +651,7 @@ pub fn over(world: &mut World) -> bool {
     let dt = world.resource::<Time>().delta_secs();
     let mut chart = world.resource_mut::<Chart>();
     chart.gone += dt;
-    chart.gone > 8.0
+    chart.gone > 8.0 && world.resource::<crate::events::Event>().now().is_none()
 }
 
 /// Where he is left standing, if it is not over in the end.

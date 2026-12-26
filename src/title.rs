@@ -524,7 +524,7 @@ fn dress(
         if (s.suit, s.worn) != want {
             (s.suit, s.worn) = want;
             s.limbs = None;
-            commands.entity(e).despawn_related::<Children>();
+            crate::milo::strip(&mut commands, e);
             crate::milo::build(&mut commands, e, &mut meshes, &mut materials, s.suit.look_in(s.worn), crate::milo::Beam::Off);
         }
     }

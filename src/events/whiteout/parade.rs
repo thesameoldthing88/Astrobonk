@@ -226,7 +226,7 @@ fn walk_past(
         }
         // (nothing so far away may throw a shadow on the ground he stands on)
         for part in kids.iter_descendants(e).filter(|p| cast.contains(*p)) {
-            commands.entity(part).insert(NotShadowCaster);
+            commands.entity(part).try_insert(NotShadowCaster);
         }
         let (i, own) = (*i, |what: u32| roll(on.seed, *i as u32, what));
         let at = toward(bearing(i, on.age, on.seed));

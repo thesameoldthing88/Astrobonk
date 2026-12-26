@@ -596,7 +596,7 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
                 1 => {
                     me.f.aim = sphere::offset_dir(here, me.f.way, TEAR_M, radius);
                     let many = GHOSTS.0 + GHOSTS.1 * w.souls.len().saturating_sub(1);
-                    w.commands.entity(me.id).insert(Grip { to_come: many, many, next: 2.4, loose: 2.0, ..default() });
+                    w.commands.entity(me.id).try_insert(Grip { to_come: many, many, next: 2.4, loose: 2.0, ..default() });
                 }
                 2 => {
                     w.commands.entity(me.id).remove::<Grip>();

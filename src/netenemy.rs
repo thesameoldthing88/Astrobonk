@@ -1030,7 +1030,7 @@ fn receive_hazards(
                     // outside its own 26 m range of anything we can see anyway.
                     let Some(proxy) = index.0.get(&enemy).copied() else { continue };
                     let Ok(mut ec) = commands.get_entity(proxy) else { continue };
-                    ec.insert((
+                    ec.try_insert((
                         // INERT cooldown, as with boss proxies: nothing on a client fires
                         Beamer { cd: f32::INFINITY, charging: charge, aim: Vec3::ZERO, target: None },
                         NetAimTarget(target),

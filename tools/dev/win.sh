@@ -42,7 +42,7 @@ Xvfb -displayfd 3 -screen 0 ${SIZE:-1280x720}x24 3>"$DF" >/dev/null 2>&1 & XPID=
 for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done
 D=$(cat "$DF"); rm -f "$DF"; [ -n "$D" ] || { echo "Xvfb did not start"; exit 2; }
 echo ":$D" > "$PFX.display"
-export DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-win-XXXX)}
+export RUST_BACKTRACE=1 DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-win-XXXX)}
 ${BIN:-./.astrobonk-bin} "$@" --window ${SIZE:-1280x720} > "$PFX.log" 2>&1 & GPID=$!
 t=0
 while [ $t -lt $SECS ] && kill -0 $GPID 2>/dev/null; do sleep ${EVERY:-8}; t=$((t+${EVERY:-8})); [ -n "$PHOTO" ] || import -window root "$PFX-${t}s.png" 2>/dev/null; done
@@ -50,5 +50,5 @@ kill $GPID 2>/dev/null; sleep 0.5; kill -9 $GPID 2>/dev/null; kill $XPID 2>/dev/
 echo "--- log: $PFX.log ($(wc -l < "$PFX.log") lines); screenshots: $(ls $PFX-*.png 2>/dev/null | tr '\n' ' ')"
 [ -n "$PHOTO" ] && grep -oE "(PHOTO|GALLERY|VISIT|PAD|REACH) .*" "$PFX.log"
 grep -E "panicked|ERROR|B0001" "$PFX.log" | grep -v "error setting XSETTINGS" | head -20
-grep -q "panicked" "$PFX.log" && { echo "RESULT: PANIC"; grep -A12 "panicked" "$PFX.log" | head -30; exit 1; }
+grep -qE "panicked|MISHAP" "$PFX.log" && { echo "RESULT: PANIC"; grep -E -A12 "panicked|MISHAP" "$PFX.log" | head -30; exit 1; }
 echo "RESULT: ran ${t}s without panic"

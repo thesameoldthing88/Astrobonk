@@ -640,43 +640,46 @@ pub fn friendly(
     holes: Query<&Singularity>,
 ) {
     let Some(planet) = planet else { return };
-    let (b, t, dt) = (&mut *bits, time.elapsed_secs_wrapped(), time.delta_secs());
-    let mut rng = rand::thread_rng();
-    for w in &waves {
-        let on = Paper::at(&planet, w.dir);
-        let k = (w.age / SLAM_RING_SECS).clamp(0.0, 1.0);
-        let r = w.radius * (1.0 - (1.0 - k).powi(3)); // fast out, settling
-        let col = if w.dud { Vec3::splat(0.55) } else { Vec3::new(1.0, 0.80, 0.30) * BRIGHT };
-        let wide = (0.30 * w.radius * (1.0 - k)).max(0.02);
-        on.hoop(b, (r - wide).max(0.0), r, col, 0.85 * (1.0 - k * k));
-        on.hoop(b, r, r + 0.09, WHITE_HOT, 0.9 * (1.0 - k));
-    }
-    for f in &flares {
-        let k = (f.age / BLINK_FLARE_SECS).clamp(0.0, 1.0);
-        b.shaft(planet.surface_point(f.dir), BLINK_FLARE_HEIGHT, 2.2 * (1.0 - k), Vec3::new(0.5, 0.95, 1.0) * BRIGHT, 1.0 - 0.4 * k);
-    }
-    // each man's fire in the order he laid it, in as many pieces as he has stood still between
-    let mut fires: Vec<&TrailPatch> = fires.iter().collect();
-    fires.sort_by(|a, b| a.owner_pid.cmp(&b.owner_pid).then(a.laid.total_cmp(&b.laid)));
-    let goes_on = |a: &&TrailPatch, b: &&TrailPatch| a.owner_pid == b.owner_pid && b.laid - a.laid < 3.0 * COMET_TAIL_DROP_SECS && sphere::arc_dist(a.dir, b.dir, planet.radius) < WAKE_GAP;
-    for tail in fires.chunk_by(goes_on) {
-        let last = tail[tail.len() - 1];
-        let heels = men
-            .get(last.owner)
-            .map(|tf| tf.translation.normalize_or(last.dir))
-            .ok()
-            .filter(|d| last.life > COMET_TAIL_LIFE - 1.5 * COMET_TAIL_DROP_SECS && sphere::arc_dist(*d, last.dir, planet.radius) < WAKE_GAP);
-        wake(b, &planet, tail, heels, t, dt, &mut rng);
-    }
-    let col = lin(Color::srgb(0.7, 0.4, 1.0));
-    for h in &holes {
-        let on = Paper::at(&planet, h.dir);
-        let k = (h.life / 0.3).min(1.0) * ((h.max - h.life) / 0.3).min(1.0);
-        whirl(b, &on, h.radius * k, 0.7 * k, 4, t * 3.4, col * 1.5, 0.55);
-        whirl(b, &on, h.radius * 0.8 * k, 0.5 * k, 4, t * 3.4 + 0.5, col * 0.5, 0.45);
-        on.hoop(b, h.radius * k - 0.10, h.radius * k, col * BRIGHT, 0.75);
-        on.hoop(b, 0.0, 1.1 * k, INK, 0.9);
-    }
+    let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
+    // (all of it under the warnings, whoever paints first)
+    bits.under(|b| {
+        let mut rng = rand::thread_rng();
+        for w in &waves {
+            let on = Paper::at(&planet, w.dir);
+            let k = (w.age / SLAM_RING_SECS).clamp(0.0, 1.0);
+            let r = w.radius * (1.0 - (1.0 - k).powi(3)); // fast out, settling
+            let col = if w.dud { Vec3::splat(0.55) } else { Vec3::new(1.0, 0.80, 0.30) * BRIGHT };
+            let wide = (0.30 * w.radius * (1.0 - k)).max(0.02);
+            on.hoop(b, (r - wide).max(0.0), r, col, 0.85 * (1.0 - k * k));
+            on.hoop(b, r, r + 0.09, WHITE_HOT, 0.9 * (1.0 - k));
+        }
+        for f in &flares {
+            let k = (f.age / BLINK_FLARE_SECS).clamp(0.0, 1.0);
+            b.shaft(planet.surface_point(f.dir), BLINK_FLARE_HEIGHT, 2.2 * (1.0 - k), Vec3::new(0.5, 0.95, 1.0) * BRIGHT, 1.0 - 0.4 * k);
+        }
+        // each man's fire in the order he laid it, in as many pieces as he has stood still between
+        let mut fires: Vec<&TrailPatch> = fires.iter().collect();
+        fires.sort_by(|a, b| a.owner_pid.cmp(&b.owner_pid).then(a.laid.total_cmp(&b.laid)));
+        let goes_on = |a: &&TrailPatch, b: &&TrailPatch| a.owner_pid == b.owner_pid && b.laid - a.laid < 3.0 * COMET_TAIL_DROP_SECS && sphere::arc_dist(a.dir, b.dir, planet.radius) < WAKE_GAP;
+        for tail in fires.chunk_by(goes_on) {
+            let last = tail[tail.len() - 1];
+            let heels = men
+                .get(last.owner)
+                .map(|tf| tf.translation.normalize_or(last.dir))
+                .ok()
+                .filter(|d| last.life > COMET_TAIL_LIFE - 1.5 * COMET_TAIL_DROP_SECS && sphere::arc_dist(*d, last.dir, planet.radius) < WAKE_GAP);
+            wake(b, &planet, tail, heels, t, dt, &mut rng);
+        }
+        let col = lin(Color::srgb(0.7, 0.4, 1.0));
+        for h in &holes {
+            let on = Paper::at(&planet, h.dir);
+            let k = (h.life / 0.3).min(1.0) * ((h.max - h.life) / 0.3).min(1.0);
+            whirl(b, &on, h.radius * k, 0.7 * k, 4, t * 3.4, col * 1.5, 0.55);
+            whirl(b, &on, h.radius * 0.8 * k, 0.5 * k, 4, t * 3.4 + 0.5, col * 0.5, 0.45);
+            on.hoop(b, h.radius * k - 0.10, h.radius * k, col * BRIGHT, 0.75);
+            on.hoop(b, 0.0, 1.1 * k, INK, 0.9);
+        }
+    });
 }
 
 /// Further apart than this, m, two patches of fire are two fires (he blinked, or was thrown).

@@ -650,7 +650,7 @@ pub fn trencher_update(
                             t.timer = TRENCH_SINK_SECS;
                             t.target = Some(m.entity);
                             // `Buried`: every weapon, the steering and the contact bite skip it
-                            commands.entity(entity).insert(Buried { timer: f32::INFINITY });
+                            commands.entity(entity).try_insert(Buried { timer: f32::INFINITY });
                             telemetry.trench_dives += 1;
                         }
                     }
@@ -874,7 +874,7 @@ pub fn tick_latch(
         match tracked {
             Some(mut t) => t.secs = TRACKER_SECS,
             None => {
-                commands.entity(victim).insert(Tracked { secs: TRACKER_SECS });
+                commands.entity(victim).try_insert(Tracked { secs: TRACKER_SECS });
             }
         }
         fx_out.write(BestiaryFxMsg { fx: BestiaryFx::Tracked { owner: pid, secs: TRACKER_SECS }, from_wire: false });

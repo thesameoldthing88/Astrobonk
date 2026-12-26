@@ -782,7 +782,7 @@ pub fn weapon_fire(
                     commands.entity(e).despawn();
                 } else {
                     // keep tuning current
-                    commands.entity(e).insert(Drone {
+                    commands.entity(e).try_insert(Drone {
                         owner: d.owner,
                         weapon: d.weapon,
                         idx: d.idx,

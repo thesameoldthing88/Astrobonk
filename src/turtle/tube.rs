@@ -49,7 +49,7 @@ pub(super) fn plug_in(app: &mut App) {
 /// Every new tube gets a material of its own.
 fn switch_on(mut commands: Commands, tank: Res<TankCam>, mut glass: ResMut<Assets<CrtMaterial>>, new: Query<(Entity, &Tube), Without<MaterialNode<CrtMaterial>>>) {
     for (e, t) in &new {
-        commands.entity(e).insert(MaterialNode(glass.add(CrtMaterial { signal: Vec4::new(t.clear, 0.0, 1.0, 0.0), picture: tank.picture.clone() })));
+        commands.entity(e).try_insert(MaterialNode(glass.add(CrtMaterial { signal: Vec4::new(t.clear, 0.0, 1.0, 0.0), picture: tank.picture.clone() })));
     }
 }
 
