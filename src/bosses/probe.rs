@@ -686,6 +686,26 @@ pub fn witness(
     }
 }
 
+/// `--balance`: when each of them came, in a stage that nobody has staged, how far he had got by then,
+/// and how long it stood, fight by fight.
+fn minutes(run: Res<RunState>, ledger: Res<Ledger>, bosses: Query<(&Boss, &Enemy)>, me: Query<&PlayerState, With<LocalPlayer>>, mut here: Local<Vec<BossKind>>) {
+    let now = format!("  BOSS t={:>4.0}s lvl={}", run.total_elapsed, me.iter().next().map_or(0, |ps| ps.level));
+    for (b, e) in &bosses {
+        if !here.contains(&b.kind) {
+            println!("{now} {} has come, {:.0} HP", b.kind.def().name, e.max_hp);
+            here.push(b.kind);
+        }
+    }
+    here.retain(|kind| {
+        let there = bosses.iter().any(|(b, _)| b.kind == *kind);
+        if !there {
+            let stood: Vec<String> = ledger.stood.get(kind).iter().flat_map(|s| s.iter()).filter(|s| **s > 0.0).map(|s| format!("{s:.0}")).collect();
+            println!("{now} {} is gone, after {} s", kind.def().name, stood.join(" + "));
+        }
+        there
+    });
+}
+
 /// `--cost`: what a boss costs this machine, piece by piece, while there is one: a line to every five
 /// hundred frames. (The clock runs from here until what this gives back goes out of scope.)
 pub fn stopwatch(what: &'static str, runs: bool) -> Option<Stopwatch> {
@@ -713,7 +733,6 @@ impl Drop for Stopwatch {
     }
 }
 
-/// The test harness, for both games (`bosses::rules`).
 /// `--fine N`: no step of the world is longer than an Nth of a second, however long a picture takes. On
 /// a machine without a graphics card the game goes slowly then, where it would otherwise go in
 /// strides of a quarter of a second, and in those nobody is ever thrown anywhere.
@@ -722,6 +741,7 @@ fn finely(mut time: ResMut<Time<Virtual>>) {
     time.set_max_delta(std::time::Duration::from_secs_f32(1.0 / n));
 }
 
+/// The test harness, for both games (`bosses::rules`).
 pub(super) fn plug(app: &mut App) {
     let live = || in_state(crate::AppState::InRun).and(crate::world_live).and(resource_exists::<CurrentPlanet>);
     app.init_resource::<Chart>()
@@ -729,6 +749,7 @@ pub(super) fn plug(app: &mut App) {
         .init_resource::<Stood>()
         .add_systems(PostUpdate, stood.run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Startup, finely.run_if(|| crate::dev_mode() && flag("--fine")))
+        .add_systems(Update, minutes.after(arena::run_fights).run_if(live()).run_if(|| headless() && flag("--balance")))
         .add_systems(Update, tally.after(crate::combat::weapon_fire).before(crate::combat::apply_hits).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arm.run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arena::dev_boss.after(arm).run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))
