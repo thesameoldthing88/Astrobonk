@@ -112,7 +112,7 @@ piñata at a time. New kind codes are added at the end and never moved.
   over his head, and looks at YOU. Nothing moves for half a second. Then it shoves. One of them does that about once a minute at
   the most, and any others he knows are in that picture, too. His weapons take it for what it looks
   like: nobody shoots at a garden ornament, and nothing that goes off beside one breaks it, until he has it in his picture and
-  goes right up to it (nine metres), or it has laid a hand on somebody. By the fifth minute what he carries used to break every
+  goes right up to it (four and a half metres), or it has laid a hand on somebody. By the fifth minute what he carries used to break every
   one of them on the horizon, and he never knew. So there it stands, and what to do about it is up to him: go and smash it, keep
   looking at it, or run and hope.
 - **What is in somebody's picture** is asked of the lens he looks through and not of a number: every machine hangs its real one on its own

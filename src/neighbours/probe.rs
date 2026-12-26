@@ -684,6 +684,9 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 p.check(!hand && n == 0 && back == 1 && touched == 0, "Tidewalker: he turned round in time, and it was only a gnome".into(), format!("Tidewalker: he turned round: hand out {hand}, {n} warnings, {back} withdrawn, {touched} touched"));
                 p.gaze = -p.gaze;
                 forget(world);
+                // (and a second one, nearer than the first, for him to look at in the meantime)
+                let other = stage(world, kind, sphere::offset_dir(pin, p.gaze, 8.0, r));
+                p.cast.push(other);
             }
             if p.marks[0] > 0 && p.marks[1] == 0 && t > p.marks[0] + 26 && hand {
                 // he has next to nothing left, and does not turn round
@@ -725,7 +728,7 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         }
         371 => {
             let g = world.get::<gnome::Gnome>(id).copied();
-            p.check(p.marks[1] > 0, "Tidewalker: twice".into(), format!("Tidewalker: it never got as far as a second touch ({:?}, {far:.1} m off: {g:?})", p.marks));
+            p.check(p.marks[1] > 0, "Tidewalker: twice, and the one he was looking at kept nobody waiting".into(), format!("Tidewalker: it never got as far as a second touch ({:?}, {far:.1} m off: {g:?})", p.marks));
             let went = world.resource::<NeighbourTelemetry>().caught_moving;
             p.check(went < 0.05, "Tidewalker: and nobody ever saw it move".into(), format!("Tidewalker: somebody saw it go {went:.2} m"));
             // good morning

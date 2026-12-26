@@ -283,7 +283,8 @@ pub fn creep(
     let between = Between { planet: &planet, props: &props };
     let r = planet.radius;
     let rng = &mut rand::thread_rng();
-    let others: Vec<(Entity, Vec3)> = q.iter().filter(|(_, _, g, ..)| g.stone <= 0.0).map(|(id, e, ..)| (id, e.dir)).collect();
+    // (who, where, and whether he is on his way as well)
+    let others: Vec<(Entity, Vec3, bool)> = q.iter().filter(|(_, _, g, ..)| g.stone <= 0.0).map(|(id, e, g, ..)| (id, e.dir, g.alone > 0.0 && g.dazzled <= 0.0)).collect();
     // it has somebody, and the others would like to be in that picture, too
     let mut family: Option<(Entity, Mark, f32)> = None;
     for (id, mut e, mut g, mut vis, stunned) in &mut q {
@@ -414,7 +415,9 @@ pub fn creep(
             if to != Vec3::ZERO {
                 g.face = to;
             }
-            let before_it = others.iter().filter(|(o, dir)| *o != id && sphere::arc_dist(*dir, m.dir, r) < arc).count();
+            // One behind the other. (One that he is looking at keeps nobody waiting: that is just the
+            // one he should not have looked at for so long.)
+            let before_it = others.iter().filter(|(o, dir, comes)| *o != id && *comes && sphere::arc_dist(*dir, m.dir, r) < arc).count();
             let stands = if known { reach(&m) - 0.5 + GNOME_ROW * before_it.min(3) as f32 } else { GNOME_SHY };
             g.near = if known && arc <= reach(&m) { g.near + dt } else { 0.0 };
             let ready = g.near > GNOME_PATIENCE && shift.dares() && m.height < 1.0 && !m.rides;
@@ -439,7 +442,7 @@ pub fn creep(
                 if let Some(way) = way_on(&m, up, to, r, free) {
                     // not through one another: they like to stand round somebody
                     let mut way = way;
-                    for (o, dir) in &others {
+                    for (o, dir, _) in &others {
                         let gap = sphere::arc_dist(up, *dir, r);
                         if *o != id && gap < 4.5 {
                             way += flat(up - *dir, up) * (4.5 - gap) * 0.5;

@@ -413,15 +413,16 @@ pub const GNOME_LENS: f32 = 2.6;
 pub const GNOME_ROW: f32 = 3.5;
 /// One that everybody has left so far behind, for so long, turns up ahead of somebody again.
 pub const GNOME_LEFT: (f32, f32) = (42.0, 6.0);
-/// From so near, if they have one in the picture, his weapons see that it is no garden ornament.
-pub const GNOME_SMASH: f32 = 9.0;
+/// From so near, if they have one in the picture, his weapons see that it is no garden ornament. (It
+/// has to be a thing he does, going up to one. From nine metres it happened to him all the time.)
+pub const GNOME_SMASH: f32 = 4.5;
 /// The touch. Everything close to Milo is in the picture, so it cannot walk up to him: it waits
 /// just outside of it, no further off than this and for so long; then for `WINDUP` seconds the ground
 /// where he is going to be by then (no further from him than `LEAD`) says how wide it is, and then it
 /// is there. It has him for `HOLDS` seconds, in which nothing happens at all. What it does to him then:
 /// metres a second along the ground, and up. It never takes the last of anybody.
 pub const GNOME_REACH: f32 = 9.4;
-pub const GNOME_PATIENCE: f32 = 1.2;
+pub const GNOME_PATIENCE: f32 = 0.9;
 pub const GNOME_WINDUP: f32 = 0.9;
 pub const GNOME_LEAD: f32 = 8.0;
 pub const GNOME_TOUCH: f32 = 2.1;
@@ -431,7 +432,7 @@ pub const GNOME_REST: f32 = 4.0;
 /// Seconds in the dark until one of them, whichever, may put out a hand: the first time, after one that
 /// got as far as somebody, and after one that did not. It is once or twice a night that it happens, or
 /// it is something that happens.
-pub const GNOME_NERVE: (f32, f32, f32) = (22.0, 60.0, 16.0);
+pub const GNOME_NERVE: (f32, f32, f32) = (18.0, 55.0, 10.0);
 /// The day takes so long over one, and then he is there for good: how wide and how high a stone.
 pub const GNOME_STONE_SECS: f32 = 1.4;
 pub const GNOME_STONE: (f32, f32) = (0.52, 2.3);

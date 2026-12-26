@@ -209,6 +209,8 @@ pub fn shift(
         if let Some(d) = place(&mut s.dice) {
             (e.dir, g.face) = (d, flat(m.dir - d, d));
             (g.met, g.gone, g.alone, g.near) = (default(), 0.0, 0.0, 0.0);
+            // (somebody he has never seen before, with his hands folded)
+            (g.known, g.pose) = (false, 0);
             told.again += 1;
         }
     } else if about < most && stones.list.len() < GNOME_STONES {
