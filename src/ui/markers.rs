@@ -441,7 +441,7 @@ fn clear_of(from: &Pushed, grown: Vec2, start: Vec2, room: Vec2) -> Vec2 {
 /// nothing else that is there. Nor on another marker, when half a dozen lie the same way; and of
 /// those with a name none is left out.
 pub fn self_check() -> Result<(), String> {
-    let crowd = [(Sign::Boss, "BIG ONE", 0.0), (Sign::Boss, "BIG ONE", 0.05), (Sign::Portal, "THE DOOR", -0.08), (Sign::Chest, "", 0.1), (Sign::Chest, "", -0.1), (Sign::Shrine, "", 0.03)];
+    let crowd = [(Sign::Boss, "BIG ONE", 0.0), (Sign::Boss, "BIG ONE", 0.05), (Sign::Door, "THE DOOR", -0.08), (Sign::Chest, "", 0.1), (Sign::Chest, "", -0.1), (Sign::Shrine, "", 0.03)];
     for ui in [0.75, 1.0, 1.25, 1.5] {
         let room = Vec2::new(1280.0, 720.0) / ui;
         let mid = room.x * 0.5;
