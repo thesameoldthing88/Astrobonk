@@ -7,7 +7,7 @@
 //! | `--crowd-caps` | no more of any kind than may be about at once in a run (a Shambler takes the place of the rest) |
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
-//! | `--crowd-behind` | they come from right behind him instead, between him and the lens: who hides him, and does the porthole open? |
+//! | `--crowd-behind` | they come from under the lens instead, between it and him: who hides him, and does the porthole open? |
 //! | `--crowd-watch` | the camera keeps looking where they came from (it is left alone otherwise, so that two timings are of the same view) |
 //! | `--crowd-pitch RAD` | how steeply the camera looks down (0.12 to 1.25, as the mouse allows; a run starts at 0.55): a boss is looked in the face from about 0.2 |
 //! | `--crowd-static` | The Static has risen already (its ghosts fade after dark) |
@@ -139,6 +139,7 @@ fn walk_in(
     time: Res<Time>,
     mut bench: ResMut<Bench>,
     me: Query<&Player, With<LocalPlayer>>,
+    rig: Res<CamRig>,
 ) {
     bench.waited += time.delta_secs();
     if bench.staged || bench.waited < WARP_SECS {
@@ -157,7 +158,8 @@ fn walk_in(
     let capped = std::env::args().any(|a| a == "--crowd-caps");
     let mut left: Vec<u32> = kinds.iter().map(|k| crate::neighbours::at_most(*k).filter(|_| capped).unwrap_or(u32::MAX)).collect();
     let mut rng = StdRng::seed_from_u64(99);
-    let ahead = p.facing;
+    // (what the lens looks at: he himself looks at us when a run begins)
+    let ahead = (rig.forward - p.dir * rig.forward.dot(p.dir)).try_normalize().unwrap_or(p.facing);
     let side = ahead.cross(p.dir).normalize_or_zero();
     // (or all of them at his back, which is where the lens is)
     let behind = std::env::args().any(|a| a == "--crowd-behind");
