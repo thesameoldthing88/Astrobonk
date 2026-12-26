@@ -64,7 +64,7 @@ const PATIENCE: [(f32, f32); 2] = [(12.0, 2.5), (90.0, 45.0)];
 const DOTS_AFTER: f32 = 0.7;
 /// A thin line of light round the hole.
 const EDGE: f32 = 6.0;
-const INK: Color = Color::srgb(0.028, 0.020, 0.052);
+pub const INK: Color = Color::srgb(0.028, 0.020, 0.052);
 const LIT: Color = Color::srgb(1.0, 0.76, 0.27);
 
 pub struct CurtainPlugin;

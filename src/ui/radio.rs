@@ -28,7 +28,7 @@ use crate::content::weapons::WeaponKind;
 use crate::input::Acts;
 use crate::messages::BannerMsg;
 use crate::player::LocalPlayer;
-use crate::run::{PlayerState, RunPhase};
+use crate::run::{PlayerState, RunPhase, RunState};
 use crate::save::MetaSave;
 use crate::stats::StatKind;
 use crate::voice::{Caption, Control, Who};
@@ -109,6 +109,11 @@ impl BannerQueue {
 #[derive(Component)]
 pub struct RadioRoot;
 
+/// How far in front it is; and in the dark, where there is a television (`turtle::air`) and a chart
+/// (`leg`).
+const DEEP: i32 = 60;
+const OVER_THE_SET: i32 = 9060;
+
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Channel {
     News,
@@ -163,6 +168,8 @@ pub struct Memory {
     down: bool,
     /// Is there a page to stand aside for?
     page: bool,
+    /// Is the television on?
+    show: bool,
 }
 
 #[derive(Component)]
@@ -183,7 +190,7 @@ pub struct Dance(Channel, f32);
 
 fn spawn(commands: &mut Commands, kit: &Kit) {
     let root = Node { position_type: PositionType::Absolute, width: Val::Px(SPAN), justify_content: JustifyContent::Center, ..default() };
-    commands.spawn((RadioRoot, root, GlobalZIndex(60), Pickable::IGNORE)).with_children(|c| {
+    commands.spawn((RadioRoot, root, GlobalZIndex(DEEP), Pickable::IGNORE)).with_children(|c| {
         c.spawn(Node { align_items: AlignItems::Center, ..column(5.0) }).with_children(|c| {
             for channel in [Channel::News, Channel::Control] {
                 let control = channel == Channel::Control;
@@ -376,11 +383,11 @@ fn room_for(glass: Vec2, taken: &[Rect], edges: &[Edge], size: impl Fn(f32) -> V
 pub fn update_banners(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (kit, save, control, phase, state, shop, farewell, acts): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>, Res<Acts>),
+    (kit, save, control, phase, state, shop, farewell, acts, run): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>, Res<Acts>, Option<Res<RunState>>),
     mut queue: ResMut<BannerQueue>,
     mut reader: MessageReader<BannerMsg>,
     (glass, boss_bar, plate, me): (Glass, Query<&Visibility, With<BossBar>>, Query<&Motion, (With<BossPatch>, Without<Strip>)>, Query<&PlayerState, With<LocalPlayer>>),
-    mut root: Query<&mut Node, (With<RadioRoot>, Without<Strip>, Without<Hint>, Without<Printed>)>,
+    mut root: Query<(&mut Node, &mut GlobalZIndex), (With<RadioRoot>, Without<Strip>, Without<Hint>, Without<Printed>)>,
     mut strips: Query<(&mut Strip, &mut Node, &mut Motion), (Without<Hint>, Without<Printed>)>,
     mut texts: Query<(&Printed, &mut Text, &mut TextColor, &mut Node), (Without<Speaker>, Without<Hint>)>,
     (mut speaker, mut hints): (Query<&mut Text, With<Speaker>>, Query<(Entity, &mut Node), With<Hint>>),
@@ -396,7 +403,15 @@ pub fn update_banners(
     let memory = &mut *memory;
     // (a hitch must not eat a line before anybody has read it)
     let dt = time.delta_secs().min(0.1);
-    let playing = *state.get() == AppState::InRun;
+    // (between two worlds the television is on, in the dark, and what is said is under the picture)
+    let show = run.is_some_and(|r| crate::passage::on_air(&r));
+    let playing = *state.get() == AppState::InRun && !show;
+    if show != std::mem::replace(&mut memory.show, show) {
+        (memory.last, memory.linger) = (None, 0.0);
+        for (_, mut z) in &mut root {
+            z.0 = if show { OVER_THE_SET } else { DEEP };
+        }
+    }
     // (he stands where he is until there is a page to step aside for, or he hops twice; and one
     // that is laid out again, a card sold or banished, is not one that has gone)
     memory.page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused) && (memory.page || glass.has_page());
@@ -410,7 +425,7 @@ pub fn update_banners(
     // somebody left to hear what happens, but whoever is down is told nothing about the keys.)
     let ended = !playing || *phase == RunPhase::Dead;
     let down = ended || me.single().is_ok_and(|ps| ps.dead);
-    if ended {
+    if ended && !show {
         queue.clear();
     }
     if down != std::mem::replace(&mut memory.down, down) {
@@ -435,7 +450,7 @@ pub fn update_banners(
     // know which button it was.
     let captions = save.accessibility.captions;
     let mut caption = said.filter(|c| !(c.who == Who::Shady && shop.open)).and_then(|c| if captions { Some(c) } else { c.hint.map(|_| Caption { text: "", ..c }) });
-    let mut news = queue.0.first().map(|n| n.line.clone());
+    let mut news = queue.0.first().filter(|_| !show).map(|n| n.line.clone());
     let crowded = page || boss || whole.y < ROOM_FOR_BOTH;
     if crowded && news.is_some() && caption.is_some() {
         let has_it = |channel: Channel| strips.iter().any(|(s, ..)| s.channel == channel && s.open);
@@ -479,7 +494,9 @@ pub fn update_banners(
     if room.is_none() {
         (news, caption) = (None, None);
     }
-    queue.turn(dt, news.is_some());
+    if !show {
+        queue.turn(dt, news.is_some());
+    }
     if let Some(c) = said.filter(|_| caption.is_some()) {
         match &mut memory.owed {
             Some((o, left)) if *o == c => *left -= dt,
@@ -487,7 +504,7 @@ pub fn update_banners(
         }
     }
     let moved = room.is_some() && room != memory.room;
-    if let (Some(r), Ok(mut n)) = (room, root.single_mut()) {
+    if let (Some(r), Ok((mut n, _))) = (room, root.single_mut()) {
         let (top, bottom) = match r.edge {
             Edge::Top(y) => (Val::Px(y + over), Val::Auto),
             Edge::Bottom(y) => (Val::Auto, Val::Px(y)),

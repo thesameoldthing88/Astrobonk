@@ -339,7 +339,8 @@ pub fn write(b: &mut Board, text: &str, hand: Hand, size: f32, pen_width: f32, g
     x - gap - pen_width
 }
 
-fn length(text: &str, hand: Hand, size: f32, pen_width: f32, gap: f32) -> f32 {
+/// How long that line will be.
+pub fn length(text: &str, hand: Hand, size: f32, pen_width: f32, gap: f32) -> f32 {
     let mut none = Board::new(1, 1, 1.0);
     write(&mut none, text, hand, size, pen_width, gap, INK, |_| (v(1e5, 1e5), 0.0))
 }

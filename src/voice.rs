@@ -30,7 +30,7 @@ use crate::player::{LocalPlayer, Player};
 use crate::reels::{reels, ReelId};
 use crate::run::{PlayerState, RunPhase, RunResult, RunState};
 use crate::save::MetaSave;
-use crate::turtle::Knock;
+use crate::turtle::{Knock, Says};
 use crate::AppState;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -180,6 +180,10 @@ const RULES: &[Rule] = &[
     on("results_best",     6,   1.0,  0.0,    2.6,  9.0),
     on("results_short",    6,   0.8,  0.0,    2.6,  9.0),
     on("results_long",     6,   1.0,  0.0,    2.6,  9.0),
+    // (what is said to the television, between two worlds, is said when it is on: `turtle::shots`)
+    on("shot",             9,   1.0,  0.0,    0.0,  2.0),
+    // (and what is said at the one he can sit down in front of: `camp::view`)
+    on("camp",             6,   1.0,  0.0,    0.4,  9.0),
     // ---- the beginning of something ----
     on("first",            6,   1.0,  0.0,    0.0,  9.0),
     on("start_moon",       5,   1.0,  0.0,    3.0,  7.0),
@@ -585,6 +589,8 @@ pub struct Seen {
     night: bool,
     clock: bool,
     results: bool,
+    /// The television is on.
+    show: bool,
     booted: bool,
     /// Whether anybody has said anything to the turtle yet.
     answered: bool,
@@ -625,7 +631,7 @@ pub fn cue_the_actors(
     mut save: ResMut<MetaSave>,
     mut control: ResMut<Control>,
     mut mic: ResMut<Mic>,
-    (mut gone, mut sounds, mut coop, mut knocks, mut began): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>, MessageReader<Knock>, MessageReader<Began>),
+    (mut gone, mut sounds, mut coop, mut knocks, mut began, mut says): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>, MessageReader<Knock>, MessageReader<Began>, MessageReader<Says>),
     client: Res<crate::net::NetRole>,
     card: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
     mut was: Local<Seen>,
@@ -645,8 +651,17 @@ pub fn cue_the_actors(
     let mates: Vec<CoopFx> = coop.read().map(|m| m.fx).collect();
     let begun: Vec<Began> = began.read().copied().collect();
     let bumped = knocks.read().last().is_some_and(|k| !k.again);
+    let said: Vec<&'static str> = says.read().map(|s| s.0).collect();
+
+    // between two worlds there is somebody on the television, and nobody talks over that
+    let show = stage.run.as_ref().is_some_and(|r| crate::passage::on_air(r));
+    if show != std::mem::replace(&mut was.show, show) && control.forget() {
+        desk.say(Cmd::Quiet);
+    }
+    said.into_iter().for_each(|id| control.line(id));
 
     match state {
+        _ if show => {}
         AppState::InRun => {
             if let (Some(run), Ok((p, ps))) = (&stage.run, stage.me.single()) {
                 if ps.dead {

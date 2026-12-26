@@ -26,7 +26,7 @@ use crate::content::weapons::{Behavior, WeaponKind};
 use crate::echo::{Echo, NetWeaponVis, Sheets, SHOTS};
 use crate::enemies::{Enemy, SpatialHash};
 use crate::fx;
-use crate::interact::Pot;
+use crate::interact::Pottery;
 use crate::messages::*;
 use crate::planet::{CurrentPlanet, StageScoped};
 use crate::shots;
@@ -171,7 +171,7 @@ pub struct Meatball {
 }
 
 /// Is this a foe worth aiming at: alive, mobile (pots are scenery), not buried.
-fn live_foe(e: Entity, en: &Enemy, pots: &Query<(), With<Pot>>) -> bool {
+fn live_foe(e: Entity, en: &Enemy, pots: &Query<(), Pottery>) -> bool {
     en.speed > 0.0 && en.hp > 0.0 && pots.get(e).is_err()
 }
 
@@ -185,7 +185,7 @@ pub fn fire_lob(
     aoe: f32,
     split: u32,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
     commands: &mut Commands,
     ax: &mut ArsenalCx,
     rng: &mut impl Rng,
@@ -351,7 +351,7 @@ pub fn hug_pulse(
     crit_ch: f32,
     stats: &crate::stats::Stats,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
     hash: &SpatialHash,
     hits: &mut MessageWriter<HitMsg>,
     arced: &mut MessageWriter<Arced>,
@@ -402,7 +402,7 @@ pub fn discharge_nova(
     crit_ch: f32,
     stats: &crate::stats::Stats,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
     planet: &CurrentPlanet,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
@@ -445,7 +445,7 @@ pub fn fire_cone(
     range: f32,
     stats: &crate::stats::Stats,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
     ax: &mut ArsenalCx,
@@ -522,7 +522,7 @@ pub fn repulsor_update(
     hash: Res<SpatialHash>,
     sheets: Sheets,
     enemies: Query<&Enemy>,
-    pots: Query<(), With<Pot>>,
+    pots: Query<(), Pottery>,
     mut q: Query<(Entity, &mut Repulsor)>,
     mut hits: MessageWriter<HitMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
@@ -655,7 +655,7 @@ pub fn disc_update(
     hash: Res<SpatialHash>,
     sheets: Sheets,
     enemies: Query<(&Enemy, &Transform)>,
-    pots: Query<(), With<Pot>>,
+    pots: Query<(), Pottery>,
     mut q: Query<(Entity, &mut Disc, &mut Transform), Without<Enemy>>,
     mut hits: MessageWriter<HitMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
@@ -809,7 +809,7 @@ pub fn fire_toll(
     wisps: bool,
     stats: &crate::stats::Stats,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
     ax: &mut ArsenalCx,
@@ -903,7 +903,7 @@ pub fn wisp_update(
     planet: Res<CurrentPlanet>,
     hash: Res<SpatialHash>,
     enemies: Query<(&Enemy, &Transform)>,
-    pots: Query<(), With<Pot>>,
+    pots: Query<(), Pottery>,
     mut q: Query<(Entity, &mut Wisp, &mut Transform), Without<Enemy>>,
     mut hits: MessageWriter<HitMsg>,
     mut tm: ResMut<ArsenalTelemetry>,

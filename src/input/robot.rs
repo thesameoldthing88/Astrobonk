@@ -206,6 +206,11 @@ fn thing_called(name: &str) -> Option<InteractKind> {
         "cage" => InteractKind::Cage,
         "cache" => InteractKind::RewardChest,
         "door" => InteractKind::Teleporter,
+        "hatch" => InteractKind::Camp(crate::camp::Place::Hatch),
+        "shelf" => InteractKind::Camp(crate::camp::Place::Shelf),
+        "set" => InteractKind::Camp(crate::camp::Place::Set),
+        "mast" => InteractKind::Camp(crate::camp::Place::Mast),
+        "line" => InteractKind::Camp(crate::camp::Place::Line),
         _ => return None,
     })
 }

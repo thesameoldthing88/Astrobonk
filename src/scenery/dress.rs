@@ -145,8 +145,8 @@ fn beacon(kind: InteractKind) -> u32 {
         InteractKind::Microwave => 0xFFF6D2,
         InteractKind::Cage => 0xD4C6FF,
         InteractKind::RewardChest | InteractKind::Hoard => 0xFFF0A8,
-        // (it has a lamp)
-        InteractKind::Teleporter | InteractKind::Bell => 0xFFFFFF,
+        // (it has a lamp; and what stands at the camp is drawn by `camp`)
+        InteractKind::Teleporter | InteractKind::Bell | InteractKind::Camp(_) => 0xFFFFFF,
     }
 }
 
@@ -212,7 +212,7 @@ fn dress_things(
     use InteractKind as K;
     for (root, it, tf) in &fresh {
         // (`door::look`: it stands there from the first second, whatever one can do to it)
-        if matches!(it.kind, K::Bell | K::Teleporter) {
+        if matches!(it.kind, K::Bell | K::Teleporter | K::Camp(_)) {
             continue;
         }
         let (over, lean, sink, reach) = match it.kind {
@@ -277,7 +277,7 @@ fn dress_things(
                 };
                 parts.push((get("cage suit", &suit), id, None, None));
             }
-            K::Bell | K::Teleporter => {}
+            K::Bell | K::Teleporter | K::Camp(_) => {}
         }
         if let Some(tin) = shaft {
             let light = veil(&p, beacon(it.kind)) * if matches!(it.kind, K::Hoard | K::RewardChest) { 2.4 } else { 1.0 };
@@ -290,7 +290,7 @@ fn dress_things(
                 K::Microwave => "sign microwave",
                 K::Cage => "sign cage",
                 K::Hoard => "sign hoard",
-                K::Bell | K::Teleporter => "",
+                K::Bell | K::Teleporter | K::Camp(_) => "",
                 K::RewardChest => "sign cache",
             };
             // over a thing, not through it

@@ -280,6 +280,11 @@ impl Layout<'_> {
         self.out.landmarks.push((name, dir, tall));
     }
 
+    /// Something nobody walks through, which somebody else draws (the camp's things: `camp`).
+    pub fn solid(&mut self, dir: Vec3, radius: f32, height: f32) {
+        self.out.solids.push(PropCollider { dir, radius, height });
+    }
+
     /// The nearest rail, in metres.
     fn rail(&self, d: Vec3) -> f32 {
         let c = self.rails.iter().flatten().map(|p| p.dot(d)).fold(-1.0f32, f32::max);

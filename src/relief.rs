@@ -541,18 +541,8 @@ impl Relief {
         // the crash site is the near eye: a calm shallow crater
         self.put(Shape::Basin { radius: 15.0, floor: 9.5, depth: 0.55, lip: 0.85 }, Vec3::Y, Vec3::X);
         let face = Face::at_eye(Vec3::new(0.66, 0.0, -0.75), 17.5, 8.0, r);
-        self.face = (face.mid, face.up);
         // the other eye: the first bowl anyone surfs, 35 m off the nose of the capsule
-        self.put(Shape::Bowl { radius: 12.0, depth: 4.3, lip: 1.0 }, face.spot(18.0, 8.0), face.right);
-        self.put(Shape::Mound { radius: 7.5, height: 2.6 }, face.spot(1.0, -6.0), face.right);
-        // the smile: a half-pipe
-        let smile: Vec<Vec3> = (0..=8)
-            .map(|i| {
-                let a = (-58.0 + 14.5 * i as f32).to_radians();
-                face.spot(25.0 * a.sin(), -3.0 - 25.0 * a.cos())
-            })
-            .collect();
-        self.dig(&smile, 0.0, 3.5, 1.45, 0.4);
+        self.smiles(&face, 1.0);
         // two more big ones: one over the pole of the night, one behind its ear
         self.put(Shape::Bowl { radius: 13.0, depth: 5.0, lip: 1.0 }, face.spot(-20.0, 88.0), face.right);
         self.put(Shape::Bowl { radius: 9.5, depth: 3.5, lip: 0.85 }, face.spot(84.0, -30.0), face.right);
@@ -564,6 +554,21 @@ impl Relief {
             let radius = 0.9 + 1.5 * u * u;
             Shape::Dimple { radius, depth: 0.19 * radius }
         });
+    }
+
+    /// The Moon's own smile, on a moon `k` times its size: the one eye, the nose, and a half-pipe.
+    /// (The small piece of it that he came down on wears it too: `worlds::camp`.)
+    pub fn smiles(&mut self, face: &Face, k: f32) {
+        self.face = (face.mid, face.up);
+        self.put(Shape::Bowl { radius: 12.0 * k, depth: 4.3 * k, lip: k }, face.spot(18.0 * k, 8.0 * k), face.right);
+        self.put(Shape::Mound { radius: 7.5 * k, height: 2.6 * k }, face.spot(k, -6.0 * k), face.right);
+        let smile: Vec<Vec3> = (0..=8)
+            .map(|i| {
+                let a = (-58.0 + 14.5 * i as f32).to_radians();
+                face.spot(25.0 * k * a.sin(), (-3.0 - 25.0 * a.cos()) * k)
+            })
+            .collect();
+        self.dig(&smile, 0.0, 3.5 * k, 1.45 * k, 0.4 * k);
     }
 
     /// Mars: a scowl. Brows and a jagged mouth you can be chased along, and mesas to leave by.
@@ -630,11 +635,11 @@ impl Relief {
 
 /// A flat drawing laid on the ball: `spot(x, y)` is x metres to its right and y up from the
 /// middle, measured along the ground.
-struct Face {
-    mid: Vec3,
-    right: Vec3,
-    up: Vec3,
-    radius: f32,
+pub struct Face {
+    pub mid: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub radius: f32,
 }
 
 impl Face {
@@ -652,7 +657,7 @@ impl Face {
         Face { mid: turn * Vec3::Y, right: turn * right, up: turn * up, radius }
     }
 
-    fn spot(&self, x: f32, y: f32) -> Vec3 {
+    pub fn spot(&self, x: f32, y: f32) -> Vec3 {
         let way = self.right * x + self.up * y;
         let arc = way.length();
         if arc < 1e-3 {

@@ -163,5 +163,12 @@
   {"id": "start_pebble_2", "who": "dot", "when": "start_pebble", "later": true, "text": "I've got bigger things than that in the fridge.", "how": "unimpressed, and looking at one of them"},
   {"id": "land_brrrr_1", "who": "dot", "when": "land_brrrr", "later": true, "text": "It's cold, it's slippery and it's very, very clean. Somebody loves that ice.", "how": "a list, and then a small worry"},
   {"id": "start_brrrr_1", "who": "dot", "when": "start_brrrr", "later": true, "text": "You won't be able to stop. Don't try. Aim.", "how": "three instructions, each shorter than the last"},
-  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"}
+  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"},
+  {"id": "shot_moon", "who": "dot", "when": "shot", "later": true, "text": "There. That's him. Say something to him. ... He can't hear you. Say it anyway.", "how": "the first time he sees him again: matter of fact, a long breath in the middle, and then very soft"},
+  {"id": "shot_mars", "who": "dot", "when": "shot", "later": true, "text": "He's knocking. I think it's a question.", "how": "delighted, and a little afraid of the answer"},
+  {"id": "shot_pebble", "who": "dot", "when": "shot", "later": true, "text": "He's moving his rock. He won't say why.", "how": "a fact about a flatmate"},
+  {"id": "shot_brrrr", "who": "dot", "when": "shot", "later": true, "text": "...I'm sure that's nothing.", "how": "she is not sure"},
+  {"id": "shot_dark", "who": "kitchen", "when": "shot", "later": true, "text": "...Now where did I put him?", "how": "from the next room, on her way back to bed; lightly, to herself"},
+  {"id": "camp_telly", "who": "dot", "when": "camp", "later": true, "text": "He's sitting down. He never sits down. Shall we let him?", "how": "to the turtle, not to him: low, conspiratorial, and as if he could not hear it"},
+  {"id": "camp_mast", "who": "dot", "when": "camp", "later": true, "text": "Oh! Oh, that's better. I can see his feet.", "how": "the picture has just come good; delighted by the smallest thing on it"}
 ]

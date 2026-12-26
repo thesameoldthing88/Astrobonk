@@ -12,6 +12,7 @@ mod bestiary;
 mod bits;
 mod bosses;
 mod cabin;
+mod camp;
 mod combat;
 mod comet;
 mod config;
@@ -226,6 +227,7 @@ fn main() {
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins((playlog::PlayLogPlugin, ignition::IgnitionPlugin))
         .add_plugins((events::EventsPlugin, events::EventLooksPlugin))
+        .add_plugins((camp::CampPlugin, camp::house::LooksPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
         .add_plugins(dump::DumpPlugin)
@@ -574,7 +576,7 @@ fn main() {
                 player::gather_local_input,
                 player::player_input,
                 // (in front of somebody who has asked for silence nobody shoots: `bosses::Hush`)
-                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud).run_if(door::no_bell_rings).run_if(somebody_fights),
+                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud).run_if(door::no_bell_rings).run_if(somebody_fights.or(camp::somebody_spars)),
                 combat::projectile_move.run_if(bosses::loud),
                 combat::drone_update.run_if(bosses::loud),
                 combat::beam_update.run_if(bosses::loud),

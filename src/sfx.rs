@@ -17,6 +17,8 @@ use crate::bank;
 use crate::bosses::noise;
 use crate::door::bell as doorbell;
 use crate::parts::noise as parts;
+use crate::turtle::noise as kitchen;
+use crate::camp::noise as camp;
 use crate::config::{HITSTOP_BOSS_SECS, HITSTOP_DILATE_SECS, HITSTOP_DILATE_SPEED, HITSTOP_FREEZE_SPEED, ORBIT_HOLD, ORBIT_TWINKLE_AT};
 use crate::messages::Sfx;
 use crate::stings;
@@ -275,6 +277,16 @@ rows! {
     // ---- what he has brought back (P34; `parts/noise.rs`) ----
     Tock       []                3,     -17.0, 0.3,   0.100, 1,    8,   2.0,  0.10, 0.00, false, |v, _| parts::tock(v);
     LampOn     []                1,     -16.0, 0.0,   0.500, 1,    10,  8.0,  0.05, 0.10, false, |v, _| parts::lamp_on(v);
+    // ---- a kitchen, at night (P34; `turtle/noise.rs`) ----
+    SetOn      []                1,     -19.0, 0.0,   0.500, 1,    8,   0.0,  0.12, 0.00, false, |v, _| kitchen::set_on(v);
+    SetOff     []                1,     -18.0, 0.0,   0.500, 1,    8,   0.0,  0.12, 0.00, false, |v, _| kitchen::set_off(v);
+    Gravel     []                3,     -21.0, 0.3,   0.150, 2,    7,   0.0,  0.18, 0.04, false, |v, _| kitchen::gravel(v);
+    Munch      []                4,     -24.0, 0.4,   0.100, 2,    7,   0.0,  0.12, 0.00, false, |v, _| kitchen::munch(v);
+    Flap       []                3,     -23.0, 0.2,   0.100, 2,    7,   0.0,  0.10, 0.20, false, |v, _| kitchen::flap(v);
+    KitchenClock []              2,     -39.0, 0.0,   0.200, 2,    3,   0.0,  0.25, 0.00, false, |v, _| kitchen::clock(v);
+    // ---- the camp (P33; `camp/noise.rs`) ----
+    Chair      []                3,     -20.0, 0.4,   0.150, 2,    7,   2.0,  0.10, 0.05, false, |v, _| camp::chair(v);
+    Clang      []                2,     -17.0, 0.3,   0.200, 2,    8,   5.0,  0.10, 0.10, false, |v, _| camp::clang(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.

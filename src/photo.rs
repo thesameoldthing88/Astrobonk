@@ -496,6 +496,13 @@ fn take_photos(
                         K::RewardChest => ("cache", 1.5),
                         K::Bell => ("door", 3.5),
                         K::Hoard => ("hoard", 2.0),
+                        K::Camp(place) => match place {
+                            crate::camp::Place::Hatch => ("hatch", 3.2),
+                            crate::camp::Place::Shelf => ("shelf", 2.4),
+                            crate::camp::Place::Set => ("set", 2.6),
+                            crate::camp::Place::Mast => ("mast", 4.6),
+                            crate::camp::Place::Line => ("line", 2.8),
+                        },
                     },
                     (None, Some(p)) => (if p.silver { "silver" } else { "pot" }, 1.1),
                     _ if charge => ("charge", 2.6),

@@ -25,6 +25,8 @@ pub const TANK: usize = 12;
 pub const CABIN: usize = 16;
 /// The worlds on the chart: this one and one after the other, in the order of the road.
 pub const WORLDS: usize = 17;
+/// Where the photographs on the washing line are taken (`camp::line`).
+pub const BOOTH: usize = 28;
 
 pub struct SetsPlugin;
 

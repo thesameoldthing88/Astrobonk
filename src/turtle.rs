@@ -19,17 +19,26 @@
 //!   (`ui/dark.rs`, while everybody waits for one).
 //! - [`Knock`] goes out whenever his head meets the glass.
 //!
+//! - [`TankCam::on`] is what is on: him, all night, or one of the five between two worlds ([`shots`],
+//!   which [`air`] shows). How he has left the tank since last time is [`shots::Left`].
+//!
 //! Somebody will tap on the glass. He puts up with it, up to a point.
 //!
 //! Presentation only: not registered in `headless.rs`.
 
+pub mod air;
 pub mod body;
+pub mod noise;
+pub mod props;
+pub mod shots;
 pub mod tank;
 pub mod tube;
 
 use crate::meshkit::MeshData;
+use crate::save::MetaSave;
 use crate::scenery::kit::Dice;
 use crate::sets::{self, lumens, OnSet, OwnLook, TANK};
+use shots::{Left, Staging};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
@@ -44,8 +53,10 @@ impl Plugin for TurtlePlugin {
         tube::plug_in(app);
         app.init_resource::<Art>()
             .init_resource::<TankCam>()
+            .init_resource::<air::Air>()
             .add_message::<Knock>()
-            .add_systems(Update, (keep_house, tap, live, animate, knocks).chain());
+            .add_message::<Says>()
+            .add_systems(Update, (air::watch, keep_house, tap, live, perform, animate, knocks).chain());
     }
 }
 
@@ -56,10 +67,29 @@ pub struct Knock {
     pub again: bool,
 }
 
+/// Somebody has something to say to what is on (a line of the script: `voice`).
+#[derive(Message, Clone, Copy)]
+pub struct Says(pub &'static str);
+
+/// What is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Reel {
+    /// Him, all night.
+    #[default]
+    Night,
+    /// One of the five: whose door, and which take of it.
+    Shot { door: usize, take: u8 },
+}
+
 /// The camera on the counter, and how its signal is doing at the moment.
 #[derive(Resource)]
 pub struct TankCam {
     pub picture: Handle<Image>,
+    /// The same, with more in it, for a set that is as wide as the glass (`tube::Tube::fine`).
+    pub fine: Handle<Image>,
+    pub on: Reel,
+    /// The set is switched on (1), or off (0), or its picture is on its way.
+    pub power: f32,
     /// Somebody has just bumped the glass (1), and it is settling (to 0).
     pub jolt: f32,
     /// Nobody can see anything (1).
@@ -76,6 +106,15 @@ pub fn signal(save: &crate::save::MetaSave) -> f32 {
 }
 
 impl TankCam {
+    /// A finger on the glass.
+    pub fn tap(&mut self) {
+        (self.tapped, self.jolt) = (true, self.jolt.max(0.5));
+    }
+
+    fn picture_for(&self, fine: bool) -> Handle<Image> {
+        if fine { self.fine.clone() } else { self.picture.clone() }
+    }
+
     /// A long frame is a hitch, not a leap.
     fn dt(&self, time: &Time<Real>) -> f32 {
         self.pace.unwrap_or(time.delta_secs().min(0.1))
@@ -95,12 +134,15 @@ pub fn skip(world: &mut World, secs: f32) {
 
 /// The picture is no sharper than the set it is shown on.
 const PICTURE: (u32, u32) = (432, 324);
+const FINE: (u32, u32) = (640, 480);
 /// Out of everybody's way.
 const STAGE: Vec3 = Vec3::new(0.0, -3000.0, 0.0);
 
 impl FromWorld for TankCam {
     fn from_world(world: &mut World) -> Self {
-        Self { picture: sets::screen(&mut world.resource_mut::<Assets<Image>>(), PICTURE.0, PICTURE.1), jolt: 0.0, lost: 1.0, tapped: false, pace: None }
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let (picture, fine) = (sets::screen(&mut images, PICTURE.0, PICTURE.1), sets::screen(&mut images, FINE.0, FINE.1));
+        Self { picture, fine, on: Reel::Night, power: 1.0, jolt: 0.0, lost: 1.0, tapped: false, pace: None }
     }
 }
 
@@ -116,8 +158,50 @@ pub struct Art {
     lid: Handle<Mesh>,
     legs: [Handle<Mesh>; 4],
     kitchen: (Handle<Mesh>, Handle<Mesh>),
+    /// Down the hall, which nothing lights.
+    hall: Handle<Mesh>,
+    things: [Handle<Mesh>; Thing::ALL.len()],
+    salad: Handle<Mesh>,
     paint: Handle<StandardMaterial>,
     glow: Handle<StandardMaterial>,
+}
+
+/// Whatever is put somewhere else in the course of an evening.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thing {
+    Rock,
+    Furrow,
+    Lid,
+    Strawberry,
+    Hand,
+    Prints,
+    Flap,
+    Spill,
+    /// Somebody outside, on their way past the round window.
+    Passer,
+}
+
+impl Thing {
+    const ALL: [Thing; 9] = [Thing::Rock, Thing::Furrow, Thing::Lid, Thing::Strawberry, Thing::Hand, Thing::Prints, Thing::Flap, Thing::Spill, Thing::Passer];
+
+    fn model(self) -> MeshData {
+        match self {
+            Thing::Rock => props::rock(),
+            Thing::Furrow => props::furrow(),
+            Thing::Lid => props::lid(),
+            Thing::Strawberry => tank::strawberry(),
+            Thing::Hand => props::hand(),
+            Thing::Prints => props::prints(Vec3::new(tank::HALF + 0.35, tank::COUNTER, -0.75), Vec3::new(tank::COUNTER_ENDS - 0.1, tank::COUNTER, -1.35)),
+            Thing::Flap => props::flap(),
+            Thing::Spill => props::spill(),
+            Thing::Passer => props::passer(),
+        }
+    }
+
+    /// Out in the hall nothing is lit by the lamp in here.
+    fn unlit(self) -> bool {
+        matches!(self, Thing::Flap | Thing::Spill | Thing::Passer)
+    }
 }
 
 /// Front left, front right, and the same behind.
@@ -131,9 +215,12 @@ impl FromWorld for Art {
         let (shell, neck, head, eyes, lid) = (add(body::shell()), add(body::neck()), add(body::head()), add(body::eyes()), add(body::lid()));
         let legs = LEGS.map(|(side, hind)| add(body::leg(side, hind)));
         let kitchen = (add(set.paint), add(set.glow));
+        let hall = add(props::hall());
+        let things = Thing::ALL.map(|t| add(t.model()));
+        let salad = add(props::salad());
         let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
         let (paint, glow) = (crate::milo::paint(&mut materials), crate::milo::glow(&mut materials));
-        Self { shell, neck, head, eyes, lid, legs, kitchen, paint, glow }
+        Self { shell, neck, head, eyes, lid, legs, kitchen, hall, things, salad, paint, glow }
     }
 }
 
@@ -150,6 +237,12 @@ pub struct Turtle {
     pub tilt: f32,
     /// Nothing he does is quick, but a bump is quicker than the rest.
     pub haste: f32,
+    /// How quickly he walks: 1 as he likes it.
+    pub quick: f32,
+    /// He is not standing about: somebody else says where his feet are.
+    pub pose: Option<Pose>,
+    /// How far whatever he has in his beak is hanging down.
+    pub droop: f32,
     walk: Option<Walk>,
     now: ([f32; 6], [f32; 6]),
     blink: Blink,
@@ -182,6 +275,9 @@ impl Turtle {
             lids: [1.0; 2],
             tilt: 0.0,
             haste: 1.0,
+            quick: 1.0,
+            pose: None,
+            droop: 0.0,
             walk: None,
             now: ([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], [0.0; 6]),
             blink: Blink { next: 2.0, at: 9.0, long: 0.2 },
@@ -199,6 +295,11 @@ impl Turtle {
     }
     pub fn walking(&self) -> bool {
         self.walk.is_some()
+    }
+
+    /// Not now.
+    pub fn no_blinking(&mut self) {
+        self.blink = Blink { next: self.blink.next.max(1.5), at: 9.0, long: 0.2 };
     }
 
     /// The way a cat does it, to somebody it has decided about.
@@ -254,7 +355,15 @@ impl Walk {
 }
 
 /// Where each of his feet is, and how high off the ground (0 to 1).
-type Feet = [(Vec3, f32); 4];
+pub type Feet = [(Vec3, f32); 4];
+
+/// Leaning into something, or up on two legs: where his body is, and where each of his feet, from
+/// where he would be standing.
+#[derive(Clone, Copy)]
+pub struct Pose {
+    pub body: Transform,
+    pub feet: Feet,
+}
 
 /// Where a foot is when he is standing about.
 fn stood(i: usize) -> Vec3 {
@@ -279,13 +388,15 @@ struct Figure {
 }
 
 /// `now`: look left, look up, how far out his neck is, his left lid, his right, the tilt of
-/// his head. `shut`: how far into a blink.
-fn figure(feet: &Feet, g: Gait, now: [f32; 6], breath: f32, shut: f32) -> Figure {
+/// his head. `shut`: how far into a blink. `pose`: what his body is doing, if it is not standing.
+fn figure(feet: &Feet, g: Gait, now: [f32; 6], breath: f32, shut: f32, pose: Option<Transform>) -> Figure {
     let [yaw, pitch, reach, left, right, tilt] = now;
-    let body = Transform::from_xyz(g.sway, -0.006 + 0.004 * breath, 0.0).with_rotation(Quat::from_euler(EulerRot::YXZ, g.roll * 0.5, 0.0, g.roll));
+    let body = pose.unwrap_or_default() * Transform::from_xyz(g.sway, -0.006 + 0.004 * breath, 0.0).with_rotation(Quat::from_euler(EulerRot::YXZ, g.roll * 0.5, 0.0, g.roll));
     let turn = |k: f32| Quat::from_euler(EulerRot::YXZ, yaw * k, -(pitch + g.nod + 0.012 * breath) * k, tilt * k);
     let collar = body.transform_point(body::COLLAR);
-    let nape = collar + turn(0.52) * (body::NAPE - body::COLLAR) * (1.0 + 0.42 * (reach + g.out * 0.5)).max(0.35);
+    // (whichever way up the rest of him is, he keeps his head level; his neck makes the difference)
+    let bent = pose.map_or(Quat::IDENTITY, |p| Quat::IDENTITY.slerp(p.rotation, 0.55));
+    let nape = collar + bent * turn(0.52) * (body::NAPE - body::COLLAR) * (1.0 + 0.42 * (reach + g.out * 0.5)).max(0.35);
     let neck = nape - collar;
     let lid = |side: f32, open: f32| {
         let l = open * (1.0 - shut);
@@ -327,12 +438,15 @@ pub fn gone(steps: f32) -> f32 {
 pub fn stride(steps: f32) -> Vec<(MeshData, Transform, bool)> {
     let (_, feet, gait) = midway(steps).gait();
     // (his head a little to his right, where whoever is looking at him is)
-    let f = figure(&feet, gait, [-0.46, 0.13, 0.35, 1.2, 1.2, 0.0], (steps * PI).sin(), 0.0);
+    let f = figure(&feet, gait, [-0.46, 0.13, 0.35, 1.2, 1.2, 0.0], (steps * PI).sin(), 0.0, None);
     let mut all = vec![(body::shell(), f.shell, false), (body::neck(), f.neck, false), (body::head(), f.head, false), (body::eyes(), f.head, true)];
     all.extend(f.lids.map(|l| (body::lid(), f.head * l, false)));
     all.extend(LEGS.into_iter().zip(f.legs).map(|((side, hind), at)| (body::leg(side, hind), at, false)));
     all
 }
+
+/// Where his beak shuts, from the nape of his neck.
+const BITE: Vec3 = Vec3::new(0.0, -0.045, 0.52);
 
 #[derive(Component, Clone, Copy)]
 enum Part {
@@ -341,6 +455,8 @@ enum Part {
     Head,
     Lid(f32),
     Leg(usize),
+    /// Whatever he is holding on to at the moment.
+    Beak,
 }
 
 impl Art {
@@ -381,7 +497,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         // ---- his feet, wherever they are standing
         let (mut feet, mut gait): (Feet, _) = (std::array::from_fn(|i| (stood(i), 0.0)), Gait::default());
         if let Some(w) = &mut t.walk {
-            w.at += dt / STEP;
+            w.at += dt / STEP * t.quick;
             if w.at >= w.steps as f32 {
                 let to = w.to;
                 *root = Transform::from_translation(to.0).with_rotation(Quat::from_rotation_y(to.1));
@@ -389,6 +505,10 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
             } else {
                 (*root, feet, gait) = w.gait();
             }
+        }
+        let pose = t.pose;
+        if let Some(p) = pose {
+            feet = p.feet;
         }
         // ---- his head, which takes its time
         let want = [t.look.x, t.look.y, t.reach, t.lids[0], t.lids[1], t.tilt];
@@ -409,7 +529,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         let b = (t.blink.at / t.blink.long).clamp(0.0, 1.0);
         let shut = if b < 1.0 { (b * PI).sin().powf(0.6).min(1.0) } else { 0.0 };
 
-        let f = figure(&feet, gait, t.now.0, (t.breath * 1.25).sin(), shut);
+        let f = figure(&feet, gait, t.now.0, (t.breath * 1.25).sin(), shut, pose.map(|p| p.body));
         let mut head = None;
         for e in kids.iter() {
             let Ok((part, mut now, _)) = parts.get_mut(e) else { continue };
@@ -421,6 +541,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
                     f.head
                 }
                 Part::Leg(i) => f.legs[i],
+                Part::Beak => f.head * Transform::from_translation(BITE).with_rotation(Quat::from_rotation_x(t.droop)),
                 Part::Lid(_) => continue,
             };
         }
@@ -439,7 +560,18 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
 /// The tank and all that is round it.
 #[derive(Component)]
 struct Tank {
-    him: Entity,
+    /// Nobody, if he has gone out.
+    him: Option<Entity>,
+    /// What this was put up for, and how he has left it.
+    reel: Reel,
+    left: Left,
+    /// Who is filming, and whether it is for the big glass.
+    camera: Entity,
+    fine: bool,
+    /// Where his rock was when somebody looked in.
+    home: f32,
+    /// Seconds on air, a picture ago (`shots`).
+    was: f32,
     /// What he will do next, and what he is doing.
     plan: VecDeque<Beat>,
     beat: Beat,
@@ -451,6 +583,10 @@ struct Tank {
     /// Nobody has been looking for this long.
     alone: f32,
 }
+
+/// Somebody with a torch.
+#[derive(Component)]
+struct Torch;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Beat {
@@ -508,58 +644,204 @@ fn round_of(n: u32, dice: &mut Dice) -> VecDeque<Beat> {
     v
 }
 
-fn keep_house(mut commands: Commands, time: Res<Time<Real>>, art: Res<Art>, mut cam: ResMut<TankCam>, watched: Query<(), With<tube::Tube>>, mut tank: Query<(Entity, &mut Tank)>) {
-    let on = !watched.is_empty();
+/// Somebody is in the kitchen as long as anybody is looking, and it looks the way it should for what is
+/// on.
+#[allow(clippy::too_many_arguments)]
+fn keep_house(mut commands: Commands, time: Res<Time<Real>>, art: Res<Art>, save: Res<MetaSave>, mut cam: ResMut<TankCam>, (watched, stood): (Query<&tube::Tube>, Query<&tube::Pane>), mut tank: Query<(Entity, &mut Tank)>, mut cameras: Query<&mut RenderTarget>) {
+    let on = !watched.is_empty() || stood.iter().any(|p| p.near);
+    let fine = watched.iter().any(|t| t.fine) || stood.iter().any(|p| p.near && p.fine);
+    let left = Left::of(&save);
     if let Ok((e, mut t)) = tank.single_mut() {
-        // (long enough for a screen to be put up in place of another)
+        // (long enough for a screen to be put up in place of another. What is between two worlds is over
+        // when it is over)
         t.alone = if on { 0.0 } else { t.alone + time.delta_secs() };
-        if t.alone > 1.5 {
+        let stale = t.reel != cam.on || t.reel == Reel::Night && t.left != left;
+        if t.alone > if t.reel == Reel::Night { 1.5 } else { 0.0 } || on && stale {
             commands.entity(e).despawn();
+        } else {
+            if on && t.fine != fine {
+                t.fine = fine;
+                if let Ok(mut to) = cameras.get_mut(t.camera) {
+                    *to = RenderTarget::Image(cam.picture_for(fine).into());
+                }
+            }
+            return;
         }
-        return;
     }
     if !on {
         return;
     }
     (cam.lost, cam.jolt) = (1.0, 0.0);
-    let on_set = RenderLayers::layer(TANK);
-    let him = art.turtle(&mut commands, Transform::from_translation(FAR), 3);
+    let set = match cam.on {
+        Reel::Night => shots::at_night(left),
+        Reel::Shot { door, .. } => shots::stage(door),
+    };
+    let him = set.him.map(|at| art.turtle(&mut commands, at, 3));
+    let camera = commands
+        .spawn((
+            Camera3d::default(),
+            Camera { order: -3, clear_color: ClearColorConfig::Custom(Color::srgb(0.03, 0.04, 0.09)), ..default() },
+            RenderTarget::Image(cam.picture_for(fine).into()),
+            Hdr,
+            bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted,
+            Projection::from(PerspectiveProjection { fov: set.fov.to_radians(), near: 0.1, far: if set.hall { 140.0 } else { 40.0 }, ..default() }),
+            crate::toon::camera_bundle(),
+            RenderLayers::layer(TANK),
+            AmbientLight { color: Color::srgb(0.52, 0.66, 1.0), brightness: 950.0, ..default() },
+            OwnLook { saturation: 1.12, exposure: 0.0, ink: Color::srgb(0.045, 0.05, 0.14), px: 1.0, fade: (60.0, 90.0), rim: Some((Vec3::new(-0.6, 0.6, -0.5), 0.35, Color::srgb(0.55, 0.75, 1.0))) },
+            Transform::from_translation(set.eye).looking_at(set.aim, Vec3::Y),
+        ))
+        .id();
     let mut dice = Dice::new(rand::random::<u32>() | 1);
     let mut plan = round_of(0, &mut dice);
     let beat = plan.pop_front().unwrap_or(Beat::You(1.0));
-    commands
-        .spawn((Tank { him, plan, beat, at: 0.0, rounds: 1, dice, fuss: 0.0, alone: 0.0 }, OnSet(TANK), Transform::from_translation(STAGE), Visibility::default()))
-        .with_children(|p| {
-            p.spawn((Mesh3d(art.kitchen.0.clone()), MeshMaterial3d(art.paint.clone())));
-            p.spawn((Mesh3d(art.kitchen.1.clone()), MeshMaterial3d(art.glow.clone()), bevy::light::NotShadowCaster));
-            let (eye, aim) = (Vec3::new(0.12, 1.22, 4.25), Vec3::new(0.0, 0.70, 0.0));
-            p.spawn((
-                Camera3d::default(),
-                Camera { order: -3, clear_color: ClearColorConfig::Custom(Color::srgb(0.03, 0.04, 0.09)), ..default() },
-                RenderTarget::Image(cam.picture.clone().into()),
-                Hdr,
-                bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted,
-                Projection::from(PerspectiveProjection { fov: 34f32.to_radians(), near: 0.1, far: 40.0, ..default() }),
-                crate::toon::camera_bundle(),
-                on_set.clone(),
-                AmbientLight { color: Color::srgb(0.52, 0.66, 1.0), brightness: 950.0, ..default() },
-                OwnLook { saturation: 1.12, exposure: 0.0, ink: Color::srgb(0.045, 0.05, 0.14), px: 1.0, fade: (60.0, 90.0), rim: Some((Vec3::new(-0.6, 0.6, -0.5), 0.35, Color::srgb(0.55, 0.75, 1.0))) },
-                Transform::from_translation(eye).looking_at(aim, Vec3::Y),
-            ));
-            // the lamp: over his left shoulder and a little our side of him, so that it is on
-            // his face
-            let (bulb, on) = (Vec3::new(1.75, 3.5, 2.5), Vec3::new(-0.1, 0.1, -0.6));
-            p.spawn((
-                SpotLight { color: Color::srgb(1.0, 0.83, 0.58), intensity: lumens(8200.0, bulb.distance(on)), range: 24.0, radius: 0.0, inner_angle: 0.42, outer_angle: 0.62, shadows_enabled: true, ..default() },
-                on_set.clone(),
-                Transform::from_translation(bulb).looking_at(on, Vec3::Y),
-            ));
-            // the glow of it on the wall behind
-            p.spawn((PointLight { color: Color::srgb(1.0, 0.70, 0.36), intensity: lumens(3000.0, 1.3), range: 5.0, ..default() }, on_set.clone(), Transform::from_translation(tank::LAMP + Vec3::new(-0.35, -0.35, 0.45))));
-            // and the night, through the window
-            p.spawn((PointLight { color: Color::srgb(0.45, 0.68, 1.0), intensity: lumens(1500.0, 3.0), range: 14.0, ..default() }, on_set, Transform::from_xyz(-2.6, 2.6, -1.9)));
-        })
-        .add_child(him);
+    let house = commands.spawn((Tank { him, reel: cam.on, left, camera, fine, home: set.left.rock(), was: -1.0, plan, beat, at: 0.0, rounds: 1, dice, fuss: 0.0, alone: 0.0 }, OnSet(TANK), Transform::from_translation(STAGE), Visibility::default())).with_children(|p| furnish(p, &art, &set, cam.on)).add_child(camera).id();
+    if let Some(him) = him {
+        commands.entity(house).add_child(him);
+        if matches!(cam.on, Reel::Shot { door: 3, .. }) {
+            commands.entity(him).with_child((Part::Beak, Mesh3d(art.salad.clone()), MeshMaterial3d(art.paint.clone()), Transform::from_translation(BITE)));
+        }
+    }
+}
+
+/// The tank, whatever is in it tonight, and three lamps.
+fn furnish(p: &mut ChildSpawnerCommands, art: &Art, set: &Staging, reel: Reel) {
+    use bevy::light::NotShadowCaster;
+    let on_set = RenderLayers::layer(TANK);
+    let lit = |m: &Handle<Mesh>| (Mesh3d(m.clone()), MeshMaterial3d(art.paint.clone()));
+    let bare = |m: &Handle<Mesh>| (Mesh3d(m.clone()), MeshMaterial3d(art.glow.clone()), NotShadowCaster);
+    p.spawn(lit(&art.kitchen.0));
+    p.spawn(bare(&art.kitchen.1));
+    let door = match reel {
+        Reel::Night => None,
+        Reel::Shot { door, .. } => Some(door),
+    };
+    let rock = Transform::from_xyz(set.left.rock(), 0.0, shots::ROCK_Z);
+    for (i, thing) in Thing::ALL.into_iter().enumerate() {
+        let at = match thing {
+            Thing::Rock => rock,
+            Thing::Furrow if set.left != Left::AtFirst => {
+                let from = Left::AtFirst.rock() + 0.35;
+                Transform::from_xyz(from, 0.0, shots::ROCK_Z).with_scale(Vec3::new(rock.translation.x - 0.25 - from, 1.0, 1.0))
+            }
+            Thing::Lid if set.hall => shots::lid_on(),
+            // (he packed it)
+            Thing::Strawberry if set.left != Left::Gone => tank::strawberry_lies(),
+            Thing::Hand if door == Some(1) => Transform::IDENTITY,
+            Thing::Prints if door == Some(4) => Transform::IDENTITY,
+            Thing::Flap if set.hall => props::flap_hangs(),
+            Thing::Spill if set.hall => props::spill_lies(),
+            Thing::Passer if set.hall => props::passer_is(0.0),
+            _ => continue,
+        };
+        // (what is not there from the first picture is brought: `shots::play`)
+        let seen = if matches!(thing, Thing::Hand | Thing::Spill | Thing::Passer) { Visibility::Hidden } else { Visibility::default() };
+        let mut e = p.spawn((thing, at, seen));
+        if thing.unlit() {
+            e.insert(bare(&art.things[i]));
+        } else {
+            e.insert(lit(&art.things[i]));
+            // (nobody would be lit under a lid that is as thick as it looks)
+            if matches!(thing, Thing::Lid | Thing::Hand | Thing::Prints | Thing::Furrow) {
+                e.insert(NotShadowCaster);
+            }
+        }
+    }
+    if set.hall {
+        p.spawn(bare(&art.hall));
+    }
+    let (bulb, on) = set.lamp;
+    p.spawn((
+        SpotLight { color: Color::srgb(1.0, 0.83, 0.58), intensity: lumens(8200.0, bulb.distance(on)), range: 24.0, radius: 0.0, inner_angle: 0.42, outer_angle: 0.62, shadows_enabled: true, ..default() },
+        on_set.clone(),
+        Transform::from_translation(bulb).looking_at(on, Vec3::Y),
+    ));
+    // the glow of it on the wall behind
+    p.spawn((PointLight { color: Color::srgb(1.0, 0.70, 0.36), intensity: lumens(3000.0, 1.3), range: 5.0, ..default() }, on_set.clone(), Transform::from_translation(tank::LAMP + Vec3::new(-0.35, -0.35, 0.45))));
+    // and the night, through the window
+    p.spawn((PointLight { color: Color::srgb(0.45, 0.68, 1.0), intensity: lumens(1500.0, 3.0), range: 14.0, ..default() }, on_set.clone(), Transform::from_xyz(-2.6, 2.6, -1.9)));
+    if door == Some(4) {
+        p.spawn((Torch, SpotLight { color: Color::srgb(1.0, 0.97, 0.86), intensity: 0.0, range: 30.0, radius: 0.0, inner_angle: 0.055, outer_angle: 0.105, shadows_enabled: false, ..default() }, on_set, Transform::from_xyz(3.4, 1.9, 5.2)));
+    }
+}
+
+/// One of the five, picture by picture ([`shots::play`]).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn perform(
+    mut cam: ResMut<TankCam>,
+    air: Res<air::Air>,
+    mut tanks: Query<&mut Tank>,
+    mut turtles: Query<(&mut Turtle, &mut Transform), (Without<Thing>, Without<Torch>)>,
+    mut things: Query<(&Thing, &mut Transform, &mut Visibility), Without<Torch>>,
+    mut torch: Query<(&mut SpotLight, &mut Transform), With<Torch>>,
+    desk: Option<Res<crate::audio::Desk>>,
+    mut says: MessageWriter<Says>,
+) {
+    let Ok(mut tank) = tanks.single_mut() else { return };
+    let (Reel::Shot { door, take }, true) = (tank.reel, tank.reel == cam.on) else { return };
+    let mut him = tank.him.and_then(|e| turtles.get_mut(e).ok());
+    let mut scene = shots::Scene {
+        t: air.at,
+        was: tank.was,
+        take,
+        him: him.as_mut().map(|(t, tf)| (&mut **t, &mut **tf)),
+        rock: (tank.home, 0.0),
+        lid: shots::lid_on(),
+        salad: None,
+        hand: None,
+        flap: 0.0,
+        passer: None,
+        torch: None,
+        lost: 0.0,
+        jolt: 0.0,
+        cues: Vec::new(),
+        says: None,
+    };
+    shots::play(door, &mut scene);
+    let shots::Scene { rock, lid, salad, hand, flap, passer, torch: beam, lost, jolt, cues, says: line, .. } = scene;
+    tank.was = air.at;
+    cam.lost = lost;
+    cam.jolt = jolt.max((cam.jolt - air.dt * 2.6).max(0.0));
+    for (thing, mut tf, mut seen) in &mut things {
+        let mut show = |on: bool| {
+            seen.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+        };
+        match thing {
+            Thing::Rock => *tf = Transform::from_xyz(rock.0, 0.0, shots::ROCK_Z).with_rotation(Quat::from_rotation_z(rock.1)),
+            Thing::Furrow => tf.scale.x = rock.0 - 0.25 - tf.translation.x,
+            Thing::Lid => *tf = lid,
+            Thing::Hand => {
+                show(hand.is_some());
+                *tf = hand.unwrap_or(*tf);
+            }
+            Thing::Flap => *tf = props::flap_hangs() * Transform::from_rotation(Quat::from_rotation_x(flap)),
+            Thing::Spill => {
+                show(flap.abs() > 0.03);
+                *tf = props::spill_lies().with_scale(Vec3::new(1.0, 1.0, 1.0 + 7.0 * flap.abs()));
+            }
+            Thing::Passer => {
+                show(passer.is_some_and(|d| d.abs() < 1.0));
+                *tf = props::passer_is(passer.unwrap_or(0.0));
+            }
+            Thing::Strawberry | Thing::Prints => {}
+        }
+    }
+    if let Some((t, _)) = &mut him {
+        t.droop = salad.unwrap_or(0.0);
+    }
+    for (mut light, mut tf) in &mut torch {
+        let (on, bright) = beam.unwrap_or((Vec3::ZERO, 0.0));
+        light.intensity = lumens(9000.0 * bright, tf.translation.distance(on).max(1.0));
+        *tf = tf.looking_at(on, Vec3::Y);
+    }
+    if let Some(desk) = &desk {
+        for cue in cues {
+            desk.say(crate::mixer::Cmd::Play(cue));
+        }
+    }
+    if let Some(line) = line {
+        says.write(Says(line));
+    }
 }
 
 /// What he does all night.
@@ -571,7 +853,16 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
     }
     for mut tank in &mut tanks {
         let tank = &mut *tank;
-        let Ok((mut him, mut tf)) = turtles.get_mut(tank.him) else { continue };
+        if tank.reel != Reel::Night {
+            continue;
+        }
+        let (from, near) = tank.left.walk();
+        let Some((mut him, mut tf)) = tank.him.and_then(|h| turtles.get_mut(h).ok()) else {
+            // a tank, and a lamp on. (And the first second or so there is nobody on the line)
+            cam.lost = (cam.lost - dt * 1.4).max(0.0);
+            cam.tapped = false;
+            continue;
+        };
         tank.fuss = (tank.fuss - dt * 0.35).max(0.0);
         if std::mem::take(&mut cam.tapped) {
             tank.fuss += 1.0;
@@ -609,7 +900,7 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
             }
             Beat::Come => {
                 if was == 0.0 {
-                    him.walk(&tf, NEAR, 0.0, 6);
+                    him.walk(&tf, near, 0.0, 6);
                 }
                 him.look = you;
                 at > 0.2 && !him.walking()
@@ -661,7 +952,7 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
             Beat::Cut => {
                 lost = 1.0 - ((at - 0.45).abs() - 0.25).clamp(0.0, 0.25) * 4.0;
                 if past(0.45) {
-                    *tf = Transform::from_translation(FAR).with_rotation(Quat::from_rotation_y(WINDOW));
+                    *tf = Transform::from_translation(from).with_rotation(Quat::from_rotation_y(WINDOW));
                     him.now = ([0.0, 0.35, 0.0, 1.0, 1.0, 0.0], [0.0; 6]);
                 }
                 if at > 0.45 {
@@ -687,7 +978,7 @@ fn live(time: Res<Time<Real>>, mut cam: ResMut<TankCam>, mut tanks: Query<&mut T
 fn tap(desk: Option<Res<crate::audio::Desk>>, mut cam: ResMut<TankCam>, glass: Query<&Interaction, (Changed<Interaction>, With<tube::Glass>)>) {
     use crate::mixer::{Cmd, Cue};
     if glass.iter().any(|i| *i == Interaction::Pressed) {
-        (cam.tapped, cam.jolt) = (true, cam.jolt.max(0.5));
+        cam.tap();
         if let Some(desk) = &desk {
             desk.say(Cmd::Play(Cue { db: -9.0, pitch: 6.0, pan: 0.34, ..Cue::new(crate::messages::Sfx::Tank) }));
         }

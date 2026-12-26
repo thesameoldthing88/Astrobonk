@@ -47,6 +47,10 @@ pub struct Pot {
     pub nth: u8,
 }
 
+/// What nobody aims at, for all those who would have to ask: pots, but not the one at the camp who is
+/// there to be hit (`camp::Dummy`).
+pub type Pottery = (With<Pot>, Without<crate::camp::Dummy>);
+
 /// The number of a thing, dealt out as the layout puts them down. The layout is the same on
 /// every machine (CLAUDE.md rule 5), so this is how one machine tells another WHICH chest.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,6 +82,8 @@ pub enum InteractKind {
     /// The chest of whoever waited on this world: free, and as many picks of three as there are
     /// cards in it (`door::Hoard`).
     Hoard,
+    /// One of the things at the camp (`camp`).
+    Camp(crate::camp::Place),
 }
 
 #[derive(Component)]
@@ -126,6 +132,8 @@ pub enum Owed {
     Magnet,
     /// The chest of whoever waited here is open: that many picks of three for everybody.
     Hoard(u8),
+    /// Somebody has given the mast at the camp a knock (`camp`).
+    Knock,
 }
 
 /// LOCAL: the host's word to `to` about what `from` has done.
@@ -390,7 +398,7 @@ pub fn out_of_the_rocks(planet: &CurrentPlanet, props: &PropColliders, mut dir: 
 
 /// The root of a thing to walk up to: where it is, and nothing to look at yet. It floats `over`
 /// the ground because that is where distances to it are measured from.
-fn stood(planet: &CurrentPlanet, dir: Vec3, over: f32) -> impl Bundle {
+pub(crate) fn stood(planet: &CurrentPlanet, dir: Vec3, over: f32) -> impl Bundle {
     (
         Transform::from_translation(planet.surface_point(dir) + dir * over).with_rotation(sphere::frame_quat(dir, sphere::tangent_frame(dir).0)),
         Visibility::default(),
@@ -466,8 +474,11 @@ pub fn spawn_interactables(
     player_dir: Vec3,
 ) {
     door::raise(commands, planet);
-    // (and where nobody fights there is nothing else to be had)
+    // (and where nobody fights there is nothing else to be had, but at the camp)
     if run.nobody_fights() {
+        if run.stage == crate::content::journey::CAMP {
+            crate::camp::lay_out(commands, planet);
+        }
         return;
     }
     let def = planet.kind.def();
@@ -671,31 +682,41 @@ pub fn interact_system(
     mut run: ResMut<RunState>,
     mut save: ResMut<MetaSave>,
     mut table: Table,
-    mut me: Query<(&Transform, &PlayerId, &InputIntent, &mut PlayerState), (With<Player>, With<LocalPlayer>)>,
+    mut me: Query<(&Transform, &PlayerId, &InputIntent, &mut PlayerState, &Player), With<LocalPlayer>>,
     bodies: Query<(), With<Player>>,
     mut q: Query<(Entity, &Thing, &mut Interactable, &Transform, Has<MimicDisguise>, Option<&Asked>), Without<Player>>,
-    mut uses: MessageWriter<Use>,
+    (mut uses, mut touched): (MessageWriter<Use>, MessageWriter<crate::camp::Touched>),
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
     particles: Option<Res<ParticleAssets>>,
+    camp: (Res<crate::camp::Bent>, Res<crate::camp::Host>, Option<Res<crate::camp::view::Lens>>),
 ) {
-    let Ok((ptf, id, intent, mut ps)) = me.single_mut() else { return };
+    let Ok((ptf, id, intent, mut ps, body)) = me.single_mut() else { return };
+    let (bent, host, lens) = camp;
     // (a bell that is let go of begins again)
     let held = std::mem::take(&mut thumb.0);
-    // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate)
-    if ps.dead {
-        prompt.0 = None;
+    // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate). And whoever sits
+    // has his hands in his lap, or on the glass (`camp`)
+    if ps.dead || body.sat || bent.0.is_some() {
+        prompt.0 = if ps.dead { None } else { crate::camp::view::meanwhile(body, bent.0, crate::camp::pictures(&save), lens.as_deref()) };
         return;
     }
     let mut rng = rand::thread_rng();
     let now = time.elapsed_secs();
     let squad = *role == NetRole::Client || bodies.iter().count() > 1;
 
+    // (at the camp everything stands within arm's reach of something else)
+    let reach = if run.stage == crate::content::journey::CAMP { crate::camp::REACH } else { INTERACT_RANGE + 1.5 };
     let nearest = q
         .iter()
         .filter(|(_, _, i, _, _, asked)| !i.used && asked.is_none_or(|a| now - a.0 > ASK_AGAIN))
+        // (what there is nothing to be done with is not offered)
+        .filter(|(_, _, i, ..)| match i.kind {
+            InteractKind::Camp(place) => crate::camp::offers(place, &save, host.0),
+            _ => true,
+        })
         .map(|(e, _, _, tf, ..)| (e, tf.translation.distance(ptf.translation)))
-        .filter(|(_, d)| *d < INTERACT_RANGE + 1.5)
+        .filter(|(_, d)| *d < reach)
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let Some((entity, thing, mut inter, tf, mimic, _)) = nearest.and_then(|(e, _)| q.get_mut(e).ok()) else {
         prompt.0 = None;
@@ -725,6 +746,7 @@ pub fn interact_system(
         InteractKind::RewardChest => "[use] Open the miniboss cache (free)".into(),
         InteractKind::Bell => "[use] Ring the bell (hold)".into(),
         InteractKind::Hoard => format!("[use] Open his chest ({})", run.hoard.map_or(1, |h| h.cards)),
+        InteractKind::Camp(place) => place.says().into(),
     };
     if prompt.0.as_ref() != Some(&line) {
         prompt.0 = Some(line);
@@ -755,6 +777,13 @@ pub fn interact_system(
         InteractKind::RewardChest => ask(Sfx::Chest, 0),
         InteractKind::Teleporter => ask(Sfx::Teleport, 0),
         InteractKind::Hoard => ask(Sfx::Chest, 0),
+        InteractKind::Camp(place) => {
+            touched.write(crate::camp::Touched(place));
+            // (his friends see it shake)
+            if place == crate::camp::Place::Mast {
+                ask(Sfx::Clang, 0);
+            }
+        }
         InteractKind::Bell => {
             thumb.0 = 0.0;
             ask(Sfx::Doorbell, 0);
@@ -949,6 +978,14 @@ pub fn resolve_uses(
                 heard(Sfx::Chest);
                 deal(Owed::Hoard(cards), &|_| true);
             }
+            // (it stands there for the next one)
+            InteractKind::Camp(place) => {
+                if place == crate::camp::Place::Mast {
+                    heard(Sfx::Clang);
+                    deal(Owed::Knock, &|id| id != u.by);
+                }
+                continue;
+            }
             // his own business: nobody asks
             InteractKind::ShadyGuy | InteractKind::Moai | InteractKind::Microwave | InteractKind::Cage => continue,
         }
@@ -973,6 +1010,8 @@ pub fn take_deals(
                 hands.shares.push(d.from);
                 continue;
             }
+            // (that is for the mast: `camp`)
+            (Owed::Knock, _) => continue,
             (Owed::Blessing, _) => Some("SHRINE CHARGED".into()),
             (Owed::Cache, who) => who.map(|p| format!("{p} OPENED THE CACHE: EVERYBODY PICKS ONE")),
             (Owed::Greed, None) => Some("GREED: +12% DIFFICULTY, +8% LUCK".into()),

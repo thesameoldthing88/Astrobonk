@@ -3,11 +3,10 @@
 //! on the round window ([`Part::Leaving`]). The next world is put up as soon as it is dark. Then,
 //! still in the dark, there are two things to see:
 //!
-//! 1. **THE HOLE FOR THE TELEVISION** ([`Part::Shot`]), as long as [`shot_secs`] says, which is no
-//!    time at all until somebody fills it. Whoever does draws when [`on_air`] says so, and has
-//!    `RunState::between` to ask: `door` (the row of the road whose door it was) and `secs()`
-//!    (seconds on air). How often the man at this machine has been through that door, this time
-//!    included, is in his save (`save::Counters::doors`). Any key after the first second goes on.
+//! 1. **THE TELEVISION** ([`Part::Shot`]), as long as [`shot_secs`] says: five shots of somebody he
+//!    knows, one for each door (`turtle::shots`), on a set in the dark (`turtle::air`). How often the
+//!    man at this machine has been through that door, this time included, is in his save
+//!    (`save::Counters::doors`). Any key after the first second goes on.
 //! 2. **THE CHART** ([`Part::Chart`]): the piece of the dashed line he has just walked, being drawn
 //!    (`ui::route`), with the name of where it leads.
 //!
@@ -82,16 +81,14 @@ impl Between {
     }
 }
 
-/// THE HOLE FOR THE TELEVISION: how many seconds it is on, after this door, for somebody who has
-/// been through it that often (this time included).
-pub fn shot_secs(_door: usize, _times: u32) -> f32 {
-    0.0
+/// THE TELEVISION: how many seconds it is on, after this door (`turtle::shots`).
+pub fn shot_secs(door: usize) -> f32 {
+    crate::turtle::shots::secs(door)
 }
 
-/// Run condition: it is dark, and the television is on.
-#[allow(dead_code)] // (the camp's lane fills it)
-pub fn on_air(run: Option<Res<RunState>>) -> bool {
-    run.is_some_and(|r| r.between.is_some_and(|b| b.part() == Part::Shot))
+/// It is dark, and the television is on: whoever else has something to say says it afterwards.
+pub fn on_air(run: &RunState) -> bool {
+    run.between.is_some_and(|b| b.part() == Part::Shot)
 }
 
 /// There is something to see in the dark, so nobody has to walk through it (`curtain`'s dots, and
@@ -121,15 +118,13 @@ fn carry_on(
     time: Res<Time>,
     mut run: ResMut<RunState>,
     pending: Res<PendingStage>,
-    save: Res<MetaSave>,
     curtain: Option<Res<Curtain>>,
     acts: Res<crate::input::Acts>,
 ) {
     let asked = pending.0.filter(|to| *to != journey::DONE);
     let Some(b) = run.between else {
         if let Some(to) = asked {
-            let times = save.counters.doors.get(&run.planet()).copied().unwrap_or(0) + 1;
-            run.between = Some(Between { door: run.stage as u8, to: to as u8, t: -LEAVES, shot: shot_secs(run.stage, times) });
+            run.between = Some(Between { door: run.stage as u8, to: to as u8, t: -LEAVES, shot: shot_secs(run.stage) });
         }
         return;
     };

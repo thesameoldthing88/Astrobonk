@@ -13,12 +13,16 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::{Shader, ShaderRef};
 
 const CRT_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0011");
+const GLASS_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0022");
 
-/// `crt.wgsl`'s `Crt`: how clear, a jolt, how lost, whether to hold still.
+/// `crt.wgsl`'s `Crt`: how clear, a jolt, how lost, whether to hold still; and how far it is switched
+/// on.
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct CrtMaterial {
     #[uniform(0)]
     pub signal: Vec4,
+    #[uniform(0)]
+    pub tube: Vec4,
     #[texture(1)]
     #[sampler(2)]
     pub picture: Handle<Image>,
@@ -31,36 +35,93 @@ impl UiMaterial for CrtMaterial {
 }
 
 /// A picture tube showing the tank. While there is one on a screen there is somebody in the
-/// kitchen ([`super`] sees to that). `clear` is how good the reception is, 0 to 1.
+/// kitchen ([`super`] sees to that). `clear` is how good the reception is, 0 to 1; a `fine` one is so
+/// large that it wants more of a picture than the others.
 #[derive(Component, Clone, Copy)]
 pub struct Tube {
     pub clear: f32,
+    pub fine: bool,
 }
+
+/// The same on a set that stands somewhere: `crt_glass.wgsl`. (The second of `tube` is how much light it
+/// gives, next to a page.)
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct GlassMaterial {
+    #[uniform(0)]
+    pub signal: Vec4,
+    #[uniform(0)]
+    pub tube: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    pub picture: Handle<Image>,
+}
+
+impl Material for GlassMaterial {
+    fn fragment_shader() -> ShaderRef {
+        GLASS_SHADER.into()
+    }
+}
+
+/// A picture tube of a set one can walk up to (`camp`): a mesh with the picture's corners in its `uv`.
+/// Nobody is in the kitchen for its sake while nobody is `near`.
+#[derive(Component, Clone, Copy)]
+pub struct Pane {
+    pub clear: f32,
+    pub fine: bool,
+    pub near: bool,
+}
+
+/// How bright such a glass is.
+const SHINES: f32 = 1.25;
 
 /// The glass of a whole set, where a finger can get at it.
 #[derive(Component)]
 pub struct Glass;
 
 pub(super) fn plug_in(app: &mut App) {
-    crate::toon::our_shader(app, &CRT_SHADER, "crt.wgsl", include_str!("../crt.wgsl"));
-    app.add_plugins(UiMaterialPlugin::<CrtMaterial>::default()).init_resource::<Cabinet>().add_systems(PostUpdate, (switch_on, tune).chain());
+    crate::toon::our_shader(app, &CRT_SHADER, "crt.wgsl", concat!(include_str!("../crt.wgsl"), include_str!("../crt_core.wgsl")));
+    crate::toon::our_shader(app, &GLASS_SHADER, "crt_glass.wgsl", concat!(include_str!("../crt_glass.wgsl"), include_str!("../crt_core.wgsl")));
+    app.add_plugins((UiMaterialPlugin::<CrtMaterial>::default(), MaterialPlugin::<GlassMaterial>::default()))
+        .init_resource::<Cabinet>()
+        .add_systems(PostUpdate, ((switch_on, tune).chain(), glaze));
 }
 
 /// Every new tube gets a material of its own.
 fn switch_on(mut commands: Commands, tank: Res<TankCam>, mut glass: ResMut<Assets<CrtMaterial>>, new: Query<(Entity, &Tube), Without<MaterialNode<CrtMaterial>>>) {
     for (e, t) in &new {
-        commands.entity(e).insert(MaterialNode(glass.add(CrtMaterial { signal: Vec4::new(t.clear, 0.0, 1.0, 0.0), picture: tank.picture.clone() })));
+        commands.entity(e).insert(MaterialNode(glass.add(CrtMaterial { signal: Vec4::new(t.clear, 0.0, 1.0, 0.0), tube: Vec4::X * tank.power, picture: if t.fine { &tank.fine } else { &tank.picture }.clone() })));
     }
 }
 
 fn tune(tank: Res<TankCam>, feel: Res<Feel>, tubes: Query<(&Tube, &MaterialNode<CrtMaterial>)>, mut glass: ResMut<Assets<CrtMaterial>>) {
     for (t, m) in &tubes {
         let calm = if feel.flash { 0.0 } else { 1.0 };
-        let want = Vec4::new(t.clear, tank.jolt, tank.lost, calm);
+        let want = (Vec4::new(t.clear, tank.jolt, tank.lost, calm), Vec4::X * tank.power);
         // (asking for it mutably uploads it again)
-        if glass.get(&m.0).is_some_and(|g| g.signal.distance_squared(want) > 1e-6) {
+        if glass.get(&m.0).is_some_and(|g| g.signal.distance_squared(want.0) > 1e-6 || g.tube.distance_squared(want.1) > 1e-6) {
             if let Some(g) = glass.get_mut(&m.0) {
-                g.signal = want;
+                (g.signal, g.tube) = want;
+            }
+        }
+    }
+}
+
+/// The same for a set that stands somewhere.
+fn glaze(mut commands: Commands, tank: Res<TankCam>, feel: Res<Feel>, panes: Query<(Entity, &Pane, Option<&MeshMaterial3d<GlassMaterial>>)>, mut glass: ResMut<Assets<GlassMaterial>>) {
+    for (e, p, m) in &panes {
+        let picture = if p.fine { &tank.fine } else { &tank.picture };
+        let calm = if feel.flash { 0.0 } else { 1.0 };
+        let (signal, tube) = (Vec4::new(p.clear, tank.jolt, tank.lost, calm), Vec4::new(tank.power, SHINES, 0.0, 0.0));
+        match m {
+            None => {
+                commands.entity(e).insert(MeshMaterial3d(glass.add(GlassMaterial { signal, tube, picture: picture.clone() })));
+            }
+            Some(m) => {
+                if glass.get(&m.0).is_some_and(|g| g.signal.distance_squared(signal) > 1e-6 || g.tube.distance_squared(tube) > 1e-6 || g.picture != *picture) {
+                    if let Some(g) = glass.get_mut(&m.0) {
+                        *g = GlassMaterial { signal, tube, picture: picture.clone() };
+                    }
+                }
             }
         }
     }
@@ -72,8 +133,8 @@ pub struct Cabinet(Handle<Image>);
 
 /// Its size on the board, and where the picture sits in it (centre, half size), units from the
 /// middle.
-const SET: Vec2 = Vec2::new(372.0, 384.0);
-const SCREEN: (Vec2, Vec2) = (Vec2::new(-25.0, 44.0), Vec2::new(117.0, 90.0));
+pub const SET: Vec2 = Vec2::new(372.0, 384.0);
+pub const SCREEN: (Vec2, Vec2) = (Vec2::new(-25.0, 44.0), Vec2::new(117.0, 90.0));
 
 impl FromWorld for Cabinet {
     fn from_world(world: &mut World) -> Self {
@@ -163,6 +224,9 @@ fn cabinet() -> Board {
     b
 }
 
+/// Wider than this it is the only thing there is to look at.
+const LARGE: f32 = 700.0;
+
 /// The whole set, `wide` UI units across, showing him with this much of a signal. What comes
 /// back is its root, to be placed.
 pub fn television<'a>(p: &'a mut Nest, kit: &Kit, cabinet: &Cabinet, wide: f32, clear: f32) -> EntityCommands<'a> {
@@ -173,12 +237,15 @@ pub fn television<'a>(p: &'a mut Nest, kit: &Kit, cabinet: &Cabinet, wide: f32, 
         p.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, kit.picture(&cabinet.0, Color::WHITE)));
         let (c, h) = SCREEN;
         let corner = c - h + SET * 0.5;
-        p.spawn((Tube { clear }, Glass, Interaction::default(), Node { position_type: PositionType::Absolute, left: px(corner.x), top: px(corner.y), width: px(h.x * 2.0), height: px(h.y * 2.0), ..default() }));
+        p.spawn((Tube { clear, fine: wide > LARGE }, Glass, Interaction::default(), Node { position_type: PositionType::Absolute, left: px(corner.x), top: px(corner.y), width: px(h.x * 2.0), height: px(h.y * 2.0), ..default() }));
         // what it is
         p.spawn(Node { position_type: PositionType::Absolute, left: px(16.0), top: px(88.0), ..default() }).with_children(|p| {
             kit.tape(p, Tape::Cream, "TANK CAM", (17.0 * k).max(13.0), -0.045);
         });
-        // and who that is
+        // and who that is (under a picture as large as that there are the words of whoever is speaking)
+        if wide > LARGE {
+            return;
+        }
         p.spawn((
             Node { position_type: PositionType::Absolute, left: px(66.0), top: px(334.0), padding: UiRect { left: px(12.0), right: px(14.0), top: px(6.0), bottom: px(9.0) }, column_gap: px(6.0), align_items: AlignItems::Center, ..default() },
             kit.paper(Node::default()).1,

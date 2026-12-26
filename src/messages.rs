@@ -318,6 +318,21 @@ pub enum Sfx {
     Tock,
     /// The lamp on his shoulder comes on.
     LampOn,
+    // ---- a kitchen, at night (`turtle::noise`) ----
+    /// Somebody switches the television on, and off.
+    SetOn,
+    SetOff,
+    /// A stone as big as he is, through gravel.
+    Gravel,
+    Munch,
+    /// His own way in, at the foot of the front door, falling to.
+    Flap,
+    /// It has always been ticking.
+    KitchenClock,
+    /// Somebody sits down on canvas, or gets up from it.
+    Chair,
+    /// A knock on the mast at the camp, and everything on it.
+    Clang,
 }
 
 #[derive(Message)]

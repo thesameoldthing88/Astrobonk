@@ -14,7 +14,7 @@ pub mod dress;
 pub mod dust;
 pub mod kit;
 mod mars;
-mod moon;
+pub mod moon;
 pub mod plan;
 mod rails;
 pub mod things;

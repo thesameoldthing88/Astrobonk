@@ -982,6 +982,8 @@ pub struct PlayerInputMsg {
     pub slide_held: bool,
     /// The flashlight is on (a state, re-sent every packet, so a dropped one can't strand it).
     pub light: bool,
+    /// Which seat at the camp he has taken (`InputIntent::seat`), a state as well.
+    pub seat: u8,
 }
 
 /// A joiner's edge presses as wrapping per-edge counts, bumped once per press and re-sent in
@@ -2067,6 +2069,7 @@ pub(crate) fn send_local_input(
             jump_held: false,
             slide_held: false,
             light: intent.light,
+            seat: intent.seat,
         });
         return;
     }
@@ -2084,6 +2087,7 @@ pub(crate) fn send_local_input(
         jump_held: intent.jump_held,
         slide_held: intent.slide_held,
         light: intent.light,
+        seat: intent.seat,
     });
 }
 
@@ -2113,7 +2117,7 @@ impl Errands<'_, '_> {
                 && match i.kind {
                     K::Chest => ps.gold >= price,
                     K::GreedShrine | K::MagnetShrine | K::Moai | K::RewardChest | K::Hoard => true,
-                    K::ShadyGuy | K::Microwave | K::Cage | K::Teleporter | K::Bell => false,
+                    K::ShadyGuy | K::Microwave | K::Cage | K::Teleporter | K::Bell | K::Camp(_) => false,
                 }
         });
         let rings = self.rings.iter().filter(|(_, r)| !r.done);
@@ -2462,6 +2466,7 @@ pub(crate) fn apply_remote_input(
                 intent.jump_held = message.jump_held;
                 intent.slide_held = message.slide_held;
                 intent.light = message.light;
+                intent.seat = message.seat;
             }
         }
     }

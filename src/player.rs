@@ -136,6 +136,8 @@ pub struct InputIntent {
     pub slide_held: bool, // level: slide is down (a hold in the air commits the Slam)
     pub blink: bool,      // edge-triggered: Antipode Blink
     pub light: bool,      // state: the weapon-mounted flashlight is on
+    /// State: which seat at the camp he has taken (1..; 0 = he stands). `camp::sit`.
+    pub seat: u8,
 }
 
 impl Default for InputIntent {
@@ -151,6 +153,7 @@ impl Default for InputIntent {
             blink: false,
             // the light starts on: the night side is black beyond it (§4)
             light: true,
+            seat: 0,
         }
     }
 }
@@ -347,7 +350,7 @@ pub fn gather_local_input(
     // so the body gets a neutral intent, never the last one held. The autopilot steers it
     // from there (`coop::autopilot_local`).
     if *phase != RunPhase::Playing {
-        *intent = InputIntent { forward: intent.forward, light: intent.light, ..default() };
+        *intent = InputIntent { forward: intent.forward, light: intent.light, seat: intent.seat, ..default() };
         return;
     }
     let up = p.dir;

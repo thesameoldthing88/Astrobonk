@@ -13,11 +13,13 @@ use std::f32::consts::{PI, TAU};
 
 pub const GLASS: f32 = 1.30;
 /// Half as wide as it is, how deep, how high.
-const HALF: f32 = 2.05;
-const BACK: f32 = -2.70;
-const HIGH: f32 = 2.55;
-/// The counter under it.
-const COUNTER: f32 = -0.42;
+pub const HALF: f32 = 2.05;
+pub const BACK: f32 = -2.70;
+pub const HIGH: f32 = 2.55;
+/// The counter under it, how far it goes to the right, and the wall behind it.
+pub const COUNTER: f32 = -0.42;
+pub const COUNTER_ENDS: f32 = 3.88;
+pub const WALL: f32 = -4.75;
 /// The moon in the window. He knows where it is.
 pub const MOON: Vec3 = Vec3::new(-2.42, 2.02, -4.6);
 /// The lamp's bulb.
@@ -33,6 +35,8 @@ pub struct Set {
     pub glow: MeshData,
 }
 
+/// Everything that stays where it is. (What he moves about, and what is moved about round him, is in
+/// `props`.)
 pub fn kitchen() -> Set {
     let mut s = Set::default();
     room(&mut s);
@@ -41,7 +45,6 @@ pub fn kitchen() -> Set {
     gravel(&mut s.paint);
     s.paint.append(&castle(), put(-1.22, -0.03, -1.55, turn_y(14.0)));
     s.paint.append(&palm(), put(1.36, -0.03, -1.45, turn_y(-20.0)));
-    s.paint.append(&strawberry(), put(-1.22, 0.15, 0.42, turn_z(-68.0) * turn_y(20.0)));
     postcard(&mut s, put(0.42, 1.28, BACK + 0.05, turn_z(-4.0)));
     lamp(&mut s);
     radio(&mut s, put(2.30, COUNTER, -3.20, turn_y(-20.0)));
@@ -50,17 +53,24 @@ pub fn kitchen() -> Set {
 
 fn room(s: &mut Set) {
     let m = &mut s.paint;
-    // the wall, and a skirting of tiles behind the counter
-    m.add_box(Vec3::new(16.0, 9.0, 0.1), at(Vec3::new(0.0, 3.0, -4.75)), Color::srgb(0.30, 0.42, 0.55));
-    for i in -7i32..=7 {
+    // the wall, with the way out in it, and a skirting of tiles behind the counter
+    let door = super::props::DOORWAY;
+    for (x0, x1) in [(-8.0, door.0), (door.1, 14.0)] {
+        m.add_box(Vec3::new(x1 - x0, 14.0, 0.1), at(Vec3::new((x0 + x1) * 0.5, 1.6, WALL)), Color::srgb(0.30, 0.42, 0.55));
+    }
+    super::props::doorframe(m);
+    for i in -7i32..=4 {
         for j in 0..2 {
             let c = if (i + j) % 2 == 0 { Color::srgb(0.52, 0.68, 0.70) } else { Color::srgb(0.44, 0.60, 0.66) };
             m.add_pillow(Vec3::new(0.40, 0.40, 0.05), 7.0, 2, at(Vec3::new(i as f32 * 0.84, COUNTER + 0.45 + j as f32 * 0.84, -4.68)), c);
         }
     }
     // the counter: a plank with a round front edge
-    m.add_box(Vec3::new(16.0, 0.3, 7.2), at(Vec3::new(0.0, COUNTER - 0.17, -1.4)), Color::srgb(0.70, 0.46, 0.30));
-    m.add_tube(&[Vec3::new(-8.0, COUNTER - 0.17, 2.2), Vec3::new(8.0, COUNTER - 0.17, 2.2)], &[0.15, 0.15], 10, Transform::IDENTITY, Color::srgb(0.62, 0.39, 0.25));
+    m.add_box(Vec3::new(COUNTER_ENDS + 8.0, 0.3, 7.2), at(Vec3::new((COUNTER_ENDS - 8.0) * 0.5, COUNTER - 0.17, -1.4)), Color::srgb(0.70, 0.46, 0.30));
+    let edge = [Vec3::new(-8.0, COUNTER - 0.17, 2.2), Vec3::new(COUNTER_ENDS, COUNTER - 0.17, 2.2), Vec3::new(COUNTER_ENDS, COUNTER - 0.17, WALL)];
+    for w in edge.windows(2) {
+        m.add_tube(w, &[0.15, 0.15], 10, Transform::IDENTITY, Color::srgb(0.62, 0.39, 0.25));
+    }
     // somebody's mug
     let mug = put(-2.75, COUNTER, -2.9, turn_y(30.0));
     m.add_lathe(&[(0.0, 0.0), (0.27, 0.0), (0.31, 0.05), (0.31, 0.62), (0.27, 0.62), (0.26, 0.50), (0.0, 0.50)], 20, mug, Color::srgb(1.0, 0.56, 0.72));
@@ -151,6 +161,11 @@ fn gravel(m: &mut MeshData) {
     }
 }
 
+/// Where he keeps it.
+pub fn strawberry_lies() -> Transform {
+    put(-1.22, 0.15, 0.42, turn_z(-68.0) * turn_y(20.0))
+}
+
 /// The castle every tank has. One of its towers has been leant on.
 fn castle() -> MeshData {
     let mut m = MeshData::new();
@@ -216,7 +231,7 @@ fn palm() -> MeshData {
 }
 
 /// He is saving it.
-fn strawberry() -> MeshData {
+pub fn strawberry() -> MeshData {
     let mut m = MeshData::new();
     let k = m.mark();
     m.add_lathe(&[(0.0, -0.20), (0.055, -0.185), (0.13, -0.08), (0.165, 0.03), (0.15, 0.10), (0.09, 0.14), (0.0, 0.14)], 18, Transform::IDENTITY, Color::srgb(0.96, 0.24, 0.42));

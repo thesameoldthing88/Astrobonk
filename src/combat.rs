@@ -9,7 +9,7 @@ use crate::echo::{Due, Echo, Sheets, GHOST, NOVA};
 use crate::enemies::{Boss, Buried, Enemy, SpatialHash};
 use crate::fx::{self, Hitstop, Pcolor, ParticleAssets, Shake};
 use crate::netenemy::{NetBoss, NetEnemy, FORESEEN_SECS};
-use crate::interact::Pot;
+use crate::interact::{Pot, Pottery};
 use crate::messages::*;
 use crate::met::Who;
 use crate::planet::{CurrentPlanet, StageScoped};
@@ -113,7 +113,7 @@ fn nearest_enemy(
     pos: Vec3,
     max_d: f32,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
 ) -> Option<(Entity, Vec3)> {
     let mut best: Option<(Entity, Vec3, f32)> = None;
     for (e, tf, body) in enemies.iter() {
@@ -189,7 +189,7 @@ fn fire_volley(
     v: &Volley,
     stats: &crate::stats::Stats,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
     commands: &mut Commands,
     hits: &mut MessageWriter<HitMsg>,
     arced: &mut MessageWriter<Arced>,
@@ -457,7 +457,7 @@ fn aim_from(
     up: Vec3,
     facing: Vec3,
     enemies: &Foes,
-    pots: &Query<(), With<Pot>>,
+    pots: &Query<(), Pottery>,
 ) -> Vec3 {
     let aim = match nearest_enemy(center, 40.0, enemies, pots) {
         Some((_, tpos)) => {
@@ -510,7 +510,7 @@ pub fn weapon_fire(
         Query<(Entity, &crate::player::PlayerId, &mut Echo, &Transform)>,
     ),
     enemies: Foes,
-    q_pots: Query<(), With<Pot>>,
+    q_pots: Query<(), Pottery>,
     (q_drones, q_discs): (Query<(Entity, &Drone)>, Query<&arsenal::Disc>),
     (mut hits, mut weapon_fx, mut forces, mut fired, mut arced): (
         MessageWriter<HitMsg>,
@@ -521,7 +521,7 @@ pub fn weapon_fire(
     ),
     role: Res<crate::net::NetRole>,
     // (a boss there is always somebody nearer than)
-    (hash, planet, limelight): (Res<SpatialHash>, Res<CurrentPlanet>, Res<crate::bosses::Limelight>),
+    (hash, planet, limelight, sparring): (Res<SpatialHash>, Res<CurrentPlanet>, Res<crate::bosses::Limelight>, Res<crate::camp::Sparring>),
 ) {
     use crate::content::items::ItemKind;
     let dt = time.delta_secs();
@@ -568,6 +568,10 @@ pub fn weapon_fire(
     for Shooter { who: pe, pid, dir: up, facing, sheet: run, procs, wprocs, tf: ptf, mut due } in men.chain(echoes) {
     if run.dead {
         continue; // a downed astronaut stops firing
+    }
+    // (where nobody fights there is one to be hit, by whoever stands in front of him: `camp`)
+    if planet.kind == crate::content::planets::PlanetKind::Camp && !sparring.who.contains(&pid) {
+        continue;
     }
     player_pos.push((pe, ptf.translation));
     let atk_speed = run.attack_speed();
@@ -832,7 +836,7 @@ pub fn projectile_move(
     hash: Res<SpatialHash>,
     (sheets, bodies): (Sheets, Query<&Transform, (Or<(With<Player>, With<Echo>)>, Without<Projectile>)>),
     enemies: Query<&Enemy>,
-    q_pots: Query<(), With<Pot>>,
+    q_pots: Query<(), Pottery>,
     mut q: Query<(Entity, &mut Projectile, &mut Transform), Without<Player>>,
     mut hits: MessageWriter<HitMsg>,
     mut forces: MessageWriter<crate::coop::FriendlyForce>,
@@ -1828,7 +1832,7 @@ pub fn volley_self_check() -> Result<(), String> {
         let v = Volley { owner, pid: 0, kind, dmg: 1.0, count, size, center, origin: center + up, up, aim, ring: false, ghost: false, crit_ch: 0.0 };
         let (mut tm, live_discs) = (arsenal::ArsenalTelemetry::default(), HashMap::new());
         #[allow(clippy::type_complexity)]
-        let mut state: SystemState<(Foes, Query<(), With<Pot>>, Commands, MessageWriter<HitMsg>, MessageWriter<Arced>, MessageWriter<crate::coop::FriendlyForce>, MessageWriter<arsenal::WeaponFxMsg>)> = SystemState::new(&mut world);
+        let mut state: SystemState<(Foes, Query<(), Pottery>, Commands, MessageWriter<HitMsg>, MessageWriter<Arced>, MessageWriter<crate::coop::FriendlyForce>, MessageWriter<arsenal::WeaponFxMsg>)> = SystemState::new(&mut world);
         {
             let (foes, pots, mut commands, mut hits, mut arced, mut forces, mut fx) = state.get_mut(&mut world);
             let mut ax = arsenal::ArsenalCx { hash: &hash, planet: &planet, kills: &mut kills, fx: &mut fx, tm: &mut tm, simulating: true, now: 0.0, live_discs: &live_discs };

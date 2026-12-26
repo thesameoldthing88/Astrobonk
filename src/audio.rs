@@ -119,6 +119,7 @@ impl Plugin for SoundPlugin {
             .init_resource::<voice::Control>()
             // (the smoke has no title, and nobody in the tank)
             .add_message::<crate::turtle::Knock>()
+            .add_message::<crate::turtle::Says>()
             .add_systems(PostUpdate, voice::cue_the_actors);
         // (the smoke has no `AudioPlugin`: there the line simply rings)
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {

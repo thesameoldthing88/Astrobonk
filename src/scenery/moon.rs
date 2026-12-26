@@ -27,6 +27,17 @@ fn hull_r(y: f32) -> f32 {
     2.02 - (y - 0.5) * 0.60
 }
 
+/// Where a part of it is, now that it has come down on its shoulder.
+fn on_its_shoulder(q: Vec3) -> Vec3 {
+    turn_z(-21.0) * turn_x(-9.0) * q + Vec3::new(0.35, 0.36, 0.0)
+}
+/// A place on the hull, so many degrees round it from its front and so high up it, for whoever ties
+/// something to it (`camp`).
+pub fn on_the_hull(deg: f32, y: f32) -> Vec3 {
+    let a = deg.to_radians();
+    on_its_shoulder(Vec3::new(a.sin() * hull_r(y), y, a.cos() * hull_r(y)))
+}
+
 /// Milo's capsule as it came down: nose askew, one side torn open with the cabin light still
 /// on, gold foil round the skirt, and one lamp on a bent mast that has never stopped asking.
 /// `old` is one that came down long ago: no light in it, and the dust has moved in.
@@ -158,8 +169,7 @@ pub fn capsule(p: &Paints, old: bool) -> MeshData {
         let dust = v3(p.lit(0x9D9CBE));
         m.paint_since(k_all, |q, n, c| c.lerp(dust, smooth(0.25, 0.75, n.y + 0.25 * wobble(q * 2.0))));
     }
-    // it came down on its shoulder
-    m.deform_since(k_all, |q| turn_z(-21.0) * turn_x(-9.0) * q + Vec3::new(0.35, 0.36, 0.0));
+    m.deform_since(k_all, on_its_shoulder);
     ground_shade(&mut m, k_all, 0.9, 0.42);
     m
 }

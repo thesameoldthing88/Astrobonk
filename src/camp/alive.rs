@@ -1,0 +1,158 @@
+//! What moves at the camp by itself, or because somebody has touched it. (Presentation: it reads what
+//! has happened, [`Stirred`], and nothing reads it.)
+
+use super::house::{Does, Stand, Thing, Yard};
+use super::{looks, mast, Stirred};
+use crate::bits::Bits;
+use crate::player::{LocalPlayer, Player};
+use crate::run::RunState;
+use crate::turtle::TankCam;
+use crate::ui::kit::Feel;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use std::f32::consts::TAU;
+
+/// How far the lantern on the post is alight at a time, of the camp's clock: it works sometimes. It
+/// goes out for a while, thinks about it, and comes on again at the second try. (Never faster than
+/// the eye is to be asked to follow: `tools/dev/flashes.py`.)
+pub fn works(t: f32) -> f32 {
+    let t = t.rem_euclid(23.0);
+    let ramp = |a: f32, b: f32| ((t - a) / (b - a)).clamp(0.0, 1.0);
+    let on = |from: f32, till: f32| ramp(from, from + 0.12) * (1.0 - ramp(till, till + 0.35));
+    // (long, a hiccup, long; a try that comes to nothing; and there it is again)
+    (on(0.0, 7.4) + on(8.3, 14.2) + 0.45 * on(17.0, 17.3) + on(18.1, 23.0 - 0.36)).min(1.0)
+}
+
+#[derive(SystemParam)]
+pub struct About<'w, 's> {
+    time: Res<'w, Time<Real>>,
+    stirred: Res<'w, Stirred>,
+    feel: Option<Res<'w, Feel>>,
+    cam: Option<Res<'w, TankCam>>,
+    me: Query<'w, 's, (&'static Transform, &'static Player), (With<LocalPlayer>, Without<Does>, Without<Stand>)>,
+}
+
+/// Every part of it, every frame.
+#[allow(clippy::type_complexity)]
+pub fn move_things(
+    about: About,
+    mut wind: Local<(f32, f32)>,
+    yards: Query<&Yard>,
+    stands: Query<(&Stand, &GlobalTransform), Without<Does>>,
+    mut parts: Query<(&Does, &ChildOf, &mut Transform, &mut Visibility, Option<&mut PointLight>), Without<Stand>>,
+) {
+    let t = about.time.elapsed_secs();
+    let dt = about.time.delta_secs().min(0.1);
+    let calm = about.feel.as_ref().is_some_and(|f| !f.flash);
+    let Some(house) = yards.iter().next().map(|y| &y.house) else { return };
+    // there is no wind here. It has not been told
+    let near = stands.iter().find(|(s, _)| s.what == Thing::Windmill).map_or(0.0, |(_, at)| {
+        about.me.iter().map(|(tf, p)| (1.0 - tf.translation.distance(at.translation()) / 3.2).max(0.0) * p.vel_t.length() * 1.4).fold(0.0, f32::max)
+    });
+    wind.0 += (0.7 + near - wind.0) * (1.0 - (-dt * if near > wind.0 { 3.0 } else { 0.45 }).exp());
+    wind.1 = (wind.1 + wind.0 * dt) % TAU;
+    // (once there are other lights somebody has seen to that one too)
+    let lantern = if house.pieces() >= 1 || calm { 1.0 } else { works(t) };
+    let on = about.cam.as_ref().map_or(0.0, |c| c.power * (1.0 - 0.55 * c.lost));
+    for (does, up, mut tf, mut vis, lamp) in &mut parts {
+        match *does {
+            Does::Spins => tf.rotation = Quat::from_rotation_z(wind.1),
+            Does::Mast { held, nth } => {
+                let a = mast::rings(about.stirred.mast, nth);
+                let q = Quat::from_rotation_z(a) * Quat::from_rotation_x(a * 0.6);
+                let pivot = Vec3::Y * held;
+                *tf = Transform::from_translation(pivot - q * pivot).with_rotation(q);
+            }
+            Does::Flag => {
+                let a = 0.10 * (t * 0.31).sin() + 0.05 * (t * 0.83).sin() + 2.2 * mast::rings(about.stirred.mast, 1);
+                tf.rotation = Quat::from_rotation_y(a - 0.55);
+            }
+            Does::Lantern(burning) => {
+                vis.set_if_neq(if burning == (lantern > 0.5) { Visibility::Inherited } else { Visibility::Hidden });
+            }
+            Does::Hangs(own) => tf.rotation = Quat::from_rotation_x(0.05 * (t * 0.7 + own * 2.1).sin()) * Quat::from_rotation_z(0.03 * (t * 0.53 + own).sin()),
+            Does::Dummy => {
+                let (since, way, force) = about.stirred.dummy;
+                let a = force * (-since * 2.3).exp() * (since * 11.0).cos() * if since > 3.0 { 0.0 } else { 1.0 };
+                // (about its foot, away from where the blow came from)
+                let own = stands.get(up.parent()).map_or(Quat::IDENTITY, |(s, _)| s.home.rotation);
+                let axis = (own.inverse() * Vec3::Y.cross(way)).normalize_or(Vec3::X);
+                tf.rotation = Quat::from_axis_angle(axis, a) * Quat::from_rotation_z(0.05);
+            }
+            Does::LanternLight | Does::SetLight | Does::Light(_) | Does::Glass => {}
+        }
+        if let Some(mut lamp) = lamp {
+            let lumens = match *does {
+                Does::LanternLight => 16_000.0 * lantern,
+                Does::SetLight => 15_000.0 * on,
+                _ => continue,
+            };
+            if (lamp.intensity - lumens).abs() > 1.0 {
+                lamp.intensity = lumens;
+            }
+        }
+    }
+}
+
+/// Smoke off the wreck (until somebody has seen to it), steam off the kettle and the cups.
+pub fn breathe(time: Res<Time>, run: Option<Res<RunState>>, bits: Option<ResMut<Bits>>, yards: Query<&Yard>, stands: Query<(&Stand, &GlobalTransform)>, mut due: Local<[f32; 3]>) {
+    let (Some(mut bits), Some(run)) = (bits, run) else { return };
+    if run.stage != crate::content::journey::CAMP {
+        return;
+    }
+    let Some(house) = yards.iter().next().map(|y| &y.house) else { return };
+    let dt = time.delta_secs();
+    let mut every = |i: usize, secs: f32| {
+        due[i] -= dt;
+        if due[i] > 0.0 || dt <= 0.0 {
+            return false;
+        }
+        due[i] = secs * (0.8 + 0.4 * rand::random::<f32>());
+        true
+    };
+    if house.pieces() == 0 && every(0, 0.34) {
+        // out of the top of it, where the parachute was
+        let at = super::smokes_from();
+        let up = at.normalize_or(Vec3::Y);
+        let side = up.any_orthonormal_vector();
+        let off = Quat::from_axis_angle(up, rand::random::<f32>() * TAU) * side;
+        bits.smoke(at + off * 0.16, up, up * 1.15 + off * 0.18, 0.42 + 0.22 * rand::random::<f32>(), 3.4, Vec3::splat(0.115), Vec3::splat(0.205));
+    }
+    let steam = |bits: &mut Bits, at: Vec3, size: f32| {
+        let up = at.normalize_or(Vec3::Y);
+        bits.smoke(at, up, up * 0.42, size, 1.5, Vec3::new(0.62, 0.66, 0.78), Vec3::new(0.34, 0.36, 0.48));
+    };
+    if let Some((_, tf)) = stands.iter().find(|(s, _)| s.what == Thing::Kettle) {
+        if every(1, 0.42) {
+            steam(&mut bits, tf.transform_point(Quat::from_rotation_y((-28.0f32).to_radians()) * looks::SPOUT), 0.10);
+        }
+    }
+    if let Some((_, tf)) = stands.iter().find(|(s, _)| s.what == Thing::Mugs) {
+        if every(2, 0.7) {
+            let x = if rand::random::<bool>() { Vec3::new(-0.11, 0.38, 0.03) } else { Vec3::new(0.12, 0.38, -0.04) };
+            steam(&mut bits, tf.transform_point(x), 0.065);
+        }
+    }
+}
+
+pub fn self_check() -> Result<(), String> {
+    // the lantern: something of a night in which it is on, something in which it is not, and never
+    // three changes in a second
+    let (mut lit, mut was, mut turns) = (0, works(0.0) > 0.5, Vec::new());
+    for i in 0..2300 {
+        let t = i as f32 * 0.01;
+        let now = works(t) > 0.5;
+        lit += now as u32;
+        if now != was {
+            turns.push(t);
+            was = now;
+        }
+    }
+    if !(1000..2000).contains(&lit) {
+        return Err(format!("the lantern at the camp burns {lit} of 2300 moments"));
+    }
+    if turns.windows(3).any(|w| w[2] - w[0] < 1.0) {
+        return Err(format!("the lantern at the camp blinks: {turns:.1?}"));
+    }
+    Ok(())
+}

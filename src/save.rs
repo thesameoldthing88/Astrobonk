@@ -340,6 +340,19 @@ pub struct MetaSave {
     pub hats: HashSet<HatKind>,
     #[serde(deserialize_with = "lenient::or_default")]
     pub hat: Option<HatKind>,
+    /// What he has already been told about where he wakes up.
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub camp: Settled,
+}
+
+/// The camp, as far as it has been talked about (`camp::view::chatter`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Settled {
+    /// How many pieces were on the mast when somebody last said something about it.
+    pub mast: u32,
+    /// He has sat down there once.
+    pub sat: bool,
 }
 
 /// What hangs on a suit's hook in the wardrobe.
@@ -433,6 +446,7 @@ impl Default for MetaSave {
             wardrobe: HashMap::new(),
             hats: HashSet::new(),
             hat: None,
+            camp: Settled::default(),
         }
     }
 }

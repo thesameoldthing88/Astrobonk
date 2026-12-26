@@ -328,7 +328,7 @@ impl Body {
 
     /// How far under its middle the ground is, at size 1: everybody stands 0.6 over it
     /// (`enemies::animate_crowd`) but the two that `bestiary::bestiary_pose` places.
-    fn stands(self) -> f32 {
+    pub fn stands(self) -> f32 {
         match self {
             Body::Crowd(EnemyKind::Rollo) => 0.52,
             Body::Crowd(EnemyKind::Mimic) => 0.50,
@@ -672,6 +672,11 @@ pub fn killed(tag: MeshTag) -> MeshTag {
 /// A garden gnome the sun has found, standing the way he stood (`neighbours::gnome::Stone`).
 pub fn statue(pose: u8) -> MeshTag {
     Act { word: Some((pose as u32 & 7) | 15 << 3), ..default() }.tag()
+}
+
+/// Somebody who holds still for a photograph, `heat` (0..1) into what he was about to do.
+pub fn posing(body: Body, heat: f32, seed: u32) -> MeshTag {
+    acting::at_rest(body, Act { heat, seed: seed & 127, phase: 0.18, go: 0.6, ..default() }).tag()
 }
 
 /// For a mesh many bodies were baked into: the shader leaves it exactly where it is, and draws

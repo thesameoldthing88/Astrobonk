@@ -58,7 +58,7 @@ impl Visit {
 
 fn walk(world: &mut World) {
     let v = world.resource::<Visit>();
-    let dark = v.posed && v.stops.get(v.at).is_some_and(|s| s.starts_with("dark"));
+    let dark = v.posed && v.stops.get(v.at).is_some_and(|s| s.starts_with("dark") || s.starts_with("shot"));
     let filming = world.contains_resource::<super::reel::Reel>();
     let curtain = world.resource::<crate::curtain::Curtain>();
     if dark {
@@ -243,6 +243,28 @@ pub fn pose(world: &mut World, name: &str, arg: &str) {
         }
         // the curtain shut, and who walks about in front of it (`dark.rs`)
         "dark" => {}
+        // what is on the television between two worlds (`turtle::shots`): `shot:moon` after the
+        // Moon's door, `shot:moon:3` the third time he goes through it, `shot:moon:3@2.5` as it is
+        // after so many seconds, and no further
+        "shot" => {
+            use crate::content::journey;
+            use crate::content::planets::PlanetKind;
+            // (nobody sees the moon behind this, and it takes its time to draw)
+            go(world, AppState::Tomes);
+            let (arg, held) = arg.split_once('@').map_or((arg, None), |(a, s)| (a, s.parse::<f32>().ok()));
+            let (world_of, times) = arg.split_once(':').unwrap_or((arg, "1"));
+            let door = PlanetKind::ALL.into_iter().find(|k| k.flag().starts_with(world_of)).map_or(0, journey::place).min(4);
+            {
+                let c = &mut world.resource_mut::<crate::save::MetaSave>().counters;
+                for w in journey::STOPS[..=door].iter().map(|s| s.world) {
+                    c.beaten.insert(w, 1);
+                    c.doors.insert(w, 1);
+                }
+                c.doors.insert(journey::stop(door).world, times.parse().unwrap_or(1));
+            }
+            world.resource_mut::<crate::run::RunState>().between = Some(crate::passage::Between { door: door as u8, to: door as u8 + 1, t: 0.0, shot: crate::passage::shot_secs(door) });
+            crate::turtle::air::hold(world, held);
+        }
         // `peel:0.5`: half way to the wardrobe
         "peel" => world.resource_mut::<super::peel::Peel>().hold(Some((arg.parse().unwrap_or(1.0), AppState::CharSelect))),
         // his own picture as large as it goes, and the set it is shown on at two sizes.

@@ -2686,6 +2686,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::ui::route::self_check())
         .and_then(|_| crate::door::self_check())
         .and_then(|_| crate::passage::self_check())
+        .and_then(|_| crate::turtle::shots::self_check())
+        .and_then(|_| crate::camp::self_check())
         .and_then(|_| crate::ui::leg::self_check())
         .and_then(|_| crate::lunch::self_check());
     match rules {
@@ -2894,7 +2896,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire.run_if(crate::events::weapons_out).run_if(crate::bosses::loud).run_if(crate::door::no_bell_rings).run_if(somebody_fights),
+                crate::combat::weapon_fire.run_if(crate::events::weapons_out).run_if(crate::bosses::loud).run_if(crate::door::no_bell_rings).run_if(somebody_fights.or(crate::camp::somebody_spars)),
                 crate::combat::projectile_move.run_if(crate::bosses::loud),
                 crate::combat::drone_update.run_if(crate::bosses::loud),
                 crate::combat::beam_update.run_if(crate::bosses::loud),
@@ -3357,6 +3359,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     app.add_plugins(crate::audio::SoundPlugin);
     // (the same list of systems for both apps: `events.rs`)
     app.add_plugins(crate::events::EventsPlugin);
+    app.add_plugins(crate::camp::CampPlugin);
     let line = app.world().resource::<crate::audio::Rack>().listen();
     let mut heard = crate::ears::Heard::at_the_smoke();
 
