@@ -17,7 +17,7 @@
 //! ([`in_his_picture`]): one that he cannot have seen does not hurt him. And whoever is hemmed in
 //! gets his beside him, on top of whoever is hemming him in: it is the way out, not the end.
 
-use super::{level, ramp, Air, Beats, Event, EventFx, EventFxMsg, EventKind, On};
+use super::{level, looks, ramp, Air, Beats, Event, EventFx, EventFxMsg, EventKind, On};
 use crate::bits::{Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
 use crate::config::*;
 use crate::enemies::{SpatialHash, Telegraph};
@@ -164,11 +164,6 @@ pub fn in_his_picture(him: Vec3, fwd: Vec3, d: Vec3, r: f32) -> bool {
     let to = level(d, him) * sphere::arc_dist(him, d, r);
     let (ahead, aside) = (to.dot(fwd), to.dot(fwd.cross(him)).abs());
     (-1.5..28.0).contains(&ahead) && aside < (ahead + 6.0) * 0.8
-}
-
-/// Where his lens looks, over the ground. (A bot that has none looks where it goes.)
-fn looks(p: &Player, i: &InputIntent) -> Vec3 {
-    [i.forward, p.facing].into_iter().map(|v| level(v, p.dir)).find(|v| *v != Vec3::ZERO).unwrap_or_else(|| sphere::tangent_frame(p.dir).0)
 }
 
 /// Whom one was meant for last, and what has been sent so far.

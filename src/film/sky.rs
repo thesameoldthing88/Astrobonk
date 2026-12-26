@@ -125,6 +125,7 @@ pub fn stage(
             (_, 0 | 4) => EnemyKind::Bruiser,
             (_, 1 | 6) => EnemyKind::Sprinter,
             (PlanetKind::DarkMoon, 2) => EnemyKind::Spitter,
+            (_, 2 | 5) if kind == EventKind::Storm => EnemyKind::Beamer,
             _ => EnemyKind::Shambler,
         };
         reel.cast.push(crate::enemies::spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, &mut rng));
@@ -155,7 +156,7 @@ pub fn stage(
         }
     }
     if cue(&reel, CALLED) {
-        event.begin(kind, SEED, up);
+        event.begin(kind, SEED, up, fwd);
         everybody.write(Everybody::hears(kind.row().says));
     }
 }
@@ -168,6 +169,7 @@ pub fn stunt(
     event: Res<Event>,
     falling: Query<&stars::FallingStar>,
     lying: Query<&crate::pickups::Pickup>,
+    storm: Res<crate::events_world::DustStorm>,
     mut q: Query<(&Player, &mut InputIntent, &crate::techs::MoveTech), With<LocalPlayer>>,
     mut thrown: Local<Option<f32>>,
 ) {
@@ -195,7 +197,15 @@ pub fn stunt(
             }
             i.wish = way.normalize_or_zero();
         }
-        EventKind::Storm => i.wish = if t > 0.0 { turn(20.0 * (t * 0.5).sin()) } else { Vec3::ZERO },
+        // he goes in, and stays in, and they look for him
+        EventKind::Storm => {
+            let far = sphere::arc_dist(storm.dir, p.dir, planet.radius);
+            i.wish = match storm.active {
+                true if far > 9.0 => level(storm.dir, p.dir) * if far > storm.radius + 4.0 { 0.45 } else { 0.85 },
+                true => turn(150.0 * (t * 0.4).sin()) * 0.4,
+                false => Vec3::ZERO,
+            };
+        }
         EventKind::Devils => {
             if tech.lofted && thrown.is_none() {
                 *thrown = Some(t);
@@ -208,8 +218,8 @@ pub fn stunt(
                 // up, a look round, and down on them
                 Some(s) => {
                     i.wish = turn(0.0);
-                    i.slide_held = s > 2.9;
-                    i.slide = (2.9..2.9 + 1.0 / super::FPS).contains(&s);
+                    i.slide_held = s > 2.1;
+                    i.slide = (2.1..2.1 + 1.0 / super::FPS).contains(&s);
                 }
                 None => {
                     let next = event.on(EventKind::Devils).filter(|_| t > 3.0).map(|on| devils::nearest(on, planet.radius, p.dir));

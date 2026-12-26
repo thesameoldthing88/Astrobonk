@@ -7,12 +7,14 @@
 //! after the other, as people in a street do, and back again when it is over.
 
 use super::whiteout::parade::Parade;
-use super::{eclipse, Event, EventKind};
+use super::{eclipse, whiteout, Event, EventKind};
 use crate::bestiary::EnemyVis;
 use crate::content::enemies::EnemyKind;
-use crate::enemies::{Buried, CraterpillarSegment, Enemy};
+use crate::enemies::{Buried, CraterpillarSegment, Enemy, Stunned};
+use crate::events_world::DustStorm;
 use crate::horde::{Act, EdgeLight, Fate};
 use crate::milo::{Milo, MiloPart};
+use crate::planet::CurrentPlanet;
 use crate::player::{InputIntent, Player};
 use crate::sphere;
 use bevy::mesh::MeshTag;
@@ -121,6 +123,46 @@ pub fn everybody_looks(
     for (_, mut tag) in &mut beads {
         let new = MeshTag(struck(tag.0, 0.0));
         tag.set_if_neq(new);
+    }
+}
+
+/// Whoever aims for a living.
+fn aims(kind: EnemyKind) -> bool {
+    matches!(kind, EnemyKind::Spitter | EnemyKind::Beamer | EnemyKind::Lobber | EnemyKind::BeamerPrime)
+}
+
+/// In the dust and in the snow nobody can aim at him (`events_world::InStorm`). Whoever would have
+/// liked to can be seen looking for him: over there, or perhaps over there.
+#[allow(clippy::type_complexity)]
+pub fn they_look_for_him(
+    time: Res<Time>,
+    event: Res<Event>,
+    storm: Res<DustStorm>,
+    planet: Res<CurrentPlanet>,
+    men: Query<&Transform, (With<Milo>, Without<Enemy>)>,
+    mut q: Query<(Entity, &Enemy, &mut Transform), (Without<Buried>, Without<Stunned>, Without<crate::interact::Pot>)>,
+    mut lost: Local<f32>,
+) {
+    let snow = event.on(EventKind::Whiteout).is_some_and(|o| whiteout::blind(o.age));
+    let men: Vec<Vec3> = men.iter().map(|tf| tf.translation.normalize_or(Vec3::Y)).collect();
+    // (one of them out in the open is enough to be going on with)
+    let gone = snow || storm.active && men.iter().all(|m| sphere::arc_dist(*m, storm.dir, planet.radius) < storm.radius);
+    let gone = gone && !men.is_empty() && !event.spellbound();
+    *lost = (*lost + if gone { 1.0 } else { -1.6 } * time.delta_secs() / 0.6).clamp(0.0, 1.0);
+    if *lost <= 0.0 {
+        return;
+    }
+    for (id, e, mut tf) in q.iter_mut().filter(|(_, e, _)| aims(e.kind)) {
+        let Some(him) = men.iter().max_by(|a, b| a.dot(e.dir).total_cmp(&b.dot(e.dir))) else { return };
+        let to = super::level(*him, e.dir);
+        if to == Vec3::ZERO {
+            continue;
+        }
+        // they turn quickly, and then stare at nothing for a while
+        let s = (time.elapsed_secs() * 1.25 + id.index_u32() as f32 * 1.7).sin();
+        let off = 1.05 * s.signum() * s.abs().powf(0.35);
+        let looks = sphere::frame_quat(e.dir, Quat::from_axis_angle(e.dir, off) * to);
+        tf.rotation = tf.rotation.slerp(looks, *lost);
     }
 }
 

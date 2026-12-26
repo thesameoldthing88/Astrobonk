@@ -28,6 +28,7 @@ pub mod ears;
 pub mod eclipse;
 pub mod gaze;
 pub mod stars;
+pub mod storm;
 pub mod whiteout;
 
 use crate::config::STAGE_SECONDS;
@@ -35,7 +36,7 @@ use crate::content::planets::PlanetKind;
 use crate::enemies::{Enemy, Stunned};
 use crate::messages::Everybody;
 use crate::planet::CurrentPlanet;
-use crate::player::Player;
+use crate::player::{InputIntent, Player};
 use crate::run::{PlayerState, RunState};
 use crate::sphere;
 use bevy::prelude::*;
@@ -66,6 +67,9 @@ pub struct Row {
     pub secs: f32,
     /// How much of its end is only the leaving.
     pub out: f32,
+    /// When Dot has something to say about it (`voice`, whose moment has the flag's name). As it
+    /// begins, mostly; what there are no words for is over by then.
+    pub dot: f32,
 }
 
 /// Each world's, in the order they were written. (The kind's place in here is its wire code:
@@ -79,6 +83,7 @@ pub const ROWS: [Row; 6] = [
         warn: 2.0,
         secs: 24.0,
         out: eclipse::DAWN,
+        dot: 7.4,
     },
     Row {
         kind: EventKind::Stars,
@@ -88,6 +93,7 @@ pub const ROWS: [Row; 6] = [
         warn: 2.0,
         secs: 20.0,
         out: 1.6,
+        dot: 0.8,
     },
     Row {
         kind: EventKind::Storm,
@@ -97,15 +103,17 @@ pub const ROWS: [Row; 6] = [
         warn: 2.0,
         secs: 28.0,
         out: 1.5,
+        dot: 2.6,
     },
     Row {
         kind: EventKind::Devils,
         world: PlanetKind::Mars,
         flag: "devils",
-        says: "DUST DEVILS: RIDE ONE UP. SLAM ON THE WAY DOWN.",
+        says: "DUST DEVILS: RIDE ONE UP. SLAM FROM UP THERE.",
         warn: 2.0,
         secs: 25.0,
         out: 1.8,
+        dot: 2.6,
     },
     Row {
         kind: EventKind::Bloom,
@@ -115,6 +123,7 @@ pub const ROWS: [Row; 6] = [
         warn: 2.0,
         secs: 22.0,
         out: 1.6,
+        dot: 1.0,
     },
     Row {
         kind: EventKind::Whiteout,
@@ -125,6 +134,7 @@ pub const ROWS: [Row; 6] = [
         warn: 2.0,
         secs: 16.0,
         out: 2.6,
+        dot: 10.6,
     },
 ];
 
@@ -267,7 +277,8 @@ pub struct On {
     pub seed: u32,
     /// Where the squad stood when it began.
     pub at: Vec3,
-    /// Which way is up on its map, level at `at`: laid down once, so that nothing that is worked
+    /// Which way is up on its map, level at `at`: where the first of them was looking, so that what
+    /// comes over the horizon comes where somebody sees it. Laid down once: nothing that is worked
     /// out from it jumps when `at` moves.
     pub north: Vec3,
     /// Something that has happened to it since: where, and at what age. The blow that set it off,
@@ -350,8 +361,8 @@ impl Event {
         })
     }
 
-    pub fn begin(&mut self, kind: EventKind, seed: u32, at: Vec3) {
-        let north = sphere::tangent_frame(at).0;
+    pub fn begin(&mut self, kind: EventKind, seed: u32, at: Vec3, looks: Vec3) {
+        let north = Some(level(looks, at)).filter(|n| *n != Vec3::ZERO).unwrap_or_else(|| sphere::tangent_frame(at).0);
         self.now = Some(On { kind, age: 0.0, seed, at, north, cue: None });
         self.news = self.news.wrapping_add(1);
     }
@@ -552,12 +563,13 @@ impl Plugin for EventLooksPlugin {
         app.init_resource::<Air>().add_systems(Update, breathe.after(tick).before(crate::daynight::apply_sky));
         eclipse::register_looks(app);
         stars::register_looks(app);
+        storm::register_looks(app);
         devils::register_looks(app);
         bloom::register_looks(app);
         whiteout::register_looks(app);
         app.add_systems(
             Update,
-            (gaze::everybody_looks.after(crate::horde::act), gaze::he_looks_too.after(crate::milo::animate))
+            ((gaze::they_look_for_him, gaze::everybody_looks).chain().after(crate::horde::act), gaze::he_looks_too.after(crate::milo::animate))
                 .run_if(in_state(crate::AppState::InRun).and(resource_exists::<CurrentPlanet>)),
         );
     }
@@ -603,6 +615,11 @@ fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, mut air: ResMu
     air.set_if_neq(want);
 }
 
+/// Where somebody's lens looks, over the ground. (A bot that has none looks where it goes.)
+pub fn looks(p: &Player, i: &InputIntent) -> Vec3 {
+    [i.forward, p.facing].into_iter().map(|v| level(v, p.dir)).find(|v| *v != Vec3::ZERO).unwrap_or_else(|| sphere::tangent_frame(p.dir).0)
+}
+
 /// Every way out of a run, and into one.
 fn clear(mut event: ResMut<Event>) {
     *event = Event { news: event.news.wrapping_add(1), ..default() };
@@ -622,7 +639,7 @@ fn conduct(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     mut event: ResMut<Event>,
-    squad: Query<(&Player, &PlayerState)>,
+    squad: Query<(&Player, &PlayerState, &InputIntent)>,
     mut everybody: MessageWriter<Everybody>,
 ) {
     let boss = run.boss_spawned && !run.boss_dead;
@@ -633,12 +650,13 @@ fn conduct(
     if kind == EventKind::Eclipse && run.sun_shrink >= 1.0 {
         kind = EventKind::Stars;
     }
-    let standing: Vec<Vec3> = squad.iter().filter(|(_, ps)| !ps.dead).map(|(p, _)| p.dir).collect();
+    let standing: Vec<Vec3> = squad.iter().filter(|(_, ps, _)| !ps.dead).map(|(p, ..)| p.dir).collect();
     // where they are, or one of them if they are all over the world
     let mean = standing.iter().copied().sum::<Vec3>() / standing.len().max(1) as f32;
     let at = if mean.length() > 0.6 { mean.normalize() } else { standing.first().copied().unwrap_or(Vec3::Y) };
     let seed = (stir(run.run_seed ^ (left as u64) << 20 ^ (run.stage as u64) << 50) >> 32) as u32;
-    event.begin(kind, seed, at);
+    let ahead = squad.iter().find(|(_, ps, _)| !ps.dead).map_or(Vec3::ZERO, |(p, _, i)| looks(p, i));
+    event.begin(kind, seed, at, ahead);
     info!("EVENT {:?} at {left:.0} s on the clock, seed {seed:08x}", kind);
     everybody.write(Everybody::hears(kind.row().says));
 }
@@ -722,6 +740,9 @@ pub fn self_check() -> Result<(), String> {
         if r.warn < 2.0 || r.secs < r.warn + r.out || !(15.0..=30.0).contains(&r.secs) {
             return Err(format!("events: {} is no scene of 15 to 30 seconds with two of warning", r.flag));
         }
+        if !(0.0..r.secs - r.out).contains(&r.dot) {
+            return Err(format!("events: {} is over before anybody has a word to say about it", r.flag));
+        }
         if r.says.len() > 60 || !r.says.is_ascii() {
             return Err(format!("events: {} says more than fits across a helmet", r.flag));
         }
@@ -751,7 +772,7 @@ pub fn self_check() -> Result<(), String> {
                             if was && e.now.is_some() || boss {
                                 return Err(format!("events: {kind:?} begins on top of something (seed {seed}, {length} s)"));
                             }
-                            e.begin(kind, seed as u32, Vec3::Y);
+                            e.begin(kind, seed as u32, Vec3::Y, Vec3::X);
                             shows.push((kind, left, left));
                         }
                         if e.now.is_some() {
@@ -797,6 +818,7 @@ pub fn self_check() -> Result<(), String> {
     gaze::self_check()?;
     eclipse::self_check()?;
     stars::self_check()?;
+    storm::self_check()?;
     devils::self_check()?;
     bloom::self_check()?;
     whiteout::self_check()

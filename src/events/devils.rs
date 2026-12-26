@@ -114,9 +114,10 @@ fn middle(on: &On, age: f32, r: f32) -> Vec3 {
 /// leaves out what only the foot does.
 pub fn foot(on: &On, i: usize, age: f32, r: f32, steady: bool) -> Vec3 {
     let d = &DEVILS[i];
-    let turn = on.roll(9, 0) * TAU + TAU * i as f32 / 3.0;
+    // side by side on the horizon where somebody is looking
+    let turn = TAU * 0.25 + on.roll_in(9, 0, -0.3, 0.3) + i as f32 - 1.0;
     let home = Vec2::from_angle(turn) * on.roll_in(i as u32, 1, 15.0, 18.5);
-    // far out as it begins, and past the middle one after the other: at ten seconds or so, at
+    // far out as it begins, and past the middle one after the other: at twelve seconds or so, at
     // thirteen, at seventeen
     let round = turn - d.long.1 * 2.0 + d.long.1.signum() * [0.75, 0.0, -0.85][i];
     let long = round + d.long.1 * age;

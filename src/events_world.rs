@@ -3,8 +3,8 @@
 //! ranged enemies can't see you (a mobile stealth bubble to ride or flee), and the screen
 //! hazes over. Ride it to break Beamer/Lobber lines, or flee it if it drifts onto a pack.
 //!
-//! It gets up out on the horizon, where everybody can see it, and comes his way: a storm on the
-//! far side of the world was nobody's scene.
+//! It gets up on the horizon somebody is looking at, and comes his way: a storm on the far side of
+//! the world was nobody's scene.
 //!
 //! CO-OP: the HOST owns the storm — when it forms, where, which way it drifts — and marks
 //! every astronaut standing in it with `InStorm`, which is what the ranged horde checks.
@@ -42,10 +42,11 @@ pub struct InStorm;
 #[derive(Component)]
 pub struct DustStormVis;
 
-const STORM_RADIUS: f32 = 24.0;
+pub const STORM_RADIUS: f32 = 24.0;
 const STORM_ACTIVE_SECS: f32 = 26.0;
 const STORM_DRIFT: f32 = 3.2; // m/s
-/// How far from the squad it gets up, and how far to one side of them it may be heading, radians.
+/// How far from the squad it gets up; and how far to one side of what they look at that is, and to
+/// one side of them it is heading, radians.
 /// (It has drifted over them when a third of it is gone, if they wait for it.)
 const STORM_FROM: f32 = 46.0;
 const STORM_WIDE: f32 = 0.35;
@@ -93,12 +94,10 @@ pub fn dust_storm_sim(
     match event.on(EventKind::Storm) {
         Some(on) if on.age < on.row().warn => {}
         Some(on) if !storm.primed => {
-            let (t, b) = sphere::tangent_frame(on.at);
-            let round = on.roll_in(0, 0, 0.0, std::f32::consts::TAU);
-            let out = t * round.cos() + b * round.sin();
+            let out = Quat::from_axis_angle(on.at, on.roll_in(0, 0, -STORM_WIDE, STORM_WIDE)) * on.north;
             storm.dir = sphere::offset_dir(on.at, out, STORM_FROM, planet.radius);
             // back the way it came from, or a little to the side of it
-            let back = (on.at - storm.dir * on.at.dot(storm.dir)).normalize_or(t);
+            let back = (on.at - storm.dir * on.at.dot(storm.dir)).normalize_or(-out);
             storm.heading = Quat::from_axis_angle(storm.dir, on.roll_in(0, 1, -STORM_WIDE, STORM_WIDE)) * back;
             storm.radius = STORM_RADIUS;
             storm.timer = STORM_ACTIVE_SECS;
