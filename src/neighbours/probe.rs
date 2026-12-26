@@ -151,7 +151,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     // (the gems of one scene must not pay for a wrench in the next)
     for (e, ..) in &men {
         let Some(mut ps) = world.get_mut::<PlayerState>(*e) else { continue };
-        ps.xp = 0.0;
+        ps.xp = ps.xp.min(0.5);
         let his = std::mem::take(&mut ps.weapons);
         match p.stash.iter_mut().find(|s| s.0 == *e) {
             Some(s) => s.1.extend(his),
@@ -599,21 +599,23 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 p.marks[1] = t;
             }
             if p.marks[1] > 0 && t <= p.marks[1] + 32 {
-                p.hp = Some(if world.resource::<NeighbourTelemetry>().touched == 0 { 5.0 } else { -1.0 });
-                // (it leaves him some of that. The others would not, and what they have thrown is still in the air)
-                let rest: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).filter(|e| *e != id).collect();
-                for e in rest {
-                    world.despawn(e);
+                // It leaves him some of that. (A fungus would not, and he may well land in one: as soon as
+                // one knows how much it was, he has all of it back.)
+                let hp = world.get::<PlayerState>(me).map_or(0.0, |s| s.hp);
+                if world.resource::<NeighbourTelemetry>().touched == 0 {
+                    (p.hp, p.was.1) = (Some(5.0), 0.0);
+                } else if p.was.1 == 0.0 && hp < 5.0 {
+                    (p.hp, p.was.1) = (None, hp);
                 }
             }
             if p.marks[1] > 0 && t == p.marks[1] + (GNOME_WINDUP / 0.033) as u64 + 5 {
                 let back = world.get::<gnome::Gnome>(id).map_or(0, |g| g.pose);
                 p.check(back == 5 && far < 5.0, format!("Tidewalker: and there it is ({far:.1} m from where he stood)"), format!("Tidewalker: it touched him from {far:.1} m, in pose {back}"));
-                let (hp, dead) = world.get::<PlayerState>(me).map_or((0.0, true), |s| (s.hp, s.dead));
+                let hp = p.was.1;
                 let touched = world.resource::<NeighbourTelemetry>().touched;
                 let high = world.get::<Player>(me).map_or(0.0, |q| q.height);
                 p.check(touched >= 1 && !p.thrown.is_empty(), format!("Tidewalker: touched, and thrown ({high:.1} m up)"), format!("Tidewalker: he stood still for it and nothing happened ({touched} touched, thrown {:?})", p.thrown));
-                p.check(hp >= 0.9 && !dead, format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1}, down {dead})"));
+                p.check((0.9..5.0).contains(&hp), format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1})"));
                 p.hp = None;
             }
         }
