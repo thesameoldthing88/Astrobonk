@@ -2613,6 +2613,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::bestiary::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::guests::self_check())
+        .and_then(|_| crate::interact::self_check())
         .and_then(|_| crate::net::addresses_self_check())
         .and_then(|_| crate::net::silence_self_check().and_then(|_| crate::net::kept_self_check()))
         .and_then(|_| crate::home::self_check())

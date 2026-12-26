@@ -997,6 +997,56 @@ pub fn open_hands(
     }
 }
 
+/// The game's own systems on a bare table: whatever he was bent over when he went down is out of
+/// his hands at once, and what was his lies there again, the same cards, when he is up.
+pub fn self_check() -> Result<(), String> {
+    use bevy::ecs::{message::Messages, system::RunSystemOnce};
+    use crate::content::{characters::SuitKind, planets::PlanetKind};
+    let save = MetaSave::default();
+    for (what, his) in [("a level-up", true), ("a blessing", true), ("a chest", false), ("the coat", false)] {
+        let mut w = World::new();
+        w.init_resource::<RunPhase>();
+        w.init_resource::<ChoicePanel>();
+        w.init_resource::<ChestPanel>();
+        w.init_resource::<ShopPanel>();
+        w.init_resource::<Hands>();
+        w.init_resource::<Messages<SfxMsg>>();
+        w.insert_resource(RunState::new(SuitKind::Buzz, PlanetKind::Moon, 1, &save));
+        w.insert_resource(save.clone());
+        let mut sheet = PlayerState::new(SuitKind::Buzz, &save);
+        match what {
+            "a level-up" => sheet.pending_levelups = 1,
+            "a blessing" => w.resource_mut::<Hands>().picks.push_back(Owed::Blessing),
+            "a chest" => w.resource_mut::<ChestPanel>().open = true,
+            _ => w.resource_mut::<ShopPanel>().open = true,
+        }
+        if !his {
+            w.insert_resource(RunPhase::Modal);
+        }
+        let me = w.spawn((sheet, LocalPlayer)).id();
+        // a frame of it: is there anything in front of him, and which cards?
+        let mut frame = |down: bool| -> Result<(bool, String), String> {
+            if let Some(mut ps) = w.get_mut::<PlayerState>(me) {
+                ps.dead = down;
+            }
+            w.run_system_once(let_go).map_err(|e| e.to_string())?;
+            w.run_system_once(crate::director::levelup_trigger).map_err(|e| e.to_string())?;
+            w.run_system_once(open_hands).map_err(|e| e.to_string())?;
+            let hand = w.resource::<ChoicePanel>();
+            let up = *w.resource::<RunPhase>() != RunPhase::Playing || w.resource::<ChestPanel>().open || w.resource::<ShopPanel>().open;
+            Ok((up, format!("{} {:?}", hand.title, hand.options)))
+        };
+        let (before, down, still, after) = (frame(false)?, frame(true)?, frame(true)?, frame(false)?);
+        if !before.0 || down.0 || still.0 {
+            return Err(format!("{what} and a man who goes down over it: open {}, then {}, then {}", before.0, down.0, still.0));
+        }
+        if after.0 != his || (his && after.1 != before.1) {
+            return Err(format!("{what}, once he is up again: open {}, '{}' where '{}' was", after.0, after.1, before.1));
+        }
+    }
+    Ok(())
+}
+
 /// Every machine: his part of the chests the others open goes straight onto his sheet, up or down
 /// (§11: a card for everybody). There is never anything Cursed in it: that has to be asked for.
 pub fn take_shares(
