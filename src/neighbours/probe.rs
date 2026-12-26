@@ -196,7 +196,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
         *world.resource_mut::<NeighbourTelemetry>() = NeighbourTelemetry { after_dark: p.before.after_dark, ..default() };
         (p.pin, p.other, p.hp, p.marks) = (Some(ground), None, None, [0; 3]);
         // (what is staged in front of him should have nothing but him in its way)
-        p.gaze = open_ground(world, ground, 20.0).0;
+        p.gaze = open_ground(world, ground, (0, 20)).0;
         p.thrown.clear();
         p.moved.clear();
     }
@@ -298,7 +298,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
             if t == 0 {
                 // (a rock on the ring has a scene of its own, further down)
                 let clear = open_ring(world, pin);
-                (p.pin, p.gaze) = (Some(clear), open_ground(world, clear, 20.0).0);
+                (p.pin, p.gaze) = (Some(clear), open_ground(world, clear, (0, 20)).0);
             }
             let pin = p.pin.unwrap_or(pin);
             // (what they circle is whoever is nearest)
@@ -348,7 +348,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let Some((rock, big)) = rocks.iter().filter(|c| c.radius < 5.0 && c.height > 1.0).max_by(|a, b| a.radius.total_cmp(&b.radius)).map(|c| (c.dir, c.radius)) else {
                     return hold(world, p, &men);
                 };
-                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING).0, ORBITER_RING, r);
+                let here = sphere::offset_dir(rock, open_ground(world, rock, (0, ORBITER_RING as i32)).0, ORBITER_RING, r);
                 if let Some(old) = p.cast.pop() {
                     world.despawn(old);
                 }
@@ -543,13 +543,13 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
 
 /// The way from here that has the least standing in it, and how much room there is on it at its
 /// narrowest (metres, 3 at the most): whoever is to come from there should be held up by nothing but
-/// the rules.
-fn open_ground(world: &World, from: Vec3, far: f32) -> (Vec3, f32) {
+/// the rules. `back`: and so far the other way, which is where his lens hangs when he turns to look.
+fn open_ground(world: &World, from: Vec3, (back, far): (i32, i32)) -> (Vec3, f32) {
     let planet = world.resource::<CurrentPlanet>();
     let props = &world.resource::<PropColliders>().0;
     let ground = |d: Vec3| planet.surface(d);
     let room = |way: Vec3| {
-        let line: Vec<Vec3> = (1..=far as u32).map(|m| sphere::offset_dir(from, way, m as f32, planet.radius)).collect();
+        let line: Vec<Vec3> = (-back..=far).filter(|m| *m != 0).map(|m| sphere::offset_dir(from, way, m as f32, planet.radius)).collect();
         let gap = props.iter().flat_map(|c| line.iter().map(move |d| sphere::arc_dist(*d, c.dir, planet.radius) - c.radius)).fold(3.0, f32::min);
         let eye = planet.surface_point(from) + from * 3.0;
         gap - line.iter().filter(|d| hidden(eye, planet.surface_point(**d) + **d * 3.0, &ground)).count() as f32
@@ -582,7 +582,7 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
             0 => -sun.toward,
             i => sphere::offset_dir(-sun.toward, Quat::from_axis_angle(sun.toward, i as f32 * TAU / 6.0) * side, if i > 6 { 0.5 } else { 0.25 }, 1.0),
         });
-        let (dark, (back, _)) = spots.map(|d| (d, open_ground(world, d, 23.0))).max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).unwrap_or((-sun.toward, (side, 0.0)));
+        let (dark, (back, _)) = spots.map(|d| (d, open_ground(world, d, (9, 23)))).max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).unwrap_or((-sun.toward, (side, 0.0)));
         p.pin = Some(dark);
         p.gaze = -back;
         p.other = Some(-dark);
