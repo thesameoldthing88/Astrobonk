@@ -400,6 +400,8 @@ fn begin(me: &mut Me, w: &mut Arena) {
         BossKind::Prospector9 => prospector::begin(me, w),
         BossKind::PartyLine => party_line::begin(me, w),
         BossKind::Ballerina => ballerina::begin(me, w),
+        BossKind::TheJack => jack::begin(me, w),
+        BossKind::BalloonDog => balloon::begin(me, w),
     }
 }
 
@@ -414,6 +416,8 @@ fn tick(me: &mut Me, w: &mut Arena) {
         BossKind::Prospector9 => prospector::tick(me, w),
         BossKind::PartyLine => party_line::tick(me, w),
         BossKind::Ballerina => ballerina::tick(me, w),
+        BossKind::TheJack => jack::tick(me, w),
+        BossKind::BalloonDog => balloon::tick(me, w),
     }
 }
 

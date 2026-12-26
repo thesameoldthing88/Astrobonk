@@ -132,7 +132,10 @@ pub fn spawn_stage(
 
     // What stands on it is planned here, on every machine and headless, because half of it is
     // in the way; `scenery` models it wherever there is a screen.
-    let spines = planet.terrain.ridge_spines(planet.radius);
+    let mut spines = planet.terrain.ridge_spines(planet.radius);
+    // (Pebble's train has one that goes right round, and nothing may stand on it)
+    let round = (planet.kind == PlanetKind::Pebble).then(crate::worlds::pebble::train::ring);
+    spines.extend(round.clone());
     let plan = crate::scenery::plan::plan(planet.kind, &planet.terrain, planet.radius, &spines, seed);
     let colliders = plan.solids.clone();
     commands.insert_resource(Landmarks(plan.landmarks.iter().map(|&(name, dir, size)| Landmark { name, dir, size }).collect()));
@@ -142,7 +145,10 @@ pub fn spawn_stage(
 
     // Grind-Lines (§4): the ridged crests' exposed spines (`scenery::rails` lays the bar).
     // Traced from the terrain alone, so every machine lays the same rails (CLAUDE.md rule 5).
-    let lines = grind_lines(planet, &colliders, spines);
+    if round.is_some() {
+        spines.pop();
+    }
+    let lines = grind_lines(planet, &colliders, spines, round);
 
     // The Earth itself hangs in the painted sky (`sky.rs`); its cyan fill lights Earthside only
     // (§8 Earthside/Farside, §12 "Earthrise casts cyan fill on the night side").
@@ -225,7 +231,7 @@ fn grow_flora(commands: &mut Commands, planet: &CurrentPlanet, solid: &[PropColl
 
 /// The stage's Grind-Lines: the terrain's crest spines, smoothed, and cut short of every
 /// solid prop — a rail never runs through a boulder, it stops before it.
-fn grind_lines(planet: &CurrentPlanet, colliders: &[PropCollider], spines: Vec<Vec<Vec3>>) -> crate::techs::GrindLines {
+fn grind_lines(planet: &CurrentPlanet, colliders: &[PropCollider], spines: Vec<Vec<Vec3>>, round: Option<Vec<Vec3>>) -> crate::techs::GrindLines {
     use crate::config::{GRIND_MIN_LEN, GRIND_PROP_CLEARANCE, GRIND_STEP};
     let min_pts = (GRIND_MIN_LEN / GRIND_STEP) as usize + 1;
     let blocked = |d: Vec3| {
@@ -256,6 +262,8 @@ fn grind_lines(planet: &CurrentPlanet, colliders: &[PropCollider], spines: Vec<V
             out.push(run);
         }
     }
+    // (the one without an end is laid as it is)
+    out.extend(round);
     crate::techs::GrindLines::new(out, &planet.terrain, planet.radius)
 }
 

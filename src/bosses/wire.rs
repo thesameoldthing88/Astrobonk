@@ -50,6 +50,9 @@ pub fn code(k: BossKind) -> u8 {
         BossKind::Prospector9 => 6,
         BossKind::PartyLine => 7,
         BossKind::Ballerina => 8,
+        // ---- Pebble (P15)
+        BossKind::TheJack => 9,
+        BossKind::BalloonDog => 10,
     }
 }
 

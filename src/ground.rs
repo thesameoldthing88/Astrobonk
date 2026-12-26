@@ -20,19 +20,24 @@ use bake::{Land, CRUST_SIZE, LAMP_SIZE, PAINT_SIZE};
 use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::camera::visibility::RenderLayers;
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
-use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension};
+use bevy::render::render_resource::{
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+};
 use bevy::shader::{Shader, ShaderRef};
 use std::sync::OnceLock;
 
 const GROUND_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0002");
+/// The light of the front door, for every shader that draws a ground.
+const DOOR_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0125");
 
 pub struct GroundPlugin;
 
 impl Plugin for GroundPlugin {
     fn build(&self, app: &mut App) {
+        crate::toon::our_shader(app, &DOOR_SHADER, "ground/door.wgsl", include_str!("ground/door.wgsl"));
         crate::toon::our_shader(app, &GROUND_SHADER, "ground.wgsl", include_str!("ground.wgsl"));
         app.add_plugins(MaterialPlugin::<GroundMaterial>::default())
             .init_resource::<Laid>()
@@ -103,6 +108,7 @@ pub struct GroundUniform {
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
+#[bind_group_data(Stuff)]
 pub struct GroundPaint {
     #[uniform(100)]
     pub ground: GroundUniform,
@@ -119,7 +125,27 @@ pub struct GroundPaint {
     pub crust: Handle<Image>,
 }
 
+/// What a world is made of, as far as that needs a shader of its own: earth, or glass
+/// (`worlds::pebble::glass`), of which nothing lies on the surface.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Stuff {
+    glass: bool,
+}
+
+impl From<&GroundPaint> for Stuff {
+    fn from(paint: &GroundPaint) -> Self {
+        Self { glass: paint.ground.world.y == hand(PlanetKind::Pebble) }
+    }
+}
+
 impl MaterialExtension for GroundPaint {
+    fn specialize(_: &MaterialExtensionPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(f) = descriptor.fragment.as_mut().filter(|_| key.bind_group_data.glass) {
+            f.shader = crate::worlds::pebble::glass::MARBLE_SHADER;
+        }
+        Ok(())
+    }
     fn fragment_shader() -> ShaderRef {
         GROUND_SHADER.into()
     }
@@ -311,6 +337,9 @@ fn material(kind: PlanetKind, [paint, noise, lamps, crust]: [Handle<Image>; 4]) 
     let mut plates = [Vec4::ZERO; PLATES];
     for (slot, at) in plates.iter_mut().zip(relief.plates()) {
         *slot = at.extend(relief.seam_scale());
+    }
+    if kind == PlanetKind::Pebble {
+        crate::worlds::pebble::glass::tell(&mut plates);
     }
     let c = |hex: u32, w: f32| {
         let l = Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear();

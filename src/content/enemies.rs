@@ -30,6 +30,8 @@ pub enum EnemyKind {
     Tidewalker,      // a garden gnome, four metres tall: moves in the dark while nobody looks
     StaticHerald,    // a librarian: it is quiet round her, and what she points at comes
     GlowsporeHorror, // a piñata that runs away and spills sweets
+    // ---- PEBBLE (P15, `worlds::pebble`) ----
+    WindUp, // a tin mouse: dead straight round the world, until somebody turns its key again
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,6 +45,9 @@ pub enum BossKind {
     Prospector9,      // Mars: a drill that found something once and cannot stop
     PartyLine,        // Dark Moon: a telephone box, ringing. Somebody should pick up
     Ballerina,        // Dark Moon: off the music box that plays the lullaby, one arm missing
+    // ---- Pebble (P15) ----
+    TheJack,          // a box on two feet, and a crank nobody turns
+    BalloonDog,       // eight of them, squeaking
 }
 
 pub struct EnemyDef {
@@ -344,12 +349,24 @@ impl EnemyKind {
                 hover: 0.0,
                 standoff: 0.0,
             },
+            WindUp => EnemyDef {
+                kind: *self,
+                name: "Wind-Up",
+                hp: 48.0,
+                speed: crate::worlds::pebble::windup::SPEED,
+                damage: 14.0,
+                xp: 5.0,
+                scale: 1.6,
+                color: Color::srgb(0.22, 0.64, 0.86),
+                hover: 0.0,
+                standoff: 0.0,
+            },
         }
     }
 
     /// Every kind, in wire-code order (`netenemy::kind_code`). Asset tables and per-kind
     /// counters index by position in this list.
-    pub const ALL: [EnemyKind; 23] = [
+    pub const ALL: [EnemyKind; 24] = [
         EnemyKind::Shambler,
         EnemyKind::Sprinter,
         EnemyKind::Bruiser,
@@ -373,6 +390,7 @@ impl EnemyKind {
         EnemyKind::Tidewalker,
         EnemyKind::StaticHerald,
         EnemyKind::GlowsporeHorror,
+        EnemyKind::WindUp,
     ];
 
     /// Position in [`EnemyKind::ALL`].
@@ -547,7 +565,7 @@ pub fn table_self_check() -> Result<(), String> {
         (PlanetKind::Moon, &[Rollo, Trencher, BeaconTick, ChorusNode]),
         (PlanetKind::Mars, &[AegisDrone, Sunskimmer, BeamerPrime, BeaconTick, OrbiterWisp]),
         (PlanetKind::DarkMoon, &[BeaconTick, Splitshroom, OrbiterWisp, ChorusNode, Graviton]),
-        (PlanetKind::Pebble, &[Rollo, Splitshroom]),
+        (PlanetKind::Pebble, &[Rollo, Splitshroom, WindUp]),
         (PlanetKind::Brrrr9, &[Rollo, AegisDrone]),
     ];
     for (planet, kinds) in want {
@@ -714,11 +732,32 @@ impl BossKind {
                 color: Color::srgb(0.96, 0.72, 0.78),
                 is_stage_boss: false,
             },
+            // ---- Pebble (P15) ----
+            TheJack => BossDef {
+                kind: *self,
+                name: "THE JACK",
+                hp: 1400.0,
+                speed: 4.0,
+                damage: 21.0,
+                scale: 2.6,
+                color: Color::srgb(0.17, 0.32, 0.86),
+                is_stage_boss: false,
+            },
+            BalloonDog => BossDef {
+                kind: *self,
+                name: "THE BALLOON DOG",
+                hp: 1500.0,
+                speed: 6.0,
+                damage: 18.0,
+                scale: 2.4,
+                color: Color::srgb(0.13, 0.66, 0.98),
+                is_stage_boss: false,
+            },
         }
     }
 
     /// Every one of them, in the order of their numbers on the wire (`bosses::code`).
-    pub const ALL: [BossKind; 9] = [
+    pub const ALL: [BossKind; 11] = [
         BossKind::CraterpillarJr,
         BossKind::RoverGoneWrong,
         BossKind::Craterpillar,
@@ -728,6 +767,8 @@ impl BossKind {
         BossKind::Prospector9,
         BossKind::PartyLine,
         BossKind::Ballerina,
+        BossKind::TheJack,
+        BossKind::BalloonDog,
     ];
 
     /// The world it lives on.
@@ -748,6 +789,8 @@ impl BossKind {
             BossKind::Prospector9 => "prospector drill",
             BossKind::PartyLine => "phone partyline",
             BossKind::Ballerina => "ballerina",
+            BossKind::TheJack => "jack thejack",
+            BossKind::BalloonDog => "dog balloon balloondog",
         };
         Self::ALL.into_iter().find(|k| nick(*k).split(' ').any(|n| n == name))
     }

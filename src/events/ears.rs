@@ -26,6 +26,8 @@ fn cues(event: Res<Event>, mut beats: Local<Beats>, mut out: MessageWriter<SfxMs
         EventKind::Bloom => &[(0.05, Sfx::Unfold)],
         EventKind::Whiteout => &whiteout::HEARD,
         EventKind::Stars | EventKind::Storm | EventKind::Devils => &[],
+        // (these two have hands of their own: a bell in `recess::play`, a note a hiccup in `hiccups`)
+        EventKind::Recess | EventKind::Hiccups => &[],
     };
     for (at, sfx) in row {
         if beats.passed(*at) {

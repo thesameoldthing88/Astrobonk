@@ -59,6 +59,8 @@ pub struct MoveTech {
     pub lofted: bool,
     pub float: f32,
     pub toss_cd: f32,
+    /// How he stands with Pebble's train (`worlds::pebble::train`).
+    pub train: crate::worlds::pebble::train::Aboard,
     // Counted for the probes (and P21's "movement mastery" quest ladder to read).
     pub slams: u32,
     pub slam_hits: u32,
@@ -79,6 +81,7 @@ impl MoveTech {
         self.slam_armed = false;
         self.lofted = false;
         self.float = 0.0;
+        (self.train.on, self.train.deck) = (false, 0.0);
     }
 }
 
@@ -102,6 +105,8 @@ pub struct Spine {
     pub at: Vec<f32>,
     /// Where a rider's boots go, metres over the datum, every BAR_STEP of the way.
     high: Vec<f32>,
+    /// It ends where it began: right round a world, and there is no running off it.
+    pub round: bool,
 }
 
 /// How often a rail's height is kept (m), and the tightest dip it follows (the radius of it, m):
@@ -115,9 +120,15 @@ impl Spine {
         for w in pts.windows(2) {
             at.push(at.last().unwrap() + sphere::arc_dist(w[0], w[1], radius));
         }
-        let mut rail = Spine { pts, at, high: Vec::new() };
+        let round = pts.len() > 8 && pts[0].distance_squared(pts[pts.len() - 1]) < 1e-8;
+        let mut rail = Spine { pts, at, high: Vec::new(), round };
         let n = (rail.length() / BAR_STEP).ceil() as usize + 1;
         let ground: Vec<f32> = (0..n).map(|i| terrain.relief.elevation(rail.sample(i as f32 * BAR_STEP).0) + GRIND_RAIL_LIFT).collect();
+        if round {
+            // (whoever lays one right round a world lays it where there is nothing to smooth)
+            rail.high = ground;
+            return rail;
+        }
         // Roll a wheel of that size along the ground, and lay the bar where it runs: laid at one
         // height over the ground instead, every crack on the Dark Moon was a kick of forty g.
         let bow = |i: usize, j: usize| ((i as f32 - j as f32) * BAR_STEP).powi(2) / (2.0 * BAR_DIP);
@@ -141,9 +152,9 @@ impl Spine {
         self.at.last().copied().unwrap_or(0.0)
     }
 
-    /// The point `s` arc metres along it (clamped to it), and its run there.
+    /// The point `s` arc metres along it (clamped to it, unless it goes round), and its run there.
     pub fn sample(&self, s: f32) -> (Vec3, Vec3) {
-        let s = s.clamp(0.0, self.length());
+        let s = if self.round { s.rem_euclid(self.length()) } else { s.clamp(0.0, self.length()) };
         let i = self.at.partition_point(|x| *x <= s).saturating_sub(1).min(self.pts.len() - 2);
         let f = (s - self.at[i]) / (self.at[i + 1] - self.at[i]).max(1e-6);
         let (a, b) = (self.pts[i], self.pts[i + 1]);
@@ -154,6 +165,7 @@ impl Spine {
 
     /// How high the boots are there (m over the datum), and how steeply it climbs.
     pub fn height(&self, s: f32) -> (f32, f32) {
+        let s = if self.round { s.rem_euclid(self.length()) } else { s };
         let x = (s / BAR_STEP).clamp(0.0, (self.high.len() - 1) as f32);
         let i = (x as usize).min(self.high.len() - 2);
         let (a, b) = (self.high[i], self.high[i + 1]);
@@ -269,8 +281,9 @@ pub fn ride_rail(p: &mut Player, g: &mut Grind, lines: &GrindLines, move_mult: f
     } else {
         (g.speed - GRIND_OVERSPEED_DECAY * dt).max(target)
     };
-    let len = lines.spines[g.spine].length();
+    let (len, round) = (lines.spines[g.spine].length(), lines.spines[g.spine].round);
     let s = g.s + g.sign * g.speed * dt;
+    let s = if round { s.rem_euclid(len) } else { s };
     let (dir, run) = lines.sample(g.spine, s);
     p.dir = dir;
     p.vel_t = run * g.sign * g.speed;
@@ -287,7 +300,7 @@ pub fn ride_rail(p: &mut Player, g: &mut Grind, lines: &GrindLines, move_mult: f
     // never clamps a rail's speed back to a jog on the frame you jump off it).
     p.slide_timer = p.slide_timer.max(0.1);
     g.s = s.clamp(0.0, len);
-    s > 0.0 && s < len
+    round || (s > 0.0 && s < len)
 }
 
 // ─── the Slam ────────────────────────────────────────────────────────────────

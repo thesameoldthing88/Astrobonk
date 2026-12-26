@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 /// Where something is heard: where it stands itself, or one of the two places in its fight.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum At {
+pub(super) enum At {
     It,
     Aim,
     Mark,
@@ -27,7 +27,7 @@ use At::*;
 
 /// One sound: how many seconds into the step, which, how many decibels and semitones more than its
 /// row says, and where.
-type Note = (f32, Sfx, f32, f32, At);
+pub(super) type Note = (f32, Sfx, f32, f32, At);
 
 /// The lullaby, a beat to a place, in semitones over middle C: "My Bonnie lies over the ocean, my
 /// Bonnie lies..." It is what the Ballerina turns to.
@@ -49,6 +49,11 @@ fn dark(note: i8) -> f32 {
 /// What is to be heard of the step that has just begun.
 fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
     use Does::*;
+    match kind {
+        BossKind::TheJack => return jack::score(f, out),
+        BossKind::BalloonDog => return balloon::score(f, out),
+        _ => {}
+    }
     let whole = f.whole(kind);
     let mut every = |from: f32, gap: f32, to: f32, note: &dyn Fn(f32) -> Note| {
         let mut t = from;

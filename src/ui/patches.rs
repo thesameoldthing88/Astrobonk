@@ -132,13 +132,15 @@ pub enum Sign {
 }
 
 impl Sign {
-    pub const ALL: [Sign; 41] = [
+    pub const ALL: [Sign; 43] = [
         Sign::Gold, Sign::Silver, Sign::Bonk, Sign::Xp, Sign::Oxygen, Sign::Clock, Sign::Evolution, Sign::Refresh, Sign::Banish, Sign::Skip,
         Sign::Comet, Sign::Radio, Sign::Static, Sign::Sos, Sign::Lock, Sign::Daily, Sign::Turtle, Sign::Rocket, Sign::Flag, Sign::Boss,
         Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Door, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
         Sign::Microwave, Sign::Hoop, Sign::Pointer, Sign::Pocket, Sign::Lunch,
         Sign::Sky(EventKind::Eclipse), Sign::Sky(EventKind::Stars), Sign::Sky(EventKind::Storm), Sign::Sky(EventKind::Devils),
         Sign::Sky(EventKind::Bloom), Sign::Sky(EventKind::Whiteout),
+        // ---- PEBBLE (P15) ----
+        Sign::Sky(EventKind::Recess), Sign::Sky(EventKind::Hiccups),
     ];
 }
 
@@ -1352,6 +1354,31 @@ fn sky(b: &mut Board, k: EventKind) {
                 b.toon("M-15 -8 L15 -8 L18 16 L10 16 L11 38 L2 38 L0 20 L-2 38 L-11 38 L-10 16 L-18 16 Z", CREAM, CREAM);
             });
             b.line("M-29 -12 L-21 -12 | M-24 6 L-19 6 | M19 -17 L27 -17 | M22 2 L30 2 | M-27 21 L-20 21 | M18 20 L25 20", 3.4, 0xFFFFFF);
+        }),
+        // ---- PEBBLE (P15) ----
+        // a hand bell, and somebody who means it
+        EventKind::Recess => patch(b, r, GOLD, PLUM, |b| {
+            b.at(v(2.0, 1.0), Vec2::splat(0.98), 0.30, |b| {
+                b.solid(&slab(v(0.0, -23.0), v(5.5, 11.0), 4.0), BARK, BARK_LOW);
+                b.toon("M-9 -12 L9 -12 C12 4 17 11 23 17 L-23 17 C-17 11 -12 4 -9 -12 Z", GOLD, GOLD_LOW);
+                b.solid(&slab(v(0.0, 18.5), v(25.0, 3.6), 3.0), GOLD, GOLD_LOW);
+                b.fill(&disc(v(5.0, 25.5), 5.6), BRASS);
+            });
+            b.line("M-33 -6 C-37 3 -36 12 -31 19 | M31 -14 C36 -7 37 1 34 9", 4.2, CREAM);
+        }),
+        // the marble, and what is not on it any more
+        EventKind::Hiccups => patch(b, r, PINK, NIGHT, |b| {
+            b.fill(&disc(v(0.0, 38.0), 30.0), PINK);
+            b.line("M-26 24 C-12 12 10 12 26 25", 6.0, CREAM);
+            for (x, y, s, a) in [(-18.0, -8.0, 0.82, -0.35), (4.0, -19.0, 1.0, 0.18), (22.0, -4.0, 0.74, 0.5)] {
+                b.at(v(x, y), Vec2::splat(s), a, |b| {
+                    b.solid(&disc(v(0.0, 0.0), 9.5), MINT, PINE);
+                    b.fill(&disc(v(-3.2, -1.5), 2.4), INK);
+                    b.fill(&disc(v(3.2, -1.5), 2.4), INK);
+                    b.line("M-7 9 L-10 15 | M7 9 L10 15", 3.6, MINT);
+                });
+            }
+            b.line("M-19 14 L-19 7 | M4 8 L4 1 | M22 16 L22 10", 3.4, 0xFFFFFF);
         }),
     }
 }

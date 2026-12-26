@@ -70,6 +70,7 @@ impl Lab {
             .insert_resource(crate::run::RunState::new(SuitKind::Buzz, kind, &crate::save::MetaSave::default()))
             .init_resource::<crate::techs::GrindLines>()
             .init_resource::<crate::gimmicks::WorldFlora>()
+            .init_resource::<crate::worlds::pebble::train::Timetable>()
             .init_resource::<crate::items::ItemTelemetry>()
             .init_resource::<crate::gimmicks::GimmickTelemetry>()
             .add_message::<crate::messages::SfxMsg>()

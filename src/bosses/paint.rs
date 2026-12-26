@@ -825,6 +825,15 @@ pub fn thrown_up(
     for g in began.read() {
         let (f, kind) = (&g.fight, g.kind);
         let before = was.insert(g.id, *f);
+        // (the toys see to it themselves)
+        let kick = match kind {
+            BossKind::TheJack => jack::flies(b, planet, g),
+            BossKind::BalloonDog => balloon::flies(b, planet, g),
+            _ => 0.0,
+        };
+        if kick > 0.0 {
+            jolt(&mut shake, planet, me, g.dir, kick);
+        }
         let (min, max) = (SHAKE_ENEMY_SLAM_MIN, SHAKE_ENEMY_SLAM_MAX);
         let mut lands = |b: &mut Bits, at: Vec3, r: f32, kick: f32| thud(b, &mut shake, planet, me, at, r, kick);
         match before {

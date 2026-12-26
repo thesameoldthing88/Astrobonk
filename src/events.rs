@@ -27,6 +27,8 @@ pub mod devils;
 pub mod ears;
 pub mod eclipse;
 pub mod gaze;
+pub mod hiccups;
+pub mod recess;
 pub mod stars;
 pub mod storm;
 pub mod whiteout;
@@ -53,6 +55,9 @@ pub enum EventKind {
     Devils,
     Bloom,
     Whiteout,
+    // ---- PEBBLE (P15) ----
+    Recess,
+    Hiccups,
 }
 
 pub struct Row {
@@ -75,7 +80,7 @@ pub struct Row {
 
 /// Each world's, in the order they were written. (The kind's place in here is its wire code:
 /// new ones go at the end.)
-pub const ROWS: [Row; 6] = [
+pub const ROWS: [Row; 8] = [
     Row {
         kind: EventKind::Eclipse,
         world: PlanetKind::Moon,
@@ -136,6 +141,27 @@ pub const ROWS: [Row; 6] = [
         secs: 16.0,
         out: 2.6,
         dot: 10.6,
+    },
+    // ---- PEBBLE (P15) ----
+    Row {
+        kind: EventKind::Recess,
+        world: PlanetKind::Pebble,
+        flag: "recess",
+        says: "RECESS: NOBODY WANTS ANYTHING, UNLESS YOU START IT.",
+        warn: 2.0,
+        secs: 20.0,
+        out: recess::LAST,
+        dot: 1.8,
+    },
+    Row {
+        kind: EventKind::Hiccups,
+        world: PlanetKind::Pebble,
+        flag: "hiccups",
+        says: "HICCUPS: UP YOU ALL GO. HIT THEM WHILE THEY KICK.",
+        warn: 2.0,
+        secs: 18.0,
+        out: 1.6,
+        dot: 5.9,
     },
 ];
 
@@ -303,7 +329,11 @@ impl On {
     /// depends on how soon somebody dared.)
     pub fn secs(&self) -> f32 {
         let row = self.row().secs;
-        if self.kind == EventKind::Bloom { row.min(bloom::over(self)) } else { row }
+        match self.kind {
+            EventKind::Bloom => row.min(bloom::over(self)),
+            EventKind::Recess => row.min(recess::over(self)),
+            _ => row,
+        }
     }
 
     /// Seconds still to go.
@@ -355,13 +385,18 @@ impl Event {
         self.now.as_ref().is_some_and(|o| match o.kind {
             EventKind::Eclipse => eclipse::spellbound(o.age),
             EventKind::Whiteout => whiteout::spellbound(o.age),
+            EventKind::Recess => recess::spellbound(o),
             _ => false,
         })
     }
 
     /// Nor does anybody shoot at them.
     pub fn truce(&self) -> bool {
-        self.now.as_ref().is_some_and(|o| o.kind == EventKind::Whiteout && whiteout::spellbound(o.age))
+        self.now.as_ref().is_some_and(|o| match o.kind {
+            EventKind::Whiteout => whiteout::spellbound(o.age),
+            EventKind::Recess => recess::truce(o),
+            _ => false,
+        })
     }
 
     /// How far the band puts its instruments down for it, 0..1 (`music::Scene`): there is nothing as
@@ -371,6 +406,7 @@ impl Event {
             EventKind::Eclipse => eclipse::still(o.age),
             EventKind::Bloom => bloom::still(o),
             EventKind::Whiteout => whiteout::still(o.age),
+            EventKind::Recess => recess::still(o),
             _ => 0.0,
         })
     }
@@ -385,6 +421,23 @@ impl Event {
     pub fn set_off(&mut self, dir: Vec3) {
         if let Some(o) = self.now.as_mut().filter(|o| o.cue.is_none()) {
             o.cue = Some((dir, o.age));
+            self.news = self.news.wrapping_add(1);
+        }
+    }
+
+    /// HOST: something has happened at `dir`, whatever has happened to it before (`recess`: that he has
+    /// started it, and then the kick).
+    pub fn cue(&mut self, dir: Vec3) {
+        if let Some(o) = &mut self.now {
+            o.cue = Some((dir, o.age));
+            self.news = self.news.wrapping_add(1);
+        }
+    }
+
+    /// HOST: this is where it is going to be.
+    pub fn put(&mut self, at: Vec3) {
+        if let Some(o) = &mut self.now {
+            o.at = at;
             self.news = self.news.wrapping_add(1);
         }
     }
@@ -566,6 +619,8 @@ impl Plugin for EventsPlugin {
         devils::register(app);
         bloom::register(app);
         whiteout::register(app);
+        hiccups::register(app);
+        recess::register(app);
     }
 }
 
@@ -581,6 +636,8 @@ impl Plugin for EventLooksPlugin {
         devils::register_looks(app);
         bloom::register_looks(app);
         whiteout::register_looks(app);
+        hiccups::register_looks(app);
+        recess::register_looks(app);
         witness::register(app);
         app.add_systems(
             Update,
@@ -623,7 +680,7 @@ fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, mut air: ResMu
             EventKind::Whiteout => whiteout::air(on),
             EventKind::Storm => crate::events_world::air(on),
             EventKind::Devils => devils::air(on),
-            EventKind::Eclipse => Air::default(),
+            EventKind::Eclipse | EventKind::Recess | EventKind::Hiccups => Air::default(),
         },
         _ => Air::default(),
     };
@@ -859,5 +916,7 @@ pub fn self_check() -> Result<(), String> {
     storm::self_check()?;
     devils::self_check()?;
     bloom::self_check()?;
-    whiteout::self_check()
+    whiteout::self_check()?;
+    recess::self_check()?;
+    hiccups::self_check()
 }

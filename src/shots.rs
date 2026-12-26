@@ -48,6 +48,7 @@ struct Look {
 
 const MIDDLE: &[Vec3] = &[Vec3::ZERO];
 const WINGTIPS: &[Vec3] = &[Vec3::new(-0.42, 0.0, 0.12), Vec3::new(0.42, 0.0, 0.12)];
+const BOTH_ENDS: &[Vec3] = &[Vec3::new(0.0, 0.0, -0.52), Vec3::new(0.0, 0.0, 0.46)];
 
 fn look(kind: WeaponKind) -> Look {
     use WeaponKind::*;
@@ -59,6 +60,9 @@ fn look(kind: WeaponKind) -> Look {
         Riveter9000 => Look { size: 1.45, axis: Vec3::Z, rate: 26.0, width: 0.18, length: 2.2, ..still },
         Kunai => Look { size: 1.5, axis: Vec3::Z, rate: 9.0, width: 0.15, length: 2.6, alpha: 0.7, ..still },
         BladeStorm => Look { size: 1.75, axis: Vec3::Z, rate: 13.0, width: 0.24, length: 3.8, alpha: 0.9, ..still },
+        // (they leave the hand on one world only: `worlds::pebble::round`)
+        Wrench => Look { size: 1.7, rate: 17.0, tips: BOTH_ENDS, width: 0.26, length: 2.8, alpha: 0.85, ..still },
+        MegaWrench => Look { size: 1.6, rate: 14.0, tips: BOTH_ENDS, width: 0.40, length: 4.0, alpha: 0.95, ..still },
         Boomerang => Look { size: 1.9, rate: 19.0, tips: WINGTIPS, width: 0.24, length: 2.6, alpha: 0.85, ..still },
         SatelliteArray => Look { size: 1.8, rate: 15.0, tips: WINGTIPS, width: 0.30, length: 3.6, alpha: 0.95, ..still },
         RicochetDisc => Look { size: 1.9, rate: 24.0, width: 0.66, length: 6.0, alpha: 0.50, ..still },
@@ -93,6 +97,13 @@ pub fn craft(kind: WeaponKind) -> Model {
         Model { solid: m, glow: g }
     };
     match kind {
+        Wrench | MegaWrench => {
+            // flat, and turning about its own middle
+            let model = armory::model(kind);
+            let tf = Transform::from_rotation(Quat::from_rotation_x(-FRAC_PI_2)) * at(Vec3::Y * if kind == Wrench { -0.44 } else { -0.54 });
+            m.append(&model.solid, tf);
+            g.append(&model.glow, tf);
+        }
         LaserPistol | GatlingLaser => {
             // a drop of light, white at the point
             g.add_lathe(&[(0.0, -0.60), (0.035, -0.50), (0.070, -0.14), (0.086, 0.16), (0.073, 0.34), (0.040, 0.46), (0.0, 0.50)], 12, fwd(0.0), sig);
@@ -636,8 +647,11 @@ pub fn beams(
                 .map_or(body.translation + body.up() * 0.5, |g| g.transform_point(armory::muzzle(b.weapon)))
         };
         let up = from.normalize_or(Vec3::Y);
-        let n = ((b.range / 1.5) as usize).clamp(6, 20);
-        let dirs: Vec<Vec3> = (0..=n).map(|i| sphere::offset_dir(up, b.heading, b.range * i as f32 / n as f32, planet.radius)).collect();
+        // (on a marble light goes right round, and into his own back: `pebble::round`)
+        let ring = crate::worlds::pebble::round::ring(planet.kind, b.weapon, planet.radius);
+        let far = ring.unwrap_or(b.range);
+        let n = ((far / 1.5) as usize).clamp(6, if ring.is_some() { 48 } else { 20 });
+        let dirs: Vec<Vec3> = (0..=n).map(|i| sphere::offset_dir(up, b.heading, far * i as f32 / n as f32, planet.radius)).collect();
         // over the bumps, in one smooth line
         let mut high: Vec<f32> = dirs.iter().map(|d| planet.surface(*d) + 0.85).collect();
         for _ in 0..3 {
@@ -651,7 +665,7 @@ pub fn beams(
             .iter()
             .zip(&high)
             .enumerate()
-            .map(|(i, (d, h))| *d * (start + (h - start) * smooth(0.0, 0.22, i as f32 / n as f32)))
+            .map(|(i, (d, h))| *d * (start + (h - start) * smooth(0.0, 0.22 * b.range / far, i as f32 / n as f32)))
             .collect();
 
         // snaps open too wide, settles, and pinches out
@@ -925,7 +939,7 @@ pub fn self_check() -> Result<(), String> {
         }
         let flies = !matches!(
             kind.def().behavior,
-            Behavior::MeleeArc { .. } | Behavior::Beam { .. } | Behavior::Chain { .. } | Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Cone { .. } | Behavior::Repulsor { .. }
+            Behavior::Beam { .. } | Behavior::Chain { .. } | Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Cone { .. } | Behavior::Repulsor { .. }
         );
         if !flies {
             continue;

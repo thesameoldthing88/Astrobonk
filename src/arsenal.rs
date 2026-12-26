@@ -264,6 +264,7 @@ pub fn lob_update(
     sheets: Sheets,
     enemies: Query<&Enemy>,
     mut q: Query<(Entity, &mut Meatball, &mut Transform)>,
+    rolling: Query<(), With<crate::worlds::pebble::round::Lap>>,
     mut hits: MessageWriter<HitMsg>,
     mut tm: ResMut<ArsenalTelemetry>,
 ) {
@@ -326,6 +327,8 @@ pub fn lob_update(
                 b.dust(pos, up, Vec3::ZERO, 5, aoe * 1.7, 0.34);
             });
             commands.write_message(SfxAt::of(m.owner, Sfx::Splat, pos));
+            // (on a marble, it rolls)
+            crate::worlds::pebble::round::roll_on(&mut commands, &planet, &m, rolling.iter().len());
             commands.entity(e).despawn();
             continue;
         }

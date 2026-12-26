@@ -474,9 +474,12 @@ fn perform(
     roots: Query<(Option<&Interactable>, Option<&ChargeShrine>, Option<&MimicDisguise>)>,
     stands: Query<&ChildOf, With<Stand>>,
     mut parts: Query<(&mut Part, &ChildOf, &mut Transform, &mut Visibility, &InheritedVisibility)>,
+    // (and what has the hiccups has them in the lids as well)
+    (event, mut beats): (Res<crate::events::Event>, Local<crate::events::Beats>),
 ) {
     let t = time.elapsed_secs();
     let dt = real.delta_secs().min(0.05);
+    let hic = crate::events::hiccups::pops(&event, &mut beats);
     for (mut part, on, mut tf, mut vis, seen) in &mut parts {
         // nobody is here: nothing moves (but what is hidden may have to come back)
         if !seen.get() && *vis == Visibility::Inherited {
@@ -505,6 +508,9 @@ fn perform(
             Part::Seam => show(!open),
             Part::Lid(deg, speed) => {
                 let want = if open { 104.0 } else { 0.0 };
+                if hic && !open {
+                    *speed += 1150.0;
+                }
                 if *deg != want || *speed != 0.0 {
                     // thrown open: past where it is going, and back
                     *speed += ((want - *deg) * 190.0 - *speed * 15.0) * dt;

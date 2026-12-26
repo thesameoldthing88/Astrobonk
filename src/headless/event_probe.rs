@@ -81,6 +81,10 @@ pub struct EventProbe {
     looked: bool,
     /// The most of the horde that was in the air at once.
     flew: usize,
+    // ---- PEBBLE (P15) ----
+    /// How high each man was, at most, after each of the six hiccups; and how high the ball threw him.
+    hops: HashMap<u8, [f32; 6]>,
+    tossed: HashMap<u8, f32>,
     /// A boss who was about while they all looked up: what his clock said a tick ago, and how far it
     /// has got since, of the ticks in which it should have stood (they look up more than once).
     fights: HashMap<Entity, (Option<f32>, f32)>,
@@ -106,6 +110,7 @@ pub fn event_probe_stage(
     rings: Query<&crate::enemies::Telegraph>,
     falling: Query<&events::stars::FallingStar>,
     mut q: Query<(&PlayerId, &mut Player, &mut PlayerState, &mut crate::items::ItemProcs, &MoveTech)>,
+    lane: Res<events::recess::Lane>,
 ) {
     let Some(on) = event.now().copied() else {
         told.clear();
@@ -141,6 +146,26 @@ pub fn event_probe_stage(
             EventKind::Storm if storm.active => match on.age {
                 a if (6.0..12.0).contains(&a) => Some(out(storm.dir, 3.0 * nth as f32)),
                 a if (14.0..18.0).contains(&a) => Some(out(storm.dir, storm.radius + 25.0 + 5.0 * nth as f32)),
+                _ => None,
+            },
+            // each stands there as it goes, both feet on the glass: except for the fifth of them, when he
+            // is in the air already
+            EventKind::Hiccups => {
+                let i = events::hiccups::AT.iter().position(|at| (at - 0.35..at - 0.01).contains(&on.age));
+                if i == Some(4) {
+                    (p.height, p.vel_r, p.grounded, p.vel_t) = (2.2, 0.0, false, Vec3::ZERO);
+                    None
+                } else {
+                    i.map(|_| p.dir)
+                }
+            }
+            // the first of them kicks it; and all of them get in its way while it is on its way round
+            EventKind::Recess => match events::recess::kicked(&on) {
+                None if on.age > 8.1 && nth == 0 => Some(sphere::offset_dir(on.at, on.north, events::recess::BIG + 0.3, r)),
+                Some((_, at)) if on.age > at + 2.5 + 1.6 * nth as f32 && probe.tossed.get(&pid.0).is_none_or(|h| *h < 1.0) => {
+                    let soon = events::On { age: on.age + 0.12, ..on };
+                    events::recess::ball(&soon, &lane, r).filter(|b| b.rolls && b.up < 0.2).map(|b| b.dir)
+                }
                 _ => None,
             },
             _ => None,
@@ -213,6 +238,16 @@ pub fn event_probe_watch(
         if event.truce() {
             man.truce += lost;
         }
+        if on.kind == EventKind::Hiccups {
+            let hops = probe.hops.entry(pid.0).or_default();
+            if let Some(i) = events::hiccups::AT.iter().rposition(|at| on.age > at + 0.05 && on.age < at + 1.5) {
+                hops[i] = hops[i].max(p.height);
+            }
+        }
+        if on.kind == EventKind::Recess && events::recess::kicked(&on).is_some_and(|k| on.age > k.1 + 2.0) && tech.toss_cd > 0.0 {
+            let h = probe.tossed.entry(pid.0).or_default();
+            *h = h.max(p.height);
+        }
     }
     match on.kind {
         EventKind::Stars => {
@@ -253,6 +288,7 @@ pub fn event_probe_fights(mut probe: ResMut<EventProbe>, event: Res<Event>, q: Q
 pub fn report(world: &mut World) -> bool {
     let (over, shade) = (world.resource::<Event>().now().is_none(), world.resource::<RunState>().shade);
     let (pops, caps) = (world.resource::<GimmickTelemetry>().spore_pops, world.resource::<WorldFlora>().plants.len() as u32);
+    let (hic, ball) = (world.resource::<events::hiccups::Tally>().clone(), world.resource::<events::recess::Tally>().clone());
     let probe = world.resource::<EventProbe>();
     let Some(kind) = probe.kind else { return true };
     let row = kind.row();
@@ -342,6 +378,42 @@ pub fn report(world: &mut World) -> bool {
             for (id, m) in &men {
                 if m.truce > 0.0 {
                     bad.push(format!("P{id} was hurt while they went by ({:.1})", m.truce));
+                }
+            }
+        }
+        // ---- PEBBLE (P15) ----
+        EventKind::Hiccups => {
+            let least = hic.went.iter().copied().min().unwrap_or(0);
+            said.push(format!("{:?} of the horde went up, {} blows counted twice", hic.went, hic.twice));
+            if least < 6 || hic.twice == 0 {
+                bad.push("they do not all go up, or it makes no difference".into());
+            }
+            for (id, m) in &men {
+                let hops = probe.hops.get(id).copied().unwrap_or_default();
+                said.push(format!("P{id} went {hops:.1?} m up"));
+                let (five, fifth) = (hops.iter().enumerate().filter(|(i, h)| *i != 4 && (3.4..4.8).contains(*h)).count(), hops[4]);
+                if five < 5 || !(0.5..2.6).contains(&fifth) {
+                    bad.push(format!("P{id} was standing for five of them and in the air for the fifth: {hops:.1?} m"));
+                }
+                if m.truce > 0.0 {
+                    bad.push(format!("P{id} was hurt in a truce nobody has declared"));
+                }
+            }
+        }
+        EventKind::Recess => {
+            let (n, far) = spell();
+            said.push(format!("{n} of the horde played (nine in ten within {far:.2} m), the ball was kicked {} times and bowled over {}", ball.kicked, ball.bowled));
+            if n < 8 || far > 0.25 {
+                bad.push("the horde does not stop for it".into());
+            }
+            if ball.kicked != 1 || !ball.dared || ball.bowled < 4 || ball.started > 0 {
+                bad.push(format!("the ball: {ball:?}"));
+            }
+            for (id, m) in &men {
+                let high = probe.tossed.get(id).copied().unwrap_or(0.0);
+                said.push(format!("P{id} was in its way, and went {high:.1} m up"));
+                if !(3.5..7.5).contains(&high) || m.truce > 0.0 {
+                    bad.push(format!("P{id}: {high:.1} m up, {:.1} lost in the truce", m.truce));
                 }
             }
         }

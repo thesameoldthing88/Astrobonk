@@ -244,6 +244,7 @@ const RULES: &[Rule] = &[
     on("library",          4,   1.0,  1200.0, 1.2,  6.0),
     on("pinata",           4,   1.0,  1200.0, 0.7,  5.0),
     on("nest",             4,   1.0,  1200.0, 0.9,  5.0),
+    on("windup",           4,   1.0,  1200.0, 0.8,  6.0),
     // ---- things she cannot leave alone ----
     on("orbit",            4,   1.0,  360.0,  1.2,  4.0),
     on("ring",             4,   1.0,  60.0,   0.4,  9.0),
@@ -263,6 +264,8 @@ const RULES: &[Rule] = &[
     on("devils",           5,   1.0,  300.0,  0.0,  5.0),
     on("bloom",            5,   1.0,  300.0,  0.0,  3.0),
     on("whiteout",         5,   1.0,  300.0,  0.0,  2.0),
+    on("recess",           5,   1.0,  300.0,  0.0,  4.0),
+    on("hiccups",          5,   1.0,  300.0,  0.0,  4.0),
     // ---- and what she is really calling about ----
     on("turtle",           2,   1.0,  150.0,  0.0,  6.0),
     on("humming",          2,   1.0,  600.0,  0.0,  4.0),

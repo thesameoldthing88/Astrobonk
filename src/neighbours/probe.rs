@@ -13,7 +13,7 @@ use crate::run::WeaponInstance;
 use bevy::ecs::message::{MessageCursor, Messages};
 
 /// How long each scene is, in ticks of 33 ms, in the order they are played.
-const SCENES: [(EnemyKind, u64); 7] = [
+const SCENES: [(EnemyKind, u64); 8] = [
     (EnemyKind::Splitshroom, 130),
     (EnemyKind::ChorusNode, 170),
     (EnemyKind::OrbiterWisp, 510),
@@ -21,6 +21,7 @@ const SCENES: [(EnemyKind, u64); 7] = [
     (EnemyKind::Tidewalker, 440),
     (EnemyKind::StaticHerald, 260),
     (EnemyKind::GlowsporeHorror, 420),
+    (EnemyKind::WindUp, 1000),
 ];
 
 #[derive(Resource, Default)]
@@ -55,7 +56,9 @@ pub struct NeighbourProbe {
 impl NeighbourProbe {
     pub fn from_args() -> Self {
         let kinds = crate::bestiary::kinds_from_args("--bestiary");
-        let mine: Vec<EnemyKind> = kinds.iter().copied().filter(|k| is_one(*k)).collect();
+        // (a tin mouse goes round one world only, and round another it would take a minute)
+        let pebble = std::env::args().any(|a| a.eq_ignore_ascii_case("pebble"));
+        let mine: Vec<EnemyKind> = kinds.iter().copied().filter(|k| is_one(*k) && (pebble || *k != EnemyKind::WindUp)).collect();
         let on = std::env::args().any(|a| a == "--bestiary") && !mine.is_empty();
         Self { on, wait: if mine.len() < kinds.len() { 1130 } else { 30 }, kinds: mine, ..default() }
     }
@@ -421,6 +424,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
             }
         }
         EnemyKind::Tidewalker => gnome_scene(world, p, me, friend.map(|f| f.0), t, r),
+        EnemyKind::WindUp => mouse_scene(world, p, me, t, r),
         EnemyKind::StaticHerald => {
             p.other = Some(-pin);
             if t == 0 {
@@ -495,6 +499,86 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
         }
     }
     hold(world, p, &men);
+}
+
+/// Pebble's: it runs him down, runs right round the world, and runs down. Then he turns its key.
+fn mouse_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, t: u64, r: f32) {
+    use crate::worlds::pebble::windup::{self, Windup};
+    let pin = p.pin.unwrap_or(Vec3::Y);
+    p.other = Some(-pin);
+    if t == 0 {
+        let id = stage(world, EnemyKind::WindUp, sphere::offset_dir(pin, p.gaze, 14.0, r));
+        p.cast.push(id);
+        return;
+    }
+    let Some(&id) = p.cast.first() else { return };
+    let vis = world.get::<EnemyVis>(id).copied().unwrap_or_default();
+    let (far, told) = (sphere::arc_dist(at(world, id), pin, r), world.resource::<NeighbourTelemetry>());
+    let (wound, mown, scurried, touched) = (told.wound, told.mown, told.scurried, told.touched);
+    if t == 12 {
+        // in front it is tin
+        let much = hp(world, id) * 0.5;
+        p.was.1 = hp(world, id);
+        blow(world, id, much, -vis.heading * 6.0);
+    }
+    if t == 14 {
+        let left = hp(world, id) / p.was.1.max(1.0);
+        p.check(vis.state == windup::RUNS && left > 0.9, format!("Wind-Up: from in front it is tin ({:.0} % of it left)", left * 100.0), format!("Wind-Up: a blow on the nose left {:.0} % of it, state {}", left * 100.0, vis.state));
+    }
+    if t == 75 {
+        p.check(touched >= 1 && !p.thrown.is_empty(), "Wind-Up: it ran him down, and he flew".into(), format!("Wind-Up: he stood in its way and nothing came of it ({touched} touched, thrown {:?}, {far:.1} m off)", p.thrown));
+    }
+    if t == 240 {
+        p.check(far > 0.6 * r * PI, format!("Wind-Up: seven seconds later it is {far:.0} m off, on the other side"), format!("Wind-Up: it runs, and is only {far:.0} m off after seven seconds"));
+    }
+    // (it takes its time over the last of it)
+    if vis.state == windup::DOWN && p.marks[0] == 0 {
+        p.marks[0] = t;
+        p.check(far < 6.0 && scurried > r * TAU, format!("Wind-Up: once round ({scurried:.0} m), and it ran down {far:.1} m from him"), format!("Wind-Up: it ran down after {scurried:.0} m, {far:.1} m from him"));
+        // its friends, one behind the other, where it is looking
+        let (here, way) = (at(world, id), vis.heading);
+        for i in 0..6 {
+            let o = stage(world, EnemyKind::Shambler, sphere::offset_dir(here, way, 4.0 + 1.6 * i as f32, r));
+            if let Some(mut e) = world.get_mut::<Enemy>(o) {
+                e.speed = 0.0;
+            }
+            p.cast.push(o);
+        }
+        p.was.1 = hp(world, id);
+        blow(world, id, 1.0e6, way * 6.0);
+    }
+    let since = t.saturating_sub(p.marks[0]);
+    if p.marks[0] > 0 && p.marks[1] == 0 {
+        if since == 4 {
+            p.check(wound == 1 && hp(world, id) >= p.was.1 && vis.state == windup::TURNS, "Wind-Up: a blow to its back turns the key, and costs it nothing".into(), format!("Wind-Up: hit from behind: wound {wound} times, {:.0} of {:.0} left, state {}", hp(world, id), p.was.1, vis.state));
+        }
+        if since == 60 {
+            p.check(mown >= 5 && vis.state == windup::HIS, format!("Wind-Up: and off it went, through {mown} of its friends"), format!("Wind-Up: wound, it had {mown} of six, state {}", vis.state));
+            let his = world.get::<Windup>(id).and_then(|w| w.his);
+            // (what the test says to it, nobody said: the world is not a man)
+            p.check(his.is_none_or(|h| h == me), "Wind-Up: his".into(), "Wind-Up: it is somebody else's".into());
+        }
+        if since > 60 && vis.state == windup::DOWN {
+            p.marks[1] = t;
+            p.check(far < 12.0, format!("Wind-Up: and it came round again ({far:.1} m from him)"), format!("Wind-Up: the second time it ran down {far:.1} m from him"));
+        }
+    }
+    if p.marks[1] > 0 && p.marks[2] == 0 {
+        // and twice more, each time as soon as it stands
+        if world.get::<Enemy>(id).is_none() {
+            p.marks[2] = t;
+            p.check(wound == 3, "Wind-Up: the third time the spring broke".into(), format!("Wind-Up: it broke after {wound} times"));
+        } else if vis.state == windup::DOWN {
+            blow(world, id, 1.0, vis.heading * 6.0);
+        } else if vis.state == windup::HIS {
+            if let Some(mut w) = world.get_mut::<Windup>(id) {
+                w.cut_short(3.0);
+            }
+        }
+    }
+    if t == SCENES[7].1 - 2 {
+        p.check(p.marks[0] > 0 && p.marks[1] > 0 && p.marks[2] > 0, "Wind-Up: and that was that".into(), format!("Wind-Up: it never got that far {:?}, state {}", p.marks, vis.state));
+    }
 }
 
 /// The way from here that has the least standing in it, and how much room there is on it at its

@@ -12,6 +12,7 @@
 //! the bank was a list somebody had to remember.)
 
 mod neighbours;
+mod pebble;
 
 use crate::bank;
 use crate::bosses::noise;
@@ -271,6 +272,25 @@ rows! {
     BellPush   []                3,     -29.0, 0.2,   0.080, 2,    5,   0.0,  0.10, 0.00, false, |v, _| doorbell::push(v);
     Ajar       []                1,     -16.0, 0.0,   0.500, 1,    9,   4.0,  0.05, 0.12, false, |v, _| doorbell::ajar(v);
     DoorShut   []                1,     -16.0, 0.0,   0.500, 1,    9,   3.0,  0.10, 0.10, false, |v, _| doorbell::shut(v);
+    // ---- PEBBLE (P15): a toy box, tipped out on a glass floor (`sfx/pebble.rs`) ----
+    Caught     ["caught"]        4,     -20.0, 0.6,   0.090, 3,    6,   0.0,  0.30, 0.00, false, |v, _| pebble::caught(v);
+    Whistle    ["whistle"]       2,     -18.0, 0.0,   0.500, 1,    8,   2.0,  0.05, 0.22, false, |v, _| pebble::whistle(v);
+    Clack      ["clack"]         4,     -25.0, 0.4,   0.060, 3,    3,   0.0,  0.25, 0.02, false, |v, _| pebble::clack(v);
+    SchoolBell ["school_bell"]   1,     -15.0, 0.0,   1.000, 1,    9,   5.0,  0.10, 0.20, false, |v, _| pebble::school_bell(v);
+    Hic        ["hic"]           3,     -14.5, 0.2,   0.150, 1,    9,   3.0,  0.10, 0.12, false, |v, _| pebble::hic(v);
+    Boing      ["boing"]         3,     -16.0, 0.4,   0.100, 2,    8,   2.0,  0.20, 0.10, false, |v, _| pebble::boing(v);
+    Sproing    ["sproing"]       2,     -15.0, 0.3,   0.200, 1,    9,   3.0,  0.15, 0.10, false, |v, _| pebble::sproing(v);
+    Squeak     ["squeak"]        5,     -23.0, 1.0,   0.080, 3,    5,   0.0,  0.20, 0.02, false, |v, _| pebble::squeak(v);
+    Bang       ["bang"]          3,     -13.5, 0.4,   0.080, 2,    9,   4.0,  0.25, 0.16, false, |v, _| pebble::bang(v);
+    Raspberry  ["raspberry"]     4,     -18.5, 1.6,   0.080, 2,    7,   0.0,  0.15, 0.06, false, |v, _| pebble::raspberry(v);
+    LastBreath ["last_breath"]   1,     -21.0, 0.0,   0.500, 1,    8,   2.0,  0.15, 0.06, false, |v, _| pebble::last_breath(v);
+    Rattle     ["rattle"]        4,     -27.0, 0.6,   0.080, 3,    4,   0.0,  0.20, 0.02, false, |v, _| pebble::rattle(v);
+    Wound      ["wound"]         3,     -21.0, 0.4,   0.150, 2,    6,   0.0,  0.20, 0.02, false, |v, _| pebble::wound(v);
+    Tock       ["tock"]          3,     -14.5, 0.5,   0.080, 3,    9,   3.0,  0.20, 0.18, false, |v, _| pebble::tock(v);
+    Rolling    ["rolling"]       3,     -19.0, 0.5,   0.120, 4,    7,   0.0,  0.10, 0.06, false, |v, _| pebble::rolling(v);
+    Creak      ["creak"]         3,     -17.0, 0.4,   0.250, 2,    8,   2.0,  0.10, 0.18, false, |v, _| pebble::creak(v);
+    Fingertip  ["fingertip"]     3,     -17.0, 0.5,   0.100, 3,    7,   1.0,  0.15, 0.10, false, |v, _| pebble::fingertip(v);
+    Plink      ["plink"]         2,     -16.5, 0.0,   0.040, 4,    9,   2.0,  0.10, 0.24, true,  |v, _| pebble::plink(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.

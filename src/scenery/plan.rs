@@ -71,6 +71,15 @@ pub enum What {
     // Pebble (`worlds::pebble`)
     Block,
     Marble,
+    /// A block with a letter on it, by its number (`pebble::toys::LETTERS`).
+    Letter,
+    Crayon,
+    Windmill,
+    Top,
+    /// The skin over a ramp the ground has (`Shape::Wedge`); its size is a number in `pebble::WEDGES`.
+    Wedge,
+    /// Three blocks over the train's track (`pebble::train::bridge`).
+    Bridge,
     // anywhere: a few stones, a sprout or two; nothing you could trip on
     Litter,
 }
@@ -126,6 +135,7 @@ impl What {
     fn posts(self, s: f32) -> Vec<Post> {
         match self {
             What::Capsule => vec![(0.0, 0.0, 2.25, 4.6)],
+            What::Bridge => crate::worlds::pebble::train::PILLARS.to_vec(),
             What::OldCapsule => vec![(0.0, 0.0, 2.2, 3.0)],
             What::Lander => vec![(0.0, 0.0, 1.9 * s, 6.0 * s)],
             What::Flag => vec![(0.0, 0.0, 0.35, 5.0)],
@@ -166,7 +176,11 @@ impl What {
             What::Watcher => vec![(0.0, 0.0, 1.02 * s, 1.6 * s)],
             What::Block => vec![(0.0, 0.0, 0.62 * s, s)],
             What::Marble => vec![(0.0, 0.0, 0.46 * s, 0.9 * s)],
-            What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => vec![],
+            What::Letter => vec![(0.0, 0.0, 0.60 * s, 0.98 * s)],
+            What::Crayon => vec![(0.0, 0.0, 0.11 * s, 0.9 * s)],
+            What::Windmill => vec![(0.0, 0.0, 0.30, 0.8 * s)],
+            What::Top => vec![(0.0, 0.0, 0.20 * s, 0.8 * s)],
+            What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter | What::Wedge => vec![],
         }
     }
 
@@ -195,7 +209,10 @@ impl What {
             What::Table => 1.12 * s,
             What::Hand => 1.1 * s,
             What::Watcher => 1.7 * s,
-            What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib | What::Fin | What::Block | What::Marble => s,
+            What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib | What::Fin | What::Block | What::Marble | What::Letter | What::Crayon | What::Top => s,
+            What::Windmill => 1.36 * s,
+            What::Wedge => 1.5,
+            What::Bridge => 5.1,
             What::Grave | What::Railing => 1.7,
             What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => 0.8,
         }

@@ -163,5 +163,8 @@
   {"id": "start_pebble_2", "who": "dot", "when": "start_pebble", "later": true, "text": "I've got bigger things than that in the fridge.", "how": "unimpressed, and looking at one of them"},
   {"id": "land_brrrr_1", "who": "dot", "when": "land_brrrr", "later": true, "text": "It's cold, it's slippery and it's very, very clean. Somebody loves that ice.", "how": "a list, and then a small worry"},
   {"id": "start_brrrr_1", "who": "dot", "when": "start_brrrr", "later": true, "text": "You won't be able to stop. Don't try. Aim.", "how": "three instructions, each shorter than the last"},
-  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"}
+  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"},
+  {"id": "recess_1", "who": "dot", "when": "recess", "later": true, "text": "That's the bell. You've got twenty minutes. ... Seconds. Twenty seconds.", "how": "a teacher who has said this ten thousand times, and then looks at the clock"},
+  {"id": "hiccups_1", "who": "dot", "when": "hiccups", "later": true, "text": "It's got the hiccups. ... Don't frighten it.", "how": "a diagnosis; then very softly, as if it could hear her"},
+  {"id": "windup_1", "who": "dot", "when": "windup", "later": true, "text": "It goes where it's pointed. So get behind it, and point.", "how": "an engineer, pleased with how simple it is"}
 ]

@@ -17,6 +17,7 @@
 //! | the Hollow Cosmonaut: the long walk, nobody there, the fall, the answer | `cosmonaut` |
 //! | the two of Mars | `welcome` (the tube man), `prospector` |
 //! | the two of the Dark Moon | `party_line` (the telephone), `ballerina` |
+//! | the two of Pebble | `jack` (in the box), `balloon` (the dog) |
 //! | Craterpillar Jr. and the Rover | `small` |
 //! | bodies that are put together every frame (the suit, nine metres of nylon) | `rig` |
 //! | what is painted, sparks, light | `paint` |
@@ -32,8 +33,10 @@
 
 mod arena;
 mod ballerina;
+mod balloon;
 mod cosmonaut;
 mod furniture;
+mod jack;
 mod judge;
 pub mod noise;
 mod paint;
@@ -140,6 +143,14 @@ pub enum Does {
     Look,
     Leap,
     Lost,
+    // the Jack
+    Tune,
+    Jab,
+    // the Balloon Dog
+    Bound,
+    Tail,
+    Pop,
+    Loose,
 }
 
 /// One thing a boss does, start to finish: it says so, it does it, it gets its breath back.
@@ -184,6 +195,8 @@ pub fn phases(kind: BossKind) -> &'static [Phase] {
         BossKind::Prospector9 => &prospector::PHASES,
         BossKind::PartyLine => &party_line::PHASES,
         BossKind::Ballerina => &ballerina::PHASES,
+        BossKind::TheJack => &jack::PHASES,
+        BossKind::BalloonDog => &balloon::PHASES,
     }
 }
 
@@ -605,6 +618,8 @@ pub fn threats(kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlanet, out
         BossKind::Prospector9 => prospector::threats(f, dir, out),
         BossKind::PartyLine => party_line::threats(f, dir, out),
         BossKind::Ballerina => ballerina::threats(f, dir, out),
+        BossKind::TheJack => jack::threats(f, dir, out),
+        BossKind::BalloonDog => balloon::threats(f, dir, planet, out),
     }
 }
 
@@ -626,6 +641,8 @@ pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>
         BossKind::Prospector9 => prospector::track(f),
         BossKind::PartyLine => party_line::track(f),
         BossKind::Ballerina => ballerina::track(f),
+        BossKind::TheJack => jack::track(f),
+        BossKind::BalloonDog => balloon::track(f, planet),
         BossKind::WelcomeCommittee => welcome::track(f),
         BossKind::HollowCosmonaut => cosmonaut::track(f, planet),
     }
@@ -655,7 +672,8 @@ pub fn place(kind: BossKind, e: &mut Enemy, f: &Fight, tf: &mut Transform, plane
         BossKind::PartyLine => party_line::facing(f, up),
         BossKind::Prospector9 => prospector::facing(f, up),
         BossKind::HollowCosmonaut => cosmonaut::facing(f, up),
-        BossKind::WelcomeCommittee => sphere::frame_quat(up, f.way),
+        BossKind::BalloonDog => balloon::facing(f, up, planet),
+        BossKind::WelcomeCommittee | BossKind::TheJack => sphere::frame_quat(up, f.way),
         _ => horde::come_round(tf.rotation, up, f.way, e.scale * 0.4, dt),
     };
     tf.scale = Vec3::splat(e.scale);
@@ -670,6 +688,7 @@ fn tall(kind: BossKind, f: &Fight) -> f32 {
         BossKind::Anubot => 8.2,
         BossKind::Craterpillar | BossKind::Ballerina => 6.0,
         BossKind::PartyLine => 4.6,
+        BossKind::TheJack => jack::tall(f),
         _ => 3.6,
     }
 }
@@ -810,6 +829,8 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
         BossKind::HollowCosmonaut => cosmonaut::guard(f, e, &mut g),
         BossKind::PartyLine => party_line::guard(f, &mut g),
         BossKind::Ballerina => ballerina::guard(f, &mut g),
+        BossKind::TheJack => jack::guard(f, &mut g),
+        BossKind::BalloonDog => balloon::guard(f, e, &mut g),
         BossKind::WelcomeCommittee => welcome::guard(f, &mut g),
         _ => {}
     }
@@ -841,6 +862,8 @@ pub fn bites(kind: BossKind, f: &Fight) -> bool {
     f.step != Step::Enter
         && match kind {
             BossKind::HollowCosmonaut | BossKind::PartyLine | BossKind::Ballerina => false,
+            // (it is a balloon)
+            BossKind::BalloonDog => false,
             BossKind::Craterpillar => !matches!(f.does(kind), Does::Stuck | Does::Choir | Does::Alone),
             _ => true,
         }
@@ -849,7 +872,7 @@ pub fn bites(kind: BossKind, f: &Fight) -> bool {
 /// How far a body is wound up: what `horde::act` puts in its face.
 pub fn wound(kind: BossKind, f: &Fight) -> f32 {
     let mv = f.doing(kind);
-    let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow);
+    let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow | Does::Loose);
     match f.step {
         // (his hammer goes up while the last of him is still coming out of the sand)
         Step::Enter if kind == BossKind::Anubot && coming(kind, f) => ((f.t - judge::RAISES) / (judge::STROKE - judge::RAISES)).max(0.0),
@@ -874,6 +897,7 @@ pub fn rules(app: &mut App) {
         .add_systems(
             Update,
             (
+                jack::crank.run_if(net::is_simulating),
                 arena::run_fights.run_if(net::is_simulating),
                 follow_fights.run_if(net::is_client).after(wire::drive),
                 craterpillar_update,
@@ -1052,6 +1076,8 @@ pub fn self_check() -> Result<(), String> {
     furniture::self_check()?;
     arrivals_check()?;
     cosmonaut::self_check()?;
+    jack::self_check()?;
+    balloon::self_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;

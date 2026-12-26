@@ -1670,6 +1670,7 @@ pub fn kind_code(k: EnemyKind) -> u8 {
         EnemyKind::Tidewalker => 20,
         EnemyKind::StaticHerald => 21,
         EnemyKind::GlowsporeHorror => 22,
+        EnemyKind::WindUp => 23, // (Pebble)
     }
 }
 pub fn kind_from_code(c: u8) -> EnemyKind {
@@ -1696,6 +1697,7 @@ pub fn kind_from_code(c: u8) -> EnemyKind {
         20 => EnemyKind::Tidewalker,
         21 => EnemyKind::StaticHerald,
         22 => EnemyKind::GlowsporeHorror,
+        23 => EnemyKind::WindUp,
         _ => EnemyKind::Shambler,
     }
 }

@@ -16,6 +16,7 @@ use crate::planet::{CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::run::{PlayerState, RunState};
 use crate::sphere;
+use crate::worlds::pebble::round;
 use bevy::prelude::*;
 use rand::Rng;
 use std::collections::HashMap;
@@ -1098,6 +1099,7 @@ pub fn beam_update(
     time: Res<Time>,
     (sheets, bodies): (Sheets, Query<&Transform, Or<(With<Player>, With<Echo>)>>),
     enemies: Query<(Entity, &Transform, &Enemy), (Without<Buried>, Without<crate::bosses::Watches>, Without<Beam>, Without<Player>)>,
+    planet: Res<CurrentPlanet>,
     mut q: Query<(Entity, &mut Beam)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
@@ -1127,17 +1129,23 @@ pub fn beam_update(
                 continue;
             }
             beam.ticks_left -= 1;
+            // (on a marble light goes right round: `pebble::round`)
+            let ring = round::ring(planet.kind, beam.weapon, planet.radius);
             for (te, ttf, en) in enemies.iter() {
                 let v = ttf.translation - origin;
-                let along = v.dot(beam.heading);
-                if along < 0.0 || along > beam.range {
+                let (along, perp) = if ring.is_some() {
+                    round::along(up, beam.heading, ttf.translation.normalize_or(up), planet.radius)
+                } else {
+                    let along = v.dot(beam.heading);
+                    (along, (v - beam.heading * along - up * v.dot(up)).length())
+                };
+                if along < 0.0 || along > ring.unwrap_or(beam.range) {
                     continue;
                 }
-                let perp = (v - beam.heading * along - up * v.dot(up)).length();
                 if perp < beam.width + en.scale * 0.5 {
                     let (cm, crit) = roll_crit(run.crit_chance(), run.crit_damage(), &mut rng);
                     let elite = if en.elite { run.stats.elite_damage } else { 1.0 };
-                    hits.write(HitMsg { source: Some(beam.owner), target: te, amount: beam.damage * cm * elite, crit, knock: Vec3::ZERO, by: HitBy::Weapon(beam.weapon) });
+                    hits.write(HitMsg { source: Some(beam.owner), target: te, amount: beam.damage * cm * elite * round::worth(along, beam.range), crit, knock: Vec3::ZERO, by: HitBy::Weapon(beam.weapon) });
                 }
             }
         }
@@ -1164,7 +1172,8 @@ pub fn apply_hits(
             // (what gets through to one of the big ones, and what is strung on it: `bosses`)
             (Option<&Boss>, Option<&mut crate::bosses::Guard>, Option<&crate::bosses::Part>),
             Option<&crate::enemies::MinibossSlot>,
-            Option<&mut crate::bestiary::AegisShield>,
+            // (a drone's, and the tin and the key of one of Pebble's mice)
+            (Option<&mut crate::bestiary::AegisShield>, Option<(&mut crate::worlds::pebble::windup::Key, &crate::bestiary::EnemyVis)>),
             Option<&crate::bestiary::Mimic>,
             Has<arsenal::BellMark>,
             // §9 Glitched affixes (P10): Nightborne, the Warden's shield, Contagious buds
@@ -1239,7 +1248,7 @@ pub fn apply_hits(
         }
         let (bead, hit) = (msg.target, HitMsg { target: on_the_string.map_or(msg.target, |(boss, ..)| boss), ..*msg });
         let msg = &hit;
-        if let Ok((mut e, tf, (boss, guard, _), slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
+        if let Ok((mut e, tf, (boss, guard, _), slot, (shield, key), mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
                 continue;
             }
@@ -1275,6 +1284,13 @@ pub fn apply_hits(
                     }
                 } else {
                     telemetry.aegis_open_hits += 1;
+                }
+            }
+            if let Some((mut key, vis)) = key {
+                let from = msg.source.and_then(|s| shooters.get(s).ok()).map(|p| p.dir);
+                (amount, blocked) = crate::worlds::pebble::windup::struck(&mut key, e.dir, vis, msg, from, amount);
+                if blocked && vis.state == crate::worlds::pebble::windup::RUNS && key.speaks(now) {
+                    numbers.write(NumberMsg { pos: tf.translation, amount: 0.0, kind: NumKind::Block });
                 }
             }
             // §9 Glitched affixes (P10): a Nightborne elite in the day takes nothing at all
@@ -1538,9 +1554,14 @@ pub fn foresee_hits(
         let set = affixes.map(|a| a.0).unwrap_or_default();
         let drone = e.kind == EnemyKind::AegisDrone && vis.is_some_and(|v| crate::bestiary::shield_blocks(e.dir, v.heading, hit.knock, from));
         let warden = dress.is_some_and(|d| d.shield > 0.0 && crate::bestiary::cone_blocks(e.dir, d.heading, hit.knock, from, WARDEN_SHIELD_HALF));
+        let mouse = vis.filter(|_| e.kind == EnemyKind::WindUp).map(|v| (v.state, crate::worlds::pebble::windup::finds(e.dir, v, hit.knock, from)));
+        if mouse.is_some_and(|(s, f)| f == crate::worlds::pebble::windup::Finds::Back || (f == crate::worlds::pebble::windup::Finds::Tin && s != crate::worlds::pebble::windup::RUNS)) {
+            continue; // (that only turns the key)
+        }
+        let tin = mouse.is_some_and(|(_, f)| f == crate::worlds::pebble::windup::Finds::Tin);
         let stopped = if set.has(Affix::Nightborne) && !sun.is_night(e.dir) {
             Some(NumKind::Immune)
-        } else if drone || warden {
+        } else if drone || warden || tin {
             Some(NumKind::Block)
         } else {
             None

@@ -173,7 +173,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
         "horde-boss" | "horde-boss-back" | "horde-boss-dead" | "horde-boss-cut" => {
             // (the small ones in front, by their worlds; the big ones behind them)
             use BossKind::*;
-            for (r, row) in [[CraterpillarJr, RoverGoneWrong, WelcomeCommittee, Prospector9, PartyLine, Ballerina].as_slice(), &[Craterpillar, Anubot, HollowCosmonaut]].into_iter().enumerate() {
+            for (r, row) in [[CraterpillarJr, RoverGoneWrong, WelcomeCommittee, Prospector9, PartyLine, Ballerina, TheJack, BalloonDog].as_slice(), &[Craterpillar, Anubot, HollowCosmonaut]].into_iter().enumerate() {
                 for (i, b) in row.iter().enumerate() {
                     let x = (i as f32 - (row.len() as f32 - 1.0) * 0.5) * [5.4, 9.5][r];
                     let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };

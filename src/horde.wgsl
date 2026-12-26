@@ -89,6 +89,10 @@ const VACUUM: u32 = 19u;
 const GNOME: u32 = 20u;
 const HERALD: u32 = 21u;
 const PINATA: u32 = 22u;
+// Pebble's tin mouse (src/horde/toys.rs): what it is doing, 1 run down, 2 his, 3 being wound; and
+// which way the shaft of its key points.
+const WINDUP: u32 = 23u;
+const KEY: vec3<f32> = vec3<f32>(0.0, 0.80, 0.60);
 // The table has the crowd from the top, everybody there is only one of from here on, and the
 // Craterpillar's beads at the very end (horde::Body::row).
 const BOSSES: u32 = 32u;
@@ -151,10 +155,10 @@ fn decode(tag: u32, kind: u32) -> Act {
     let id = f32(select(own, 0u, kind == JUDGE || rigged(kind))) + f32(kind) * 7.0;
     a.seed = hash(id + 3.0);
     a.seed2 = hash(id * 1.7 + 41.0);
-    if kind == NODE || kind == VACUUM || kind == GNOME {
+    if kind == NODE || kind == VACUUM || kind == GNOME || kind == WINDUP {
         a.word = own;
         // (two of these never take a step, and have their seed where their steps would be)
-        let still = f32(select(tag & 127u, 0u, kind == VACUUM)) + f32(kind) * 7.0;
+        let still = f32(select(tag & 127u, 0u, kind == VACUUM || kind == WINDUP)) + f32(kind) * 7.0;
         a.seed = hash(still + 3.0);
         a.seed2 = hash(still * 1.7 + 41.0);
     }
@@ -343,6 +347,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     // ---- the limb about its joint: how far it turns about each axis, and what else it does
     var q = pos - j;
     var ang = vec3<f32>(0.0);
+    var facing = nrm;
     // how much of the body's own motion a vertex is spared: a planted foot stays planted
     var planted = 0.0;
 
@@ -502,6 +507,11 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
                     default: {}
                 }
                 if dead { ang = vec3<f32>(limp * 0.5, 0.0, limper * 0.4); }
+            } else if mine == WINDUP { // the key: half a turn a stride, for it looks the same after half a turn
+                let round = a.phase * 0.5 * TAU + a.heat * TAU * 2.0;
+                q = mix(KEY * dot(q, KEY), q, cos(round)) + cross(KEY, q) * sin(round);
+                facing = mix(KEY * dot(nrm, KEY), nrm, cos(round)) + cross(KEY, nrm) * sin(round);
+                q.y += 0.03 * sin(t * 37.0) * wound;
             } else if first { // the arm that points
                 ang = vec3<f32>(1.56 * smoothstep(0.0, 0.5, a.heat) + 0.05 * idle + rear * 0.8 + snap * 0.9 + flinch * 0.35, 0.0, -0.05 + 0.03 * breath);
                 ang.z += 0.02 * sin(t * 43.0) * wound;
@@ -515,7 +525,7 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     }
     // (these two read the joint as a way to go, not as a point)
     var p = turn_about(q, ang) + select(j, vec3<f32>(0.0), tag == 17u || tag == 21u);
-    var n = turn_about(nrm, ang);
+    var n = turn_about(facing, ang);
 
     if a.bow > 0.0 {
         // (how far up his spine a thing hangs: a limb by its joint, and what is stiff by the one it
@@ -2049,6 +2059,10 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
         // half asleep, or startled to have found you, or cross about it
         let mood = fract(a.seed2 * 5.1 + a.seed) * 3.0;
         k.eye = select(k.eye, select(vec4<f32>(0.02, -0.30, 0.30, k.eye.w), vec4<f32>(0.34, 0.44, 0.38, k.eye.w), mood < 2.0), mood >= 1.0);
+    }
+    if in.who.x == WINDUP {
+        // run down it is asleep, and once it is his it is delighted
+        k.eye = select(k.eye, select(vec4<f32>(0.0, -0.40, 0.62, k.eye.w), vec4<f32>(0.86, 0.0, 0.30, 0.15), a.word == 1u), a.word > 0u);
     }
     let t = globals.time;
     let dead = a.state == DEAD || a.state == BAKED;

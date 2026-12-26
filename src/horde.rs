@@ -57,6 +57,7 @@ pub(crate) mod figures;
 mod marks;
 pub mod sheets;
 mod sight;
+pub(crate) mod toys;
 
 pub use acting::{act, come_round, overhear, Acting};
 pub use marks::{cold_material, marks, struck_material};
@@ -320,11 +321,13 @@ impl Body {
             Body::Boss(BossKind::Prospector9) => BOSSES + 6,
             Body::Boss(BossKind::PartyLine) => BOSSES + 7,
             Body::Boss(BossKind::Ballerina) => BOSSES + 8,
+            Body::Boss(BossKind::TheJack) => BOSSES + 9,
+            Body::Boss(BossKind::BalloonDog) => BOSSES + 10,
             Body::Bead(_) => ROWS - 1,
         }
     }
 
-    pub const BOSSES: [BossKind; 9] = BossKind::ALL;
+    pub const BOSSES: [BossKind; BossKind::ALL.len()] = BossKind::ALL;
 
     /// How far under its middle the ground is, at size 1: everybody stands 0.6 over it
     /// (`enemies::animate_crowd`) but the two that `bestiary::bestiary_pose` places.
@@ -818,7 +821,7 @@ pub fn self_check() -> Result<String, String> {
             // one at a time, and it has to be the world's own chest to the last rivet
             Body::Crowd(EnemyKind::Mimic) => 5200,
             // never more than a handful of these in the world
-            Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald) => 1400,
+            Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald | EnemyKind::WindUp) => 1400,
             Body::Crowd(_) => 1000,
             // one at a time as well, and as high as a house
             Body::Boss(k) if crate::bosses::rig::has(k) => 9000,

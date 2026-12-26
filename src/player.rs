@@ -502,7 +502,7 @@ pub fn player_physics(
     props: Res<crate::planet::PropColliders>,
     global: Res<RunState>,
     lines: Res<crate::techs::GrindLines>,
-    flora: Res<crate::gimmicks::WorldFlora>,
+    (flora, timetable): (Res<crate::gimmicks::WorldFlora>, Res<crate::worlds::pebble::train::Timetable>),
     (mut telemetry, mut gimmicks): (ResMut<crate::items::ItemTelemetry>, ResMut<crate::gimmicks::GimmickTelemetry>),
     mut sfx: MessageWriter<crate::messages::SfxMsg>,
     mut q: Query<(
@@ -521,6 +521,7 @@ pub fn player_physics(
     }
     let sun = crate::daynight::Sun::of(&global);
     let gait = planet.kind.def().gait;
+    let train = timetable.train(&planet);
     for (mut p, mut run, mut procs, mut tech, intent, mut tf, is_local) in &mut q {
         let p = &mut *p;
         let on = gait.under(p.dir);
@@ -537,8 +538,13 @@ pub fn player_physics(
         // faster than a run? (what Nova's and Aurora's suits like)
         run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * on.top * 1.08;
         // whoever put this body in the air (a jump, an uppercut, a drop pod) did it here
-        if p.height > 0.02 || p.vel_r > 0.0 {
+        if p.height > 0.02 + tech.train.deck || p.vel_r > 0.0 {
             p.grounded = false;
+        }
+        // Pebble's train: over whoever stands in front of it, and onto its roof with whoever slides
+        // into the back of it.
+        if let Some(t) = train {
+            t.meets(p, &mut tech, run.dead, dt);
         }
 
         // Slam (§4 Orbital Slingshot): a slide pressed in the air arms it (`player_input`);
@@ -586,6 +592,10 @@ pub fn player_physics(
         }
 
         if !riding {
+            // (whoever stands on its roof goes where it goes)
+            if let Some(t) = train {
+                t.carry(p, &tech, dt);
+            }
             // ---- gravity: what this body feels right now
             let here = planet.surface(p.dir);
             let r = here + p.height;
@@ -630,6 +640,13 @@ pub fn player_physics(
                 }
             }
 
+            // what is under him, over the ground: nothing, or the roof of the train
+            let deck = train.map_or(0.0, |t| t.deck(p, &mut tech));
+            if p.grounded && p.height > deck + 0.05 {
+                p.grounded = false; // (off the edge of it)
+                p.coyote = 0.12;
+            }
+
             // ---- height. The body flies on its own radius, not on the ground's: jump off
             // a crater's lip and the bowl drops away under you.
             let ground = planet.surface(p.dir);
@@ -648,7 +665,7 @@ pub fn player_physics(
                         p.launches += 1;
                     }
                     _ => {
-                        p.height = 0.0;
+                        p.height = deck;
                         p.vel_r = 0.0;
                         p.climb += (climb - p.climb) * (1.0 - (-dt / CLIMB_SMOOTH_SECS).exp());
                     }
@@ -683,7 +700,7 @@ pub fn player_physics(
 
             let uphill = planet.terrain.slope(p.dir, planet.radius);
             // ---- touchdown
-            if p.height <= 0.0 && !p.grounded {
+            if p.height <= deck && !p.grounded {
                 p.land_timer = 0.0;
                 let climb = uphill.dot(p.vel_t);
                 p.impact = (climb - p.vel_r).max(0.0);
@@ -710,7 +727,10 @@ pub fn player_physics(
                 p.grounded = true;
             }
             if p.grounded {
-                p.height = 0.0;
+                if let Some(t) = train {
+                    t.stands(p, &mut tech, deck);
+                }
+                p.height = deck;
                 p.vel_r = 0.0;
                 p.rising = false;
                 p.jumps_used = 0;

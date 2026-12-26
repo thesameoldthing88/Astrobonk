@@ -208,7 +208,7 @@ fn main() {
         // own sky)
         .insert_resource(ClearColor(content::planets::PlanetKind::Moon.def().sky))
         .add_plugins(toon::ToonPlugin)
-        .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin, bits::BitsPlugin))
+        .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin, bits::BitsPlugin, worlds::pebble::looks))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         .add_plugins(ghosts::GhostPlugin)
@@ -451,7 +451,7 @@ fn main() {
         )
         // the bosses' rules are one list for this game and the headless one (`bosses::rules`), and
         // so are the door's, and what lies behind it
-        .add_plugins((bosses::rules, door::rules, passage::rules))
+        .add_plugins((bosses::rules, door::rules, passage::rules, worlds::pebble::rules))
         .add_plugins((bosses::looks, door::look::DoorPlugin))
         // ------------- §9 new enemies (P08, bestiary.rs): the host moves, fires and resolves
         // the new kinds for every astronaut; every machine poses and dresses them from their

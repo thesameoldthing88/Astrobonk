@@ -47,6 +47,10 @@ pub fn says(kind: EnemyKind, vis: Option<&EnemyVis>, memo: Option<&PoseMemo>) ->
         // up goes the arm, not too fast, and there it stays
         EnemyKind::StaticHerald if vis.state == herald::POINTS => Says { heat: 0.62 * (age / 0.45).min(1.0), ..quiet },
         EnemyKind::GlowsporeHorror => quiet,
+        EnemyKind::WindUp => {
+            let (word, heat) = crate::worlds::pebble::windup::word(&vis, age);
+            Says { word: Some(word), heat, ..quiet }
+        }
         _ => Says { bites: true, ..quiet },
     })
 }
@@ -126,6 +130,7 @@ pub fn pose(
                 tf.translation = ground + up * foot;
                 tf.rotation = sphere::frame_quat(up, facing);
             }
+            EnemyKind::WindUp => (tf.translation, tf.rotation) = crate::worlds::pebble::windup::stands(ground, &e, vis, &memo, facing),
             EnemyKind::GlowsporeHorror => {
                 let towards = if vis.state == pinata::RUNS { memo.heading } else { facing };
                 tf.translation = ground + up * foot;

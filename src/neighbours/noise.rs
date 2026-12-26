@@ -195,6 +195,8 @@ pub fn remarks(
             EnemyKind::Graviton if vis.state == vacuum::BREATHES && far < VAC_REACH + 4.0 => control.moment("vacuum"),
             EnemyKind::GlowsporeHorror if vis.state == pinata::RUNS && far < 20.0 => control.moment("pinata"),
             EnemyKind::StaticHerald if nerves.library > 0.6 => control.moment("library"),
+            // (Pebble: it has run down, and there it stands, with its back to somebody)
+            EnemyKind::WindUp if vis.state == crate::worlds::pebble::windup::DOWN && far < 16.0 => control.moment("windup"),
             _ => {}
         }
     }

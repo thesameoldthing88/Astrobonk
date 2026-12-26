@@ -2685,7 +2685,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::door::self_check())
         .and_then(|_| crate::passage::self_check())
         .and_then(|_| crate::ui::leg::self_check())
-        .and_then(|_| crate::lunch::self_check());
+        .and_then(|_| crate::lunch::self_check())
+        .and_then(|_| crate::worlds::pebble::self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events, the road)"),
         Err(e) => {
@@ -2888,7 +2889,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::playing),
         )
         // the bosses' rules are one list for both games (`bosses::rules`), and so are the door's
-        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, road::plugin))
+        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, crate::worlds::pebble::rules, road::plugin))
         .add_systems(
             Update,
             (

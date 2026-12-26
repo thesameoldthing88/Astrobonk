@@ -40,6 +40,9 @@ pub enum Shape {
     Eye { half: f32, tall: f32, depth: f32 },
     /// One stretch of trench `path`, starting `from` metres along it.
     Leg { path: u8, from: f32, run: Vec3 },
+    /// A sloping brick, `long` along its `x` axis and `wide` across: up it one runs, and off the end of
+    /// it one flies (Pebble; the brick itself stands over it, `worlds::pebble::toys::wedge`).
+    Wedge { long: f32, wide: f32, high: f32 },
 }
 
 /// A shape standing somewhere.
@@ -84,6 +87,9 @@ const GRID: usize = 12;
 /// How far apart the Dark Moon's plates stand (m), and how wide the seam between two is.
 const PLATE_SPACING: f32 = 15.0;
 const PLATE_SEAM: f32 = 2.3;
+/// How far out from a wedge's top its shoulders reach the ground (m). (Any steeper, and what is
+/// painted on the ground beside it as a warning goes through it: `peril::self_check`.)
+pub const WEDGE_SIDE: f32 = 1.4;
 /// Rise per metre of a mesa's strata, and of the side you can run up.
 const MESA_WALL: f32 = 0.98;
 const MESA_RAMP: f32 = 0.30;
@@ -246,6 +252,11 @@ impl Mark {
                 h -= 0.05 * x * (h / height).clamp(0.0, 1.0);
                 level(1.0 - smooth(-into / (self.reach - r * 1.12).max(1.0))) + h.max(0.0)
             }
+            Shape::Wedge { long, wide, high } => {
+                let (x, y) = (d.dot(self.x) * radius, d.dot(self.y) * radius);
+                let side = |past: f32| (1.0 - past / WEDGE_SIDE).clamp(0.0, 1.0);
+                was + high * (x / long + 0.5).clamp(0.0, 1.0) * side(y.abs() - wide * 0.5) * side(x - long * 0.5)
+            }
             Shape::Eye { half, tall, depth } => {
                 let (x, y) = (d.dot(self.x) * radius, d.dot(self.y) * radius);
                 // two arcs meeting at the corners
@@ -392,6 +403,7 @@ impl Relief {
                     to.length() * self.radius < radius + margin
                 }
                 Shape::Eye { half, .. } => to.length() * self.radius < half + margin,
+                Shape::Wedge { long, wide, .. } => to.length() * self.radius < long.max(wide) * 0.5 + WEDGE_SIDE + 0.3 + margin,
             }
         })
     }
@@ -468,6 +480,7 @@ impl Relief {
             Shape::Mesa { radius, height, .. } => radius * 1.12 + height / MESA_RAMP + 2.0,
             Shape::Eye { half, .. } => half + 6.0,
             Shape::Leg { .. } => 0.0,
+            Shape::Wedge { long, wide, .. } => Vec2::new(long * 0.5 + WEDGE_SIDE, wide * 0.5 + WEDGE_SIDE).length() + 0.3,
         };
         self.marks.push(Mark::new(shape, at, x, reach, self.radius));
     }
@@ -523,6 +536,7 @@ impl Relief {
                         Shape::Leg { path, run, .. } => self.paths[path as usize].half + run.length() * self.radius * 0.5,
                         Shape::Bowl { radius, .. } | Shape::Basin { radius, .. } | Shape::Mesa { radius, .. } | Shape::Dimple { radius, .. } | Shape::Mound { radius, .. } => radius,
                         Shape::Eye { half, .. } => half,
+                        Shape::Wedge { long, wide, .. } => long.max(wide) * 0.5 + WEDGE_SIDE + 0.4,
                     };
                     arc_dist(d, m.at, self.radius) > own + theirs + gap
                 });

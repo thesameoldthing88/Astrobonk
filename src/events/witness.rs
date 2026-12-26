@@ -10,7 +10,7 @@
 //! walks in circles meets none of them.
 
 use super::stars::{Crater, FallingStar};
-use super::{bloom, devils, eclipse, level, whiteout, Event, EventFx, EventFxMsg, EventKind, On};
+use super::{bloom, devils, eclipse, hiccups, level, recess, whiteout, Event, EventFx, EventFxMsg, EventKind, On};
 use crate::events_world::DustStorm;
 use crate::net::{NetDebug, NetRole};
 use crate::planet::CurrentPlanet;
@@ -37,7 +37,7 @@ pub fn register(app: &mut App) {
 
 /// Where its parts are, as every machine works it out; and one number: how dark it is, how thick
 /// the snow, how many metres the wave has run.
-fn parts(on: &On, r: f32, storm: &DustStorm) -> (Vec<Vec3>, f32) {
+fn parts(on: &On, r: f32, storm: &DustStorm, lane: &recess::Lane) -> (Vec<Vec3>, f32) {
     match on.kind {
         EventKind::Eclipse => (vec![on.at], eclipse::shade(on.age)),
         EventKind::Stars => (vec![on.at], 0.0),
@@ -48,6 +48,13 @@ fn parts(on: &On, r: f32, storm: &DustStorm) -> (Vec<Vec3>, f32) {
             (vec![hit.map_or(on.at, |h| h.0)], hit.and_then(|h| bloom::front(h.1, r)).map_or(0.0, |f| f.0))
         }
         EventKind::Whiteout => (vec![on.at], whiteout::snow(on.age).0),
+        // (where the ball is, or is going to be, and how far it has rolled)
+        EventKind::Recess => {
+            let b = recess::ball(on, lane, r);
+            (vec![b.map_or(on.at, |b| b.dir)], b.map_or(0.0, |b| b.ran))
+        }
+        // (how many of them are over)
+        EventKind::Hiccups => (vec![on.at], hiccups::AT.iter().filter(|at| on.age >= **at).count() as f32),
     }
 }
 
@@ -65,7 +72,7 @@ fn tell(
     role: Res<NetRole>,
     event: Res<Event>,
     planet: Res<CurrentPlanet>,
-    storm: Res<DustStorm>,
+    (storm, lane): (Res<DustStorm>, Res<recess::Lane>),
     run: Res<RunState>,
     mut fx: MessageReader<EventFxMsg>,
     me: Query<(&Player, &PlayerState, &MoveTech), With<LocalPlayer>>,
@@ -86,7 +93,7 @@ fn tell(
     if second > said.second {
         said.second = second;
         let then = On { age: second as f32, ..*on };
-        let (at, much) = parts(&then, r, &storm);
+        let (at, much) = parts(&then, r, &storm, &lane);
         let at: Vec<String> = at.into_iter().map(spot).collect();
         info!("EVENT[{:?}] {what} seed={:08x} second={second} much={much:.2} clock={:.1} at={}", *role, on.seed, run.timer, at.join(";"));
     }

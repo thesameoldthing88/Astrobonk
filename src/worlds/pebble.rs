@@ -1,21 +1,42 @@
 //! PEBBLE: a glass marble, 20 m in radius, bubblegum and cream. Somebody was playing marbles with
 //! worlds and lost this one behind something. (`docs/ACT_THREE.md` §5)
 //!
-//! Everything this world is stands in this file, and the shared tables only ask it. So far it is
-//! plain: the two bands, blocks and balls to walk round, and whoever was at hand to live here.
+//! Everything this world is stands in this file and the folder of its name, and the shared tables
+//! only ask it: how it is lit, how its ground goes and what lies about on it are here; `glass` is what
+//! it is made of, `toys` what was left on it, `train` the one that goes round it, `round` why nothing
+//! that is thrown here is ever gone.
+
+pub mod glass;
+pub mod round;
+pub mod toys;
+pub mod train;
+pub mod windup;
 
 use crate::content::enemies::{row, EnemyKind::*, SpawnEntry, NO_CAP};
 use crate::content::planets::*;
 use crate::gait::{Footing, Gait};
-use crate::meshkit::MeshData;
 use crate::relief::{Relief, Shape};
-use crate::meshkit::at;
-use crate::scenery::kit::{Dice, Paints};
 use crate::scenery::plan::{sort, Layout, What};
+use crate::sphere::offset_dir;
 use bevy::prelude::*;
-use std::f32::consts::TAU;
 
 pub const RADIUS: f32 = 20.0;
+
+/// What this world does to whoever is on it: one list for both games, as the bosses' is.
+pub fn rules(app: &mut App) {
+    app.add_plugins((round::rules, train::rules));
+}
+
+/// ...and everything of it that needs somebody to look and to listen: the windowed game's.
+pub fn looks(app: &mut App) {
+    app.add_plugins((glass::plugin, train::looks, windup::looks));
+}
+
+pub fn self_check() -> Result<(), String> {
+    // (all of them at once: what is wrong with a world is seldom one thing)
+    let wrong: Vec<String> = [round::self_check(), train::self_check(), windup::self_check()].into_iter().filter_map(Result::err).collect();
+    if wrong.is_empty() { Ok(()) } else { Err(wrong.join("; ")) }
+}
 
 pub fn def() -> PlanetDef {
     PlanetDef {
@@ -44,7 +65,7 @@ pub fn def() -> PlanetDef {
 }
 
 pub fn look() -> ToonLook {
-    ToonLook { ink: Color::srgb(0.16, 0.05, 0.20), night: Color::srgb(0.76, 0.66, 1.0), night_brightness: 1_500.0, night_ground: 0.50, saturation: 1.1, exposure: -0.7 }
+    ToonLook { ink: Color::srgb(0.16, 0.05, 0.20), night: Color::srgb(0.76, 0.66, 1.0), night_brightness: 1_500.0, night_ground: 0.50, saturation: 1.1, exposure: -0.5 }
 }
 
 pub fn sky() -> SkyPaint {
@@ -77,85 +98,101 @@ pub fn ground() -> GroundTones {
     GroundTones { tones: [(0xE9629F, 0.0), (0xF98DBB, 0.24), (0xFFE9CC, 0.5), (0xFFF8EA, 0.80)], lip: 0xFFFFFF, pit: 0xC44A86, glow: (0x000000, 0.0), wet: 0.0 }
 }
 
-/// Where the glass is bubblegum (under a half) and where it is cream: two bands of each, wound
-/// from pole to pole.
-pub fn band(d: Vec3) -> f32 {
-    let pole = Vec3::new(0.38, 0.62, -0.69).normalize();
-    let (t, b) = crate::sphere::tangent_frame(pole);
-    let high = d.dot(pole).clamp(-1.0, 1.0).asin();
-    let round = d.dot(b).atan2(d.dot(t));
-    let turn = 2.0 * round + 3.4 * high + 0.35 * (3.0 * round - 4.0 * high).sin();
-    0.5 + 0.48 * turn.sin()
+/// (waves per radian, metres): a marble is round. A little is left to run over.
+pub const SWELL: &[(f32, f32)] = &[(2.0, 0.10), (3.0, 0.09), (5.0, 0.05)];
+
+/// The place `x` metres to the right and `y` ahead of where he lands, as the ground goes.
+fn spot((x, y): (f32, f32)) -> Vec3 {
+    let way = Vec3::new(x, 0.0, -y);
+    offset_dir(Vec3::Y, way.normalize_or(Vec3::NEG_Z), way.length(), RADIUS)
 }
 
-/// (waves per radian, metres): a marble is round. A little is left to run over.
-pub const SWELL: &[(f32, f32)] = &[(2.0, 0.16), (3.0, 0.14), (5.0, 0.08)];
+/// A sloping brick: where, and which way is up it (degrees round to the right from straight ahead).
+#[derive(Clone, Copy)]
+pub struct Ramp {
+    at: (f32, f32),
+    turn: f32,
+    /// Long, wide, high (m).
+    size: (f32, f32, f32),
+}
 
+impl Ramp {
+    pub fn size(&self) -> (f32, f32) {
+        (self.size.0, self.size.1)
+    }
+    fn way(&self, at: Vec3) -> Vec3 {
+        let a = self.turn.to_radians();
+        let ahead = Vec3::new(a.sin(), 0.0, -a.cos());
+        (ahead - at * ahead.dot(at)).normalize_or(Vec3::X)
+    }
+}
+
+/// Four of them. Up the first one runs from where he lands, and off the end of it he is over the
+/// train.
+pub const WEDGES: [Ramp; 4] = [
+    Ramp { at: (9.5, 4.4), turn: -20.0, size: (6.8, 3.2, 1.7) },
+    Ramp { at: (-26.4, -1.5), turn: 65.0, size: (6.8, 3.2, 1.7) },
+    Ramp { at: (27.1, 24.1), turn: -140.0, size: (7.2, 3.4, 1.8) },
+    Ramp { at: (-44.8, -22.0), turn: 20.0, size: (6.8, 3.2, 1.7) },
+];
+
+/// A marble has hardly any hills. What it has is thumb prints. (All of it keeps off the track.)
 pub fn land(land: &mut Relief) {
     land.put(Shape::Basin { radius: 7.5, floor: 6.0, depth: 0.0, lip: 0.0 }, Vec3::Y, Vec3::X);
-    land.scatter(5, 301, 3.0, |u| Shape::Mound { radius: 3.4 + 1.6 * u, height: 0.7 + 0.5 * u });
-    land.scatter(4, 302, 3.0, |u| Shape::Bowl { radius: 2.6 + 1.2 * u, depth: 0.6 + 0.4 * u, lip: 0.2 });
+    for (at, radius, height) in [((0.8, -25.5), 3.8, 0.9), ((37.0, -1.3), 4.2, 1.0), ((18.6, -35.4), 4.4, 1.1), ((-12.2, 36.2), 4.0, 0.8), ((-38.6, 11.1), 4.6, 1.2)] {
+        land.put(Shape::Mound { radius, height }, spot(at), Vec3::X);
+    }
+    for (at, radius, depth) in [((-32.7, 39.8), 3.2, 0.8), ((-21.0, 18.9), 3.4, 0.9), ((23.0, 6.7), 3.6, 0.9), ((-11.6, -39.8), 3.2, 0.7)] {
+        land.put(Shape::Bowl { radius, depth, lip: 0.15 }, spot(at), Vec3::X);
+    }
+    for w in WEDGES {
+        let (long, wide, high) = w.size;
+        let at = spot(w.at);
+        land.put(Shape::Wedge { long, wide, high }, at, w.way(at));
+    }
 }
 
+/// What lies about. The four with a letter on them were dropped in this order: one on each side of
+/// where he lands, one behind him, one round the back.
 pub fn stands(l: &mut Layout) {
-    let block = l.set(What::Block, (-9.0, 12.0), 20.0, 2.6, 1);
-    l.name("block", block, 2.6);
-    let ball = l.set(What::Marble, (10.5, 9.0), 0.0, 2.2, 2);
-    l.name("marble", ball, 2.2);
-    l.strew(9, &[sort(What::Block, 1.7, 2.8, 3.0), sort(What::Marble, 1.2, 2.4, 2.0)], 1, |_| true);
-    l.litter(26);
-}
-
-/// A toy block, `s` metres along an edge, a little crooked where it was dropped.
-pub fn block(p: &Paints, s: f32, seed: u32) -> MeshData {
-    let mut m = MeshData::new();
-    let mut d = Dice::new(seed);
-    let paint = [0xFFD84A, 0x6FD3F2, 0xFF7FB2, 0x9FE07A][seed as usize % 4];
-    let r = s * 0.5;
-    let lean = Quat::from_euler(EulerRot::YXZ, d.range(0.0, TAU), d.range(-0.10, 0.10), d.range(-0.08, 0.08));
-    let tf = Transform::from_xyz(0.0, r * 0.94, 0.0).with_rotation(lean);
-    m.add_pillow(Vec3::splat(r), 9.0, 7, tf, p.lit(0xFFF4DC));
-    // a coloured plate let into every side but the one it stands on
-    for q in [Quat::IDENTITY, Quat::from_rotation_y(TAU * 0.25), Quat::from_rotation_y(TAU * 0.5), Quat::from_rotation_y(TAU * 0.75), Quat::from_rotation_x(-TAU * 0.25)] {
-        m.add_pillow(Vec3::new(r * 0.72, r * 0.72, r * 0.05), 9.0, 5, tf * Transform::from_rotation(q) * at(Vec3::Z * r * 0.985), p.lit(paint));
+    for (i, w) in WEDGES.iter().enumerate() {
+        let at = spot(w.at);
+        l.put(What::Wedge, at, w.way(at), 1.0, i as u32);
     }
-    m
-}
-
-/// A marble that rolled away from the others, `s` metres high.
-pub fn marble(p: &Paints, s: f32, seed: u32) -> MeshData {
-    let mut m = MeshData::new();
-    let r = s * 0.5;
-    let (a, b) = [(0x7CE0D0, 0xFFFFFF), (0xFFD84A, 0xFF8A5C), (0x9A7BFF, 0xE8DCFF)][seed as usize % 3];
-    let (a, b) = (crate::scenery::kit::v3(p.lit(a)), crate::scenery::kit::v3(p.lit(b)));
-    m.add_ball(Vec3::splat(r), 28, 16, at(Vec3::Y * r * 0.92), p.lit(0xFFFFFF));
-    m.paint_since(0, |q, _, _| {
-        let d = (q - Vec3::Y * r * 0.92) / r;
-        if (3.0 * d.x.atan2(d.z) + 4.0 * d.y + seed as f32).sin() > 0.0 { a } else { b }
-    });
-    m
-}
-
-/// Hundreds and thousands.
-pub fn litter(p: &Paints, seed: u32) -> MeshData {
-    let mut m = MeshData::new();
-    let mut d = Dice::new(seed);
-    for i in 0..5 + seed % 4 {
-        let (a, r) = (d.range(0.0, TAU), d.range(0.1, 1.1));
-        let lie = Transform::from_xyz(a.cos() * r, 0.05, a.sin() * r).with_rotation(Quat::from_rotation_y(d.range(0.0, TAU)) * Quat::from_rotation_z(TAU * 0.25));
-        m.add_capsule(0.05, 0.16, lie, p.lit([0xFFD84A, 0x6FD3F2, 0xFFFFFF, 0x9A7BFF][(seed + i) as usize % 4]));
+    for (i, (at, turn, name)) in [((-9.5, 13.0), 24.0, "letter K"), ((18.0, -8.5), -30.0, "letter O"), ((-20.0, -25.0), 15.0, "letter N"), ((22.0, 42.0), -18.0, "letter B")].into_iter().enumerate() {
+        let dir = l.set(What::Letter, at, turn, 4.2, i as u32);
+        l.name(name, dir, 4.2);
     }
-    m
-}
-
-pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
-    vec![("block", block(p, 2.4, 1)), ("block2", block(p, 1.8, 6)), ("marble", marble(p, 2.2, 1)), ("sprinkles", litter(p, 3))]
+    // three blocks over the track, just high enough for a train
+    let gate = train::on_track(train::GATE);
+    l.put(What::Bridge, gate, train::way_at(train::GATE), 1.0, 0);
+    l.name("bridge", gate, 5.1);
+    let top = l.set(What::Top, (-2.0, 24.5), 0.0, 5.4, 1);
+    l.name("top", top, 5.4);
+    let mill = l.set(What::Windmill, (4.0, 15.8), 14.0, 4.8, 1);
+    l.name("windmill", mill, 6.4);
+    l.set(What::Windmill, (-4.5, -13.0), 160.0, 4.2, 2);
+    // somebody was going to draw something
+    for (i, (at, size)) in [((11.5, 20.5), 8.2), ((15.0, 19.0), 5.6), ((13.2, 23.6), 6.8)].into_iter().enumerate() {
+        let dir = l.set(What::Crayon, at, 0.0, size, i as u32);
+        if i == 0 {
+            l.name("crayons", dir, 8.2);
+        }
+    }
+    let stack = l.set(What::Block, (-16.5, 7.0), 12.0, 4.8, 6);
+    l.name("blocks", stack, 4.8);
+    let ball = l.set(What::Marble, (-10.0, -4.5), 0.0, 2.1, 0);
+    l.name("marble", ball, 2.1);
+    l.strew(20, &[sort(What::Crayon, 5.0, 8.4, 3.0), sort(What::Windmill, 3.8, 5.2, 2.0), sort(What::Block, 2.4, 4.8, 2.4)], 1, |i| i.what.tall(i.size) > 3.0);
+    l.strew(12, &[sort(What::Block, 1.3, 2.0, 2.0), sort(What::Marble, 1.2, 2.2, 3.0)], 1, |_| true);
+    l.litter(40);
 }
 
 /// More of them balls, and the doll that comes in halves. Nobody shoots far on a world this round.
-pub static HORDE: [SpawnEntry; 8] = [
+pub static HORDE: [SpawnEntry; 9] = [
     row(Shambler, 0.0, 1.0, NO_CAP, true),
     row(Sprinter, 90.0, 1.0, NO_CAP, true),
+    row(WindUp, 75.0, 0.16, 4, false),
     row(Rollo, 120.0, 1.1, 14, true),
     row(Splitshroom, 150.0, 0.45, 14, false),
     row(Spitter, 210.0, 0.7, NO_CAP, true),

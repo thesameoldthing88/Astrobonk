@@ -65,6 +65,10 @@ pub fn tie(p: &Paints, kind: PlanetKind, n: usize, more: f32) -> MeshData {
 /// One length of a line: from one of its points to another.
 pub fn lay(p: &Paints, planet: &CurrentPlanet, line: &Spine, part: RangeInclusive<usize>, open: impl Fn(Vec3) -> bool, into: &mut Piece) {
     let (from, to) = (*part.start(), *part.end());
+    if line.round {
+        // (the one a train goes round on: `worlds::pebble::train`)
+        return crate::worlds::pebble::train::track(p, planet, from, to, &mut into.solid);
+    }
     let (pts, last) = (&line.pts[from..=to], to - from);
     let run = |i: usize| {
         let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(last)]);

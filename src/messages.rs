@@ -311,6 +311,34 @@ pub enum Sfx {
     /// The latch, and a hand's breadth of hinge; and it falls shut behind him.
     Ajar,
     DoorShut,
+    // ---- PEBBLE (P15; `sfx/pebble.rs`) ----
+    /// What was thrown comes back, into the glove.
+    Caught,
+    /// The train: its whistle, and a wheel over a join in the track.
+    Whistle,
+    Clack,
+    /// Recess: the bell. The planet has the hiccups.
+    SchoolBell,
+    Hic,
+    /// Five metres of rubber ball.
+    Boing,
+    /// What sat in the box is let out of it.
+    Sproing,
+    /// The balloon dog: a finger along it, one of it goes, the knot comes undone, and once more.
+    Squeak,
+    Bang,
+    Raspberry,
+    LastBreath,
+    /// A tin mouse at a run; and its key goes round.
+    Rattle,
+    Wound,
+    /// Two marbles as big as sheds, and one of them on its way.
+    Tock,
+    Rolling,
+    /// The glove tightens; it puts a fingertip down.
+    Creak,
+    Fingertip,
+    Plink,
 }
 
 #[derive(Message)]

@@ -48,8 +48,9 @@ pub mod vacuum;
 pub mod wire;
 pub mod wisp;
 
-/// All seven, in the order of `EnemyKind::ALL`.
-pub const KINDS: [EnemyKind; 7] = [
+/// All seven, in the order of `EnemyKind::ALL`, and whoever lives on one world only and is built
+/// the same way.
+pub const KINDS: [EnemyKind; 8] = [
     EnemyKind::Splitshroom,
     EnemyKind::ChorusNode,
     EnemyKind::OrbiterWisp,
@@ -57,6 +58,8 @@ pub const KINDS: [EnemyKind; 7] = [
     EnemyKind::Tidewalker,
     EnemyKind::StaticHerald,
     EnemyKind::GlowsporeHorror,
+    // (PEBBLE: `worlds::pebble::windup`)
+    EnemyKind::WindUp,
 ];
 
 pub fn is_one(kind: EnemyKind) -> bool {
@@ -129,6 +132,10 @@ pub struct NeighbourTelemetry {
     pub escapes: u32,
     /// Who came with the night shift: gnomes, librarians, piñatas.
     pub after_dark: [u32; 3],
+    /// Pebble's tin mice: metres they ran, how often somebody turned a key, and who was mown down.
+    pub scurried: f32,
+    pub wound: u32,
+    pub mown: u32,
 }
 
 /// Give a freshly spawned neighbour what its rules need (`bestiary::attach`, so every way of
@@ -144,6 +151,10 @@ pub fn attach(cmd: &mut EntityCommands, kind: EnemyKind, dir: Vec3, heading: Vec
         Tidewalker => cmd.insert((vis, SelfSteered, gnome::Gnome { face: heading, ..default() })),
         StaticHerald => cmd.insert((vis, SelfSteered, herald::Herald { cd: rng.gen_range(1.5..3.0), ..default() })),
         GlowsporeHorror => cmd.insert((vis, SelfSteered, pinata::Pinata::default())),
+        WindUp => {
+            crate::worlds::pebble::windup::attach(cmd, dir, heading);
+            cmd
+        }
         _ => cmd,
     };
 }
@@ -184,7 +195,7 @@ pub fn doorstep(kind: EnemyKind) -> Option<(f32, f32)> {
 /// Never swept up with the far stragglers when the world is full (`enemies::director_spawn`): a
 /// vacuum with your gems in it does not just stop existing.
 pub fn stays(kind: EnemyKind) -> bool {
-    matches!(kind, EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald | EnemyKind::GlowsporeHorror)
+    matches!(kind, EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald | EnemyKind::GlowsporeHorror | EnemyKind::WindUp)
 }
 
 // ─── what they know of an astronaut ─────────────────────────────────────────
@@ -334,7 +345,7 @@ impl Plugin for NeighbourRules {
             .add_observer(gnome::too_heavy)
             .add_systems(
                 Update,
-                (shroom::hop, node::call, wisp::orbit, vacuum::clean, gnome::creep, herald::point, herald::hurry, pinata::run, night::shift.run_if(crate::content::journey::somebody_fights))
+                (shroom::hop, node::call, wisp::orbit, vacuum::clean, gnome::creep, herald::point, herald::hurry, pinata::run, crate::worlds::pebble::windup::run, night::shift.run_if(crate::content::journey::somebody_fights))
                     .after(enemies::enemy_move)
                     .before(crate::bestiary::bestiary_pose)
                     .run_if(crate::net::is_simulating)

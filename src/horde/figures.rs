@@ -11,6 +11,7 @@
 //! | Prospector-9 | [`digger`]: a barrel, a drill, a hat, two arms |
 //! | the Party Line | [`kiosk`]: the box, its sign, the receiver on its cord |
 //! | the Ballerina | [`china`]: a plinth and a leg, the other leg, body, head, arm, skirt, key |
+//! | the three of Pebble | `super::toys`: a box with somebody in it, eight balloons, a glove |
 
 use super::cast::*;
 use super::{Body, Manner, Part, PROPS, RIGS};
@@ -63,6 +64,8 @@ fn clay(kind: BossKind) -> Vec<MeshData> {
         BossKind::Prospector9 => digger::pieces(),
         BossKind::PartyLine => kiosk::pieces(),
         BossKind::Ballerina => china::pieces(),
+        BossKind::TheJack => super::toys::jack::pieces(),
+        BossKind::BalloonDog => super::toys::balloon::pieces(),
         _ => Vec::new(),
     }
 }
@@ -73,6 +76,8 @@ pub(super) fn manner(kind: BossKind, m: Manner) -> Manner {
         BossKind::Prospector9 => Manner { lid: 0.16, temper: 0.34, pupil: 0.36, eye: rgb(1.0, 0.95, 0.76), skin: rgb(0.72, 0.46, 0.12), loose: 0.5, ..m },
         BossKind::PartyLine => Manner { eye: rgb(0.86, 0.94, 1.0), loose: 0.10, ..m },
         BossKind::Ballerina => Manner { skin: rgb(0.97, 0.90, 0.86), loose: 0.9, ..m },
+        BossKind::TheJack => Manner { lid: 0.10, temper: 0.40, pupil: 0.34, eye: rgb(1.0, 0.97, 0.88), skin: rgb(0.97, 0.90, 0.86), loose: 1.6, ..m },
+        BossKind::BalloonDog => Manner { lid: 0.0, temper: 0.0, pupil: 0.55, eye: rgb(1.0, 1.0, 1.0), skin: rgb(0.13, 0.66, 0.98), loose: 1.3, ..m },
         _ => Manner { loose: 0.16, ..m },
     }
 }

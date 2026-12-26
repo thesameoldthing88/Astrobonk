@@ -11,6 +11,9 @@
 //!   wrist, and for the tube man a line that his cloth is bent along ([`Line`]).
 //! * The gallery hangs whole fights in a row (`horde-fight:NAME`, [`moments`]).
 
+mod balloon;
+mod jack;
+
 use super::*;
 use crate::horde::figures::{china, digger, hollow, kiosk, nylon};
 use bevy::camera::visibility::NoFrustumCulling;
@@ -62,11 +65,13 @@ pub struct Look<'a> {
     pub floor: &'a dyn Fn(Vec3) -> Vec3,
     /// How far something that turns has turned (`Rig::spin`).
     pub spin: f32,
+    /// How far under its feet the middle of the world is.
+    pub radius: f32,
 }
 
 pub fn has(kind: BossKind) -> bool {
     use BossKind::*;
-    matches!(kind, HollowCosmonaut | WelcomeCommittee | Prospector9 | PartyLine | Ballerina)
+    matches!(kind, HollowCosmonaut | WelcomeCommittee | Prospector9 | PartyLine | Ballerina | TheJack | BalloonDog)
 }
 
 const N: usize = 28;
@@ -1344,6 +1349,8 @@ fn stance(kind: BossKind, f: &Fight, l: &Look, trail: &VecDeque<Vec3>) -> Stance
         BossKind::WelcomeCommittee => tube::stance(f, l, trail),
         BossKind::Prospector9 => nine::stance(f, l),
         BossKind::PartyLine => booth::stance(f, l),
+        BossKind::TheJack => jack::stance(f, l),
+        BossKind::BalloonDog => balloon::stance(f, l),
         _ => doll::stance(f, l),
     }
 }
@@ -1355,6 +1362,8 @@ fn solve(kind: BossKind, f: &Fight, l: &Look, s: &Stance) -> Figure {
         BossKind::WelcomeCommittee => tube::solve(f, l, s, &mut out),
         BossKind::Prospector9 => nine::solve(f, l, s, &mut out.pieces),
         BossKind::PartyLine => booth::solve(f, l, s, &mut out.pieces),
+        BossKind::TheJack => jack::solve(f, l, s, &mut out.pieces),
+        BossKind::BalloonDog => balloon::solve(f, l, s, &mut out.pieces),
         _ => doll::solve(f, l, s, &mut out.pieces),
     }
     out
@@ -1363,10 +1372,12 @@ fn solve(kind: BossKind, f: &Fight, l: &Look, s: &Stance) -> Figure {
 fn level(p: Vec3) -> Vec3 {
     p.with_y(0.0)
 }
+/// (a shelf is flat, or as good as)
+const SHELF: f32 = 4000.0;
 
 /// A figure on a shelf: at this moment of its fight, on a flat floor, with somebody in front of it.
 pub fn posed(kind: BossKind, f: &Fight, now: f32, aim: Vec3) -> Figure {
-    let l = Look { now, hp: phases(kind)[f.phase as usize].until + 0.02, flinch: 0.0, gait: now * 0.4, man: v(0.0, 0.9, -7.0), aim, floor: &level, spin: now };
+    let l = Look { now, hp: phases(kind)[f.phase as usize].until + 0.02, flinch: 0.0, gait: now * 0.4, man: v(0.0, 0.9, -7.0), aim, floor: &level, spin: now, radius: SHELF };
     // (what a snake has behind it)
     let trail: VecDeque<Vec3> = (1..40).map(|i| i as f32 * 0.25).map(|d| v((d * 0.45).sin() * 1.2, 0.0, d)).collect();
     solve(kind, f, &l, &stance(kind, f, &l, &trail))
@@ -1375,12 +1386,15 @@ pub fn posed(kind: BossKind, f: &Fight, now: f32, aim: Vec3) -> Figure {
 /// All in one piece, for its name in the gallery and for the ring (`horde::figures::whole`).
 pub fn whole(kind: BossKind) -> Figure {
     let f = Fight { step: Step::Strike, at: if kind == BossKind::Ballerina { 1 } else { 0 }, ..Fight::new(Vec3::Y, Vec3::NEG_Z) };
-    let l = Look { now: 0.4, hp: 1.0, flinch: 0.0, gait: 0.1, man: v(0.0, 0.9, -7.0), aim: v(0.0, 0.9, -7.0), floor: &level, spin: 0.1 };
+    let l = Look { now: 0.4, hp: 1.0, flinch: 0.0, gait: 0.1, man: v(0.0, 0.9, -7.0), aim: v(0.0, 0.9, -7.0), floor: &level, spin: 0.1, radius: SHELF };
     match kind {
         BossKind::HollowCosmonaut => solve(kind, &f, &l, &suit::whole(&l)),
         BossKind::WelcomeCommittee => solve(kind, &f, &l, &tube::whole(&l)),
         // (over her head, on her toe)
         BossKind::Ballerina => posed(kind, &Fight { step: Step::Strike, at: 3, t: 9.0, ..f }, 0.4, v(0.0, 0.9, -7.0)),
+        // (he is out of his box; and there is nothing left of it but its skin)
+        BossKind::TheJack => posed(kind, &Fight { phase: 1, step: Step::Rest, at: 0, t: 1.0, ..f }, 0.4, v(0.0, 0.9, -7.0)),
+        BossKind::BalloonDog => posed(kind, &Fight { phase: 1, step: Step::Rest, at: 0, t: 3.6, extra: 6.0, ..f }, 0.4, v(0.0, 0.9, -7.0)),
         _ => posed(kind, &Fight { step: Step::Strike, at: 0, t: 0.6, ..f }, 0.4, v(0.0, 0.9, -7.0)),
     }
 }
@@ -1411,6 +1425,14 @@ pub fn moments(kind: BossKind) -> Vec<Fight> {
         BossKind::Ballerina => &[
             (0, 0, Warn, 0.20), (0, 0, Strike, 0.40), (0, 1, Warn, 0.12), (0, 1, Warn, 0.80), (0, 2, Warn, 0.15), (0, 2, Warn, 0.55),
             (0, 2, Warn, 0.90), (0, 2, Rest, 0.03), (0, 2, Rest, 0.60), (0, 3, Strike, 0.50), (1, 0, Enter, 0.45),
+        ],
+        BossKind::TheJack => &[
+            (0, 0, Enter, 0.08), (0, 0, Enter, 0.60), (0, 0, Warn, 0.04), (0, 0, Warn, 0.30), (0, 0, Warn, 0.97), (0, 0, Strike, 0.60),
+            (0, 0, Rest, 0.40), (0, 0, Rest, 0.94), (1, 0, Enter, 0.22), (1, 0, Warn, 0.17), (1, 1, Warn, 0.95), (1, 1, Strike, 0.60),
+        ],
+        BossKind::BalloonDog => &[
+            (0, 0, Enter, 0.36), (0, 0, Enter, 0.99), (0, 0, Warn, 0.14), (0, 0, Warn, 0.55), (0, 0, Strike, 0.90), (0, 3, Strike, 0.40),
+            (0, 3, Rest, 0.40), (0, 12, Warn, 0.95), (1, 0, Enter, 0.40), (1, 0, Warn, 0.90), (1, 0, Strike, 0.30), (1, 0, Rest, 0.80),
         ],
         _ => &[],
     };
@@ -1562,6 +1584,7 @@ pub fn assemble(
         let spins = match kind {
             BossKind::Prospector9 => nine::turns(f),
             BossKind::Ballerina => doll::turns(f),
+            BossKind::TheJack => jack::turns(f),
             _ => 0.0,
         };
         rig.spin = (rig.spin + spins * dt) % 1000.0;
@@ -1579,6 +1602,7 @@ pub fn assemble(
             aim: on(f.aim),
             floor: &floor,
             spin: rig.spin,
+            radius: planet.surface(up),
         };
         let trail: VecDeque<Vec3> = if kind == BossKind::WelcomeCommittee { rig.trail.iter().map(|p| from(*p)).collect() } else { VecDeque::new() };
         let want = stance(kind, f, &look, &trail);
@@ -1742,6 +1766,8 @@ fn holds(kind: BossKind, piece: usize) -> Holds {
         },
         // (it holds its receiver out to him: that is no reason to be gone)
         BossKind::PartyLine if piece != kiosk::BOX => Holds::Arm,
+        BossKind::TheJack => jack::holds(piece),
+        BossKind::BalloonDog => balloon::holds(piece),
         BossKind::Ballerina => match piece {
             china::LEG => Holds::Leg,
             china::BODICE | china::HEAD => Holds::Trunk,

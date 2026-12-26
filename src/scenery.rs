@@ -52,7 +52,7 @@ impl Plugin for SceneryPlugin {
         crate::toon::our_shader(app, &LIGHT_SHADER, "scenery/light.wgsl", include_str!("scenery/light.wgsl"));
         app.add_plugins((MaterialPlugin::<SceneryMaterial>::default(), MaterialPlugin::<LightMaterial>::default()))
             .init_resource::<Tins>()
-            .add_systems(Update, (furnish, watch))
+            .add_systems(Update, (furnish, watch, pebble::toys::turn))
             .add_systems(PostUpdate, make_way.after(crate::player::camera_rig).after(crate::photo::Posing))
             .add_plugins((dress::DressPlugin, dust::DustPlugin));
     }
@@ -259,8 +259,9 @@ fn footing(i: &Item) -> Footing {
         What::Hand => Footing::Plumb(0.35 * s),
         What::Obelisk | What::BrokenObelisk | What::Spire => Footing::Plumb(0.17 * s),
         What::Fungus => Footing::Plumb(0.3 + 0.07 * s),
-        What::Block | What::Marble => Footing::Plumb(0.2 * s),
-        What::Flag | What::Signpost | What::Rib | What::Lantern => Footing::Plumb(0.4),
+        What::Block | What::Marble | What::Letter | What::Crayon | What::Top => Footing::Plumb(0.2 * s),
+        What::Wedge | What::Bridge => Footing::Plumb(0.0),
+        What::Flag | What::Signpost | What::Rib | What::Lantern | What::Windmill => Footing::Plumb(0.4),
     }
 }
 
@@ -346,13 +347,19 @@ fn model(p: &Paints, i: &Item, site: &Site) -> MeshData {
         What::Spire => darkmoon::spire(p, s, i.seed),
         What::GrinHelmet => scaled(darkmoon::grin_helmet(p, i.seed)),
         What::Watcher => darkmoon::watcher(p, s, i.seed),
-        What::Block => pebble::block(p, s, i.seed),
-        What::Marble => pebble::marble(p, s, i.seed),
+        What::Block => pebble::toys::block(p, s, i.seed),
+        What::Letter => pebble::toys::letter_block(p, s, i.seed),
+        What::Crayon => pebble::toys::crayon(p, s, i.seed),
+        What::Windmill => pebble::toys::windmill(p, s, i.seed),
+        What::Bridge => pebble::train::bridge(p),
+        What::Wedge => pebble::toys::wedge(p, pebble::WEDGES[i.seed as usize % pebble::WEDGES.len()].size(), |x, z| site.ground(x, z)),
+        // (these move, or are made of something else: `toys::hang`)
+        What::Marble | What::Top => MeshData::new(),
         What::Litter => scaled(match site.planet.kind {
             PlanetKind::Moon | PlanetKind::Camp => moon::litter(p, i.seed),
             PlanetKind::Mars => mars::litter(p, i.seed),
             PlanetKind::DarkMoon => darkmoon::litter(p, i.seed),
-            PlanetKind::Pebble => pebble::litter(p, i.seed),
+            PlanetKind::Pebble => pebble::toys::litter(p, i.seed),
             PlanetKind::Brrrr9 => brrrr9::litter(p, i.seed),
             PlanetKind::Home => home::litter(p, i.seed),
         }),
@@ -387,6 +394,9 @@ fn stand(p: &Paints, planet: &CurrentPlanet, id: f32, i: &Item, into: &mut MeshD
     let sunk = if let Footing::Plumb(r) = foot { (slope.length() * r).min(1.2) } else { 0.0 };
     site.tf.translation -= i.dir * sunk;
     let mut m = model(p, i, &site);
+    if m.is_empty() {
+        return None;
+    }
     match foot {
         Footing::Feet(half) => {
             let (l, r) = (site.ground(-half, 0.0), site.ground(half, 0.0));
@@ -539,7 +549,7 @@ pub fn self_check() -> Result<(), String> {
         (PlanetKind::Moon, moon::sheet),
         (PlanetKind::Mars, mars::sheet),
         (PlanetKind::DarkMoon, darkmoon::sheet),
-        (PlanetKind::Pebble, pebble::sheet),
+        (PlanetKind::Pebble, pebble::toys::sheet),
         (PlanetKind::Brrrr9, brrrr9::sheet),
         (PlanetKind::Home, home::sheet),
         (PlanetKind::Moon, things::sheet),
@@ -653,6 +663,7 @@ fn furnish(
         commands.entity(root).insert(Looms(looms));
         lit.0 = lamps(&planet, plan);
         hatch(&mut commands, root, &planet, plan, &tins, &mut meshes);
+        pebble::toys::hang(&mut commands, root, &planet, plan, &tins, &mut meshes);
         info!("SCENERY {} things, {draws} draws, {tris} triangles in {:.0} ms", plan.items.len(), began.elapsed().as_secs_f32() * 1000.0);
     }
 }
@@ -678,7 +689,7 @@ impl Loom {
     fn of(id: f32, i: &Item, m: &MeshData, tf: Transform) -> Option<Self> {
         let tall = i.what.tall(i.size);
         // (a rock with eyes would leave them hanging there)
-        if tall < 2.4 || i.what == What::Watcher {
+        if tall < 2.4 || matches!(i.what, What::Watcher | What::Windmill) {
             return None;
         }
         let (mut dots, wide) = m.dots(56);

@@ -7,7 +7,7 @@ use super::Lamp;
 use crate::content::planets::PlanetKind;
 use crate::relief::{Mark, Relief, Shape, Terrain};
 use crate::sphere::{hash_dir, hills_n, tangent_frame};
-use crate::worlds::{brrrr9, pebble};
+use crate::worlds::brrrr9;
 use bevy::prelude::*;
 use std::collections::HashMap;
 
@@ -325,7 +325,8 @@ fn texel(kind: PlanetKind, land: &Relief, burst: &[Burst], d: Vec3) -> [f32; 4] 
             [broad + (land.elevation(d) * 0.04).clamp(-0.1, 0.15), g, cap, hollow()]
         }
         PlanetKind::DarkMoon => [broad, g, iris, hollow()],
-        PlanetKind::Pebble => [pebble::band(d), g, 0.0, hollow()],
+        // (its colours are wound inside it, and `marble.wgsl` winds them)
+        PlanetKind::Pebble => [0.5, g, 0.0, 0.5],
         PlanetKind::Brrrr9 => [brrrr9::tone(d), g, 0.0, hollow()],
         PlanetKind::Home => [broad + (land.elevation(d) * 0.08).clamp(-0.12, 0.12), g, 0.0, hollow()],
     }

@@ -84,7 +84,7 @@ pub static STOPS: [Stop; 7] = [
         // (until it has its own: THE JACK, THE BALLOON DOG and THE HAND)
         fight: Some(Fight {
             clock: 360.0,
-            minis: [BossKind::Ballerina, BossKind::WelcomeCommittee],
+            minis: [BossKind::TheJack, BossKind::BalloonDog],
             boss: BossKind::Craterpillar,
             mast: Mast::Coil,
             part: Part::OtherGlove,

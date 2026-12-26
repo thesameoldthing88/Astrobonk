@@ -165,7 +165,7 @@ pub fn stage(
         }
     }
     // he gets about in these, and there is somebody wherever he gets to; in the dark, too
-    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm | EventKind::Eclipse) {
+    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm | EventKind::Eclipse | EventKind::Hiccups) {
         let from = if kind == EventKind::Eclipse { 6.4 } else { 3.0 };
         for k in 0..9u32 {
             if cue(&reel, from + 2.2 * k as f32) {
@@ -275,5 +275,25 @@ pub fn stunt(
         }
         // he stands there
         EventKind::Whiteout => i.wish = Vec3::ZERO,
+        // ---- PEBBLE (P15) ----
+        // he walks among them, very politely; then he runs up to the ball, and then he runs away from it
+        EventKind::Recess => {
+            let on = event.on(EventKind::Recess);
+            let kicked = on.and_then(crate::events::recess::kicked).map(|k| t - k.1);
+            i.wish = match (on, kicked) {
+                (_, Some(s)) if s < 6.4 => turn(200.0 * (s * 0.55).sin() * 0.3) * 0.8,
+                (_, Some(_)) => Vec3::ZERO,
+                (Some(on), None) if t > 8.0 => level(on.at, p.dir),
+                _ if (1.6..6.2).contains(&t) => turn(26.0 * (t * 1.1).sin()) * 0.32,
+                _ => Vec3::ZERO,
+            };
+        }
+        // on and on, and up with the rest of them; at the third he jumps as it goes, for the view
+        EventKind::Hiccups => {
+            i.wish = turn(46.0 * (t * 0.7).sin()) * 0.85;
+            let top = crate::events::hiccups::AT[2] + 0.62;
+            i.jump = (top..top + 1.0 / super::FPS).contains(&t);
+            i.jump_held = (top..top + 0.5).contains(&t);
+        }
     }
 }
