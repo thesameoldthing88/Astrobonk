@@ -215,7 +215,7 @@ impl SuitKind {
                 visor: Color::srgb(1.0, 0.2, 0.2),
                 trim: Color::srgb(0.95, 0.78, 0.15),
                 helmet: Helmet::Probe,
-                unlock_desc: "Clear MOON Tier 1",
+                unlock_desc: "Beat the Craterpillar",
             },
             Yuki => SuitDef {
                 kind: *self,
@@ -229,7 +229,7 @@ impl SuitKind {
                 visor: Color::srgb(1.0, 0.4, 0.7),
                 trim: Color::srgb(0.85, 0.16, 0.26),
                 helmet: Helmet::Shinobi,
-                unlock_desc: "Clear MARS Tier 1",
+                unlock_desc: "Beat Judge Anubot",
             },
             ChimpO => SuitDef {
                 kind: *self,

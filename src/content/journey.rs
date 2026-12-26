@@ -223,5 +223,10 @@ pub fn self_check() -> Result<(), String> {
     if mast.len() != 5 || part.len() != 5 {
         return Err("every world leaves its own piece and its own part".into());
     }
+    let suits = super::characters::SuitKind::ALL.into_iter().map(|k| k.def().unlock_desc);
+    let quests = super::quests::QuestKind::ALL.into_iter().flat_map(|q| [q.def().name, q.def().desc]);
+    if let Some(words) = suits.chain(quests).find(|w| w.to_lowercase().contains("tier")) {
+        return Err(format!("there are no tiers any more, and somebody still reads \"{words}\""));
+    }
     Ok(())
 }
