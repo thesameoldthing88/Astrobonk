@@ -5,7 +5,7 @@
 //! of the real one (`still::helmet`); the eyes are the shapes of `milo::Face`, and they blink,
 //! wander and look where they are told.
 
-use super::kit::{Kit, Motion};
+use super::kit::{onto, Kit, Motion};
 use super::patches::Patch;
 use super::still;
 use crate::content::characters::SuitKind;
@@ -72,7 +72,7 @@ pub fn animate_visors(
             let fill = |s: f32| Node { position_type: PositionType::Absolute, width: Val::Px(s), height: Val::Px(s), ..default() };
             (own.width, own.height, own.flex_shrink) = (Val::Px(s), Val::Px(s), 0.0);
             let mut dressed = Parts { head: e, glass: e, eyes: e };
-            commands.entity(e).with_children(|p| {
+            onto(&mut commands, e, |p| {
                 dressed.head = p.spawn((fill(s), kit.patch_image(Patch::Head(v.suit)), UiTransform::default())).id();
                 let glass = Node { overflow: Overflow::clip(), ..fill(1.0) };
                 dressed.glass = p

@@ -267,6 +267,13 @@ pub enum Beam {
     Off,
 }
 
+/// Off with whatever he has on. (If somebody has just taken him away, there is nothing to do.)
+pub fn strip(commands: &mut Commands, root: Entity) {
+    commands.entity(root).queue_silenced(|mut him: EntityWorldMut| {
+        him.despawn_related::<Children>();
+    });
+}
+
 /// Build Milo in `look` as the children of `root`.
 ///
 /// Deliberately separate from `player::spawn_player` so a networked teammate can wear the
@@ -419,7 +426,7 @@ pub fn build(
         }
     });
     if let Some(parts) = parts {
-        commands.entity(root).insert(Milo {
+        commands.entity(root).try_insert(Milo {
             look,
             parts,
             visor,
@@ -449,7 +456,7 @@ pub fn refit(
             continue;
         }
         rig.0 = ps.character;
-        commands.entity(e).despawn_related::<Children>();
+        strip(&mut commands, e);
         let beam = if local { Beam::Shadows } else { Beam::Plain };
         build(&mut commands, e, &mut meshes, &mut materials, ps.character.look(), beam);
     }
@@ -1662,8 +1669,8 @@ pub fn animate(
                 solid
             });
             let light = shared(&mut meshes, id("arm glow"), || model.take().unwrap_or_else(|| armory::model(kind).glow).build());
-            commands.entity(slot.solid).insert((Mesh3d(solid), MeshMaterial3d(paint(&mut materials))));
-            commands.entity(slot.glow).insert((Mesh3d(light), MeshMaterial3d(glow(&mut materials))));
+            commands.entity(slot.solid).try_insert((Mesh3d(solid), MeshMaterial3d(paint(&mut materials))));
+            commands.entity(slot.glow).try_insert((Mesh3d(light), MeshMaterial3d(glow(&mut materials))));
         }
 
         // ---- the pose, then the weapon takes the hands it needs

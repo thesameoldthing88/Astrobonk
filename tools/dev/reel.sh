@@ -11,7 +11,7 @@ DF=$(mktemp)
 Xvfb -displayfd 3 -screen 0 ${SIZE:-1280x720}x24 3>"$DF" >/dev/null 2>&1 & XPID=$!
 for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done
 D=$(cat "$DF"); rm -f "$DF"; [ -n "$D" ] || { echo "Xvfb did not start"; exit 2; }
-export DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-reel-XXXX)}
+export RUST_BACKTRACE=1 DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-reel-XXXX)}
 timeout ${LIMIT:-300} ./.astrobonk-bin --dev --reel --every ${EVERY:-1} --photo-out "$PFX" "$@" > "$PFX.log" 2>&1
 kill $XPID 2>/dev/null
 grep -E "panicked|B0001" "$PFX.log"

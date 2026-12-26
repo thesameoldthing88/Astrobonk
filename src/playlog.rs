@@ -14,6 +14,7 @@
 //! Deliberately not the tracing/`LogPlugin` layer: this needs to survive a panic and be
 //! readable by a human who is not a developer.
 
+use bevy::ecs::error::{BevyError, ErrorContext};
 use bevy::prelude::*;
 use std::fmt::Write as _;
 use std::fs::OpenOptions;
@@ -83,6 +84,35 @@ pub fn open() {
         }
         crate::home::apologise(&info.to_string(), &path);
     }));
+}
+
+/// How many different ones are written down in a session.
+const MISHAPS: usize = 40;
+
+/// What the engine calls an error: something was to be put on somebody who has just gone, or a
+/// system misses what it asked for. Left to itself the engine ends the game over it. A test shall
+/// end, so that somebody looks at it (headless runs keep the engine's own way), and so shall a
+/// start that has shown nobody a picture yet (`ignition` knows another way). An evening shall not:
+/// each kind of it is written down once, and the game goes on.
+#[track_caller]
+pub fn mishap(error: BevyError, about: ErrorContext) {
+    if crate::dev_mode() || !crate::ignition::is_lit() {
+        return bevy::ecs::error::panic(error, about);
+    }
+    static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let what = format!("{} {}: {error}", about.kind(), about.name());
+    let what = what.lines().next().unwrap_or_default();
+    // (the same one tomorrow has another number in it)
+    let kind: String = what.chars().filter(|c| !c.is_ascii_digit()).collect();
+    {
+        let Ok(mut seen) = SEEN.lock() else { return };
+        if seen.len() >= MISHAPS || seen.contains(&kind) {
+            return;
+        }
+        seen.push(kind);
+    }
+    error!("MISHAP {what}");
+    line(format!("!!! MISHAP, and the game goes on: {what}"));
 }
 
 pub struct PlayLogPlugin;

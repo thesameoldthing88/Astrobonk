@@ -870,7 +870,7 @@ pub fn resolve_uses(
         };
         match it.kind {
             InteractKind::Chest if mimic => {
-                commands.entity(e).insert(MimicSprung { payer: body, paid: u.paid });
+                commands.entity(e).try_insert(MimicSprung { payer: body, paid: u.paid });
             }
             // He had it open when he took it, wherever he has been walked to since.
             InteractKind::Chest => {

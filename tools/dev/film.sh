@@ -10,7 +10,7 @@ DF=$(mktemp)
 Xvfb -displayfd 3 -screen 0 ${SIZE:-1280x720}x24 3>"$DF" >/dev/null 2>&1 & XPID=$!
 for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done
 D=$(cat "$DF"); rm -f "$DF"; [ -n "$D" ] || { echo "Xvfb did not start"; exit 2; }
-export DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-film-XXXX)}
+export RUST_BACKTRACE=1 DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-film-XXXX)}
 TAPE=(); SND=(); [ -n "$SOUND" ] && TAPE=(--tape "$PFX.wav") && SND=(-i "$PFX.wav" -c:a aac -b:a 192k -shortest)
 timeout ${LIMIT:-110} ${BIN:-./.astrobonk-bin} --dev --autodrop --film "$SCENE" --photo-out "$PFX" --window ${SIZE:-1280x720} "${TAPE[@]}" "$@" > "$PFX.log" 2>&1
 kill $XPID 2>/dev/null

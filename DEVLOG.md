@@ -1,5 +1,19 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Nobody's evening ends because somebody else has just left
+Three of four films of a late run ended with the engine giving up: something was to be hung on somebody who had gone in the
+same instant. Headless runs never showed it, for they have no pages, no models and no letters.
+- **The culprit**: a key cap on a card, printed anew in the very frame in which the hand of cards was put away. A page's
+  contents now go on a tray first (`kit::anew`, `kit::onto`); if the page has gone, they go where the tray goes, and nothing
+  is left lying in the corner of the screen. All seventeen places that lay a page or a man out anew use it, with a self-check.
+- **Everything else of that kind**: whatever is hung on an enemy, a shot, a drop or a friend is hung on him only if he is
+  still there (hard rule 11 in CLAUDE.md, trap 17 in the technical reference).
+- **And a net under it.** In the game people get, a mistake of this kind is written into the session log, once, as MISHAP,
+  and the evening goes on. With `--dev`, headless and before the first picture it still falls over, so that somebody looks.
+  Every test script now runs with a stack trace, and the co-op test counts a mishap as a failure.
+- **A spoilt save is made good for good.** It came back from its copy, but only in memory: whoever looked at the title and
+  shut the game again was a new player the next day.
+
 ## 2026-12-26 — Hands: a pad, every key where he wants it, and what can be felt (P27)
 Until today the game was played with a keyboard and a mouse, and which key did what stood in fourteen files.
 - **One table** (`input.rs`): everything a hand can do, what does it, and the only place that looks at a device.

@@ -307,7 +307,7 @@ fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>,
     *here = on.map(|o| o.seed);
     for (e, part, tf) in &parts {
         if matches!(part.what, What::Hat | What::Loot { .. }) && on.is_none() {
-            commands.entity(e).remove::<Part>().insert(Lost { age: 0.0, size: tf.scale });
+            commands.entity(e).try_remove::<Part>().try_insert(Lost { age: 0.0, size: tf.scale });
         } else {
             commands.entity(e).despawn();
         }

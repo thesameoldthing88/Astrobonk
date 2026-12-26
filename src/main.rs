@@ -179,6 +179,7 @@ fn main() {
     playlog::open();
     ignition::choose();
     App::new()
+        .set_error_handler(playlog::mishap)
         .add_plugins(dump::like_theirs(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),

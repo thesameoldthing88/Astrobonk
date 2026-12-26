@@ -19,7 +19,7 @@
 
 use super::caps;
 use super::hud::{BossBar, BossPatch, RIM, ROOM_FOR_BOTH};
-use super::kit::{column, legible, row, Entrance, Kit, Motion, Script, Tape, CREAM, GOLD, MINT, SKY};
+use super::kit::{anew, column, legible, row, Entrance, Kit, Motion, Script, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
 use super::Glass;
 use crate::content::items::ItemKind;
@@ -537,7 +537,7 @@ pub fn update_banners(
                 }
                 for (e, mut n) in &mut hints {
                     n.display = if hint.is_some() { Display::Flex } else { Display::None };
-                    commands.entity(e).despawn_related::<Children>().with_children(|p| {
+                    anew(&mut commands, e, |p| {
                         caps::spoken(p, hint.unwrap_or(""), HINT, Node::default(), |w| (Text::new(w), kit.font(&kit.display, HINT), TextColor(GOLD)));
                     });
                 }

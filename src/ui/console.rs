@@ -8,7 +8,7 @@
 
 use super::finger::{Finger, First, Spot};
 use super::hands::{self, Asking};
-use super::kit::{column, hex, legible, row, say, Dim, Kit, Meter, Motion, Nest, Sticker, Tactile, Tape, CREAM, GOLD, INK, MINT, PINK, SKY, VIOLET};
+use super::kit::{anew, column, hex, legible, row, say, Dim, Kit, Meter, Motion, Nest, Sticker, Tactile, Tape, CREAM, GOLD, INK, MINT, PINK, SKY, VIOLET};
 use super::scraps::Scraps;
 use super::settings::{effective_ui_scale, Hands, Kind, Setting, SettingsClose, SettingsRoot, SettingsStep, SettingsTab, SettingsTabBtn};
 use super::{overlay_root, FitToScreen};
@@ -610,7 +610,7 @@ pub fn follow(
         if m.now != now {
             m.now = now;
             let glass = m.glass;
-            commands.entity(e).despawn_related::<Children>().with_children(|p| {
+            anew(&mut commands, e, |p| {
                 if let Some(high) = glass {
                     preview(p, &kit, *tab, &save, high, &words, pad);
                 } else {

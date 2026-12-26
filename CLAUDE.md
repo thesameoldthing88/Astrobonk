@@ -99,6 +99,10 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
 9. Camera law (GDD §4/§13): never snap, aim from the unshaken position, total shake offset is
    clamped; the player is never knocked back by chip damage.
 10. Dev-only keys/flags must not ship active in a normal build (gate behind `--dev`).
+11. **Whoever is given something may be gone by the time it is carried out.** For an enemy, a shot, a drop, a
+   page: `try_insert`, `try_despawn`, `queue_silenced`, never `insert` or `with_children` (the engine ends the
+   game over the one, and the other leaves orphans). A player's evening outlives it (`playlog::mishap`); a test
+   does not, and that is on purpose. After a windowed test `grep MISHAP` in its log.
 
 ## Module map
 `sphere` math · `relief` the lay of the land (`Terrain::surface`: the mesh AND the collision, so

@@ -12,7 +12,7 @@
 
 use super::finger::First;
 use super::front::{chalk, heading, hosting_slip, page};
-use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, Tip, CREAM, FADED, GOLD, INK, SHEET_PAD};
+use super::kit::{anew, column, hex, row, Kit, Motion, Nest, Tape, Tip, CREAM, FADED, GOLD, INK, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, PlanetCard, Selected};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
@@ -231,7 +231,7 @@ pub(super) fn redeal(mut commands: Commands, selected: Res<Selected>, save: Res<
     let now = (selected.planet, selected.tier);
     let moved = was.replace(now).is_some_and(|w| w != now);
     for (e, d) in rows.iter().filter(|_| moved) {
-        commands.entity(e).despawn_related::<Children>().with_children(|p| depths(p, &kit, &save, &selected, d.0));
+        anew(&mut commands, e, |p| depths(p, &kit, &save, &selected, d.0));
     }
 }
 

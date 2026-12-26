@@ -791,7 +791,7 @@ pub fn tell(
         *g = guard(b.kind, f, e, g.said);
         let under = out_of_reach(b.kind, f, &planet);
         if under && !buried {
-            commands.entity(id).insert(Buried { timer: f32::INFINITY });
+            commands.entity(id).try_insert(Buried { timer: f32::INFINITY });
         } else if buried && !under {
             commands.entity(id).remove::<Buried>();
         }

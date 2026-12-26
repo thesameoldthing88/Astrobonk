@@ -500,12 +500,12 @@ pub fn fly(
                 };
                 if let Some(h) = far {
                     mesh.0 = h;
-                    commands.entity(e).remove::<(MeshMaterial3d<HordeMat>, MeshTag)>().insert(MeshMaterial3d(orbit.paint.clone()));
+                    commands.entity(e).try_remove::<(MeshMaterial3d<HordeMat>, MeshTag)>().try_insert(MeshMaterial3d(orbit.paint.clone()));
                 }
             }
         }
         if a >= ORBIT_SETTLE_AT + ORBIT_SETTLE_SECS {
-            commands.entity(e).remove::<Flier>().insert(Rider {
+            commands.entity(e).try_remove::<Flier>().try_insert(Rider {
                 slot: f.slot,
                 axis: right,
                 rate: rng.gen_range(0.25..1.1) * if rng.gen_bool(0.5) { 1.0 } else { -1.0 },
