@@ -1017,10 +1017,11 @@ fn breath(words: &str, wide: f32, measure: impl Fn(&str) -> f32) -> Option<Strin
     Some(format!("{}\n{}", &words[..at], &words[at + 1..]))
 }
 
-/// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
+/// Point at this to read about it. Needs an `Interaction` on a node (both added for you: what
+/// hangs on something that is no node is laid out nowhere, and the word ASSISTED once hung there).
 /// With nothing in it, nothing turns up.
 #[derive(Component, Clone, Default)]
-#[require(Interaction)]
+#[require(Interaction, Node)]
 pub struct Tip {
     pub head: String,
     pub body: String,
