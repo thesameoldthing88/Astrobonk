@@ -284,8 +284,7 @@ fn stage(
         }
         if let Some((id, Ok((e, .., Some(o))))) = prey.map(|id| (id, cast.get(id))) {
             rig.forward = turn_toward(rig.forward, flat(e.dir - up, up), up, 3.6 / crate::film::FPS);
-            if o.dizzy > 0.0 && sphere::arc_dist(up, e.dir, planet.radius) < 2.8 {
-                // (he stops for it, and lets it have its stars)
+            if o.dizzy > 0.0 && sphere::arc_dist(up, e.dir, planet.radius) < 3.4 {
                 p.vel_t *= 0.5;
                 if o.dizzy < ORBITER_DIZZY - 0.8 {
                     strike(id, e, 1.0e6, &mut hits);
@@ -327,9 +326,17 @@ fn join_in(
     });
 }
 
-fn stunt(reel: Res<Reel>, rig: Res<CamRig>, mut q: Query<(&Player, &mut InputIntent), With<LocalPlayer>>) {
+fn stunt(
+    (reel, rig, planet): (Res<Reel>, Res<CamRig>, Res<CurrentPlanet>),
+    wisps: Query<(&Enemy, &wisp::Orbiter)>,
+    mut q: Query<(&Player, &mut InputIntent), With<LocalPlayer>>,
+    mut has_it: Local<bool>,
+) {
     let Ok((p, mut i)) = q.single_mut() else { return };
-    i.wish = walks(reel.scene(), reel.t()).map_or(Vec3::ZERO, |deg| Quat::from_axis_angle(p.dir, deg.to_radians()) * flat(rig.forward, p.dir));
+    // (he stops for one that sees stars, lets it have them, and looks after it when it goes)
+    *has_it |= wisps.iter().any(|(e, o)| o.dizzy > 0.0 && sphere::arc_dist(p.dir, e.dir, planet.radius) < 3.4);
+    let way = walks(reel.scene(), reel.t()).filter(|_| !*has_it);
+    i.wish = way.map_or(Vec3::ZERO, |deg| Quat::from_axis_angle(p.dir, deg.to_radians()) * flat(rig.forward, p.dir));
 }
 
 /// For `film::FilmPlugin`.
