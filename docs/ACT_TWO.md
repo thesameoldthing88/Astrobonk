@@ -99,20 +99,38 @@ piñata at a time. New kind codes are added at the end and never moved.
 **As built** (`src/neighbours/`), where it came out differently from the table, and why:
 
 - **Gnomes.** The camera hangs behind Milo, so whatever is near him is in his picture: a thing that only moves while nobody
-  looks could never have got to him. It comes as far as the edge of the picture and waits there. If nobody turns round, a red
-  disc closes under his boots for nine tenths of a second (the one place he is always looking at): step out of it or look
-  behind you, and nothing happens. Do neither, and from one picture to the next it is there, bent over you. Nobody ever sees one
-  move, on a joiner's screen either. One that has never been in anybody's picture keeps sixteen metres off; a friend's eyes and a
-  friend's lamp hold it as well as yours; it never takes the last of anybody; it leaves footprints. It makes no sound, so it is
-  his own heart that notices it, and more when it stands behind him.
+  looks could never have got to him, and one that walks could never have caught up with somebody who runs all evening. So: it
+  turns up beside something he is about to stop at (a chest, a shrine, a friend who lies there), or over the edge of the world
+  ahead of him, and it is met first and frightening afterwards. While it is in nobody's picture it is faster than he is, down to
+  a dozen metres; from there it walks. One that has never been in HIS picture keeps sixteen metres off him (his friend's does
+  not count for him), and one that he has left behind turns up ahead of him again. It comes as far as the back of his camera, and
+  waits there. If nobody turns round, a red disc closes on the ground where he is going to be for nine tenths of a second: do not
+  be there, or look behind you, and nothing happens. Do neither, and from one picture to the next it stands beyond him, bent
+  over his head, and looks at YOU. Nothing moves for half a second. Then it shoves. One of them does that about once a minute at
+  the most, and any others he knows are in that picture, too. While nobody has it in his picture, no weapon means it either, and nothing
+  that goes off beside it does it any harm: by the fifth minute what he carries used to break every one of them behind his
+  back, before he knew that there was one. Looking at it is what stops it, and what breaks it.
+- **What is in somebody's picture** is asked of the lens he looks through and not of a number: every machine hangs its real one on its own
+  astronaut (`neighbours::lens`), a joiner sends his up, so nobody ever sees one move on a wide screen either, or while the camera
+  is tipped; and a joiner's machine holds what is in his own last picture, whatever the news from the host. A rock hides one (it goes
+  from rock to rock), and nobody has met one that he could not have seen. A friend's eyes and a friend's lamp hold it as well as
+  yours. It never takes the last of anybody; it leaves footprints; it makes no sound, so it is his own heart that notices it, and more
+  when it stands behind him.
+- **Whoever climbs out of the ground** (beside a node, or because the librarian wanted somebody) climbs, on every machine: a head, a
+  look to either side, and then the rest of him.
+- **An answering machine is worth listening to.** Broken, it pays a small gem for every message on its display, up to fifteen. So
+  whether you go and see to it at two or at twelve is up to you, and to whoever has answered it by then.
 - **The librarian** does not turn the world off but puts it behind a wall, the band too, and the radio halfway: Dot can still be made
-  out. Eighteen metres are a chalk line on the ground, so that somebody who plays without sound knows it as well, and whom she
+  out. The one cold light in the place is on her spectacles, and as big in the picture from thirty metres as from ten. Eighteen metres are a chalk line on the ground, so that somebody who plays without sound knows it as well, and whom she
   points at wears a hoop and a lane until he sets off. If nobody is about to be pointed at, somebody climbs out.
 - **The vacuum** cannot swallow a man: it bites him once and coughs him up. Small enemies (nobody taller than a man, no elites, nobody of
   the seven) are pulled harder than he is, or they would walk out of it. It fires at nobody, so standing beside it is safe.
 - **The wisps** back off nearly as fast as he runs, so running after one over open ground takes all day: a rock, or a slope steeper than
   one in three, at its back is the way to have it, and it sees stars for 1.7 seconds. Left alone they find their way round the
-  back of a rock on their ring, and three that came from one side are a cage four seconds later.
+  back of a rock on their ring, and three that came from one side are a cage four seconds later. The cage is on the ground, in chalk: each
+  of them draws a third of the circle behind it, and the one that is about to fire points at him in red.
+- **The piñata** is a little slower than he is for ten seconds and then all of a sudden a good deal faster. It takes the edge of the
+  world in one leap, laughing, and is gone when nobody can see it any more, and not before.
 - **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
 - **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is
   paid for as the seven it will be (paid for as five, it made twelve kills in a hundred more on the Dark Moon), a vacuum as three, a

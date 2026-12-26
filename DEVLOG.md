@@ -1,5 +1,32 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, lane P11: the neighbours again, after somebody else had looked
+Somebody who had not made them played with the seven for a day and wrote down what is wrong with them. All of it was right.
+- **The gnome never got to anybody.** Twelve evenings, 154 gnomes, not one hand on a shoulder: it walks, and he runs. (And our
+  film of it had it run at 13 metres a second and be introduced already, and said so nowhere. The film cheats no more.) While
+  nobody has it in his picture it is now faster than he is, down to a dozen metres; it turns up beside the chest he is about to
+  stop at, or ahead of him over the edge of the world; and one he has left behind him is ahead of him again a little later. And
+  what nobody looks at, nobody's weapon goes for (`neighbours::Unseen`): his own used to break every one of them behind his back
+  before he knew that there was one. The rules that make it fair are all still there.
+- **What he sees is what the lens sees.** The rule had a number for how wide a picture is, and on a wide screen four fifths of
+  a gnome could walk through the edge of it. Now it asks the lens (`neighbours::lens`), and so it does for a friend's machine,
+  which sends its own and holds whatever is in its own last picture itself. A rock in between hides one, and a friend's
+  introduction is not yours. A self-check stands gnomes in 24 pictures from 4:3 to 32:9 and looks for any corner of one that
+  walks.
+- **Its great moment is a face.** It used to stand at his shoulder, facing him, and you had its back. It stands beyond him now,
+  bent over him with both hands out, and grins at YOU, bigger than he is, for half a second in which nothing happens.
+- **Whoever climbs out of the ground climbs**, a head first and a look round, and does it on a friend's screen as well
+  (`neighbours::climb`). He used to flash up whole for one picture, at every beep.
+- **Three wisps are a cage you can see**: each draws a third of the ring round you behind it, and the one about to fire puts an
+  arrow in front of it.
+- **An answering machine is worth something**: a gem for every unheard message, fifteen at the most. **A piñata** that is chased
+  to the end finds a gear he has not got, takes the horizon in one leap, and is gone when nobody sees it any more; it used to
+  burst at arm's length like a soap bubble. **The librarian** has one cold light, on her spectacles, that says where she is from
+  thirty metres off. **The danger blue** of the red-green palette has a pale rim at night: it was navy on navy.
+- **The second go at the daily** started among the stones of the first. Every run starts with nobody in the garden now
+  (`neighbours::begin`), and a self-check goes in twice.
+- `--dev --no-neighbours` leaves the seven out of a build, and `--balance` says once a minute what the night has been up to.
+
 ## 2026-12-26 — Act II, lane P11: seven new neighbours
 Somebody has moved in. Each of them is a thing out of a house, a joke, a rule that follows from what the thing is for, and
 somebody you do not want to meet in the dark (`src/neighbours/`, a file each; bodies in `src/horde/neighbours.rs`).

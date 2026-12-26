@@ -80,9 +80,9 @@ pub struct Scene {
     close: usize,
     /// His health, 0..1.
     hp: f32,
-    /// He is a turtle shell with a light on it, and his friends fight on.
     /// A librarian is near; so is a gnome (`neighbours::noise`).
     nerves: Nerves,
+    /// He is a turtle shell with a light on it, and his friends fight on.
     down: bool,
     /// The Shady Guy has opened his coat.
     shopping: bool,
