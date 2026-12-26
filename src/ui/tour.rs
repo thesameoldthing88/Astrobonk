@@ -332,6 +332,15 @@ fn pose(world: &mut World, name: &str, first: bool) {
         "cards2" if first => hand(world, "LEVEL 24", true, vec![WeaponUp(WeaponKind::Kunai), NewItem(ItemKind::SecondAstronaut, Rarity::Epic), NewItem(ItemKind::CrackedHelmet, Rarity::Cursed), GoldPile(45)]),
         "cards3" if first => hand(world, "LEVEL 25", true, vec![Evolve(WeaponKind::Wrench), NewItem(ItemKind::ProteinPaste, Rarity::Rare), ItemUp(ItemKind::VampireVisor, Rarity::Epic)]),
         "deal" if first => hand(world, "LEVEL 26", true, vec![NewWeapon(WeaponKind::RivetGun), WeaponUp(WeaponKind::Tesla), NewItem(ItemKind::CometTail, Rarity::Epic)]),
+        // (with `--from <world>`: he sets out from there once more, so that one sees all of the way down)
+        "lunch" if first => {
+            let (save, kind) = (world.resource::<MetaSave>().clone(), world.resource::<RunState>().planet());
+            with_me(world, |ps| *ps = PlayerState::new(ps.character, &save));
+            let mut me = world.query_filtered::<&mut Player, With<LocalPlayer>>();
+            if let Ok(mut p) = me.single_mut(world) {
+                (p.height, p.vel_r, p.grounded) = (crate::lunch::high(kind), 0.0, false);
+            }
+        }
         "banish" if first => {
             hand(world, "LEVEL 23", true, vec![NewWeapon(WeaponKind::Boomerang), ItemUp(ItemKind::SpaceBorgar, Rarity::Common), NewItem(ItemKind::TheOverheat, Rarity::Legendary)]);
             world.resource_mut::<ChoicePanel>().banishing = true;
