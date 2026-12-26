@@ -594,8 +594,23 @@ pub fn try_join(
     false
 }
 
-/// Type an address. Digits, dots and the colon before a port only: this is an IP field, so filtering here is
-/// simpler than validating a mess later, and it makes a typo impossible to submit.
+/// The address in what somebody sent him, whatever he wrote round it.
+fn address_in(message: &str) -> Option<String> {
+    let mut pieces = message.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ':'))).map(|s| s.trim_matches(['.', ':']));
+    pieces.find(|s| crate::net::parse_address(s).is_some()).map(String::from)
+}
+
+pub fn self_check() -> Result<(), String> {
+    for (sent, want) in [("192.168.1.42", Some("192.168.1.42")), ("It's 10.0.0.7:50112. Come over", Some("10.0.0.7:50112")), ("join me on 26.12.2026 at 20:15: 192.168.0.3", Some("192.168.0.3")), ("my place", None), ("", None)] {
+        if address_in(sent).as_deref() != want {
+            return Err(format!("the address in '{sent}' is not {:?}", address_in(sent)));
+        }
+    }
+    Ok(())
+}
+
+/// Type an address, or paste it. Digits, dots and the colon before a port only: this is an IP field, so
+/// filtering here is simpler than validating a mess later, and it makes a typo impossible to submit.
 pub fn join_addr_input(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -622,7 +637,23 @@ pub fn join_addr_input(
     }
     // One by one, in the order they were struck: the set of keys that went down this frame has no
     // order, and an address typed quickly on a slow machine came out shuffled.
+    let (ctrl, alt) = (keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]), keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]));
     for k in typed.read().filter(|k| k.state.is_pressed()) {
+        if ctrl && !alt {
+            // (an address mostly arrives in a message)
+            if !k.repeat && matches!(&k.logical_key, bevy::input::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("v")) {
+                let copied = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+                match address_in(&copied) {
+                    Some(a) => {
+                        *addr = JoinAddr(a, false);
+                        note.clear();
+                    }
+                    None => note.say(About::Joining, "There is no address in what you copied."),
+                }
+                sfx.write(SfxMsg(if note.words.is_empty() { Sfx::Click } else { Sfx::Deny }));
+            }
+            continue;
+        }
         // (held down, it eats the rest of the line, as everywhere; and what is marked goes as one)
         if k.key_code == KeyCode::Backspace {
             if std::mem::take(&mut addr.1) {

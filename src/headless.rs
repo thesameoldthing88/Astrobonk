@@ -2604,6 +2604,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::ui::kit::self_check())
         .and_then(|_| crate::ui::radio::self_check())
         .and_then(|_| crate::ui::finger::self_check())
+        .and_then(|_| crate::ui::menus::self_check())
         .and_then(|_| crate::tomes::self_check())
         .and_then(|_| crate::techs::self_check())
         .and_then(|_| crate::net::edge_presses_self_check())

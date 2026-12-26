@@ -124,8 +124,9 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
         kit.button(p, Tape::Sky, None, "HOST CO-OP", 20.0).insert(MenuBtn::HostCoop);
         kit.button(p, Tape::Sky, None, "JOIN CO-OP", 20.0).insert(MenuBtn::JoinCoop);
         // what came of it. Beside, so that nothing jumps when it turns up; without it a failed
-        // host (port already in use) or a bad address is completely silent
-        p.spawn((Slip, Taken, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
+        // host (port already in use) or a bad address is completely silent. (It grows downwards: over
+        // it stands what the DAILY is)
+        p.spawn((Slip, Taken, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), top: Val::Px(-8.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
     });
     let done = QuestKind::ALL.iter().filter(|q| save.quests_done.contains(q)).count();
     shelf(p, 0.008, late + 0.13, |p| {
@@ -371,7 +372,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         p.spawn(kit.patch(Patch::Head(selected.character), 84.0));
                         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(1.0) }).with_children(|p| {
                             p.spawn((Text::new(format!("{PROTAGONIST}, in the {} suit", suit.name)), kit.font(&kit.display, 22.0), TextColor(INK)));
-                            p.spawn(kit.print("Type the address on the host's screen.", 16.0, FADED));
+                            p.spawn(kit.print("Type the address on the host's screen, or paste it.", 16.0, FADED));
                         });
                     });
                     p.spawn((Node { width: Val::Percent(100.0), height: Val::Px(74.0), justify_content: JustifyContent::Center, ..row(0.0) }, kit.strip(Tape::Ink), UiTransform::from_rotation(Rot2::radians(0.010)))).with_children(|p| {
