@@ -1322,6 +1322,7 @@ pub const ORBIT_RIDERS: usize = 420;
 pub const ECLIPSE_HASTE: f32 = 3.2;
 pub const ECLIPSE_DEEP: f32 = 0.62;
 pub const ECLIPSE_RIM: f32 = 2.2;
+pub const ECLIPSE_WRAP: f32 = 0.6;
 pub const ECLIPSE_EMBER: bevy::math::Vec3 = bevy::math::Vec3::new(1.0, 0.36, 0.13);
 /// FALLING STARS: what one does to him (the big one half as much again) and to the horde, as the
 /// hour's scaling has it; and what lies in the hole: this share of what the next chest costs, but

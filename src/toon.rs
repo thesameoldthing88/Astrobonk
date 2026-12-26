@@ -242,7 +242,8 @@ pub struct ToonInk {
     pub color: Vec4,
     /// x = depth edge, y = normal edge, z = line width (px at 720p), w = camera near plane
     pub params: Vec4,
-    /// x/y = fade distances (m), z = crease opacity
+    /// x/y = fade distances (m), z = crease opacity, w = how far round the edges of things a sun
+    /// behind them reaches (0 but in an eclipse)
     pub fade: Vec4,
     /// xyz = world direction toward the sun, w = rim strength (0 while there is no sun)
     pub rim: Vec4,
@@ -502,11 +503,13 @@ fn track_sun(
             let fire = show.ring * show.dark;
             want.rim = show.disc.extend(TOON_RIM_STRENGTH * share.max(fire) + ECLIPSE_RIM * fire);
             want.rim_color = want.rim_color.lerp(ECLIPSE_EMBER.extend(1.0), fire);
+            // (and it is behind everything he looks at: it takes hold of the edges from there)
+            want.fade.w = ECLIPSE_WRAP * fire;
         }
     }
     for mut toon in &mut cams {
-        if toon.rim != want.rim || toon.rim_color != want.rim_color || toon.night != want.night || toon.up != want.up {
-            (toon.rim, toon.rim_color, toon.night, toon.up) = (want.rim, want.rim_color, want.night, want.up);
+        if toon.rim != want.rim || toon.rim_color != want.rim_color || toon.night != want.night || toon.up != want.up || toon.fade.w != want.fade.w {
+            (toon.rim, toon.rim_color, toon.night, toon.up, toon.fade.w) = (want.rim, want.rim_color, want.night, want.up, want.fade.w);
         }
     }
 }

@@ -14,7 +14,8 @@ struct ToonInk {
     color: vec4<f32>,
     // x = depth edge threshold, y = normal edge threshold, z = line width (px), w = camera near
     params: vec4<f32>,
-    // x/y = fade start/end distance (m), z = crease opacity, w = unused
+    // x/y = fade start/end distance (m), z = crease opacity, w = how far round the edges of things
+    // a sun behind them reaches (an eclipse; 0 = not at all)
     fade: vec4<f32>,
     // xyz = world direction toward the sun, w = rim strength (0 = no sun)
     rim: vec4<f32>,
@@ -115,7 +116,10 @@ fn inked(color: vec4<f32>, p: vec2<i32>, dims: vec2<i32>) -> vec4<f32> {
     var cold = 0.0;
     // (what the normal carries beside itself: 1, or 0 for the ground and a third for rock)
     let night = ink.night.w * here.w;
-    let sunward = smoothstep(0.1, 0.35, dot(nc, ink.rim.xyz)) * ink.rim.w;
+    let toward = dot(nc, ink.rim.xyz);
+    // (round what stands there, that is; round the ground there is only more ground)
+    let round = here.w * smoothstep(0.1 - ink.fade.w, 0.35 - ink.fade.w, toward);
+    let sunward = max(smoothstep(0.1, 0.35, toward), round) * ink.rim.w;
     if sunward > 0.0 || night > 0.0 {
         var jump = 0.0;
         for (var k = 2; k <= 3; k++) {
