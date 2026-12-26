@@ -1,6 +1,6 @@
 # ASTROBONK DEVLOG
 
-## 2026-12-26 — The face of the game, after three people had been at it
+## 2026-12-26 — The face of the game, after three reviewers had been at it
 One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
 - **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
   The strip looks for room the page has left, and waits if there is none (`radio::room_for`, `ui::Taken`).
