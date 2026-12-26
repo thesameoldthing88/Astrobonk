@@ -34,14 +34,14 @@ pub enum Reward {
 }
 
 impl Reward {
-    /// What the reward is, for the quest log and the results screen.
+    /// What the reward is, for the quest log and the results screen: a few words, no more.
     pub fn label(&self) -> String {
         match self {
-            Reward::Silver(s) => format!("+{s} silver"),
-            Reward::UnlockSuit(k) => format!("{} suit", k.def().name),
-            Reward::UnlockWeapon(w) => w.def().name.to_uppercase(),
-            Reward::UnlockPlanet(p) => format!("world: {}", p.def().name),
-            Reward::TomeSlot => "+1 tome slot".into(),
+            Reward::Silver(s) => format!("{s} silver"),
+            Reward::UnlockSuit(k) => format!("the {} suit", k.def().name),
+            Reward::UnlockWeapon(w) => w.def().name.into(),
+            Reward::UnlockPlanet(p) => format!("the way to {}", p.def().name),
+            Reward::TomeSlot => "one more tome".into(),
         }
     }
 }
@@ -51,6 +51,14 @@ pub struct QuestDef {
     pub name: &'static str,
     pub desc: &'static str,
     pub rewards: &'static [Reward],
+}
+
+impl QuestDef {
+    /// What it is worth doing for: what it opens, or if that is nothing, the silver. (There is
+    /// silver in every one of them.)
+    pub fn prize(&self) -> Reward {
+        self.rewards.iter().copied().find(|r| !matches!(r, Reward::Silver(_))).unwrap_or(self.rewards[0])
+    }
 }
 
 impl QuestKind {
