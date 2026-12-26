@@ -120,7 +120,14 @@ fn main() {
                 let fragment = fragment.zip(its_entry.as_ref()).and_then(|(f, e)| hlsl::FragmentEntryPoint::new(&f.module, e));
                 let mut text = String::new();
                 let which = hlsl::PipelineOptions { entry_point: Some((stage, entry.clone())) };
-                let names = hlsl::Writer::new(&mut text, &options, &which).write(&p.module, &p.info, fragment.as_ref()).map(|r| r.entry_point_names);
+                // (what it cannot say in the other language it does not refuse: it falls over)
+                let names = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    hlsl::Writer::new(&mut text, &options, &which).write(&p.module, &p.info, fragment.as_ref()).map(|r| r.entry_point_names)
+                }));
+                let Ok(names) = names else {
+                    failed("cannot be translated: the translator fell over".into(), None);
+                    continue;
+                };
                 let called = match names.map(|mut n| n.pop()) {
                     Ok(Some(Ok(n))) => n,
                     other => {

@@ -179,7 +179,7 @@ fn main() {
     playlog::open();
     ignition::choose();
     App::new()
-        .add_plugins(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
+        .add_plugins(dump::like_theirs(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),
@@ -187,7 +187,7 @@ fn main() {
                 ..default()
             }),
             ..default()
-        }))
+        })))
         // dim enough that the night side is dark and the flashlight earns its keep (each
         // world re-grades it from its `ToonLook`, `toon::apply_world_look`)
         .insert_resource(GlobalAmbientLight {
