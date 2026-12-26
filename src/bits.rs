@@ -1756,11 +1756,18 @@ pub fn paint(
         let way = head - tail;
         let side = way.cross(head - eye.pos).normalize_or(eye.right) * width * 0.5;
         let hot = col * dim;
-        let end = glow.vert(tail, eye.back, hot * 0.8, alpha * 0.30);
+        // (what goes past the lens is a breath of light, and not a plank across the picture)
+        let near = |p: Vec3| {
+            let k = ((p.distance(eye.pos) - 2.0) / 9.0).clamp(0.0, 1.0);
+            alpha * k * k * (3.0 - 2.0 * k)
+        };
         let mid = head - way * 0.30;
-        let (l, r) = (glow.vert(mid + side * 0.72, eye.back, hot, alpha * 0.75), glow.vert(mid - side * 0.72, eye.back, hot, alpha * 0.75));
-        let (hl, hr) = (glow.vert(head + side, eye.back, hot * 1.3, alpha), glow.vert(head - side, eye.back, hot * 1.3, alpha));
-        glow.idx.extend([end, r, l, l, r, hr, l, hr, hl]);
+        let neck = head - way.clamp_length_max(width * 0.7) * 0.8;
+        let end = glow.vert(tail, eye.back, hot * 0.8, near(tail) * 0.30);
+        let (l, r) = (glow.vert(mid + side * 0.72, eye.back, hot, near(mid) * 0.75), glow.vert(mid - side * 0.72, eye.back, hot, near(mid) * 0.75));
+        let (hl, hr) = (glow.vert(neck + side, eye.back, hot * 1.3, near(neck)), glow.vert(neck - side, eye.back, hot * 1.3, near(neck)));
+        let tip = glow.vert(head, eye.back, hot * 1.3, near(head));
+        glow.idx.extend([end, r, l, l, r, hr, l, hr, hl, hl, hr, tip]);
     }
     bits.wipe();
     for (kind, mesh) in &sheets {
