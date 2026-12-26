@@ -225,6 +225,13 @@ const RULES: &[Rule] = &[
     on("whoopee",          4,   1.0,  1200.0, 2.6,  8.0),
     on("meatball",         4,   1.0,  1200.0, 2.6,  8.0),
     on("shop",             3,   0.4,  120.0,  2.2,  5.0),
+    // ---- who has moved in (`neighbours::noise::remarks`): each of them is worth one word ----
+    on("gnome",            5,   1.0,  420.0,  0.4,  6.0),
+    on("node",             4,   1.0,  1200.0, 0.8,  6.0),
+    on("vacuum",           4,   1.0,  1200.0, 0.6,  5.0),
+    on("library",          4,   1.0,  1200.0, 1.2,  6.0),
+    on("pinata",           4,   1.0,  1200.0, 0.7,  5.0),
+    on("doll",             4,   1.0,  1200.0, 0.9,  5.0),
     // ---- and what she is really calling about ----
     on("turtle",           2,   1.0,  150.0,  0.0,  6.0),
     on("humming",          2,   1.0,  600.0,  0.0,  4.0),

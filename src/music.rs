@@ -16,6 +16,7 @@ use crate::enemies::{Boss, Enemy};
 use crate::farewell::HOLD;
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue, Mood};
+use crate::neighbours::noise::Nerves;
 use crate::player::{LocalPlayer, Player};
 use crate::run::{PlayerState, RunPhase, RunResult, RunState};
 use crate::save::MetaSave;
@@ -75,6 +76,8 @@ pub struct Scene {
     down: bool,
     /// The Shady Guy has opened his coat.
     shopping: bool,
+    /// A librarian is near; so is a gnome (`neighbours::noise`).
+    nerves: Nerves,
 }
 
 #[derive(Default)]
@@ -90,6 +93,8 @@ pub struct Conductor {
     stopped: bool,
     /// How fast The Static breathes; nothing while it is not here.
     breath: f32,
+    /// ...and how loudly, which is also how loudly he does where there is nothing else to hear.
+    aloud: f32,
     shopping: bool,
     /// Bosses met, so that two in a row do not make the same entrance.
     met: u8,
@@ -263,6 +268,13 @@ impl Conductor {
                 want.pulse = 64.0 + 58.0 * ramp(secs, 0.0, 150.0);
                 want.fear = 0.55 + 0.4 * ramp(secs, 0.0, 100.0);
             }
+            // (and the gnomes make no sound at all: what one hears is oneself, knowing)
+            let Nerves { library, watched } = now.nerves;
+            want.library = library;
+            if library.max(watched) > 0.05 {
+                want.pulse = want.pulse.max(56.0 + 8.0 * library + 58.0 * watched);
+                want.fear = want.fear.max(0.42 * library).max(0.78 * watched);
+            }
             let faint = if now.down { 0.0 } else { 1.0 - ramp(now.hp, 0.12, 0.34) };
             if faint > 0.0 {
                 want.pulse = want.pulse.max(92.0 + 34.0 * faint);
@@ -273,7 +285,7 @@ impl Conductor {
             }
         }
         self.mood = want;
-        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
+        let far = (want.heat - self.told.heat).abs() > 0.01 || (want.library - self.told.library).abs() > 0.02 || (want.library > 0.0) != (self.told.library > 0.0) || (want.pulse - self.told.pulse).abs() > 0.5 || (want.fear - self.told.fear).abs() > 0.02;
         if far || (want.boss, want.sour, want.hush, want.fear > 0.0) != (self.told.boss, self.told.sour, self.told.hush, self.told.fear > 0.0) {
             self.told = want;
             say(Cmd::Mood(want));
@@ -282,11 +294,11 @@ impl Conductor {
         // excited, too
         let haunted = want.sour > 0.0;
         let breath = if haunted { 0.94 + (want.pulse - 64.0).max(0.0) * 0.007 } else { 0.0 };
-        if haunted != (self.breath > 0.0) || (breath - self.breath).abs() > 0.03 {
-            self.breath = breath;
-            let level = if haunted { 1.0 } else { 0.0 };
-            say(Cmd::Hold(Hold::Radio, level, 1.0));
-            say(Cmd::Hold(Hold::Breath, level, breath.max(0.94)));
+        let aloud = if haunted { 1.0 } else { 0.85 * want.library };
+        if haunted != (self.breath > 0.0) || (breath - self.breath).abs() > 0.03 || (aloud - self.aloud).abs() > 0.05 || (aloud > 0.0) != (self.aloud > 0.0) {
+            (self.breath, self.aloud) = (breath, aloud);
+            say(Cmd::Hold(Hold::Radio, if haunted { 1.0 } else { 0.0 }, 1.0));
+            say(Cmd::Hold(Hold::Breath, aloud, breath.max(0.94)));
         }
     }
 }
@@ -303,7 +315,7 @@ pub fn conduct(
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
-    shop: Option<Res<crate::interact::ShopPanel>>,
+    (shop, nerves): (Option<Res<crate::interact::ShopPanel>>, Option<Res<Nerves>>),
     mut conductor: Local<Conductor>,
     mut levels: Local<Option<[f32; 4]>>,
     mut logged: Local<Option<Tune>>,
@@ -331,6 +343,7 @@ pub fn conduct(
         hp: sheet.map_or(1.0, |(_, ps)| ps.hp / ps.stats.max_hp.max(1.0)),
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
+        nerves: nerves.filter(|_| in_run).map_or(Nerves::default(), |n| *n),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -368,6 +381,7 @@ pub fn self_check() -> Result<(), String> {
         hp: 1.0,
         down: false,
         shopping: false,
+        nerves: Nerves::default(),
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order
@@ -388,6 +402,8 @@ pub fn self_check() -> Result<(), String> {
     let fight = Scene { boss: true, foes: 300, close: 40, ..moon };
     let after = Scene { felled: true, ..fight };
     let haunted = Scene { haunted: Some(5.0), hp: 0.2, ..mars };
+    let library = Scene { nerves: Nerves { library: 1.0, watched: 0.0 }, ..mars };
+    let garden = Scene { nerves: Nerves { library: 0.0, watched: 0.8 }, ..mars };
     let dead = Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..haunted };
     let results = Scene { ending: Some(RunResult::Death), ..menu };
     // (a boss whose own music was recorded stops the band and brings it)
@@ -399,6 +415,9 @@ pub fn self_check() -> Result<(), String> {
         ("its end", after, 6.0, goes),
         ("a card", Scene { phase: RunPhase::LevelUp, ..after }, 1.0, ""),
         ("the next world", mars, 6.0, "- Complete Mars"),
+        ("a library", library, 2.0, ""),
+        ("a garden at night", garden, 2.0, ""),
+        ("and out of it", mars, 2.0, ""),
         ("The Static", haunted, 3.0, "StaticRise"),
         ("a death", dead, 1.6, "stop Bonk Whoosh Whoa Death"),
         ("the results", results, 9.0, "Title"),
@@ -423,6 +442,9 @@ pub fn self_check() -> Result<(), String> {
             "the boss" => mood.boss && mood.heat > 0.9,
             "its end" => !mood.boss && mood.heat > 0.5,
             "a card" => mood.hush > 0.5,
+            "a library" => mood.library == 1.0 && mood.fear > 0.3 && mood.sour == 0.0,
+            "a garden at night" => mood.library == 0.0 && mood.fear > 0.5 && mood.pulse > 80.0,
+            "and out of it" => mood.library == 0.0 && mood.fear == 0.0,
             "The Static" => mood.sour == 1.0 && mood.fear > 0.5 && mood.pulse > 60.0,
             _ => true,
         };

@@ -39,6 +39,7 @@ pub mod herald;
 pub mod look;
 pub mod night;
 pub mod node;
+pub mod noise;
 pub mod pinata;
 pub mod probe;
 pub mod show;

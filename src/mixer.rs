@@ -239,6 +239,9 @@ pub struct Mood {
     /// A heart under everything: beats a minute, and how loud (0 is none).
     pub pulse: f32,
     pub fear: f32,
+    /// 1 where a librarian can hear you (`neighbours::herald`): everything there is is behind a
+    /// wall, but for his own breath and his heart.
+    pub library: f32,
 }
 
 /// One effect, placed.
@@ -306,6 +309,7 @@ pub struct Felt {
     pub boss: f32,
     pub sour: f32,
     pub hush: f32,
+    pub library: f32,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -393,6 +397,10 @@ const SHOP: f32 = -29.0;
 /// And whoever is talking.
 const SPEECH: f32 = -20.5;
 
+/// Where a librarian can hear you: decibels off the band, off everything else, and how high up
+/// anything comes through that wall (whoever is on the radio gets a little more).
+const LIBRARY: (f32, f32, f32, f32) = (5.0, 13.0, 480.0, 1500.0);
+
 /// Somebody saying something.
 struct Speaker {
     line: Line,
@@ -471,6 +479,8 @@ pub struct Mixer {
     riot: f32,
     thin: [Svf; 2],
     lid: [Svf; 2],
+    /// The same for everything else, near a librarian: effects, and whoever is talking.
+    please: [Svf; 4],
     hollow: [Hollow; 2],
     room: Room,
     hall: Hall,
@@ -549,6 +559,7 @@ impl Mixer {
             riot: 0.0,
             thin: Default::default(),
             lid: Default::default(),
+            please: Default::default(),
             hollow: Default::default(),
             room: Room::new(5.5, 0.34, 4800.0, 4.0),
             hall: Hall::new(31.0, 2.6, 4200.0, 24.0),
@@ -903,6 +914,8 @@ impl Mixer {
         self.felt.boss += (f32::from(u8::from(m.boss)) - self.felt.boss) * glide(0.35);
         self.felt.sour += (m.sour - self.felt.sour) * glide(1.4);
         self.felt.hush += (m.hush - self.felt.hush) * glide(0.12);
+        self.felt.library += (m.library - self.felt.library) * glide(0.45);
+        let quiet = self.felt.library;
 
         reels().tick(self.now);
         let studio = self.studio.clone();
@@ -926,6 +939,8 @@ impl Mixer {
         // the crowd, and whoever needs to be heard over it
         let (mut crowd, mut front, mut room) = (SILENCE, SILENCE, SILENCE);
         let (mut fx_hall, mut mouth) = (SILENCE, SILENCE);
+        // what he hears of himself, which no wall is in the way of
+        let mut inside = SILENCE;
         let vg = self.levels_now[3];
         self.ring_gems();
         self.beat_heart();
@@ -958,6 +973,8 @@ impl Mixer {
             // whoever steps back takes his echoes with him)
             let (bus, echo) = if v.spoken {
                 (&mut mouth, vg)
+            } else if quiet > 0.01 && matches!(v.what, What::Heart(..)) {
+                (&mut inside, 1.0)
             } else if v.row.rank >= FRONT {
                 (&mut front, 1.0)
             } else {
@@ -992,7 +1009,11 @@ impl Mixer {
             let faint = if radio { 0.76 + 0.24 * (hour * 0.211 + 2.0).sin() } else { 1.0 };
             let rate = (h.rate.max(0.25) * (1.0 + adrift)) as f64;
             let (a, b) = (h.level * faint, next * faint);
-            let into = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath) { &mut wind } else { &mut crowd };
+            let into = match Hold::ALL[i] {
+                Hold::Breath if quiet > 0.01 => &mut inside,
+                Hold::Radio | Hold::Breath => &mut wind,
+                _ => &mut crowd,
+            };
             h.pos = clip.mix(into, h.pos, rate, (a, a), (b, b)) % clip.lap() as f64;
             h.level = next;
         }
@@ -1018,7 +1039,7 @@ impl Mixer {
         let was_away = self.away;
         self.away += (if self.shop.level > 1e-3 { shop } else { 0.0 } - self.away) * glide(0.25);
         let talk0 = self.talk;
-        let speech = self.speak(&mut room);
+        let mut speech = self.speak(&mut room);
 
         // ducking: down quickly, hold while it speaks, back up without anyone noticing
         self.duck_hold = (self.duck_hold - dt).max(0.0);
@@ -1036,13 +1057,17 @@ impl Mixer {
             self.levels_now[i] += (self.levels[i] - self.levels_now[i]) * glide(0.05);
         }
         // behind a panel, or for a moment after a blow, the band is on the other side of a wall
-        let wall = self.felt.hush.max(0.85 * self.blow * self.blow).max(0.36 * self.felt.sour);
+        let wall = self.felt.hush.max(0.85 * self.blow * self.blow).max(0.36 * self.felt.sour).max(quiet);
         let open = 19_000.0 * (620.0f32 / 19_000.0).powf(wall);
         let g = (std::f32::consts::PI * (open / SR).min(0.45)).tan();
         let shut = wall > 0.003;
         let dip = HOLLOWED.0 * self.felt.heat.sqrt();
         // decibels are worked out at the ends of the block; between them a straight line will do
-        let back = db(-7.0 * self.felt.hush);
+        let back = db(-7.0 * self.felt.hush - LIBRARY.0 * quiet);
+        // (what is said to him over the radio can still be made out)
+        let please = |shut: f32| (std::f32::consts::PI * (19_000.0 * (shut / 19_000.0f32).powf(quiet) / SR).min(0.45)).tan();
+        let (shh, mumble) = (please(LIBRARY.2), please(LIBRARY.3));
+        let (still, low) = (db(-LIBRARY.1 * quiet), db(-0.5 * LIBRARY.1 * quiet));
         let (m0, m1) = (lv0[1] * db(-duck0 - 5.0 * talk0), self.levels_now[1] * db(-self.duck - 5.0 * self.talk));
         let (b0, b1) = (back * away0, back * db(-60.0 * self.away));
         // The ones that matter push the crowd back a step, not out of the door. A riot has
@@ -1081,8 +1106,13 @@ impl Mixer {
                 self.thin[0].run_g(crowd[j].0 * cg + rl, floor, 1.41).hp * lean + around[j].0 * cg,
                 self.thin[1].run_g(crowd[j].1 * cg + rr, floor, 1.41).hp * lean + around[j].1 * cg,
             );
-            let fx = (many.0 + front[j].0 * own, many.1 + front[j].1 * own);
-            let echo = eg * lean.min(own);
+            let mut fx = (many.0 + front[j].0 * own, many.1 + front[j].1 * own);
+            if quiet > 0.003 {
+                fx = (self.please[0].run_g(fx.0, shh, 1.2).lp * still, self.please[1].run_g(fx.1, shh, 1.2).lp * still);
+                fx = (fx.0 + inside[j].0, fx.1 + inside[j].1);
+                speech[j] = (self.please[2].run_g(speech[j].0, mumble, 1.2).lp * low, self.please[3].run_g(speech[j].1, mumble, 1.2).lp * low);
+            }
+            let echo = eg * lean.min(own) * still;
             let send = (hall[j].0 * mg * bg + fx_hall[j].0 * echo, hall[j].1 * mg * bg + fx_hall[j].1 * echo);
             let (hl, hr) = self.hall.run(send.0, send.1);
             let master = MAKEUP * lerp(lv0[0], self.levels_now[0], t);
