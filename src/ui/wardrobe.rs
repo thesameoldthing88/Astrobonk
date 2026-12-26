@@ -16,8 +16,9 @@ use super::FitToScreen;
 use crate::cabin::Cabin;
 use crate::content::characters::{Passive, SuitKind};
 use crate::net::NetRole;
-use crate::stats::StatKind;
+use crate::run::{daily_name, daily_seed, today};
 use crate::save::MetaSave;
+use crate::stats::StatKind;
 use crate::suits::WardrobeFocus;
 use bevy::prelude::*;
 use bevy::text::LineHeight;
@@ -124,7 +125,16 @@ pub fn spawn_char_select(
             p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { width: Val::Px(WIDE), align_items: AlignItems::Stretch, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::Center, ..row(16.0) }).with_children(|p| {
                     kit.tape(p, Tape::Mint, "WARDROBE", 28.0, -0.022);
-                    p.spawn((chalk(&kit, if selected.joining || *role == NetRole::Client { "somebody else is driving. dress nicely." } else { "he will not mind which. he only looks at my face." }, 19.0), Motion::from(Vec2::new(40.0, 0.0), 0.06)));
+                    // (what he is dressing for, if it is not the usual)
+                    let words = if selected.joining || *role == NetRole::Client {
+                        "somebody else is driving. dress nicely."
+                    } else if selected.daily {
+                        kit.tape(p, Tape::Pink, format!("DAILY {}", daily_name(daily_seed(today()))), 18.0, 0.018);
+                        "most silver wins. dress for that."
+                    } else {
+                        "he will not mind which. he only looks at my face."
+                    };
+                    p.spawn((chalk(&kit, words, 19.0), Motion::from(Vec2::new(40.0, 0.0), 0.06)));
                 });
                 board(p, &kit, &scraps, &save, &selected);
                 sheet(p, &kit, &scraps, focus);

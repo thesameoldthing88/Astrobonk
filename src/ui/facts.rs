@@ -100,7 +100,7 @@ fn sheet(s: &Stats) -> [(StatKind, &'static str, f32, As, bool); 48] {
         (NightDamage, "At night", s.night_damage, Percent, true),
         (Flashlight, "Flashlight", s.flashlight, Times, true),
         (FallSpeed, "Fall speed", s.fall_speed, Times, true),
-        (ProcRate, "Proc rate", s.proc_rate, Times, true),
+        (ProcRate, "Timed items", s.proc_rate, Times, true),
         (Ricochet, "Ricochet", s.ricochet, Percent, true),
         (MomentumDamage, "At a run", s.momentum_damage, Percent, true),
         (VisorBoost, "Vampire Visor", s.visor_boost, Percent, true),

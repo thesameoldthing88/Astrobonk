@@ -303,7 +303,7 @@ impl StatKind {
             NightDamage => format!("+{}% Damage on the night side", pct(v)),
             Flashlight => format!("+{}% Flashlight", pct(v)),
             FallSpeed => format!("+{}% Fall Speed", pct(v)),
-            ProcRate => format!("+{}% Proc Frequency", pct(v)),
+            ProcRate => format!("Timed items go off {}% more often", pct(v)),
             Ricochet => format!("{}% of shots skip off the ground", pct(v)),
             MomentumDamage => {
                 format!("Up to +{}% Damage after {:.0}s on the move", pct(v), crate::config::MOMENTUM_RAMP_SECS)

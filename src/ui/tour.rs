@@ -102,6 +102,12 @@ fn walk(world: &mut World) {
             }
             return;
         };
+        // (whatever was up at the last stop comes down first: two chests in a row were one chest)
+        if !t.posed && t.at > 0 && t.frames < 3 {
+            t.here = 0.0;
+            clear(world);
+            return;
+        }
         (name, std::mem::replace(&mut t.posed, true))
     };
     // `name:2.5` stays longer
