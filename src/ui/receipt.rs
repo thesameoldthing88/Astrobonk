@@ -269,7 +269,7 @@ fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
 fn first_book(save: &MetaSave) -> Option<String> {
     let cost = TomeKind::ALL.iter().map(|t| t.cost(0)).min()?;
     let none = TomeKind::ALL.iter().all(|t| save.tome_level(*t) == 0);
-    none.then(|| if save.silver < cost { format!("{} of {cost} towards a first book.  M.", save.silver) } else { "enough for a first book. finally.  M.".into() })
+    none.then(|| if save.silver < cost { format!("{} of {cost} toward a first book.  M.", save.silver) } else { "enough for a first book. finally.  M.".into() })
 }
 
 fn clock(secs: f32) -> String {

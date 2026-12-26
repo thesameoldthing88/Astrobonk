@@ -9,16 +9,23 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
   the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
 - **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
   lines now, and a self-check fires every weapon to see whether they are true (`combat::volley_self_check`).
+  Suits do too: two of them were good "while sprinting", and nothing here sprints. It is a slide, or a rail.
 - **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
-  same cards when he is up (`interact::let_go`). A chest answers once its card has turned over.
+  same cards when he is up (`interact::let_go`); the menu shuts over him too. A chest answers once its card has
+  turned over.
 - **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
   nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
   at once, as before.
 - **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
-  question that comes up takes the finger to its answer.
+  question that comes up takes the finger to its answer; on the shelf he reads along with the arrows, and ENTER
+  takes the book to the till.
 - **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
   has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
 - **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
+- **Markers go round what is written.** With large writing and a boss up, one direction in five put its marker
+  across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
+  is not announced across the heading of a page: he goes to his usual size when one opens.
+- **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
