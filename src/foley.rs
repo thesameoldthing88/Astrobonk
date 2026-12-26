@@ -51,7 +51,7 @@ pub struct Going<'w> {
 }
 
 impl Going<'_> {
-    fn on(&self) -> bool {
+    pub(crate) fn on(&self) -> bool {
         crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }
@@ -252,7 +252,7 @@ pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, time: Res<Time<Real>>, mut wor
 }
 
 /// A held sound is only spoken about when something about it changes.
-fn say_held(desk: &Desk, h: Hold, want: (f32, f32), had: &mut (f32, f32)) {
+pub(crate) fn say_held(desk: &Desk, h: Hold, want: (f32, f32), had: &mut (f32, f32)) {
     if (want.0 - had.0).abs() > 0.04 || (want.0 == 0.0) != (had.0 == 0.0) || (want.0 > 0.0 && (want.1 - had.1).abs() > 0.03) {
         *had = want;
         desk.say(Cmd::Hold(h, want.0, want.1));
