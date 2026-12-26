@@ -1205,7 +1205,7 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 |---|---|---|---|---|---|---|
 | Craterpillar Jr | 1350 | 3.4 | 16 | 2.6 | Moon, 7:00 | `small` |
 | Rover Gone Wrong | 4200 | 5.2 | 20 | 2.2 | Moon, 2:00 | `small` |
-| THE CRATERPILLAR | 11500 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
+| THE CRATERPILLAR | 10200 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
 | THE WELCOME COMMITTEE | 1250 | 2.4 | 18 | 2.6 | Mars, 7:00 | `welcome` |
 | PROSPECTOR-9 | 1300 | 3.0 | 20 | 2.4 | Mars, 2:00 | `prospector` |
 | JUDGE ANUBOT | 16500 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |

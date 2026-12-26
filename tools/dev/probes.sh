@@ -50,14 +50,14 @@ LIST='2400 --weapons
 2400 --enemydist
 4500 --boss jr --seed 11
 4500 --boss rover --seed 11
-4500 --boss worm --seed 11
+5400 --boss worm --seed 11
 4500 --boss welcome --seed 11
 4500 --boss drill --seed 11
-4500 --boss judge --seed 11
+5400 --boss judge --seed 11
 4500 --boss phone --seed 11
 4500 --boss ballerina --seed 11
 6000 --boss cosmonaut --seed 11
-4500 --boss worm --seed 11 --phase 3 --coop2
+5400 --boss worm --seed 11 --phase 3 --coop2
 4500 --boss judge --seed 11 --phase 3 --coop2
 4500 --boss drill --seed 11 --phase 2 --coop2
 4500 --boss phone --seed 11 --coop2

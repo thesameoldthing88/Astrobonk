@@ -648,7 +648,7 @@ impl BossKind {
             Craterpillar => BossDef {
                 kind: *self,
                 name: "THE CRATERPILLAR",
-                hp: 11500.0,
+                hp: 10200.0,
                 speed: 3.0,
                 damage: 26.0,
                 scale: 4.6,
