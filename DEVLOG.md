@@ -11,9 +11,11 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
   lines now, and a self-check fires every weapon to see whether they are true (`combat::volley_self_check`).
 - **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
   same cards when he is up (`interact::let_go`). A chest answers once its card has turned over.
-- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, goes on
-  from the results only once the receipt is out; ENTER at once, as before.
-- **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`).
+- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
+  nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
+  at once, as before.
+- **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
+  question that comes up takes the finger to its answer.
 - **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
   has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
 - **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
