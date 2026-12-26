@@ -3,9 +3,12 @@
 //! look before they step). A face that floats on all that and never goes round with it, something on
 //! the head, and what they have picked up. When one runs down, all of it comes down with it, and
 //! the hat stays on the ground for a while.
+//!
+//! Something as big as a house that goes where it likes will stand in front of the lens sooner or
+//! later: there is a hole in it wherever one has to look through it ([`room`]).
 
 use super::*;
-use crate::bits::{Band, Bit, Bits, Shape, CREAM};
+use crate::bits::{Band, Bit, Bits, Shape, CREAM, GOLD};
 use crate::content::planets::PlanetKind;
 use crate::events::level;
 use crate::messages::{Sfx, SfxAt, SfxMsg};
@@ -19,7 +22,7 @@ use std::f32::consts::PI;
 pub fn register(app: &mut App) {
     app.add_systems(Startup, make).add_systems(
         Update,
-        (come_and_go, dance, what_is_left, kick_up)
+        (come_and_go, dance, what_is_left, kick_up, where_he_lands)
             .chain()
             .after(super::ride)
             .after(super::lift_proxies)
@@ -109,16 +112,17 @@ fn make(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials:
 /// One turn of the dust, a metre from the middle to the middle of it. (All they wear is what Milo
 /// wears, `milo::paint` and `milo::glow`, so there is nothing new to cook when they come on.)
 fn turn(c: Color) -> MeshData {
-    // a fat head, and a tail that runs out just before it gets round to it
+    // a fat head, and a tail that runs out just before it gets round to it; and by then it is as
+    // much higher up as the next one is, so that all of them together are one screw, going up
     const N: usize = 44;
     let along = |i: usize| i as f32 / N as f32;
     let path: Vec<Vec3> = (0..=N)
         .map(|i| {
-            let (t, a) = (along(i), along(i) * TAU * 0.94);
-            Vec3::new(a.cos(), -0.16 * t, a.sin()) * Vec3::new(1.0 - 0.05 * t, 1.0, 1.0 - 0.05 * t)
+            let (t, a) = (along(i), along(i) * TAU * 1.06);
+            Vec3::new(a.cos(), 0.46 * (t - 0.45), a.sin()) * Vec3::new(1.0 - 0.05 * t, 1.0, 1.0 - 0.05 * t)
         })
         .collect();
-    let radii: Vec<f32> = (0..=N).map(|i| 0.27 * (along(i) / 0.10).min(1.0).sqrt() * (1.0 - along(i)).powf(0.42)).collect();
+    let radii: Vec<f32> = (0..=N).map(|i| 0.24 * (along(i) / 0.10).min(1.0).sqrt() * (1.0 - along(i)).powf(0.42)).collect();
     let mut m = MeshData::new();
     m.add_tube(&path, &radii, 8, Transform::IDENTITY, c);
     m
@@ -386,8 +390,26 @@ fn facing(up: Vec3, fwd: Vec3) -> Quat {
     sphere::frame_quat(up, -fwd)
 }
 
-fn dance(event: Res<Event>, planet: Res<CurrentPlanet>, cam: Query<&Transform, (With<PlayerRig>, Without<Part>)>, mut look: Local<[Vec3; 3]>, mut parts: Query<(&Part, &mut Transform)>) {
+/// How much of something so `wide` may be at `c`: nothing right in front of the lens, and nothing
+/// between the lens and him.
+fn room(c: Vec3, wide: f32, eye: Vec3, him: Vec3) -> f32 {
+    let line = him - eye;
+    let k = ((c - eye).dot(line) / line.length_squared().max(1e-4)).clamp(0.0, 0.88);
+    ramp(wide + 0.2, wide + 1.5, c.distance(eye + line * k)).min(ramp(wide + 0.7, wide + 3.2, c.distance(eye)))
+}
+
+#[allow(clippy::type_complexity)]
+fn dance(
+    event: Res<Event>,
+    planet: Res<CurrentPlanet>,
+    cam: Query<&Transform, (With<PlayerRig>, Without<Part>)>,
+    me: Query<&Transform, (With<LocalPlayer>, Without<PlayerRig>, Without<Part>)>,
+    mut look: Local<[Vec3; 3]>,
+    mut parts: Query<(&Part, &mut Transform)>,
+) {
     let (Some(on), Ok(cam)) = (event.on(EventKind::Devils), cam.single()) else { return };
+    let eye = cam.translation;
+    let him = me.iter().next().map_or(eye, |tf| tf.translation + tf.translation.normalize_or_zero() * 0.9);
     let spines: Vec<Spine> = (0..DEVILS.len()).map(|i| Spine::of(on, &planet, i)).collect();
     for (i, s) in spines.iter().enumerate() {
         // He looks where he goes, but never so far round that whoever is watching could not see his
@@ -429,9 +451,9 @@ fn dance(event: Res<Event>, planet: Res<CurrentPlanet>, cam: Query<&Transform, (
             What::Hem(w) => {
                 let r = DEVILS[who].reach * w * (0.4 + 0.6 * up);
                 Transform {
-                    translation: s.at(0.0) + s.foot * (0.10 + 0.30 * (1.0 - w)),
+                    translation: s.at(0.0) + s.foot * (0.20 + 0.30 * (1.0 - w)),
                     rotation: facing(s.foot, sphere::tangent_frame(s.foot).0) * Quat::from_rotation_y(age * (5.0 + 5.0 * (1.0 - w)) + w * 9.0) * Quat::from_rotation_z(0.05),
-                    scale: Vec3::new(r, 1.15 * up, r),
+                    scale: Vec3::new(r, 0.95 * up, r),
                 }
             }
             What::Loot { k, off, from, round, size } => {
@@ -480,6 +502,14 @@ fn dance(event: Res<Event>, planet: Res<CurrentPlanet>, cam: Query<&Transform, (
                 }
             }
         };
+        // (things as wide as they are long, but for the dust, which says how wide it is)
+        let wide = match part.what {
+            What::Eyes | What::Face => 0.9,
+            What::Loot { size, .. } => 0.5 * size,
+            _ => tf.scale.x,
+        };
+        let left = room(tf.translation, wide, eye, him);
+        tf.scale *= left;
     }
 }
 
@@ -563,6 +593,21 @@ fn kick_up(time: Res<Time>, event: Res<Event>, planet: Res<CurrentPlanet>, me: Q
                     .filler(),
             );
         }
+    }
+}
+
+/// Up there he has all the time in the world to choose: what he would come down on if he slammed now.
+fn where_he_lands(me: Query<(&Player, &MoveTech), With<LocalPlayer>>, time: Res<Time>, mut bits: ResMut<Bits>) {
+    for (p, tech) in &me {
+        if !tech.lofted || p.height < 1.0 {
+            continue;
+        }
+        let radius = crate::techs::slam_reach(DEVIL_SLAM_POWER).radius;
+        let k = ramp(1.5, 6.0, p.height);
+        let sure = tech.slam.is_some();
+        let col = if sure { GOLD * 1.5 } else { CREAM * 1.15 };
+        bits.band(Band { dir: p.dir, radius: radius * (0.72 + 0.28 * k), line: 0.20, inner: 1.6, col, alpha: 0.85 * k, wash: 0.10, teeth: 0, turn: 0.0 });
+        bits.band(Band { dir: p.dir, radius: 0.55 + 0.10 * (time.elapsed_secs() * 6.0).sin(), line: 0.16, inner: 0.3, col, alpha: k, wash: 0.0, teeth: 0, turn: 0.0 });
     }
 }
 
