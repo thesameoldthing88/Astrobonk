@@ -790,10 +790,11 @@ pub fn tell(
         }
         *g = guard(b.kind, f, e, g.said);
         let under = out_of_reach(b.kind, f, &planet);
+        // (it may have been beaten a moment ago, and be gone by the time this is done to it)
         if under && !buried {
-            commands.entity(id).insert(Buried { timer: f32::INFINITY });
+            commands.entity(id).try_insert(Buried { timer: f32::INFINITY });
         } else if buried && !under {
-            commands.entity(id).remove::<Buried>();
+            commands.entity(id).try_remove::<Buried>();
         }
         if let Some(mut beam) = beam {
             judge::follow(&mut beam, f, e.dir);

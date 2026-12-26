@@ -596,10 +596,10 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
                 1 => {
                     me.f.aim = sphere::offset_dir(here, me.f.way, TEAR_M, radius);
                     let many = GHOSTS.0 + GHOSTS.1 * w.souls.len().saturating_sub(1);
-                    w.commands.entity(me.id).insert(Grip { to_come: many, many, next: 2.4, loose: 2.0, ..default() });
+                    w.commands.entity(me.id).try_insert(Grip { to_come: many, many, next: 2.4, loose: 2.0, ..default() });
                 }
                 2 => {
-                    w.commands.entity(me.id).remove::<Grip>();
+                    w.commands.entity(me.id).try_remove::<Grip>();
                 }
                 _ => {
                     // there is somebody. He turns round to him, before he sits down
@@ -709,7 +709,7 @@ pub fn cling(
     for (id, mut e, mut tf, c) in &mut q {
         let Some((him, f, at)) = bosses.get(c.boss).ok().filter(|(_, f, _)| f.phase == 1) else {
             // he has shaken them off, and there is somebody else to go for
-            commands.entity(id).remove::<(Clings, crate::bestiary::SelfSteered)>();
+            commands.entity(id).try_remove::<(Clings, crate::bestiary::SelfSteered)>();
             continue;
         };
         crate::enemies::tick_enemy(&mut e, dt);

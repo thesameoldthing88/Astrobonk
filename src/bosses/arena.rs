@@ -234,7 +234,7 @@ impl Arena<'_, '_> {
             affixes: Default::default(),
             by: None,
         });
-        self.commands.entity(id).despawn();
+        self.commands.entity(id).try_despawn();
     }
 
     /// Twelve bolts at once, all the way round, at the height of a man's chest.
