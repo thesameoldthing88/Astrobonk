@@ -383,8 +383,9 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
     const WIDE: f32 = CARD.x - 45.0;
     let title = if kit.measure(Script::Display, &spec.name, 22.0) <= WIDE - 9.0 { 22.0 } else { 18.0 };
     let deep = kit.lines(Script::Display, &spec.name, title, WIDE) as f32 * title * 1.2;
-    let say = |size: f32| kit.lines(Script::Text, &spec.words, size, WORDS) as f32 * size * 1.2;
-    let words = if spec.words.is_empty() { 0.0 } else { say(14.0) + GAP };
+    let does = super::kit::whole(&spec.words);
+    let say = |size: f32| kit.lines(Script::Text, &does, size, WORDS) as f32 * size * 1.2;
+    let words = if does.is_empty() { 0.0 } else { say(14.0) + GAP };
     let hint = spec.hint.as_ref().map_or(0.0, |h| (kit.lines(Script::Text, &h.1, 13.0, WIDE - 56.0) as f32 * 15.6).max(24.0) + GAP);
     let level = if matches!(spec.tag, Tag::Level(_)) { 21.0 + GAP } else { 0.0 };
     let room = CARD.y - bottom - 14.0 - FOOT - deep - GAP - words - hint - level;
@@ -410,9 +411,10 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
             if let Tag::Level(from) = spec.tag {
                 pips(p, from, later(0.16));
             }
-            if !spec.words.is_empty() {
+            if !does.is_empty() {
                 let size = if spec.changes.is_empty() && say(16.0) < room + words { 16.0 } else { 14.0 };
-                p.spawn((kit.print(&spec.words, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(WORDS), ..default() }));
+                let wide = kit.snug(Script::Text, &does, size, WORDS);
+                p.spawn((kit.print(&does, size, INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(wide), ..default() }));
             }
             if !spec.changes.is_empty() {
                 let gap = if size == Shape::Tall { 3.0 } else { 1.0 };
@@ -432,7 +434,8 @@ pub fn face(p: &mut Nest, kit: &Kit, spec: &CardSpec, palette: Palette, at: Opti
         });
         // and at the bottom what he thinks, and what it could be
         if aside {
-            p.spawn((kit.scrawl(&spec.aside, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: Val::Px(184.0), ..default() }, Motion::tilted(-0.02)));
+            let (words, wide) = kit.typeset(Script::Hand, &spec.aside, 16.0, 184.0);
+            p.spawn((kit.scrawl(words, 16.0), TextLayout::new_with_justify(Justify::Center), Node { max_width: wide, ..default() }, Motion::tilted(-0.02)));
         }
         if let Some((patch, line, has)) = &spec.hint {
             p.spawn(Node { flex_shrink: 0.0, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..row(5.0) }).with_children(|p| {

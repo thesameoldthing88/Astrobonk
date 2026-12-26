@@ -41,7 +41,8 @@
 //! are set by `tape` and `button`. The reading face is also the app's DEFAULT font, so a bare
 //! `Text` is never wrong, only plain. Keep to the few sizes already in use: every new size of
 //! every face is another glyph atlas on the GPU. To make words grow, scale them ([`Motion`]).
-//! [`Kit::measure`] and [`Kit::lines`] say how much room words will need before they are laid out.
+//! [`Kit::measure`] and [`Kit::lines`] say how much room words will need before they are laid out;
+//! [`Kit::typeset`] breaks a sentence or two the way a person would, for anything that wraps.
 //!
 //! **Units.** Lay out for 1280x720. `settings::apply_ui_scale` multiplies the player's UI scale
 //! by the size of the window, so 1080p and 4K are the same picture, sharper.
@@ -69,6 +70,7 @@ use crate::content::characters::SuitKind;
 use crate::content::Rarity;
 use crate::save::MetaSave;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -256,6 +258,26 @@ impl Kit {
                 n
             })
             .sum()
+    }
+
+    /// The narrowest column in which the words take no more lines than they do in this one: lines of
+    /// one length, and no last word left standing by itself.
+    pub fn snug(&self, script: Script, words: &str, size: f32, wide: f32) -> f32 {
+        let n = self.lines(script, words, size, wide);
+        let mut w = wide;
+        while n > 1 && self.lines(script, words, size, w - 3.0) == n {
+            w -= 3.0;
+        }
+        (w + 3.0).min(wide)
+    }
+
+    /// Words for a column at most this wide, and how wide to make it: no more lines than they need,
+    /// all of one length; and where two sentences make two lines of it, a line for each.
+    pub fn typeset(&self, script: Script, words: &str, size: f32, wide: f32) -> (String, Val) {
+        let two = !words.contains('\n') && self.lines(script, words, size, wide) == 2;
+        let set = two.then(|| breath(words, wide, |s| self.measure(script, s, size))).flatten().unwrap_or_else(|| words.into());
+        let wide = self.snug(script, &set, size, wide);
+        (set, Val::Px(wide))
     }
 
     /// A patch, `size` units across.
@@ -756,6 +778,21 @@ impl Motion {
     }
 }
 
+/// Everything on this page turned up long ago: for one that is laid out again over itself, and
+/// was there all along as far as anybody could see. (`commands.spawn(page).queue(kit::settled)`)
+pub fn settled(mut page: EntityWorldMut) {
+    let root = page.id();
+    page.world_scope(|world| {
+        let mut line = vec![root];
+        while let Some(e) = line.pop() {
+            if let Some(mut m) = world.get_mut::<Motion>(e) {
+                m.age = 1.0e3;
+            }
+            line.extend(world.get::<Children>(e).into_iter().flat_map(|kids| kids.iter()));
+        }
+    });
+}
+
 /// Out past the end and back: 0 to 1 with one overshoot.
 pub fn overshoot(t: f32, k: f32) -> f32 {
     let u = t.clamp(0.0, 1.0) - 1.0;
@@ -974,10 +1011,32 @@ fn sweep(mut q: Query<(&Sweep, &mut BackgroundGradient), Changed<Sweep>>) {
 
 // ------------------------------------------------------------------ notes that follow the pointer
 
-/// Point at this to read about it. Needs an `Interaction` on the same node (added for you).
+/// A number and what it is a number of are one word: no line ends between the 2 and the s.
+pub fn whole(words: &str) -> String {
+    let mut out = String::with_capacity(words.len() + 4);
+    for word in words.split(' ') {
+        let unit = matches!(word.trim_end_matches(['.', ',', ':']), "s" | "m" | "HP");
+        if !out.is_empty() {
+            out.push(if unit && out.ends_with(|c: char| c.is_ascii_digit()) { '\u{a0}' } else { ' ' });
+        }
+        out += word;
+    }
+    out
+}
+
+/// Two lines, broken where whoever says it draws breath, if both of them fit; the evenest pair.
+fn breath(words: &str, wide: f32, measure: impl Fn(&str) -> f32) -> Option<String> {
+    let stops = words.match_indices(' ').filter(|(i, _)| words[..*i].ends_with(['.', '?', '!', ';', ':']));
+    let long = |i: usize| measure(&words[..i]).max(measure(&words[i + 1..]));
+    let (at, _) = stops.map(|(i, _)| (i, long(i))).filter(|(_, w)| *w <= wide).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some(format!("{}\n{}", &words[..at], &words[at + 1..]))
+}
+
+/// Point at this to read about it. Needs an `Interaction` on a node (both added for you: what
+/// hangs on something that is no node is laid out nowhere, and the word ASSISTED once hung there).
 /// With nothing in it, nothing turns up.
 #[derive(Component, Clone, Default)]
-#[require(Interaction)]
+#[require(Interaction, Node)]
 pub struct Tip {
     pub head: String,
     pub body: String,
@@ -1034,8 +1093,8 @@ fn show_tips(
     };
     *rest += time.delta_secs();
     for (part, mut text, mut n) in &mut parts {
-        let s = [&tip.head, &tip.body, &tip.aside][part.0 as usize];
-        say(&mut text, s);
+        let s = whole([&tip.head, &tip.body, &tip.aside][part.0 as usize]);
+        say(&mut text, &s);
         let d = if s.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
@@ -1084,7 +1143,17 @@ impl Plugin for KitPlugin {
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen
             // this frame
-            .add_systems(PostUpdate, (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
+            // (and before anybody works out what can be seen and what lies over what: the letters
+            // of a sticker are cut in here, and on a page that was laid out again they were under
+            // the dark behind it for a frame, headline and prices and all)
+            .add_systems(
+                PostUpdate,
+                (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
+                    .chain()
+                    .before(UiSystems::Prepare)
+                    .before(UiSystems::Stack)
+                    .before(VisibilitySystems::VisibilityPropagate),
+            );
     }
 }
 
@@ -1237,6 +1306,22 @@ pub fn self_check() -> Result<(), String> {
         let gone = typeface::missing(w);
         if !gone.is_empty() {
             return Err(format!("the typeface has no {gone:?} for {w:?}"));
+        }
+    }
+    let bound = "Stand still 2\u{a0}s, and it goes up. At 1\u{a0}HP: once, within 9\u{a0}m. Or a s";
+    if whole(&bound.replace('\u{a0}', " ")) != bound {
+        return Err(format!("{:?} is what becomes of {bound:?}", whole(&bound.replace('\u{a0}', " "))));
+    }
+    // (a letter is one wide here)
+    for (words, want) in [
+        ("Hang on by a thread. Thrive there", Some("Hang on by a thread.\nThrive there")),
+        ("one. two of them. and three", Some("one. two of them.\nand three")),
+        ("Never misses. The scope keeps watching after", None),
+        ("Paid by the rock and no more", None),
+    ] {
+        let got = breath(words, 24.0, |s| s.len() as f32);
+        if got.as_deref() != want {
+            return Err(format!("{words:?} is broken as {got:?}"));
         }
     }
     if SuitKind::ALL.iter().any(|k| still::window(*k).half.min_element() < 0.05) {

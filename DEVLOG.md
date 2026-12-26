@@ -1,5 +1,50 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, joined: the first film from the thick of a run
+The three lanes of Act II stand on one branch, and `film.sh play --late 330` shows what nobody had seen: the
+Moon with five minutes left on the clock, a crowd to the horizon and everything he would own by then. It is what
+the plan was after. Two things in it were wrong, and both were old.
+- **He was the darkest thing in the picture.** At night and in the eclipse a white suit has no light on it, and he is
+  who everybody is looking for. The bobble on his antenna is a lamp now, and comes on by itself where there is no
+  sun (`milo::light_bobbles`). The light hangs over him on the side you are looking from, as it does over the star of
+  a film. By day it is a bobble.
+- **His burning trail was a row of targets.** The Comet Tail drew sixteen amber eight-cornered rings behind him, and a
+  closed ring on the ground is where something is about to land. It is a wake now: two lines of flame that part at
+  his heels, cool, break up and go out, with scorched ground between them (`peril::wake`).
+- **Fire has a shape of its own** (`bits::Shape::Lick`): a tongue that snaps up, sways, and leaves off the top. What
+  burned before was made of puffs of smoke, which are shaded as smoke is, and at night were olive green.
+- **The roots of a Spore Bloom were confetti.** They were thinner than the grid they are read from, so the whole
+  ground was strewn with bright crumbs, as loud as whatever can hurt you. They are threads now, which wander and never
+  break (`thread` in `ground.wgsl`): they come creeping out of the veins and grow pale toward the tips, and the middle of
+  every plate stays calm.
+- **A boombox's back is as good as a wall.** The horde comes up from behind him, which is where the camera is, and
+  whoever is big enough stood in front of him with all of the picture behind. A big one that gets into the line from the
+  eye to him has a porthole cut in it now, as an arch has always had, ink line and all. It is only as wide as he is
+  tall, so the rim of whoever is there stays, and it opens and shuts like an iris as they pass. The small ones are never
+  cut (they hide his knees, and are about to bite them), nor is a boss anywhere near him. Where he stands goes round the
+  material, in a buffer of sixteen bytes (`horde/sight.rs`): a material that changes every frame would have twelve
+  hundred bodies looked at afresh.
+- **To look at it:** `film.sh play ... --late S` leaves that much on the clock, with the horde and the pockets he would
+  have by then; `--unhurt` keeps him on his feet; `--give comettail` hands out items as well as weapons.
+
+## 2026-12-26 — Act II, lane Bosses: nine of them, and one who is not your enemy
+- **One machine for all** (`bosses.rs`, `bosses/`): a boss is a table of fights, a fight a list of moves, a move a warning,
+  a strike and a rest. What is painted on the ground, what hurts, what a joiner sees and what the bot gets out of the way of
+  are the same function of the same clock. Nothing gets through while it changes from one fight to the next, nothing
+  skips one, and the bar has a mark at every line.
+- **The Craterpillar:** the chase, the bloom, the choir. **Judge Anubot:** the verdict, the court, the sentence. His light is a
+  light now, and shade is shade: a hill between him and you is a dark place on the ground, drawn by asking what hurts.
+- **The Hollow Cosmonaut** on the Dark Moon. Eight metres, nobody in it, a television for a face. Nothing hurts him but in the
+  light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he sits, and
+  everything stops: the horde, the clock, whatever was in the air, and all that is written on the inside of a helmet. He waits
+  for as long as it takes. Whoever gets there first answers for everybody.
+- **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
+  can pick up (and then the horde stands round it and listens, too), and the Ballerina, who plays at statues.
+- **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.
+- **A blow at the worm was one blow, and so was a volley at anybody:** of three rivets two came to nothing, on every
+  boss. Their health is measured with a bot that has the cards of that minute and dodges like a man (`bosses/probe.rs`).
+- **Straight there:** `--boss NAME [--phase N]`, headless (it has to be beaten) and with `--dev` in a window.
+
 ## 2026-12-26 — The face of the game, after three reviewers had been at it
 One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
 - **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
@@ -9,16 +54,29 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
   the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
 - **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
   lines now, and a self-check fires every weapon to see whether they are true (`combat::volley_self_check`).
+  Suits do too: two of them were good "while sprinting", and nothing here sprints. It is a slide, or a rail.
 - **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
-  same cards when he is up (`interact::let_go`). A chest answers once its card has turned over.
+  same cards when he is up (`interact::let_go`); the menu shuts over him too. A chest answers once its card has
+  turned over.
 - **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
   nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
   at once, as before.
 - **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
-  question that comes up takes the finger to its answer.
+  question that comes up takes the finger to its answer; on the shelf he reads along with the arrows, and ENTER
+  takes the book to the till.
 - **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
   has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
 - **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
+- **Markers go round what is written.** With large writing and a boss up, one direction in five put its marker
+  across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
+  is not announced across the heading of a page: he goes to his usual size when one opens.
+- **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
+- **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
+  brightness for three frames; with every card banished or bought the headline went out for one; and the strip
+  lay across the menu as it shut. A page goes in the frame it is over (`panels::clear_away`), one that is laid out
+  again is whole from its first frame (`kit::settled`), and the menu lies where it was when the settings go.
+- **A joiner's bar** shows the boss at the door, not whoever comes first (L11). And the menu says which help is
+  switched on: it always did, on a tape that hung on nothing and was never seen.
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.

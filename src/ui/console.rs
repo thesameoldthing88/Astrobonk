@@ -47,10 +47,10 @@ fn light(tab: SettingsTab) -> (Tape, Color) {
 /// What he has written on the metal, beside each.
 fn aside(tab: SettingsTab) -> &'static str {
     match tab {
-        SettingsTab::General => "turn the music right down and you can hear me humming.",
-        SettingsTab::Display => "bigger is not braver. it is bigger, though.",
-        SettingsTab::Vision => "if anything on this glass hurts your eyes, change it. that's an order.",
-        SettingsTab::Assist => "a handrail is not cheating. it's a handrail.",
+        SettingsTab::General => "turn the music right\ndown and you can\nhear me humming.",
+        SettingsTab::Display => "bigger is not braver.\nit is bigger, though.",
+        SettingsTab::Vision => "if anything on this glass\nhurts your eyes, change it.\nthat's an order.",
+        SettingsTab::Assist => "a handrail is not cheating.\nit's a handrail.",
     }
 }
 

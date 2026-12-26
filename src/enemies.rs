@@ -1,10 +1,9 @@
 //! The horde: spawning director, great-circle steering with separation,
 //! contact damage, special attackers (spitter / UFO / burrower), elites,
-//! minibosses, stage bosses, and THE STATIC.
+//! and THE STATIC. (Minibosses and stage bosses: `bosses`.)
 
 use crate::config::*;
 use crate::content::enemies::{AffixSet, BossKind, EliteMods, EnemyKind};
-use crate::content::palettes::Palette;
 use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
 use crate::horde::{self, Body, HordeMat, Taste};
@@ -17,6 +16,9 @@ use crate::sphere;
 use bevy::prelude::*;
 use rand::Rng;
 use std::collections::HashMap;
+
+// (half the game asks the horde for them)
+pub use crate::bosses::{AnubotBeam, Boss, MinibossSlot};
 
 #[derive(Component)]
 pub struct Enemy {
@@ -58,97 +60,6 @@ pub fn tick_stuns(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity,
         }
     }
 }
-
-#[derive(Component)]
-pub struct Boss {
-    pub kind: BossKind,
-    pub attack_timer: f32,
-    pub burst_timer: f32,
-    pub phase: u8, // 0 = P1 (>66% HP), 1 = P2 (33-66%), 2 = P3 (<33%)
-}
-
-/// Which stage mark a miniboss was summoned for (0 = the 7:00 spike, 1 = the 2:00 one).
-/// Host-only: it decides the guaranteed chest (§3), which reaches clients via RunSnapMsg.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MinibossSlot(pub u8);
-
-/// The Craterpillar's head records the ground it has crossed so its body can
-/// follow — a worm that literally laps the tiny planet.
-#[derive(Component)]
-pub struct CraterpillarHead {
-    pub trail: std::collections::VecDeque<Vec3>, // recent head directions, front = newest
-}
-
-/// One body chunk following the head's trail at a fixed stride behind it.
-#[derive(Component)]
-pub struct CraterpillarSegment {
-    pub head: Entity,
-    pub idx: usize,
-    pub damage: f32,
-    pub scale: f32,
-}
-
-pub const WORM_SEGMENTS: usize = 12;
-const WORM_STRIDE: usize = 2; // trail points between segments
-const WORM_TRAIL_STEP: f32 = 0.55; // meters between recorded trail points
-
-/// Judge Anubot's signature: a rotating "Verdict Beam" lighthouse sweep.
-#[derive(Component)]
-pub struct AnubotBeam {
-    pub angle: f32,   // current sweep angle around the boss's up-axis
-    pub state: u8,    // 0 idle, 1 charging (telegraph), 2 firing
-    pub timer: f32,   // time left in the current state
-}
-
-impl Default for AnubotBeam {
-    fn default() -> Self {
-        Self { angle: 0.0, state: 0, timer: 2.5 }
-    }
-}
-
-impl AnubotBeam {
-    /// Sweep speed in rad/s: slow while charging (the telegraph), fast while firing, and
-    /// faster each phase. Shared with the co-op client, which spins its copy of the beam
-    /// between boss snapshots with exactly these numbers.
-    pub fn spin(state: u8, phase: u8) -> f32 {
-        let ph = phase as f32;
-        match state {
-            1 => 0.5,
-            2 => 1.15 * (1.0 + 0.3 * ph),
-            _ => 0.25,
-        }
-    }
-    /// How long a state lasts once entered. The client restarts its local timer from this
-    /// when a snapshot reports a new state, which is all the charge-up pose needs.
-    pub fn state_secs(state: u8, phase: u8) -> f32 {
-        let ph = phase as f32;
-        match state {
-            1 => 1.3 - 0.3 * ph,          // shorter telegraph as he enrages
-            2 => 3.0 + 0.6 * ph,          // longer sweep
-            _ => (2.6 - 0.7 * ph).max(0.8), // shorter rest
-        }
-    }
-    /// World-space heading of the beam for a boss standing at `up`.
-    pub fn heading(&self, up: Vec3) -> Vec3 {
-        let base = sphere::tangent_frame(up).0;
-        (Quat::from_axis_angle(up, self.angle) * base).normalize_or_zero()
-    }
-    /// What the body behind it turns to, standing at `from`: whoever it is after, or down its
-    /// own light while that is lit (the light comes out of its eye).
-    pub fn faces(&self, up: Vec3, from: Vec3, quarry: Vec3) -> Vec3 {
-        if self.state == 0 { quarry } else { from + self.heading(up) * BEAM_LENGTH }
-    }
-}
-
-#[derive(Component)]
-pub struct AnubotBeamVis {
-    pub boss: Entity,
-    /// Its outline, for high contrast (bent to the world like the light itself).
-    hull: Handle<Mesh>,
-}
-
-const BEAM_LENGTH: f32 = 34.0;
-const BEAM_WIDTH: f32 = 2.4;
 
 #[derive(Component)]
 pub struct Spitter {
@@ -253,6 +164,10 @@ pub struct EnemyAssets {
     pub coarse_meshes: HashMap<EnemyKind, Handle<Mesh>>,
     pub mats: HashMap<EnemyKind, Handle<HordeMat>>,
     pub boss_meshes: HashMap<BossKind, Handle<Mesh>>,
+    /// The pieces of whoever is put together every frame (`bosses::rig`).
+    pub rig_meshes: HashMap<BossKind, Vec<Handle<Mesh>>>,
+    /// What a fight brings with it (`bosses::furniture`).
+    pub prop_meshes: Vec<Handle<Mesh>>,
     /// The Craterpillar's segments, by index: a different helmet each.
     pub bead_meshes: Vec<Handle<Mesh>>,
     /// The same material again, for whoever is not a kind (bosses and beads).
@@ -266,8 +181,6 @@ pub struct EnemyAssets {
     pub struck_mat: Handle<HordeMat>,
     pub cold_mat: Handle<HordeMat>,
     pub edge_meshes: HashMap<EnemyKind, Handle<Mesh>>,
-    pub beam_charge_mat: Handle<StandardMaterial>,
-    pub beam_fire_mat: Handle<StandardMaterial>,
     pub proj_mesh: Handle<Mesh>,
     pub proj_mat: Handle<StandardMaterial>,
     /// Outline hull for enemy shots.
@@ -426,12 +339,6 @@ impl Default for Director {
 /// unit of length, unit cross-section — the transform stretches it to the line's length and
 /// thickness, and slides it forward by the march phase. `pad` fattens every dash for the
 /// outline hull.
-/// Danger material colors in a palette: shot, beam charge, beam fire. The materials are unlit —
-/// they draw exactly this base color — and the Standard palette keeps the exact canon look.
-fn danger_looks(p: Palette) -> [Color; 3] {
-    [p.danger_shot(), p.danger_charge(), p.beam_fire()]
-}
-
 pub fn setup_enemy_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -444,26 +351,19 @@ pub fn setup_enemy_assets(
         coarse_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).coarse_mesh()))).collect(),
         mats: EnemyKind::ALL.into_iter().map(|k| (k, horde_mat.clone())).collect(),
         boss_meshes: Body::BOSSES.into_iter().map(|b| (b, meshes.add(Body::Boss(b).mesh()))).collect(),
-        bead_meshes: (0..WORM_SEGMENTS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
+        rig_meshes: Body::BOSSES
+            .into_iter()
+            .filter(|b| crate::bosses::rig::has(*b))
+            .map(|b| (b, horde::figures::pieces(b).into_iter().map(|m| meshes.add(m)).collect()))
+            .collect(),
+        prop_meshes: horde::figures::props().into_iter().map(|m| meshes.add(m)).collect(),
+        bead_meshes: (0..horde::BEADS).map(|i| meshes.add(Body::Bead(i).mesh())).collect(),
         horde_mat,
         ghost_night_mat: bodies.add(horde::night_material()),
         edge_mat: bodies.add(horde::edge_material()),
         struck_mat: bodies.add(horde::struck_material()),
         cold_mat: bodies.add(horde::cold_material()),
         edge_meshes: EnemyKind::ALL.into_iter().map(|k| (k, meshes.add(Body::Crowd(k).edge_mesh()))).collect(),
-        beam_charge_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(1.0, 0.7, 0.2, 0.35),
-            emissive: LinearRgba::rgb(1.2, 0.7, 0.1),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        }),
-        beam_fire_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.3, 0.15),
-            emissive: LinearRgba::rgb(4.0, 0.8, 0.2),
-            unlit: true,
-            ..default()
-        }),
         proj_mesh: meshes.add(barb()),
         proj_mat: materials.add(StandardMaterial {
             base_color: Color::srgb(0.9, 0.3, 0.9),
@@ -485,12 +385,12 @@ pub fn setup_enemy_assets(
 pub fn rebuild_hash(
     mut hash: ResMut<SpatialHash>,
     planet: Option<Res<CurrentPlanet>>,
-    q: Query<(Entity, &Transform, &Enemy, Has<Buried>)>,
+    q: Query<(Entity, &Transform, &Enemy, Has<Buried>, Has<crate::bosses::Watches>)>,
 ) {
-    hash.fill(q.iter().filter_map(|(e, tf, en, buried)| {
+    hash.fill(q.iter().filter_map(|(e, tf, en, buried, watches)| {
         // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
-        // target, and a Burrower is nowhere yet.
-        if buried {
+        // target, and a Burrower is nowhere yet. (And whoever watches television is left to it.)
+        if buried || watches {
             return None;
         }
         // Column-hitbox fliers are filed where the weapons fly: under their body.
@@ -823,7 +723,7 @@ pub fn director_spawn(
         let want = budget - room;
         let mut far: Vec<(f32, Entity)> = q_crowd
             .iter()
-            .filter(|(_, e, buried)| !e.elite && !*buried)
+            .filter(|(_, e, buried)| !e.elite && !*buried && !crate::neighbours::stays(e.kind))
             .filter_map(|(ent, e, _)| {
                 let arc = anchors
                     .iter()
@@ -900,416 +800,13 @@ pub fn director_spawn(
         let dir = if kind == EnemyKind::Burrower {
             let arc = rng.gen_range(9.0..16.0) * night;
             sphere::offset_dir(anchor, heading, arc, planet.radius)
+        } else if let Some((near, far)) = crate::neighbours::doorstep(kind) {
+            sphere::offset_dir(anchor, heading, rng.gen_range(near..far), planet.radius)
         } else {
             dir
         };
+        director.spawn_bank -= crate::neighbours::costs(kind);
         spawn_enemy_at(&mut commands, &assets, &planet, kind, dir, elite, &sc, rng);
-    }
-}
-
-/// Spawn a boss or miniboss 30 m from `player_dir`; returns the head entity.
-pub fn spawn_boss(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    assets: &EnemyAssets,
-    planet: &CurrentPlanet,
-    player_dir: Vec3,
-    kind: BossKind,
-    sc: &Scaling,
-) -> Entity {
-    let def = kind.def();
-    let mut rng = rand::thread_rng();
-    let heading = {
-        let (t, b) = sphere::tangent_frame(player_dir);
-        let a = rng.gen_range(0.0..std::f32::consts::TAU);
-        t * a.cos() + b * a.sin()
-    };
-    let dir = sphere::offset_dir(player_dir, heading, 30.0, planet.radius);
-    let hp = def.hp * sc.boss_hp;
-    let pos = planet.surface_point(dir) + dir * def.scale * 0.8;
-    let is_worm = kind == BossKind::Craterpillar;
-    let is_anubot = kind == BossKind::Anubot;
-    let contact_dmg = def.damage * sc.boss_dmg;
-    let head = commands
-        .spawn((
-            Enemy {
-                kind: EnemyKind::Bruiser,
-                dir,
-                hover: 0.0,
-                speed: def.speed,
-                damage: contact_dmg,
-                xp: 50.0,
-                hp,
-                max_hp: hp,
-                elite: true,
-                contact_cd: 0.0,
-                slow: 0.0,
-                knock: Vec3::ZERO,
-                flash: 0.0,
-                scale: def.scale,
-                wobble: 0.0,
-                stride: 0.0,
-            },
-            Boss { kind, attack_timer: 4.0, burst_timer: 7.0, phase: 0 },
-            horde::body(assets.boss_meshes[&kind].clone(), assets.horde_mat.clone()),
-            Transform::from_translation(pos).with_scale(Vec3::splat(def.scale)),
-            StageScoped,
-        ))
-        .id();
-
-    if is_worm {
-        commands
-            .entity(head)
-            .insert(CraterpillarHead { trail: std::collections::VecDeque::new() });
-        // Body chunks trail behind, tapering toward the tail.
-        for i in 0..WORM_SEGMENTS {
-            let seg_scale = def.scale * (0.85 - 0.03 * i as f32).max(0.4);
-            commands.spawn((
-                CraterpillarSegment { head, idx: i, damage: contact_dmg * 0.7, scale: seg_scale },
-                horde::body(assets.bead_meshes[i].clone(), assets.horde_mat.clone()),
-                Transform::from_translation(pos).with_scale(Vec3::splat(seg_scale)),
-                StageScoped,
-            ));
-        }
-    }
-
-    if is_anubot {
-        commands.entity(head).insert(AnubotBeam::default());
-        spawn_anubot_beam_vis(commands, meshes, assets, planet, head);
-    }
-    head
-}
-
-/// Bosses escalate as their HP drops: at 66% and 33% they ENRAGE (faster, hit harder, their
-/// next slam and burst at once) and erupt a ring of adds around the player — the Craterpillar's
-/// "burrow bloom" and Anubot's "sandstorm court". Reads as the fight changing shape.
-#[allow(clippy::too_many_arguments)]
-pub fn boss_phase_system(
-    mut commands: Commands,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    run: Res<RunState>,
-    q_player: Query<(Entity, &Player, &crate::run::PlayerState)>,
-    mut q_boss: Query<(&mut Enemy, &mut Boss)>,
-    q_live: Query<(), With<Enemy>>,
-    q_horde: Query<&Enemy, (Without<Boss>, Without<crate::interact::Pot>)>,
-    mut everybody: MessageWriter<Everybody>,
-) {
-    let snaps: Vec<crate::player::AstronautSnap> = q_player
-        .iter()
-        .filter(|(_, _, ps)| !ps.dead)
-        .map(|(e, p, _)| crate::player::AstronautSnap { entity: e, dir: p.dir, pos: Vec3::ZERO })
-        .collect();
-    let mut rng = rand::thread_rng();
-    let sc = Scaling::for_run(&run, scaling::living_party(q_player.iter().map(|(_, _, ps)| ps)));
-    // the phase rings respect the live cap like every other spawn (L20)
-    let mut room = sc.live_cap.saturating_sub(q_live.iter().count());
-
-    for (mut enemy, mut boss) in &mut q_boss {
-        if enemy.hp <= 0.0 || enemy.max_hp <= 0.0 {
-            continue;
-        }
-        let frac = enemy.hp / enemy.max_hp;
-        let want = if frac < 0.33 { 2 } else if frac < 0.66 { 1 } else { 0 };
-        if want <= boss.phase {
-            continue;
-        }
-        boss.phase = want;
-
-        // enrage
-        enemy.speed *= 1.28;
-        enemy.damage *= 1.22;
-        boss.attack_timer = boss.attack_timer.min(1.5);
-        boss.burst_timer = boss.burst_timer.min(2.0);
-
-        // announce + juice
-        let name = boss.kind.def().name;
-        let label = match want {
-            1 => match boss.kind {
-                BossKind::Craterpillar => "BURROW BLOOM",
-                BossKind::Anubot => "SANDSTORM COURT",
-                _ => "ENRAGED",
-            },
-            _ => match boss.kind {
-                BossKind::Craterpillar => "HELMET CHOIR",
-                BossKind::Anubot => "FINAL JUDGMENT",
-                _ => "ENRAGED",
-            },
-        };
-        // (what it says about it is `foley::hear_the_bosses`)
-        everybody.write(Everybody::hears(format!("{name} — {label}!")).and_feels(SHAKE_ENEMY_SLAM_MAX));
-
-        // encirclement burst: a ring of adds crests the horizon around the player
-        let ring = (8 + want as usize * 3).min(room);
-        room -= ring;
-        // Encircle whoever this boss is closest to; if nobody is up, skip the ring but
-        // keep the enrage above — phases must not depend on finding a player.
-        let Some(victim) = crate::player::nearest_astronaut(enemy.dir, &snaps, planet.radius) else {
-            continue;
-        };
-        let (t, b) = sphere::tangent_frame(victim.dir);
-        // the ring is drawn from the world's table (its per-kind caps included), at least as
-        // late in the stage as a mid-fight mix
-        let table = crate::content::enemies::spawn_table(planet.kind);
-        let mut by_kind = vec![0u32; EnemyKind::ALL.len()];
-        for e in &q_horde {
-            by_kind[e.kind.index()] += 1;
-        }
-        for i in 0..ring {
-            let a = i as f32 / ring as f32 * std::f32::consts::TAU + rng.gen_range(-0.2..0.2);
-            let heading = t * a.cos() + b * a.sin();
-            let arc = rng.gen_range(SPAWN_ARC_MIN..SPAWN_ARC_MAX);
-            let dir = sphere::offset_dir(victim.dir, heading, arc, planet.radius);
-            let Some(row) = crate::content::enemies::pick_spawn(table, scaling::mix_secs(run.timer, run.stage).max(300.0), &by_kind, sc.party_spawn, &mut rng) else {
-                continue;
-            };
-            by_kind[row.kind.index()] += 1;
-            let elite = want == 2 && row.can_elite && rng.gen_bool(0.25);
-            spawn_enemy_at(&mut commands, &assets, &planet, row.kind, dir, elite, &sc, &mut rng);
-        }
-    }
-}
-
-/// Judge Anubot's Verdict Beam — a lighthouse railbeam that telegraphs, then sweeps the
-/// surface. Idle → charge (dim, slow rotate) → fire (bright, faster, damaging) → idle.
-/// HOST-only: this advances the beam and deals the damage. What it looks like is
-/// `anubot_beam_visuals`, which a co-op client runs on its streamed copy of the boss.
-pub fn anubot_beam_system(
-    time: Res<Time>,
-    q_player: Query<(Entity, &Transform), (With<Player>, Without<AnubotBeam>)>,
-    mut q_boss: Query<(Entity, &Transform, &Enemy, &Boss, &mut AnubotBeam), Without<Stunned>>,
-    mut writer: MessageWriter<PlayerHitMsg>,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    // Every astronaut in the corridor is hit — a sweeping beam is AoE, not single-target.
-    let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (e, tf, enemy, boss, mut beam) in &mut q_boss {
-        beam.timer -= dt;
-        beam.angle = (beam.angle + AnubotBeam::spin(beam.state, boss.phase) * dt) % std::f32::consts::TAU;
-        if beam.timer <= 0.0 {
-            beam.state = match beam.state {
-                0 => 1,
-                1 => 2,
-                _ => 0,
-            };
-            beam.timer = AnubotBeam::state_secs(beam.state, boss.phase);
-        }
-        // damage while firing
-        if beam.state != 2 {
-            continue;
-        }
-        let up = tf.translation.normalize_or_zero();
-        let heading = beam.heading(up);
-        for (pe, pp) in ppos.iter().copied() {
-            let v = pp - tf.translation;
-            let along = v.dot(heading);
-            let perp = (v - heading * along - up * v.dot(up)).length();
-            if along > 0.0 && along < BEAM_LENGTH && perp < BEAM_WIDTH {
-                writer.write(PlayerHitMsg {
-                    victim: pe,
-                    amount: enemy.damage * 1.2,
-                    from: tf.translation,
-                    attacker: Some(e),
-                });
-            }
-        }
-    }
-}
-
-/// The Verdict Beam as everyone SEES it: the light, and the body that turns to look down it
-/// (how he rears up behind it is his tag's: `horde::act`). Runs on host and client alike — on a
-/// client the boss is a streamed proxy whose `AnubotBeam` is kept in step from BossRec — so a
-/// joiner gets the same dodge tell the host does. Must run after whatever placed the boss this
-/// frame (enemy_move on the host, drive_boss_proxies on a client).
-#[allow(clippy::type_complexity)]
-pub fn anubot_beam_visuals(
-    mut commands: Commands,
-    time: Res<Time>,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    mut q_boss: Query<(Entity, &Enemy, &mut Transform, &Boss, &AnubotBeam)>,
-    mut q_vis: Query<
-        (Entity, &AnubotBeamVis, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>),
-        Without<AnubotBeam>,
-    >,
-) {
-    let mut lit: HashMap<Entity, (Vec3, Vec3, u8, f32)> = HashMap::new();
-    for (e, enemy, mut tf, boss, beam) in &mut q_boss {
-        let up = enemy.dir;
-        let heading = beam.heading(up);
-        if beam.state > 0 {
-            // he comes round to it while it gathers, and may not lag behind it once it burns
-            let weight = if beam.state == 2 { 0.6 } else { 2.4 };
-            tf.rotation = horde::come_round(tf.rotation, up, heading, weight, time.delta_secs());
-        }
-        let since = AnubotBeam::state_secs(beam.state, boss.phase) - beam.timer;
-        lit.insert(e, (up, heading, beam.state, since));
-    }
-
-    // place / colour / show the light
-    for (ve, vis, mut tf, mut visibility, mut mat) in &mut q_vis {
-        let Some((up, heading, state, since)) = lit.get(&vis.boss).copied() else {
-            // Its boss is gone (dead, or a client's proxy reaped): the light goes with it.
-            commands.entity(ve).try_despawn();
-            continue;
-        };
-        if state == 0 {
-            *visibility = Visibility::Hidden;
-            continue;
-        }
-        *visibility = Visibility::Visible;
-        // a third as wide while it only warns; it bursts open as it fires
-        let wide = if state == 2 { 0.3 + 0.7 * (since / 0.12).clamp(0.0, 1.0) } else { 0.3 };
-        tf.translation = planet.surface_point(up);
-        tf.rotation = sphere::frame_quat(up, heading);
-        tf.scale = Vec3::new(wide, 1.0, 1.0);
-        let want = if state == 2 { &assets.beam_fire_mat } else { &assets.beam_charge_mat };
-        if mat.0 != *want {
-            mat.0 = want.clone();
-        }
-    }
-}
-
-/// Spawn the (hidden) light that `anubot_beam_visuals` drives for `boss`. Shared by the host's
-/// `spawn_boss` and the client's boss proxy, so both build the identical visual.
-pub fn spawn_anubot_beam_vis(commands: &mut Commands, meshes: &mut Assets<Mesh>, assets: &EnemyAssets, planet: &CurrentPlanet, boss: Entity) {
-    // (he leans metres out of the box his mesh was measured in, and there is one of him)
-    commands.entity(boss).insert(bevy::camera::visibility::NoFrustumCulling);
-    let mut light = |fat| meshes.add(horde::bosses::verdict_beam(planet.radius, BEAM_LENGTH, BEAM_WIDTH, fat));
-    commands.spawn((
-        AnubotBeamVis { boss, hull: light(0.14) },
-        Mesh3d(light(0.0)),
-        MeshMaterial3d(assets.beam_charge_mat.clone()),
-        Transform::default(),
-        Visibility::Hidden,
-        StageScoped,
-    ));
-}
-
-/// DEV (`--dev` only): press B during play to summon the current planet's stage boss
-/// immediately (so the Craterpillar is testable without surviving 8+ minutes). Host/solo
-/// only — a client summoning a boss would spawn one its host never simulates.
-pub fn debug_spawn_boss(
-    mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    mut run: ResMut<RunState>,
-    q_player: Query<&Player, With<crate::player::LocalPlayer>>,
-    q_party: Query<&crate::run::PlayerState, With<Player>>,
-    mut banners: MessageWriter<crate::messages::BannerMsg>,
-) {
-    if !keys.just_pressed(KeyCode::KeyB) {
-        return;
-    }
-    let Ok(p) = q_player.single() else { return };
-    let kind = match planet.kind {
-        crate::content::planets::PlanetKind::Moon => BossKind::Craterpillar,
-        _ => BossKind::Anubot,
-    };
-    let sc = Scaling::for_run(&run, scaling::living_party(q_party.iter()));
-    spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
-    run.boss_spawned = true;
-    banners.write(crate::messages::BannerMsg(format!("[DEV] {} SUMMONED", kind.def().name)));
-}
-
-/// Records the Craterpillar head's path and threads its body segments along it;
-/// segments deal contact damage and vanish when the head dies.
-#[allow(clippy::type_complexity)]
-pub fn craterpillar_update(
-    mut commands: Commands,
-    time: Res<Time>,
-    planet: Res<CurrentPlanet>,
-    run: Res<RunState>,
-    q_player: Query<(Entity, &Transform), (With<Player>, Without<CraterpillarSegment>, Without<CraterpillarHead>)>,
-    mut set: ParamSet<(
-        Query<(Entity, &Transform, &mut CraterpillarHead)>,
-        Query<(Entity, &CraterpillarSegment, &mut Transform, &Mesh3d, &MeshMaterial3d<HordeMat>, &bevy::mesh::MeshTag)>,
-    )>,
-    mut writer: MessageWriter<PlayerHitMsg>,
-    mut gone: MessageWriter<crate::orbit::Gone>,
-) {
-    use std::collections::HashMap;
-    let t_now = time.elapsed_secs();
-    // 1) extend each head's trail (distance-based so it's framerate-independent)
-    let mut snapshots: HashMap<Entity, Vec<Vec3>> = HashMap::new();
-    for (e, tf, mut head) in &mut set.p0() {
-        let d = tf.translation.normalize_or_zero();
-        let need = head.trail.front().map(|f| f.distance(d) * planet.radius > WORM_TRAIL_STEP).unwrap_or(true);
-        if need && d != Vec3::ZERO {
-            head.trail.push_front(d);
-        }
-        let cap = WORM_SEGMENTS * WORM_STRIDE + 4;
-        while head.trail.len() > cap {
-            head.trail.pop_back();
-        }
-        snapshots.insert(e, head.trail.iter().copied().collect());
-    }
-
-    // 2) place segments along their head's trail + contact damage
-    let ptf: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
-    for (se, seg, mut stf, mesh, mat, tag) in &mut set.p1() {
-        let Some(trail) = snapshots.get(&seg.head) else {
-            // The head is gone, so the worm goes: pulled up after it bead by bead.
-            gone.write(crate::orbit::Gone {
-                mesh: mesh.0.clone(),
-                mat: mat.0.clone(),
-                tag: tag.clone(),
-                pos: stf.translation,
-                scale: seg.scale,
-                way: Vec3::ZERO,
-                heft: crate::orbit::Heft::Elite,
-                crit: false,
-                tint: crate::bits::GOLD,
-                body: crate::bits::lin(BossKind::Craterpillar.def().color),
-                wait: ORBIT_HOLD[2] + 0.075 * (seg.idx + 1) as f32,
-                net: None,
-            });
-            commands.entity(se).despawn();
-            continue;
-        };
-        if trail.is_empty() {
-            continue;
-        }
-        let i = (seg.idx * WORM_STRIDE).min(trail.len() - 1);
-        let dir = trail[i];
-        // ---- undulation: a wave travelling down the body (skill recipe R6).
-        // Each segment lags the one ahead by a fixed phase, so the worm ripples
-        // instead of sliding along the trail like a flat train.
-        let phase = t_now * 3.9 - seg.idx as f32 * 0.8;
-        let ripple = phase.sin();
-        // Nearly uniform amplitude: a big whip growth down the body reads as FLOPPY
-        // (tail flailing loose). A muscular worm holds its shape — barely any growth.
-        let whip = 1.0 + seg.idx as f32 * 0.015;
-        let lift = ripple * 0.40 * seg.scale * whip;
-        let pos = planet.surface_point(dir) + dir * (seg.scale * 0.6 + lift);
-        stf.translation = pos;
-        // orient along the trail toward the next-newer point
-        let ahead = trail[i.saturating_sub(1)];
-        let fwd = (planet.surface_point(ahead) - pos).normalize_or_zero();
-        let fwd = if fwd == Vec3::ZERO { sphere::tangent_frame(dir).0 } else { fwd };
-        let base = sphere::frame_quat(dir, fwd);
-        // serpentine: roll into the wave AND yaw side-to-side a quarter-phase later,
-        // so the body snakes rather than just bobbing.
-        stf.rotation = base
-            * Quat::from_rotation_z(ripple * 0.26 * whip)
-            * Quat::from_rotation_y((phase - 1.57).sin() * 0.13);
-        // squash on the down-beat, stretch on the crest (volume preserved)
-        let sy = 1.0 + ripple * 0.12;
-        stf.scale = Vec3::new(seg.scale / sy.sqrt(), seg.scale * sy, seg.scale / sy.sqrt());
-
-        {
-            for (pe, pp) in ptf.iter().copied() {
-                let reach = seg.scale * 0.6 + PLAYER_RADIUS + 0.25;
-                if pos.distance_squared(pp) < reach * reach {
-                    writer.write(PlayerHitMsg { victim: pe, amount: seg.damage, from: pos, attacker: None });
-                }
-            }
-        }
     }
 }
 
@@ -1340,7 +837,8 @@ pub fn enemy_move(
     run: Res<RunState>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform, Has<crate::bestiary::Tracked>), Without<Enemy>>,
     mut q: Query<
-        (Entity, &mut Enemy, &mut Transform, Has<Stunned>, Has<Boss>, Option<&AnubotBeam>),
+        (Entity, &mut Enemy, &mut Transform, Has<Stunned>),
+        // (a boss goes where its fight takes it: `bosses`)
         (Without<Buried>, Without<crate::interact::Pot>, Without<crate::bestiary::SelfSteered>),
     >,
 ) {
@@ -1366,10 +864,10 @@ pub fn enemy_move(
         .map(|(_, _, ps, _, tracked)| (horde_lure(ps.revealed(), tracked), tracked))
         .unzip();
     let t_now = time.elapsed_secs();
-    // §4 night risk: the horde is faster on the night side (bosses keep their authored pace)
+    // §4 night risk: the horde is faster on the night side
     let sun = crate::daynight::Sun::of(&run);
 
-    for (entity, mut e, mut tf, stunned, is_boss, beam) in &mut q {
+    for (entity, mut e, mut tf, stunned) in &mut q {
         // Each enemy chases whoever is closest ALONG THE SURFACE (as the lure reads it).
         let pick = chase_target(e.dir, &snaps, &lure, planet.radius);
         let target = snaps[pick];
@@ -1378,8 +876,7 @@ pub fn enemy_move(
         tick_enemy(&mut e, dt);
 
         let r = planet.surface(e.dir);
-        let night = if is_boss { 1.0 } else { sun.enemy_speed(e.dir) };
-        let mut eff_speed = e.speed * (1.0 - e.slow) * night;
+        let mut eff_speed = e.speed * (1.0 - e.slow) * sun.enemy_speed(e.dir);
         // A tracked astronaut is a beacon: the far horde closes on it faster (§9 Beacon Tick).
         let to_player_arc = sphere::arc_dist(e.dir, player_dir, planet.radius);
         if tracked[pick] && to_player_arc > TRACKER_SPEEDUP_ARC {
@@ -1443,8 +940,7 @@ pub fn enemy_move(
         }
 
         e.dir = new_dir;
-        let look = beam.map_or(player_pos, |b| b.faces(new_dir, tf.translation, player_pos));
-        animate_crowd(&mut e, &mut tf, &planet, look, eff_speed, dt, t_now);
+        animate_crowd(&mut e, &mut tf, &planet, player_pos, eff_speed, dt, t_now);
     }
 }
 
@@ -1938,44 +1434,6 @@ pub fn enemy_projectiles(
     }
 }
 
-/// Boss specials: expanding slam telegraph + radial projectile bursts.
-pub fn boss_attacks(
-    mut commands: Commands,
-    time: Res<Time>,
-    assets: Res<EnemyAssets>,
-    planet: Res<CurrentPlanet>,
-    // (bosses are immune to stuns; the filter keeps "stunned foes don't attack" universal)
-    mut q: Query<(&Enemy, &mut Boss, &Transform), Without<Stunned>>,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    for (e, mut boss, tf) in &mut q {
-        boss.attack_timer -= dt;
-        boss.burst_timer -= dt;
-        if boss.attack_timer <= 0.0 {
-            boss.attack_timer = 6.5;
-            commands.spawn(telegraph_bundle(&planet, Telegraph { timer: 1.4, max: 1.4, radius: 7.0, damage: e.damage * 1.6, dir: e.dir, ring: true }));
-        }
-        if boss.burst_timer <= 0.0 {
-            boss.burst_timer = 9.0;
-            let (t, b) = sphere::tangent_frame(e.dir);
-            for i in 0..12 {
-                let a = i as f32 / 12.0 * std::f32::consts::TAU;
-                let h = t * a.cos() + b * a.sin();
-                commands.spawn((
-                    EnemyProjectile { dir: e.dir, heading: h, speed: 9.0, damage: e.damage * 0.8, life: 5.0, hover: 1.0 },
-                    Mesh3d(assets.proj_mesh.clone()),
-                    MeshMaterial3d(assets.proj_mat.clone()),
-                    Transform::from_translation(tf.translation),
-                    StageScoped,
-                ));
-            }
-        }
-    }
-}
-
 /// Everything a telegraph spawns with — shared by the host's attacks and a client's streamed
 /// copy, so both warn of the same thing in the same place (`peril::danger` paints it).
 pub fn telegraph_bundle(planet: &CurrentPlanet, tg: Telegraph) -> impl Bundle {
@@ -2061,8 +1519,8 @@ pub fn telegraphs(
     }
 }
 
-/// PRESENTATION: in high-contrast mode a white outline hull goes on every shot and on the verdict
-/// beam (whatever is painted on the ground is outlined where it is painted, `peril`). Children,
+/// PRESENTATION: in high-contrast mode a white outline hull goes on every shot (whatever is
+/// painted on the ground is outlined where it is painted: `peril`, `bosses::paint`). Children,
 /// so they move and despawn with their hazard. Toggling high contrast mid-run (pause menu)
 /// outlines, or strips, every hazard already in the air.
 #[allow(clippy::type_complexity)]
@@ -2071,7 +1529,6 @@ pub fn outline_hazards(
     assets: Res<EnemyAssets>,
     save: Res<crate::save::MetaSave>,
     shots: Query<(Entity, Option<Ref<EnemyProjectile>>, Option<Ref<MortarShell>>), (Or<(With<EnemyProjectile>, With<MortarShell>)>, With<Mesh3d>)>,
-    beams: Query<(Entity, Ref<AnubotBeamVis>)>,
     hulls: Query<Entity, With<Outline>>,
     mut last_hc: Local<Option<bool>>,
 ) {
@@ -2086,8 +1543,8 @@ pub fn outline_hazards(
         }
         return;
     }
-    let shots = shots.iter().map(|(e, p, m)| (e, p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added()), assets.proj_outline_mesh.clone()));
-    for (e, added, hull) in shots.chain(beams.iter().map(|(e, r)| (e, r.is_added(), r.hull.clone()))) {
+    let shots = shots.iter().map(|(e, p, m)| (e, p.is_some_and(|r| r.is_added()) || m.is_some_and(|r| r.is_added())));
+    for (e, added) in shots {
         // a hazard gets an outline when it appears, or when outlines were just switched on
         if !added && !toggled {
             continue;
@@ -2095,7 +1552,7 @@ pub fn outline_hazards(
         // `get_entity`: a hazard can be retired in the very frame it is first seen here
         let Ok(mut ec) = commands.get_entity(e) else { continue };
         ec.with_children(|c| {
-            c.spawn((Outline, Mesh3d(hull), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
+            c.spawn((Outline, Mesh3d(assets.proj_outline_mesh.clone()), MeshMaterial3d(assets.outline_mat.clone()), Transform::IDENTITY));
         });
     }
 }
@@ -2128,11 +1585,9 @@ pub fn apply_danger_palette(
         return;
     }
     let Some(assets) = assets else { return };
-    let targets = [&assets.proj_mat, &assets.beam_charge_mat, &assets.beam_fire_mat];
-    for (handle, base) in targets.into_iter().zip(danger_looks(want.palette)) {
-        if let Some(m) = materials.get_mut(handle) {
-            m.base_color = base;
-        }
+    // (unlit: it draws exactly this colour)
+    if let Some(m) = materials.get_mut(&assets.proj_mat) {
+        m.base_color = want.palette.danger_shot();
     }
     for handle in [&assets.horde_mat, &assets.ghost_night_mat, &assets.edge_mat, &assets.struck_mat, &assets.cold_mat] {
         if let Some(m) = bodies.get_mut(handle) {

@@ -178,6 +178,10 @@ marked *headless* do nothing in a window.
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
 | `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
 | `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
+| `--boss NAME [--phase N]` | both (windowed: dev) | that boss, in that fight, a second into the run, on his own world; a bot with an average hand of cards and good feet fights it to its end. Names: `jr rover worm welcome drill judge phone ballerina cosmonaut`. Headless it fails if the boss cannot be finished, or if nobody answered the Cosmonaut; `BOSS OK` says how long each fight took, `BOSS TALLY` what did the damage and from how far off |
+| `--bare`, `--seed N`, `--mortal`, `--unhurt`, `--off METRES`, `--daft`, `--mark 1\|2`, `--cost` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it (headless he cannot, otherwise); nobody can (in a window); he keeps that far away; he gets out of the way of nothing; he is as strong as at the first or the second mini-boss; what a boss costs a frame, piece by piece |
+| `--netlog` with `--boss` | windowed, dev | every step of the fight as this machine saw it begin, every throw and every beat on which the ground let go, a `BOSS LOG` line each: two logs side by side say whether two windows had the same fight |
+| `--fine N` | windowed, dev | no step of the world is longer than an Nth of a second, however long a picture takes: without a graphics card the game then goes slowly, and not in strides of a quarter of a second, in which nobody is ever thrown anywhere |
 | `--give LIST`, `--levelupnow`, `--evolvenow`, `--enemies LIST` | windowed, dev | weapons, three level-ups, an evolution, chosen enemies, a few seconds in |
 | `--downpeer`, `--splitsquad` | windowed, dev | a teammate goes down; the squad stands at opposite poles |
 | `--sun RAD`, `--sunshrink 0..1`, `--staticsoon`, `--warp noon/dusk/night` | windowed, dev | the hour, and how soon it ends |
@@ -187,6 +191,7 @@ marked *headless* do nothing in a window.
 | `--clock`, `--without` (with `--film`) | windowed, dev | what a drawn frame of the scene costs, second by second, in the processor's time; and the scene of an event without the event, to compare it with |
 | `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
 | `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
+| `--ghosts` | windowed, dev | asks every draw the renderer has kept from the frame before whether that body is still there, in that mesh, under that number (`ghosts.rs`). A `GHOST` line in the log is a bug, whether anybody saw it or not |
 | `--bank FILE` | dev | another set of recordings for one run (section 17) |
 
 ### 3.1c The scripts in `tools/dev/`
@@ -282,7 +287,7 @@ Progress lines come from `bot_watchdog` (`src/headless.rs:174-179`); the summary
 | Something died | `run.kills == 0` | `--fast-boss` | `src/headless.rs:338-341` |
 | XP pipeline | Summary level < 2 while `kills > 50` | never | `src/headless.rs:342-345` |
 | Spawner alive | No live `Enemy` and the boss is not dead | never | `src/headless.rs:346-349` |
-| Boss path | `--fast-boss` and `boss_spawned == false` | not `--fast-boss` | `src/headless.rs:350-353` |
+| Boss path | `--fast-boss` and `boss_spawned == false`; or the boss was there and nobody was hurt by anything in the whole run (a crush at the end of a stage that touches nobody is not one) | not `--fast-boss` | `src/headless.rs` |
 | Sound | The world's score was not put on, he walked without a sound, 30 kills and none was heard, or the boss or The Static came and the band did not notice; or one of the two things the bot never does (join a game, jump) went unheard in its own little test | never | `src/ears.rs` (`Heard::judge`), `audio::self_check`, `music::self_check` |
 
 If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: ...` line and calls `std::process::exit(1)` (`src/headless.rs:354-358`).
@@ -295,9 +300,9 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 |---|---|---|---|
 | `--headless 2400` | Spawner, steering, the weapon chain, kills, drops, XP to level-ups, panel resolution, comet cash-outs, no cap breach, no NaN over about 79 s of sim time | Menus, input, rendering, audio, co-op wire, interactables other than charge shrines | Pass |
 | `--headless 2400 --coop2` | Host correctness with two `Player`/`PlayerState` astronauts: shared XP, per-player targeting, run continues while one player is alive. Before Stage 3 this path showed a frozen clock and 0 kills | Anything on the wire; the second astronaut is not driven by `InputIntent` | Pass (last run as `--headless --coop2`, i.e. 1500 ticks) |
-| `--headless 1200 --fast-boss` | The boss spawns at the boss mark and the late-game mix (Beamer, Lobber, UFO, Burrower) runs without panicking | That the bot can fight: today it dies at level 1 with 0 kills and still passes, because the kill check is skipped | Pass (weak) |
+| `--headless 1200 --fast-boss` | The boss spawns at the boss mark and the late-game mix (Beamer, Lobber, UFO, Burrower) runs without panicking | That the boss can be beaten: that is `--boss NAME`, where the bot has the cards of that minute and fights it to its end | Pass |
 | `--headless 1200 --fast-boss --coop2` | Same, with two astronauts | | Flaky, 1 of 3 passed, because of the summary-query bug above |
-| `--headless ... --planet mars` | With `--fast-boss` added, Anubot and the Verdict Beam run (a plain 2400-tick run ends about 79 s into a 600 s stage, long before the 90 s boss mark, and before the first event) | | Not re-run for this document |
+| `--headless ... --planet mars` | With `--fast-boss` added the Judge comes, on the Dark Moon the Cosmonaut (a plain 2400-tick run ends about 79 s into a 600 s stage, long before the 90 s boss mark, and before the first event) | | Pass |
 | `--headless 1200 --event NAME`, also with `--coop2` | That event, from three seconds after the landing to its end, on every astronaut: each is put where it happens (section 11.15). The schedule itself is checked on 200 seeds in every smoke (`RULES`, "planetary events") | The pictures; the wire | |
 | `--headless 3600 --skies` | That what the schedule promises comes true in a real stage: the run's clock, its pages, its boss | | |
 
@@ -325,8 +330,10 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/meshkit.rs` | | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`), limb tags for GPU animation, and `icosphere()` | `MeshData`; `LimbTag`; `ATTRIBUTE_LIMB`; `icosphere` |
 | `src/horde.rs`, `src/horde/` | | What every enemy and boss looks like and how it moves: models (`cast.rs`, `bosses.rs`), the shared material, the per-body tag, who is doing what (`acting.rs`), contact sheets (`sheets.rs`), a crowd to time (`crowd.rs`). Presentation only | Section 16.7; `HordeMat`; `Body`; `Act`; `act`; `dead_tag` |
 | `src/horde.wgsl` | | The horde's vertex stage (main pass, prepass and shadows alike) and everything drawn on a face | Section 16.7 |
+| `src/neighbours.rs`, `src/neighbours/` | | The seven of Act II (P11): one file each (`shroom`, `node`, `wisp`, `vacuum`, `gnome`, `herald`, `pinata`), who comes after dark (`night`), what a joiner is told (`wire`), how they stand (`look`), what is drawn round them (`show`), what they sound like (`noise`), their films (`film`) and the staged test (`probe`). Their rules are one plugin, `NeighbourRules`, for the game and the headless one alike | Sections 11.3, 11.5 |
 | `src/player.rs` | 875 | The astronaut: components, spawning, the rig, local input gathering, movement and physics, the animator, the camera, cursor lock, per-player upkeep | Section 8; `spawn_player` `:117-175`; `build_astronaut_rig` `:183-313`; `gather_local_input` `:382-414`; `player_input` `:418-520`; `player_physics` `:523-589`; `animate_rig` `:617-706`; `camera_rig` `:747-824`; `cursor_control` `:827-839`; `player_upkeep` `:842-875` |
-| `src/enemies.rs` | 1663 | The horde and bosses: components, assets, spatial hash, spawn director, steering, where each body stands (`animate_crowd`; the rest of its looks are `src/horde.rs`), every enemy attack, the Craterpillar and Anubot, telegraphs, the DEV boss key | `director_spawn` `:539-626`; `spawn_boss` `:628-714`; `enemy_move` `:1019-1121`; `animate_crowd` `:1129-1193` |
+| `src/enemies.rs` | 1663 | The horde: components, assets, spatial hash, spawn director, steering, where each body stands (`animate_crowd`; the rest of its looks are `src/horde.rs`), every enemy attack, telegraphs | `director_spawn`; `enemy_move`; `animate_crowd` |
+| `src/bosses.rs`, `src/bosses/` | | The big ones: a table of fights for each of them and the one machine that plays it. One file to a boss (`worm`, `judge`, `cosmonaut`, `welcome`, `prospector`, `party_line`, `ballerina`, `small`), and `threat` (the shapes that hurt), `arena` (the host's half), `rig` (bodies put together every frame), `paint`, `noise`, `furniture`, `wire`, `probe` | Section 11.6; `Phase`; `Move`; `Fight`; `Guard`; `threat::Shape`; `rules` and `looks` (what the two apps register) |
 | `src/combat.rs` | 1024 | Player weapons (nine behaviours), projectiles, drones, beams, auras, faders, and damage resolution in both directions | `weapon_fire` `:212-577`; `apply_hits` `:877-970`; `apply_player_hits` `:973-1024` |
 | `src/pickups.rs` | 404 | Drops and collection: XP gems, gold, silver, food, powerups; kill loot; gem merging | `pickup_update` `:110-234`; `kill_drops` `:296-372`; `gem_merge` `:375-404` |
 | `src/interact.rs` | 551 | Interactables: pots, chests, Shady Guy, greed/magnet shrines, Moai, microwave, cage, teleporter, charge shrines; the seeded layout | `spawn_interactables` `:135-296`; `spawn_teleporter` `:299-335`; `charge_shrines` `:338-390`; `interact_system` `:394-551` |
@@ -351,7 +358,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/content/characters.rs` | 245 | 12 heroes: `AstronautKind`, `Passive`, `AstronautDef` | Appendix B |
 | `src/content/weapons.rs` | 518 | 16 base weapons + 16 evolutions: `WeaponKind`, `Behavior`, `WeaponDef`, level scaling | Appendix B |
 | `src/content/items.rs` | 249 | 22 items: `ItemKind`, `ItemDef` | Appendix B |
-| `src/content/enemies.rs` | 243 | 9 enemy kinds, 4 bosses, the spawn mix, elite modifiers, time scaling | Appendix B |
+| `src/content/enemies.rs` | 243 | 16 enemy kinds, 9 bosses and which world they belong to, the spawn mix, elite modifiers, time scaling | Appendix B |
 | `src/content/planets.rs` | 147 | 3 planets: `PlanetKind`, `PlanetDef`, `FloraStyle`, tier chains | Appendix B |
 | `src/content/quests.rs` | 84 | 16 quests: `QuestKind`, `Reward` | Appendix B |
 | `src/content/tomes.rs` | 57 | 8 tomes: `TomeKind`, `TomeDef`, silver cost | Appendix B |
@@ -392,8 +399,9 @@ Everything else is registered directly in `main()` (`src/main.rs:90-333`).
 | `NetRole` gating | Anything that mutates world state, deals damage, rolls loot, changes `RunState` counters or writes the save runs `.run_if(net::is_simulating)` (Solo and Host). Visual and local systems stay ungated | THE SWITCH (section 14.13) |
 | Pause | Every non-`Playing` `RunPhase` pauses `Time<Virtual>` (`src/fx.rs:47-59`) | Section 6.3 |
 | `StageScoped` | Everything spawned for a stage carries it; stage changes and `OnExit(InRun)` despawn all of it, astronauts included | Carry anything you need across (sheets) before the sweep |
-| Pots and bosses are `Enemy` | A pot is `Pot` + `Enemy{speed 0, contact_cd INF, hp 1}` (`src/interact.rs:164-192`); a boss is `Enemy{kind: Bruiser}` + `Boss` (`src/enemies.rs:659-677`) | Filter pots out (`Without<Pot>`, `speed == 0`) wherever "enemy" means horde; key boss visuals off `BossKind`, never `Enemy.kind` |
+| Pots and bosses are `Enemy` | A pot is `Pot` + `Enemy{speed 0, contact_cd INF, hp 1}` (`src/interact.rs:164-192`); a boss is `Enemy{kind: Bruiser}` + `Boss` + `Fight` (`bosses::body_of`, `bosses::raise`) | Filter pots out (`Without<Pot>`, `speed == 0`) wherever "enemy" means horde; key boss visuals off `BossKind`, never `Enemy.kind` |
 | Snapshot before mutate | Systems that loop `&mut` over enemies first copy astronaut positions into a `Vec<AstronautSnap>` (`src/player.rs:44-53`) | Bevy query conflicts (B0001) and cost |
+| Taking a mesh off | `Mesh3d` goes together with its `MeshMaterial3d`, never alone (or the entity is hidden, or despawned) | Bevy 0.18 forgets a retained draw when the MATERIAL goes. A part that keeps its paint is drawn for ever, under a number that is given to whoever is spawned next, and now and then there is a grey spike right across the picture (an emptied weapon slot did it; `--ghosts` finds such things) |
 | Great-circle distance | Targeting uses `sphere::arc_dist`, never `Vec3::distance`, for "who is nearest" (`src/player.rs:55-64`) | Chords under-read across the planet |
 
 ---
@@ -549,9 +557,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | D1 | `rebuild_hash` | `src/enemies.rs:473` | all | Rebuilds `SpatialHash` from every `Enemy` transform (pots and client proxies included) |
 | D2 | `director_spawn` | `src/enemies.rs:539` | sim | Time-banked wave spawner (section 11.3) |
 | D3 | `enemy_move` | `src/enemies.rs:1019` | sim | Great-circle steering, standoff/strafe for ranged kinds, separation, knockback, crowd animation. Must stay gated: proxies carry a real `Enemy` |
-| D4 | `craterpillar_update` | `src/enemies.rs:941` | all | Records the worm head's trail and places its 12 segments; segment contact damage (inert on clients, nothing consumes it) |
-| D5 | `anubot_beam_system` | `src/enemies.rs:798` | sim | Verdict Beam state machine, damage and visual |
-| D6 | `boss_phase_system` | `src/enemies.rs:720` | sim | Enrage at 66%/33% HP plus an add ring |
+| D4 | the bosses (`bosses::rules`) | `src/bosses.rs` | mixed | A chain of its own between D7 and D8: `arena::run_fights` (sim: whose turn it is, and whom it lands on) or `follow_fights` (client: runs the clock on), `craterpillar_update` (every bead, on every machine), `beads_bite` and `cosmonaut::cling` (sim), `tell` (what gets through to it, and the word `Began`), `spellbound` and `hush` (every machine). Section 11.6 |
 | D7 | `burrower_emerge` | `src/enemies.rs:1196` | sim | Buried timer, eruption damage, eruption ring |
 | D8 | `enemy_contact` | `src/enemies.rs:1237` | sim | Melee contact hits (0.5 s per enemy) |
 | D9 | `spitter_attack` | `src/enemies.rs:1274` | sim | Spitter and UFO shots |
@@ -559,7 +565,6 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | D11 | `lobber_attack` | `src/enemies.rs:1446` | sim | Mortar: landing telegraph plus arcing shell |
 | D12 | `mortar_shells` | `src/enemies.rs:1499` | all | Moves shells along their arc (also animates streamed hazards on clients) |
 | D13 | `enemy_projectiles` | `src/enemies.rs:1522` | all | Moves enemy shots; first astronaut touched takes the hit (damage 0 on clients) |
-| D14 | `boss_attacks` | `src/enemies.rs:1561` | sim | Boss slam ring every 6.5 s and a 12-shot radial burst every 9 s |
 | D15 | `telegraphs` | `src/enemies.rs:1608` | all | Expands telegraph rings and detonates them (damage 0 on clients) |
 
 **E. Player and weapon chain** (`Update`, `.chain()`, InRun & playing; `src/main.rs:215-228`). All ungated: on a client this is local prediction plus cosmetic weapon fire whose `HitMsg`s nothing reads.
@@ -583,7 +588,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | F3 | `pickup_update` | `src/pickups.rs:110` | sim | Attraction, collection, shared XP, per-collector loot, `GrantOut` for the wire |
 | F4 | `run_clock` | `src/director.rs:35` | sim | Stage clock, miniboss/boss marks, teleporter opening, THE STATIC |
 | F5 | `levelup_trigger` | `src/director.rs:118` | all | Opens the local level-up panel when `pending_levelups > 0` |
-| F6 | `debug_spawn_boss` | `src/enemies.rs:915` | all | **DEV key B**: summons the planet's stage boss. Marked "Remove before ship"; not gated |
+| F6 | `debug_spawn_boss` | `src/bosses.rs` | sim, `--dev` | **DEV key B**: summons the planet's stage boss |
 
 **G. Comet and storm** (`Update`, `(comet_system, dust_storm_system).run_if(is_simulating).chain()`, InRun & playing; `src/main.rs:249-254`)
 
@@ -622,7 +627,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 |---|---|---|---|
 | `update_hud` | `src/ui/hud.rs:315` | | Timer, bonks, gold, silver, level, HP text and bar, XP bar, prompt, powerups, hurt vignette (ParamSet at the 8 cap) |
 | `update_weapon_row` | `src/ui/hud.rs:385` | | Rebuilds the weapon/item tray when the weapon list changes |
-| `update_boss_bar` | `src/ui/hud.rs:567` | | Shows the boss with the largest `max_hp` |
+| `update_boss_bar` | `src/ui/hud.rs` | | Shows the boss with the largest `max_hp`, with a mark at every line where one of his fights ends and the next begins (`bosses::marks`); nothing for one that is done fighting |
 | `update_comet_hud` | `src/ui/hud.rs:547` | | Comet tail count and charge bar |
 | `update_dust_overlay` | `src/ui/hud.rs:532` | | Fades the Mars haze in and out |
 | `update_edge_markers` | `src/ui/hud.rs:446` | | Screen-edge squares for off-screen bosses, chests, Shady Guys, the cage, the teleporter and unfinished charge shrines |
@@ -695,14 +700,14 @@ In this table and the next two, a bare `:line` refers to the plugin's own file.
 | `assign_net_ids` | `:240` | `Update` | net-host | | `NetId` for every `Enemy` (pots and bosses included); quarantined recycling |
 | `stream_pickups` | `:602` | `Update` | net-host | | Pickup spawn/despawn events |
 | `stream_hazards` | `:480` | `Update` | net-host | | `Added<EnemyProjectile/Telegraph/MortarShell>` to hazard events |
-| `stream_bosses` | `:862` | `Update` | net-host | | 20 Hz boss list |
+| `bosses::wire::stream` | `src/bosses/wire.rs` | `Update` | net-host | | 20 Hz boss list |
 | `stream_enemies` | `:280` | `Update` | net-host | `.after(assign_net_ids)` | 15 Hz per-client crowd snapshot |
 | `client_stage_transition` | `:775` | `Update` | client | client chain 1 of 8 | Rebuilds the world on a host stage change |
-| `receive_bosses` | `:891` | `Update` | client | chain 2 | Boss proxies |
+| `bosses::wire::receive` | `src/bosses/wire.rs` | `Update` | client | chain 2 | Boss proxies |
 | `receive_pickups` | `:657` | `Update` | client | chain 3 | Loot proxies |
 | `receive_hazards` | `:519` | `Update` | client | chain 4 | Hazard visuals (damage 0) |
 | `receive_enemies` | `:1070` | `Update` | client | chain 5 | Crowd proxies |
-| `drive_boss_proxies` | `:1002` | `Update` | client | chain 6 | Eases boss proxies |
+| `bosses::wire::drive` | `src/bosses/wire.rs` | `Update` | client | chain 6 | Eases boss proxies |
 | `drive_proxies` | `:1206` | `Update` | client | chain 7 | Eases, animates and reaps crowd proxies |
 | `animate_net_pickups` | `:722` | `Update` | client | chain 8 | Bobs streamed loot and flies it to nearby astronauts (cosmetic) |
 | `clear_stream_indices` | `:225` | `OnExit(InRun)` | all | | Clears the three id-to-entity maps |
@@ -763,12 +768,14 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | Peer astronaut on the host | The same without `LocalPlayer`; driven by network `InputIntent` | `seat_joining_players` `src/net.rs:883-951`; carried across stages by `stage_transition` |
 | Replicated astronaut on a client | `PlayerId`, `NetTransform`, `PlayerVitals` (replicon-owned). If its id is not `MyPlayerId`, the client adds `RemoteAstronaut`, `Transform`, `Visibility` and rig children. **Never** `Player`, `PlayerState` or `StageScoped` | replicon; `spawn_remote_rigs` `src/remote.rs:63-112` |
 | Enemy (host/solo) | `Enemy`, `horde::body` (`Mesh3d`, `MeshMaterial3d<HordeMat>`, `Acting`, `MeshTag`), `Transform`, `StageScoped`; `Spitter` (Spitter, UFO), `Buried` (Burrower), `Beamer`, `Lobber` by kind; `NetId` when hosting | `spawn_enemy` `src/enemies.rs:483-536` |
-| Boss or miniboss (host/solo) | `Enemy{kind: Bruiser, elite: true, xp: 50}`, `Boss`, `horde::body`, `Transform`, `StageScoped`; plus `CraterpillarHead` (Craterpillar) or `AnubotBeam` (Anubot); `NetId` when hosting | `spawn_boss` `src/enemies.rs:628-714` |
-| Craterpillar segment | `CraterpillarSegment`, mesh, `HordeMat`, `MeshTag` (its head's, a step late), `Transform`, `StageScoped` (no `Enemy`, not in the hash) | `src/enemies.rs:691-700`; client copy `src/netenemy.rs:967-986` |
-| Anubot beam visual | `AnubotBeamVis`, mesh, material, `Transform`, `Visibility::Hidden`, `StageScoped` | `src/enemies.rs:703-713` |
+| Boss or miniboss (host/solo) | `Enemy{kind: Bruiser, elite: true, xp: 50}`, `Boss`, `Fight`, `Guard`, `horde::body`, `Transform`, `StageScoped`; `MinibossSlot` for the two small ones; `CraterpillarHead`, `AnubotBeam`, `Grip` by kind; `NetId` when hosting | `bosses::raise`, `bosses::body_of` in `src/bosses.rs` |
+| Craterpillar bead | `CraterpillarSegment`, `Part{role: Body or Choir}`, a real `Enemy` (so it can be hit: on the string a blow at it is a blow at the head, in the choir it has health of its own), `SelfSteered`, `horde::body`, `Transform`, `StageScoped` | `worm::string` |
+| A Prospector's shaft | `Part{role: Shaft}`, `StageScoped` | `prospector::dug` |
+| Bodies in several pieces (the tube man, the Cosmonaut) | `rig::Piece`: children of nobody, put where they belong every frame | `src/bosses/rig.rs` |
+| The court's furniture | jurors, the giant gavel, the two obelisks, the wall's rim | `src/bosses/furniture.rs` |
 | Pot | `Pot`, `Enemy{speed 0, contact_cd INF, hp 1}`, mesh, material, `Transform`, `StageScoped`; `NetId` when hosting (never streamed) | `src/interact.rs:161-193` |
 | Crowd proxy (client) | `Enemy{damage 0, xp 0, hp 1, max_hp 1}`, `NetEnemy`, `NetId`, `horde::body`, `Transform`, `StageScoped` | `receive_enemies` `src/netenemy.rs:1132-1160` |
-| Boss proxy (client) | `Enemy{kind: Bruiser, damage 0, hp = fraction, max_hp 1}`, `Boss{timers = INFINITY}`, `NetBoss`, `NetId`, `horde::body`, `Transform`, `StageScoped`; Craterpillar also gets `CraterpillarHead` and 12 segments | `receive_bosses` `src/netenemy.rs:931-986` |
+| Boss proxy (client) | The same body with the same `Fight` in it, `Enemy{damage 0, hp = fraction, max_hp 1}`, `NetBoss`, `NetId` | `bosses::wire::receive` |
 | Enemy hazard | `EnemyProjectile`, `Telegraph` or `MortarShell`, mesh, material, `Transform`, `StageScoped`; on a client also `NetHazard` with damage 0 | `src/enemies.rs:1223-1231,1314-1320,1386-1400,1478-1493,1578-1601`; `src/netenemy.rs:536-577` |
 | Pickup | `Pickup`, mesh, material, `Transform`, `StageScoped`; `PickupNetId` when hosting and on clients | `spawn_pickup` `src/pickups.rs:73-106`; `receive_pickups` `src/netenemy.rs:691-701` |
 | Interactable | `Interactable`, pedestal mesh/material, `Transform`, `StageScoped`, one child shape | `src/interact.rs:198-233,299-335` |
@@ -794,11 +801,14 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `PlayerState` | Per-astronaut sheet: `character: AstronautKind`; `xp`, `level`, `xp_needed`, `pending_levelups`; `gold: u64`; `weapons: Vec<WeaponInstance{kind, level, cd}>`; `items: Vec<(ItemKind, u32)>`; `stats: Stats`; `hp`, `shield`, `shield_cd`, `iframes`; `banishes` (3), `refreshes` (2, Fortuna +2); `banned_items: HashSet<ItemKind>`; `frenzy_timer` (Yuki), `fast_move` (above 1.08 x run speed), `reticle_timer` (0-1.5 s cycle); `powerups: Vec<(PowerupKind, secs)>`; `dead: bool` | `src/run.rs:138-161`; `new` at `src/run.rs:202-234` |
 | `StageScoped` | Marker: despawned by `despawn_stage` and stage transitions | `src/planet.rs:13-14` |
 | `Enemy` | `kind: EnemyKind`; `dir: Vec3` position; `hover` height; `speed`; `damage` (contact); `xp` drop; `hp`, `max_hp`; `elite`; `contact_cd` (0.5 s between contact hits; INF on pots); `slow` 0-0.9; `knock: Vec3` decaying tangent impulse; `flash` hit-flash 0-1; `scale`; `wobble` per-enemy phase; `stride` gait phase | `src/enemies.rs:17-37` |
-| `Boss` | `kind: BossKind`; `attack_timer` (slam), `burst_timer` (radial shots); `phase: u8` 0/1/2 at >66% / 33-66% / <33% HP | `src/enemies.rs:39-45` |
-| `CraterpillarHead` | `trail: VecDeque<Vec3>` of head directions, newest first, one point per 0.55 m, capped at 28 | `src/enemies.rs:49-52,63-65,963` |
-| `CraterpillarSegment` | `head: Entity`, `idx: usize` (0-11), `damage` (70% of head contact), `scale` (tapering) | `src/enemies.rs:55-61` |
-| `AnubotBeam` | `angle` sweep angle; `state: u8` 0 idle, 1 charging, 2 firing; `timer` in the current state (starts idle 2.5 s) | `src/enemies.rs:68-79` |
-| `AnubotBeamVis` | `boss: Entity` | `src/enemies.rs:81-84` |
+| `Boss` | `kind: BossKind`; `phase: u8`, which of its fights this is; `is_done()`: there is somebody there still, and no fight in him | `src/bosses.rs` |
+| `Fight` | everything that is to be known of what a boss is at: `phase`, `step` (Enter, Warn, Strike, Rest), `at` (which move of the list), `n` (how many so far), `t` (seconds into the step), `clock`, `aim`, `mark`, `way`, `extra`. It is what crosses the wire | `src/bosses.rs` |
+| `Guard` | what gets through to it just now: `take`, `floor` (the phase's line: no blow goes below it), `light` (only from in there) | `src/bosses.rs` |
+| `Part` | a piece of a boss that stands somewhere of its own: `boss`, `idx`, `role`, `from`, `to`, `t`, `whole`, `high` | `src/bosses.rs` |
+| `Watches` | an enemy in the light of the Cosmonaut's screen: it stands there, hurts nobody, and nothing aims at it | `src/bosses/cosmonaut.rs` |
+| `CraterpillarHead` | `trail: VecDeque<(Vec3, f32)>`: where the head has been and how far over the ground (or under it), newest first, one point per 0.4 m, 96 of them | `src/bosses/worm.rs` |
+| `CraterpillarSegment` | `head: Entity`, `idx: usize` (0-11), `scale` (tapering) | `src/bosses/worm.rs` |
+| `AnubotBeam` | `state: u8` 0 idle, 1 charging, 2 firing, and the way it points: worked out from his `Fight` every frame (`judge::follow`) for whoever wants to know | `src/bosses/judge.rs` |
 | `Spitter` | `cd` shot cooldown (Spitter and UFO) | `src/enemies.rs:89-92` |
 | `Beamer` | `cd`; `charging` (>0 while painting the aim line); `aim: Vec3` locked heading; `target: Option<Entity>` latched for the whole telegraph | `src/enemies.rs:95-104` |
 | `AimLine` | `owner: Entity` (the Beamer) | `src/enemies.rs:107-110` |
@@ -832,7 +842,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `Replicated` (replicon) | Marks astronauts for replication | added at `src/player.rs:167` |
 | `NetId(u16)` | Enemy wire id: 15-bit id (`ID_MASK 0x7FFF`) plus a flag bit (`0x8000`) used only on the wire | `src/netenemy.rs:50-54` |
 | `NetEnemy` | Client crowd proxy: `target` last streamed direction, `shown` smoothed direction, `speed` derived gait speed, `last_seen` (virtual seconds) | `src/netenemy.rs:113-121` |
-| `NetBoss` | Client boss proxy: `target`, `shown`, `last_seen` | `src/netenemy.rs:129-134` |
+| `NetBoss` | Client boss proxy: where the host has it and what it is meant for there, eased to and not jumped to; the host's clock when it said so | `src/bosses/wire.rs` |
 | `NetHazard` | Marker on client-built hazard visuals | `src/netenemy.rs:472-473` |
 | `PickupNetId(u16)` | Pickup wire id | `src/netenemy.rs:585-586` |
 | `RemoteAstronaut` | Client teammate rig state: smoothed `dir`, `height`, `facing`; derived `speed`, `vel_r`, `grounded`; `anim: RigAnim` | `src/remote.rs:30-41` |
@@ -862,7 +872,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `ParticleAssets` | `mesh`, `mats: Vec<(Pcolor, Handle)>` | `src/fx.rs:74-88` | `setup_particles` |
 | `SpatialHash` | `map: HashMap<IVec3, Vec<(Entity, Vec3)>>` of enemies in 2.2 m world cells | `src/enemies.rs:180-205` | `src/main.rs:96` |
 | `Director` | `spawn_bank` fractional spawns owed; `elite_timer` (45 s, then 40 s); `tick` batch timer | `src/enemies.rs:207-218` | `src/main.rs:97`, reset per stage |
-| `EnemyAssets` | Per-kind `meshes`, `coarse_meshes`, `edge_meshes` (an elite's light) and `mats` maps (every `mats` entry is the same `horde_mat`); `boss_meshes` by `BossKind`, `bead_meshes` by segment; `horde_mat`, `ghost_night_mat`, `edge_mat`; `beam_charge_mat`, `beam_fire_mat`; `proj_mesh`, `proj_mat`; `ring_mesh`, `ring_mat` | `src/enemies.rs:155-174` | `setup_enemy_assets` |
+| `EnemyAssets` | Per-kind `meshes`, `coarse_meshes`, `edge_meshes` (an elite's light) and `mats` maps (every `mats` entry is the same `horde_mat`); `boss_meshes` by `BossKind`, `bead_meshes` by segment; `rig_meshes` (the pieces of the bodies in several pieces), `prop_meshes` (the court's furniture); `horde_mat`, `ghost_night_mat`, `edge_mat`; `proj_mesh`, `proj_mat`; `ring_mesh`, `ring_mat` | `src/enemies.rs:155-174` | `setup_enemy_assets` |
 | `WeaponAssets` | `proj_mesh`, `drone_mesh`, `beam_mesh`, `sweep_mesh`, `aura_mesh`; `mats` and `aura_mats` per `WeaponKind` | `src/combat.rs:18-28` | `setup_weapon_assets` |
 | `PickupAssets` | Gem, coin, food and powerup meshes; `gem_mat`, `big_gem_mat` (value >= 10), `coin_mat`, `silver_mat`, `food_mat`, `power_mat` | `src/pickups.rs:34-46` | `setup_pickup_assets` |
 | `PendingStage(Option<usize>)` | Requested stage index; `>= chain.len()` means victory | `src/director.rs:17-19` | `src/main.rs:98` |
@@ -947,7 +957,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `armor` | 0 | `effective_armor_fraction` a/(a+100) | Duct Tape |
 | `evasion` | 0 | Dodge chance e/(e+100) | Slippery Visor |
 | `lifesteal` | 0 | Chance per hit to heal 1 HP | Vampire Visor |
-| `thorns` | 0 | Flat damage back to the attacker of each hit that names one (contact, Burrower eruption, Anubot beam; not shots, telegraphs or worm segments) | Thorn Plating |
+| `thorns` | 0 | Flat damage back to the attacker of each hit that names one (contact, Burrower eruption, everything a boss lands; not shots, telegraphs or worm segments) | Thorn Plating |
 | `damage` (multiplier) | 1.0 | Weapon damage | Damage tome, Protein Paste, Buzz, Gristle |
 | `crit_chance` | 0.05 | Crit rolls (overcrit above 1.0) | Precision tome, Laser Sight, Reticle, B0-NK per level |
 | `crit_damage` | 2.0 | Crit multiplier | Heavy Payload |
@@ -979,10 +989,10 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 |---|---|---|---|---|
 | `EventFxMsg` | `fx: EventFx` (a star sent down, somebody thrown by a devil), `from_wire` | `events::stars`, `events::devils`; `receive_hazards` | the same, and `stream_hazards` | `EventsPlugin` |
 | `HitMsg` | `source: Option<Entity>` (the shooter; `None` = world, e.g. comet), `target: Entity`, `amount: f32` (final), `crit: bool`, `knock: Vec3` | `weapon_fire` (melee, aura, chain), `projectile_move` and `explode`, `drone_update`, `beam_update`, `comet_system`, `apply_player_hits` (thorns) | `apply_hits` | `src/messages.rs:7-17`; `src/main.rs:113` |
-| `PlayerHitMsg` | `victim: Entity` (mandatory), `amount` (pre-mitigation), `from: Vec3`, `attacker: Option<Entity>` | `anubot_beam_system`, `craterpillar_update`, `burrower_emerge`, `enemy_contact`, `enemy_projectiles`, `telegraphs` | `apply_player_hits` | `src/messages.rs:20-29`; `:114` |
+| `PlayerHitMsg` | `victim: Entity` (mandatory), `amount` (pre-mitigation), `from: Vec3`, `attacker: Option<Entity>` | `bosses::arena`, `burrower_emerge`, `enemy_contact`, `enemy_projectiles`, `telegraphs` | `apply_player_hits` | `src/messages.rs:20-29`; `:114` |
 | `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
 | `NumberMsg` | `pos`, `amount`, `kind: NumKind` (Hit, Crit, Heal, Dodge) | `apply_hits`, `apply_player_hits` (Dodge), `collect` (Heal) | `claim_numbers` | `src/messages.rs:43-57`; `:116` |
-| `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `boss_phase_system`, `debug_spawn_boss`, `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
+| `BannerMsg(String)` | Banner text | `run_clock`, `stage_transition`, `client_stage_transition`, `debug_spawn_boss`, whatever is said to `Everybody` (a boss's next fight has its name there; the boss himself is announced by his own plate, `hud::update_boss_bar`), `collect` (powerups), `charge_shrines`, `interact_system`, `comet_system`, `choice_input` (evolution) | `update_banners` | `src/messages.rs:60-61`; `:117` |
 | `SfxMsg(Sfx)` | One of 80 sounds, his own or the page's: in the middle of his head | About 20 systems | `play_sfx` | `src/messages.rs`; section 17.3 |
 | `SfxAt` | The same, somewhere: `at`, how loud, and `by` (whose doing it is, if anybody's) | Weapons, bosses, gimmicks | `foley::play_placed` | `src/messages.rs`; section 17.3 |
 | `net::GrantOut` | `Xp(f32)` shared grant, or `Loot(PlayerId, PickupKind)` for a remote collector | `pickup_update` | `relay_grants` (host) | `src/net.rs:189-195`; `:369` |
@@ -1098,10 +1108,10 @@ This section states the rules exactly as the code applies them. Design intent li
 | Rule | Value | Where |
 |---|---|---|
 | Stage length (counting down) | 600 s, 540 s, 480 s for stages 1, 2, 3 | `src/config.rs:40`; `src/director.rs:196` |
-| Minibosses | At timer 420 s (Craterpillar Jr) and 120 s (Rover Gone Wrong), on every planet | `src/config.rs:41`; `src/director.rs:74-84` |
-| Stage boss | At timer 90 s: THE CRATERPILLAR on the Moon, JUDGE ANUBOT everywhere else (Mars **and** Dark Moon) | `src/config.rs:42`; `src/director.rs:86-96` |
+| Minibosses | At timer 420 s and 120 s, the world's own two: Craterpillar Jr. and the Rover on the Moon, THE WELCOME COMMITTEE and PROSPECTOR-9 on Mars, THE PARTY LINE and THE BALLERINA on the Dark Moon | `src/config.rs`; `minibosses(world)` in `src/content/enemies.rs`; `src/director.rs` |
+| Stage boss | At timer 90 s: THE CRATERPILLAR on the Moon, JUDGE ANUBOT on Mars, THE HOLLOW COSMONAUT on the Dark Moon | `src/config.rs`; `stage_boss(world)`; `src/director.rs` |
 | Spawn anchor for bosses | The normalized centroid of all astronaut directions (downed ones included) | `src/director.rs:63-72` |
-| Boss placement | 30 m of arc from the anchor, random heading (`thread_rng`) | `src/enemies.rs:638-644` |
+| Boss placement | `BOSS_ARRIVES_M` 30 m of arc from the anchor (the Cosmonaut a third further: he is on his way somewhere), within `BOSS_ARRIVES_WITHIN` 0.7 rad of the way the squad is looking, so that somebody sees it come | `bosses::spawn_boss` |
 | Teleporter | Once `boss_dead`: spawned 18 m from the anchor in a random direction, news "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE." (`director::TELEPORTER_BANNER`; it is a door wherever a player reads of it) | `src/director.rs:98-103`; `src/interact.rs:299-335` |
 | Clock at 0 | THE STATIC starts (below) | `src/director.rs:105-114` |
 | `elapsed` resets each stage | Stages 2 and 3 restart at 1.0x enemy scaling and a Shambler-only mix | `src/director.rs:197` |
@@ -1137,6 +1147,8 @@ spawn_bank += rate · dt ; every 0.25 s spawn floor(spawn_bank), limited to room
 | 450-539 | + Burrower |
 | 540+ | + Lobber |
 
+- **Who comes to which world** is `content::enemies::spawn_table` now: a row a kind, with the second of the mix clock it joins at, its weight and how many of it may be about at once. Four of the seven neighbours have rows there. One that is worth several bodies is paid for (`neighbours::costs`: a whole doll five spawns, a vacuum three, a node two), and whoever climbs out beside a Chorus Node was paid for as well (`Director::spawn_bank`), so the horde stays as big as the curve says.
+- **After dark** (`neighbours::night::shift`, host): the gnomes, the librarian and the piñata keep to no table. Gnomes come one every 14 to 22 s to an astronaut who stands in the dark, from 4:00 on the mix clock (half that on the Dark Moon), one at a time at first and one more for every half minute of dark, five at the most; the librarian 14 s into THE STATIC, or on the Dark Moon from 3:00 on, one every minute or so; the piñata once or twice a night. They cost the bank nothing and roll dice of their own.
 - Elites: from `elapsed > 150` each spawn has a 1.2% chance, and a guaranteed elite whenever `elite_timer` (45 s, then every 40 s) expires (`src/enemies.rs:612-616`).
 - All spawn-side randomness here comes from `GameRng` (section 12).
 
@@ -1152,7 +1164,7 @@ Solo at difficulty 0 this is about 10 spawns/s at 4.5 minutes and 22/s at the en
 | Elite | HP ×8, damage ×1.8, scale ×1.65, XP ×8; keeps its own colours and wears an `EdgeLight` (16.7) | `src/content/enemies.rs:229-235`; `src/enemies.rs:495-506` |
 | Party difficulty | `max` over every player's `stats.difficulty` (one Cursed build raises it for all) | `src/player.rs:851-852` |
 
-Party size scales spawn count only; per-enemy and boss HP do not scale with players.
+Party size scales the spawn count (`PARTY_SPAWN_SCALE`), the crowd's HP a little (`PARTY_HP_SCALE`: 1, 1.1, 1.2, 1.3) and a boss's a good deal (`PARTY_BOSS_HP_SCALE`: 1, 1.65, 2.25, 2.85).
 
 ### 11.5 Enemy attacks
 
@@ -1166,27 +1178,85 @@ Party size scales spawn count only; per-enemy and boss HP do not scale with play
 | Burrower | Spawns buried near the player, rumbles for 1.3 s, erupts | Eruption hits within 2.6 m | `src/enemies.rs:1196-1234` |
 | Enemy projectile | Travels over the sphere; the first astronaut within √1.1 m takes it | | `src/enemies.rs:1522-1558` |
 | Telegraph | Grows over its timer, then detonates | Ring: hits `0.35·r < d < r + 1`; disc: `d < r + 0.6` | `src/enemies.rs:1608-1647` |
+| Splitshroom | Comes open when it dies: two at 42% of its health, and four at 18% out of those; they are in the air for 0.55 s and bite nobody before they have landed for 0.3 s | Damage 11 / 7 / 4, speed 2.5 / 3.6 / 6.4 m/s, a whole one is worth 8 xp for 112 health | `src/neighbours/shroom.rs` |
+| Chorus Node | Every 4 s somebody comes out of the ground beside it, as long as anybody is within 44 m | Never hits | `node.rs` |
+| Orbiter Wisp | Circles at 9 m, backs off at 7.4 m/s, takes aim for 0.7 s once a lap and fires at 13 m/s; driven into a hill or a rock it is dizzy for 1.7 s. Left alone it goes round the back of a rock on its ring, and over the top of one that has held it up for 1.5 s; three share the ring out within four seconds | | `wisp.rs` |
+| Graviton | From 11 m: 0.9 s of filling its lungs, 3 s of breathing in (16 m, 26 degrees to either side, up to 5 m/s for a man, 7.5 for small enemies, 9 for loot); who gets as far as its mouth is bitten once and thrown out again | Holds 60 things and 8 bodies; all of it comes out when it breaks | `vacuum.rs` |
+| Tidewalker | Moves at 3.4 m/s while nobody has it in his picture or his lamp on it. From the edge of the picture (9.4 m, 1.2 s) a disc under his boots for 0.9 s, radius 2.1 m; still in it, and still not looking: a shove (9 m/s) and 14 x the damage multiplier, never his last hit point. In daylight 1.4 s to stone (`gnome::Stones`): a prop collider on every machine that stops shots | | `gnome.rs` |
+| Static Herald | Points for 1.5 s at the toughest of the crowd within 30 m: he comes at 2.2 times his speed (9.5 m/s at most) for 5 s. Nobody there: somebody climbs out | Within 18 m of her the desk plays everything through a wall (17.2) | `herald.rs` |
+| Glowspore Horror | Runs from 20 m on, for 12 s, 7.3 m/s when you are close and slower when you are not; every blow (one in 0.12 s) knocks a sweet out, 18 at most, and 10 more when it breaks | Never hits | `pinata.rs` |
 | Dust storm | Spitters, UFOs, Beamers and Lobbers do nothing while the local player is inside a storm (Beamers also drop their aim lines) | | `src/enemies.rs:1284,1342-1350,1456` |
 
 ### 11.6 Bosses
 
-| Boss | HP | Speed | Contact dmg | Scale | Role | Mesh |
+Three stage bosses with three different fights each (the Cosmonaut's fourth is not one), and two mini-bosses for every
+world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers are the tables at the top of each file in
+`src/bosses/`.
+
+| Boss | HP | Speed | Contact dmg | Scale | Role | File |
 |---|---|---|---|---|---|---|
-| Craterpillar Jr | 700 | 3.4 | 16 | 2.6 | Miniboss at 7:00 | A caterpillar in toy helmets: propeller cap, dummy, rattle |
-| Rover Gone Wrong | 1100 | 5.2 | 20 | 2.2 | Miniboss at 2:00 | A Mars rover on its lonely birthday: party hat, cake, cables |
-| THE CRATERPILLAR | 5200 | 3.0 | 26 | 4.6 | Moon stage boss | A space helmet with something looking out of it, plus 12 trailing helmets, each with something else inside |
-| JUDGE ANUBOT | 8200 | 3.6 | 32 | 4.2 | Mars and Dark Moon stage boss | A jackal-headed colossus with a gavel, scales and a searchlight eye, plus the Verdict Beam |
+| Craterpillar Jr | 1100 | 3.4 | 16 | 2.6 | Moon, 7:00 | `small` |
+| Rover Gone Wrong | 1700 | 5.2 | 20 | 2.2 | Moon, 2:00 | `small` |
+| THE CRATERPILLAR | 7400 | 3.0 | 26 | 4.6 | Moon, stage boss: the chase, the bloom, the choir | `worm` |
+| THE WELCOME COMMITTEE | 1250 | 2.4 | 18 | 2.6 | Mars, 7:00 | `welcome` |
+| PROSPECTOR-9 | 1450 | 3.0 | 20 | 2.4 | Mars, 2:00 | `prospector` |
+| JUDGE ANUBOT | 13000 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |
+| THE PARTY LINE | 1600 | stands | 17 | 2.5 | Dark Moon, 7:00 | `party_line` |
+| THE BALLERINA | 1250 | 6.0 | 20 | 2.6 | Dark Moon, 2:00 | `ballerina` |
+| THE HOLLOW COSMONAUT | 8400 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
 
-(`src/content/enemies.rs:181-226`.) At spawn: HP ×`(1 + difficulty)`, contact damage ×`(1 + 0.5·difficulty)`, XP 50, `Enemy.kind = Bruiser`, `elite = true` (`src/enemies.rs:645-677`). Knockback on bosses is scaled by 0.05 (`src/combat.rs:928`).
+(`BossKind::def` in `src/content/enemies.rs`; `stage_boss(world)` and `minibosses(world)` say who belongs where.) At spawn:
+HP ×`(1 + difficulty)` and a squad's share (`PARTY_BOSS_HP_SCALE`), contact damage ×`(1 + 0.5·difficulty)`, XP 50.
 
-| Boss mechanic | Rule | Where |
+**One machine for all of them** (`src/bosses.rs`). A boss is a table of `Phase { name, until, enter, moves, round }`; a phase is a
+list of `Move { does, warn, strike, rest }`, gone round in order; and where one of them is in that is its `Fight`. Every fight
+opens with `enter` seconds (never less than a second and a half) in which nothing hurts it. Its health runs down to the phase's
+`until` and no further, so nobody misses a fight; the bar has a mark at each of those lines. Fight by fight everything goes
+`BOSS_ANGRIER` 1.15 harder.
+
+| Piece | What it is |
+|---|---|
+| `threat::Threat` | A shape on the ground (`Disc`, with or without a hole; `Stripe`; `Wedge`; `Wave`; `Outside`; `Light`; `Flood`), how long until it is there, whether it lands once or burns while it is on, how high it reaches, what it is worth of the boss's damage, whether it throws. **The same definition is painted (`paint`, through `src/peril.rs`), dealt (`arena::land`) and dodged by the staged bot (`probe`)**, so what is painted is what hurts |
+| `threats(kind, fight, ...)` | What of that there is at a given moment of a fight: a pure function, so a joiner's machine and the bot's look into the future ask the same one |
+| `arena::run_fights` | HOST: whose turn it is, where it is meant for, whom it lands on: every astronaut, **and the horde** (its small fry is gone at one blow, an elite loses a fifth), by the same shapes |
+| `Guard` | What gets through to it: nothing while it changes, 2.2 times as much while the worm is stuck with its back out of the ground, only from inside the light of his screen for the Cosmonaut |
+| `Part` | What stands somewhere of its own: the worm's beads (`Body`: a blow at one is a blow at the head, and a wave that finds all twelve is one blow), the helmets of the choir (each with health of its own), the Prospector's shafts |
+| `track`, `facing`, `rig` | Where its feet are, which way it leans, and for those that are put together out of pieces where each piece is: off the same `Fight`, on every machine |
+| `Began` | The message that a step has begun: the voice (`src/voice.rs`), the camera's tilt, the log |
+
+**What is shade** (`threat::Ground::shade`). The Judge's light stands in his lens, 4.4 m up. Whoever's chest (0.9 m over his
+boots) cannot be seen from there is in the shade: either the ground is in the way, or a rock of at least 1.1 m. The beam is
+painted a hand's breadth at a time by asking the same question, so the picture has a dark place in it exactly where the light
+does not reach. In the third fight the only shade is his own: a strip 4.8 m wide and 15 m long straight behind him, away from
+whichever pillar is burning.
+
+**What takes hold of a body** does so on the host to all of them and on a joiner's machine to his own, from the same fight and by
+the same function: `cosmonaut::fall` (on the fourth beat whoever has his feet on the ground slides toward him, up to 15 m/s for
+0.62 s) and `prospector::ride` (into the great shaft and out on the other side of the planet, with a cut to black in between). A
+blow that throws somebody goes through `coop::CoopFx::Shove`. The horde slides with them, and every one of it his hands close on
+then takes 0.2 % of his health with it, 2 % a beat at the most (`cosmonaut::comes_down_on_him`).
+
+**Where the horde stands still** (`cosmonaut::spell`): in the light of the Cosmonaut's screen, and within ten metres of the Party
+Line for as long as somebody has its receiver in his hand. Whoever of them gets in there stops and stares (`Watches`, and `Stunned` for
+whatever attacks): he hurts nobody, and nothing aims at him. From in there, and from all round the Cosmonaut in the third fight,
+weapons go for the boss before anybody nearer (`Limelight`, asked by `combat::weapon_fire`).
+
+**The answer.** `Boss::is_done()`: he is there, and there is no fight in him. `Hush` stops the horde, the weapons, the stage clock,
+the storms and the night on every machine for as long as he sits there (`bosses::loud` is the run condition; whatever simulates
+something new has to ask it; so does whatever would turn a page over the picture: a level, a shrine, a chest). Whatever was in the air
+as it began is taken out of it, theirs and ours: a beam would hang across the picture for as long as he waits (`cosmonaut::hush`; a new
+kind of shot belongs on its lists). What a man wears goes where he goes, and must not ask. No warning is painted, for nothing is
+coming. The HUD goes past on both sides, as it does at the end of a run, and only the key is left (`cosmonaut::helmet_off`). A small
+boss who is still about comes down from wherever he is, stands there and looks at him (`arena::stand_by`); `--also NAME` puts one
+beside whoever `--boss` asked for. A hand on him is `interact::Thing` 33, on the Party Line 32; both go up the wire as any other
+`UseMsg`, and the host counts the first. `boss_dead` is set when he has gone.
+
+| Rule | Value | Where |
 |---|---|---|
-| Slam | Every 6.5 s (first at 4 s): ring telegraph radius 7 m over 1.4 s, damage ×1.6 | `src/enemies.rs:1576-1588` |
-| Burst | Every 9 s (first at 7 s): 12 radial shots, speed 9, damage ×0.8, life 5 s | `src/enemies.rs:1589-1603` |
-| Phases | At 66% and 33% HP: speed ×1.28, damage ×1.22, slam timer ≤ 1.5 s, burst ≤ 2 s, banner (BURROW BLOOM / HELMET CHOIR for the worm, SANDSTORM COURT / FINAL JUDGMENT for Anubot, ENRAGED otherwise), a ring of `8 + 3·phase` adds 42-58 m around the nearest living astronaut from the `mix(max(elapsed, 300))` pool, 25% elite in phase 2. Add rings ignore the cap | `src/enemies.rs:720-793` |
-| Craterpillar body | The head records a trail point per 0.55 m; segment `i` sits at trail index `2i`, undulates (`sin(3.9t - 0.8i)`), and hits for 70% of the head's contact damage. Segments despawn when the head is gone | `src/enemies.rs:941-1016` |
-| Verdict Beam | Idle (first 2.5 s) → charging `1.3 - 0.3·phase` s → firing `3.0 + 0.6·phase` s → idle `max(2.6 - 0.7·phase, 0.8)` s. Spins 0.25 / 0.5 / `1.15·(1 + 0.3·phase)` rad/s. While firing, every astronaut in the corridor (34 m long, within 2.4 m either side of the beam line, so 4.8 m wide) takes `1.2 × damage` per frame (limited by i-frames). The boss rears up while charging and shudders while firing | `src/enemies.rs:798-911` |
-| Death | A stage boss death sets `boss_dead`, shake 0.8, hitstop 0.25 s, drops 14 gold piles | `src/combat.rs:947-966`; `src/pickups.rs:359-364` |
+| Death of a stage boss | Sets `boss_dead`, shake, hitstop, 14 gold piles; its body goes up into the ring | `src/combat.rs`; `src/pickups.rs`; `src/orbit.rs` |
+| Reinforcements | A ring of them as a fight begins, where the table says so (`arena::reinforce`), from the mix of that minute | `src/bosses/arena.rs` |
+| Knockback on bosses | ×0.05 | `src/combat.rs` |
+| The tests | `bosses::self_check` (headless RULES: nothing comes down that was not on the ground for half a second first, every table can be played, every phase ends where the next begins); `--boss NAME [--phase N]` | `src/bosses.rs`, `src/bosses/probe.rs` |
 
 ### 11.7 Damage to astronauts
 
@@ -1584,9 +1654,9 @@ Replication is sent on replicon's `ServerTick`, which runs in `FixedPostUpdate` 
 | Message | Fields | Sent by / rate / target | Applied by |
 |---|---|---|---|
 | `AssignPlayerId(u8)` | The client's slot | `announce_player_ids`, every 500 ms, `Single` to each connected **and authorized** client (`src/net.rs:478-491`). Repeated because a one-shot send before authorization can vanish | `receive_player_id` → `MyPlayerId` (`src/net.rs:736-744`) |
-| `RunSnapMsg` | `run_seed: u64`, `stage: u8`, `chain: Vec<u8>` (planet codes Moon 0, Mars 1, DarkMoon 2), `timer`, `elapsed`, `total_elapsed`, `difficulty: f32`, `kills`, `gold_collected`, `silver_run: u64`, `static_active: bool`, `static_timer: f32`, `boss_spawned`, `boss_dead`, `teleporter_open: bool`. About 40-45 bytes of postcard payload (the seed alone is a 9-10 byte varint; the comment at `src/net.rs:98` estimates about 70) | `push_run_snapshot`, every 250 ms, `CLIENTS_ONLY`, **in any AppState** (`src/net.rs:496-517`) | `apply_run_snapshot` (14.17) |
+| `RunSnapMsg` | `run_seed: u64`, `stage: u8`, `chain: Vec<u8>` (planet codes Moon 0, Mars 1, DarkMoon 2), `timer`, `elapsed`, `total_elapsed`, `difficulty: f32`, `kills`, `gold_collected`, `silver_run: u64`, `static_active: bool`, `static_timer: f32`, `boss_spawned`, `boss_dead`, `teleporter_open: bool`, ..., and last `stones: Vec<[f32; 4]>`, every gnome the sun has found on this world (`gnome::Stones`: where, and in the fourth number size, pose and which way round). About 40-45 bytes of postcard payload (the seed alone is a 9-10 byte varint; the comment at `src/net.rs:98` estimates about 70) | `push_run_snapshot`, every 250 ms, `CLIENTS_ONLY`, **in any AppState** (`src/net.rs:496-517`) | `apply_run_snapshot` (14.17) |
 | `EnemySnapMsg` | `seq: u16`, `chunk: u8`, `chunks: u8`, `anchor: [f32; 3]`, `n_spawn`, `n_update`, `n_despawn: u16` (per chunk), `data: Vec<u8>` (hand-packed records) | `stream_enemies`, 15 Hz, `Single` per client (14.8) | `receive_enemies` |
-| `BossSnapMsg` | `bosses: Vec<BossRec>`; `BossRec { id: u16 (the boss's NetId), kind: u8 (boss code), dir: [f32; 3], hp_frac: f32, phase: u8, beam_angle: f32, beam_state: u8 }` | `stream_bosses`, 20 Hz, `CLIENTS_ONLY`, sent even when empty (14.9) | `receive_bosses` |
+| `BossSnapMsg` | `bosses: Vec<BossRec>` (a `Fight` and a place: 14.9), `parts: Vec<PartRec>` (the choir, the shafts) | `bosses::wire::stream`, 20 Hz, `CLIENTS_ONLY`, sent even when empty (14.9) | `bosses::wire::receive` |
 | `HazardEventMsg` | `events: Vec<HazardEvent>` (14.10) | `stream_hazards`, one message per host frame that spawned hazards, `CLIENTS_ONLY` | `receive_hazards` |
 | `PickupEventMsg` | `events: Vec<PickupEvent>` (14.11) | `stream_pickups`, one message per host frame with events, `CLIENTS_ONLY` | `receive_pickups` |
 | `XpGrantMsg(f32)` | Raw XP value of a collected gem | `relay_grants`, one per gem collected by anyone, `CLIENTS_ONLY` | `apply_xp_grant` |
@@ -1670,12 +1740,17 @@ A client cannot receive 1,200+ enemies as replicated entities, so the horde trav
 
 ### 14.9 The boss lane
 
-Bosses ride their own lane because `spawn_boss` sets `Enemy.kind = Bruiser` (a crowd record would draw THE CRATERPILLAR as a Bruiser) and because the HUD edge marker must point at a boss anywhere on the planet, so bosses are never interest-culled (`src/net.rs:133-140`).
+Bosses ride their own lane because the crowd's records know no `BossKind`, and because the edge of the screen must point at a boss
+anywhere on the planet: they are never culled. All of it is `src/bosses/wire.rs`.
 
-- Host (`stream_bosses`, `src/netenemy.rs:862-887`): every 1/20 s of virtual time, every `Boss` with its `NetId`, `boss_code` (CraterpillarJr 0, RoverGoneWrong 1, Craterpillar 2, Anubot 3), exact `dir`, `hp / max_hp`, phase, and the Anubot beam angle and state. Sent even when empty: an empty list is how a client learns a boss died.
-- Client (`receive_bosses`, `src/netenemy.rs:891-999`): updates known proxies (target, `last_seen`, `Enemy.hp = hp_frac`, phase). New ids spawn a proxy with the mesh of its `BossKind`, with `Enemy{max_hp: 1, damage: 0}` so the unchanged boss bar divides correctly, and `Boss` with **infinite** attack timers so the ungated-looking boss code never fires on the client. A Craterpillar proxy also gets a `CraterpillarHead` and 12 segments; the kept-on-client `craterpillar_update` grows the body from the head's trail at zero wire cost. Ids absent from a message are despawned.
-- `drive_boss_proxies` (`src/netenemy.rs:1002-1026`) eases proxies like crowd proxies (rate 12, snap beyond 12 m), but places them `0.8 × scale` above the ground (the spawn height) with the plain tangent-frame orientation. On the host, `enemy_move` runs bosses through `animate_crowd` (`0.6 × scale` plus bob, facing the nearest astronaut, squash and waddle) and Anubot adds its rear-up and shudder, so a client's boss floats slightly higher, never turns to face anyone and does not animate.
-- The beam fields arrive but are ignored: Anubot's Verdict Beam is invisible on clients, which still take its damage (H10).
+- Host (`wire::stream`): twenty times a second, for every boss, a `BossRec`: its `NetId`, its kind (explicit codes 0 to 8, appended, never
+  reordered), where it stands, how much of it is left, and the whole of its `Fight` (phase, step, which move, how many so far, seconds into
+  it, its clock, whom it is meant for). And for whatever of it stands somewhere of its own a `PartRec`: the choir, the shafts. Sent even when
+  there is nobody: an empty list is how a joiner learns that a boss is gone.
+- Client (`wire::receive`, `wire::drive`): stands up the same body with the same fight in it (`bosses::raise` is the function the host uses).
+  In between `follow_fights` runs its clock on; from there everything that is seen, heard and felt of it (what is painted, how it is posed,
+  every sound, the ground letting go) is worked out by the code the host runs. Nothing of a boss is a streamed effect.
+- What a joiner's own machine decides about a boss: nothing but his own body's prediction (section 11.6). Damage is the host's.
 
 ### 14.10 The hazard lane
 
@@ -1688,11 +1763,12 @@ Every enemy shot, telegraph and mortar is fully determined by its spawn values p
   | `Projectile` | `dir`, `heading: [f32; 3]`, `speed`, `life: f32`, `style: u8` (1 when `speed > 30`: the Beamer railbolt, drawn with the ring material and stretched) |
   | `Telegraph` | `dir: [f32; 3]`, `radius`, `max: f32`, `ring: bool` |
   | `Mortar` | `from`, `to: [f32; 3]`, `dur: f32` |
+  | `Neighbour` | `code: u8`, `a`, `b: [f32; 3]`, `n: u8`, `x: f32`: whatever is said once about one of the seven (`neighbours::wire`, which says it again on the joiner's machine as a `NeighbourFxMsg`): 0 a doll came open, 1 a vacuum coughed, 2 its bag burst, 3 the librarian points, 4 a sweet fell out, 5 the party is over, 6 somebody was thrown (`n` is his slot; his own machine throws his own body). `--dev --netlog` prints `NEIGHBOUR` lines on every machine, to lay side by side: a roll call every two seconds, how far each breath pulled whom, whose eyes and lamps hold a gnome, and from which side a beep came |
   | `Star` | `dir: [f32; 3]`, `secs: f32`, `big: bool` (section 11.15; its ring is a `Telegraph` of its own) |
   | `Tossed` | `owner: u8`, `who: u8`, `dir: [f32; 3]`: a devil has thrown somebody |
 
 - Client (`receive_hazards`, `src/netenemy.rs:519-582`): spawns the same components with **damage 0**, a `NetHazard` marker and `StageScoped`; the kept-on-client integrators (`enemy_projectiles`, `telegraphs`, `mortar_shells`) animate them. Reliable delivery is deliberate: a telegraph is the tell for an attack that can kill.
-- Not streamed: the Beamer aim line (`AimLine`) and the Anubot beam visual (`AnubotBeamVis`), so both are invisible on clients (H10).
+- The Beamer's aim line is an event of this lane as well (`HazardEvent::AimLine`, `AimLineEnd`). What a boss does is not here: it has a lane of its own (14.9).
 
 ### 14.11 The pickup lane
 
@@ -1723,8 +1799,9 @@ Commit `6367aa8` ("Co-op Stage 9") turned off every world-simulating system on c
 | `rebuild_hash` | yes | yes | Cosmetic weapons (homing shots, rockets, drones) query the hash, which then holds the proxies |
 | `director_spawn` | yes | **no** | The host owns the horde |
 | `enemy_move` | yes | **no** | Proxies carry a real `Enemy`; local AI would fight `drive_proxies` for the transform |
-| `craterpillar_update` | yes | yes | Places the streamed worm's segments; its `PlayerHitMsg` is inert on clients |
-| `anubot_beam_system`, `boss_phase_system`, `burrower_emerge`, `enemy_contact`, `spitter_attack`, `beamer_attack`, `lobber_attack`, `boss_attacks` | yes | **no** | Enemy behaviour and damage are the host's |
+| `craterpillar_update`, `bosses::tell`, `spellbound`, `hush`, `cosmonaut::fall`, `prospector::ride` | yes | yes | The body, what is painted and what takes hold of somebody are worked out from the streamed `Fight`; on a client only his own body is moved |
+| `arena::run_fights`, `beads_bite`, `cosmonaut::cling` | yes | **no** (`follow_fights` instead) | The fight, and whom it hurts, are the host's |
+| `burrower_emerge`, `enemy_contact`, `spitter_attack`, `beamer_attack`, `lobber_attack` | yes | **no** | Enemy behaviour and damage are the host's |
 | `mortar_shells`, `enemy_projectiles`, `telegraphs` | yes | yes | Integrate streamed hazards (damage 0) |
 | `gather_local_input`, `player_input`, `player_physics`, `animate_player` | yes | yes | Own-astronaut prediction |
 | `weapon_fire`, `projectile_move`, `drone_update`, `beam_update`, `aura_follow` | yes | yes | Cosmetic on clients; their `HitMsg`s are never read |
@@ -1732,7 +1809,7 @@ Commit `6367aa8` ("Co-op Stage 9") turned off every world-simulating system on c
 | `pickup_update`, `kill_drops`, `gem_merge` | yes | **no** | Collection and loot are the host's |
 | `run_clock` | yes | **no** | The client adopts the clock from `RunSnapMsg` |
 | `levelup_trigger` | yes | yes | Each machine picks its own cards |
-| `debug_spawn_boss` | yes | yes | Ungated DEV key; on a client it spawns an inert local boss |
+| `debug_spawn_boss` | `--dev` | **no** | DEV key |
 | `comet_system`, `dust_storm_system` | yes | **no** | Local-player systems; the joiner has no comet and no storm |
 | `apply_hits`, `apply_player_hits` | yes | **no** | Damage resolution is the host's |
 | `player_upkeep` | yes | **no** | Regen, shields, i-frames and powerup decay are host state; the client adopts HP |
@@ -1942,7 +2019,7 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | The horde: every kind, boss and segment | ONE `HordeMat` (`ExtendedMaterial<StandardMaterial, HordeSkin>`): white, roughness 0.62, paint in the vertex colours, eyes and lamps drawn by the shader, everything individual in the `MeshTag`. Written only when a setting changes | `horde::material` |
 | The Static after dark | The same, `AlphaMode::Blend` at `GHOST_NIGHT_ALPHA` | `horde::night_material` |
 | An elite's edge light | The same table and tag in a pipeline of its own (`EDGE_LIGHT`): premultiplied, so it stays out of the prepass and the ink lies between body and light; writes depth, nearest wins | `horde::edge_material` |
-| Anubot beam | Charging: translucent unlit orange; firing: unlit red-orange, emissive 4 | `src/enemies.rs:441-454` |
+| A boss's warnings and its light | `peril` and `bits`: glowing paint, drawn for one frame at a time. The Judge's light is three coats of it from his lens to the ground, left out where there is shade | `src/bosses/paint.rs` |
 | Enemy projectiles, rings | Unlit magenta emissive 2.4; unlit alpha-blended red-orange rings (also the railbolt) | `src/enemies.rs:455-469` |
 | Weapons | Per weapon: unlit, alpha-blend, emissive 3× its colour. Aura bubble: alpha 0.12, emissive 0.6×, double-sided, no culling | `src/combat.rs:71-94` |
 | Pickups | Unlit emissive: gem green (big gem blue), coin gold, silver pale blue, food red, powerup purple | `src/pickups.rs:53-70` |
@@ -1991,7 +2068,7 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 | A face | Eyes, lenses, dials, visors, lamps, television snow are flat discs whose UVs say which `Part` they are and where on it; the fragment stage draws them. What is on them at any moment comes from the tag: blinks and glances from a hash of the individual, crosses for the dead, spirals for the stunned. The Static has no eyes, only two holes in the snow of its visor, and the crosses in them are of snow too |
 | One of many | Size, hue and lightness from a hash of the seed. The Shambler, nearly half of any crowd, has more: the big eye on either side with the tooth and the aerial (`other_way`), one of three tempers of lid, and ten degrees of green each way |
 | How a kind carries itself | A `Manner`: strides, duty, lean, waddle, squash, jaw, lids, temper, pupil. One readable row each beside its model, uploaded once as the material's table |
-| What one body is doing | `Act`, packed into its 32-bit `MeshTag`: gait phase 7 bits, speed 3, turn 4, hit 2, bite or wind-up 5+1, fate 2 (alive, stunned, dead, baked), seed 3, elite 1, aura or more seed 4. (There is one Judge Anubot, so where another's seed is, his tag says how far he is bent over his bench: `Act::bow`.) What the tag rounds off goes along in the body's own scale, a thousandth of it at most (`Act::scale`, `unrounded` in the shader), or something the size of a house would turn and wind up in visible steps; a body with an even scale is exactly what its tag says. `horde::act` writes it last thing every frame, only when it changed (`Changed<MeshTag>` re-extracts that one instance and keeps its batch) |
+| What one body is doing | `Act`, packed into its 32-bit `MeshTag`: gait phase 7 bits, speed 3, turn 4, hit 2, bite or wind-up 5+1, fate 2 (alive, stunned, dead, baked), seed 3, elite 1, aura or more seed 4. (There is one Judge Anubot, so where another's seed is, his tag says how far he is bent over his bench: `Act::bow`.) (And none of the machines, bags and gnomes among the neighbours is ever an elite, so where the light would be they have a word to say, `Act::word`, 0 to 127: the number on an answering machine, how full a bag is, how a gnome stands and how much of him is stone.) What the tag rounds off goes along in the body's own scale, a thousandth of it at most (`Act::scale`, `unrounded` in the shader), or something the size of a house would turn and wind up in visible steps; a body with an even scale is exactly what its tag says. `horde::act` writes it last thing every frame, only when it changed (`Changed<MeshTag>` re-extracts that one instance and keeps its batch) |
 | The pose | `pose()` in `src/horde.wgsl`. The same vertex stage runs in the main pass, the depth/normal prepass (the ink outline reads that) and the shadow maps, so a line or a shadow cannot come away from a body. `HordeSkin::specialize` gives all three the same vertex buffer |
 | Where it stands | `enemies::animate_crowd`, on the CPU, for host and joiner alike: position, hop, facing. The hop is part of the simulation's position (shots are measured from there), so it stays; the shader takes it out of the picture again (`Hop`) and gives the body the bounce its own legs earn |
 | Danger | A wind-up is `Act::heat`, a bite `Act::bite`; whatever is an eye, a lens or a `Part::Hot` patch goes to the palette's danger colour with it, and nothing wears that colour at rest. It is a colour on the SCREEN and not a paint: `on_screen` works it back through the world's exposure, grading and tone curve, so an eye at noon is the same red as the ring on the ground and the sun cannot wash it to salmon. A boss's comes from his own slam ring (it begins under his feet and is signed by nobody), his own burst timer or his beam |
@@ -2007,7 +2084,7 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 
 **The dead.** `dead_tag(seed)` or `killed(tag)` on any body with a kind's mesh and `HordeMat`: crosses for eyes, slack jaw, flailing limbs; whoever owns the entity tumbles it. `baked_tag()` is for a mesh many bodies were merged into (no posing).
 
-Bosses use the same material and tag. The Craterpillar's segments ripple (`sin(3.9t - 0.8i)`, lift `0.40·scale`, roll, yaw a quarter-phase later, squash) and walk on their head's phase, each a step behind; the Judge rears while the Verdict Beam charges and shudders while it fires. The beam itself is a tube from his lens to the ground and along it (`horde::bosses::verdict_beam`), 0.45 m either side of its line. He is nine metres to the tips of his ears and the camera looks down, so standing up he has no face: it is above the picture or behind the clock at every distance he fights at. So he goes down on his haunches to look at whoever is before him (`BENCH`, `STOOP` in `horde/acting.rs`: all the way within 9 m, a little less when they all but touch, or his head hides Milo), stays down while his light is lit (`LAMP_BOW`, where the light begins) and gets up to bring the gavel down. The bend is `BOW` in `horde.wgsl` and again in `horde/bosses.rs`; RULES holds the two together. He is never culled, because he leans out of his mesh's box.
+Bosses use the same material and tag. The Craterpillar's segments ripple (`sin(3.9t - 0.8i)`, lift `0.40·scale`, roll, yaw a quarter-phase later, squash) and walk on their head's phase, each a step behind; the Judge rears while his light warms up and shudders while it burns. He is nine metres to the tips of his ears and the camera looks down, so standing up he has no face: it is above the picture or behind the clock at every distance he fights at. So he goes down on his haunches to look at whoever is before him (`BENCH`, `STOOP` in `horde/acting.rs`: all the way within 9 m, a little less when they all but touch, or his head hides Milo), stays down while his light is lit (`LAMP_BOW`, where the light begins) and gets up to bring the gavel down. The bend is `BOW` in `horde.wgsl` and again in `horde/bosses.rs`; RULES holds the two together. He is never culled, because he leans out of his mesh's box.
 
 **Looking at them:** `--dev --gallery horde` and its sisters (the table at the top of `src/horde/sheets.rs`: side, back, cut-outs, in the dark, elites, every light an elite can wear, moods, eighteen of a kind, dead, run and bite strips, bosses, the Judge over his bench). With `ASTROBONK_WGSL=$PWD/src` the shader is read from disk, and a face can be painted without a rebuild. **Timing them:** `--dev --autodrop --autopick --warp noon --crowd 1000 --bench 60 --photo-out out/crowd` stands a fixed crowd in front of the camera, times it and logs the draw counts off the render phases (`src/horde/crowd.rs`; `--crowd-watch` turns the camera to them, `--crowd-boss anubot` walks a boss in with them and keeps the camera on it, `--crowd-pitch 0.2` holds the camera as low as somebody who looks a boss in the face, `--bench-step 50 --bench-every 8` takes pictures along the way). `horde::self_check` (headless RULES) holds every body to its triangle budget, its feet to the ground, and the tag to its layout.
 
@@ -2081,6 +2158,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 - **Hurt** has two halves. The alarm in the suit goes off for the first blow in 2 s, and at most every 6 s in a long beating; the takes in between are only the blow. The band goes behind a wall (a low-pass) for half a second. What took less than a tenth of what he had left is a bite, and never an alarm: only a knock on the suit, as the edges of the glass only blush (`audio::sting`, `ui::hud::sting`).
 - **A boss who has roared in the last 6 s** is only reminding (`BossRoar`, every blow he winds up for): 2.5 dB quieter, and the band gives way by 2 dB instead of 5. Otherwise nobody would ever hear the music he fights to.
 - **The heart** (`Mood::pulse`, `Mood::fear`) is beaten by the mixer, not by a loop, so it can quicken.
+- **The library** (`Mood::library`, `LIBRARY`). Near a Static Herald everything goes behind a wall: the effects 13 dB down and through a low-pass at 480 Hz, the band 5 dB down behind the wall a page of cards puts it behind, whoever is on the radio half as far (1500 Hz); his heart and his breath have a bus of their own past it (`inside`) and stay as they were. `neighbours::noise::nerves` says how near she is, and how near a gnome stands: a gnome makes no sound, so it is his heart that quickens, more when it stands behind his back.
 - **The hollow** (`HOLLOW`). A plain blow is one small knock at 800 to 1000 Hz, where most tunes live too. While there is fighting the band gives up 4 dB there, so that hits lie in it like eggs in a box. The radio and the breathing of The Static live there too, for minutes on end, and they give up 10 dB: he has to know all the while whether he is hitting anything.
 
 ### 17.3 Who says what
@@ -2096,6 +2174,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | `foley::hear_the_weapons` | every machine | One quiet voice per weapon as it goes off (`armory::WeaponFired`), and for those that never "fire" (the drones, the cold, the yo-yo) one at each foe they touch. On a joiner's machine a friend's weapons go off as well, for his echo (`src/echo.rs`), whenever the host counts one of his volleys. His own crits are foreseen with the rest of his blows (`combat::foresee_hits`) |
 | `foley::hear_the_misses` | every machine | What came to nothing, read off the word that hangs there (`NumberMsg`): BLOCK and IMMUNE are a `Shield`, DODGE is the air of it |
 | `foley::hear_the_ground`, `hear_the_bosses` | every machine | What was painted on the ground, as it comes down (`Slam`, `Boom`, `Gavel`); every roar; and the Judge's light, held for as long as it is on |
+| `neighbours::noise::hear` | every machine | The seven neighbours, from where they are: a beep, a sonar, a cork, a shush, a laugh, one knock when the day has got to a gnome, and the held `Suction` for as long as a vacuum breathes in |
 | `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
 
 A note that is held needs a world that goes on (`foley::Going`, which is `world_live`). One that has stopped keeps its lights on and its paint on the ground: the laser would hum through a lone player's cards, and the Judge's light through the last four notes of a run.
@@ -2147,7 +2226,7 @@ Rewritten on 2026-12-26 for the face Act I gave the game. The header of each mod
 - **Units.** Pages are laid out for 1280x720. `settings::full_ui_scale` multiplies the player's setting (0.75 to 1.5) by the size of the window, so 150 % is a page of 853x480 units on any screen. What does not fit is made smaller as a whole (`FitToScreen`, `fit_column`).
 - **Motion** (`kit::Motion`) owns `UiTransform` and nothing else does. Layout is never animated, a text or a node is written only when it changes, and all of it goes by `Time<Real>` and by the accessibility settings.
 - **Pressing.** Whatever can be pressed carries `Button` and `Tactile` (every button of the kit does). A full-screen node does NOT stop `Interaction` from reaching what lies under it (rule 12 in section 20), so whoever answers a page says whether it is the one on top. A key that has been answered is used up (`ButtonInput::clear_just_pressed`), or the page underneath hears it too. Pages take nothing in the dark (`front::in_sight`).
-- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a pointer that moves takes it away. A new page needs nothing done for it; a question that comes up over a button leads the finger to its answer (`Finger::lead`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
+- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a hand on the mouse takes it away (a knock on the desk does not). A new page needs nothing done for it. A question that comes up over a button leads the finger to its answer (`Finger::lead`); on the shelf whatever it is on is taken down to be read, ENTER leads it to the till, and an arrow back to that book (`LedFrom`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
 - **The radio keeps off everything** (`radio::room_for`): the strips go where the page has left room, and wait if it has left none. What a page's buttons and its fitted column take up is known; anything else to be read is marked with `ui::Taken`.
 - **What lies over what** (`GlobalZIndex`): the picture of the world at the very back, HUD -2, damage numbers -1, the hurt vignette 5, level-up, chest and shop 10, pause 20, the JOIN card 30, a card in flight 40, settings 50, the radio 60, the finger 850, a `Tip` 900, the tape between two pages 8000, the iris and its note about 9000.
 
@@ -2159,7 +2238,7 @@ What a button of the front of house does is in `menus.rs` for all of them; the p
 |---|---|---|---|
 | Title | `title`, `logo` | LAUNCH; DAILY with today's name; HOST and JOIN CO-OP; TOMES with the silver, QUESTS with the count; SETTINGS, QUIT, the version; the TANK CAM. To a guest LAUNCH says WARDROBE and JOIN says LEAVE SESSION | `title`, `title:guest`, `title:quests` |
 | JOIN card | `title::join_card`, `menus::join_addr_input` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`). What went wrong with the last try | `title:join`, `title:joinport` |
-| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked` |
+| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:daily` |
 | Where to | `route`, `worlds.rs` | The Moon, Mars (charted by One Giant Bonk) and the Dark Moon, which only the longest trip from the Moon goes to, a tier at a time; `MetaSave::is_open` says what can be set out for | `where`, `where:mars`, `where:all` |
 | Tomes | `shelf` | The books, what they cost, which four go along | `tomes`, `tomes:some` |
 | How it went | `receipt` | REWOUND, SIGNAL CLEARED or HOME EARLY, what was won, the receipt, one big button. `CoopNote` says on it why a session ended | `results:won`, `lost`, `early`, `suits`, `guest`, `gone` |
@@ -2497,7 +2576,7 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 | `NET_ENEMY_SNAP_ARC` | 12 m | Proxy snap distance |
 | `NET_ENEMY_GRACE` | 2 s | Unseen proxy lifetime |
 
-Other constants live next to their code: `WORM_SEGMENTS` 12, `WORM_STRIDE` 2, `WORM_TRAIL_STEP` 0.55 (`src/enemies.rs:63-65`); `BEAM_LENGTH` 34, `BEAM_WIDTH` 2.4 (`src/enemies.rs:86-87`); storm radius 24, active 26 s, gap 20 s, drift 3.2 m/s (`src/events_world.rs:27-30`); the levels of the mix (`src/mixer.rs`, `src/sfx.rs`; section 17.5); tutorial hold 5 s (`src/tutorial.rs:17`); number merge radius 1.6 m and life 0.7 s (`src/ui/numbers.rs:10-11`); `PROTOCOL_ID`, `DEFAULT_PORT` 5011, `MAX_PLAYERS` 4 (`src/net.rs:36-38`); `EliteMods` (`src/content/enemies.rs:229-235`).
+Other constants live next to their code: every boss's own at the top of its file in `src/bosses/`; storm radius 24, active 26 s, gap 20 s, drift 3.2 m/s (`src/events_world.rs:27-30`); the levels of the mix (`src/mixer.rs`, `src/sfx.rs`; section 17.5); tutorial hold 5 s (`src/tutorial.rs:17`); number merge radius 1.6 m and life 0.7 s (`src/ui/numbers.rs:10-11`); `PROTOCOL_ID`, `DEFAULT_PORT` 5011, `MAX_PLAYERS` 4 (`src/net.rs:36-38`); `EliteMods` (`src/content/enemies.rs:229-235`).
 
 ---
 
@@ -2516,10 +2595,10 @@ These tables summarise the content the systems above operate on. `docs/CONTENT_C
 | CHIMP-O (`ChimpO`) | Boomerang Antenna | +1 jump | Quest FreeChimp (open the Moon cage) |
 | DOUG (`Doug`) | Mining Laser | +25% gold gain | Quest Kill2500 |
 | DR. RETICLE (`Reticle`) | Laser Pistol | +10% crit; guaranteed-crit pulse every 1.5 s | From the start (its "500 crits" unlock text is not implemented) |
-| SLIPSTREAM NOVA (`Nova`) | Cryo Vent | +15% move; +1.3 attack speed while sprinting | From the start (unlock text not implemented) |
+| SLIPSTREAM NOVA (`Nova`) | Cryo Vent | +15% move; +1.3 attack speed while faster than a run (`fast_move`) | From the start (unlock text not implemented) |
 | OLD IRONCLAD (`Ironclad`) | Rocket Pod | +90 max HP; armor ×2 below 30% HP | From the start (unlock text not implemented) |
-| LADY FORTUNA (`Fortuna`) | Boomerang Antenna | +30% luck; free, unlimited refreshes (+2 refresh charges) | From the start (unlock text not implemented) |
-| AURORA PRIME (`Aurora`) | Static Cling | +20% size; auras ×1.35 while sprinting | From the start (unlock text not implemented) |
+| LADY FORTUNA (`Fortuna`) | Boomerang Antenna | +30% luck; one free refresh at every level-up, before the run's own two | From the start (unlock text not implemented) |
+| AURORA PRIME (`Aurora`) | Static Cling | +20% size; auras ×1.35 while faster than a run | From the start (unlock text not implemented) |
 | SGT. GRISTLE (`Gristle`) | Sonic Whoopee | +15% damage; ×1.4 below 50% HP | From the start (unlock text not implemented) |
 
 ### B.2 Weapons (`src/content/weapons.rs:100-491`)
@@ -2594,7 +2673,7 @@ Bosses are in section 11.6.
 |---|---|---|---|---|---|---|---|---|
 | THE MOON | 140 m | 200 | 42 | 60 | 40 mineral spires | yes | THE CRATERPILLAR | T1 Moon; T2 Moon → Mars; T3 Moon → Mars → Dark Moon |
 | MARS | 160 m | 250 | 52 | 68 | 64 rust thorn shrubs | no | JUDGE ANUBOT | T1 Mars only |
-| THE DARK MOON | 105 m | 120 | 85 | 38 | 55 glowing mushrooms | no | JUDGE ANUBOT (placeholder) | Reached only through Moon T3 |
+| THE DARK MOON | 105 m | 120 | 85 | 38 | 55 glowing mushrooms | no | THE HOLLOW COSMONAUT | Reached only through Moon T3 |
 
 Tier N of a planet is selectable once tier N-1 of it has been cleared (`src/ui/menus.rs:536-538`).
 

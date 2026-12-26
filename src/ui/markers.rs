@@ -8,7 +8,8 @@
 //!
 //! A marker stays at the edge. What hangs under the clock pushes one that points straight ahead
 //! down a little while it is only the clock or one line, and out to the side when it is more than
-//! that: the ground in front of him is the last place for a sign. It glides there and back.
+//! that: the ground in front of him is the last place for a sign. It glides there and back, and
+//! never stops over anything that is written on the glass ([`self_check`]).
 
 use super::hud::RIM;
 use super::kit::{legible, Kit, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
@@ -344,29 +345,66 @@ fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed], pushed: &Pushed) -
     None
 }
 
-/// The corners and the top and bottom middles belong to the rest of the HUD: a marker that
-/// would land on it stops at its edge instead.
-fn clear_of(from: &Pushed, mut p: Vec2, room: Vec2) -> Vec2 {
-    let start = p;
-    for (i, r) in from.taken.iter().enumerate().filter(|(_, r)| r.width() > 0.0) {
-        let r = Rect::from_corners(r.min - from.grown, r.max + from.grown);
-        if !r.contains(p) {
-            continue;
-        }
-        // out by the nearest side that is not the side of the screen; the same side as last time,
-        // unless another is a good deal nearer
-        let ways = [
-            (r.min.x > 0.0, Vec2::new(r.min.x, p.y)),
-            (r.max.x < room.x, Vec2::new(r.max.x, p.y)),
-            (r.min.y > 0.0, Vec2::new(p.x, r.min.y)),
-            (r.max.y < room.y && from.deep != Some(i), Vec2::new(p.x, r.max.y)),
-        ];
-        let cost = |to: Vec2| to.distance(p) - if from.was.is_some_and(|w| w.dot(to - start) > 0.6 * w.length() * to.distance(start)) { 70.0 } else { 0.0 };
-        if let Some((_, to)) = ways.into_iter().filter(|w| w.0).min_by(|a, b| cost(a.1).total_cmp(&cost(b.1))) {
-            p = to;
+/// The corners and the top and bottom middles belong to the rest of the HUD: a marker that would
+/// land on it stops at its edge instead. The way out of one thing may lead into the next (at 150 %
+/// nothing fits between a boss's name and the tally), and then it is not the way.
+fn clear_of(from: &Pushed, start: Vec2, room: Vec2) -> Vec2 {
+    let on = |p: Vec2| {
+        let there = from.taken.iter().enumerate().filter(|(_, r)| r.width() > 0.0);
+        there.map(|(i, r)| (i, Rect::from_corners(r.min - from.grown, r.max + from.grown))).find(|(_, r)| p.cmpgt(r.min).all() && p.cmplt(r.max).all())
+    };
+    // the shortest way; the same as last time, unless another is a good deal shorter
+    let cost = |to: Vec2| to.distance(start) - if from.was.is_some_and(|w| w.dot(to - start) > 0.6 * w.length() * to.distance(start)) { 70.0 } else { 0.0 };
+    let (mut here, mut best) = (vec![start], None::<Vec2>);
+    for _ in 0..4 {
+        for p in std::mem::take(&mut here) {
+            let Some((i, r)) = on(p) else {
+                best = best.filter(|b| cost(*b) <= cost(p)).or(Some(p));
+                continue;
+            };
+            // out by any side that is not the side of the screen
+            let ways = [
+                (r.min.x > 0.0, Vec2::new(r.min.x, p.y)),
+                (r.max.x < room.x, Vec2::new(r.max.x, p.y)),
+                (r.min.y > 0.0, Vec2::new(p.x, r.min.y)),
+                (r.max.y < room.y && from.deep != Some(i), Vec2::new(p.x, r.max.y)),
+            ];
+            here.extend(ways.into_iter().filter(|w| w.0).map(|w| w.1));
         }
     }
-    p
+    best.unwrap_or(start)
+}
+
+/// Whichever way a thing lies and however large the writing is: its marker is on the glass, and on
+/// nothing else that is there.
+pub fn self_check() -> Result<(), String> {
+    for ui in [0.75, 1.0, 1.25, 1.5] {
+        let room = Vec2::new(1280.0, 720.0) / ui;
+        let mid = room.x * 0.5;
+        let (clock, boss) = (Rect::new(mid - 104.0, 0.0, mid + 104.0, 74.0), Rect::new(mid - 248.0, 0.0, mid + 248.0, 116.0));
+        for (hung, squad) in [(clock, Rect::default()), (boss, Rect::default()), (clock, Rect::new(0.0, 0.0, 300.0, 175.0)), (boss, Rect::new(0.0, 0.0, 300.0, 175.0))] {
+            let taken = [
+                Rect::new(0.0, room.y - 132.0, 392.0, room.y),
+                Rect::new(room.x - RIM - 240.0, room.y - 86.0 - super::tray::LIFT, room.x, room.y),
+                Rect::new(room.x - RIM - 132.0, 0.0, room.x, 114.0),
+                hung,
+                Rect::new(mid - 34.0, room.y - 70.0, mid + 34.0, room.y),
+                squad,
+            ];
+            let deep = (hung.max.y > room.y * 0.2).then_some(3);
+            for (half, grown) in [(SMALL * 0.5, Vec2::splat(SMALL * 0.5 + 8.0)), (BIG * 0.5, Vec2::new(54.0, BIG * 0.5 + 8.0))] {
+                for i in 0..128 {
+                    let way = Vec2::from_angle(i as f32 / 128.0 * std::f32::consts::TAU);
+                    let Some((_, at)) = place(way, room, half, &[], &Pushed { taken: &taken, deep, grown, was: None }) else { return Err(format!("no room at {way} with writing at {ui}")) };
+                    let over = taken.iter().any(|r| r.width() > 0.0 && (at - r.center()).abs().cmplt(r.half_size() + grown - 0.5).all());
+                    if over || at.cmplt(Vec2::ZERO).any() || at.cmpgt(room).any() {
+                        return Err(format!("the marker towards {way} lies at {at}, over something, with writing at {ui}"));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The camera-to-target segment passes through the ball of radius `r` about the planet's

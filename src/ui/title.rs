@@ -108,7 +108,7 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     let name = crate::run::daily_name(crate::run::daily_seed(day));
     let (best, assisted) = if save.daily_day == day { (save.daily_best, save.daily_best_assisted) } else { (0, 0) };
     // (what it is, which its name does not say, and once there is one, his best in what it pays)
-    let mut score = "today's rock, same for all".to_string();
+    let mut score = "same rock for everyone".to_string();
     if best > 0 {
         score += &format!("\nmy best: {} silver", commas(best as i64));
     }
@@ -184,17 +184,22 @@ pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut 
     }
 }
 
-/// The labels say what they would do now: in a session, the one you pressed ends it.
+/// The labels say what they would do now: in a session, the one you pressed ends it, and the other,
+/// which could only have said no, is gone until then.
 pub(super) fn in_session(
     role: Res<NetRole>,
     kit: Res<Kit>,
     selected: Res<Selected>,
-    buttons: Query<(&MenuBtn, &Children)>,
+    mut buttons: Query<(&MenuBtn, &Children, &mut Node)>,
     kids: Query<&Children>,
     mut words: Query<&mut Text, With<ButtonWords>>,
     mut patches: Query<&mut ImageNode, With<ButtonPatch>>,
 ) {
-    for (b, strip) in &buttons {
+    for (b, strip, mut node) in &mut buttons {
+        let show = if matches!((b, *role), (MenuBtn::HostCoop, NetRole::Client) | (MenuBtn::JoinCoop, NetRole::Host)) { Display::None } else { Display::Flex };
+        if node.display != show {
+            node.display = show;
+        }
         let want = match b {
             // (the host launches: what is left to him is what he does it in)
             MenuBtn::Launch if *role == NetRole::Client => "WARDROBE",

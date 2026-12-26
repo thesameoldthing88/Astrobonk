@@ -694,14 +694,16 @@ pub struct TrailPatch {
     pub owner: Entity,
     pub owner_pid: u8,
     pub dir: Vec3,
+    /// When it was laid, on this machine's clock: what comes after what (`peril::wake`).
+    pub laid: f32,
     pub life: f32,
     pub dps: f32,
     pub tick: f32,
     pub ignited: bool,
 }
 
-fn spawn_patch(commands: &mut Commands, owner: Entity, owner_pid: u8, dir: Vec3, dps: f32) {
-    commands.spawn((TrailPatch { owner, owner_pid, dir, life: COMET_TAIL_LIFE, dps, tick: COMET_TAIL_TICK, ignited: false }, StageScoped));
+fn spawn_patch(commands: &mut Commands, owner: Entity, owner_pid: u8, dir: Vec3, laid: f32, dps: f32) {
+    commands.spawn((TrailPatch { owner, owner_pid, dir, laid, life: COMET_TAIL_LIFE, dps, tick: COMET_TAIL_TICK, ignited: false }, StageScoped));
 }
 
 /// HOST: Comet Tail — lay burning patches while moving; stand still to ignite the lot.
@@ -735,7 +737,7 @@ pub fn comet_tail(
             procs.trail_drop -= dt;
             if procs.trail_drop <= 0.0 {
                 procs.trail_drop = COMET_TAIL_DROP_SECS;
-                spawn_patch(&mut commands, e, pid.0, p.dir, COMET_TAIL_DPS * power * dmg_mult);
+                spawn_patch(&mut commands, e, pid.0, p.dir, time.elapsed_secs(), COMET_TAIL_DPS * power * dmg_mult);
                 telemetry.trail_patches += 1;
             }
             continue;
@@ -843,7 +845,7 @@ pub fn trail_client_drops(
         if *t <= 0.0 {
             *t = COMET_TAIL_DROP_SECS;
             let dir = tf.translation.normalize_or_zero();
-            spawn_patch(&mut commands, e, pid.0, dir, 0.0);
+            spawn_patch(&mut commands, e, pid.0, dir, time.elapsed_secs(), 0.0);
         }
     }
 }

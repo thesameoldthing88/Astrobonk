@@ -1,0 +1,694 @@
+//! `--headless 3600 --bestiary`: every one of them does what it is for to a bot that stands still
+//! for it, one scene after the other, through the same systems as in the game. (The older seven
+//! have had their turn by then: `headless::bestiary_probe`.) With `--coop2` there is a second man,
+//! so what is done to "whoever is nearest" is done to a man who is not at this machine, too.
+
+use super::*;
+use crate::daynight::Sun;
+use crate::enemies::{EnemyProjectile, Telegraph};
+use crate::messages::HitBy;
+use crate::pickups::{self, Pickup, PickupAssets, PickupKind};
+use crate::run::scaling::Scaling;
+use crate::run::WeaponInstance;
+use bevy::ecs::message::{MessageCursor, Messages};
+
+/// How long each scene is, in ticks of 33 ms, in the order they are played.
+const SCENES: [(EnemyKind, u64); 7] = [
+    (EnemyKind::Splitshroom, 130),
+    (EnemyKind::ChorusNode, 170),
+    (EnemyKind::OrbiterWisp, 510),
+    (EnemyKind::Graviton, 190),
+    (EnemyKind::Tidewalker, 440),
+    (EnemyKind::StaticHerald, 260),
+    (EnemyKind::GlowsporeHorror, 420),
+];
+
+#[derive(Resource, Default)]
+pub struct NeighbourProbe {
+    pub on: bool,
+    /// The bot's hands are off (`headless::bot_drive`).
+    pub holding: bool,
+    kinds: Vec<EnemyKind>,
+    /// Ticks to wait for the older seven.
+    wait: u64,
+    ticks: u64,
+    done: bool,
+    pin: Option<Vec3>,
+    gaze: Vec3,
+    /// Where the second man is, if the scene minds.
+    other: Option<Vec3>,
+    other_gaze: Vec3,
+    hp: Option<f32>,
+    stash: Vec<(Entity, Vec<WeaponInstance>)>,
+    cast: Vec<Entity>,
+    /// What had been counted before this scene.
+    before: NeighbourTelemetry,
+    was: (Vec3, f32, usize),
+    marks: [u64; 3],
+    heard: MessageCursor<NeighbourFxMsg>,
+    thrown: Vec<u8>,
+    moved: Vec<(Entity, Vec3, f32)>,
+    ok: Vec<String>,
+    fail: Vec<String>,
+}
+
+impl NeighbourProbe {
+    pub fn from_args() -> Self {
+        let kinds = crate::bestiary::kinds_from_args("--bestiary");
+        let mine: Vec<EnemyKind> = kinds.iter().copied().filter(|k| is_one(*k)).collect();
+        let on = std::env::args().any(|a| a == "--bestiary") && !mine.is_empty();
+        Self { on, wait: if mine.len() < kinds.len() { 1130 } else { 30 }, kinds: mine, ..default() }
+    }
+
+    fn check(&mut self, good: bool, ok: String, fail: String) {
+        if good { self.ok.push(ok) } else { self.fail.push(fail) }
+    }
+
+    /// (all is well, what to print)
+    pub fn verdict(&self, told: &NeighbourTelemetry) -> bool {
+        println!("NEIGHBOURS telemetry {told:?}");
+        for l in &self.ok {
+            println!("  NEIGHBOURS {l}");
+        }
+        for l in &self.fail {
+            println!("FAIL: neighbours: {l}");
+        }
+        if !self.done {
+            println!("FAIL: neighbours: the run ended before their scenes did");
+        } else if self.fail.is_empty() {
+            println!("NEIGHBOURS OK ({} kinds: {})", self.kinds.len(), self.kinds.iter().map(|k| k.def().name).collect::<Vec<_>>().join(", "));
+        }
+        self.done && self.fail.is_empty()
+    }
+}
+
+fn with_things<R>(world: &mut World, f: impl FnOnce(&mut Commands, &EnemyAssets, &PickupAssets, &CurrentPlanet) -> R) -> R {
+    let out = world.resource_scope(|world, assets: Mut<EnemyAssets>| {
+        world.resource_scope(|world, things: Mut<PickupAssets>| {
+            world.resource_scope(|world, planet: Mut<CurrentPlanet>| f(&mut world.commands(), &assets, &things, &planet))
+        })
+    });
+    world.flush();
+    out
+}
+
+fn stage(world: &mut World, kind: EnemyKind, dir: Vec3) -> Entity {
+    let sc = Scaling::for_run(world.resource::<RunState>(), 1);
+    with_things(world, |c, assets, _, planet| enemies::spawn_enemy_at(c, assets, planet, kind, dir, false, &sc, &mut rand::thread_rng()))
+}
+
+fn blow(world: &mut World, who: Entity, amount: f32, knock: Vec3) {
+    if world.get::<Enemy>(who).is_some() {
+        world.resource_mut::<Messages<HitMsg>>().write(HitMsg { source: None, target: who, amount, crit: false, knock, by: HitBy::Other });
+    }
+}
+
+fn hp(world: &World, who: Entity) -> f32 {
+    world.get::<Enemy>(who).map_or(0.0, |e| e.hp)
+}
+
+fn at(world: &World, who: Entity) -> Vec3 {
+    world.get::<Enemy>(who).map_or(Vec3::Y, |e| e.dir)
+}
+
+fn dolls(world: &mut World, size: u8) -> Vec<(Entity, f32, bool)> {
+    let mut q = world.query::<(Entity, &Enemy, &shroom::Shroom)>();
+    q.iter(world).filter(|(_, _, s)| s.size == size).map(|(id, e, s)| (id, e.speed, s.hop.is_some())).collect()
+}
+
+fn gems(world: &mut World) -> usize {
+    world.query::<&Pickup>().iter(world).filter(|p| matches!(p.kind, PickupKind::Xp(_))).count()
+}
+
+/// EXCLUSIVE, before anybody moves: what the men do, and what is looked at.
+pub fn probe(world: &mut World) {
+    let mut p = std::mem::take(&mut *world.resource_mut::<NeighbourProbe>());
+    act_out(world, &mut p);
+    *world.resource_mut::<NeighbourProbe>() = p;
+}
+
+fn act_out(world: &mut World, p: &mut NeighbourProbe) {
+    p.ticks += 1;
+    if p.done || p.ticks < p.wait {
+        return;
+    }
+    let r = world.resource::<CurrentPlanet>().radius;
+    let mut men: Vec<(Entity, u8, bool, Vec3)> =
+        world.query::<(Entity, &PlayerId, &Player, Has<LocalPlayer>)>().iter(world).map(|(e, id, pl, me)| (e, id.0, me, pl.dir)).collect();
+    men.sort_by_key(|m| !m.2);
+    let Some(&(me, _, true, me_dir)) = men.first() else { return };
+    let friend = men.get(1).copied();
+    if p.ticks == p.wait {
+        p.holding = true;
+        for (e, ..) in &men {
+            if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
+                p.stash.push((*e, std::mem::take(&mut ps.weapons)));
+            }
+        }
+        p.gaze = sphere::tangent_frame(me_dir).0;
+    }
+    // whose turn is it?
+    let mut t = p.ticks - p.wait;
+    let mut now = None;
+    for (kind, secs) in SCENES.iter().filter(|(k, _)| p.kinds.contains(k)) {
+        if t < *secs {
+            now = Some((*kind, t));
+            break;
+        }
+        t -= secs;
+    }
+    let Some((kind, t)) = now else {
+        for (e, weapons) in std::mem::take(&mut p.stash) {
+            if let Some(mut ps) = world.get_mut::<PlayerState>(e) {
+                ps.weapons = weapons;
+            }
+        }
+        strike(world, p);
+        (p.holding, p.done) = (false, true);
+        return;
+    };
+    if t == 0 {
+        strike(world, p);
+        let ground = p.pin.unwrap_or(me_dir);
+        p.before = std::mem::take(&mut *world.resource_mut::<NeighbourTelemetry>());
+        // (the run's own count goes on)
+        *world.resource_mut::<NeighbourTelemetry>() = NeighbourTelemetry { after_dark: p.before.after_dark, ..default() };
+        (p.pin, p.other, p.hp, p.marks) = (Some(ground), None, None, [0; 3]);
+        // (what is staged in front of him should have nothing but him in its way)
+        p.gaze = open_ground(world, ground, 20.0);
+        p.thrown.clear();
+        p.moved.clear();
+    }
+    for m in p.heard.read(world.resource::<Messages<NeighbourFxMsg>>()) {
+        if let NeighbourFx::Thrown { who, .. } = m.fx {
+            p.thrown.push(who);
+        }
+    }
+    let told = |world: &World| world.resource::<NeighbourTelemetry>().opened;
+    let pin = p.pin.unwrap_or(me_dir);
+    match kind {
+        EnemyKind::Splitshroom => {
+            let open = |world: &mut World, p: &mut NeighbourProbe, size: u8| {
+                let all = dolls(world, size);
+                for (id, ..) in &all {
+                    let much = hp(world, *id) * 3.0 + 1.0;
+                    blow(world, *id, much, Vec3::ZERO);
+                }
+                p.marks[size as usize] = all.len() as u64;
+                all
+            };
+            match t {
+                0 => {
+                    p.was.2 = gems(world);
+                    let d = sphere::offset_dir(pin, p.gaze, 7.0, r);
+                    let id = stage(world, kind, d);
+                    p.cast.push(id);
+                }
+                3 => {
+                    let all = open(world, p, 0);
+                    p.was.1 = all.first().map_or(0.0, |d| d.1);
+                }
+                10 => {
+                    let two = dolls(world, 1);
+                    let air = two.iter().filter(|d| d.2).count();
+                    p.check(two.len() == 2 && air == 2, "Splitshroom: opened, and two hopped out of it".into(), format!("Splitshroom: opened, and {} are out ({air} in the air), want 2", two.len()));
+                    let (slow, quick) = (p.was.1, two.iter().map(|d| d.1).fold(f32::MAX, f32::min));
+                    p.check(quick > slow, format!("Splitshroom: the two are quicker ({quick:.1} over {slow:.1} m/s)"), format!("Splitshroom: the two go {quick:.1} m/s, the whole one {slow:.1}"));
+                }
+                32 => {
+                    let two = open(world, p, 1);
+                    p.check(two.iter().all(|d| !d.2), "Splitshroom: they came down on their feet".into(), "Splitshroom: they are still in the air after a second".into());
+                }
+                62 => {
+                    let four = open(world, p, 2);
+                    p.check(four.len() == 4, format!("Splitshroom: and four out of those, at {:.1} m/s", four.iter().map(|d| d.1).fold(0.0, f32::max)), format!("Splitshroom: {} small ones, want 4", four.len()));
+                }
+                75 => {
+                    let left: usize = (0..3).map(|i| dolls(world, i).len()).sum();
+                    let (opened, dropped) = (told(world), gems(world) as i64 - p.was.2 as i64);
+                    p.check(opened == [1, 2, 4] && left == 0, "Splitshroom: nothing in the last ones".into(), format!("Splitshroom: opened {opened:?}, {left} left over"));
+                    p.check(dropped <= 4 && dropped > 0, format!("Splitshroom: the whole thing paid {dropped} gems, all of them from the small ones"), format!("Splitshroom: {dropped} gems for a whole one, want 4 at most"));
+                }
+                _ => {}
+            }
+        }
+        EnemyKind::ChorusNode => {
+            if t == 0 {
+                let d = sphere::offset_dir(pin, p.gaze, 9.0, r);
+                let id = stage(world, kind, d);
+                if let Some(mut n) = world.get_mut::<node::Node>(id) {
+                    n.cd = 0.3;
+                }
+                (p.was.0, p.cast) = (d, vec![id]);
+                return hold(world, p, &men);
+            }
+            let Some(&id) = p.cast.first() else { return hold(world, p, &men) };
+            if t == 14 {
+                blow(world, id, 5.0, p.gaze * 30.0);
+            }
+            if t == 20 {
+                let d = p.was.0;
+                let near = world.query::<(&Enemy, &Buried)>().iter(world).filter(|(e, _)| sphere::arc_dist(e.dir, d, r) < 4.0).count();
+                p.check(near >= 1, "Chorus Node: it beeped, and somebody is on his way up beside it".into(), "Chorus Node: it beeped and nobody came".into());
+            }
+            if t == 150 {
+                let (told, n) = (world.resource::<NeighbourTelemetry>(), world.get::<node::Node>(id).map_or(0, |n| n.count));
+                let (beeps, callers) = (told.beeps, told.callers);
+                p.check(n == 2 && beeps >= 2 && callers == beeps, format!("Chorus Node: {n} new messages after {:.0} s, as many callers", 150.0 * 0.033), format!("Chorus Node: it shows {n} after two times four seconds ({beeps} beeps, {callers} callers)"));
+                let went = sphere::arc_dist(at(world, id), p.was.0, r);
+                p.check(went < 0.05, "Chorus Node: a blow does not move it".into(), format!("Chorus Node: it is half buried, and went {went:.2} m"));
+            }
+        }
+        EnemyKind::OrbiterWisp => {
+            // (what they circle is whoever is nearest)
+            p.other = Some(-pin);
+            if t == 0 {
+                for i in 0..3 {
+                    let way = Quat::from_axis_angle(pin, i as f32 * 0.7) * p.gaze;
+                    let id = stage(world, kind, sphere::offset_dir(pin, way, ORBITER_RING, r));
+                    if let Some(mut o) = world.get_mut::<wisp::Orbiter>(id) {
+                        // (theirs is a throw of the dice, and one lap is all they get here)
+                        o.cd = wisp::LAP * (0.15 + 0.2 * i as f32);
+                    }
+                    p.cast.push(id);
+                }
+            }
+            if t == 210 {
+                let ring: Vec<Vec3> = p.cast.iter().map(|id| at(world, *id)).collect();
+                let arcs: Vec<f32> = ring.iter().map(|d| sphere::arc_dist(*d, pin, r)).collect();
+                let gap = (0..3).map(|i| flat(ring[i] - pin, pin).angle_between(flat(ring[(i + 1) % 3] - pin, pin)).to_degrees()).fold(180.0, f32::min);
+                p.check(arcs.iter().all(|a| (ORBITER_RING - 1.6..ORBITER_RING + 1.6).contains(a)), format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
+                p.check(gap > 90.0, format!("Orbiter Wisp: and that is a cage (the narrowest gap {gap:.0} degrees)"), format!("Orbiter Wisp: they bunch up, {gap:.0} degrees apart"));
+                let (laps, shots) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().shots);
+                p.check((1.5..3.5).contains(&laps) && shots == 3, format!("Orbiter Wisp: {laps:.1} laps between them, and one shot each"), format!("Orbiter Wisp: {shots} shots in {laps:.1} laps, want one each"));
+                // one of them now, with a rock behind it, and he runs at it
+                for id in std::mem::take(&mut p.cast).into_iter().skip(1) {
+                    world.despawn(id);
+                }
+                let rocks = &world.resource::<PropColliders>().0;
+                let rock = rocks.iter().filter(|c| c.radius > 0.9 && c.height > 1.0).min_by(|a, b| b.dir.dot(pin).total_cmp(&a.dir.dot(pin))).map(|c| (c.dir, c.radius));
+                let Some((rock, big)) = rock else {
+                    p.fail.push("Orbiter Wisp: no rock on this world to back it into".into());
+                    return hold(world, p, &men);
+                };
+                let way = sphere::tangent_frame(rock).0;
+                let d = sphere::offset_dir(rock, way, big + 4.0, r);
+                let id = stage(world, kind, d);
+                p.cast.push(id);
+                p.pin = Some(sphere::offset_dir(rock, way, big + 4.0 + 5.0, r));
+                p.was.1 = 0.0;
+            } else if t == 330 {
+                // the biggest rock there is, right on its ring: it has to find its way round that
+                let rocks = &world.resource::<PropColliders>().0;
+                let Some((rock, big)) = rocks.iter().filter(|c| c.radius < 5.0 && c.height > 1.0).max_by(|a, b| a.radius.total_cmp(&b.radius)).map(|c| (c.dir, c.radius)) else {
+                    return hold(world, p, &men);
+                };
+                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING), ORBITER_RING, r);
+                if let Some(old) = p.cast.pop() {
+                    world.despawn(old);
+                }
+                let way = flat(rock - here, here);
+                let id = stage(world, kind, sphere::offset_dir(here, Quat::from_axis_angle(here, -1.2) * way, ORBITER_RING, r));
+                p.cast.push(id);
+                p.pin = Some(here);
+                p.was = (rock, big, 0);
+                world.resource_mut::<NeighbourTelemetry>().laps = 0.0;
+            } else if t > 330 {
+                if t == 505 {
+                    let (laps, hops) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().hops);
+                    p.check(laps > 0.25, format!("Orbiter Wisp: past a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1), format!("Orbiter Wisp: stands at a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1));
+                }
+            } else if t > 212 {
+                let d = p.cast.last().map_or(pin, |id| at(world, *id));
+                let bumped = world.resource::<NeighbourTelemetry>().bumps > 0;
+                if !bumped {
+                    // he keeps running straight at it, and the rock is behind it
+                    p.pin = Some(sphere::step_toward(pin, d, PLAYER_RUN_SPEED * 0.033 / r));
+                    p.was.1 = (t - 212) as f32 * 0.033;
+                }
+                if t == 325 {
+                    let far = sphere::arc_dist(pin, d, r);
+                    p.check(bumped && p.was.1 < 2.0, format!("Orbiter Wisp: backed into a rock it sees stars, after {:.1} s of running", p.was.1), format!("Orbiter Wisp: chased at a rock for {:.1} s (bumped: {bumped}, {far:.1} m off)", p.was.1));
+                }
+            }
+        }
+        EnemyKind::Graviton => {
+            if t == 0 {
+                let d = sphere::offset_dir(pin, p.gaze, 9.0, r);
+                let id = stage(world, kind, d);
+                if let Some(mut v) = world.get_mut::<vacuum::Vacuum>(id) {
+                    (v.timer, v.aim) = (0.2, flat(pin - d, d));
+                }
+                p.cast.push(id);
+                let to = flat(pin - d, d);
+                for i in 0..6 {
+                    let way = Quat::from_axis_angle(d, (i as f32 - 2.5) * 0.09) * to;
+                    let g = sphere::offset_dir(d, way, 4.0 + i as f32 * 0.5, r);
+                    with_things(world, |c, _, things, planet| pickups::toss_pickup(c, things, planet, g, PickupKind::Xp(1.0), 0.1));
+                }
+                for i in 0..2 {
+                    let way = Quat::from_axis_angle(d, i as f32 * 0.4 - 0.2) * to;
+                    let o = stage(world, EnemyKind::Shambler, sphere::offset_dir(d, way, 4.0, r));
+                    p.cast.push(o);
+                }
+                p.other = Some(sphere::offset_dir(pin, p.gaze.cross(pin), 1.4, r));
+            }
+            let mouth = p.cast.first().map_or(pin, |id| at(world, *id));
+            if t == 5 {
+                // and now nobody holds him
+                p.moved = men.iter().map(|m| (m.0, m.3, sphere::arc_dist(m.3, mouth, r))).collect();
+                p.pin = None;
+            }
+            if t > 5 {
+                p.other = None;
+                for m in p.moved.iter_mut() {
+                    if let Some(pl) = world.get::<Player>(m.0) {
+                        m.2 = m.2.min(sphere::arc_dist(pl.dir, mouth, r));
+                    }
+                }
+            }
+            if t == 150 {
+                let told = world.resource::<NeighbourTelemetry>();
+                let (breaths, bits, bodies, coughs, pull) = (told.breaths, told.gems_in, told.bodies_in, told.coughs, told.drag_max);
+                p.check(breaths >= 1 && pull > 2.5 && pull <= VAC_PULL, format!("Graviton: it breathed in, and pulled at {pull:.1} m/s"), format!("Graviton: {breaths} breaths, pulled at {pull:.1} m/s (want up to {VAC_PULL})"));
+                let near: Vec<f32> = p.moved.iter().map(|m| m.2).collect();
+                p.check(near.iter().all(|a| *a < 6.0), format!("Graviton: whoever stood still got as near as {near:.1?} m"), format!("Graviton: whoever stood still got only as near as {near:.1?} m"));
+                p.check(coughs >= 1 && !p.thrown.is_empty(), format!("Graviton: a man does not fit, and was coughed up (thrown: {:?})", p.thrown), format!("Graviton: nobody was coughed up ({coughs}, thrown {:?})", p.thrown));
+                p.check(bits >= 3 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
+                if let Some(&id) = p.cast.first() {
+                    let much = hp(world, id) * 3.0 + 1.0;
+                    blow(world, id, much, Vec3::ZERO);
+                }
+            }
+            if t == 156 {
+                let told = world.resource::<NeighbourTelemetry>();
+                let (gi, go, bi, bo) = (told.gems_in, told.gems_out, told.bodies_in, told.bodies_out);
+                p.check(go > gi && bo == bi, format!("Graviton: broken, {gi} gems in and {go} out, {bo} of {bi} Shamblers back"), format!("Graviton: broken, {gi} gems in and {go} out, {bo} of {bi} Shamblers back"));
+            }
+        }
+        EnemyKind::Tidewalker => gnome_scene(world, p, me, friend.map(|f| f.0), t, r),
+        EnemyKind::StaticHerald => {
+            p.other = Some(-pin);
+            if t == 0 {
+                let id = stage(world, kind, sphere::offset_dir(pin, p.gaze, 14.0, r));
+                if let Some(mut h) = world.get_mut::<herald::Herald>(id) {
+                    h.cd = 0.3;
+                }
+                let side = p.gaze.cross(pin);
+                let o = stage(world, EnemyKind::Bruiser, sphere::offset_dir(pin, (p.gaze + side * 0.5).normalize(), 20.0, r));
+                if let Some(mut e) = world.get_mut::<Enemy>(o) {
+                    (e.hp, e.max_hp) = (1.0e5, 1.0e5);
+                    p.was.1 = e.speed;
+                }
+                p.cast.extend([id, o]);
+            }
+            let (Some(&id), Some(&o)) = (p.cast.first(), p.cast.get(1)) else { return hold(world, p, &men) };
+            if t == 64 {
+                let (now, was) = (world.get::<Enemy>(o).map_or(0.0, |e| e.speed), p.was.1);
+                p.check((now / was - HERALD_FETCH.0).abs() < 0.05, format!("Static Herald: she pointed at a Bruiser, and he came ({was:.1} -> {now:.1} m/s)"), format!("Static Herald: she pointed, and the Bruiser went {was:.1} -> {now:.1} m/s"));
+                // out of her sight with him, and with everybody else
+                let far: Vec<Entity> = world.query_filtered::<(Entity, &Enemy), Without<crate::interact::Pot>>().iter(world).filter(|(e, x)| *e != id && *e != o && x.dir.dot(pin) > 0.2).map(|(e, _)| e).collect();
+                for e in far {
+                    world.despawn(e);
+                }
+                if let Some(mut e) = world.get_mut::<Enemy>(o) {
+                    e.dir = -pin;
+                }
+                if let Some(mut h) = world.get_mut::<herald::Herald>(id) {
+                    (h.cd, h.finger) = (0.0, None);
+                }
+            }
+            if t == 120 {
+                let n = world.resource::<NeighbourTelemetry>().risen;
+                p.check(n >= 1, "Static Herald: with nobody there to point at, somebody got up out of the ground".into(), "Static Herald: she pointed at the ground and nobody got up".into());
+            }
+            if t == 250 {
+                let (now, was) = (world.get::<Enemy>(o).map_or(0.0, |e| e.speed), p.was.1);
+                p.check((now - was).abs() < 0.05, "Static Herald: and he took his time again after that".into(), format!("Static Herald: the Bruiser still goes {now:.1} m/s, his own pace is {was:.1}"));
+            }
+        }
+        _ => {
+            p.other = Some(-pin);
+            if t == 0 || t == 392 {
+                let id = stage(world, kind, sphere::offset_dir(pin, p.gaze, 12.0, r));
+                if let Some(mut e) = world.get_mut::<Enemy>(id) {
+                    (e.hp, e.max_hp) = (1.0e5, 1.0e5);
+                }
+                p.cast.push(id);
+            }
+            let id = p.cast.last().copied().unwrap_or(me);
+            if t > 5 && t < 385 && t % 6 == 0 {
+                blow(world, id, 20.0, Vec3::ZERO);
+            }
+            if t == 300 {
+                let (sweets, far) = (world.resource::<NeighbourTelemetry>().sweets, sphere::arc_dist(at(world, id), pin, r));
+                p.check(far > 30.0, format!("Glowspore Horror: after ten seconds it is {far:.0} m off"), format!("Glowspore Horror: it runs, and is only {far:.0} m off after ten seconds"));
+                p.check(sweets > 8 && sweets <= PINATA_SWEETS as u32, format!("Glowspore Horror: {sweets} sweets out of it, blow by blow"), format!("Glowspore Horror: {sweets} sweets, want some for every blow and {PINATA_SWEETS} at most"));
+            }
+            if t == 388 {
+                let gone = world.get::<Enemy>(id).is_none() && world.resource::<NeighbourTelemetry>().escapes == 1;
+                p.check(gone, "Glowspore Horror: and then it got away".into(), "Glowspore Horror: twelve seconds later it is still at the party".into());
+                p.was.2 = world.resource::<NeighbourTelemetry>().sweets as usize;
+            }
+            if t == 398 {
+                let much = hp(world, id) * 3.0;
+                blow(world, id, much, Vec3::ZERO);
+            }
+            if t == 406 {
+                let all = world.resource::<NeighbourTelemetry>().sweets - p.was.2 as u32;
+                p.check(all >= PINATA_BURST as u32, format!("Glowspore Horror: caught, it broke, and there were {all} more"), format!("Glowspore Horror: it broke, and there were {all} sweets in it, want {PINATA_BURST}"));
+            }
+        }
+    }
+    hold(world, p, &men);
+}
+
+/// The way from here that has the least standing in it: whoever is to come from there should be held
+/// up by nothing but the rules.
+fn open_ground(world: &World, from: Vec3, far: f32) -> Vec3 {
+    let planet = world.resource::<CurrentPlanet>();
+    let props = &world.resource::<PropColliders>().0;
+    let ground = |d: Vec3| planet.surface(d);
+    let room = |way: Vec3| {
+        let line: Vec<Vec3> = (1..=far as u32).map(|m| sphere::offset_dir(from, way, m as f32, planet.radius)).collect();
+        let gap = props.iter().flat_map(|c| line.iter().map(move |d| sphere::arc_dist(*d, c.dir, planet.radius) - c.radius)).fold(3.0, f32::min);
+        let eye = planet.surface_point(from) + from * 3.0;
+        gap - line.iter().filter(|d| hidden(eye, planet.surface_point(**d) + **d * 3.0, &ground)).count() as f32
+    };
+    let north = sphere::tangent_frame(from).0;
+    (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north).max_by(|a, b| room(*a).total_cmp(&room(*b))).unwrap_or(north)
+}
+
+/// It moves only while nobody looks.
+fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Option<Entity>, t: u64, r: f32) {
+    let kind = EnemyKind::Tidewalker;
+    let pin = p.pin.unwrap_or(Vec3::Y);
+    if t == 0 {
+        // where the night is deepest
+        let sun = Sun::of(world.resource::<RunState>());
+        let dark = -sun.toward;
+        p.pin = Some(dark);
+        p.gaze = -open_ground(world, dark, 23.0);
+        p.other = Some(-dark);
+        let id = stage(world, kind, sphere::offset_dir(dark, -p.gaze, 22.0, r));
+        p.cast.push(id);
+        return;
+    }
+    p.other = Some(-pin);
+    let Some(&id) = p.cast.first() else { return };
+    let far = sphere::arc_dist(at(world, id), pin, r);
+    let hand = world.get::<gnome::Gnome>(id).is_some_and(|g| g.touch.is_some());
+    let rings = |world: &mut World| world.query::<(&Telegraph, &TelegraphOwner)>().iter(world).filter(|(_, o)| o.0 == id).count();
+    let creep = |world: &World| world.resource::<NeighbourTelemetry>().crept;
+    match t {
+        // behind his back, and he has never seen it
+        90 => {
+            p.check(
+                far < 17.5 && far > GNOME_SHY - 1.0,
+                format!("Tidewalker: behind his back it came to {far:.1} m, and waits to be seen"),
+                format!("Tidewalker: unseen behind his back it is at {far:.1} m, want {GNOME_SHY}"),
+            );
+            p.gaze = -p.gaze;
+            p.was.1 = creep(world);
+        }
+        // he has been looking at it for a second
+        125 => {
+            let went = creep(world) - p.was.1;
+            p.check(went < 0.15, "Tidewalker: he looks at it, and it has not moved".into(), format!("Tidewalker: he looks at it and it goes {went:.2} m"));
+            p.gaze = -p.gaze;
+            p.was.1 = creep(world);
+        }
+        // ...and away: it still has the lamp in its eyes
+        165 => {
+            let went = creep(world) - p.was.1;
+            p.check(went < 0.15, "Tidewalker: his lamp holds it a while after he has turned away".into(), format!("Tidewalker: dazzled, it goes {went:.2} m"));
+            if let Some(f) = friend {
+                // somebody else has an eye on it
+                let d = at(world, id);
+                p.other = Some(sphere::offset_dir(d, p.gaze.cross(d).normalize(), 9.0, r));
+                p.other_gaze = flat(d - p.other.unwrap_or(d), p.other.unwrap_or(d));
+                p.marks[2] = f.index().index() as u64;
+            }
+            if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
+                g.dazzled = 0.0;
+            }
+            p.was.1 = creep(world);
+        }
+        166..=199 if friend.is_some() => {
+            let d = at(world, id);
+            p.other = Some(sphere::offset_dir(d, p.gaze.cross(d).normalize(), 9.0, r));
+            p.other_gaze = flat(d - p.other.unwrap_or(d), p.other.unwrap_or(d));
+        }
+        200 => {
+            if friend.is_some() {
+                let went = creep(world) - p.was.1;
+                p.check(went < 0.25, "Tidewalker: his friend looks at it, and it stands still for him too".into(), format!("Tidewalker: his friend looks at it and it goes {went:.2} m"));
+            }
+        }
+        // (his friend has gone, and so has his lamp: where he stands is a frame behind)
+        203 => {
+            if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
+                g.dazzled = 0.0;
+            }
+            // (it would get there; this is only sooner)
+            if let Some(mut e) = world.get_mut::<Enemy>(id) {
+                e.dir = sphere::offset_dir(pin, -p.gaze, 10.0, r);
+            }
+        }
+        201..=370 => {
+            // 0: it reaches out, and he turns round. 1: it reaches out again, and he does not
+            if p.marks[0] == 0 && hand {
+                let n = rings(world);
+                p.check(n == 1 && far > GNOME_STANDS && far <= GNOME_REACH, format!("Tidewalker: it stands {far:.1} m behind him, just out of the picture, and the ground says so"), format!("Tidewalker: a hand out at {far:.1} m, {n} warnings"));
+                p.marks[0] = t;
+            }
+            if p.marks[0] > 0 && t == p.marks[0] + 12 {
+                p.gaze = -p.gaze;
+            }
+            if p.marks[0] > 0 && t == p.marks[0] + 24 {
+                let n = rings(world);
+                let (back, touched) = (world.resource::<NeighbourTelemetry>().withdrawn, world.resource::<NeighbourTelemetry>().touched);
+                p.check(!hand && n == 0 && back == 1 && touched == 0, "Tidewalker: he turned round in time, and it was only a gnome".into(), format!("Tidewalker: he turned round: hand out {hand}, {n} warnings, {back} withdrawn, {touched} touched"));
+                p.gaze = -p.gaze;
+                if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
+                    g.dazzled = 0.0;
+                }
+            }
+            if p.marks[0] > 0 && p.marks[1] == 0 && t > p.marks[0] + 26 && hand {
+                // he has next to nothing left, and does not turn round
+                p.marks[1] = t;
+            }
+            if p.marks[1] > 0 && t <= p.marks[1] + 32 {
+                p.hp = Some(if t == p.marks[1] { 5.0 } else { -1.0 });
+                // (it leaves him that. The others would not)
+                let rest: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).filter(|e| *e != id).collect();
+                for e in rest {
+                    world.despawn(e);
+                }
+            }
+            if p.marks[1] > 0 && t == p.marks[1] + (GNOME_WINDUP / 0.033) as u64 + 5 {
+                let back = world.get::<gnome::Gnome>(id).map_or(0, |g| g.pose);
+                p.check(back == 5 && far < 5.0, format!("Tidewalker: and there it is ({far:.1} m from where he stood)"), format!("Tidewalker: it touched him from {far:.1} m, in pose {back}"));
+                let (hp, dead) = world.get::<PlayerState>(me).map_or((0.0, true), |s| (s.hp, s.dead));
+                let touched = world.resource::<NeighbourTelemetry>().touched;
+                let high = world.get::<Player>(me).map_or(0.0, |q| q.height);
+                p.check(touched >= 1 && !p.thrown.is_empty(), format!("Tidewalker: touched, and thrown ({high:.1} m up)"), format!("Tidewalker: he stood still for it and nothing happened ({touched} touched, thrown {:?})", p.thrown));
+                p.check(hp >= 0.9 && !dead, format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1}, down {dead})"));
+                p.hp = None;
+            }
+        }
+        371 => {
+            let g = world.get::<gnome::Gnome>(id).copied();
+            p.check(p.marks[1] > 0, "Tidewalker: twice".into(), format!("Tidewalker: it never got as far as a second touch ({:?}, {far:.1} m off: {g:?})", p.marks));
+            let went = world.resource::<NeighbourTelemetry>().caught_moving;
+            p.check(went < 0.05, "Tidewalker: and nobody ever saw it move".into(), format!("Tidewalker: somebody saw it go {went:.2} m"));
+            // good morning
+            p.hp = None;
+            let sun = Sun::of(world.resource::<RunState>());
+            p.was.0 = sun.toward;
+            p.was.2 = world.resource::<PropColliders>().0.len();
+            if let Some(mut e) = world.get_mut::<Enemy>(id) {
+                e.dir = sun.toward;
+            }
+        }
+        430 => {
+            let stones = world.resource::<gnome::Stones>().list.len();
+            let (up, props) = (world.query::<&gnome::StoneGnome>().iter(world).count(), world.resource::<PropColliders>().0.len());
+            let gone = world.get::<Enemy>(id).is_none();
+            p.check(
+                stones >= 1 && up == stones && props > p.was.2 && gone,
+                "Tidewalker: the sun found it, and it is a stone in everybody's way".into(),
+                format!("Tidewalker: the sun found it: {stones} stones, {up} stand there, {} things in the way (were {}), itself gone: {gone}", props, p.was.2),
+            );
+            // something to stand behind
+            if let Some(s) = world.resource::<gnome::Stones>().list.last().copied() {
+                let from = sphere::offset_dir(s.dir, s.face, 3.0, r);
+                let shot = EnemyProjectile { dir: from, heading: flat(s.dir - from, from), speed: 13.0, damage: 1.0, life: 3.0, hover: 1.0 };
+                let up = world.resource::<CurrentPlanet>().surface_point(from) + from;
+                let shot = world.spawn((shot, Transform::from_translation(up), StageScoped)).id();
+                p.cast.push(shot);
+            }
+        }
+        438 => {
+            let shot = p.cast.last().copied().filter(|e| *e != id);
+            p.check(shot.is_some_and(|s| world.get::<EnemyProjectile>(s).is_none()), "Tidewalker: and a shot stops at it".into(), "Tidewalker: a shot goes through a stone gnome".into());
+        }
+        _ => {}
+    }
+}
+
+/// Everybody where the scene wants him, whole, and with nothing in his hands.
+fn hold(world: &mut World, p: &NeighbourProbe, men: &[(Entity, u8, bool, Vec3)]) {
+    for (i, (e, ..)) in men.iter().enumerate() {
+        if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
+            match p.hp {
+                Some(hp) if i == 0 && hp > 0.0 => ps.hp = hp,
+                Some(_) if i == 0 => {}
+                _ => (ps.hp, ps.dead) = (ps.stats.max_hp, false),
+            }
+        }
+        let (pin, gaze) = if i == 0 { (p.pin, p.gaze) } else { (p.other.or(p.pin.map(|d| sphere::offset_dir(d, p.gaze.cross(d).normalize_or_zero(), 1.3, 60.0))), if p.other_gaze == Vec3::ZERO { p.gaze } else { p.other_gaze }) };
+        let Some(mut pl) = world.get_mut::<Player>(*e) else { continue };
+        if let Some(d) = pin {
+            pl.dir = d;
+        }
+        // (thrown, he may fly: it is what is looked at)
+        if pl.grounded {
+            pl.vel_t = Vec3::ZERO;
+        }
+        let up = pl.dir;
+        let gaze = flat(gaze, up);
+        (pl.look, pl.facing) = (gaze, gaze);
+        if let Some(mut i) = world.get_mut::<InputIntent>(*e) {
+            (i.forward, i.light) = (gaze, true);
+        }
+    }
+}
+
+/// Whoever was in the last scene goes home.
+fn strike(world: &mut World, p: &mut NeighbourProbe) {
+    p.other_gaze = Vec3::ZERO;
+    for e in std::mem::take(&mut p.cast) {
+        // (`try_despawn` leaves alone what is already gone)
+        world.commands().entity(e).try_despawn();
+    }
+    world.flush();
+}
+
+/// For `headless.rs`.
+pub struct NeighbourProbePlugin;
+
+impl Plugin for NeighbourProbePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(NeighbourProbe::from_args()).add_systems(
+            Update,
+            probe
+                .before(crate::interact::interact_system)
+                .before(crate::combat::apply_hits)
+                .before(crate::combat::apply_player_hits)
+                .before(crate::player::player_physics)
+                .run_if(|p: Res<NeighbourProbe>| p.on)
+                .run_if(crate::playing),
+        );
+    }
+}

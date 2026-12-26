@@ -12,7 +12,7 @@
 //! down over one is let go of it (`interact::let_go`). What would end a run asks first ([`ask`]).
 
 use super::cards::{self, CardSpec, Fate, Home, Laid};
-use super::kit::{self, column, commas, row, Kit, Motion, Nest, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
@@ -110,9 +110,8 @@ pub struct AskBtn;
 #[derive(Component)]
 pub struct Sure(pub f32);
 
-/// How long the question stands, and how long it is up before a finger that asked it is taken to
-/// the answer: ENTER struck twice asks twice, and ends nothing.
-const ASKING: (f32, f32) = (6.0, 0.35);
+/// How long the question stands. (A finger that asked it is taken to the answer.)
+const ASKING: f32 = 6.0;
 
 #[allow(clippy::type_complexity)]
 pub fn ask(
@@ -128,7 +127,7 @@ pub fn ask(
         // what the finger is taken to, and back from when nobody has said yes
         let ends = asks.iter().find(|(.., p)| p.parent() == at.parent()).map(|a| a.0).zip(answers.iter().find(|(_, p)| p.parent() == e).map(|a| a.0));
         let up = |t: f32| t < s.0;
-        let read = |t: f32| up(t) && s.0 - t < ASKING.0 - ASKING.1;
+        let read = |t: f32| up(t) && s.0 - t < ASKING - super::finger::SETTLE;
         match ends {
             Some((asks, answer)) if read(now) && !read(then) => finger.lead(asks, answer),
             Some((asks, answer)) if up(then) && !up(now) => finger.lead(answer, asks),
@@ -136,7 +135,7 @@ pub fn ask(
         }
         if let Some(which) = which {
             // (one question at a time)
-            s.0 = if at.parent() == which { now + ASKING.0 } else { 0.0 };
+            s.0 = if at.parent() == which { now + ASKING } else { 0.0 };
             m.replay();
         }
         let d = if now < s.0 { Display::Flex } else { Display::None };
@@ -150,6 +149,10 @@ pub fn ask(
 fn backdrop(alpha: f32, fresh: bool) -> impl Bundle {
     (run_overlay_root(), BackgroundColor(INK.with_alpha(if fresh { 0.0 } else { alpha })), kit::Dim(alpha))
 }
+
+/// What he wrote beside the words over a panel (`hud::keep_panels_clear_of_hud` takes it down).
+#[derive(Component)]
+pub struct Remark;
 
 /// The words over a panel: big lettering, a picture if there is one, a strip of tape under it
 /// and what Milo wrote in the margin.
@@ -180,13 +183,14 @@ fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
         if !h.note.is_empty() {
             // off to the side: it is a remark, not an instruction
             p.spawn((
-                super::Taken,
+                (super::Taken, Remark),
                 Node { position_type: PositionType::Absolute, left: Val::Percent(100.0), top: Val::Px(-6.0), width: Val::Px(208.0), margin: UiRect::left(Val::Px(26.0)), ..default() },
                 if h.fresh { Motion::slap(0.045, 0.34) } else { Motion::tilted(0.045) },
             ))
             .with_children(|p| {
                 p.spawn(kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(9.0), bottom: Val::Px(13.0) }, ..default() })).with_children(|p| {
-                    p.spawn(kit.scrawl(h.note, 18.0));
+                    let (note, wide) = kit.typeset(Script::Hand, h.note, 18.0, 177.0);
+                    p.spawn((kit.scrawl(note, 18.0), Node { max_width: wide, ..default() }));
                 });
             });
         }
@@ -237,6 +241,33 @@ fn occasion(title: &str) -> (Option<Patch>, Color, &'static str) {
     (Some(Patch::Sign(sign)), color, note)
 }
 
+/// Whether there is a hand of cards to be up.
+fn dealt(phase: &RunPhase, hand: &ChoicePanel) -> bool {
+    *phase == RunPhase::LevelUp || (*phase == RunPhase::Modal && !hand.options.is_empty())
+}
+
+/// A page is off the glass in the frame it is over, whoever says so, and not a frame later: the
+/// strip and the tray are back in their places by then, and would lie across it for a picture.
+#[allow(clippy::type_complexity)]
+pub fn clear_away(
+    mut commands: Commands,
+    (phase, hand, chest, shop): (Res<RunPhase>, Res<ChoicePanel>, Res<ChestPanel>, Res<ShopPanel>),
+    q: Query<(Entity, Has<ChoiceRoot>, Has<ChestRoot>, Has<ShopRoot>), Or<(With<ChoiceRoot>, With<ChestRoot>, With<ShopRoot>, With<PauseRoot>)>>,
+) {
+    for (page, cards, loot, goods) in &q {
+        let up = match () {
+            _ if cards => dealt(&phase, &hand),
+            _ if loot => chest.open,
+            _ if goods => shop.open,
+            // (above all not over the death beat after ABANDON RUN: M19)
+            _ => *phase == RunPhase::Paused,
+        };
+        if !up {
+            commands.entity(page).despawn();
+        }
+    }
+}
+
 /// (Re)build the choice panel whenever its contents change.
 #[allow(clippy::too_many_arguments)]
 pub fn sync_choice_panel(
@@ -253,14 +284,7 @@ pub fn sync_choice_panel(
     time: Res<Time<Real>>,
 ) {
     let palette = save.accessibility.palette;
-    let should_show = matches!(*phase, RunPhase::LevelUp) || (matches!(*phase, RunPhase::Modal) && !panel.options.is_empty());
-    if !should_show {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
-        return;
-    }
-    if !panel.is_changed() && !q_root.is_empty() {
+    if !dealt(&phase, &panel) || (!panel.is_changed() && !q_root.is_empty()) {
         return;
     }
     let Ok(run) = q_run.single() else { return };
@@ -524,9 +548,6 @@ pub fn chest_panel(
     mut dealt: Local<f32>,
 ) {
     if !chest.open {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
         return;
     }
     let Ok((id, mut run)) = q_run.single_mut() else { return };
@@ -630,6 +651,11 @@ pub struct Prize;
 #[derive(Component)]
 pub struct Bubble;
 
+/// How those are set.
+fn bubble_words(kit: &Kit, words: &str) -> (String, Val) {
+    kit.typeset(Script::Hand, words, 20.0, 171.0)
+}
+
 /// What Shady Guy mutters when there is nothing to be heard from him.
 fn patter(offers: &[(crate::content::items::ItemKind, Rarity, u64, bool)], gold: u64, just_bought: bool) -> &'static str {
     let left: Vec<u64> = offers.iter().filter(|o| !o.3).map(|o| o.2).collect();
@@ -673,12 +699,9 @@ pub fn shop_panel(
     mut sfx: MessageWriter<SfxMsg>,
     mut rebuild: Local<bool>,
     (kit, fit, control, role): (Res<Kit>, Res<super::LastFit>, Res<Control>, Res<NetRole>),
-    (placed, mut bubble): (Placed<ShopBuy>, Query<&mut Text, With<Bubble>>),
+    (placed, mut bubble): (Placed<ShopBuy>, Query<(&mut Text, &mut Node), With<Bubble>>),
 ) {
     if !shop.open {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
         return;
     }
     let Ok(mut run) = q_run.single_mut() else { return };
@@ -702,14 +725,14 @@ pub fn shop_panel(
                 (CardSpec::loot(*item, *grade, &run, changes), laid)
             })
             .collect();
-        let says = control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought));
+        let (says, wide) = bubble_words(&kit, control.words_of(Who::Shady).unwrap_or_else(|| patter(&shop.offers, run.gold, bought)));
         commands.spawn((ShopRoot, super::clicks::Opens, backdrop(0.56, !bought), GlobalZIndex(10))).with_children(|overlay| {
             overlay.spawn(fit_column(bought.then_some(fit.0))).with_children(|root| {
                 root.spawn(Node { flex_shrink: 0.0, ..row(20.0) }).with_children(|p| {
                     // himself, and what he says
                     p.spawn(Node { width: Val::Px(214.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
                         p.spawn((kit.paper(Node { padding: SHEET_PAD, min_height: Val::Px(92.0), justify_content: JustifyContent::Center, ..column(0.0) }), Motion::slap(-0.025, if bought { 0.0 } else { 0.22 }))).with_children(|p| {
-                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center)));
+                            p.spawn((Bubble, Text::new(says), kit.font(&kit.hand, 20.0), TextColor(INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: wide, ..default() }));
                             // the point of the bubble: a corner of paper, folded out at him
                             p.spawn((
                                 Node {
@@ -762,8 +785,12 @@ pub fn shop_panel(
     }
 
     // the bubble has in it what he is saying, or was last heard to say in here
-    if let (Some(words), Ok(mut t)) = (control.words_of(Who::Shady), bubble.single_mut()) {
-        kit::say(&mut t, words);
+    if let (Some(words), Ok((mut t, mut n))) = (control.words_of(Who::Shady), bubble.single_mut()) {
+        let (words, wide) = bubble_words(&kit, words);
+        if t.0 != words {
+            n.max_width = wide;
+            t.0 = words;
+        }
     }
 
     let mut buy_idx: Option<usize> = None;
@@ -851,24 +878,20 @@ pub fn pause_panel(
     leave: Query<&Interaction, (Changed<Interaction>, With<LeaveSessionBtn>)>,
     (role, mine, squad): (Res<NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
     mut leave_out: MessageWriter<crate::net::LeaveSession>,
-    mut settings_were_open: Local<bool>,
+    mut before: Local<Option<(crate::content::palettes::Palette, crate::save::AssistOptions)>>,
     save_c: Res<crate::save::MetaSave>,
-    kit: Res<Kit>,
+    (kit, columns): (Res<Kit>, Query<(&ChildOf, &UiTransform), With<super::FitToScreen>>),
 ) {
     // While the settings overlay is up, it owns input (incl. ESC) — don't also resume.
+    let shows = (save_c.accessibility.palette, save_c.assist);
     if settings_open.0 {
-        *settings_were_open = true;
+        before.get_or_insert(shows);
         return;
     }
-    // Back from settings: the panel's text is a snapshot, and an assist changed in there
-    // moves the ASSISTED line and the scaling readout — rebuild it (next frame, once the
-    // despawn lands).
-    if std::mem::take(&mut *settings_were_open) {
-        for e in &q_root {
-            commands.entity(e).despawn();
-        }
-        return;
-    }
+    // Back from settings, and the menu was there the whole time, under them. But it is a snapshot,
+    // and an assist changed in there moves the ASSISTED line and the scaling readout: then it is
+    // laid out again, in the same dark and with everything where it lay.
+    let was = before.take().filter(|b| *b != shows).and_then(|_| q_root.iter().next());
     for i in &psettings {
         if *i == Interaction::Pressed {
             settings_open.0 = true;
@@ -880,19 +903,23 @@ pub fn pause_panel(
             if keys.just_pressed(KeyCode::Escape) {
                 *phase = RunPhase::Paused;
             }
-            for e in &q_root {
-                commands.entity(e).despawn();
-            }
         }
         RunPhase::Paused => {
-            if q_root.is_empty() {
+            if q_root.is_empty() || was.is_some() {
                 let Ok(ps) = q_ps.single() else { return };
-                commands.spawn((PauseRoot, super::clicks::Opens, backdrop(0.66, true), GlobalZIndex(20))).with_children(|overlay| {
+                let fit = was.and_then(|was| columns.iter().find(|(p, _)| p.parent() == was)).map(|(_, tf)| tf.scale.x);
+                let mut page = commands.spawn((PauseRoot, super::clicks::Opens, backdrop(0.66, was.is_none()), GlobalZIndex(20)));
+                page.with_children(|overlay| {
                     // (whoever is down does not count: the horde is as big as the squad that stands)
                     let (_, mates) = super::coop_hud::squad_view(&role, &mine, &squad);
                     let standing = mates.iter().filter(|m| !m.v.down).count() + usize::from(!ps.dead);
-                    overlay.spawn(fit_column(None)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
+                    overlay.spawn(fit_column(fit)).with_children(|root| table::spread(root, &kit, ps, &run, &save_c, *role, standing));
                 });
+                if let Some(was) = was {
+                    page.queue(kit::settled);
+                    commands.entity(was).despawn();
+                    return;
+                }
             }
             let mut do_resume = keys.just_pressed(KeyCode::Escape);
             for i in &resume {
@@ -915,13 +942,6 @@ pub fn pause_panel(
                 }
             }
         }
-        // Any other phase — above all Dead after ABANDON RUN, which holds for the death beat
-        // before Results — has no pause menu (M19: it used to linger, buttons dead, over the
-        // run's last moments).
-        _ => {
-            for e in &q_root {
-                commands.entity(e).despawn();
-            }
-        }
+        _ => {}
     }
 }

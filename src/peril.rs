@@ -17,6 +17,7 @@
 
 use crate::affixes::{hidden, AffixVis, Affixes, GravityWell};
 use crate::bestiary::EnemyVis;
+use crate::bosses::{Dose, Shape, Threat};
 use crate::bits::{hash, lin, Bits, PAINT_RISES, WHITE_HOT};
 use crate::config::*;
 use crate::content::enemies::Affix;
@@ -33,12 +34,12 @@ use rand::Rng;
 use std::f32::consts::TAU;
 
 /// The line round everything: what makes red paint show on a red planet.
-const INK: Vec3 = Vec3::new(0.018, 0.012, 0.035);
+pub(crate) const INK: Vec3 = Vec3::new(0.018, 0.012, 0.035);
 /// Paint in full daylight, and paint that has nearly caught fire.
-const BRIGHT: f32 = 1.75;
+pub(crate) const BRIGHT: f32 = 1.75;
 
 /// A sheet of paper lying on the planet. A place on it is an angle, and metres from the middle.
-struct Paper<'a> {
+pub(crate) struct Paper<'a> {
     planet: &'a CurrentPlanet,
     up: Vec3,
     x: Vec3,
@@ -46,19 +47,19 @@ struct Paper<'a> {
 }
 
 impl<'a> Paper<'a> {
-    fn at(planet: &'a CurrentPlanet, dir: Vec3) -> Self {
+    pub(crate) fn at(planet: &'a CurrentPlanet, dir: Vec3) -> Self {
         let (x, z) = sphere::tangent_frame(dir);
         Self { planet, up: dir, x, z }
     }
 
-    fn spot(&self, a: f32, r: f32) -> Vec3 {
+    pub(crate) fn spot(&self, a: f32, r: f32) -> Vec3 {
         let d = sphere::offset_dir(self.up, self.x * a.cos() + self.z * a.sin(), r.max(0.0), self.planet.radius);
         d * (self.planet.surface(d) + 0.10)
     }
 
     /// Part of a hoop, from one radius to another and one angle to another.
     #[allow(clippy::too_many_arguments)]
-    fn slice(&self, b: &mut Bits, (from, to): (f32, f32), (a, c): (f32, f32), col: Vec3, alpha: f32) {
+    pub(crate) fn slice(&self, b: &mut Bits, (from, to): (f32, f32), (a, c): (f32, f32), col: Vec3, alpha: f32) {
         if to <= from || alpha <= 0.0 {
             return;
         }
@@ -77,13 +78,13 @@ impl<'a> Paper<'a> {
         }
     }
 
-    fn hoop(&self, b: &mut Bits, from: f32, to: f32, col: Vec3, alpha: f32) {
+    pub(crate) fn hoop(&self, b: &mut Bits, from: f32, to: f32, col: Vec3, alpha: f32) {
         self.slice(b, (from, to), (0.0, TAU), col, alpha);
     }
 
     /// `n` teeth standing on the circle `r`, `deep` metres toward the middle (or away from it).
     #[allow(clippy::too_many_arguments)]
-    fn teeth(&self, b: &mut Bits, r: f32, deep: f32, n: usize, turn: f32, col: Vec3, alpha: f32) {
+    pub(crate) fn teeth(&self, b: &mut Bits, r: f32, deep: f32, n: usize, turn: f32, col: Vec3, alpha: f32) {
         let half = 0.33 * TAU / n as f32;
         let n = if b.behind_the_world(self.up, r) { 0 } else { n };
         for i in 0..n {
@@ -94,7 +95,7 @@ impl<'a> Paper<'a> {
     }
 
     /// A jagged line out from the middle: (angle, metres) all the way, coming to a point.
-    fn crack(&self, b: &mut Bits, way: &[(f32, f32)], width: f32, col: Vec3, alpha: f32) {
+    pub(crate) fn crack(&self, b: &mut Bits, way: &[(f32, f32)], width: f32, col: Vec3, alpha: f32) {
         let n = way.len() - 1;
         b.floor(way.iter().enumerate().map(|(i, &(a, r))| {
             let w = 0.5 * width * (1.0 - i as f32 / n as f32);
@@ -105,10 +106,18 @@ impl<'a> Paper<'a> {
 }
 
 /// How the viewer wants it.
-struct Taste {
-    calm: bool,
-    contrast: bool,
-    clock: f32,
+#[derive(Clone, Copy)]
+pub(crate) struct Taste {
+    pub calm: bool,
+    pub contrast: bool,
+    pub clock: f32,
+}
+
+impl Taste {
+    pub(crate) fn of(save: &MetaSave, time: &Time) -> Self {
+        let a = &save.accessibility;
+        Self { calm: a.photosensitive, contrast: a.high_contrast, clock: time.elapsed_secs_wrapped() }
+    }
 }
 
 /// The hoop round something that is going to hurt: `r` metres is where it stops, `hole` where it
@@ -162,8 +171,8 @@ pub fn danger(
     wells: Query<&GravityWell>,
 ) {
     let Some(planet) = planet else { return };
-    let (b, a) = (&mut *bits, &save.accessibility);
-    let taste = Taste { calm: a.photosensitive, contrast: a.high_contrast, clock: time.elapsed_secs_wrapped() };
+    let b = &mut *bits;
+    let taste = Taste::of(&save, &time);
     for tg in &blows {
         let on = Paper::at(&planet, tg.dir);
         let t = 1.0 - (tg.timer / tg.max).clamp(0.0, 1.0);
@@ -267,9 +276,85 @@ fn lane(b: &mut Bits, planet: &CurrentPlanet, from: Vec3, aim: Vec3, start: f32,
     }
 }
 
+/// The reach of somebody who breathes IN (`neighbours::vacuum`): a fan of ground, `half` radians to
+/// either side of `way`, from `near` to `far` metres. It fills while he fills his lungs (`t`, 0..1);
+/// then the arrows in it run toward him, and so does everything else.
+#[allow(clippy::too_many_arguments)]
+pub fn breath(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, way: Vec3, half: f32, (near, far): (f32, f32), t: f32, clock: f32, contrast: bool) {
+    let on = Paper::at(planet, dir);
+    let mid = on.z.dot(way).atan2(on.x.dot(way));
+    let (hot, deep) = (b.danger * BRIGHT, b.danger * 1.05);
+    let fan = (mid - half, mid + half);
+    let full = t >= 1.0;
+    on.slice(b, (near, far), fan, deep, if full { 0.17 } else { 0.12 });
+    if !full {
+        let edge = near + (far - near) * t;
+        on.slice(b, (near, edge), fan, deep.lerp(hot, 0.35), 0.26);
+        on.slice(b, ((edge - 0.10).max(near), edge), fan, hot.lerp(WHITE_HOT, 0.35), 0.9);
+    }
+    let (rim, ink, thick) = if contrast { (hot, Vec3::ONE * 1.6, 0.16) } else { (hot, INK, 0.08) };
+    for side in [-1.0f32, 1.0] {
+        for (from, to, col, k) in [(-thick, 0.0, ink, 0.8), (0.0, 0.13, rim, 1.0)] {
+            b.floor((0..=14).map(|i| {
+                let r = near + (far - near) * i as f32 / 14.0;
+                // (metres in from the edge, whatever that is in radians out there)
+                let at = |m: f32| mid + side * (half - m / r);
+                [(on.spot(at(from), r), col, k), (on.spot(at(to), r), col, k)]
+            }));
+        }
+    }
+    on.slice(b, (far, far + thick), fan, ink, 0.8);
+    on.slice(b, (far - 0.13, far), fan, rim, 1.0);
+    // the arrows: small ones, in three files that close up toward the mouth as everything does that
+    // goes in there (one across the whole fan is a wall of red to whoever stands at the far end)
+    if full {
+        const N: usize = 4;
+        let gap = (far - near) / N as f32;
+        for (c, file) in [-0.60, 0.0, 0.60].into_iter().enumerate() {
+            for k in 0..N {
+                let r = far - (clock * 5.5 + (k as f32 + 0.36 * c as f32) * gap).rem_euclid(far - near);
+                let fade = ((far - r) / 1.5).min((r - near) / 1.5).clamp(0.0, 1.0);
+                let wide = 0.26 + 0.26 * r / far;
+                for (grow, col, a) in [(0.065, INK, 0.7), (0.0, hot, 1.0)] {
+                    let row = |side: f32| {
+                        let (at, r) = (mid + file * half + side * (wide + grow) / r, r + side.abs() * wide * 0.8);
+                        [(on.spot(at, r - grow), col, a * fade), (on.spot(at, r + 0.24 + grow), col, a * fade)]
+                    };
+                    b.floor([row(-1.0), row(0.0), row(1.0)]);
+                }
+            }
+        }
+    }
+}
+
+/// He has been sent for (`neighbours::herald`): a hoop round him, and the way he is about to come.
+/// `t` runs from 0 to 1 when he sets off.
+#[allow(clippy::too_many_arguments)]
+pub fn sent_for(b: &mut Bits, planet: &CurrentPlanet, who: Vec3, big: f32, to: Vec3, t: f32, clock: f32, calm: bool, contrast: bool) {
+    let taste = Taste { calm, contrast, clock };
+    let long = sphere::arc_dist(who, to, planet.radius) - 1.2;
+    let aim = (to - who * to.dot(who)).normalize_or_zero();
+    let r = big * 0.75 + 0.5;
+    target(b, &Paper::at(planet, who), r, 0.0, t, (1.0 - t) * 1.5, bite(t, 1.5, calm), &taste);
+    if aim != Vec3::ZERO && long > r + 1.5 {
+        lane(b, planet, who, aim, r + 0.3, long, t, false, (clock * 1.6).fract(), &taste);
+    }
+}
+
+/// How far it is quiet round a librarian: a line of chalk with gaps in it, going round no faster
+/// than somebody on tiptoe. It has no teeth: a silence does not hurt.
+pub fn hush(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, r: f32, clock: f32, alpha: f32) {
+    let on = Paper::at(planet, dir);
+    const N: usize = 40;
+    for i in 0..N {
+        let a = (i as f32 + clock * 0.12) / N as f32 * TAU;
+        on.slice(b, (r - 0.16, r), (a, a + 0.55 / N as f32 * TAU), Vec3::new(0.62, 0.74, 1.0) * 1.15, 0.62 * alpha);
+    }
+}
+
 /// Everything in it goes round and in.
 #[allow(clippy::too_many_arguments)]
-fn whirl(b: &mut Bits, on: &Paper, r: f32, core: f32, arms: usize, turn: f32, col: Vec3, alpha: f32) {
+pub(crate) fn whirl(b: &mut Bits, on: &Paper, r: f32, core: f32, arms: usize, turn: f32, col: Vec3, alpha: f32) {
     const N: usize = 22;
     for arm in 0..arms {
         let a0 = arm as f32 / arms as f32 * TAU - turn;
@@ -281,6 +366,160 @@ fn whirl(b: &mut Bits, on: &Paper, r: f32, core: f32, arms: usize, turn: f32, co
             [(on.spot(at, rr - w), col, alpha), (on.spot(at, rr + w), col, alpha)]
         }));
     }
+}
+
+// ─── what a boss is about to do ─────────────────────────────────────────────
+
+/// A place on a strip: metres along the great circle that leaves `from` toward `way`, and metres to
+/// the side of it.
+fn on_strip(planet: &CurrentPlanet, from: Vec3, way: Vec3, along: f32, side: f32) -> Vec3 {
+    let across = way.cross(from).normalize_or(Vec3::X);
+    let d = (sphere::offset_dir(from, way, along, planet.radius) + across * side / planet.radius).normalize();
+    d * (planet.surface(d) + 0.11)
+}
+
+/// The same language for whatever shape it has (`bosses::Threat`), painted from the very thing that
+/// hurts: `Arena::land` asks it who is in it, and this draws it.
+pub(crate) fn threat(b: &mut Bits, planet: &CurrentPlanet, th: &Threat, taste: &Taste) {
+    let here = th.left <= 0.0;
+    let (t, left) = if here { (1.0, 1.0) } else { (th.told(), th.left) };
+    let chatter = if here { 1.0 } else { bite(t, th.whole, taste.calm) };
+    match th.shape {
+        Shape::Disc { at, r, hole } => target(b, &Paper::at(planet, at), r, hole, t, left, chatter, taste),
+        Shape::Stripe { from, way, start, long, half } => {
+            strip(b, planet, (from, way), (start, long, half), t, left, chatter, th.dose == Dose::While, taste);
+        }
+        Shape::Wave { at, r, deep, .. } => wave(b, planet, at, r, deep, th.high, (t, here), taste),
+        Shape::Outside { at, r } => {
+            let on = Paper::at(planet, at);
+            let (hot, col) = (b.danger * BRIGHT, b.danger * 1.05);
+            let k = 0.35 + 0.65 * t;
+            for (from, to, alpha) in [(0.0, 1.6, 0.40), (1.6, 3.6, 0.27), (3.6, 6.4, 0.15)] {
+                on.hoop(b, r + from, r + to, col, alpha * k);
+            }
+            on.hoop(b, r - 0.09, r, if taste.contrast { Vec3::ONE * 1.6 } else { INK }, 0.8);
+            on.hoop(b, r, r + 0.22, hot, k);
+            let turn = if taste.calm { 0.0 } else { taste.clock * 0.05 };
+            on.teeth(b, r + 0.15, -0.75 * chatter, (r * 3.4) as usize, turn, hot, k);
+        }
+        // (light is painted by whoever knows what is in its way: `bosses::paint`)
+        Shape::Wedge { .. } | Shape::Light { .. } | Shape::Flood { .. } => {}
+    }
+}
+
+/// A blow that comes down along a strip: it fills from its near end, and there are teeth down both
+/// sides of it. If somebody is going to come down it himself, arrows go ahead of him.
+#[allow(clippy::too_many_arguments)]
+fn strip(b: &mut Bits, planet: &CurrentPlanet, (from, way): (Vec3, Vec3), (start, long, half): (f32, f32, f32), t: f32, left: f32, bite: f32, runs: bool, taste: &Taste) {
+    let spot = |along: f32, side: f32| on_strip(planet, from, way, along, side);
+    let (hot, deep) = (b.danger * BRIGHT, b.danger * 1.05);
+    let last = if taste.calm { 0.0 } else { (1.0 - left / 0.13).clamp(0.0, 1.0) };
+    let lay = |b: &mut Bits, (s0, s1): (f32, f32), (w0, w1): (f32, f32), col: Vec3, alpha: f32| {
+        if s1 <= s0 + 0.01 {
+            return;
+        }
+        let rows = ((s1 - s0) / 1.1).ceil().max(1.0) as usize;
+        let cols = ((w1 - w0) / 1.8).ceil().max(1.0) as usize;
+        for c in 0..cols {
+            let (a, z) = (w0 + (w1 - w0) * c as f32 / cols as f32, w0 + (w1 - w0) * (c + 1) as f32 / cols as f32);
+            b.floor((0..=rows).map(|i| {
+                let s = s0 + (s1 - s0) * i as f32 / rows as f32;
+                [(spot(s, a), col, alpha), (spot(s, z), col, alpha)]
+            }));
+        }
+    };
+    let edge = start + (long - start) * t;
+    lay(b, (start, long), (-half, half), deep, 0.17);
+    lay(b, (start, edge), (-half, half), deep.lerp(hot, 0.35).lerp(WHITE_HOT * 1.3, 0.6 * last), 0.42 + 0.45 * last);
+    if t < 0.97 {
+        lay(b, (edge - 0.12, edge), (-half, half), hot.lerp(WHITE_HOT, 0.35), 0.95);
+    }
+    let (rim, ink, thick) = if taste.contrast { (hot, Vec3::ONE * 1.6, 0.15) } else { (hot, INK, 0.075) };
+    let line = 0.13;
+    for s in [-1.0f32, 1.0] {
+        let side = |b: &mut Bits, a: f32, z: f32, col: Vec3, alpha: f32| lay(b, (start, long), ((s * a).min(s * z), (s * a).max(s * z)), col, alpha);
+        side(b, half, half + thick, ink, 0.80);
+        side(b, half - line, half, rim, 1.0);
+        let many = ((long - start) / 0.85).round().max(3.0) as usize;
+        let step = (long - start) / many as f32;
+        for i in 0..many {
+            let at = start + (i as f32 + 0.5) * step;
+            let tip = spot(at + step * 0.18, s * (half - line * 0.5 - 0.34 * bite));
+            b.floor([[(spot(at - step * 0.33, s * (half - line * 0.5)), rim, 1.0), (spot(at + step * 0.33, s * (half - line * 0.5)), rim, 1.0)], [(tip, rim, 1.0), (tip, rim, 1.0)]]);
+        }
+    }
+    for (a, z) in [(start, start + line), (long - line, long)] {
+        lay(b, (a, z), (-half, half), rim, 1.0);
+    }
+    lay(b, (long, long + thick), (-half, half), ink, 0.80);
+    if runs {
+        let gap = 3.0;
+        let march = if taste.calm { 0.5 } else { (taste.clock * (0.8 + 1.8 * t)).fract() };
+        let wide = half * 0.55;
+        for i in 0..((long - start) / gap) as usize {
+            let at = start + (i as f32 + march) * gap + wide;
+            if at > long - 0.3 {
+                break;
+            }
+            let k = ((long - at) / 3.0).clamp(0.0, 1.0);
+            for (grow, col, alpha) in [(0.08, INK, 0.75), (0.0, hot.lerp(WHITE_HOT, 0.25), 1.0)] {
+                let row = |side: f32| {
+                    let back = at - side.abs() * wide * 0.8;
+                    [(spot(back - grow, side * (wide + grow)), col, k * alpha), (spot(back + 0.42 + grow, side * (wide + grow)), col, k * alpha)]
+                };
+                b.floor([row(-1.0), row(0.0), row(1.0)]);
+            }
+        }
+    }
+}
+
+/// Something low that goes outward along the ground, to be jumped: a wall as high as it is, on a
+/// band as deep as it is. While it only gathers, arrows say which way it will go.
+#[allow(clippy::too_many_arguments)]
+fn wave(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, r: f32, deep: f32, high: f32, (t, here): (f32, bool), taste: &Taste) {
+    let on = Paper::at(planet, at);
+    let (hot, col) = (b.danger * BRIGHT, b.danger * 1.05);
+    let half = planet.radius * std::f32::consts::PI * 0.5;
+    if !here {
+        on.hoop(b, 0.0, r * t, col, 0.40);
+        on.hoop(b, r - 0.14, r, hot, 1.0);
+        on.hoop(b, r, r + 0.08, INK, 0.8);
+        for i in 0..12 {
+            let a = i as f32 / 12.0 * TAU;
+            let far = r + 0.5 + 2.6 * if taste.calm { 0.5 } else { (t * 2.6).fract() };
+            for (grow, col, k) in [(0.07, INK, 0.75), (0.0, hot, 1.0)] {
+                let row = |side: f32| {
+                    let (w, back) = ((0.42 + grow) / far, 0.40 * side.abs());
+                    [(on.spot(a + side * w, far - back - grow), col, k), (on.spot(a + side * w, far - back + 0.30 + grow), col, k)]
+                };
+                b.floor([row(-1.0), row(0.0), row(1.0)]);
+            }
+        }
+        return;
+    }
+    if r > half {
+        return;
+    }
+    // (it is spent before it has gone round the world)
+    let k = ((half - r) / 6.0).clamp(0.0, 1.0);
+    let (back, front) = ((r - deep * 0.5).max(0.0), r + deep * 0.5);
+    on.hoop(b, (back - 1.6).max(0.0), back, col, 0.16 * k);
+    on.hoop(b, back, front, col.lerp(hot, 0.5), 0.72 * k);
+    on.hoop(b, front - 0.16, front, hot.lerp(WHITE_HOT, 0.4), k);
+    on.hoop(b, front, front + 0.09, if taste.contrast { Vec3::ONE * 1.6 } else { INK }, 0.8 * k);
+    on.teeth(b, front - 0.05, -0.55, ((r * 3.0) as usize).clamp(14, 90), 0.0, hot, k);
+    // the wall of it
+    let n = (18.0 + r * 5.0).min(110.0) as usize;
+    let base: Vec<(Vec3, Vec3)> = (0..=n)
+        .map(|i| {
+            let p = on.spot(i as f32 / n as f32 * TAU, r + deep * 0.2);
+            (p, p.normalize())
+        })
+        .collect();
+    for (low, top, c0, c1, a0, a1) in [(0.0, 0.55, hot, hot, 0.75, 0.42), (0.55, 1.0, hot, hot.lerp(WHITE_HOT, 0.3), 0.42, 0.10)] {
+        b.pane(base.iter().map(|(p, up)| [(*p + *up * high * low, c0, a0 * k), (*p + *up * high * top, c1, a1 * k)]));
+    }
+    b.pane(base.iter().map(|(p, up)| [(*p + *up * (high - 0.06), WHITE_HOT, 0.75 * k), (*p + *up * high, WHITE_HOT, 0.75 * k)]));
 }
 
 /// The hoops an elite wears, the pane a Warden holds up, and the shadow under a Meteoric that has
@@ -386,6 +625,7 @@ pub fn friendly(
     waves: Query<&SlamWave>,
     flares: Query<&BlinkFlare>,
     fires: Query<&TrailPatch>,
+    men: Query<&Transform>,
     holes: Query<&Singularity>,
 ) {
     let Some(planet) = planet else { return };
@@ -404,28 +644,18 @@ pub fn friendly(
         let k = (f.age / BLINK_FLARE_SECS).clamp(0.0, 1.0);
         b.shaft(planet.surface_point(f.dir), BLINK_FLARE_HEIGHT, 2.2 * (1.0 - k), Vec3::new(0.5, 0.95, 1.0) * BRIGHT, 1.0 - 0.4 * k);
     }
-    // amber, not red (danger is red), and with no teeth: this is HIS fire
-    let (ash, ember, flame) = (Vec3::new(0.05, 0.03, 0.03), Vec3::new(1.0, 0.36, 0.06) * 1.3, Vec3::new(1.0, 0.72, 0.22) * BRIGHT);
-    for f in &fires {
-        let on = Paper::at(&planet, f.dir);
-        // it burns out from the edge inward, over its last second
-        let r = COMET_TAIL_RADIUS * f.life.min(1.0) * if f.ignited { 1.35 } else { 1.0 };
-        let own = f.dir.x * 41.0 + f.dir.z * 67.0;
-        let ragged = |a: f32, k: f32| k * r * (0.86 + 0.09 * (3.0 * a + own).sin() + 0.05 * (7.0 * a - own + t * 3.0).sin());
-        let lick = |b: &mut Bits, from: f32, to: f32, col: Vec3, alpha: f32| {
-            b.floor((0..=18).map(|i| {
-                let a = i as f32 / 18.0 * TAU;
-                [(on.spot(a, ragged(a, from)), col, alpha), (on.spot(a, ragged(a, to)), col, alpha)]
-            }));
-        };
-        lick(b, 0.0, 1.0, ash, 0.62);
-        lick(b, 0.62, 0.90, ember, 0.95);
-        lick(b, 0.70, 0.78, flame, 0.95);
-        let many = r * if f.ignited { 22.0 } else { 6.0 } * dt;
-        for _ in 0..many as usize + (rng.gen::<f32>() < many.fract()) as usize {
-            let at = on.spot(rng.gen_range(0.0..TAU), r * rng.gen_range(0.1..0.8));
-            b.smoke(at, f.dir, f.dir * rng.gen_range(1.4..2.8), rng.gen_range(0.16..0.34), rng.gen_range(0.28..0.50), flame, ember);
-        }
+    // each man's fire in the order he laid it, in as many pieces as he has stood still between
+    let mut fires: Vec<&TrailPatch> = fires.iter().collect();
+    fires.sort_by(|a, b| a.owner_pid.cmp(&b.owner_pid).then(a.laid.total_cmp(&b.laid)));
+    let goes_on = |a: &&TrailPatch, b: &&TrailPatch| a.owner_pid == b.owner_pid && b.laid - a.laid < 3.0 * COMET_TAIL_DROP_SECS && sphere::arc_dist(a.dir, b.dir, planet.radius) < WAKE_GAP;
+    for tail in fires.chunk_by(goes_on) {
+        let last = tail[tail.len() - 1];
+        let heels = men
+            .get(last.owner)
+            .map(|tf| tf.translation.normalize_or(last.dir))
+            .ok()
+            .filter(|d| last.life > COMET_TAIL_LIFE - 1.5 * COMET_TAIL_DROP_SECS && sphere::arc_dist(*d, last.dir, planet.radius) < WAKE_GAP);
+        wake(b, &planet, tail, heels, t, dt, &mut rng);
     }
     let col = lin(Color::srgb(0.7, 0.4, 1.0));
     for h in &holes {
@@ -435,6 +665,84 @@ pub fn friendly(
         whirl(b, &on, h.radius * 0.8 * k, 0.5 * k, 4, t * 3.4 + 0.5, col * 0.5, 0.45);
         on.hoop(b, h.radius * k - 0.10, h.radius * k, col * BRIGHT, 0.75);
         on.hoop(b, 0.0, 1.1 * k, INK, 0.9);
+    }
+}
+
+/// Further apart than this, m, two patches of fire are two fires (he blinked, or was thrown).
+const WAKE_GAP: f32 = 6.0;
+
+/// The fire he leaves behind him, oldest first: two ragged lines that start at his heels and part
+/// like a wake, to as wide as it burns, with scorched ground between them. They cool as they age
+/// and break up, and over its last second the whole of it goes out from the edge inward.
+///
+/// Amber, not red (danger is red), with no teeth, and nowhere a closed shape: a ring on the ground
+/// is where something is about to land, and sixteen of them in a row was all anybody could see.
+fn wake(b: &mut Bits, planet: &CurrentPlanet, tail: &[&TrailPatch], heels: Option<Vec3>, t: f32, dt: f32, rng: &mut impl Rng) {
+    const STEPS: usize = 4;
+    let (ash, ember, flame) = (Vec3::new(0.05, 0.03, 0.03), Vec3::new(1.0, 0.33, 0.03) * 2.3, Vec3::new(1.0, 0.74, 0.20) * 3.0);
+    // (where, how long it has left, when it was laid, whether it has gone up)
+    let mut way: Vec<(Vec3, f32, f32, f32)> = tail.iter().map(|f| (f.dir, f.life, f.laid, f32::from(f.ignited))).collect();
+    let newest = way[way.len() - 1];
+    match heels {
+        Some(d) => way.push((d, COMET_TAIL_LIFE, newest.2 + COMET_TAIL_LIFE - newest.1, 0.0)),
+        // (one patch by itself still burns: a short stroke of it)
+        None if way.len() == 1 => way.push((sphere::offset_dir(newest.0, sphere::tangent_frame(newest.0).0, 1.2, planet.radius), newest.1, newest.2 + 0.1, newest.3)),
+        None => {}
+    }
+    let n = way.len();
+    let spot = |d: Vec3, side: Vec3, out: f32| {
+        let d = sphere::offset_dir(d, side, out, planet.radius);
+        d * (planet.surface(d) + 0.10)
+    };
+    // (middle, to the right, half width, how old 0..1, gone up, where the pattern is)
+    let rows: Vec<(Vec3, Vec3, f32, f32, f32, f32)> = (0..=(n - 1) * STEPS)
+        .map(|k| {
+            let (i, f) = ((k / STEPS).min(n - 2), (k - (k / STEPS).min(n - 2) * STEPS) as f32 / STEPS as f32);
+            let at = |j: isize| way[(i as isize + j).clamp(0, n as isize - 1) as usize];
+            let (p, q, r, s) = (at(-1).0, at(0).0, at(1).0, at(2).0);
+            // a curve through where he has been, and which way he was going
+            let (c1, c2, c3) = (r - p, 2.0 * p - 5.0 * q + 4.0 * r - s, 3.0 * q - p - 3.0 * r + s);
+            let dir = (q + 0.5 * f * (c1 + f * (c2 + f * c3))).normalize_or(q);
+            let along = (c1 + f * (2.0 * c2 + 3.0 * f * c3)).normalize_or(r - q);
+            let mix = |a: f32, b: f32| a + (b - a) * f;
+            let (life, laid, up) = (mix(at(0).1, at(1).1), mix(at(0).2, at(1).2), mix(at(0).3, at(1).3));
+            // narrow at his heels, or closed where there are none; and closed at the far end
+            let since = COMET_TAIL_LIFE - life;
+            let head = if heels.is_some() { 0.26 + 0.74 * (since / 0.30).clamp(0.0, 1.0).sqrt() } else { ((n - 1) as f32 - i as f32 - f).clamp(0.0, 1.0).sqrt() };
+            let foot = (i as f32 + f).min(1.0).sqrt();
+            let wide = COMET_TAIL_RADIUS * (1.0 + 0.35 * up) * life.clamp(0.0, 1.0) * head * foot;
+            (dir, along.cross(dir).normalize_or_zero(), wide, since / COMET_TAIL_LIFE, up, laid)
+        })
+        .collect();
+    let ragged = |laid: f32, s: f32| 0.85 + 0.09 * (laid * 11.0 + s * 1.7).sin() + 0.08 * (laid * 29.0 - s * 2.3 + t * 5.0).sin();
+    for half in [-1.0f32, 1.0] {
+        b.floor(rows.iter().map(|&(d, side, w, old, _, laid)| {
+            let alpha = 0.46 * (1.0 - 0.45 * old);
+            [(spot(d, side, 0.0), ash, alpha), (spot(d, side, half * w * ragged(laid, half)), ash, alpha)]
+        }));
+        // the line: flame at his heels, embers behind, and then only here and there
+        let mut line = |from: f32, to: f32, hot: Vec3, cold: Vec3, ends: f32| {
+            b.floor(rows.iter().map(|&(d, side, w, old, up, laid)| {
+                let edge = w * ragged(laid, half);
+                let lasts = 0.5 + 0.28 * (laid * 19.0 + half).sin() + 0.22 * (laid * 43.0 - half * 2.0).sin();
+                let alpha = (((lasts - (old * 1.5 - 0.45)) * 5.0).clamp(0.0, 1.0) * (1.0 - old / ends)).max(up * 0.9).clamp(0.0, 0.95);
+                let col = hot.lerp(cold, (old * 2.2 * (1.0 - up)).min(1.0));
+                let thick = (0.24 + 0.08 * (laid * 37.0 + half * 2.0 - t * 7.0).sin()) * (1.0 - 0.45 * old);
+                [(spot(d, side, half * (edge - thick * from).max(0.0)), col, alpha), (spot(d, side, half * (edge - thick * to).max(0.0)), col, alpha)]
+            }))
+        };
+        line(1.0, 0.0, ember, ember * 0.55, 1.15);
+        line(0.72, 0.30, flame, ember, 0.55);
+    }
+    // flames standing on it, most of them, and the tallest, where he has just been
+    for &(d, side, w, old, up, laid) in &rows {
+        let fresh = ((1.0 - old) * (1.0 - old)).max(up);
+        let many = (fresh * 17.0 + 1.2) / STEPS as f32 * dt;
+        if w > 0.3 && rng.gen::<f32>() < many {
+            let s = if rng.gen::<bool>() { 1.0 } else { -1.0 };
+            let at = spot(d, side, s * w * ragged(laid, s) - s * 0.12);
+            b.lick(at, d, rng.gen_range(0.32..0.62) + 0.42 * fresh, rng.gen_range(0.34..0.58), flame, ember);
+        }
     }
 }
 

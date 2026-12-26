@@ -1021,6 +1021,7 @@ pub struct Heard {
     gems: u32,
     heat: f32,
     boss: bool,
+    hushed: bool,
     sour: bool,
     reel: Option<Box<(Booth, Tape)>>,
 }
@@ -1060,6 +1061,7 @@ impl Heard {
         }
         match cmd {
             Cmd::Song(Some(t), _) => self.songs.push(t),
+            Cmd::Song(None, fade) => self.hushed |= fade > 1.5,
             Cmd::Play(cue) => *self.plays.entry(cue.sfx).or_default() += 1,
             Cmd::Gem { .. } => self.gems += 1,
             Cmd::Mood(m) => {
@@ -1075,12 +1077,15 @@ impl Heard {
         let n = |s: Sfx| self.plays.get(&s).copied().unwrap_or(0);
         let tune = crate::music::world_tune(world);
         let kills = n(Sfx::Kill) + n(Sfx::BigKill);
+        // (one of them comes without a fanfare, and nobody fells him: `music::boss_of`)
+        let fanfare = u32::from(crate::music::boss_of(world).is_some());
         let checks = [
             (self.songs.contains(&tune), format!("{world:?} never put on {tune:?} ({:?})", self.songs)),
             (n(Sfx::Step) > 0, "he walks without a sound".into()),
             (run.kills < 30 || kills > 0, format!("{} kills, and nobody heard one", run.kills)),
-            (!run.boss_spawned || (n(Sfx::BossArrive) == 1 && self.boss), "a boss came and the band did not notice".into()),
-            (!run.boss_dead || n(Sfx::BossDown) == 1, format!("the boss fell {} times", n(Sfx::BossDown))),
+            // (for the last of them it stops playing altogether)
+            (!run.boss_spawned || (n(Sfx::BossArrive) == fanfare && (self.boss || fanfare == 0 && self.hushed)), "a boss came and the band did not notice".into()),
+            (!run.boss_dead || n(Sfx::BossDown) == fanfare, format!("the boss fell {} times", n(Sfx::BossDown))),
             // (only of a boss: a crowd can go down without a blow, since one that kills is a kill)
             (!run.boss_dead || n(Sfx::Hit) > 0, "the boss fell without a blow".into()),
             (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),

@@ -123,6 +123,14 @@ Keep a copy of the bank somewhere safe. The takes can be fetched again only from
 
 ## 5. What to record again first
 
+The new neighbours of Act II (`src/neighbours/`) were never recorded at all: they came when the credits had gone. Theirs is arithmetic
+(`src/sfx/neighbours.rs`), and a recording takes the place of each as soon as the bank has one of that name: `nest` (4 takes: a lid
+that has been on for forty years, and "hup" from inside), `beep` (2: the answering machine), `sonar` (2: the little satellite, about
+to fire), `choke` (2: a vacuum cleaner gets hold of something too big), `bag` (2: its bag goes), `shush` (3: a librarian), `sweets` (4),
+`giggle` (3: a paper donkey who got away with it; Milo's laugh is lent to it until then) and `hold_suction`, which has to go round
+without a seam. The garden gnomes have none, and are never to get one. Seven lines of the radio's wait with them
+(`"later": true`).
+
 Nothing here is broken, but these scored below 7 out of 10 in the last blind hearing, and they are where the
 next credits should go.
 
@@ -137,8 +145,23 @@ next credits should go.
 | `fight_moon` (first take), `whoopee` | 6 | could be from any game |
 | `pot` | unsure | the listener hears a latch or a crate giving way, never crockery. It suits a supply canister |
 
-And these were never recorded at all. They are the six things the sky does (`src/events.rs`), written when there were no
-credits left: every one of them plays, from the recipe in `src/sfx/sky.rs`, and the recipe says what the recording has to do.
+And these have never been recorded at all. They are synthesised, or something else played an octave down, and they will do;
+but the bosses' third fights stand or fall by them, so they come before anything in the table above.
+
+| What | What it does now | What it should be |
+|---|---|---|
+| `hollow_answer` | printed on the radio strip | **the first line to record in January.** Dot, close, no hurry, no hiss: *We hear you, cosmonaut. You can stop walking now.* |
+| `hollow_1`, `hollow_front`, `hollow_nobody`, `hollow_fall`, `hollow_wait`, `hollow_gone` | printed | the rest of what she says to him and about him, in one sitting with the line above |
+| `tube_1`, `drill_1`, `drill_through`, `phone_1`, `phone_up`, `doll_1` | printed | one line for each of the four, two for the two that need explaining |
+| `Heart` | two driven sines behind a wall, and the skin they knock on (a laptop hears only that) | a heart inside a suit: three beats that climb by a tone, and one that drops. It is the only thing in the third fight that tells a player what is coming |
+| `Tread` | `slam` at half speed behind a wall | an empty boot the size of a car, set down with care |
+| `Comb` | `i_box` where there is one | the same music box, single teeth, wound nearly down (the Ballerina's tune, and the last thing in the game's saddest minute) |
+| `PhoneRing`, `PickUp` | two struck bells; bakelite and hiss | an old wall telephone in a box; the same one, lifted, and nobody there |
+| `Aah` | `i_choir` where there is one | twelve small helmets with their mouths open, one note each |
+| `Rip`, `Sob` | noise, and a voice made of formants | the air tearing along a seam; something very big having a small cry |
+
+Nor were these. They are the six things the sky does (`src/events.rs`), written when there were no credits left: every
+one of them plays, from the recipe in `src/sfx/sky.rs`, and the recipe says what the recording has to do.
 (The two that hum ask the bank for their names already; the others have an empty pair of brackets in their row of
 `src/sfx.rs`, which is where the name goes.)
 

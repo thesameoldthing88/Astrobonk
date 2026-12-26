@@ -85,6 +85,12 @@ impl BannerQueue {
         self.0.insert(at, news);
     }
 
+    /// He went down, or he got up again: what was said of him before that is over.
+    fn upend(&mut self, down: bool) {
+        let over = if down { "BACK ON YOUR FEET" } else { "THE STATIC HAS YOU" };
+        self.0.retain(|n| !n.line.starts_with(over));
+    }
+
     /// Time passes, for the one that is up if it can be seen, and for all who wait.
     fn turn(&mut self, dt: f32, seen: bool) {
         for (i, n) in self.0.iter_mut().enumerate() {
@@ -149,6 +155,10 @@ pub struct Memory {
     owed: Option<(Caption, f32)>,
     /// Where the strips are.
     room: Option<Room>,
+    /// Was he lying down?
+    down: bool,
+    /// Is there a page to stand aside for?
+    page: bool,
 }
 
 #[derive(Component)]
@@ -225,7 +235,7 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
 
 /// Is this bad news? Those lines, and nothing friendly, are printed in the danger colour.
 fn grim(line: &str) -> bool {
-    const BAD: [&str; 15] = ["STATIC", "RISES", "APPROACHES", "MIMIC!", "ELITE:", "TAGGED", "IS DOWN", "RE DOWN", "CLAIMED", "SUMMONED", "SUN ", "FARSIDE", "NIGHTFALL", "HANGING ON", "ENDED"];
+    const BAD: [&str; 14] = ["STATIC", "RISES", "APPROACHES", "MIMIC!", "ELITE:", "TAGGED", "IS DOWN", "CLAIMED", "SUMMONED", "SUN ", "FARSIDE", "NIGHTFALL", "HANGING ON", "ENDED"];
     BAD.iter().any(|b| line.contains(b)) && !line.starts_with("STATIC CASCADE")
 }
 
@@ -383,8 +393,10 @@ pub fn update_banners(
     // (a hitch must not eat a line before anybody has read it)
     let dt = time.delta_secs().min(0.1);
     let playing = *state.get() == AppState::InRun;
-    // (he stands where he is until there is a page to step aside for, or he hops twice)
-    let page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused) && glass.has_page();
+    // (he stands where he is until there is a page to step aside for, or he hops twice; and one
+    // that is laid out again, a card sold or banished, is not one that has gone)
+    memory.page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused) && (memory.page || glass.has_page());
+    let page = memory.page;
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
     let whole = glass.size();
 
@@ -396,6 +408,9 @@ pub fn update_banners(
     let down = ended || me.single().is_ok_and(|ps| ps.dead);
     if ended {
         queue.clear();
+    }
+    if down != std::mem::replace(&mut memory.down, down) {
+        queue.upend(down);
     }
     if down {
         memory.owed = None;
@@ -600,6 +615,13 @@ pub fn self_check() -> Result<(), String> {
     q.turn(STALE.1 + 0.1, false);
     if !q.0.is_empty() {
         return Err("news that nobody could be shown is still news".into());
+    }
+    q.hear("BACK ON YOUR FEET! P2 HAULED YOU UP");
+    q.upend(true);
+    q.hear("THE STATIC HAS YOU");
+    q.upend(false);
+    if !q.0.is_empty() {
+        return Err(format!("{:?} is said of him when it is over", order(&q)));
     }
     // a page of one hundred and ten things, at every size the writing can be
     let mut seed = 7u32;

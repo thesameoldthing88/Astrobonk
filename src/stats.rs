@@ -295,7 +295,7 @@ impl StatKind {
             MaxHpMult => format!("{:+.0}% Max HP", v * 100.0),
             Orbit => format!("+{}% Orbit & Return Size/Speed", pct(v)),
             CrowdDamage => format!(
-                "+{}% Damage per foe within {:.0}m (max {})",
+                "+{}% Damage per foe within {:.0} m (max {})",
                 pct(v),
                 crate::config::TOME_CROWD_RADIUS,
                 crate::config::TOME_CROWD_CAP
@@ -303,10 +303,10 @@ impl StatKind {
             NightDamage => format!("+{}% Damage on the night side", pct(v)),
             Flashlight => format!("+{}% Flashlight", pct(v)),
             FallSpeed => format!("+{}% Fall Speed", pct(v)),
-            ProcRate => format!("+{}% Proc Frequency", pct(v)),
+            ProcRate => format!("Timed items go off {}% more often", pct(v)),
             Ricochet => format!("{}% of shots skip off the ground", pct(v)),
             MomentumDamage => {
-                format!("Up to +{}% Damage after {:.0}s on the move", pct(v), crate::config::MOMENTUM_RAMP_SECS)
+                format!("Up to +{}% Damage after {:.0} s on the move", pct(v), crate::config::MOMENTUM_RAMP_SECS)
             }
             VisorBoost => format!("+{}% Vampire Visor", pct(v)),
             EliteLoot => format!("+{}% Elite Loot", pct(v)),

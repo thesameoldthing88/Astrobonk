@@ -255,7 +255,8 @@ pub fn update_squad_hud(
         pour(&mut m, to);
     }
     // Banners from the vitals' edges, for everyone in the squad. (Of ourselves it says so in the
-    // middle of the glass, `update_down_panel`: only the pause menu can be in front of that.)
+    // middle of the glass, `update_down_panel`. The pause menu shuts as he goes down, but he can be
+    // lying behind it when he is claimed.)
     let tell_me = *phase == RunPhase::Paused;
     let everyone: Vec<(u8, bool, bool)> = q
         .iter()
@@ -266,12 +267,8 @@ pub fn update_squad_hud(
         for (pid, down, claimed) in &everyone {
             let was = seen.insert(*pid, (*down, *claimed)).unwrap_or((false, false));
             let who = if Some(*pid) == me { None } else { Some(pid + 1) };
-            if *down && !was.0 {
-                match who {
-                    Some(n) => _ = banners.write(crate::messages::BannerMsg(format!("P{n} IS DOWN! STAND IN THEIR RING TO REVIVE"))),
-                    None if tell_me => _ = banners.write(crate::messages::BannerMsg("YOU'RE DOWN! HOLD ON FOR A TEAMMATE".into())),
-                    None => {}
-                }
+            if let (true, false, Some(n)) = (*down, was.0, who) {
+                banners.write(crate::messages::BannerMsg(format!("P{n} IS DOWN! STAND IN THEIR RING TO REVIVE")));
             }
             if *claimed && !was.1 {
                 match who {

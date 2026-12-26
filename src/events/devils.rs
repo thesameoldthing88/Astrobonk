@@ -294,7 +294,7 @@ fn ride(
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     mut riders: Query<(Entity, &mut Enemy, &mut Transform, &mut Aloft)>,
-    crowd: Query<&Enemy, (Without<Aloft>, Without<Boss>, Without<Buried>, Without<crate::interact::Pot>, Without<crate::enemies::CraterpillarSegment>)>,
+    crowd: Query<&Enemy, (Without<Aloft>, Without<Boss>, Without<crate::bosses::Part>, Without<Buried>, Without<crate::interact::Pot>)>,
     mut hits: MessageWriter<HitMsg>,
 ) {
     let dt = time.delta_secs();

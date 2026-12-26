@@ -768,6 +768,8 @@ pub fn coop_fx_presentation(
                         if pop > 0.0 {
                             p.vel_r = p.vel_r.max(pop);
                             p.grounded = false;
+                            // (and letting go of the jump key does not cut a throw short)
+                            p.rising = false;
                         }
                     }
                 }

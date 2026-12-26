@@ -10,7 +10,8 @@ use super::whiteout::parade::Parade;
 use super::{eclipse, whiteout, Event, EventKind};
 use crate::bestiary::EnemyVis;
 use crate::content::enemies::EnemyKind;
-use crate::enemies::{Buried, CraterpillarSegment, Enemy, Stunned};
+use crate::bosses::CraterpillarSegment;
+use crate::enemies::{Buried, Enemy, Stunned};
 use crate::events_world::DustStorm;
 use crate::horde::{Act, EdgeLight, Fate};
 use crate::milo::{Milo, MiloPart};
@@ -59,9 +60,9 @@ pub fn everybody_looks(
     show: Res<eclipse::Show>,
     parade: Res<Parade>,
     mut sight: Local<Sight>,
-    mut q: Query<(Entity, &Enemy, &mut Transform, &mut MeshTag, Option<&EnemyVis>), (Without<Buried>, Without<crate::interact::Pot>, Without<EdgeLight>)>,
+    mut q: Query<(Entity, &Enemy, &mut Transform, &mut MeshTag, Option<&EnemyVis>), (Without<Buried>, Without<crate::interact::Pot>, Without<EdgeLight>, Without<CraterpillarSegment>)>,
     mut edges: Query<(&ChildOf, &mut MeshTag), (With<EdgeLight>, Without<Enemy>)>,
-    mut beads: Query<(&CraterpillarSegment, &mut MeshTag), (Without<Enemy>, Without<EdgeLight>)>,
+    mut beads: Query<(&CraterpillarSegment, &mut MeshTag), Without<EdgeLight>>,
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs());
     if dt <= 0.0 {

@@ -156,7 +156,7 @@ fn bot_drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
-    (tech_probe, bestiary_probe): (Res<TechProbe>, Res<BestiaryProbe>),
+    (tech_probe, bestiary_probe, neighbours): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>),
 ) {
     let dt = time.delta_secs();
     // E is "tapped" fresh each frame the bot wants it, so interact_system sees just_pressed.
@@ -198,7 +198,7 @@ fn bot_drive(
         *phase = RunPhase::Playing;
         return;
     }
-    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding {
+    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding {
         return;
     }
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
@@ -2481,12 +2481,15 @@ fn enemy_distance_probe(
 /// crowd HP/s at the current `Scaling` — against the party's kills/s and live count. Kills
 /// keeping pace with spawns means the build clears the horde; a live count climbing to the
 /// cap means it is drowning. This is the number to tune `SCALE_*` against, not bot deaths.
+/// (`lives/min` is what the blows that landed would have cost him: how much the horde hurts.)
 #[derive(Default)]
 struct BalanceWindow {
     secs: f32,
     spawned: u32,
     spawned_hp: f32,
     kills: u32,
+    /// What the blows he took would have cost him, in lives.
+    lost: f32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2501,7 +2504,10 @@ fn balance_probe(
     mut win: Local<BalanceWindow>,
 ) {
     // Runs between apply_player_hits and downed_watch, so a lethal hit never ends the run.
-    for (mut ps, _) in &mut q_ps {
+    for (mut ps, local) in &mut q_ps {
+        if local {
+            win.lost += 1.0 - (ps.hp / ps.stats.max_hp).clamp(0.0, 1.0);
+        }
         ps.hp = ps.stats.max_hp;
         ps.dead = false;
     }
@@ -2523,7 +2529,7 @@ fn balance_probe(
         .map(|p| p.weapons.iter().map(|w| format!("{}:{}", w.kind.def().name, w.level)).collect())
         .unwrap_or_default();
     println!(
-        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
+        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} lives/min={:>5.2} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
         run.total_elapsed,
         run.stage,
         lead.map(|p| p.level).unwrap_or(1),
@@ -2532,6 +2538,7 @@ fn balance_probe(
         win.spawned as f32 / w,
         win.spawned_hp / w,
         win.kills as f32 / w,
+        win.lost * 60.0 / w,
         q_alive.iter().filter(|e| e.speed > 0.0).count(),
         director.static_recycled,
         director.static_backlog,
@@ -2604,6 +2611,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::ui::kit::self_check())
         .and_then(|_| crate::ui::radio::self_check())
         .and_then(|_| crate::ui::finger::self_check())
+        .and_then(|_| crate::ui::markers::self_check())
         .and_then(|_| crate::ui::menus::self_check())
         .and_then(|_| crate::tomes::self_check())
         .and_then(|_| crate::techs::self_check())
@@ -2611,6 +2619,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::daynight::self_check())
         .and_then(|_| crate::gimmicks::self_check())
         .and_then(|_| crate::bestiary::self_check())
+        .and_then(|_| crate::bosses::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check().and_then(|_| crate::netenemy::loot_lane_self_check()))
         .and_then(|_| crate::pickups::self_check())
         .and_then(|_| crate::guests::self_check())
@@ -2620,6 +2629,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::home::self_check())
         .and_then(|_| crate::ignition::self_check())
         .and_then(|_| crate::affixes::self_check())
+        .and_then(|_| crate::neighbours::self_check())
         .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, triangles/vertices: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
         .and_then(|_| crate::content::characters::self_check())
@@ -2639,7 +2649,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::save::suits_self_check())
         .and_then(|_| crate::events::self_check());
     match rules {
-        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events)"),
+        Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events)"),
         Err(e) => {
             println!("SMOKE FAIL: rules self-check: {e}");
             std::process::exit(1);
@@ -2770,7 +2780,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .insert_resource(event_probe::EventProbe::forced())
         .insert_resource(event_probe::Skies::asked())
         .insert_resource(BestiaryProbe {
-            on: args.iter().any(|a| a == "--bestiary"),
+            // (Act II's seven bring their own scenes, `neighbours::probe`, which come after these)
+            on: args.iter().any(|a| a == "--bestiary") && crate::bestiary::kinds_from_args("--bestiary").iter().any(|k| !crate::neighbours::is_one(*k)),
             kinds: crate::bestiary::kinds_from_args("--bestiary"),
             ..default()
         })
@@ -2822,10 +2833,6 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::enemies::rebuild_hash,
                 crate::enemies::director_spawn,
                 crate::enemies::enemy_move,
-                crate::enemies::craterpillar_update,
-                crate::enemies::anubot_beam_system,
-                crate::enemies::anubot_beam_visuals,
-                crate::enemies::boss_phase_system,
                 crate::enemies::burrower_emerge,
                 crate::enemies::enemy_contact,
                 crate::enemies::spitter_attack,
@@ -2835,24 +2842,26 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::enemies::mortar_shells,
                 crate::enemies::crack_decals,
                 crate::enemies::enemy_projectiles,
-                crate::enemies::boss_attacks,
                 crate::enemies::telegraphs,
             )
                 .chain()
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
+        // the bosses' rules are one list for both games (`bosses::rules`)
+        .add_plugins(crate::bosses::rules)
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire.run_if(crate::events::weapons_out),
-                crate::combat::projectile_move,
-                crate::combat::drone_update,
-                crate::combat::beam_update,
-                crate::interact::charge_shrines,
-                crate::interact::interact_system,
+                crate::combat::weapon_fire.run_if(crate::events::weapons_out).run_if(crate::bosses::loud),
+                crate::combat::projectile_move.run_if(crate::bosses::loud),
+                crate::combat::drone_update.run_if(crate::bosses::loud),
+                crate::combat::beam_update.run_if(crate::bosses::loud),
+                crate::interact::charge_shrines.run_if(crate::bosses::loud),
+                crate::interact::interact_system.run_if(crate::bosses::loud),
                 crate::pickups::pickup_update,
-                crate::director::run_clock,
-                crate::director::levelup_trigger,
+                crate::director::run_clock.run_if(crate::bosses::loud),
+                crate::director::levelup_trigger.run_if(crate::bosses::loud),
                 crate::comet::comet_system,
                 crate::comet::comet_presentation,
                 crate::events_world::raise_the_dome,
@@ -2882,6 +2891,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .chain()
                 .after(crate::combat::drone_update)
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -2917,9 +2927,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .after(crate::enemies::enemy_move)
                 .before(crate::bestiary::bestiary_pose)
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::resolve_uses).run_if(crate::playing))
+        // Act II's seven new neighbours (P11): their rules are one plugin, the same as main.rs's
+        .add_plugins((crate::neighbours::NeighbourRules, crate::neighbours::probe::NeighbourProbePlugin))
         // what comes of a hand on a thing: the host's half as main.rs runs it (`--guests` lends
         // a peer's hands to it)
         .add_systems(
@@ -2949,6 +2962,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::bestiary::tracker_beacons,
                 crate::bestiary::reap_owned_telegraphs,
             )
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         // what every body is doing, packed into its tag: nothing here draws it, but every probe
@@ -2971,6 +2985,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             )
                 .after(crate::enemies::enemy_move)
                 .before(crate::combat::apply_hits)
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -2986,6 +3001,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::affixes::affix_callouts,
                 crate::affixes::affix_census,
             )
+                .run_if(crate::bosses::loud)
                 .run_if(crate::playing),
         )
         .add_systems(
@@ -3006,10 +3022,16 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::items::trail_patches,
                 crate::items::trail_client_drops.run_if(crate::net::is_client),
                 crate::items::singularity_update,
-                crate::items::push_net_item_vis,
-                crate::items::item_visuals,
             )
                 .chain()
+                .run_if(crate::bosses::loud)
+                .run_if(crate::playing),
+        )
+        .add_systems(
+            Update,
+            (crate::items::push_net_item_vis, crate::items::item_visuals)
+                .chain()
+                .after(crate::items::singularity_update)
                 .run_if(crate::playing),
         )
         // §4 day/night + §8 world gimmicks — the host's half as main.rs runs it (headless IS
@@ -3020,12 +3042,19 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::daynight::advance_sun,
                 crate::enemies::receive.run_if(|| !staged()),
                 crate::gimmicks::crawl_sim.before(crate::enemies::director_spawn),
-                crate::gimmicks::spore_clock,
                 crate::gimmicks::spore_sim.after(crate::enemies::rebuild_hash),
                 crate::daynight::farside_gems,
                 crate::daynight::night_static.after(crate::enemies::enemy_move),
             )
                 .chain()
+                .run_if(crate::bosses::loud)
+                .run_if(crate::playing),
+        )
+        .add_systems(
+            Update,
+            crate::gimmicks::spore_clock
+                .after(crate::gimmicks::crawl_sim)
+                .before(crate::gimmicks::spore_sim)
                 .run_if(crate::playing),
         )
         // --daynight / --hazards (P07)
@@ -3049,7 +3078,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             event_probe::event_probe_stage.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::EventProbe::on).run_if(crate::playing),
         )
-        .add_systems(PostUpdate, event_probe::event_probe_watch.run_if(event_probe::EventProbe::on).run_if(crate::playing))
+        .add_systems(PostUpdate, (event_probe::event_probe_watch, event_probe::event_probe_fights).run_if(event_probe::EventProbe::on).run_if(crate::playing))
         .add_systems(Update, event_probe::skies_turn.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::Skies::on).run_if(crate::playing))
         // §4 movement techs — the host's half as main.rs runs it (headless IS the host);
         // the moves themselves are player_physics below
@@ -3066,8 +3095,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::techs::antipode_scan,
-                crate::techs::slam_shockwave.after(crate::player::player_physics),
-                crate::techs::slide_plow,
+                crate::techs::slam_shockwave.run_if(crate::bosses::loud).after(crate::player::player_physics),
+                crate::techs::slide_plow.run_if(crate::bosses::loud),
                 crate::techs::animate_tech_fx,
                 tech_probe
                     .after(bot_drive)
@@ -3152,7 +3181,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             (crate::orbit::fresh_sky, crate::orbit::launch, crate::orbit::fly, crate::orbit::stain)
                 .chain()
                 .after(crate::combat::apply_hits)
-                .after(crate::enemies::craterpillar_update)
+                .after(crate::bosses::craterpillar_update)
                 .run_if(crate::playing),
         )
         // Only a picture, but every astronaut's body runs it every frame: a bad query, a panic or
@@ -3169,7 +3198,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                bot_drive,
+                bot_drive.before(crate::bosses::probe::feet),
                 crate::combat::apply_hits,
                 crate::combat::apply_player_hits,
                 crate::director::downed_watch,
@@ -3287,9 +3316,9 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         app.update();
         line.iter().flat_map(|l| l.try_iter()).for_each(|cmd| heard.note(cmd));
         heard.pass(0.033);
-        // stop early on death
+        // stop early on death, and when the one who was asked for (`--boss`) has gone
         let phase = *app.world().resource::<RunPhase>();
-        if phase == RunPhase::Dead {
+        if phase == RunPhase::Dead || phase == RunPhase::Playing && crate::bosses::probe::over(app.world_mut()) {
             break;
         }
     }
@@ -3297,6 +3326,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
 
     let world = app.world_mut();
     let run = world.resource::<RunState>().clone();
+    // (before the stage is torn down: is he still standing?)
+    let boss_report = crate::bosses::probe::report(world);
     // The LOCAL astronaut's sheet: with `--coop2` an arbitrary one could be the peer.
     let ps = world
         .query_filtered::<&PlayerState, With<crate::player::LocalPlayer>>()
@@ -3433,6 +3464,14 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     if silver.total == 0 && run.total_elapsed > SILVER_SURVIVAL_SECS_PER {
         println!("FAIL: the run banked zero Silver (§10: no run ever pays out zero)");
         ok = false;
+    }
+    match boss_report {
+        Some(Ok(line)) => println!("BOSS OK {line}"),
+        Some(Err(line)) => {
+            println!("FAIL: {line}");
+            ok = false;
+        }
+        None => {}
     }
     if std::env::args().any(|a| a == "--minibossnow") && run.chests_opened == 0 {
         println!("FAIL: miniboss #1 cache never dropped/opened (reward_chest={:?})", run.reward_chest);
@@ -3843,6 +3882,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             ok = false;
         }
     }
+    // Act II's seven (P11)
+    let neighbours = world.resource::<crate::neighbours::probe::NeighbourProbe>();
+    if neighbours.on && !neighbours.verdict(world.resource::<crate::neighbours::NeighbourTelemetry>()) {
+        ok = false;
+    }
     if !world.resource::<WeaponProbe>().list.is_empty() && !weapon_probe_verdict(world, peers.len()) {
         ok = false;
     }
@@ -3911,6 +3955,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
     }
     if fast_boss && !run.boss_spawned {
         println!("FAIL: boss never spawned in fast-boss mode");
+        ok = false;
+    }
+    // (three of them at once, on somebody with one weapon, is what this flag is for. Whether each of
+    // them can be beaten is for `--boss NAME` to say; here a scratch will do, L58)
+    let scratched = |world: &mut World| world.query::<(&crate::enemies::Boss, &Enemy)>().iter(world).any(|(_, e)| e.hp < e.max_hp);
+    if fast_boss && run.kills == 0 && !scratched(world) {
+        println!("FAIL: nobody hurt anybody in fast-boss mode");
         ok = false;
     }
     if !coop_probe_report(world) {
@@ -4904,9 +4955,13 @@ fn party_probe(
     run: Res<RunState>,
     squad: Query<&PlayerState>,
     fresh: Query<(&Enemy, Option<&crate::enemies::Boss>), (Added<Enemy>, Without<crate::interact::Pot>)>,
+    mut before: Local<Option<f32>>,
 ) {
     let living = crate::run::scaling::living_party(squad.iter());
     let sc = crate::run::scaling::Scaling::for_run(&run, living);
+    // (whoever goes down or gets up does it between a spawn and this: it was meant for the squad of a
+    // frame ago)
+    let was = before.replace(sc.hp).unwrap_or(sc.hp);
     for (en, boss) in &fresh {
         if let Some(b) = boss {
             if b.kind.def().is_stage_boss && probe.boss_ratio.is_none() {
@@ -4919,7 +4974,7 @@ fn party_probe(
         }
         probe.crowd_checked += 1;
         let ratio = en.max_hp / en.kind.def().hp;
-        if (ratio - sc.hp).abs() > sc.hp * 0.01 {
+        if [sc.hp, was].iter().all(|hp| (ratio - hp).abs() > hp * 0.01) {
             probe.crowd_bad += 1;
         }
     }

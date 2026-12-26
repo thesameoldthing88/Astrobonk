@@ -9,8 +9,9 @@
 
 use crate::armory::{Arced, WeaponFired};
 use crate::audio::{Desk, Ear};
+use crate::bosses::{self, Began, Does, Fight, Ground, Shape, Step};
 use crate::combat::Beam;
-use crate::config::{SKIM_BLAST_RADIUS, SPORE_RADIUS};
+use crate::config::{GNOME_TOUCH, SKIM_BLAST_RADIUS, SPORE_RADIUS};
 use crate::content::enemies::BossKind;
 use crate::content::weapons::WeaponKind;
 use crate::bestiary::TelegraphOwner;
@@ -30,13 +31,16 @@ use std::collections::HashMap;
 /// Further off than this, in metres, a small thing is not worth mentioning.
 const EARSHOT: f32 = 42.0;
 
-/// Which of the recorded throats is whose (the order of `BossRoar`'s shelf in `sfx.rs`).
-pub fn throat(kind: BossKind) -> u8 {
+/// Which of the recorded throats is whose (the order of `BossRoar`'s shelf in `sfx.rs`). Not
+/// everybody has one: a telephone rings, a tube man flaps, and the Cosmonaut has not made a sound
+/// since the day he got here (`bosses::noise`).
+pub fn throat(kind: BossKind) -> Option<u8> {
     match kind {
-        BossKind::Craterpillar => 0,
-        BossKind::CraterpillarJr => 1,
-        BossKind::RoverGoneWrong => 2,
-        BossKind::Anubot => 3,
+        BossKind::Craterpillar => Some(0),
+        BossKind::CraterpillarJr => Some(1),
+        BossKind::RoverGoneWrong => Some(2),
+        BossKind::Anubot => Some(3),
+        _ => None,
     }
 }
 
@@ -273,20 +277,14 @@ pub struct Drawn {
     owned: bool,
 }
 
-/// The one of them it belongs to, more or less: a boss rings the ground it stands on.
-fn whose(dir: Vec3, bosses: &Query<(Entity, &Boss, &Enemy, &Transform, Option<&AnubotBeam>)>) -> Option<BossKind> {
-    bosses.iter().max_by(|a, b| a.2.dir.dot(dir).total_cmp(&b.2.dir.dot(dir))).map(|b| b.1.kind)
-}
-
 /// Whatever was painted on the ground comes down. A paint that is wiped off early (its owner
-/// died, the world ended) does not.
+/// died, the world ended) does not. (What a boss brings down is `bosses::noise`'s.)
 #[allow(clippy::type_complexity)]
 pub fn hear_the_ground(
     desk: Res<Desk>,
     ear: Ear,
     planet: Option<Res<CurrentPlanet>>,
     drawn: Query<(Entity, &Telegraph, Has<TelegraphOwner>)>,
-    bosses: Query<(Entity, &Boss, &Enemy, &Transform, Option<&AnubotBeam>)>,
     going: Going,
     (mut was, mut went): (Local<HashMap<Entity, Drawn>>, Local<bool>),
 ) {
@@ -312,16 +310,12 @@ pub fn hear_the_ground(
         let pos = planet.surface_point(d.dir);
         let near = ear.far(pos) < EARSHOT;
         match (d.ring, d.owned) {
-            // a boss puts its foot down, or its gavel
-            (true, false) => match whose(d.dir, &bosses) {
-                Some(BossKind::Anubot) => say(Sfx::Gavel, 1.0, 0.0, pos),
-                Some(BossKind::Craterpillar) => say(Sfx::Slam, 1.0, -3.0, pos),
-                _ => say(Sfx::Slam, -1.0, 1.0, pos),
-            },
+            (true, false) => say(Sfx::Slam, -1.0, 1.0, pos),
             // (a Meteoric elite brings its own: `affixes::AffixFx::Slam`)
             (true, true) => {}
-            // (and so do a spore, `gimmicks`, and a Mimic, which has just bitten the floor)
-            _ if d.radius == SPORE_RADIUS || !near => {}
+            // (and so do a spore, `gimmicks`, and a Mimic, which has just bitten the floor; and a
+            // gnome has never made a sound in its life)
+            _ if d.radius == SPORE_RADIUS || d.radius == GNOME_TOUCH || !near => {}
             // a shell, a diver
             (false, false) => say(Sfx::Boom, -2.0, 2.0, pos),
             _ if d.radius == SKIM_BLAST_RADIUS => say(Sfx::Boom, -1.0, 1.0, pos),
@@ -338,49 +332,61 @@ pub fn hear_the_ground(
 /// The bosses. They roar when they turn up (the small ones: the big one has the band for that),
 /// when they lose their temper, and every time they are about to hit the ground; and the Judge
 /// has a light that you can hear coming round.
-#[allow(clippy::type_complexity)]
 pub fn hear_the_bosses(
     desk: Res<Desk>,
     ear: Ear,
     me: Query<&Transform, With<LocalPlayer>>,
-    bosses: Query<(Entity, &Boss, &Enemy, &Transform, Option<&AnubotBeam>)>,
-    painted: Query<&Telegraph, (Added<Telegraph>, Without<TelegraphOwner>)>,
+    bosses: Query<(&Enemy, &Transform, Option<(&AnubotBeam, &Fight)>), With<Boss>>,
+    planet: Option<Res<CurrentPlanet>>,
+    mut began: MessageReader<Began>,
     going: Going,
-    mut was: Local<HashMap<Entity, u8>>,
     mut held: Local<(f32, f32)>,
 ) {
-    let roar = |kind: BossKind, db: f32, pitch: f32, dir: Vec3, pos: Option<Vec3>| {
-        let at = pos.unwrap_or_else(|| bosses.iter().find(|b| b.1.kind == kind).map_or(dir * 60.0, |b| b.3.translation));
+    for b in began.read() {
+        let Some(of) = throat(b.kind) else { continue };
+        let (db, pitch) = match b.fight.step {
+            Step::Enter if b.fight.phase > 0 => (2.0, 1.0),
+            Step::Enter if !b.kind.def().is_stage_boss => (0.0, 0.0),
+            Step::Warn if matches!(b.fight.does(b.kind), Does::Stomp | Does::Gavel | Does::Charge | Does::Bloom | Does::Rush) => (-1.0, 0.0),
+            _ => continue,
+        };
+        let at = bosses.get(b.id).map_or(b.dir * 60.0, |(_, tf, _)| tf.translation);
         let (pan, away) = ear.place(at);
-        desk.say(Cmd::Play(Cue { db: db + 0.5 * away, pitch, pan: 0.7 * pan, of: throat(kind), ..Cue::new(Sfx::BossRoar) }));
-    };
-    was.retain(|e, _| bosses.contains(*e));
+        desk.say(Cmd::Play(Cue { db: db + 0.5 * away, pitch, pan: 0.7 * pan, of, ..Cue::new(Sfx::BossRoar) }));
+    }
     let going = going.on();
     let mut light = (0.0f32, 1.0f32);
-    for (e, boss, enemy, tf, beam) in &bosses {
-        let small = matches!(boss.kind, BossKind::CraterpillarJr | BossKind::RoverGoneWrong);
-        match was.insert(e, boss.phase) {
-            None if small => roar(boss.kind, 0.0, 0.0, enemy.dir, Some(tf.translation)),
-            Some(phase) if boss.phase > phase => roar(boss.kind, 2.0, 1.0, enemy.dir, Some(tf.translation)),
-            _ => {}
+    for (enemy, tf, beam) in &bosses {
+        let Some((beam, f)) = beam.filter(|_| going && enemy.hp > 0.0) else { continue };
+        // The sentence is that light from one end of the world to the other: it is wherever you are,
+        // and in his shadow it goes over your head.
+        if f.does(BossKind::Anubot) == Does::Sentence && matches!(f.step, Step::Warn | Step::Strike) {
+            let shade = me.iter().next().zip(planet.as_deref()).is_some_and(|(m, planet)| {
+                let mut lit = Vec::new();
+                bosses::threats(BossKind::Anubot, f, enemy.dir, planet, &mut lit);
+                lit.iter().all(|th| !matches!(th.shape, Shape::Flood { .. }) || th.shape.depth(m.translation.normalize_or(Vec3::Y), Ground::bare(planet)) <= 0.0)
+            });
+            light = match (f.step, shade) {
+                (Step::Warn, _) => (0.10 + 0.55 * f.through(BossKind::Anubot).powi(2), 0.36 + 0.50 * f.through(BossKind::Anubot)),
+                (_, true) => (0.42, 0.62),
+                _ => (1.0, 0.94),
+            };
+            continue;
         }
-        let Some(beam) = beam.filter(|b| going && b.state > 0 && enemy.hp > 0.0) else { continue };
+        if beam.state == 0 {
+            continue;
+        }
         // it swells while he looks for you, and is loudest as it goes by
         let up = tf.translation.normalize_or_zero();
         let you = me.iter().next().map_or(Vec3::ZERO, |m| m.translation - tf.translation);
-        let facing = beam.heading(up).dot((you - up * you.dot(up)).normalize_or_zero()).max(0.0).powi(6);
+        let facing = beam.way.dot((you - up * you.dot(up)).normalize_or_zero()).max(0.0).powi(6);
         let near = 10f32.powf(ear.place(tf.translation).1 / 30.0);
         light = if beam.state == 1 {
-            let t = 1.0 - (beam.timer / AnubotBeam::state_secs(1, boss.phase).max(0.1)).clamp(0.0, 1.0);
+            let t = (beam.since / beam.whole.max(0.1)).clamp(0.0, 1.0);
             ((0.18 + 0.40 * t) * near, 0.42 + 0.40 * t)
         } else {
             ((0.62 + 0.38 * facing) * near, 0.80 + 0.10 * facing)
         };
-    }
-    for tg in painted.iter().filter(|t| t.ring) {
-        if let Some(kind) = whose(tg.dir, &bosses) {
-            roar(kind, -1.0, 0.0, tg.dir, None);
-        }
     }
     say_held(&desk, Hold::Verdict, light, &mut held);
 }
