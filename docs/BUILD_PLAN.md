@@ -88,7 +88,7 @@ into `claude/pensive-keller-0cood4` by an integrator), so they are listed by ID,
 | P37 The World (Act I, lane I-A) | ✅ built, reviewed, finished. Relief you can surf, painted ground and sky, an Earth, furnished worlds, models for everything you walk up to |
 | P38 Milo and movement (lane I-B) | ✅ Body, face, weapon in hand, swings, floating arsenal, shell slide; jump buffer, coyote time, variable jump, turn weight, speed as lift; `--feel` |
 | P39 The Horde (lane I-F) | ✅ built, reviewed, finished. Sixteen enemies and four bosses with faces and gaits, posed on the GPU; light round an elite; the Judge leans over his bench |
-| P40 The face of the game (lane I-E) | ◐ built and joined: the kit, the HUD, cards, chest, shop, pause; title, TANK CAM, wardrobe, chart, shelf, settings, receipt. The review of the front of house is under way |
+| P40 The face of the game (lane I-E) | ✅ built, reviewed, finished. The kit, the HUD, cards, chest, shop, pause; title, TANK CAM, wardrobe, chart, shelf, settings, receipt. Three reviewers (agents, not people) went over it, one of them by playing a first evening; what they found and what became of it is in `DEVLOG.md`. Arrow keys and ENTER work on every page (`ui/finger.rs`), which is where P27 goes on |
 | P41 The kill (lane I-C) | ✅ Orbit and ring, particles, shots, ground paint, the last picture, the curtain, the film camera |
 | P42 Recorded sound and voices | ✅ 560 recordings with ElevenLabs, a cast, an arranger, captions (`docs/SOUND.md`). Gaps: no person has listened yet; the list of what to record again first is in section 5 there |
 | P29 Final audit + docs | ☐ |

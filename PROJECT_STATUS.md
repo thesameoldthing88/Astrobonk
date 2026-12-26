@@ -3,7 +3,7 @@
 **The canonical status page. Update it and `DEVLOG.md` at every handoff.** The plan is `docs/DIRECTORS_CUT.md`
 (what the game should be) and `docs/BUILD_PLAN.md` (the packages). The history is `DEVLOG.md`.
 
-- **Last update:** 2026-12-25.
+- **Last update:** 2026-12-26.
 - **What it describes:** the branch `claude/pensive-keller-0cood4`, [pull request 1](https://github.com/thesameoldthing88/Astrobonk/pull/1).
   `main` still holds the prototype of 2026-07-26 (`99d012f`); the audit of that code is in the history of this file.
 
@@ -11,7 +11,7 @@
 
 ## 0. The short version
 
-1. **Act I of the director's cut is built and joined**: small round planets, a hero with a face, a horde with faces,
+1. **Act I of the director's cut is finished**: small round planets, a hero with a face, a horde with faces,
    the kill that goes into orbit, recorded sound and voices, and a face of its own from the title to the receipt: a
    small moon with Milo on the edge of it, a turtle on a bad television, a wardrobe inside the capsule, a drawn map.
 2. **The game is playable from the menu to the end of a three-planet chain**, alone or with up to four players on a
@@ -80,6 +80,7 @@ The program opens in full screen; F11 or Alt+Enter gives a window. A fresh clone
 | F, Q | flashlight; blink to the other side of the planet, with the item for it |
 | 1 to 4, R, B, X | cards: pick, deal again, ban, skip |
 | Esc | pause and settings |
+| arrow keys, Enter | every page of the menus, without the mouse |
 
 **Tests.** `tools/dev/` has everything: `build.sh`, `smoke.sh` (six runs without a window), `win.sh` (the real game on a virtual
 display, with pictures), `film.sh` (a scene as a film, with sound), `coop.sh` (two windows on one machine),
@@ -108,7 +109,7 @@ loopback, never on two real ones.
 
 | Act | What | Packages |
 |---|---|---|
-| **I, being finished** | the independent review of the title and the menus, and what it finds | P40 |
+| **I. The feel, done** | every lane reviewed by an agent that did not build it, the title and the menus last; all 32 weapons filmed in a crowd and judged | P01 to P08, P10, P12, P14, P18, P22, P30 to P32, P36 to P42 |
 | **II. The horde, being built** | two events for every planet, the second batch of enemies, the Hollow Cosmonaut and three fights in every boss, mini-bosses of their own (`docs/ACT_TWO.md`) | P09, P11, P13, P20 |
 | **III. The way home** | one road over six worlds, a door with a bell, the crash site as a place, suit pieces you can see, Pebble and Brrrr-9, the turtle (`docs/ACT_THREE.md`) | P33, P34, P35, P15, P17, P16 |
 | **IV. Tell it again** | he tells the story and exaggerates: twelve lies, your own ghost, one shared run a day; fifty-two notes on a fridge, a telescope, hats, chests you throw round the planet; gamepad, performance, a last audit (`docs/ACT_FOUR.md`) | P16, P21, P23 to P29 |
