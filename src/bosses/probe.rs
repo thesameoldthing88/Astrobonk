@@ -72,6 +72,12 @@ pub fn also() -> Option<BossKind> {
     std::env::args().skip_while(|a| a != "--also").nth(1).and_then(|n| BossKind::called(&n))
 }
 
+/// `--timer SECS`: so much is left when the big one stands there, and then The Static comes up (one in
+/// three of them will be answered with it at the door).
+pub fn timer() -> Option<f32> {
+    std::env::args().skip_while(|a| a != "--timer").nth(1).and_then(|n| n.parse().ok())
+}
+
 /// `--off METRES`: he would rather keep that far away (a film of the light wants room for it).
 fn keeps_off() -> Option<f32> {
     static OFF: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
@@ -160,7 +166,8 @@ struct Detour {
 
 impl Detour {
     fn way(&mut self, at: Vec3, wish: Vec3, walks: bool, now: f32, radius: f32) -> Vec3 {
-        if !walks || wish.length() < 0.5 || sphere::arc_dist(self.was.0, at, radius) > 0.5 {
+        // (the first time, he was nowhere)
+        if !walks || wish.length() < 0.5 || self.was.0 == Vec3::ZERO || sphere::arc_dist(self.was.0, at, radius) > 0.5 {
             self.was = (at, now);
             if now - self.until > 4.0 {
                 self.tries = 0;
@@ -254,7 +261,14 @@ pub fn feet(
         if mind.detour.tries > tries {
             chart.round += 1;
             let touches = ground.rocks.iter().filter(|r| sphere::arc_dist(r.dir, up, radius) < r.radius + PLAYER_RADIUS + 0.3).count();
-            println!("  BOSS PROBE he gets nowhere: {far:.0} m off in fight {}, up against {touches} things ({} tries)", f.phase + 1, tries + 1);
+            println!(
+                "  BOSS PROBE t={now:.1} he gets nowhere: {far:.0} m off in fight {}, up against {touches} things ({} tries), wants {:.1}, has {:.1} m/s, x{:.2}",
+                f.phase + 1,
+                tries + 1,
+                mind.wish.length(),
+                p.vel_t.length(),
+                ps.move_speed_mult()
+            );
         }
         intent.wish = wish;
         intent.jump = mind.jump && p.grounded;

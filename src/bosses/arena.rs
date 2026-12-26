@@ -467,7 +467,7 @@ pub fn dev_boss(
                 return;
             };
             if big {
-                (run.timer, run.boss_spawned) = (BOSS_MARK - 0.1, true);
+                (run.timer, run.boss_spawned) = (probe::timer().unwrap_or(BOSS_MARK - 0.1), true);
             }
             let sc = Scaling::for_run(&run, scaling::living_party(people.iter().map(|(_, ps)| ps)));
             let far = arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 };
