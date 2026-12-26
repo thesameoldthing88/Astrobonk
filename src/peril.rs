@@ -62,6 +62,9 @@ impl<'a> Paper<'a> {
         if to <= from || alpha <= 0.0 {
             return;
         }
+        if b.behind_the_world(self.up, to) {
+            return;
+        }
         let n = ((c - a).abs() / TAU * (12.0 + to * 5.0).min(76.0)).ceil().max(2.0) as usize;
         // a wide one has to follow the ground between its edges as well
         let steps = ((to - from) / 1.8).ceil().clamp(1.0, 5.0) as usize;
@@ -82,6 +85,7 @@ impl<'a> Paper<'a> {
     #[allow(clippy::too_many_arguments)]
     fn teeth(&self, b: &mut Bits, r: f32, deep: f32, n: usize, turn: f32, col: Vec3, alpha: f32) {
         let half = 0.33 * TAU / n as f32;
+        let n = if b.behind_the_world(self.up, r) { 0 } else { n };
         for i in 0..n {
             let a = turn + i as f32 / n as f32 * TAU;
             let tip = self.spot(a, r - deep);
