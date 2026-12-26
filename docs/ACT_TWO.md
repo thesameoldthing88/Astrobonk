@@ -65,7 +65,8 @@ what the table above says, this is why:
 - **Falling stars.** Every other one comes down where he will be if he does nothing about it, the rest where the crowd
   stands thickest in front of him, and all of them inside his picture: a ring behind his back is no warning. One that he
   cannot have seen, or cannot get away from, does no harm. The shard is a seventh of what the next chest costs; the big
-  one, once an event, has silver in it as well.
+  one, once an event, has silver in it as well. What one leaves is a hole in the shape of a star, which cools; not a ring,
+  because a ring is where something is about to land.
 - **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
   horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
   wherever he is. Whoever would have liked to shoot at him can be seen looking for him.
