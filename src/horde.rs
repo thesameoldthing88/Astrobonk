@@ -50,6 +50,7 @@ use std::collections::HashMap;
 mod acting;
 pub(crate) mod bosses;
 mod cast;
+mod neighbours;
 mod crowd;
 pub mod sheets;
 
@@ -511,6 +512,19 @@ enum Part {
     Visor = 12,
     /// Polished paint.
     Shine = 13,
+    /// ---- the new neighbours' own (`neighbours.rs`), one picture to a parameter
+    /// A nesting doll: 0 its face, whose smile is the wider the smaller it is; 1 a row of flowers.
+    Doll = 20,
+    /// An answering machine: 0 the tape in its window, 1 how many messages, 2 the one light.
+    Machine = 21,
+    /// Down a vacuum cleaner.
+    Maw = 22,
+    /// A garden gnome: 0 and 2 his eyes, 1 his smile.
+    Gnome = 23,
+    /// A librarian: 0 and 2 her spectacles, 1 her lips.
+    Specs = 24,
+    /// A piñata: 0 paper fringe, 1 what somebody drew on its muzzle.
+    Fringe = 25,
 }
 
 impl Part {
@@ -557,6 +571,10 @@ pub struct Act {
     /// How far a judge is leaning over his bench: 0 he stands up straight, 1 he is bent right over
     /// you. There is one Judge Anubot, so in his tag this is where another's seed is.
     pub bow: f32,
+    /// What somebody has to say for himself, 0..127, in the same place: the number on an answering
+    /// machine, how full a bag is, how a gnome is standing. `horde.wgsl` knows whose is what
+    /// (`WORDY`); none of them is ever an elite, whose light needs those bits.
+    pub word: Option<u32>,
 }
 
 impl Act {
@@ -580,7 +598,7 @@ impl Act {
 
     pub fn tag(self) -> MeshTag {
         let (wind, amount) = self.doing();
-        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.seed };
+        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.word.unwrap_or(self.seed) };
         let (elite, high) = if self.aura > 0 { (1, self.aura.min(9)) } else { (0, (own >> 3) & 15) };
         MeshTag(
             ((self.phase.rem_euclid(1.0) * 128.0) as u32 & 127)
@@ -755,6 +773,8 @@ pub fn self_check() -> Result<String, String> {
             Body::Crowd(EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Ghost) => 540,
             // one at a time, and it has to be the world's own chest to the last rivet
             Body::Crowd(EnemyKind::Mimic) => 5200,
+            // never more than a handful of these in the world
+            Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald) => 1400,
             Body::Crowd(_) => 1000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,
@@ -795,17 +815,20 @@ pub fn self_check() -> Result<String, String> {
         }
         // (as `spelled`, `which_limb` and `which_kind` have it)
         let read = |c: f32| if c < 0.0 { ((-1.0 - c) as u32, BOSSES) } else { (c as u32, 0) };
-        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
+        let limbs = |c: u32| c <= crate::meshkit::LimbTag::Odd as u32 || c >= crate::meshkit::LimbTag::Own2 as u32;
+        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || !limbs(c & 31)) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
-        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
+        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor, Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
             return Err(format!("{b:?} has no face"));
         }
         // (a flier may trail as low as its hover lets it)
         let hover = if let Body::Crowd(k) = b { k.def().hover / k.def().scale } else { 0.0 };
         let low = pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min) + b.stands() + hover;
-        if low < -0.06 {
+        // (and an answering machine came down nose first)
+        let sunk = if let Body::Crowd(EnemyKind::ChorusNode) = b { 0.45 } else { 0.06 };
+        if low < -sunk {
             return Err(format!("{b:?} stands {:.2} under the ground", -low));
         }
     }

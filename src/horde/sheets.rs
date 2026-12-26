@@ -2,11 +2,11 @@
 //!
 //! | sheet | what is on it |
 //! |---|---|
-//! | `horde` `horde-side` `horde-back` | the sixteen, front three-quarter / side / back |
+//! | `horde` `horde-side` `horde-back` | all twenty-three, front three-quarter / side / back: the seven new neighbours behind |
 //! | `horde-cut` | the same as black paper: can you still tell who is who? |
 //! | `horde-dark` | the same after the sun has gone: only what glows |
 //! | `horde-far` | their coarse meshes, much closer than anybody will ever see them |
-//! | `horde-elites` | the sixteen as elites, one light each |
+//! | `horde-elites` | the first sixteen as elites, one light each |
 //! | `horde-lights:A` `horde-lights-dark:A` | A in every light an elite can wear: plain gold, then `Affix::ALL` |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
 //! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
@@ -22,7 +22,7 @@ use super::*;
 use crate::gallery::{Lens, OnSheet, STAGE};
 use std::f32::consts::{PI, TAU};
 
-/// Who is meant by `A+B` (nobody named: all sixteen).
+/// Who is meant by `A+B` (nobody named: the whole crowd).
 fn cast(names: &str) -> Vec<Body> {
     let all = Body::all();
     let say = |b: &Body| match b {
@@ -81,7 +81,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
     let mut put = |body: Body, x: f32, z: f32, turn: f32, scale: f32, act: Act| {
         // (a judge has no seed: he stoops, unless it is his stoop that is on show)
         let stoops = matches!(body, Body::Boss(BossKind::Anubot)) && kind != "horde-judge";
-        let act = if stoops { Act { seed: 0, bow: acting::STOOP, ..act } } else { act };
+        let act = if stoops { Act { seed: 0, bow: acting::STOOP, ..act } } else { acting::at_rest(body, act) };
         let float = scale * if hovers(body) { 0.3 } else { bob(body, &act) };
         let at = STAGE + Vec3::new(x, crate::milo::GROUND + body.stands() * scale + float, z);
         show.push(Exhibit { body, at, turn, scale, tilt: Quat::IDENTITY, tag: act.tag(), elite: act.aura > 0 });
@@ -217,10 +217,13 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                 "horde-cut" => 1.0,
                 _ => quarter,
             };
+            // (an elite is one of the first sixteen: the rest have something to say where its light is)
+            let who = if kind == "horde-elites" { who.into_iter().take(16).collect() } else { who };
             for (i, b) in who.into_iter().enumerate() {
-                let (c, r) = (i % 6, i / 6);
-                let x = (c as f32 - 2.5) * 2.1 + if r == 2 { 2.1 } else { 0.0 };
-                let z = (r as f32 - 1.0) * 4.3;
+                // eight to a row, and the tall ones at the back
+                let (c, r) = (i % 8, (i / 8 + 1) % 3);
+                let x = (c as f32 - 3.5) * 2.0 + if r == 0 { 1.0 } else { 0.0 };
+                let z = (r as f32 - 1.0) * 4.9 - if r == 0 { 0.7 } else { 0.0 };
                 let mut act = seeded(i);
                 match kind {
                     "horde-elites" => (act.aura, act.seed) = (1 + i as u32 % 9, i as u32 & 7),
@@ -232,7 +235,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                 // (sizes evened out a little, or the Beacon Tick is a dot beside the Bruiser)
                 put(b, x, z, turn, scale_of(b).powf(0.4) * elite, act);
             }
-            lens(13.4, 0.46, -0.1)
+            Lens { fov: 10.0, ..lens(17.4, 0.50, 0.35) }
         }
     };
     if kind == "horde-dead" {
@@ -271,7 +274,7 @@ fn row_of(b: Body) -> Manner {
 /// The ones whose attack is a shot.
 fn shoots(b: Body) -> bool {
     use EnemyKind::*;
-    matches!(b, Body::Crowd(Spitter | Ufo | Beamer | Lobber | BeamerPrime | Sunskimmer) | Body::Boss(_))
+    matches!(b, Body::Crowd(Spitter | Ufo | Beamer | Lobber | BeamerPrime | Sunskimmer | ChorusNode | OrbiterWisp | Graviton | StaticHerald) | Body::Boss(_))
 }
 
 /// Day on the stage, or the dark side.

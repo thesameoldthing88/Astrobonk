@@ -22,6 +22,14 @@ pub enum EnemyKind {
     BeaconTick,  // harmless touch that plants a tracker: the horde paths to you
     Mimic,       // a chest that bites, shockwaves and flees with your gold
     BeamerPrime, // elite sniper: leads its mark and fires over the curve
+    // ---- the seven new neighbours (docs/ACT_TWO.md §2, `neighbours.rs`) ----
+    Splitshroom,     // a nesting doll: dies in halves, seven of them in all
+    ChorusNode,      // an answering machine: every four seconds a beep, and somebody climbs out
+    OrbiterWisp,     // a shy satellite: circles you at nine metres and fires inward once a lap
+    Graviton,        // a vacuum cleaner: breathes in gems, small enemies and you
+    Tidewalker,      // a garden gnome, four metres tall: moves in the dark while nobody looks
+    StaticHerald,    // a librarian: it is quiet round her, and what she points at comes
+    GlowsporeHorror, // a piñata that runs away and spills sweets
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -246,12 +254,97 @@ impl EnemyKind {
                 hover: 0.0,
                 standoff: PRIME_STANDOFF,
             },
+            // ---- the seven new neighbours: `neighbours.rs`, tuning in config.rs ----
+            Splitshroom => EnemyDef {
+                kind: *self,
+                name: "Splitshroom",
+                hp: 44.0, // of the whole one: a half has `SHROOM_HP` of that
+                speed: SHROOM_SPEED[0],
+                damage: SHROOM_DAMAGE[0],
+                xp: SHROOM_XP[0], // nothing: the four small ones pay for all seven
+                scale: SHROOM_SCALE[0],
+                color: Color::srgb(0.80, 0.17, 0.34),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            ChorusNode => EnemyDef {
+                kind: *self,
+                name: "Chorus Node",
+                hp: 60.0,
+                speed: 0.1, // it goes nowhere (nought is for pots, which nobody has to fear)
+                damage: 0.0,
+                xp: 6.0,
+                scale: 1.2,
+                color: Color::srgb(0.86, 0.79, 0.62),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            OrbiterWisp => EnemyDef {
+                kind: *self,
+                name: "Orbiter Wisp",
+                hp: 20.0,
+                speed: ORBITER_SPEED,
+                damage: 8.0,
+                xp: 2.5,
+                scale: 0.95,
+                color: Color::srgb(0.80, 0.83, 0.86),
+                hover: ORBITER_ALTITUDE,
+                standoff: ORBITER_RING,
+            },
+            Graviton => EnemyDef {
+                kind: *self,
+                name: "Graviton",
+                hp: 130.0,
+                speed: 2.4,
+                damage: 10.0,
+                xp: 8.0,
+                scale: 1.35,
+                color: Color::srgb(0.24, 0.62, 0.62),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            Tidewalker => EnemyDef {
+                kind: *self,
+                name: "Tidewalker",
+                hp: 220.0,
+                speed: GNOME_SPEED,
+                damage: 14.0,
+                xp: 12.0,
+                scale: 1.7,
+                color: Color::srgb(0.24, 0.36, 0.56),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            StaticHerald => EnemyDef {
+                kind: *self,
+                name: "Static Herald",
+                hp: 280.0,
+                speed: 1.3,
+                damage: 10.0,
+                xp: 18.0,
+                scale: 1.5,
+                color: Color::srgb(0.16, 0.36, 0.32),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            GlowsporeHorror => EnemyDef {
+                kind: *self,
+                name: "Glowspore Horror",
+                hp: 180.0,
+                speed: PINATA_SPEED,
+                damage: 0.0, // it only wants to go home
+                xp: 6.0,     // and its sweets
+                scale: 1.15,
+                color: Color::srgb(1.0, 0.46, 0.68),
+                hover: 0.0,
+                standoff: 0.0,
+            },
         }
     }
 
     /// Every kind, in wire-code order (`netenemy::kind_code`). Asset tables and per-kind
     /// counters index by position in this list.
-    pub const ALL: [EnemyKind; 16] = [
+    pub const ALL: [EnemyKind; 23] = [
         EnemyKind::Shambler,
         EnemyKind::Sprinter,
         EnemyKind::Bruiser,
@@ -268,6 +361,13 @@ impl EnemyKind {
         EnemyKind::BeaconTick,
         EnemyKind::Mimic,
         EnemyKind::BeamerPrime,
+        EnemyKind::Splitshroom,
+        EnemyKind::ChorusNode,
+        EnemyKind::OrbiterWisp,
+        EnemyKind::Graviton,
+        EnemyKind::Tidewalker,
+        EnemyKind::StaticHerald,
+        EnemyKind::GlowsporeHorror,
     ];
 
     /// Position in [`EnemyKind::ALL`].

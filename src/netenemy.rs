@@ -1837,6 +1837,14 @@ pub fn kind_code(k: EnemyKind) -> u8 {
         EnemyKind::BeaconTick => 13,
         EnemyKind::Mimic => 14,
         EnemyKind::BeamerPrime => 15,
+        // ---- appended (P11): `neighbours.rs` ----
+        EnemyKind::Splitshroom => 16,
+        EnemyKind::ChorusNode => 17,
+        EnemyKind::OrbiterWisp => 18,
+        EnemyKind::Graviton => 19,
+        EnemyKind::Tidewalker => 20,
+        EnemyKind::StaticHerald => 21,
+        EnemyKind::GlowsporeHorror => 22,
     }
 }
 pub fn kind_from_code(c: u8) -> EnemyKind {
@@ -1856,6 +1864,13 @@ pub fn kind_from_code(c: u8) -> EnemyKind {
         13 => EnemyKind::BeaconTick,
         14 => EnemyKind::Mimic,
         15 => EnemyKind::BeamerPrime,
+        16 => EnemyKind::Splitshroom,
+        17 => EnemyKind::ChorusNode,
+        18 => EnemyKind::OrbiterWisp,
+        19 => EnemyKind::Graviton,
+        20 => EnemyKind::Tidewalker,
+        21 => EnemyKind::StaticHerald,
+        22 => EnemyKind::GlowsporeHorror,
         _ => EnemyKind::Shambler,
     }
 }

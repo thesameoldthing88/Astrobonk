@@ -100,6 +100,23 @@ pub fn come_round(was: Quat, up: Vec3, want: Vec3, scale: f32, dt: f32) -> Quat 
     sphere::frame_quat(up, Quat::from_axis_angle(up, off * k) * now)
 }
 
+/// What somebody says for himself who says something (`Act::word`), when nobody asks: on a contact
+/// sheet, or a body with nothing behind it yet.
+pub(super) fn at_rest(b: Body, act: Act) -> Act {
+    let Body::Crowd(kind) = b else { return act };
+    let word = match kind {
+        EnemyKind::ChorusNode => 9,
+        // (a third full)
+        EnemyKind::Graviton => 42,
+        // hands folded, not a stone in him
+        EnemyKind::Tidewalker => 0,
+        _ => return act,
+    };
+    // (somebody who never takes a step keeps his seed where his steps would be)
+    let phase = if kind == EnemyKind::Graviton { act.phase } else { act.seed as f32 / 128.0 };
+    Act { word: act.word.or(Some(word)), phase, aura: 0, ..act }
+}
+
 /// Every machine, every frame, last of all: what each body is doing, into its tag.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn act(
