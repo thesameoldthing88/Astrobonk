@@ -206,7 +206,7 @@ fn bot_drive(
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
     let beacons: Vec<Vec3> = q.iter().filter(|(_, ps, ..)| ps.dead && !ps.claimed).map(|(_, _, tf, _)| tf.translation).collect();
 
-    for (mut p, mut run, ptf, is_local) in &mut q {
+    for (mut p, run, ptf, is_local) in &mut q {
     // A Beacon rolls on its own (`coop::tumble`), and a drop-in in its grace is the
     // autopilot's (`coop::autopilot_peers`, under `--dropin`).
     if run.dead || run.grace > 0.0 || (!is_local && std::env::args().any(|a| a == "--dropin")) {
@@ -2651,6 +2651,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::neighbours::self_check())
         .and_then(|_| crate::horde::self_check().map(|r| println!("  horde bodies, triangles/vertices: {r}")))
         .and_then(|_| crate::coop::self_check(&MetaSave::default()))
+        .and_then(|_| crate::content::self_check())
         .and_then(|_| crate::content::characters::self_check())
         .and_then(|_| crate::suits::self_check())
         .and_then(|_| crate::music::self_check())

@@ -21,13 +21,13 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Where this session is being written.
-#[derive(Resource)]
+/// When the next health line is due.
+#[derive(Resource, Default)]
 pub struct PlayLog {
-    pub path: PathBuf,
     next: f32,
 }
 
+/// Where this session is being written.
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// How many sessions are kept: about as many as anybody will ask about.
@@ -89,9 +89,7 @@ pub struct PlayLogPlugin;
 
 impl Plugin for PlayLogPlugin {
     fn build(&self, app: &mut App) {
-        let path = LOG_PATH.lock().ok().and_then(|g| g.clone()).unwrap_or_default();
-        app.insert_resource(PlayLog { path, next: 0.0 })
-            .add_systems(Update, health_line);
+        app.init_resource::<PlayLog>().add_systems(Update, health_line);
     }
 }
 

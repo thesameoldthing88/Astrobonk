@@ -1049,7 +1049,6 @@ pub fn burrower_emerge(
 /// Touching the swarm hurts.
 pub fn enemy_contact(
     time: Res<Time>,
-    run: Res<RunState>,
     q_player: Query<(Entity, &Player, &crate::run::PlayerState, &Transform), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &Transform), (Without<Buried>, Without<Stunned>)>,
     mut writer: MessageWriter<PlayerHitMsg>,
@@ -1371,7 +1370,6 @@ pub fn enemy_projectiles(
     mut commands: Commands,
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    run: Res<RunState>,
     q_player: Query<(Entity, &Transform, &crate::run::PlayerState), With<Player>>,
     friends: Query<(&Transform, &crate::echo::Echo), Without<EnemyProjectile>>,
     mut q: Query<(Entity, &mut EnemyProjectile, &mut Transform, Option<&mut crate::bestiary::CurveShot>), Without<Player>>,

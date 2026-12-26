@@ -114,3 +114,28 @@ impl Rarity {
 pub fn typed(name: &str) -> String {
     name.to_lowercase().replace([' ', '-', '\''], "").replace('ù', "u")
 }
+
+/// Every row of the tables is its own: it is about the kind it was asked for (they are written by
+/// copying the one above), no two are called the same, and no two things wear the same three letters.
+pub fn self_check() -> Result<(), String> {
+    fn rows<K: Copy + PartialEq + std::fmt::Debug>(all: impl Iterator<Item = (K, K, &'static str)>) -> Result<(), String> {
+        let mut called: Vec<(&str, K)> = Vec::new();
+        for (asked, says, name) in all {
+            if asked != says {
+                return Err(format!("content: the row of {asked:?} says it is {says:?}"));
+            }
+            if let Some((_, other)) = called.iter().find(|(n, _)| *n == name) {
+                return Err(format!("content: {asked:?} and {other:?} are both called {name}"));
+            }
+            called.push((name, asked));
+        }
+        Ok(())
+    }
+    rows(enemies::EnemyKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
+    rows(enemies::BossKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
+    rows(weapons::WeaponKind::all().map(|k| (k, k.def().kind, k.def().name)))?;
+    rows(items::ItemKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
+    rows(items::ItemKind::ALL.iter().map(|k| (*k, *k, k.def().tag)))?;
+    rows(planets::PlanetKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))?;
+    rows(quests::QuestKind::ALL.iter().map(|k| (*k, k.def().kind, k.def().name)))
+}
