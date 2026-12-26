@@ -122,6 +122,7 @@ could see.**
   dark, and after eight seconds the note says why. It happens once each time the game is started, not at
   every curtain.
 - Shaders were being built by one thread out of four. Now by all but one (`ignition::hands`), everywhere.
+- Every act brings new shaders, so the question can be asked again at any time: `tools/dev/shaders.sh`.
 
 ## 2026-12-26 — The first second of the program
 Two Windows builds had gone out, and nobody had ever opened one of them in a window: under Wine only the

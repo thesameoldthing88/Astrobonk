@@ -36,7 +36,8 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
   runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
 - What stands under `#[cfg(windows)]` is compiled by nobody here: after touching it, or a crate it calls,
-  run `tools/dev/windows.sh --check` (two minutes).
+  run `tools/dev/windows.sh --check` (two minutes). And a shader or material that is new or changed has to get past
+  Microsoft's old compiler as well: `tools/dev/shaders.sh`.
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.
 - Set `APPDATA` to a temp dir when running tests (any system), or logs and saves land in the real
   profile (`home.rs`: `~/.local/share/astrobonk` on Linux).

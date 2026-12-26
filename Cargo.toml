@@ -16,6 +16,12 @@ bevy_replicon_renet = "0.16.0"
 winit = { version = "0.30", default-features = false }
 # what a friend sent him, out of the clipboard and onto the JOIN card (src/ui/menus.rs)
 arboard = { version = "3.6", default-features = false }
+# (only in a build that writes its shaders down; Bevy brings it along)
+naga = { version = "27", default-features = false, features = ["wgsl-out"], optional = true }
+
+[features]
+# `--dev --dump-shaders DIR` (src/dump.rs), for tools/dev/shaders.sh and nothing else
+dump-shaders = ["dep:naga"]
 
 [build-dependencies]
 # the badge on the .exe itself (build.rs)

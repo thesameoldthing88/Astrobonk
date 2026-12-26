@@ -21,7 +21,10 @@ LOG=$(mktemp)
 # (Either way without the full debug info: the binary is stripped below, and writing it only to
 # throw it away takes the compiler from 2.5 to 4 GB, which is what gets it killed when two
 # worktrees build at once.)
+# FEATURES=name builds with that feature of Cargo.toml, AS=path puts the binary there instead.
+AS=${AS:-./.astrobonk-bin}
 FLAGS=(--config 'profile.dev.package.astrobonk.debug="line-tables-only"'); [ -n "$QUICK" ] && FLAGS+=(--config 'profile.dev.package.astrobonk.opt-level=0')
+[ -n "$FEATURES" ] && FLAGS+=(--features "$FEATURES")
 cargo build "${FLAGS[@]}" --message-format=short > "$LOG" 2>&1
 rc=$?
 echo "$PWD" > "$LASTF"
@@ -30,10 +33,10 @@ else grep -vE "^\s+(Compiling|Checking|Downloaded|Downloading)" "$LOG" | grep -v
 echo "(warnings: $(grep -c ': warning: ' "$LOG"))"
 grep -q "wayland-client\|alsa\|libudev" "$LOG" && [ "$rc" != 0 ] && echo "HINT: system libraries missing — run tools/dev/setup.sh"
 rm -f "$LOG"
-if [ "$rc" = "0" ]; then objcopy --strip-debug "$CARGO_TARGET_DIR/debug/astrobonk" ./.astrobonk-bin.tmp && mv -f ./.astrobonk-bin.tmp ./.astrobonk-bin
+if [ "$rc" = "0" ]; then objcopy --strip-debug "$CARGO_TARGET_DIR/debug/astrobonk" "$AS.tmp" && mv -f "$AS.tmp" "$AS"
   # Cargo's own copy is 1.9 GB (and hard-linked a second time in deps/). Nobody runs it, and five
   # worktrees with one each fill the disk: out it goes. Asked again, cargo links it again, in a minute.
   rm -f "$CARGO_TARGET_DIR/debug/astrobonk" $(ls "$CARGO_TARGET_DIR"/debug/deps/astrobonk-???????????????? 2>/dev/null | grep -v '\.')
-  echo "BUILD OK -> ./.astrobonk-bin (built from $PWD; debug info stripped; panics still report file:line)"
+  echo "BUILD OK -> $AS (built from $PWD; debug info stripped; panics still report file:line)"
 else echo "BUILD FAILED (rc=$rc)"; fi
 exit $rc

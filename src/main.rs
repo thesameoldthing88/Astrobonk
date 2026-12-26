@@ -21,6 +21,7 @@ mod curtain;
 mod daynight;
 mod deck;
 mod director;
+mod dump;
 mod duos;
 mod ears;
 mod echo;
@@ -215,6 +216,7 @@ fn main() {
         .add_plugins((events::EventsPlugin, events::EventLooksPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
+        .add_plugins(dump::DumpPlugin)
         .init_state::<AppState>()
         .init_resource::<run::RunPhase>()
         .init_resource::<run::ChoicePanel>()
