@@ -745,7 +745,14 @@ impl MetaSave {
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| format!("serialize: {e}"))?;
         let tmp = beside(path, ".tmp");
-        std::fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        // (all the way down to the disk before it takes the old one's place: after a power cut the new name is there and the
+        // words may not be, and that is where an empty save comes from)
+        let put = |text: &str| {
+            let mut file = std::fs::File::create(&tmp)?;
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        };
+        put(&text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("replace {}: {e}", path.display()))
     }
 

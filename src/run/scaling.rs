@@ -47,6 +47,8 @@ pub struct ScalingInputs {
     pub density: f32,
     /// The most that fit on the world, however many have come to fight them (`PlanetDef::crowd`).
     pub room: usize,
+    /// How much of the horde has noticed that anybody is there (1 = all of it; see [`noticed`]).
+    pub noticed: f32,
 }
 
 impl ScalingInputs {
@@ -61,7 +63,18 @@ impl ScalingInputs {
             static_radio: run.static_radio,
             density: run.assist.enemy_density,
             room: world.crowd,
+            noticed: noticed(run),
         }
+    }
+}
+
+/// How much of the horde comes for him yet: all of it, unless he has only just been put down far
+/// along the road with a lunch box (`LATE_START_QUIET`).
+fn noticed(run: &RunState) -> f32 {
+    let (at_first, secs) = LATE_START_QUIET;
+    match crate::lunch::packed(run) {
+        true => at_first + (1.0 - at_first) * (run.total_elapsed / secs).clamp(0.0, 1.0),
+        false => 1.0,
     }
 }
 
@@ -142,7 +155,8 @@ impl Scaling {
                 * (1.0 + SCALE_RATE_D * d)
                 * (1.0 + SCALE_RATE_DELTA * delta)
                 * party_spawn
-                * density,
+                * density
+                * i.noticed,
             elite_chance: (ELITE_CHANCE_T * t + ELITE_CHANCE_D * d + ELITE_CHANCE_DELTA * delta)
                 .clamp(0.0, ELITE_CHANCE_CAP),
             affix_extra: (AFFIX_EXTRA_BASE + AFFIX_EXTRA_T * t + AFFIX_EXTRA_D * d + AFFIX_EXTRA_DELTA * delta)
@@ -211,7 +225,7 @@ fn p_inputs(base: ScalingInputs) -> ScalingInputs {
 
 /// Headless self-check: the curve SHAPES the GDD asks for. Returns the first violated rule.
 pub fn self_check() -> Result<(), String> {
-    let base = ScalingInputs { t_min: 0.0, depth: 0.0, planet: 1.0, delta: 0.0, party: 1, static_radio: false, density: 1.0, room: usize::MAX };
+    let base = ScalingInputs { t_min: 0.0, depth: 0.0, planet: 1.0, delta: 0.0, party: 1, static_radio: false, density: 1.0, room: usize::MAX, noticed: 1.0 };
     let s0 = Scaling::new(base);
     if (s0.hp - SCALE_HP_BASE).abs() > 1e-4
         || (s0.dmg - SCALE_DMG_BASE).abs() > 1e-4
@@ -328,7 +342,7 @@ fn the_road() -> Result<(), String> {
         Scaling::for_run(&run, 1)
     };
     let was = |stage: f32, planet: f32, minutes: f32| {
-        Scaling::new(ScalingInputs { t_min: minutes, depth: stage, planet, delta: stage, party: 1, static_radio: false, density: 1.0, room: usize::MAX })
+        Scaling::new(ScalingInputs { t_min: minutes, depth: stage, planet, delta: stage, party: 1, static_radio: false, density: 1.0, room: usize::MAX, noticed: 1.0 })
     };
     for (stage, planet, minutes) in [(0, 1.0, 0.0), (0, 1.0, 10.0), (1, 1.1, 10.0), (1, 1.1, 19.0)] {
         let (now, before) = (at(stage, minutes * 60.0), was(stage as f32, planet, minutes));
@@ -345,12 +359,17 @@ fn the_road() -> Result<(), String> {
             }
         }
     }
-    // whoever starts further along comes to the same world as whoever walked there
+    // whoever starts further along comes to the same world as whoever walked there, as soon as it
+    // has noticed him
     let mut late = RunState::new(crate::content::characters::SuitKind::Buzz, journey::stop(3).world, &save);
     late.difficulty = 0.0;
-    let (his, theirs) = (Scaling::for_run(&late, 1), at(3, journey::before(3) * LATE_START_SHARE));
-    if his != theirs {
-        return Err(format!("whoever starts on world 4 meets {his:?}, and whoever walked there {theirs:?}"));
+    let (at_first, secs) = LATE_START_QUIET;
+    for (gone, much) in [(0.0, at_first), (secs, 1.0)] {
+        late.total_elapsed = gone;
+        let (his, theirs) = (Scaling::for_run(&late, 1), at(3, journey::before(3) * LATE_START_SHARE + gone));
+        if (Scaling { spawn: theirs.spawn, ..his }) != theirs || (his.spawn - theirs.spawn * much).abs() > 1e-3 {
+            return Err(format!("{gone} s after he started on world 4 he meets {his:?}, and whoever walked there {theirs:?}"));
+        }
     }
     Ok(())
 }

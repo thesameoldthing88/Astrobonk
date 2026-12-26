@@ -517,6 +517,11 @@ impl Bits {
         self.strip(rows, FLAT);
     }
 
+    /// Which spot of the world the lens is over.
+    pub fn over(&self) -> Option<Vec3> {
+        self.lens.map(|l| l.0)
+    }
+
     /// What `f` paints on the ground is his, or a friend's: what somebody left behind him, dropped
     /// or set off. It lies under every warning, whoever paints first: nothing that anybody fires
     /// may hide what is coming for him. (The fields of `band` do the same by themselves.)

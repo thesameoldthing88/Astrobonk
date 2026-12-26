@@ -281,15 +281,17 @@ fn hold_the_door(
 }
 
 /// Somebody has gone through the door: dark, please. (Nobody's world runs meanwhile, so there is
-/// time to do it properly on every machine.) Whoever stands at the door sees him go in first.
-fn call_for_dark(mut c: ResMut<Curtain>, run: Res<RunState>, state: Res<State<AppState>>) {
+/// time to do it properly on every machine.) Whoever stands at the door sees him go in first, and
+/// has a moment to turn round to it if he was looking elsewhere.
+fn call_for_dark(mut c: ResMut<Curtain>, run: Res<RunState>, state: Res<State<AppState>>, me: Query<&crate::player::Player, With<LocalPlayer>>, planet: Option<Res<crate::planet::CurrentPlanet>>) {
     let between = run.between.filter(|_| *state.get() == AppState::InRun);
     if between.is_some() && !c.planet {
         // (the wait begins again with the world that is put up next)
         (c.dark, c.still, c.stuck, c.ready) = (0.0, 0, (0, 0.0), false);
     }
     c.planet = between.is_some();
-    if between.is_some_and(|b| c.door.is_none() || b.t >= 0.0 || b.secs() >= GOES_IN) && c.opening {
+    let sees_it = || c.door.is_some() || planet.as_ref().is_some_and(|p| me.iter().any(|me| crate::door::look::turns_to_it(me, p)));
+    if c.opening && between.is_some_and(|b| b.t >= 0.0 || b.secs() >= GOES_IN || !sees_it()) {
         c.shut();
     }
 }
@@ -485,7 +487,8 @@ fn draw(
         let (mid, rim) = (cam.world_to_viewport(cam_tf, mid).ok()? / size, cam.world_to_viewport(cam_tf, rim).ok()? / size);
         (mid.min_element() > 0.05 && mid.max_element() < 0.95).then_some((mid, ((rim - mid) * size).length() / size.y))
     });
-    match c.door.filter(|_| !c.is_dark() && run.between.is_some_and(|b| b.t < 0.0)) {
+    // (and once it is closing on something else it stays with that)
+    match c.door.filter(|_| !c.is_dark() && (c.opening || c.window.is_some()) && run.between.is_some_and(|b| b.t < 0.0)) {
         // (the hole does not begin to close before he is in there)
         Some((at, wide)) => (c.at, c.window) = (at, Some(wide)),
         None if c.is_dark() || c.opening => c.window = None,

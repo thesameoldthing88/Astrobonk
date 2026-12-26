@@ -1120,7 +1120,8 @@ fn overflow_probe(
     let cap = crate::run::scaling::Scaling::for_run(&run, q_ps.iter().count()).live_cap;
     let mut rng = rand::thread_rng();
     let t = probe.ticks;
-    let crowd = q_crowd.iter().count();
+    // (a doll that comes open is two, and asks no valve)
+    let crowd = q_crowd.iter().filter(|(_, e, _)| e.kind != crate::content::enemies::EnemyKind::Splitshroom).count();
     if t == OVERFLOW_FLOOD_TICK + 2 || t == OVERFLOW_PIN_TICK + 2 {
         probe.baseline = crowd.max(cap);
     }
@@ -1521,7 +1522,8 @@ fn tech_probe(
     let stage = |commands: &mut Commands, kind: EnemyKind, dir: Vec3, rng: &mut rand::rngs::ThreadRng| {
         crate::enemies::spawn_enemy(commands, &assets, &planet, kind, dir, false, 1.0, 1.0, rng);
     };
-    // A slide into a spire says nothing about slides, and some seeds stand one in the way.
+    // A slide into a spire says nothing about slides, and some seeds stand one in the way. (Nor does
+    // a blink into a rock about blinks: he is there, and the next moment he is beside it.)
     let open = |from: Vec3, way: Vec3, far: i32| {
         props.as_ref().is_none_or(|p| {
             (0..=far).map(|m| sphere::offset_dir(from, way, m as f32, r)).all(|at| p.0.iter().all(|c| sphere::arc_dist(c.dir, at, r) > c.radius + PLAYER_RADIUS + 0.3))
@@ -1558,7 +1560,7 @@ fn tech_probe(
             x if x == TECH_BLINK + 1 => {
                 let before = probe.before[&pid.0];
                 let off = sphere::arc_dist(p.dir, -before, r);
-                if tech.blinks != 1 || off > 1.0 || procs.blink_cd <= 0.0 {
+                if tech.blinks != 1 || (off > 1.0 && open(-before, p.facing, 1)) || procs.blink_cd <= 0.0 {
                     probe.fail.push(format!("{who}: the blink key landed {off:.2} m off the antipode (blinks {}, charge {:.1})", tech.blinks, procs.blink_cd));
                 }
                 intent.blink = true; // pressed again while it recharges
@@ -1829,7 +1831,7 @@ fn tech_probe(
                     let off = sphere::arc_dist(p.dir, -probe.before[&pid.0], r);
                     probe.insuring.retain(|i| *i != pid.0);
                     probe.insured.push(pid.0);
-                    if off > 1.0 {
+                    if off > 1.0 && open(-probe.before[&pid.0], p.facing, 1) {
                         probe.fail.push(format!("{who}: Boomerang Insurance landed {off:.2} m off the antipode"));
                     } else {
                         probe.ok.push(format!("{who}: Boomerang Insurance paid at {:.0}% HP -> antipode", ps.hp / ps.stats.max_hp * 100.0));
@@ -2952,7 +2954,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             (
                 crate::bestiary::rollo_roll,
-                crate::bestiary::trencher_update,
+                crate::bestiary::trencher_update.run_if(crate::door::no_bell_rings),
                 crate::bestiary::skimmer_update,
                 crate::bestiary::aegis_turn,
                 crate::bestiary::tick_latch,
@@ -5025,7 +5027,8 @@ fn party_probe(
             }
             continue;
         }
-        if en.elite || en.kind == crate::content::enemies::EnemyKind::Ghost || run.static_active {
+        // (nor whoever comes out of a doll: he has his share of what was left of it)
+        if en.elite || matches!(en.kind, crate::content::enemies::EnemyKind::Ghost | crate::content::enemies::EnemyKind::Splitshroom) || run.static_active {
             continue;
         }
         probe.crowd_checked += 1;

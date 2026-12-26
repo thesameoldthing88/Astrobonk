@@ -199,7 +199,7 @@ fn again(kind: BossKind, f: &Fight) -> Option<(f32, Note)> {
         (Step::Strike, Does::Alone) => Some((2.3, (0.8, Sfx::Sob, 0.0, 0.0, It))),
         // A telephone, a long way down inside of a helmet, for as long as it takes. It is the only
         // thing on the planet that makes a sound
-        (Step::Strike, Does::Wait) => Some((5.2, (1.2, Sfx::PhoneRing, -11.0, -5.0, It))),
+        (Step::Strike, Does::Wait) => Some((super::cosmonaut::RINGS.1, (super::cosmonaut::RINGS.0, Sfx::PhoneRing, -11.0, -5.0, It))),
         _ => None,
     }
 }

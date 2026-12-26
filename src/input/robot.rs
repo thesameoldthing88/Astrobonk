@@ -485,8 +485,8 @@ struct Stride {
 impl Eyes<'_, '_> {
     /// Towards `to` (and how near will do), if there is something he wants; or else after what is
     /// lying about, and up to whoever is nearest: his wrench is short, so he goes round them at the
-    /// length of it, with his eyes on them. (He ran from them once, and they are slow, and nobody
-    /// ever got a level.) And out of the way of whatever wants him.
+    /// length of it, with his eyes on them, and at the very end of it once he is hurt. (He ran from
+    /// them, and they are slow, and nobody ever got a level or the price of a chest.)
     fn stride(&self, to: Option<(Vec3, f32)>, w: &mut Walker, dt: f32) -> Option<Stride> {
         let (p, ps, tf, _) = self.me.single().ok()?;
         let radius = self.planet.as_ref()?.radius;
@@ -502,20 +502,18 @@ impl Eyes<'_, '_> {
         let away = crate::coop::autopilot_wish(up, pos, &threats, &[], w.clock, radius);
 
         let there = to.is_some_and(|(at, near)| crate::sphere::arc_dist(up, at.normalize_or(up), radius) < near);
-        let well = ps.hp > ps.stats.max_hp * 0.4;
+        let arm = if ps.hp > ps.stats.max_hp * 0.4 { 2.6 } else { 3.0 };
         let nearest = |all: &mut dyn Iterator<Item = Vec3>| all.map(|dir| (dir, crate::sphere::arc_dist(up, dir, radius))).min_by(|a, b| a.1.total_cmp(&b.1));
         let loot = nearest(&mut self.loot.iter().map(|l| l.dir)).filter(|l| l.1 < 26.0);
         let foe = nearest(&mut self.foes.iter().filter(|f| f.speed > 0.0).map(|f| f.dir));
-        let duel = foe.filter(|f| f.1 < 3.0 && to.is_none() && well).map(|f| flat(f.0).normalize_or_zero());
+        let duel = foe.filter(|f| f.1 < arm + 0.5 && to.is_none()).map(|f| flat(f.0).normalize_or_zero());
         let goal = match to {
             Some((at, _)) => flat(at.normalize_or_zero()).normalize_or_zero(),
-            None if well => duel.map(|d| d.cross(up)).or(loot.or(foe).map(|(dir, _)| flat(dir).normalize_or_zero())).unwrap_or(Vec3::ZERO),
-            None => Vec3::ZERO,
+            None => duel.map(|d| d.cross(up)).or(loot.or(foe).map(|(dir, _)| flat(dir).normalize_or_zero())).unwrap_or(Vec3::ZERO),
         };
         let fear = match to {
             Some(_) => if close < 3.0 { 0.55 } else { 0.0 },
-            None if well => if close < 2.2 { 1.6 } else { 0.0 },
-            None => 1.0,
+            None => if close < arm { 1.6 } else { 0.0 },
         };
         let mut wish = if there { Vec3::ZERO } else { flat(goal + away * fear).normalize_or_zero() };
 

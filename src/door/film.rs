@@ -1,6 +1,7 @@
-//! A film of it (`--dev --autodrop --film bell|ajar|through`, `film.rs`): he comes over the horizon
-//! and rings, and everybody on the planet turns his head; what falls out on the ground once whoever
-//! waited there is down; and him going in, with the piece of the road behind it.
+//! A film of it (`--dev --autodrop --film bell|ajar|through|friend`, `film.rs`): he comes over the
+//! horizon and rings, and everybody on the planet turns his head; what falls out on the ground once
+//! whoever waited there is down; him going in, with the piece of the road behind it; and somebody else
+//! going in while he stands by and looks the other way.
 
 use super::{front, stands, DONG, HOLD};
 use crate::config::*;
@@ -16,7 +17,7 @@ use crate::sphere;
 use bevy::prelude::*;
 
 /// The scene, from which second on, and for how long.
-const SCENES: [(&str, f32, f32); 3] = [("bell", 0.2, 10.6), ("ajar", 0.2, 6.0), ("through", 0.2, 9.4)];
+const SCENES: [(&str, f32, f32); 4] = [("bell", 0.2, 10.6), ("ajar", 0.2, 6.0), ("through", 0.2, 9.4), ("friend", 0.2, 4.0)];
 
 pub fn length(scene: &str) -> Option<(f32, f32)> {
     SCENES.iter().find(|s| s.0 == scene).map(|s| (s.1, s.2))
@@ -38,6 +39,7 @@ fn stage(
     look: Res<super::look::Facade>,
     mut me: Query<(&mut Player, &mut PlayerState), With<LocalPlayer>>,
     mut kills: MessageWriter<KillMsg>,
+    mut pending: ResMut<crate::director::PendingStage>,
     mut gone: Local<bool>,
 ) {
     let Ok((mut p, mut ps)) = me.single_mut() else { return };
@@ -57,11 +59,15 @@ fn stage(
         let far = match name.as_str() {
             "bell" => FAR.min(r * 1.2),
             "ajar" => 6.6,
+            "friend" => 5.5,
             _ => 9.0,
         };
-        let dir = sphere::offset_dir(door, from, far, r);
+        let aside = if name == "friend" { 0.9 } else { 0.0 };
+        let dir = sphere::offset_dir(door, Quat::from_axis_angle(door, aside) * from, far, r);
         (p.dir, p.height, p.vel_t, p.vel_r, p.grounded) = (dir, 0.0, Vec3::ZERO, 0.0, true);
         let ahead = (door - dir * door.dot(dir)).normalize_or(from);
+        // (he is looking at the view)
+        let ahead = if name == "friend" { Quat::from_axis_angle(dir, 2.4) * ahead } else { ahead };
         (p.facing, p.look) = (ahead, ahead);
         (rig.forward, rig.last_body, rig.unshaken) = (ahead, None, None);
         rig.pitch = CAM_PITCH - 0.06;
@@ -83,6 +89,13 @@ fn stage(
         (run.boss_spawned, run.boss_dead) = (true, true);
         let affixes = crate::content::enemies::AffixSet::EMPTY;
         kills.write(KillMsg { pos: planet.surface_point(at), dir: at, kind: None, boss: None, elite: false, xp: 0.0, is_boss: true, is_miniboss: false, is_pot: false, affixes, by: None });
+    }
+    if name == "friend" {
+        // somebody else has his hand on the knob
+        if cue(&reel, 1.3) {
+            pending.0 = Some(super::leads_to(run.stage, true));
+        }
+        return;
     }
     // he keeps his eyes on it, and a little to one side of it
     let Some((window, _)) = look.window() else { return };

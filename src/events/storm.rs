@@ -134,7 +134,7 @@ fn come_and_go(
     }
     if !on {
         for e in &here {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
         return;
     }

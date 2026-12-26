@@ -6,7 +6,7 @@
 //! A sentence with keys in it is written with the names of the table in square brackets, never
 //! with a letter: `[walk] to move. [look] to look.` ([`read`]; the names are `input::TABLE`'s, and
 //! `walk` and `look`). [`spoken`] sets one with its caps in it, [`in_words`] says it where nothing
-//! can be drawn.
+//! can be drawn, and [`Named`] keeps saying it: on a card, on a note.
 //!
 //! A button of a pad is told by where it is: four dots, and the one that is meant is filled
 //! (`input::Mark`, drawn in `patches`). That is right on every pad there is.
@@ -189,6 +189,17 @@ pub fn print(mut commands: Commands, kit: Res<Kit>, acts: Res<Acts>, mut caps: Q
     }
 }
 
+/// A sentence that names a key, on a node that has a `Text`: that is [`name_them`]'s to write.
+#[derive(Component)]
+pub struct Named(pub String);
+
+/// Keep those true as well.
+pub fn name_them(acts: Res<Acts>, mut lines: Query<(&Named, &mut Text)>) {
+    for (line, mut t) in &mut lines {
+        super::kit::say(&mut t, super::kit::whole(&in_words(&line.0, &acts)));
+    }
+}
+
 // ------------------------------------------------------------------ sentences with keys in them
 
 #[derive(Clone, PartialEq, Debug)]
@@ -237,6 +248,11 @@ pub fn in_words(line: &str, acts: &Acts) -> String {
         }
     }
     said
+}
+
+/// As long as it can come out, near enough to lay out by.
+pub fn at_length(line: &str) -> String {
+    read(line).into_iter().map(|p| if let Piece::Words(w) = p { w } else { "The right trigger" }).collect()
 }
 
 /// What to call it.
@@ -329,12 +345,17 @@ pub fn self_check() -> Result<(), String> {
     if in_words(line, &acts) != "WASD to move. The mouse to look." {
         return Err(format!("'{line}' comes out as '{}'", in_words(line, &acts)));
     }
-    // (the lessons are written in the script, where nothing else would notice)
+    // (the lessons are written in the script and what a thing does in its table, where nothing else
+    // would notice)
+    let known = |line: &str| {
+        let caps = read(line).iter().filter(|p| matches!(p, Piece::Cap(_))).count();
+        if caps == line.matches('[').count() { Ok(()) } else { Err(format!("nobody knows which keys are meant by '{line}'")) }
+    };
     for p in crate::voice::script() {
-        let hint = p.hint.as_deref().unwrap_or("");
-        if read(hint).iter().filter(|p| matches!(p, Piece::Cap(_))).count() != hint.matches('[').count() {
-            return Err(format!("nobody knows which keys are meant by '{hint}'"));
-        }
+        known(p.hint.as_deref().unwrap_or(""))?;
+    }
+    for i in crate::content::items::ItemKind::pool() {
+        known(&i.effect(1.0).unwrap_or_default())?;
     }
     for (name, want) in [("use", Some(Does::Act(Act::Use))), ("E", Some(Does::Act(Act::Use))), ("jump", Some(Does::Act(Act::Jump))), ("shout", None)] {
         if Does::named(name) != want {
