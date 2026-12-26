@@ -38,6 +38,8 @@ const DECIDES: f32 = 0.14;
 const AHEAD: [f32; 9] = [0.06, 0.18, 0.32, 0.5, 0.72, 1.0, 1.35, 1.75, 2.2];
 /// He runs a little slower than he might.
 const PACE: f32 = 0.92;
+/// From further off than that he is not in the fight at all.
+const TOO_FAR: f32 = 12.0;
 
 fn flag(name: &str) -> bool {
     std::env::args().any(|a| a == name)
@@ -140,6 +142,8 @@ pub struct Mind {
     jump: bool,
     /// The last time he had a telephone in his hand.
     rang: f32,
+    /// How long he has been too far off to do anything to anybody.
+    away: f32,
 }
 
 /// What there is to get out of the way of, at one moment.
@@ -208,11 +212,12 @@ pub fn feet(
         }
         if now >= mind.next {
             mind.next = now + DECIDES;
+            mind.away = if far < TOO_FAR { 0.0 } else { mind.away + DECIDES };
             let (ahead, lands) = moments.get_or_insert_with(|| foresee(b.kind, f, e, &parts, &planet));
             // (one of a squad is always talking: whoever joined misses every third beat, so that
             // what the beat does to a joiner's body is seen here as well)
             let talking = pid.0 > 0 && f.n % 3 == 1;
-            (mind.wish, mind.jump) = decide(&p, ps, talking, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
+            (mind.wish, mind.jump) = decide(&p, ps, talking, mind.away, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
         }
         let up = p.dir;
         let wish = flat(mind.wish, up) * mind.wish.length().min(1.0);
@@ -273,6 +278,7 @@ fn decide(
     p: &Player,
     ps: &PlayerState,
     talking: bool,
+    away: f32,
     (e, kind, f, g): (&Enemy, BossKind, &Fight, &Guard),
     ahead: &[Moment],
     lands: &[Threat],
@@ -403,9 +409,10 @@ fn decide(
                     }
                 }
             }
-            // (and from the other side of the world he still finds his way back)
+            // (and from the other side of the world he still finds his way back; and there comes a
+            // time when he has gone round the crowd for long enough, and goes through it)
             let near_him = (sphere::arc_dist(at(1.0), goal, radius) - want).abs();
-            cost += 0.16 * near_him.min(30.0) + 0.06 * (near_him - 30.0).max(0.0);
+            cost += (0.16 * near_him.min(30.0) + 0.06 * (near_him - 30.0).max(0.0)) * (1.0 + (away / 5.0).min(2.0));
             // (nothing gets through to it just now: there is no hurry)
             if g.take <= 0.0 && f.phase < 3 {
                 cost -= 0.08 * near_him.min(12.0);
