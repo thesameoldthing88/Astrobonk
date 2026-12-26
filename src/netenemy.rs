@@ -288,7 +288,7 @@ fn stream_enemies(
     slots: Res<PeerSlots>,
     clients: Query<Entity, (With<ConnectedClient>, With<AuthorizedClient>)>,
     astronauts: Query<(&Player, &PlayerId)>,
-    enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>, Has<Buried>), Without<crate::bosses::Part>>,
+    enemies: Query<(&Enemy, &NetId, Option<&crate::interact::Pot>, Option<&crate::enemies::Boss>, Option<&crate::affixes::Affixes>, Option<&Buried>), Without<crate::bosses::Part>>,
     mut out: MessageWriter<ToClients<EnemySnapMsg>>,
     mut slain: Local<HashSet<u16>>,
     mut gone: MessageReader<crate::orbit::Gone>,
@@ -335,13 +335,15 @@ fn stream_enemies(
             if pot.is_some() || boss.is_some() {
                 continue;
             }
-            // A Burrower comes into his world when it comes up into ours. (A Trencher's ridge has
-            // to be seen; that it is under, `EnemyVis` tells him.)
-            if buried && e.kind != EnemyKind::Trencher {
-                continue;
-            }
             let arc = sphere::arc_dist(e.dir, anchor, planet.radius);
             let was_resident = resident.contains(&nid.0);
+            // Whoever is on his way up out of the ground, he sees climb (`neighbours::climb`), if he
+            // is told of it in time; or else he comes into his world when he is up in ours. (A
+            // Trencher's ridge has to be seen; that it is under, `EnemyVis` tells him.)
+            let climbs = buried.is_some() && e.kind != EnemyKind::Trencher;
+            if climbs && !was_resident && buried.is_none_or(|b| b.timer < 0.5 * BURROW_SECS || b.timer.is_infinite()) {
+                continue;
+            }
             // Hysteresis: enter at IN, leave at OUT, so an enemy pacing the boundary
             // doesn't spawn and despawn every single snapshot.
             let inside = if was_resident { arc <= interest_out } else { arc <= interest_in };
@@ -370,7 +372,7 @@ fn stream_enemies(
                 // descriptor: carries everything needed to BUILD the proxy, position included
                 let idw = nid.0 & ID_MASK | if e.elite { FLAG_BIT } else { 0 };
                 spawns.extend_from_slice(&idw.to_le_bytes());
-                spawns.push(kind_code(e.kind));
+                spawns.push(kind_code(e.kind) | if climbs { CLIMBS } else { 0 });
                 spawns.push((((e.scale - 0.70) / 2.55).clamp(0.0, 1.0) * 255.0) as u8);
                 spawns.extend_from_slice(&qu.to_le_bytes());
                 spawns.extend_from_slice(&qv.to_le_bytes());
@@ -508,6 +510,8 @@ fn stream_enemies(
 /// Bytes in one crowd spawn descriptor: id + elite flag (2), kind (1), scale (1), u (2),
 /// v (2). An elite's is followed by one more: its Glitched affix bits (P10).
 pub const SPAWN_RECORD_BYTES: usize = 8;
+/// On top of the kind: he is on his way up out of the ground.
+const CLIMBS: u8 = 0x80;
 
 /// Bytes in one enemy-state record: id (2), state (1), altitude (1), heading (3 × i8).
 pub const STATE_RECORD_BYTES: usize = 7;
@@ -1772,7 +1776,7 @@ fn receive_enemies(
             if elite && off + SPAWN_RECORD_BYTES + 1 > d.len() {
                 break;
             }
-            let kind = kind_from_code(d[off + 2]);
+            let (kind, climbs) = (kind_from_code(d[off + 2] & !CLIMBS), d[off + 2] & CLIMBS != 0);
             let scale = 0.70 + (d[off + 3] as f32 / 255.0) * 2.55;
             let dir = decode(
                 u16::from_le_bytes([d[off + 4], d[off + 5]]),
@@ -1831,6 +1835,9 @@ fn receive_enemies(
                     crate::planet::StageScoped,
                 ))
                 .id();
+            if climbs {
+                commands.entity(e).insert(crate::neighbours::climb::under(&planet, dir));
+            }
             if crate::bestiary::has_vis(kind) {
                 // the new kinds' look, filled in by the enemy-state lane
                 commands.entity(e).insert(crate::bestiary::vis_bundle(dir));

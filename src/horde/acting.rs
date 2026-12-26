@@ -325,6 +325,10 @@ pub fn act(
             // the uppercut: claws high all the way up, then down
             act.bite = 0.30 + 0.70 * ((m.age / TRENCH_ERUPT_SECS - 0.45) / 0.55).clamp(0.0, 1.0);
         }
+        if buried && boss.is_none() && e.kind != EnemyKind::Trencher {
+            // (on his way up out of the ground, his hands go first: `neighbours::climb`)
+            act.bite = 0.30;
+        }
 
         // ---- the hit: white for a blow, a flinch for the tick of a field or a beam. Rationed for
         // everybody, and for a photosensitive viewer his whole screen has one budget

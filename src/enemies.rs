@@ -8,6 +8,7 @@ use crate::events_world::InStorm;
 use crate::fx::{self, Pcolor, ParticleAssets, Shake};
 use crate::horde::{self, Body, HordeMat, Taste};
 use crate::messages::*;
+use crate::neighbours::climb;
 use crate::planet::{random_dir, CurrentPlanet, StageScoped};
 use crate::player::Player;
 use crate::run::scaling::{self, Scaling};
@@ -385,12 +386,13 @@ pub fn setup_enemy_assets(
 pub fn rebuild_hash(
     mut hash: ResMut<SpatialHash>,
     planet: Option<Res<CurrentPlanet>>,
-    q: Query<(Entity, &Transform, &Enemy, Has<Buried>, Has<crate::bosses::Watches>)>,
+    q: Query<(Entity, &Transform, &Enemy, Has<Buried>, Has<crate::bosses::Watches>, Has<crate::neighbours::Unseen>)>,
 ) {
-    hash.fill(q.iter().filter_map(|(e, tf, en, buried, watches)| {
+    hash.fill(q.iter().filter_map(|(e, tf, en, buried, watches, unseen)| {
         // Whatever is under the crust is out of reach: a Trencher's ridge is the tell, not a
-        // target, and a Burrower is nowhere yet. (And whoever watches television is left to it.)
-        if buried || watches {
+        // target, and a Burrower is nowhere yet. (And whoever watches television is left to it; and
+        // where a gnome is that nobody looks at, nobody knows.)
+        if buried || watches || unseen {
             return None;
         }
         // Column-hitbox fliers are filed where the weapons fly: under their body.
@@ -508,9 +510,6 @@ pub fn spawn_enemy_affixed(
     if kind == EnemyKind::Spitter || kind == EnemyKind::Ufo {
         cmd.insert(Spitter { cd: rng.gen_range(1.0..3.0) });
     }
-    if kind == EnemyKind::Burrower {
-        cmd.insert(Buried { timer: BURROW_SECS });
-    }
     if kind == EnemyKind::Beamer {
         cmd.insert(Beamer { cd: rng.gen_range(2.0..4.0), charging: 0.0, aim: Vec3::ZERO, target: None });
     }
@@ -522,7 +521,7 @@ pub fn spawn_enemy_affixed(
     let id = cmd.id();
     if kind == EnemyKind::Burrower {
         // the ground cracks over the burrow for exactly as long as it stays under
-        spawn_crack_decal(commands, dir, BURROW_SECS);
+        climb::bury(commands, planet, id, dir);
     }
     id
 }
@@ -1024,14 +1023,10 @@ pub fn burrower_emerge(
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t)| (e, t.translation)).collect();
     for (e, enemy, mut b, mut tf) in &mut q {
         b.timer -= dt;
-        // rumble under the surface
-        let depth = (b.timer / BURROW_SECS).clamp(0.0, 1.0);
-        tf.translation = planet.surface_point(enemy.dir) - enemy.dir * (depth * 1.2);
-        // drill first: it stands on its tail until it is nearly through, then tips over the edge
-        // toward whoever is up there
-        let near = ppos.iter().map(|p| p.1).min_by(|x, y| x.distance_squared(tf.translation).total_cmp(&y.distance_squared(tf.translation)));
-        let level = horde::come_round(Quat::IDENTITY, enemy.dir, near.unwrap_or(Vec3::ZERO) - tf.translation, 1.0, dt);
-        tf.rotation = level * Quat::from_rotation_x(1.45 * (depth / 0.45).min(1.0));
+        // with his face to whoever is up there
+        let left = (b.timer / BURROW_SECS).clamp(0.0, 1.0);
+        let level = climb::facing(enemy.dir, planet.surface_point(enemy.dir), ppos.iter().map(|p| p.1));
+        *tf = climb::pose(enemy.kind, &planet, enemy.dir, enemy.scale, left, level);
         if b.timer <= 0.0 {
             commands.entity(e).remove::<Buried>();
             // eruption damage to anyone standing on top of it

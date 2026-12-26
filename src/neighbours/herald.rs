@@ -84,8 +84,7 @@ pub fn point(
                         let sc = Scaling::for_run(&run, marks.len().max(1));
                         let kind = if scaling::mix_secs(run.timer, run.stage) > 300.0 { EnemyKind::Bruiser } else { EnemyKind::Shambler };
                         let id = enemies::spawn_enemy_at(&mut commands, &assets, &planet, kind, at, false, &sc, rng);
-                        commands.entity(id).insert(Buried { timer: BURROW_SECS });
-                        enemies::spawn_crack_decal(&mut commands, at, BURROW_SECS);
+                        climb::bury(&mut commands, &planet, id, at);
                         told.risen += 1;
                     }
                     // (he was dealt with while she was at it)
