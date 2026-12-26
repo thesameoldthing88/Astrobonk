@@ -9,7 +9,9 @@
 //! A marker stays at the edge. What hangs under the clock pushes one that points straight ahead
 //! down a little while it is only the clock or one line, and out to the side when it is more than
 //! that: the ground in front of him is the last place for a sign. It glides there and back, and
-//! never stops over anything that is written on the glass ([`self_check`]).
+//! never stops over anything that is written on the glass, nor over another marker or its words:
+//! one with a name goes along the rim until there is room (its arrow still says which way), and a
+//! small one stays away for as long as there is none ([`self_check`]).
 
 use super::hud::RIM;
 use super::kit::{legible, Kit, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
@@ -108,8 +110,8 @@ pub fn update_edge_markers(
         Query<&ComputedNode, With<super::hud::BossPatch>>,
         Query<(&ComputedNode, &UiGlobalTransform), With<super::coop_hud::SquadStrip>>,
     ),
-    // what is on each of them, and how far each has been pushed off the rim
-    mut kept: Local<([Drawn; POOL], Vec<(Key, Vec2)>)>,
+    // what is on each of them, and where each of them was
+    mut kept: Local<([Drawn; POOL], Vec<Kept>)>,
 ) {
     let (drawn, slid) = &mut *kept;
     let (Ok((cam, cam_tf)), Ok((me, ps))) = (camera.single(), me.single()) else { return };
@@ -222,18 +224,17 @@ pub fn update_edge_markers(
         }
         let way = way.try_normalize().unwrap_or(Vec2::Y);
         let half = if t.big { BIG } else { SMALL } * 0.5;
-        let was = slid.iter().find(|(k, _)| *k == t.key).map(|(_, by)| *by);
-        // (a name is wider than the patch it stands under)
-        let grown = Vec2::new(if t.name.is_empty() { half + 8.0 } else { 54.0 }, half + 8.0);
-        let Some((on_rim, at)) = place(way, room, half, &out, &Pushed { taken: &taken, deep, grown, was }) else { continue };
+        let was = slid.iter().find(|k| k.key == t.key);
+        let Some(spot) = place(way, room, half, t.name, &out, &Pushed { taken: &taken, deep, was: was.map(|w| w.spot.push), side: was.map_or(0.0, |w| w.spot.side) }) else { continue };
         kinds.push(t.sign);
-        // however far it has been pushed off the rim, it does not get there at once
-        let by = at - on_rim;
+        // however far it has been pushed off its own place, it does not get there at once
+        let by = spot.at - spot.own;
         let k = 1.0 - (-13.0 * time.delta_secs().min(0.1)).exp();
-        let by = was.map_or(by, |was| if was.distance(by) < 0.5 { by } else { was.lerp(by, k) });
-        out.push(Placed { t, at, shown: on_rim + by, by, way, half });
+        let by = was.map_or(by, |was| if was.by.distance(by) < 0.5 { by } else { was.by.lerp(by, k) });
+        let rim = Vec2::splat(RIM + ARM + half);
+        out.push(Placed { shown: (spot.own + by).clamp(rim, room - rim), t, by, way, half, spot });
     }
-    *slid = out.iter().map(|o| (o.t.key, o.by)).collect();
+    *slid = out.iter().map(|o| Kept { key: o.t.key, by: o.by, spot: o.spot }).collect();
 
     // and draw them, writing only what is different
     let now: [Drawn; POOL] = std::array::from_fn(|i| out.get(i).map(|o| Drawn { sign: Some(o.t.sign), name: o.t.name, danger: o.t.color == danger, metres: paces(o.t.walk) }).unwrap_or_default());
@@ -275,27 +276,58 @@ pub fn update_edge_markers(
             Sticker::say(&mut s, if o.t.name.is_empty() { far } else { format!("{} {far}", o.t.name) });
             Sticker::paint(&mut s, if now[m.0].danger { legible(danger.mix(&CREAM, 0.35), 5.0) } else { CREAM });
         }
-        // the words go on the side of the patch that is away from the edge of the glass
-        let y = if o.at.y > room.y * 0.5 { -(o.half + 9.0) } else { o.half + 9.0 };
-        let x = match () {
-            _ if o.t.name.is_empty() => 0.0,
-            _ if o.at.x < 100.0 => 34.0,
-            _ if o.at.x > room.x - 100.0 => -34.0,
-            _ => 0.0,
-        };
-        tf.set_if_neq(UiTransform::from_translation(Val2::px(x, y)));
+        let off = beside(o.spot.at, o.half, o.t.name, room);
+        tf.set_if_neq(UiTransform::from_translation(Val2::px(off.x, off.y)));
     }
+}
+
+/// Where the words go: on the side of the patch that is away from the edge of the glass.
+fn beside(at: Vec2, half: f32, name: &str, room: Vec2) -> Vec2 {
+    let y = if at.y > room.y * 0.5 { -(half + 9.0) } else { half + 9.0 };
+    let x = match () {
+        _ if name.is_empty() => 0.0,
+        _ if at.x < 100.0 => 34.0,
+        _ if at.x > room.x - 100.0 => -34.0,
+        _ => 0.0,
+    };
+    Vec2::new(x, y)
+}
+
+/// Half as wide as they are: a letter is about nine wide, and no way here takes four figures.
+fn girth(name: &str) -> f32 {
+    4.6 * (name.len() + if name.is_empty() { 5 } else { 6 }) as f32
 }
 
 /// A target, and where on the glass it goes.
 struct Placed {
     t: Target,
-    at: Vec2,
-    /// Where it is on its way there, and how far that is from the rim.
+    spot: Spot,
+    /// Where it is on its way there, and how far that is from its own place.
     shown: Vec2,
     by: Vec2,
     way: Vec2,
     half: f32,
+}
+
+/// The place found for a marker.
+#[derive(Clone, Copy)]
+struct Spot {
+    /// Its own: where it would be with the glass to itself.
+    own: Vec2,
+    at: Vec2,
+    /// What its words cover there.
+    words: Rect,
+    /// Which way it was pushed off what is written on the glass, and to which side of its own
+    /// place (-1, 0, 1) it went for a neighbour's sake: it does not change its mind on every step.
+    push: Vec2,
+    side: f32,
+}
+
+/// What is remembered of a marker from one frame to the next.
+pub struct Kept {
+    key: Key,
+    by: Vec2,
+    spot: Spot,
 }
 
 /// What there is to keep off.
@@ -303,10 +335,9 @@ struct Pushed<'a> {
     taken: &'a [Rect],
     /// Which of them hangs so far down that a marker goes round it, never under it.
     deep: Option<usize>,
-    /// How much of a berth it needs, from its middle.
-    grown: Vec2,
-    /// Which way it was pushed last, so that it does not change its mind on every step.
+    /// Its `push` and `side` the last time.
     was: Option<Vec2>,
+    side: f32,
 }
 
 /// How far, as somebody would say it: to the metre when it is close, in fives and tens further
@@ -321,37 +352,59 @@ fn paces(walk: f32) -> i32 {
     ((walk / step).round() * step) as i32
 }
 
-/// Where on the rim: out along `way` as far as it goes, off what is already there, and then slid
-/// along it until it is off its neighbours. The point on the rim, and where the marker goes;
-/// `None` if there is no room.
-fn place(way: Vec2, room: Vec2, half: f32, placed: &[Placed], pushed: &Pushed) -> Option<(Vec2, Vec2)> {
+/// Where on the rim: out along `way` as far as it goes, off what is written there, and then along
+/// the rim until neither its patch nor its words are on those of a marker that is there already.
+/// `None` for a small one with no such place near; one with a name gets the next best.
+fn place(way: Vec2, room: Vec2, half: f32, name: &str, placed: &[Placed], pushed: &Pushed) -> Option<Spot> {
     let mid = room * 0.5;
-    let rim = RIM + ARM + half;
     let on_rim = |a: f32| {
         let d = Vec2::from_angle(a);
-        let b = mid - Vec2::new(rim, rim);
-        let k = (b.x / d.x.abs().max(1e-4)).min(b.y / d.y.abs().max(1e-4));
-        (mid + d * k, clear_of(pushed, mid + d * k, room))
+        let b = mid - Vec2::splat(RIM + ARM + half);
+        mid + d * (b.x / d.x.abs().max(1e-4)).min(b.y / d.y.abs().max(1e-4))
     };
+    // (its words are wider than the patch they stand under)
+    let girth = girth(name);
+    let grown = Vec2::new(girth.max(half + 8.0), half + 8.0);
     let from = way.to_angle();
-    for step in 0..14 {
-        // 0, +1, -1, +2, -2 ... a few degrees at a time
-        let side = if step % 2 == 0 { -1.0 } else { 1.0 };
-        let (rim, at) = on_rim(from + side * ((step + 1) / 2) as f32 * 0.075);
-        if placed.iter().all(|p| p.at.distance(at) > p.half + half + 14.0) {
-            return Some((rim, at));
+    let own = on_rim(from);
+    // a few degrees at a time, to both sides; the other side only when it is a good deal nearer
+    let (lean, lag) = if pushed.side == 0.0 { (1.0, 0) } else { (pushed.side, 2) };
+    let last: i32 = if name.is_empty() { 11 } else { 41 };
+    let mut tight = None;
+    for k in 0..=last + lag {
+        for turn in [k, lag - k].into_iter().take(if k > lag { 2 } else { 1 }).filter(|t| t.abs() <= last) {
+            let start = on_rim(from + lean * turn as f32 * 0.075);
+            let at = clear_of(pushed, grown, start, room);
+            if placed.iter().any(|p| p.spot.at.distance(at) <= p.half + half + 14.0) {
+                continue;
+            }
+            let words = Rect::from_center_half_size(at + beside(at, half, name, room), Vec2::new(girth, 9.0));
+            let spot = Spot { own, at, words, push: at - start, side: lean * turn.signum() as f32 };
+            if !placed.iter().any(|p| spot.on(half, p)) {
+                return Some(spot);
+            }
+            tight = tight.or(Some(spot));
         }
     }
-    None
+    tight.filter(|_| !name.is_empty())
+}
+
+impl Spot {
+    /// Would one of `half` a size, here, be printed over that one? Its words, or its patch.
+    fn on(&self, half: f32, p: &Placed) -> bool {
+        let meet = |a: Rect, b: Rect| a.min.cmplt(b.max).all() && b.min.cmplt(a.max).all();
+        let square = |at: Vec2, half: f32| Rect::from_center_half_size(at, Vec2::splat(half));
+        meet(self.words, p.spot.words) || meet(self.words, square(p.spot.at, p.half)) || meet(square(self.at, half), p.spot.words)
+    }
 }
 
 /// The corners and the top and bottom middles belong to the rest of the HUD: a marker that would
 /// land on it stops at its edge instead. The way out of one thing may lead into the next (at 150 %
 /// nothing fits between a boss's name and the tally), and then it is not the way.
-fn clear_of(from: &Pushed, start: Vec2, room: Vec2) -> Vec2 {
+fn clear_of(from: &Pushed, grown: Vec2, start: Vec2, room: Vec2) -> Vec2 {
     let on = |p: Vec2| {
         let there = from.taken.iter().enumerate().filter(|(_, r)| r.width() > 0.0);
-        there.map(|(i, r)| (i, Rect::from_corners(r.min - from.grown, r.max + from.grown))).find(|(_, r)| p.cmpgt(r.min).all() && p.cmplt(r.max).all())
+        there.map(|(i, r)| (i, Rect::from_corners(r.min - grown, r.max + grown))).find(|(_, r)| p.cmpgt(r.min).all() && p.cmplt(r.max).all())
     };
     // the shortest way; the same as last time, unless another is a good deal shorter
     let cost = |to: Vec2| to.distance(start) - if from.was.is_some_and(|w| w.dot(to - start) > 0.6 * w.length() * to.distance(start)) { 70.0 } else { 0.0 };
@@ -376,8 +429,10 @@ fn clear_of(from: &Pushed, start: Vec2, room: Vec2) -> Vec2 {
 }
 
 /// Whichever way a thing lies and however large the writing is: its marker is on the glass, and on
-/// nothing else that is there.
+/// nothing else that is there. Nor on another marker, when half a dozen lie the same way; and of
+/// those with a name none is left out.
 pub fn self_check() -> Result<(), String> {
+    let crowd = [(Sign::Boss, "BIG ONE", 0.0), (Sign::Boss, "BIG ONE", 0.05), (Sign::Portal, "THE DOOR", -0.08), (Sign::Chest, "", 0.1), (Sign::Chest, "", -0.1), (Sign::Shrine, "", 0.03)];
     for ui in [0.75, 1.0, 1.25, 1.5] {
         let room = Vec2::new(1280.0, 720.0) / ui;
         let mid = room.x * 0.5;
@@ -391,15 +446,29 @@ pub fn self_check() -> Result<(), String> {
                 Rect::new(mid - 34.0, room.y - 70.0, mid + 34.0, room.y),
                 squad,
             ];
-            let deep = (hung.max.y > room.y * 0.2).then_some(3);
-            for (half, grown) in [(SMALL * 0.5, Vec2::splat(SMALL * 0.5 + 8.0)), (BIG * 0.5, Vec2::new(54.0, BIG * 0.5 + 8.0))] {
-                for i in 0..128 {
-                    let way = Vec2::from_angle(i as f32 / 128.0 * std::f32::consts::TAU);
-                    let Some((_, at)) = place(way, room, half, &[], &Pushed { taken: &taken, deep, grown, was: None }) else { return Err(format!("no room at {way} with writing at {ui}")) };
+            let pushed = Pushed { taken: &taken, deep: (hung.max.y > room.y * 0.2).then_some(3), was: None, side: 0.0 };
+            // (all of them, and the small ones by themselves)
+            for (i, crowd) in (0..128).flat_map(|i| [(i, &crowd[..]), (i, &crowd[3..])]) {
+                let mut out: Vec<Placed> = Vec::new();
+                for &(sign, name, aside) in crowd {
+                    let half = if name.is_empty() { SMALL } else { BIG } * 0.5;
+                    let way = Vec2::from_angle(i as f32 / 128.0 * std::f32::consts::TAU + aside);
+                    let Some(spot) = place(way, room, half, name, &out, &pushed) else {
+                        if name.is_empty() && !out.is_empty() {
+                            continue;
+                        }
+                        return Err(format!("no room for {name:?} at {way} with writing at {ui}"));
+                    };
+                    let (at, grown) = (spot.at, Vec2::new(girth(name).max(half + 8.0), half + 8.0));
                     let over = taken.iter().any(|r| r.width() > 0.0 && (at - r.center()).abs().cmplt(r.half_size() + grown - 0.5).all());
                     if over || at.cmplt(Vec2::ZERO).any() || at.cmpgt(room).any() {
-                        return Err(format!("the marker towards {way} lies at {at}, over something, with writing at {ui}"));
+                        return Err(format!("the marker {name:?} towards {way} lies at {at}, over something, with writing at {ui}"));
                     }
+                    if let Some(p) = out.iter().find(|p| spot.on(half, p)) {
+                        return Err(format!("{name:?} is printed over {:?} towards {way}, with writing at {ui}", p.t.name));
+                    }
+                    let t = Target { key: (None, 0), at: Vec3::ZERO, sign, name, color: CREAM, big: !name.is_empty(), walk: 0.0 };
+                    out.push(Placed { t, shown: at, by: Vec2::ZERO, way, half, spot });
                 }
             }
         }
