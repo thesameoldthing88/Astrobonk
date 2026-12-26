@@ -279,10 +279,13 @@ fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette) {
         }
     });
     if role.is_networked() {
-        let mut words = "the squad plays on: your astronaut fights on autopilot while this menu is open".to_string();
+        p.spawn(Sticker::small("the squad plays on: your astronaut fights on autopilot while this menu is open", 14.0, CREAM).wrapped(Justify::Center));
         if role == NetRole::Host {
-            words += &format!("\nteammates join at {}", crate::net::local_ip());
+            // (large: it is going to be read out across a room)
+            p.spawn(row(9.0)).with_children(|p| {
+                p.spawn(Sticker::small("teammates join at", 14.0, CREAM));
+                p.spawn(Sticker::new(crate::net::local_ip(), 20.0, GOLD));
+            });
         }
-        p.spawn(Sticker::small(words, 14.0, CREAM).wrapped(Justify::Center));
     }
 }
