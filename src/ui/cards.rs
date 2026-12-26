@@ -30,14 +30,6 @@ use crate::save::MetaSave;
 use crate::stats::StatKind;
 use bevy::prelude::*;
 
-/// Said instead of a hint once he has evolved as many as a run allows, so that nobody levels a
-/// weapon to the top for something the cap will refuse.
-fn no_slot(ps: &PlayerState) -> (Patch, String, bool) {
-    let n = ps.evo_cap();
-    let words = if n == 1 { "evolves nothing more: one a run".into() } else { format!("evolves nothing more: {n} a run") };
-    (Patch::Sign(Sign::Lock), words, false)
-}
-
 /// Everything written on a card.
 #[derive(Component, Clone, PartialEq, Debug)]
 pub struct CardSpec {
@@ -53,7 +45,9 @@ pub struct CardSpec {
     pub words: String,
     pub changes: Vec<Change>,
     /// What it could become: the other half's patch, and a line about it. `true` if he has
-    /// that half already.
+    /// that half already. (Nothing at all once he has evolved as many as a run allows, or he
+    /// would level a weapon to the top for something the cap refuses. Why it is gone is said once,
+    /// beside the buttons, and not four times over on a hand of four.)
     pub hint: Option<(Patch, String, bool)>,
     /// Milo, in the margin.
     pub aside: String,
@@ -80,7 +74,7 @@ impl CardSpec {
             let d = w.def();
             let (evo, item) = (d.evolves_to?, d.evo_item?);
             if full {
-                return Some(no_slot(ps));
+                return None;
             }
             let has = ps.has_item(item);
             let line = if has { format!("{} at\u{a0}level\u{a0}{MAX_WEAPON_LEVEL}", evo.def().name) } else { format!("{} \u{2192} {}", item.def().name, unbroken(evo.def().name)) };
@@ -162,8 +156,8 @@ impl CardSpec {
         let pairs = WeaponKind::catalyst_for(item);
         let mine = pairs.iter().find(|w| ps.weapons.iter().any(|x| x.kind == **w));
         let hint = match (mine, pairs.first()) {
+            _ if full => None,
             (None, None) => None,
-            _ if full => Some(no_slot(ps)),
             (Some(w), _) => Some((Patch::Weapon(*w), format!("evolves your {}", w.def().name), true)),
             (None, Some(w)) => w.def().evolves_to.map(|evo| (Patch::Weapon(*w), format!("{} \u{2192} {}", w.def().name, unbroken(evo.def().name)), false)),
         };

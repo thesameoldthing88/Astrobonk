@@ -324,7 +324,9 @@ pub fn sync_choice_panel(
                     .insert(SkipBtn);
                     p.spawn((Node { margin: UiRect::left(Val::Px(6.0)), align_items: AlignItems::Center, ..row(4.0) }, table::evolutions())).with_children(|p| {
                         p.spawn(kit.patch(Patch::Sign(Sign::Evolution), 28.0));
-                        p.spawn(Sticker::small(format!("evolved {} of {}", run.evolutions_used(), run.evo_cap()), 14.0, CREAM));
+                        let (used, cap) = (run.evolutions_used(), run.evo_cap());
+                        // (said here, once: the cards keep quiet about it from now on)
+                        p.spawn(Sticker::small(format!("evolved {used} of {cap}{}", if used >= cap { "\nno more this run" } else { "" }), 14.0, CREAM));
                     });
                 });
             }
