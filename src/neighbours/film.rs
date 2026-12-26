@@ -64,12 +64,23 @@ fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// The way in which there is least on the horizon: who comes over it has it to himself.
+fn open_view(up: Vec3, ahead: Vec3, radius: f32, crowd: &[(Vec3, f32)]) -> Vec3 {
+    let clutter = |way: Vec3| -> f32 {
+        let near = crowd.iter().filter(|(at, _)| (2.0..48.0).contains(&sphere::arc_dist(up, *at, radius)));
+        near.map(|(at, size)| size * (1.0 - flat(*at - up, up).angle_between(way) / 0.5).max(0.0)).sum()
+    };
+    let ways = (0..24).map(|i| Quat::from_axis_angle(up, i as f32 / 24.0 * TAU) * ahead);
+    ways.min_by(|a, b| clutter(*a).total_cmp(&clutter(*b))).unwrap_or(ahead)
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn stage(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     (assets, things): (Res<EnemyAssets>, Res<PickupAssets>),
-    planet: Res<CurrentPlanet>,
+    (planet, props): (Res<CurrentPlanet>, Res<PropColliders>),
+    furniture: Query<&Transform, With<crate::interact::Interactable>>,
     run: Res<RunState>,
     phase: Res<RunPhase>,
     mut rig: ResMut<CamRig>,
@@ -77,7 +88,7 @@ fn stage(
     mut night: ResMut<super::night::NightShift>,
     mut me: Query<(Entity, &mut Player, &mut PlayerState), With<LocalPlayer>>,
     mut cast: Query<(&mut Enemy, Option<&mut gnome::Gnome>, Option<&mut vacuum::Vacuum>, Option<&mut node::Node>, Option<&mut herald::Herald>, Option<&shroom::Shroom>)>,
-    extras: Query<Entity, (With<Enemy>, Without<crate::interact::Pot>, Without<Player>)>,
+    extras: Query<(Entity, Has<crate::interact::Pot>), (With<Enemy>, Without<Player>)>,
     mut hits: MessageWriter<HitMsg>,
     mut front: Local<Vec3>,
 ) {
@@ -91,12 +102,18 @@ fn stage(
     director.spawn_bank = -50.0;
     night.hold();
     let (t, up) = (reel.t(), p.dir);
+    let name = reel.scene().to_owned();
+    let quiet = matches!(name.as_str(), "gnome" | "librarian");
     if *front == Vec3::ZERO {
-        *front = rig.forward;
+        *front = flat(rig.forward, up);
+        if quiet {
+            let things = furniture.iter().map(|t| (t.translation.normalize_or(Vec3::Y), 3.0));
+            let all: Vec<(Vec3, f32)> = props.0.iter().map(|c| (c.dir, c.radius)).chain(things).collect();
+            *front = open_view(up, *front, planet.radius, &all);
+        }
     }
     *front = flat(*front, up);
     let ahead = *front;
-    let name = reel.scene().to_owned();
     let whirls = name == "gnome" && t > 10.9;
     if name != "pinata" && name != "wisps" && !whirls {
         rig.forward = Quat::from_axis_angle(up, looks(&name, t).to_radians()) * ahead;
@@ -105,9 +122,11 @@ fn stage(
             p.facing = turn_toward(p.facing, flat(rig.forward, up), up, 12.0 / crate::film::FPS);
         }
     }
-    if matches!(name.as_str(), "gnome" | "librarian") {
-        for id in extras.iter().filter(|id| !reel.cast.contains(id)) {
-            commands.entity(id).try_despawn();
+    if quiet {
+        for (id, pot) in &extras {
+            if !reel.cast.contains(&id) && (!pot || name == "gnome") {
+                commands.entity(id).try_despawn();
+            }
         }
     }
     let sc = Scaling::for_run(&run, 1);
