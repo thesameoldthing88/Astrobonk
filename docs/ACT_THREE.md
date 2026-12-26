@@ -178,8 +178,9 @@ every suit, and his friends see them on him.
   game. Each world he has left behind is painted on one of the six, by hand, in its own colours: a crater with a
   smile, a cactus, a marble, a skate, an eye. The sixth is a green hill with a door in it. When all six are done he
   paints the one in the middle, and we see who that shell was meant to be all along.
-- Meshes are cached by which pieces and which plates are there (`milo::shared`), and the whole state is one `u16` next
-  to `NetHero`.
+- What he has on is already on every machine, before anything of it is drawn: `src/worn.rs` (`Parts`, five times
+  scuffed, clean or gold, and the plates), four bytes beside `NetHero`, with a hat and a dye for Act IV in them. The
+  meshes are kept by what they are made of (`milo::look_key`).
 
 ## 5. Pebble
 

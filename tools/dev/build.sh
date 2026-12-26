@@ -16,16 +16,18 @@ flock 9
 LASTF=$CARGO_TARGET_DIR/.astrobonk-last-src
 if [ "$(cat "$LASTF" 2>/dev/null)" != "$PWD" ]; then rm -rf "$CARGO_TARGET_DIR"/debug/.fingerprint/astrobonk-*; fi
 LOG=$(mktemp)
-# QUICK=1: our own crate unoptimised and with line numbers only, for looking at art and layout.
-# (The horde simulates several times slower; use a normal build for the smoke and for feel.)
-# (Either way without the full debug info: the binary is stripped below, and writing it only to
-# throw it away takes the compiler from 2.5 to 4 GB, which is what gets it killed when two
-# worktrees build at once.)
+# QUICK=1: our own crate unoptimised, for looking at art and layout. (The horde simulates several
+# times slower; use a normal build for the smoke and for feel.)
+# Either way without debug info, which would only be stripped again (a panic says its file and line
+# without it), and without the optimiser's second round over our own 256 pieces ("thin local LTO",
+# which rustc adds by itself to anything optimised): that round costs as much as all the rest (a
+# build from nothing takes ten minutes of processor time without it, twenty with it). The options go
+# to our crate alone, so nothing of Bevy is built anew for them.
 # FEATURES=name builds with that feature of Cargo.toml, AS=path puts the binary there instead.
 AS=${AS:-./.astrobonk-bin}
-FLAGS=(--config 'profile.dev.package.astrobonk.debug="line-tables-only"'); [ -n "$QUICK" ] && FLAGS+=(--config 'profile.dev.package.astrobonk.opt-level=0')
+FLAGS=(--config 'profile.dev.package.astrobonk.debug=false'); [ -n "$QUICK" ] && FLAGS+=(--config 'profile.dev.package.astrobonk.opt-level=0')
 [ -n "$FEATURES" ] && FLAGS+=(--features "$FEATURES")
-cargo build "${FLAGS[@]}" --message-format=short > "$LOG" 2>&1
+cargo rustc "${FLAGS[@]}" --message-format=short -- -Clto=off -Cstrip=debuginfo > "$LOG" 2>&1
 rc=$?
 echo "$PWD" > "$LASTF"
 if [ "$1" = "-v" ]; then grep -vE "^\s+(Compiling|Checking|Downloaded|Downloading)" "$LOG" | tail -n 150
@@ -33,9 +35,9 @@ else grep -vE "^\s+(Compiling|Checking|Downloaded|Downloading)" "$LOG" | grep -v
 echo "(warnings: $(grep -c ': warning: ' "$LOG"))"
 grep -q "wayland-client\|alsa\|libudev" "$LOG" && [ "$rc" != 0 ] && echo "HINT: system libraries missing — run tools/dev/setup.sh"
 rm -f "$LOG"
-if [ "$rc" = "0" ]; then objcopy --strip-debug "$CARGO_TARGET_DIR/debug/astrobonk" "$AS.tmp" && mv -f "$AS.tmp" "$AS"
-  # Cargo's own copy is 1.9 GB (and hard-linked a second time in deps/). Nobody runs it, and five
-  # worktrees with one each fill the disk: out it goes. Asked again, cargo links it again, in a minute.
+if [ "$rc" = "0" ]; then cp "$CARGO_TARGET_DIR/debug/astrobonk" "$AS.tmp" && mv -f "$AS.tmp" "$AS"
+  # Cargo's own copy (and its hard link in deps/) nobody runs, and five worktrees with one each fill
+  # the disk: out it goes. Asked again, cargo links it again, in a minute.
   rm -f "$CARGO_TARGET_DIR/debug/astrobonk" $(ls "$CARGO_TARGET_DIR"/debug/deps/astrobonk-???????????????? 2>/dev/null | grep -v '\.')
   echo "BUILD OK -> $AS (built from $PWD; debug info stripped; panics still report file:line)"
 else echo "BUILD FAILED (rc=$rc)"; fi
