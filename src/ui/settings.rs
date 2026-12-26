@@ -276,6 +276,10 @@ pub fn settings_panel(
     tabs: Query<(&Interaction, &SettingsTabBtn), Changed<Interaction>>,
     closes: Query<&Interaction, (Changed<Interaction>, With<SettingsClose>)>,
 ) {
+    // (used up: the same key takes down whatever they were opened over, and one is enough)
+    if open.0 && !q_root.is_empty() && (keys.clear_just_pressed(KeyCode::Escape) || closes.iter().any(|i| *i == Interaction::Pressed)) {
+        open.0 = false;
+    }
     if !open.0 {
         // (whoever closed them: a key, DONE, or a run that has begun, `main::settings_need_a_table`)
         for e in &q_root {
@@ -287,11 +291,6 @@ pub fn settings_panel(
     if q_root.is_empty() {
         *hands = Hands::default();
         console::open(&mut commands, &kit, &scraps, *tab, &save);
-        return;
-    }
-    // (used up: the same key takes down whatever they were opened over, and one is enough)
-    if keys.clear_just_pressed(KeyCode::Escape) || closes.iter().any(|i| *i == Interaction::Pressed) {
-        open.0 = false;
         return;
     }
     let mut to = tabs.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, t)| t.0);

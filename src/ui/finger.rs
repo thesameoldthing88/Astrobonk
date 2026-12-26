@@ -6,7 +6,9 @@
 //! the page that is on top. As long as no arrow has been touched, ENTER is what the page says it
 //! is; pages with their own idea of what the arrows do keep it ([`spoken_for`]). Where a press leads
 //! to the next one, the finger is taken there ([`Finger::lead`]): from a question to its answer, from
-//! a book on the shelf to the till, and from there an arrow finds the way back ([`LedFrom`]).
+//! a book on the shelf to the till, and from there an arrow finds the way back ([`LedFrom`]). The
+//! settings have keys of their own: the finger is put by while they are up, and is back on the
+//! same strip when they are away.
 //!
 //! Presentation only: `headless.rs` has its self-check and none of its systems.
 
@@ -39,6 +41,8 @@ pub struct Finger {
     /// Where that was: a page that is laid out again has the same button in the same place.
     at: Vec2,
     pressed: Option<Entity>,
+    /// It was out when the settings went up: it is back on that strip when they are put away.
+    aside: bool,
     /// Where the pointer lies. A knock on the desk is no hand on the mouse, and neither is a window
     /// that comes back to the front and says where the pointer is.
     lies: Option<Vec2>,
@@ -102,8 +106,12 @@ fn point(
     if finger.pressed.is_some() {
         finger.pressed = None;
     }
-    let moved = pointer.read().fold(false, |moved, m| finger.mouse(m.position) | moved);
-    let gone = moved || mouse.get_just_pressed().len() > 0 || spoken_for(state.get(), &settings) || !super::front::in_sight(curtain);
+    let hand = pointer.read().fold(false, |moved, m| finger.mouse(m.position) | moved) || mouse.get_just_pressed().len() > 0;
+    let aside = !hand && (finger.aside || (settings.0 && finger.on.is_some()));
+    if finger.aside != aside {
+        finger.aside = aside;
+    }
+    let gone = hand || spoken_for(state.get(), &settings) || !super::front::in_sight(curtain);
     if gone {
         if finger.on.is_some() {
             finger.on = None;
@@ -111,7 +119,7 @@ fn point(
         return;
     }
     let way = ARROWS.into_iter().find(|(k, _)| keys.just_pressed(*k)).map(|(_, way)| way);
-    if way.is_none() && finger.on.is_none() {
+    if way.is_none() && finger.on.is_none() && !aside {
         return;
     }
     // what can be pressed, on whichever page lies on top
@@ -126,7 +134,7 @@ fn point(
     all.retain(|b| Some(b.0) == top);
     let here = finger.on.and_then(|on| all.iter().find(|b| b.1 == on)).or_else(|| {
         let near = |b: &&(i32, Entity, Vec2, Vec2)| (b.2 - finger.at).abs().cmple(b.3 + 12.0).all();
-        finger.on.and_then(|_| all.iter().find(near))
+        all.iter().find(near).filter(|_| finger.on.is_some() || aside)
     });
     let there = match (way, here) {
         (Some(way), Some(&(_, on, from, half))) => {
@@ -150,6 +158,7 @@ fn point(
     }
     finger.on = on;
     finger.at = there.map_or(finger.at, |t| t.1);
+    finger.aside = false;
     let Some(on) = on else { return };
     // (used up: the same ENTER was LAUNCH, or CONNECT)
     if keys.clear_just_pressed(KeyCode::Enter) | keys.clear_just_pressed(KeyCode::NumpadEnter) {

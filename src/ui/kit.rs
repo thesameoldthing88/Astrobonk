@@ -778,6 +778,21 @@ impl Motion {
     }
 }
 
+/// Everything on this page turned up long ago: for one that is laid out again over itself, and
+/// was there all along as far as anybody could see. (`commands.spawn(page).queue(kit::settled)`)
+pub fn settled(mut page: EntityWorldMut) {
+    let root = page.id();
+    page.world_scope(|world| {
+        let mut line = vec![root];
+        while let Some(e) = line.pop() {
+            if let Some(mut m) = world.get_mut::<Motion>(e) {
+                m.age = 1.0e3;
+            }
+            line.extend(world.get::<Children>(e).into_iter().flat_map(|kids| kids.iter()));
+        }
+    });
+}
+
 /// Out past the end and back: 0 to 1 with one overshoot.
 pub fn overshoot(t: f32, k: f32) -> f32 {
     let u = t.clamp(0.0, 1.0) - 1.0;

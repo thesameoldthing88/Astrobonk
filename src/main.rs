@@ -907,13 +907,15 @@ fn main() {
                 ui::hud::update_boss_bar,
                 ui::hud::update_prompt,
                 ui::hud::hide_mid_hud_under_panels,
-                ui::hud::keep_panels_clear_of_hud,
+                // (a page laid out again is there from its first frame, and in its place)
+                ui::hud::keep_panels_clear_of_hud.after(ui::panels::sync_choice_panel).after(ui::panels::chest_panel).after(ui::panels::shop_panel).after(ui::panels::pause_panel),
                 (ui::hud::update_dust_overlay, ui::hud::helmet),
                 (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
                 (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
                 ui::markers::update_edge_markers,
                 tutorial::tutorial_system.run_if(playing),
-                ui::visor::animate_visors,
+                // (the face on the pause page is there when the page is)
+                ui::visor::animate_visors.after(ui::panels::pause_panel),
                 ui::panels::sync_choice_panel,
                 ui::panels::choice_input,
                 ui::panels::chest_panel,
