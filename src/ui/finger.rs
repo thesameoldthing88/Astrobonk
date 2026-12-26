@@ -4,7 +4,8 @@
 //!
 //! There is nothing to do for a new page: whatever the kit made to be pressed can be reached, on
 //! the page that is on top. As long as no arrow has been touched, ENTER is what the page says it
-//! is; pages with their own idea of what the arrows do keep it ([`spoken_for`]).
+//! is; pages with their own idea of what the arrows do keep it ([`spoken_for`]). A question that
+//! comes up over the button that asks it takes the finger to its answer ([`Finger::lead`]).
 //!
 //! Presentation only: `headless.rs` has its self-check and none of its systems.
 
@@ -30,11 +31,20 @@ impl Plugin for FingerPlugin {
 }
 
 #[derive(Resource, Default)]
-struct Finger {
+pub struct Finger {
     on: Option<Entity>,
     /// Where that was: a page that is laid out again has the same button in the same place.
     at: Vec2,
     pressed: Option<Entity>,
+}
+
+impl Finger {
+    /// From this button to that one, if it is on this one.
+    pub fn lead(&mut self, from: Entity, to: Entity) {
+        if self.on == Some(from) {
+            self.on = Some(to);
+        }
+    }
 }
 
 const ARROWS: [(KeyCode, Vec2); 4] = [(KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X), (KeyCode::ArrowUp, Vec2::NEG_Y), (KeyCode::ArrowDown, Vec2::Y)];
