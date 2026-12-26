@@ -55,8 +55,6 @@ pub fn washing_line(m: &mut MeshData, p: &Paints, a: Vec3, b: Vec3, sag: f32) {
 /// (in the same order), `feet` where those stand.
 pub fn awning(m: &mut MeshData, p: &Paints, high: [Vec3; 2], low: [Vec3; 2], feet: [Vec3; 2]) {
     let up = (high[0] + low[1]).normalize_or(Vec3::Y);
-    let (cream, butter) = (p.lit(0xF7ECD2), v3(p.lit(0xF3CC5E)));
-    let k = m.mark();
     let gores = 6.0;
     let front = (low[0] + low[1] - high[0] - high[1]).normalize_or(Vec3::Z);
     let cloth = |u: f32, v: f32| {
@@ -68,13 +66,12 @@ pub fn awning(m: &mut MeshData, p: &Paints, high: [Vec3; 2], low: [Vec3; 2], fee
         let belly = 0.26 * (along * PI).sin() * (0.45 + 0.55 * (u * PI).sin()) + 0.05 * gore * along;
         edge - up * (belly * 0.8 + hem * (0.10 + 0.13 * gore)) + front * hem * 0.02
     };
-    m.add_sheet((36, 12), Transform::IDENTITY, cream, p.lit(0xE2D3B4), |u, v| cloth(1.0 - u, v));
+    // (every other gore of it is orange, so that they find him)
     let across = (high[1] - high[0]).normalize_or(Vec3::X);
-    let wide = (high[1] - high[0]).length();
-    m.paint_faces_since(k, |c, _, col| {
-        let u = ((c - high[0]).dot(across) / wide).clamp(0.0, 0.999);
-        if (u * gores) as i32 % 2 == 0 { butter * if col.x < 0.62 { 0.86 } else { 1.0 } } else { col }
-    });
+    for g in 0..gores as usize {
+        let (over, under) = if g % 2 == 0 { (0xE8603C, 0xB94A34) } else { (0xF7ECD2, 0xD9C9AA) };
+        m.add_sheet((6, 12), Transform::IDENTITY, p.lit(over), p.lit(under), |u, v| cloth(1.0 - (g as f32 + u) / gores, v));
+    }
     for i in 0..2 {
         let top = low[i] + (low[i] - feet[i]).normalize_or(up) * 0.10;
         strut(m, feet[i] - up * 0.15, top, 0.032, p.lit(if i == 0 { 0xE58A4E } else { 0xD6D7E2 }));

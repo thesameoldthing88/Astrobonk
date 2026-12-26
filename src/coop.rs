@@ -645,7 +645,7 @@ fn threats_near(pos: Vec3, hash: &SpatialHash, enemies: &Query<&Enemy>) -> Vec<V
 /// last wish the autopilot wrote does not count as the player's.
 #[allow(clippy::type_complexity)]
 pub fn autopilot_peers(
-    time: Res<Time>,
+    (time, run): (Res<Time>, Res<RunState>),
     hash: Res<SpatialHash>,
     planet: Res<CurrentPlanet>,
     enemies: Query<&Enemy>,
@@ -658,7 +658,8 @@ pub fn autopilot_peers(
     for (e, p, ps, mut intent, tf) in &mut q {
         let ours = steered.get(&e).copied();
         let idle = intent.wish == Vec3::ZERO || ours == Some(intent.wish);
-        if ps.grace <= 0.0 || ps.dead || !idle {
+        // (nor does anybody walk about for him where there is nobody to run from)
+        if ps.grace <= 0.0 || ps.dead || !idle || run.nobody_fights() {
             // hand the controls back: a wish the autopilot left behind is not the player's
             if ours.is_some() && ours == Some(intent.wish) {
                 intent.wish = Vec3::ZERO;
@@ -692,7 +693,7 @@ pub fn autopilot_local(
     time: Res<Time>,
     hash: Res<SpatialHash>,
     planet: Res<CurrentPlanet>,
-    phase: Res<crate::run::RunPhase>,
+    (phase, run): (Res<crate::run::RunPhase>, Res<RunState>),
     enemies: Query<&Enemy>,
     mates: Query<
         (&Transform, Option<&PlayerState>, Option<&PlayerVitals>),
@@ -705,7 +706,7 @@ pub fn autopilot_local(
     let Ok((p, ps, mut intent, tf)) = q.single_mut() else { return };
     let behind = matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
     let idle = intent.wish == Vec3::ZERO && !intent.jump && !intent.slide && !intent.blink;
-    if ps.dead || !(behind || (ps.grace > 0.0 && idle)) {
+    if ps.dead || !(behind || (ps.grace > 0.0 && idle)) || run.nobody_fights() {
         return;
     }
     // regroup toward teammates who are standing (a Beacon is not a rally point)

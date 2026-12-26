@@ -12,6 +12,8 @@
 #   CLIENT_PICK=0    clients without --autopick (whoever plays answers his own cards). With both of
 #                    them off a guest can play with a pad that is not there:
 #   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" coop.sh 900 PREFIX
+#   HOST_BOT=0       the same for the host (neither --botinput nor --autopick)
+#   HOST_HOME=dir, CLIENT_HOME=dir   the saves they come with (copied; without them both are new here)
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
 CLIENTS=${CLIENTS:-1}; JOIN_DELAY=${JOIN_DELAY:-6}; CLIENT_BOT=${CLIENT_BOT:-1}
@@ -25,7 +27,10 @@ for i in $(seq 0 "$CLIENTS"); do
 done
 BOT=--botinput; [ "$CLIENT_BOT" = 0 ] && BOT=
 PICK=--autopick; [ "$CLIENT_PICK" = 0 ] && PICK=
-DISPLAY=:${D[0]} APPDATA=${A[0]} ./.astrobonk-bin --host --port $PORT --autodrop --botinput --autopick --netlog $HOST_ARGS "$@" > "$PFX-host.log" 2>&1 & P+=($!)
+HAND="--botinput --autopick"; [ "$HOST_BOT" = 0 ] && HAND=
+[ -n "$HOST_HOME" ] && cp -r "$HOST_HOME"/. "${A[0]}"/
+[ -n "$CLIENT_HOME" ] && for i in $(seq 1 "$CLIENTS"); do cp -r "$CLIENT_HOME"/. "${A[$i]}"/; done
+DISPLAY=:${D[0]} APPDATA=${A[0]} ./.astrobonk-bin --host --port $PORT --autodrop $HAND --netlog $HOST_ARGS "$@" > "$PFX-host.log" 2>&1 & P+=($!)
 echo ":${D[0]}" > "$PFX-host.display"
 sleep "$JOIN_DELAY"
 for i in $(seq 1 "$CLIENTS"); do

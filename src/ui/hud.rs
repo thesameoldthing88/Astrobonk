@@ -176,9 +176,9 @@ pub fn despawn_hud(mut commands: Commands, q: Query<Entity, Or<(With<HudRoot>, W
 #[allow(clippy::type_complexity)]
 pub fn helmet(
     time: Res<Time<Real>>,
-    (phase, run): (Res<RunPhase>, Res<RunState>),
+    (phase, run, over): (Res<RunPhase>, Res<RunState>, Option<Res<State<crate::camp::page::Over>>>),
     feel: Res<Feel>,
-    curtain: Option<Res<crate::curtain::Curtain>>,
+    (curtain, down): (Option<Res<crate::curtain::Curtain>>, Option<Res<crate::title::Flight>>),
     fresh: Query<(), Added<HudRoot>>,
     mut roots: Query<(&mut UiTransform, &mut Visibility, Has<Always>), Or<(With<HudRoot>, With<super::coop_hud::CoopHudRoot>, With<Always>)>>,
     mut worn: Local<(f32, f32)>,
@@ -195,18 +195,20 @@ pub fn helmet(
     if !fresh.is_empty() {
         (*on, *off) = (0.0, 0.0);
     }
-    if !curtain.is_some_and(|c| c.is_dark()) {
+    if !curtain.is_some_and(|c| c.is_dark()) && down.is_none_or(|f| f.is_over()) {
         *on += dt;
     }
     *off = if *phase == RunPhase::Dead { *off + dt } else { 0.0 };
     let part = |t: f32, (after, long): (f32, f32)| ((t - after) / long).clamp(0.0, 1.0);
     let gone = part(*off, OFF);
     let size = if feel.shake <= 0.01 { 1.0 } else { 1.0 + AWAY * (1.0 - kit::overshoot(part(*on, ON), 0.9)) + AWAY * gone * gone };
+    // (nor on a page that is laid over the camp)
+    let page = over.is_some_and(|o| *o.get() != crate::camp::page::Over::Nothing);
     for (mut tf, mut v, always) in &mut roots {
         if tf.scale != Vec2::splat(size) {
             tf.scale = Vec2::splat(size);
         }
-        let away = gone >= 1.0 || (run.nobody_fights() && !always);
+        let away = gone >= 1.0 || (run.nobody_fights() && !always) || page;
         v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
 }

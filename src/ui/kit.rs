@@ -1208,6 +1208,7 @@ fn finish(p: Patch, b: &mut super::ink::Board) {
     match p {
         Patch::Weapon(k) => still::weapon(b, k, patches::UNITS),
         Patch::Head(k) => still::helmet(b, k, patches::UNITS),
+        Patch::Part(k, s) => still::part(b, k, s, patches::UNITS),
         _ => {}
     }
 }

@@ -1,6 +1,6 @@
-# A WHOLE EVENING ON A SOFA: a pad and nothing else, from the title over the wardrobe and the chart
-# into a run, through four hands of cards, a chest, the shop, the pause page and the settings, to the
-# results, and into the next run.
+# A WHOLE EVENING ON A SOFA: a pad and nothing else, from the title over the wardrobe into a first run,
+# through four hands of cards, a chest, the shop, the pause page and the settings, to the results; and
+# then he wakes up at the camp, looks round it, and goes out by its door into the next run.
 #   SIZE=1280x800 tools/dev/win.sh 2400 PREFIX --dev --hurry --pad tools/dev/pads/evening.txt
 # (`go` and `hands` play: he walks with the stick, picks up what lies about, goes round what bites,
 # and reads his cards. He does nothing a thumb cannot do.)
@@ -12,11 +12,10 @@ take SETTINGS; until settings 40; wait 0.6
 press lb; wait 0.6; expect page settings:assist     # the last page is one step to the left
 to ENEMY DAMAGE; hold left for 7; wait 0.5; shot assist
 press east; until title 20; wait 0.6; expect on SETTINGS
-take LAUNCH; until wardrobe 60; wait 1
+take WARDROBE; until wardrobe 60; wait 1
 press right; wait 0.6; press left; wait 0.6; shot wardrobe
-press start; until chart 60; wait 1     # the page's one big button
-press down; wait 0.4; press up; wait 0.4; shot chart
-press start; until ground 240; wait 1; shot ground
+press start; until title 60; wait 1     # the page's one big button: he wears it, and is back
+take LAUNCH; until ground 240; wait 1; shot ground       # (the first time there is nowhere else to go)
 hands 4; shot after-four-hands
 near chest; expect cap use Dot(Left); shot chestside
 go chest; wait 1; expect cap yes Dot(Down); expect cap back Dot(Right); shot chest
@@ -35,6 +34,14 @@ press start; until pause 10; wait 0.5
 take ABANDON; wait 0.6; shot sure; press east; until pause 5; wait 0.5     # a no is a no
 take ABANDON; wait 0.4; take YES
 until results 60; wait 4; expect calm; shot results
-expect on AGAIN; press start
-until ground 240; wait 1.5; shot next-run
+expect on WAKE UP; press start
+until camp 240; wait 3; shot camp       # somebody has carried him home
+go hatch; wait 1; shot camp-wardrobe; press east; until camp 20; wait 0.5
+go set; wait 3; expect page camp; shot camp-chair
+stick left 0 -1 for 0.4; wait 0.5       # any step gets him up
+go shelf; wait 1; shot camp-tomes; press east; until camp 20
+go line; wait 1.5; shot camp-picture; press east; wait 0.5
+press start; until title 60; wait 2; shot title-again      # back up, alone: there is no page behind BACK
+expect on GET UP; press south; until camp 120; wait 2; shot camp-again
+go door; until ground 240; wait 1.5; shot next-run
 fight 5; end

@@ -5,12 +5,12 @@
 use crate::enemies::EnemyAssets;
 use crate::horde;
 use crate::met::Who;
-use crate::planet::StageScoped;
 use crate::save::MetaSave;
 use crate::meshkit::at;
 use crate::scenery::kit::{Dice, Paints};
 use crate::scenery::Tins;
 use crate::worlds::camp::RADIUS;
+use super::house::Yard;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
@@ -106,12 +106,17 @@ fn zed(p: &Paints) -> crate::meshkit::MeshData {
 }
 
 /// Hang them up, once a camp.
-pub fn hang(mut commands: Commands, up: Query<(), With<Kept>>, save: Res<MetaSave>, assets: Option<Res<EnemyAssets>>, tins: Option<Res<Tins>>, mut meshes: ResMut<Assets<Mesh>>) {
-    if !up.is_empty() {
-        return;
-    }
+pub fn hang(mut commands: Commands, mut yards: Query<(Entity, &mut Yard)>, save: Res<MetaSave>, assets: Option<Res<EnemyAssets>>, tins: Option<Res<Tins>>, mut meshes: ResMut<Assets<Mesh>>) {
     let (Some(assets), Some(tins)) = (assets, tins) else { return };
-    let who = kept(&save);
+    for (yard, mut y) in &mut yards {
+        if y.up() && !std::mem::replace(&mut y.ring, true) {
+            hang_over(&mut commands, yard, &save, &assets, &tins, &mut meshes);
+        }
+    }
+}
+
+fn hang_over(commands: &mut Commands, yard: Entity, save: &MetaSave, assets: &EnemyAssets, tins: &Tins, meshes: &mut Assets<Mesh>) {
+    let who = kept(save);
     if who.is_empty() {
         return;
     }
@@ -136,11 +141,11 @@ pub fn hang(mut commands: Commands, up: Query<(), With<Kept>>, save: Res<MetaSav
         };
         let sleeps = kept.sleeps;
         let e = commands
-            .spawn((kept, Mesh3d(mesh), MeshMaterial3d(assets.horde_mat.clone()), horde::dead_tag(i as u32 * 97 + 13), Transform::from_scale(Vec3::ZERO), NotShadowCaster, NotShadowReceiver, StageScoped))
+            .spawn((kept, Mesh3d(mesh), MeshMaterial3d(assets.horde_mat.clone()), horde::dead_tag(i as u32 * 97 + 13), Transform::from_scale(Vec3::ZERO), NotShadowCaster, NotShadowReceiver, ChildOf(yard)))
             .id();
         if sleeps {
             for k in 0..3 {
-                commands.spawn((Snore { of: e, late: k as f32 / 3.0 }, Mesh3d(z.clone()), MeshMaterial3d(tins.made.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster, NotShadowReceiver, StageScoped));
+                commands.spawn((Snore { of: e, late: k as f32 / 3.0 }, Mesh3d(z.clone()), MeshMaterial3d(tins.made.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster, NotShadowReceiver, ChildOf(yard)));
             }
         }
     }
@@ -148,7 +153,7 @@ pub fn hang(mut commands: Commands, up: Query<(), With<Kept>>, save: Res<MetaSav
 }
 
 #[allow(clippy::type_complexity)]
-pub fn turn(time: Res<Time<Real>>, mut since: Local<f32>, mut all: Query<(&Kept, &mut Transform)>, mut z: Query<(&Snore, &mut Transform), Without<Kept>>, eye: Query<&GlobalTransform, With<crate::player::PlayerRig>>) {
+pub fn turn(time: Res<Time<Real>>, mut since: Local<f32>, mut all: Query<(&Kept, &mut Transform)>, mut z: Query<(&Snore, &mut Transform), Without<Kept>>, eye: crate::title::Looker) {
     if all.is_empty() {
         *since = 0.0;
         return;
@@ -171,7 +176,7 @@ pub fn turn(time: Res<Time<Real>>, mut since: Local<f32>, mut all: Query<(&Kept,
         let breath = if k.sleeps { 1.0 + 0.022 * (t * 1.15 + k.along * 7.0).sin() } else { 1.0 };
         *tf = Transform::from_translation(at).with_rotation(rot).with_scale(Vec3::splat(k.size * breath * here));
     }
-    let Ok(eye) = eye.single() else { return };
+    let Some(eye) = eye.eye() else { return };
     let eye = eye.compute_transform();
     for (s, mut tf) in &mut z {
         let Ok((k, him)) = all.get(s.of) else { continue };

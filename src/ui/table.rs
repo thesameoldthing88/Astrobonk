@@ -72,7 +72,7 @@ pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &
         p.spawn((kit.paper(Node { width: Val::Px(SHEET), padding: SHEET_PAD, ..column(6.0) }), Motion::from(Vec2::new(60.0, 0.0), 0.05))).with_children(|p| sheet(p, kit, ps, run, palette, standing));
     });
     controls(p, kit);
-    ways_out(p, kit, role, palette, ps.dead);
+    ways_out(p, kit, role, palette, ps.dead, run.stage == crate::content::journey::CAMP);
 }
 
 /// Who, how far along, and what is left in his pocket for a bad hand.
@@ -277,37 +277,46 @@ fn last(p: &mut Nest, kit: &Kit, tape: Tape, words: &str, sure: &str, yes: &str,
 #[derive(Component)]
 pub struct Meanwhile;
 
-fn goes_on(down: bool) -> &'static str {
-    if down { "the squad plays on without you, for now" } else { "the squad plays on: your astronaut fights on autopilot while this menu is open" }
+fn goes_on(down: bool, camp: bool) -> &'static str {
+    if camp {
+        "the others are still out there. nobody goes through the door without you"
+    } else if down { "the squad plays on without you, for now" } else { "the squad plays on: your astronaut fights on autopilot while this menu is open" }
 }
 
-pub fn meanwhile(me: Query<&PlayerState, With<crate::player::LocalPlayer>>, mut note: Query<&mut Sticker, With<Meanwhile>>) {
+pub fn meanwhile(run: Res<RunState>, me: Query<&PlayerState, With<crate::player::LocalPlayer>>, mut note: Query<&mut Sticker, With<Meanwhile>>) {
     let (Ok(me), Ok(mut note)) = (me.single(), note.single_mut()) else { return };
-    if note.text != goes_on(me.dead) {
-        note.text = goes_on(me.dead).into();
+    let now = goes_on(me.dead, run.stage == crate::content::journey::CAMP);
+    if note.text != now {
+        note.text = now.into();
     }
 }
 
-fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette, down: bool) {
+fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette, down: bool, camp: bool) {
     let danger = palette.danger();
     p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..row(14.0) }).with_children(|p| {
         kit.button(p, Tape::Mint, Some(Act::Back), "BACK TO IT", 24.0).insert((ResumeBtn, super::finger::First::default()));
         kit.button(p, Tape::Sky, None, "SETTINGS", 20.0).insert(PauseSettingsBtn);
         // A joiner's run is the HOST'S run: it cannot abandon it (nothing on a client ends a
         // run), only leave it, and the host plays on.
-        if role != NetRole::Client {
+        if camp {
+            // (nothing has begun that could be ended: there is only the way back up)
+            if role == NetRole::Solo {
+                kit.button(p, Tape::Ink, None, "TITLE", 20.0).insert(crate::camp::page::UpBtn);
+            }
+        } else if role != NetRole::Client {
             // It ends the run for everyone; the session itself stays open, and the squad
             // follows us into the next.
             let (words, sure) = if role.is_networked() { ("ABANDON RUN (WHOLE SQUAD)", "sure? it ends for every one of us.") } else { ("ABANDON RUN", "sure? it ends here. what I found, I keep.") };
             last(p, kit, Tape::Cream, words, sure, "YES, END IT", danger, AbandonBtn);
         }
         if role.is_networked() {
-            let (words, sure, yes) = if role == NetRole::Host { ("END SESSION (PLAY ON SOLO)", "sure? the others are sent home.", "YES, ON MY OWN") } else { ("LEAVE SESSION", "sure? they go on without me.", "YES, LEAVE") };
+            let ends = if camp { "END SESSION" } else { "END SESSION (PLAY ON SOLO)" };
+            let (words, sure, yes) = if role == NetRole::Host { (ends, "sure? the others are sent home.", "YES, ON MY OWN") } else { ("LEAVE SESSION", "sure? they go on without me.", "YES, LEAVE") };
             last(p, kit, Tape::Ink, words, sure, yes, danger, LeaveSessionBtn);
         }
     });
     if role.is_networked() {
-        p.spawn((Meanwhile, Sticker::small(goes_on(down), 14.0, CREAM).wrapped(Justify::Center)));
+        p.spawn((Meanwhile, Sticker::small(goes_on(down, camp), 14.0, CREAM).wrapped(Justify::Center)));
         if role == NetRole::Host {
             // (large: it is going to be read out across a room)
             p.spawn(row(9.0)).with_children(|p| {

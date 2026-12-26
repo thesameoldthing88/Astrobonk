@@ -1,6 +1,5 @@
 # The second half of `swap.txt`: another start of the game over the same save.
-until title 120; wait 1.5; press start; until wardrobe 30; wait 1; press start; until chart 60; wait 1; press start
-until ground 240; wait 1
+until title 120; wait 1.5; press start; until ground 240; wait 1
 near chest; expect cap use Dot(Left); shot chestside-pad
 key KeyH; expect keys; wait 0.4; expect cap use G; shot chestside-keys          # (a key that does nothing)
 key KeyE; stay ground 0.8                                                       # E is nobody any more

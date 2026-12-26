@@ -62,6 +62,46 @@ pub fn slab(p: &Paints, times: u32) -> MeshData {
     m
 }
 
+/// One astronaut, one turtle, and some distance between them. He is no great draughtsman.
+fn distance(m: &mut MeshData, p: &Paints, tf: Transform) {
+    let chalk = p.lit(0xF3F1FF);
+    let mut line = |pts: &[(f32, f32)], r: f32| {
+        let path: Vec<Vec3> = pts.iter().enumerate().map(|(i, (x, y))| Vec3::new(*x, *y, 0.0) + 0.004 * Vec3::new(wobble(Vec3::new(i as f32 * 2.1, *x * 9.0, 1.0)), wobble(Vec3::new(*y * 9.0, i as f32 * 1.7, 5.0)), 0.0)).collect();
+        m.add_tube(&path, &vec![r; path.len()], 5, tf, chalk);
+    };
+    let round = |mid: (f32, f32), r: (f32, f32), from: f32, to: f32| -> Vec<(f32, f32)> {
+        (0..=16).map(|i| (from + (to - from) * i as f32 / 16.0).to_radians()).map(|a| (mid.0 + r.0 * a.cos(), mid.1 + r.1 * a.sin())).collect()
+    };
+    const R: f32 = 0.0085;
+    // him: mostly helmet
+    line(&round((-0.54, 0.20), (0.115, 0.11), 100.0, 468.0), R);
+    line(&round((-0.525, 0.195), (0.068, 0.055), 20.0, 380.0), R * 0.8);
+    line(&[(-0.60, 0.30), (-0.625, 0.40)], R);
+    line(&round((-0.627, 0.415), (0.012, 0.012), 0.0, 360.0), R);
+    line(&[(-0.58, 0.09), (-0.60, -0.08), (-0.485, -0.085), (-0.495, 0.09)], R);
+    line(&[(-0.575, -0.08), (-0.585, -0.19), (-0.555, -0.195)], R);
+    line(&[(-0.51, -0.085), (-0.505, -0.19), (-0.47, -0.195)], R);
+    // (he waves)
+    line(&[(-0.495, 0.05), (-0.41, 0.10), (-0.385, 0.19)], R);
+    // the way there, which goes up and down
+    for i in 0..11 {
+        let x = |k: f32| -0.32 + 0.062 * k;
+        let y = |k: f32| 0.02 + 0.085 * (k * 0.72).sin();
+        let (a, b) = (i as f32, i as f32 + 0.52);
+        line(&[(x(a), y(a)), (x((a + b) * 0.5), y((a + b) * 0.5)), (x(b), y(b))], R * 0.85);
+    }
+    // and there
+    line(&round((0.57, -0.02), (0.145, 0.135), 0.0, 180.0), R);
+    line(&[(0.415, -0.02), (0.73, -0.025)], R);
+    line(&[(0.51, -0.015), (0.535, 0.055), (0.605, 0.06), (0.635, -0.015)], R * 0.8);
+    line(&[(0.535, 0.055), (0.52, 0.10)], R * 0.8);
+    line(&[(0.605, 0.06), (0.62, 0.10)], R * 0.8);
+    line(&round((0.375, 0.035), (0.05, 0.043), -60.0, 250.0), R);
+    line(&[(0.352, 0.045), (0.351, 0.047)], R * 1.2);
+    line(&[(0.47, -0.02), (0.465, -0.075), (0.50, -0.075), (0.505, -0.02)], R);
+    line(&[(0.63, -0.02), (0.635, -0.075), (0.67, -0.075), (0.665, -0.02)], R);
+}
+
 /// A locker out of the ship, strapped down. The books in it are the tomes he owns; where one is
 /// missing there is a gap, or something else that wants to stand somewhere.
 pub fn shelf(p: &Paints, books: &[u32], of: usize) -> MeshData {
@@ -120,6 +160,8 @@ pub fn shelf(p: &Paints, books: &[u32], of: usize) -> MeshData {
         m.add_pillow(Vec3::new(0.055, 0.055, 0.02), 6.0, 3, at(Vec3::new(0.16, y - 0.02, d + 0.05)), steel);
         m.add_pillow(Vec3::new(0.03, 0.026, 0.024), 6.0, 2, at(Vec3::new(0.16, y - 0.02, d + 0.054)), p.lit(CHAR));
     }
+    // and on the back of it, where nobody looks, in chalk, what this is all about
+    distance(&mut m, p, at(Vec3::new(0.0, h * 0.5 + 0.14, -d - 0.006)).with_rotation(turn_y(180.0)));
     // it has settled a little
     m.deform_since(k, |q| turn_z(-2.2) * turn_x(-3.0) * q);
     ground_shade(&mut m, 0, 0.4, 0.35);

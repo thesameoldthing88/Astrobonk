@@ -226,7 +226,7 @@ pub(super) struct Pose {
 pub(super) fn show(
     mut commands: Commands,
     (time, feel, kit, finger, acts): (Res<Time<Real>>, Res<Feel>, Option<Res<Kit>>, Res<Finger>, Res<Acts>),
-    (state, focus, selected): (Res<State<AppState>>, Res<WardrobeFocus>, Res<Selected>),
+    (front, focus, selected): (crate::camp::page::Front, Res<WardrobeFocus>, Res<Selected>),
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     (places, spots): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>),
@@ -369,7 +369,7 @@ pub(super) fn show(
     }
 
     // (in the wardrobe it is the glove of the suit he is looking at)
-    let suit = if *state.get() == AppState::CharSelect { focus.suit } else { selected.character };
+    let suit = if front.state() == AppState::CharSelect { focus.suit } else { selected.character };
     let worn = suit.def().trim;
     let new = pose.worn != Some(worn);
     pose.worn = Some(worn);

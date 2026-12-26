@@ -1333,7 +1333,7 @@ pub fn read(
     pads: Query<(Entity, &Gamepad)>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut save: ResMut<MetaSave>,
-    page: (Res<State<AppState>>, Res<RunPhase>, Res<SettingsOpen>),
+    page: (crate::camp::page::Front, Res<RunPhase>, Res<SettingsOpen>),
     mut acts: ResMut<Acts>,
 ) {
     let strokes = |keys: &mut dyn Iterator<Item = &KeyCode>, clicks: &mut dyn Iterator<Item = &MouseButton>| -> Vec<Stroke> {
@@ -1360,7 +1360,7 @@ pub fn read(
                 PadTouch { who: Some(who), down: g.get_pressed().copied().collect(), just: g.get_just_pressed().copied().collect(), left: g.left_stick(), right: g.right_stick() }
             })
             .collect(),
-        page: Page { state: *page.0.get(), phase: *page.1, settings: page.2 .0 },
+        page: Page { state: page.0.state(), phase: *page.1, settings: page.2 .0 },
     };
     acts.take_in(&touch, &save.hands, save.sensitivity, time.delta_secs());
 

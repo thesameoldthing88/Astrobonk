@@ -23,7 +23,7 @@ use crate::player::PlayerRig;
 use crate::run::RunState;
 use crate::sphere;
 use bevy::asset::{uuid_handle, RenderAssetUsages};
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
@@ -139,6 +139,7 @@ fn hang_sky(
         })),
         // its corners are the screen's, wherever the camera is
         NoFrustumCulling,
+        RenderLayers::from_layers(&[0, crate::sets::HEAVENS]),
         NotShadowCaster,
         NotShadowReceiver,
         Visibility::Hidden,
@@ -262,7 +263,8 @@ fn drive_sky(
 ) {
     let Ok((handle, mut vis)) = sky.single_mut() else { return };
     // a stage stands exactly while its sun does
-    let (Some(run), Some(planet), Ok((sun, sun_vis)), Ok(cam)) = (run, planet, disc.single(), cam.single()) else {
+    // (two of them while the picture on the title page becomes the place itself: both the same)
+    let (Some(run), Some(planet), Some((sun, sun_vis)), Ok(cam)) = (run, planet, disc.iter().next(), cam.single()) else {
         if *vis != Visibility::Hidden {
             *vis = Visibility::Hidden;
         }

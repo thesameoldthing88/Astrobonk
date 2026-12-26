@@ -14,14 +14,18 @@
 //! Below it, what it looks like: `house` puts it up out of `looks`, `mast` and `wires`; `alive` moves
 //! it; `line` is the photographs on the washing line; `ring` is what hangs overhead; `view` where the
 //! lens goes when he sits down or bends over a picture. None of those is registered in `headless.rs`
-//! ([`house::LooksPlugin`]).
+//! ([`house::LooksPlugin`]). `page` lays the pages of the front of house over it, `door` is the way
+//! out, and `porch` says on the glass who is there and who is ready.
 
 pub mod alive;
+pub mod door;
 pub mod house;
 pub mod line;
 pub mod looks;
 pub mod mast;
 pub mod noise;
+pub mod page;
+pub mod porch;
 pub mod ring;
 pub mod view;
 pub mod wires;
@@ -39,6 +43,7 @@ use crate::worlds::camp::{self as ground, Spot, SEATS};
 use crate::worn::{NetWorn, Parts, Worn};
 use crate::AppState::InRun;
 use bevy::prelude::*;
+use page::nothing_over;
 
 /// What one can lay a hand on, besides the door. (Its place in here is its `interact::Thing`.)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -116,6 +121,46 @@ pub fn smokes_from() -> Vec3 {
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Bent(pub Option<usize>);
 
+/// What somebody behind the camera wants him to do here (`--visit camp:chair`, `camp:picture:2`,
+/// `camp:dummy`). Nothing asks for it in a game.
+#[derive(Resource, Default, Clone, PartialEq, Debug)]
+pub struct Asked {
+    pub of: String,
+    pub nth: usize,
+}
+
+/// He does as he is told: he is there, and lays a hand on it.
+fn told(asked: Option<ResMut<Asked>>, run: Res<RunState>, mut bent: ResMut<Bent>, mut touch: MessageWriter<Touched>, mut me: Query<(&mut Player, &mut InputIntent), With<LocalPlayer>>, mut rig: ResMut<crate::player::CamRig>) {
+    let (Some(mut asked), Ok((mut p, mut intent))) = (asked, me.single_mut()) else { return };
+    if asked.of.is_empty() || run.stage != journey::CAMP {
+        return;
+    }
+    let mut stand = |at: Spot, to: Spot| {
+        (p.dir, p.vel_t, intent.seat, p.sat) = (ground::spot(at), Vec3::ZERO, 0, false);
+        let to = ground::spot(to);
+        p.facing = (to - p.dir * to.dot(p.dir)).normalize_or(p.facing);
+        rig.forward = p.facing;
+    };
+    match asked.of.as_str() {
+        "chair" => {
+            stand(SEATS[0], ground::SET);
+            touch.write(Touched(Place::Set));
+        }
+        "picture" => {
+            stand((ground::LINE.0 + 0.6, ground::LINE.1 - 0.8), ground::LINE);
+            bent.0 = Some(asked.nth);
+        }
+        "dummy" => stand((ground::DUMMY.0 - 1.5, ground::DUMMY.1 + 1.0), ground::DUMMY),
+        "door" => stand((0.0, 4.6), (0.0, 7.0)),
+        "mast" => {
+            stand((ground::MAST.0 - 1.6, ground::MAST.1 + 0.4), ground::MAST);
+            touch.write(Touched(Place::Mast));
+        }
+        _ => {}
+    }
+    *asked = default();
+}
+
 pub(crate) fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
@@ -150,6 +195,8 @@ pub struct CampPlugin;
 
 impl Plugin for CampPlugin {
     fn build(&self, app: &mut App) {
+        page::rules(app);
+        door::rules(app);
         app.init_resource::<Host>()
             .init_resource::<Stirred>()
             .init_resource::<Sparring>()
@@ -159,18 +206,23 @@ impl Plugin for CampPlugin {
             .add_systems(PreUpdate, whose.run_if(in_state(InRun)))
             .add_systems(
                 Update,
-                (bend, sit, spar)
+                (straighten_up, wake, bend, sit, spar)
                     .chain()
                     .after(crate::player::gather_local_input)
                     .before(crate::player::player_input)
-                    .run_if(in_state(InRun).and(crate::world_live)),
+                    .run_if(in_state(InRun).and(crate::world_live).and(nothing_over)),
             )
+            .add_systems(Update, told.before(straighten_up).run_if(in_state(InRun)).run_if(resource_exists::<Asked>))
             .add_systems(Update, (take_it, settle).chain().after(crate::combat::weapon_fire).run_if(in_state(InRun)).run_if(here));
     }
 }
 
-fn begin(mut stirred: ResMut<Stirred>, mut sparring: ResMut<Sparring>, mut bent: ResMut<Bent>) {
+fn begin(run: Res<RunState>, mut stirred: ResMut<Stirred>, mut sparring: ResMut<Sparring>, mut bent: ResMut<Bent>, mut rig: ResMut<crate::player::CamRig>) {
     (*stirred, *sparring, *bent) = (default(), Sparring { who: Vec::new(), since: 99.0 }, Bent(None));
+    // (wherever he was looking when he fell: here he looks out over his own front door)
+    if run.stage == journey::CAMP {
+        *rig = default();
+    }
 }
 
 /// How many pictures there are to look at: his own, on everybody's own machine.
@@ -264,16 +316,84 @@ pub fn lay_out(commands: &mut Commands, planet: &CurrentPlanet) {
     ));
 }
 
+/// The seat that is not in front of the television: the slab he wakes up on, at the end of the seats.
+const SLAB: usize = SEATS.len();
+/// `InputIntent::seat` of it.
+const ON_THE_SLAB: u8 = SLAB as u8 + 1;
+
+fn seat(i: usize) -> Spot {
+    SEATS.get(i).copied().unwrap_or((0.0, 0.0))
+}
+
 /// Which seat somebody sits on who sits there.
 fn seat_at(dir: Vec3) -> usize {
-    let far = |i: &usize| sphere::arc_dist(ground::spot(SEATS[*i]), dir, ground::RADIUS);
-    (0..SEATS.len()).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0)
+    let far = |i: &usize| sphere::arc_dist(ground::spot(seat(*i)), dir, ground::RADIUS);
+    (0..=SLAB).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0)
+}
+
+/// He sits, and there is a television in front of him.
+pub fn watches(p: &Player) -> bool {
+    p.sat && seat_at(p.dir) != SLAB
 }
 
 /// The nearest one that nobody has.
 fn free_seat(from: Vec3, taken: &[(u8, usize)], me: u8) -> Option<usize> {
     let far = |i: &usize| sphere::arc_dist(ground::spot(SEATS[*i]), from, ground::RADIUS);
     (0..SEATS.len()).filter(|i| !taken.iter().any(|(id, s)| s == i && *id != me)).min_by(|a, b| far(a).total_cmp(&far(b)))
+}
+
+/// BACK, out there: he straightens up from what he is bent over, and gets up from where he sits.
+/// Whoever has nothing to get up from means the page behind it (`ui::panels`), or the stars
+/// (`page::back_up`).
+fn straighten_up(mut acts: ResMut<Acts>, run: Res<RunState>, mut bent: ResMut<Bent>, mut me: Query<&mut InputIntent, With<LocalPlayer>>) {
+    let Ok(mut intent) = me.single_mut() else { return };
+    let busy = bent.0.is_some() || (intent.seat != 0 && intent.seat != ON_THE_SLAB);
+    if run.stage == journey::CAMP && busy && acts.take(Act::Pause) {
+        (bent.0, intent.seat) = (None, 0);
+    }
+}
+
+/// Seconds he goes on sitting there, once there is something to see. (Whoever has come down to him out of
+/// the stars has been looking at him for a while.)
+const DAWDLES: (f32, f32) = (1.1, 0.35);
+
+/// Whoever has the camp to himself wakes up sitting on his slab. He sits there for a moment, and
+/// then he gets up, and dusts his knees. (It is morning, and nothing has happened.)
+#[allow(clippy::type_complexity)]
+fn wake(
+    time: Res<Time>,
+    run: Res<RunState>,
+    curtain: Option<Res<crate::curtain::Curtain>>,
+    down: Option<Res<crate::title::Flight>>,
+    mut me: Query<(&PlayerId, &mut InputIntent, &mut Player, Option<&mut crate::milo::Milo>, Ref<LocalPlayer>)>,
+    mut sits: Local<Option<f32>>,
+) {
+    let Ok((id, mut intent, mut p, milo, mark)) = me.single_mut() else {
+        *sits = None;
+        return;
+    };
+    if mark.is_added() {
+        *sits = (run.stage == journey::CAMP && id.0 == 0).then_some(0.0);
+        if sits.is_some() {
+            (p.sat, intent.seat) = (true, ON_THE_SLAB);
+        }
+    }
+    let Some(t) = sits.as_mut() else { return };
+    if intent.seat != ON_THE_SLAB || run.stage != journey::CAMP {
+        // (he has been told to move, and that can wait)
+        *sits = None;
+        return;
+    }
+    let seen = curtain.is_none_or(|c| c.is_gone()) && down.as_ref().is_none_or(|f| f.is_over());
+    if seen {
+        *t += time.delta_secs().min(0.1);
+    }
+    if *t > if down.is_some_and(|f| f.by_air) { DAWDLES.1 } else { DAWDLES.0 } {
+        (*sits, intent.seat) = (None, 0);
+        if let Some(mut m) = milo {
+            m.does(crate::milo::Gesture::DustsHimself);
+        }
+    }
 }
 
 /// How much of a step it takes to get him up.
@@ -322,7 +442,7 @@ pub fn sit(
                 intent.seat = 0;
             }
         }
-        let seat = (intent.seat as usize).checked_sub(1).filter(|s| *s < SEATS.len() && sheet.is_none_or(|ps| !ps.dead));
+        let seat = (intent.seat as usize).checked_sub(1).filter(|s| *s <= SLAB && sheet.is_none_or(|ps| !ps.dead));
         let seat = seat.filter(|s| !taken.iter().any(|(who, t)| t == s && *who != id.0));
         let sits = seat.is_some();
         if sits != p.sat {
@@ -336,7 +456,7 @@ pub fn sit(
             taken.push((id.0, seat));
         }
         // to it, and turned to the picture
-        let (at, set) = (ground::spot(SEATS[seat]), ground::spot(ground::SET));
+        let (at, set) = (ground::spot(self::seat(seat)), ground::spot(if seat == SLAB { (0.0, 4.0) } else { ground::SET }));
         let k = 1.0 - (-dt * 11.0).exp();
         p.dir = p.dir.lerp(at, k).normalize_or(at);
         let to = (set - at * set.dot(at)).normalize_or(p.facing);
@@ -412,6 +532,8 @@ pub fn self_check() -> Result<(), String> {
     alive::self_check()?;
     ring::self_check()?;
     line::self_check()?;
+    page::self_check()?;
+    door::self_check()?;
     // from the slab he is offered nothing, and from in front of a thing exactly that thing
     let far = |a: Spot, b: Spot| sphere::arc_dist(ground::spot(a), ground::spot(b), ground::RADIUS);
     for place in Place::ALL {

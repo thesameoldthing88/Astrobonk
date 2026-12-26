@@ -3,6 +3,7 @@
 //! lists; the tomes keep their own buttons (`shelf.rs`).
 
 use super::peel::Peel;
+use crate::camp::page::Front;
 use crate::content::characters::SuitKind;
 use crate::content::journey;
 use crate::content::planets::PlanetKind;
@@ -21,15 +22,13 @@ pub struct Selected {
     pub character: SuitKind,
     /// The world he sets out from.
     pub planet: PlanetKind,
+    /// He is dressing for today's rock, and goes from there.
     pub daily: bool,
-    /// Picking a suit to JOIN someone's run in: the pick returns to the address entry
-    /// instead of going on to the planet select (the host picks the world).
-    pub joining: bool,
 }
 
 impl Default for Selected {
     fn default() -> Self {
-        Self { character: SuitKind::Buzz, planet: PlanetKind::Moon, daily: false, joining: false }
+        Self { character: SuitKind::Buzz, planet: PlanetKind::Moon, daily: false }
     }
 }
 
@@ -48,7 +47,13 @@ pub struct MenuRoot;
 /// Bevy's 16-param cap (one query instead of six).
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum MenuBtn {
+    /// The one you came for. Whoever has never been away flies to the Moon. Whoever has wakes up at
+    /// the camp, with the session open if he hosts one. And a joiner, whose host drives, sees to
+    /// what he has on.
     Launch,
+    /// The chart, and from there straight off.
+    WhereTo,
+    Wardrobe,
     Daily,
     Tomes,
     Quests,
@@ -203,6 +208,7 @@ pub fn despawn_menu(mut commands: Commands, q: Query<Entity, With<MenuRoot>>) {
 #[allow(clippy::too_many_arguments)]
 pub fn main_menu_input(
     mut commands: Commands,
+    mut run: ResMut<RunState>,
     menu_btns: Query<(&Interaction, &MenuBtn), Changed<Interaction>>,
     mut tab: ResMut<MenuTab>,
     mut selected: ResMut<Selected>,
@@ -220,9 +226,19 @@ pub fn main_menu_input(
         Res<crate::net::NetRole>,
         MessageWriter<crate::net::LeaveSession>,
         ResMut<MetaSave>,
+        Option<ResMut<crate::title::Flight>>,
     ),
 ) {
-    let (channels, addr, join_open, coop_note, role, leave, save) = &mut coop;
+    let (channels, addr, join_open, coop_note, role, leave, save, flight) = &mut coop;
+    // (he is on his way down already: there are no buttons any more)
+    if flight.as_ref().is_some_and(|f| !f.is_over()) {
+        return;
+    }
+    let mut down = |next: &mut Peel| {
+        if !flight.as_mut().is_some_and(|f| f.begin()) {
+            next.set(AppState::InRun);
+        }
+    };
     let clicked = menu_btns.iter().filter(|(i, _)| **i == Interaction::Pressed).map(|(_, b)| *b);
     // the big button answers to the big keys (the address entry has its own ENTER)
     let big = acts.just(Act::Big) && !join_open.0;
@@ -239,6 +255,10 @@ pub fn main_menu_input(
         if (join_open.0 && !matches!(btn, MenuBtn::JoinConfirm | MenuBtn::JoinCancel)) || settings_open.0 {
             continue;
         }
+        // A joiner plays the HOST'S run, entered when its seed arrives. Starting one of
+        // our own here would build a world from a local seed while still connected, and
+        // the host's run would never replace it. What he can do till then is change (L67).
+        let btn = if btn == MenuBtn::Launch && **role == crate::net::NetRole::Client { MenuBtn::Wardrobe } else { btn };
         match btn {
             // The same button again stops what it started: a host that backed out of the
             // suit pick stops listening, a joiner still waiting for a world gives up.
@@ -255,11 +275,8 @@ pub fn main_menu_input(
                 coop_note.say(About::Session, first);
                 sfx.write(SfxMsg(Sfx::Deny));
             }
-            // A joiner plays the HOST'S run, entered when its seed arrives. Starting one of
-            // our own here would build a world from a local seed while still connected, and
-            // the host's run would never replace it. What he can do till then is change (L67).
-            MenuBtn::Launch if **role == crate::net::NetRole::Client => {
-                (selected.joining, selected.daily) = (false, false);
+            MenuBtn::Wardrobe => {
+                selected.daily = false;
                 next.set(AppState::CharSelect);
                 sfx.write(SfxMsg(Sfx::Click));
                 return;
@@ -269,14 +286,14 @@ pub fn main_menu_input(
                 sfx.write(SfxMsg(Sfx::Deny));
             }
             MenuBtn::HostCoop => {
-                selected.joining = false;
                 selected.daily = false;
-                // Start listening, then fall through to the normal flow — the host picks a
-                // character and planet as usual and joiners arrive once it is in a run.
+                // Start listening, and down to the camp: that is the lobby, and whoever joins turns
+                // up there.
                 match crate::net::start_host(&mut commands, &channels, crate::net::DEFAULT_PORT) {
                     Ok(()) => {
                         coop_note.say(About::Session, crate::net::hosting_note(crate::net::DEFAULT_PORT));
-                        next.set(AppState::CharSelect);
+                        *run = RunState::new(selected.character, PlanetKind::Camp, save);
+                        down(&mut next);
                         sfx.write(SfxMsg(Sfx::Click));
                     }
                     Err(e) => {
@@ -286,39 +303,47 @@ pub fn main_menu_input(
                 }
             }
             MenuBtn::JoinCoop => {
-                // Suit first, like the host: the joiner wears whichever it picks, and the host
-                // seats (and every client draws) that suit. The pick comes back here with
-                // the address entry open.
-                selected.joining = true;
+                // In what he has on: there is a hatch at the host's camp. A fresh sheet in it; the seed,
+                // world and clock all arrive from the host's snapshots once connected.
                 selected.daily = false;
                 coop_note.clear();
-                next.set(AppState::CharSelect);
+                *run = RunState::new(selected.character, PlanetKind::Moon, save);
+                join_open.0 = true;
                 sfx.write(SfxMsg(Sfx::Click));
                 return;
             }
             MenuBtn::JoinCancel => {
                 join_open.0 = false;
-                selected.joining = false;
             }
             MenuBtn::JoinConfirm => {
                 let on = try_join(&mut commands, channels, &addr.0, selected.character, coop_note, join_open, **role, save);
                 sfx.write(SfxMsg(if on { Sfx::Click } else { Sfx::Deny }));
             }
-            MenuBtn::Launch => {
+            MenuBtn::Launch | MenuBtn::WhereTo => {
                 selected.daily = false;
-                selected.joining = false;
                 if **role == crate::net::NetRole::Solo {
                     // (whatever came of the last evening together, this one is his own)
                     coop_note.clear();
                 }
-                next.set(AppState::CharSelect);
-                sfx.write(SfxMsg(Sfx::Click));
+                if btn == MenuBtn::WhereTo {
+                    next.set(AppState::PlanetSelect);
+                    sfx.write(SfxMsg(Sfx::Click));
+                    return;
+                }
+                // (before his first death there is only the Moon)
+                let first = !save.has_been_away() && **role == crate::net::NetRole::Solo;
+                *run = RunState::new(selected.character, if first { PlanetKind::Moon } else { PlanetKind::Camp }, save);
+                if first {
+                    next.set(AppState::InRun);
+                } else {
+                    down(&mut next);
+                }
+                sfx.write(SfxMsg(if first { Sfx::Teleport } else { Sfx::Click }));
                 return;
             }
             MenuBtn::Daily => {
                 // daily = fixed Moon T1 on today's shared seed; player still picks a suit
                 selected.daily = true;
-                selected.joining = false;
                 if **role == crate::net::NetRole::Solo {
                     coop_note.clear();
                 }
@@ -364,12 +389,11 @@ pub fn char_select_input(
     ways: Query<(&Interaction, Has<BackBtn>), (Changed<Interaction>, Or<(With<BackBtn>, With<WearBtn>)>)>,
     focus: Res<WardrobeFocus>,
     mut selected: ResMut<Selected>,
-    save: Res<MetaSave>,
+    mut save: ResMut<MetaSave>,
     mut run: ResMut<RunState>,
     mut next: ResMut<Peel>,
     mut sfx: MessageWriter<SfxMsg>,
-    mut join_open: ResMut<JoinOpen>,
-    role: Res<crate::net::NetRole>,
+    front: Front,
 ) {
     let mut pressed = [false; 2];
     for (_, back) in ways.iter().filter(|(i, _)| **i == Interaction::Pressed) {
@@ -385,21 +409,8 @@ pub fn char_select_input(
         } else {
             selected.character = suit;
             crate::playlog::line(format!("SUIT {}", suit.def().name));
-            if *role == crate::net::NetRole::Client {
-                // Already in somebody's session: this is what he drops in next time, and the
-                // host hears of it with his first heartbeat there (`net::PlayerBuildMsg`).
-                // Never on to a run of his own.
-                run.character = suit;
-                next.set(AppState::MainMenu);
-                sfx.write(SfxMsg(Sfx::Click));
-            } else if selected.joining {
-                // A fresh sheet in the picked suit; the seed, world and clock all arrive
-                // from the host's snapshots once connected, but the suit is ours.
-                *run = RunState::new(suit, PlanetKind::Moon, &save);
-                join_open.0 = true;
-                next.set(AppState::MainMenu);
-                sfx.write(SfxMsg(Sfx::Click));
-            } else if selected.daily {
+            save.remember(suit, None);
+            if selected.daily && !front.at_the_camp() {
                 // build the daily run directly: today's shared seed, from the Moon
                 *run = RunState::new(suit, PlanetKind::Moon, &save);
                 run.run_seed = crate::run::daily_seed(crate::run::today());
@@ -407,14 +418,17 @@ pub fn char_select_input(
                 next.set(AppState::InRun);
                 sfx.write(SfxMsg(Sfx::Teleport));
             } else {
-                next.set(AppState::PlanetSelect);
+                // It is on him, and that is all: at the camp from this moment on (`camp::page`), in
+                // somebody's session when he drops in the next time (the host hears of it with his
+                // first heartbeat there, `net::PlayerBuildMsg`).
+                run.character = suit;
+                next.back(&front);
                 sfx.write(SfxMsg(Sfx::Click));
             }
         }
     }
     if pressed[1] || acts.just(Act::Back) {
-        selected.joining = false;
-        next.set(AppState::MainMenu);
+        next.back(&front);
         sfx.write(SfxMsg(Sfx::Click));
     }
 }
@@ -432,11 +446,12 @@ pub fn planet_select_input(
     cards: Query<(Ref<Interaction>, &PlanetCard)>,
     back: Query<&Interaction, (Changed<Interaction>, With<BackBtn>)>,
     mut selected: ResMut<Selected>,
-    save: Res<MetaSave>,
+    mut save: ResMut<MetaSave>,
     mut run: ResMut<RunState>,
     mut next: ResMut<Peel>,
     mut sfx: MessageWriter<SfxMsg>,
-    role: Res<crate::net::NetRole>,
+    (role, front): (Res<crate::net::NetRole>, Front),
+    mut there: MessageWriter<crate::camp::door::There>,
 ) {
     if let Some((_, c)) = finger.on().and_then(|e| cards.get(e).ok()).filter(|(_, c)| c.0 != selected.planet) {
         // (a tap of its own is what one hears when it moves)
@@ -449,8 +464,15 @@ pub fn planet_select_input(
     let meant = clicked.or_else(|| cards.iter().find(|(_, c)| big && c.0 == selected.planet));
     if let Some((_, c)) = meant {
         if *role == crate::net::NetRole::Client {
-            // Same backstop as char_select_input: the host picks a joiner's world.
-            next.set(AppState::MainMenu);
+            // (the host picks a joiner's world)
+            next.back(&front);
+        } else if front.at_the_camp() {
+            // he turns round and goes out by the door it is pinned on
+            selected.planet = c.0;
+            save.remember(selected.character, Some(c.0));
+            there.write(crate::camp::door::There(c.0));
+            next.back(&front);
+            sfx.write(SfxMsg(Sfx::Click));
         } else {
             selected.planet = c.0;
             *run = RunState::new(selected.character, selected.planet, &save);
@@ -458,7 +480,7 @@ pub fn planet_select_input(
             sfx.write(SfxMsg(Sfx::Teleport));
         }
     } else if back.iter().any(|i| *i == Interaction::Pressed) || acts.just(Act::Back) {
-        next.set(AppState::CharSelect);
+        next.back(&front);
         sfx.write(SfxMsg(Sfx::Click));
     }
 }
@@ -472,8 +494,6 @@ pub enum ResultsBtn {
     /// The same again, now.
     Again,
     WhereTo,
-    /// Somebody else drives: something else to wear is all a joiner has to decide.
-    Wardrobe,
     /// What the silver is for.
     Tomes,
     Title,
@@ -485,7 +505,7 @@ const LANDED: f32 = 1.0;
 /// ENTER is the big button from the first frame the page is up, and he wakes. R goes again, straight
 /// off: the run that has just ended, in the same suit, from the world it began on, for one more must
 /// never be further away than one key. A joiner goes when his host goes, from wherever he is waiting
-/// (`client_follow_host_run`), so to him the big button is the wardrobe, which is what his page says.
+/// (`client_follow_host_run`): the big button is the same, and to him it means that he is ready to.
 /// SPACE means the same as ENTER, but it is also how he jumps, and he may have been in the middle of
 /// one when the last of them went through the door: it counts when the page has been up for a moment,
 /// and after a run that was won, not before the receipt is out.
@@ -497,7 +517,7 @@ pub fn results_input(
     page: Query<&ResultsBtn>,
     receipt: Query<&super::receipt::Paper>,
     data: Res<crate::director::ResultsData>,
-    role: Res<crate::net::NetRole>,
+    (role, sync): (Res<crate::net::NetRole>, Res<crate::net::RunSync>),
     save: Res<MetaSave>,
     mut run: ResMut<RunState>,
     mut selected: ResMut<Selected>,
@@ -518,23 +538,28 @@ pub fn results_input(
     let landed = since > LANDED && (!data.victory || receipt.iter().all(|r| r.is_out()));
     let mut way = ways.iter().find(|(i, _)| **i == Interaction::Pressed).map(|(_, w)| *w);
     if acts.just(Act::Big) && (landed || !acts.by_reflex(Act::Big)) {
-        way = page.iter().copied().find(|b| matches!(b, ResultsBtn::Wake | ResultsBtn::Wardrobe));
+        way = page.iter().copied().find(|b| *b == ResultsBtn::Wake);
     } else if acts.just(Act::Again) {
         way = page.iter().copied().find(|b| *b == ResultsBtn::Again);
     } else if acts.just(Act::Back) {
         way = Some(ResultsBtn::Title);
     }
     if *role == crate::net::NetRole::Client && matches!(way, Some(ResultsBtn::Again | ResultsBtn::WhereTo)) {
-        way = Some(ResultsBtn::Wardrobe); // (a world of his own would never meet the host's)
+        way = Some(ResultsBtn::Wake); // (a world of his own would never meet the host's)
     }
     // (the world of a host who has gone may be one that he has not got to himself)
     let (suit, daily) = (run.character, run.is_daily);
     let planet = save.as_far_as(journey::stop(run.from).world);
     match way {
         Some(ResultsBtn::Wake) => {
-            // (THE CAMP takes it from here: he wakes at the crash site, `journey::CAMP`. Until there is
-            // one, the edge of the moon he sits on is as near to it as one gets)
-            next.set(AppState::MainMenu);
+            // At the crash site, and with him whoever is in the session. A guest wakes up where his
+            // host does: if he is still lying there, he waits for it under the stars.
+            if *role == crate::net::NetRole::Client {
+                next.set(if sync.seeded { AppState::InRun } else { AppState::MainMenu });
+            } else {
+                *run = RunState::new(suit, PlanetKind::Camp, &save);
+                next.set(AppState::InRun);
+            }
             sfx.write(SfxMsg(Sfx::Click));
         }
         Some(ResultsBtn::Again) => {
@@ -551,14 +576,8 @@ pub fn results_input(
             // in what he has on; and whoever has just got further than ever wants to go on there
             let furthest = save.as_far_as(run.planet());
             let planet = if run.earned().worlds > 0 { furthest } else { planet };
-            *selected = Selected { character: suit, planet, daily: false, joining: false };
+            *selected = Selected { character: suit, planet, daily: false };
             next.set(AppState::PlanetSelect);
-            sfx.write(SfxMsg(Sfx::Click));
-        }
-        Some(ResultsBtn::Wardrobe) => {
-            // (and should the host have left meanwhile, he goes on from there on his own)
-            *selected = Selected { character: suit, planet, daily: false, joining: false };
-            next.set(AppState::CharSelect);
             sfx.write(SfxMsg(Sfx::Click));
         }
         Some(to @ (ResultsBtn::Tomes | ResultsBtn::Title)) => {
@@ -672,7 +691,7 @@ pub fn join_addr_input(
     mut note: ResMut<CoopNote>,
     channels: Res<bevy_replicon::prelude::RepliconChannels>,
     role: Res<crate::net::NetRole>,
-    mut selected: ResMut<Selected>,
+    selected: Res<Selected>,
     mut save: ResMut<MetaSave>,
     mut sfx: MessageWriter<SfxMsg>,
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
@@ -689,7 +708,6 @@ pub fn join_addr_input(
     // joiner in the wardrobe while he waited for the host's world)
     if acts.take(Act::Back) {
         open.0 = false;
-        selected.joining = false;
         return;
     }
     // One by one, in the order they were struck: the set of keys that went down this frame has no

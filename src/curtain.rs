@@ -104,6 +104,13 @@ struct Stove {
     open: AtomicBool,
 }
 
+impl Kitchen {
+    /// There is nothing on it.
+    pub fn is_quiet(&self) -> bool {
+        self.0.cooking.load(Relaxed) == 0
+    }
+}
+
 fn count(cache: Res<PipelineCache>, kitchen: Res<Kitchen>, mut late: Local<HashSet<usize>>) {
     use bevy::render::render_resource::PipelineDescriptor::*;
     let (mut left, stove) = (0, &kitchen.0);
@@ -240,8 +247,10 @@ fn hold_the_door(
     mut c: ResMut<Curtain>,
     state: Res<State<AppState>>,
     mut next: ResMut<NextState<AppState>>,
-    (role, sync): (Res<crate::net::NetRole>, Res<crate::net::RunSync>),
+    (role, sync, flight): (Res<crate::net::NetRole>, Res<crate::net::RunSync>, Option<Res<crate::title::Flight>>),
 ) {
+    // (out of the stars and in behind his back: nothing is to be hidden, `title::flight`)
+    let flown = flight.is_some_and(|f| f.is_down());
     let to = match &*next {
         NextState::Pending(s) | NextState::PendingIfNeq(s) => Some(*s),
         NextState::Unchanged => None,
@@ -258,7 +267,7 @@ fn hold_the_door(
         return;
     }
     match to {
-        Some(to) if through_the_dark(*state.get(), to) && !c.is_dark() => {
+        Some(to) if through_the_dark(*state.get(), to) && !c.is_dark() && !(flown && to == AppState::InRun) => {
             c.waiting = Some(to);
             c.guest = guest && to == AppState::InRun;
             c.shut();
@@ -460,8 +469,10 @@ fn draw(
     mut c: ResMut<Curtain>,
     lens: Query<(&Camera, &GlobalTransform), With<PlayerRig>>,
     (me, anyone): (Query<&GlobalTransform, With<LocalPlayer>>, Query<&GlobalTransform, With<Milo>>),
+    (far, sitter): (Query<(&Camera, &GlobalTransform), With<crate::title::MoonEye>>, Query<&GlobalTransform, With<crate::title::Sitter>>),
     (state, run, front): (Res<State<AppState>>, Res<RunState>, Res<Facade>),
     mut cloth: Query<(&Cloth, &mut Node, &mut Visibility, &mut BackgroundColor)>,
+    mut been: Local<bool>,
 ) {
     let Ok(win) = windows.single() else { return };
     let dt = time.delta_secs().min(0.05);
@@ -470,14 +481,17 @@ fn draw(
     let gone = c.is_gone();
     let size = Vec2::new(win.width(), win.height()).max(Vec2::ONE);
 
-    // it looks at him, wherever he is; at a menu it looks at the middle
+    // it looks at him, wherever he is; at a menu it looks at the middle. (But whoever comes back up to the
+    // title from down there sees the same helmet again: only that it is a good deal further off)
     let on_stage = matches!(state.get(), AppState::InRun | AppState::Results);
+    *been |= on_stage;
+    let up_there = far.iter().find(|(cam, _)| cam.is_active && *been && *state.get() == AppState::MainMenu).zip(sitter.iter().next()).and_then(|((cam, cam_tf), tf)| cam.world_to_viewport(cam_tf, tf.transform_point(Vec3::Y * 0.42)).ok());
     let him = me.iter().next().or_else(|| anyone.iter().next()).filter(|_| on_stage).and_then(|tf| {
         let (cam, cam_tf) = lens.single().ok()?;
         let head = tf.translation() + tf.up() * 0.42;
         cam.world_to_viewport(cam_tf, head).ok()
     });
-    let him = him.map(|p| p / size).filter(|p| p.min_element() > 0.05 && p.max_element() < 0.95);
+    let him = him.or(up_there).map(|p| p / size).filter(|p| p.min_element() > 0.05 && p.max_element() < 0.95);
     // ...and if somebody has just gone through the door, then at its window, whoever can see it
     c.door = front.window().filter(|_| on_stage).and_then(|(mid, rim)| {
         let (cam, cam_tf) = lens.single().ok()?;

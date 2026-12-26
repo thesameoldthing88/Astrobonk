@@ -27,7 +27,6 @@ use crate::content::tomes::TomeKind;
 use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
 use crate::save::MetaSave;
-use crate::AppState;
 use bevy::prelude::*;
 use bevy::text::LineHeight;
 use std::f32::consts::FRAC_PI_2;
@@ -399,11 +398,11 @@ pub fn tome_library_input(
     mut finger: ResMut<Finger>,
     // the book he pressed last, and when
     mut wanted: Local<Option<(Entity, f32)>>,
-    mut next: ResMut<Peel>,
+    (mut next, front): (ResMut<Peel>, crate::camp::page::Front),
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     if acts.just(Act::Back) && !settings_open.0 {
-        next.set(AppState::MainMenu);
+        next.back(&front);
         sfx.write(SfxMsg(Sfx::Click));
         return;
     }
@@ -425,7 +424,7 @@ pub fn tome_library_input(
         }
         let changed = match *btn {
             TomeBtn::Back => {
-                next.set(AppState::MainMenu);
+                next.back(&front);
                 sfx.write(SfxMsg(Sfx::Click));
                 return;
             }

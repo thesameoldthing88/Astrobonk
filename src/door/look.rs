@@ -50,7 +50,7 @@ impl Plugin for DoorPlugin {
             .add_systems(Update, look_round.run_if(resource_exists::<CurrentPlanet>))
             .add_systems(
                 PostUpdate,
-                (turn_round, go_in, halos, super::says::say.run_if(resource_exists::<Kit>)).chain().after(crate::player::camera_rig).after(crate::photo::Posing).before(bevy::transform::TransformSystems::Propagate),
+                (turn_round.run_if(in_state(crate::AppState::InRun)), go_in, halos, super::says::say.run_if(resource_exists::<Kit>)).chain().after(crate::player::camera_rig).after(crate::photo::Posing).before(bevy::transform::TransformSystems::Propagate),
             );
     }
 }
@@ -576,8 +576,8 @@ fn turn_round(
 
 /// The halo of the lamp looks at the eye, and is never smaller than one can see: it comes over the
 /// horizon before the door does, and says that there is one.
-fn halos(cam: Query<&GlobalTransform, With<PlayerRig>>, look: Res<Facade>, mut q: Query<&mut Transform, With<Halo>>) {
-    let (Ok(cam), Some(foot)) = (cam.single(), look.foot) else { return };
+fn halos(cam: crate::title::Looker, look: Res<Facade>, mut q: Query<&mut Transform, With<Halo>>) {
+    let (Some(cam), Some(foot)) = (cam.eye(), look.foot) else { return };
     let at = foot.transform_point(SHADE);
     let to = cam.translation() - at;
     let far = to.length();

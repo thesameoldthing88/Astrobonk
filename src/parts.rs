@@ -37,6 +37,68 @@ pub fn by<T: Copy>(worn: Worn, part: Part, each: [T; 3]) -> Option<T> {
     worn.parts.shine(part).map(|s| each[s as usize - 1])
 }
 
+// ------------------------------------------------------------------ in words
+
+/// In the order he comes by them.
+pub const ALL: [Part; 5] = [Part::Feeler, Part::Epaulettes, Part::OtherGlove, Part::Blades, Part::Lamp];
+
+/// What it says on the label.
+pub fn name(part: Part) -> &'static str {
+    match part {
+        Part::Feeler => "THE FEELER",
+        Part::Epaulettes => "THE EPAULETTES",
+        Part::OtherGlove => "THE OTHER GLOVE",
+        Part::Blades => "THE BLADES",
+        Part::Lamp => "THE LAMP",
+    }
+}
+
+/// What it does for him, in this state of repair.
+pub fn does(part: Part, s: Shine) -> String {
+    let i = s as usize - 1;
+    match part {
+        Part::Feeler => match s {
+            Shine::Scuffed => "It leans toward the nearest chest he has not opened.".into(),
+            Shine::Clean => "It leans toward the nearest chest, or shrine, or whatever else he has not been to.".into(),
+            Shine::Gold => "It leans toward whatever he has not found, postcards and all.".into(),
+        },
+        Part::Epaulettes => format!("Overruled: one blow does nothing at all. Ready again after {:.0} seconds.", OVERRULES_EVERY[i]),
+        Part::OtherGlove => format!("What he picks up comes to him from {:.0}% further off.", (GRASPS[i] - 1.0) * 100.0),
+        Part::Blades => format!("He slides half as far again, and cuts what he slides through ({:.0}).", CUTS[i]),
+        Part::Lamp => format!("Once a run, when he goes down, it comes on, and he gets up again with {:.0}% of his air.", GETS_UP_WITH[i] * 100.0),
+    }
+}
+
+/// The same on a strip of tape: what is new about it now.
+pub fn news(part: Part, s: Shine) -> String {
+    let i = s as usize - 1;
+    let new = match (part, s) {
+        (Part::Feeler, Shine::Scuffed) => "leans at chests".into(),
+        (Part::Feeler, Shine::Clean) => "leans at shrines too".into(),
+        (Part::Feeler, Shine::Gold) => "leans at everything".into(),
+        (Part::Epaulettes, _) => format!("one blow in {:.0} s does nothing", OVERRULES_EVERY[i]),
+        (Part::OtherGlove, _) => format!("reaches {:.0}% further", (GRASPS[i] - 1.0) * 100.0),
+        (Part::Blades, Shine::Scuffed) => "slides on, and cuts".into(),
+        (Part::Blades, _) => "cuts deeper".into(),
+        (Part::Lamp, _) => format!("gets him up once, with {:.0}% air", GETS_UP_WITH[i] * 100.0),
+    };
+    format!("{}: {new}", name(part)).to_uppercase()
+}
+
+/// What Milo thinks: how it got like that, and what would make it better.
+pub fn aside(s: Shine) -> &'static str {
+    match s {
+        Shine::Scuffed => "bent, but it works. after three times it will come up nicely.  M.",
+        Shine::Clean => "as new. gold is for walking there from the Moon.  M.",
+        Shine::Gold => "too good to wear. I wear it.  M.",
+    }
+}
+
+/// What he has come by since he set out in what he had on.
+pub fn brought(had: crate::worn::Parts, has: crate::worn::Parts) -> Vec<(Part, Shine)> {
+    ALL.into_iter().filter_map(|p| Some((p, has.shine(p)?))).filter(|(p, s)| had.shine(*p).is_none_or(|was| was < *s)).collect()
+}
+
 // ------------------------------------------------------------------ the epaulettes
 
 /// Seconds until they have something to say again.
@@ -58,9 +120,11 @@ pub fn overrules(ps: &mut PlayerState) -> bool {
 
 // ------------------------------------------------------------------ the other glove
 
+const GRASPS: [f32; 3] = [1.25, 1.40, 1.60];
+
 /// How much further off a thing may lie and still come to him.
 pub fn grasp(worn: Worn) -> f32 {
-    by(worn, Part::OtherGlove, [1.25, 1.40, 1.60]).unwrap_or(1.0)
+    by(worn, Part::OtherGlove, GRASPS).unwrap_or(1.0)
 }
 
 // ------------------------------------------------------------------ the blades
@@ -220,6 +284,12 @@ pub fn self_check(save: &crate::save::MetaSave) -> Result<(), String> {
         if glide(wearing(Part::Blades, s).worn) != 1.5 {
             return Err("parts: the blades do not glide".into());
         }
+    }
+    // what he comes home with is what he did not set out in, or not like that
+    let had = crate::worn::Parts::default().with(Part::Feeler, Shine::Clean).with(Part::Lamp, Shine::Scuffed);
+    let has = had.with(Part::Lamp, Shine::Gold).with(Part::Blades, Shine::Scuffed);
+    if brought(had, has) != [(Part::Blades, Shine::Scuffed), (Part::Lamp, Shine::Gold)] || !brought(has, has).is_empty() {
+        return Err(format!("parts: he comes home with {:?}", brought(had, has)));
     }
     // it leans at the nearest thing it cares for, along the ground, whatever else is nearer
     let here = Vec3::Y;

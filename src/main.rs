@@ -104,6 +104,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::view::Hdr;
 use bevy::time::common_conditions::on_timer;
+use camp::page::Page;
 use content::journey::somebody_fights;
 use std::time::Duration;
 
@@ -318,12 +319,13 @@ fn main() {
         // ------------- state flow
         .add_systems(OnEnter(AppState::MainMenu), ui::menus::spawn_main_menu)
         .add_systems(OnExit(AppState::MainMenu), ui::menus::despawn_menu)
-        .add_systems(OnEnter(AppState::Tomes), ui::menus::spawn_tome_library)
-        .add_systems(OnExit(AppState::Tomes), ui::menus::despawn_menu)
-        .add_systems(OnEnter(AppState::CharSelect), ui::menus::spawn_char_select)
-        .add_systems(OnExit(AppState::CharSelect), (ui::menus::despawn_menu, suits::despawn_wardrobe_scene))
-        .add_systems(OnEnter(AppState::PlanetSelect), ui::menus::spawn_planet_select)
-        .add_systems(OnExit(AppState::PlanetSelect), ui::menus::despawn_menu)
+        // (these three have two addresses: behind the title's buttons, and over the camp)
+        .add_systems(OnEnter(Page::Shelf), ui::menus::spawn_tome_library)
+        .add_systems(OnExit(Page::Shelf), ui::menus::despawn_menu)
+        .add_systems(OnEnter(Page::Wardrobe), ui::menus::spawn_char_select)
+        .add_systems(OnExit(Page::Wardrobe), (ui::menus::despawn_menu, suits::despawn_wardrobe_scene))
+        .add_systems(OnEnter(Page::Chart), ui::menus::spawn_planet_select)
+        .add_systems(OnExit(Page::Chart), ui::menus::despawn_menu)
         .add_systems(
             OnEnter(AppState::InRun),
             (enter_run, ui::hud::spawn_hud, ui::coop_hud::spawn_coop_hud, duos::reset_squad_state),
@@ -414,15 +416,15 @@ fn main() {
             Update,
             (ui::menus::tome_library_input.run_if(ui::front::in_sight), ui::menus::refresh_tome_library)
                 .chain()
-                .run_if(in_state(AppState::Tomes)),
+                .run_if(in_state(Page::Shelf)),
         )
         .add_systems(
             Update,
             (ui::menus::char_select_input.run_if(ui::front::in_sight), ui::menus::wardrobe_focus, suits::dress_mannequin)
                 .chain()
-                .run_if(in_state(AppState::CharSelect)),
+                .run_if(in_state(Page::Wardrobe)),
         )
-        .add_systems(Update, ui::menus::planet_select_input.run_if(in_state(AppState::PlanetSelect)).run_if(ui::front::in_sight))
+        .add_systems(Update, ui::menus::planet_select_input.run_if(in_state(Page::Chart)).run_if(ui::front::in_sight))
         .add_systems(Update, ui::menus::results_input.run_if(in_state(AppState::Results)))
         // ------------- live simulation (while the world is live: see `world_live`)
         .add_systems(
@@ -981,7 +983,7 @@ fn main() {
                 (ui::tray::update_tray, ui::tray::sweep_tray).chain(),
                 (ui::chips::update_chips, ui::chips::update_comet_hud, ui::chips::update_antipode_dial, ui::chips::update_assist_hud),
                 ui::markers::update_edge_markers,
-                tutorial::tutorial_system.run_if(playing),
+                tutorial::tutorial_system.run_if(playing).run_if(somebody_fights),
                 // (the face on the pause page is there when the page is)
                 ui::visor::animate_visors.after(ui::panels::pause_panel),
                 ui::panels::sync_choice_panel,
@@ -1146,6 +1148,7 @@ fn client_follow_host_run(
     sync: Res<net::RunSync>,
     mine: Res<net::MyPlayerId>,
     state: Res<State<AppState>>,
+    run: Res<run::RunState>,
     mut next: ResMut<NextState<AppState>>,
     mut announced: Local<bool>,
 ) {
@@ -1164,8 +1167,11 @@ fn client_follow_host_run(
         return;
     }
     // From wherever he is waiting for it: the menu, the tome library, the wardrobe, the results of
-    // the last one. His body already stands on the host's planet.
-    if *state.get() != AppState::InRun {
+    // the last one. His body already stands on the host's planet. (Only whoever is still reading how
+    // it went may read on for as long as the others are at the camp: he says himself when he is up,
+    // `ui::menus::results_input`.)
+    let reads = *state.get() == AppState::Results && run.stage == content::journey::CAMP;
+    if *state.get() != AppState::InRun && !reads {
         next.set(AppState::InRun);
     }
 }
@@ -1276,7 +1282,7 @@ fn enter_run(
     // a joiner walks into somebody else's run, with the suit he left it in, if he was in it
     let guest = *role == net::NetRole::Client;
     // (and what he set out in is laid out for him the next time, and where to if he picked that)
-    let picked = !guest && !run_state.is_daily && !dev_mode();
+    let picked = !guest && !run_state.is_daily && !dev_mode() && run_state.stage != content::journey::CAMP;
     save.remember(run_state.character, picked.then(|| run_state.planet()));
     if !role.is_networked() {
         note.clear();
@@ -1291,7 +1297,8 @@ fn enter_run(
     // (what the Shady Guys have under their coats is meant for him: his luck, his discount)
     let buyer = carried.clone().unwrap_or_else(|| run::PlayerState::new(run_state.character, &save));
     // M20: the host's address, where it will be read — its own HUD, as the run opens
-    if *role == net::NetRole::Host {
+    // (at the camp it hangs on the glass all the time: `camp::porch`)
+    if *role == net::NetRole::Host && run_state.stage != content::journey::CAMP {
         banners.write(messages::BannerMsg(format!("HOSTING: TEAMMATES JOIN AT {}", net::local_ip())));
     }
     *comet_res = comet::Comet::default();

@@ -6,12 +6,10 @@
 //! And how good the picture is; and what is said at the set, which is not said to him.
 
 use super::house::{self, Does, Stand, Thing, Yard};
-use super::{looks, smooth, Bent, Host, Stirred};
-use crate::content::journey;
+use super::{looks, smooth, Bent, Stirred};
 use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
 use crate::player::{LocalPlayer, Player, PlayerRig};
-use crate::run::RunState;
 use crate::save::MetaSave;
 use crate::scenery::kit::turn_x;
 use crate::turtle::{tube::Pane, Says, TankCam};
@@ -55,11 +53,11 @@ pub fn reception(pieces: usize, since_the_knock: f32) -> f32 {
 
 /// The glass of the set shows what the mast lets through, and there is somebody in it while anybody
 /// is about.
-pub fn tune(host: Res<Host>, stirred: Res<Stirred>, me: Query<&Player, With<LocalPlayer>>, mut panes: Query<&mut Pane>, run: Res<RunState>) {
-    let clear = reception(super::mast::count(host.0), stirred.mast);
-    let fine = me.single().is_ok_and(|p| p.sat);
+pub fn tune(yards: Query<&Yard>, stirred: Res<Stirred>, me: Query<&Player, With<LocalPlayer>>, mut panes: Query<&mut Pane>) {
+    let clear = reception(yards.iter().next().map_or(0, |y| y.house.pieces()), stirred.mast);
+    let fine = me.single().is_ok_and(super::watches);
     for mut p in &mut panes {
-        let want = Pane { clear, fine, near: run.stage == journey::CAMP };
+        let want = Pane { clear, fine, near: true };
         if (p.clear - want.clear).abs() > 0.002 || p.fine != want.fine || p.near != want.near {
             *p = want;
         }
@@ -86,10 +84,11 @@ pub fn lean_in(
 ) {
     let (Ok(p), Ok((mut cam, mut proj))) = (me.single(), cam.single_mut()) else { return };
     let dt = time.delta_secs().min(0.1);
-    lens.sat = if p.sat { lens.sat + dt } else { 0.0 };
-    eases(&mut lens.over, p.sat, dt, SETTLES, RISES);
+    let sat = super::watches(p);
+    lens.sat = if sat { lens.sat + dt } else { 0.0 };
+    eases(&mut lens.over, sat, dt, SETTLES, RISES);
     let there = lens.sat > SETTLES * 0.75;
-    eases(&mut lens.glass, p.sat && there, dt, GOES_IN, RISES);
+    eases(&mut lens.glass, sat && there, dt, GOES_IN, RISES);
     eases(&mut lens.line, bent.0.is_some(), dt, BENDS, BENDS * 0.8);
     let find = |what: Thing| stands.iter().find(|s| s.what == what).map(|s| s.home);
     if lens.over > 0.0 {
@@ -97,7 +96,7 @@ pub fn lean_in(
         let up = p.dir;
         let seat = planet.surface_point(p.dir);
         let glass = set.transform_point(looks::PICTURE);
-        if p.sat || lens.shoulder.is_none() {
+        if sat || lens.shoulder.is_none() {
             // behind him, a little higher than his head, and to that side of it where nobody sits
             let to = (glass - seat - up * (glass - seat).dot(up)).normalize_or(p.facing);
             let right = to.cross(up);
@@ -146,7 +145,7 @@ pub fn meanwhile(p: &Player, bent: Option<usize>, pictures: usize, lens: Option<
     if let Some(nth) = bent {
         return Some(if pictures > 1 { format!("[left] [right] {} of {pictures}", nth + 1) } else { "[back] Hang it back up".into() });
     }
-    (p.sat && lens.is_some_and(|l| (2.2..2.2 + TELLS).contains(&l.sat))).then(|| "[use] Tap on the glass".into())
+    (super::watches(p) && lens.is_some_and(|l| (2.2..2.2 + TELLS).contains(&l.sat))).then(|| "[use] Tap on the glass".into())
 }
 
 /// He sits, and there is one thing his hands do. (Every other thing gets him up.)
@@ -157,7 +156,7 @@ pub fn tap(acts: Res<Acts>, lens: Res<Lens>, mut cam: ResMut<TankCam>, mut sfx: 
     }
 }
 
-/// What his mother says here, once each: there is somebody new to talk to; and what stands on the mast
+/// What is said at the set, once each: there is somebody new to talk to; and what stands on the mast
 /// since he was here last.
 pub fn chatter(mut says: MessageWriter<Says>, lens: Res<Lens>, mut save: ResMut<MetaSave>, me: Query<Entity, With<LocalPlayer>>, time: Res<Time<Real>>, mut here: Local<(Option<Entity>, f32)>) {
     let who = me.single().ok();

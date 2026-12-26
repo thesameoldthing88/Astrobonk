@@ -117,7 +117,7 @@ impl Leaf {
 /// What there is to know about that.
 #[derive(SystemParam)]
 pub struct Book<'w> {
-    state: Res<'w, State<AppState>>,
+    front: crate::camp::page::Front<'w>,
     phase: Res<'w, RunPhase>,
     settings: Res<'w, SettingsOpen>,
     tab: Res<'w, SettingsTab>,
@@ -126,7 +126,7 @@ pub struct Book<'w> {
 
 impl Book<'_> {
     pub fn leaf(&self) -> Leaf {
-        let state = *self.state.get();
+        let state = self.front.state();
         // (the phase of a run that is over means nothing on the title)
         let phase = if state == AppState::InRun { *self.phase } else { RunPhase::Playing };
         Leaf { state, phase, panel: self.settings.0.then_some(*self.tab), card: self.join.0 && state == AppState::MainMenu }

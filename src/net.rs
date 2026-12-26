@@ -371,6 +371,9 @@ pub struct RunSnapMsg {
     pub hoard: Option<([f32; 3], u8)>,
     /// They are between two worlds (`passage::Between`).
     pub between: Option<(u8, u8, f32, f32)>,
+    // ---- appended (P34) ----
+    /// Who is ready to go at the camp's door (`camp::door::Ready`).
+    pub ready: (u8, u8, u8),
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -1409,7 +1412,7 @@ fn push_run_snapshot(
     (storm, stones): (Res<crate::events_world::DustStorm>, Res<crate::neighbours::gnome::Stones>),
     crawl: Res<crate::gimmicks::Crawl>,
     session: Res<SessionState>,
-    (time, ledger, event): (Res<Time<Real>>, Res<interact::Ledger>, Res<crate::events::Event>),
+    (time, ledger, event, ready): (Res<Time<Real>>, Res<interact::Ledger>, Res<crate::events::Event>, Res<crate::camp::door::Ready>),
     mut out: MessageWriter<ToClients<RunSnapMsg>>,
     mut said: Local<(f32, (u32, u32, u32, u128, u8), u32)>,
 ) {
@@ -1489,6 +1492,7 @@ fn push_run_snapshot(
             rung: run.rung.map(|r| (r.by, r.ago)),
             hoard: run.hoard.map(|h| (h.at.to_array(), h.cards)),
             between: run.between.map(|b| b.to_wire()),
+            ready: ready.to_wire(),
         },
     });
 }
@@ -1501,7 +1505,7 @@ fn apply_run_snapshot(
     mut sync: ResMut<RunSync>,
     (mut storm, mut stones): (ResMut<crate::events_world::DustStorm>, ResMut<crate::neighbours::gnome::Stones>),
     mut crawl: ResMut<crate::gimmicks::Crawl>,
-    (mut ledger, mut event): (ResMut<interact::Ledger>, ResMut<crate::events::Event>),
+    (mut ledger, mut event, mut ready): (ResMut<interact::Ledger>, ResMut<crate::events::Event>, ResMut<crate::camp::door::Ready>),
     save: Res<crate::save::MetaSave>,
     state: Res<State<crate::AppState>>,
     mut me: Query<(Entity, &mut crate::run::PlayerState), With<LocalPlayer>>,
@@ -1550,6 +1554,7 @@ fn apply_run_snapshot(
         storm.heading = Vec3::from(m.storm_heading);
         storm.radius = m.storm_radius;
         event.adopt(host_world, m.event);
+        ready.set_if_neq(crate::camp::door::Ready::told(m.ready));
         run.sun_shrink = m.sun_shrink;
         run.sun_phase = m.sun_phase;
         crawl.adopt(&m.crawl);
@@ -2871,7 +2876,7 @@ fn announce_run_over(
     // Seen on our main menu once the results are dismissed. (Whoever has been waiting for somebody
     // all evening is not told that they are waiting for him.)
     let at = hosting_note(port.map(|p| p.0).unwrap_or(DEFAULT_PORT));
-    note.say(About::Session, if squad.is_empty() { at } else { format!("YOUR SQUAD IS WAITING: LAUNCH or DAILY takes everyone into the next run.\n{at}") });
+    note.say(About::Session, if squad.is_empty() { at } else { format!("YOUR SQUAD IS WAITING: WAKE UP takes everyone back to the camp.\n{at}") });
 }
 
 /// CLIENT: the squad's run is over, and it ends here as it does on the host's machine: with the
@@ -3111,12 +3116,15 @@ fn watch_client_connection(
     crate::playlog::line(format!("NET session over: {text}"));
     // (somebody who never got in is told so where he typed the address; somebody who was in, on
     // the page that says how it went)
-    let was_in = matches!(state.get(), crate::AppState::InRun | crate::AppState::Results);
+    let idle = *state.get() == crate::AppState::InRun && run.stage == crate::content::journey::CAMP && run.result.is_none();
+    let was_in = !idle && matches!(state.get(), crate::AppState::InRun | crate::AppState::Results);
     note.say(if was_in { About::Parted } else { About::Joining }, text);
     disconnect(&mut commands);
     // A panel or the pause menu may be up; nothing after it must inherit a stopped clock.
     *phase = crate::run::RunPhase::Playing;
     match state.get() {
+        // (at the camp nothing has happened yet that he could be paid for)
+        crate::AppState::InRun if idle => next.set(crate::AppState::MainMenu),
         // Whoever walks out of a run, or has it end under him, is paid for as much of it as he
         // was there for (D5)...
         crate::AppState::InRun => {

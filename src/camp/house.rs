@@ -41,11 +41,18 @@ pub struct Yard {
     pub house: House,
     /// Put up: what it was put up from.
     stands: Option<House>,
+    /// The cards on its line, and those who go round over it.
+    pub cards: Option<usize>,
+    pub ring: bool,
 }
+
+/// The one in the picture on the title page (`title`). The other one is the run's.
+#[derive(Component)]
+pub struct Pictured;
 
 impl Yard {
     pub fn new(house: House) -> Self {
-        Self { house, stands: None }
+        Self { house, stands: None, cards: None, ring: false }
     }
 
     /// Everything of it stands.
@@ -60,6 +67,9 @@ impl Yard {
 pub struct Stand {
     pub what: Thing,
     pub home: Transform,
+    /// What it grows out of when it turns up, in its own frame: its foot, or the middle of what hangs
+    /// between two others.
+    pub about: Vec3,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -75,8 +85,9 @@ pub enum Thing {
     Mugs,
     Boot,
     Windmill,
-    /// Everything that hangs between two others.
+    /// The washing line, and the strings of lights.
     Wires,
+    Lights,
     Awning,
     Lantern,
     Card(usize),
@@ -178,8 +189,8 @@ pub struct Kit<'a> {
 pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site, kit: &mut Kit) {
     let n = house.pieces();
     let made = kit.tins.made.clone();
-    let mut stand = |commands: &mut Commands, what: Thing, home: Transform, parts: Vec<(MeshData, Transform, Option<Does>)>| -> Entity {
-        let e = commands.spawn((Stand { what, home }, home, Visibility::Inherited, ChildOf(root))).id();
+    let mut grown = |commands: &mut Commands, what: Thing, home: Transform, about: Vec3, parts: Vec<(MeshData, Transform, Option<Does>)>| -> Entity {
+        let e = commands.spawn((Stand { what, home, about }, home, Visibility::Inherited, ChildOf(root))).id();
         for (m, tf, does) in parts {
             let m = if does == Some(Does::Glass) { m.build() } else { mesh(m) };
             let mut part = commands.spawn((Mesh3d(kit.meshes.add(m)), tf, ChildOf(e)));
@@ -194,6 +205,14 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
         e
     };
     let p = &kit.paint;
+    macro_rules! stand {
+        ($what:expr, $home:expr, $parts:expr $(,)?) => {
+            grown(commands, $what, $home, Vec3::ZERO, $parts)
+        };
+        ($what:expr, $home:expr, $about:expr, $parts:expr $(,)?) => {
+            grown(commands, $what, $home, $about, $parts)
+        };
+    }
     let id = Transform::IDENTITY;
     let still = |m: MeshData| vec![(m, id, None)];
     let light = |commands: &mut Commands, on: Entity, at: Vec3, c: Color, lumens: f32, range: f32, does: Does| {
@@ -202,48 +221,47 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
     let warm = Color::srgb(1.0, 0.72, 0.38);
 
     // ---- what is there from the first time he wakes up
-    stand(commands, Thing::Slab, site.stand(ground::SLAB, (0.0, 3.0), 0.02), still(looks::slab(p, house.times)));
-    stand(commands, Thing::Shelf, site.stand(ground::SHELF, (0.4, 0.4), 0.03), still(looks::shelf(p, &house.books, house.of)));
-    let tv = stand(
-        commands,
+    stand!(Thing::Slab, site.stand(ground::SLAB, (0.0, 3.0), 0.02), still(looks::slab(p, house.times)));
+    stand!(Thing::Shelf, site.stand(ground::SHELF, (0.4, 0.4), 0.03), still(looks::shelf(p, &house.books, house.of)));
+    let tv = stand!(
         Thing::Set,
         site.stand(ground::SET, mean(ground::SEATS[0], ground::SEATS[1]), 0.02),
         vec![(looks::television(p), id, None), (looks::glass(), id, Some(Does::Glass))],
     );
     light(commands, tv, looks::PICTURE + Vec3::new(0.0, 0.05, 0.75), Color::srgb(0.55, 0.86, 1.0), 0.0, 5.5, Does::SetLight);
-    let post = stand(commands, Thing::Post, site.stand(ground::POST, MIDDLE, 0.0), still(looks::post(p)));
+    let post = stand!(Thing::Post, site.stand(ground::POST, MIDDLE, 0.0), still(looks::post(p)));
     let [a, b] = site.line();
     let mut line = MeshData::new();
     wires::washing_line(&mut line, p, a, b, SAG);
-    stand(commands, Thing::Wires, id, still(line));
+    stand!(Thing::Wires, id, wires::hangs(a, b, SAG, 0.5), still(line));
     let hung = wires::hangs(a, b, SAG, along_the_line(0));
     let sock = Transform { translation: hung, rotation: card_at(site, 0).rotation, ..id };
-    stand(commands, Thing::Sock, sock, vec![(looks::sock(p), id, Some(Does::Hangs(0.0)))]);
-    stand(commands, Thing::Dummy, site.stand(ground::DUMMY, MIDDLE, 0.0), vec![(looks::dummy(p), id, Some(Does::Dummy))]);
+    stand!(Thing::Sock, sock, vec![(looks::sock(p), id, Some(Does::Hangs(0.0)))]);
+    stand!(Thing::Dummy, site.stand(ground::DUMMY, MIDDLE, 0.0), vec![(looks::dummy(p), id, Some(Does::Dummy))]);
 
     // ---- the chairs, and what else one can sit on
     let to_set = |i: usize| site.stand(ground::SEATS[i], ground::SET, 0.0);
     if n >= 1 {
-        stand(commands, Thing::Chair(0), to_set(0), still(looks::chair(p, &looks::MINE)));
+        stand!(Thing::Chair(0), to_set(0), still(looks::chair(p, &looks::MINE)));
     } else {
         // (it leans there and waits; a stone does, till then)
         let set = site.stand(ground::SET, mean(ground::SEATS[0], ground::SEATS[1]), 0.0);
         let leans = Transform::from_translation(set.transform_point(Vec3::new(-0.86, 0.0, 0.12))).with_rotation(set.rotation * turn_y(24.0));
-        stand(commands, Thing::Chair(9), leans, still(looks::chair_folded(p)));
-        stand(commands, Thing::Chair(0), to_set(0), still(looks::stool(p, 31)));
+        stand!(Thing::Chair(9), leans, still(looks::chair_folded(p)));
+        stand!(Thing::Chair(0), to_set(0), still(looks::stool(p, 31)));
     }
     if n >= 5 {
-        stand(commands, Thing::Chair(1), to_set(1), still(looks::chair(p, &looks::YOURS)));
+        stand!(Thing::Chair(1), to_set(1), still(looks::chair(p, &looks::YOURS)));
     } else {
-        stand(commands, Thing::Chair(1), to_set(1), still(looks::box_seat(p)));
+        stand!(Thing::Chair(1), to_set(1), still(looks::box_seat(p)));
     }
-    stand(commands, Thing::Chair(2), to_set(2), still(looks::stool(p, 47)));
-    stand(commands, Thing::Chair(3), to_set(3), still(looks::stool(p, 58)));
+    stand!(Thing::Chair(2), to_set(2), still(looks::stool(p, 47)));
+    stand!(Thing::Chair(3), to_set(3), still(looks::stool(p, 58)));
 
     // ---- one lamp that works sometimes; later on it is not the only one, and works
     let fork = site.stand(ground::POST, MIDDLE, 0.0);
     let hook = Transform::from_translation(fork.transform_point(Vec3::new(0.10, looks::POST_HIGH - 0.10, 0.02))).with_rotation(fork.rotation);
-    let lantern = stand(commands, Thing::Lantern, hook, vec![(looks::lantern(p, true), id, Some(Does::Lantern(true))), (looks::lantern(p, false), id, Some(Does::Lantern(false)))]);
+    let lantern = stand!(Thing::Lantern, hook, vec![(looks::lantern(p, true), id, Some(Does::Lantern(true))), (looks::lantern(p, false), id, Some(Does::Lantern(false)))]);
     light(commands, lantern, Vec3::new(0.0, -0.2, 0.25), warm, 0.0, 6.5, Does::LanternLight);
     let _ = post;
 
@@ -258,7 +276,7 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
             .enumerate()
             .map(|(nth, piece)| (piece.mesh, id, Some(if piece.flag { Does::Flag } else { Does::Mast { held: piece.held, nth } })))
             .collect();
-        let mast = stand(commands, Thing::Mast, leans, parts);
+        let mast = stand!(Thing::Mast, leans, parts);
         if mast::shine(house.parts, crate::content::journey::Mast::Lamp).is_some() {
             light(commands, mast, mast::LAMP - Vec3::Y * 0.9, Color::srgb(1.0, 0.82, 0.52), 46_000.0, 15.0, Does::Light(46_000.0));
         }
@@ -280,14 +298,14 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
     if n >= 2 {
         let mut cloth = MeshData::new();
         wires::awning(&mut cloth, p, high, low, feet);
-        stand(commands, Thing::Awning, id, still(cloth));
+        stand!(Thing::Awning, id, (low[0] + low[1]) * 0.5, still(cloth));
         if n >= 3 {
             wires::lights(&mut strings, p, low[0], low[1], 0.10, 1);
             lit.extend(wires::glow_at(low[0], low[1], 0.1));
         }
     }
     if n >= 1 {
-        let wires = stand(commands, Thing::Wires, id, still(strings));
+        let wires = stand!(Thing::Lights, id, (hook + roof) * 0.5, still(strings));
         for at in lit {
             light(commands, wires, at - at.normalize_or(Vec3::Y) * 0.35, warm, 9_000.0, 7.0, Does::Light(9_000.0));
         }
@@ -295,19 +313,18 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
 
     // ---- small things
     if n >= 2 {
-        stand(commands, Thing::Kettle, site.stand(ground::KETTLE, MIDDLE, 0.0), vec![(looks::kettle(p), Transform::from_rotation(turn_y(-28.0)), None)]);
-        stand(commands, Thing::Boot, site.stand(ground::BOOT, (0.4, 0.8), 0.0), still(looks::boot(p)));
+        stand!(Thing::Kettle, site.stand(ground::KETTLE, MIDDLE, 0.0), vec![(looks::kettle(p), Transform::from_rotation(turn_y(-28.0)), None)]);
+        stand!(Thing::Boot, site.stand(ground::BOOT, (0.4, 0.8), 0.0), still(looks::boot(p)));
     }
     if n >= 3 {
-        stand(
-            commands,
+        stand!(
             Thing::Windmill,
             site.stand(ground::WINDMILL, (0.0, -2.0), 0.0),
             vec![(looks::windmill_stick(p), id, None), (looks::windmill(p), Transform::from_translation(looks::WINDMILL_HUB), Some(Does::Spins))],
         );
     }
     if n >= 4 {
-        stand(commands, Thing::Mugs, site.stand(ground::MUGS, MIDDLE, 0.0), still(looks::mugs(p)));
+        stand!(Thing::Mugs, site.stand(ground::MUGS, MIDDLE, 0.0), still(looks::mugs(p)));
     }
 }
 
@@ -319,7 +336,8 @@ fn mean(a: Spot, b: Spot) -> Spot {
 fn awning_over(site: &Site) -> ([Vec3; 2], [Vec3; 2], [Vec3; 2]) {
     let feet = ground::AWNING;
     let on = |i: usize| site.over(feet[i], 2.02 + 0.10 * i as f32);
-    ([site.hull(118.0, 2.26), site.hull(66.0, 2.42)], [on(0), on(1)], [site.over(feet[0], 0.0), site.over(feet[1], 0.0)])
+    // (behind the hole in it, which is to be seen)
+    ([site.hull(146.0, 2.22), site.hull(97.0, 2.40)], [on(0), on(1)], [site.over(feet[0], 0.0), site.over(feet[1], 0.0)])
 }
 
 /// Put up what has not been put up, or not like that.
@@ -334,7 +352,7 @@ pub fn keep(mut commands: Commands, mut yards: Query<(Entity, &mut Yard)>, tins:
         let mut kit = Kit { meshes: &mut meshes, tins: &tins, paint: crate::scenery::paints(crate::content::planets::PlanetKind::Camp) };
         put_up(&mut commands, root, &house, &Site { planet }, &mut kit);
         info!("CAMP put up with {} pieces, {} of {} tomes", house.pieces(), house.books.len(), house.of);
-        yard.stands = Some(house);
+        (yard.stands, yard.cards, yard.ring) = (Some(house), None, false);
     }
 }
 
@@ -343,16 +361,15 @@ pub struct LooksPlugin;
 
 impl Plugin for LooksPlugin {
     fn build(&self, app: &mut App) {
-        use super::{alive, line, ring, view};
+        use super::{alive, line, page, porch, ring, view};
+        page::looks(app);
         app.init_resource::<line::Album>()
             .init_resource::<view::Lens>()
-            .add_systems(Update, (stand_here, keep, line::hang, line::develop).chain().run_if(in_state(crate::AppState::InRun)).run_if(super::here))
-            .add_systems(
-                Update,
-                (alive::move_things, alive::breathe, ring::hang, ring::turn, view::glaze, view::tune, view::tap.after(crate::player::gather_local_input))
-                    .run_if(in_state(crate::AppState::InRun))
-                    .run_if(super::here),
-            )
+            .add_systems(Update, stand_here.before(keep).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
+            // (the one in the picture on the title page is as much alive as the other)
+            .add_systems(Update, ((keep, line::hang, line::develop).chain(), alive::move_things, ring::hang, ring::turn, view::glaze, view::tune).run_if(any_with_component::<Yard>))
+            .add_systems(Update, (alive::breathe, view::tap.after(crate::player::gather_local_input)).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
+            .add_systems(Update, porch::wait.run_if(in_state(crate::AppState::InRun)))
             .add_systems(Update, view::chatter.run_if(in_state(crate::AppState::InRun).and(crate::world_live)).run_if(super::here))
             .add_systems(
                 PostUpdate,
@@ -366,14 +383,14 @@ impl Plugin for LooksPlugin {
     }
 }
 
-/// The camp of the run: whose it is and what this machine's man has brought to it.
-fn stand_here(mut commands: Commands, host: Res<super::Host>, save: Res<crate::save::MetaSave>, mut yards: Query<&mut Yard>) {
-    let house = House {
-        parts: host.0,
-        books: books(&save),
-        of: crate::content::tomes::TomeKind::ALL.len(),
-        times: save.counters.runs_started as u32,
-    };
+/// A camp with that on its mast, and what else this machine's man has brought to it.
+pub fn house_of(parts: Parts, save: &crate::save::MetaSave) -> House {
+    House { parts, books: books(save), of: crate::content::tomes::TomeKind::ALL.len(), times: save.counters.runs_started as u32 }
+}
+
+/// The camp of the run.
+fn stand_here(mut commands: Commands, host: Res<super::Host>, save: Res<crate::save::MetaSave>, mut yards: Query<&mut Yard, Without<Pictured>>) {
+    let house = house_of(host.0, &save);
     match yards.iter_mut().next() {
         None => {
             commands.spawn((Yard::new(house), Transform::IDENTITY, Visibility::Inherited, crate::planet::StageScoped));

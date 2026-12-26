@@ -98,6 +98,8 @@ pub struct Scene {
     shopping: bool,
     /// The sky does something, and this is how quiet it wants to have it (`events::Event::still`).
     still: f32,
+    /// There is a loudspeaker on the mast of the camp (`camp::mast`): the only heat there is there.
+    horn: bool,
 }
 
 #[derive(Default)]
@@ -150,6 +152,14 @@ impl Conductor {
                 if let Some(w) = was {
                     self.follow(w, now, say);
                 }
+            }
+            // (up again from the camp to the stars: nothing has ended there)
+            (Some((PlanetKind::Camp, _)), None) if now.ending.is_none() => {
+                self.later.clear();
+                self.stopped = false;
+                self.mood = Mood::default();
+                say(Cmd::Song(None, 0.6));
+                self.later.push((0.45, Cmd::Song(Some(Tune::Title), 0.3)));
             }
             (Some(_), None) => {
                 if now.ending == Some(RunResult::Victory) {
@@ -318,6 +328,9 @@ impl Conductor {
             let still = !matches!(now.phase, RunPhase::Playing);
             let rate = if still { 0.0 } else if heat > self.mood.heat { 1.0 / 1.4 } else { 1.0 / 7.0 };
             want.heat = self.mood.heat + (heat - self.mood.heat) * (rate * dt).min(1.0);
+            if now.world.is_some_and(|(w, _)| w == PlanetKind::Camp) {
+                want.heat = if now.horn { 1.0 } else { 0.0 };
+            }
             want.boss = now.boss && !now.felled && !now.hushed;
             want.hush = match now.phase {
                 RunPhase::Paused => 1.0,
@@ -380,11 +393,11 @@ pub fn conduct(
     time: Res<Time<Real>>,
     state: Option<Res<State<AppState>>>,
     phase: Res<RunPhase>,
-    (run, save, nerves): (Option<Res<RunState>>, Option<Res<MetaSave>>, Option<Res<Nerves>>),
+    (run, save, nerves, flight): (Option<Res<RunState>>, Option<Res<MetaSave>>, Option<Res<Nerves>>, Option<Res<crate::title::Flight>>),
     me: Query<(&Player, &PlayerState), With<LocalPlayer>>,
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
-    (shop, hush): (Option<Res<crate::interact::ShopPanel>>, Option<Res<crate::bosses::Hush>>),
+    (shop, hush, camp): (Option<Res<crate::interact::ShopPanel>>, Option<Res<crate::bosses::Hush>>, Option<Res<crate::camp::Host>>),
     sky: Option<Res<crate::events::Event>>,
     mut conductor: Local<Conductor>,
     mut levels: Local<Option<[f32; 4]>>,
@@ -399,7 +412,8 @@ pub fn conduct(
     let in_run = *state.get() == AppState::InRun;
     let sheet = me.single().ok();
     let near = sheet.map(|(p, _)| (p.dir, (CLOSE / run.planet().def().radius).cos()));
-    let world = in_run.then(|| (run.planet(), run.stage));
+    // (on the way down one hears already where to)
+    let world = (in_run || flight.is_some_and(|f| !f.is_over())).then(|| (run.planet(), run.stage));
     let now = Scene {
         world,
         ready: world.is_some_and(|(w, _)| rack.has(world_tune(w))),
@@ -418,6 +432,7 @@ pub fn conduct(
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
         still: sky.map_or(0.0, |s| s.still()),
+        horn: camp.is_some_and(|c| crate::camp::mast::shine(c.0, crate::content::journey::Mast::Horn).is_some()),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -460,6 +475,7 @@ pub fn self_check() -> Result<(), String> {
         down: false,
         shopping: false,
         still: 0.0,
+        horn: false,
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order
@@ -485,6 +501,7 @@ pub fn self_check() -> Result<(), String> {
     let dead = Scene { phase: RunPhase::Dead, ending: Some(RunResult::Death), ..haunted };
     let walks = Scene { world: Some((PlanetKind::DarkMoon, 2)), ..fight };
     let results = Scene { ending: Some(RunResult::Death), ..menu };
+    let camp = Scene { world: Some((PlanetKind::Camp, crate::content::journey::CAMP)), ..menu };
     // (a boss whose own music was recorded stops the band and brings it)
     let (comes, goes) = if boss_tune(PlanetKind::Moon).is_some() { ("BossArrive - Worm", "- Moon") } else { ("BossArrive", "") };
     let evening = [
@@ -520,6 +537,10 @@ pub fn self_check() -> Result<(), String> {
         ("The Static, at his heels", Scene { haunted: Some(5.0), ..walks }, 3.0, "StaticRise"),
         ("somebody waiting", Scene { hushed: true, haunted: Some(9.0), ..walks }, 40.0, "-"),
         ("nobody there", Scene { felled: true, ..walks }, 9.0, "DarkMoon"),
+        ("the camp", Scene { ending: Some(RunResult::Abandoned), ..menu }, 9.0, "stop Title"),
+        ("the camp, by night", camp, 2.0, "- Camp"),
+        ("a horn on the mast", Scene { horn: true, ..camp }, 2.0, ""),
+        ("up again", menu, 2.0, "- Title"),
     ];
     for (what, scene, secs, want) in evening {
         let (heard, mood) = sit(scene, secs);
@@ -536,6 +557,8 @@ pub fn self_check() -> Result<(), String> {
             "and out of it" => mood.library == 0.0 && mood.fear == 0.0,
             "The Static" => mood.sour == 1.0 && mood.fear > 0.5 && mood.pulse > 60.0,
             "somebody walking" => mood.boss,
+            "the camp, by night" => mood.heat == 0.0,
+            "a horn on the mast" => mood.heat == 1.0,
             "somebody waiting" => !mood.boss && mood.sour == 0.0 && mood.pulse == 0.0,
             _ => true,
         };

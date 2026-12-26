@@ -10,9 +10,11 @@ use super::ink::{linear, Board};
 use super::patches::{hue, EYE_SCALE, UNITS};
 use crate::armory::{self, Grip};
 use crate::content::characters::SuitKind;
+use crate::content::journey::Part;
 use crate::content::weapons::WeaponKind;
 use crate::meshkit::MeshData;
 use crate::suits;
+use crate::worn::Shine;
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 use std::f32::consts::PI;
@@ -185,6 +187,14 @@ pub fn weapon(b: &mut Board, kind: WeaponKind, units: f32) {
     let parts = [soup(model.solid, turn, false), soup(model.glow, turn, true)];
     let reach = |slim: f32| 45.0 - 11.0 * ((slim - 0.30) / 0.5).clamp(0.0, 1.0);
     let (px, _) = shoot(b, &parts, units, Vec2::ZERO, reach, None);
+    b.inked(3.0, hue::INK, |b| b.stamp(&px));
+}
+
+/// One of the five things he brought back (`milo::gear`), over its blank patch.
+pub fn part(b: &mut Board, part: Part, shine: Shine, units: f32) {
+    let (solid, glow, turn) = crate::milo::gear::portrait(part, shine);
+    let parts = [soup(solid, turn, false), soup(glow, turn, true)];
+    let (px, _) = shoot(b, &parts, units, Vec2::ZERO, |slim| 43.0 - 8.0 * slim, None);
     b.inked(3.0, hue::INK, |b| b.stamp(&px));
 }
 

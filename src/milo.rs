@@ -148,9 +148,11 @@ impl Milo {
         self.anim.does = Some((what, 0.0));
     }
 
-    /// Whether he is still at it.
-    pub fn busy(&self) -> bool {
-        self.anim.does.is_some()
+    /// He was somebody else's picture of him till now (`title::land`): he goes on breathing where that
+    /// one left off, and nobody sees him change.
+    pub fn goes_on_as(&mut self, him: &Milo) {
+        let (seen, shots) = (self.anim.seen, self.anim.shots);
+        self.anim = Anim { seen, shots, ..him.anim };
     }
 
     /// The model in his hand.
@@ -1777,7 +1779,8 @@ pub fn animate(
 
         // ---- the pose, then the weapon takes the hands it needs
         let mut p = a.pose(&d, t);
-        let limp = a.down.max(a.slam);
+        // (who sits down has put it away)
+        let limp = a.down.max(a.slam).max(a.sit);
         let mut hold = arms[0].map(|k| a.hold(k, p, t));
         let (mut twist, mut gaze, mut whirl) = (0.0, 0.0, 0.0);
         if let Some(h) = &mut hold {
@@ -1922,7 +1925,7 @@ pub fn animate(
             if matches!(armory::grip(arms[i].unwrap_or(WeaponKind::Wrench)), Grip::Swing | Grip::Raise) {
                 rot *= Quat::from_rotation_x(-1.6 * kick) * Quat::from_rotation_z(0.22);
             }
-            let size = (0.52 + 0.16 * kick) * (1.0 - a.down);
+            let size = (0.52 + 0.16 * kick) * (1.0 - a.down.max(a.sit));
             set(slot, Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(size.max(0.001))));
         }
 

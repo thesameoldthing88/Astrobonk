@@ -29,8 +29,10 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 const GLASS: [&str; 8] = ["full", "control", "chestside", "vendorside", "shrineside", "news", "static", "squad"];
 /// The pages of a run, and the last one ends it.
 const GROUND: [&str; 12] = ["cards", "cards2", "cards3", "banish", "moai", "microwave", "chest", "cursedchest", "shop", "shopsold", "pause", "lost"];
-/// The pages before one.
-const FRONT: [&str; 13] = ["title", "title:quests", "title:join", "title:joinport", "wardrobe", "wardrobe:locked", "wardrobe:all", "where", "where:all", "tomes", "tomes:some", "results:won", "results:gone"];
+/// The pages before one; and those of them that can be laid over the camp, once more from there.
+const FRONT: [&str; 17] = [
+    "title", "title:quests", "title:join", "title:joinport", "wardrobe", "wardrobe:locked", "wardrobe:all", "where", "where:all", "tomes", "tomes:some", "results:won", "results:gone", "title:away", "camp:wardrobe", "camp:tomes", "camp:where:all",
+];
 
 pub fn plug_in(app: &mut App) {
     if !crate::dev_flag("--reach") {

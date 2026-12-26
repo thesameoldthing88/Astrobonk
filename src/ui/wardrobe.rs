@@ -9,19 +9,22 @@
 
 use super::finger::{Finger, First};
 use super::front::{chalk, hosting_slip, page};
-use super::kit::{column, row, say, Kit, Motion, Nest, Script, Tape, CREAM, FADED, INK, LEAF, SHEET_PAD};
+use super::kit::{column, row, say, Kit, Motion, Nest, Script, Tape, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, Selected, SuitCard, WearBtn};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
 use super::FitToScreen;
 use crate::cabin::Cabin;
 use crate::content::characters::{Passive, SuitKind};
+use crate::content::journey;
 use crate::input::Act;
 use crate::net::NetRole;
+use crate::parts;
 use crate::run::{daily_name, daily_seed, today};
 use crate::save::MetaSave;
 use crate::stats::StatKind;
 use crate::suits::WardrobeFocus;
+use crate::worn::Worn;
 use bevy::prelude::*;
 use bevy::text::LineHeight;
 
@@ -30,6 +33,8 @@ const WIDE: f32 = 716.0;
 /// A hook's share of the board, and the patch on it.
 const PEG: Vec2 = Vec2::new(166.0, 124.0);
 const PATCH: f32 = 80.0;
+/// ...and of what he wears whatever the suit.
+const PART: f32 = 54.0;
 /// The room for a sentence beside a patch on the sheet.
 const HALF: f32 = 226.0;
 const DUSK: Color = super::kit::hex(0x0E0E26);
@@ -141,7 +146,7 @@ pub fn spawn_char_select(
                 p.spawn(Node { align_items: AlignItems::Center, ..row(16.0) }).with_children(|p| {
                     kit.tape(p, Tape::Mint, "WARDROBE", 28.0, -0.022);
                     // (what he is dressing for, if it is not the usual)
-                    let words = if selected.joining || *role == NetRole::Client {
+                    let words = if *role == NetRole::Client {
                         "somebody else is driving. dress nicely."
                     } else if selected.daily {
                         kit.tape(p, Tape::Pink, format!("DAILY {}", daily_name(daily_seed(today()))), 18.0, 0.018);
@@ -155,8 +160,10 @@ pub fn spawn_char_select(
                 sheet(p, &kit, &scraps, focus);
                 // (both at this end: the radio has the middle of the foot of the screen)
                 p.spawn(Node { justify_content: JustifyContent::FlexEnd, align_items: AlignItems::Center, ..row(18.0) }).with_children(|p| {
+                    brought(p, &kit, &save);
+                    p.spawn(Node { flex_grow: 1.0, ..default() });
                     kit.button(p, Tape::Ink, Some(Act::Back), "BACK", 19.0).insert(BackBtn);
-                    let go = if selected.joining { "JOIN IN THIS" } else if selected.daily { "WEAR IT, AND GO" } else { "WEAR IT" };
+                    let go = if selected.daily { "WEAR IT, AND GO" } else { "WEAR IT" };
                     kit.button_with(p, Tape::Gold, Some(Act::Big), go, 25.0, |p| {
                         // (over a suit he has not come by yet there is another strip stuck on it)
                         let over = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, display: if focus.unlocked { Display::None } else { Display::Flex }, ..row(9.0) };
@@ -214,6 +221,28 @@ fn peg(p: &mut Nest, kit: &Kit, scraps: &Scraps, k: SuitKind, unlocked: bool, wo
                 let wide = kit.snug(Script::Hand, d.unlock_desc, 15.0, PEG.x - 18.0);
                 p.spawn((Text::new(d.unlock_desc), kit.font(&kit.hand, 15.0), TextColor(CREAM.with_alpha(0.86)), TextLayout::new_with_justify(Justify::Center), LineHeight::RelativeToFont(0.95), Node { max_width: Val::Px(wide), ..default() }));
             });
+        }
+    });
+}
+
+/// What he wears whatever suit it is: the five things he has brought back, in the order he comes by them,
+/// and where the others are to be had. (None of it before there is one.)
+fn brought(p: &mut Nest, kit: &Kit, save: &MetaSave) {
+    let has = Worn::of(save, SuitKind::Buzz).parts;
+    if parts::ALL.into_iter().all(|k| has.shine(k).is_none()) {
+        return;
+    }
+    p.spawn((Node { align_items: AlignItems::Center, ..row(5.0) }, Motion::from(Vec2::new(0.0, 160.0), 0.16))).with_children(|p| {
+        for (i, (world, fight)) in journey::fights().enumerate() {
+            let part = fight.part;
+            let (patch, tip) = match has.shine(part) {
+                Some(s) => (Patch::Part(part, s), Tip { head: parts::name(part).into(), body: parts::does(part, s), aside: parts::aside(s).into() }),
+                None => {
+                    let body = if save.is_open(world) { format!("Whoever waits on {} is still wearing it.", world.def().name) } else { "Further along.".into() };
+                    (Patch::Sign(Sign::Hoop), Tip { head: "???".into(), body, aside: "there is a hook free.  M.".into() })
+                }
+            };
+            p.spawn((kit.patch(patch, PART), tip, Motion::slap(0.05 * ((i * 5 + 2) as f32).sin(), 0.20 + 0.03 * i as f32)));
         }
     });
 }

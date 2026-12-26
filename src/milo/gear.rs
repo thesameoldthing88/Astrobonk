@@ -335,6 +335,44 @@ fn lamp(s: Shine) -> MeshData {
     m
 }
 
+/// A part by itself, for whoever takes a picture of it (`ui::still`): what is solid of it, what shines, and
+/// the side it is best seen from (+Y up the picture, +Z out of it).
+pub fn portrait(part: Part, s: Shine) -> (MeshData, MeshData, Quat) {
+    let turn = |round: f32, tip: f32| Quat::from_rotation_x(tip) * Quat::from_rotation_y(round);
+    let (mut solid, mut glow) = (MeshData::new(), MeshData::new());
+    let side = match part {
+        Part::Feeler => {
+            // (bent over, as it is when it has smelled something; and thicker than life, or it is a hair)
+            let mut on = Transform::from_scale(Vec3::new(1.7, 1.0, 1.7));
+            for i in 0..3 {
+                solid.append(&stalk(i, s), on);
+                on = on * at(Vec3::Y * STALK[i]) * Transform::from_rotation(Quat::from_rotation_z(-0.62));
+            }
+            glow.append(&bulb(s), Transform::from_translation(on.translation).with_scale(Vec3::splat(1.5)));
+            turn(0.0, 0.20)
+        }
+        Part::Epaulettes => {
+            solid = gavel(s);
+            turn(-0.85, 0.42)
+        }
+        Part::OtherGlove => {
+            // (held up: that is what it does)
+            solid.append(&other_glove(s), Transform::from_rotation(Quat::from_rotation_x(PI)));
+            turn(FRAC_PI_2 + 0.28, 0.10)
+        }
+        Part::Blades => {
+            solid = blade(s);
+            turn(FRAC_PI_2 - 0.45, 0.22)
+        }
+        Part::Lamp => {
+            solid = lamp(s);
+            glow = flame(Burns::On);
+            turn(PI - 0.62, 0.12)
+        }
+    };
+    (solid, glow, side)
+}
+
 /// How bright the lamp is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Burns {

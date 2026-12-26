@@ -31,7 +31,7 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
     let fresh = !std::mem::replace(&mut *been, true);
     let late = if fresh { SETTLED - 0.45 } else { 0.0 };
     commands.spawn((MenuRoot, Node { align_items: AlignItems::Center, padding: UiRect { left: Val::Px(40.0), right: Val::Px(8.0), top: Val::Px(8.0), bottom: Val::Px(8.0) }, ..page() })).with_children(|p| {
-        p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { align_items: AlignItems::FlexStart, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
+        p.spawn((FitToScreen::Menu, Visibility::Hidden, Aside(Vec2::new(-920.0, 0.0)), Node { align_items: AlignItems::FlexStart, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
             logo(p, &kit, &cut, fresh).insert(Taken);
             p.spawn((Taken, Node { margin: UiRect { left: Val::Px(30.0), top: Val::Px(-8.0), bottom: Val::Px(4.0), ..default() }, ..default() })).with_children(|p| {
                 p.spawn((chalk(&kit, "one astronaut. one turtle. some distance between them.", 20.0), Motion::from(Vec2::new(-30.0, 0.0), late)));
@@ -39,7 +39,7 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
             labels(p, &kit, &save, late);
         });
         // ---- the corner
-        p.spawn((Taken, Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
+        p.spawn((Taken, Aside(Vec2::new(0.0, 440.0)), Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
             television(p, &kit, &cabinet, SET, crate::turtle::signal(&save));
         });
         // (two units of a blend nobody will find: this page is first drawn behind the curtain, and
@@ -57,6 +57,32 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
             ));
         }
     });
+}
+
+/// Which way a piece of this page goes when he gets up.
+#[derive(Component)]
+pub(super) struct Aside(Vec2);
+
+/// He gets up, and what was stuck on the glass comes off it: it leans back first, and then it goes, the
+/// labels to the left and the television under the edge. After that there is nothing between him and the
+/// stars. (`crate::title::flight`)
+pub(super) fn make_way(mut commands: Commands, flight: Res<crate::title::Flight>, page: Query<Entity, With<MenuRoot>>, mut papers: Query<(&Aside, &mut UiTransform, Option<&mut Motion>)>) {
+    const GONE: f32 = 0.52;
+    let Some(t) = flight.since() else { return };
+    if t > GONE {
+        for e in &page {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
+    let u = t / GONE;
+    let k = u * u * (2.7 * u - 1.7);
+    for (way, mut tf, motion) in &mut papers {
+        match motion {
+            Some(mut m) => m.nudge = way.0 * k,
+            None => tf.translation = Val2::px(way.0.x * k, way.0.y * k),
+        }
+    }
 }
 
 /// The picture on the big button.
@@ -94,15 +120,27 @@ pub fn jolted(mut thud: MessageReader<super::logo::Thud>, mut strips: Query<&mut
     }
 }
 
+/// What the big button says to somebody who has never been away, and to somebody who has.
+const LAUNCH: &str = "LAUNCH";
+const GET_UP: &str = "GET UP";
+
 /// A line of the menu.
 fn shelf(p: &mut Nest, tilt: f32, delay: f32, f: impl FnOnce(&mut Nest)) {
     p.spawn((Node { flex_shrink: 0.0, ..row(12.0) }, Motion::from(Vec2::new(-420.0, 0.0), delay).leaning(tilt))).with_children(f);
 }
 
 fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
-    // the one you came for
-    p.spawn((Node { margin: UiRect::vertical(Val::Px(3.0)), ..default() }, Motion::from(Vec2::new(-460.0, 0.0), late).leaning(-0.030).throbbing(0.012, 0.55))).with_children(|p| {
-        big_button(p, kit, "LAUNCH", Patch::Sign(Sign::Rocket), 54.0, None).insert((MenuBtn::Launch, First::default()));
+    // the one you came for; and beside it what he would otherwise walk to
+    p.spawn(Node { margin: UiRect::vertical(Val::Px(3.0)), align_items: AlignItems::Center, ..row(20.0) }).with_children(|p| {
+        p.spawn((Node::default(), Motion::from(Vec2::new(-460.0, 0.0), late).leaning(-0.030).throbbing(0.012, 0.55))).with_children(|p| {
+            big_button(p, kit, if save.has_been_away() { GET_UP } else { LAUNCH }, Patch::Sign(Sign::Rocket), 54.0, None).insert((MenuBtn::Launch, First::default()));
+        });
+        p.spawn((Node { align_items: AlignItems::FlexStart, ..column(9.0) }, Motion::from(Vec2::new(-640.0, 0.0), late + 0.03).leaning(0.010))).with_children(|p| {
+            if crate::camp::door::choice(save) {
+                kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(MenuBtn::WhereTo);
+            }
+            kit.button(p, Tape::Mint, None, "WARDROBE", 18.0).insert(MenuBtn::Wardrobe);
+        });
     });
 
     // the same tiny world for everyone today
@@ -189,7 +227,7 @@ pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut 
 /// The labels say what they would do now: in a session, the one you pressed ends it, and the other,
 /// which could only have said no, is gone until then.
 pub(super) fn in_session(
-    role: Res<NetRole>,
+    (role, save): (Res<NetRole>, Res<MetaSave>),
     kit: Res<Kit>,
     selected: Res<Selected>,
     mut buttons: Query<(&MenuBtn, &Children, &mut Node)>,
@@ -197,15 +235,18 @@ pub(super) fn in_session(
     mut words: Query<&mut Text, With<ButtonWords>>,
     mut patches: Query<(&mut ButtonPatch, &mut ImageNode)>,
 ) {
+    let gets_up = *role == NetRole::Host || save.has_been_away();
     for (b, strip, mut node) in &mut buttons {
-        let show = if matches!((b, *role), (MenuBtn::HostCoop, NetRole::Client) | (MenuBtn::JoinCoop, NetRole::Host)) { Display::None } else { Display::Flex };
+        let gone = matches!((b, *role), (MenuBtn::HostCoop | MenuBtn::WhereTo | MenuBtn::Wardrobe, NetRole::Client) | (MenuBtn::JoinCoop, NetRole::Host));
+        let show = if gone { Display::None } else { Display::Flex };
         if node.display != show {
             node.display = show;
         }
         let want = match b {
-            // (the host launches: what is left to him is what he does it in)
+            // (the host drives: what is left to him is what he does it in)
             MenuBtn::Launch if *role == NetRole::Client => "WARDROBE",
-            MenuBtn::Launch => "LAUNCH",
+            MenuBtn::Launch if gets_up => GET_UP,
+            MenuBtn::Launch => LAUNCH,
             MenuBtn::HostCoop if *role == NetRole::Host => "STOP HOSTING",
             MenuBtn::HostCoop => "HOST CO-OP",
             MenuBtn::JoinCoop if *role == NetRole::Client => "LEAVE SESSION",
@@ -219,7 +260,7 @@ pub(super) fn in_session(
                 }
             }
             if let Ok((mut shown, mut i)) = patches.get_mut(*e) {
-                let want = if *role == NetRole::Client { Patch::Head(selected.character) } else { Patch::Sign(Sign::Rocket) };
+                let want = if *role == NetRole::Client || gets_up { Patch::Head(selected.character) } else { Patch::Sign(Sign::Rocket) };
                 if shown.0 != want {
                     shown.0 = want;
                     *i = kit.patch_image(want);
@@ -292,7 +333,7 @@ pub(super) fn checklist(
     commands.entity(page).with_children(|p| {
         p.spawn((SidePanel, Node { position_type: PositionType::Absolute, right: Val::Px(SET + 24.0), top: Val::Px(26.0), bottom: Val::Px(8.0), align_items: AlignItems::FlexStart, ..row(0.0) })).with_children(|p| {
             p.spawn((FitToScreen::Menu, Node { width: Val::Px(LIST), max_height: Val::Percent(100.0), ..column(0.0) })).with_children(|p| {
-                p.spawn((Taken, kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {
+                p.spawn((Taken, Aside(Vec2::new(0.0, -760.0)), kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {
                     // pinned, and labelled
                     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(-15.0), justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
                         kit.tape(p, Tape::Gold, "QUESTS", 21.0, -0.03);

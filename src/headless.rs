@@ -2688,6 +2688,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::passage::self_check())
         .and_then(|_| crate::turtle::shots::self_check())
         .and_then(|_| crate::camp::self_check())
+        .and_then(|_| crate::title::flight::self_check())
         .and_then(|_| crate::ui::leg::self_check())
         .and_then(|_| crate::lunch::self_check());
     match rules {

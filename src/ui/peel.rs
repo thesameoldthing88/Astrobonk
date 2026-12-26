@@ -2,12 +2,15 @@
 //! the page is changed behind them, and they are pulled off again. A third of a second, and the
 //! new page can be used from the moment it is there.
 //!
-//! The menus say where they are going with [`Peel::set`], the same word `NextState` uses.
+//! The menus say where they are going with [`Peel::set`], the same word `NextState` uses. A page
+//! that is laid over the camp is asked for with [`Peel::over`], and whoever is on a page and has
+//! enough of it says [`Peel::back`]: to the title or to the camp, wherever he came from.
 //! Anything into or out of a run belongs to `curtain.rs` and goes straight through.
 //!
 //! Presentation only: not registered in `headless.rs`.
 
 use super::kit::{ease_out, Feel, Kit, Tape, INK};
+use crate::camp::page::{Front, Over};
 use crate::AppState;
 use bevy::prelude::*;
 
@@ -19,13 +22,20 @@ const OFF: f32 = 0.17;
 const TILT: f32 = -0.13;
 const STRIPS: usize = 5;
 
+/// Where it goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Goal {
+    State(AppState),
+    Over(Over),
+}
+
 /// What is being done with the tape.
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 enum Way {
     #[default]
     Idle,
     /// On, for so long now, to change to this.
-    On(f32, AppState),
+    On(f32, Goal),
     Off(f32),
 }
 
@@ -38,6 +48,20 @@ pub struct Peel {
 impl Peel {
     /// Go there. Whoever asked first is served.
     pub fn set(&mut self, to: AppState) {
+        self.go(Goal::State(to));
+    }
+
+    /// Lay that over the camp, or take away what is.
+    pub fn over(&mut self, to: Over) {
+        self.go(Goal::Over(to));
+    }
+
+    /// Where he came from.
+    pub fn back(&mut self, front: &Front) {
+        self.go(if front.at_the_camp() { Goal::Over(Over::Nothing) } else { Goal::State(AppState::MainMenu) });
+    }
+
+    fn go(&mut self, to: Goal) {
         if !matches!(self.way, Way::On(..)) {
             self.way = Way::On(0.0, to);
         }
@@ -45,13 +69,13 @@ impl Peel {
 
     /// `--visit`: put on this far (0 to 1) and left there, or let go of.
     pub fn hold(&mut self, at: Option<(f32, AppState)>) {
-        (self.way, self.held) = at.map_or((Way::Idle, false), |(at, to)| (Way::On(at.clamp(0.01, 1.0) * ON, to), true));
+        (self.way, self.held) = at.map_or((Way::Idle, false), |(at, to)| (Way::On(at.clamp(0.01, 1.0) * ON, Goal::State(to)), true));
     }
 }
 
 /// What is on the glass, and which page it says.
 #[derive(Component)]
-pub(super) struct Strips(AppState);
+pub(super) struct Strips(Goal);
 #[derive(Component)]
 pub(super) struct Lane(usize);
 /// All there is for whoever turned the movement down.
@@ -59,12 +83,13 @@ pub(super) struct Lane(usize);
 pub(super) struct Dusk;
 
 /// What the place is called, and the tape it is on.
-fn sign(to: AppState) -> (&'static str, Tape) {
+fn sign(to: Goal) -> (&'static str, Tape) {
     match to {
-        AppState::CharSelect => ("WARDROBE", Tape::Mint),
-        AppState::PlanetSelect => ("WHERE TO", Tape::Sky),
-        AppState::Tomes => ("TOMES", Tape::Violet),
-        _ => ("ASTROBONK", Tape::Gold),
+        Goal::State(AppState::CharSelect) | Goal::Over(Over::Wardrobe) => ("WARDROBE", Tape::Mint),
+        Goal::State(AppState::PlanetSelect) | Goal::Over(Over::Chart) => ("WHERE TO", Tape::Sky),
+        Goal::State(AppState::Tomes) | Goal::Over(Over::Shelf) => ("TOMES", Tape::Violet),
+        Goal::Over(Over::Nothing) => ("AND OUT AGAIN", Tape::Gold),
+        Goal::State(_) => ("ASTROBONK", Tape::Gold),
     }
 }
 
@@ -77,7 +102,7 @@ pub(super) fn peel(
     ui_scale: Res<UiScale>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut peel: ResMut<Peel>,
-    mut next: ResMut<NextState<AppState>>,
+    (mut next, mut over): (ResMut<NextState<AppState>>, ResMut<NextState<Over>>),
     up: Query<(Entity, &Strips)>,
     mut lanes: Query<(&Lane, &mut UiTransform)>,
     mut dusk: Query<&mut BackgroundColor, With<Dusk>>,
@@ -94,7 +119,7 @@ pub(super) fn peel(
             return;
         }
         // (the curtain does those)
-        Way::On(_, to @ (AppState::InRun | AppState::Results)) => {
+        Way::On(_, Goal::State(to @ (AppState::InRun | AppState::Results))) => {
             peel.way = Way::Idle;
             next.set(to);
             return;
@@ -113,7 +138,10 @@ pub(super) fn peel(
             let t = t + dt;
             peel.way = Way::On(t, to);
             if t >= ON + 0.015 {
-                next.set(to);
+                match to {
+                    Goal::State(to) => next.set(to),
+                    Goal::Over(to) => over.set(to),
+                }
                 peel.way = Way::Off(0.0);
             }
             (t, false)
@@ -142,7 +170,7 @@ pub(super) fn peel(
     }
 }
 
-fn put_up(commands: &mut Commands, kit: &Kit, to: AppState, size: Vec2, long: f32, still: bool) {
+fn put_up(commands: &mut Commands, kit: &Kit, to: Goal, size: Vec2, long: f32, still: bool) {
     let mut root = commands.spawn((
         Strips(to),
         Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), overflow: Overflow::clip(), ..default() },

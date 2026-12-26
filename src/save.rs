@@ -791,6 +791,12 @@ impl MetaSave {
         before.map(|s| s.world).filter(|w| self.is_open(*w)).last().unwrap_or(PlanetKind::Moon)
     }
 
+    /// He has been out there, and it has ended one way or another. (Before that there is no camp for him
+    /// to come back to: there is only the Moon.)
+    pub fn has_been_away(&self) -> bool {
+        self.counters.runs_started > 0 || !self.runs.is_empty()
+    }
+
     /// He sets out in this suit, and for there if it was he who picked it.
     pub fn remember(&mut self, suit: SuitKind, trip: Option<PlanetKind>) {
         let trip = trip.or(self.last_trip);

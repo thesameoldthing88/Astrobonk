@@ -1,0 +1,17 @@
+# THE LOBBY, the host's half of it (the other one: lobby-guest.txt). Two pads that are not there, two
+# windows over loopback: a friend turns up at the camp, both sit down, both go through the door, the
+# whole squad goes down, and both wake up there again.
+#   HOST_BOT=0 HOST_ARGS="--dev --hurry --doom 40 --pad tools/dev/pads/lobby-host.txt" HOST_HOME=<his save> \
+#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/lobby-guest.txt" CLIENT_HOME=<his save> \
+#   tools/dev/coop.sh 2400 PREFIX --planet camp
+until camp 900; wait 6
+shot host-1-alone
+clock 0.05
+near set; wait 4; shot host-2-a-friend
+go set; wait 9; shot host-3-both-sit
+stick left 0 -1 for 0.4; stick left 0 0; wait 1
+go door; wait 1; expect page chart; shot host-4-chart; take SET OUT; until camp 20; wait 1; shot host-5-ready
+until ground 400; wait 2; shot host-6-out
+until results 900; wait 3; shot host-7-results
+take WAKE UP; until camp 400; wait 14; shot host-8-awake
+wait 6; end

@@ -10,11 +10,12 @@
 //! down south / up south   one half of it
 //! stick left 0 1 for 1.5  so far to the right, so far up; without `for` it stays there
 //! until cards 30          a page: title join wardrobe chart tomes settings[:tab] results ground
-//!                         cards chest shop offer pause down. In so many seconds, or it has failed
+//!                         camp cards chest shop offer pause down. In so many seconds, or it has failed
 //! to QUESTS               the finger, with the cross, to what says so
 //! take LAUNCH             the same, and YES
 //! go chest                on foot, looking where he goes, and USE: chest shop greed magnet moai
-//!                         microwave cage cache door ring. (What costs something he earns first)
+//!                         microwave cage cache door ring; at the camp hatch shelf set mast line
+//!                         door. (What costs something he earns first)
 //! near chest              the same, and no USE: as far as the words about it on the glass
 //! fight 20                run about for so long; what he is asked meanwhile he answers
 //! fight to cards 90       the same, until that page is up (and he answers nothing on it)
@@ -172,7 +173,7 @@ enum Deed {
     End,
 }
 
-const PAGES: [&str; 14] = ["title", "join", "wardrobe", "chart", "tomes", "settings", "results", "ground", "cards", "chest", "shop", "offer", "pause", "down"];
+const PAGES: [&str; 15] = ["title", "join", "wardrobe", "chart", "tomes", "settings", "results", "ground", "camp", "cards", "chest", "shop", "offer", "pause", "down"];
 
 /// Every button by the name people have for it, and by the one Bevy has.
 fn button_called(name: &str) -> Option<GamepadButton> {
@@ -375,6 +376,8 @@ pub struct Glass<'w, 's> {
     book: Book<'w>,
     pub finger: Res<'w, Finger>,
     curtain: Option<Res<'w, crate::curtain::Curtain>>,
+    flight: Option<Res<'w, crate::title::Flight>>,
+    where_he_is: Res<'w, RunState>,
     chest: Res<'w, ChestPanel>,
     shop: Res<'w, ShopPanel>,
     texts: Query<'w, 's, (&'static Text, &'static ComputedNode, &'static InheritedVisibility)>,
@@ -401,7 +404,7 @@ impl Glass<'_, '_> {
 
     /// Which page is up, if nothing is between him and it.
     pub fn page(&self) -> &'static str {
-        if self.curtain.as_ref().is_some_and(|c| !c.is_gone()) {
+        if self.curtain.as_ref().is_some_and(|c| !c.is_gone()) || self.flight.as_ref().is_some_and(|f| !f.is_over()) {
             return "";
         }
         let l = self.leaf();
@@ -413,6 +416,7 @@ impl Glass<'_, '_> {
             (AppState::PlanetSelect, _) => "chart",
             (AppState::Tomes, _) => "tomes",
             (AppState::Results, _) => "results",
+            (AppState::InRun, RunPhase::Playing) if self.where_he_is.stage == crate::content::journey::CAMP => "camp",
             (AppState::InRun, RunPhase::Playing) => "ground",
             (AppState::InRun, RunPhase::LevelUp) => "cards",
             (AppState::InRun, RunPhase::Modal) if self.chest.open => "chest",
@@ -646,7 +650,7 @@ fn play(
             }
             Step::On
         }
-        _ if waits && r.cut && page == "ground" => {
+        _ if waits && r.cut && matches!(page, "ground" | "camp") => {
             (r.looked, r.here) = (0.0, 0.0);
             r.cut = !r.taps.is_empty();
             if !r.cut && matches!(&deed, Deed::Until(what, _) if what != "ground") { Step::Back } else { Step::On }
@@ -720,6 +724,8 @@ fn play(
                 Some(InteractKind::Chest) => "chest",
                 Some(InteractKind::ShadyGuy) => "shop",
                 Some(InteractKind::Moai | InteractKind::Microwave | InteractKind::RewardChest) => "offer",
+                Some(InteractKind::Camp(crate::camp::Place::Hatch)) => "wardrobe",
+                Some(InteractKind::Camp(crate::camp::Place::Shelf)) => "tomes",
                 _ => "",
             };
             if r.frames == 1 {
@@ -735,7 +741,7 @@ fn play(
             match page {
                 // he has used it, and here is what comes of it
                 p if p == leads_to && r.stage > 0 => done = r.taps.is_empty(),
-                "ground" => {
+                "ground" | "camp" => {
                     r.looked = 0.0;
                     let to = match kind {
                         Some(k) if eyes.can_use(k) => eyes.nearest(k).map(|at| (at, INTERACT_RANGE * 0.8)),

@@ -211,20 +211,40 @@ pub(super) fn brrrr9() -> Song {
 // THE CAMP
 // ---------------------------------------------------------------------------------------------
 
-const FAR_HORN: Player = Player { who: "far horn", make: |n, secs| brass(n, secs, 0.30, 31), from: 0.55, end: 1.5, join: 0.3, release: 0.5 };
+const FAR_PIPES: Player = Player { who: "far pipes", make: |n, secs| organ(n, secs, 0.25, 23), from: 0.5, end: 1.6, join: 0.3, release: 0.16 };
 
-/// Somebody two hills away has a horn and nothing to do, and he is in no hurry either.
+/// Three chords, the wind, and nobody in a hurry. The rest of the band is on the mast: once the
+/// loudspeaker of the rink hangs there (the fourth piece), something comes out of it, thin, as from a
+/// fairground two hills away. That stem comes in with the heat, and at the camp the heat is the horn
+/// (`music::Scene::horn`).
 pub(super) fn camp() -> Song {
     const STEMS: [Stem; 3] = [
-        stem("horn", 1.0, 1.0, 1.0, 0.6, (0.0, 1.0), 1.00, true),
+        stem("fair", 0.0, 1.0, 1.0, 0.6, (0.0, 1.0), 1.00, true),
         stem("pad", 1.0, 1.0, 1.0, 0.8, (0.0, 1.0), 0.60, false),
         stem("night", 1.0, 1.0, 1.0, 1.0, (0.0, 1.0), 0.30, false),
     ];
     let mut s = Sheet::new("the camp", 63.0, 3.0, &STEMS);
     s.song.hall = (4.6, 2600.0);
     (s.song.ladder, s.song.rungs) = ladder(capo(), false);
-    let [horn, pads, night] = std::array::from_fn(|i| i as u8);
-    s.sing(horn, 5.0, VERSE, -33.0, (0.35, 0.0), &FAR_HORN);
+    let [fair, pads, night] = std::array::from_fn(|i| i as u8);
+    s.sing(fair, 5.0, VERSE, -36.0, (0.35, 0.0), &FAR_PIPES);
+    // (and somebody turns the handle of it: oom, pah, pah)
+    #[rustfmt::skip]
+    const HAND: [(f32, [f32; 2]); 16] = [
+        (48., [64., 67.]), (48., [64., 67.]), (45., [60., 64.]), (48., [64., 67.]),
+        (45., [60., 64.]), (41., [57., 60.]), (43., [59., 62.]), (43., [59., 62.]),
+        (48., [64., 67.]), (48., [64., 67.]), (48., [64., 67.]), (48., [64., 67.]),
+        (41., [57., 60.]), (43., [59., 62.]), (43., [59., 62.]), (48., [64., 67.]),
+    ];
+    for (bar, (low, up)) in HAND.into_iter().enumerate() {
+        let b = 6.0 + bar as f32 * 3.0;
+        s.play(fair, b, -42.0, 0.35, format!("oom {low}"), || organ(low + 12.0, 0.42, 0.2, 9));
+        for beat in [1.0, 2.0] {
+            for n in up {
+                s.play(fair, b + beat, -46.0, 0.35, format!("pah {n}"), || organ(n, 0.20, 0.4, 11));
+            }
+        }
+    }
     s.sing(pads, 6.0, "C3+G3+E4:6 | C3+E3+A3:3 | C3+E3+G3:3 | A2+E3+C4:3 | F2+C3+A3:3 | G2+D3+B3:6 | C3+G3+E4:6 | C3+E3+G3:6 | F2+C3+A3:3 | G2+D3+B3:6", -45.0, (0.0, 0.6), &JUNO);
     let secs = 72.0 * 60.0 / 63.0;
     let c = s.rec("night".into(), || wind(secs / 4.0, 180.0, 900.0, 77));

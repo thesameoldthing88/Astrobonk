@@ -121,14 +121,13 @@ pub fn hang(
     save: Res<MetaSave>,
     tins: Option<Res<Tins>>,
     mut album_: ResMut<Album>,
-    yards: Query<(Entity, &Yard)>,
+    mut yards: Query<(Entity, &mut Yard, Option<&Children>)>,
     cards: Query<&Stand>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut paints: ResMut<Assets<StandardMaterial>>,
 ) {
     let Some(tins) = tins else { return };
-    let Some((yard, y)) = yards.iter().next() else { return };
     let shots = album(&save);
     if album_.shots != shots {
         if let Some(set) = album_.set.take() {
@@ -142,8 +141,19 @@ pub fn hang(
         let prints = pictures.iter().map(|p| paper(&mut paints, p.clone(), Color::linear_rgb(0.02, 0.03, 0.03))).collect();
         let words = shots.iter().map(|s| { let w = images.add(written(&s.words)); paper(&mut paints, w, Color::WHITE) }).collect();
         *album_ = Album { shots, pictures, prints, words, at: 0, seen: (0, 0.0), set: None, age: vec![-1.0; n] };
+        for (_, mut y, kids) in &mut yards {
+            // (whatever hangs there is out of date)
+            for e in kids.into_iter().flatten().filter(|e| cards.get(**e).is_ok_and(|s| matches!(s.what, Thing::Card(_)))) {
+                commands.entity(*e).despawn();
+            }
+            y.cards = None;
+        }
     }
-    if y.up() && album_.shots.len() != cards.iter().filter(|s| matches!(s.what, Thing::Card(_))).count() {
+    for (yard, mut y, _) in &mut yards {
+        if !y.up() || y.cards.is_some() {
+            continue;
+        }
+        y.cards = Some(album_.shots.len());
         let planet = crate::planet::CurrentPlanet::from_kind(PlanetKind::Camp);
         let site = house::Site { planet: &planet };
         let p = crate::scenery::paints(PlanetKind::Camp);
@@ -151,7 +161,7 @@ pub fn hang(
         let (print, line) = (meshes.add(on_the_card(PICTURE, 0.004)), meshes.add(on_the_card(WORDS, 0.004)));
         for i in 0..album_.shots.len() {
             let home = house::card_at(&site, i);
-            let card = commands.spawn((Stand { what: Thing::Card(i), home }, home, Visibility::Inherited, ChildOf(yard))).id();
+            let card = commands.spawn((Stand { what: Thing::Card(i), home, about: Vec3::ZERO }, home, Visibility::Inherited, ChildOf(yard))).id();
             commands.spawn((Does::Hangs(i as f32 + 1.0), Mesh3d(back.clone()), MeshMaterial3d(tins.made.clone()), Transform::IDENTITY, ChildOf(card))).with_children(|c| {
                 c.spawn((Mesh3d(print.clone()), MeshMaterial3d(album_.prints[i].clone())));
                 c.spawn((Mesh3d(line.clone()), MeshMaterial3d(album_.words[i].clone())));

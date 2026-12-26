@@ -125,7 +125,7 @@ pub fn spawn_results(
                     let guest = *role == NetRole::Client;
                     p.spawn((Verdict { guest }, Node { width: Val::Px(WORD), flex_shrink: 0.0, align_items: AlignItems::FlexStart, padding: UiRect::bottom(Val::Px(16.0)), ..column(6.0) })).with_children(|p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
                     p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
-                        news(p, &kit, &data);
+                        news(p, &kit, &data, &run, &save);
                         paper(p, &kit, &scraps, &data, &run, &save, own.tail);
                     });
                     p.spawn((Node { flex_shrink: 0.0, margin: UiRect::bottom(Val::Px(8.0)), ..default() }, Motion::from(Vec2::new(0.0, 260.0), 0.10))).with_children(|p| {
@@ -201,9 +201,8 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
         }
         p.spawn(kit.scrawl(line, size));
     });
-    // (somebody who joined goes again when the host does: he is told so, and has the time to change)
-    let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Wake, "WAKE UP", Patch::Head(data.suit), 42.0) };
-    big_button(p, kit, words, patch, size, Some(Act::Big)).insert((big, super::finger::First::default(), Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
+    // (somebody who joined goes again when the host does, and is told so)
+    big_button(p, kit, "WAKE UP", Patch::Head(data.suit), if guest { 34.0 } else { 42.0 }, Some(Act::Big)).insert((ResultsBtn::Wake, super::finger::First::default(), Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
     p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(if guest { 12.0 } else { 6.0 }) }).with_children(|p| {
         // (one more run is one key away, and the biggest of the small ones)
         let small = if guest { 18.0 } else { 14.0 };
@@ -224,8 +223,9 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
 }
 
 /// What there is to come home with besides silver. A suit first: it has a line to itself, and is
-/// read from across the room. Then the quests, each with what it opened.
-fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
+/// read from across the room. Then what he took off whoever waited out there, for he will be wearing it
+/// when he wakes up; and the quests, each with what it opened.
+fn news(p: &mut Nest, kit: &Kit, data: &ResultsData, run: &RunState, save: &MetaSave) {
     if !data.new_suits.is_empty() {
         p.spawn(Node { width: Val::Px(TILL + 24.0), height: Val::Px(74.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceEvenly, ..row(10.0) }).with_children(|p| {
             // (one is the rule, and there is room for two)
@@ -248,7 +248,10 @@ fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
     // (whatever is hanging over it already is not said twice)
     let quests = data.quests_completed.iter().map(|q| q.def()).filter(|d| !matches!(d.prize(), Reward::UnlockSuit(_)) || data.new_suits.is_empty());
     let quests = quests.map(|d| (prize(d.prize()), format!("{}: {}", d.name, d.prize().label()).to_uppercase(), Tape::Mint));
-    let all: Vec<_> = best.chain(quests).collect();
+    let had = run.final_sheet.suit.map(|_| run.final_sheet.worn.parts);
+    let brought = had.map_or_else(Vec::new, |had| crate::parts::brought(had, crate::worn::Parts::earned(&save.counters)));
+    let brought = brought.into_iter().map(|(part, s)| (Patch::Part(part, s), crate::parts::news(part, s), Tape::Gold));
+    let all: Vec<_> = brought.chain(best).chain(quests).collect();
     if all.is_empty() {
         return;
     }

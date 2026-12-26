@@ -260,7 +260,7 @@ fn spread(whole: bool) -> Node {
 fn hang(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    state: Res<State<AppState>>,
+    (state, flight): (Res<State<AppState>>, Option<Res<crate::title::Flight>>),
     e: Res<Easel>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut lens: Query<(&mut RenderTarget, &mut Projection), With<PlayerRig>>,
@@ -274,7 +274,9 @@ fn hang(
     if all.x == 0 || all.y == 0 {
         return;
     }
-    let share = if matches!(state.get(), AppState::InRun | AppState::Results) { e.share } else { 1.0 };
+    // (nor while the title's own picture is still in front of his)
+    let mine = matches!(state.get(), AppState::InRun | AppState::Results) && flight.is_none_or(|f| f.is_over());
+    let share = if mine { e.share } else { 1.0 };
     if share > 0.99 {
         if !frame.is_empty() {
             for f in &frame {

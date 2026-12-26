@@ -225,6 +225,8 @@ pub struct Layout<'a> {
 /// Everything on `kind`, for a run whose seed is `seed`. `rails` = the terrain's crest lines
 /// (`Terrain::ridge_spines`), which nothing may stand on.
 pub fn plan(kind: PlanetKind, terrain: &Terrain, radius: f32, rails: &[Vec<Vec3>], seed: u64) -> Plan {
+    // (he knows every stone of the camp: it is the same one every time, and the same on the title page)
+    let seed = if kind == PlanetKind::Camp { 0 } else { seed };
     let mut l = Layout { radius, terrain, rails, out: Plan::default(), rng: StdRng::seed_from_u64(seed ^ 0xA11CE ^ terrain.seed as u64) };
     // the door is there before anything else is, and everything else keeps off its step
     let door = crate::door::stands(kind);

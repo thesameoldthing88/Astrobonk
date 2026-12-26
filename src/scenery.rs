@@ -62,6 +62,11 @@ impl Plugin for SceneryPlugin {
 #[derive(Component)]
 pub struct SceneryRoot(pub Plan);
 
+/// ...and this is not the world he is on, but another one that is only looked at, on the title or on
+/// the chart: which. (It has no rails, lights nobody's ground, and is in nobody's way.)
+#[derive(Component)]
+pub struct Elsewhere(pub PlanetKind);
+
 // ------------------------------------------------------------------------------ the paint
 
 /// `scenery.wgsl`'s `Scenery`, field for field.
@@ -627,18 +632,20 @@ fn lamps(planet: &CurrentPlanet, plan: &Plan) -> Vec<Lamp> {
 /// Stand the stage's furniture up, the moment its plan is there.
 fn furnish(
     mut commands: Commands,
-    fresh: Query<(Entity, &SceneryRoot), Added<SceneryRoot>>,
-    (planet, lines): (Option<Res<CurrentPlanet>>, Res<GrindLines>),
+    fresh: Query<(Entity, &SceneryRoot, Option<&Elsewhere>), Added<SceneryRoot>>,
+    (here, rails): (Option<Res<CurrentPlanet>>, Res<GrindLines>),
     tins: Res<Tins>,
     mut lit: ResMut<Lamps>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let Some(planet) = planet else { return };
-    for (root, SceneryRoot(plan)) in &fresh {
+    for (root, SceneryRoot(plan), other) in &fresh {
+        let (own, none) = (other.map(|o| CurrentPlanet::from_kind(o.0)), GrindLines::default());
+        let Some(planet) = own.as_ref().or(here.as_deref()) else { continue };
+        let lines = if own.is_some() { &none } else { &*rails };
         let began = std::time::Instant::now();
         let slot = PlanetKind::ALL.iter().position(|k| *k == planet.kind).unwrap_or(0);
         let (mut draws, mut tris, mut looms) = (0, 0, Vec::new());
-        for (mid, piece, tall) in bake(&planet, plan, &lines) {
+        for (mid, piece, tall) in bake(planet, plan, lines) {
             looms.extend(tall);
             for (n, Baked { mesh, reach, tall, tris: t }) in piece.into_iter().enumerate().filter_map(|(n, b)| Some((n, b?))) {
                 tris += t;
@@ -651,8 +658,10 @@ fn furnish(
             }
         }
         commands.entity(root).insert(Looms(looms));
-        lit.0 = lamps(&planet, plan);
-        hatch(&mut commands, root, &planet, plan, &tins, &mut meshes);
+        if own.is_none() {
+            lit.0 = lamps(planet, plan);
+        }
+        hatch(&mut commands, root, planet, plan, &tins, &mut meshes);
         info!("SCENERY {} things, {draws} draws, {tris} triangles in {:.0} ms", plan.items.len(), began.elapsed().as_secs_f32() * 1000.0);
     }
 }
@@ -770,7 +779,7 @@ fn make_way(
     planet: Option<Res<CurrentPlanet>>,
     cam: Query<(&Transform, &Projection), With<PlayerRig>>,
     hero: Query<(&Transform, &Visibility), (With<LocalPlayer>, Without<PlayerRig>)>,
-    roots: Query<(Entity, &SceneryRoot, &Looms)>,
+    roots: Query<(Entity, &SceneryRoot, &Looms), Without<Elsewhere>>,
     tins: Res<Tins>,
     mut paint: ResMut<Assets<SceneryMaterial>>,
     mut ducks: Local<Vec<Duck>>,

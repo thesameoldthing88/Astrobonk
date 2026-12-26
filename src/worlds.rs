@@ -21,13 +21,12 @@ pub mod home;
 pub mod pebble;
 
 use crate::content::journey;
-use crate::content::planets::PlanetKind;
 use crate::planet::CurrentPlanet;
 use crate::save::MetaSave;
 use crate::scenery::plan::{plan, What};
-use crate::scenery::SceneryRoot;
+use crate::camp::page::Front;
+use crate::scenery::{Elsewhere, SceneryRoot};
 use crate::sets::{screen, OnSet, OwnLook, WORLDS};
-use crate::sky::SkyMaterial;
 use crate::AppState;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
@@ -42,10 +41,7 @@ impl Plugin for WorldsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Globes>()
             .add_systems(OnEnter(AppState::InRun), strike)
-            .add_systems(OnExit(AppState::CharSelect), leave_off)
-            .add_systems(OnExit(AppState::PlanetSelect), leave_off)
-            .add_systems(Update, (raise.run_if(wanted), look).chain())
-            .add_systems(PostUpdate, same_sky.run_if(in_state(AppState::PlanetSelect)));
+            .add_systems(Update, (strike.run_if(on_his_way), raise.run_if(wanted), look).chain());
     }
 }
 
@@ -67,8 +63,6 @@ pub struct Globes {
     pub eager: [bool; N],
     /// Which one is being laid. `N` when they all stand.
     laid: usize,
-    /// Frames for which the sky may still think it is over one of them.
-    busy: u8,
     turned: [f32; N],
     rush: [f32; N],
 }
@@ -82,7 +76,7 @@ pub fn met(save: &MetaSave, i: usize) -> bool {
 impl FromWorld for Globes {
     fn from_world(world: &mut World) -> Self {
         let mut images = world.resource_mut::<Assets<Image>>();
-        Self { pictures: std::array::from_fn(|_| screen(&mut images, PICTURE, PICTURE)), eager: [false; N], laid: 0, busy: 0, turned: [0.0; N], rush: [1.0; N] }
+        Self { pictures: std::array::from_fn(|_| screen(&mut images, PICTURE, PICTURE)), eager: [false; N], laid: 0, turned: [0.0; N], rush: [1.0; N] }
     }
 }
 
@@ -97,8 +91,8 @@ struct Eye(usize);
 struct Sun(usize);
 
 /// Is it time to lay them?
-fn wanted(state: Res<State<AppState>>, selected: Res<crate::ui::menus::Selected>, role: Res<crate::net::NetRole>, mut here: Local<(Option<AppState>, u32, f32)>, time: Res<Time<Real>>) -> bool {
-    let now = *state.get();
+fn wanted(front: Front, selected: Res<crate::ui::menus::Selected>, role: Res<crate::net::NetRole>, mut here: Local<(Option<AppState>, u32, f32)>, time: Res<Time<Real>>) -> bool {
+    let now = front.state();
     if here.0 != Some(now) {
         *here = (Some(now), 0, 0.0);
     }
@@ -108,59 +102,30 @@ fn wanted(state: Res<State<AppState>>, selected: Res<crate::ui::menus::Selected>
         // (once the sky over the page has been seen as it is)
         AppState::PlanetSelect => here.1 > 2,
         // once he has landed in the first suit; and not for a way that does not go by the chart
-        AppState::CharSelect => here.2 > 1.4 && !selected.joining && !selected.daily && *role != crate::net::NetRole::Client,
+        AppState::CharSelect => here.2 > 1.4 && !selected.daily && *role != crate::net::NetRole::Client,
         _ => false,
     }
 }
 
-/// Somebody left while they were being laid. One without its furniture would be furnished as
-/// whatever world comes next.
-fn leave_off(mut commands: Commands, g: Res<Globes>, up: Query<(&ChildOf, Has<Children>), With<Furniture>>) {
-    if g.laid >= N {
-        return;
-    }
-    for (globe, furnished) in &up {
-        if !furnished {
-            commands.entity(globe.parent()).despawn();
-        }
-    }
-    commands.insert_resource(CurrentPlanet::from_kind(PlanetKind::Moon));
+/// Run condition: he has left the camp, and nobody looks at a chart where he is going.
+fn on_his_way(state: Res<State<AppState>>, run: Res<crate::run::RunState>) -> bool {
+    *state.get() == AppState::InRun && run.stage != journey::CAMP
 }
 
-/// The sky behind the page is the one over where he is, whichever world is being laid.
-fn same_sky(mut g: ResMut<Globes>, mut skies: ResMut<Assets<SkyMaterial>>, mut was: Local<Option<SkyMaterial>>) {
-    let g = g.bypass_change_detection();
-    if g.busy == 0 {
-        *was = skies.iter().next().map(|(_, s)| s.clone());
-        return;
-    }
-    g.busy -= 1;
-    if let Some(was) = &*was {
-        for (_, s) in skies.iter_mut() {
-            *s = was.clone();
-        }
-    }
-}
-
-/// One at a time, because whoever bakes the furniture asks which world it is: always the first one he
-/// has met that is not standing there yet (they can become more while he looks).
+/// One at a time, because each of them takes a moment: always the first one he has met that is not
+/// standing there yet (they can become more while he looks).
 fn raise(mut commands: Commands, mut g: ResMut<Globes>, save: Res<MetaSave>, up: Query<(&Furniture, Has<Children>)>) {
     let stands = |i: usize| up.iter().any(|(f, furnished)| f.0 == i && furnished);
     let i = (0..N).find(|i| met(&save, *i) && !stands(*i)).unwrap_or(N);
     if g.laid != i {
         g.laid = i;
-        // (after the last, the one everybody thinks we are on)
-        commands.insert_resource(CurrentPlanet::from_kind(if i < N { journey::stop(i).world } else { PlanetKind::Moon }));
     }
     if i >= N {
         return;
     }
-    g.busy = 3;
     let kind = journey::stop(i).world;
     if up.iter().all(|(f, _)| f.0 != i) {
         let world = CurrentPlanet::from_kind(kind);
-        commands.insert_resource(CurrentPlanet::from_kind(kind));
-        commands.insert_resource(crate::techs::GrindLines::default());
         let def = kind.def();
         let layer = RenderLayers::layer(WORLDS + i);
         let spines = world.terrain.ridge_spines(world.radius);
@@ -170,7 +135,7 @@ fn raise(mut commands: Commands, mut g: ResMut<Globes>, save: Res<MetaSave>, up:
         full.trails.clear();
         commands.spawn((Globe, OnSet(WORLDS + i), Transform::default(), Visibility::default())).with_children(|p| {
             p.spawn((crate::ground::GroundRoot(kind), Transform::IDENTITY, Visibility::Inherited));
-            p.spawn((Furniture(i), SceneryRoot(full), Transform::IDENTITY, Visibility::Inherited));
+            p.spawn((Furniture(i), SceneryRoot(full), Elsewhere(kind), Transform::IDENTITY, Visibility::Inherited));
             p.spawn((
                 Sun(i),
                 DirectionalLight { color: def.sun, illuminance: def.light.sun_lux * 1.1, shadows_enabled: false, ..default() },
@@ -196,6 +161,9 @@ fn raise(mut commands: Commands, mut g: ResMut<Globes>, save: Res<MetaSave>, up:
 }
 
 fn strike(mut commands: Commands, mut g: ResMut<Globes>, up: Query<Entity, With<Globe>>) {
+    if up.is_empty() {
+        return;
+    }
     for e in &up {
         commands.entity(e).despawn();
     }
@@ -204,7 +172,7 @@ fn strike(mut commands: Commands, mut g: ResMut<Globes>, up: Query<Entity, With<
 
 fn look(
     time: Res<Time<Real>>,
-    state: Res<State<AppState>>,
+    front: Front,
     mut g: ResMut<Globes>,
     mut eyes: Query<(&Eye, &mut Camera, &mut Transform, &mut OwnLook), Without<Sun>>,
     mut suns: Query<(&Sun, &mut Transform), Without<Eye>>,
@@ -212,7 +180,7 @@ fn look(
     if eyes.is_empty() {
         return;
     }
-    let open = *state.get() == AppState::PlanetSelect;
+    let open = front.state() == AppState::PlanetSelect;
     let dt = time.delta_secs().min(0.1);
     let g = g.bypass_change_detection();
     for (eye, mut cam, mut tf, mut look) in &mut eyes {

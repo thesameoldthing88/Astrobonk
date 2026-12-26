@@ -33,12 +33,14 @@
 use super::ink::*;
 use crate::content::characters::SuitKind;
 use crate::content::items::ItemKind;
+use crate::content::journey::Part;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
 use crate::events::EventKind;
 use crate::milo::Face;
 use crate::run::PowerupKind;
 use crate::stats::StatKind;
+use crate::worn::Shine;
 use bevy::math::Vec2;
 
 /// A patch's pixels, across, in the atlas.
@@ -155,6 +157,8 @@ pub enum Patch {
     Head(SuitKind),
     /// A pair of eyes, white: tint them with the visor's light.
     Eyes(Face),
+    /// One of the five things he brought back, as he has it.
+    Part(Part, Shine),
     /// A button of a pad, or of a mouse (`marks.rs`; put it on the glass with `caps.rs`).
     Pad(crate::input::Mark),
     /// His glove, pointing up (`glove.rs`): the sticker it is cut out of, or the rubber, to be
@@ -191,6 +195,7 @@ impl Patch {
             .chain(Face::ALL.map(Patch::Eyes))
             .chain(crate::input::Mark::ALL.map(Patch::Pad))
             .chain([true, false].map(|back| Patch::Glove { back }))
+            .chain(crate::parts::ALL.into_iter().flat_map(|p| [Shine::Scuffed, Shine::Clean, Shine::Gold].map(|s| Patch::Part(p, s))))
             .collect()
     }
 }
@@ -1450,6 +1455,21 @@ pub fn draw(p: Patch, px: usize) -> Board {
         Patch::Eyes(k) => eyes(&mut b, k),
         Patch::Pad(m) => super::marks::draw(&mut b, m),
         Patch::Glove { back } => super::glove::draw(&mut b, back),
+        Patch::Part(k, s) => {
+            let field = match k {
+                Part::Feeler => PLUM,
+                Part::Epaulettes => PINE,
+                Part::OtherGlove => DEEP,
+                Part::Blades => NIGHT,
+                Part::Lamp => ROSE,
+            };
+            let (shape, rim) = match s {
+                Shine::Scuffed => (Shape::Round, 0x8A8794),
+                Shine::Clean => (Shape::Round, CREAM),
+                Shine::Gold => (Shape::Seal, GOLD),
+            };
+            blank(&mut b, shape, rim, field);
+        }
     }
     b
 }

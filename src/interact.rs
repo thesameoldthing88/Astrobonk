@@ -685,14 +685,14 @@ pub fn interact_system(
     mut me: Query<(&Transform, &PlayerId, &InputIntent, &mut PlayerState, &Player), With<LocalPlayer>>,
     bodies: Query<(), With<Player>>,
     mut q: Query<(Entity, &Thing, &mut Interactable, &Transform, Has<MimicDisguise>, Option<&Asked>), Without<Player>>,
-    (mut uses, mut touched): (MessageWriter<Use>, MessageWriter<crate::camp::Touched>),
+    (mut uses, mut touched, mut asks): (MessageWriter<Use>, MessageWriter<crate::camp::Touched>, MessageWriter<crate::camp::door::Asks>),
     mut sfx: MessageWriter<SfxMsg>,
     mut banners: MessageWriter<BannerMsg>,
     particles: Option<Res<ParticleAssets>>,
-    camp: (Res<crate::camp::Bent>, Res<crate::camp::Host>, Option<Res<crate::camp::view::Lens>>),
+    camp: (Res<crate::camp::Bent>, Res<crate::camp::Host>, Option<Res<crate::camp::view::Lens>>, Res<crate::camp::door::Ready>),
 ) {
     let Ok((ptf, id, intent, mut ps, body)) = me.single_mut() else { return };
-    let (bent, host, lens) = camp;
+    let (bent, host, lens, ready) = camp;
     // (a bell that is let go of begins again)
     let held = std::mem::take(&mut thumb.0);
     // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate). And whoever sits
@@ -706,7 +706,8 @@ pub fn interact_system(
     let squad = *role == NetRole::Client || bodies.iter().count() > 1;
 
     // (at the camp everything stands within arm's reach of something else)
-    let reach = if run.stage == crate::content::journey::CAMP { crate::camp::REACH } else { INTERACT_RANGE + 1.5 };
+    let at_the_camp = run.stage == crate::content::journey::CAMP;
+    let reach = if at_the_camp { crate::camp::REACH } else { INTERACT_RANGE + 1.5 };
     let nearest = q
         .iter()
         .filter(|(_, _, i, _, _, asked)| !i.used && asked.is_none_or(|a| now - a.0 > ASK_AGAIN))
@@ -741,6 +742,10 @@ pub fn interact_system(
             }
         }
         InteractKind::Cage => "[use] Open the cage".into(),
+        InteractKind::Teleporter if at_the_camp => {
+            let (host, choice) = crate::camp::door::at_hand(&role, &save);
+            ready.says(id.0, host, choice)
+        }
         InteractKind::Teleporter if squad => "[use] Take everybody through the door".into(),
         InteractKind::Teleporter => "[use] Go through the door".into(),
         InteractKind::RewardChest => "[use] Open the miniboss cache (free)".into(),
@@ -775,6 +780,15 @@ pub fn interact_system(
     match inter.kind {
         InteractKind::GreedShrine | InteractKind::MagnetShrine => ask(Sfx::Shrine, 0),
         InteractKind::RewardChest => ask(Sfx::Chest, 0),
+        // (there is a chart on the inside of this one)
+        InteractKind::Teleporter if at_the_camp => {
+            let (host, choice) = crate::camp::door::at_hand(&role, &save);
+            if ready.asks(id.0, host, choice) {
+                asks.write(crate::camp::door::Asks);
+            } else {
+                ask(Sfx::Click, 0);
+            }
+        }
         InteractKind::Teleporter => ask(Sfx::Teleport, 0),
         InteractKind::Hoard => ask(Sfx::Chest, 0),
         InteractKind::Camp(place) => {
@@ -892,7 +906,7 @@ pub fn resolve_uses(
     mut deals: MessageWriter<Deal>,
     mut refunds: MessageWriter<RefundMsg>,
     (mut sfx, mut sfx_at): (MessageWriter<SfxMsg>, MessageWriter<SfxAt>),
-    mut word: MessageWriter<Everybody>,
+    (mut word, mut ready): (MessageWriter<Everybody>, ResMut<crate::camp::door::Ready>),
 ) {
     for u in uses.read() {
         let Some((body, stood, up, mine)) = squad.iter().find(|(_, id, ..)| id.0 == u.by).map(|(e, _, tf, ps, l)| (e, tf.translation, !ps.dead, l)) else { continue };
@@ -957,6 +971,11 @@ pub fn resolve_uses(
                 run.chests_opened += 1;
                 heard(Sfx::Chest);
                 deal(Owed::Cache, &|_| true);
+            }
+            // (he is ready, and it stays where it is: `camp::door`)
+            InteractKind::Teleporter if run.stage == crate::content::journey::CAMP => {
+                ready.hand(u.by);
+                continue;
             }
             InteractKind::Teleporter => {
                 // everybody goes, whoever is standing and whoever is not

@@ -27,6 +27,8 @@ pub const CABIN: usize = 16;
 pub const WORLDS: usize = 17;
 /// Where the photographs on the washing line are taken (`camp::line`).
 pub const BOOTH: usize = 28;
+/// The sky alone, for the title's eye that sees nothing else.
+pub const HEAVENS: usize = 29;
 
 pub struct SetsPlugin;
 
@@ -45,8 +47,14 @@ impl Plugin for SetsPlugin {
 #[derive(Component)]
 pub struct OnSet(pub usize);
 
+/// (A lamp too: it shines for whoever looks at the set, and for nobody else.)
 #[allow(clippy::type_complexity)]
-fn take_places(mut commands: Commands, new: Query<(Entity, Has<Regional>), (With<Mesh3d>, Without<RenderLayers>)>, up: Query<&ChildOf>, sets: Query<&OnSet>) {
+fn take_places(
+    mut commands: Commands,
+    new: Query<(Entity, Has<Regional>), (Or<(With<Mesh3d>, With<PointLight>, With<SpotLight>)>, Without<RenderLayers>)>,
+    up: Query<&ChildOf>,
+    sets: Query<&OnSet>,
+) {
     for (e, regional) in &new {
         let Some(set) = std::iter::once(e).chain(up.iter_ancestors(e)).find_map(|a| sets.get(a).ok()) else { continue };
         let mut e = commands.entity(e);

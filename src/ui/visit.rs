@@ -141,7 +141,16 @@ pub fn pose(world: &mut World, name: &str, arg: &str) {
         world.resource_mut::<super::settings::SettingsOpen>().0 = false;
     }
     match name {
+        // (`title:away`: as somebody sees it who has been to the end of the road)
         "title" => {
+            if arg == "away" {
+                let c = &mut world.resource_mut::<crate::save::MetaSave>().counters;
+                c.runs_started = c.runs_started.max(12);
+                for (w, _) in crate::content::journey::fights() {
+                    c.beaten.insert(w, 1);
+                }
+                anew(world, AppState::MainMenu);
+            }
             go(world, AppState::MainMenu);
             *world.resource_mut::<MenuTab>() = if arg == "quests" { MenuTab::Quests } else { MenuTab::None };
             world.resource_mut::<JoinOpen>().0 = arg.starts_with("join");
@@ -240,6 +249,41 @@ pub fn pose(world: &mut World, name: &str, arg: &str) {
                 (c.chimp_freed, c.static_secs_best) = (true, 130.0);
             }
             go(world, AppState::Results);
+        }
+        // `camp`, and what is laid over it: `camp:wardrobe`, `camp:tomes`, `camp:where` (with
+        // `camp:where:all` everything behind him); and what he does there: `camp:chair`,
+        // `camp:picture:2`, `camp:dummy`, `camp:door`
+        "camp" => {
+            use crate::camp::page::Over;
+            use crate::content::{journey, planets::PlanetKind};
+            let (page, more) = arg.split_once(':').unwrap_or((arg, ""));
+            if more == "all" {
+                for (w, _) in journey::fights() {
+                    world.resource_mut::<crate::save::MetaSave>().counters.beaten.insert(w, 1);
+                }
+            }
+            if *world.resource::<State<AppState>>().get() != AppState::InRun {
+                let suit = world.resource::<super::menus::Selected>().character;
+                let run = crate::run::RunState::new(suit, PlanetKind::Camp, world.resource::<crate::save::MetaSave>());
+                world.insert_resource(run);
+                go(world, AppState::InRun);
+            }
+            world.resource_mut::<NextState<Over>>().set(match page {
+                "wardrobe" => Over::Wardrobe,
+                "tomes" => Over::Shelf,
+                "where" => Over::Chart,
+                _ => Over::Nothing,
+            });
+            world.insert_resource(crate::camp::Asked { of: page.into(), nth: more.parse().unwrap_or(0) });
+        }
+        // `down:2.3`: on the way from the stars to behind his back, so many seconds, and no further
+        "down" => {
+            go(world, AppState::MainMenu);
+            let _ = world.try_run_schedule(StateTransition);
+            let suit = world.resource::<super::menus::Selected>().character;
+            let run = crate::run::RunState::new(suit, crate::content::planets::PlanetKind::Camp, world.resource::<crate::save::MetaSave>());
+            world.insert_resource(run);
+            world.resource_mut::<crate::title::Flight>().hold(arg.parse().unwrap_or(0.0));
         }
         // the curtain shut, and who walks about in front of it (`dark.rs`)
         "dark" => {}
