@@ -1247,7 +1247,7 @@ the storms and the night on every machine for as long as he sits there (`bosses:
 something new has to ask it; so does whatever would turn a page over the picture: a level, a shrine, a chest). Whatever was in the air
 as it began is taken out of it, theirs and ours: a beam would hang across the picture for as long as he waits (`cosmonaut::hush`; a new
 kind of shot belongs on its lists). What a man wears goes where he goes, and must not ask. No warning is painted, for nothing is
-coming. The HUD goes past on both sides, as it does at the end of a run, only the key is left, and the radio strip is dark until he has
+coming, and The Crawl sinks back into the ground. The HUD goes past on both sides, as it does at the end of a run, only the key is left, and the radio strip is dark until he has
 been answered (`cosmonaut::helmet_off`). Milo turns to him if nobody sends him anywhere (`cosmonaut::he_looks`).
 
 Whoever stands where he is going to sit, on one of the astronauts, or between him and one of them, steps back while he turns round
