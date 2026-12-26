@@ -154,8 +154,14 @@ impl EventKind {
 /// of the first miniboss, the second of the second one and of the boss.
 pub const WINDOWS: [(f32, f32); 2] = [(500.0 / 600.0, 440.0 / 600.0), (300.0 / 600.0, 160.0 / 600.0)];
 
-/// `--event`: seconds from the landing to the one that was asked for.
-const FORCED_AFTER: f32 = 3.0;
+/// `--event`: seconds from the landing to the one that was asked for (`--at SECS`: later).
+fn forced_after() -> f32 {
+    static AFTER: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *AFTER.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        args.iter().position(|a| a == "--at").and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(3.0)
+    })
+}
 
 /// How long a stage's clock runs.
 pub fn stage_length(stage: usize) -> f32 {
@@ -420,7 +426,7 @@ impl Event {
         if self.now.is_some() {
             return None;
         }
-        if let Some(kind) = asked.filter(|_| !self.asked && self.landed >= FORCED_AFTER && !boss) {
+        if let Some(kind) = asked.filter(|_| !self.asked && self.landed >= forced_after() && !boss) {
             self.asked = true;
             return Some(kind);
         }

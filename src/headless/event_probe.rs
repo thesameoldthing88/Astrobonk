@@ -14,6 +14,11 @@
 //!   and has not been hurt by it.
 //! * `bloom`: every cap on the planet has gone off, though nobody touched one on purpose.
 //! * `whiteout`: while they go by nobody is hurt and nobody moves.
+//!
+//! `--headless 1200 --event <name> --loose` puts nobody anywhere and holds nobody to anything: what it
+//! does to a run (`tools/dev/pace.sh`).
+//!
+//! `--headless 3600 --skies` is a whole stage with nothing asked for ([`Skies`]).
 
 use crate::daynight::Sun;
 use crate::enemies::{Boss, Enemy};
@@ -79,7 +84,7 @@ pub struct EventProbe {
 
 impl EventProbe {
     pub fn forced() -> Self {
-        Self { kind: events::forced(), ..default() }
+        Self { kind: events::forced().filter(|_| !std::env::args().any(|a| a == "--loose")), ..default() }
     }
     pub fn on(p: Res<EventProbe>) -> bool {
         p.kind.is_some()
@@ -319,6 +324,91 @@ pub fn report(world: &mut World) -> bool {
     println!("EVENT {}: {}", row.flag, said.join("; "));
     for b in &bad {
         println!("FAIL: {}: {b}", row.flag);
+    }
+    bad.is_empty()
+}
+
+// ─── a whole stage, and nothing asked for ───────────────────────────────────
+
+/// `--skies`: a stage from the landing to the boss, with the programme that its seed has drawn up
+/// and the game's own clock. The clock is turned forward wherever there is nothing to see, nobody
+/// dies, and what came is held against what was promised.
+#[derive(Resource, Default)]
+pub struct Skies {
+    asked: bool,
+    /// Which, and what the clock said as it began and as it was last seen.
+    shows: Vec<(EventKind, f32, f32)>,
+    seed: Option<u32>,
+    /// Seconds beside a living stage boss, and how many of them something else was on as well.
+    boss: f32,
+    both: f32,
+}
+
+impl Skies {
+    pub fn asked() -> Self {
+        Self { asked: std::env::args().any(|a| a == "--skies"), ..default() }
+    }
+    pub fn on(s: Res<Skies>) -> bool {
+        s.asked
+    }
+}
+
+pub fn skies_turn(time: Res<Time>, mut skies: ResMut<Skies>, event: Res<Event>, mut run: ResMut<RunState>, mut squad: Query<&mut PlayerState>) {
+    /// Seconds a tick. (The programme promises that no frame is long enough to miss one, and means
+    /// frames of up to a second.)
+    const TURN: f32 = 0.5;
+    for mut ps in &mut squad {
+        ps.hp = ps.stats.max_hp;
+    }
+    let boss = run.boss_spawned && !run.boss_dead;
+    if boss {
+        skies.boss += time.delta_secs();
+    }
+    let Some(on) = event.now() else {
+        if !run.boss_spawned {
+            run.timer -= TURN;
+        }
+        return;
+    };
+    if skies.seed != Some(on.seed) {
+        skies.seed = Some(on.seed);
+        skies.shows.push((on.kind, run.timer, run.timer));
+    }
+    if let Some(s) = skies.shows.last_mut() {
+        s.2 = run.timer;
+    }
+    if boss && on.left() > on.row().out {
+        skies.both += time.delta_secs();
+    }
+}
+
+pub fn skies_report(world: &mut World) -> bool {
+    let skies = world.resource::<Skies>();
+    if !skies.asked {
+        return true;
+    }
+    let (here, length) = (world.resource::<CurrentPlanet>().kind, events::stage_length(world.resource::<RunState>().stage));
+    let mut bad: Vec<String> = Vec::new();
+    match skies.shows.as_slice() {
+        [a, b] if a.0 != b.0 => {}
+        other => bad.push(format!("there were to be two, and not the same one twice: {other:?}")),
+    }
+    for ((kind, from, to), (opens, shuts)) in skies.shows.iter().zip(events::WINDOWS) {
+        if *from > opens * length || *to < shuts * length - 0.1 {
+            bad.push(format!("{kind:?} from {from:.0} to {to:.0} is outside its window"));
+        }
+        // (a bloom is as long as its wave)
+        if kind.row().world != here || *kind != EventKind::Bloom && from - to < kind.row().secs - 0.3 {
+            bad.push(format!("{kind:?} is not from here, or has been cut short ({:.1} s)", from - to));
+        }
+    }
+    if skies.boss < 5.0 || skies.both > 0.0 {
+        bad.push(format!("{:.1} s beside the boss, {:.1} of them with something else on", skies.boss, skies.both));
+    }
+    let said: Vec<String> = skies.shows.iter().map(|(kind, from, to)| format!("{} from {:.0} to {:.0} on the clock", kind.row().flag, from, to)).collect();
+    println!("SKIES {here:?}: {}; then {:.0} s of the boss by himself", said.join(", "), skies.boss);
+    for b in &bad {
+        println!("FAIL: skies: {b}");
     }
     bad.is_empty()
 }

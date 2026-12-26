@@ -35,6 +35,9 @@ LIST='2400 --weapons
 1200 --coop2 --event devils
 1200 --coop2 --event bloom
 1200 --coop2 --event whiteout
+3600 --skies
+3600 --skies --planet mars
+3600 --coop2 --skies --planet darkmoon
 2400 --choices
 1200 --minibossnow
 1800 --staticnow
