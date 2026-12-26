@@ -29,6 +29,7 @@
 //! - [`super::visor::Visor`]: anybody's helmet, any size, with living eyes in it.
 //! - [`super::table`], [`super::tray`]: a build laid out to be read, and to be glanced at.
 //! - [`Tip`] on any node: something to read when it is pointed at. [`Dim`]: the backdrop, fading in.
+//! - [`Large`] beside any patch over about 85 units: drawn again at the size it has on this screen.
 //!
 //! **Look at it.** `--dev --sheet type,weapons,patches,small,parts,cards,deck,deck2` photographs
 //! the kit itself (and says which card's words do not fit); `--autodrop --dev --tour cards,pause`
@@ -51,7 +52,8 @@
 //! at, squashes when pressed, and jumps when [`Motion::punch`]ed. It is real time (the world is
 //! stopped under a panel) and only ever how a thing LOOKS: the node that is clicked never moves,
 //! so nothing on screen can delay a key or a click. [`Feel`] carries the accessibility settings;
-//! ask it before anything shakes or flashes.
+//! ask it before anything shakes or flashes. A page laid out again over itself does not come in a
+//! second time: [`settled`].
 //!
 //! **Never animate a node's layout.** Moving, turning and growing are `UiTransform`; a `Node` that
 //! changes every frame lays the whole screen out again every frame.
@@ -75,6 +77,7 @@ use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::tasks::{futures::check_ready, AsyncComputeTaskPool, Task};
 use bevy::ui::widget::NodeImageMode;
 use bevy::ui::UiSystems;
 use std::sync::Arc;
@@ -1138,6 +1141,7 @@ impl Plugin for KitPlugin {
         let kit = make(world);
         world.insert_resource(kit);
         app.init_resource::<Feel>()
+            .init_resource::<Enlarger>()
             .init_resource::<super::LastFit>()
             .add_systems(PreUpdate, read_feel)
             .add_systems(Update, (light_buttons, show_tips))
@@ -1153,18 +1157,34 @@ impl Plugin for KitPlugin {
                     .before(UiSystems::Prepare)
                     .before(UiSystems::Stack)
                     .before(VisibilitySystems::VisibilityPropagate),
-            );
+            )
+            // (the layout says how large)
+            .add_systems(PostUpdate, enlarge.after(UiSystems::Layout));
     }
+}
+
+/// What is on a weapon's patch, and a head altogether, is a photograph of the model.
+fn finish(p: Patch, b: &mut super::ink::Board) {
+    match p {
+        Patch::Weapon(k) => still::weapon(b, k, patches::UNITS),
+        Patch::Head(k) => still::helmet(b, k, patches::UNITS),
+        _ => {}
+    }
+}
+
+/// A picture for the GPU: its bytes, and those of so many smaller copies of it behind them.
+fn texture(w: u32, h: u32, levels: u32, data: Vec<u8>) -> Image {
+    let size = Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+    let mut img = Image::new_fill(size, TextureDimension::D2, &[0; 4], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    img.sampler = ImageSampler::linear();
+    img.texture_descriptor.mip_level_count = levels;
+    img.data = Some(data);
+    img
 }
 
 /// Draw everything there is to draw. Half a second of one core; it is spread over several.
 fn make(world: &mut World) -> Kit {
     let started = std::time::Instant::now();
-    let finish = |p: Patch, b: &mut super::ink::Board| match p {
-        Patch::Weapon(k) => still::weapon(b, k, patches::UNITS),
-        Patch::Head(k) => still::helmet(b, k, patches::UNITS),
-        _ => {}
-    };
     let (faces, sheet, stock) = std::thread::scope(|s| {
         let faces = s.spawn(typeface::make_all);
         let stock = s.spawn(|| {
@@ -1187,29 +1207,18 @@ fn make(world: &mut World) -> Kit {
     let mut stock = stock.unwrap_or_default().into_iter();
 
     let mut images = world.resource_mut::<Assets<Image>>();
-    let mut picture = |w: u32, h: u32, data: Vec<u8>, levels: Option<(u32, Vec<u8>)>| {
-        let mut img = Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
-        img.sampler = ImageSampler::linear();
-        if let Some((n, all)) = levels {
-            img.texture_descriptor.mip_level_count = n;
-            img.data = Some(all);
-        }
-        images.add(img)
-    };
+    let atlas = images.add(texture(sheet.width, sheet.height, sheet.levels, sheet.data));
     let order = Arc::new(sheet.order);
-    let atlas = {
-        let first = (sheet.width * sheet.height * 4) as usize;
-        picture(sheet.width, sheet.height, sheet.data[..first].to_vec(), Some((sheet.levels, sheet.data)))
-    };
-    let mut next = |picture: &mut dyn FnMut(u32, u32, Vec<u8>, Option<(u32, Vec<u8>)>) -> Handle<Image>| stock.next().map(|(w, h, d)| picture(w, h, d, None)).unwrap_or_default();
+    let mut picture = |w: u32, h: u32, data: Vec<u8>| images.add(texture(w, h, 1, data));
+    let mut next = |picture: &mut dyn FnMut(u32, u32, Vec<u8>) -> Handle<Image>| stock.next().map(|(w, h, d)| picture(w, h, d)).unwrap_or_default();
     let [paper, slate, strip, card, back, stamp, burst] = std::array::from_fn(|_| next(&mut picture));
     let trims = std::array::from_fn(|_| next(&mut picture));
-    let glow = picture(128, 128, soft_disc(), None);
+    let glow = picture(128, 128, soft_disc());
     let snow = [0x2545_F491, 0x9E37_79B1].map(|seed| {
         let (w, h, d) = stock::snow(seed);
-        picture(w, h, d, None)
+        picture(w, h, d)
     });
-    let [edges, rays] = [stock::edges(), stock::rays()].map(|(w, h, d)| picture(w, h, d, None));
+    let [edges, rays] = [stock::edges(), stock::rays()].map(|(w, h, d)| picture(w, h, d));
 
     for h in &snow {
         if let Some(i) = images.get_mut(h) {
@@ -1269,6 +1278,66 @@ fn make(world: &mut World) -> Kit {
     kit
 }
 
+/// Beside a patch that is shown larger than the atlas has it: it gets a picture of its own, drawn
+/// again at the size it has on this screen (a card's, on a large monitor, is three times the one in
+/// the atlas, and soft). That is done off to one side. The small one stands in for it, for the few
+/// frames that whatever is this large takes to arrive.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub struct Large(pub Patch);
+
+/// The large pictures there are, the newest last, and the ones that are being drawn.
+#[derive(Resource, Default)]
+struct Enlarger {
+    done: Vec<(Patch, usize, Handle<Image>)>,
+    drawing: Vec<(Patch, usize, Task<Vec<u8>>)>,
+}
+
+/// So many of them are kept for the next time.
+const KEPT: usize = 24;
+
+fn enlarge(mut e: ResMut<Enlarger>, mut images: ResMut<Assets<Image>>, mut shown: Query<(&Large, &ComputedNode, &mut ImageNode)>) {
+    if shown.is_empty() && e.drawing.is_empty() {
+        return;
+    }
+    let e = &mut *e;
+    e.drawing.retain_mut(|(p, px, task)| {
+        let Some(data) = check_ready(task) else { return true };
+        e.done.push((*p, *px, images.add(texture(*px as u32, *px as u32, 2, data))));
+        false
+    });
+    // (whoever is looking at one has a hold of it himself)
+    let most = KEPT.max(shown.iter().len() * 2);
+    if e.done.len() > most {
+        e.done.drain(..e.done.len() - most);
+    }
+    for (Large(p), node, mut image) in &mut shown {
+        let wide = node.size().max_element();
+        if wide <= patches::CELL as f32 {
+            continue;
+        }
+        // a little over, for one that is pointed at; and in steps, or a window that is being pulled
+        // larger would have them all drawn again at every pixel of it
+        let px = ((wide * 1.1) as usize).next_multiple_of(64).min(768);
+        let is = |q: &Patch, size: &usize| q == p && *size == px;
+        if let Some((.., large)) = e.done.iter().find(|(q, size, _)| is(q, size)) {
+            if image.image != *large {
+                image.image = large.clone();
+                image.rect = None;
+            }
+        } else if !e.drawing.iter().any(|(q, size, _)| is(q, size)) {
+            let p = *p;
+            let task = AsyncComputeTaskPool::get().spawn(async move {
+                let mut b = patches::draw(p, px);
+                finish(p, &mut b);
+                let mut data = b.bytes(hue::INK);
+                data.extend(b.halved().bytes(hue::INK));
+                data
+            });
+            e.drawing.push((p, px, task));
+        }
+    }
+}
+
 /// A soft round light, 128 across.
 fn soft_disc() -> Vec<u8> {
     (0..128 * 128)
@@ -1323,6 +1392,10 @@ pub fn self_check() -> Result<(), String> {
         if got.as_deref() != want {
             return Err(format!("{words:?} is broken as {got:?}"));
         }
+    }
+    let stock = [("paper", stock::paper()), ("tape", stock::tape()), ("card", stock::card()), ("card's back", stock::card_back()), ("stamp", stock::stamp()), ("burst", stock::burst())];
+    if let Some((what, _)) = stock.iter().chain(&super::scraps::cuttings()).find(|(_, b)| b.runs_off()) {
+        return Err(format!("the {what} runs over the edge of its own picture, and goes in steps at an angle"));
     }
     if SuitKind::ALL.iter().any(|k| still::window(*k).half.min_element() < 0.05) {
         return Err("a helmet on a patch has no window to put eyes in".into());

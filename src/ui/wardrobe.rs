@@ -8,7 +8,7 @@
 //! [`WardrobeFocus`], which is worked out here.
 
 use super::front::{chalk, hosting_slip, page};
-use super::kit::{column, row, say, Kit, Motion, Nest, Script, Tape, CREAM, FADED, INK, LEAF, SHEET_PAD};
+use super::kit::{column, row, say, Kit, Large, Motion, Nest, Script, Tape, CREAM, FADED, INK, LEAF, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, Selected, SuitCard, WearBtn};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
@@ -194,7 +194,7 @@ fn peg(p: &mut Nest, kit: &Kit, scraps: &Scraps, k: SuitKind, unlocked: bool, wo
             let full = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
             if unlocked {
                 // (a helmet has no rope round it, and is no smaller for that)
-                p.spawn((Node { left: Val::Percent(-11.0), top: Val::Percent(-7.0), width: Val::Percent(122.0), height: Val::Percent(122.0), ..full }, kit.patch_image(Patch::Head(k))));
+                p.spawn((Node { left: Val::Percent(-11.0), top: Val::Percent(-7.0), width: Val::Percent(122.0), height: Val::Percent(122.0), ..full }, kit.patch_image(Patch::Head(k)), Large(Patch::Head(k))));
             } else {
                 // nobody in it yet
                 p.spawn((full.clone(), kit.patch_image(Patch::Sign(Sign::Hoop)), BackgroundColor(Color::NONE)));
