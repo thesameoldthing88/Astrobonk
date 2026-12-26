@@ -18,10 +18,11 @@
 //! gets his beside him, on top of whoever is hemming him in: it is the way out, not the end.
 
 use super::{level, looks, ramp, Air, Beats, Event, EventFx, EventFxMsg, EventKind, On};
-use crate::bits::{Band, Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
+use crate::bits::{Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
 use crate::config::*;
 use crate::enemies::{SpatialHash, Telegraph};
 use crate::messages::{HitBy, HitMsg, Sfx, SfxAt};
+use crate::peril::Paper;
 use crate::pickups::{toss_pickup, Pickup, PickupAssets, PickupKind};
 use crate::planet::{CurrentPlanet, PropColliders, StageScoped};
 use crate::player::{InputIntent, LocalPlayer, Player, PlayerRig};
@@ -62,16 +63,23 @@ pub struct FallingStar {
     way: Option<Vec3>,
 }
 
-/// What is left of it: a burn that is still hot.
+/// What is left of it: a hole in the shape of a star, and hot.
+///
+/// (It was a round burn with a glowing rim at first. A ring on the ground is where something is about
+/// to land, and this is where something has.)
 #[derive(Component)]
 pub struct Crater {
     pub dir: Vec3,
     pub age: f32,
-    big: bool,
-    turn: f32,
+    /// Where it lies: its middle, and half way out and all the way to every place on its edge. (It goes
+    /// nowhere, so the ground is asked only once.)
+    mid: Vec3,
+    lay: Vec<[Vec3; 2]>,
 }
 
-const COOLS: f32 = 4.5;
+/// Seconds until it is ground again, and how much of its ring the hole takes up.
+const COOLS: f32 = 5.0;
+const HOLE: f32 = 0.70;
 
 pub fn register(app: &mut App) {
     use crate::net::is_simulating;
@@ -318,7 +326,9 @@ fn come_down(
         let (up, big, r) = (s.dir, s.big, ring(s.big));
         let (pitch, db) = if big { (-4.0, 4.0) } else { (0.0, 0.0) };
         sfx.write(SfxAt { pitch, db, ..SfxAt::new(Sfx::Starhit, at) });
-        commands.spawn((Crater { dir: up, age: 0.0, big, turn: at.x + at.z }, StageScoped));
+        let on = Paper::at(&planet, up);
+        let lay = outline(at.x + at.z).map(|p| [0.5, 1.0].map(|s| on.spot(p.to_angle(), p.length() * s * r * HOLE))).collect();
+        commands.spawn((Crater { dir: up, age: 0.0, mid: on.spot(0.0, 0.0), lay }, StageScoped));
         crate::fx::draw(&mut commands, move |b| {
             b.boom(at + up * 0.1, up, r * 0.92, GOLD);
             b.cheer(at + up * 0.3, up, if big { 16 } else { 8 }, 8.0, GOLD);
@@ -514,20 +524,68 @@ fn draw_stars(
     }
 }
 
-/// The burn cools: a hot rim that thins, and goes back to being ground.
+/// The edge of the hole, from the middle, the longest of its points about 1: five of them, none quite as
+/// long as the next, and places along every side, so that it lies on the ground. It ends where it
+/// began.
+fn outline(turn: f32) -> impl Iterator<Item = Vec2> {
+    const SIDE: usize = 3;
+    let tip = move |i: usize| {
+        let i = i % 10;
+        let out = if i % 2 == 0 { 0.92 + 0.08 * (turn * 3.7 + i as f32 * 2.1).sin() } else { 0.47 };
+        Vec2::from_angle(turn + i as f32 / 10.0 * TAU) * out
+    };
+    (0..=10 * SIDE).map(move |j| tip(j / SIDE).lerp(tip(j / SIDE + 1), (j % SIDE) as f32 / SIDE as f32))
+}
+
+/// The hole cools, from the edge inward: white hot, gold, ember, black. Then it is ground again.
 fn draw_craters(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Crater)>, mut bits: ResMut<Bits>) {
+    let (black, ember, gold) = (bits.soot * 0.55, Vec3::new(1.30, 0.34, 0.05), GOLD * 1.6);
+    let glow = |h: f32| {
+        if h > 0.7 {
+            gold.lerp(WHITE_HOT, (h - 0.7) / 0.3)
+        } else if h > 0.3 {
+            ember.lerp(gold, (h - 0.3) / 0.4)
+        } else {
+            black.lerp(ember, h.max(0.0) / 0.3)
+        }
+    };
     for (e, mut c) in &mut q {
         c.age += time.delta_secs();
-        let k = c.age / COOLS;
-        if k >= 1.0 {
+        if c.age >= COOLS {
             commands.entity(e).despawn();
             continue;
         }
-        let r = ring(c.big) * 0.52 * (1.0 + 0.10 * k);
-        let hot = (1.0 - k) * (1.0 - k);
-        let ember = Vec3::new(1.25, 0.30, 0.05);
-        let col = if k < 0.08 { WHITE_HOT } else { (GOLD * 1.5).lerp(ember, ((k - 0.08) / 0.35).min(1.0)) };
-        bits.band(Band { dir: c.dir, radius: r, line: 0.20 * hot.sqrt() + 0.02, inner: 0.9 * hot + 0.1, col, alpha: (1.4 * hot).min(1.0), wash: 0.45 * hot, teeth: 9, turn: c.turn });
+        if bits.behind_the_world(c.dir, RING.1) {
+            continue;
+        }
+        let (c, there) = (&*c, ((COOLS - c.age) / 1.8).min(1.0));
+        // (nobody is meant to look into it who does not like looking into things)
+        let hottest = if bits.calm { 0.6 } else { 1.0 };
+        let at = |row: &[Vec3; 2], s: f32| if s < 0.5 { c.mid.lerp(row[0], s * 2.0) } else { row[0].lerp(row[1], s * 2.0 - 1.0) };
+        let mut star = |wide: f32, col: Vec3, alpha: f32| {
+            for (from, to) in [(0.0, wide.min(0.5)), (0.5, wide)] {
+                if to > from {
+                    bits.floor(c.lay.iter().map(|row| [(at(row, from), col, alpha), (at(row, to), col, alpha)]));
+                }
+            }
+        };
+        star(1.0, black, 0.80 * there);
+        for (wide, lasts) in [(0.80, 1.7), (0.50, 2.7)] {
+            let h = 1.0 - c.age / lasts;
+            if h > 0.0 {
+                star(wide, glow(h * hottest), (h * 5.0).min(1.0) * 0.95);
+            }
+        }
+        // the lip of it glows longest, and goes out here and there
+        let old = c.age / 3.8;
+        if old < 1.0 {
+            bits.floor(c.lay.iter().enumerate().map(|(i, row)| {
+                let lasts = 0.62 + 0.38 * (i as f32 * 2.4 + c.mid.x).sin();
+                let alpha = ((lasts - old) * 6.0 + 1.0).clamp(0.0, 1.0) * (1.0 - old).sqrt();
+                let col = glow((0.85 - old) * hottest);
+                [(at(row, 1.0 - 0.07 * (1.0 - old)), col, alpha), (at(row, 1.03), col, alpha)]
+            }));
+        }
     }
 }
 
@@ -600,6 +658,15 @@ pub fn self_check() -> Result<(), String> {
             if place(&planet, dir, sphere::tangent_frame(dir).0, 0.0).distance(planet.surface_point(dir)) > 0.5 {
                 return Err("stars: one does not land where its ring is".into());
             }
+        }
+    }
+    // the hole is shut all the way round, has five points, and is no bigger than its ring was
+    for turn in [0.0f32, 1.3, -47.0] {
+        let edge: Vec<Vec2> = outline(turn).collect();
+        let far = |i: usize| edge[i % (edge.len() - 1)].length();
+        let points = (1..edge.len()).filter(|&i| far(i) > far(i - 1) && far(i) > far(i + 1)).count();
+        if edge[0].distance(edge[edge.len() - 1]) > 1e-4 || points != 5 || edge.iter().any(|p| p.length() * HOLE > 0.9) {
+            return Err(format!("stars: what one leaves is no star ({points} points)"));
         }
     }
     if worth(0) < STAR_GOLD.0 || worth(12) > STAR_GOLD.1 {
