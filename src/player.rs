@@ -581,7 +581,7 @@ pub fn player_physics(
         tech.grind_cd = (tech.grind_cd - dt).max(0.0);
         run.frenzy_timer = (run.frenzy_timer - dt).max(0.0);
         let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
-        // above base run speed? (Nova's "no cooldown while sprinting")
+        // faster than a run? (what Nova's and Aurora's suits like)
         run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * 1.08;
         // whoever put this body in the air (a jump, an uppercut, a drop pod) did it here
         if p.height > 0.02 || p.vel_r > 0.0 {

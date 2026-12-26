@@ -766,6 +766,10 @@ pub fn update_boss_bar(
     }
     *since += time.delta_secs().min(feel.step);
     let (large, long) = ANNOUNCED[b.kind.def().is_stage_boss as usize];
+    // (a page has a heading where he is written large)
+    if glass.has_page() {
+        *since = since.max(long);
+    }
     let home = kit::ease_out((*since - long) / 0.34);
     m.size = 1.0 + (large - 1.0) * (1.0 - home);
     m.nudge.y = 30.0 * (large - 1.0) / 0.55 * (1.0 - home);
@@ -900,7 +904,8 @@ pub fn hide_mid_hud_under_panels(
 /// showing, so a level-up or the pause menu never prints over a boss's name, and the bottom
 /// band grows with the tray, whose items wrap onto more rows as a build fills out (P03), so a
 /// card or a button never lands on one. The table is wide enough to reach the tally, so it
-/// starts under it, and has the tray's room.
+/// starts under it, and has the tray's room. What he has written beside a heading would lie over
+/// the end of the boss's bar: it is not up while there is one.
 pub fn keep_panels_clear_of_hud(
     phase: Res<RunPhase>,
     ui: Res<UiScale>,
@@ -908,8 +913,12 @@ pub fn keep_panels_clear_of_hud(
     boss_bar: Query<&Visibility, With<BossBar>>,
     tray: Query<&ComputedNode, With<tray::Tray>>,
     mut q: Query<&mut Node, With<super::RunOverlay>>,
+    mut remarks: Query<&mut Visibility, (With<super::panels::Remark>, Without<BossBar>)>,
 ) {
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
+    for mut v in &mut remarks {
+        v.set_if_neq(if boss { Visibility::Hidden } else { Visibility::Inherited });
+    }
     let paused = *phase == RunPhase::Paused;
     let top = match () {
         _ if boss => crate::config::HUD_TOP_BAND_BOSS,

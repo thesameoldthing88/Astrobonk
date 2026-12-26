@@ -623,7 +623,7 @@ impl PlayerState {
                 a += bonus;
             }
         }
-        // Slipstream Nova: weapons barely cool down while she's sprinting.
+        // Slipstream Nova: more than twice the shots, for as long as he is faster than a run.
         if self.character == AstronautKind::Nova && self.fast_move {
             a += 1.3;
         }
@@ -728,7 +728,7 @@ impl PlayerState {
         s
     }
 
-    /// Aura-radius multiplier — Aurora Prime's fields swell while she's sprinting.
+    /// Aura-radius multiplier — Aurora Prime's fields swell while he is faster than a run.
     pub fn aura_scale(&self) -> f32 {
         if self.character == AstronautKind::Aurora && self.fast_move {
             1.35

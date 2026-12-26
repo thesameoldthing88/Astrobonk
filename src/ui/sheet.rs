@@ -130,7 +130,8 @@ fn lay_out(
         for (body, node, kids) in &written {
             let need: f32 = kids.iter().filter_map(|k| sizes.get(k).ok()).map(|k| k.content_size.y.max(k.size.y)).sum::<f32>() + (kids.len() as f32 - 1.0) * 4.0 / node.inverse_scale_factor.max(1e-3);
             let wide = kids.iter().filter_map(|k| sizes.get(k).ok()).map(|k| k.content_size.x.max(k.size.x)).fold(0.0, f32::max);
-            if need > node.size.y + 3.0 || wide > node.size.x + 1.0 {
+            let unit = 1.0 / node.inverse_scale_factor.max(1e-3);
+            if need > node.size.y + 3.0 * unit || wide > node.size.x + unit {
                 warn!("CARD {:?} does not fit: needs {:.0}x{:.0}, has {:.0}x{:.0}", body.0, wide, need, node.size.x, node.size.y);
             }
         }

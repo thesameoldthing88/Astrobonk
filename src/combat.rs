@@ -564,7 +564,7 @@ pub fn weapon_fire(
     let atk_speed = run.attack_speed();
     let stats = run.live_stats();
     let crit_ch = run.crit_chance(); // captured before the &mut weapons loop (Reticle pulse)
-    let aura_sc = run.aura_scale(); // Aurora's fields swell while sprinting
+    let aura_sc = run.aura_scale(); // Aurora's fields swell at speed
     let overheat = run.has_item(ItemKind::TheOverheat);
     let ring = run.airborne && run.has_item(ItemKind::AntiGravBoots);
     procs.jam = (procs.jam - dt).max(0.0);

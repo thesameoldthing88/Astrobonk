@@ -108,7 +108,7 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     let name = crate::run::daily_name(crate::run::daily_seed(day));
     let (best, assisted) = if save.daily_day == day { (save.daily_best, save.daily_best_assisted) } else { (0, 0) };
     // (what it is, which its name does not say, and once there is one, his best in what it pays)
-    let mut score = "today's rock, same for all".to_string();
+    let mut score = "same rock for everyone".to_string();
     if best > 0 {
         score += &format!("\nmy best: {} silver", commas(best as i64));
     }
