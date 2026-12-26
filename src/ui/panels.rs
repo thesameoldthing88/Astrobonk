@@ -111,7 +111,7 @@ fn whereabouts(at: &UiGlobalTransform, node: &ComputedNode) -> (Vec2, f32) {
 #[derive(Component)]
 pub struct AskBtn;
 
-/// ...with the button in it, and until when it is up, in real seconds.
+/// ...with the button in it, and how much longer it is up.
 #[derive(Component)]
 pub struct Sure(pub f32);
 
@@ -126,24 +126,26 @@ pub fn ask(
     mut sure: Query<(Entity, &ChildOf, &mut Sure, &mut Node, &mut Motion)>,
     mut finger: ResMut<super::finger::Finger>,
 ) {
-    let (now, then) = (time.elapsed_secs(), time.elapsed_secs() - time.delta_secs());
+    // (a hitch must not eat a question before anybody has read it)
+    let dt = time.delta_secs().min(0.1);
     let which = asks.iter().find(|(_, i, _)| i.is_changed() && **i == Interaction::Pressed).map(|(.., at)| at.parent());
     for (e, at, mut s, mut n, mut m) in &mut sure {
         // what the finger is taken to, and back from when nobody has said yes
         let ends = asks.iter().find(|(.., p)| p.parent() == at.parent()).map(|a| a.0).zip(answers.iter().find(|(_, p)| p.parent() == e).map(|a| a.0));
-        let up = |t: f32| t < s.0;
-        let read = |t: f32| up(t) && s.0 - t < ASKING - super::finger::SETTLE;
+        let (then, now) = (s.0, s.0 - dt);
+        let read = |left: f32| left > 0.0 && left < ASKING - super::finger::SETTLE;
         match ends {
             Some((asks, answer)) if read(now) && !read(then) => finger.lead(asks, answer),
-            Some((asks, answer)) if up(then) && !up(now) => finger.lead(answer, asks),
+            Some((asks, answer)) if then > 0.0 && now <= 0.0 => finger.lead(answer, asks),
             _ => {}
         }
+        s.0 = now.max(0.0);
         if let Some(which) = which {
             // (one question at a time)
-            s.0 = if at.parent() == which { now + ASKING } else { 0.0 };
+            s.0 = if at.parent() == which { ASKING } else { 0.0 };
             m.replay();
         }
-        let d = if now < s.0 { Display::Flex } else { Display::None };
+        let d = if s.0 > 0.0 { Display::Flex } else { Display::None };
         if n.display != d {
             n.display = d;
         }
