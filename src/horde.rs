@@ -44,6 +44,7 @@ use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, CompareFunction, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::storage::ShaderStorageBuffer;
 use bevy::shader::ShaderRef;
 use std::collections::HashMap;
 
@@ -55,6 +56,7 @@ mod crowd;
 pub(crate) mod figures;
 mod marks;
 pub mod sheets;
+mod sight;
 
 pub use acting::{act, come_round, overhear, Acting};
 pub use marks::{cold_material, marks, struck_material};
@@ -66,7 +68,7 @@ pub struct HordePlugin;
 impl Plugin for HordePlugin {
     fn build(&self, app: &mut App) {
         crate::toon::our_shader(app, &HORDE_SHADER, "horde.wgsl", include_str!("horde.wgsl"));
-        app.add_plugins((MaterialPlugin::<HordeMat>::default(), crowd::CrowdPlugin));
+        app.add_plugins((MaterialPlugin::<HordeMat>::default(), crowd::CrowdPlugin, sight::plugin));
         app.add_systems(PostUpdate, detail.run_if(resource_exists::<crate::enemies::EnemyAssets>));
     }
 }
@@ -79,6 +81,9 @@ pub type HordeMat = ExtendedMaterial<StandardMaterial, HordeSkin>;
 pub struct HordeSkin {
     #[uniform(100)]
     look: Look,
+    /// Where he stands, which nobody in the crowd may hide (`sight`).
+    #[storage(101, read_only, visibility(vertex, fragment))]
+    him: Handle<ShaderStorageBuffer>,
 }
 
 /// Bodies, or the light round one: the one thing about a horde material that is a pipeline of
@@ -147,6 +152,9 @@ impl MaterialExtension for HordeSkin {
         shader()
     }
     fn prepass_vertex_shader() -> ShaderRef {
+        shader()
+    }
+    fn prepass_fragment_shader() -> ShaderRef {
         shader()
     }
     /// The same vertex buffer for the main pass, the prepass and the shadow maps: Bevy's own
@@ -724,7 +732,7 @@ pub fn material() -> HordeMat {
     let look = Look { danger: Vec4::ONE, flash: Vec4::ONE, mode: Vec4::ZERO, aura, heart, kinds };
     let mut m = HordeMat {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.62, reflectance: 0.35, ..default() },
-        extension: HordeSkin { look },
+        extension: HordeSkin { look, him: sight::HIM },
     };
     Taste::default().paint(&mut m);
     m
