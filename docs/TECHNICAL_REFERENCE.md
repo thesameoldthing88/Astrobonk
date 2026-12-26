@@ -183,6 +183,7 @@ marked *headless* do nothing in a window.
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
 | `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
 | `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
+| `--ghosts` | windowed, dev | asks every draw the renderer has kept from the frame before whether that body is still there, in that mesh, under that number (`ghosts.rs`). A `GHOST` line in the log is a bug, whether anybody saw it or not |
 | `--bank FILE` | dev | another set of recordings for one run (section 17) |
 
 ### 3.1c The scripts in `tools/dev/`
@@ -385,6 +386,7 @@ Everything else is registered directly in `main()` (`src/main.rs:90-333`).
 | `StageScoped` | Everything spawned for a stage carries it; stage changes and `OnExit(InRun)` despawn all of it, astronauts included | Carry anything you need across (sheets) before the sweep |
 | Pots and bosses are `Enemy` | A pot is `Pot` + `Enemy{speed 0, contact_cd INF, hp 1}` (`src/interact.rs:164-192`); a boss is `Enemy{kind: Bruiser}` + `Boss` (`src/enemies.rs:659-677`) | Filter pots out (`Without<Pot>`, `speed == 0`) wherever "enemy" means horde; key boss visuals off `BossKind`, never `Enemy.kind` |
 | Snapshot before mutate | Systems that loop `&mut` over enemies first copy astronaut positions into a `Vec<AstronautSnap>` (`src/player.rs:44-53`) | Bevy query conflicts (B0001) and cost |
+| Taking a mesh off | `Mesh3d` goes together with its `MeshMaterial3d`, never alone (or the entity is hidden, or despawned) | Bevy 0.18 forgets a retained draw when the MATERIAL goes. A part that keeps its paint is drawn for ever, under a number that is given to whoever is spawned next, and now and then there is a grey spike right across the picture (an emptied weapon slot did it; `--ghosts` finds such things) |
 | Great-circle distance | Targeting uses `sphere::arc_dist`, never `Vec3::distance`, for "who is nearest" (`src/player.rs:55-64`) | Chords under-read across the planet |
 
 ---

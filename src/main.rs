@@ -30,6 +30,7 @@ mod film;
 mod foley;
 mod fx;
 mod gallery;
+mod ghosts;
 mod gimmicks;
 mod ground;
 mod guests;
@@ -190,6 +191,7 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin, bits::BitsPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        .add_plugins(ghosts::GhostPlugin)
         // the hole in the dark that every change of scene is made behind
         .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
