@@ -25,11 +25,30 @@ pub enum Does {
     Look,
     /// Left and right, on a page.
     Aside,
+    /// An answer that has a key of its own (E takes what is in a chest, and walks away from a
+    /// shop). On a pad the lower button is yes and the right one is back, everywhere, and that is
+    /// what it says there: the first on keys, the second on a pad.
+    Answer(Act, Act),
 }
 
 impl From<Act> for Does {
     fn from(a: Act) -> Self {
         Does::Act(a)
+    }
+}
+
+/// What is on a button beside the word: a key, or none.
+pub struct CapFor(pub Option<Does>);
+
+impl From<Option<Act>> for CapFor {
+    fn from(a: Option<Act>) -> Self {
+        Self(a.map(Does::Act))
+    }
+}
+
+impl From<Does> for CapFor {
+    fn from(d: Does) -> Self {
+        Self(Some(d))
     }
 }
 
@@ -59,6 +78,7 @@ impl Does {
             Does::Act(a) => acts.faces(a),
             Does::Walk => acts.walking(),
             Does::Look => vec![acts.looking_with()],
+            Does::Answer(keys, pad) => acts.faces(if acts.on_pad() { pad } else { keys }),
             Does::Aside => [Way::Left, Way::Right].into_iter().filter_map(|w| acts.face(Act::Point(w))).collect(),
         }
     }
@@ -82,7 +102,10 @@ impl Keycap {
 
     /// For the pad that plays by itself (`input::robot`): is this one for that, and is that on it?
     pub fn is_for(&self, name: &str) -> bool {
-        Does::named(name) == Some(self.does)
+        match (Does::named(name), self.does) {
+            (Some(Does::Act(a)), Does::Answer(keys, pad)) => a == keys || a == pad,
+            (does, mine) => does == Some(mine),
+        }
     }
     pub fn says(&self, what: &str) -> bool {
         self.says.iter().any(|f| match f {

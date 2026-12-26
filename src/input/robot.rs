@@ -21,7 +21,8 @@
 //! hands 4                 the same, until he has answered so many hands of cards
 //! stay pause 1            for so long nothing else may come up; stay feet 0.5: no jump, no slide
 //! expect page pause       or it has failed: page; on WORDS (the finger); says WORDS (the glass);
-//!                         pad, keys (what the glass thinks he is holding); cap use G; walk 0.5
+//!                         pad, keys (what the glass thinks he is holding); cap use G; walk 0.5;
+//!                         felt 0.1, calm (the most the motors were told in the last second)
 //! unplug / plug / pad 2   pulled out, put back in; from now on with the other one
 //! drift left 0.2 0.1      what a worn stick says when nobody touches it
 //! key KeyW [for 1]        a key of the keyboard (`key AltLeft+Enter`: one after the other, and
@@ -239,7 +240,7 @@ fn understand(line: &str) -> Option<Deed> {
         "hands" => Deed::Hands(num(0)? as u32),
         "expect" => {
             let (what, which) = rest.split_once(' ').unwrap_or((rest, ""));
-            if !["page", "on", "says", "pad", "keys", "cap", "walk"].contains(&what) {
+            if !["page", "on", "says", "pad", "keys", "cap", "walk", "felt", "calm"].contains(&what) {
                 return None;
             }
             Deed::Expect(what.into(), which.trim().into())
@@ -558,7 +559,7 @@ fn play(
     time: Res<Time<Real>>,
     mut robot: ResMut<Robot>,
     (mut sockets, mut keys, mut motion): (Sockets, MessageWriter<KeyboardInput>, MessageWriter<MouseMotion>),
-    (glass, eyes, acts): (Glass, Eyes, Res<Acts>),
+    (glass, eyes, acts, hands): (Glass, Eyes, Res<Acts>, Res<crate::rumble::Hands>),
     window: Query<Entity, With<PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -761,6 +762,8 @@ fn play(
                 "keys" => !acts.on_pad(),
                 "cap" => glass.cap_says(&which),
                 "walk" => which.parse::<f32>().is_ok_and(|w| (eyes.wish() - w).abs() < 0.06),
+                "felt" => which.parse::<f32>().is_ok_and(|f| hands.lately() >= f),
+                "calm" => hands.lately() < 0.02,
                 _ => false,
             };
             if !so && r.here > 1.5 && r.frames > 6 { Step::Fail(format!("that is not so (he wants {:.2} of a run)", eyes.wish())) } else { when(so) }

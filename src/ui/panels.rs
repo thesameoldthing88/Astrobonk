@@ -11,6 +11,7 @@
 //! In a squad nothing stands still behind any of them, and they say so (`hurry`); whoever goes
 //! down over one is let go of it (`interact::let_go`). What would end a run asks first ([`ask`]).
 
+use super::caps::Does;
 use super::cards::{self, CardSpec, Fate, Home, Laid};
 use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
 use super::finger::{Finger, First};
@@ -570,7 +571,7 @@ pub fn chest_panel(
                 });
                 root.spawn(Node { justify_content: JustifyContent::Center, ..row(14.0) }).with_children(|p| {
                     // (1 and 2 do it too, and ENTER takes it)
-                    kit.button_with(p, Tape::Mint, Some(Act::Use), "TAKE IT", 22.0, |p| {
+                    kit.button_with(p, Tape::Mint, Does::Answer(Act::Use, Act::Yes), "TAKE IT", 22.0, |p| {
                         if cost > 0 {
                             count(p, &kit, &format!("-{}", commas(cost as i64)), Some(Patch::Sign(Sign::Gold)));
                         }
@@ -777,7 +778,7 @@ pub fn shop_panel(
                         p.spawn(kit.patch(Patch::Sign(Sign::Gold), 32.0));
                         p.spawn(Sticker::new(commas(run.gold as i64), 22.0, GOLD));
                     });
-                    let mut out = kit.button(p, Tape::Cream, Some(Act::Use), "WALK AWAY", 22.0);
+                    let mut out = kit.button(p, Tape::Cream, Does::Answer(Act::Use, Act::Back), "WALK AWAY", 22.0);
                     out.insert(ShopClose);
                     if first.is_none() {
                         out.insert(First::default());

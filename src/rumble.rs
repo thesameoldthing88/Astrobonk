@@ -288,7 +288,7 @@ fn speak(
     let dt = time.delta_secs().min(0.1);
     let (low, high) = hands.step(dt);
     let want = ((low * much).clamp(0.0, 1.0), (high * much).clamp(0.0, 1.0));
-    hands.lately = want.0.max(want.1).max(hands.lately - dt);
+    hands.lately = want.0.max(want.1).max(hands.lately - time.delta_secs());
     hands.since += dt;
     let (had, since) = (hands.told, hands.since);
     let nothing = |(a, b): (f32, f32)| a.max(b) < 0.015;

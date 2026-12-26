@@ -62,13 +62,12 @@
 //! **Colour.** The palette is below. `palette.danger()` is for danger and nothing else; on
 //! anything dark put it through `legible`, because not every player's danger is a bright red.
 
-use super::caps::{Does, Keycap};
+use super::caps::{CapFor, Does, Keycap};
 use super::patches::{self, hue, Patch, Sheet};
 use super::stock::{self, Trim};
 use super::{still, typeface};
 use crate::content::characters::SuitKind;
 use crate::content::Rarity;
-use crate::input::Act;
 use crate::save::MetaSave;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilitySystems;
@@ -371,12 +370,13 @@ impl Kit {
 
     /// A button: a strip of tape, with its key beside the word. What is returned is the part
     /// that is clicked: it carries `Button`, holds still, and is where your marker goes.
-    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<Act>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
+    pub fn button<'a>(&self, p: &'a mut Nest, tape: Tape, key: impl Into<CapFor>, words: impl Into<String>, size: f32) -> EntityCommands<'a> {
         self.button_with(p, tape, key, words, size, |_| {})
     }
 
     /// A button with something after the word: a count, a price, a patch.
-    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: Option<Act>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+    pub fn button_with<'a>(&self, p: &'a mut Nest, tape: Tape, key: impl Into<CapFor>, words: impl Into<String>, size: f32, more: impl FnOnce(&mut Nest)) -> EntityCommands<'a> {
+        let CapFor(key) = key.into();
         let mut e = p.spawn((Button, Tactile, Node { flex_shrink: 0.0, ..default() }));
         e.with_children(|p| {
             p.spawn((

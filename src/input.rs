@@ -911,9 +911,6 @@ impl Acts {
     pub fn mouse_came(&self) -> bool {
         self.moused
     }
-    pub fn page(&self) -> &Page {
-        &self.page
-    }
     pub fn map(&self) -> &Map {
         &self.map
     }
@@ -943,9 +940,6 @@ impl Acts {
     }
     pub fn stop_listening(&mut self) {
         self.hush = false;
-    }
-    pub fn is_listening(&self) -> bool {
-        self.hush
     }
 
     // ---- what it is called
@@ -1045,7 +1039,7 @@ impl Acts {
         // stick and a finger on a trackpad that calls itself a mouse are one man on a sofa.)
         let mut down: Vec<Stroke> = t.down.clone();
         let mut just: Vec<Stroke> = t.just.clone();
-        let mut add = |to: &mut Vec<Stroke>, from: &[GamepadButton]| {
+        let add = |to: &mut Vec<Stroke>, from: &[GamepadButton]| {
             for s in from.iter().map(|b| Stroke::Pad(*b)) {
                 if !to.contains(&s) {
                     to.push(s);

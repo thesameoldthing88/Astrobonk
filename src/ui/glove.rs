@@ -129,25 +129,33 @@ impl Sprung {
 }
 
 /// Where the hand comes from: under it on the right, or from the other side, or from above, or
-/// (at something as tall as a card) from a little further up. It takes the one where it lies on the
-/// least writing: the line under a tape is mostly about that tape, and the price beside a card is
-/// a price.
+/// (at something as tall as a card) from a little further up. At one line of many it lies flat, at
+/// the end of that line, the way a hand is printed in a margin. It takes the one where it lies on
+/// the least writing: the line under a tape is mostly about that tape, and the price beside a card
+/// is a price.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Side {
     left: bool,
     above: bool,
     inside: bool,
+    flat: bool,
 }
 
+/// How it lies at the end of a line, from pointing up.
+const LEVEL: f32 = 1.38;
 /// How much of it there is along the way from its fingertip (0) to its wrist (1): how far along, and
 /// how far to every side.
-const BULK: [(f32, f32); 4] = [(0.10, 7.0), (0.42, 12.0), (0.70, 15.0), (1.0, 12.0)];
+const BULK: [(f32, f32); 4] = [(0.10, 9.0), (0.42, 17.0), (0.70, 20.0), (1.0, 17.0)];
 
 impl Side {
     /// Its turn, from pointing up.
     fn turn(self) -> f32 {
-        let t = if self.above { std::f32::consts::PI - SLANT } else { SLANT };
+        let t = if self.flat { LEVEL } else if self.above { std::f32::consts::PI - SLANT } else { SLANT };
         if self.left { t } else { -t }
+    }
+    /// It is the other hand. (At the end of a line his thumb is on top.)
+    fn mirrored(self) -> bool {
+        self.left != self.flat
     }
     /// Towards its wrist.
     fn back(self) -> Vec2 {
@@ -170,17 +178,28 @@ impl Side {
             let far = s.tip(half, mid, turn) + s.back() * SIZE * 0.86;
             far.x > 10.0 && far.y > 10.0 && far.x < room.x - 10.0 && far.y < room.y - 10.0
         };
-        let ways = [(false, false), (true, false), (false, true), (true, true)];
-        let tall = half.y > 70.0;
-        let all = ways.into_iter().flat_map(|(left, above)| [false, true].into_iter().filter(move |i| tall || !i).map(move |inside| Side { left, above, inside }));
-        all.enumerate()
+        let mut all = Vec::with_capacity(8);
+        if is_a_line(half) {
+            all.extend([true, false].map(|left| Side { left, flat: true, ..default() }));
+        }
+        for (left, above) in [(false, false), (true, false), (false, true), (true, true)] {
+            all.push(Side { left, above, ..default() });
+            if half.y > 70.0 {
+                all.push(Side { left, above, inside: true, ..default() });
+            }
+        }
+        all.into_iter()
+            .enumerate()
             .filter(|(_, s)| fits(s))
             .map(|(i, s)| (s.over(half, mid, turn, written) + 14.0 * i as f32 - if was == Some(s) { 70.0 } else { 0.0 }, s))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map_or_else(Self::default, |(_, s)| s)
     }
-    /// The corner it points at, a little inside.
+    /// The corner it points at, a little inside; or the end of the line.
     fn tip(self, half: Vec2, mid: Vec2, turn: f32) -> Vec2 {
+        if self.flat {
+            return mid + Vec2::from_angle(turn).rotate(Vec2::new(if self.left { 3.0 - half.x } else { half.x - 3.0 }, 1.0));
+        }
         let inset = Vec2::new((half.x * 0.24).min(15.0), (half.y * 0.32).min(16.0) + if self.inside { 24.0 } else { 0.0 });
         let corner = (half - inset) * Vec2::new(if self.left { -1.0 } else { 1.0 }, if self.above { -1.0 } else { 1.0 });
         mid + Vec2::from_angle(turn).rotate(corner)
@@ -208,10 +227,11 @@ pub(super) fn show(
     (state, focus, selected): (Res<State<AppState>>, Res<WardrobeFocus>, Res<Selected>),
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
-    (places, spots, written): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>, Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<Text>>),
-    kids: Query<&Children>,
+    (places, spots): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>),
+    written: Query<(Entity, &ComputedNode, &UiGlobalTransform, &InheritedVisibility), Or<(With<Text>, With<Keycap>)>>,
+    (kids, parents): (Query<&Children>, Query<&ChildOf>),
     moving: Query<(), With<Motion>>,
-    mut overlay: Query<&mut Visibility, With<Overlay>>,
+    mut overlay: Query<(Entity, &mut Visibility), With<Overlay>>,
     mut parts: ParamSet<(
         Query<(&mut Node, &mut UiTransform), With<Loop>>,
         Query<&mut UiTransform, With<Palm>>,
@@ -221,7 +241,7 @@ pub(super) fn show(
     mut layers: Query<(&mut ImageNode, Has<Rubber>), Or<(With<Rubber>, With<Sticker>)>>,
     mut pose: Local<Pose>,
 ) {
-    let Ok(mut vis) = overlay.single_mut() else {
+    let Ok((own, mut vis)) = overlay.single_mut() else {
         if let (Some(kit), true) = (kit, overlay.is_empty()) {
             spawn(&mut commands, &kit);
         }
@@ -254,8 +274,9 @@ pub(super) fn show(
     if was != Some(e) {
         let words: Vec<Rect> = written
             .iter()
-            .filter(|(n, _, v)| v.get() && n.size().min_element() > 1.0)
-            .map(|(n, at, _)| {
+            // (what is on his own wrist goes with him)
+            .filter(|(e, n, _, v)| v.get() && n.size().min_element() > 1.0 && !parents.iter_ancestors(*e).any(|a| a == own))
+            .map(|(_, n, at, _)| {
                 let (scale, turn, mid) = at.to_scale_angle_translation();
                 let (r, half) = (Mat2::from_angle(turn), n.size() * scale.abs() * k * 0.5);
                 Rect::from_center_half_size(mid * k, r.x_axis.abs() * half.x + r.y_axis.abs() * half.y)
@@ -315,7 +336,7 @@ pub(super) fn show(
     let lean = if calm { 0.0 } else { (pose.tip.speed.x * 0.00055).clamp(-0.30, 0.30) };
     let turned = pose.side.turn() + lean;
     let grown = pose.size.at.x.clamp(0.6, 1.6);
-    let mirror = Vec2::new(if pose.side.left { -1.0 } else { 1.0 }, 1.0);
+    let mirror = Vec2::new(if pose.side.mirrored() { -1.0 } else { 1.0 }, 1.0);
     let from_tip = |p: Vec2| Vec2::from_angle(turned).rotate((p - TIP) * mirror) * SIZE / 100.0 * grown;
     let tip = pose.tip.at + back * tap;
     if let Ok(mut tf) = parts.p1().single_mut() {
@@ -343,8 +364,8 @@ pub(super) fn show(
     let new = pose.worn != Some(worn);
     pose.worn = Some(worn);
     for (mut img, rubber) in &mut layers {
-        if img.flip_x != pose.side.left {
-            img.flip_x = pose.side.left;
+        if img.flip_x != pose.side.mirrored() {
+            img.flip_x = pose.side.mirrored();
         }
         if rubber && new {
             img.color = worn;
@@ -390,7 +411,9 @@ pub(super) fn check() -> Result<(), String> {
         ("a tape with nothing under it", at(200.0, 300.0, 160.0, 40.0), vec![], Side::default()),
         ("the first tier on the chart, and the line about it", at(141.0, 562.0, 142.0, 37.0), vec![at(245.0, 601.0, 176.0, 20.0)], Side { left: true, ..default() }),
         ("a card, and what SKIP pays", at(639.0, 360.0, 254.0, 390.0), vec![at(776.0, 598.0, 28.0, 18.0), at(636.0, 519.0, 112.0, 18.0)], Side { inside: true, ..default() }),
-        ("a tape in the corner of the glass", at(1230.0, 780.0, 90.0, 30.0), vec![], Side { left: true, above: true, inside: false }),
+        ("a tape in the corner of the glass", at(1230.0, 780.0, 90.0, 30.0), vec![], Side { left: true, above: true, ..default() }),
+        ("a line with its name on the left", at(745.0, 202.0, 654.0, 44.0), vec![at(485.0, 202.0, 110.0, 16.0), at(478.0, 240.0, 96.0, 16.0)], Side { left: true, flat: true, ..default() }),
+        ("a line with another one on the left of it", at(923.0, 254.0, 318.0, 30.0), vec![at(800.0, 254.0, 40.0, 14.0), at(697.0, 254.0, 60.0, 24.0)], Side { flat: true, ..default() }),
     ] {
         let got = Side::of(thing.half_size(), thing.center(), 0.0, room, &written, None);
         if got != want {

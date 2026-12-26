@@ -467,5 +467,8 @@ fn once() -> Result<(), String> {
     he.press(ctrl);
     say(he.acts.slide(true, false) == (true, true), "HOLD does not hold")?;
     he.release(ctrl);
-    say(he.acts.slide(true, true) == (false, false), "HOLD holds by itself")
+    say(he.acts.let_go(Act::Slide), "nobody hears that a key has been let go of")?;
+    say(he.acts.slide(true, true) == (false, false), "HOLD holds by itself")?;
+    he.frame();
+    say(!he.acts.let_go(Act::Slide), "a key is let go of twice")
 }
