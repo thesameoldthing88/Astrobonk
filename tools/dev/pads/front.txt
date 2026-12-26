@@ -1,5 +1,5 @@
 # Once round the front of the house with a pad, and a photograph of everything.
-#   SIZE=1280x800 tools/dev/win.sh 560 PREFIX --dev --hurry --pad tools/dev/pads/front.txt
+#   SIZE=1280x800 tools/dev/win.sh 7200 PREFIX --dev --hurry --pad tools/dev/pads/front.txt
 until title 120; wait 1.5
 expect keys                         # it is plugged in, and nobody has touched it
 press south; expect pad             # whoever picks it up is shown where he is, and that is all

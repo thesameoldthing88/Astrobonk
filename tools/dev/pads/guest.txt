@@ -1,6 +1,6 @@
 # A GUEST WITH A PAD, in somebody else's run. (The host's log says how long his wishes are when they
 # get there: `NET rx: ... wishes [(1, 0.42)]`.)
-#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" tools/dev/coop.sh 1200 PREFIX
+#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" tools/dev/coop.sh 7200 PREFIX
 until ground 600; wait 1
 stick left 0 0.5; wait 2; expect pad; expect walk 0.42; stick left 0 1; wait 1.5; expect walk 1; stick left 0 0; wait 0.5; expect walk 0
 hands 2; shot guest-after-cards

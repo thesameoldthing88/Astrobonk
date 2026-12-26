@@ -7,14 +7,15 @@
 #   CLIENTS=1..3     how many clients join (default 1; 3 = a full squad of four)
 #   JOIN_DELAY=6     seconds after the host starts before the first client joins (a drop-in test
 #                    wants 30+); later clients follow 4 s apart
+#   BIN=FILE         another build than ./.astrobonk-bin (as in win.sh)
 #   HOST_ARGS=...    extra args for the host only;  CLIENT_ARGS=... for the clients only
 #   CLIENT_BOT=0     clients without --botinput (an idle player: a drop-in's autopilot drives)
 #   CLIENT_PICK=0    clients without --autopick (whoever plays answers his own cards). With both of
 #                    them off a guest can play with a pad that is not there:
-#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" coop.sh 900 PREFIX
+#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" coop.sh 7200 PREFIX
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
-CLIENTS=${CLIENTS:-1}; JOIN_DELAY=${JOIN_DELAY:-6}; CLIENT_BOT=${CLIENT_BOT:-1}
+CLIENTS=${CLIENTS:-1}; JOIN_DELAY=${JOIN_DELAY:-6}; CLIENT_BOT=${CLIENT_BOT:-1}; BIN=${BIN:-./.astrobonk-bin}
 PORT=$((5100 + RANDOM % 800))
 free_display() { for n in $(seq 110 199); do [ -e /tmp/.X$n-lock ] || { echo $n; return; }; done; }
 D=(); X=(); P=(); A=(); NAMES=(host)
@@ -25,12 +26,12 @@ for i in $(seq 0 "$CLIENTS"); do
 done
 BOT=--botinput; [ "$CLIENT_BOT" = 0 ] && BOT=
 PICK=--autopick; [ "$CLIENT_PICK" = 0 ] && PICK=
-DISPLAY=:${D[0]} APPDATA=${A[0]} ./.astrobonk-bin --host --port $PORT --autodrop --botinput --autopick --netlog $HOST_ARGS "$@" > "$PFX-host.log" 2>&1 & P+=($!)
+DISPLAY=:${D[0]} APPDATA=${A[0]} "$BIN" --host --port $PORT --autodrop --botinput --autopick --netlog $HOST_ARGS "$@" > "$PFX-host.log" 2>&1 & P+=($!)
 echo ":${D[0]}" > "$PFX-host.display"
 sleep "$JOIN_DELAY"
 for i in $(seq 1 "$CLIENTS"); do
   n=${NAMES[$i]}
-  DISPLAY=:${D[$i]} APPDATA=${A[$i]} ./.astrobonk-bin --join 127.0.0.1 --port $PORT --autodrop $BOT $PICK --netlog $CLIENT_ARGS "$@" > "$PFX-$n.log" 2>&1 & P+=($!)
+  DISPLAY=:${D[$i]} APPDATA=${A[$i]} "$BIN" --join 127.0.0.1 --port $PORT --autodrop $BOT $PICK --netlog $CLIENT_ARGS "$@" > "$PFX-$n.log" 2>&1 & P+=($!)
   echo ":${D[$i]}" > "$PFX-$n.display"
   [ "$i" -lt "$CLIENTS" ] && sleep 4
 done

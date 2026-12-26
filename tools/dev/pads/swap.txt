@@ -1,7 +1,7 @@
 # A KEY THAT WAS PUT SOMEWHERE ELSE, and the game started again. Two runs over one save:
 #   A=$(mktemp -d)
-#   APPDATA=$A tools/dev/win.sh 600 PREFIX-1 --dev --hurry --pad tools/dev/pads/swap.txt
-#   APPDATA=$A tools/dev/win.sh 900 PREFIX-2 --dev --hurry --pad tools/dev/pads/swapped.txt
+#   APPDATA=$A tools/dev/win.sh 7200 PREFIX-1 --dev --hurry --pad tools/dev/pads/swap.txt
+#   APPDATA=$A tools/dev/win.sh 7200 PREFIX-2 --dev --hurry --pad tools/dev/pads/swapped.txt
 until title 120; wait 1.5; press south; wait 0.5
 take SETTINGS; until settings 20; wait 0.5; press rb; wait 0.6; press rb; until settings:hands 10; wait 0.8; shot hands
 to USE; expect on USE E; press south; wait 0.6; shot asks; key KeyG; wait 0.6; expect on USE G; shot answered

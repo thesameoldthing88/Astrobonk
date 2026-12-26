@@ -29,6 +29,7 @@
 //!                         both down);  mouse 40 0: a hand on the mouse
 //! clock 0.033             from now on so much goes by with every picture, however long that takes
 //!                         to draw: for what is about tenths of a second, on any machine
+//! lend 25                 gold, for what is about something else than how one comes by it
 //! shot NAME               a photograph (--photo-out PREFIX);  film on, film off: with --reel
 //! say WORDS               into the log
 //! end                     good night
@@ -166,6 +167,7 @@ enum Deed {
     Key(Vec<KeyCode>, f32),
     Mouse(Vec2),
     Clock(f32),
+    Lend(u64),
     Shot(String),
     Film(bool),
     Say(String),
@@ -261,6 +263,7 @@ fn understand(line: &str) -> Option<Deed> {
         "key" => Deed::Key(what.split('+').map(|k| key_named(k.trim())).collect::<Option<_>>()?, secs.unwrap_or(0.1)),
         "mouse" => Deed::Mouse(Vec2::new(num(0)?, num(1)?)),
         "clock" => Deed::Clock(num(0).filter(|s| (0.001..=0.25).contains(s))?),
+        "lend" => Deed::Lend(what.parse().ok()?),
         "shot" if words.len() == 1 => Deed::Shot(rest.into()),
         "film" => Deed::Film(match what {
             "on" => true,
@@ -848,6 +851,13 @@ fn play(
             *clock = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(secs));
             Step::Done
         }
+        Deed::Lend(gold) => {
+            commands.queue(move |w: &mut World| {
+                let mut me = w.query_filtered::<&mut PlayerState, With<LocalPlayer>>();
+                me.iter_mut(w).for_each(|mut ps| ps.gold += gold);
+            });
+            Step::Done
+        }
         Deed::Shot(name) => {
             if r.frames == 1 {
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}-{name}.png", r.out)));
@@ -896,7 +906,7 @@ fn film(world: &mut World) {
 
 /// It understands what it is told, and says so when it does not.
 pub fn self_check() -> Result<(), String> {
-    let good = "wait 2; press south # and a remark\nstick left 0 1 for 1.5;take START OVER; near moai; go chest;until settings:feel 20\nexpect cap use G; end";
+    let good = "wait 2; press south # and a remark\nstick left 0 1 for 1.5;take START OVER; near moai; go chest;until settings:feel 20\nlend 25; expect cap use G; end";
     let read = learn_by_heart(good)?;
     let want = [
         Deed::Wait(2.0),
@@ -906,13 +916,14 @@ pub fn self_check() -> Result<(), String> {
         Deed::Near(InteractKind::Moai),
         Deed::Go(InteractKind::Chest),
         Deed::Until("settings:feel".into(), 20.0),
+        Deed::Lend(25),
         Deed::Expect("cap".into(), "use G".into()),
         Deed::End,
     ];
     if read.iter().map(|r| r.1.clone()).ne(want) {
         return Err(format!("a pad reads its script as {read:?}"));
     }
-    for bad in ["pres south", "press sout", "until dinner", "stick 1 1", "go home", "key W", "expect rain", "to", "hold south", "fight to dinner", "stay 1", "clock 7"] {
+    for bad in ["pres south", "press sout", "until dinner", "stick 1 1", "go home", "key W", "expect rain", "to", "hold south", "fight to dinner", "stay 1", "clock 7", "lend money"] {
         if learn_by_heart(bad).is_ok() {
             return Err(format!("a pad nods at '{bad}'"));
         }

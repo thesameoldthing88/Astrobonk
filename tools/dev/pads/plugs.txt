@@ -1,6 +1,6 @@
 # PULLED OUT, PUT BACK, AND A SECOND ONE. A pad that goes in the middle of a fight stops the game and
 # says so; one that comes later is taken up like the first; a stick that leans by itself is nobody.
-#   tools/dev/win.sh 900 PREFIX --dev --hurry --pad tools/dev/pads/plugs.txt
+#   tools/dev/win.sh 7200 PREFIX --dev --hurry --pad tools/dev/pads/plugs.txt
 until title 120; wait 1.5; expect keys
 drift left 0.24 0.1; wait 3; expect keys                # worn out, and nobody has touched it
 press south; expect pad; wait 0.5; expect on LAUNCH
