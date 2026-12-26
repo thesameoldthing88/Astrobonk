@@ -1,5 +1,19 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The rushes: every weapon on film, and what it does to people
+Each weapon was filmed for a few seconds in the same crowd and looked at frame by frame. Most were good.
+Three things were not:
+- **Lightning could not be seen.** It ran from the middle of one body to the middle of the next, inside all of
+  them, and what you noticed was a crowd gone white for a frame. Now it is a cartoon bolt (`Shape::Bolt`: ink,
+  colour, a white wire, a side branch) that jumps from head to head, and whoever it hits shows his bones: a
+  spine and ribs on a gumdrop, on an alarm clock, on a boombox with fists (`horde::marks`).
+- **Cold was a carpet.** Nobody standing on it looked cold. Now they turn to ice from the field outward, snow
+  lies on whatever of them faces up, and they shiver.
+- **Ragu read as blood.** Dark red pools with pointed edges, in a game for everybody from ten up. Now it is
+  tomato, with spaghetti in it and two leaves of basil, and it is not the orange of a warning either.
+- The bones blink twice a shock and at most once a second, under the three a second that are safe for
+  everybody, and not at all for whoever asked for fewer flashes.
+
 ## 2026-12-26 — The first second of the program
 Two Windows builds had gone out, and nobody had ever opened one of them in a window: under Wine only the
 smoke without a picture had run. So it was opened. No window, no message, no log, nothing: the library

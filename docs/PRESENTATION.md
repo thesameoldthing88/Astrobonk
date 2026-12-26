@@ -30,7 +30,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `shots` | A weapon's work once it has left the hand: what flies, its ribbon, beams, lightning, fields, swings | `Projectile`, `Beam`, `Arced`, `WeaponFired` ... |
 | `bits` | Every puff, spark, star, chip, ring and stroke, in three meshes | anybody |
 | `orbit` | The dead: the hold, the launch, the twinkle, and the ring they make | `Gone` |
-| `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
+| `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, what lightning and cold leave on them (`marks`), and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
 | `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
@@ -75,7 +75,10 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 - Something that happens once: `Bit::new(shape, pos, up, size, life, colour)` with `.vel`, `.to`
   (colour at the end), `.after` (a delay), `.falls`, `.drag`, `.spin`. Ask for what you mean
   first: `hit`, `star`, `leave`, `puff`, `smoke`, `chip`, `shatter`, `ring`, `glint`, `zap`,
-  `dust`, `cheer`, `boom`, `splat`, `scorch`. Smoke is `bits::SMOKE` or the world's own `Bits.dust`.
+  `dust`, `cheer`, `boom`, `splat`, `ragu`, `scorch`. Smoke is `bits::SMOKE` or the world's own `Bits.dust`.
+- Lightning is `Shape::Bolt`: ink, colour and a white wire, from head to head, never through the middle
+  of a body. `Shape::Zap` is a crackle, for what is small.
+- Red on the ground is dinner (`ragu`: tomato, pasta, basil) or it is danger. It is never blood.
 - Something that is there while it is there: a stroke, drawn again every frame after
   `bits::step`: `ribbon`, `cord`, `band` (the edge of a field on the ground), `shaft`; `laser` with
   the `wash` it throws on the ground and, for too much of it, a `coil`; `beam` for a bolt in ink

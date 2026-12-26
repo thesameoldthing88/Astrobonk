@@ -352,21 +352,24 @@ fn fire_volley(
         }
         Behavior::Chain { jumps, range, link_range } => {
             let mut chain: Vec<(Entity, Vec3)> = Vec::new();
+            // (what you see of it goes from head to head)
+            let mut path = vec![origin];
             let mut from = v.center;
             let mut max_d = range;
             for _ in 0..=(jumps + count - 1) {
-                let mut best: Option<(Entity, Vec3, f32)> = None;
+                let mut best: Option<(Entity, Vec3, f32, f32)> = None;
                 for (e, tf, _) in enemies.iter() {
                     if chain.iter().any(|(ce, _)| *ce == e) || pots.get(e).is_ok() {
                         continue;
                     }
                     let d = tf.translation.distance_squared(from);
-                    if d < max_d * max_d && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
-                        best = Some((e, tf.translation, d));
+                    if d < max_d * max_d && best.is_none_or(|b| d < b.2) {
+                        best = Some((e, tf.translation, d, tf.scale.y));
                     }
                 }
-                let Some((e, pos, _)) = best else { break };
+                let Some((e, pos, _, tall)) = best else { break };
                 chain.push((e, pos));
+                path.push(pos + pos.normalize_or(up) * tall * 0.45);
                 from = pos;
                 max_d = link_range;
             }
@@ -384,7 +387,6 @@ fn fire_volley(
                 });
             }
             if !chain.is_empty() {
-                let path = std::iter::once(origin).chain(chain.iter().map(|c| c.1)).collect();
                 arced.write(Arced { owner: v.owner, kind: v.kind, path, held: !v.ghost });
             }
         }

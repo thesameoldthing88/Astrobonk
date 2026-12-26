@@ -164,7 +164,7 @@ pub fn craft(kind: WeaponKind) -> Model {
             m.add_ellipsoid(Vec3::splat(0.50), 3, at(Vec3::ZERO), Color::srgb(0.50, 0.27, 0.17));
             m.deform_since(0, |p| p * (1.0 + 0.10 * (p.x * 17.0).sin() * (p.y * 15.0 + 1.3).sin() * (p.z * 16.0 + 2.1).sin()));
             // the sauce, over the top and down the sides
-            let sauce = Vec3::new(0.46, 0.055, 0.022);
+            let sauce = Vec3::new(0.62, 0.10, 0.03);
             m.paint_since(0, |p, _, old| if p.y > 0.13 + 0.15 * (p.z.atan2(p.x) * 5.0).sin() { sauce } else { old });
             for i in 0..9 {
                 let (a, y) = (i as f32 * 2.399, 0.42 + 0.05 * ((i as f32 * 0.618).fract()));
@@ -397,8 +397,7 @@ pub fn follow(
             WeaponKind::MeatballComet | WeaponKind::RaguRain => {
                 while w.flown - w.puffed > 1.3 {
                     w.puffed += 1.3;
-                    let sauce = Vec3::new(0.46, 0.055, 0.022);
-                    bits.chip(pos, up, step / dt.max(1e-3) * 0.35, 0.09 * tf.scale.x, sauce);
+                    bits.chip(pos, up, step / dt.max(1e-3) * 0.35, 0.09 * tf.scale.x, crate::bits::TOMATO);
                     bits.smoke(pos + up * 0.3, up, up * 0.6, 0.20 * tf.scale.x, 0.4, SMOKE, SMOKE * 0.86);
                 }
             }
@@ -510,13 +509,19 @@ pub fn lightning(
     places: Query<&GlobalTransform>,
 ) {
     let mut allowed = None;
+    let mut rng = rand::thread_rng();
     for a in arcs.read() {
         if bits.calm && !*allowed.get_or_insert_with(|| gate.allow(time.elapsed_secs())) {
             continue;
         }
         let col = lin(a.kind.def().color);
-        let big = if a.held { 1.0 } else { 0.75 };
-        let (width, life) = if bits.calm { (0.035 * big, PHOTO_ZAP_SECS) } else { (0.074 * big, 0.23) };
+        // (what jumps off a cardigan is smaller than what comes out of a coil, and a storm is bigger)
+        let big = match a.kind {
+            WeaponKind::StormCore => 1.3,
+            _ if a.held => 1.0,
+            _ => 0.6,
+        };
+        let (width, life) = if bits.calm { (0.070 * big, PHOTO_ZAP_SECS) } else { (0.105 * big, 0.30) };
         let hand = a
             .held
             .then(|| rigs.get(a.owner).ok().and_then(|m| m.arm(a.kind)).and_then(|s| places.get(s).ok()))
@@ -526,11 +531,16 @@ pub fn lightning(
         bits.of(a.owner, |bits| {
             for (i, to) in a.path.iter().skip(1).enumerate() {
                 // it can be seen to jump: each link a frame or two behind the last
-                let wait = if bits.calm { 0.0 } else { 0.022 * i as f32 };
+                let wait = if bits.calm { 0.0 } else { 0.030 * i as f32 };
                 let up = to.normalize_or(Vec3::Y);
-                bits.add(Bit::new(Shape::Zap { to: *to - from }, from, up, width, life, col * 2.4).to(col).after(wait));
-                if a.held {
-                    bits.add(Bit::new(Shape::Glint, *to, up, 0.75, life, WHITE_HOT.lerp(col, 0.3)).spin(i as f32, 2.0).after(wait).filler());
+                bits.add(Bit::new(Shape::Bolt { to: *to - from }, from, up, width, life, WHITE_HOT).to(col).after(wait));
+                if a.held && !bits.calm {
+                    // and it sparks where it lands
+                    bits.add(Bit::new(Shape::Burst { points: 7 }, *to, up, 0.62 * big, 0.16, WHITE_HOT).to(col * 1.8).spin(rng.gen_range(0.0..TAU), 0.0).after(wait).filler());
+                    for _ in 0..3 {
+                        let v = (up * rng.gen_range(0.2..1.0) + ball(&mut rng)) * rng.gen_range(5.0..11.0);
+                        bits.add(Bit::new(Shape::Spark, *to, up, 0.07, rng.gen_range(0.14..0.28), WHITE_HOT).to(col).vel(v).drag(3.0).after(wait).filler());
+                    }
                 }
                 from = *to;
             }

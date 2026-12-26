@@ -879,7 +879,7 @@ fn main() {
         // tag is written once, last (behind a card panel too: they are still standing there).
         .add_systems(
             Update,
-            (horde::overhear.run_if(net::is_client), horde::act)
+            (horde::overhear.run_if(net::is_client), (horde::act, horde::marks))
                 .chain()
                 .after(combat::apply_hits)
                 .after(enemies::telegraphs)

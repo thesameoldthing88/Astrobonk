@@ -276,7 +276,7 @@ pub fn launch(
     planet: Option<Res<CurrentPlanet>>,
     mut orbit: ResMut<Orbit>,
     mut bits: Option<ResMut<Bits>>,
-    (save, mut gate, time): (Res<crate::save::MetaSave>, ResMut<crate::fx::FlashGate>, Res<Time>),
+    (save, mut gate, time, assets): (Res<crate::save::MetaSave>, ResMut<crate::fx::FlashGate>, Res<Time>, Option<Res<crate::enemies::EnemyAssets>>),
     cam: Query<&Transform, With<PlayerRig>>,
     fliers: Query<(), With<Flier>>,
     astronauts: Query<(&Transform, Option<&crate::milo::Milo>), Or<(With<crate::player::Player>, With<crate::remote::RemoteAstronaut>)>>,
@@ -327,6 +327,11 @@ pub fn launch(
         let i = g.heft as usize;
         let hold = ORBIT_HOLD[i] * if g.crit { 1.5 } else { 1.0 };
         let flat = (way - up * way.dot(up)).normalize_or(sphere::tangent_frame(up).0);
+        // (his bones show for the moment it happens, and not for ever after)
+        let mat = match &assets {
+            Some(a) if g.mat == a.struck_mat => a.horde_mat.clone(),
+            _ => g.mat.clone(),
+        };
         commands.spawn((
             Flier {
                 wait: g.wait,
@@ -348,7 +353,7 @@ pub fn launch(
                 twinkled: false,
             },
             Mesh3d(g.mesh.clone()),
-            MeshMaterial3d(g.mat.clone()),
+            MeshMaterial3d(mat),
             crate::horde::killed(g.tag.clone()),
             Transform::from_translation(g.pos).with_rotation(sphere::frame_quat(up, -flat)).with_scale(Vec3::splat(g.scale)),
             NotShadowCaster,
