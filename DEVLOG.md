@@ -28,8 +28,8 @@ the brief, and why, is in `docs/ACT_TWO.md` §1; how it works in `docs/TECHNICAL
 - **Ways to look at it:** `--event NAME` in a window or headless, `film.sh NAME`, `--skies` (a whole stage held to its
   programme), `tools/dev/sky_twice.sh NAME` (two windows, and their logs held next to each other).
 - **What it costs**, the processor's time for a drawn frame with the event against the same second without: eclipse,
-  stars and storm nothing, the devils 6 %, the whiteout 8 %, the bloom 2 to 9 %. (The devils were at 10 until their hats
-  and tins stopped throwing shadows of their own; whatever does is drawn three times.)
+  stars and storm nothing, the whiteout 8 %, the bloom 2 to 9 %, and the devils 6 to 10 % with one of them right in front of
+  the lens. (Their hats and tins throw no shadows of their own: whatever does is drawn three times.)
 - **The bots** go down about as often with an event as without one (132 runs).
 - **Proved:** two in a stage, inside their windows, never with a boss and never at once, on 200 seeds; the smoke matrix and
   every staged test; each of the six alone, with two headless, and in two windows over loopback: the same thing in the same
