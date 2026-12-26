@@ -22,6 +22,7 @@ use crate::sfx::{bell, bonk, brass, choir, dub, lub};
 use crate::synth::*;
 use std::collections::HashMap;
 
+mod pebble;
 mod road;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +108,7 @@ impl Tune {
             Tune::Home => home(),
             Tune::Worm => Song::piece("the Craterpillar", self),
             Tune::Judge => Song::piece("the Judge", self),
-            Tune::Pebble => road::pebble(),
+            Tune::Pebble => pebble::pebble(),
             Tune::Brrrr9 => road::brrrr9(),
             Tune::Camp => road::camp(),
         });
@@ -673,6 +674,20 @@ impl Sheet {
     fn done(mut self) -> Song {
         debug_assert!(self.song.notes.iter().all(|n| n.hold > 0 || !self.song.clips[n.clip as usize].is_held()), "a held note nobody lets go of");
         self.song.notes.sort_by_key(|n| n.at);
+        // (`--render-audio DIR --weigh`: what every player of it takes with him, the heaviest first)
+        if std::env::args().any(|a| a == "--weigh") {
+            let mut by: HashMap<&str, (usize, usize)> = HashMap::new();
+            for (name, clip) in &self.heard {
+                let stem = name.rsplit(' ').next().filter(|w| self.song.stems.iter().any(|s| s.name == *w));
+                let of = by.entry(stem.or(name.split(' ').next()).unwrap_or("")).or_default();
+                *of = (of.0 + self.song.clips[*clip as usize].bytes(), of.1 + 1);
+            }
+            let mut by: Vec<_> = by.into_iter().collect();
+            by.sort_by_key(|b| std::cmp::Reverse(b.1));
+            let all = self.song.clips.iter().map(|c| c.bytes()).sum::<usize>();
+            let mb = |b: usize| b as f32 / 1e6;
+            println!("{} weighs {:.1} MB: {}", self.song.name, mb(all), by.iter().map(|(who, (b, n))| format!("{who} {:.2} in {n}", mb(*b))).collect::<Vec<_>>().join(", "));
+        }
         self.song
     }
 }

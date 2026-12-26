@@ -187,3 +187,27 @@ forget: record it only if the recording is better, and give it an afternoon.
 | `Ajar`, `DoorShut` | a latch, a hinge, wood into a frame | a heavy old front door with a brass latch, opened by a hand's breadth; and pulled to behind him, without a slam |
 | `BellPush` | a click | a thumb on a brass button that somebody has polished every Saturday |
 | `v_rang_1`, `v_rang_early_1`, `v_lunch_1`, `v_land_pebble_1`, `v_start_pebble_1`, `v_start_pebble_2`, `v_land_brrrr_1`, `v_start_brrrr_1`, `v_start_brrrr_2` | printed, not heard | Dot's nine lines. How each is meant stands next to it in the script |
+
+And Pebble's (P15: `src/sfx/pebble.rs`, `src/score/pebble.rs`). All of it plays, and all of it is arithmetic; each asks the bank for
+its name already, so a recording takes its place the moment there is one. The band first: it is what this world *is*.
+
+| What | Now | Ask for |
+|---|---|---|
+| `i_toy` (the score asks for no name yet: `score::pebble::toy`) | a steel rod and a plastic hammer, every key a few cents out in its own way | a real toy piano, one take a key, two octaves up from middle C. Do **not** tune it |
+| `i_uke` (`strummed`) | plucked strings, gCEA, a hand that goes down, up and flat | a soprano ukulele: C, F, G7, Am and D7, each strummed down, up, and choked; somebody grinning |
+| a jug, a wooden crate, two spoons, eight children clapping (`jug`, `crate_`, `spoons`, `claps`) | noise and formants | the things themselves, out of a kitchen |
+| `fight_pebble` | the world's own band, and under it something as big as a house that plays the same tune four times as slowly and means no harm by it (tuba, low voices) | the same: 138 to the minute, the band goes on having a good time, and gets smaller as It joins in. It must be possible to feel sorry for It |
+| `arrive_hand` (`bosses::stroke` is 2.0 s; the band stops the moment It is announced) | wind that gets lower, then five blows as one | a fanfare **with its hit at 2.0 s**: a slide whistle that falls for two seconds and lands on a whole brass band. Then one wrong note |
+| `arrive_jack`, `arrive_dog` | the noise each makes | a stinger each with its hit at 0.4 s: a lid; a balloon being pulled at its neck |
+| `caught` (4 takes) | leather, a palm, a ring of steel | a spanner caught in a boxing glove. It is the best sound on this world and is heard two hundred times: it has to feel like being good at something |
+| `whistle` (2), `clack` (4) | three wooden pipes in a block; a wheel over a join | a child's wooden train whistle, one short one long; a toy train over a rail joint |
+| `school_bell` | a brass bell on a wooden handle, two seconds | the same, across a yard, rung by somebody who loves it |
+| `hic` (3) | a throat that shuts on top of a cork | **a planet has the hiccups.** Somebody enormous, embarrassed, once |
+| `boing` (3) | rubber | five metres of ball meeting a floor |
+| `sproing` (2) | a spring as thick as a leg | a door stop, recorded with a contact microphone, and slowed down |
+| `plink` (2) | the toy piano with a music box behind it, at middle C | as `i_toy`, closer; the Jack plays his tune on it, and it is asked for at a pitch, so no vibrato |
+| `squeak` (5), `bang` (3), `raspberry` (4), `last_breath` | arithmetic | one bag of long balloons and an afternoon: a finger along one, one that bursts, one let go of, and the very last air out of it, which should be a little sad |
+| `rattle` (4), `wound` (3) | a tin mouse at a run; its key | a real one, on a kitchen floor |
+| `tock` (3), `rolling` (3, 0.6 s, laid over one another) | glass | two glass marbles as big as sheds: big jars, slowed down |
+| `creak` (3), `fingertip` (3) | rubberised cloth; a car set down carefully | a diver's glove closing on a bannister; a sandbag set down on felt |
+| `v_jack_1`, `v_dog_1`, `v_dog_loose_1`, `v_recess_1`, `v_hiccups_1`, `v_windup_1`, `v_hand_shadow_1`, `v_hand_comes_1`, `v_hand_waves_1` | printed, not heard | Dot's nine lines. `v_hand_comes_1` is the only one in the game in which she is frightened, and she is not pretending; `v_hand_waves_1` begins with her noticing, and her voice changes in the middle of it |

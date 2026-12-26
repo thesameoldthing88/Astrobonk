@@ -378,6 +378,15 @@ pub fn render(dir: &str, only: Option<&str>) -> bool {
     let studio = Arc::new(Studio::default());
     let hands = std::thread::available_parallelism().map_or(2, |n| n.get());
     let t0 = std::time::Instant::now();
+    // (`pebble --alone`: that score and nothing else, for whoever is writing it. A minute, and not nine)
+    let alone = only.is_some() && std::env::args().any(|a| a == "--alone");
+    if alone {
+        for t in Tune::ALL.into_iter().filter(|t| t.exists() && wants(&format!("music {t:?}"))) {
+            studio.perform(Job::Score(t));
+        }
+        scores(&studio, root, &wants, &mut rep);
+        return rep.bad == 0;
+    }
     for h in studio.open(hands) {
         if h.join().is_err() {
             rep.check(false, "a recording thread panicked".into());
@@ -596,7 +605,9 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
     ];
     for t in Tune::ALL.into_iter().filter(|t| t.exists()) {
         let Some(song) = studio.song(t) else {
-            rep.check(false, format!("{t:?} was never recorded"));
+            if wants(&format!("music {t:?}")) {
+                rep.check(false, format!("{t:?} was never recorded"));
+            }
             continue;
         };
         let has = |r: Role| song.tracks.iter().any(|t| t.role == r);
