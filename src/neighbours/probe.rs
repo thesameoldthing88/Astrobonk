@@ -16,7 +16,7 @@ use bevy::ecs::message::{MessageCursor, Messages};
 const SCENES: [(EnemyKind, u64); 7] = [
     (EnemyKind::Splitshroom, 130),
     (EnemyKind::ChorusNode, 170),
-    (EnemyKind::OrbiterWisp, 330),
+    (EnemyKind::OrbiterWisp, 510),
     (EnemyKind::Graviton, 190),
     (EnemyKind::Tidewalker, 440),
     (EnemyKind::StaticHerald, 260),
@@ -268,6 +268,10 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 for i in 0..3 {
                     let way = Quat::from_axis_angle(pin, i as f32 * 0.7) * p.gaze;
                     let id = stage(world, kind, sphere::offset_dir(pin, way, ORBITER_RING, r));
+                    if let Some(mut o) = world.get_mut::<wisp::Orbiter>(id) {
+                        // (theirs is a throw of the dice, and one lap is all they get here)
+                        o.cd = wisp::LAP * (0.15 + 0.2 * i as f32);
+                    }
                     p.cast.push(id);
                 }
             }
@@ -276,9 +280,9 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let arcs: Vec<f32> = ring.iter().map(|d| sphere::arc_dist(*d, pin, r)).collect();
                 let gap = (0..3).map(|i| flat(ring[i] - pin, pin).angle_between(flat(ring[(i + 1) % 3] - pin, pin)).to_degrees()).fold(180.0, f32::min);
                 p.check(arcs.iter().all(|a| (ORBITER_RING - 1.6..ORBITER_RING + 1.6).contains(a)), format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
-                p.check(gap > 70.0, format!("Orbiter Wisp: and that is a cage (the narrowest gap {gap:.0} degrees)"), format!("Orbiter Wisp: they bunch up, {gap:.0} degrees apart"));
+                p.check(gap > 90.0, format!("Orbiter Wisp: and that is a cage (the narrowest gap {gap:.0} degrees)"), format!("Orbiter Wisp: they bunch up, {gap:.0} degrees apart"));
                 let (laps, shots) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().shots);
-                p.check((1.5..4.5).contains(&laps) && shots >= 2 && shots as f32 <= laps + 3.0, format!("Orbiter Wisp: {laps:.1} laps between them, {shots} shots"), format!("Orbiter Wisp: {shots} shots in {laps:.1} laps"));
+                p.check((1.5..3.5).contains(&laps) && shots == 3, format!("Orbiter Wisp: {laps:.1} laps between them, and one shot each"), format!("Orbiter Wisp: {shots} shots in {laps:.1} laps, want one each"));
                 // one of them now, with a rock behind it, and he runs at it
                 for id in std::mem::take(&mut p.cast).into_iter().skip(1) {
                     world.despawn(id);
@@ -293,18 +297,40 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let d = sphere::offset_dir(rock, way, big + 4.0, r);
                 let id = stage(world, kind, d);
                 p.cast.push(id);
-                p.pin = Some(sphere::offset_dir(rock, way, big + 4.0 + 7.0, r));
-                p.was.1 = 99.0;
+                p.pin = Some(sphere::offset_dir(rock, way, big + 4.0 + 5.0, r));
+                p.was.1 = 0.0;
+            } else if t == 330 {
+                // the biggest rock there is, right on its ring: it has to find its way round that
+                let rocks = &world.resource::<PropColliders>().0;
+                let Some((rock, big)) = rocks.iter().filter(|c| c.radius < 5.0 && c.height > 1.0).max_by(|a, b| a.radius.total_cmp(&b.radius)).map(|c| (c.dir, c.radius)) else {
+                    return hold(world, p, &men);
+                };
+                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING), ORBITER_RING, r);
+                if let Some(old) = p.cast.pop() {
+                    world.despawn(old);
+                }
+                let way = flat(rock - here, here);
+                let id = stage(world, kind, sphere::offset_dir(here, Quat::from_axis_angle(here, -1.2) * way, ORBITER_RING, r));
+                p.cast.push(id);
+                p.pin = Some(here);
+                p.was = (rock, big, 0);
+                world.resource_mut::<NeighbourTelemetry>().laps = 0.0;
+            } else if t > 330 {
+                if t == 505 {
+                    let (laps, hops) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().hops);
+                    p.check(laps > 0.32, format!("Orbiter Wisp: past a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1), format!("Orbiter Wisp: stands at a rock of {:.1} m on its ring ({laps:.2} laps in 6 s, over the top {hops} times)", p.was.1));
+                }
             } else if t > 212 {
                 let d = p.cast.last().map_or(pin, |id| at(world, *id));
                 let bumped = world.resource::<NeighbourTelemetry>().bumps > 0;
                 if !bumped {
                     // he keeps running straight at it, and the rock is behind it
                     p.pin = Some(sphere::step_toward(pin, d, PLAYER_RUN_SPEED * 0.033 / r));
+                    p.was.1 = (t - 212) as f32 * 0.033;
                 }
-                p.was.1 = p.was.1.min(sphere::arc_dist(pin, d, r));
                 if t == 325 {
-                    p.check(bumped, format!("Orbiter Wisp: backed into a rock it sees stars ({:.1} m from him)", p.was.1), format!("Orbiter Wisp: chased at a rock and never bumped it (never nearer than {:.1} m)", p.was.1));
+                    let far = sphere::arc_dist(pin, d, r);
+                    p.check(bumped && p.was.1 < 2.0, format!("Orbiter Wisp: backed into a rock it sees stars, after {:.1} s of running", p.was.1), format!("Orbiter Wisp: chased at a rock for {:.1} s (bumped: {bumped}, {far:.1} m off)", p.was.1));
                 }
             }
         }
@@ -439,6 +465,22 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     hold(world, p, &men);
 }
 
+/// The way from here that has the least standing in it: whoever is to come from there should be held
+/// up by nothing but the rules.
+fn open_ground(world: &World, from: Vec3, far: f32) -> Vec3 {
+    let planet = world.resource::<CurrentPlanet>();
+    let props = &world.resource::<PropColliders>().0;
+    let ground = |d: Vec3| planet.surface(d);
+    let room = |way: Vec3| {
+        let line: Vec<Vec3> = (1..=far as u32).map(|m| sphere::offset_dir(from, way, m as f32, planet.radius)).collect();
+        let gap = props.iter().flat_map(|c| line.iter().map(move |d| sphere::arc_dist(*d, c.dir, planet.radius) - c.radius)).fold(3.0, f32::min);
+        let eye = planet.surface_point(from) + from * 3.0;
+        gap - line.iter().filter(|d| hidden(eye, planet.surface_point(**d) + **d * 3.0, &ground)).count() as f32
+    };
+    let north = sphere::tangent_frame(from).0;
+    (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north).max_by(|a, b| room(*a).total_cmp(&room(*b))).unwrap_or(north)
+}
+
 /// It moves only while nobody looks.
 fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Option<Entity>, t: u64, r: f32) {
     let kind = EnemyKind::Tidewalker;
@@ -448,7 +490,7 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
         let sun = Sun::of(world.resource::<RunState>());
         let dark = -sun.toward;
         p.pin = Some(dark);
-        p.gaze = sphere::tangent_frame(dark).0;
+        p.gaze = -open_ground(world, dark, 23.0);
         p.other = Some(-dark);
         let id = stage(world, kind, sphere::offset_dir(dark, -p.gaze, 22.0, r));
         p.cast.push(id);

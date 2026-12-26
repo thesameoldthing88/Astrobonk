@@ -103,6 +103,7 @@ pub struct NeighbourTelemetry {
     pub laps: f32,
     pub shots: u32,
     pub bumps: u32,
+    pub hops: u32,
     pub breaths: u32,
     pub dragged: f32,
     pub drag_max: f32,
@@ -357,6 +358,7 @@ pub fn self_check() -> Result<(), String> {
     }
     shroom::self_check()?;
     wire::self_check()?;
+    wisp::self_check()?;
     vacuum::self_check()?;
     gnome::self_check()
 }

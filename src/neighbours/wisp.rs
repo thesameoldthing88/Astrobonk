@@ -3,10 +3,12 @@
 //! lap it fires inwards. Three of them share the ring out evenly, and that is a cage.
 //!
 //! It hangs low and follows the ground, backwards when it is chased, and it does not look where it
-//! is going: the hill behind it is the way to have it.
+//! is going. It is nearly as fast as he is, so running after it over open ground takes all day: the
+//! hill behind it is the way to have it.
 
 use super::*;
 use crate::enemies::EnemyProjectile;
+use crate::planet::PropCollider;
 
 /// `EnemyVis::state`; `alt` is how high it hangs, `heading` where its eye points.
 pub const CIRCLES: u8 = 0;
@@ -15,6 +17,13 @@ pub const DIZZY: u8 = 2;
 
 /// How low it hangs while it sees stars.
 const SUNK: f32 = 0.45;
+/// What it takes until it has had enough of a rock, and how long it is over it then (seconds).
+const PATIENCE: f32 = 1.5;
+const OVER_IT: f32 = 1.0;
+/// How they share out the ring: so much faster for every radian more room than its share one has in
+/// front of it, and no slower and no faster than this. Three that came from the same side are a
+/// cage four seconds later.
+const SPREAD: (f32, f32, f32) = (0.7, 0.5, 1.35);
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Orbiter {
@@ -25,6 +34,9 @@ pub struct Orbiter {
     pub alt: f32,
     /// How it moves (m/s, along the ground).
     pub vel: Vec3,
+    /// How fed up it is with what stands in its way, and how long it still goes over the top of it.
+    pub held: f32,
+    pub over: f32,
 }
 
 /// One lap, in seconds.
@@ -33,7 +45,7 @@ pub const LAP: f32 = TAU * ORBITER_RING / ORBITER_SPEED;
 impl Orbiter {
     /// `share` of a lap until its first shot, so that three of them do not all fire at once.
     pub fn new(share: f32) -> Self {
-        Self { cd: LAP * share, aim: 0.0, dizzy: 0.0, alt: ORBITER_ALTITUDE, vel: Vec3::ZERO }
+        Self { cd: LAP * share, aim: 0.0, dizzy: 0.0, alt: ORBITER_ALTITUDE, vel: Vec3::ZERO, held: 0.0, over: 0.0 }
     }
 }
 
@@ -89,13 +101,15 @@ pub fn orbit(
             if ring.len() > 1 && ring.iter().any(|r| r.1 == id) {
                 let here = bearing(m.dir, up);
                 let ahead = ring.iter().filter(|r| r.1 != id).map(|r| (r.0 - here).rem_euclid(TAU)).fold(TAU, f32::min);
-                pace = (1.0 + (ahead - TAU / ring.len() as f32) * 0.35).clamp(0.72, 1.25);
+                pace = (1.0 + (ahead - TAU / ring.len() as f32) * SPREAD.0).clamp(SPREAD.1, SPREAD.2);
             }
         }
         let inwards = ((arc - ORBITER_RING) * 1.8).clamp(-ORBITER_BACKS_OFF, e.speed);
         let round = (ORBITER_BACKS_OFF * ORBITER_BACKS_OFF - inwards * inwards).max(1.0).sqrt().min(e.speed) * pace;
         // (this way round, `bearing` grows)
-        let want = to * inwards + to.cross(up) * round;
+        let ring = to * inwards + to.cross(up) * round;
+        let over = o.over > 0.0;
+        let want = if inwards > -2.0 && !over { round_the_back(&props, up, m.dir, ring, e.scale * 0.4, e.speed, planet.radius) } else { ring };
         let had = o.vel - up * o.vel.dot(up);
         o.vel = had + (want - had) * (1.0 - (-5.0 * dt).exp());
         let speed = o.vel.length();
@@ -107,17 +121,44 @@ pub fn orbit(
         let v = speed * (1.0 - e.slow) * (1.0 - 0.5 * climb.clamp(0.0, 1.0));
         let ahead = sphere::offset_dir(up, way, 0.6, planet.radius);
         let rock = props.resolve(ahead, 0.0, e.scale * 0.45, planet.radius).is_some();
-        if chased && (rock || climb > ORBITER_HILL) {
+        let nothing = PropColliders::default();
+        // (up first, and then over it)
+        stroll(&mut e, way, if o.over > OVER_IT * 0.8 { v * 0.2 } else { v }, if over { &nothing } else { &props }, &planet, dt);
+        let went = (e.dir - up).length() * planet.radius;
+        // (a rock it only grazes turns it aside, and it would scrape along it until he has caught
+        // up: that is not looking where it is going, too)
+        if chased && !over && (rock || went < v * dt * 0.55 || climb > ORBITER_HILL) {
             // backwards into a hill
             o.dizzy = ORBITER_DIZZY;
-            o.vel = -way * 2.5;
+            (o.vel, o.held) = (-way * 2.5, 0.0);
             told.bumps += 1;
             *vis = EnemyVis { state: DIZZY, alt: o.alt, heading: to };
             continue;
         }
-        stroll(&mut e, way, v, &props, &planet, dt);
         told.laps += ((bearing(m.dir, e.dir) - before + PI).rem_euclid(TAU) - PI) / TAU;
-        o.alt += (ORBITER_ALTITUDE - o.alt) * (1.0 - (-3.0 * dt).exp());
+        let mut hang = ORBITER_ALTITUDE;
+        if over {
+            // never let down into the middle of one
+            let under = props.0.iter().filter(|c| gap(c, e.dir, e.scale * 0.4, planet.radius) < 0.2).map(|c| c.height).fold(0.0, f32::max);
+            hang += under.min(9.0);
+            o.over -= dt;
+            if o.over <= 0.0 && under > 0.0 {
+                o.over = dt;
+            }
+        } else {
+            // against it, or a long way round it
+            let on = (e.dir - up).dot(ring.normalize_or_zero()) * planet.radius;
+            o.held = match v * dt {
+                all if went < all * 0.4 => o.held + dt * 3.0,
+                all if on < all * 0.25 => o.held + dt,
+                _ => (o.held - dt * 0.5).max(0.0),
+            };
+            if o.held > PATIENCE {
+                (o.held, o.over) = (0.0, OVER_IT);
+                told.hops += 1;
+            }
+        }
+        o.alt += (hang - o.alt) * (1.0 - (-dt * if over { 8.0 } else { 3.0 }).exp());
         o.cd -= dt;
         if o.aim > 0.0 {
             o.aim -= dt;
@@ -139,8 +180,51 @@ pub fn orbit(
     }
 }
 
+/// How far it is from up against a rock. (As the crow flies: so near, it is the same.)
+fn gap(c: &PropCollider, at: Vec3, body: f32, radius: f32) -> f32 {
+    (at - c.dir).length() * radius - c.radius - body
+}
+
+/// A rock on its ring: round the back of it. Left to itself it would be pulled back onto the ring as
+/// fast as the rock turned it aside, and stand there with its whiskers against it. (Chased, it does
+/// not look; and one that the ring only brushes, or a hollow between two, is what `Orbiter::over` is
+/// for.)
+fn round_the_back(props: &PropColliders, up: Vec3, him: Vec3, want: Vec3, body: f32, speed: f32, radius: f32) -> Vec3 {
+    let mut way = want;
+    let arc = sphere::arc_dist(up, him, radius);
+    // (behind one rock there may be the next)
+    for turn in 0..3 {
+        let in_the_way = |c: &&PropCollider| {
+            let far = sphere::arc_dist(him, c.dir, radius);
+            gap(c, up, body, radius) < 0.7
+                && way.dot(c.dir - up) > 1e-3 * speed
+                && (turn > 0 || arc > far || far - c.radius - body < ORBITER_RING - 1.0)
+        };
+        let Some(c) = props.0.iter().filter(in_the_way).min_by(|a, b| gap(a, up, body, radius).total_cmp(&gap(b, up, body, radius))) else { break };
+        // (this way round leaves the rock between him and it)
+        way = up.cross(flat(up - c.dir, up)) * speed;
+    }
+    way
+}
+
 /// Where on the ring round `middle` this is.
 fn bearing(middle: Vec3, at: Vec3) -> f32 {
     let (t, b) = sphere::tangent_frame(middle);
     at.dot(b).atan2(at.dot(t))
+}
+
+pub fn self_check() -> Result<(), String> {
+    // wherever it lives there have to be hills to back it into
+    for planet in crate::content::planets::PlanetKind::ALL {
+        if !crate::content::enemies::spawn_table(planet).iter().any(|r| r.kind == EnemyKind::OrbiterWisp) {
+            continue;
+        }
+        let r = planet.def().radius;
+        let land = crate::relief::Terrain::new(planet, r, planet.def().seed);
+        let steep = sphere::fib_sphere(2000).filter(|d| land.slope(*d, r).length() > ORBITER_HILL).count() as f32 / 2000.0;
+        if steep < 0.04 {
+            return Err(format!("an Orbiter Wisp on {planet:?} has nothing at its back: {:.1} % of the ground is steep enough", steep * 100.0));
+        }
+    }
+    Ok(())
 }
