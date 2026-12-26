@@ -620,7 +620,8 @@ fn main() {
         )
         .add_systems(
             Update,
-            interact::open_hands
+            (interact::let_go, interact::open_hands)
+                .chain()
                 .after(interact::take_deals)
                 .before(director::levelup_trigger)
                 .run_if(in_state(AppState::InRun).and(world_live)),
@@ -918,7 +919,7 @@ fn main() {
                 ui::panels::chest_panel,
                 ui::panels::shop_panel,
                 ui::panels::pause_panel,
-                ui::panels::show_gifts,
+                (ui::panels::ask, ui::panels::show_gifts),
             )
                 .run_if(in_state(AppState::InRun)),
         )

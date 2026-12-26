@@ -1701,3 +1701,115 @@ fn move_astronaut(body: &mut Player, procs: &mut crate::items::ItemProcs, tech: 
     body.height = 0.0;
     procs.forget_altitude();
 }
+
+/// Headless self-check: what the cards say a weapon does with its numbers (`Behavior::many`,
+/// `Behavior::bigger`) is what it does with them. Every volley is fired three times, each in a
+/// world of its own full of foes: as it is, with two more in it, and half as big again.
+pub fn volley_self_check() -> Result<(), String> {
+    use bevy::ecs::{message::Messages, system::SystemState};
+    use crate::content::enemies::EnemyKind;
+    use rand::SeedableRng;
+    let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
+    // what comes of one: how many of what `many` counts, how far or how big it all is, and
+    // everything there is of it, down to the last blow
+    let fire = |kind: WeaponKind, count: u32, size: f32| -> (u32, f32, usize) {
+        let mut world = World::new();
+        world.init_resource::<Messages<HitMsg>>();
+        world.init_resource::<Messages<Arced>>();
+        world.init_resource::<Messages<crate::coop::FriendlyForce>>();
+        world.init_resource::<Messages<arsenal::WeaponFxMsg>>();
+        world.init_resource::<Messages<SfxAt>>();
+        let owner = world.spawn_empty().id();
+        let (up, aim) = (Vec3::Y, Vec3::X);
+        let mut members = Vec::new();
+        for i in 1..400 {
+            let (way, far) = (Quat::from_axis_angle(up, i as f32 * 2.4) * aim, i as f32 * 0.16);
+            let dir = sphere::offset_dir(up, way, far, planet.radius);
+            let at = planet.surface_point(dir);
+            let foe = Enemy {
+                kind: EnemyKind::Shambler,
+                dir,
+                hover: 0.0,
+                speed: 1.0,
+                damage: 1.0,
+                xp: 1.0,
+                hp: 1.0,
+                max_hp: 1.0,
+                elite: false,
+                contact_cd: 0.0,
+                slow: 1.0,
+                knock: Vec3::ZERO,
+                flash: 0.0,
+                scale: 1.0,
+                wobble: 0.0,
+                stride: 0.0,
+            };
+            members.push((world.spawn((foe, Transform::from_translation(at))).id(), at));
+        }
+        let mut hash = SpatialHash::default();
+        hash.fill(members.into_iter());
+        let mut kills = arsenal::RecentKills::default();
+        kills.list.extend((0..40).map(|_| (0.0, up)));
+        let center = planet.surface_point(up);
+        let v = Volley { owner, pid: 0, kind, dmg: 1.0, count, size, center, origin: center + up, up, aim, ring: false, ghost: false, crit_ch: 0.0 };
+        let (mut tm, live_discs) = (arsenal::ArsenalTelemetry::default(), HashMap::new());
+        #[allow(clippy::type_complexity)]
+        let mut state: SystemState<(Foes, Query<(), With<Pot>>, Commands, MessageWriter<HitMsg>, MessageWriter<Arced>, MessageWriter<crate::coop::FriendlyForce>, MessageWriter<arsenal::WeaponFxMsg>)> = SystemState::new(&mut world);
+        {
+            let (foes, pots, mut commands, mut hits, mut arced, mut forces, mut fx) = state.get_mut(&mut world);
+            let mut ax = arsenal::ArsenalCx { hash: &hash, planet: &planet, kills: &mut kills, fx: &mut fx, tm: &mut tm, simulating: true, now: 0.0, live_discs: &live_discs };
+            let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+            fire_volley(&v, &crate::stats::Stats::default(), &foes, &pots, &mut commands, &mut hits, &mut arced, &mut forces, &mut ax, &mut rng);
+        }
+        state.apply(&mut world);
+        let hits = world.resource::<Messages<HitMsg>>().len();
+        let arcs: usize = world.resource::<Messages<Arced>>().iter_current_update_messages().map(|a| a.path.len() - 1).sum();
+        let wisps = world.resource::<Messages<arsenal::WeaponFxMsg>>().len();
+        // a swing, a cone or a bell is as big as the crowd it reaches; the rest say so themselves
+        let (mut n, mut big) = (arcs + wisps, if arcs == 0 { hits as f32 } else { 0.0 });
+        for p in world.query::<&Projectile>().iter(&world) {
+            n += 1;
+            big = big.max(if let ProjKind::Rocket { aoe } = p.kind { aoe } else { p.size });
+        }
+        for m in world.query::<&arsenal::Meatball>().iter(&world) {
+            n += 1;
+            big = big.max(m.aoe);
+        }
+        for d in world.query::<&arsenal::Disc>().iter(&world) {
+            n += 1;
+            big = big.max(d.size);
+        }
+        let mut fields = 0;
+        for b in world.query::<&Beam>().iter(&world) {
+            fields += 1;
+            big = big.max(b.range);
+        }
+        for r in world.query::<&arsenal::Repulsor>().iter(&world) {
+            fields += 1;
+            big = big.max(r.max);
+        }
+        (n as u32, big, n + hits + fields)
+    };
+    for kind in WeaponKind::BASE.into_iter().flat_map(|w| [Some(w), w.def().evolves_to]).flatten() {
+        let b = kind.def().behavior;
+        if matches!(b, Behavior::Orbit { .. } | Behavior::Aura { .. } | Behavior::Hug { .. } | Behavior::Tether { .. }) {
+            continue; // (always on: these are not fired)
+        }
+        let name = kind.def().name;
+        let (one, three) = (fire(kind, 1, 1.0), fire(kind, 3, 1.0));
+        for (count, n) in [(1, one.0), (3, three.0)] {
+            let said = b.many(count).map_or(0, |m| m.1);
+            if n != said {
+                return Err(format!("{name}: a card would say {said} with {count} on the sheet, and it is {n}"));
+            }
+        }
+        if b.many(1).is_none() && one.2 != three.2 {
+            return Err(format!("{name}: two more shots come to something ({} -> {}), and no card says what", one.2, three.2));
+        }
+        let (small, large) = (fire(kind, 1, 1.0).1, fire(kind, 1, 1.5).1);
+        if (large > small) != b.bigger().is_some() {
+            return Err(format!("{name}: {small} -> {large} when it is bigger, and a card would say {:?}", b.bigger()));
+        }
+    }
+    Ok(())
+}

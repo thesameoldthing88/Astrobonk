@@ -180,7 +180,12 @@ pub fn levelup_trigger(
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let Ok(mut ps) = q_ps.single_mut() else { return };
-    if *phase != RunPhase::Playing || ps.pending_levelups == 0 {
+    // (somebody who is down has other things on his mind: it waits until he is up)
+    if *phase != RunPhase::Playing || ps.pending_levelups == 0 || ps.dead {
+        return;
+    }
+    if panel.set_aside() {
+        *phase = RunPhase::LevelUp;
         return;
     }
     let mut rng = rand::thread_rng();

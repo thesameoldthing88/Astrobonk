@@ -168,7 +168,7 @@ impl ItemKind {
             SpaceBorgar => d("Space Borgar", "BRG", "Zero-g grease. Sticks to your ribs", Common, &[(S::MaxHp, 20.0)], UNCAPPED),
             MoonCheese => d("Moon Cheese", "CHZ", "Aged 4.5 billion years", Common, &[(S::Regen, 12.0)], UNCAPPED),
             DuctTape => d("Duct Tape", "TAP", "Suit patch, armor plating, life philosophy", Common, &[(S::Armor, 8.0)], UNCAPPED),
-            SlipperyVisor => d("Slippery Visor", "VSR", "They literally cannot hit you", Rare, &[(S::Evasion, 8.0)], UNCAPPED),
+            SlipperyVisor => d("Slippery Visor", "VSR", "Buttered. On the outside, this time", Rare, &[(S::Evasion, 8.0)], UNCAPPED),
             ProteinPaste => d("Protein Paste", "PRO", "Tube gains", Common, &[(S::Damage, 0.10)], UNCAPPED),
             OverclockedCpu => d("Overclocked CPU", "CPU", "Suit firmware set to UNSAFE", Rare, &[(S::AttackSpeed, 0.12)], UNCAPPED),
             FishBowlHelmet => d("Fish Bowl Helmet", "FSH", "Bigger bubble, bigger booms", Rare, &[(S::Size, 0.12)], UNCAPPED),
@@ -191,13 +191,13 @@ impl ItemKind {
             CaffeineIv => d("Caffeine IV", "CAF", "Projectiles share your jitters", Common, &[(S::ProjSpeed, 0.15)], UNCAPPED),
 
             OrbitalYoYo => d("Orbital Yo-Yo", "YOY", "A chunk of debris on a very long string", Rare, &[], UNCAPPED),
-            CometTail => d("Comet Tail", "TAL", "Kite to win. Stop to light it", Epic, &[], UNCAPPED),
+            CometTail => d("Comet Tail", "TAL", "I left the oven on. I took it with me", Epic, &[], UNCAPPED),
             TheOverheat => d("The Overheat", "HOT", "Punishes greed, loves crit", Epic, &[(S::AttackSpeed, 0.40)], UNCAPPED),
-            DownhillMomentum => d("Downhill Momentum", "DWN", "Run down craters to nuke", Epic, &[], UNCAPPED),
-            SecondAstronaut => d("Second Astronaut", "2ND", "A ghost co-pilot. Literal co-op flavor", Epic, &[], UNCAPPED),
+            DownhillMomentum => d("Downhill Momentum", "DWN", "Gravity does the work. I take the credit", Epic, &[], UNCAPPED),
+            SecondAstronaut => d("Second Astronaut", "2ND", "Looks like me from behind. Never turns round", Epic, &[], UNCAPPED),
             EncirclementBonus => d("Encirclement Bonus", "ENC", "The horde surrounds you. Good", Epic, &[], UNCAPPED),
             IcarusBoots => d("Icarus Boots", "ICR", "Never touch the ground again", Epic, &[], UNCAPPED),
-            AntiGravBoots => d("Anti-Grav Boots", "AGB", "Hold jump to hover. Fire everywhere", Legendary, &[], 1),
+            AntiGravBoots => d("Anti-Grav Boots", "AGB", "The floor was only ever a suggestion", Legendary, &[], 1),
             LittleBlackHole => d("Little Black Hole", "LBH", "It's already a singularity", Legendary, &[], 1),
             DeadMansTether => d("Dead Man's Tether", "DMT", "Death, but with an undo button", Legendary, &[], 1),
 
@@ -234,60 +234,60 @@ impl ItemKind {
         use ItemKind::*;
         Some(match self {
             OrbitalYoYo => format!(
-                "Every {YOYO_PERIOD:.0}s debris orbits you once: {:.0} dmg. Wider on bigger worlds",
+                "Every {YOYO_PERIOD:.0} s debris flies round you once: {:.0} damage. Wider on bigger worlds",
                 YOYO_DAMAGE * m
             ),
             CometTail => format!(
-                "Burning trail while moving ({:.0} dmg/s). Stand still {COMET_TAIL_STILL_SECS:.0}s to ignite it: {:.0} dmg",
+                "You leave a burning trail: {:.0} damage a second. Stand still {COMET_TAIL_STILL_SECS:.0} s and it goes up: {:.0}",
                 COMET_TAIL_DPS * m,
                 COMET_TAIL_IGNITE_DAMAGE * m
             ),
-            TheOverheat => format!("Every {OVERHEAT_JAM_EVERY}th volley jams your guns {OVERHEAT_JAM_SECS:.0}s"),
+            TheOverheat => format!("Every {OVERHEAT_JAM_EVERY}th volley your weapons jam for {OVERHEAT_JAM_SECS:.0} s"),
             DownhillMomentum => format!(
-                "+{:.1}% dmg per metre descended in the last second",
+                "+{:.1}% damage for every metre you came down in the last second",
                 DOWNHILL_DMG_PER_M * m * 100.0
             ),
             SecondAstronaut => format!(
-                "A ghost co-pilot fires one of your weapons at {:.0}%",
+                "A ghost follows you and fires one of your weapons, {:.0}% as hard",
                 GHOST_MIRROR * m * 100.0
             ),
             EncirclementBonus => format!(
-                "+{:.0}% dmg per compass direction the horde holds (max +{:.0}%)",
+                "+{:.0}% damage for every side they come at you from (at most +{:.0}%)",
                 ENCIRCLE_DMG_PER_DIR * m * 100.0,
                 ENCIRCLE_DMG_PER_DIR * 8.0 * m * 100.0
             ),
             IcarusBoots => format!(
-                "+{:.0}% dmg airborne, -{:.0}% grounded",
+                "+{:.0}% damage in the air, -{:.0}% on the ground",
                 ICARUS_AIR_BONUS * m * 100.0,
                 ICARUS_GROUND_PENALTY * 100.0
             ),
             AntiGravBoots => format!(
-                "Hold jump to hover {ANTIGRAV_HOVER_SECS:.0}s. Airborne, every weapon fires a full 360 ring"
+                "Hold jump to hover {ANTIGRAV_HOVER_SECS:.0} s. In the air every weapon fires all the way round"
             ),
             LittleBlackHole => format!(
-                "Every {BLACK_HOLE_PERIOD:.0}s pulls all enemies within {BLACK_HOLE_RADIUS:.0}m to one point"
+                "Every {BLACK_HOLE_PERIOD:.0} s everything within {BLACK_HOLE_RADIUS:.0} m is pulled to one point"
             ),
             DeadMansTether => format!(
-                "When you'd die, rewind {TETHER_REWIND_SECS:.0}s to where you were, at 1 HP. Once per run"
+                "When you would die, you are back where you were {TETHER_REWIND_SECS:.0} s ago, at 1 HP. Once a run"
             ),
             CrackedHelmet => "You take double damage".into(),
             StaticRadio => format!(
-                "+1 Rarity Grade to all your loot. The Static arrives {STATIC_RADIO_LEAD_SECS:.0}s early, and angrier"
+                "Everything you find is one grade better. The Static comes {STATIC_RADIO_LEAD_SECS:.0} s early, and angrier"
             ),
             WidowsRing => format!(
-                "+{:.0}% to every stat at 1 HP. A lethal hit leaves you at 1 HP instead (every {WIDOW_SAVE_COOLDOWN:.0}s)",
+                "At 1 HP: +{:.0}% to everything. What would kill you leaves you at 1 HP, once every {WIDOW_SAVE_COOLDOWN:.0} s",
                 WIDOW_STAT_BONUS * 100.0
             ),
-            SignalFlare => "The horde always knows where you are: it chases you first and lands closer".into(),
+            SignalFlare => "The horde always knows where you are. It comes for you first, and lands closer".into(),
             DevouredSunShard => format!(
-                "Every {SUN_EAT_SECS:.0}s the day side shrinks toward total night"
+                "Every {SUN_EAT_SECS:.0} s there is a little less day, until there is none"
             ),
             BoomerangInsurance => format!(
-                "Below {:.0}% HP, auto-blink to the antipode. Once per dip; shares the blink's recharge",
+                "Below {:.0}% HP it blinks you to the far side. Not again until you are better, and it uses up your blink",
                 BOOMERANG_INSURANCE_HP * 100.0
             ),
             AntipodeBlink => format!(
-                "Q: blink to the planet's exact opposite point. Recharge {:.0}s. Read the far side first",
+                "Q takes you to the exact other side of the planet, every {:.0} s. Look at the dial first",
                 crate::techs::blink_cooldown_for(m)
             ),
             _ => return None,

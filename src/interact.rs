@@ -239,7 +239,7 @@ impl ChestPanel {
     /// He takes what is in it, and pays. It is his there and then; that the chest is empty now is
     /// the host's to say, as with everything the squad has between them.
     pub fn take(&self, by: PlayerId, ps: &mut PlayerState, save: &MetaSave, greed_stacks: u32, uses: &mut MessageWriter<Use>) -> bool {
-        let Some((item, grade)) = self.item.filter(|_| ps.gold >= self.cost) else { return false };
+        let Some((item, grade)) = self.item.filter(|_| ps.gold >= self.cost && !ps.dead) else { return false };
         ps.gold -= self.cost;
         ps.add_item(item, grade);
         ps.recompute_stats(save, greed_stacks);
@@ -676,10 +676,6 @@ pub fn interact_system(
     mut banners: MessageWriter<BannerMsg>,
     particles: Option<Res<ParticleAssets>>,
 ) {
-    if *table.phase != RunPhase::Playing {
-        prompt.0 = None;
-        return;
-    }
     let Ok((ptf, id, intent, mut ps)) = me.single_mut() else { return };
     // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate)
     if ps.dead {
@@ -958,6 +954,19 @@ pub fn take_deals(
     }
 }
 
+/// Every machine: whoever goes down has nothing in his hands any more (§11: the downed wait for a
+/// teammate, and he has to see how long he has got). The chest or the coat he was bent over is
+/// shut; a hand of cards is put aside as it lies, and he finds the same ones when he is back on
+/// his feet ([`open_hands`], `director::levelup_trigger`).
+pub fn let_go(mut hands: ResMut<Hands>, mut table: Table, me: Query<&PlayerState, With<LocalPlayer>>) {
+    if me.single().is_ok_and(|ps| ps.dead) && matches!(*table.phase, RunPhase::LevelUp | RunPhase::Modal) {
+        table.step_back();
+        let aside = hands.gather(&mut table.hand);
+        *hands = aside;
+        *table.phase = RunPhase::Playing;
+    }
+}
+
 /// Every machine: whatever he may pick from is laid out once he is on his feet with nothing else
 /// in front of him, and rolled then, from the sheet he has by then.
 pub fn open_hands(
@@ -967,7 +976,8 @@ pub fn open_hands(
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let Ok(ps) = me.single() else { return };
-    if *table.phase != RunPhase::Playing || ps.dead {
+    // (a level-up he had to put down again comes first: it is lying there)
+    if *table.phase != RunPhase::Playing || ps.dead || table.hand.set_aside() {
         return;
     }
     if let Some((title, options)) = hands.laid.take() {

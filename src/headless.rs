@@ -2598,11 +2598,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::fx::hitstop_self_check())
         .and_then(|_| crate::fx::shake_self_check())
         .and_then(|_| crate::arsenal::self_check())
+        .and_then(|_| crate::combat::volley_self_check())
         .and_then(|_| crate::echo::self_check())
         .and_then(|_| crate::ui::settings::ui_scale_self_check())
         .and_then(|_| crate::ui::kit::self_check())
-        .and_then(|_| crate::tomes::self_check())
         .and_then(|_| crate::ui::radio::self_check())
+        .and_then(|_| crate::tomes::self_check())
         .and_then(|_| crate::techs::self_check())
         .and_then(|_| crate::net::edge_presses_self_check())
         .and_then(|_| crate::daynight::self_check())
@@ -2622,8 +2623,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::audio::self_check())
         .and_then(|_| crate::bank::self_check())
         .and_then(|_| crate::voice::self_check())
-        .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::tutorial::self_check())
+        .and_then(|_| crate::armory::self_check())
         .and_then(|_| crate::milo::self_check())
         .and_then(|_| crate::bits::self_check())
         .and_then(|_| crate::peril::self_check())
@@ -2922,10 +2923,10 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         )
         .add_systems(
             Update,
-            crate::interact::open_hands
+            (crate::interact::let_go, crate::interact::open_hands.run_if(crate::playing))
+                .chain()
                 .after(crate::interact::take_deals)
-                .before(crate::director::levelup_trigger)
-                .run_if(crate::playing),
+                .before(crate::director::levelup_trigger),
         )
         .add_systems(PostUpdate, crate::interact::take_stock)
         .add_systems(Update, crate::bestiary::pay_refunds.after(crate::combat::apply_hits))
