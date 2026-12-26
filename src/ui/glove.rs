@@ -21,6 +21,7 @@ use crate::input::{Act, Acts};
 use crate::suits::WardrobeFocus;
 use crate::ui::menus::Selected;
 use crate::AppState;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::prelude::*;
 use bevy::ui::{UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
@@ -127,13 +128,20 @@ impl Sprung {
     }
 }
 
-/// Where the hand comes from: under it on the right if there is room, and else from the other side,
-/// or from above.
+/// Where the hand comes from: under it on the right, or from the other side, or from above, or
+/// (at something as tall as a card) from a little further up. It takes the one where it lies on the
+/// least writing: the line under a tape is mostly about that tape, and the price beside a card is
+/// a price.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Side {
     left: bool,
     above: bool,
+    inside: bool,
 }
+
+/// How much of it there is along the way from its fingertip (0) to its wrist (1): how far along, and
+/// how far to every side.
+const BULK: [(f32, f32); 4] = [(0.10, 7.0), (0.42, 12.0), (0.70, 15.0), (1.0, 12.0)];
 
 impl Side {
     /// Its turn, from pointing up.
@@ -145,16 +153,35 @@ impl Side {
     fn back(self) -> Vec2 {
         Vec2::from_angle(self.turn()).rotate(Vec2::Y)
     }
-    fn of(half: Vec2, mid: Vec2, turn: f32, room: Vec2) -> Self {
+    /// How much of what is written it would lie on, square units.
+    fn over(self, half: Vec2, mid: Vec2, turn: f32, written: &[Rect]) -> f32 {
+        let (tip, back) = (self.tip(half, mid, turn), self.back() * (WRIST - TIP).length() * SIZE / 100.0);
+        BULK.iter()
+            .map(|(along, r)| {
+                let here = Rect::from_center_half_size(tip + back * *along, Vec2::splat(*r));
+                written.iter().map(|w| w.intersect(here)).filter(|r| !r.is_empty()).map(|r| r.width() * r.height()).sum::<f32>()
+            })
+            .sum()
+    }
+    /// The best of them for what lies there; `was` is where it came from last, so that it does not
+    /// change hands all the way down a list for nothing.
+    fn of(half: Vec2, mid: Vec2, turn: f32, room: Vec2, written: &[Rect], was: Option<Side>) -> Self {
         let fits = |s: &Side| {
             let far = s.tip(half, mid, turn) + s.back() * SIZE * 0.86;
             far.x > 10.0 && far.y > 10.0 && far.x < room.x - 10.0 && far.y < room.y - 10.0
         };
-        [(false, false), (true, false), (false, true), (true, true)].into_iter().map(|(left, above)| Side { left, above }).find(fits).unwrap_or_default()
+        let ways = [(false, false), (true, false), (false, true), (true, true)];
+        let tall = half.y > 70.0;
+        let all = ways.into_iter().flat_map(|(left, above)| [false, true].into_iter().filter(move |i| tall || !i).map(move |inside| Side { left, above, inside }));
+        all.enumerate()
+            .filter(|(_, s)| fits(s))
+            .map(|(i, s)| (s.over(half, mid, turn, written) + 14.0 * i as f32 - if was == Some(s) { 70.0 } else { 0.0 }, s))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or_else(Self::default, |(_, s)| s)
     }
     /// The corner it points at, a little inside.
     fn tip(self, half: Vec2, mid: Vec2, turn: f32) -> Vec2 {
-        let inset = Vec2::new((half.x * 0.24).min(15.0), (half.y * 0.32).min(16.0));
+        let inset = Vec2::new((half.x * 0.24).min(15.0), (half.y * 0.32).min(16.0) + if self.inside { 24.0 } else { 0.0 });
         let corner = (half - inset) * Vec2::new(if self.left { -1.0 } else { 1.0 }, if self.above { -1.0 } else { 1.0 });
         mid + Vec2::from_angle(turn).rotate(corner)
     }
@@ -181,7 +208,7 @@ pub(super) fn show(
     (state, focus, selected): (Res<State<AppState>>, Res<WardrobeFocus>, Res<Selected>),
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
-    (places, spots): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>),
+    (places, spots, written): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>, Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<Text>>),
     kids: Query<&Children>,
     moving: Query<(), With<Motion>>,
     mut overlay: Query<&mut Visibility, With<Overlay>>,
@@ -225,7 +252,16 @@ pub(super) fn show(
 
     let was = pose.on.replace(e);
     if was != Some(e) {
-        pose.side = Side::of(half, mid, turn, room);
+        let words: Vec<Rect> = written
+            .iter()
+            .filter(|(n, _, v)| v.get() && n.size().min_element() > 1.0)
+            .map(|(n, at, _)| {
+                let (scale, turn, mid) = at.to_scale_angle_translation();
+                let (r, half) = (Mat2::from_angle(turn), n.size() * scale.abs() * k * 0.5);
+                Rect::from_center_half_size(mid * k, r.x_axis.abs() * half.x + r.y_axis.abs() * half.y)
+            })
+            .collect();
+        pose.side = Side::of(half, mid, turn, room, &words, was.map(|_| pose.side));
         pose.idle = 0.0;
         if was.is_none() {
             // it turns up from where his arm is
@@ -343,5 +379,23 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
 }
 
 pub(super) fn plug_in(app: &mut App) {
-    app.add_systems(PostUpdate, show.before(UiSystems::Prepare));
+    app.add_systems(PostUpdate, show.before(UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate));
+}
+
+/// It does not lie on what is written beside the thing it is at.
+pub(super) fn check() -> Result<(), String> {
+    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_center_size(Vec2::new(x, y), Vec2::new(w, h));
+    let room = Vec2::new(1280.0, 800.0);
+    for (what, thing, written, want) in [
+        ("a tape with nothing under it", at(200.0, 300.0, 160.0, 40.0), vec![], Side::default()),
+        ("the first tier on the chart, and the line about it", at(141.0, 562.0, 142.0, 37.0), vec![at(245.0, 601.0, 176.0, 20.0)], Side { left: true, ..default() }),
+        ("a card, and what SKIP pays", at(639.0, 360.0, 254.0, 390.0), vec![at(776.0, 598.0, 28.0, 18.0), at(636.0, 519.0, 112.0, 18.0)], Side { inside: true, ..default() }),
+        ("a tape in the corner of the glass", at(1230.0, 780.0, 90.0, 30.0), vec![], Side { left: true, above: true, inside: false }),
+    ] {
+        let got = Side::of(thing.half_size(), thing.center(), 0.0, room, &written, None);
+        if got != want {
+            return Err(format!("the hand at {what} comes from {got:?}, not {want:?}"));
+        }
+    }
+    Ok(())
 }

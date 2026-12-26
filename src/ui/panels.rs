@@ -170,8 +170,10 @@ struct Heading<'a> {
 
 fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
     let arrive = |delay: f32| if h.fresh { Motion::pop(delay) } else { Motion::default() };
-    // (over the light a good card throws)
-    p.spawn((Node { justify_content: JustifyContent::Center, flex_shrink: 0.0, ..row(12.0) }, ZIndex(1))).with_children(|p| {
+    // (over the light a good card throws; and with room under it for a card that comes up to meet
+    // the finger, with the line that is drawn round it)
+    let under = Val::Px(if h.tape.is_some() { 15.0 } else { 5.0 });
+    p.spawn((Node { justify_content: JustifyContent::Center, flex_shrink: 0.0, margin: UiRect::bottom(under), ..row(12.0) }, ZIndex(1))).with_children(|p| {
         if let Some(patch) = h.patch {
             p.spawn((kit.patch(patch, 78.0), arrive(0.0).leaning(-0.08)));
         }

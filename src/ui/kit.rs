@@ -71,6 +71,7 @@ use crate::content::Rarity;
 use crate::input::Act;
 use crate::save::MetaSave;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -1122,8 +1123,9 @@ impl Plugin for KitPlugin {
             .add_systems(PreUpdate, read_feel)
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen
-            // this frame
-            .add_systems(PostUpdate, (super::caps::print, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
+            // this frame (and before it is settled what can be seen at all: a key that is drawn
+            // after that is laid out, and blank for a frame)
+            .add_systems(PostUpdate, (super::caps::print, roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate));
     }
 }
 

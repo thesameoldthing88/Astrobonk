@@ -26,6 +26,7 @@ use super::{console, dark, dial, hands, logo, peel, receipt, route, settings, sh
 use crate::content::quests::Reward;
 use crate::net::NetRole;
 use crate::AppState;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::prelude::*;
 
 pub struct FrontPlugin;
@@ -51,7 +52,7 @@ impl Plugin for FrontPlugin {
             // (always: whoever has been asked for a key must be let go when the panel is taken away)
             .add_systems(Update, hands::ask.after(settings::settings_panel))
             .add_systems(Update, (settings::settings_hands, console::follow, console::slide, hands::sticks).chain().after(hands::ask).run_if(any_with_component::<settings::SettingsRoot>))
-            .add_systems(PostUpdate, hands::fill.before(bevy::ui::UiSystems::Prepare).run_if(any_with_component::<hands::Slot>))
+            .add_systems(PostUpdate, hands::fill.before(bevy::ui::UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate).run_if(any_with_component::<hands::Slot>))
             .add_systems(Update, (peel::peel, dark::walk));
     }
 }
