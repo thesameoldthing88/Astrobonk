@@ -1095,7 +1095,9 @@ fn receive_hazards(
                 | HazardEvent::AffixSplit { .. }
                 | HazardEvent::AffixShieldBreak { .. }
                 | HazardEvent::AffixSlam { .. }
-                | HazardEvent::AffixCursed { .. } => {}
+                | HazardEvent::AffixCursed { .. }
+                // (and `neighbours::wire` listens for its own)
+                | HazardEvent::Neighbour { .. } => {}
                 HazardEvent::Mortar { from, to, dur } => {
                     let from = Vec3::from(from);
                     commands.spawn((

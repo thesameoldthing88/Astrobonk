@@ -443,27 +443,40 @@ const fn concat<const A: usize, const B: usize, const N: usize>(a: [SpawnEntry; 
 }
 
 /// Moon (§9): Rollo and Trencher are the Moon's; the Beacon Tick walks every world.
-static MOON_TABLE: [SpawnEntry; 11] = concat(
+static MOON_TABLE: [SpawnEntry; 12] = concat(
     classic_rows!(),
     [
         row(EnemyKind::Rollo, 150.0, 0.55, 8, true),
         row(EnemyKind::BeaconTick, 240.0, 0.22, 3, false),
         row(EnemyKind::Trencher, 320.0, 0.40, 6, true),
+        row(EnemyKind::ChorusNode, 300.0, 0.07, 3, false),
     ],
 );
 /// Mars (§9): Aegis Drones, Sunskimmers and the Longshot Beamer Prime.
-static MARS_TABLE: [SpawnEntry; 12] = concat(
+static MARS_TABLE: [SpawnEntry; 13] = concat(
     classic_rows!(),
     [
         row(EnemyKind::AegisDrone, 200.0, 0.55, 10, true),
         row(EnemyKind::BeaconTick, 240.0, 0.22, 3, false),
         row(EnemyKind::Sunskimmer, 280.0, 0.40, 5, false),
         row(EnemyKind::BeamerPrime, 420.0, 0.14, 2, false),
+        row(EnemyKind::OrbiterWisp, 330.0, 0.20, 5, false),
     ],
 );
-/// Dark Moon: its own §9 kinds are batch 2 (P11); of batch 1 only the "Any" Beacon Tick
-/// lives here, earlier than elsewhere — the last world of a chain starts hunting at once.
-static DARK_MOON_TABLE: [SpawnEntry; 9] = concat(classic_rows!(), [row(EnemyKind::BeaconTick, 120.0, 0.25, 3, false)]);
+/// Dark Moon: the new neighbours' own street (P11), and the "Any" Beacon Tick earlier than
+/// elsewhere — the last world of a chain starts hunting at once. Four of the neighbours are always
+/// here; the other three come with the dark and The Static, on every world (`neighbours::night`).
+/// A doll's cap counts every body that came out of one.
+static DARK_MOON_TABLE: [SpawnEntry; 13] = concat(
+    classic_rows!(),
+    [
+        row(EnemyKind::BeaconTick, 120.0, 0.25, 3, false),
+        row(EnemyKind::Splitshroom, 60.0, 0.35, 14, false),
+        row(EnemyKind::OrbiterWisp, 90.0, 0.22, 5, false),
+        row(EnemyKind::ChorusNode, 150.0, 0.10, 6, false),
+        row(EnemyKind::Graviton, 210.0, 0.08, 2, false),
+    ],
+);
 
 /// The world's spawn table. The Mimic Chest is in none of them: it is laid out with the
 /// chests (`interact::spawn_interactables`), never spawned by the director.
@@ -514,9 +527,9 @@ pub fn live_cap(r: &SpawnEntry, party_scale: f32) -> f32 {
 pub fn table_self_check() -> Result<(), String> {
     use EnemyKind::*;
     let want: [(PlanetKind, &[EnemyKind]); 3] = [
-        (PlanetKind::Moon, &[Rollo, Trencher, BeaconTick]),
-        (PlanetKind::Mars, &[AegisDrone, Sunskimmer, BeamerPrime, BeaconTick]),
-        (PlanetKind::DarkMoon, &[BeaconTick]),
+        (PlanetKind::Moon, &[Rollo, Trencher, BeaconTick, ChorusNode]),
+        (PlanetKind::Mars, &[AegisDrone, Sunskimmer, BeamerPrime, BeaconTick, OrbiterWisp]),
+        (PlanetKind::DarkMoon, &[BeaconTick, Splitshroom, OrbiterWisp, ChorusNode, Graviton]),
     ];
     for (planet, kinds) in want {
         let t = spawn_table(planet);
@@ -527,6 +540,9 @@ pub fn table_self_check() -> Result<(), String> {
         }
         if t.iter().any(|r| matches!(r.kind, Mimic | Ghost)) {
             return Err(format!("{planet:?}: the Mimic and The Static are never director spawns"));
+        }
+        if t.iter().any(|r| matches!(r.kind, Tidewalker | StaticHerald | GlowsporeHorror)) {
+            return Err(format!("{planet:?}: who comes with the dark is the night shift's to send"));
         }
         if t.iter().any(|r| r.weight <= 0.0 || r.cap == 0 || r.join < 0.0) {
             return Err(format!("{planet:?}: a row with no weight, no cap or a negative join"));

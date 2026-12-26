@@ -155,7 +155,7 @@ fn bot_drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
-    (tech_probe, bestiary_probe): (Res<TechProbe>, Res<BestiaryProbe>),
+    (tech_probe, bestiary_probe, neighbours): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>),
 ) {
     let dt = time.delta_secs();
     // E is "tapped" fresh each frame the bot wants it, so interact_system sees just_pressed.
@@ -197,7 +197,7 @@ fn bot_drive(
         *phase = RunPhase::Playing;
         return;
     }
-    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding {
+    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding {
         return;
     }
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
@@ -2607,6 +2607,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::daynight::self_check())
         .and_then(|_| crate::gimmicks::self_check())
         .and_then(|_| crate::bestiary::self_check())
+        .and_then(|_| crate::neighbours::self_check())
         .and_then(|_| crate::netenemy::state_lane_self_check())
         .and_then(|_| crate::guests::self_check())
         .and_then(|_| crate::net::addresses_self_check())
@@ -2759,7 +2760,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         })
         .insert_resource(world_probe::WorldProbe::from_args(&args))
         .insert_resource(BestiaryProbe {
-            on: args.iter().any(|a| a == "--bestiary"),
+            // (Act II's seven bring their own scenes, `neighbours::probe`, which come after these)
+            on: args.iter().any(|a| a == "--bestiary") && crate::bestiary::kinds_from_args("--bestiary").iter().any(|k| !crate::neighbours::is_one(*k)),
             kinds: crate::bestiary::kinds_from_args("--bestiary"),
             ..default()
         })
@@ -2909,6 +2911,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::playing),
         )
         .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::resolve_uses).run_if(crate::playing))
+        // Act II's seven new neighbours (P11): their rules are one plugin, the same as main.rs's
+        .add_plugins((crate::neighbours::NeighbourRules, crate::neighbours::probe::NeighbourProbePlugin))
         // what comes of a hand on a thing: the host's half as main.rs runs it (`--guests` lends
         // a peer's hands to it)
         .add_systems(
@@ -3822,6 +3826,11 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             }
             ok = false;
         }
+    }
+    // Act II's seven (P11)
+    let neighbours = world.resource::<crate::neighbours::probe::NeighbourProbe>();
+    if neighbours.on && !neighbours.verdict(world.resource::<crate::neighbours::NeighbourTelemetry>()) {
+        ok = false;
     }
     if !world.resource::<WeaponProbe>().list.is_empty() && !weapon_probe_verdict(world, peers.len()) {
         ok = false;

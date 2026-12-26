@@ -370,10 +370,11 @@ pub const ORBITER_DIZZY: f32 = 1.7;
 pub const ORBITER_AIM: f32 = 0.7;
 pub const ORBITER_SHOT: f32 = 13.0;
 /// GRAVITON: how far and how wide it breathes in (metres; radians either side of its nose), and
-/// how hard at the most (m/s; what lies about is lighter, and comes faster).
+/// how hard at the most (m/s; small enemies are lighter, and what lies about comes faster still).
 pub const VAC_REACH: f32 = 16.0;
 pub const VAC_HALF: f32 = 0.46;
 pub const VAC_PULL: f32 = 5.0;
+pub const VAC_SMALL_PULL: f32 = 7.5;
 pub const VAC_GEM_PULL: f32 = 9.0;
 /// It drives up to `STANDS` metres, takes `WINDUP` to fill its lungs, breathes in, and has to sit.
 pub const VAC_STANDS: f32 = 11.0;
@@ -395,13 +396,19 @@ pub const GNOME_SPEED: f32 = 3.4;
 pub const GNOME_GAZE: f32 = 1.0;
 pub const GNOME_DAZZLED: f32 = 2.5;
 /// The first you see of one is a hat over the edge of the world. One you have never seen does not
-/// come nearer than this.
-pub const GNOME_SPAWN_ARC: (f32, f32) = (36.0, 42.0);
+/// come nearer than `SHY`; one you have goes for the place behind your camera, and stops short of
+/// the lens and of you.
+pub const GNOME_SPAWN_ARC: (f32, f32) = (44.0, 50.0);
 pub const GNOME_SHY: f32 = 16.0;
-/// The touch: from how near, how long the ground under your boots says so, how wide that is, and
-/// what it does to you (m/s along the ground, m/s up). It never takes the last of anybody.
-pub const GNOME_REACH: f32 = 3.1;
-pub const GNOME_WINDUP: f32 = 0.8;
+pub const GNOME_LENS: f32 = 2.6;
+pub const GNOME_STANDS: f32 = 4.6;
+/// The touch. Everything close to Milo is in the picture, so it cannot walk up to him: it waits
+/// just outside of it, this near and for so long, then the ground under his boots says for `WINDUP`
+/// seconds how wide it is, and then it is there. What it does to him: metres a second along the
+/// ground, and up. It never takes the last of anybody.
+pub const GNOME_REACH: f32 = 9.4;
+pub const GNOME_PATIENCE: f32 = 1.2;
+pub const GNOME_WINDUP: f32 = 0.9;
 pub const GNOME_TOUCH: f32 = 2.1;
 pub const GNOME_SHOVE: (f32, f32) = (9.0, 5.0);
 pub const GNOME_REST: f32 = 4.0;
@@ -410,6 +417,7 @@ pub const GNOME_STONE_SECS: f32 = 1.4;
 pub const GNOME_STONE: (f32, f32) = (0.52, 2.3);
 /// STATIC HERALD: how near you have to be for the world to go behind a wall (the mixer's share of it
 /// is all there by `HUSH.1`), and how near she comes herself.
+pub const HERALD_SPAWN_ARC: (f32, f32) = (32.0, 38.0);
 pub const HERALD_HUSH: (f32, f32) = (18.0, 12.0);
 pub const HERALD_STANDS: f32 = 12.0;
 /// She points every so often, for so long; whom she points at within this reach comes at so many
@@ -419,6 +427,7 @@ pub const HERALD_POINTS: f32 = 1.5;
 pub const HERALD_REACH: f32 = 30.0;
 pub const HERALD_FETCH: (f32, f32, f32) = (2.2, 9.5, 5.0);
 /// GLOWSPORE HORROR: it runs a little slower than Milo does, for so long, once he is this near.
+pub const PINATA_SPAWN_ARC: (f32, f32) = (24.0, 30.0);
 pub const PINATA_SPEED: f32 = 7.3;
 pub const PINATA_SECS: f32 = 12.0;
 pub const PINATA_SEES: f32 = 20.0;

@@ -631,6 +631,11 @@ pub fn killed(tag: MeshTag) -> MeshTag {
     MeshTag(tag.0 & KEEP | (Fate::Dead as u32) << 22)
 }
 
+/// A garden gnome the sun has found, standing the way he stood (`neighbours::gnome::Stone`).
+pub fn statue(pose: u8) -> MeshTag {
+    Act { word: Some((pose as u32 & 7) | 15 << 3), ..default() }.tag()
+}
+
 /// For a mesh many bodies were baked into: the shader leaves it exactly where it is, and draws
 /// their faces dead.
 pub fn baked_tag() -> MeshTag {

@@ -185,6 +185,15 @@ pub fn act(
             }
         }
 
+        // (the new neighbours have a word to say for themselves, and some of them never take a step)
+        let says = crate::neighbours::look::says(e.kind, vis, memo);
+        if let Some(s) = &says {
+            (act.word, act.aura) = (s.word, 0);
+            if s.still {
+                (act.phase, act.go) = (act.seed as f32 / 128.0, 0.0);
+            }
+        }
+
         // ---- the eyes: how far round its mark still is
         let mut gap = f32::MAX;
         let mut arc = f32::MAX;
@@ -230,7 +239,17 @@ pub fn act(
             EnemyKind::Lobber => cooldown(&mut a, &mut fired, lobber.map(|l| l.cd), MORTAR_LEAD, MORTAR.0),
             EnemyKind::Trencher if state == EnemyVis::WINDUP => memo.map_or(0.0, |m| 0.2 + 0.8 * m.age / TRENCH_WINDUP_SECS),
             EnemyKind::Sunskimmer if state == EnemyVis::DIVE => vis.map_or(0.0, |v| 0.35 + 0.65 * (1.0 - v.alt / SKIM_ALTITUDE)),
-            _ => 0.0,
+            EnemyKind::ChorusNode => {
+                // one more message
+                fired = a.met && a.cd != state as f32;
+                a.cd = state as f32;
+                says.as_ref().map_or(0.0, |s| s.heat)
+            }
+            EnemyKind::OrbiterWisp => {
+                fired = a.heat > 0.8 && state != crate::neighbours::wisp::AIMS;
+                says.as_ref().map_or(0.0, |s| s.heat)
+            }
+            _ => says.as_ref().map_or(0.0, |s| s.heat),
         };
         let mut heat = heat.clamp(0.0, 1.0);
         if let Some(b) = boss {
@@ -275,8 +294,11 @@ pub fn act(
         }
 
         // ---- the bite
+        let bites = says.as_ref().is_none_or(|s| s.bites);
         let mut teeth = e.contact_cd;
-        if proxy {
+        if !bites {
+            teeth = 0.0;
+        } else if proxy {
             // nobody streams a joiner the bites of a crowd: close enough is close enough
             teeth = (a.teeth - dt).max(0.0);
             if teeth <= 0.0 && gap < 0.0 && !stunned {
@@ -301,8 +323,10 @@ pub fn act(
         } else if teeth > 0.0 {
             // chewing: back again for the next one
             0.32 * (1.0 - teeth / (CONTACT_TICK - SNAP_SECS)).clamp(0.0, 1.0)
-        } else {
+        } else if bites {
             0.32 * (1.0 - gap / 1.4).clamp(0.0, 1.0)
+        } else {
+            0.0
         };
         act.heat = if a.snap > 0.0 { 0.0 } else { a.heat };
         if let (EnemyKind::Trencher, EnemyVis::ERUPT, Some(m)) = (e.kind, state, memo) {
@@ -329,7 +353,7 @@ pub fn act(
             }
         };
 
-        if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
+        if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) || says.as_ref().is_some_and(|s| s.dizzy) {
             act.fate = Fate::Stunned;
         }
         a.met = true;

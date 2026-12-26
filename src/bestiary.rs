@@ -95,7 +95,7 @@ impl PoseMemo {
 /// The kinds that carry `EnemyVis` + `PoseMemo` (the Beacon Tick walks like the crowd).
 pub fn has_vis(kind: EnemyKind) -> bool {
     use EnemyKind::*;
-    matches!(kind, Rollo | Trencher | AegisDrone | Sunskimmer | Mimic | BeamerPrime)
+    matches!(kind, Rollo | Trencher | AegisDrone | Sunskimmer | Mimic | BeamerPrime) || crate::neighbours::is_one(kind)
 }
 
 /// The look components a new-kind enemy is built with, host or client proxy alike.
@@ -378,7 +378,7 @@ pub fn attach(cmd: &mut EntityCommands, kind: EnemyKind, dir: Vec3, rng: &mut im
                 vis_bundle(dir),
             ));
         }
-        _ => {}
+        _ => crate::neighbours::attach(cmd, kind, dir, heading, rng),
     }
 }
 
@@ -1573,20 +1573,21 @@ pub fn self_check() -> Result<(), String> {
 // ─── dev harness ────────────────────────────────────────────────────────────
 
 /// The new kinds named on the command line after `flag` (`all`, or a comma list:
-/// rollo, trencher, aegis, skimmer, tick, mimic, prime — or their full names).
+/// rollo, trencher, aegis, skimmer, tick, mimic, prime, splitshroom, node, wisp, graviton,
+/// tidewalker, herald, glowspore — or their full names).
 pub fn kinds_from_args(flag: &str) -> Vec<EnemyKind> {
     use EnemyKind::*;
-    const NEW: [EnemyKind; 7] = [Rollo, Trencher, AegisDrone, Sunskimmer, BeaconTick, Mimic, BeamerPrime];
+    let new = [vec![Rollo, Trencher, AegisDrone, Sunskimmer, BeaconTick, Mimic, BeamerPrime], crate::neighbours::KINDS.to_vec()].concat();
     let args: Vec<String> = std::env::args().collect();
     let Some(i) = args.iter().position(|a| a == flag) else { return Vec::new() };
     let list = args.get(i + 1).filter(|s| !s.starts_with("--")).map(|s| s.to_lowercase()).unwrap_or_else(|| "all".into());
     if list == "all" {
-        return NEW.to_vec();
+        return new;
     }
     list.split(',')
         .filter_map(|name| {
             let n: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-            NEW.iter().copied().find(|k| {
+            new.iter().copied().find(|k| {
                 let full: String = k.def().name.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
                 full == n || full.contains(&n) || (n == "prime" && *k == BeamerPrime) || (n == "tick" && *k == BeaconTick)
             })

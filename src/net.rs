@@ -349,6 +349,9 @@ pub struct RunSnapMsg {
     /// The next chest's price hangs on it.
     pub chest_opens: u32,
     pub score: ScoreRec,
+    // ---- appended (P11) ----
+    /// The gnomes the sun has found (`neighbours::gnome::Stones`): they are in everybody's way.
+    pub stones: Vec<[f32; 4]>,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -802,6 +805,9 @@ pub enum HazardEvent {
     /// A Cursed-Touched elite died at `dir`; astronaut `owner` rolls its Legendary on its
     /// own machine (the mini-Static streams as crowd enemies).
     AffixCursed { dir: [f32; 3], owner: u8 },
+    // ---- appended (P11): the seven new neighbours, see `neighbours::wire` ----
+    /// One of `neighbours::NeighbourFx`, by its code.
+    Neighbour { code: u8, a: [f32; 3], b: [f32; 3], n: u8, x: f32 },
 }
 
 #[derive(Message, Serialize, Deserialize, Clone, Debug)]
@@ -1334,7 +1340,7 @@ fn push_run_snapshot(
     storm: Res<crate::events_world::DustStorm>,
     crawl: Res<crate::gimmicks::Crawl>,
     session: Res<SessionState>,
-    (time, ledger): (Res<Time<Real>>, Res<interact::Ledger>),
+    (time, ledger, stones): (Res<Time<Real>>, Res<interact::Ledger>, Res<crate::neighbours::gnome::Stones>),
     mut out: MessageWriter<ToClients<RunSnapMsg>>,
     mut said: Local<(f32, (u32, u32, u32, u128), u32)>,
 ) {
@@ -1408,6 +1414,7 @@ fn push_run_snapshot(
                 chests: run.chests_opened,
                 shrines: run.shrines_charged,
             },
+            stones: stones.to_wire(),
         },
     });
 }
@@ -1420,7 +1427,7 @@ fn apply_run_snapshot(
     mut sync: ResMut<RunSync>,
     mut storm: ResMut<crate::events_world::DustStorm>,
     mut crawl: ResMut<crate::gimmicks::Crawl>,
-    mut ledger: ResMut<interact::Ledger>,
+    (mut ledger, mut stones): (ResMut<interact::Ledger>, ResMut<crate::neighbours::gnome::Stones>),
     save: Res<crate::save::MetaSave>,
     state: Res<State<crate::AppState>>,
     mut me: Query<(Entity, &mut crate::run::PlayerState), With<LocalPlayer>>,
@@ -1503,6 +1510,7 @@ fn apply_run_snapshot(
         run.pots_broken = m.score.pots;
         run.chests_opened = m.score.chests;
         run.shrines_charged = m.score.shrines;
+        stones.adopt(&m.stones, host_world);
         sync.seeded = true;
         if first {
             info!("NET adopted host run: seed={} stage={}", m.run_seed, m.stage);

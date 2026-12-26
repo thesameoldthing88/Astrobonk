@@ -6,7 +6,8 @@ BIN=$(readlink -f "${BIN:-./.astrobonk-bin}"); O=${1:-$(mktemp -d /tmp/astrobonk
 mkdir -p "$O" || exit 2
 LIST='2400 --weapons
 3600 --techs
-3000 --bestiary
+3600 --bestiary
+3600 --coop2 --bestiary
 3000 --tomes
 2400 --items
 2400 --suits
