@@ -176,7 +176,7 @@ marked *headless* do nothing in a window.
 | `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
 | `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
 | `--boss NAME [--phase N]` | both (windowed: dev) | that boss, in that fight, a second into the run, on his own world; a bot with an average hand of cards and good feet fights it to its end. Names: `jr rover worm welcome drill judge phone ballerina cosmonaut`. Headless it fails if the boss cannot be finished, or if nobody answered the Cosmonaut; `BOSS OK` says how long each fight took, `BOSS TALLY` what did the damage and from how far off |
-| `--bare`, `--seed N`, `--mortal`, `--off METRES`, `--mark 1\|2` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it; he keeps that far away; he is as strong as at the first or the second mini-boss |
+| `--bare`, `--seed N`, `--mortal`, `--off METRES`, `--daft`, `--mark 1\|2`, `--cost` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it; he keeps that far away; he gets out of the way of nothing; he is as strong as at the first or the second mini-boss; what a boss costs a frame, piece by piece |
 | `--netlog` with `--boss` | windowed, dev | every step of the fight as this machine saw it begin, every throw and every beat on which the ground let go, a `BOSS LOG` line each: two logs side by side say whether two windows had the same fight |
 | `--give LIST`, `--levelupnow`, `--evolvenow`, `--enemies LIST` | windowed, dev | weapons, three level-ups, an evolution, chosen enemies, a few seconds in |
 | `--downpeer`, `--splitsquad` | windowed, dev | a teammate goes down; the squad stands at opposite poles |
@@ -1173,9 +1173,9 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | THE WELCOME COMMITTEE | 1250 | 2.4 | 18 | 2.6 | Mars, 7:00 | `welcome` |
 | PROSPECTOR-9 | 1450 | 3.0 | 20 | 2.4 | Mars, 2:00 | `prospector` |
 | JUDGE ANUBOT | 13000 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |
-| THE PARTY LINE | 1300 | stands | 17 | 2.5 | Dark Moon, 7:00 | `party_line` |
+| THE PARTY LINE | 1600 | stands | 17 | 2.5 | Dark Moon, 7:00 | `party_line` |
 | THE BALLERINA | 1250 | 6.0 | 20 | 2.6 | Dark Moon, 2:00 | `ballerina` |
-| THE HOLLOW COSMONAUT | 9000 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
+| THE HOLLOW COSMONAUT | 7600 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |
 
 (`BossKind::def` in `src/content/enemies.rs`; `stage_boss(world)` and `minibosses(world)` say who belongs where.) At spawn:
 HP ×`(1 + difficulty)` and a squad's share (`PARTY_BOSS_HP_SCALE`), contact damage ×`(1 + 0.5·difficulty)`, XP 50.
@@ -1207,9 +1207,10 @@ the same function: `cosmonaut::fall` (on the fourth beat whoever has his feet on
 0.62 s) and `prospector::ride` (into the great shaft and out on the other side of the planet, with a cut to black in between). A
 blow that throws somebody goes through `coop::CoopFx::Shove`.
 
-**The Cosmonaut's light.** Whoever of the horde gets into it stops and watches (`Watches`): he hurts nobody, and nothing aims at him.
-In it, and all round him in the third fight, weapons go for him before anybody nearer (`Limelight`, asked by
-`combat::weapon_fire`).
+**Where the horde stands still** (`cosmonaut::spell`): in the light of the Cosmonaut's screen, and within ten metres of the Party
+Line for as long as somebody has its receiver in his hand. Whoever of them gets in there stops and stares (`Watches`, and `Stunned` for
+whatever attacks): he hurts nobody, and nothing aims at him. From in there, and from all round the Cosmonaut in the third fight,
+weapons go for the boss before anybody nearer (`Limelight`, asked by `combat::weapon_fire`).
 
 **The answer.** `Boss::is_done()`: he is there, and there is no fight in him. `Hush` stops the horde, the weapons, the stage clock,
 the storms and the night on every machine for as long as he sits there (`bosses::loud` is the run condition; whatever simulates

@@ -544,7 +544,7 @@ impl BossKind {
             HollowCosmonaut => BossDef {
                 kind: *self,
                 name: "THE HOLLOW COSMONAUT",
-                hp: 9000.0,
+                hp: 7600.0,
                 speed: 3.6,
                 damage: 30.0,
                 scale: 3.4,
@@ -574,7 +574,7 @@ impl BossKind {
             PartyLine => BossDef {
                 kind: *self,
                 name: "THE PARTY LINE",
-                hp: 1300.0,
+                hp: 1600.0,
                 speed: 1.0,
                 damage: 17.0,
                 scale: 2.5,

@@ -97,8 +97,10 @@ what they drop, what Dot says.
   the world: that is what you follow him for. Whoever steps into the great shaft falls through (the picture goes black, and a
   hole opens on Milo in the air over there), and it falls in again when he has got his breath back.
 - **The Party Line** can also be beaten without ever picking up. With the receiver off it takes 2.4 times as much, for five
-  seconds and a half, and once somebody has done that he does it again. At half its health IT HAS YOU ON HOLD: it rings twice
-  running, and the light is on for less long.
+  seconds and a half, and once somebody has done that he does it again. **And whoever of the horde is within ten metres stands
+  still and listens**: they would like to know who it was, too. (So there is time to hit it, with whatever one has by seven
+  minutes; and it is the first time in the game that everything goes quiet because somebody has picked up. The second time is
+  the end of this act.) At half its health IT HAS YOU ON HOLD: it rings twice running, and the light is on for less long.
 - **The Ballerina's tune** is sixteen notes, then eight, then three. When it stops, whoever stands still is not seen; if
   everybody does, she is lost for three seconds, and then she can be hit. (The three notes begin at 26 % and not at a quarter.)
 - **They stand twenty to forty-five seconds** against a bot with the cards he has by then (`--boss NAME`). The second of

@@ -11,7 +11,7 @@
   light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he sits, and
   everything stops, and he waits for as long as it takes. Whoever gets there first answers for everybody.
 - **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
-  can pick up, and the Ballerina, who plays at statues.
+  can pick up (and then the horde stands round it and listens, too), and the Ballerina, who plays at statues.
 - **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.
 - **A blow at the worm was one blow, and so was a volley at anybody:** of three rivets two came to nothing, on every
   boss. Their health is measured with a bot that has the cards of that minute and dodges like a man (`bosses/probe.rs`).

@@ -43,7 +43,7 @@ pub const PHASES: [Phase; 4] = [
         ],
         round: 14,
     },
-    Phase { name: "NOBODY THERE", until: 0.42, enter: 3.2, moves: &[m(Does::Nobody, 0.0, 9.0, 0.0), m(Does::Call, 1.2, 1.8, 0.4)], round: 2 },
+    Phase { name: "NOBODY THERE", until: 0.36, enter: 3.2, moves: &[m(Does::Nobody, 0.0, 9.0, 0.0), m(Does::Call, 1.2, 1.8, 0.4)], round: 2 },
     Phase { name: "THE FALL", until: 0.004, enter: 2.4, moves: &[FALL, FALL, FALL, FALL, m(Does::Listen, 0.0, BEAT * 4.0, 0.0)], round: 5 },
     // (it says nothing: there is nothing to say)
     Phase { name: "", until: 0.0, enter: 2.2, moves: &[m(Does::Kneel, 4.4, 0.0, 0.0), m(Does::Wait, 0.0, FOREVER, 0.0), m(Does::Leave, 0.0, LEAVES, 1.0)], round: 3 },
@@ -115,35 +115,47 @@ pub fn hush(
     }
 }
 
-/// Whoever of the horde has got into the light of his screen, and stands there, and watches.
+/// Whoever of the horde has got into the light of his screen, and stands there, and watches (or
+/// stands round a telephone that somebody has picked up, and listens).
 #[derive(Component)]
 pub struct Watches;
 
-/// Does his light hold this one? It has eyes, it stands on the ground, and there is something on.
-fn gapes(light: &Shape, e: &Enemy, planet: &CurrentPlanet) -> bool {
-    e.hover < 2.0 && light.depth(e.dir, Ground::bare(planet)) > 0.0
+/// Where all of them stop, whatever it was they were doing, and there is a truce: in the light of
+/// his screen; and round the Party Line, for as long as somebody has the receiver in his hand.
+pub fn spell(kind: BossKind, f: &Fight, dir: Vec3) -> Option<Shape> {
+    match kind {
+        HollowCosmonaut => screen(f, dir),
+        BossKind::PartyLine => party_line::earshot(f, dir),
+        _ => None,
+    }
 }
 
-/// From where a weapon has eyes for him alone: the light of his screen while he walks, and the
-/// whole of what he pulls on while the ground lets go. (He is the size of a house, and there is
-/// always somebody nearer.) `combat::weapon_fire` asks.
+/// Does it hold this one? It has eyes and ears, and it stands on the ground.
+fn gapes(spell: &Shape, e: &Enemy, planet: &CurrentPlanet) -> bool {
+    e.hover < 2.0 && spell.depth(e.dir, Ground::bare(planet)) > 0.0
+}
+
+/// From where a weapon has eyes for one of them alone: wherever the horde stands and stares at him,
+/// and the whole of what the Cosmonaut pulls on while the ground lets go. (He is the size of a
+/// house, and there is always somebody nearer.) `combat::weapon_fire` asks.
 #[derive(Resource, Default)]
-pub struct Limelight(Option<(Shape, Vec3, f32)>);
+pub struct Limelight(Vec<(Shape, Vec3)>, f32);
 /// How far from him, in the fall.
 const CALLED: f32 = 24.0;
 
 impl Limelight {
     /// Which way it aims for whoever stands here.
     pub fn aim(&self, at: Vec3) -> Option<Vec3> {
-        let (from, him, radius) = self.0?;
         let up = at.normalize_or(Vec3::Y);
-        let far = sphere::arc_dist(up, him, radius);
-        let in_it = match from {
-            Shape::Wedge { way, long, half, .. } => far < long && toward(him, up).is_some_and(|to| to.angle_between(way) < half),
-            Shape::Disc { r, .. } => far < r,
-            _ => false,
-        };
-        toward(up, him).filter(|_| in_it)
+        self.0.iter().find_map(|&(from, him)| {
+            let far = sphere::arc_dist(up, him, self.1);
+            let in_it = match from {
+                Shape::Wedge { way, long, half, .. } => far < long && toward(him, up).is_some_and(|to| to.angle_between(way) < half),
+                Shape::Disc { r, .. } => far < r,
+                _ => false,
+            };
+            toward(up, him).filter(|_| in_it)
+        })
     }
 }
 
@@ -152,6 +164,8 @@ impl Limelight {
 /// nothing to anybody, and no weapon goes for him (`combat::Foes`, `enemies::rebuild_hash`). So in
 /// there, all that you carry goes for the one whose picture it is. The light is the place to be,
 /// as long as you mind his boots; they spare nobody.
+///
+/// (And they have learned to stand still for a voice from a telephone before that, as he has.)
 #[allow(clippy::type_complexity)]
 pub fn spellbound(
     mut commands: Commands,
@@ -161,15 +175,17 @@ pub fn spellbound(
     watchers: Query<(), With<Watches>>,
     mut limelight: ResMut<Limelight>,
 ) {
-    let his = him.iter().find(|(b, ..)| b.kind == HollowCosmonaut);
-    let light = his.and_then(|(_, e, f)| screen(f, e.dir));
-    let from = |e: &Enemy, f: &Fight| light.or((f.phase == 2).then_some(Shape::Disc { at: e.dir, r: CALLED, hole: 0.0 }));
-    limelight.0 = his.and_then(|(_, e, f)| Some((from(e, f)?, e.dir, planet.radius)));
-    if light.is_none() && watchers.is_empty() {
+    let mut on: Vec<(Shape, Vec3)> = him.iter().filter_map(|(b, e, f)| Some((spell(b.kind, f, e.dir)?, e.dir))).collect();
+    let still = on.clone();
+    on.extend(him.iter().filter(|(b, _, f)| b.kind == HollowCosmonaut && f.phase == 2).map(|(_, e, _)| (Shape::Disc { at: e.dir, r: CALLED, hole: 0.0 }, e.dir)));
+    if !(on.is_empty() && limelight.0.is_empty()) {
+        *limelight = Limelight(on, planet.radius);
+    }
+    if still.is_empty() && watchers.is_empty() {
         return;
     }
     for (id, mut e, had, stunned, streamed) in &mut q {
-        let is = light.is_some_and(|light| gapes(&light, &e, &planet));
+        let is = still.iter().any(|(spell, _)| gapes(spell, &e, &planet));
         if is && !streamed {
             // (whoever attacks asks for this, today's and tomorrow's; it wears off by itself)
             match stunned {
@@ -186,9 +202,10 @@ pub fn spellbound(
     }
 }
 
-/// Every machine: whoever is in the light of his screen looks at it. At the end, whoever is left on
-/// the planet has turned round to him; and when he goes up, they look up after him. (Off how they
-/// stood when it began, for a joiner's horde is stood up anew every frame.)
+/// Every machine: whoever is in the light of his screen looks at it, and whoever stands round the
+/// telephone looks at that. At the end, whoever is left on the planet has turned round to him; and
+/// when he goes up, they look up after him. (Off how they stood when it began, for a joiner's horde
+/// is stood up anew every frame.)
 #[allow(clippy::type_complexity)]
 pub fn everybody_looks(
     time: Res<Time>,
@@ -197,7 +214,8 @@ pub fn everybody_looks(
     mut q: Query<(Entity, &Enemy, &mut Transform), (Without<Boss>, Without<Part>, Without<crate::interact::Pot>)>,
     planet: Option<Res<CurrentPlanet>>,
     mut was: Local<bevy::platform::collections::HashMap<Entity, Quat>>,
-    mut watch: Local<bevy::platform::collections::HashMap<Entity, f32>>,
+    // (how far round each of them has come, and to what)
+    mut watch: Local<bevy::platform::collections::HashMap<Entity, (f32, Vec3)>>,
     (mut since, mut last): (Local<f32>, Local<Vec3>),
 ) {
     let his = him.iter().find(|(b, ..)| b.kind == HollowCosmonaut);
@@ -205,8 +223,8 @@ pub fn everybody_looks(
         *last = tf.translation;
     }
     // (nobody can throw his head back further than that)
-    let looking = |tf: &Transform, dir: Vec3, high: f32| {
-        let to = *last + dir * high - tf.translation;
+    let looking = |tf: &Transform, dir: Vec3, at: Vec3| {
+        let to = at - tf.translation;
         let flat = to - dir * to.dot(dir);
         let up = to.dot(dir).atan2(flat.length()).clamp(0.0, 0.75);
         (to.length(), sphere::frame_quat(dir, flat.normalize_or(dir.any_orthonormal_vector())) * Quat::from_rotation_x(up * 0.8))
@@ -216,33 +234,36 @@ pub fn everybody_looks(
             was.clear();
             *since = 0.0;
         }
-        // while he walks it is only those his light has found
-        let light = his.zip(planet).and_then(|((_, tf, f), planet)| Some((screen(f, tf.translation.normalize_or(Vec3::Y))?, planet)));
+        // while he walks it is only those his light has found; and then they come to themselves
+        // again, and look about for whoever it was they were after
+        let up = |tf: &Transform| tf.translation.normalize_or(Vec3::Y);
+        let on: Vec<(Shape, Vec3)> = him
+            .iter()
+            .filter_map(|(b, tf, f)| Some((spell(b.kind, f, up(tf))?, tf.translation + up(tf) * if b.kind == HollowCosmonaut { 4.5 } else { 0.8 })))
+            .collect();
+        let Some(planet) = planet.filter(|_| !(on.is_empty() && watch.is_empty())) else { return };
         let dt = time.delta_secs();
-        let Some((light, planet)) = light else {
-            watch.clear();
-            return;
-        };
+        watch.retain(|id, _| q.contains(*id));
         for (id, e, mut tf) in &mut q {
-            let in_it = gapes(&light, e, &planet);
-            let had = watch.get(&id).copied().unwrap_or(0.0);
-            let k = (had + if in_it { dt / 0.5 } else { -dt / 0.4 }).clamp(0.0, 1.0);
+            let sees = on.iter().find(|(spell, _)| gapes(spell, e, &planet)).map(|(_, at)| *at);
+            let had = watch.get(&id).copied();
+            let Some(at) = sees.or(had.map(|(_, at)| at)) else { continue };
+            let k = (had.map_or(0.0, |(k, _)| k) + if sees.is_some() { dt / 0.5 } else { -dt / 0.4 }).clamp(0.0, 1.0);
             if k <= 0.0 {
-                if had > 0.0 {
-                    watch.remove(&id);
-                }
+                watch.remove(&id);
                 continue;
             }
-            watch.insert(id, k);
-            let (_, want) = looking(&tf, e.dir, 4.5);
+            watch.insert(id, (k, at));
+            let (_, want) = looking(&tf, e.dir, at);
             tf.rotation = tf.rotation.slerp(want, k * k * (3.0 - 2.0 * k));
         }
         return;
     }
+    watch.clear();
     *since += time.delta_secs();
     for (id, e, mut tf) in &mut q {
         let start = *was.entry(id).or_insert(tf.rotation);
-        let (far, want) = looking(&tf, e.dir, 0.0);
+        let (far, want) = looking(&tf, e.dir, *last);
         // one after another, whoever is nearest first
         let k = ((*since - 0.6 - far * 0.035 - e.wobble.fract().abs() * 0.7) / 1.1).clamp(0.0, 1.0);
         tf.rotation = start.slerp(want, k * k * (3.0 - 2.0 * k));

@@ -633,6 +633,11 @@ pub fn paint(
             (BossKind::PartyLine, Step::Strike, Does::Lit) => {
                 peril::place_to_stand(b, planet, e.dir, party_line::REACH, 1.0 - t, WARM, WARM);
             }
+            (BossKind::PartyLine, Step::Strike, Does::Surprised) => {
+                if let Some(Shape::Disc { at, r, .. }) = party_line::earshot(f, e.dir) {
+                    listening(b, planet, at, r);
+                }
+            }
             (BossKind::Ballerina, Step::Warn, Does::Look) => gaze(b, planet, f, e.dir, t),
             _ => {}
         }
@@ -730,6 +735,18 @@ fn quiet_light(b: &mut Bits, planet: &CurrentPlanet, f: &Fight, e: &Enemy, taste
     if lamp > 0.0 {
         pool(b, &Paper::at(planet, sphere::offset_dir(f.mark, f.way, 1.6, planet.radius)), 15.0, WARM * 2.2, 0.24 * lamp);
     }
+}
+
+/// Somebody has picked up. As far as everybody holds his breath the light from the box lies on the
+/// ground, with a line round it; and the line comes in as the receiver goes back to its hook.
+fn listening(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, r: f32) {
+    if r < 0.3 {
+        return;
+    }
+    let on = Paper::at(planet, at);
+    pool(b, &on, r, WARM * 1.7, 0.30);
+    on.hoop(b, r, r + 0.075, INK, 0.7);
+    on.hoop(b, r - 0.14, r, WARM * 1.2, 0.95);
 }
 
 /// A pool of light: most of it in the middle, and gone at the edge. (Bright and thin, so that the

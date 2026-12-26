@@ -1,7 +1,8 @@
 //! THE PARTY LINE, the Dark Moon: a red telephone box, ringing. It does not walk: it is here, and
 //! then it rings over there. Every ring is a shock along the ground, and you jump it. Between two
 //! of them the light in the box is on, and if you are beside it you can pick up. There is nobody
-//! there. The box is so surprised that for five seconds it stands still.
+//! there. The box is so surprised that for five seconds it stands still; and everybody of the horde
+//! within earshot stands still with it, for they would like to know who it was, too.
 //!
 //! It is here to teach one thing, and the one who needs to be taught it is not you
 //! (`cosmonaut`).
@@ -50,6 +51,9 @@ const RING: (f32, f32, f32) = (11.0, 1.2, 0.7);
 const HOPS: (f32, f32) = (7.0, 12.0);
 const DROP_R: f32 = 2.6;
 const DROP_M: f32 = 9.0;
+/// Whoever is this near to it when somebody picks up holds his breath; and from this second on it is
+/// fewer and fewer of them, until the receiver is back on its hook.
+const EARSHOT: (f32, f32) = (10.0, 3.2);
 
 pub(super) fn begin(me: &mut Me, w: &mut Arena) {
     let here = me.e.dir;
@@ -88,6 +92,13 @@ pub(super) fn track(f: &Fight) -> (Option<Vec3>, f32) {
 const AWAY: f32 = 0.55;
 pub(super) fn away(f: &Fight) -> bool {
     f.is(PartyLine, Does::Hop, Step::Strike) && f.through(PartyLine) < AWAY
+}
+
+/// How far it has gone quiet round it (`cosmonaut::spellbound`).
+pub fn earshot(f: &Fight, dir: Vec3) -> Option<Shape> {
+    let on = f.is(PartyLine, Does::Surprised, Step::Strike);
+    let hangs_up = ((f.t - EARSHOT.1) / (f.whole(PartyLine) - EARSHOT.1)).clamp(0.0, 1.0);
+    on.then(|| Shape::Disc { at: dir, r: EARSHOT.0 * (f.t / 0.35).min(1.0) * (1.0 - hangs_up * hangs_up), hole: 0.0 })
 }
 
 /// Is somebody meant to pick up?
