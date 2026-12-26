@@ -86,6 +86,15 @@ fn noise(p: vec3<f32>, lod: f32) -> vec4<f32> {
     return textureSampleLevel(noise_tex, noise_smp, (i + s - 0.5) / 64.0, max(lod, 0.0));
 }
 
+// The line along which a noise crosses its middle: a thread that wanders about and never breaks,
+// `wide` metres to either side where the noise climbs `steep` a metre, thinner where it is steeper and
+// fatter where it lies flat. (Too thin for the picture, it goes pale instead of to crumbs.)
+fn thread(n: f32, steep: f32, px: f32, wide: f32) -> f32 {
+    let off = abs(n - 0.5) / steep;
+    let w = max(wide, px * 0.6);
+    return (1.0 - smoothstep(w - px * 0.5, w + px * 0.7, off)) * wide / w;
+}
+
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 fn hash3(v: vec3<f32>) -> vec3<f32> {
@@ -401,11 +410,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let core = (1.0 - above(wide * mix(0.26, 0.56, bead), off, ws)) * there;
         glow += (vein * 0.50 + core * 0.62) * live;
         if open > 0.0 {
-            // a bloom: roots as fine as hair come out all over the crust, and glow...
-            let web = 1.0 - above(0.040, brush.a, clamp(px * 0.6, 0.012, 0.1));
-            let hair = 1.0 - above(0.045, grain.a, clamp(px * 1.9, 0.02, 0.2));
-            let grown = smoothstep(0.0, 0.16, open * 1.25 - broad.b) * dry;
-            glow += (web * 0.42 * (1.0 - smoothstep(0.10, 0.34, px)) + hair * 0.15 * (1.0 - smoothstep(0.02, 0.07, px))) * live * grown;
+            // a bloom: roots as fine as hair come creeping out of the veins over the crust, and glow.
+            // (The middle of a plate stays as it is: that is what one has to read warnings on)...
+            let far = abs(seam.x) / (0.2 + open * (1.3 + 3.6 * broad.b));
+            let creep = (1.0 - smoothstep(0.15, 1.0, far)) * dry;
+            let root = thread(brush.b, 0.22, px, 0.055) * (1.0 - smoothstep(0.10, 0.34, px));
+            let hair = thread(grain.g, 0.70, px, 0.018) * (1.0 - smoothstep(0.03, 0.09, px));
+            glow += (root * (0.14 + 0.24 * creep) + hair * 0.11) * live * creep;
             // ...until the wave has been: a white line with a torn edge, and flat bands of its light
             // that run after it
             let back = gone_by(ground.bloom, up, tear * 1.3).x * ground.bloom.life.z;

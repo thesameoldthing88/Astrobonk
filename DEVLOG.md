@@ -13,6 +13,10 @@ the plan was after. Two things in it were wrong, and both were old.
   his heels, cool, break up and go out, with scorched ground between them (`peril::wake`).
 - **Fire has a shape of its own** (`bits::Shape::Lick`): a tongue that snaps up, sways, and leaves off the top. What
   burned before was made of puffs of smoke, which are shaded as smoke is, and at night were olive green.
+- **The roots of a Spore Bloom were confetti.** They were thinner than the grid they are read from, so the whole
+  ground was strewn with bright crumbs, as loud as whatever can hurt you. They are threads now, which wander and never
+  break (`thread` in `ground.wgsl`): they come creeping out of the veins and grow pale toward the tips, and the middle of
+  every plate stays calm.
 - **To look at it:** `film.sh play ... --late S` leaves that much on the clock, with the horde and the pockets he would
   have by then; `--unhurt` keeps him on his feet; `--give comettail` hands out items as well as weapons.
 
