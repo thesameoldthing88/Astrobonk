@@ -2105,7 +2105,7 @@ What a button of the front of house does is in `menus.rs` for all of them; the p
 |---|---|---|---|
 | Title | `title`, `logo` | LAUNCH; DAILY with today's name; HOST and JOIN CO-OP; TOMES with the silver, QUESTS with the count; SETTINGS, QUIT, the version; the TANK CAM. To a guest LAUNCH says WARDROBE and JOIN says LEAVE SESSION | `title`, `title:guest`, `title:quests` |
 | JOIN card | `title::join_card`, `menus::join_addr_input` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`). What went wrong with the last try | `title:join`, `title:joinport` |
-| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked` |
+| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:daily` |
 | Where to | `route`, `worlds.rs` | The Moon, Mars (charted by One Giant Bonk) and the Dark Moon, which only the longest trip from the Moon goes to, a tier at a time; `MetaSave::is_open` says what can be set out for | `where`, `where:mars`, `where:all` |
 | Tomes | `shelf` | The books, what they cost, which four go along | `tomes`, `tomes:some` |
 | How it went | `receipt` | REWOUND, SIGNAL CLEARED or HOME EARLY, what was won, the receipt, one big button. `CoopNote` says on it why a session ended | `results:won`, `lost`, `early`, `suits`, `guest`, `gone` |
