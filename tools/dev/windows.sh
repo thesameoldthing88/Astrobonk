@@ -57,8 +57,11 @@ if command -v wine >/dev/null; then
     "${WINE[@]}" wine explorer /desktop=game,1280x720 "$(winpath "$EXE")" > "$W/window.log" 2>&1 & G=$!
     said() { cat "$W"/prefix/drive_c/users/*/AppData/Roaming/astrobonk/logs/session-*.log 2>/dev/null; }
     for _ in $(seq 60); do sleep 5; said | grep "^first picture" >/dev/null && break; done
-    sleep 60; import -display ":$(cat "$W/display")" -window root "${OUT%.zip}-title.png" || true
-    said | grep -E "^(graphics|drawn by|no picture|first picture)" | sed 's/^/  /' || true
+    # (the name comes down letter by letter, and on a busy machine that takes minutes)
+    for _ in $(seq 60); do said | grep "^title up" >/dev/null && break; sleep 5; done; sleep 5
+    said | grep "^title up" >/dev/null || echo "  (the name had not come down yet when the picture was taken)"
+    import -display ":$(cat "$W/display")" -window root "${OUT%.zip}-title.png" || true
+    said | grep -E "^(graphics|drawn by|no picture|first picture|title up)" | sed 's/^/  /' || true
     "${WINE[@]}" wineserver -k >/dev/null 2>&1 || true
     kill $G $X 2>/dev/null || true
     said | grep "^first picture" >/dev/null || { echo "THE EXE NEVER SHOWED ITS TITLE"; said | tail -20; exit 1; }

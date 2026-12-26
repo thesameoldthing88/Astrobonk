@@ -299,7 +299,12 @@ pub(super) fn drop_letters(
         let t = l.at;
         while l.landed < CUTS.len() && t >= DOWN[l.landed] + FALL {
             l.landed += 1;
-            thud.write(Thud { heavy: l.landed > 5, last: l.landed == CUTS.len() });
+            let last = l.landed == CUTS.len();
+            thud.write(Thud { heavy: l.landed > 5, last });
+            if last {
+                // (what takes a picture of the title waits for this line: tools/dev/windows.sh)
+                crate::playlog::line(format!("title up: after {:.1} s", time.elapsed_secs()));
+            }
         }
         // ---- the lodger: when it has been quiet for long enough
         l.peek -= dt;
