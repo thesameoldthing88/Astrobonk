@@ -65,7 +65,7 @@ LIST='2400 --weapons
 one() { # number, then the arguments
   n=$1; shift
   APPDATA=$(mktemp -d) nice -n 5 timeout 900 "$BIN" --headless "$@" > "$O/$n.txt" 2>&1; rc=$?
-  said=$(grep -aoE "SMOKE (OK|FAIL).*|panicked at.*" "$O/$n.txt" | head -2 | tr "\n" " " | cut -c1-200)
+  said=$(grep -aoE "SMOKE (OK|FAIL).*|^FAIL:? .*|panicked at.*" "$O/$n.txt" | head -2 | tr "\n" " " | cut -c1-300)
   if [ $rc = 0 ] && [ "${said#SMOKE OK}" != "$said" ]; then echo "ok    [$*]"; else echo "FAIL  [$*] rc $rc: ${said:-said nothing} ($O/$n.txt)"; fi
 }
 export -f one; export BIN O RUST_BACKTRACE=1
