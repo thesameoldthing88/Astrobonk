@@ -1412,11 +1412,42 @@ pub struct Rig {
     spin: f32,
     /// Where its feet have been, the latest first (world space).
     trail: VecDeque<Vec3>,
-    /// Of each piece: its middle and how big it is, in its own metres; and how much of it there is
-    /// while it stands between somebody and his own man (`clear`).
-    room: Vec<(Vec3, f32, f32)>,
+    room: Vec<Bulk>,
     /// The cloth of it: which piece, and how it lay before anybody bent it.
     cloth: Vec<Bolt>,
+}
+
+/// The room a piece takes up, in its own metres: a stick of so much either way from its middle, and so
+/// thick (a telephone box is not a ball); and how much of the piece there is while it stands between
+/// somebody and his own man (`clear`).
+struct Bulk {
+    mid: Vec3,
+    arm: Vec3,
+    thick: f32,
+    now: f32,
+}
+
+impl Bulk {
+    fn of(mesh: Option<&Mesh>, size: f32) -> Bulk {
+        let Some(Float32x3(p)) = mesh.and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) else { return Bulk { mid: Vec3::ZERO, arm: Vec3::ZERO, thick: 0.0, now: 1.0 } };
+        let (lo, hi) = p.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p))));
+        let half = (hi - lo) * 0.5 * size;
+        let axis = if half.x >= half.y.max(half.z) { Vec3::X } else if half.y >= half.z { Vec3::Y } else { Vec3::Z };
+        let long = half.dot(axis);
+        let thick = (half - axis * long).max_element() * 1.05;
+        Bulk { mid: (lo + hi) * 0.5 * size, arm: axis * (long - thick).max(0.0), thick, now: 1.0 }
+    }
+}
+
+/// How far it is from one stick to another: from `a` to `b`, and from `p` to `q`.
+fn apart((a, b): (Vec3, Vec3), (p, q): (Vec3, Vec3)) -> f32 {
+    let (u, v, w) = (b - a, q - p, a - p);
+    let (uu, uv, vv, uw, vw) = (u.dot(u), u.dot(v), v.dot(v), u.dot(w), v.dot(w));
+    let (den, on) = (uu * vv - uv * uv, |k: f32| k.clamp(0.0, 1.0));
+    let mut s = if den > 1e-5 { on((uv * vw - vv * uw) / den) } else { 0.0 };
+    let t = on((uv * s + vw) / vv.max(1e-5));
+    s = on((uv * t - uw) / uu.max(1e-5));
+    (a + u * s).distance(p + v * t)
 }
 
 struct Bolt {
@@ -1435,14 +1466,7 @@ pub fn dress(mut commands: Commands, assets: Option<Res<EnemyAssets>>, mut meshe
         let mut cloth = Vec::new();
         let mut pieces = Vec::new();
         let size = b.kind.def().scale;
-        let room = of
-            .iter()
-            .map(|m| {
-                let Some(Float32x3(p)) = meshes.get(m).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) else { return (Vec3::ZERO, 0.0, 1.0) };
-                let (lo, hi) = p.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p))));
-                ((lo + hi) * 0.5 * size, (hi - lo).length() * 0.36 * size, 1.0)
-            })
-            .collect();
+        let room = of.iter().map(|m| Bulk::of(meshes.get(m), size)).collect();
         for (i, mesh) in of.iter().enumerate() {
             let mut mesh = mesh.clone();
             if b.kind == BossKind::WelcomeCommittee && i != nylon::FAN {
@@ -1542,12 +1566,7 @@ pub fn assemble(
             let (a, b) = (from(eye.translation()), from(planet.surface_point(me.dir) + me.dir * (me.height + 1.0)));
             (a, b - (b - a).normalize_or_zero() * 1.2)
         });
-        let clear = |p: Vec3, r: f32| {
-            sight.map_or(1.0, |(a, b)| {
-                let k = ((p - a).dot(b - a) / (b - a).length_squared().max(0.01)).clamp(0.0, 1.0);
-                ease((p.distance(a.lerp(b, k)) - r) / 0.9)
-            })
-        };
+        let clear = |p: Vec3, q: Vec3, r: f32| sight.map_or(1.0, |line| ease((apart(line, (p, q)) - r) / 0.9));
         // (and what is flat, and as wide as a room, is in the way where one would have to look through
         // it: whoever stands at the hem of her skirt still sees whose it is)
         let through = |p: Vec3, r: f32| {
@@ -1562,24 +1581,27 @@ pub fn assemble(
             .iter()
             .zip(&figure.pieces)
             .enumerate()
-            .map(|(i, ((c, r, _), x))| {
-                let mid = x.at.transform_point(*c);
-                if kind == BossKind::Ballerina && i == china::SKIRT { through(mid, *r * x.at.scale.x) } else { clear(mid, *r) }
+            .map(|(i, (it, x))| {
+                if kind == BossKind::Ballerina && i == china::SKIRT {
+                    through(x.at.transform_point(it.mid), it.thick * x.at.scale.x)
+                } else {
+                    clear(x.at.transform_point(it.mid - it.arm), x.at.transform_point(it.mid + it.arm), it.thick)
+                }
             })
             .collect();
         let trunk = free.iter().enumerate().filter(|(i, _)| holds(kind, *i) == Holds::Trunk).map(|(_, k)| *k).fold(1.0, f32::min);
         for (i, k) in free.iter_mut().enumerate().filter(|(i, _)| holds(kind, *i) != Holds::Leg) {
             *k = if holds(kind, i) == Holds::Trunk { trunk } else { k.min(trunk) };
         }
-        for ((.., now), k) in rig.room.iter_mut().zip(free) {
-            *now += (k - *now) * (1.0 - (-9.0 * dt).exp());
+        for (it, k) in rig.room.iter_mut().zip(free) {
+            it.now += (k - it.now) * (1.0 - (-9.0 * dt).exp());
         }
         for (i, piece) in rig.pieces.iter().enumerate() {
             let (Some(x), Ok((mut t, mut g, mut seen))) = (figure.pieces.get(i), kids.get_mut(*piece)) else { continue };
             let gone = away && !(hat.is_some() && i == digger::HAT);
             seen.set_if_neq(if gone { Visibility::Hidden } else { Visibility::Visible });
             // (cloth is drawn in where it is in the way, and nowhere else)
-            let (c, _, k) = if figure.cloth.is_some() && i != nylon::FAN { (Vec3::ZERO, 0.0, 1.0) } else { rig.room[i] };
+            let (c, k) = if figure.cloth.is_some() && i != nylon::FAN { (Vec3::ZERO, 1.0) } else { (rig.room[i].mid, rig.room[i].now) };
             let mid = x.at.transform_point(c);
             *t = Transform { translation: (mid + (x.at.translation - mid) * k) / size - Vec3::Y * 0.6, rotation: x.at.rotation, scale: (x.at.scale * k).max(Vec3::splat(0.001)) };
             let own = said(tag.0, x);
@@ -1591,7 +1613,7 @@ pub fn assemble(
             for bolt in &rig.cloth {
                 let Some(mesh) = meshes.get_mut(&bolt.mesh) else { continue };
                 let arms = bolt.piece == nylon::ARMS;
-                let thin: Vec<f32> = (0..=20).map(|i| cloth.spine(arms, i as f32 / 20.0)).map(|(p, q)| 0.12 + 0.88 * clear(p, 0.8).min(clear(q, 0.8))).collect();
+                let thin: Vec<f32> = (0..=20).map(|i| cloth.spine(arms, i as f32 / 20.0)).map(|(p, q)| 0.12 + 0.88 * clear(p, p, 0.8).min(clear(q, q, 0.8))).collect();
                 let bent: Vec<(Vec3, Quat)> = bolt
                     .pos
                     .iter()

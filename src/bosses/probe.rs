@@ -133,17 +133,20 @@ pub fn feet(
     }
     let ground = Ground { planet: &planet, rocks: rocks.as_ref().map_or(&[], |r| &r.0) };
     let mut moments: Option<(Vec<Moment>, Vec<Threat>)> = None;
+    let squad = people.iter().count() > 1;
     for (id, mut p, ps, pid, mut intent, me) in &mut people {
         if ps.dead || !(me || headless()) {
             continue;
         }
         let mind = minds.entry(id).or_default();
         let far = sphere::arc_dist(p.dir, e.dir, radius);
-        // a hand on a telephone
+        // a hand on a telephone (in a squad it is often enough the host who hangs back: the long way
+        // for an answer to come is over the wire)
+        let host = squad && pid.0 == 0;
         let (calls, reach) = match b.kind {
-            BossKind::PartyLine => (party_line::rings_for(f), party_line::REACH),
+            BossKind::PartyLine => (party_line::rings_for(f) && !(host && f.n % 2 == 1), party_line::REACH),
             // (he stands there and looks at it for a while, as anybody would)
-            BossKind::HollowCosmonaut => (f.is(b.kind, Does::Wait, Step::Strike) && f.t > 3.0, cosmonaut::ANSWER_REACH),
+            BossKind::HollowCosmonaut => (f.is(b.kind, Does::Wait, Step::Strike) && f.t > if host { 9.0 } else { 3.0 }, cosmonaut::ANSWER_REACH),
             _ => (false, 0.0),
         };
         if calls && far < reach && now > mind.rang {
@@ -254,7 +257,7 @@ fn decide(
             (sphere::offset_dir(e.dir, (f.way * 7.6 + across * 4.3 * side).normalize(), 8.7, radius), 0.0)
         }
         BossKind::HollowCosmonaut => (e.dir, 5.6),
-        BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) => (e.dir, 2.4),
+        BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) => (e.dir, 2.9),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
         BossKind::Craterpillar if f.does(kind) == Does::Choir => {
             // whoever of them is nearest
@@ -268,7 +271,11 @@ fn decide(
     let mut ways: Vec<(Vec3, f32)> = (0..20).map(|i| i as f32 / 20.0 * TAU).map(|a| (x * a.cos() + z * a.sin(), f32::MAX)).collect();
     ways.push((Vec3::ZERO, 0.0));
     let to = |spot: Vec3| toward(p.dir, spot).map(|way| (way, sphere::arc_dist(p.dir, spot, radius)));
-    ways.extend(to(goal));
+    // (to him, or to where he likes to be, by the shortest way)
+    if let Some((way, far)) = to(goal) {
+        ways.push((way, far));
+        ways.push(if far > want { (way, far - want) } else { (-way, want - far) });
+    }
     // a place somebody has left open for him
     for th in ahead.iter().flat_map(|m| m.burns.iter()).chain(lands) {
         let spot = match th.shape {
@@ -304,7 +311,7 @@ fn decide(
             let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, (speed * t).min(far), radius) };
             // (Neither a jump nor a walk is something he does for the fun of it. For as long as where he
             // is will do he stays there, and looks at it)
-            let mut cost = if jump { 0.5 } else { 0.0 } + if way == Vec3::ZERO { 0.0 } else { 0.14 };
+            let mut cost = if jump { 0.5 } else { 0.0 } + if way == Vec3::ZERO { 0.0 } else { 0.06 + 0.014 * far.min(speed) };
             for th in lands {
                 if th.left < 2.4 && high(th.left) <= th.high {
                     let deep = th.shape.depth(at(th.left), ground);
@@ -517,12 +524,16 @@ pub fn witness(
     role: Res<crate::net::NetRole>,
     planet: Res<CurrentPlanet>,
     mut began: MessageReader<Began>,
+    mut uses: MessageReader<Use>,
     bosses: Query<(&Boss, &Enemy, &Fight)>,
     me: Query<&Player, With<LocalPlayer>>,
     mut was: Local<(f32, bool, u8)>,
 ) {
     let Ok(p) = me.single() else { return };
     let who = format!("BOSS LOG {:?} {:7.2}", *role, time.elapsed_secs());
+    for u in uses.read().filter(|u| [party_line::PHONE, cosmonaut::ANSWER].contains(&u.thing)) {
+        println!("{who} number {} has a hand on {}", u.by, if u.thing == cosmonaut::ANSWER { "his screen" } else { "the telephone" });
+    }
     for g in began.read() {
         let f = &g.fight;
         println!("{who} {} {}/{:?}/{:?} #{} {:.0} m off", g.kind.def().name, f.phase + 1, f.does(g.kind), f.step, f.n, sphere::arc_dist(p.dir, g.dir, planet.radius));
