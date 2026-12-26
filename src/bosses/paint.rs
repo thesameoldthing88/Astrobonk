@@ -900,6 +900,134 @@ pub fn thrown_up(
     }
 }
 
+/// One of those a world belongs to is on its way up; and on the stroke it is there (`bosses::stroke`).
+/// The whole planet feels it, wherever on it you stand: it is not a large one. (What is heard of it is
+/// `noise`'s, and what stands about there `furniture`'s.)
+pub fn arrives(
+    time: Res<Time>,
+    planet: Option<Res<CurrentPlanet>>,
+    (mut bits, mut shake): (ResMut<Bits>, ResMut<Shake>),
+    bosses: Query<(Entity, &Enemy, &Boss, &Fight)>,
+    (mut was, mut owed): (Local<HashMap<Entity, f32>>, Local<f32>),
+) {
+    let Some(planet) = planet else { return };
+    let planet: &CurrentPlanet = &planet;
+    let dt = time.delta_secs();
+    let b = &mut *bits;
+    *owed = (*owed + dt * 30.0).min(4.0);
+    let n = *owed as usize;
+    *owed -= n as f32;
+    let mut rng = rand::thread_rng();
+    was.retain(|id, _| bosses.contains(*id));
+    for (id, e, boss, f) in &bosses {
+        let kind = boss.kind;
+        if f.phase > 0 || f.step != Step::Enter || stroke(kind).is_none() {
+            was.remove(&id);
+            continue;
+        }
+        // (what was over before this machine looked is not made up for; and a joiner's clock is put
+        // right now and then, by a hair: nothing happens twice)
+        let before = *was.entry(id).or_insert(f.t - dt);
+        let t = f.t.max(before);
+        was.insert(id, t);
+        let now = |at: f32| before < at && t >= at;
+        let up = f.mark;
+        let foot = planet.surface_point(up);
+        let (x, z) = sphere::tangent_frame(up);
+        let mut round = || {
+            let a = rng.gen_range(0.0..TAU);
+            (x * a.cos() + z * a.sin(), rng.gen::<f32>(), rng.gen::<f32>())
+        };
+        if kind == BossKind::Craterpillar {
+            if let Some(k) = worm::swell(f) {
+                shake.trauma = shake.trauma.max(0.14 + 0.32 * k);
+                for _ in 0..n * 2 {
+                    let (out, p, q) = round();
+                    let edge = 1.0 + 2.2 * k;
+                    b.puff(foot + out * edge, up, out * (1.6 + 2.0 * k) + up * 0.8, 0.40 + 0.50 * k * p, 0.55);
+                    if q < 0.25 + 0.75 * k {
+                        let col = b.dust * (0.45 + 0.4 * p);
+                        b.chip(foot + out * edge * p + up * 1.6 * k, up, out * 2.5 * q + up * (3.0 + 6.0 * k * q), 0.12 + 0.22 * p * p, col);
+                    }
+                }
+            }
+            if now(worm::STROKE) {
+                bursts(b, planet, up);
+                shake.add(0.60);
+            }
+            if now(worm::TOPPLES.1) {
+                thud(b, &mut shake, planet, None, e.dir, 5.0, 0.0);
+                rolls_out(b, planet, e.dir, 18, 7.0, 1.0);
+                shake.add(0.50);
+            }
+            continue;
+        }
+        // The judge. Whoever pulls at him, he sheds sand for as long as he is moving
+        let heaves = judge::HEAVES.0.iter().any(|at| (*at..at + judge::HEAVES.1).contains(&f.t));
+        if coming(kind, f) {
+            let out_of_it = judge::risen(f) * 7.4;
+            for _ in 0..n * if heaves { 3 } else { 1 } {
+                let (out, p, q) = round();
+                let col = b.dust * (0.6 + 0.4 * p);
+                b.chip(foot + out * (1.0 + q) + up * out_of_it * p.sqrt(), up, out * 1.3 + up * q, 0.10 + 0.24 * q * q, col);
+                if heaves {
+                    // (it runs off his shoulders, and boils up round him)
+                    b.puff(foot + out * (1.2 + 0.6 * q) + up * out_of_it * (0.55 + 0.3 * p), up, out * 1.2 - up * 3.0, 0.35 + 0.35 * q, 0.55);
+                    b.puff(foot + out * 2.4, up, out * (2.4 + 2.0 * p) + up * 1.2, 0.60 + 0.60 * q, 0.75);
+                }
+            }
+        }
+        if judge::HEAVES.0.into_iter().any(now) {
+            fountain(b, planet, up, 22, 12.0);
+            rolls_out(b, planet, up, 14, 6.0, 1.0);
+            shake.add(0.34);
+        }
+        if now(judge::STROKE) {
+            thud(b, &mut shake, planet, None, up, 5.0, 0.0);
+            fountain(b, planet, up, 26, 15.0);
+            rolls_out(b, planet, up, 26, 11.0, 1.35);
+            shake.add(0.60);
+        }
+    }
+}
+
+/// The ground goes: slabs of it higher than a house, and what was between them.
+fn bursts(b: &mut Bits, planet: &CurrentPlanet, at: Vec3) {
+    let foot = planet.surface_point(at);
+    let (x, z) = sphere::tangent_frame(at);
+    for i in 0..46 {
+        let a = hash(i, 61) * TAU;
+        let out = x * a.cos() + z * a.sin();
+        // (a few of them are big)
+        let big = hash(i, 62).powi(3);
+        let v = out * (2.5 + 9.0 * hash(i, 63)) + at * (10.0 + 13.0 * hash(i, 64)) * (1.0 - 0.3 * big);
+        let col = b.dust * (0.42 + 0.45 * hash(i, 65));
+        let slab = Bit::new(Form::Chip, foot + out * 2.4 * hash(i, 66) + at * 0.6, at, 0.20 + 0.75 * big, 1.6 + 0.8 * hash(i, 67), col);
+        b.add(slab.to(col * 0.8).vel(v).drag(0.25).falls(19.0).spin(a * 3.0, (hash(i, 68) - 0.5) * 15.0));
+    }
+    // the dust: out over the ground, and up after them
+    rolls_out(b, planet, at, 24, 10.0, 1.3);
+    for i in 0..12 {
+        let a = (i as f32 + hash(i, 71)) / 12.0 * TAU;
+        let out = x * a.cos() + z * a.sin();
+        b.puff(foot + out * 1.6 + at * 2.0 * hash(i, 75), at, out * 3.0 + at * (12.0 + 14.0 * hash(i, 76)), 1.0 + 0.8 * hash(i, 77), 1.0 + 0.5 * hash(i, 78));
+    }
+    b.ring(foot + at * 0.25, at, 13.0, 0.50, 0.06, CREAM * 0.9);
+    b.scorch(foot, at, 4.0, 7.0);
+}
+
+/// Dust that goes out over the ground from a blow, all the way round, and lies down again.
+fn rolls_out(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f32, size: f32) {
+    let foot = planet.surface_point(at);
+    let (x, z) = sphere::tangent_frame(at);
+    for i in 0..n {
+        let a = (i as f32 + hash(i, 81)) / n as f32 * TAU;
+        let out = x * a.cos() + z * a.sin();
+        let quick = speed * (1.0 + 0.6 * hash(i, 82));
+        b.puff(foot + out * 2.4 + at * 0.4, at, out * quick + at * 1.5, size * (0.8 + 0.6 * hash(i, 83)), 0.9 + 0.5 * hash(i, 84));
+    }
+}
+
 /// Earth, thrown straight up.
 fn fountain(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f32) {
     let foot = planet.surface_point(at);

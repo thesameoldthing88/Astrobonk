@@ -462,22 +462,34 @@ pub fn spawn_boss(
     commands: &mut Commands,
     assets: &EnemyAssets,
     planet: &CurrentPlanet,
+    rocks: Option<&crate::planet::PropColliders>,
     player_dir: Vec3,
     looking: Option<Vec3>,
     kind: BossKind,
     sc: &Scaling,
 ) -> Entity {
+    let dir = enters_at(planet, rocks, player_dir, looking, kind);
+    stand(commands, assets, planet, dir, toward(dir, player_dir).unwrap_or_else(|| sphere::tangent_frame(dir).0), kind, sc)
+}
+
+/// Where it comes from. Who breaks through the ground does it near the middle of the picture, on this side of
+/// the horizon, and not under a rock, while there is such a place: it is an entrance.
+fn enters_at(planet: &CurrentPlanet, rocks: Option<&crate::planet::PropColliders>, from: Vec3, looking: Option<Vec3>, kind: BossKind) -> Vec3 {
     let mut rng = rand::thread_rng();
-    let (t, b) = sphere::tangent_frame(player_dir);
-    let a = rng.gen_range(0.0..std::f32::consts::TAU);
-    let ahead = looking.map(|l| Quat::from_axis_angle(player_dir, rng.gen_range(-BOSS_ARRIVES_WITHIN..BOSS_ARRIVES_WITHIN)) * l);
-    let dir = sphere::offset_dir(player_dir, ahead.unwrap_or(t * a.cos() + b * a.sin()), arrives_at(kind), planet.radius);
-    stand(commands, assets, planet, dir, toward(dir, player_dir).unwrap_or(t), kind, sc)
+    let within = if stroke(kind).is_some() { BOSS_ARRIVES_WITHIN * 0.5 } else { BOSS_ARRIVES_WITHIN };
+    let ahead = looking.unwrap_or_else(|| Quat::from_axis_angle(from, rng.gen_range(0.0..std::f32::consts::TAU)) * sphere::tangent_frame(from).0);
+    let mut spot = || sphere::offset_dir(from, Quat::from_axis_angle(from, rng.gen_range(-within..within)) * ahead, arrives_at(kind), planet.radius);
+    let clear = |d: &Vec3| rocks.is_none_or(|r| r.0.iter().all(|c| sphere::arc_dist(c.dir, *d, planet.radius) > c.radius + BOSS_WANTS_ROOM));
+    (0..24).map(|_| spot()).find(clear).unwrap_or_else(spot)
 }
 
 /// How far off it first shows itself: the taller, the further.
 fn arrives_at(kind: BossKind) -> f32 {
-    if kind == BossKind::HollowCosmonaut { BOSS_ARRIVES_M * 1.35 } else { BOSS_ARRIVES_M }
+    match kind {
+        BossKind::HollowCosmonaut => BOSS_ARRIVES_M * 1.35,
+        _ if stroke(kind).is_some() => BOSS_SURFACES_M,
+        _ => BOSS_ARRIVES_M,
+    }
 }
 
 /// ...exactly there, facing that way, with all the health it has at this point of a run.
@@ -497,6 +509,29 @@ pub fn stand(
     let id = commands.spawn(e).id();
     raise(commands, assets, planet, id, kind, Fight::new(dir, way), dir);
     id
+}
+
+/// The stroke: so many seconds after it was announced, one of those a world belongs to IS THERE, all of
+/// it at once. Their fanfares are written round that blow (`hit_at` of `arrive_worm` and `arrive_judge`
+/// in the bank), and everything else goes by it: before it there is only what comes before it (ground
+/// that swells, a hammer going up), nothing can be shot at, and no name is on the glass. The third has
+/// none. Nobody announces him.
+pub fn stroke(kind: BossKind) -> Option<f32> {
+    match kind {
+        BossKind::Craterpillar => Some(worm::STROKE),
+        BossKind::Anubot => Some(judge::STROKE),
+        _ => None,
+    }
+}
+
+/// Is it still on its way?
+pub fn coming(kind: BossKind, f: &Fight) -> bool {
+    f.phase == 0 && f.step == Step::Enter && stroke(kind).is_some_and(|s| f.t < s)
+}
+
+/// Has it come within these last `dt` seconds?
+pub fn just_there(kind: BossKind, f: &Fight, dt: f32) -> bool {
+    f.phase == 0 && f.step == Step::Enter && stroke(kind).is_some_and(|s| f.t >= s && f.t - dt < s)
 }
 
 /// The `Enemy` that a boss is to the rest of the game, with nothing in it yet.
@@ -578,7 +613,7 @@ pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>
     match kind {
         BossKind::CraterpillarJr | BossKind::RoverGoneWrong => small::track(kind, f),
         BossKind::Craterpillar => worm::track(f, planet),
-        BossKind::Anubot => (None, 0.0),
+        BossKind::Anubot => judge::track(f),
         BossKind::Prospector9 => prospector::track(f),
         BossKind::PartyLine => party_line::track(f),
         BossKind::Ballerina => ballerina::track(f),
@@ -642,13 +677,15 @@ pub fn look_up(
     let (Some(planet), Some(mut rig)) = (planet, rig) else { return };
     let dt = time.delta_secs();
     let up = rig.focus.normalize_or_zero();
-    let mut want = 0.0f32;
+    let (mut want, mut quick) = (0.0f32, false);
     if up != Vec3::ZERO {
         let (eye, at) = crate::player::chase_pose(rig.focus, up, rig.forward, crate::config::CAM_DISTANCE, rig.pitch);
         let steep = |to: Vec3| to.dot(up).atan2((to - up * to.dot(up)).length());
         let top = steep(at - eye) + (crate::config::CAM_FOV_DEG * 0.5).to_radians();
         for (b, f, e) in &q {
-            let (_, high) = track(b.kind, f, &planet);
+            // (who is on his way up is looked for where he is going to be: it is heard before it is seen)
+            let rises = f.phase == 0 && f.step == Step::Enter && stroke(b.kind).is_some();
+            let high = if rises && b.kind == BossKind::Craterpillar { worm::stands(f) } else { track(b.kind, f, &planet).1 };
             let head = planet.surface_point(e.dir) + e.dir * (high.max(0.0) + tall(b.kind, f));
             let to = head - eye;
             let ahead = (to - up * to.dot(up)).normalize_or_zero().dot(rig.forward);
@@ -657,11 +694,13 @@ pub fn look_up(
             let gone = b.kind == BossKind::HollowCosmonaut && f.does(b.kind) == Does::Leave && high > 0.5;
             let far = if gone { sphere::arc_dist(up, f.mark, planet.radius) } else { far };
             let near = ((34.0 - far) / 10.0).clamp(0.0, 1.0);
-            let (most, over) = if gone { (1.30, 0.24) } else { (0.24, 0.06) };
+            // (...and there his name comes down over the top of the picture)
+            let (most, over) = if gone { (1.30, 0.24) } else if rises { (0.28, 0.19) } else { (0.24, 0.06) };
+            quick |= rises;
             want = want.max((steep(to) + over - top).clamp(0.0, most) * near * ((ahead - 0.15) / 0.45).clamp(0.0, 1.0));
         }
     }
-    let rate = if want > rig.lift { 1.6 } else { 1.0 };
+    let rate = if want < rig.lift { 1.0 } else if quick { 2.6 } else { 1.6 };
     rig.lift += (want - rig.lift) * (1.0 - (-rate * dt).exp());
 }
 
@@ -780,10 +819,11 @@ pub fn hidden(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
     }
 }
 
-/// Nothing reaches it, and no weapon goes for it: it is hidden, or there is nobody in it to hit (they
-/// have better things to do while there are eight of them on his legs, and later there is a truce).
+/// Nothing reaches it, and no weapon goes for it: it is hidden, or not here yet, or there is nobody in it
+/// to hit (they have better things to do while there are eight of them on his legs, and later there is a
+/// truce).
 pub fn out_of_reach(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
-    hidden(kind, f, planet) || kind == BossKind::HollowCosmonaut && (f.phase == 1 || f.phase == 3)
+    hidden(kind, f, planet) || coming(kind, f) || kind == BossKind::HollowCosmonaut && (f.phase == 1 || f.phase == 3)
 }
 
 /// Does it bite whoever it runs into, just now? (Not while it shows itself; the worm not with its
@@ -802,6 +842,8 @@ pub fn wound(kind: BossKind, f: &Fight) -> f32 {
     let mv = f.doing(kind);
     let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow);
     match f.step {
+        // (his hammer goes up while the last of him is still coming out of the sand)
+        Step::Enter if kind == BossKind::Anubot && coming(kind, f) => ((f.t - judge::RAISES) / (judge::STROKE - judge::RAISES)).max(0.0),
         Step::Warn if mv.warn > 0.2 && glows => f.through(kind).max(0.03),
         // (what goes on for as long as it lasts: a light, a saw)
         Step::Strike if matches!(mv.does, Does::Verdict | Does::Sentence | Does::Dance) => 1.0,
@@ -876,7 +918,7 @@ pub fn looks(app: &mut App) {
     app.add_systems(Update, (rig::dress, rig::assemble, rig::his_lamp, rig::into_the_ring).chain().after(horde::act).after(bits::step).after(player::player_physics).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
-        (paint::thrown_up, paint::stirred_up, paint::paint)
+        (paint::thrown_up, paint::stirred_up, paint::arrives, paint::paint)
             .chain()
             .after(bits::step)
             .after(tell)
@@ -919,6 +961,7 @@ pub fn debug_spawn_boss(
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
+    rocks: Option<Res<crate::planet::PropColliders>>,
     q_player: Query<&Player, With<crate::player::LocalPlayer>>,
     q_party: Query<&PlayerState, With<Player>>,
     mut banners: MessageWriter<BannerMsg>,
@@ -929,9 +972,43 @@ pub fn debug_spawn_boss(
     let Ok(p) = q_player.single() else { return };
     let kind = stage_boss(planet.kind);
     let sc = Scaling::for_run(&run, scaling::living_party(q_party.iter()));
-    spawn_boss(&mut commands, &assets, &planet, p.dir, Some(p.facing), kind, &sc);
+    spawn_boss(&mut commands, &assets, &planet, rocks.as_deref(), p.dir, Some(p.facing), kind, &sc);
     run.boss_spawned = true;
     banners.write(BannerMsg(format!("[DEV] {} SUMMONED", kind.def().name)));
+}
+
+/// Nothing of the great ones is to be seen before they come, they are there on the stroke of their own
+/// fanfare, and then on the ground, with time left to look at them.
+fn arrivals_check() -> Result<(), String> {
+    let planet = CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon);
+    let bank = crate::bank::bank();
+    for (of, kind) in [BossKind::Craterpillar, BossKind::Anubot].into_iter().enumerate() {
+        let (name, whole) = (kind.def().name, phases(kind)[0].enter);
+        let Some(at) = stroke(kind) else { return Err(format!("{name} has no stroke to come on")) };
+        let after = |t: f32| Fight { t, clock: t, ..Fight::new(Vec3::Y, Vec3::X) };
+        let first = after(0.0);
+        if track(kind, &first, &planet).1 + tall(kind, &first) > 0.0 {
+            return Err(format!("{name} stands there before it has come"));
+        }
+        if track(kind, &after(at), &planet).1 + tall(kind, &first) < 2.0 {
+            return Err(format!("{name} is still under the ground on its own stroke"));
+        }
+        let (on, high) = track(kind, &after(whole), &planet);
+        if high.abs() > 0.05 || on.is_some_and(|on| sphere::arc_dist(on, Vec3::Y, planet.radius) > 6.0) || whole - at < 0.6 {
+            return Err(format!("{name} has not landed when its fight begins"));
+        }
+        if !coming(kind, &after(at - 0.05)) || coming(kind, &after(at)) || !out_of_reach(kind, &after(at - 0.05), &planet) {
+            return Err(format!("{name} can be shot at before it is there"));
+        }
+        // (the recordings may be another set some day; without them there is nothing to be late for)
+        let song = crate::sfx::shelf(crate::messages::Sfx::BossArrive)[of];
+        for hit in (0..bank.count(song)).filter_map(|take| bank.label(song, take)?.hit_at) {
+            if (hit - at).abs() > 0.12 {
+                return Err(format!("{name} is there at {at:.2} s, and its fanfare at {hit:.2}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Rules-check: every table can be played. Every phase has moves, ends where the next begins, and
@@ -962,6 +1039,7 @@ pub fn self_check() -> Result<(), String> {
     wire::self_check()?;
     rig::self_check()?;
     furniture::self_check()?;
+    arrivals_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;

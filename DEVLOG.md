@@ -24,6 +24,14 @@ the plan was after. Two things in it were wrong, and both were old.
   cut (they hide his knees, and are about to bite them), nor is a boss anywhere near him. Where he stands goes round the
   material, in a buffer of sixteen bytes (`horde/sight.rs`): a material that changes every frame would have twelve
   hundred bodies looked at afresh.
+- **Nobody came when a boss came.** There was a fanfare, and somebody standing on the horizon. Both great ones have an
+  entrance now, and it is cut to the music: the ground swells for as long as the band builds up, and on the one great blow in it the
+  worm breaks through, stands up as a tower of helmets, looks about and topples; the judge is heaved out of the
+  sand in three pulls and brings his hammer down (`bosses::stroke`, `paint::arrives`). The whole planet feels it, and the
+  name goes up on the blow and not before. The self-check holds the picture to the recording: a tenth of a second apart, and
+  it says so. The first take was shot from thirty metres, and on a planet of this size that is behind the horizon: a mound
+  nobody saw. They come up eighteen metres in front of you now, near the middle of the picture, on open ground
+  (`bosses::enters_at`), and the lens leans back before the blow and not after it (`bosses::look_up`).
 - **To look at it:** `film.sh play ... --late S` leaves that much on the clock, with the horde and the pockets he would
   have by then; `--unhurt` keeps him on his feet; `--give comettail` hands out items as well as weapons.
 

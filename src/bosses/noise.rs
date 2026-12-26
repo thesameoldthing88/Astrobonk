@@ -62,7 +62,11 @@ fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
         (_, Step::Strike, Spray) => out.push((0.0, Sfx::Boom, -3.0, 5.0, It)),
         (_, Step::Strike, Rush) => out.extend([(0.0, Sfx::Whoosh, 9.0, -7.0, It), (0.05, Sfx::Grind, 1.0, -4.0, It)]),
         // ---- the Craterpillar
-        (BossKind::Craterpillar, Step::Enter, _) if f.phase == 0 => out.extend([(0.15, Sfx::Slam, 1.0, -4.0, It), (0.9, Sfx::Boom, -5.0, -6.0, It)]),
+        // (from under the ground; and the blow is its fanfare's too: `bosses::stroke`)
+        (BossKind::Craterpillar, Step::Enter, _) if f.phase == 0 => {
+            every(0.0, 0.19, worm::STROKE - 0.1, &|t| (t, Sfx::Boom, -12.0 + 10.0 * t / worm::STROKE, -11.0 + 5.0 * t / worm::STROKE, It));
+            out.extend([(worm::STROKE, Sfx::Slam, 6.0, -5.0, It), (worm::STROKE + 0.03, Sfx::Boom, 3.0, -8.0, It), (worm::TOPPLES.1, Sfx::Slam, 4.0, -2.0, It)]);
+        }
         (BossKind::Craterpillar, Step::Enter, _) if f.phase == 1 => out.push((whole * 0.55, Sfx::Slam, 0.0, -2.0, It)),
         // (out of the ground one after another, like corks)
         (BossKind::Craterpillar, Step::Enter, _) => every(0.75, 0.10, 0.75 + 0.10 * WORM_SEGMENTS as f32, &|t| (t, Sfx::Kill, 3.0, (t - 0.75) * 7.0 - 5.0, It)),
@@ -78,6 +82,11 @@ fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
         (_, Step::Warn, Verdict) => out.push((0.0, Sfx::Flashlight, 5.0, -5.0, It)),
         (_, Step::Warn, Jury) => every(0.0, 0.30, whole * 0.9, &|t| (t, Sfx::Tally, 12.0, -7.0 + 5.0 * t / whole, Aim)),
         (_, Step::Strike, Objection) => out.extend([(0.0, Sfx::Stamp, 6.0, -5.0, It), (0.02, Sfx::Boom, -3.0, 5.0, It)]),
+        // three times stone on stone; and order
+        (BossKind::Anubot, Step::Enter, _) if f.phase == 0 => {
+            out.extend(judge::HEAVES.0.iter().flat_map(|&t| [(t, Sfx::Slam, -4.0, -9.0, It), (t + 0.02, Sfx::Grind, 3.0, -12.0, It)]));
+            out.extend([(judge::STROKE, Sfx::Gavel, 7.0, -1.0, It), (judge::STROKE, Sfx::Slam, 4.0, -5.0, It)]);
+        }
         (BossKind::Anubot, Step::Enter, _) if f.phase == 1 => out.push((0.2, Sfx::Gavel, 1.0, -2.0, It)),
         (BossKind::Anubot, Step::Enter, _) if f.phase == 2 => every(0.3, 0.45, whole, &|t| (t, Sfx::Slam, -6.0 + 2.5 * t, -8.0, Aim)),
         // ---- the Welcome Committee: a fan, a good deal of nylon, and joy

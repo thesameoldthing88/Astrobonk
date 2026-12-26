@@ -21,7 +21,7 @@ pub const PHASES: [Phase; 3] = [
     Phase {
         name: "",
         until: 0.62,
-        enter: 2.4,
+        enter: 3.4,
         moves: &[m(Does::Train, 0.0, 4.0, 0.0), m(Does::Charge, 1.05, 1.7, 0.7), m(Does::Train, 0.0, 2.4, 0.0), m(Does::Coil, 0.9, 3.4, 1.2)],
         round: 4,
     },
@@ -65,6 +65,28 @@ pub struct CraterpillarSegment {
     pub head: Entity,
     pub idx: usize,
     pub scale: f32,
+}
+
+// how it comes: the ground swells; on the stroke it is out of it, straight up, a tower of helmets; it
+// has a look round from up there; and it lets itself fall, toward whoever it is.
+pub const STROKE: f32 = 1.56;
+/// How high it stands, and how far on it comes down; when it lets go, and when it has landed.
+const TOWER: (f32, f32) = (5.2, 5.5);
+pub(super) const TOPPLES: (f32, f32) = (2.62, 3.04);
+
+/// Has it come down, within these last `dt` seconds, off the tower it was?
+pub fn toppled(f: &Fight, dt: f32) -> bool {
+    f.phase == 0 && f.step == Step::Enter && f.t >= TOPPLES.1 && f.t - dt < TOPPLES.1
+}
+
+/// How high it is going to stand, or stands: for whoever wants to have it in the picture.
+pub fn stands(f: &Fight) -> f32 {
+    TOWER.0 * (1.0 - ((f.t - TOPPLES.0) / (TOPPLES.1 - TOPPLES.0)).clamp(0.0, 1.0))
+}
+
+/// How far the ground is up over it that is about to break.
+pub fn swell(f: &Fight) -> Option<f32> {
+    coming(Craterpillar, f).then(|| (f.t / STROKE).powf(1.6))
 }
 
 // how it goes
@@ -183,6 +205,15 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
         sing(me, w, false);
     }
     match (me.f.step, does) {
+        (Step::Enter, _) if me.f.phase == 0 => {
+            // whoever of the horde stood on top of it goes up with the ground
+            let (hole, dent) = (Shape::Disc { at: me.f.mark, r: 5.5, hole: 0.0 }, Shape::Disc { at: me.e.dir, r: 3.6, hole: 0.0 });
+            if just_there(me.kind, me.f, me.dt) {
+                w.land(me.id, 0.0, &Threat::once(hole, 0.0, 1.0).throws(9.0, 7.0), 0.0, me.dt);
+            } else if toppled(me.f, me.dt) {
+                w.land(me.id, 0.0, &Threat::once(dent, 0.0, 1.0).throws(6.0, 8.0), 0.0, me.dt);
+            }
+        }
         (Step::Enter, _) => {}
         (_, Does::Train) => {
             // past whoever steps aside, and round again: it is a train
@@ -345,12 +376,14 @@ pub(super) fn track(f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>, f32) {
         (on, if u < 1.0 { 4.0 * ARCH.1 * u * (1.0 - u) } else { -(u - 1.0) * 14.0 })
     };
     match (f.step, f.does(Craterpillar)) {
-        // it comes up out of the ground the first time, rears and looks about; and dives into it
-        // the second
+        // it comes up out of the ground the first time, all the way, stands there and looks about;
+        // and dives into it the second
         (Step::Enter, _) if f.phase == 0 => {
-            let up = ease((k / 0.42).min(1.0));
-            let rear = ((k - 0.25) / 0.2).clamp(0.0, 1.0) * (1.0 - ((k - 0.62) / 0.2).clamp(0.0, 1.0));
-            (Some(f.mark), -DEEP * (1.0 - up) + 2.4 * ease(rear))
+            // (its nose is through on the stroke)
+            let up = ((f.t - STROKE + 0.10) / 0.62).clamp(0.0, 1.0);
+            let falls = ((f.t - TOPPLES.0) / (TOPPLES.1 - TOPPLES.0)).clamp(0.0, 1.0);
+            let on = sphere::offset_dir(f.mark, flat(f.way, f.mark), TOWER.1 * falls.powf(1.3), r);
+            (Some(on), -DEEP + (DEEP + TOWER.0) * (1.0 - (1.0 - up).powi(3)) - TOWER.0 * falls * falls)
         }
         (Step::Enter, _) if f.phase == 1 => {
             let on = sphere::offset_dir(f.mark, flat(f.way, f.mark), 10.0 * k, r);

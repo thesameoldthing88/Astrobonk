@@ -129,7 +129,7 @@ pub fn run_clock(
             if run.timer <= *mark && !run.minibosses_spawned[i] {
                 run.minibosses_spawned[i] = true;
                 let kind = minibosses(planet.kind)[i];
-                let e = bosses::spawn_boss(&mut commands, &enemy_assets, &planet, anchor, looking, kind, &scaling);
+                let e = bosses::spawn_boss(&mut commands, &enemy_assets, &planet, props.as_deref(), anchor, looking, kind, &scaling);
                 // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whichever
                 // of a world's pair (`content::enemies::minibosses`) that is.
                 commands.entity(e).insert(MinibossSlot(i as u8));
@@ -140,7 +140,7 @@ pub fn run_clock(
         if run.timer <= BOSS_MARK && !run.boss_spawned && anchor.is_some() {
             run.boss_spawned = true;
             let kind = stage_boss(planet.kind);
-            bosses::spawn_boss(&mut commands, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), looking, kind, &scaling);
+            bosses::spawn_boss(&mut commands, &enemy_assets, &planet, props.as_deref(), anchor.unwrap_or(Vec3::Y), looking, kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
         }
     }

@@ -204,6 +204,13 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
 
 **As built** (P13), where it is not quite what is written above, and why:
 
+- **They come on their own stroke** (`bosses::stroke`). A stage boss's fanfare has one great blow in it, 1.6 s into the
+  worm's and 2.5 s into the judge's, and up to there nobody is there. For the worm the ground swells and shakes, more and
+  more; on the blow it breaks, and a tower of helmets stands in the sky; it has a look round from up there and lets itself
+  fall toward whoever it has seen. The judge is pulled up out of the sand he was buried in, on his feet, in three heaves, with his
+  hammer going up; it comes down on the blow, and court is in session. Whoever of the horde stood there flies. Nobody can be shot
+  at before he is there, and his name is slapped onto the glass then and not before. The Cosmonaut has no fanfare and no
+  stroke: he comes over the horizon, and one hears him walk.
 - **The chase** is a train, a charge down a lane, and a coil: it lays itself round you and pulls tight, and you jump out over
   it. A body that is a wall needs a reason to be jumped.
 - **The bloom** splits the ground in a star round where you stand, and not in lines from the pole: from the ground the pole is
