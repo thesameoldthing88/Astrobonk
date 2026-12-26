@@ -1,0 +1,309 @@
+//! THE LUNCH BOX (`docs/ACT_THREE.md` §1). Whoever sets out from a world further along comes to it
+//! with one wrench, where an ordinary run comes through the door with a bag full. So somebody has
+//! packed him one: six quick choices on the way down, two weapons out of three each, three tomes on
+//! loan and one thing out of a chest, and the levels are shared out over what he took. It is worth
+//! two thirds of what an ordinary run holds at that door, and no more: walking is still the best way
+//! to get anywhere.
+//!
+//! It is every man's own (`docs/ACT_THREE.md` §10): it opens on his machine, off his save, and in a
+//! squad the world runs on behind it like behind any other card, with the autopilot at his keys. How
+//! far he is with it stands on his sheet, so it survives a lost connection, and nobody gets a second
+//! one. A friend who drops in later has no box: he gets half the squad's levels (`coop::drop_in_level`).
+
+use crate::config::{MAX_WEAPON_LEVEL, TOME_MAX_RANK};
+use crate::content::journey;
+use crate::content::tomes::TomeKind;
+use crate::content::weapons::WeaponKind;
+use crate::interact::{reward_cache_options, Hands, Table};
+use crate::messages::{Sfx, SfxMsg};
+use crate::net::{MyPlayerId, NetRole, PlayerVitals};
+use crate::player::{LocalPlayer, Player, PlayerId};
+use crate::run::{PlayerState, RunPhase, RunState, UpgradeOption};
+use crate::save::MetaSave;
+use bevy::prelude::*;
+use rand::seq::SliceRandom;
+use rand::Rng;
+
+/// How far he is with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lunch {
+    /// Nobody has looked yet whether there is one.
+    #[default]
+    Shut,
+    /// So many hands have been laid out.
+    Open(u8),
+    /// It is empty, or there was none.
+    Eaten,
+}
+
+/// What an ordinary run holds as it comes through the door to a world: its level, the levels of all
+/// its weapons together, how many things it has picked up, and its gold. Measured with an immortal
+/// bot that walks the whole road (`--headless N --balance --journey`; the table is in DEVLOG.md).
+#[derive(Clone, Copy)]
+struct Holds {
+    level: u32,
+    weapons: u32,
+    things: u32,
+    gold: u64,
+}
+
+/// By the row of the road. (He sets out from the Moon with what he has.)
+const HOLDS: [Holds; 5] = [
+    Holds { level: 1, weapons: 1, things: 0, gold: 0 },
+    Holds { level: 25, weapons: 15, things: 18, gold: 300 },
+    Holds { level: 36, weapons: 21, things: 32, gold: 500 },
+    Holds { level: 43, weapons: 24, things: 41, gold: 600 },
+    Holds { level: 52, weapons: 26, things: 54, gold: 700 },
+];
+
+/// How much of that is in the box.
+const SHARE: f32 = 2.0 / 3.0;
+/// So many ranks of a tome are worth one thing off the ground.
+const RANKS: f32 = 1.0;
+/// No weapon in it is above this level: two cards short of its evolution.
+const BLOWS: u32 = MAX_WEAPON_LEVEL - 2;
+/// Seconds of falling before the lid comes off, and between two hands.
+const LID: f32 = 0.55;
+const NEXT: f32 = 0.12;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Course {
+    Weapon,
+    Tome,
+    Thing,
+}
+
+const COURSES: [Course; 6] = [Course::Weapon, Course::Weapon, Course::Tome, Course::Tome, Course::Tome, Course::Thing];
+
+/// The tomes that go in: the ones that say in one line what they do, and do it from now on.
+const LOANS: [TomeKind; 10] = [
+    TomeKind::Damage,
+    TomeKind::Health,
+    TomeKind::Agility,
+    TomeKind::Cooldown,
+    TomeKind::Precision,
+    TomeKind::Golden,
+    TomeKind::Xp,
+    TomeKind::Momentum,
+    TomeKind::Vampirism,
+    TomeKind::Encirclement,
+];
+
+/// Whether whoever sets out in this run brings a box: it began further along than the Moon, and is
+/// still where it began. (`--planet` puts a man down with nothing: a run that began on the Moon.)
+pub fn packed(run: &RunState) -> bool {
+    run.from > 0 && run.from < HOLDS.len() && run.stage == run.from
+}
+
+/// ...and whether this man has still got all of his. (In the camp nobody opens it: `Lunch::Shut` goes
+/// with him through its door.)
+pub fn due(run: &RunState, ps: &PlayerState) -> bool {
+    packed(run) && ps.lunch == Lunch::Shut && ps.level == 1
+}
+
+/// What is in it, for a run that begins on a row: his level, the level every weapon ends up at, the
+/// rank of the tomes, and the coins at the bottom. Everything a man on foot holds was a card once.
+/// It is two thirds of those cards, dealt out evenly over the weapons and the tomes he takes; and
+/// what a weapon cannot take goes to the tomes.
+fn contents(row: usize) -> (u32, u32, u32, u64) {
+    let h = HOLDS[row.min(HOLDS.len() - 1)];
+    let count = |c: Course| COURSES.iter().filter(|x| **x == c).count() as f32;
+    let cards = ((h.weapons.max(1) - 1 + h.things) as f32 * SHARE - count(Course::Thing)).max(0.0);
+    // (the one he always has is one more; and none of them is finished: that is what the next card is for)
+    let (guns, tomes) = (count(Course::Weapon) + 1.0, count(Course::Tome));
+    let up = (cards / (guns + tomes)).min(BLOWS as f32 - 1.0).round();
+    let rank = (cards - up * guns) / tomes * RANKS;
+    ((h.level as f32 * SHARE).round().max(1.0) as u32, 1 + up as u32, (rank.round() as u32).clamp(1, TOME_MAX_RANK), (h.gold as f32 * SHARE) as u64)
+}
+
+/// The cards of one hand.
+fn hand(n: usize, row: usize, ps: &PlayerState, save: &MetaSave, rng: &mut impl Rng) -> Vec<UpgradeOption> {
+    let (_, weapon, rank, _) = contents(row);
+    let mut out: Vec<UpgradeOption> = match COURSES[n] {
+        Course::Weapon => {
+            let mut all: Vec<WeaponKind> =
+                WeaponKind::BASE.into_iter().filter(|w| save.unlocked_weapons.contains(w) && ps.weapon_slot_free(*w) && !ps.banned_weapons.contains(w)).collect();
+            all.shuffle(rng);
+            all.into_iter().take(3).map(|w| UpgradeOption::Used(w, weapon)).collect()
+        }
+        Course::Tome => {
+            let have = ps.tomes(save);
+            let mut all: Vec<TomeKind> = LOANS.into_iter().filter(|t| !have.iter().any(|(h, _)| h == t)).collect();
+            all.shuffle(rng);
+            all.into_iter().take(3).map(|t| UpgradeOption::Lent(t, rank)).collect()
+        }
+        Course::Thing => reward_cache_options(ps, rng),
+    };
+    // (somebody who owns next to nothing yet: there are always sandwiches)
+    if out.len() < 3 {
+        out.extend(reward_cache_options(ps, rng));
+        out.truncate(3);
+    }
+    out
+}
+
+/// The box is empty: the levels, over what he took, and what they do to him.
+fn share_out(ps: &mut PlayerState, row: usize, save: &MetaSave, greed: u32) {
+    let (level, weapon, _, gold) = contents(row);
+    for w in &mut ps.weapons {
+        w.level = w.level.max(weapon);
+    }
+    ps.level = ps.level.max(level);
+    ps.xp_needed = crate::run::xp_needed(ps.level);
+    ps.gold += gold;
+    ps.recompute_stats(save, greed);
+    ps.hp = ps.stats.max_hp;
+}
+
+/// Every machine, its own man: one hand after another, until it is empty.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn unpack(
+    time: Res<Time>,
+    run: Res<RunState>,
+    save: Res<MetaSave>,
+    (role, mine, curtain): (Res<NetRole>, Res<MyPlayerId>, Option<Res<crate::curtain::Curtain>>),
+    hands: Res<Hands>,
+    mut table: Table,
+    mut me: Query<&mut PlayerState, (With<LocalPlayer>, With<Player>)>,
+    seats: Query<(&PlayerId, &PlayerVitals), Without<Player>>,
+    mut sfx: MessageWriter<SfxMsg>,
+    mut wait: Local<f32>,
+) {
+    let Ok(mut ps) = me.single_mut() else { return };
+    let n = match ps.lunch {
+        Lunch::Eaten => return,
+        Lunch::Shut if run.nobody_fights() => return,
+        Lunch::Shut => {
+            // a joiner is one of those who set out if the host says he did not drop in on them
+            let seated = *role != NetRole::Client || seats.iter().any(|(id, v)| mine.0 == Some(id.0) && v.drop_level == 0);
+            let dropped = seats.iter().any(|(id, v)| mine.0 == Some(id.0) && v.drop_level > 0);
+            if !due(&run, &ps) || dropped {
+                ps.lunch = Lunch::Eaten;
+            } else if seated {
+                ps.lunch = Lunch::Open(0);
+                *wait = LID;
+            }
+            return;
+        }
+        Lunch::Open(n) => n as usize,
+    };
+    if *table.phase != RunPhase::Playing || ps.dead || !hands.is_empty() || !table.hand.options.is_empty() {
+        return;
+    }
+    // (he wants to see that he is falling)
+    if curtain.is_some_and(|c| c.holds_the_world()) {
+        return;
+    }
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    if n == COURSES.len() {
+        share_out(&mut ps, run.from, &save, run.greed_stacks);
+        ps.lunch = Lunch::Eaten;
+        sfx.write(SfxMsg(Sfx::LevelUp));
+        info!("LUNCH eaten: level {}, {} weapons, {} tomes on loan", ps.level, ps.weapons.len(), ps.lent.len());
+        return;
+    }
+    if n == 0 {
+        sfx.write(SfxMsg(Sfx::Chest));
+    }
+    let cards = hand(n, run.from, &ps, &save, &mut rand::thread_rng());
+    table.lay(&title(n), cards);
+    ps.lunch = Lunch::Open(n as u8 + 1);
+    *wait = NEXT;
+}
+
+fn title(n: usize) -> String {
+    format!("LUNCH BOX: {} OF {}", n + 1, COURSES.len())
+}
+
+/// What a sheet can do, in one number: what its weapons deal in a second to whatever stands in
+/// front of them, and how much it can take.
+pub fn worth(ps: &PlayerState) -> f32 {
+    let deals: f32 = ps
+        .weapons
+        .iter()
+        .map(|w| {
+            let (dmg, count, size) = crate::combat::weapon_numbers(ps, &ps.stats, w);
+            dmg * (count as f32).sqrt() * size / w.kind.def().cooldown.max(0.2)
+        })
+        .sum::<f32>()
+        * ps.attack_speed()
+        * (1.0 + ps.crit_chance().min(1.0) * (ps.crit_damage() - 1.0));
+    deals * ps.stats.max_hp.sqrt()
+}
+
+/// Six hands of three different cards at the most, on every world he can set out from, whoever he
+/// is and whatever he owns; and two thirds of the way there, not all of it, and not a tenth.
+pub fn self_check() -> Result<(), String> {
+    use rand::SeedableRng;
+    if HOLDS.len() != journey::fights().count() || COURSES.len() > 6 {
+        return Err("the lunch box has not as many rows as the road, or takes too long".into());
+    }
+    let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+    let suit = crate::content::characters::SuitKind::Buzz;
+    let rich = MetaSave { unlocked_weapons: WeaponKind::BASE.into_iter().collect(), ..default() };
+    for (row, (world, _)) in journey::fights().enumerate().skip(1) {
+        for save in [&MetaSave::default(), &rich] {
+            let mut ps = PlayerState::new(suit, save);
+            for n in 0..COURSES.len() {
+                let cards = hand(n, row, &ps, save, &mut rng);
+                let twice = cards.iter().enumerate().any(|(i, c)| cards[..i].contains(c));
+                if cards.len() != 3 || twice {
+                    return Err(format!("the lunch box for {world:?}: hand {n} is {cards:?}"));
+                }
+                ps.apply_upgrade(&cards[0], save, 0);
+            }
+            share_out(&mut ps, row, save, 0);
+            let (level, weapon, ..) = contents(row);
+            if ps.level != level || ps.weapons.iter().any(|w| w.level != weapon) || ps.lent.len() < 3 || ps.hp != ps.stats.max_hp {
+                return Err(format!("the lunch box for {world:?} left him at level {} with {:?} and {:?}", ps.level, ps.weapons.iter().map(|w| w.level).collect::<Vec<_>>(), ps.lent));
+            }
+        }
+        let (box_, door) = (average(row, true, &rich, &mut rng), average(row, false, &rich, &mut rng));
+        let part = box_ / door;
+        if !(0.45..0.85).contains(&part) {
+            return Err(format!("the lunch box for {world:?} is worth {:.0}% of an ordinary run", part * 100.0));
+        }
+    }
+    Ok(())
+}
+
+/// What forty men are worth on average who come to a world with a box, or on foot.
+fn average(row: usize, with_a_box: bool, save: &MetaSave, rng: &mut impl Rng) -> f32 {
+    const MEN: usize = 40;
+    let mut all = 0.0;
+    for _ in 0..MEN {
+        let mut ps = PlayerState::new(crate::content::characters::SuitKind::Buzz, save);
+        if with_a_box {
+            for n in 0..COURSES.len() {
+                if let Some(c) = hand(n, row, &ps, save, rng).choose(rng) {
+                    ps.apply_upgrade(c, save, 0);
+                }
+            }
+            share_out(&mut ps, row, save, 0);
+        } else {
+            // as he would come by it: weapons first and highest, and everything he finds
+            let h = HOLDS[row];
+            while ps.weapons.len() < 4 {
+                let w = *WeaponKind::BASE.choose(rng).unwrap_or(&WeaponKind::Wrench);
+                if ps.weapon_slot_free(w) {
+                    ps.apply_upgrade(&UpgradeOption::NewWeapon(w), save, 0);
+                }
+            }
+            for i in 0..h.weapons.saturating_sub(4) as usize {
+                let w = ps.weapons[i % 4].kind;
+                ps.apply_upgrade(&UpgradeOption::WeaponUp(w), save, 0);
+            }
+            for _ in 0..h.things {
+                let (item, grade) = crate::run::roll_item(&ps, ps.stats.luck, rng);
+                ps.apply_upgrade(&UpgradeOption::item(item, grade, &ps.clone()), save, 0);
+            }
+            ps.level = h.level;
+            ps.recompute_stats(save, 0);
+        }
+        all += worth(&ps);
+    }
+    all / MEN as f32
+}
