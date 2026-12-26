@@ -1087,7 +1087,7 @@ impl Heard {
             (!run.boss_spawned || (n(Sfx::BossArrive) == fanfare && (self.boss || fanfare == 0 && self.hushed)), "a boss came and the band did not notice".into()),
             (!run.boss_dead || n(Sfx::BossDown) == fanfare, format!("the boss fell {} times", n(Sfx::BossDown))),
             // (only of a boss: a crowd can go down without a blow, since one that kills is a kill)
-            (!run.boss_dead || n(Sfx::Hit) > 0, "the boss fell without a blow".into()),
+            (!run.boss_dead || fanfare == 0 || n(Sfx::Hit) > 0, "the boss fell without a blow".into()),
             (!run.static_active || (n(Sfx::StaticRise) == 1 && self.sour), "The Static came and the band did not notice".into()),
         ];
         match checks.into_iter().find(|(ok, _)| !ok) {

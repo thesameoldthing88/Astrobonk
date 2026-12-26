@@ -176,12 +176,12 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L8 | Terrain mesh is rebuilt synchronously on every stage entry | Low | perf | Fixed (e4404df, P30; 1a7d083, Act I) |
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
 | L10 | Craterpillar Jr looks different on host and joiner | Low | co-op | Fixed (9659f18, Act I) |
-| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss |
+| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Fixed (9659f18, Act I, the rotation; P13, the pick) |
 | L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Fixed (1e77895, P14) |
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
 | L15 | The aura bubble is drawn smaller than its damage radius | Low | solo, UI | Fixed (4356f89, the echo) |
-| L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots |
+| L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Fixed (6eaf5f8, P30; the boss's ring of helpers, P13) |
 | L17 | Downed astronauts still anchor spawns, party scale and boss placement | Low | co-op | Fixed (773ba9a, P18) |
 | L18 | A downed astronaut's body absorbs enemy shots | Low | co-op | Fixed (773ba9a, P18) |
 | L19 | A downed astronaut keeps charging shrine rings | Low | co-op | Fixed (773ba9a, P18) |
@@ -1214,7 +1214,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L11. Boss proxies: arbitrary boss-bar pick and fixed rotation
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (9659f18, Act I, the rotation; P13, the pick)
 - **Where:**
   - `src/ui/hud.rs:576-580`: the pick is the "beefiest" boss by strict `max_hp >`.
   - `src/netenemy.rs:941`: every boss proxy has `max_hp: 1.0`.
@@ -1223,7 +1223,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - Two or more bosses can be alive at once: Craterpillar Jr (timer 7:00) or Rover Gone Wrong (timer 2:00) if it has not been killed, plus the stage boss from timer 1:30 (`src/config.rs:41-42`). The joiner's boss bar then shows whichever proxy comes first in query order.
   - Boss proxies never face their heading.
 - **Suggested fix:** Put the boss's absolute `max_hp` (or a priority, such as stage boss over miniboss) on the proxy. Derive the facing from the motion between snapshots.
-- **Now:** Bosses turn towards the nearest astronaut now (`drive_boss_proxies`, `src/netenemy.rs:1674`). The bar still picks by `max_hp` (`src/ui/hud.rs:649`), which is 1.0 on every proxy (`src/netenemy.rs:1574`). Compare `is_stage_boss` first and then the kind's HP from the table.
+- **Resolution:** Which way a boss faces is a part of its fight and is streamed with it (`bosses::wire`). The bar picks the stage boss first and then whoever has the most health in the table (`ui::hud::update_boss_bar`), which every machine has.
 
 #### L12. Buried burrowers can be hit by some weapons; the joiner draws them above ground
 
@@ -1274,7 +1274,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L16. Pots and bosses count toward the enemy cap and the `enemies=` figure
 
-- **Severity:** Low · **Area:** solo, perf · **Evidence:** LIVE (the log's first line: `enemies=64` = 60 pots + 4 enemies) · **Status:** Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots
+- **Severity:** Low · **Area:** solo, perf · **Evidence:** LIVE (the log's first line: `enemies=64` = 60 pots + 4 enemies) · **Status:** Fixed (6eaf5f8, P30; the boss's ring of helpers, P13)
 - **Where:**
   - `src/interact.rs:161-193`: a pot is `Pot` plus `Enemy { speed 0, contact_cd INF, hp 1 }`.
   - `src/enemies.rs:548`, `:562`: the cap count is `Query<(), With<Enemy>>`.
@@ -1284,7 +1284,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** The effective horde cap is about 1140 on the Moon. The `enemies=` log figure and the music intensity include static pots, and on clients they also include proxies.
 - **Suggested fix:** Count `(With<Enemy>, Without<Pot>, Without<Boss>)` for the cap, the log and the music. Consider taking pots out of `Enemy` altogether (they still need the hash for hits).
 - **Resolution:** The live cap, the session log's `enemies=` and the music density count `(With<Enemy>, Without<Pot>, Without<Boss>)`. Pots stay `Enemy` (they need the hash for hits).
-- **Now:** `boss_phase_system` still works out the room for its helpers from `q_live`, a plain count of every `Enemy` (`src/enemies.rs:913`, `:925`). Nobody would notice: the ring is cut short only when the field is nearly full. Count `q_horde` there.
+- **And since P13:** the ring of helpers with which a fight begins (`bosses::arena::reinforce`) asks the crowd as well, without the pots.
 
 #### L17. Downed astronauts still anchor spawns, party scale and boss placement
 

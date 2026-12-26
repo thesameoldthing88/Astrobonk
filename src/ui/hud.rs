@@ -732,8 +732,10 @@ pub fn update_boss_bar(
     let Ok(mut vis) = bar.single_mut() else { return };
     let (known, since) = &mut *known;
     known.retain(|e| q_boss.contains(*e));
-    // (nobody counts what is left of somebody who has sat down)
-    let best = q_boss.iter().filter(|(.., b)| !b.is_done()).max_by(|a, b| (a.2.kind.def().is_stage_boss, a.1.max_hp).partial_cmp(&(b.2.kind.def().is_stage_boss, b.1.max_hp)).unwrap());
+    // (nobody counts what is left of somebody who has sat down. And whose turn it is stands in the
+    // table: a joiner is told how much of somebody is left, and not how much there was of him, L11)
+    let weighs = |b: &Boss| (b.kind.def().is_stage_boss, b.kind.def().hp);
+    let best = q_boss.iter().filter(|(.., b)| !b.is_done()).max_by(|a, b| weighs(a.2).partial_cmp(&weighs(b.2)).unwrap());
     let Some((who, e, b)) = best else {
         vis.set_if_neq(Visibility::Hidden);
         return;

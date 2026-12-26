@@ -47,15 +47,23 @@ pub fn throat(kind: BossKind) -> Option<u8> {
 /// Whether the world is going on (`crate::world_live`). A world that has stopped keeps its lights
 /// on and its paint on the ground, and whoever only looks at those would hold the note of a laser
 /// through every hand of cards, and the Judge's through the last four notes of a run.
+///
+/// (And it has stopped when somebody sits there and waits, though the clock goes on for him:
+/// `bosses::Hush`. Then nobody hums but the one who is waiting, who asks whether it is `live`.)
 #[derive(SystemParam)]
 pub struct Going<'w> {
     phase: Res<'w, RunPhase>,
     role: Res<'w, crate::net::NetRole>,
     curtain: Option<Res<'w, crate::curtain::Curtain>>,
+    hush: Option<Res<'w, bosses::Hush>>,
 }
 
 impl Going<'_> {
     pub(crate) fn on(&self) -> bool {
+        self.live() && bosses::loud(self.hush.as_ref().map(Res::clone))
+    }
+
+    pub(crate) fn live(&self) -> bool {
         crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }

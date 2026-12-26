@@ -143,7 +143,7 @@ impl Blend {
 
 mod suit {
     use super::*;
-    use crate::bosses::cosmonaut::{self as walk, advance, foot, since_answered, BEAT, CLOSES, HIP, LIFTS, LOOKS, RIPS, SKY, STRIDE};
+    use crate::bosses::cosmonaut::{self as walk, advance, foot, round_to, since_answered, BEAT, CLOSES, HIP, LIFTS, LOOKS, RIPS, SKY, STRIDE};
     use hollow::*;
 
     // what his vectors are
@@ -233,7 +233,10 @@ mod suit {
         s[HIPS_AT] = v(0.0, 0.80, 1.05);
         s[HIPS_TILT] = v(-0.16, 0.0, 0.0);
         s[CHEST_TILT] = v(0.52 + 0.010 * breath, 0.0, 0.0);
-        s[HEAD_TILT] = v(0.40, 0.0, 0.0);
+        // (and his head goes round after whoever comes near him, as far as it does)
+        let round = (-l.man.x).atan2(-l.man.z);
+        let near = (1.0 - span(round.abs(), 1.9, 2.8)) * (1.0 - span(l.man.xz().length(), 14.0, 24.0));
+        s[HEAD_TILT] = v(0.40, round.clamp(-0.8, 0.8) * near, 0.0);
         s[FOOT[0]] = v(-0.96, 0.0, -1.42);
         s[FOOT[1]] = v(0.92, 0.0, -1.66);
         s[HAND[0]] = v(-0.62, -0.10, -1.62);
@@ -356,13 +359,18 @@ mod suit {
                 s[HEAD_TILT] = v(BOWED - 0.30 * open + 0.42 * shut, 0.0, 0.0);
                 s[REST] = v(0.05 + 0.55 * shut, 1.0 + 0.045 * beat + 0.03 * open * (1.0 - shut), (0.25 + 0.75 * beat).max(shut));
             }
-            // nothing left. He sways, and his arms come down
+            // nothing left. He sways, and his arms come down. Then he sees that there is somebody,
+            // and turns round to him: his head first, and one boot after the other
             (3, Step::Enter, _) => {
                 let k = span(t, 0.1, 1.2);
                 s[HIPS_AT] += v(0.16 * (t * 1.9).sin(), -0.22 * k, 0.0);
                 s[HIPS_TILT] = v(0.05 * k, 0.0, 0.05 * (t * 1.9).sin());
                 s[CHEST_TILT] = v(0.13 + 0.20 * k, 0.0, -0.04 * (t * 1.9).sin());
-                s[HEAD_TILT] = v(BOWED + 0.24 * k, 0.0, 0.0);
+                let still_to_go = f.extra - round_to(f, t);
+                let looks = span(t, 0.35, 0.95) * still_to_go.clamp(-0.85, 0.85);
+                s[HEAD_TILT] = v(BOWED + 0.24 * k - 0.22 * span(t, 0.35, 0.95) * f.extra.abs().min(1.0), looks, 0.0);
+                s[CHEST_TILT].y = 0.35 * looks;
+                rounds(f, t, &mut s);
             }
             (3, Step::Warn, Does::Kneel) => {
                 // his hand goes behind him for the ground, and his hips come down to it
@@ -420,6 +428,22 @@ mod suit {
             s[CHEST_TILT].x -= 0.05 * l.flinch;
         }
         s
+    }
+
+    /// He turns round on the spot. Whichever boot is on the ground stays where he put it, and he goes
+    /// round over it; the other one is on its way to where he will be.
+    fn rounds(f: &Fight, t: f32, s: &mut Stance) {
+        const EVERY: f32 = 0.86;
+        for (i, first) in FOOT.into_iter().zip(if f.extra > 0.0 { [0.62, 1.05] } else { [1.05, 0.62] }) {
+            let u = (t - first) / EVERY;
+            let (n, x) = (u.floor(), u - u.floor());
+            let put = |n: f32| round_to(f, first + (n + 0.75) * EVERY);
+            let (was, is) = (put(n - 1.0), put(n));
+            let there = was + (is - was) * ease(x / 0.5) - round_to(f, t);
+            let lift = ((is - was).abs() * 1.6).min(1.0) * ((x / 0.5).min(1.0) * PI).sin();
+            s[i] = Quat::from_rotation_y(there) * s[i] + Vec3::Y * 0.42 * lift;
+            s[HIPS_AT].x -= 0.12 * lift * if i == FOOT[0] { -1.0 } else { 1.0 };
+        }
     }
 
     /// Palms up, as you ask a child.

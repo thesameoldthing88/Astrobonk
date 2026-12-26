@@ -830,6 +830,7 @@ pub fn rules(app: &mut App) {
                 cosmonaut::cling.run_if(net::is_simulating),
                 tell,
                 cosmonaut::spellbound,
+                (cosmonaut::make_way, cosmonaut::neighbours_wait).run_if(net::is_simulating),
                 cosmonaut::hush,
             )
                 .chain()
@@ -867,6 +868,7 @@ pub fn looks(app: &mut App) {
             .before(horde::act)
             .run_if(in_state(crate::AppState::InRun)),
     );
+    app.add_systems(Update, cosmonaut::he_looks.after(crate::milo::animate).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, noise::listen.after(tell).after(craterpillar_update).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
@@ -962,6 +964,7 @@ pub fn self_check() -> Result<(), String> {
     wire::self_check()?;
     rig::self_check()?;
     furniture::self_check()?;
+    cosmonaut::self_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;
@@ -1002,8 +1005,8 @@ pub fn self_check() -> Result<(), String> {
                 for step in [Step::Enter, Step::Warn, Step::Strike, Step::Rest].into_iter().filter(|_| !kind.def().is_stage_boss) {
                     let mut by = Fight { step, t: 0.4 * mv.warn.min(1.0), ..Fight::new(Vec3::Y, Vec3::X) };
                     (by.phase, by.at) = (i as u8, at as u8);
-                    let e = body_of(kind, Vec3::Y);
-                    (0..400).for_each(|_| arena::stand_by(kind, &e, &mut by, Some(Vec3::Z), &planet, 0.03));
+                    let mut e = body_of(kind, Vec3::Y);
+                    (0..400).for_each(|_| arena::stand_by(kind, &mut e, &mut by, Some(Vec3::Z), &[], &planet, 0.03));
                     let mut left = Vec::new();
                     threats(kind, &by, Vec3::Y, &planet, &mut left);
                     if by.step != Step::Rest || hidden(kind, &by, &planet) || !left.is_empty() {

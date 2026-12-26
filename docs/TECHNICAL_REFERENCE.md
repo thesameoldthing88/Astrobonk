@@ -1246,10 +1246,16 @@ the storms and the night on every machine for as long as he sits there (`bosses:
 something new has to ask it; so does whatever would turn a page over the picture: a level, a shrine, a chest). Whatever was in the air
 as it began is taken out of it, theirs and ours: a beam would hang across the picture for as long as he waits (`cosmonaut::hush`; a new
 kind of shot belongs on its lists). What a man wears goes where he goes, and must not ask. No warning is painted, for nothing is
-coming. The HUD goes past on both sides, as it does at the end of a run, and only the key is left (`cosmonaut::helmet_off`). A small
-boss who is still about comes down from wherever he is, stands there and looks at him (`arena::stand_by`); `--also NAME` puts one
-beside whoever `--boss` asked for. A hand on him is `interact::Thing` 33, on the Party Line 32; both go up the wire as any other
-`UseMsg`, and the host counts the first. `boss_dead` is set when he has gone.
+coming. The HUD goes past on both sides, as it does at the end of a run, only the key is left, and the radio strip is dark until he has
+been answered (`cosmonaut::helmet_off`). Milo turns to him if nobody sends him anywhere (`cosmonaut::he_looks`).
+
+Whoever stands where he is going to sit, on one of the astronauts, or between him and one of them, steps back while he turns round
+(`cosmonaut::make_way`). A small boss who is still about comes down from wherever he is, does the same, and looks at him
+(`arena::stand_by`); `--also NAME` puts one beside whoever `--boss` asked for. The neighbours who walk by rules of their own do not
+ask `loud`: they are held (`spellbound`, `neighbours_wait`). A mate who is down is not lost meanwhile, and can be helped up. The test
+holds all of them to it (`probe::stood`): nobody goes anywhere but out of the way, nobody turns up, nobody is hurt. A hand on him is
+`interact::Thing` 33, on the Party Line 32; both go up the wire as any other `UseMsg`, and the host counts the first. `boss_dead` is
+set when he has gone.
 
 | Rule | Value | Where |
 |---|---|---|

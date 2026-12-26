@@ -287,7 +287,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
         }
         f.clock += dt;
         if w.hush.0 && kind != BossKind::HollowCosmonaut {
-            stand_by(kind, &e, &mut f, him, &w.planet, dt);
+            stand_by(kind, &mut e, &mut f, him, &w.souls, &w.planet, dt);
             (boss.phase, e.speed) = (f.phase, 0.0);
             place(kind, &mut e, &f, &mut tf, &w.planet, dt);
             continue;
@@ -352,7 +352,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
 /// There is a truce. Whoever of the others is in the air comes down first, on nobody; and then he
 /// stands there like everybody else, and looks at the one who waits. Whatever he was at he begins
 /// again when it is over.
-pub(super) fn stand_by(kind: BossKind, e: &Enemy, f: &mut Fight, him: Option<Vec3>, planet: &CurrentPlanet, dt: f32) {
+pub(super) fn stand_by(kind: BossKind, e: &mut Enemy, f: &mut Fight, him: Option<Vec3>, souls: &[Soul], planet: &CurrentPlanet, dt: f32) {
     if f.step == Step::Enter || hidden(kind, f, planet) || track(kind, f, planet).1.abs() > 0.2 {
         f.t += dt;
         if f.t >= f.whole(kind) {
@@ -364,8 +364,11 @@ pub(super) fn stand_by(kind: BossKind, e: &Enemy, f: &mut Fight, him: Option<Vec
             (f.step, f.n) = (Step::Rest, f.n.wrapping_add(1));
         }
         f.t = 0.0;
-        if let Some(to) = him.and_then(|him| toward(e.dir, him)) {
+        if let Some((him, to)) = him.and_then(|him| Some((him, toward(e.dir, him)?))) {
             f.way = turned(flat(f.way, e.dir), to, e.dir, 1.3 * dt);
+            // (and he is in nobody's way: `cosmonaut::make_way`)
+            let men: Vec<Vec3> = souls.iter().map(|s| s.dir).collect();
+            e.dir = cosmonaut::gives_way(e.dir, cosmonaut::Held::of(e), him, &men, planet.radius, dt).0;
         }
     }
     f.fresh = false;

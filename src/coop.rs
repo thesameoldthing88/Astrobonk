@@ -163,6 +163,7 @@ struct BeaconState {
 #[allow(clippy::too_many_arguments)]
 pub fn beacon_rescue(
     time: Res<Time>,
+    hush: Res<crate::bosses::Hush>,
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
     mut q: Query<(&PlayerId, &Player, &mut PlayerState)>,
@@ -177,7 +178,9 @@ pub fn beacon_rescue(
     }
     let bodies: Vec<(u8, Vec3, bool, crate::content::characters::AstronautKind)> =
         q.iter().map(|(id, p, ps)| (id.0, p.dir, ps.dead, ps.character)).collect();
-    let fill = dt / STATIC_METER_SECS * if run.static_active { STATIC_METER_OVERTIME } else { 1.0 };
+    // (while somebody sits there and waits, The Static waits as well: `bosses::Hush`. A hand up he can
+    // still be given, and see it standing)
+    let fill = if hush.0 { 0.0 } else { dt / STATIC_METER_SECS * if run.static_active { STATIC_METER_OVERTIME } else { 1.0 } };
     let mut rescued: Vec<(u8, u8)> = Vec::new();
     for (pid, p, mut ps) in &mut q {
         ps.adrenaline = (ps.adrenaline - dt).max(0.0);

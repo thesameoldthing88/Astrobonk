@@ -231,9 +231,15 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
   horde as well, and all of them come down on him at once: that takes something off him every time, whatever anybody has in his
   hand. (With a wrench and a sock this fight was two minutes long. Now it is half of that, and it is won by whoever keeps on
   his feet and lets the others fall.) Every fifth bar is a rest.
-- **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. He sits for as
-  long as it takes; he looks up at whoever it was, and then at the ring; and he stays up there, a warm star among all that
-  junk, for the rest of the stage. His last note is not played, as nowhere in this game.
+- **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. First he sees
+  that there is somebody, and turns round to him; then he sits, for as long as it takes; he looks up at whoever it was, and
+  then at the ring; and he stays up there, a warm star among all that junk, for the rest of the stage. His last note is not
+  played, as nowhere in this game.
+- **And nothing stands in front of it.** The clock, the level, the weapons, the chest 45 metres off: all that is written on the inside
+  of a helmet goes past, and one thing is left, which is the key. The radio says nothing until there is an answer. Whoever of the
+  small ones is still about comes down and stands by. The horde steps back: for the first time that day there is an open way from
+  one end of the picture to the other, and nobody in it takes his eyes off him. If nobody sends him anywhere, Milo turns to him and
+  looks up as well.
 - **They stand forty-five seconds to two minutes** against a bot with the cards he has by then.
 
 ## 5. Sound

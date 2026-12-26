@@ -136,6 +136,10 @@ fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
             (t, Sfx::Heart, -5.0 + 2.5 * n, 2.0 * n, It)
         }),
         (_, Step::Strike, Fall) => out.extend([(0.0, Sfx::Heart, 2.0, -5.0, It), (0.0, Sfx::Whoosh, 9.0, -11.0, It)]),
+        // (he turns round to somebody, one boot after the other)
+        (BossKind::HollowCosmonaut, Step::Enter, _) if f.phase == 3 && f.extra.abs() > 0.4 => {
+            out.extend([1.05, 1.48, 1.91, 2.34].map(|t| (t, Sfx::Tread, -9.0, 2.0, It)));
+        }
         // (one knee, the other, and then all of him)
         (_, Step::Warn, Kneel) => out.extend([(1.5, Sfx::Tread, -5.0, 0.0, It), (2.7, Sfx::Tread, -4.0, -2.0, It), (4.0, Sfx::Tread, -9.0, 3.0, It)]),
         (_, Step::Strike, Leave) => {
@@ -211,7 +215,7 @@ pub fn listen(
     mut out: MessageWriter<SfxAt>,
     (mut playing, mut down): (Local<HashMap<Entity, Playing>>, Local<HashMap<Entity, bool>>),
 ) {
-    let Some(planet) = planet.filter(|_| going.on()) else { return };
+    let Some(planet) = planet.filter(|_| going.live()) else { return };
     playing.retain(|id, _| fights.contains(*id));
     down.retain(|id, _| parts.contains(*id));
     let mut now: Vec<Note> = Vec::new();

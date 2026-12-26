@@ -481,6 +481,60 @@ pub fn tally(
     }
 }
 
+/// When everything stops, does it? Where each of them stood when it had (a breath after it began),
+/// and whoever did not stay there. (He may have got out of somebody's way: `cosmonaut::make_way`.)
+#[derive(Resource, Default)]
+pub struct Stood {
+    secs: f32,
+    at: HashMap<Entity, Vec3>,
+    pub broke: Vec<String>,
+}
+
+pub fn stood(
+    time: Res<Time>,
+    hush: Res<Hush>,
+    planet: Res<CurrentPlanet>,
+    q: Query<(Entity, &Enemy), (Without<Part>, Without<crate::interact::Pot>)>,
+    him: Query<&Boss>,
+    men: Query<&Player>,
+    mut hurts: MessageReader<PlayerHitMsg>,
+    mut s: ResMut<Stood>,
+) {
+    if !hush.0 {
+        hurts.clear();
+        (s.secs, s.at) = (0.0, HashMap::new());
+        return;
+    }
+    s.secs += time.delta_secs();
+    // (what was let go of a moment ago may still arrive)
+    let settled = s.secs > 1.0;
+    let mut broke: Vec<String> = hurts.read().filter(|_| settled).map(|_| "somebody was hurt".into()).collect();
+    let men: Vec<Vec3> = men.iter().map(|p| p.dir).collect();
+    let his = q.iter().find(|(id, _)| him.get(*id).is_ok_and(|b| b.is_done())).map(|(_, e)| e.dir);
+    for (id, e) in q.iter().filter(|(id, _)| him.get(*id).is_ok_and(|b| !b.is_done()) || !him.contains(*id)) {
+        let who = him.get(id).map_or(e.kind.def().name, |b| b.kind.def().name);
+        match s.at.get(&id) {
+            Some(was) if settled && his.is_none_or(|h| cosmonaut::in_the_way(*was, cosmonaut::Held(e.scale * 0.5 + 0.2, e.hover > 2.0), h, &men, planet.radius) == Vec3::ZERO) => {
+                let went = sphere::arc_dist(*was, e.dir, planet.radius);
+                if went > 0.5 {
+                    broke.push(format!("{who} went {went:.1} m"));
+                    s.at.insert(id, e.dir);
+                }
+            }
+            None if settled => {
+                broke.push(format!("{who} turned up"));
+                s.at.insert(id, e.dir);
+            }
+            _ => _ = s.at.insert(id, e.dir),
+        }
+    }
+    for b in broke {
+        if !s.broke.contains(&b) && s.broke.len() < 8 {
+            s.broke.push(b);
+        }
+    }
+}
+
 impl Tally {
     fn say(&self) {
         for (n, by) in self.by.iter().enumerate().filter(|(n, by)| !by.is_empty() || self.off[*n].1 > 0.0) {
@@ -546,6 +600,9 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
     }
     if kind == BossKind::HollowCosmonaut && ledger.answered.is_none() {
         return Some(Err(format!("{line}. Nobody answered him")));
+    }
+    if let Some(s) = world.get_resource::<Stood>().filter(|s| !s.broke.is_empty()) {
+        return Some(Err(format!("{line}. Everything had stopped, but {}", s.broke.join(", "))));
     }
     if coop && kind == BossKind::HollowCosmonaut && from <= 2 && ledger.fell == 0 {
         return Some(Err(format!("{line}. Nobody fell")));
@@ -645,6 +702,8 @@ pub(super) fn plug(app: &mut App) {
     let live = || in_state(crate::AppState::InRun).and(crate::world_live).and(resource_exists::<CurrentPlanet>);
     app.init_resource::<Chart>()
         .init_resource::<Tally>()
+        .init_resource::<Stood>()
+        .add_systems(PostUpdate, stood.run_if(crate::net::is_simulating).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Startup, finely.run_if(|| crate::dev_mode() && flag("--fine")))
         .add_systems(Update, tally.after(crate::combat::weapon_fire).before(crate::combat::apply_hits).run_if(live()).run_if(|| asked_for().is_some()))
         .add_systems(Update, arm.run_if(live()).run_if(|| asked_for().is_some()))
