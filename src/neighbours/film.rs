@@ -296,6 +296,36 @@ fn stage(
     }
 }
 
+/// `--with wisp,tidewalker`: these are about as well, whatever it is that is being filmed. (What
+/// does somebody four metres tall do in an eclipse?)
+fn join_in(
+    mut commands: Commands,
+    reel: Res<Reel>,
+    (assets, planet, run): (Res<EnemyAssets>, Res<CurrentPlanet>, Res<RunState>),
+    rig: Res<CamRig>,
+    me: Query<&Player, With<LocalPlayer>>,
+    mut to_come: Local<Option<Vec<(usize, EnemyKind)>>>,
+) {
+    let Ok(p) = me.single() else { return };
+    let to_come = to_come.get_or_insert_with(|| crate::bestiary::kinds_from_args("--with").into_iter().enumerate().collect());
+    if reel.t() < 0.1 || to_come.is_empty() {
+        return;
+    }
+    let (up, ahead) = (p.dir, flat(rig.forward, p.dir));
+    let dark = crate::daynight::Sun::of(&run).is_night(up);
+    let sc = Scaling::for_run(&run, 1);
+    to_come.retain(|(i, kind)| {
+        // (a gnome not before it is dark: the sun would make a stone of it)
+        if *kind == EnemyKind::Tidewalker && !dark {
+            return true;
+        }
+        let (deg, far) = [(-5.0f32, 12.5), (13.0, 10.5), (-19.0, 11.5), (24.0, 14.0), (4.0, 16.0)][i % 5];
+        let at = sphere::offset_dir(up, Quat::from_axis_angle(up, -deg.to_radians()) * ahead, far, planet.radius);
+        enemies::spawn_enemy_at(&mut commands, &assets, &planet, *kind, at, false, &sc, &mut rand::thread_rng());
+        false
+    });
+}
+
 fn stunt(reel: Res<Reel>, rig: Res<CamRig>, mut q: Query<(&Player, &mut InputIntent), With<LocalPlayer>>) {
     let Ok((p, mut i)) = q.single_mut() else { return };
     i.wish = walks(reel.scene(), reel.t()).map_or(Vec3::ZERO, |deg| Quat::from_axis_angle(p.dir, deg.to_radians()) * flat(rig.forward, p.dir));
@@ -313,4 +343,6 @@ pub fn plugin(app: &mut App) {
             .run_if(in_state(crate::AppState::InRun))
             .run_if(mine),
     );
+    let asked = crate::dev_flag("--with");
+    app.add_systems(Update, join_in.before(crate::film::shoot).run_if(in_state(crate::AppState::InRun)).run_if(move |reel: Res<Reel>| asked && reel.rolling()));
 }
