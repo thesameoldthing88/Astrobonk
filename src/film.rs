@@ -274,7 +274,7 @@ fn clear_the_set(reel: Res<Reel>, mut director: ResMut<crate::enemies::Director>
 /// A fight, to be looked at: the two of them and nobody else, and both of them last.
 #[allow(clippy::type_complexity)]
 fn fight(
-    reel: Res<Reel>,
+    mut reel: ResMut<Reel>,
     planet: Option<Res<CurrentPlanet>>,
     mut rig: ResMut<CamRig>,
     mut director: ResMut<crate::enemies::Director>,
@@ -284,6 +284,10 @@ fn fight(
     mut men: Query<(&Player, &mut crate::run::PlayerState, Has<LocalPlayer>)>,
 ) {
     let Some(planet) = planet else { return };
+    // (the clapper falls when somebody is announced: an entrance is a part of the scene)
+    if reel.leader > 0 {
+        reel.leader = if bosses.is_empty() { LEADER } else { 0 };
+    }
     let args: Vec<String> = std::env::args().collect();
     let flag = |f: &str| args.iter().any(|a| a == f);
     let change = args.iter().position(|a| a == "--change").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok());
@@ -438,7 +442,7 @@ fn stage(
         "boss" => {
             if cue(&reel, 0.1) {
                 let kind = crate::content::enemies::stage_boss(planet.kind);
-                let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), None, kind, &sc);
+                let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, None, sphere::offset_dir(up, -fwd, 17.0, planet.radius), None, kind, &sc);
                 reel.cast.push(e);
             }
             // (it lands thirty metres off in any direction, so look at it)

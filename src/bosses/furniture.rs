@@ -1,13 +1,14 @@
 //! What a fight brings with it: a jury in its boxes, a gavel with nobody at the end of it, two
-//! obelisks on the far sides of the world, the earth round a hole.
+//! obelisks on the far sides of the world, the earth round a hole, and the earth over somebody who is
+//! about to come out of it.
 //!
 //! Nothing here decides anything. Like all the rest one sees of a fight it is read off the `Fight`
 //! (and the `Part`s) on every machine, every frame: what there ought to be, and where. What there
 //! ought not to be any more goes back into the ground it came out of.
 
 use super::*;
-use crate::content::enemies::BossKind::{Anubot, Prospector9};
-use crate::horde::figures::{self, BENCH, FACE, GAVEL, HANDLE, HUMP, JUROR, OBELISK, RIM};
+use crate::content::enemies::BossKind::{Anubot, Craterpillar, Prospector9};
+use crate::horde::figures::{self, BENCH, FACE, GAVEL, HANDLE, HUMP, JUROR, MOON_HUMP, MOON_RIM, OBELISK, RIM};
 use bevy::mesh::MeshTag;
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -24,6 +25,11 @@ pub enum What {
     Shaft,
     /// And what he pushes up over him on his way to the next one.
     Hump,
+    /// The ground over the worm before it breaks, and what stands round the place where it broke.
+    Swell,
+    Brim,
+    /// What slides off a judge.
+    Collar,
 }
 
 impl What {
@@ -33,8 +39,10 @@ impl What {
             What::Juror(_) => JUROR,
             What::Gavel => GAVEL,
             What::Obelisk(_) => OBELISK,
-            What::Way(_) | What::Shaft => RIM,
+            What::Way(_) | What::Shaft | What::Collar => RIM,
             What::Hump => HUMP,
+            What::Swell => MOON_HUMP,
+            What::Brim => MOON_RIM,
         }
     }
 
@@ -47,6 +55,9 @@ impl What {
             What::Gavel => (0.18, 0.0),
             What::Way(_) | What::Shaft => (0.6, 0.9),
             What::Hump => (0.16, 1.2),
+            // (it does not sink: it is all over the place)
+            What::Swell => (0.05, 1.5),
+            What::Brim | What::Collar => (0.9, 1.6),
         }
     }
 }
@@ -136,6 +147,28 @@ fn wanted(id: Entity, kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlan
             at.translation += at.rotation * rattle;
             out.push(((id, What::Obelisk(i as u8)), at, hot));
         }
+    }
+    if kind == Craterpillar && f.phase == 0 {
+        if let Some(k) = worm::swell(f) {
+            // (the nearer it is, the less there is that holds it down)
+            let way = Quat::from_axis_angle(f.mark, 0.12 * k * (now * 9.0).sin()) * flat(f.way, f.mark);
+            let mut at = stood(planet, f.mark, -0.9 * (1.0 - ease(f.t / 0.5)), way);
+            at.rotation *= Quat::from_rotation_x(0.09 * k * (now * 23.0).sin()) * Quat::from_rotation_z(0.09 * k * (now * 19.0).cos());
+            let wide = 1.0 + 1.7 * k;
+            at.scale = Vec3::new(wide, wide * (0.8 + 0.5 * k) + 0.35 * k * (now * 27.0).sin().abs(), wide);
+            out.push(((id, What::Swell), at, 0.0));
+        }
+        // round the hole, until the last of it is out
+        let since = f.clock - worm::STROKE;
+        if (0.0..4.8).contains(&since) {
+            let k = pops(since / 0.30);
+            out.push(((id, What::Brim), stood(planet, f.mark, -0.9 * (1.0 - k), f.mark.any_orthonormal_vector()).with_scale(Vec3::new(2.05, 1.9, 2.05) * k.max(0.05)), 0.0));
+        }
+    }
+    if kind == Anubot && f.phase == 0 && (judge::HEAVES.0[0]..judge::STROKE + 2.4).contains(&f.clock) {
+        let k = judge::risen(f);
+        let on = f.mark;
+        out.push(((id, What::Collar), stood(planet, on, -0.7 * (1.0 - ease(k * 2.0)), on.any_orthonormal_vector()).with_scale(Vec3::new(1.5 + 0.6 * k, 1.7, 1.5 + 0.6 * k)), 0.0));
     }
     if kind == Prospector9 {
         if let Some(k) = prospector::mound(f) {
@@ -236,8 +269,8 @@ pub fn self_check() -> Result<(), String> {
         }
     }
     let meshes = figures::props().len();
-    if meshes != HUMP + 1 {
-        return Err(format!("{meshes} props are modelled and {} are asked for", HUMP + 1));
+    if meshes != MOON_HUMP + 1 {
+        return Err(format!("{meshes} props are modelled and {} are asked for", MOON_HUMP + 1));
     }
     Ok(())
 }

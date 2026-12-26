@@ -715,7 +715,7 @@ const ANNOUNCED: [(f32, f32); 2] = [(1.25, 0.75), (1.55, 1.15)];
 pub fn update_boss_bar(
     (time, feel, glass): (Res<Time<Real>>, Res<Feel>, super::Glass),
     save: Res<MetaSave>,
-    q_boss: Query<(Entity, &Enemy, &Boss)>,
+    q_boss: Query<(Entity, &Enemy, &Boss, Option<&crate::bosses::Fight>)>,
     squad: Query<Entity, With<super::coop_hud::SquadStrip>>,
     mut bar: Query<&mut Visibility, With<BossBar>>,
     mut plate: Query<(&mut Motion, &mut Node, &Children), With<BossPatch>>,
@@ -734,11 +734,13 @@ pub fn update_boss_bar(
     known.retain(|e| q_boss.contains(*e));
     // the one at the door before anything he brought along. (By the table: what a joiner is told of
     // a boss is how much of him is left, out of one, so there they are all as big as each other.) And
-    // nobody counts what is left of somebody who has sat down.
+    // nobody counts what is left of somebody who has sat down; and who is still under the ground has no
+    // name yet: it is slapped down on the stroke with which he is there.
     let big = |b: &Boss| (b.kind.def().is_stage_boss, b.kind.def().hp);
     let first = |a: (bool, f32), b: (bool, f32)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
-    let best = q_boss.iter().filter(|(.., b)| !b.is_done()).max_by(|a, b| first(big(a.2), big(b.2)).then(b.0.cmp(&a.0)));
-    let Some((who, e, b)) = best else {
+    let here = |b: &Boss, f: Option<&crate::bosses::Fight>| !b.is_done() && !f.is_some_and(|f| crate::bosses::coming(b.kind, f));
+    let best = q_boss.iter().filter(|(_, _, b, f)| here(b, *f)).max_by(|a, b| first(big(a.2), big(b.2)).then(b.0.cmp(&a.0)));
+    let Some((who, e, b, _)) = best else {
         vis.set_if_neq(Visibility::Hidden);
         return;
     };

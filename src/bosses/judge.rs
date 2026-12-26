@@ -19,11 +19,34 @@ use super::*;
 use crate::content::enemies::BossKind::Anubot;
 use std::f32::consts::TAU;
 
+/// How he comes: up out of the sand he was buried in, on his feet, in three heaves, like something that a
+/// great many people are pulling at. His hammer goes up while they are still at it, and comes down on the
+/// stroke; and that is when court is in session.
+pub const STROKE: f32 = 2.5;
+pub const RAISES: f32 = 1.75;
+/// When each heave begins, and how long it takes; and how deep he was.
+pub const HEAVES: ([f32; 3], f32) = ([0.10, 0.74, 1.38], 0.46);
+const SUNK: f32 = 8.8;
+
+/// How much of him is out, 0 to 1.
+pub fn risen(f: &Fight) -> f32 {
+    if f.phase > 0 || f.step != Step::Enter {
+        return 1.0;
+    }
+    let ease = |k: f32| 1.0 - (1.0 - k.clamp(0.0, 1.0)).powi(3);
+    HEAVES.0.iter().map(|at| ease((f.t - at) / HEAVES.1)).sum::<f32>() / HEAVES.0.len() as f32
+}
+
+/// How many metres his feet are over the ground, or under it.
+pub(super) fn track(f: &Fight) -> (Option<Vec3>, f32) {
+    (None, -SUNK * (1.0 - risen(f)))
+}
+
 pub const PHASES: [Phase; 3] = [
     Phase {
         name: "",
         until: 0.66,
-        enter: 2.0,
+        enter: 3.2,
         moves: &[
             m(Does::Follow, 0.0, 1.2, 0.0),
             m(Does::Verdict, 1.7, 7.0, 0.8),
@@ -187,6 +210,16 @@ pub(super) fn tick(me: &mut Me, w: &mut Arena) {
     let speed = me.kind.def().speed;
     let radius = w.planet.radius;
     match (me.f.step, me.f.does(me.kind)) {
+        // (what is being pulled out of the ground does not look about)
+        (Step::Enter, _) if me.f.phase == 0 => {
+            if just_there(me.kind, me.f, me.dt) {
+                let floor = Shape::Disc { at: me.e.dir, r: 7.0, hole: 0.0 };
+                w.land(me.id, 0.0, &Threat::once(floor, 0.0, 1.0).throws(7.0, 7.0), 0.0, me.dt);
+            }
+            if !coming(me.kind, me.f) {
+                me.turn(to, 2.0);
+            }
+        }
         (Step::Enter, _) => me.turn(to, 2.0),
         (Step::Warn | Step::Strike, Does::Verdict) => {
             let look = heading(me.f, me.e.dir);

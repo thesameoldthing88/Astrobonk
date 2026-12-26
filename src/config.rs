@@ -554,6 +554,10 @@ pub const BOSS_MARK: f32 = 90.0;
 /// anything yet. Every new fight it begins it hits this much harder (`bosses`).
 pub const BOSS_ARRIVES_M: f32 = 30.0;
 pub const BOSS_ARRIVES_WITHIN: f32 = 0.7;
+/// Those who come up out of the ground: near enough for that ground to be on this side of the horizon.
+/// And so much of it has to be free of rocks (`bosses::enters_at`).
+pub const BOSS_SURFACES_M: f32 = 18.0;
+pub const BOSS_WANTS_ROOM: f32 = 4.5;
 pub const BOSS_ANGRIER: f32 = 1.15;
 /// Whoever steps into a shaft that goes right through a planet comes up out of the other end of it
 /// this fast (m/s, `bosses::ride`).

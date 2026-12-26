@@ -444,6 +444,7 @@ pub fn dev_boss(
     planet: Res<CurrentPlanet>,
     mut run: ResMut<RunState>,
     people: Query<(&Player, &PlayerState)>,
+    (rocks, curtain): (Option<Res<PropColliders>>, Option<Res<crate::curtain::Curtain>>),
     mut done: Local<u8>,
 ) {
     let Some((kind, phase)) = asked_for() else { return };
@@ -458,7 +459,8 @@ pub fn dev_boss(
             *done = 1;
         }
         1 => {
-            let Some((p, _)) = people.iter().find(|(p, ps)| p.grounded && !ps.dead) else {
+            // (an entrance behind a curtain is none)
+            let Some((p, _)) = people.iter().find(|(p, ps)| p.grounded && !ps.dead && curtain.as_ref().is_none_or(|c| c.is_gone())) else {
                 // (and not the one the clock would bring: this one is asked for)
                 run.timer = run.timer.max(if big { BOSS_MARK + 1.0 } else { 0.0 });
                 return;
@@ -468,7 +470,10 @@ pub fn dev_boss(
             }
             let sc = Scaling::for_run(&run, scaling::living_party(people.iter().map(|(_, ps)| ps)));
             let far = arrives_at(kind) * if phase == 0 { 1.0 } else { 0.6 };
-            let dir = sphere::offset_dir(p.dir, p.facing, far, planet.radius);
+            let dir = match stroke(kind) {
+                Some(_) if phase == 0 => enters_at(&planet, rocks.as_deref(), p.dir, Some(p.facing), kind),
+                _ => sphere::offset_dir(p.dir, p.facing, far, planet.radius),
+            };
             let id = stand(&mut commands, &assets, &planet, dir, toward(dir, p.dir).unwrap_or(p.facing), kind, &sc);
             commands.entity(id).queue(move |mut it: EntityWorldMut| {
                 if phase > 0 {
