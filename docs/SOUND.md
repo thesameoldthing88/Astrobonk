@@ -136,3 +136,19 @@ next credits should go.
 | `v_death_1` to `v_death_3` | 5 | she reads it instead of meaning it |
 | `fight_moon` (first take), `whoopee` | 6 | could be from any game |
 | `pot` | unsure | the listener hears a latch or a crate giving way, never crockery. It suits a supply canister |
+
+And these were never recorded at all. They are the six things the sky does (`src/events.rs`), written when there were no
+credits left: every one of them plays, from the recipe in `src/sfx/sky.rs`, and the recipe says what the recording has to do.
+(The two that hum ask the bank for their names already; the others have an empty pair of brackets in their row of
+`src/sfx.rs`, which is where the name goes.)
+
+| What | Now | Ask for |
+|---|---|---|
+| `umbra` | arithmetic, and the recorded choir if the bank has it | eight seconds. A crowd breathing in for 1.7 s on an open fifth, then something enormous sitting down far below hearing, and one thin glass note going round and round |
+| `diamond` | arithmetic and the glockenspiel | the bead of sun: one bright note on the rim of a glass, a third of a second, then a warm swell of strings that lets everybody breathe out |
+| `starfall`, `starhit` | arithmetic; the hit has the recorded boom under it | one second of glass sliding down through air, cut off by the ground; and a soft round thump with a drawer of glass in it |
+| `hold_devil` | filtered noise, two and a half seconds, loops | wind with crockery in it, that turns: it must loop, and take being played a fifth of an octave up and down |
+| `unfold` | arithmetic | fifty-five wet umbrellas opening, one after another, further and further away |
+| `hold_snow` | filtered noise, loops | a television after the programmes, in the next room |
+| `one_finger` | arithmetic: an old upright at the other end of a long line | the lullaby on one finger, slowly, by somebody who learned it for this |
+| `v_eclipse_1`, `v_stars_1`, `v_storm_1`, `v_devils_1`, `v_bloom_1`, `v_whiteout_1` | printed, not heard | Dot's six lines. Take the most time over `v_whiteout_1`: nothing dry in it |

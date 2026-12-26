@@ -225,6 +225,13 @@ const RULES: &[Rule] = &[
     on("whoopee",          4,   1.0,  1200.0, 2.6,  8.0),
     on("meatball",         4,   1.0,  1200.0, 2.6,  8.0),
     on("shop",             3,   0.4,  120.0,  2.2,  5.0),
+    // ---- the sky, when it does something (`events::ROWS`, which says when) ----
+    on("eclipse",          5,   1.0,  300.0,  0.0,  4.0),
+    on("stars",            5,   1.0,  300.0,  0.0,  2.5),
+    on("storm",            5,   1.0,  300.0,  0.0,  5.0),
+    on("devils",           5,   1.0,  300.0,  0.0,  5.0),
+    on("bloom",            5,   1.0,  300.0,  0.0,  3.0),
+    on("whiteout",         5,   1.0,  300.0,  0.0,  2.0),
     // ---- and what she is really calling about ----
     on("turtle",           2,   1.0,  150.0,  0.0,  6.0),
     on("humming",          2,   1.0,  600.0,  0.0,  4.0),
@@ -491,6 +498,7 @@ pub struct Stage<'w, 's> {
     chest: Res<'w, ChestPanel>,
     comet: Option<Res<'w, crate::comet::Comet>>,
     lesson: Option<Res<'w, crate::tutorial::Tutorial>>,
+    event: Option<Res<'w, crate::events::Event>>,
     me: Query<'w, 's, (&'static Player, &'static PlayerState), With<LocalPlayer>>,
     everyone: Query<'w, 's, &'static PlayerState>,
     bosses: Query<'w, 's, (Entity, &'static Boss, &'static Transform)>,
@@ -533,6 +541,8 @@ pub struct Seen {
     shopping: Option<usize>,
     chest: bool,
     caged: bool,
+    /// The last thing the sky did that has been remarked on (its seed).
+    sky: Option<u32>,
     /// Astronauts there are, and how many of them are down.
     crew: (usize, usize),
     bosses: HashMap<Entity, (BossKind, u8, Vec3)>,
@@ -809,6 +819,17 @@ fn in_the_field(
     }
     was.night |= night;
 
+    // ---- the sky does something
+    if let Some(on) = stage.event.as_ref().and_then(|e| e.now()) {
+        if on.age >= on.row().dot && was.sky != Some(on.seed) {
+            was.sky = Some(on.seed);
+            // (whoever joins in the middle of it has missed what there was to say)
+            if on.age < on.row().dot + 1.5 {
+                control.moment(on.row().flag);
+            }
+        }
+    }
+
     // ---- company
     if crew.0 > 1 && crew.1 > was.crew.1 && crew.1 < crew.0 {
         control.moment("coop_down");
@@ -923,6 +944,7 @@ fn an_ordinary_run() -> (usize, f32) {
         ("mini", 180.0, 180.0, 400.0), ("evolve", 290.0, 130.0, 600.0), ("shady_hello", 210.0, 200.0, 480.0), ("shady_buy", 214.0, 200.0, 480.0),
         ("shady_buy", 218.0, 200.0, 480.0), ("shady_bye", 222.0, 200.0, 480.0), ("shop", 222.0, 200.0, 480.0), ("mimic", 330.0, 1e9, 600.0),
         ("cage", 260.0, 1e9, 600.0), ("turtle", 64.0, 4.0, 470.0), ("boss_worm", 480.0, 1e9, 600.0), ("boss_down", 562.0, 1e9, 600.0), ("door", 562.0, 1e9, 600.0),
+        ("eclipse", 128.0, 1e9, 600.0), ("stars", 372.0, 1e9, 600.0),
     ];
     const STEP: f32 = 0.05;
     for tick in 0..(600.0 / STEP) as usize {

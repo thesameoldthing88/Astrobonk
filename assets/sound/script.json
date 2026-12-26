@@ -125,5 +125,11 @@
   {"id": "shady_buy_2", "who": "shady", "when": "shady_buy", "text": "Good choice. Terrible. But good.", "how": "a connoisseur"},
   {"id": "shady_buy_3", "who": "shady", "when": "shady_buy", "text": "It's only slightly haunted.", "how": "reassuring"},
   {"id": "shady_broke", "who": "shady", "when": "shady_broke", "text": "This ain't a museum, pal.", "how": "wounded"},
-  {"id": "shady_bye", "who": "shady", "when": "shady_bye", "text": "You'll be back. They're always back. Usually on fire.", "how": "calling after him"}
+  {"id": "shady_bye", "who": "shady", "when": "shady_bye", "text": "You'll be back. They're always back. Usually on fire.", "how": "calling after him"},
+  {"id": "eclipse_1", "who": "dot", "when": "eclipse", "later": true, "text": "That ring is every sunset on Earth, all at once. Look up. Then look down again, quickly.", "how": "hushed, for once; the last three words are the old Dot again"},
+  {"id": "stars_1", "who": "dot", "when": "stars", "later": true, "text": "Make a wish. Then move.", "how": "two beats, dry as toast"},
+  {"id": "storm_1", "who": "dot", "when": "storm", "later": true, "text": "If you can't see them, they can't see you. I think that's how it works.", "how": "confident, and then less so"},
+  {"id": "devils_1", "who": "dot", "when": "devils", "later": true, "text": "That one's got a hat. Don't let it have yours.", "how": "she has seen it and is choosing to be practical"},
+  {"id": "bloom_1", "who": "dot", "when": "bloom", "later": true, "text": "They've all opened. Don't touch one. Or do, but do it from over there.", "how": "an instruction that turns into a suggestion half way"},
+  {"id": "whiteout_1", "who": "dot", "when": "whiteout", "later": true, "text": "There's somebody out there. He's got your walk.", "how": "very quiet, nothing dry in it; she is not sure she should be saying it"}
 ]
