@@ -1,5 +1,42 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, lane P09: the sky does something
+Twice in every stage the world puts on a scene of its own, fifteen to thirty seconds long, that changes what he
+does with his feet. Six of them, two to a world, a row each in `events::ROWS`. What was decided differently from
+the brief, and why, is in `docs/ACT_TWO.md` §1; how it works in `docs/TECHNICAL_REFERENCE.md` 11.15.
+- **ECLIPSE.** The crowd stops and puts its heads back, and the edge of the dark runs over the ground from one side
+  of the world to the other. What is left is a thin ring of fire, eyes, and copper rims; then a diamond, and it is
+  day. Wherever he stands and wherever he runs, it happens over the horizon he is looking at, on every machine. It
+  counts as night, for everybody, and pays once.
+- **FALLING STARS.** They come over the horizon, each with its ring on the ground before it is in the picture, and
+  every other one he is sent comes down where he will be if he does nothing about it. The hole it leaves is the shape of a
+  star, and the one in it is worth a good part of the next chest. One that he cannot have seen, or cannot get away from,
+  does no harm.
+- **DUST DEVILS.** The sheriff has a hat, the tinker has all the tins, the prickly one has a flower and does not want to
+  be here. The crowd goes round in them and off the top. So does he: fifteen metres up, a slow way down, and a ring that shows
+  what a slam from there would come down on. It counts one and a half times. When the wind is gone, all they had lies about.
+- **DUST STORM.** The old one, one in a stage now and with a body: heaps of dust that open wherever he is.
+  Whoever cannot find him in there can be seen looking.
+- **SPORE BLOOM.** Every fungus on the planet opens. Hit one cap and there is a breath, and then a front goes round
+  the world and comes back over the other horizon, setting off every cap it goes under. When it is home, everything
+  alive lights up once more and lets go of it.
+- **WHITEOUT.** Television snow, fourteen metres of sight, and on the horizon, as tall as mountains, everybody he
+  has ever been. They stop, and look at him. Nobody attacks. The save remembers the suits of the last twelve runs
+  that ended, on every machine its own player's; whoever has none yet sees himself.
+- **Who knows what:** which, since when, a seed, where, which way somebody was looking. Everything else both machines
+  work out alike; only a star meant for somebody and somebody thrown go over the wire as well.
+- **Ways to look at it:** `--event NAME` in a window or headless, `film.sh NAME`, `--skies` (a whole stage held to its
+  programme), `tools/dev/sky_twice.sh NAME` (two windows, and their logs held next to each other).
+- **What it costs**, the processor's time for a drawn frame with the event against the same second without: eclipse,
+  stars and storm nothing, the devils 6 %, the whiteout 8 %, the bloom 2 to 9 %. (The devils were at 10 until their hats
+  and tins stopped throwing shadows of their own; whatever does is drawn three times.)
+- **The bots** go down about as often with an event as without one (132 runs).
+- **Proved:** two in a stage, inside their windows, never with a boss and never at once, on 200 seeds; the smoke matrix and
+  every staged test; each of the six alone, with two headless, and in two windows over loopback: the same thing in the same
+  places in the same second, and the joiner is thrown by a devil and hit by a star.
+- **Not settled:** nobody has met them with a hand on the keys yet. Nothing is recorded: Dot's six lines are in print
+  until January, and the sounds are recipes. All pictures and all times come from a machine without a graphics card.
+
 ## 2026-12-26 — Act II, joined: the first film from the thick of a run
 The three lanes of Act II stand on one branch, and `film.sh play --late 330` shows what nobody had seen: the
 Moon with five minutes left on the clock, a crowd to the horizon and everything he would own by then. It is what
