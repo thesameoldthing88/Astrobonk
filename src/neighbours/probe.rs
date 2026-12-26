@@ -141,10 +141,17 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     if p.ticks == p.wait {
         p.holding = true;
         p.gaze = sphere::tangent_frame(me_dir).0;
+        // nobody is about but who is in the scene, and nobody comes: a hundred Shamblers have opinions
+        let crowd: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).collect();
+        for e in crowd {
+            world.despawn(e);
+        }
     }
-    // (the gems of one scene may have paid for a wrench in the next)
+    world.resource_mut::<enemies::Director>().spawn_bank = 0.0;
+    // (the gems of one scene must not pay for a wrench in the next)
     for (e, ..) in &men {
         let Some(mut ps) = world.get_mut::<PlayerState>(*e) else { continue };
+        ps.xp = 0.0;
         let his = std::mem::take(&mut ps.weapons);
         match p.stash.iter_mut().find(|s| s.0 == *e) {
             Some(s) => s.1.extend(his),
@@ -350,8 +357,8 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                     let g = sphere::offset_dir(d, way, 4.0 + i as f32 * 0.5, r);
                     with_things(world, |c, _, things, planet| pickups::toss_pickup(c, things, planet, g, PickupKind::Xp(1.0), 0.1));
                 }
-                for i in 0..2 {
-                    let way = Quat::from_axis_angle(d, i as f32 * 0.4 - 0.2) * to;
+                for i in 0..3 {
+                    let way = Quat::from_axis_angle(d, (i as f32 - 1.0) * 0.16) * to;
                     let o = stage(world, EnemyKind::Shambler, sphere::offset_dir(d, way, 4.0, r));
                     p.cast.push(o);
                 }
