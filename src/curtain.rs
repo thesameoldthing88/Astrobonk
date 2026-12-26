@@ -122,7 +122,7 @@ fn count(cache: Res<PipelineCache>, kitchen: Res<Kitchen>, mut late: Local<HashS
         }
     }
     stove.cooking.store(left, Relaxed);
-    stove.served.store(cache.pipelines().count() - left, Relaxed);
+    stove.served.store(cache.pipelines().count().saturating_sub(left), Relaxed);
 }
 
 /// The hole in the dark.

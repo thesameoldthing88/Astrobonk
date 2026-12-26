@@ -12,11 +12,12 @@
 #import bevy_pbr::{
     mesh_functions,
     mesh_view_bindings::view,
-    view_transformations::position_world_to_clip,
+    view_transformations::{frag_coord_to_ndc, position_ndc_to_world, position_world_to_clip},
 }
 #import bevy_render::globals::Globals
 
 #ifdef PREPASS_PIPELINE
+#import bevy_pbr::prepass_io
 @group(0) @binding(1) var<uniform> globals: Globals;
 #else
 #import bevy_pbr::{
@@ -70,6 +71,9 @@ struct Look {
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> look: Look;
+// his middle, and how wide a porthole he is left there: nought, none (horde::sight). By itself,
+// because it changes with every frame and the table above does not.
+@group(#{MATERIAL_BIND_GROUP}) @binding(101) var<storage, read> him: vec4<f32>;
 
 // ---- the tag (horde::Act)
 
@@ -583,9 +587,39 @@ fn body_size(world_from_local: mat4x4<f32>) -> f32 {
     return max(length(world_from_local[1].xyz), 0.01);
 }
 
+// How wide a porthole this one leaves him, and how much nearer to the lens than he is whatever is
+// cut out for it has to be. In the crowd only the big ones do: a small one hides his knees, and is
+// about to bite them. And only as far as such a one does stand in the line from the eye to him, so
+// that the hole opens and shuts like an iris as they pass. A boss is not cut anywhere near him: what
+// is coming down on him he has to see.
+fn porthole(kind: u32, size: f32, centre: vec3<f32>) -> vec2<f32> {
+    if him.w <= 0.0 { return vec2<f32>(0.0); }
+    if kind >= BOSSES { return vec2<f32>(him.w, 3.0); }
+    let to = him.xyz - view.world_position.xyz;
+    let v = centre - view.world_position.xyz;
+    let nearer = length(to) - dot(v, normalize(to));
+    let aside = abs(dot(v, normalize(cross(to, centre))));
+    return vec2<f32>(him.w * smoothstep(1.30, 1.55, size) * smoothstep(0.0, 0.45, nearer)
+        * (1.0 - smoothstep(0.50 * size, 0.65 * size + 0.45, aside)), 0.0);
+}
+
+// Is this in it? A cone from the eye to him, as is cut in an arch (scenery.wgsl).
+fn hides_him(p: vec3<f32>, hole: vec2<f32>) -> bool {
+#ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    // (that is the sun, drawing a shadow map: it has nobody to look for)
+    return false;
+#else
+    let to = him.xyz - view.world_position.xyz;
+    let far = max(length(to), 0.01);
+    let v = p - view.world_position.xyz;
+    let t = dot(v, to) / far;
+    return t < far - hole.y && length(v - to * (t / far)) < hole.x * t;
+#endif
+}
+
 #ifdef PREPASS_PIPELINE
 
-// The default prepass fragment (bevy_pbr::prepass_io) reads these by location.
+// By the locations that bevy_pbr::prepass_io has them at.
 struct PrepassOut {
     @invariant @builtin(position) position: vec4<f32>,
 #ifdef VERTEX_UVS_A
@@ -604,6 +638,8 @@ struct PrepassOut {
 #ifdef VERTEX_COLORS
     @location(8) color: vec4<f32>,
 #endif
+    // the porthole
+    @location(9) @interpolate(flat) hole: vec2<f32>,
 }
 
 @vertex
@@ -643,8 +679,30 @@ fn vertex(v: Vertex) -> PrepassOut {
 #ifdef VERTEX_COLORS
     out.color = v.color;
 #endif
+    out.hole = porthole(kind, size, world_from_local[3].xyz);
     return out;
 }
+
+#ifdef PREPASS_FRAGMENT
+// (the ink reads this, so a hole has to be cut in it too)
+@fragment
+fn fragment(in: PrepassOut) -> prepass_io::FragmentOutput {
+    if hides_him(in.world_position.xyz, in.hole) { discard; }
+    var out: prepass_io::FragmentOutput;
+#ifdef NORMAL_PREPASS
+    // (the last number: somebody made it. See scenery.wgsl)
+    out.normal = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
+#endif
+#ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
+    out.frag_depth = in.unclipped_depth;
+#endif
+    return out;
+}
+#else
+// (what one can see through asks for a stage like this when it casts its shadow, and nothing of it)
+@fragment
+fn fragment() {}
+#endif
 
 #else // the main pass
 
@@ -689,6 +747,8 @@ struct Glow {
     @location(1) @interpolate(flat) what: vec4<f32>,
     // where on the body, and how strongly the light runs in veins there
     @location(2) place: vec4<f32>,
+    // the porthole in that body
+    @location(3) @interpolate(flat) hole: vec2<f32>,
 }
 
 struct Lit {
@@ -716,6 +776,7 @@ fn vertex(v: Vertex) -> Glow {
     let shell = round(v.color.a);
     let torn = tear(act, t);
     out.what = vec4<f32>(shell, act.seed, torn, size);
+    out.hole = porthole(kind, size, centre);
     let copy = shell > 9.5;
     if copy && torn == 0.0 {
         // nothing is coming apart: every corner of it in one point is nothing at all
@@ -766,6 +827,7 @@ fn fragment(in: Glow) -> Lit {
     let behind = 0.0;
 #endif
     let shell = in.what.x;
+    if hides_him(position_ndc_to_world(frag_coord_to_ndc(in.position)), in.hole) { discard; }
     if shell < 0.5 {
         out.color = vec4<f32>(0.0);
         out.depth = max(behind, in.position.z) * 1.0004;
@@ -810,6 +872,8 @@ struct Out {
     @location(6) @interpolate(flat) instance_index: u32,
     // kind, tag
     @location(8) @interpolate(flat) who: vec2<u32>,
+    // the porthole
+    @location(9) @interpolate(flat) hole: vec2<f32>,
 }
 
 @vertex
@@ -835,6 +899,7 @@ fn vertex(v: Vertex) -> Out {
     out.color = vec4<f32>(max(paint, vec3<f32>(0.0)) * (1.0 + a_little(act.seed2) * vary), v.position.y);
     out.instance_index = v.instance_index;
     out.who = vec2<u32>(kind, tag);
+    out.hole = porthole(kind, size, world_from_local[3].xyz);
     return out;
 }
 
@@ -1964,6 +2029,7 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
     // one derivative for every edge drawn below, taken where every pixel takes it
     let w = clamp(0.75 * max(length(dpdx(in.uv)), length(dpdy(in.uv))), 0.004, 1.2);
     let curve = length(fwidth(in.world_normal));
+    if hides_him(in.world_position.xyz, in.hole) { discard; }
     if look.mode.x > 0.5 {
         out.color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
         return out;
