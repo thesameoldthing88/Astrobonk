@@ -8,11 +8,16 @@
 //! was running a moment ago, and his fingers do not know yet. The chest waits until its card has
 //! turned (`TURNED`), because the key that takes it is the one that opened the lid.
 //!
+//! None of them takes its page down. It is over when the phase, or the lid, says so, whoever said
+//! it, and [`clear_away`] has it off the glass in that same frame. And one that is laid out again
+//! (a card banished, something sold, an assist switched on) is whole and in its place from its
+//! first frame: anything less is a blink.
+//!
 //! In a squad nothing stands still behind any of them, and they say so (`hurry`); whoever goes
 //! down over one is let go of it (`interact::let_go`). What would end a run asks first ([`ask`]).
 
 use super::cards::{self, CardSpec, Fate, Home, Laid};
-use super::kit::{self, column, commas, row, Kit, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
+use super::kit::{self, column, commas, row, Kit, Large, Motion, Nest, Script, Sticker, Tape, CREAM, GOLD, INK, PINK, SHEET_PAD, SKY, VIOLET};
 use super::patches::{Patch, Sign};
 use super::*;
 use crate::content::Rarity;
@@ -753,7 +758,7 @@ pub fn shop_panel(
                         if bought {
                             m.punch(0.8);
                         }
-                        p.spawn((kit.patch(Patch::Sign(Sign::Vendor), 186.0), m));
+                        p.spawn((kit.patch(Patch::Sign(Sign::Vendor), 186.0), Large(Patch::Sign(Sign::Vendor)), m));
                         p.spawn(Node { margin: UiRect::top(Val::Px(-14.0)), ..default() }).with_children(|p| {
                             kit.tape(p, Tape::Violet, "SHADY GUY", 20.0, 0.03);
                         });
