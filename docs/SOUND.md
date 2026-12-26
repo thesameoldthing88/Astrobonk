@@ -129,7 +129,7 @@ that has been on for forty years, and "hup" from inside), `beep` (2: the answeri
 to fire), `choke` (2: a vacuum cleaner gets hold of something too big), `bag` (2: its bag goes), `shush` (3: a librarian), `sweets` (4),
 `giggle` (3: a paper donkey who got away with it; Milo's laugh is lent to it until then) and `hold_suction`, which has to go round
 without a seam. The garden gnomes have none, and are never to get one. Seven lines of the radio's wait with them
-(`"later": true`).
+(`"later": true`): `gnome_1`, `gnome_2`, `node_1`, `vacuum_1`, `library_1`, `pinata_1` and `nest_1`.
 
 Nothing here is broken, but these scored below 7 out of 10 in the last blind hearing, and they are where the
 next credits should go.

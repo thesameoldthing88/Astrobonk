@@ -165,7 +165,7 @@ pub fn clean(
                 v.aim = turn_toward(v.aim, to, up, 1.8 * dt);
                 if arc > VAC_STANDS {
                     speed = e.speed * (1.0 - e.slow);
-                } else if v.timer <= 0.0 && v.aim.dot(to) > 0.92 {
+                } else if v.timer <= 0.0 && v.aim.dot(to) > 0.92 && !stunned && !mark.is_some_and(|m| m.hidden) {
                     (v.phase, v.timer) = (WINDS_UP, VAC_WINDUP);
                 }
             }

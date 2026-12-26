@@ -234,7 +234,7 @@ const RULES: &[Rule] = &[
     on("vacuum",           4,   1.0,  1200.0, 0.6,  5.0),
     on("library",          4,   1.0,  1200.0, 1.2,  6.0),
     on("pinata",           4,   1.0,  1200.0, 0.7,  5.0),
-    on("doll",             4,   1.0,  1200.0, 0.9,  5.0),
+    on("nest",             4,   1.0,  1200.0, 0.9,  5.0),
     // ---- things she cannot leave alone ----
     on("orbit",            4,   1.0,  360.0,  1.2,  4.0),
     on("ring",             4,   1.0,  60.0,   0.4,  9.0),
@@ -1080,6 +1080,12 @@ pub fn self_check() -> Result<(), String> {
         if !p.text.is_ascii() || p.hint.as_ref().is_some_and(|h| !h.is_ascii()) {
             return Err(format!("{:?} cannot be printed: {}", p.id, p.text));
         }
+    }
+    // (two of us have the same idea for a name, and then one of them says the other's line)
+    let twice = |names: &[&str]| names.iter().enumerate().find(|(i, n)| names[..*i].contains(*n)).map(|(_, n)| n.to_string());
+    let (ids, moments): (Vec<&str>, Vec<&str>) = (all.iter().map(|p| p.id.as_str()).collect(), RULES.iter().map(|r| r.when).collect());
+    if let Some(name) = twice(&ids).or_else(|| twice(&moments)) {
+        return Err(format!("two lines, or two rules, are called {name:?}"));
     }
     for r in RULES {
         let optional = matches!(r.when, "humming" | "kitchen_hum");

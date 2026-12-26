@@ -97,7 +97,7 @@ pub fn point(
         }
         h.face = turn_toward(if h.face == Vec3::ZERO { to } else { h.face }, to, up, 2.0 * dt);
         h.cd -= dt;
-        if h.cd <= 0.0 && arc < HERALD_REACH && !stunned {
+        if h.cd <= 0.0 && arc < HERALD_REACH && !stunned && !m.hidden {
             // whoever will make the most of it, and is not on top of him already
             let best = crowd
                 .iter()

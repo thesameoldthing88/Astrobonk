@@ -1,5 +1,39 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, lane P11: seven new neighbours
+Somebody has moved in. Each of them is a thing out of a house, a joke, a rule that follows from what the thing is for, and
+somebody you do not want to meet in the dark (`src/neighbours/`, a file each; bodies in `src/horde/neighbours.rs`).
+- **Splitshroom**, a nesting doll: one, two, four, and the painted smile is a little wider each time. **Chorus Node**, an
+  answering machine that came down nose first: a beep from over there every four seconds, the number on its display goes
+  up, and somebody climbs out of the ground beside it. **Orbiter Wisp**, a satellite with four whiskers: it keeps nine metres
+  off and fires inward once a lap; three are a cage, and a cage can be walked into a hill. **Graviton**, a vacuum cleaner:
+  gems, coins, small enemies and you, and all of it comes out again when it breaks. **Static Herald**, the librarian: near her
+  the world is behind a wall, and what she points at, comes. **Glowspore Horror**, a piñata that runs: every blow knocks
+  sweets out of it, and twelve seconds later it is over the horizon, laughing.
+- **Tidewalkers**, garden gnomes four metres tall. The camera hangs behind Milo, so a thing that only moves while nobody
+  looks could never have reached him: it comes to the edge of the picture and waits. If nobody turns round, the ground
+  closes red under his boots; look behind you and it was only a gnome. Do not, and from one picture to the next it is there.
+  It makes no sound: what you hear is his own heart. The sun turns them to stone, and a stone is something to stand behind.
+- **They are paid for.** The director's clock says how big the horde is, whoever it is made of: a whole doll costs seven,
+  because that is how many bodies it is before it is over, and whoever answers a node is whoever was on his way. A
+  sixth of the Dark Moon's street is dolls: one that stands there is one body, so with more of them it got empty there.
+- **On a friend's machine** the same bodies do the same thing: the vacuum pulls at his own body there, his own lamp holds a
+  gnome, a node beeps from where it is as he stands, and a stone is in his way too, even if he joined after the sunrise.
+- **They know who else lives here.** When the sky or a television has everybody staring, a wisp hangs there and looks up,
+  too. A gnome does not: in a crowd that looks at the sky, one of them looks at you.
+- **Somebody who was not there.** A grey spike stood about in big crowds, on some machines. The renderer forgets what it
+  draws only when the MATERIAL goes: whoever takes a `Mesh3d` off a body and leaves it at that leaves a picture of it
+  behind. `--dev --ghosts` counts them now.
+- **Two of us had called a line `doll_1`**, so the wooden doll could get the ballerina's word, and one of the two would never
+  have been recorded. Hers is `nest_1`, and no two lines or rules may share a name any more (`voice::self_check`).
+- **The same curve** (bots who cannot die, one whole stage, the game before against the game with these seven, the new events and
+  bosses in neither). Kills: Moon 6382 to 6434, Mars 6248 to 6282, Dark Moon 6328 to 6269. What the horde did to him, in points
+  of damage: 6941 to 6463, 8442 to 8302, 9636 to 9527. That is a dozen runs of each on the first two worlds and 59 against 29 on
+  the third, and one such bot is so unlike the next that the damage is give or take thirteen, thirteen and seven in a hundred. A
+  thousand bodies of every kind cost no more to draw.
+- **Not one of their sounds is recorded** (no credit is left until January): nine recipes in `src/sfx/neighbours.rs`, and
+  seven lines that are printed until somebody says them. And nobody has met them by hand yet: only bots and films have.
+
 ## 2026-12-26 — Act II, joined: the first film from the thick of a run
 The three lanes of Act II stand on one branch, and `film.sh play --late 330` shows what nobody had seen: the
 Moon with five minutes left on the clock, a crowd to the horizon and everything he would own by then. It is what

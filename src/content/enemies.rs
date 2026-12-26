@@ -419,10 +419,14 @@ const NO_CAP: u16 = u16::MAX;
 /// which every world shares; each world then adds its §9 kinds.
 macro_rules! classic_rows {
     () => {
+        classic_rows!(1.0)
+    };
+    // (and how much oftener somebody comes who shoots)
+    ($spitters:expr) => {
         [
             row(EnemyKind::Shambler, 0.0, 1.0, NO_CAP, true),
             row(EnemyKind::Sprinter, 90.0, 1.0, NO_CAP, true),
-            row(EnemyKind::Spitter, 180.0, 1.0, NO_CAP, true),
+            row(EnemyKind::Spitter, 180.0, $spitters, NO_CAP, true),
             row(EnemyKind::Bruiser, 270.0, 1.0, NO_CAP, true),
             row(EnemyKind::Ufo, 360.0, 1.0, NO_CAP, true),
             row(EnemyKind::Beamer, 360.0, 1.0, NO_CAP, true),
@@ -471,12 +475,16 @@ static MARS_TABLE: [SpawnEntry; 13] = concat(
 /// Dark Moon: the new neighbours' own street (P11), and the "Any" Beacon Tick earlier than
 /// elsewhere — the last world of a chain starts hunting at once. Four of the neighbours are always
 /// here; the other three come with the dark and The Static, on every world (`neighbours::night`).
-/// A doll's cap counts every body that came out of one.
+/// A doll's cap counts every body that came out of one, and as each of them is seven, this little
+/// weight makes a sixth of the street dolls. It is no more because a doll that stands there is one
+/// body and has been paid for as seven: with a quarter of them there were too few others about, and
+/// the bots had it easier than before anybody moved in. The Spitters, who hurt from behind them,
+/// come a little oftener here for the same reason.
 static DARK_MOON_TABLE: [SpawnEntry; 13] = concat(
-    classic_rows!(),
+    classic_rows!(1.25),
     [
         row(EnemyKind::BeaconTick, 120.0, 0.25, 3, false),
-        row(EnemyKind::Splitshroom, 60.0, 0.35, 14, false),
+        row(EnemyKind::Splitshroom, 60.0, 0.15, 14, false),
         row(EnemyKind::OrbiterWisp, 90.0, 0.22, 5, false),
         row(EnemyKind::ChorusNode, 150.0, 0.10, 6, false),
         row(EnemyKind::Graviton, 210.0, 0.08, 2, false),

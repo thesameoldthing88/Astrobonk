@@ -402,8 +402,10 @@ fn tidewalker(coat: Color) -> MeshData {
         ball(&mut m, shoulder, v(0.125, 0.125, 0.125), 7, 4, coat);
         wire(&mut m, &[shoulder, elbow, wrist], 0.122, 0.104, 7, coat);
         turned(&mut m, wrist, wrist - elbow, &[(0.110, -0.035), (0.130, 0.0), (0.110, 0.045)], 8, beard);
-        // hands like two buns, one on top of the other
-        ball(&mut m, v(0.080 * s, -0.200 + 0.030 * s, -0.545 - 0.02 * s), v(0.135, 0.088, 0.085), 7, 4, skin);
+        // hands like two buns, one on top of the other (on wrists: the one who waves shows his)
+        let hand = v(0.080 * s, -0.200 + 0.030 * s, -0.545 - 0.02 * s);
+        wire(&mut m, &[wrist, hand], 0.092, 0.080, 6, skin);
+        ball(&mut m, hand, v(0.135, 0.088, 0.085), 7, 4, skin);
         ball(&mut m, v(0.130 * s, -0.105 + 0.030 * s, -0.545), v(0.040, 0.062, 0.042), 5, 3, skin);
         shade(&mut m, mark);
     }

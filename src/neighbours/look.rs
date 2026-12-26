@@ -2,6 +2,8 @@
 //! shots are measured from it) and what those bodies are told (`says`, for `horde::act`).
 
 use super::*;
+use crate::events::devils::{Aloft, Lifted};
+use bevy::mesh::MeshTag;
 
 /// What the body of one of them is told that its legs do not say (`horde::act` writes it into the
 /// tag, and `horde.wgsl` knows what each of them makes of it).
@@ -49,19 +51,38 @@ pub fn says(kind: EnemyKind, vis: Option<&EnemyVis>, memo: Option<&PoseMemo>) ->
     })
 }
 
+/// How high the middle of one is that a dust devil lifts from there: a wisp has no feet.
+fn rests(e: &Enemy, vis: &EnemyVis) -> f32 {
+    if e.kind == EnemyKind::OrbiterWisp { vis.alt + 0.15 * e.scale } else { 0.6 * e.scale }
+}
+
+/// HOST: whoever is in a dust devil is lifted from where he stands (`events::devils`). The crowd is
+/// put back on its feet every frame before that, and so is whoever steers himself; and until he is
+/// down again nobody poses him.
+pub fn afloat(planet: Res<CurrentPlanet>, mut q: Query<(&Enemy, &EnemyVis, &mut Transform), (With<Aloft>, With<SelfSteered>)>) {
+    for (e, vis, mut tf) in q.iter_mut().filter(|(e, ..)| is_one(e.kind)) {
+        tf.translation = planet.surface_point(e.dir) + e.dir * rests(e, vis);
+    }
+}
+
 /// EVERY machine: those that do not walk like the crowd, where they are and which way they face.
 /// Their limbs are the shader's (`horde::act`).
+#[allow(clippy::type_complexity)]
 pub fn pose(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
-    mut q: Query<(&mut Enemy, &EnemyVis, &mut PoseMemo, &mut Transform, Option<&mut crate::netenemy::NetEnemy>), Without<Buried>>,
+    hush: Res<crate::bosses::Hush>,
+    mut q: Query<(&mut Enemy, &EnemyVis, &mut PoseMemo, &mut Transform, Option<&mut crate::netenemy::NetEnemy>, Has<Lifted>), (Without<Buried>, Without<Aloft>)>,
+    mut clock: Local<f32>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let now = time.elapsed_secs();
-    for (mut e, vis, mut memo, mut tf, proxy) in &mut q {
+    // (when everything stops, whatever hangs in the air stops bobbing, too)
+    *clock += if hush.0 { 0.0 } else { dt };
+    let now = *clock;
+    for (mut e, vis, mut memo, mut tf, proxy, lifted) in &mut q {
         if !is_one(e.kind) {
             continue;
         }
@@ -69,6 +90,11 @@ pub fn pose(
             // (nobody sees one move: on a joiner's screen either)
             far.shown = far.target;
             e.dir = far.target;
+        }
+        if lifted {
+            // (a joiner's: he has been put where he stands, and as high as he is, by two who add up)
+            tf.translation += e.dir * (rests(&e, vis) - 0.6 * e.scale);
+            continue;
         }
         let up = e.dir;
         let ground = planet.surface_point(up);
@@ -82,11 +108,6 @@ pub fn pose(
                 tf.translation = ground + up * (foot + vis.alt);
                 tf.rotation = sphere::frame_quat(up, facing) * Quat::from_rotation_x(-TAU * round);
             }
-            EnemyKind::ChorusNode => {
-                // the way it was when it went into the ground: toward whoever was there first
-                tf.translation = ground + up * foot;
-                tf.rotation = sphere::frame_quat(up, if vis.heading == Vec3::ZERO { facing } else { flat(vis.heading, up) });
-            }
             EnemyKind::OrbiterWisp => {
                 // it hangs there, and leans into the way it is going; dizzy, it lolls about
                 let sideways = memo.heading.dot(facing.cross(up));
@@ -99,7 +120,7 @@ pub fn pose(
                 memo.spin += (roll - memo.spin) * (1.0 - (-8.0 * dt).exp());
                 tf.rotation = sphere::frame_quat(up, facing) * Quat::from_rotation_z(memo.spin) * Quat::from_rotation_x(pitch);
             }
-            EnemyKind::Tidewalker => *tf = gnome::stand(&planet, up, if vis.heading == Vec3::ZERO { facing } else { vis.heading }, e.scale),
+            EnemyKind::ChorusNode | EnemyKind::Tidewalker => (tf.translation, tf.rotation) = rooted(&planet, &e, vis, facing),
             EnemyKind::Graviton | EnemyKind::StaticHerald => {
                 // on wheels, and on nothing at all: neither of them bobs
                 tf.translation = ground + up * foot;
@@ -113,5 +134,44 @@ pub fn pose(
             _ => {}
         }
         tf.scale = Vec3::splat(e.scale);
+    }
+}
+
+/// Where the two stand that have taken root: an answering machine is up to its cassette in the ground,
+/// and looks the way it did when it went in; a garden gnome looks at you.
+fn rooted(planet: &CurrentPlanet, e: &Enemy, vis: &EnemyVis, facing: Vec3) -> (Vec3, Quat) {
+    let way = if vis.heading == Vec3::ZERO { facing } else { flat(vis.heading, e.dir) };
+    let tf = gnome::stand(planet, e.dir, way, e.scale);
+    (tf.translation, tf.rotation)
+}
+
+/// Those two, and what their bodies were told before anybody else had a say in it.
+#[derive(Resource, Default)]
+pub struct Unmoved(Vec<(Entity, MeshTag)>);
+
+fn unmoved(kind: EnemyKind) -> bool {
+    matches!(kind, EnemyKind::ChorusNode | EnemyKind::Tidewalker)
+}
+
+/// A PICTURE, right after `horde::act` has told all of them how to hold themselves.
+pub fn remember(q: Query<(Entity, &Enemy, &MeshTag), Without<Buried>>, mut them: ResMut<Unmoved>) {
+    them.0.clear();
+    them.0.extend(q.iter().filter(|(_, e, _)| unmoved(e.kind)).map(|(id, _, tag)| (id, tag.clone())));
+}
+
+/// A PICTURE, last of all: when the sun goes out everybody turns round and puts his head back
+/// (`events::gaze`), and a dust devil lifts whoever is light enough (`events::devils`). Those two
+/// have not noticed. In the middle of a crowd that looks at the sky somebody looks at you.
+pub fn stay_put(
+    planet: Option<Res<CurrentPlanet>>,
+    them: Res<Unmoved>,
+    mut q: Query<(&Enemy, &EnemyVis, &PoseMemo, &mut Transform, &mut MeshTag), Without<Buried>>,
+) {
+    let Some(planet) = planet else { return };
+    for (id, told) in &them.0 {
+        let Ok((e, vis, memo, mut tf, mut tag)) = q.get_mut(*id) else { continue };
+        let facing = if memo.facing == Vec3::ZERO { memo.heading } else { memo.facing };
+        (tf.translation, tf.rotation) = rooted(&planet, e, vis, facing);
+        tag.set_if_neq(told.clone());
     }
 }

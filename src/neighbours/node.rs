@@ -2,11 +2,13 @@
 //! anybody to hear it, it beeps every four seconds and one more message has arrived, on foot, out of
 //! the ground beside it.
 //!
-//! Whoever answers was already on his way: he is paid out of the director's own bank. So a node
-//! makes nobody's evening longer. It only changes where the horde comes up: here, instead of over
-//! the horizon.
+//! Whoever answers was already on his way: he is paid out of the director's own bank, and he is
+//! whoever the director would have sent, as long as he goes on foot. So a node makes nobody's
+//! evening longer. It only changes where the horde comes up: here, instead of over the horizon.
 
 use super::*;
+use crate::content::enemies::{pick_spawn, spawn_table, SpawnEntry};
+use crate::content::planets::PlanetKind;
 use crate::run::scaling::{self, Scaling};
 
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -15,6 +17,14 @@ pub struct Node {
     /// beeps when it changes).
     pub count: u8,
     pub cd: f32,
+}
+
+/// Who answers: one of those who are on their way all evening and go on foot. (Nobody falls out of the
+/// ground with a saucer under him, and of whom there are only a few there are not to be more.)
+fn who(planet: PlanetKind, mix: f32, rng: &mut impl Rng) -> EnemyKind {
+    let on_foot = |r: &&SpawnEntry| r.cap == u16::MAX && r.kind != EnemyKind::Ufo;
+    let table: Vec<SpawnEntry> = spawn_table(planet).iter().filter(on_foot).copied().collect();
+    pick_spawn(&table, mix, &[], 1.0, rng).map_or(EnemyKind::Shambler, |r| r.kind)
 }
 
 /// HOST: beep.
@@ -62,12 +72,7 @@ pub fn call(
         let to = flat(m.dir - e.dir, e.dir);
         let way = Quat::from_axis_angle(e.dir, rng.gen_range(-1.3..1.3)) * to;
         let dir = sphere::offset_dir(e.dir, way, rng.gen_range(2.2..3.4), planet.radius);
-        let mix = scaling::mix_secs(run.timer, run.stage);
-        let who = match rng.gen_range(0..10) {
-            0..=2 if mix >= 90.0 => EnemyKind::Sprinter,
-            3 if mix >= 200.0 => EnemyKind::Burrower,
-            _ => EnemyKind::Shambler,
-        };
+        let who = who(planet.kind, scaling::mix_secs(run.timer, run.stage), rng);
         let id = enemies::spawn_enemy_at(&mut commands, &assets, &planet, who, dir, false, &sc, rng);
         if who != EnemyKind::Burrower {
             commands.entity(id).insert(Buried { timer: BURROW_SECS });

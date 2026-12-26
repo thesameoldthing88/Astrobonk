@@ -14,6 +14,8 @@ use crate::planet::PropCollider;
 pub const CIRCLES: u8 = 0;
 pub const AIMS: u8 = 1;
 pub const DIZZY: u8 = 2;
+/// It has something to look at: the sky, or somebody's television. It hangs where it is.
+pub const GAPES: u8 = 3;
 
 /// How low it hangs while it sees stars.
 const SUNK: f32 = 0.45;
@@ -58,7 +60,8 @@ pub fn orbit(
     planet: Res<CurrentPlanet>,
     props: Res<PropColliders>,
     astro: Astronauts,
-    mut q: Query<(Entity, &mut Enemy, &mut Orbiter, &mut EnemyVis, Has<Stunned>), Without<Buried>>,
+    mut q: Query<(Entity, &mut Enemy, &mut Orbiter, &mut EnemyVis, Has<Stunned>, Has<crate::bosses::Watches>), Without<Buried>>,
+    sky: Res<crate::events::Event>,
     mut told: ResMut<NeighbourTelemetry>,
 ) {
     let dt = time.delta_secs();
@@ -75,11 +78,17 @@ pub fn orbit(
             rings[i].push((bearing(m.dir, e.dir), id));
         }
     }
-    for (id, mut e, mut o, mut vis, stunned) in &mut q {
+    for (id, mut e, mut o, mut vis, stunned, watches) in &mut q {
         enemies::tick_enemy(&mut e, dt);
         // it never touches anybody: what it has is what it fires
         e.contact_cd = e.contact_cd.max(0.3);
         let up = e.dir;
+        if stunned && (watches || sky.spellbound()) {
+            // (it takes aim all over again, afterwards)
+            (o.vel, o.aim) = (Vec3::ZERO, 0.0);
+            *vis = EnemyVis { state: GAPES, alt: o.alt, heading: vis.heading };
+            continue;
+        }
         if stunned {
             o.dizzy = o.dizzy.max(0.2);
         }
@@ -90,6 +99,11 @@ pub fn orbit(
             o.vel *= (1.0 - 5.0 * dt).max(0.0);
             stroll(&mut e, o.vel.normalize_or_zero(), o.vel.length(), &props, &planet, dt);
             *vis = EnemyVis { state: DIZZY, alt: o.alt, heading: vis.heading };
+            if o.dizzy <= 0.0 {
+                // Once is enough: up, and over whatever that was. (It backed into the same rock again the
+                // moment it could see, and as long as he stood where he was it never got away from it.)
+                (o.over, o.held) = (OVER_IT, 0.0);
+            }
             continue;
         }
         let Some(m) = nearest(up, &marks) else { continue };
@@ -172,7 +186,7 @@ pub fn orbit(
                     StageScoped,
                 ));
             }
-        } else if o.cd <= 0.0 && arc < ORBITER_RING + 3.0 {
+        } else if o.cd <= 0.0 && arc < ORBITER_RING + 3.0 && !m.hidden {
             o.cd = LAP;
             o.aim = ORBITER_AIM;
         }

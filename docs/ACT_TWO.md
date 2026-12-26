@@ -114,13 +114,21 @@ piñata at a time. New kind codes are added at the end and never moved.
   one in three, at its back is the way to have it, and it sees stars for 1.7 seconds. Left alone they find their way round the
   back of a rock on their ring, and three that came from one side are a cage four seconds later.
 - **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
-- **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is paid for as five, a
-  vacuum as three, a node as two, and whoever answers a node was on his way anyhow. The gnomes, the librarian and the piñata come on
-  top, after dark, on a clock of their own (`neighbours::night`): they are few, and they are the night's.
+- **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is
+  paid for as the seven it will be (paid for as five, it made twelve kills in a hundred more on the Dark Moon), a vacuum as three, a
+  node as two, and whoever answers a node was on his way anyhow. A sixth of the Dark Moon's street is dolls and no more: one that
+  stands there is one body and has been paid for as seven, so with a quarter of them there were too few others about, and the bots had
+  it easier than before anybody moved in. The Spitters, whose shots do half of the hurting, come a quarter oftener there for the same
+  reason. The gnomes, the librarian and the piñata come on top, after dark, on a clock of their own (`neighbours::night`): they are
+  few, and they are the night's.
 - **Where.** The Moon gets nodes from 5:00 on, Mars wisps from 5:30, the Dark Moon dolls, wisps, nodes and vacuums from 1:00, 1:30, 2:30 and
   3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.
 - **On a joiner's machine** the vacuum's draught runs on his own body off what he is told of the vacuum, and a shove is said to him by
   name; so neither tugs him between two truths. The stones ride the run's snapshot, so he who comes late runs into them too.
+- **With the rest of the act.** What holds everybody holds them, and they look up like everybody; but a gnome does not, and an
+  answering machine cannot. The dark of an eclipse is dark enough for a gnome to turn up in, and the light after it makes a stone of
+  him. No dust devil carries off either of those two. In the dust and in the snow none of them can aim. In the Cosmonaut's silence all of
+  them stop, the vacuum cleaner first.
 
 ## 3. Mini-bosses (P20)
 

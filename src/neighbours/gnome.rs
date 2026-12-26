@@ -20,6 +20,7 @@
 use super::*;
 use crate::daynight::Sun;
 use crate::enemies::{EnemyProjectile, Telegraph};
+use crate::events::devils::Aloft;
 
 /// `EnemyVis::state` is what its paint needs to know (`horde.wgsl`, `gnome` and `stoned`): how it
 /// stands in the low three bits, how much of it is stone in the next four; and whether its hand is
@@ -364,6 +365,13 @@ pub fn stand(planet: &CurrentPlanet, dir: Vec3, face: Vec3, scale: f32) -> Trans
     Transform::from_translation(planet.surface_point(dir) + dir * (0.6 * scale)).with_rotation(sphere::frame_quat(dir, face)).with_scale(Vec3::splat(scale))
 }
 
+/// HOST: a dust devil takes whoever is light enough. Him nobody has ever seen go anywhere.
+pub fn too_heavy(taken: On<Add, Aloft>, q: Query<&Enemy>, mut commands: Commands) {
+    if q.get(taken.entity).is_ok_and(|e| matches!(e.kind, EnemyKind::Tidewalker | EnemyKind::ChorusNode)) {
+        commands.entity(taken.entity).try_remove::<Aloft>();
+    }
+}
+
 /// EVERY machine: something to stand behind. What was shot at you stops at it.
 pub fn cover(mut commands: Commands, planet: Res<CurrentPlanet>, stones: Res<Stones>, shots: Query<(Entity, &EnemyProjectile, &Transform)>) {
     if stones.list.is_empty() {
@@ -408,6 +416,7 @@ pub fn self_check() -> Result<(), String> {
         frail: 1.0,
         gaze: Vec3::X,
         lamp: Some((Vec3::X, FLASHLIGHT_RANGE)),
+        hidden: false,
     };
     let at = |way: Vec3, arc: f32| {
         let d = sphere::offset_dir(up, way, arc, 1000.0);

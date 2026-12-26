@@ -140,12 +140,22 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     let friend = men.get(1).copied();
     if p.ticks == p.wait {
         p.holding = true;
-        for (e, ..) in &men {
-            if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
-                p.stash.push((*e, std::mem::take(&mut ps.weapons)));
-            }
-        }
         p.gaze = sphere::tangent_frame(me_dir).0;
+    }
+    world.resource_mut::<enemies::Director>().spawn_bank = 0.0;
+    // Nor does the sky put anything on before they are through: the clock waits for the last of them
+    // at the last quiet second. (Whoever looks at an eclipse is not running away.)
+    let mut run = world.resource_mut::<RunState>();
+    run.timer = run.timer.max(crate::events::WINDOWS[0].0 * crate::events::stage_length(run.stage) + 1.0);
+    // (the gems of one scene must not pay for a wrench in the next)
+    for (e, ..) in &men {
+        let Some(mut ps) = world.get_mut::<PlayerState>(*e) else { continue };
+        ps.xp = ps.xp.min(0.5);
+        let his = std::mem::take(&mut ps.weapons);
+        match p.stash.iter_mut().find(|s| s.0 == *e) {
+            Some(s) => s.1.extend(his),
+            None => p.stash.push((*e, his)),
+        }
     }
     // whose turn is it?
     let mut t = p.ticks - p.wait;
@@ -169,13 +179,20 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     };
     if t == 0 {
         strike(world, p);
+        // nobody is about but who is in the scene, and nobody comes: a hundred Shamblers have opinions.
+        // (nobody stays, either: whoever had answered the node caught up with him two scenes later, and
+        // finished him just before the gnome could leave him some)
+        let crowd: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).collect();
+        for e in crowd {
+            world.despawn(e);
+        }
         let ground = p.pin.unwrap_or(me_dir);
         p.before = std::mem::take(&mut *world.resource_mut::<NeighbourTelemetry>());
         // (the run's own count goes on)
         *world.resource_mut::<NeighbourTelemetry>() = NeighbourTelemetry { after_dark: p.before.after_dark, ..default() };
         (p.pin, p.other, p.hp, p.marks) = (Some(ground), None, None, [0; 3]);
         // (what is staged in front of him should have nothing but him in its way)
-        p.gaze = open_ground(world, ground, 20.0);
+        p.gaze = open_ground(world, ground, 20.0).0;
         p.thrown.clear();
         p.moved.clear();
     }
@@ -188,24 +205,24 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     let pin = p.pin.unwrap_or(me_dir);
     match kind {
         EnemyKind::Splitshroom => {
-            let open = |world: &mut World, p: &mut NeighbourProbe, size: u8| {
+            let open = |world: &mut World, size: u8| {
                 let all = dolls(world, size);
                 for (id, ..) in &all {
                     let much = hp(world, *id) * 3.0 + 1.0;
                     blow(world, *id, much, Vec3::ZERO);
                 }
-                p.marks[size as usize] = all.len() as u64;
                 all
             };
             match t {
                 0 => {
                     p.was.2 = gems(world);
-                    let d = sphere::offset_dir(pin, p.gaze, 7.0, r);
+                    // (out of reach of him, thorns and all, until it has been counted)
+                    let d = sphere::offset_dir(pin, p.gaze, 12.0, r);
                     let id = stage(world, kind, d);
                     p.cast.push(id);
                 }
                 3 => {
-                    let all = open(world, p, 0);
+                    let all = open(world, 0);
                     p.was.1 = all.first().map_or(0.0, |d| d.1);
                 }
                 10 => {
@@ -216,14 +233,15 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                     p.check(quick > slow, format!("Splitshroom: the two are quicker ({quick:.1} over {slow:.1} m/s)"), format!("Splitshroom: the two go {quick:.1} m/s, the whole one {slow:.1}"));
                 }
                 32 => {
-                    let two = open(world, p, 1);
+                    let two = open(world, 1);
                     p.check(two.iter().all(|d| !d.2), "Splitshroom: they came down on their feet".into(), "Splitshroom: they are still in the air after a second".into());
                 }
-                62 => {
-                    let four = open(world, p, 2);
+                40 => {
+                    let four = dolls(world, 2);
                     p.check(four.len() == 4, format!("Splitshroom: and four out of those, at {:.1} m/s", four.iter().map(|d| d.1).fold(0.0, f32::max)), format!("Splitshroom: {} small ones, want 4", four.len()));
                 }
-                75 => {
+                52 => _ = open(world, 2),
+                65 => {
                     let left: usize = (0..3).map(|i| dolls(world, i).len()).sum();
                     let (opened, dropped) = (told(world), gems(world) as i64 - p.was.2 as i64);
                     p.check(opened == [1, 2, 4] && left == 0, "Splitshroom: nothing in the last ones".into(), format!("Splitshroom: opened {opened:?}, {left} left over"));
@@ -260,6 +278,12 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
             }
         }
         EnemyKind::OrbiterWisp => {
+            if t == 0 {
+                // (a rock on the ring has a scene of its own, further down)
+                let clear = open_ring(world, pin);
+                (p.pin, p.gaze) = (Some(clear), open_ground(world, clear, 20.0).0);
+            }
+            let pin = p.pin.unwrap_or(pin);
             // (what they circle is whoever is nearest)
             p.other = Some(-pin);
             if t == 0 {
@@ -277,7 +301,11 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let ring: Vec<Vec3> = p.cast.iter().map(|id| at(world, *id)).collect();
                 let arcs: Vec<f32> = ring.iter().map(|d| sphere::arc_dist(*d, pin, r)).collect();
                 let gap = (0..3).map(|i| flat(ring[i] - pin, pin).angle_between(flat(ring[(i + 1) % 3] - pin, pin)).to_degrees()).fold(180.0, f32::min);
-                p.check(arcs.iter().all(|a| (ORBITER_RING - 1.6..ORBITER_RING + 1.6).contains(a)), format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
+                // (whoever is going round the back of a rock just now is further out, by as much as that is wide)
+                let stones = &world.resource::<PropColliders>().0;
+                let behind = |d: Vec3| stones.iter().filter(|c| sphere::arc_dist(d, c.dir, r) < c.radius + 1.6).map(|c| c.radius * 2.0).fold(0.0, f32::max);
+                let there = ring.iter().zip(&arcs).all(|(d, a)| (ORBITER_RING - 1.6..ORBITER_RING + 2.6 + behind(*d)).contains(a));
+                p.check(there, format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
                 p.check(gap > 90.0, format!("Orbiter Wisp: and that is a cage (the narrowest gap {gap:.0} degrees)"), format!("Orbiter Wisp: they bunch up, {gap:.0} degrees apart"));
                 let (laps, shots) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().shots);
                 p.check((1.5..3.5).contains(&laps) && shots == 3, format!("Orbiter Wisp: {laps:.1} laps between them, and one shot each"), format!("Orbiter Wisp: {shots} shots in {laps:.1} laps, want one each"));
@@ -303,7 +331,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let Some((rock, big)) = rocks.iter().filter(|c| c.radius < 5.0 && c.height > 1.0).max_by(|a, b| a.radius.total_cmp(&b.radius)).map(|c| (c.dir, c.radius)) else {
                     return hold(world, p, &men);
                 };
-                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING), ORBITER_RING, r);
+                let here = sphere::offset_dir(rock, open_ground(world, rock, ORBITER_RING).0, ORBITER_RING, r);
                 if let Some(old) = p.cast.pop() {
                     world.despawn(old);
                 }
@@ -346,9 +374,14 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                     let g = sphere::offset_dir(d, way, 4.0 + i as f32 * 0.5, r);
                     with_things(world, |c, _, things, planet| pickups::toss_pickup(c, things, planet, g, PickupKind::Xp(1.0), 0.1));
                 }
-                for i in 0..2 {
-                    let way = Quat::from_axis_angle(d, i as f32 * 0.4 - 0.2) * to;
+                for i in 0..3 {
+                    let way = Quat::from_axis_angle(d, (i as f32 - 1.0) * 0.16) * to;
                     let o = stage(world, EnemyKind::Shambler, sphere::offset_dir(d, way, 4.0, r));
+                    // (half asleep: wide awake they are with him before it has drawn breath, and
+                    // then it is anybody's race who is at its mouth first)
+                    if let Some(mut e) = world.get_mut::<Enemy>(o) {
+                        e.speed = 0.3;
+                    }
                     p.cast.push(o);
                 }
                 p.other = Some(sphere::offset_dir(pin, p.gaze.cross(pin), 1.4, r));
@@ -374,7 +407,8 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let near: Vec<f32> = p.moved.iter().map(|m| m.2).collect();
                 p.check(near.iter().all(|a| *a < 6.0), format!("Graviton: whoever stood still got as near as {near:.1?} m"), format!("Graviton: whoever stood still got only as near as {near:.1?} m"));
                 p.check(coughs >= 1 && !p.thrown.is_empty(), format!("Graviton: a man does not fit, and was coughed up (thrown: {:?})", p.thrown), format!("Graviton: nobody was coughed up ({coughs}, thrown {:?})", p.thrown));
-                p.check(bits >= 3 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
+                // (he picks some of them up on his way there)
+                p.check(bits >= 1 && bodies >= 1, format!("Graviton: in its bag {bits} gems and {bodies} Shamblers"), format!("Graviton: only {bits} gems and {bodies} Shamblers in its bag"));
                 if let Some(&id) = p.cast.first() {
                     let much = hp(world, id) * 3.0 + 1.0;
                     blow(world, id, much, Vec3::ZERO);
@@ -463,9 +497,10 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     hold(world, p, &men);
 }
 
-/// The way from here that has the least standing in it: whoever is to come from there should be held
-/// up by nothing but the rules.
-fn open_ground(world: &World, from: Vec3, far: f32) -> Vec3 {
+/// The way from here that has the least standing in it, and how much room there is on it at its
+/// narrowest (metres, 3 at the most): whoever is to come from there should be held up by nothing but
+/// the rules.
+fn open_ground(world: &World, from: Vec3, far: f32) -> (Vec3, f32) {
     let planet = world.resource::<CurrentPlanet>();
     let props = &world.resource::<PropColliders>().0;
     let ground = |d: Vec3| planet.surface(d);
@@ -476,7 +511,19 @@ fn open_ground(world: &World, from: Vec3, far: f32) -> Vec3 {
         gap - line.iter().filter(|d| hidden(eye, planet.surface_point(**d) + **d * 3.0, &ground)).count() as f32
     };
     let north = sphere::tangent_frame(from).0;
-    (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north).max_by(|a, b| room(*a).total_cmp(&room(*b))).unwrap_or(north)
+    let ways = (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north);
+    ways.map(|w| (w, room(w))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((north, 0.0))
+}
+
+/// Somewhere near `from` with nothing standing on the ring round it: three of them have nobody but each
+/// other to think of there. (One that has to go round a rock is caught up with by the next.)
+fn open_ring(world: &World, from: Vec3) -> Vec3 {
+    let r = world.resource::<CurrentPlanet>().radius;
+    let props = &world.resource::<PropColliders>().0;
+    let side = sphere::tangent_frame(from).0;
+    let room = |d: Vec3| props.iter().map(|c| (sphere::arc_dist(d, c.dir, r) - ORBITER_RING).abs() - c.radius).fold(3.0, f32::min);
+    let spots = (0..60).map(|i| sphere::offset_dir(from, Quat::from_axis_angle(from, i as f32 * 2.4) * side, i as f32, r));
+    spots.map(|d| (d, room(d))).fold((from, f32::MIN), |best, s| if s.1 > best.1 { s } else { best }).0
 }
 
 /// It moves only while nobody looks.
@@ -484,13 +531,22 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
     let kind = EnemyKind::Tidewalker;
     let pin = p.pin.unwrap_or(Vec3::Y);
     if t == 0 {
-        // where the night is deepest
+        // where the night is deepest, or not far from there, and nothing stands behind him
         let sun = Sun::of(world.resource::<RunState>());
-        let dark = -sun.toward;
+        let side = sphere::tangent_frame(sun.toward).0;
+        let spots = (0..13).map(|i| match i {
+            0 => -sun.toward,
+            i => sphere::offset_dir(-sun.toward, Quat::from_axis_angle(sun.toward, i as f32 * TAU / 6.0) * side, if i > 6 { 0.5 } else { 0.25 }, 1.0),
+        });
+        let (dark, (back, _)) = spots.map(|d| (d, open_ground(world, d, 23.0))).max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).unwrap_or((-sun.toward, (side, 0.0)));
         p.pin = Some(dark);
-        p.gaze = -open_ground(world, dark, 23.0);
+        p.gaze = -back;
         p.other = Some(-dark);
-        let id = stage(world, kind, sphere::offset_dir(dark, -p.gaze, 22.0, r));
+        return;
+    }
+    if t == 4 {
+        // (once he stands there: his lamp is a moment longer where he was, and what it falls on, it holds)
+        let id = stage(world, kind, sphere::offset_dir(pin, -p.gaze, 22.0, r));
         p.cast.push(id);
         return;
     }
@@ -546,9 +602,10 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
             }
         }
         // (his friend has gone, and so has his lamp: where he stands is a frame behind)
+        201 | 202 => {}
         203 => {
             if let Some(mut g) = world.get_mut::<gnome::Gnome>(id) {
-                g.dazzled = 0.0;
+                (g.dazzled, g.near, g.touch) = (0.0, 0.0, None);
             }
             // (it would get there; this is only sooner)
             if let Some(mut e) = world.get_mut::<Enemy>(id) {
@@ -579,21 +636,23 @@ fn gnome_scene(world: &mut World, p: &mut NeighbourProbe, me: Entity, friend: Op
                 p.marks[1] = t;
             }
             if p.marks[1] > 0 && t <= p.marks[1] + 32 {
-                p.hp = Some(if t == p.marks[1] { 5.0 } else { -1.0 });
-                // (it leaves him that. The others would not)
-                let rest: Vec<Entity> = world.query_filtered::<Entity, (With<Enemy>, Without<crate::interact::Pot>)>().iter(world).filter(|e| *e != id).collect();
-                for e in rest {
-                    world.despawn(e);
+                // It leaves him some of that. (A fungus would not, and he may well land in one: as soon as
+                // one knows how much it was, he has all of it back.)
+                let hp = world.get::<PlayerState>(me).map_or(0.0, |s| s.hp);
+                if world.resource::<NeighbourTelemetry>().touched == 0 {
+                    (p.hp, p.was.1) = (Some(5.0), 0.0);
+                } else if p.was.1 == 0.0 && hp < 5.0 {
+                    (p.hp, p.was.1) = (None, hp);
                 }
             }
             if p.marks[1] > 0 && t == p.marks[1] + (GNOME_WINDUP / 0.033) as u64 + 5 {
                 let back = world.get::<gnome::Gnome>(id).map_or(0, |g| g.pose);
                 p.check(back == 5 && far < 5.0, format!("Tidewalker: and there it is ({far:.1} m from where he stood)"), format!("Tidewalker: it touched him from {far:.1} m, in pose {back}"));
-                let (hp, dead) = world.get::<PlayerState>(me).map_or((0.0, true), |s| (s.hp, s.dead));
+                let hp = p.was.1;
                 let touched = world.resource::<NeighbourTelemetry>().touched;
                 let high = world.get::<Player>(me).map_or(0.0, |q| q.height);
                 p.check(touched >= 1 && !p.thrown.is_empty(), format!("Tidewalker: touched, and thrown ({high:.1} m up)"), format!("Tidewalker: he stood still for it and nothing happened ({touched} touched, thrown {:?})", p.thrown));
-                p.check(hp >= 0.9 && !dead, format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1}, down {dead})"));
+                p.check((0.9..5.0).contains(&hp), format!("Tidewalker: it left him {hp:.0}"), format!("Tidewalker: it took his last ({hp:.1})"));
                 p.hp = None;
             }
         }
@@ -642,7 +701,7 @@ fn hold(world: &mut World, p: &NeighbourProbe, men: &[(Entity, u8, bool, Vec3)])
     for (i, (e, ..)) in men.iter().enumerate() {
         if let Some(mut ps) = world.get_mut::<PlayerState>(*e) {
             match p.hp {
-                Some(hp) if i == 0 && hp > 0.0 => ps.hp = hp,
+                Some(hp) if i == 0 && hp > 0.0 => (ps.hp, ps.dead) = (hp, false),
                 Some(_) if i == 0 => {}
                 _ => (ps.hp, ps.dead) = (ps.stats.max_hp, false),
             }

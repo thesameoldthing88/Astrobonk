@@ -12,6 +12,7 @@
 //! | `--without` | off | an event's scene, and no event: what `--clock` is to be compared with |
 //! | `--late S` | off | that much is left on the clock, the horde and what he carries are what they would be by then (`play`; give the horde a quarter of a minute to get there) |
 //! | `--unhurt` | off | he does not go down (`play`) |
+//! | `--with A,B` | nobody | these of the later neighbours are about as well (`neighbours::film`): in an eclipse, say |
 //! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
 //! | scene | what happens |
@@ -103,6 +104,10 @@ impl Reel {
     }
     pub fn rolling(&self) -> bool {
         self.leader == 0
+    }
+    /// The second of the scene from which on it is kept.
+    pub fn from(&self) -> f32 {
+        self.from
     }
     pub fn cast(&mut self) -> &mut Vec<Entity> {
         &mut self.cast
