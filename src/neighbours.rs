@@ -196,6 +196,8 @@ pub struct Mark {
     pub pos: Vec3,
     pub height: f32,
     pub hp: f32,
+    /// How much worse than it was meant a blow is for him (a cursed helmet), one or more.
+    pub frail: f32,
     /// The way his camera points (a tangent).
     pub gaze: Vec3,
     /// The way his lamp points and how far it reaches, if it is on.
@@ -228,6 +230,7 @@ impl Astronauts<'_, '_> {
                     pos: tf.translation,
                     height: p.height,
                     hp: ps.hp,
+                    frail: ps.stats.damage_taken.max(1.0),
                     gaze: if gaze == Vec3::ZERO { flat(p.look, p.dir) } else { gaze },
                     lamp: input.is_none_or(|i| i.light).then(|| (flat(p.look, p.dir), FLASHLIGHT_RANGE * (1.0 + (ps.stats.flashlight - 1.0) * 0.5))),
                 }

@@ -90,6 +90,12 @@ fn shoulder(m: &Mark, from: Vec3, radius: f32) -> Vec3 {
     sphere::offset_dir(m.dir, (side - m.gaze * 0.3).normalize_or(flat(from - m.dir, m.dir)), 2.0, radius)
 }
 
+/// What its touch takes out of somebody with so much left in him: never the last of it, however
+/// much worse a cursed helmet makes it.
+fn blow(damage: f32, hp: f32, frail: f32) -> f32 {
+    damage.min((hp - 1.0).max(0.0) / frail)
+}
+
 /// Does the lamp of `m` shine on a point (from the core)?
 pub fn lights(m: &Mark, at: Vec3, ground: &Ground) -> bool {
     let Some((way, reach)) = m.lamp else { return false };
@@ -195,7 +201,7 @@ pub fn creep(
                 for m in caught {
                     let away = flat(m.dir - e.dir, m.dir);
                     let away = if away == Vec3::ZERO { g.face } else { away };
-                    let amount = e.damage.min((m.hp - 1.0).max(0.0));
+                    let amount = blow(e.damage, m.hp, m.frail);
                     if amount > 0.0 {
                         hits.write(PlayerHitMsg { victim: m.entity, amount, from: tf.translation, attacker: Some(id) });
                     }
@@ -386,6 +392,9 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("a stone gnome came over the wire as another one: {s:?} -> {r:?}"));
         }
     }
+    if [(30.0, 100.0, 1.0), (30.0, 30.0, 1.0), (30.0, 31.0, 2.0), (30.0, 0.5, 2.0)].iter().any(|(d, hp, frail)| hp - blow(*d, *hp, *frail) * frail < hp.min(0.99)) {
+        return Err("the touch of a gnome kills".into());
+    }
     // what his camera has in the picture, on the flat
     let flat_world = |_: Vec3| 1000.0;
     let up = Vec3::Y;
@@ -396,6 +405,7 @@ pub fn self_check() -> Result<(), String> {
         pos: up * 1000.6,
         height: 0.0,
         hp: 1.0,
+        frail: 1.0,
         gaze: Vec3::X,
         lamp: Some((Vec3::X, FLASHLIGHT_RANGE)),
     };

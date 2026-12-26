@@ -2481,12 +2481,15 @@ fn enemy_distance_probe(
 /// crowd HP/s at the current `Scaling` — against the party's kills/s and live count. Kills
 /// keeping pace with spawns means the build clears the horde; a live count climbing to the
 /// cap means it is drowning. This is the number to tune `SCALE_*` against, not bot deaths.
+/// (`lives/min` is what the blows that landed would have cost him: how much the horde hurts.)
 #[derive(Default)]
 struct BalanceWindow {
     secs: f32,
     spawned: u32,
     spawned_hp: f32,
     kills: u32,
+    /// What the blows he took would have cost him, in lives.
+    lost: f32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2501,7 +2504,10 @@ fn balance_probe(
     mut win: Local<BalanceWindow>,
 ) {
     // Runs between apply_player_hits and downed_watch, so a lethal hit never ends the run.
-    for (mut ps, _) in &mut q_ps {
+    for (mut ps, local) in &mut q_ps {
+        if local {
+            win.lost += 1.0 - (ps.hp / ps.stats.max_hp).clamp(0.0, 1.0);
+        }
         ps.hp = ps.stats.max_hp;
         ps.dead = false;
     }
@@ -2523,7 +2529,7 @@ fn balance_probe(
         .map(|p| p.weapons.iter().map(|w| format!("{}:{}", w.kind.def().name, w.level)).collect())
         .unwrap_or_default();
     println!(
-        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
+        "  BALANCE t={:>4.0}s stage={} lvl={:<3} horde[hp x{:.2} dmg x{:.2}] spawns/s={:>5.1} crowdHP/s={:>6.0} kills/s={:>5.1} lives/min={:>5.2} alive={:>4} valve[recycled={} backlog={:.0}] weapons=[{}]",
         run.total_elapsed,
         run.stage,
         lead.map(|p| p.level).unwrap_or(1),
@@ -2532,6 +2538,7 @@ fn balance_probe(
         win.spawned as f32 / w,
         win.spawned_hp / w,
         win.kills as f32 / w,
+        win.lost * 60.0 / w,
         q_alive.iter().filter(|e| e.speed > 0.0).count(),
         director.static_recycled,
         director.static_backlog,
