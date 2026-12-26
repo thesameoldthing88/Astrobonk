@@ -171,7 +171,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L3 | `player_input` and `player_physics` have no ordering | Low | solo | Fixed (b5c192f, P30) |
 | L4 | Coyote time is dead logic | Low | solo, dev-hygiene | Fixed (a0e0ca9, P06; b5c192f, P30) |
 | L5 | `InputIntent.forward` and `.interact` are never read; comments are false | Low | dev-hygiene | Partly fixed (b5c192f, P30): nothing acts on `interact` yet |
-| L6 | Per-planet sky colour and `meteor_showers` are unused (gray backdrop) | Low | solo, UI | Partly fixed (e4404df, P30; dd235c5, Act I): the meteor showers are not built |
+| L6 | Per-planet sky colour and `meteor_showers` are unused (gray backdrop) | Low | solo, UI | Fixed (e4404df, P30; dd235c5, Act I; P09) |
 | L7 | Interactables can spawn inside large boulders | Low | solo | Fixed (e4404df, P30; f1c4815, Act I) |
 | L8 | Terrain mesh is rebuilt synchronously on every stage entry | Low | perf | Fixed (e4404df, P30; 1a7d083, Act I) |
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
@@ -1158,7 +1158,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L6. Per-planet sky colour and `meteor_showers` are unused (gray backdrop)
 
-- **Severity:** Low · **Area:** solo, UI · **Status:** Partly fixed (e4404df, P30; dd235c5, Act I): the meteor showers are not built
+- **Severity:** Low · **Area:** solo, UI · **Status:** Fixed (e4404df, P30; dd235c5, Act I; P09)
 - **Where:**
   - `src/content/planets.rs:35`: `sky`.
   - `src/content/planets.rs:44`: `meteor_showers`.
@@ -1167,7 +1167,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Root cause:** The fields were defined but never wired up. The build's `dead_code` warning at `src/content/planets.rs:23` flags them.
 - **Suggested fix:** Insert `ClearColor(planet.sky)` in `enter_run` and at stage changes (host and client). Track meteor showers as content (§7).
 - **Resolution:** `planet::spawn_stage` sets `ClearColor(def.sky)` on every machine. `meteor_showers` stays unread until P09 builds the Moon's METEOR SHOWER event. (Act I, lane I-A: each world's sky is painted by `sky.rs` now, from `PlanetKind::paint`; `def.sky` is only what shows until it is.)
-- **Now:** The clear colour is set by `toon::apply_world_look` (`src/toon.rs:421`) on every machine, and `sky.rs` paints over it. `meteor_showers` stands only in `src/content/planets.rs` (55, 153, 179, 205), and nothing reads it. Build P09's METEOR SHOWER from it, or delete the field until then.
+- **Now:** The clear colour is set by `toon::apply_world_look` (`src/toon.rs:421`) on every machine, and `sky.rs` paints over it. `meteor_showers` stands only in `src/content/planets.rs` (55, 153, 179, 205), and nothing reads it. (P09: the Moon's FALLING STARS are a row in `events::ROWS`, which names its world itself; the field is gone.)
 
 #### L7. Interactables can spawn inside large boulders
 
@@ -2004,7 +2004,7 @@ The owner must decide these. They are listed so that nobody "fixes" them unilate
 These are features the GDD or DESIGN describe that are not built. They are tracked in `docs/BUILD_PLAN.md`, not here, but a newcomer should know they are missing and not broken.
 
 - **Bosses.** The Dark Moon's stage boss is Anubot (the `_ => BossKind::Anubot` arm at `src/director.rs:89-91`), and Mars uses Anubot as well. The canon Dark Moon boss is THE HOLLOW COSMONAUT (`GDD.md:657`, `:761`, `:1241`).
-- **World events.** Only one exists: the Mars dust storm (`src/events_world.rs`). DESIGN's Meteor Shower and Dust Devil are unbuilt, and `PlanetDef.meteor_showers` is unread (L6).
+- **World events.** Two each for the Moon, Mars and the Dark Moon (`src/events.rs`). The other worlds are not built, and so neither are theirs (`docs/ACT_THREE.md`).
 - **Recruit unlocks.** The unlock conditions for the six recruits (for example "Land 500 crits in one run", "Open 20 Legendary chests") are shown in `unlock_desc` (`src/content/characters.rs:152-212`) but not implemented. The recruits simply start unlocked (SH4).
 - **Stats.** Shield, EliteDamage, Knockback and SilverGain have no content that grants them (L32).
 - **Networking.** It is direct-IP UDP on port 5011 only: no Steam relay, no lobby UI beyond HOST/JOIN, and no fixed timestep. Drop-in and revive exist since P18.

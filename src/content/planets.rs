@@ -50,7 +50,6 @@ pub struct PlanetDef {
     /// The plants the rules know about, and how many.
     pub flora: Option<(FloraStyle, usize)>,
     pub has_earthrise: bool,
-    pub meteor_showers: bool,
     /// The §3 planet multiplier `T` on enemy HP and damage — "hotter/weirder deeper" (§8),
     /// so a world's bite matches where it sits in the campaign map.
     pub threat: f32,
@@ -150,7 +149,6 @@ impl PlanetKind {
                 pots: 60,
                 flora: None,
                 has_earthrise: true,
-                meteor_showers: true,
                 threat: 1.0,
                 // a warm hard sun and indigo shadows; the night is navy under Earthlight
                 light: SkyDef {
@@ -174,7 +172,6 @@ impl PlanetKind {
                 pots: 68,
                 flora: Some((FloraStyle::Thorns, 64)),
                 has_earthrise: false,
-                meteor_showers: true,
                 threat: 1.1,
                 // the haze does the reddening: a pale sun, plum shadows, a bruised night
                 light: SkyDef {
@@ -198,7 +195,6 @@ impl PlanetKind {
                 pots: 38,
                 flora: Some((FloraStyle::GlowShrooms, 55)),
                 has_earthrise: false,
-                meteor_showers: false,
                 threat: 1.25,
                 // an eclipse for a key light, and a near-black night: the fungus IS the light
                 light: SkyDef {
