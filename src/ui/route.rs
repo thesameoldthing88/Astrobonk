@@ -195,6 +195,7 @@ fn label(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, selected: &S
     // (as wide as what is on it, or the two of them would lie on each other)
     let wide = if PlanetKind::max_tier(s.kind) > 1 { 424.0 } else { 372.0 };
     p.spawn((
+        super::Taken,
         kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(s.at.x - wide * 0.5), top: Val::Px(top), width: Val::Px(wide), padding: UiRect { top: Val::Px(26.0), ..SHEET_PAD }, align_items: AlignItems::Stretch, ..column(8.0) }),
         Motion::from(Vec2::new(0.0, 360.0), 0.12).leaning(if s.kind == PlanetKind::Moon { -0.010 } else { 0.012 }),
     ))

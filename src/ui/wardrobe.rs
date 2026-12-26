@@ -121,7 +121,7 @@ pub fn spawn_char_select(
             let dusk = |at: f32, a: f32| ColorStop::new(DUSK.with_alpha(a), Val::Percent(at));
             p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), ..default() }, BackgroundGradient::from(LinearGradient::to_right(vec![dusk(36.0, 0.0), dusk(47.0, 0.62), dusk(58.0, 0.90), dusk(100.0, 0.95)]))));
             hosting_slip(p, &kit, &role, &note, UiRect { left: Val::Px(18.0), top: Val::Px(16.0), ..UiRect::AUTO });
-            p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { width: Val::Px(WIDE), align_items: AlignItems::Stretch, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
+            p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { width: Val::Px(WIDE), align_items: AlignItems::Stretch, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::Center, ..row(16.0) }).with_children(|p| {
                     kit.tape(p, Tape::Mint, "WARDROBE", 28.0, -0.022);
                     p.spawn((chalk(&kit, if selected.joining || *role == NetRole::Client { "somebody else is driving. dress nicely." } else { "he will not mind which. he only looks at my face." }, 19.0), Motion::from(Vec2::new(40.0, 0.0), 0.06)));

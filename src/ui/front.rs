@@ -130,6 +130,7 @@ pub fn hosting_slip(p: &mut Nest, kit: &Kit, role: &NetRole, note: &CoopNote, at
         return;
     }
     p.spawn((
+        super::Taken,
         kit.paper(Node { position_type: PositionType::Absolute, left: at.left, right: at.right, top: at.top, bottom: at.bottom, width: Val::Px(SLIP), padding: SHEET_PAD, ..column(2.0) }),
         Motion::from(Vec2::new(0.0, -200.0), 0.15).leaning(-0.012),
         ZIndex(5),

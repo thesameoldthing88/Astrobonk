@@ -45,8 +45,8 @@ use bevy::ui::UiGlobalTransform;
 // ------------------------------------------------------------ what is on the glass
 
 /// Something to be read or pressed: the radio does not print over it (`radio.rs`). Goes on the
-/// node that holds the place, not on the one inside it that jumps about. The pieces of a page
-/// laid out in a [`fit_column`] need no telling.
+/// node that holds the place, not on the one inside it that jumps about. Buttons, and the pieces
+/// of a page laid out in a [`fit_column`], need no telling.
 #[derive(Component)]
 pub struct Taken;
 
@@ -54,7 +54,7 @@ pub struct Taken;
 #[derive(SystemParam)]
 pub struct Glass<'w, 's> {
     pages: Query<'w, 's, (&'static FitToScreen, &'static Children)>,
-    taken: Query<'w, 's, Entity, With<Taken>>,
+    taken: Query<'w, 's, Entity, Or<(With<Taken>, With<kit::Tactile>)>>,
     nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform, &'static InheritedVisibility)>,
     windows: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
     ui: Res<'w, UiScale>,

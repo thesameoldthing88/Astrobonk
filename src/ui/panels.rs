@@ -163,6 +163,7 @@ fn heading(p: &mut Nest, kit: &Kit, h: Heading) {
         if !h.note.is_empty() {
             // off to the side: it is a remark, not an instruction
             p.spawn((
+                super::Taken,
                 Node { position_type: PositionType::Absolute, left: Val::Percent(100.0), top: Val::Px(-6.0), width: Val::Px(208.0), margin: UiRect::left(Val::Px(26.0)), ..default() },
                 if h.fresh { Motion::slap(0.045, 0.34) } else { Motion::tilted(0.045) },
             ))

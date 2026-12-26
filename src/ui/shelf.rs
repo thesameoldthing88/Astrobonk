@@ -113,7 +113,7 @@ pub fn spawn_tome_library(mut commands: Commands, save: Res<MetaSave>, kit: Res<
     let first = save.tome_loadout.first().copied();
     *hand = InHand(first.or_else(|| TomeKind::ALL.into_iter().find(|t| save.silver >= t.cost(save.tome_level(*t)))).unwrap_or(TomeKind::Damage), None);
     commands.spawn((MenuRoot, Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::all(Val::Px(8.0)), ..page() })).with_children(|p| {
-        p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { flex_shrink: 0.0, ..column(12.0) })).with_children(|p| {
+        p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { flex_shrink: 0.0, ..column(12.0) })).with_children(|p| {
             p.spawn(Node { width: Val::Percent(100.0), align_items: AlignItems::Center, ..row(18.0) }).with_children(|p| {
                 heading(p, &kit, Tape::Violet, "TOMES");
                 p.spawn((chalk(&kit, "light reading. strapped down, because of the everything.", 20.0), Motion::from(Vec2::new(-40.0, 0.0), 0.06)));

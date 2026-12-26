@@ -117,19 +117,19 @@ pub fn spawn_results(
         let half = if room.is_some() { Val::Percent(50.0) } else { Val::Percent(100.0) };
         p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(14.0), right: Val::Px(14.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
             // (what is fitted is one thing: the three of them side by side)
-            p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
+            p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
                 p.spawn(Node { align_items: AlignItems::FlexEnd, flex_shrink: 0.0, ..row(26.0) }).with_children(|p| {
-                let guest = *role == NetRole::Client;
-                p.spawn((Verdict { guest }, Node { width: Val::Px(WORD), flex_shrink: 0.0, align_items: AlignItems::FlexStart, padding: UiRect::bottom(Val::Px(16.0)), ..column(6.0) })).with_children(|p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
-                p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
-                    news(p, &kit, &data);
-                    paper(p, &kit, &scraps, &data, &run, &save, own.tail);
-                });
-                p.spawn((Node { flex_shrink: 0.0, margin: UiRect::bottom(Val::Px(8.0)), ..default() }, Motion::from(Vec2::new(0.0, 260.0), 0.10))).with_children(|p| {
-                    // (somebody won: he can see a good deal better tonight)
-                    let clear = crate::turtle::signal(&save) + if data.victory { 0.16 } else { 0.0 };
-                    television(p, &kit, &cabinet, 262.0, clear.min(0.96));
-                });
+                    let guest = *role == NetRole::Client;
+                    p.spawn((Verdict { guest }, Node { width: Val::Px(WORD), flex_shrink: 0.0, align_items: AlignItems::FlexStart, padding: UiRect::bottom(Val::Px(16.0)), ..column(6.0) })).with_children(|p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
+                    p.spawn(Node { flex_shrink: 0.0, ..column(8.0) }).with_children(|p| {
+                        news(p, &kit, &data);
+                        paper(p, &kit, &scraps, &data, &run, &save, own.tail);
+                    });
+                    p.spawn((Node { flex_shrink: 0.0, margin: UiRect::bottom(Val::Px(8.0)), ..default() }, Motion::from(Vec2::new(0.0, 260.0), 0.10))).with_children(|p| {
+                        // (somebody won: he can see a good deal better tonight)
+                        let clear = crate::turtle::signal(&save) + if data.victory { 0.16 } else { 0.0 };
+                        television(p, &kit, &cabinet, 262.0, clear.min(0.96));
+                    });
                 });
             });
         });
@@ -164,66 +164,66 @@ fn verdict(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, save: &
     let nth = save.counters.runs_started as usize;
     // (he was in somebody's run, and is not any more: why is the first thing he wants to know)
     let parted = if guest { "" } else { note.on(About::Parted) };
-        if data.victory {
-            p.spawn((Node { align_items: AlignItems::FlexStart, ..column(-14.0) }, Motion::slap(-0.03, 0.05))).with_children(|p| {
-                p.spawn(Sticker::new("SIGNAL", 64.0, CREAM));
-                p.spawn(Sticker::new("CLEARED", 64.0, MINT));
+    if data.victory {
+        p.spawn((Node { align_items: AlignItems::FlexStart, ..column(-14.0) }, Motion::slap(-0.03, 0.05))).with_children(|p| {
+            p.spawn(Sticker::new("SIGNAL", 64.0, CREAM));
+            p.spawn(Sticker::new("CLEARED", 64.0, MINT));
+        });
+    } else {
+        // (the tape goes back: both of them come from the right)
+        const SIGN: f32 = 62.0;
+        let size = 56.0 * (WORD - SIGN - 16.0) / kit.measure(Script::Display, "REWOUND", 56.0);
+        p.spawn(Node { align_items: AlignItems::Center, margin: UiRect::left(Val::Px(4.0)), ..row(8.0) }).with_children(|p| {
+            p.spawn((Node { width: Val::Px(SIGN), height: Val::Px(SIGN * 0.65), flex_shrink: 0.0, ..default() }, kit.picture(&scraps.rewind, SKY), Motion::from(Vec2::new(420.0, 0.0), 0.02).throbbing(0.05, 0.9)));
+            p.spawn((Node::default(), Motion::from(Vec2::new(300.0, 0.0), 0.05).leaning(-0.02))).with_children(|p| {
+                p.spawn(Sticker::new("REWOUND", size, CREAM));
             });
-        } else {
-            // (the tape goes back: both of them come from the right)
-            const SIGN: f32 = 62.0;
-            let size = 56.0 * (WORD - SIGN - 16.0) / kit.measure(Script::Display, "REWOUND", 56.0);
-            p.spawn(Node { align_items: AlignItems::Center, margin: UiRect::left(Val::Px(4.0)), ..row(8.0) }).with_children(|p| {
-                p.spawn((Node { width: Val::Px(SIGN), height: Val::Px(SIGN * 0.65), flex_shrink: 0.0, ..default() }, kit.picture(&scraps.rewind, SKY), Motion::from(Vec2::new(420.0, 0.0), 0.02).throbbing(0.05, 0.9)));
-                p.spawn((Node::default(), Motion::from(Vec2::new(300.0, 0.0), 0.05).leaning(-0.02))).with_children(|p| {
-                    p.spawn(Sticker::new("REWOUND", size, CREAM));
-                });
-            });
+        });
+    }
+    let line = if data.victory {
+        ["you can nearly see his face.", "one world fewer in the way.", "he looked up. I am almost sure he looked up."][nth % 3]
+    } else if !parted.is_empty() {
+        "whatever I found is still mine. it says so here."
+    } else if run.result == Some(RunResult::Abandoned) {
+        ["home early. he will not mention it.", "called it a day. it was one.", "changed my mind. that is allowed."][nth % 3]
+    } else {
+        ["he blinked. that is all he noticed.", "nothing has happened yet. it is this morning again.", "same crater. same morning. better wrench.", "the tape goes back. I don't have to.", "he is on the strawberry. take your time."][nth % 5]
+    };
+    // (on paper. The picture behind it can be as pale as he is, and chalk was lost on it)
+    let size = (20.0 * (WORD - 44.0) / kit.measure(Script::Hand, line, 20.0)).min(20.0);
+    p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(6.0), bottom: Val::Px(10.0) }, margin: UiRect::left(Val::Px(8.0)), max_width: Val::Px(WORD - 8.0), align_items: AlignItems::FlexStart, ..column(0.0) }), Motion::pop(0.30).leaning(0.012))).with_children(|p| {
+        if !parted.is_empty() {
+            p.spawn(kit.print(parted, 15.0, INK));
         }
-        let line = if data.victory {
-            ["you can nearly see his face.", "one world fewer in the way.", "he looked up. I am almost sure he looked up."][nth % 3]
-        } else if !parted.is_empty() {
-            "whatever I found is still mine. it says so here."
-        } else if run.result == Some(RunResult::Abandoned) {
-            ["home early. he will not mention it.", "called it a day. it was one.", "changed my mind. that is allowed."][nth % 3]
-        } else {
-            ["he blinked. that is all he noticed.", "nothing has happened yet. it is this morning again.", "same crater. same morning. better wrench.", "the tape goes back. I don't have to.", "he is on the strawberry. take your time."][nth % 5]
-        };
-        // (on paper. The picture behind it can be as pale as he is, and chalk was lost on it)
-        let size = (20.0 * (WORD - 44.0) / kit.measure(Script::Hand, line, 20.0)).min(20.0);
-        p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(14.0), right: Val::Px(17.0), top: Val::Px(6.0), bottom: Val::Px(10.0) }, margin: UiRect::left(Val::Px(8.0)), max_width: Val::Px(WORD - 8.0), align_items: AlignItems::FlexStart, ..column(0.0) }), Motion::pop(0.30).leaning(0.012))).with_children(|p| {
-            if !parted.is_empty() {
-                p.spawn(kit.print(parted, 15.0, INK));
-            }
-            p.spawn(kit.scrawl(line, size));
-        });
-        // (somebody who joined goes again when the host does: he is told so, and has the time to change)
-        let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Again, "AGAIN", Patch::Sign(Sign::Rocket), 46.0) };
-        big_button(p, kit, words, patch, size, Some("ENTER")).insert((big, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
-        p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
-            if !guest {
-                kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
-                // (the only thing silver is for)
-                kit.button(p, Tape::Violet, None, "TOMES", 18.0).insert(ResultsBtn::Tomes);
-            }
-            kit.button(p, Tape::Ink, Some("ESC"), "TITLE", 18.0).insert(ResultsBtn::Title);
-            if guest {
-                p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(14.0), top: Val::Px(4.0), bottom: Val::Px(8.0) }, ..default() }), Motion::pop(0.45).leaning(-0.010)))
-                    .with_children(|p| {
-                        p.spawn(kit.scrawl("you go when the host goes.", 18.0));
-                    });
-            }
-        });
+        p.spawn(kit.scrawl(line, size));
+    });
+    // (somebody who joined goes again when the host does: he is told so, and has the time to change)
+    let (big, words, patch, size) = if guest { (ResultsBtn::Wardrobe, "WARDROBE", Patch::Head(data.suit), 34.0) } else { (ResultsBtn::Again, "AGAIN", Patch::Sign(Sign::Rocket), 46.0) };
+    big_button(p, kit, words, patch, size, Some("ENTER")).insert((big, Motion::from(Vec2::new(-460.0, 0.0), 0.0)));
+    p.spawn(Node { margin: UiRect::top(Val::Px(6.0)), align_items: AlignItems::Center, ..row(12.0) }).with_children(|p| {
+        if !guest {
+            kit.button(p, Tape::Sky, None, "WHERE TO", 18.0).insert(ResultsBtn::WhereTo);
+            // (the only thing silver is for)
+            kit.button(p, Tape::Violet, None, "TOMES", 18.0).insert(ResultsBtn::Tomes);
+        }
+        kit.button(p, Tape::Ink, Some("ESC"), "TITLE", 18.0).insert(ResultsBtn::Title);
+        if guest {
+            p.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(14.0), top: Val::Px(4.0), bottom: Val::Px(8.0) }, ..default() }), Motion::pop(0.45).leaning(-0.010)))
+                .with_children(|p| {
+                    p.spawn(kit.scrawl("you go when the host goes.", 18.0));
+                });
+        }
+    });
 }
 
 /// What there is to come home with besides silver. A suit first: it has a line to itself, and is
 /// read from across the room. Then the quests, each with what it opened.
 fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
     if !data.new_suits.is_empty() {
-        p.spawn(Node { width: Val::Px(TILL + 24.0), height: Val::Px(66.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceEvenly, ..row(10.0) }).with_children(|p| {
+        p.spawn(Node { width: Val::Px(TILL + 24.0), height: Val::Px(74.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceEvenly, ..row(10.0) }).with_children(|p| {
             // (one is the rule, and there is room for two)
             let n = data.new_suits.len();
-            let (name, head) = if n == 1 { (34.0, 100.0) } else { (22.0, 76.0) };
+            let (name, head) = if n == 1 { (34.0, 122.0) } else { (22.0, 84.0) };
             for (i, suit) in data.new_suits.iter().enumerate() {
                 let wait = 0.9 + 0.16 * i as f32;
                 p.spawn((Node { height: Val::Percent(100.0), align_items: AlignItems::Center, flex_shrink: 0.0, ..row(0.0) }, Motion::from(Vec2::new(0.0, -460.0), wait).leaning(-0.018), super::clicks::Rustle::after(Sfx::Stamp, wait))).with_children(|p| {
@@ -232,7 +232,7 @@ fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
                         p.spawn((Text::new(suit.def().name), kit.font(&kit.display, name), TextColor(INK), TextLayout::new_with_no_wrap(), TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::srgb(1.0, 0.88, 0.55) }));
                     });
                     // (over the end of the tape, and over its edges: it is what the line is about)
-                    p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px((66.0 - head) * 0.5), width: Val::Px(head), height: Val::Px(head), ..default() }, kit.patch_image(Patch::Head(*suit)), Motion::pop(wait + 0.22)));
+                    p.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px((74.0 - head) * 0.5), width: Val::Px(head), height: Val::Px(head), ..default() }, kit.patch_image(Patch::Head(*suit)), Motion::pop(wait + 0.22)));
                 });
             }
         });
@@ -352,7 +352,7 @@ fn paper(p: &mut Nest, kit: &Kit, scraps: &Scraps, data: &ResultsData, run: &Run
                         Afterwards,
                         // (between what it was and how much, where there is only paper: five
                         // figures of gold come as far as that)
-                        Node { position_type: PositionType::Absolute, left: Val::Px(100.0), top: Val::Px(HEAD + 20.0), width: Val::Px(98.0), height: Val::Px(98.0), ..default() },
+                        Node { position_type: PositionType::Absolute, left: Val::Px(111.0), top: Val::Px(HEAD + 23.0), width: Val::Px(90.0), height: Val::Px(90.0), ..default() },
                         kit.picture(&kit.stamp, hex(0x1F8E74).with_alpha(0.80)),
                         Visibility::Hidden,
                         Motion::slap(-0.30, 0.0),

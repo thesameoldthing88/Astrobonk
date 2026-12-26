@@ -11,7 +11,7 @@ use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{About, CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
-use super::{menu_column, wheel_scroll_list, FitToScreen};
+use super::{menu_column, wheel_scroll_list, FitToScreen, Taken};
 use crate::content::characters::PROTAGONIST;
 use crate::content::quests::{QuestKind, Reward};
 use crate::net::NetRole;
@@ -30,14 +30,14 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
     let late = if fresh { SETTLED - 0.45 } else { 0.0 };
     commands.spawn((MenuRoot, Node { align_items: AlignItems::Center, padding: UiRect { left: Val::Px(40.0), right: Val::Px(8.0), top: Val::Px(8.0), bottom: Val::Px(8.0) }, ..page() })).with_children(|p| {
         p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { align_items: AlignItems::FlexStart, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
-            logo(p, &kit, &cut, fresh);
-            p.spawn(Node { margin: UiRect { left: Val::Px(30.0), top: Val::Px(-8.0), bottom: Val::Px(4.0), ..default() }, ..default() }).with_children(|p| {
+            logo(p, &kit, &cut, fresh).insert(Taken);
+            p.spawn((Taken, Node { margin: UiRect { left: Val::Px(30.0), top: Val::Px(-8.0), bottom: Val::Px(4.0), ..default() }, ..default() })).with_children(|p| {
                 p.spawn((chalk(&kit, "one astronaut. one turtle. some distance between them.", 20.0), Motion::from(Vec2::new(-30.0, 0.0), late)));
             });
             labels(p, &kit, &save, late);
         });
         // ---- the corner
-        p.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
+        p.spawn((Taken, Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
             television(p, &kit, &cabinet, SET, crate::turtle::signal(&save));
         });
         // (two units of a blend nobody will find: this page is first drawn behind the curtain, and
@@ -125,7 +125,7 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
         kit.button(p, Tape::Sky, None, "JOIN CO-OP", 20.0).insert(MenuBtn::JoinCoop);
         // what came of it. Beside, so that nothing jumps when it turns up; without it a failed
         // host (port already in use) or a bad address is completely silent
-        p.spawn((Slip, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
+        p.spawn((Slip, Taken, kit.paper(Node { position_type: PositionType::Absolute, left: Val::Px(392.0), bottom: Val::Px(-6.0), width: Val::Px(SLIP), padding: SHEET_PAD, display: Display::None, ..column(2.0) }), Motion::pop(0.0).leaning(0.014))).with_children(|p| slip_words(p, kit, ""));
     });
     let done = QuestKind::ALL.iter().filter(|q| save.quests_done.contains(q)).count();
     shelf(p, 0.008, late + 0.13, |p| {
@@ -279,7 +279,7 @@ pub(super) fn checklist(
     commands.entity(page).with_children(|p| {
         p.spawn((SidePanel, Node { position_type: PositionType::Absolute, right: Val::Px(SET + 24.0), top: Val::Px(26.0), bottom: Val::Px(8.0), align_items: AlignItems::FlexStart, ..row(0.0) })).with_children(|p| {
             p.spawn((FitToScreen::Menu, Node { width: Val::Px(LIST), max_height: Val::Percent(100.0), ..column(0.0) })).with_children(|p| {
-                p.spawn((kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {
+                p.spawn((Taken, kit.paper(Node { width: Val::Percent(100.0), min_height: Val::Px(150.0), flex_shrink: 1.0, padding: UiRect { left: Val::Px(20.0), right: Val::Px(22.0), top: Val::Px(24.0), bottom: Val::Px(20.0) }, align_items: AlignItems::Stretch, ..column(2.0) }), Motion::from(Vec2::new(0.0, -760.0), 0.0).leaning(0.008))).with_children(|p| {
                     // pinned, and labelled
                     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(-15.0), justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
                         kit.tape(p, Tape::Gold, "QUESTS", 21.0, -0.03);
@@ -362,7 +362,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
         ))
         .with_children(|p| {
             p.spawn(menu_column()).with_children(|p| {
-                p.spawn((kit.paper(Node { width: Val::Px(590.0), padding: UiRect { left: Val::Px(34.0), right: Val::Px(36.0), top: Val::Px(34.0), bottom: Val::Px(30.0) }, ..column(12.0) }), Motion::from(Vec2::new(0.0, 420.0), 0.0).leaning(-0.006))).with_children(|p| {
+                p.spawn((Taken, kit.paper(Node { width: Val::Px(590.0), padding: UiRect { left: Val::Px(34.0), right: Val::Px(36.0), top: Val::Px(34.0), bottom: Val::Px(30.0) }, ..column(12.0) }), Motion::from(Vec2::new(0.0, 420.0), 0.0).leaning(-0.006))).with_children(|p| {
                     p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(26.0), top: Val::Px(-20.0), ..default() }).with_children(|p| {
                         kit.tape(p, Tape::Sky, "JOIN CO-OP", 26.0, -0.03);
                     });
