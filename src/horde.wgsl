@@ -574,7 +574,9 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
 fn give_room(p: vec3<f32>, kind: u32, size: f32, centre: vec3<f32>) -> vec3<f32> {
     if rigged(kind) { return p; }
     let bead = kind == BEAD;
-    let near = distance(view.world_position.xyz, centre) / (select(select(2.2, 1.4, kind >= BOSSES), 1.3, bead) * size);
+    // (its own height: those two are twice as tall as anybody else of their size)
+    let tall = kind == GNOME || kind == HERALD;
+    let near = distance(view.world_position.xyz, centre) / (select(select(select(2.2, 1.4, kind >= BOSSES), 1.3, bead), 3.4, tall) * size);
     let feet = vec3<f32>(0.0, select(GROUND, 0.0, bead || look.kinds[kind].body.w < 0.5), 0.0);
     return feet + (p - feet) * clamp(near * sqrt(near), 0.35, 1.0);
 }
