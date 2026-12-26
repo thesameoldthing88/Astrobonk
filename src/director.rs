@@ -34,7 +34,7 @@ pub struct ResultsData {
     pub time: f32,
     /// The suit the local astronaut wore this run.
     pub suit: crate::content::characters::SuitKind,
-    pub quests_completed: Vec<String>,
+    pub quests_completed: Vec<crate::content::quests::QuestKind>,
     /// Suits this run's quests put in the wardrobe.
     pub new_suits: Vec<crate::content::characters::SuitKind>,
     pub daily: Option<(String, u64, bool)>, // (world name, best score, is-new-best)
@@ -433,13 +433,6 @@ pub fn bank_results(
     if quest_silver > 0 {
         silver_lines.push(("Quest rewards".into(), format!("+{quest_silver}")));
     }
-    let quests_completed: Vec<String> = newly
-        .iter()
-        .map(|q| {
-            let d = q.def();
-            format!("{} - {}", d.name, d.desc)
-        })
-        .collect();
     let new_suits = newly
         .iter()
         .flat_map(|q| q.def().rewards.iter())
@@ -460,7 +453,7 @@ pub fn bank_results(
         silver_lines,
         time: did.secs,
         suit: run.character,
-        quests_completed,
+        quests_completed: newly,
         new_suits,
         daily,
         assisted: run.assisted.then(|| {

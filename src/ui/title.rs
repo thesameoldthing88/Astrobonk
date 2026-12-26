@@ -5,10 +5,10 @@
 //! What the buttons do is `menus::main_menu_input`; the address is typed in
 //! `menus::join_addr_input`.
 
-use super::front::{chalk, figures, page, parts, slip_words, SLIP};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
+use super::front::{chalk, figures, page, parts, prize, slip_words, SLIP};
+use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
-use super::menus::{CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
+use super::menus::{About, CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
 use super::{menu_column, wheel_scroll_list, FitToScreen};
@@ -107,10 +107,14 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     let day = crate::run::today();
     let name = crate::run::daily_name(crate::run::daily_seed(day));
     let (best, assisted) = if save.daily_day == day { (save.daily_best, save.daily_best_assisted) } else { (0, 0) };
-    let mut score = if best > 0 { format!("best today {}", commas(best as i64)) } else { "nobody has tried today's yet".into() };
+    // (what it is, which its name does not say, and once there is one, his best in what it pays)
+    let mut score = "same rock for everybody, today only".to_string();
+    if best > 0 {
+        score += &format!("\nmy best: {} silver", commas(best as i64));
+    }
     if assisted > 0 {
         // the assisted board only shows once it has a score: most players never see it
-        score = format!("best today {}\nassisted {}", commas(best as i64), commas(assisted as i64));
+        score += &format!("\nwith help: {} silver", commas(assisted as i64));
     }
     shelf(p, 0.012, late + 0.05, |p| {
         kit.button(p, Tape::Pink, None, format!("DAILY {name}"), 20.0).insert(MenuBtn::Daily);
@@ -151,7 +155,7 @@ pub(super) struct Slip;
 
 #[allow(clippy::type_complexity)]
 pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut slips: Query<(&mut Node, &mut Motion), With<Slip>>, mut words: Query<(&CoopNoteText, &mut Text, &mut TextFont, &mut Node), Without<Slip>>) {
-    let parts = parts(&note.0);
+    let parts = parts(&note.words);
     let mut news = false;
     for (part, mut t, mut font, mut n) in &mut words {
         let want = &parts[part.0];
@@ -172,7 +176,7 @@ pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut 
             m.replay();
         }
         // (while an address is being typed it is said there instead)
-        let d = if note.0.is_empty() || open.0 { Display::None } else { Display::Flex };
+        let d = if note.words.is_empty() || open.0 { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
         }
@@ -308,25 +312,18 @@ fn quest(p: &mut Nest, kit: &Kit, scraps: &Scraps, save: &MetaSave, q: QuestKind
             p.spawn((Text::new(d.name), kit.font(&kit.display, 15.0), TextColor(ink), TextLayout::new_with_no_wrap()));
             p.spawn((Text::new(d.desc), kit.font(&kit.text, 13.0), TextColor(FADED), TextLayout::new_with_no_wrap()));
         });
-        // how far along, or what is waiting at the end of it
-        if !done {
-            if let Some((a, b)) = save.quest_progress(q).filter(|(_, b)| *b > 1) {
-                p.spawn(kit.print(format!("{}/{}", commas(a as i64), commas(b as i64)), 13.0, FADED));
+        // what it is worth, and how far along it is
+        let r = d.prize();
+        p.spawn(Node { flex_shrink: 0.0, align_items: AlignItems::FlexEnd, ..column(-1.0) }).with_children(|p| {
+            p.spawn((kit.print(r.label(), 13.0, ink), TextLayout::new_with_no_wrap()));
+            if let Some((a, b)) = save.quest_progress(q).filter(|(_, b)| !done && *b > 1) {
+                p.spawn((kit.print(format!("{} of {}", commas(a as i64), commas(b as i64)), 13.0, FADED), TextLayout::new_with_no_wrap()));
             }
-        }
-        for r in d.rewards {
-            // (there is silver in every one of them)
-            let patch = match r {
-                Reward::Silver(_) => continue,
-                Reward::UnlockSuit(k) => Patch::Head(*k),
-                Reward::UnlockWeapon(w) => Patch::Weapon(*w),
-                Reward::UnlockPlanet(_) => Patch::Sign(Sign::Rocket),
-                Reward::TomeSlot => Patch::Sign(Sign::Evolution),
-            };
-            let mut e = p.spawn((kit.patch(patch, 32.0), super::kit::Tip { head: r.label(), body: if done { "Yours.".into() } else { format!("{} to earn it.", d.desc) }, aside: String::new() }));
-            if done {
-                e.entry::<ImageNode>().and_modify(|mut i| i.color = Color::srgba(1.0, 1.0, 1.0, 0.45));
-            }
+        });
+        let all = d.rewards.iter().map(Reward::label).collect::<Vec<_>>().join(", ");
+        let mut e = p.spawn((kit.patch(prize(r), 32.0), Tip { head: d.name.into(), body: all, aside: if done { "had it. spent it.".into() } else { String::new() } }));
+        if done {
+            e.entry::<ImageNode>().and_modify(|mut i| i.color = Color::srgba(1.0, 1.0, 1.0, 0.45));
         }
     });
 }
@@ -359,6 +356,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
             GlobalZIndex(30),
             // nothing on the menu underneath may take a click meant for this
             bevy::ui::FocusPolicy::Block,
+            super::clicks::Opens,
             // (whatever takes us off the title takes it along: what puts it away only runs there)
             DespawnOnExit(crate::AppState::MainMenu),
         ))
@@ -381,12 +379,9 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                         p.spawn((Caret, Node { width: Val::Px(4.0), height: Val::Px(38.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() }, BackgroundColor(CREAM)));
                     });
                     p.spawn((JoinSaid, kit.print("", 15.0, INK), TextLayout::new_with_justify(Justify::Center), Node { display: Display::None, ..default() }));
-                    p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::SpaceBetween, padding: UiRect::horizontal(Val::Px(6.0)), ..row(10.0) }).with_children(|p| {
-                        p.spawn((kit.scrawl("same machine: 127.0.0.1", 18.0), TextLayout::new_with_no_wrap()));
-                        p.spawn((kit.scrawl("same house: the host's local IP", 18.0), TextLayout::new_with_no_wrap()));
-                    });
+                    p.spawn((kit.scrawl("you both have to be on the same Wi-Fi. a cable counts.", 19.0), TextLayout::new_with_no_wrap()));
                     p.spawn(Node { width: Val::Percent(100.0), margin: UiRect::top(Val::Px(4.0)), justify_content: JustifyContent::SpaceBetween, ..row(16.0) }).with_children(|p| {
-                        kit.button(p, Tape::Dull, Some("ESC"), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
+                        kit.button(p, Tape::Ink, Some("ESC"), "CANCEL", 18.0).insert(MenuBtn::JoinCancel);
                         kit.button(p, Tape::Mint, Some("ENTER"), "CONNECT", 23.0).insert(MenuBtn::JoinConfirm);
                     });
                 });
@@ -411,11 +406,12 @@ pub fn join_said(kit: &Kit, addr: &JoinAddr, note: &CoopNote, addr_text: &mut Qu
             font.font_size = punched(kit, &addr.0);
         }
     }
+    let words = note.on(About::Joining);
     for (mut t, mut n) in said.iter_mut() {
-        if t.0 != note.0 {
-            say(&mut t, &note.0);
+        if t.0 != words {
+            say(&mut t, words);
         }
-        let d = if note.0.is_empty() { Display::None } else { Display::Flex };
+        let d = if words.is_empty() { Display::None } else { Display::Flex };
         if n.display != d {
             n.display = d;
         }

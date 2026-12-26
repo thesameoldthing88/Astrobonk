@@ -19,9 +19,11 @@
 use super::kit::{column, Kit, Motion, Nest, Script, Tape, CREAM, INK, SHEET_PAD};
 use super::logo::{Cuttings, Logo, Thud};
 use super::menus::{CoopNote, CoopNoteText};
+use super::patches::{Patch, Sign};
 use super::peel::Peel;
 use super::scraps::Scraps;
 use super::{console, dark, logo, peel, receipt, route, settings, shelf, title};
+use crate::content::quests::Reward;
 use crate::net::NetRole;
 use crate::AppState;
 use bevy::prelude::*;
@@ -40,10 +42,10 @@ impl Plugin for FrontPlugin {
             .add_message::<Thud>()
             .add_systems(Update, (logo::drop_letters, logo::thuds).chain().run_if(any_with_component::<Logo>))
             .add_systems(Update, (title::slip, title::checklist, title::in_session, title::snore, title::caret, title::jolted).run_if(in_state(AppState::MainMenu)))
-            .add_systems(Update, route::eager.run_if(in_state(AppState::PlanetSelect)))
+            .add_systems(Update, (route::eager, route::redeal).run_if(in_state(AppState::PlanetSelect)))
             .add_systems(OnEnter(AppState::InRun), receipt::forget)
             .add_systems(Update, receipt::remember.run_if(in_state(AppState::InRun)))
-            .add_systems(Update, receipt::print.run_if(in_state(AppState::Results)))
+            .add_systems(Update, (receipt::print, receipt::redeal).run_if(in_state(AppState::Results)))
             .add_systems(Update, (settings::settings_hands, console::follow, console::slide).chain().after(settings::settings_panel).run_if(any_with_component::<settings::SettingsRoot>))
             .add_systems(Update, (peel::peel, dark::walk));
     }
@@ -64,6 +66,17 @@ pub fn page() -> Node {
 /// Handwriting straight on the glass, for wherever there is only sky behind it.
 pub fn chalk(kit: &Kit, words: impl Into<String>, size: f32) -> impl Bundle {
     (Text::new(words), kit.font(&kit.hand, size), TextColor(CREAM), TextShadow { offset: Vec2::new(0.0, size * 0.07), color: INK })
+}
+
+/// What a quest is done for, as a patch.
+pub fn prize(r: Reward) -> Patch {
+    match r {
+        Reward::Silver(_) => Patch::Sign(Sign::Silver),
+        Reward::UnlockSuit(k) => Patch::Head(k),
+        Reward::UnlockWeapon(w) => Patch::Weapon(w),
+        Reward::UnlockPlanet(_) => Patch::Sign(Sign::Rocket),
+        Reward::TomeSlot => Patch::Sign(Sign::Pocket),
+    }
 }
 
 /// What a page is called: a strip of tape across its top.
@@ -113,7 +126,7 @@ pub fn slip_words(p: &mut Nest, kit: &Kit, note: &str) {
 /// While this machine is open to somebody, the address they need is on every page the host
 /// walks through (M20: it used to go with the title, the same frame it was written).
 pub fn hosting_slip(p: &mut Nest, kit: &Kit, role: &NetRole, note: &CoopNote, at: UiRect) {
-    if *role != NetRole::Host || note.0.is_empty() {
+    if *role != NetRole::Host || note.words.is_empty() {
         return;
     }
     p.spawn((
@@ -121,5 +134,5 @@ pub fn hosting_slip(p: &mut Nest, kit: &Kit, role: &NetRole, note: &CoopNote, at
         Motion::from(Vec2::new(0.0, -200.0), 0.15).leaning(-0.012),
         ZIndex(5),
     ))
-    .with_children(|p| slip_words(p, kit, &note.0));
+    .with_children(|p| slip_words(p, kit, &note.words));
 }

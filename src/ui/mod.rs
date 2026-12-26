@@ -6,6 +6,7 @@ pub mod console;
 pub mod coop_hud;
 pub mod dark;
 pub mod facts;
+pub mod finger;
 pub mod front;
 pub mod hud;
 pub mod ink;
@@ -37,9 +38,8 @@ pub mod visit;
 pub mod visor;
 pub mod wardrobe;
 
-use bevy::prelude::*;
 use bevy::ecs::system::SystemParam;
-
+use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 
 // ------------------------------------------------------------ what is on the glass
@@ -89,6 +89,7 @@ pub fn place_of(node: &ComputedNode, at: &UiGlobalTransform) -> Option<Rect> {
     let size = node.size * scale.abs() * k;
     (size.min_element() > 0.5).then(|| Rect::from_center_size(mid * k, size))
 }
+
 /// Full-screen centered overlay container.
 pub fn overlay_root() -> Node {
     Node {

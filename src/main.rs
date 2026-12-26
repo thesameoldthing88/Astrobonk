@@ -194,7 +194,7 @@ fn main() {
         .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
-        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
+        .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::finger::FingerPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))
         // the front of house
         .add_plugins((sets::SetsPlugin, turtle::TurtlePlugin, title::TitlePlugin, cabin::CabinPlugin, worlds::WorldsPlugin, ui::front::FrontPlugin, ui::visit::VisitPlugin))
         .add_plugins(net::NetPlugin)
@@ -385,7 +385,7 @@ fn main() {
         )
         .add_systems(
             Update,
-            (ui::menus::tome_library_input, ui::menus::refresh_tome_library)
+            (ui::menus::tome_library_input.run_if(ui::front::in_sight), ui::menus::refresh_tome_library)
                 .chain()
                 .run_if(in_state(AppState::Tomes)),
         )
@@ -1119,6 +1119,8 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);
     // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
+    commands.insert_resource(ui::menus::Selected::last(&save));
+    commands.insert_resource(ui::menus::JoinAddr::last(&save));
     if let Some(seed) = arg("--seed").and_then(|s| s.parse().ok()).filter(|_| dev_mode()) {
         run_state.run_seed = seed;
     }
@@ -1197,7 +1199,7 @@ fn enter_run(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut run_state: ResMut<run::RunState>,
-    save: Res<save::MetaSave>,
+    mut save: ResMut<save::MetaSave>,
     mut director_res: ResMut<enemies::Director>,
     mut phase: ResMut<run::RunPhase>,
     mut comet_res: ResMut<comet::Comet>,
@@ -1205,11 +1207,17 @@ fn enter_run(
     mut tut: ResMut<tutorial::Tutorial>,
     (role, mut sync, mine, mut kept): (Res<net::NetRole>, ResMut<net::RunSync>, Res<net::MyPlayerId>, ResMut<net::Kept>),
     mut storm: ResMut<events_world::DustStorm>,
-    mut banners: MessageWriter<messages::BannerMsg>,
+    (mut banners, mut note): (MessageWriter<messages::BannerMsg>, ResMut<ui::menus::CoopNote>),
 ) {
     // a joiner walks into somebody else's run, with the suit he left it in, if he was in it
     let guest = *role == net::NetRole::Client;
     if guest {
+    // (and what he set out in is laid out for him the next time, and where to if he picked that)
+    let picked = !guest && !run_state.is_daily && !dev_mode();
+    save.remember(run_state.character, picked.then(|| (run_state.chain[0], run_state.tier)));
+    if !role.is_networked() {
+        note.clear();
+    }
         run_state.joined(&save);
     }
     let back = if guest { kept.hand_back(&run_state, &sync) } else { None };
