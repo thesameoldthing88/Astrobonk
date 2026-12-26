@@ -19,6 +19,8 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
 
 ## Build & verify
 - `cargo build` — must stay free of **errors**; don't add new warnings in code you touch.
+- **`cargo run -- --headless 1` before every push, however small the change.** It runs every self-check, and
+  they pin words too: what a card promises, what a menu says, what things cost.
 - Headless smoke (no window; prints `SMOKE OK`/`SMOKE FAIL`):
   `cargo run -- --headless 2400`, `--headless 1200 --fast-boss`, `--headless 2400 --coop2`,
   `--headless 1200 --fast-boss --planet mars|darkmoon`, `--headless 1200 --fast-boss --coop2`.

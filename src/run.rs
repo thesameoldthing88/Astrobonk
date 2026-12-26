@@ -1415,10 +1415,10 @@ pub fn rules_self_check(save: &MetaSave) -> Result<(), String> {
     if roll_upgrades(&ps, save, &mut rng).iter().any(|o| matches!(o, UpgradeOption::Evolve(_))) {
         return Err("an evolution card was dealt past the cap".into());
     }
-    // (what a card holds out to him: the other half of it and its patch, or the lock)
-    use crate::ui::{cards::CardSpec, patches::{Patch, Sign}};
+    // (what a card holds out to him: the other half of it and its patch, or nothing at all)
+    use crate::ui::{cards::CardSpec, patches::Patch};
     let promise = |ps: &PlayerState| CardSpec::of(&UpgradeOption::ItemUp(pairs[1].1, Rarity::Common), ps, save, 0).hint;
-    if !matches!(promise(&ps), Some((Patch::Sign(Sign::Lock), _, false))) {
+    if promise(&ps).is_some() {
         return Err("an item card still advertised an evolution past the cap".into());
     }
     ps.evo_slots_bonus = 1; // what Tome of Ascension grants
