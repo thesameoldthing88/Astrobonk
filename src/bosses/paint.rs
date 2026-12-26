@@ -612,13 +612,14 @@ pub fn paint(
         let (t, whole) = (f.through(kind), f.whole(kind));
         out.clear();
         threats(kind, f, e.dir, planet, &mut out);
-        // under everything: what is not a warning
+        // under everything: what is not a warning (and his light under all that anybody warns of: it
+        // is only light)
         match (kind, f.step, does) {
             (BossKind::HollowCosmonaut, ..) if f.phase == 0 => {
                 if let Some(light @ Shape::Wedge { at, way, long, half }) = him::screen(f, e.dir) {
                     let inside = me.is_some_and(|p| light.depth(p.dir, ground) > 0.0);
                     let on = if f.step == Step::Enter { ease(t) } else { 1.0 };
-                    screenlight(b, planet, (at, way, long, half), on, inside, &taste);
+                    b.under(|b| screenlight(b, planet, (at, way, long, half), on, inside, &taste));
                 }
             }
             (BossKind::HollowCosmonaut, step, _) if f.phase == 1 => {
@@ -633,8 +634,10 @@ pub fn paint(
                     (_, Does::Wait) => f.t,
                     _ => 0.0,
                 };
-                rings_out(b, planet, f.mark, *waited, *waited - gone.unwrap_or(0.0));
-                quiet_light(b, planet, f, e, &taste);
+                b.under(|b| {
+                    rings_out(b, planet, f.mark, *waited, *waited - gone.unwrap_or(0.0));
+                    quiet_light(b, planet, f, e, &taste);
+                });
             }
             (BossKind::Craterpillar, Step::Warn, Does::Bloom) => star_of_cracks(b, planet, f.mark, f.aim, 4.7, t),
             (BossKind::Prospector9, ..) => {
