@@ -1225,9 +1225,13 @@ impl Acts {
     }
 
     /// A key says something else on his keyboard than on ours: the cap says what he sees. Answers
-    /// whether that is news.
-    fn learn(&mut self, code: KeyCode, said: &Key, letters: &mut BTreeMap<String, String>) -> bool {
+    /// whether that is news. (With SHIFT a letter is the same letter; whatever else there is on a
+    /// key is something else, and he slides with SHIFT.)
+    fn learn(&mut self, code: KeyCode, said: &Key, shift: bool, letters: &mut BTreeMap<String, String>) -> bool {
         let Key::Character(c) = said else { return false };
+        if shift && !c.chars().all(char::is_alphabetic) {
+            return false;
+        }
         // (the figures stay what they are: with a French keyboard they come with SHIFT)
         let Some((_, ours)) = KEYS.iter().find(|(o, n)| *o == code && n.chars().count() == 1 && !n.starts_with(|c: char| c.is_ascii_digit())) else { return false };
         let said = c.to_uppercase();
@@ -1361,9 +1365,10 @@ pub fn read(
     acts.take_in(&touch, &save.hands, save.sensitivity, time.delta_secs());
 
     let chord = keys.any_pressed([K::ControlLeft, K::ControlRight, K::AltLeft, K::AltRight, K::SuperLeft, K::SuperRight]);
+    let shift = keys.any_pressed([K::ShiftLeft, K::ShiftRight]);
     for key in typed.read().filter(|key| key.state.is_pressed() && !chord) {
         let mut letters = save.hands.letters.clone();
-        if acts.learn(key.key_code, &key.logical_key, &mut letters) {
+        if acts.learn(key.key_code, &key.logical_key, shift, &mut letters) {
             save.hands.letters = letters;
         }
     }
