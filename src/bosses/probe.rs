@@ -430,7 +430,8 @@ fn decide(
     let mut best = (f32::MAX, Vec3::ZERO, false);
     for &(way, far) in &ways {
         for jump in [false, true] {
-            if jump && !p.grounded {
+            // (nor does anybody jump in the middle of a sentence)
+            if jump && (!p.grounded || talking && kind == BossKind::HollowCosmonaut && f.phase == 2) {
                 continue;
             }
             let v0 = if jump { PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt() } else { up0 };
