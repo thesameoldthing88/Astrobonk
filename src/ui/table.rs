@@ -69,7 +69,7 @@ pub fn spread(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, save: &
         p.spawn((kit.paper(Node { width: Val::Px(SHEET), padding: SHEET_PAD, ..column(6.0) }), Motion::from(Vec2::new(60.0, 0.0), 0.05))).with_children(|p| sheet(p, kit, ps, run, palette, standing));
     });
     controls(p, kit);
-    ways_out(p, kit, role, palette);
+    ways_out(p, kit, role, palette, ps.dead);
 }
 
 /// Who, how far along, and what is left in his pocket for a bad hand.
@@ -260,7 +260,7 @@ fn last(p: &mut Nest, kit: &Kit, tape: Tape, words: &str, sure: &str, yes: &str,
     });
 }
 
-fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette) {
+fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette, down: bool) {
     let danger = palette.danger();
     p.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..row(14.0) }).with_children(|p| {
         kit.button(p, Tape::Mint, Some("ESC"), "BACK TO IT", 24.0).insert(ResumeBtn);
@@ -279,7 +279,8 @@ fn ways_out(p: &mut Nest, kit: &Kit, role: NetRole, palette: Palette) {
         }
     });
     if role.is_networked() {
-        p.spawn(Sticker::small("the squad plays on: your astronaut fights on autopilot while this menu is open", 14.0, CREAM).wrapped(Justify::Center));
+        let meanwhile = if down { "the squad plays on without you, for now" } else { "the squad plays on: your astronaut fights on autopilot while this menu is open" };
+        p.spawn(Sticker::small(meanwhile, 14.0, CREAM).wrapped(Justify::Center));
         if role == NetRole::Host {
             // (large: it is going to be read out across a room)
             p.spawn(row(9.0)).with_children(|p| {
