@@ -238,7 +238,9 @@ fn pool(up: vec3<f32>, cells: f32, keep: f32, size: f32, px: f32) -> f32 {
         return -1.0;
     }
     let there = textureSampleLevel(paint_tex, paint_smp, c, 0.0);
-    let room = min(min(abs(seam_at(c).x), 3.0) - 0.8, (there.g - 0.5) * 16.0 - 1.0) / 1.72;
+    // (and nobody puts a front door in a puddle)
+    let doorstep = length(c - ground.door.at.xyz) * ground.world.x - 5.0;
+    let room = min(min(min(abs(seam_at(c).x), 3.0) - 0.8, (there.g - 0.5) * 16.0 - 1.0), doorstep) / 1.72;
     let rho = min(size * (0.5 + 0.5 * h.z / keep), room);
     if rho < 0.5 {
         return -1.0;
