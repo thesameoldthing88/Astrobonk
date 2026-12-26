@@ -250,6 +250,9 @@ pub struct RunState {
     /// How much of the sun the Earth is holding back just now, 0..1. Every machine works it out for
     /// itself from what is on (`events::eclipse::cast_shade`); it never crosses the wire.
     pub shade: f32,
+    /// How far somebody has turned the world under its sun (radians, on top of `sun_phase`;
+    /// `bosses::hand::turns_the_world`): worked out on every machine from the fight, like `shade`.
+    pub spun: f32,
     /// The §13 "difficulty as options" in force right now — the HOST's, kept current from
     /// its settings by `director::sync_assist_options` and streamed to joiners.
     pub assist: AssistOptions,
@@ -441,6 +444,7 @@ impl RunState {
             sun_shrink: 0.0,
             sun_eat_secs: 0.0,
             shade: 0.0,
+            spun: 0.0,
             assist: save.assist,
             assisted: save.assist.is_assisted(),
             character,

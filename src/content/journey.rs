@@ -81,11 +81,10 @@ pub static STOPS: [Stop; 7] = [
     },
     Stop {
         world: PlanetKind::Pebble,
-        // (until it has its own: THE JACK, THE BALLOON DOG and THE HAND)
         fight: Some(Fight {
             clock: 360.0,
             minis: [BossKind::TheJack, BossKind::BalloonDog],
-            boss: BossKind::Craterpillar,
+            boss: BossKind::TheHand,
             mast: Mast::Coil,
             part: Part::OtherGlove,
             deep: 1.5,

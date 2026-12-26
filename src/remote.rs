@@ -155,8 +155,11 @@ fn refit_remote_rigs(
 pub(crate) fn drive_remote_transforms(
     time: Res<Time>,
     planet: Res<CurrentPlanet>,
+    (timetable, link): (Res<crate::worlds::pebble::train::Timetable>, Option<Res<bevy_replicon_renet::RenetClient>>),
     mut q: Query<(&crate::net::NetTransform, &mut RemoteAstronaut, &mut Transform)>,
 ) {
+    // how long ago what is drawn of them was so
+    let late = link.map_or(0.0, |l| l.rtt() as f32).min(0.4) + 1.0 / REMOTE_SMOOTH_RATE;
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
@@ -205,7 +208,7 @@ pub(crate) fn drive_remote_transforms(
         r.grounded = grounded;
         r.sliding = nt.sliding;
 
-        let up = r.dir;
+        let up = timetable.along(&planet, r.dir, r.height, late);
         tf.translation = planet.surface_point(up) + up * (r.height + PLAYER_HEIGHT * 0.5);
         tf.rotation = sphere::frame_quat(up, r.facing);
     }

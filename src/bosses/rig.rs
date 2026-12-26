@@ -12,6 +12,7 @@
 //! * The gallery hangs whole fights in a row (`horde-fight:NAME`, [`moments`]).
 
 mod balloon;
+mod glove;
 mod jack;
 
 use super::*;
@@ -71,7 +72,7 @@ pub struct Look<'a> {
 
 pub fn has(kind: BossKind) -> bool {
     use BossKind::*;
-    matches!(kind, HollowCosmonaut | WelcomeCommittee | Prospector9 | PartyLine | Ballerina | TheJack | BalloonDog)
+    matches!(kind, HollowCosmonaut | WelcomeCommittee | Prospector9 | PartyLine | Ballerina | TheJack | BalloonDog | TheHand)
 }
 
 const N: usize = 28;
@@ -108,7 +109,7 @@ fn at(p: Vec3, q: Quat) -> Transform {
 
 /// Two bones from `a` toward `c`, and which way the joint between them goes: where that is, and
 /// where the second one ends.
-fn bend(a: Vec3, c: Vec3, (l0, l1): (f32, f32), pole: Vec3) -> (Vec3, Vec3) {
+pub(super) fn bend(a: Vec3, c: Vec3, (l0, l1): (f32, f32), pole: Vec3) -> (Vec3, Vec3) {
     let far = (c - a).length().clamp((l0 - l1).abs() + 0.02, (l0 + l1) * 0.999);
     let dir = (c - a).normalize_or(Vec3::NEG_Y);
     let along = (l0 * l0 - l1 * l1 + far * far) / (2.0 * far);
@@ -1377,6 +1378,9 @@ const SHELF: f32 = 4000.0;
 
 /// A figure on a shelf: at this moment of its fight, on a flat floor, with somebody in front of it.
 pub fn posed(kind: BossKind, f: &Fight, now: f32, aim: Vec3) -> Figure {
+    if kind == BossKind::TheHand {
+        return glove::posed(f, now);
+    }
     let l = Look { now, hp: phases(kind)[f.phase as usize].until + 0.02, flinch: 0.0, gait: now * 0.4, man: v(0.0, 0.9, -7.0), aim, floor: &level, spin: now, radius: SHELF };
     // (what a snake has behind it)
     let trail: VecDeque<Vec3> = (1..40).map(|i| i as f32 * 0.25).map(|d| v((d * 0.45).sin() * 1.2, 0.0, d)).collect();
@@ -1385,6 +1389,9 @@ pub fn posed(kind: BossKind, f: &Fight, now: f32, aim: Vec3) -> Figure {
 
 /// All in one piece, for its name in the gallery and for the ring (`horde::figures::whole`).
 pub fn whole(kind: BossKind) -> Figure {
+    if kind == BossKind::TheHand {
+        return glove::whole();
+    }
     let f = Fight { step: Step::Strike, at: if kind == BossKind::Ballerina { 1 } else { 0 }, ..Fight::new(Vec3::Y, Vec3::NEG_Z) };
     let l = Look { now: 0.4, hp: 1.0, flinch: 0.0, gait: 0.1, man: v(0.0, 0.9, -7.0), aim: v(0.0, 0.9, -7.0), floor: &level, spin: 0.1, radius: SHELF };
     match kind {
@@ -1403,6 +1410,9 @@ pub fn whole(kind: BossKind) -> Figure {
 /// which step, and how far through that.
 pub fn moments(kind: BossKind) -> Vec<Fight> {
     use Step::*;
+    if kind == BossKind::TheHand {
+        return glove::moments();
+    }
     let list: &[(u8, u8, Step, f32)] = match kind {
         BossKind::HollowCosmonaut => &[
             (0, 1, Warn, 0.05), (0, 1, Warn, 0.45), (0, 1, Warn, 0.99), (0, 6, Strike, 0.65), (0, 13, Warn, 0.95), (0, 13, Strike, 0.05),
@@ -1557,6 +1567,7 @@ pub fn assemble(
     mut q: Query<(&Enemy, &Boss, &Fight, &Transform, &MeshTag, &mut Rig)>,
     mut kids: Query<(&mut Transform, &mut MeshTag, &mut Visibility), (Without<Enemy>, Without<Player>)>,
     mut meshes: ResMut<Assets<Mesh>>,
+    tips: Query<(&Enemy, &Part), With<hand::Tip>>,
 ) {
     let Some(planet) = planet else { return };
     let _clock = probe::stopwatch("rig", !q.is_empty());
@@ -1564,6 +1575,10 @@ pub fn assemble(
     for (e, b, f, tf, tag, mut rig) in &mut q {
         let kind = b.kind;
         let size = kind.def().scale;
+        if kind == BossKind::TheHand {
+            glove::hang(&mut rig, e, f, tf, tag, &planet, time.elapsed_secs_wrapped(), dt, tips.iter().map(|(e, p)| (p.idx as usize, e.flash)), &mut kids);
+            continue;
+        }
         // (its own space is in metres, and stands on the ground)
         let feet = tf.translation - tf.rotation * Vec3::Y * 0.6 * size;
         let back = tf.rotation.inverse();
@@ -1707,7 +1722,7 @@ pub fn his_lamp(
     time: Res<Time>,
     mut bits: ResMut<crate::bits::Bits>,
     q: Query<(&Boss, &Fight, &Transform, &Rig)>,
-    there: Query<(&crate::orbit::Guest, &Transform)>,
+    there: Query<(&crate::orbit::Guest, &Transform), Without<hand::farewell::WavesOn>>,
     pieces: Query<&Transform, Without<Boss>>,
 ) {
     use super::cosmonaut::{since_answered, LAMP, LEAVES, LIFTS};
@@ -1723,16 +1738,27 @@ pub fn his_lamp(
 }
 
 /// Every machine: he is up there. What he is made of stays, when whoever he was in the fight is
-/// gone, with his lamp on and his arms out, for as long as there is this world.
+/// gone, with his lamp on and his arms out, for as long as there is this world. (And so is the Hand, and
+/// waves.)
 pub fn into_the_ring(
     mut commands: Commands,
     planet: Option<Res<CurrentPlanet>>,
     orbit: Option<Res<crate::orbit::Orbit>>,
     q: Query<(Entity, &Boss, &Fight, &Transform, &Rig)>,
     pieces: Query<&Transform, Without<Boss>>,
+    time: Res<Time>,
 ) {
     let (Some(planet), Some(orbit)) = (planet, orbit) else { return };
     for (id, b, f, tf, rig) in &q {
+        if f.is(b.kind, Does::Farewell, Step::Rest) {
+            let hand = hand::pose(f, f.mark, time.elapsed_secs_wrapped(), planet.radius, &|d| planet.surface(d));
+            let on = Transform::from_translation(hand.at);
+            let stays = hand::farewell::WavesOn { pieces: rig.pieces.clone(), up: f.spot, since: 0.0 };
+            let it = commands.spawn((orbit.receive(hand.at, Vec3::ZERO, planet.radius), stays, on, Visibility::Inherited, crate::planet::StageScoped, crate::planet::Keepsake)).id();
+            commands.entity(it).add_children(&rig.pieces);
+            commands.entity(id).remove::<Rig>();
+            continue;
+        }
         if b.kind != BossKind::HollowCosmonaut || !f.is(b.kind, Does::Leave, Step::Rest) {
             continue;
         }

@@ -40,6 +40,8 @@ pub struct Soul {
     pub high: f32,
     pub vel: Vec3,
     pub grounded: bool,
+    /// Which way his lens looks, over the ground.
+    pub looks: Vec3,
 }
 
 /// Everything a fight happens in.
@@ -60,7 +62,8 @@ pub struct Arena<'w, 's> {
     pub parts: Query<'w, 's, (Entity, &'static mut Enemy, &'static mut Part), Without<Boss>>,
     pub shafts: Query<'w, 's, (Entity, &'static mut Part), Without<Enemy>>,
     #[allow(clippy::type_complexity)]
-    people: Query<'w, 's, (Entity, &'static mut Player, &'static PlayerState, &'static PlayerId), Without<Enemy>>,
+    #[allow(clippy::type_complexity)]
+    people: Query<'w, 's, (Entity, &'static mut Player, &'static PlayerState, &'static PlayerId, &'static crate::player::InputIntent), Without<Enemy>>,
     pub grips: Query<'w, 's, &'static mut cosmonaut::Grip>,
     hurts: MessageWriter<'w, PlayerHitMsg>,
     kills: MessageWriter<'w, KillMsg>,
@@ -105,6 +108,7 @@ impl Me<'_> {
 
 /// Four times a second whoever stands in something that goes on hurting is hurt by it again.
 const TICKS: f32 = 0.25;
+const SWIFT: f32 = 0.08;
 
 impl Arena<'_, '_> {
     /// Whoever is nearest to `dir`.
@@ -129,8 +133,10 @@ impl Arena<'_, '_> {
     /// Bring it down on everybody who is in it: Milo, whoever is with him, and the horde (of whom
     /// it caught so many).
     pub fn land(&mut self, by: Entity, damage: f32, th: &Threat, clock: f32, dt: f32) -> u32 {
-        let beat = (clock / TICKS).floor() != ((clock - dt) / TICKS).floor();
-        let wave = matches!(th.shape, Shape::Wave { .. });
+        // (what comes past at twenty metres a second is not over anybody when the next quarter is up)
+        let ticks = if th.swift { SWIFT } else { TICKS };
+        let beat = (clock / ticks).floor() != ((clock - dt) / ticks).floor();
+        let wave = th.swift || matches!(th.shape, Shape::Wave { .. });
         // (a wave is on a man for a tenth of a second)
         if th.dose == Dose::While && !beat && !wave {
             return 0;
@@ -184,7 +190,7 @@ impl Arena<'_, '_> {
     /// Throw a body: here, and (by the same message a friend's shove goes by) on the machine of
     /// whoever is in it.
     pub fn throw(&mut self, s: &Soul, up: f32, out: Vec3) {
-        let Ok((_, mut p, ps, pid)) = self.people.get_mut(s.id) else { return };
+        let Ok((_, mut p, ps, pid, _)) = self.people.get_mut(s.id) else { return };
         if ps.dead {
             return;
         }
@@ -268,8 +274,8 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
     let souls: Vec<Soul> = w
         .people
         .iter()
-        .filter(|(_, _, ps, _)| !ps.dead)
-        .map(|(id, p, ..)| Soul { id, dir: p.dir, high: p.height, vel: p.vel_t, grounded: p.grounded })
+        .filter(|(_, _, ps, ..)| !ps.dead)
+        .map(|(id, p, _, _, i)| Soul { id, dir: p.dir, high: p.height, vel: p.vel_t, grounded: p.grounded, looks: crate::events::looks(p, i) })
         .collect();
     *w.souls = souls;
     // (somebody waits for an answer: whoever else is about waits with him)
@@ -289,7 +295,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
             continue;
         }
         f.clock += dt;
-        if w.hush.0 && kind != BossKind::HollowCosmonaut {
+        if w.hush.0 && !boss.is_done() {
             stand_by(kind, &mut e, &mut f, him, &w.souls, &w.planet, dt);
             (boss.phase, e.speed) = (f.phase, 0.0);
             place(kind, &mut e, &f, &mut tf, &w.planet, dt);
@@ -402,6 +408,7 @@ fn begin(me: &mut Me, w: &mut Arena) {
         BossKind::Ballerina => ballerina::begin(me, w),
         BossKind::TheJack => jack::begin(me, w),
         BossKind::BalloonDog => balloon::begin(me, w),
+        BossKind::TheHand => hand::begin(me, w),
     }
 }
 
@@ -418,6 +425,7 @@ fn tick(me: &mut Me, w: &mut Arena) {
         BossKind::Ballerina => ballerina::tick(me, w),
         BossKind::TheJack => jack::tick(me, w),
         BossKind::BalloonDog => balloon::tick(me, w),
+        BossKind::TheHand => hand::tick(me, w),
     }
 }
 
@@ -440,6 +448,11 @@ pub fn hands(mut uses: MessageReader<Use>, mut q: Query<(&Boss, &mut Fight)>, pe
                 }
                 ledger.answered = Some(u.by);
                 info!("THE HOLLOW COSMONAUT was answered by player {}", u.by);
+            }
+            if u.thing == hand::farewell::WAVE_BACK && b.kind == BossKind::TheHand && hand::farewell::waves(&f) {
+                hand::farewell::answer(&mut f, u.by);
+                ledger.answered = Some(u.by);
+                info!("THE HAND was waved back at by player {}", u.by);
             }
         }
     }

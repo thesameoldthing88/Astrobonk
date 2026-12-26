@@ -364,6 +364,9 @@ pub struct RunSnapMsg {
     pub hoard: Option<([f32; 3], u8)>,
     /// They are between two worlds (`passage::Between`).
     pub between: Option<(u8, u8, f32, f32)>,
+    // ---- appended (P15) ----
+    /// How far the Hand has turned the world under its sun, for whoever comes after it has gone.
+    pub spun: f32,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -601,6 +604,11 @@ pub struct BossRec {
     pub mark: [f32; 3],
     pub way: [f32; 3],
     pub extra: f32,
+    pub spot: [f32; 3],
+    pub began: f32,
+    pub out: u8,
+    pub who: u8,
+    pub when: f32,
 }
 
 /// Something of a boss that stands somewhere of its own (`bosses::Part`): a helmet of the choir,
@@ -1478,6 +1486,7 @@ fn push_run_snapshot(
             rung: run.rung.map(|r| (r.by, r.ago)),
             hoard: run.hoard.map(|h| (h.at.to_array(), h.cards)),
             between: run.between.map(|b| b.to_wire()),
+            spun: run.spun,
         },
     });
 }
@@ -1573,6 +1582,9 @@ fn apply_run_snapshot(
         run.rung = m.rung.map(|(by, ago)| crate::door::Rung::told(run.rung, by, ago));
         run.hoard = m.hoard.map(|(at, cards)| crate::door::Hoard { at: Vec3::from_array(at), cards });
         run.between = m.between.map(|b| crate::passage::Between::told(run.between, b));
+        if m.boss_dead {
+            run.spun = m.spun; // (until then the fight says it: `hand::turns_the_world`)
+        }
         sync.seeded = true;
         if first {
             info!("NET adopted host run: seed={} stage={}", m.run_seed, m.stage);
@@ -3362,8 +3374,11 @@ fn reset_after_session(
 //    and on a joiner's machine to his own, from the same fight: the ground letting go
 //    (`cosmonaut::fall`), the way through the planet (`prospector::ride`). A blow that throws is
 //    a `CoopFx::Shove`, like any other. A hand on the telephone, or on the Cosmonaut's, is a
-//    `UseMsg` (things 32 and 33: `party_line::PHONE`, `cosmonaut::ANSWER`), and what comes of
-//    it is a step of the fight, which everybody is sent anyway.
+//    `UseMsg` (things 32, 33 and 34: `party_line::PHONE`, `cosmonaut::ANSWER`,
+//    `hand::farewell::WAVE_BACK`), and what comes of it is a step of the fight, which everybody is
+//    sent anyway. How far the Hand has turned the world (`RunState::spun`) is worked out from the
+//    fight on every machine (`hand::turns_the_world`): the sun is where it is for all of them. (The
+//    snapshot has it too, for whoever drops in when the Hand has gone.)
 //    Repro: `--boss NAME [--phase N]` with `--dev`, both sides `--netlog`: BOSS LOG lines.
 //
 // 3. ENEMY STREAMING — DONE (see netenemy.rs): compact quantized records with interest

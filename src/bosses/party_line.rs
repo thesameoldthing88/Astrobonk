@@ -174,9 +174,11 @@ pub fn phones(
         return;
     }
     for (b, e, f) in &bosses {
-        let (thing, reach, line) = match b.kind {
-            BossKind::PartyLine if rings_for(f) => (PHONE, REACH, "[use] Pick up"),
-            BossKind::HollowCosmonaut if f.is(b.kind, Does::Wait, Step::Strike) => (cosmonaut::ANSWER, cosmonaut::ANSWER_REACH, "[use] Answer"),
+        let (thing, reach, line, says) = match b.kind {
+            BossKind::PartyLine if rings_for(f) => (PHONE, REACH, "[use] Pick up", Some(Sfx::PickUp)),
+            BossKind::HollowCosmonaut if f.is(b.kind, Does::Wait, Step::Strike) => (cosmonaut::ANSWER, cosmonaut::ANSWER_REACH, "[use] Answer", Some(Sfx::PickUp)),
+            // (from wherever he stands. It is a wave)
+            BossKind::TheHand if hand::farewell::waves(f) => (hand::farewell::WAVE_BACK, f32::INFINITY, "[use] Wave back", None),
             _ => continue,
         };
         if sphere::arc_dist(p.dir, e.dir, planet.radius) > reach {
@@ -187,7 +189,9 @@ pub fn phones(
             // (once is enough: the host will say what comes of it)
             *hung_up = time.elapsed_secs() + 0.6;
             uses.write(Use { by: id.0, thing, paid: 0 });
-            sfx.write(SfxMsg(Sfx::PickUp));
+            if let Some(says) = says {
+                sfx.write(SfxMsg(says));
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ use crate::horde::{Act, EdgeLight, Fate};
 use crate::milo::{Milo, MiloPart};
 use crate::planet::CurrentPlanet;
 use crate::player::{InputIntent, LocalPlayer, Player};
+use crate::run::RunState;
 use crate::sphere;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
@@ -53,7 +54,10 @@ fn struck(tag: u32, awe: f32) -> u32 {
 }
 
 /// What there is to look at, if they are all to look at something; `him` is whoever this screen is for.
-fn sight_of(event: &Event, show: &eclipse::Show, parade: &Parade, him: Option<Vec3>, r: f32) -> Option<Vec3> {
+fn sight_of(event: &Event, run: &RunState, show: &eclipse::Show, parade: &Parade, him: Option<Vec3>, r: f32) -> Option<Vec3> {
+    if event.awe {
+        return crate::bosses::hand::show::overhead(run);
+    }
     let on = event.now().filter(|_| event.spellbound())?;
     match on.kind {
         EventKind::Eclipse => show.gaze(),
@@ -67,7 +71,7 @@ fn sight_of(event: &Event, show: &eclipse::Show, parade: &Parade, him: Option<Ve
 pub fn everybody_looks(
     time: Res<Time>,
     event: Res<Event>,
-    (show, parade, planet): (Res<eclipse::Show>, Res<Parade>, Res<CurrentPlanet>),
+    (run, show, parade, planet): (Res<RunState>, Res<eclipse::Show>, Res<Parade>, Res<CurrentPlanet>),
     me: Query<&Transform, (With<LocalPlayer>, Without<Enemy>)>,
     mut sight: Local<Sight>,
     mut q: Query<(Entity, &Enemy, &mut Transform, &mut MeshTag, Option<&EnemyVis>), (Without<Buried>, Without<crate::interact::Pot>, Without<EdgeLight>, Without<CraterpillarSegment>)>,
@@ -78,7 +82,7 @@ pub fn everybody_looks(
     if dt <= 0.0 {
         return;
     }
-    let at = sight_of(&event, &show, &parade, me.iter().next().map(|tf| tf.translation), planet.radius);
+    let at = sight_of(&event, &run, &show, &parade, me.iter().next().map(|tf| tf.translation), planet.radius);
     match at {
         Some(at) => {
             if sight.at == Vec3::ZERO || sight.until.is_some() {
@@ -183,13 +187,13 @@ pub fn they_look_for_him(
 pub fn he_looks_too(
     time: Res<Time>,
     event: Res<Event>,
-    (show, parade, planet): (Res<eclipse::Show>, Res<Parade>, Res<CurrentPlanet>),
+    (run, show, parade, planet): (Res<RunState>, Res<eclipse::Show>, Res<Parade>, Res<CurrentPlanet>),
     mut men: Query<(&Milo, &mut Player, &InputIntent)>,
     mut heads: Query<&mut Transform, (With<MiloPart>, Without<Milo>)>,
     mut back: Local<f32>,
 ) {
     // (at a recess they end by looking at him: he need not)
-    let at = sight_of(&event, &show, &parade, None, planet.radius);
+    let at = sight_of(&event, &run, &show, &parade, None, planet.radius);
     let step = time.delta_secs() / NODS;
     *back = (*back + if at.is_some() { step } else { -step }).clamp(0.0, 1.0);
     if *back <= 0.0 {

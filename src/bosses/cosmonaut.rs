@@ -119,7 +119,8 @@ type Ours = Or<(
     Or<(With<OrbitChunk>, With<Singularity>, With<TrailPatch>)>,
 )>;
 
-/// Every machine: does he sit there, and is it still quiet after him?
+/// Every machine: does he sit there, and is it still quiet after him? (Or does the Hand hold the world up
+/// to have a look at it: `bosses::done`.)
 #[allow(clippy::type_complexity)]
 pub fn hush(
     mut commands: Commands,
@@ -130,7 +131,7 @@ pub fn hush(
     flying: Query<Entity, Or<(Theirs, Ours)>>,
     mut horde: Query<(&mut Enemy, Option<&mut Beamer>), Without<Boss>>,
 ) {
-    let is = q.iter().any(|(b, f)| b.kind == HollowCosmonaut && f.phase == 3);
+    let is = q.iter().any(|(b, f)| done(b.kind, f.phase));
     // (somebody who walked out on him is not followed by it to another world)
     let still = if planet.is_changed() { 0.0 } else { hush.1 - time.delta_secs() };
     let left = if is { STILL } else { still.max(0.0) };
@@ -161,7 +162,7 @@ pub struct Margin;
 ///
 /// (And the radio has nothing to say until there is an answer: that is the one thing it says, and it says
 /// it in the middle, wherever there may have been room for the last thing it said: both sides of the
-/// glass are taken until then.)
+/// glass are taken until then. While somebody waves it is the middle that is.)
 #[allow(clippy::type_complexity)]
 pub fn helmet_off(
     mut commands: Commands,
@@ -184,8 +185,10 @@ pub fn helmet_off(
     }
     let gone = *off >= 1.0;
     if gone && margins.is_empty() {
-        for (left, right) in [(Val::ZERO, Val::Auto), (Val::Auto, Val::ZERO)] {
-            let side = Node { position_type: PositionType::Absolute, top: Val::ZERO, left, right, width: Val::Percent(22.0), height: Val::Percent(40.0), ..default() };
+        let waves = him.iter().any(|(b, _)| b.kind == BossKind::TheHand);
+        let sides = [(Val::ZERO, Val::Auto, 22.0), (Val::Auto, Val::ZERO, 22.0)];
+        for &(left, right, wide) in if waves { &[(Val::Percent(29.0), Val::Auto, 42.0)][..] } else { &sides[..] } {
+            let side = Node { position_type: PositionType::Absolute, top: Val::ZERO, left, right, width: Val::Percent(wide), height: Val::Percent(40.0), ..default() };
             commands.spawn((Margin, Taken, side, Pickable::IGNORE, StageScoped));
         }
     } else if !gone {
@@ -211,7 +214,7 @@ pub fn helmet_off(
         }
     }
     *ours &= gone;
-    let waits = him.iter().any(|(b, f)| b.is_done() && f.does(b.kind) != Does::Leave);
+    let waits = him.iter().any(|(b, f)| b.kind == HollowCosmonaut && b.is_done() && f.does(b.kind) != Does::Leave);
     for (mut tf, mut v) in &mut radio {
         let quiet = gone && waits;
         if quiet && *v != Visibility::Hidden {
@@ -464,9 +467,13 @@ pub fn everybody_looks(
     mut watch: Local<bevy::platform::collections::HashMap<Entity, (f32, Vec3)>>,
     (mut since, mut last): (Local<f32>, Local<Vec3>),
 ) {
-    let his = him.iter().find(|(b, ..)| b.kind == HollowCosmonaut);
-    if let Some((_, tf, _)) = his {
-        *last = tf.translation;
+    for (b, tf, f) in &him {
+        if b.kind == HollowCosmonaut {
+            *last = tf.translation;
+        } else if let Some(at) = planet.as_ref().and_then(|p| hand::farewell::looked_at(b.kind, f, p.radius)) {
+            // (that one goes under on one side of the world and comes up on another: they look for it)
+            *last = if *since > 0.0 { last.lerp(at, 1.0 - (-2.4 * time.delta_secs()).exp()) } else { at };
+        }
     }
     // (nobody can throw his head back further than that)
     let looking = |tf: &Transform, dir: Vec3, at: Vec3| {
@@ -524,15 +531,20 @@ pub fn everybody_looks(
 pub fn he_looks(
     time: Res<Time>,
     hush: Res<Hush>,
-    him: Query<(&Boss, &Transform)>,
+    him: Query<(&Boss, &Transform, &Fight)>,
+    planet: Option<Res<CurrentPlanet>>,
     mut me: Query<(&Milo, &mut Player, &PlayerState, &crate::player::InputIntent, &GlobalTransform), With<crate::player::LocalPlayer>>,
     mut heads: Query<&mut Transform, (With<MiloPart>, Without<Milo>, Without<Boss>)>,
     (mut at, mut back): (Local<Vec3>, Local<f32>),
 ) {
-    if let Some((_, tf)) = him.iter().find(|(b, _)| b.is_done()) {
-        *at = tf.translation + tf.translation.normalize_or(Vec3::Y) * 4.2;
-    }
     let ease = 1.0 - (-3.0 * time.delta_secs()).exp();
+    if let Some((b, tf, f)) = him.iter().find(|(b, ..)| b.is_done()) {
+        *at = match planet.as_ref().and_then(|p| hand::farewell::looked_at(b.kind, f, p.radius)) {
+            Some(hand) if hush.is_changed() || *at == Vec3::ZERO => hand,
+            Some(hand) => at.lerp(hand, ease),
+            None => tf.translation + tf.translation.normalize_or(Vec3::Y) * 4.2,
+        };
+    }
     for (milo, mut p, ps, intent, tf) in &mut me {
         let stands = hush.0 && !ps.dead && intent.wish == Vec3::ZERO && p.vel_t.length() < 0.5 && p.grounded;
         let to = *at - (tf.translation() + p.dir * 0.6);

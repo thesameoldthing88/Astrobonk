@@ -3,6 +3,7 @@
 //! piece, painted in four colours, and have a seam.
 
 pub(crate) mod balloon;
+pub(crate) mod hand;
 pub(crate) mod jack;
 
 use super::cast::*;

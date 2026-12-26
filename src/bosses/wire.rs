@@ -22,6 +22,9 @@ pub struct NetBoss {
     target: Vec3,
     aim: Vec3,
     way: Vec3,
+    /// ...and the two of its numbers that go on all the time with somebody (`hand::glides`).
+    mark: Vec3,
+    extra: f32,
     /// The host's clock when it said so: whatever was said before that is overtaken.
     heard: f32,
     /// As `NetEnemy::told`.
@@ -53,6 +56,7 @@ pub fn code(k: BossKind) -> u8 {
         // ---- Pebble (P15)
         BossKind::TheJack => 9,
         BossKind::BalloonDog => 10,
+        BossKind::TheHand => 11,
     }
 }
 
@@ -91,6 +95,11 @@ pub fn stream(
             mark: f.mark.to_array(),
             way: f.way.to_array(),
             extra: f.extra,
+            spot: f.spot.to_array(),
+            began: f.began,
+            out: f.out,
+            who: f.who,
+            when: f.when,
         })
         .collect();
     // (a bead on the string is where the head has been: a joiner has a head of his own)
@@ -158,13 +167,18 @@ pub fn receive(
                 mark: Vec3::from(r.mark),
                 way: Vec3::from(r.way),
                 extra: r.extra,
+                spot: Vec3::from(r.spot),
+                began: r.began,
+                out: r.out,
+                who: r.who,
+                when: r.when,
                 ..Fight::new(dir, Vec3::from(r.way))
             };
             let Some(ent) = index.0.get(&r.id).copied() else {
                 // Mesh comes from BossKind, NOT Enemy.kind: every boss is a Bruiser to the
                 // crowd's side of the game (`body_of`).
                 let e = Enemy { hp: r.hp_frac, ..body_of(kind, dir) };
-                let net = NetBoss { target: dir, aim: told.aim, way: told.way, heard: r.clock, told: 0.0 };
+                let net = NetBoss { target: dir, aim: told.aim, way: told.way, mark: told.mark, extra: told.extra, heard: r.clock, told: 0.0 };
                 let ent = commands.spawn((e, net, NetId(r.id))).id();
                 raise(&mut commands, &assets, &planet, ent, kind, told, dir);
                 index.0.insert(r.id, ent);
@@ -182,13 +196,19 @@ pub fn receive(
             }
             e.hp = r.hp_frac;
             (nb.target, nb.aim, nb.way, nb.heard) = (dir, told.aim, told.way, r.clock);
+            (nb.mark, nb.extra) = (told.mark, told.extra);
+            // (what glides is eased to, like where it stands: `drive`)
+            let (mark, extra) = hand::glides(kind, &told);
+            let near = f.phase == told.phase && f.mark.distance(told.mark) < 0.25 && (f.extra - told.extra).abs() < 3.0;
+            let (mark, extra) = (if mark && near { f.mark } else { told.mark }, if extra && near { f.extra } else { told.extra });
             // The clock runs on by itself: what the wire says of it comes in fits and starts, and
             // is only leant toward. A new step is where it is.
             if f.stamp() == told.stamp() && (f.t - told.t).abs() < 0.15 {
                 (f.t, f.clock) = (f.t + (told.t - f.t) * 0.25, f.clock + (told.clock - f.clock) * 0.25);
-                (f.mark, f.extra) = (told.mark, told.extra);
+                (f.mark, f.extra, f.spot) = (mark, extra, told.spot);
+                (f.began, f.out, f.who, f.when) = (told.began, told.out, told.who, told.when);
             } else {
-                *f = Fight { way: f.way, ..told };
+                *f = Fight { way: f.way, mark, extra, ..told };
             }
         }
         for r in &m.parts {
@@ -230,8 +250,8 @@ pub fn receive(
         for id in dead {
             let Some(ent) = index.0.remove(&id) else { continue };
             // a boss is never culled, so one that stopped arriving is one that died; all but the
-            // one who went home (`cosmonaut`)
-            if let Some((e, b, ..)) = q.get(ent).ok().filter(|(_, b, ..)| b.kind != BossKind::HollowCosmonaut) {
+            // one who went home (`cosmonaut`), and the one who only went (`hand`)
+            if let Some((e, b, ..)) = q.get(ent).ok().filter(|(_, b, ..)| !matches!(b.kind, BossKind::HollowCosmonaut | BossKind::TheHand)) {
                 leaves(ent, e.scale, if b.kind.def().is_stage_boss { crate::orbit::Heft::Boss } else { crate::orbit::Heft::Elite }, b.kind);
             }
             if let Ok(mut ec) = commands.get_entity(ent) {
@@ -243,16 +263,23 @@ pub fn receive(
 
 /// CLIENT: ease each of them toward where the host has it. (Where the move itself carries it,
 /// `bosses::place` has the last word, and this goes on from there.)
-pub fn drive(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut q: Query<(&mut Enemy, &NetBoss, &mut Fight)>) {
+pub fn drive(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut q: Query<(&mut Enemy, &Boss, &NetBoss, &mut Fight)>) {
     let Some(planet) = planet else { return };
     let k = 1.0 - (-NET_ENEMY_SMOOTH_RATE * time.delta_secs()).exp();
     let ease = |from: Vec3, to: Vec3| {
         let off = from.angle_between(to);
         if off * planet.radius > NET_ENEMY_SNAP_ARC { to } else { sphere::step_toward(from, to, off * k) }
     };
-    for (mut e, nb, mut f) in &mut q {
+    for (mut e, b, nb, mut f) in &mut q {
         e.dir = ease(e.dir, nb.target);
         f.aim = ease(f.aim, nb.aim);
+        let (mark, extra) = hand::glides(b.kind, &f);
+        if mark {
+            f.mark = ease(f.mark, nb.mark);
+        }
+        if extra {
+            f.extra += (nb.extra - f.extra) * k;
+        }
         let up = e.dir;
         f.way = turned(flat(f.way, up), flat(nb.way, up), up, std::f32::consts::PI * k);
     }

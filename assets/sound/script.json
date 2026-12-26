@@ -166,5 +166,11 @@
   {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"},
   {"id": "recess_1", "who": "dot", "when": "recess", "later": true, "text": "That's the bell. You've got twenty minutes. ... Seconds. Twenty seconds.", "how": "a teacher who has said this ten thousand times, and then looks at the clock"},
   {"id": "hiccups_1", "who": "dot", "when": "hiccups", "later": true, "text": "It's got the hiccups. ... Don't frighten it.", "how": "a diagnosis; then very softly, as if it could hear her"},
-  {"id": "windup_1", "who": "dot", "when": "windup", "later": true, "text": "It goes where it's pointed. So get behind it, and point.", "how": "an engineer, pleased with how simple it is"}
+  {"id": "windup_1", "who": "dot", "when": "windup", "later": true, "text": "It goes where it's pointed. So get behind it, and point.", "how": "an engineer, pleased with how simple it is"},
+  {"id": "jack_1", "who": "dot", "when": "jack", "later": true, "text": "Nobody open that. ... It doesn't need anybody to open it, does it.", "how": "an order, and then she has read the label"},
+  {"id": "dog_1", "who": "dot", "when": "dog", "later": true, "text": "It's a balloon. It's only a balloon. Mind the bang.", "how": "reassuring him, then herself, then practical"},
+  {"id": "dog_loose_1", "who": "dot", "when": "dog_loose", "later": true, "text": "Let it get it out of its system.", "how": "somebody who has given a great many birthday parties"},
+  {"id": "hand_shadow_1", "who": "dot", "when": "hand_shadow", "later": true, "text": "Something went over you just now. ... It had fingers.", "how": "she would rather not have been the one to notice; the second sentence very level"},
+  {"id": "hand_comes_1", "who": "dot", "when": "hand_comes", "later": true, "text": "There's a hand, Milo. There's a hand in the sky.", "how": "the first sentence a report, the second not; weight on 'sky'"},
+  {"id": "hand_waves_1", "who": "dot", "when": "hand_waves", "later": true, "text": "It's waving. ... Well, wave back.", "how": "wonder, then manners, because she cannot think what else one does"}
 ]

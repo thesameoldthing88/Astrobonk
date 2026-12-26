@@ -323,6 +323,7 @@ impl Body {
             Body::Boss(BossKind::Ballerina) => BOSSES + 8,
             Body::Boss(BossKind::TheJack) => BOSSES + 9,
             Body::Boss(BossKind::BalloonDog) => BOSSES + 10,
+            Body::Boss(BossKind::TheHand) => BOSSES + 11,
             Body::Bead(_) => ROWS - 1,
         }
     }
@@ -824,6 +825,9 @@ pub fn self_check() -> Result<String, String> {
             Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald | EnemyKind::WindUp) => 1400,
             Body::Crowd(_) => 1000,
             // one at a time as well, and as high as a house
+            // (and a hand as big as a street: nobody else has pieces that fill the picture)
+            // (there is one of it, and at times nothing else in the picture: a round finger has to be round)
+            Body::Boss(BossKind::TheHand) => 21500,
             Body::Boss(k) if crate::bosses::rig::has(k) => 9000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,

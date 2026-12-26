@@ -18,6 +18,7 @@
 //! | the two of Mars | `welcome` (the tube man), `prospector` |
 //! | the two of the Dark Moon | `party_line` (the telephone), `ballerina` |
 //! | the two of Pebble | `jack` (in the box), `balloon` (the dog) |
+//! | THE HAND: marbles, the world held up to the light, the fist, the wave | `hand` |
 //! | Craterpillar Jr. and the Rover | `small` |
 //! | bodies that are put together every frame (the suit, nine metres of nylon) | `rig` |
 //! | what is painted, sparks, light | `paint` |
@@ -36,6 +37,7 @@ mod ballerina;
 mod balloon;
 mod cosmonaut;
 mod furniture;
+pub mod hand;
 mod jack;
 mod judge;
 pub mod noise;
@@ -82,8 +84,14 @@ pub struct Boss {
 impl Boss {
     /// There is somebody there still, and no fight in him.
     pub fn is_done(&self) -> bool {
-        self.kind == BossKind::HollowCosmonaut && self.phase == 3
+        done(self.kind, self.phase)
     }
+}
+
+/// Those two have something to say when it is over: in his last phase nobody fights, and every hand on
+/// the world is still (`cosmonaut::hush`).
+pub fn done(kind: BossKind, phase: u8) -> bool {
+    matches!(kind, BossKind::HollowCosmonaut | BossKind::TheHand) && phase == 3
 }
 
 /// Which stage mark a miniboss was summoned for (0 = the 7:00 spike, 1 = the 2:00 one).
@@ -151,6 +159,13 @@ pub enum Does {
     Tail,
     Pop,
     Loose,
+    // the Hand
+    Creep,
+    Flick,
+    Drum,
+    Squeeze,
+    Press,
+    Farewell,
 }
 
 /// One thing a boss does, start to finish: it says so, it does it, it gets its breath back.
@@ -197,6 +212,7 @@ pub fn phases(kind: BossKind) -> &'static [Phase] {
         BossKind::Ballerina => &ballerina::PHASES,
         BossKind::TheJack => &jack::PHASES,
         BossKind::BalloonDog => &balloon::PHASES,
+        BossKind::TheHand => &hand::PHASES,
     }
 }
 
@@ -243,13 +259,39 @@ pub struct Fight {
     pub way: Vec3,
     /// One more number, for whoever needs one.
     pub extra: f32,
+    /// ...and one more place.
+    pub spot: Vec3,
+    /// What its clock said when this phase began.
+    pub began: f32,
+    /// Whoever comes apart, or has others to do with, piece by piece: a bit for each of them, which it was
+    /// last, and what the clock said then.
+    pub out: u8,
+    pub who: u8,
+    pub when: f32,
     /// The host's own: begin the step it is in.
     fresh: bool,
 }
 
 impl Fight {
     pub fn new(dir: Vec3, way: Vec3) -> Self {
-        Self { phase: 0, step: Step::Enter, at: 0, n: 0, t: 0.0, clock: 0.0, aim: dir, mark: dir, way, extra: 0.0, fresh: true }
+        Self {
+            phase: 0,
+            step: Step::Enter,
+            at: 0,
+            n: 0,
+            t: 0.0,
+            clock: 0.0,
+            aim: dir,
+            mark: dir,
+            way,
+            extra: 0.0,
+            spot: Vec3::ZERO,
+            began: 0.0,
+            out: 0,
+            who: 0,
+            when: 0.0,
+            fresh: true,
+        }
     }
 
     pub fn doing(&self, kind: BossKind) -> &'static Move {
@@ -296,6 +338,7 @@ impl Fight {
 
     pub fn enter(&mut self, phase: u8) {
         (self.phase, self.step, self.at, self.t, self.fresh) = (phase, Step::Enter, 0, 0.0, true);
+        self.began = self.clock;
         self.n = self.n.wrapping_add(1);
     }
 
@@ -501,6 +544,8 @@ fn enters_at(planet: &CurrentPlanet, rocks: Option<&crate::planet::PropColliders
 fn arrives_at(kind: BossKind) -> f32 {
     match kind {
         BossKind::HollowCosmonaut => BOSS_ARRIVES_M * 1.35,
+        // (its middle, that is: its fingertips come down half way between there and him)
+        BossKind::TheHand => BOSS_ARRIVES_M,
         _ if stroke(kind).is_some() => BOSS_SURFACES_M,
         _ => BOSS_ARRIVES_M,
     }
@@ -534,6 +579,7 @@ pub fn stroke(kind: BossKind) -> Option<f32> {
     match kind {
         BossKind::Craterpillar => Some(worm::STROKE),
         BossKind::Anubot => Some(judge::STROKE),
+        BossKind::TheHand => Some(hand::STROKE),
         _ => None,
     }
 }
@@ -546,6 +592,16 @@ pub fn coming(kind: BossKind, f: &Fight) -> bool {
 /// Has it come within these last `dt` seconds?
 pub fn just_there(kind: BossKind, f: &Fight, dt: f32) -> bool {
     f.phase == 0 && f.step == Step::Enter && stroke(kind).is_some_and(|s| f.t >= s && f.t - dt < s)
+}
+
+/// How far the band puts its instruments down for him, 0..1 (`music::Scene::still`): one of them has a
+/// tune of his own that somebody has to be able to count, and one comes out of a silence.
+pub fn still(kind: BossKind, f: &Fight) -> f32 {
+    match kind {
+        BossKind::TheJack => jack::still(f),
+        BossKind::TheHand => hand::still(f),
+        _ => 0.0,
+    }
 }
 
 /// The `Enemy` that a boss is to the rest of the game, with nothing in it yet.
@@ -601,6 +657,7 @@ pub fn raise(
         BossKind::Anubot => {
             commands.entity(id).insert(AnubotBeam::default());
         }
+        BossKind::TheHand => hand::feelers(commands, id, dir),
         _ => {}
     }
 }
@@ -620,6 +677,7 @@ pub fn threats(kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlanet, out
         BossKind::Ballerina => ballerina::threats(f, dir, out),
         BossKind::TheJack => jack::threats(f, dir, out),
         BossKind::BalloonDog => balloon::threats(f, dir, planet, out),
+        BossKind::TheHand => hand::threats(f, dir, planet, out),
     }
 }
 
@@ -645,6 +703,7 @@ pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>
         BossKind::BalloonDog => balloon::track(f, planet),
         BossKind::WelcomeCommittee => welcome::track(f),
         BossKind::HollowCosmonaut => cosmonaut::track(f, planet),
+        BossKind::TheHand => hand::track(f),
     }
 }
 
@@ -673,7 +732,7 @@ pub fn place(kind: BossKind, e: &mut Enemy, f: &Fight, tf: &mut Transform, plane
         BossKind::Prospector9 => prospector::facing(f, up),
         BossKind::HollowCosmonaut => cosmonaut::facing(f, up),
         BossKind::BalloonDog => balloon::facing(f, up, planet),
-        BossKind::WelcomeCommittee | BossKind::TheJack => sphere::frame_quat(up, f.way),
+        BossKind::WelcomeCommittee | BossKind::TheJack | BossKind::TheHand => sphere::frame_quat(up, f.way),
         _ => horde::come_round(tf.rotation, up, f.way, e.scale * 0.4, dt),
     };
     tf.scale = Vec3::splat(e.scale);
@@ -689,6 +748,7 @@ fn tall(kind: BossKind, f: &Fight) -> f32 {
         BossKind::Craterpillar | BossKind::Ballerina => 6.0,
         BossKind::PartyLine => 4.6,
         BossKind::TheJack => jack::tall(f),
+        BossKind::TheHand => hand::tall(f),
         _ => 3.6,
     }
 }
@@ -714,16 +774,18 @@ pub fn look_up(
             // (who is on his way up is looked for where he is going to be: it is heard before it is seen)
             let rises = f.phase == 0 && f.step == Step::Enter && stroke(b.kind).is_some();
             let high = if rises && b.kind == BossKind::Craterpillar { worm::stands(f) } else { track(b.kind, f, &planet).1 };
-            let head = planet.surface_point(e.dir) + e.dir * (high.max(0.0) + tall(b.kind, f));
+            // (what waves over the edge of the world stands on nothing)
+            let waves = if b.kind == BossKind::TheHand { hand::farewell::top(f, planet.radius) } else { None };
+            let head = waves.unwrap_or(planet.surface_point(e.dir) + e.dir * (high.max(0.0) + tall(b.kind, f)));
             let to = head - eye;
             let ahead = (to - up * to.dot(up)).normalize_or_zero().dot(rig.forward);
             let far = sphere::arc_dist(up, e.dir, planet.radius);
             // (whoever was there when he went looks after him for as long as there is anything to see)
             let gone = b.kind == BossKind::HollowCosmonaut && f.does(b.kind) == Does::Leave && high > 0.5;
             let far = if gone { sphere::arc_dist(up, f.mark, planet.radius) } else { far };
-            let near = ((34.0 - far) / 10.0).clamp(0.0, 1.0);
+            let near = if waves.is_some() { 1.0 } else { ((34.0 - far) / 10.0).clamp(0.0, 1.0) };
             // (...and there his name comes down over the top of the picture)
-            let (most, over) = if gone { (1.30, 0.24) } else if rises { (0.28, 0.19) } else { (0.24, 0.06) };
+            let (most, over) = if gone { (1.30, 0.24) } else if waves.is_some() { (0.40, 0.09) } else if rises { (0.28, 0.19) } else { (0.24, 0.06) };
             quick |= rises;
             want = want.max((steep(to) + over - top).clamp(0.0, most) * near * ((ahead - 0.15) / 0.45).clamp(0.0, 1.0));
         }
@@ -781,7 +843,7 @@ pub fn follow_fights(
         f.clock += dt;
         // (never past the end of a step: the next one is the host's to begin. And whoever stands by
         // while somebody else waits does not breathe: `arena::stand_by`)
-        if !(hush.0 && f.step == Step::Rest && b.kind != BossKind::HollowCosmonaut) {
+        if !(hush.0 && f.step == Step::Rest && !b.is_done()) {
             f.t = (f.t + dt).min(f.whole(b.kind));
         }
         f.way = flat(f.way, e.dir);
@@ -831,6 +893,7 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
         BossKind::Ballerina => ballerina::guard(f, &mut g),
         BossKind::TheJack => jack::guard(f, &mut g),
         BossKind::BalloonDog => balloon::guard(f, e, &mut g),
+        BossKind::TheHand => hand::guard(f, &mut g),
         BossKind::WelcomeCommittee => welcome::guard(f, &mut g),
         _ => {}
     }
@@ -851,9 +914,9 @@ pub fn hidden(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
 
 /// Nothing reaches it, and no weapon goes for it: it is hidden, or not here yet, or there is nobody in it
 /// to hit (they have better things to do while there are eight of them on his legs, and later there is a
-/// truce).
+/// truce), or what can be hit of it are other things that stand somewhere of their own (five fingertips).
 pub fn out_of_reach(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
-    hidden(kind, f, planet) || coming(kind, f) || kind == BossKind::HollowCosmonaut && (f.phase == 1 || f.phase == 3)
+    hidden(kind, f, planet) || coming(kind, f) || kind == BossKind::HollowCosmonaut && (f.phase == 1 || f.phase == 3) || kind == BossKind::TheHand
 }
 
 /// Does it bite whoever it runs into, just now? (Not while it shows itself; the worm not with its
@@ -862,8 +925,8 @@ pub fn bites(kind: BossKind, f: &Fight) -> bool {
     f.step != Step::Enter
         && match kind {
             BossKind::HollowCosmonaut | BossKind::PartyLine | BossKind::Ballerina => false,
-            // (it is a balloon)
-            BossKind::BalloonDog => false,
+            // (it is a balloon; and that one walks about on its fingertips, and is careful)
+            BossKind::BalloonDog | BossKind::TheHand => false,
             BossKind::Craterpillar => !matches!(f.does(kind), Does::Stuck | Does::Choir | Does::Alone),
             _ => true,
         }
@@ -872,7 +935,9 @@ pub fn bites(kind: BossKind, f: &Fight) -> bool {
 /// How far a body is wound up: what `horde::act` puts in its face.
 pub fn wound(kind: BossKind, f: &Fight) -> f32 {
     let mv = f.doing(kind);
-    let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow | Does::Loose);
+    let glows = !matches!(mv.does, Does::Walk | Does::Listen | Does::Lit | Does::Nobody | Does::Kneel | Does::Wait | Does::Leave | Does::Look | Does::Follow | Does::Loose)
+        // (it has no face to be red in)
+        && kind != BossKind::TheHand;
     match f.step {
         // (his hammer goes up while the last of him is still coming out of the sand)
         Step::Enter if kind == BossKind::Anubot && coming(kind, f) => ((f.t - judge::RAISES) / (judge::STROKE - judge::RAISES)).max(0.0),
@@ -900,6 +965,7 @@ pub fn rules(app: &mut App) {
                 jack::crank.run_if(net::is_simulating),
                 arena::run_fights.run_if(net::is_simulating),
                 follow_fights.run_if(net::is_client).after(wire::drive),
+                (hand::show::omen, hand::feel, hand::turns_the_world).chain(),
                 craterpillar_update,
                 worm::beads_bite.run_if(net::is_simulating),
                 cosmonaut::cling.run_if(net::is_simulating),
@@ -944,6 +1010,10 @@ pub fn looks(app: &mut App) {
             .run_if(in_state(crate::AppState::InRun)),
     );
     app.add_systems(Update, cosmonaut::he_looks.after(crate::milo::animate).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(Update, hand::farewell::hands_up.before(crate::milo::animate).run_if(in_state(crate::AppState::InRun)));
+    app.add_systems(Update, (hand::show::flies, hand::show::rolls_by, hand::show::passes).after(tell).run_if(in_state(crate::AppState::InRun).and(resource_exists::<CurrentPlanet>)));
+    // (it waves in the last picture of the run as well)
+    app.add_systems(Update, hand::farewell::waves_on.after(rig::into_the_ring).after(crate::orbit::fly).run_if(any_with_component::<hand::farewell::WavesOn>));
     app.add_systems(Update, noise::listen.after(tell).after(craterpillar_update).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
@@ -1078,6 +1148,7 @@ pub fn self_check() -> Result<(), String> {
     cosmonaut::self_check()?;
     jack::self_check()?;
     balloon::self_check()?;
+    hand::self_check()?;
     for kind in BossKind::ALL {
         let table = phases(kind);
         let name = kind.def().name;

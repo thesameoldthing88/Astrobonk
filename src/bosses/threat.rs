@@ -49,14 +49,17 @@ pub struct Threat {
     pub worth: f32,
     /// What it does to a body: metres a second up, and away from the middle of it.
     pub throws: Option<(f32, f32)>,
+    /// It comes past, and is over a man for a tenth of a second: nobody waits for the next beat of it
+    /// (`Arena::land`).
+    pub swift: bool,
 }
 
 impl Threat {
     pub fn once(shape: Shape, left: f32, whole: f32) -> Self {
-        Self { shape, left: left.max(0.0), whole: whole.max(0.01), dose: Dose::Once, high: 3.0, worth: 1.0, throws: None }
+        Self { shape, left: left.max(0.0), whole: whole.max(0.01), dose: Dose::Once, high: 3.0, worth: 1.0, throws: None, swift: false }
     }
     pub fn during(shape: Shape) -> Self {
-        Self { shape, left: 0.0, whole: 1.0, dose: Dose::While, high: 3.0, worth: 1.0, throws: None }
+        Self { shape, left: 0.0, whole: 1.0, dose: Dose::While, high: 3.0, worth: 1.0, throws: None, swift: false }
     }
     /// ...and what announces that.
     pub fn coming(shape: Shape, left: f32, whole: f32) -> Self {
@@ -72,6 +75,10 @@ impl Threat {
     }
     pub fn throws(mut self, up: f32, out: f32) -> Self {
         self.throws = Some((up, out));
+        self
+    }
+    pub fn swift(mut self) -> Self {
+        self.swift = true;
         self
     }
     /// Seconds until it lands on somebody who stays where he is, `him`, with his boots `high` over the
@@ -175,6 +182,9 @@ impl Shape {
             }
             Shape::Stripe { from, way, start, long, half } => {
                 let (s, off) = along(from, way, dir, radius);
+                // (a lane may go right round the world: what is behind him is a long way ahead)
+                let round = s + std::f32::consts::TAU * radius;
+                let s = if s < start && round <= long { round } else { s };
                 (half - off.abs()).min(s - start).min(long - s)
             }
             Shape::Wedge { at, way, long, half } => {

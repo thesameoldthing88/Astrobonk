@@ -48,6 +48,7 @@ pub enum BossKind {
     // ---- Pebble (P15) ----
     TheJack,          // a box on two feet, and a crank nobody turns
     BalloonDog,       // eight of them, squeaking
+    TheHand,          // Pebble stage boss: a white glove, forty metres of it, looking for the rest of him
 }
 
 pub struct EnemyDef {
@@ -753,11 +754,22 @@ impl BossKind {
                 color: Color::srgb(0.13, 0.66, 0.98),
                 is_stage_boss: false,
             },
+            TheHand => BossDef {
+                kind: *self,
+                name: "THE HAND",
+                hp: 6000.0,
+                speed: 4.0,
+                damage: 24.0,
+                // (what its pieces are measured in is metres: `bosses::rig`)
+                scale: 4.0,
+                color: Color::srgb(0.97, 0.96, 0.94),
+                is_stage_boss: true,
+            },
         }
     }
 
     /// Every one of them, in the order of their numbers on the wire (`bosses::code`).
-    pub const ALL: [BossKind; 11] = [
+    pub const ALL: [BossKind; 12] = [
         BossKind::CraterpillarJr,
         BossKind::RoverGoneWrong,
         BossKind::Craterpillar,
@@ -769,6 +781,7 @@ impl BossKind {
         BossKind::Ballerina,
         BossKind::TheJack,
         BossKind::BalloonDog,
+        BossKind::TheHand,
     ];
 
     /// The world it lives on.
@@ -791,6 +804,7 @@ impl BossKind {
             BossKind::Ballerina => "ballerina",
             BossKind::TheJack => "jack thejack",
             BossKind::BalloonDog => "dog balloon balloondog",
+            BossKind::TheHand => "hand thehand glove",
         };
         Self::ALL.into_iter().find(|k| nick(*k).split(' ').any(|n| n == name))
     }

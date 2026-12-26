@@ -233,11 +233,17 @@ pub fn feet(
             BossKind::PartyLine => (party_line::rings_for(f) && !(host && f.n % 2 == 1), party_line::REACH),
             // (he stands there and looks at it for a while, as anybody would)
             BossKind::HollowCosmonaut => (f.is(b.kind, Does::Wait, Step::Strike) && f.t > if host { 9.0 } else { 3.0 }, cosmonaut::ANSWER_REACH),
+            // (it takes him a moment to understand)
+            BossKind::TheHand => (hand::farewell::waves(f) && hand::farewell::clock(f) > hand::farewell::WAVES + if host { 4.0 } else { 2.2 }, f32::INFINITY),
             _ => (false, 0.0),
         };
         if calls && far < reach && now > mind.rang {
             mind.rang = now + 0.7;
-            let thing = if b.kind == BossKind::PartyLine { party_line::PHONE } else { cosmonaut::ANSWER };
+            let thing = match b.kind {
+                BossKind::PartyLine => party_line::PHONE,
+                BossKind::TheHand => hand::farewell::WAVE_BACK,
+                _ => cosmonaut::ANSWER,
+            };
             if me {
                 acts.poke(crate::input::Act::Use);
                 intent.interact = true;
@@ -254,6 +260,15 @@ pub fn feet(
             // what the beat does to a joiner's body is seen here as well)
             let talking = pid.0 > 0 && f.n % 3 == 1;
             (mind.wish, mind.jump) = decide(&p, ps, talking, mind.away, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
+        }
+        // (`--trace`: what he is doing about it, twice a second)
+        if me && flag("--trace") && (now * 2.0).floor() != ((now - dt) * 2.0).floor() {
+            let tips: Vec<String> = parts.iter().filter_map(|(q, on)| Some((q, on?.0))).map(|(q, t)| format!("{}:{:.0}", q.idx, sphere::arc_dist(p.dir, t.dir, radius))).collect();
+            println!(
+                "  BOSS TRACE t={now:.1} fight {} {:?} {:.1}, {:.0} m off, parts at [{}], up {:.1}, wants {:.2}, jumps {}, has {:.1} m/s, {} of the horde within 9 m, sheet hp {:.0}, its {:.0}",
+                f.phase + 1, f.step, f.t, far, tips.join(" "), p.height, mind.wish.length(), mind.jump, p.vel_t.length(),
+                crowd.iter().filter(|c| c.dir.dot(p.dir) > (9.0 / radius).cos()).count(), ps.hp, e.hp
+            );
         }
         let up = p.dir;
         let wish = flat(mind.wish, up) * mind.wish.length().min(1.0);
@@ -281,6 +296,10 @@ pub fn feet(
                 if wish != Vec3::ZERO {
                     p.facing = wish.normalize();
                 }
+            } else if planet.kind.def().gait.gravity < 0.8 * crate::config::PLAYER_GRAVITY {
+                // (where a jump takes two seconds nobody goes through it like a stone: as the controller has it)
+                let v = PLAYER_RUN_SPEED * ps.move_speed_mult() * PACE;
+                p.vel_t = planet.kind.def().gait.under(up).steer(p.vel_t, wish, false, v, dt);
             }
             if mind.jump && p.grounded {
                 (p.vel_r, p.grounded, p.rising) = (PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt(), false, true);
@@ -353,9 +372,11 @@ fn decide(
     let planet = ground.planet;
     let radius = planet.radius;
     let speed = PLAYER_RUN_SPEED * ps.move_speed_mult() * PACE;
+    // (he knows how long he is up there on this world)
+    let pull = planet.kind.def().gait.gravity;
     let (x, z) = sphere::tangent_frame(p.dir);
     // (when everything has stopped, nobody is in anybody's way any more)
-    let hush = kind == BossKind::HollowCosmonaut && f.phase == 3;
+    let hush = done(kind, f.phase);
     let near: Vec<(Vec3, f32)> = crowd.iter().filter(|c| !hush && !daft() && c.hp > 0.0 && c.hover < 2.0 && c.dir.dot(p.dir) > (9.0 / radius).cos()).map(|c| (c.dir, c.scale * 0.55 + 0.9)).collect();
     // the string is a wall: it can be jumped where it is low
     let wall: Vec<(Vec3, f32, f32)> = parts
@@ -368,6 +389,13 @@ fn decide(
     let (goal, want) = match kind {
         // (and then he stands where he stood, and looks after him)
         BossKind::HollowCosmonaut if f.phase == 3 => (f.mark, 3.0),
+        BossKind::TheHand if f.phase == 3 => (p.dir, 0.0),
+        // whichever fingertip he can get at
+        BossKind::TheHand => {
+            let tips = parts.iter().filter(|(q, _)| hand::bare(f, q.idx as usize) && q.high < 6.0).filter_map(|(_, e)| e);
+            let one = tips.max_by(|a, b| a.0.dir.dot(p.dir).total_cmp(&b.0.dir.dot(p.dir)));
+            one.map_or((e.dir, 6.0), |(t, _)| (t.dir, t.scale * 0.55 + (reaches(ps) - 1.0).clamp(1.4, 2.6)))
+        }
         // in front of him, in his light, and a little to one side: his boots come down on his way
         BossKind::HollowCosmonaut if f.phase == 0 => {
             let across = f.way.cross(e.dir);
@@ -427,9 +455,9 @@ fn decide(
                 continue;
             }
             let v0 = if jump { PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt() } else { up0 };
-            let high = |t: f32| (p.height + v0 * t - 0.5 * PLAYER_GRAVITY * t * t).max(0.0);
+            let high = |t: f32| (p.height + v0 * t - 0.5 * pull * t * t).max(0.0);
             // (no faster than gets him there by the time he thinks again, or by the time he lands)
-            let pace = (far / if jump { 2.0 * v0 / PLAYER_GRAVITY } else { DECIDES }).min(speed);
+            let pace = (far / if jump { 2.0 * v0 / pull } else { DECIDES }).min(speed);
             let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, (pace * t).min(far), radius) };
             // (Neither a jump nor a walk is something he does for the fun of it. For as long as where he
             // is will do he stays there, and looks at it)
@@ -683,7 +711,7 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
     let name = kind.def().name;
     let stood = ledger.stood.get(&kind).copied().unwrap_or_default();
     let table = phases(kind);
-    let secs: f32 = stood.iter().take(if kind == BossKind::HollowCosmonaut { 3 } else { 4 }).sum();
+    let secs: f32 = stood.iter().take(if matches!(kind, BossKind::HollowCosmonaut | BossKind::TheHand) { 3 } else { 4 }).sum();
     let mut struck: Vec<String> = ledger.strikes.iter().map(|(d, n)| format!("{d:?} {n}")).collect();
     struck.sort();
     let line = format!(
@@ -715,6 +743,9 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
     if kind == BossKind::HollowCosmonaut && ledger.answered.is_none() {
         return Some(Err(format!("{line}. Nobody answered him")));
     }
+    if kind == BossKind::TheHand && ledger.answered.is_none() {
+        return Some(Err(format!("{line}. Nobody waved back")));
+    }
     if let Some(s) = world.get_resource::<Stood>().filter(|s| !s.broke.is_empty()) {
         return Some(Err(format!("{line}. Everything had stopped, but {}", s.broke.join(", "))));
     }
@@ -742,8 +773,9 @@ pub fn witness(
 ) {
     let Ok((p, pid)) = me.single() else { return };
     let who = format!("BOSS LOG {:?} {:7.2}", *role, time.elapsed_secs());
-    for u in uses.read().filter(|u| [party_line::PHONE, cosmonaut::ANSWER].contains(&u.thing)) {
-        println!("{who} number {} has a hand on {}", u.by, if u.thing == cosmonaut::ANSWER { "his screen" } else { "the telephone" });
+    for u in uses.read().filter(|u| [party_line::PHONE, cosmonaut::ANSWER, hand::farewell::WAVE_BACK].contains(&u.thing)) {
+        let what = if u.thing == cosmonaut::ANSWER { "has a hand on his screen" } else if u.thing == party_line::PHONE { "has a hand on the telephone" } else { "waves back" };
+        println!("{who} number {} {what}", u.by);
     }
     for g in began.read() {
         let f = &g.fight;

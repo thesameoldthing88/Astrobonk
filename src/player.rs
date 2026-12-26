@@ -1003,7 +1003,7 @@ pub fn camera_rig(
 
     let dist = (CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX)) * planet.kind.def().view;
     // (from so high up it is the ground right under him that he has to choose from)
-    let (from, to, tip) = CAM_LOFT_LOOK;
+    let (from, to, tip) = if planet.kind.def().view > 1.5 { CAM_LOFT_LOOK_SMALL } else { CAM_LOFT_LOOK };
     let pitch = (rig.pitch + tip * ((rig.loft - from) / (to - from)).clamp(0.0, 1.0)).min(1.25);
     // (and when there is somebody on the horizon to look at, it looks: his hand on it still counts)
     let lift = event.on(EventKind::Whiteout).map_or(0.0, |on| whiteout::lift(on.age));

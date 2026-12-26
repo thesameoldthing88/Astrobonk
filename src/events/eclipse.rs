@@ -84,8 +84,10 @@ pub fn still(age: f32) -> f32 {
 pub const HEARD: [(f32, Sfx); 4] = [(LOOK_UP.0, Sfx::Umbra), (FALLS.1 + 0.35, Sfx::Gasp), (DIAMOND, Sfx::Diamond), (DAWNS.1 + 0.6, Sfx::Sigh)];
 
 /// Every machine: what `daynight::Sun` is told.
-pub fn cast_shade(event: Res<Event>, mut run: ResMut<RunState>) {
-    let want = event.on(EventKind::Eclipse).map_or(0.0, |o| shade(o.age));
+/// (And there is one who shuts the sky with his fingers.)
+pub fn cast_shade(event: Res<Event>, mut run: ResMut<RunState>, hands: Query<(&crate::bosses::Boss, &crate::bosses::Fight)>) {
+    let fist = hands.iter().filter(|(b, _)| b.kind == crate::content::enemies::BossKind::TheHand).map(|(_, f)| crate::bosses::hand::dark(f));
+    let want = event.on(EventKind::Eclipse).map_or(0.0, |o| shade(o.age)).max(fist.fold(0.0, f32::max));
     if run.shade != want {
         run.shade = want;
     }

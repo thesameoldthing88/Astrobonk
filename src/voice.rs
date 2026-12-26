@@ -229,6 +229,13 @@ const RULES: &[Rule] = &[
     on("phone",            5,   1.0,  1200.0, 1.6,  5.0),
     on("phone_up",         5,   1.0,  1200.0, 1.3,  3.0),
     on("doll",             5,   1.0,  1200.0, 1.6,  5.0),
+    // (Pebble's: a box, a balloon, and whoever it was that went by at half time)
+    on("jack",             5,   1.0,  1200.0, 1.9,  5.0),
+    on("dog",              5,   1.0,  1200.0, 2.2,  5.0),
+    on("dog_loose",        5,   1.0,  1200.0, 1.4,  5.0),
+    on("hand_shadow",      6,   1.0,  1200.0, 0.0,  5.0),
+    on("hand_comes",       7,   1.0,  20.0,   0.5,  3.0),
+    on("hand_waves",       9,   1.0,  20.0,   0.0,  3.0),
     // ---- him ----
     on("low",              6,   1.0,  60.0,   0.4,  1.5),
     on("clock",            5,   1.0,  60.0,   0.0,  8.0),
@@ -295,8 +302,8 @@ fn room(rank: u8) -> f32 {
 
 /// What is said about a boss who is on his way, or who is standing there. Nobody says it of one
 /// who has already left.
-const ARRIVALS: [&str; 10] = [
-    "boss_worm", "judge_arrive", "boss_judge", "judge_attack", "judge_half", "hollow", "hollow_front", "hollow_nobody", "hollow_fall", "hollow_wait",
+const ARRIVALS: [&str; 11] = [
+    "boss_worm", "judge_arrive", "boss_judge", "judge_attack", "judge_half", "hollow", "hollow_front", "hollow_nobody", "hollow_fall", "hollow_wait", "hand_comes",
 ];
 
 /// What she says when somebody has picked up. (Whoever has brought all of his postcards home is
@@ -837,6 +844,7 @@ fn in_the_field(
                 control.moment("boss_judge");
             }
             BossKind::HollowCosmonaut => control.moment("hollow"),
+            BossKind::TheHand => control.moment("hand_comes"),
             _ => control.moment("boss_worm"),
         }
     }
@@ -850,6 +858,7 @@ fn in_the_field(
             }
             // (nobody makes a remark about a door)
             BossKind::HollowCosmonaut => control.moment("hollow_gone"),
+            BossKind::TheHand => {}
             _ => {
                 control.moment("boss_down");
                 control.moment("door");
@@ -874,6 +883,9 @@ fn in_the_field(
             (BossKind::Prospector9, None) => control.moment("drill"),
             (BossKind::PartyLine, None) => control.moment("phone"),
             (BossKind::Ballerina, None) => control.moment("doll"),
+            (BossKind::TheJack, None) => control.moment("jack"),
+            (BossKind::BalloonDog, None) => control.moment("dog"),
+            (BossKind::TheHand, _) if crate::bosses::hand::farewell::she_sees(fight) => control.moment("hand_waves"),
             // he has been sitting there for a while now
             (BossKind::HollowCosmonaut, _) if fight.is(boss.kind, Does::Wait, Step::Strike) && fight.t > 14.0 => control.moment("hollow_wait"),
             (BossKind::Anubot, Some((_, phase, _))) if phase == 0 && boss.phase > 0 => control.moment_from("judge_half", pan, db),
@@ -900,13 +912,18 @@ fn in_the_field(
             (BossKind::HollowCosmonaut, Step::Enter, _) if b.fight.phase == 1 => control.moment("hollow_nobody"),
             (BossKind::HollowCosmonaut, Step::Enter, _) if b.fight.phase == 2 => control.moment("hollow_fall"),
             (BossKind::HollowCosmonaut, Step::Strike, Does::Leave) => control.line(ANSWER),
+            (BossKind::BalloonDog, Step::Warn, Does::Loose) => control.moment("dog_loose"),
             _ => {}
         }
     }
     // Everything on the planet has stopped, and so does everybody who had something to say about it
     if stage.hush.as_ref().is_some_and(|h| h.0) {
-        control.keep(|when, _| when.starts_with("hollow_"));
+        control.keep(|when, _| when.starts_with("hollow_") || when == "hand_waves");
         return;
+    }
+    // ---- half the clock: something went over him
+    if crate::bosses::hand::show::passing(run).is_some_and(|t| t > 5.6) {
+        control.moment("hand_shadow");
     }
 
     // ---- The Static, which would like a word with him

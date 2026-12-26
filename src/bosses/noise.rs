@@ -52,6 +52,7 @@ fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
     match kind {
         BossKind::TheJack => return jack::score(f, out),
         BossKind::BalloonDog => return balloon::score(f, out),
+        BossKind::TheHand => return hand::noise::score(f, out),
         _ => {}
     }
     let whole = f.whole(kind);

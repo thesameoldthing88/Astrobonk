@@ -1483,6 +1483,9 @@ pub const WHITEOUT_LIFT: f32 = 0.32;
 /// So high up the lens tips down, for whoever wants to see where he is going to land: metres at
 /// which it begins, metres at which it is done, radians.
 pub const CAM_LOFT_LOOK: (f32, f32, f32) = (5.0, 14.0, 0.42);
+/// ...and on a world that he sees from further off (`PlanetDef::view`): there every jump shows him the
+/// whole of it, and that is what he jumps for.
+pub const CAM_LOFT_LOOK_SMALL: (f32, f32, f32) = (1.6, 6.5, 0.52);
 
 // ---------------------------------------------------------------- hands (`input.rs`)
 /// How much of a stick's way says nothing. New sticks come back to within 0.08 of the middle and

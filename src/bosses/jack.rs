@@ -70,6 +70,13 @@ pub fn note(f: &Fight) -> (usize, f32) {
     (x as usize, x.fract())
 }
 
+/// While he plays, nobody else does: it is his tune now, and there is a note missing from it that
+/// somebody has to hear coming. (The band is still there. It is holding its breath.)
+pub fn still(f: &Fight) -> f32 {
+    let plays = f.step == Step::Warn && matches!(f.does(TheJack), Does::Tune | Does::Jab);
+    if plays { (f.t * 5.0).clamp(0.0, 1.0) * 0.62 } else { 0.0 }
+}
+
 /// Somebody has hit the crank, and this is him beginning again. (`extra` is the number of that tune.)
 pub fn knocked(f: &Fight) -> bool {
     f.does(TheJack) == Does::Tune && f.extra == f.n as f32

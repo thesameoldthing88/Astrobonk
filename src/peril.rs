@@ -453,11 +453,11 @@ fn strip(b: &mut Bits, planet: &CurrentPlanet, (from, way): (Vec3, Vec3), (start
         side(b, half - line, half, rim, 1.0);
         let many = ((long - start) / 0.85).round().max(3.0) as usize;
         let step = (long - start) / many as f32;
-        for i in 0..many {
+        b.floor(one_after_another((0..many).map(|i| {
             let at = start + (i as f32 + 0.5) * step;
             let tip = spot(at + step * 0.18, s * (half - line * 0.5 - 0.34 * bite));
-            b.floor([[(spot(at - step * 0.33, s * (half - line * 0.5)), rim, 1.0), (spot(at + step * 0.33, s * (half - line * 0.5)), rim, 1.0)], [(tip, rim, 1.0), (tip, rim, 1.0)]]);
-        }
+            [[(spot(at - step * 0.33, s * (half - line * 0.5)), rim, 1.0), (spot(at + step * 0.33, s * (half - line * 0.5)), rim, 1.0)], [(tip, rim, 1.0), (tip, rim, 1.0)]]
+        })));
     }
     for (a, z) in [(start, start + line), (long - line, long)] {
         lay(b, (a, z), (-half, half), rim, 1.0);
@@ -467,21 +467,29 @@ fn strip(b: &mut Bits, planet: &CurrentPlanet, (from, way): (Vec3, Vec3), (start
         let gap = 3.0;
         let march = if taste.calm { 0.5 } else { (taste.clock * (0.8 + 1.8 * t)).fract() };
         let wide = half * 0.55;
-        for i in 0..((long - start) / gap) as usize {
-            let at = start + (i as f32 + march) * gap + wide;
-            if at > long - 0.3 {
-                break;
-            }
-            let k = ((long - at) / 3.0).clamp(0.0, 1.0);
-            for (grow, col, alpha) in [(0.08, INK, 0.75), (0.0, hot.lerp(WHITE_HOT, 0.25), 1.0)] {
+        for (grow, col, alpha) in [(0.08, INK, 0.75), (0.0, hot.lerp(WHITE_HOT, 0.25), 1.0)] {
+            let all = (0..((long - start) / gap) as usize).map(|i| start + (i as f32 + march) * gap + wide).take_while(|at| *at <= long - 0.3);
+            b.floor(one_after_another(all.map(|at| {
+                let k = ((long - at) / 3.0).clamp(0.0, 1.0);
                 let row = |side: f32| {
                     let back = at - side.abs() * wide * 0.8;
                     [(spot(back - grow, side * (wide + grow)), col, k * alpha), (spot(back + 0.42 + grow, side * (wide + grow)), col, k * alpha)]
                 };
-                b.floor([row(-1.0), row(0.0), row(1.0)]);
-            }
+                [row(-1.0), row(0.0), row(1.0)]
+            })));
         }
     }
+}
+
+type Row = [(Vec3, Vec3, f32); 2];
+
+/// Many small ones of a kind, as one strip of paint: on the way from one to the next it has no width. (Down
+/// a lane that goes right round a world there are three hundred teeth.)
+fn one_after_another<const N: usize>(all: impl Iterator<Item = [Row; N]>) -> impl Iterator<Item = Row> {
+    all.flat_map(|rows| {
+        let (first, last) = ([rows[0][0]; 2], [rows[N - 1][0]; 2]);
+        std::iter::once(first).chain(rows).chain(std::iter::once(last))
+    })
 }
 
 /// Something low that goes outward along the ground, to be jumped: a wall as high as it is, on a
@@ -490,7 +498,8 @@ fn strip(b: &mut Bits, planet: &CurrentPlanet, (from, way): (Vec3, Vec3), (start
 fn wave(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, r: f32, deep: f32, high: f32, (t, here): (f32, bool), taste: &Taste) {
     let on = Paper::at(planet, at);
     let (hot, col) = (b.danger * BRIGHT, b.danger * 1.05);
-    let half = planet.radius * std::f32::consts::PI * 0.5;
+    // (as far as it goes it hurts: on a small world that is right round to the other side of it)
+    let end = planet.radius * std::f32::consts::PI - deep;
     if !here {
         on.hoop(b, 0.0, r * t, col, 0.40);
         on.hoop(b, r - 0.14, r, hot, 1.0);
@@ -508,11 +517,10 @@ fn wave(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, r: f32, deep: f32, high:
         }
         return;
     }
-    if r > half {
+    if r > end {
         return;
     }
-    // (it is spent before it has gone round the world)
-    let k = ((half - r) / 6.0).clamp(0.0, 1.0);
+    let k = ((end - r) / 2.0).clamp(0.0, 1.0);
     let (back, front) = ((r - deep * 0.5).max(0.0), r + deep * 0.5);
     on.hoop(b, (back - 1.6).max(0.0), back, col, 0.16 * k);
     on.hoop(b, back, front, col.lerp(hot, 0.5), 0.72 * k);

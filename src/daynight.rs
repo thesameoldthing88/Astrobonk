@@ -59,7 +59,7 @@ impl Sun {
 
     /// ...as if nothing ever got in its way: for whatever is about the sun itself.
     pub fn over(run: &RunState) -> Self {
-        Self::at(run.planet(), run.sun_phase, run.sun_shrink)
+        Self::at(run.planet(), run.sun_phase + run.spun, run.sun_shrink)
     }
 
     /// Night-lock: the sun is gone and the whole world is the night side.

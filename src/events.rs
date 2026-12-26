@@ -367,6 +367,8 @@ pub struct Event {
     landed: f32,
     programme: Programme,
     asked: bool,
+    /// Something goes over the world that is not on any programme (`bosses::hand::show::omen`).
+    pub awe: bool,
 }
 
 impl Event {
@@ -382,7 +384,7 @@ impl Event {
 
     /// Nobody of the horde moves or bites just now: they have something to look at.
     pub fn spellbound(&self) -> bool {
-        self.now.as_ref().is_some_and(|o| match o.kind {
+        self.awe || self.now.as_ref().is_some_and(|o| match o.kind {
             EventKind::Eclipse => eclipse::spellbound(o.age),
             EventKind::Whiteout => whiteout::spellbound(o.age),
             EventKind::Recess => recess::spellbound(o),

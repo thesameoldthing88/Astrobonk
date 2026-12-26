@@ -60,6 +60,12 @@ pub fn boss_of(world: PlanetKind) -> Option<u8> {
 /// that something is walking.
 const FOOTSTEPS: f32 = 5.0;
 
+/// When that bar comes, and how it comes in: with the blow, if he is one of those who come on one
+/// (`bosses::stroke`) and nobody has recorded him a fanfare; or after his footsteps.
+fn walks_in(world: PlanetKind) -> (f32, f32) {
+    crate::content::journey::fight(world).and_then(|f| crate::bosses::stroke(f.boss)).map_or((FOOTSTEPS, 0.6), |blow| (blow, 0.05))
+}
+
 /// Arc metres within which a foe is at your throat, and how many of them make a horde of it.
 const CLOSE: f32 = 15.0;
 const CLOSE_FULL: f32 = 26.0;
@@ -268,8 +274,9 @@ impl Conductor {
                 }
             }
             if now.boss && !w.boss && !now.felled && of.is_none() {
+                let (after, fade) = walks_in(world);
                 say(Cmd::Song(None, 0.9));
-                self.later.push((FOOTSTEPS, Cmd::Song(Some(world_tune(world)), 0.6)));
+                self.later.push((after, Cmd::Song(Some(world_tune(world)), fade)));
             }
             if let Some(of) = of.filter(|_| now.boss && !w.boss && !now.felled) {
                 self.met = self.met.wrapping_add(1);
@@ -385,7 +392,7 @@ pub fn conduct(
     // the horde, not the scenery: pots share `Enemy` but never chase anyone (L16)
     foes: Query<&Enemy, (Without<crate::interact::Pot>, Without<Boss>)>,
     (shop, hush): (Option<Res<crate::interact::ShopPanel>>, Option<Res<crate::bosses::Hush>>),
-    sky: Option<Res<crate::events::Event>>,
+    (sky, bosses): (Option<Res<crate::events::Event>>, Query<(&Boss, &crate::bosses::Fight)>),
     mut conductor: Local<Conductor>,
     mut levels: Local<Option<[f32; 4]>>,
     mut logged: Local<Option<Tune>>,
@@ -417,7 +424,7 @@ pub fn conduct(
         nerves: nerves.filter(|_| in_run).map_or(Nerves::default(), |n| *n),
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
-        still: sky.map_or(0.0, |s| s.still()),
+        still: bosses.iter().map(|(b, f)| crate::bosses::still(b.kind, f)).fold(sky.map_or(0.0, |s| s.still()), f32::max),
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {

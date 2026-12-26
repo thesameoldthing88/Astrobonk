@@ -47,7 +47,7 @@ fn beside(planet: &CurrentPlanet, from: Vec3, way: Vec3, s: f32, off: f32) -> Ve
     (sphere::offset_dir(from, way, s, planet.radius) + across * off / planet.radius).normalize()
 }
 
-fn on_ground(planet: &CurrentPlanet, dir: Vec3, up: f32) -> Vec3 {
+pub(super) fn on_ground(planet: &CurrentPlanet, dir: Vec3, up: f32) -> Vec3 {
     dir * (planet.surface(dir) + up)
 }
 
@@ -778,7 +778,7 @@ fn pool(b: &mut Bits, on: &Paper, r: f32, col: Vec3, alpha: f32) {
 /// Something very heavy came down there, `r` metres of it: the dust jumps, and so do you, the more
 /// the nearer.
 #[allow(clippy::too_many_arguments)]
-fn thud(b: &mut Bits, shake: &mut Shake, planet: &CurrentPlanet, me: Option<Vec3>, at: Vec3, r: f32, kick: f32) {
+pub(super) fn thud(b: &mut Bits, shake: &mut Shake, planet: &CurrentPlanet, me: Option<Vec3>, at: Vec3, r: f32, kick: f32) {
     let foot = planet.surface_point(at);
     b.ring(foot, at, r * 1.25, 0.36, 0.16, CREAM * 0.9);
     let n = (6.0 + r * 1.6).min(16.0) as usize;
@@ -798,7 +798,7 @@ fn thud(b: &mut Bits, shake: &mut Shake, planet: &CurrentPlanet, me: Option<Vec3
     jolt(shake, planet, me, at, kick);
 }
 
-fn jolt(shake: &mut Shake, planet: &CurrentPlanet, me: Option<Vec3>, at: Vec3, kick: f32) {
+pub(super) fn jolt(shake: &mut Shake, planet: &CurrentPlanet, me: Option<Vec3>, at: Vec3, kick: f32) {
     if let Some(me) = me {
         let near = (1.0 - sphere::arc_dist(me, at, planet.radius) / SHAKE_ENEMY_SLAM_FALLOFF).clamp(0.0, 1.0);
         shake.add(kick * near);
@@ -939,6 +939,10 @@ pub fn arrives(
         }
         // (what was over before this machine looked is not made up for; and a joiner's clock is put
         // right now and then, by a hair: nothing happens twice)
+        // (a hand has its own: `hand::show`)
+        if kind == BossKind::TheHand {
+            continue;
+        }
         let before = *was.entry(id).or_insert(f.t - dt);
         let t = f.t.max(before);
         was.insert(id, t);
@@ -1029,7 +1033,7 @@ fn bursts(b: &mut Bits, planet: &CurrentPlanet, at: Vec3) {
 }
 
 /// Dust that goes out over the ground from a blow, all the way round, and lies down again.
-fn rolls_out(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f32, size: f32) {
+pub(super) fn rolls_out(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f32, size: f32) {
     let foot = planet.surface_point(at);
     let (x, z) = sphere::tangent_frame(at);
     for i in 0..n {
@@ -1041,7 +1045,7 @@ fn rolls_out(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f3
 }
 
 /// Earth, thrown straight up.
-fn fountain(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f32) {
+pub(super) fn fountain(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, n: usize, speed: f32) {
     let foot = planet.surface_point(at);
     let (x, z) = sphere::tangent_frame(at);
     for i in 0..n {
@@ -1109,6 +1113,9 @@ pub fn stirred_up(
                 }
                 _ => {}
             }
+        }
+        if kind == BossKind::BalloonDog {
+            super::balloon::trails(b, n, &mut rng, e, f, tf);
         }
         // stones that have nothing to hold on to
         if let Some(gone) = him::since_answered(f).filter(|_| kind == BossKind::HollowCosmonaut).map(|t| t - him::LIFTS + 0.8) {

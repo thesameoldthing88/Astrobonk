@@ -66,6 +66,7 @@ fn clay(kind: BossKind) -> Vec<MeshData> {
         BossKind::Ballerina => china::pieces(),
         BossKind::TheJack => super::toys::jack::pieces(),
         BossKind::BalloonDog => super::toys::balloon::pieces(),
+        BossKind::TheHand => super::toys::hand::pieces(),
         _ => Vec::new(),
     }
 }
@@ -78,6 +79,8 @@ pub(super) fn manner(kind: BossKind, m: Manner) -> Manner {
         BossKind::Ballerina => Manner { skin: rgb(0.97, 0.90, 0.86), loose: 0.9, ..m },
         BossKind::TheJack => Manner { lid: 0.10, temper: 0.40, pupil: 0.34, eye: rgb(1.0, 0.97, 0.88), skin: rgb(0.97, 0.90, 0.86), loose: 1.6, ..m },
         BossKind::BalloonDog => Manner { lid: 0.0, temper: 0.0, pupil: 0.55, eye: rgb(1.0, 1.0, 1.0), skin: rgb(0.13, 0.66, 0.98), loose: 1.3, ..m },
+        // (cloth, and nobody in it)
+        BossKind::TheHand => Manner { loose: 0.0, ..m },
         _ => Manner { loose: 0.16, ..m },
     }
 }
