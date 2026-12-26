@@ -94,6 +94,7 @@
   {"id": "coop_up", "who": "dot", "when": "coop_up", "text": "Up you get. Both of you.", "how": "brisk relief"},
   {"id": "hum_sorry", "who": "dot", "when": "hum", "text": "Sorry. Didn't know the line was open.", "how": "caught out, embarrassed; follows her humming"},
   {"id": "boot_1", "who": "dot", "when": "boot", "text": "Mission Control. Night shift.", "how": "answering a phone that has not rung for years"},
+  {"id": "by_hand_1", "who": "dot", "when": "by_hand", "text": "Small thing. This computer is painting the whole sky by hand. It ought to have a graphics card for that.", "hint": "A new graphics driver will make this run far better.", "how": "practical and kind, and rather impressed by the effort", "later": true},
 
   {"id": "kitchen_1", "who": "kitchen", "when": "title", "text": "There you go. Don't look at me like that. He's coming.", "how": "Dot off duty, across a kitchen, talking to the turtle while she feeds him; low, private, tender"},
   {"id": "kitchen_2", "who": "kitchen", "when": "title", "text": "No, that's not him. That's only the fridge.", "how": "gently, to a turtle who has just looked up"},

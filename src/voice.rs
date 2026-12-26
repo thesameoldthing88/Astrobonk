@@ -236,6 +236,7 @@ const RULES: &[Rule] = &[
     on("shady_bye",        6,   0.35, 2.0,    0.15, 1.0),
     // ---- the title: a kitchen, late, the radio left on ----
     on("boot",             5,   1.0,  0.0,    2.2,  20.0),
+    on("by_hand",          4,   1.0,  0.0,    2.5,  30.0),
     on("title",            2,   1.0,  30.0,   0.9,  10.0),
     on("kitchen_hum",      2,   1.0,  90.0,   0.9,  10.0),
 ];
@@ -551,6 +552,7 @@ pub fn cue_the_actors(
     mut mic: ResMut<Mic>,
     (mut gone, mut sounds, mut coop, mut knocks): (MessageReader<Gone>, MessageReader<SfxMsg>, MessageReader<CoopFxMsg>, MessageReader<Knock>),
     client: Res<crate::net::NetRole>,
+    card: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
     mut was: Local<Seen>,
 ) {
     let was = &mut *was;
@@ -588,7 +590,11 @@ pub fn cue_the_actors(
                 }
                 was.kitchen = 14.0;
             }
+            let hello = !was.booted;
             the_kitchen(was, &mut control, &save, bumped, dt);
+            if hello && crate::ignition::by_hand(card.as_deref()) {
+                control.moment("by_hand");
+            }
         }
     }
 

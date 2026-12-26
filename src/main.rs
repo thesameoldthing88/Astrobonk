@@ -36,6 +36,7 @@ mod guests;
 mod headless;
 mod home;
 mod horde;
+mod ignition;
 mod interact;
 mod items;
 mod meshkit;
@@ -164,6 +165,10 @@ fn main() {
         std::process::exit(if ears::render(&dir, args.get(pos + 2).map(|s| s.as_str())) { 0 } else { 1 });
     }
 
+    // (a graphics card that will not start is the likeliest thing to go wrong on somebody else's
+    // machine: the log and the apology are there before it is asked)
+    playlog::open();
+    ignition::choose();
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
@@ -200,7 +205,7 @@ fn main() {
         .add_plugins(audio::SoundPlugin)
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
-        .add_plugins(playlog::PlayLogPlugin)
+        .add_plugins((playlog::PlayLogPlugin, ignition::IgnitionPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
         .init_state::<AppState>()
@@ -1029,6 +1034,7 @@ fn main() {
             ),
         )
         .run();
+    ignition::goodbye();
 }
 
 fn setup_camera(mut commands: Commands) {

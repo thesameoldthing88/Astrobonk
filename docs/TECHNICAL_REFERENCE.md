@@ -337,7 +337,8 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/net.rs` | 1262 | Co-op core: `NetRole`, all wire types, `NetPlugin` (replicon/renet setup, channels, gates), identity, input routing, run snapshots, build sync, grant relay, seating, transport, CLI, `--netlog`; the stale NETCODE NOTES at `:1199-1262` | Section 14 |
 | `src/netenemy.rs` | 1386 | `EnemyStreamPlugin`: the crowd, boss, hazard and pickup lanes (host) and the ordered client proxy chain, including client stage-follow | Section 14 |
 | `src/remote.rs` | 209 | `RemoteVisualsPlugin`: client-side rigs for teammates driven by `NetTransform` | Section 14.15 |
-| `src/playlog.rs` | 133 | `PlayLogPlugin`: session log file, panic hook, 5 s health line | Section 15 |
+| `src/playlog.rs` | 150 | `open`, `PlayLogPlugin`: session log file, panic hook, 5 s health line | Section 15 |
+| `src/ignition.rs` | 170 | The graphics start: another driver when one refuses, and a memory of which one worked | Section 15 |
 | `src/content/mod.rs` | 59 | `Rarity` (colours, names, luck-weighted roll) | `Rarity::weights` `:38-46` |
 | `src/content/characters.rs` | 245 | 12 heroes: `AstronautKind`, `Passive`, `AstronautDef` | Appendix B |
 | `src/content/weapons.rs` | 518 | 16 base weapons + 16 evolutions: `WeaponKind`, `Behavior`, `WeaponDef`, level scaling | Appendix B |
@@ -367,7 +368,8 @@ to date with the code.
 | `netenemy::EnemyStreamPlugin` | `src/netenemy.rs:150-222` | Stream lanes and the client proxy chain |
 | `toon::ToonPlugin` | `src/toon.rs` | Cel lighting patch, ink/rim pass (render app: `RenderStartup` pipeline, `InkNode` between tonemapping and FXAA), per-world grade, sun tracking. Windowed only |
 | `horde::HordePlugin` | `src/horde.rs` | The horde's material and shader, the far level of detail, the `--dev --crowd` bench. Windowed only: `horde::act`, which writes the tags, is registered in `main.rs` with the other systems |
-| `playlog::PlayLogPlugin` | `src/playlog.rs:50-83` | Session log and panic hook (the log file is opened in `build`, before the app runs) |
+| `playlog::PlayLogPlugin` | `src/playlog.rs` | The session log's health line (the file and the panic hook are there before the app: `playlog::open`) |
+| `ignition::IgnitionPlugin` | `src/ignition.rs` | Which driver draws the game, and what happens when it will not |
 
 Everything else is registered directly in `main()` (`src/main.rs:90-333`).
 
@@ -713,6 +715,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | System | Defined | Schedule | Gate | What it does |
 |---|---|---|---|---|
 | `health_line` | `src/playlog.rs:88` | `Update` | all | Writes a health line every 5 real seconds |
+| `ignition::what_draws`, `the_first_picture` | `src/ignition.rs` | `Startup`, `Update` | all, windowed | Write into the session log which driver draws, and when the first picture was up |
 
 ### 7.3 Explicit ordering constraints (complete list)
 
@@ -889,7 +892,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `NetEnemyIndex`, `NetBossIndex`, `NetPickupIndex` | Client: wire id to proxy entity | `src/netenemy.rs:123-124,136-137,593-594` | `src/netenemy.rs:157-160` |
 | `PickupIds` | Host: `next: u16` (wrapping, never 0) | `src/netenemy.rs:588-591` | `src/netenemy.rs:159` |
 | `NetEnemyStats` | Client receive counters: `records`, `chunks`, `bytes`, `seq_gaps`, `last_seq`, `next_print` | `src/netenemy.rs:140-148` | `src/netenemy.rs:161` |
-| `PlayLog` | `path` of the session file; `next` health-line time | `src/playlog.rs:25-29` | `PlayLogPlugin::build` |
+| `PlayLog` | `path` of the session file; `next` health-line time | `src/playlog.rs` | `PlayLogPlugin::build` |
 
 ### 8.6 `RunState` fields
 
@@ -1767,7 +1770,9 @@ It deliberately mirrors only the teardown and rebuild half of `stage_transition`
 
 ## 15. Session log format
 
-`PlayLogPlugin` (`src/playlog.rs`) writes a plain-text file a non-developer can send back after a playtest. It deliberately bypasses Bevy's tracing layer so it survives a panic.
+`playlog::open()` (`src/playlog.rs`, called first thing in `main`) opens a plain-text file a non-developer can send back after a playtest, and the panic hook that writes into it; `PlayLogPlugin` adds a line about its health every five seconds. It deliberately bypasses Bevy's tracing layer so it survives a panic.
+
+The graphics start is the one thing that can go wrong before there is a window to say so in. `src/ignition.rs` watches it: when the start panics, the hook starts the program again and asks for the next driver (`WAYS`: whatever is best, then Vulkan, then DirectX 12 on Windows or OpenGL elsewhere; at most three tries, all in one log), and the driver that worked is remembered in `graphics.txt` beside the save. A start that never came back at all (the note still says "trying") skips that driver the next time. Off with `--dev` and whenever `WGPU_BACKEND` is set by hand.
 
 | Item | Value | Where |
 |---|---|---|

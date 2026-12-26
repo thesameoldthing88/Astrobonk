@@ -51,6 +51,8 @@ WHAT I WOULD LOVE TO HEAR FROM YOU
 - Did you press ENTER for another run, and why (or why not)?
 
 IF IT DOES NOT START OR LOOKS WRONG
+If the graphics driver refuses, the game starts itself again and asks another one, up to
+twice. It tells you when none of them would: then a new graphics driver nearly always helps.
 Send me the newest file in this folder (paste the line into the File Explorer address bar):
 %APPDATA%\astrobonk\logs
 and tell me what you saw. A photo of the screen helps a lot.

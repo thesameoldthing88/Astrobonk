@@ -105,7 +105,8 @@ blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + 
 you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
 chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
-data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
+data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
+graphics driver draws it, and what happens when that one will not · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
 fires everybody's · `playlog` session log · `headless` smoke bot.
 

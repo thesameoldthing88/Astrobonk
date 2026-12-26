@@ -61,7 +61,7 @@ pub fn apologise(why: &str, log: &Path) {
     if SAID.swap(true, std::sync::atomic::Ordering::Relaxed) || crate::dev_mode() {
         return;
     }
-    let text = sorry(why, log);
+    let text = sorry(why, log, crate::ignition::is_lit());
     #[cfg(windows)]
     {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
@@ -75,12 +75,27 @@ pub fn apologise(why: &str, log: &Path) {
     eprintln!("{text}");
 }
 
-fn sorry(why: &str, log: &Path) -> String {
+/// (`lit`: there had been a picture. Before that it is nearly always the same thing, and he can
+/// do something about it.)
+fn sorry(why: &str, log: &Path, lit: bool) -> String {
     let why: String = why.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
-    format!(
-        "ASTROBONK has stopped, and that is not your fault.\n\nWhat happened:\n{why}\n\nThe whole story is in this file. Please send it to whoever gave you the game:\n{}",
-        log.display()
-    )
+    let what = if lit {
+        "ASTROBONK has stopped, and that is not your fault."
+    } else {
+        "ASTROBONK could not switch on the picture.\n\nThis is nearly always the graphics driver. Please update it (Windows Update, or the page of NVIDIA, AMD or Intel), start the computer again and give it another try."
+    };
+    format!("{what}\n\nWhat happened:\n{why}\n\nThe whole story is in this file. Please send it to whoever gave you the game:\n{}", log.display())
+}
+
+/// Gone, at once: somebody else has been started in our place. (Not `exit`, which asks every
+/// library to tidy up first, and one of them is the driver that has just fallen over.)
+pub fn leave() -> ! {
+    // SAFETY: two plain calls into kernel32; the handle is the one that means "this program".
+    #[cfg(windows)]
+    unsafe {
+        win::TerminateProcess(win::GetCurrentProcess(), 0);
+    }
+    std::process::exit(0)
 }
 
 #[cfg(windows)]
@@ -91,6 +106,8 @@ mod win {
     extern "system" {
         pub fn GetStdHandle(which: u32) -> *mut c_void;
         pub fn AttachConsole(process: u32) -> i32;
+        pub fn GetCurrentProcess() -> *mut c_void;
+        pub fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
     }
 
     #[link(name = "user32")]
@@ -128,9 +145,11 @@ pub fn self_check() -> Result<(), String> {
     if !right {
         return Err("the wrong logs were thrown away".into());
     }
-    let words = sorry("called `Option::unwrap()`\n  on a `None` value", Path::new("/logs/session-1.log"));
-    if !words.contains("called `Option::unwrap()` on a `None` value") || !words.contains("/logs/session-1.log") {
-        return Err(format!("the apology leaves out what matters: {words}"));
+    for lit in [true, false] {
+        let words = sorry("called `Option::unwrap()`\n  on a `None` value", Path::new("/logs/session-1.log"), lit);
+        if !words.contains("called `Option::unwrap()` on a `None` value") || !words.contains("/logs/session-1.log") || lit == words.contains("driver") {
+            return Err(format!("the apology leaves out what matters: {words}"));
+        }
     }
     Ok(())
 }

@@ -1,5 +1,23 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The first second of the program
+Two Windows builds had gone out, and nobody had ever opened one of them in a window: under Wine only the
+smoke without a picture had run. So it was opened. No window, no message, no log, nothing: the library
+picked DirectX 12, the driver gave the device up, and the program was gone before the panic hook that
+would have said so existed.
+- **The log and the box that apologises come first now** (`playlog::open`, before the app is built), and
+  before the first picture the box talks about the graphics driver, because that is what it nearly always is.
+- **There are two ways into a graphics card on Windows, and the game tries both** (`ignition.rs`): what
+  falls over before the first picture starts itself again by the next way, in the same log. What worked is
+  noted beside the save. A start that took the whole program with it leaves a note that says "trying", and
+  the next start goes the other way.
+- **Dot says so when there is no graphics card** and the processor is painting everything (`by_hand`; her
+  line waits for the next recording, until then it is a caption).
+- The log says which driver draws, and how long the first picture took.
+- **No Windows build leaves without having shown its title** (`tools/dev/windows.sh` opens the exe in a
+  window under Wine and waits for the first picture; it keeps a photograph of it).
+- `film.sh ring` looked the wrong way since the ring became a collar. From where he lands it stands behind him.
+
 ## 2026-12-25 — Act I, lane I-A: the three worlds, looked at again
 Somebody else went through the worlds and brought back thirteen things. All of them were real.
 - **Night takes nobody away any more.** On the Moon's far side his helmet was 1.05 to 1 against the
