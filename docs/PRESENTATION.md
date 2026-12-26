@@ -190,7 +190,9 @@ that throws a hand of cards away.
 heavy motor is what hits him, by how much of him it takes. The light one is what he hits: a single blow is a
 tap, forty a second are a purr. A slam, a ground pound and a boss that falls are a thump; a level is two small
 knocks. In the 0.4 s before something comes down where he stands, both rise: it works in the dark and with
-the sound off, and it is only ever for what would hit *him* (it asks the same marks `peril` draws). It is
+the sound off, and it is only ever for what would hit *him* (it asks the same marks `peril` draws). The one
+thing in it that is somebody else's is the Cosmonaut's heart: three beats, harder every time, and on the
+fourth the ground lets go (`bosses::beat`). It is
 silent under every page and after the end of a run. 70 percent to begin with; nothing, if he has turned the
 shake off and not said otherwise.
 

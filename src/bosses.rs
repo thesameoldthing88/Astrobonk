@@ -48,7 +48,7 @@ pub mod wire;
 mod worm;
 
 pub use arena::Ledger;
-pub use cosmonaut::{loud, Clings, Hush, Limelight, Watches};
+pub use cosmonaut::{beat, loud, Clings, Hush, Limelight, Watches};
 pub use judge::*;
 pub use threat::{toward, Dose, Ground, Shape, Threat};
 pub use worm::*;

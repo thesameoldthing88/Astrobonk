@@ -368,8 +368,22 @@ pub fn gives_way(at: Vec3, who: Held, him: Vec3, men: &[Vec3], radius: f32, dt: 
     if go.length() < 0.05 { (at, 0.0) } else { (sphere::offset_dir(at, go.normalize(), step, radius), step) }
 }
 
-/// Self-check: wherever they stood, there is a way through to him by the time he sits.
+/// Self-check: wherever they stood, there is a way through to him by the time he sits; and his heart
+/// beats four times, and harder every time, whatever a frame takes.
 pub(super) fn self_check() -> Result<(), String> {
+    for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 30.0, 0.05] {
+        let mut beats = Vec::new();
+        for (step, secs) in [(Step::Warn, BEAT * 3.0), (Step::Strike, BEAT)] {
+            let mut f = Fight { phase: 2, step, ..Fight::new(Vec3::Y, Vec3::X) };
+            while f.t < secs {
+                beats.extend(Some(beat(HollowCosmonaut, &f, dt)).filter(|b| *b > 0.0));
+                f.t += dt;
+            }
+        }
+        if beats.len() != 4 || beats.windows(2).any(|b| b[1] <= b[0]) {
+            return Err(format!("his heart should beat four times before the ground goes, at {dt:.3} s a frame: {beats:.1?}"));
+        }
+    }
     let (him, radius) = (Vec3::Y, 54.0);
     let men = [sphere::offset_dir(him, Vec3::X, 11.0, radius), sphere::offset_dir(him, Vec3::NEG_Z, 4.0, radius)];
     for (who, secs) in [(Held(0.5, false), 2.3), (Held(0.9, true), 5.0)] {
@@ -837,6 +851,18 @@ pub fn slides(f: &Fight) -> f32 {
     }
     let k = f.t / PULL.1;
     PULL.0 * (k / 0.12).min(1.0) * ((1.0 - k) / 0.25).min(1.0)
+}
+
+/// How hard his heart beat within these last `dt` seconds: three times that climb, and on the fourth the
+/// ground lets go. `noise` says it to the ears, `paint` to the eyes, `rumble` to the hands.
+pub fn beat(kind: BossKind, f: &Fight, dt: f32) -> f32 {
+    let (n, since) = match f.step {
+        _ if kind != HollowCosmonaut || f.does(kind) != Does::Fall => return 0.0,
+        Step::Warn if f.t < BEAT * 3.0 => ((f.t / BEAT).floor(), f.t % BEAT),
+        Step::Strike => (3.0, f.t),
+        _ => return 0.0,
+    };
+    if since < dt { 0.4 + 0.2 * n } else { 0.0 }
 }
 
 /// Every machine, for the bodies it moves (the host all of them and the horde, a joiner his own):
