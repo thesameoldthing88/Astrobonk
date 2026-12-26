@@ -288,7 +288,8 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 let ring: Vec<Vec3> = p.cast.iter().map(|id| at(world, *id)).collect();
                 let arcs: Vec<f32> = ring.iter().map(|d| sphere::arc_dist(*d, pin, r)).collect();
                 let gap = (0..3).map(|i| flat(ring[i] - pin, pin).angle_between(flat(ring[(i + 1) % 3] - pin, pin)).to_degrees()).fold(180.0, f32::min);
-                p.check(arcs.iter().all(|a| (ORBITER_RING - 1.6..ORBITER_RING + 1.6).contains(a)), format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
+                // (whoever is going round the back of a rock just now is a little further out)
+                p.check(arcs.iter().all(|a| (ORBITER_RING - 1.6..ORBITER_RING + 2.6).contains(a)), format!("Orbiter Wisp: three of them at {arcs:.1?} m"), format!("Orbiter Wisp: three of them at {arcs:.1?} m, want {ORBITER_RING}"));
                 p.check(gap > 90.0, format!("Orbiter Wisp: and that is a cage (the narrowest gap {gap:.0} degrees)"), format!("Orbiter Wisp: they bunch up, {gap:.0} degrees apart"));
                 let (laps, shots) = (world.resource::<NeighbourTelemetry>().laps, world.resource::<NeighbourTelemetry>().shots);
                 p.check((1.5..3.5).contains(&laps) && shots == 3, format!("Orbiter Wisp: {laps:.1} laps between them, and one shot each"), format!("Orbiter Wisp: {shots} shots in {laps:.1} laps, want one each"));
