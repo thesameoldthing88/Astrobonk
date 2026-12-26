@@ -383,7 +383,8 @@ pub fn update_banners(
     // (a hitch must not eat a line before anybody has read it)
     let dt = time.delta_secs().min(0.1);
     let playing = *state.get() == AppState::InRun;
-    let page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused);
+    // (he stands where he is until there is a page to step aside for, or he hops twice)
+    let page = playing && matches!(*phase, RunPhase::LevelUp | RunPhase::Modal | RunPhase::Paused) && glass.has_page();
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
     let whole = glass.size();
 

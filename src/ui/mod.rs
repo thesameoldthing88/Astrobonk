@@ -71,14 +71,22 @@ impl Glass<'_, '_> {
         self.nodes.get(node).ok().filter(|(.., v)| v.get()).and_then(|(n, at, _)| place_of(n, at))
     }
 
+    /// The pieces of the page that lies on it, if one does. (Shown or not: a page is hidden for the
+    /// frame it takes to find out how big it is, and has no pieces before that.)
+    fn page(&self) -> impl Iterator<Item = Rect> + '_ {
+        let pages = self.pages.iter().filter(|(p, _)| **p == FitToScreen::Panel);
+        pages.flat_map(|(_, kids)| kids.iter()).filter_map(|k| self.nodes.get(k).ok()).filter_map(|(n, at, _)| place_of(n, at))
+    }
+
+    /// Whether a page lies on it, and has found its place. (The phase of the run says so a frame
+    /// or two before there is anything to make room for.)
+    pub fn has_page(&self) -> bool {
+        self.page().next().is_some()
+    }
+
     /// Every place that is taken.
     pub fn taken(&self) -> Vec<Rect> {
-        let mut all: Vec<Rect> = self.taken.iter().filter_map(|e| self.place(e)).collect();
-        for (_, kids) in self.pages.iter().filter(|(p, _)| **p == FitToScreen::Panel) {
-            // (shown or not: a page is hidden for the frame it takes to find out how big it is)
-            all.extend(kids.iter().filter_map(|k| self.nodes.get(k).ok()).filter_map(|(n, at, _)| place_of(n, at)));
-        }
-        all
+        self.taken.iter().filter_map(|e| self.place(e)).chain(self.page()).collect()
     }
 }
 
