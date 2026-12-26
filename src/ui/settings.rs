@@ -4,11 +4,14 @@
 //! AppState since it's an overlay, not a screen. This is the table of what there is to set, and
 //! the keys and clicks that set it; what it looks like is `console.rs`.
 //!
-//! Tabs: GENERAL (master, music, effects and voices; mouse; shake) · DISPLAY (full screen, how
-//! sharp the 3D picture is, how big the interface, captions, damage numbers) · VISION (colorblind
-//! palettes, high-contrast telegraphs, flash reduction, photosensitivity) · ASSIST (difficulty as
-//! options). What a name does not say by itself is said under it ([`Setting::says`]), in words for
-//! somebody who has never opened a settings page.
+//! Tabs: GENERAL (master, music, effects and voices; how much the screen and the pad shake) ·
+//! DISPLAY (full screen, how sharp the 3D picture is, how many of them a second, how big the
+//! interface, captions, damage numbers) · HANDS (which key does what: that page is `hands.rs`) ·
+//! FEEL (mouse and sticks, hold or press once) · VISION (colorblind palettes, high-contrast
+//! telegraphs, flash reduction, photosensitivity) · ASSIST (difficulty as options). What a name does
+//! not say by itself is said under it ([`Setting::says`]), or, where there is no room, at the foot of
+//! the panel while he is on it ([`Setting::tells`]), in words for somebody who has never opened a
+//! settings page.
 
 use super::console;
 use super::finger::Finger;
@@ -21,6 +24,7 @@ use crate::content::palettes::Palette;
 use crate::input::{Act, Acts, Way};
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue};
+use crate::pace::Pace;
 use crate::save::{MetaSave, NumberMode};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -33,17 +37,21 @@ pub enum SettingsTab {
     #[default]
     General,
     Display,
+    Hands,
+    Feel,
     Vision,
     Assist,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 4] = [SettingsTab::General, SettingsTab::Display, SettingsTab::Vision, SettingsTab::Assist];
+    pub const ALL: [SettingsTab; 6] = [SettingsTab::General, SettingsTab::Display, SettingsTab::Hands, SettingsTab::Feel, SettingsTab::Vision, SettingsTab::Assist];
 
     pub fn label(&self) -> &'static str {
         match self {
             SettingsTab::General => "GENERAL",
             SettingsTab::Display => "DISPLAY",
+            SettingsTab::Hands => "HANDS",
+            SettingsTab::Feel => "FEEL",
             SettingsTab::Vision => "VISION",
             SettingsTab::Assist => "ASSIST",
         }
@@ -51,8 +59,10 @@ impl SettingsTab {
 
     pub fn blurb(&self) -> &'static str {
         match self {
-            SettingsTab::General => "Sound, mouse and camera.",
-            SettingsTab::Display => "F11 is full screen, too. On AUTO the 3D picture only goes soft\nwhen this computer cannot keep up.",
+            SettingsTab::General => "How loud everything is, and how much of it shakes: the screen, and the\npad in your hands.",
+            SettingsTab::Display => "On AUTO the 3D picture only goes soft when this computer cannot keep up.\nFewer pictures a second keep a small machine cool and quiet.",
+            SettingsTab::Hands => "Pick a line, then press what you want for it, on whatever you like.\nIf that was taken, the two of them change places.",
+            SettingsTab::Feel => "How far a push goes, and what your hands have to do.",
             SettingsTab::Vision => "Every warning has a shape and a move of its own, whatever its color:\nrings that pulse, dashes that march, ground that cracks.",
             SettingsTab::Assist => "Make it gentler. The silver is the same. The receipt says you had help,\nand your best daily with help is kept on a line of its own.",
         }
@@ -60,8 +70,10 @@ impl SettingsTab {
 
     pub fn settings(&self) -> &'static [Setting] {
         match self {
-            SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Voices, Setting::Sensitivity, Setting::Shake],
-            SettingsTab::Display => &[Setting::Fullscreen, Setting::Picture, Setting::UiScale, Setting::Captions, Setting::Numbers, Setting::NumberSize],
+            SettingsTab::General => &[Setting::Master, Setting::Music, Setting::Sfx, Setting::Voices, Setting::Shake, Setting::Rumble],
+            SettingsTab::Display => &[Setting::Fullscreen, Setting::Picture, Setting::Pace, Setting::UiScale, Setting::Captions, Setting::Numbers, Setting::NumberSize],
+            SettingsTab::Hands => &[],
+            SettingsTab::Feel => &[Setting::Sensitivity, Setting::StickSpeed, Setting::Flip, Setting::DeadZone, Setting::Southpaw, Setting::JumpOnce, Setting::SlideOnce, Setting::Lean],
             SettingsTab::Vision => &[Setting::Palette, Setting::HighContrast, Setting::FlashReduction, Setting::Photosensitive],
             SettingsTab::Assist => &[Setting::Density, Setting::EnemyDamage, Setting::ReviveToken],
         }
@@ -74,10 +86,19 @@ pub enum Setting {
     Music,
     Sfx,
     Voices,
-    Sensitivity,
     Shake,
+    Rumble,
+    Sensitivity,
+    StickSpeed,
+    Flip,
+    DeadZone,
+    Southpaw,
+    JumpOnce,
+    SlideOnce,
+    Lean,
     Fullscreen,
     Picture,
+    Pace,
     UiScale,
     Captions,
     Numbers,
@@ -100,6 +121,9 @@ pub enum Kind {
     Choice(usize),
 }
 
+/// Which of the two is upside down (the mouse is 1, the stick 2).
+const FLIPS: [&str; 4] = ["NEITHER", "THE MOUSE", "THE STICK", "BOTH"];
+
 impl Setting {
     pub fn label(&self) -> &'static str {
         match self {
@@ -107,10 +131,19 @@ impl Setting {
             Setting::Music => "MUSIC",
             Setting::Sfx => "SOUND FX",
             Setting::Voices => "VOICES",
-            Setting::Sensitivity => "MOUSE SENSITIVITY",
             Setting::Shake => "SCREEN SHAKE",
+            Setting::Rumble => "RUMBLE",
+            Setting::Sensitivity => "MOUSE SPEED",
+            Setting::StickSpeed => "STICK SPEED",
+            Setting::Flip => "UPSIDE DOWN",
+            Setting::DeadZone => "DEAD ZONE",
+            Setting::Southpaw => "WALK WITH THE",
+            Setting::JumpOnce => "JUMP",
+            Setting::SlideOnce => "SLIDE",
+            Setting::Lean => "A LITTLE HELP",
             Setting::Fullscreen => "FULL SCREEN",
             Setting::Picture => "3D RESOLUTION",
+            Setting::Pace => "PICTURES A SECOND",
             Setting::UiScale => "SIZE OF THE WRITING",
             Setting::Captions => "CAPTIONS",
             Setting::Numbers => "DAMAGE NUMBERS",
@@ -134,13 +167,33 @@ impl Setting {
             Setting::Density => "how many of them come",
             Setting::EnemyDamage => "what a bite costs",
             Setting::ReviveToken => "go down once, and get up again",
+            Setting::Rumble => "how hard a pad shakes",
+            _ => "",
+        }
+    }
+    /// At the foot of the panel, while he is on it.
+    pub fn tells(&self) -> &'static str {
+        match self {
+            Setting::Sensitivity => "How far a push of the mouse turns you.",
+            Setting::StickSpeed => "How fast a stick turns you round.",
+            Setting::Flip => "Pull back to look up, the way pilots do.",
+            Setting::DeadZone => "For a stick that wanders off by itself: as far as this it may.",
+            Setting::Southpaw => "The other stick looks round.",
+            Setting::JumpOnce => "PRESS ONCE holds it for you until you land.",
+            Setting::SlideOnce => "PRESS ONCE slides until it runs out, or you press again.",
+            Setting::Lean => "Turns a stick's view gently toward trouble. A mouse gets none.",
             _ => "",
         }
     }
     pub fn kind(&self) -> Kind {
         match self {
-            Setting::Master | Setting::Music | Setting::Sfx | Setting::Voices => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
+            Setting::Master | Setting::Music | Setting::Sfx | Setting::Voices | Setting::Rumble | Setting::Lean => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
             Setting::Sensitivity => Kind::Slider { min: 0.25, max: 3.0, step: 0.15 },
+            Setting::StickSpeed => Kind::Slider { min: STICK_SPEED_MIN, max: STICK_SPEED_MAX, step: 0.1 },
+            Setting::DeadZone => Kind::Slider { min: STICK_DEAD_MIN, max: STICK_DEAD_MAX, step: 0.03 },
+            Setting::Flip => Kind::Choice(FLIPS.len()),
+            Setting::Southpaw | Setting::JumpOnce | Setting::SlideOnce => Kind::Choice(2),
+            Setting::Pace => Kind::Choice(Pace::ALL.len()),
             // §13: 0–100%, where 100% is the canon budget that respects the 1.8° clamp
             Setting::Shake => Kind::Slider { min: 0.0, max: 1.0, step: 0.1 },
             Setting::UiScale => Kind::Slider { min: UI_SCALE_MIN, max: UI_SCALE_MAX, step: 0.05 },
@@ -161,10 +214,19 @@ impl Setting {
             Setting::Music => s.music_volume,
             Setting::Sfx => s.sfx_volume,
             Setting::Voices => s.voice_volume,
-            Setting::Sensitivity => s.sensitivity,
             Setting::Shake => s.shake_scale,
+            Setting::Rumble => s.hands.rumble(s.shake_scale),
+            Setting::Sensitivity => s.sensitivity,
+            Setting::StickSpeed => s.hands.stick_speed,
+            Setting::Flip => flag(s.hands.mouse_flip) + 2.0 * flag(s.hands.stick_flip),
+            Setting::DeadZone => s.hands.dead_zone,
+            Setting::Southpaw => flag(s.hands.southpaw),
+            Setting::JumpOnce => flag(s.hands.jump_once),
+            Setting::SlideOnce => flag(s.hands.slide_once),
+            Setting::Lean => s.hands.lean,
             Setting::Fullscreen => flag(s.fullscreen),
             Setting::Picture => crate::picture::chosen(s) as f32,
+            Setting::Pace => Pace::ALL.iter().position(|p| *p == s.pace).unwrap_or(0) as f32,
             Setting::UiScale => a.ui_scale,
             Setting::Captions => flag(a.captions),
             Setting::Numbers => NumberMode::ALL.iter().position(|m| *m == a.numbers).unwrap_or(0) as f32,
@@ -187,10 +249,19 @@ impl Setting {
             Setting::Music => s.music_volume = v,
             Setting::Sfx => s.sfx_volume = v,
             Setting::Voices => s.voice_volume = v,
-            Setting::Sensitivity => s.sensitivity = v,
             Setting::Shake => s.shake_scale = v,
+            Setting::Rumble => s.hands.rumble = Some(v),
+            Setting::Sensitivity => s.sensitivity = v,
+            Setting::StickSpeed => s.hands.stick_speed = v,
+            Setting::Flip => (s.hands.mouse_flip, s.hands.stick_flip) = (idx & 1 != 0, idx & 2 != 0),
+            Setting::DeadZone => s.hands.dead_zone = v,
+            Setting::Southpaw => s.hands.southpaw = on,
+            Setting::JumpOnce => s.hands.jump_once = on,
+            Setting::SlideOnce => s.hands.slide_once = on,
+            Setting::Lean => s.hands.lean = v,
             Setting::Fullscreen => s.fullscreen = on,
             Setting::Picture => crate::picture::choose(s, idx),
+            Setting::Pace => s.pace = Pace::ALL[idx % Pace::ALL.len()],
             Setting::UiScale => a.ui_scale = v,
             Setting::Captions => a.captions = on,
             Setting::Numbers => a.numbers = NumberMode::ALL[idx % NumberMode::ALL.len()],
@@ -219,7 +290,11 @@ impl Setting {
     pub fn display(&self, v: f32) -> String {
         match self {
             Setting::Sensitivity => format!("{v:.2}x"),
-            Setting::NumberSize => format!("{v:.1}x"),
+            Setting::NumberSize | Setting::StickSpeed => format!("{v:.1}x"),
+            Setting::Flip => FLIPS[v.round() as usize % FLIPS.len()].to_string(),
+            Setting::Southpaw => if v > 0.5 { "RIGHT STICK" } else { "LEFT STICK" }.to_string(),
+            Setting::JumpOnce | Setting::SlideOnce => if v > 0.5 { "PRESS ONCE" } else { "HOLD" }.to_string(),
+            Setting::Pace => Pace::ALL[v.round() as usize % Pace::ALL.len()].name().to_string(),
             Setting::Numbers => NumberMode::ALL[v.round() as usize % NumberMode::ALL.len()].name().to_string(),
             Setting::Palette => Palette::ALL[v.round() as usize % Palette::ALL.len()].name().to_string(),
             Setting::Picture => crate::picture::name(v.round() as usize),

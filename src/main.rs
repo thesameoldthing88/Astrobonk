@@ -56,6 +56,7 @@ mod reels;
 mod player;
 mod netenemy;
 mod orbit;
+mod pace;
 mod playlog;
 mod remote;
 mod run;
@@ -197,7 +198,7 @@ fn main() {
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
         // the hole in the dark that every change of scene is made behind
-        .add_plugins((input::HandsPlugin, screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
+        .add_plugins((input::HandsPlugin, screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin, pace::PacePlugin))
         .add_plugins(horde::HordePlugin)
         // type, icons and materials, before anything is laid out in them
         .add_plugins((ui::kit::KitPlugin, ui::clicks::ClicksPlugin, ui::finger::FingerPlugin, ui::sheet::SheetPlugin, ui::tour::TourPlugin))

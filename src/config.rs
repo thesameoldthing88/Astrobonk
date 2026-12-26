@@ -1319,8 +1319,8 @@ pub const ORBIT_RIDERS: usize = 420;
 /// How much of a stick's way says nothing. New sticks come back to within 0.08 of the middle and
 /// worn ones to 0.15; past 0.3 a small step is no longer one a thumb can make.
 pub const STICK_DEAD: f32 = 0.18;
-pub const STICK_DEAD_MIN: f32 = 0.05;
-pub const STICK_DEAD_MAX: f32 = 0.50;
+pub const STICK_DEAD_MIN: f32 = 0.06;
+pub const STICK_DEAD_MAX: f32 = 0.48;
 /// Where it counts as all the way (many never get to 1).
 pub const STICK_RIM: f32 = 0.95;
 pub const STICK_SPEED_MIN: f32 = 0.4;

@@ -11,6 +11,7 @@ pub mod facts;
 pub mod finger;
 pub mod front;
 pub mod glove;
+pub mod hands;
 pub mod hud;
 pub mod ink;
 pub mod kit;

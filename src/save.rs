@@ -250,6 +250,9 @@ pub struct MetaSave {
     /// the clock (`picture.rs`), which keeps where it ended up next to it.
     pub picture: f32,
     pub picture_auto: f32,
+    /// How many of them a second (`pace.rs`).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub pace: crate::pace::Pace,
     pub accessibility: Accessibility,
     pub assist: AssistOptions,
     // --- daily seeded planet ---
@@ -320,6 +323,7 @@ impl Default for MetaSave {
             fullscreen: true,
             picture: crate::picture::AUTO,
             picture_auto: 1.0,
+            pace: crate::pace::Pace::default(),
             accessibility: Accessibility::default(),
             assist: AssistOptions::default(),
             daily_day: 0,

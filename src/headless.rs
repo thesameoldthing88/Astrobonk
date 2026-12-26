@@ -2638,7 +2638,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::farewell::self_check())
         .and_then(|_| crate::save::suits_self_check())
         .and_then(|_| crate::input::self_check())
-        .and_then(|_| crate::ui::caps::self_check());
+        .and_then(|_| crate::ui::caps::self_check())
+        .and_then(|_| crate::ui::hands::self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration)"),
         Err(e) => {

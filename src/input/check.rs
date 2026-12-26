@@ -88,6 +88,8 @@ fn table() -> Result<(), String> {
         let pad: Vec<Stroke> = r.pad.iter().map(|b| Stroke::Pad(*b)).collect();
         say(as_bought.buttons(r.act) == pad, format!("{} is on {:?} and not on {pad:?}: two rows want one button", r.name, as_bought.buttons(r.act)))?;
         say(r.at == 0 || (!r.keys.is_empty() && !r.label.is_empty()), format!("{} is on the page and has no key, or no name", r.name))?;
+        let blank = r.keys.iter().chain(r.fixed).find(|s| matches!(s, Stroke::Key(c) if written_on(*c) == "?"));
+        say(blank.is_none(), format!("nothing is written on the cap of {}: {blank:?}", r.name))?;
     }
     for (code, label) in KEYS {
         say(crate::ui::typeface::missing(label).is_empty(), format!("the typeface cannot write '{label}'"))?;

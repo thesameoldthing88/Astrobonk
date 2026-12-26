@@ -121,8 +121,15 @@ pub enum Stroke {
 }
 
 impl Stroke {
+    pub const LEFT_CLICK: Stroke = Stroke::Mouse(MouseButton::Left);
+
     pub fn is_pad(self) -> bool {
         matches!(self, Stroke::Pad(_))
+    }
+    /// For somebody who is asked for a key and has changed his mind: ESC, unless it is one of the
+    /// two that ESC does.
+    pub fn is_the_way_out(self, of: Act) -> bool {
+        self == k(K::Escape) && !of.row().fixed.contains(&self)
     }
 }
 
@@ -203,6 +210,13 @@ pub const TABLE: [Row; 27] = [
 ];
 
 const ACTS: usize = TABLE.len();
+
+impl Row {
+    /// Something he does on a planet; the others are for pages.
+    pub fn is_on_the_ground(&self) -> bool {
+        self.at & GROUND != 0
+    }
+}
 
 impl Act {
     pub const fn index(self) -> usize {
@@ -290,6 +304,11 @@ fn plain(code: KeyCode) -> KeyCode {
         K::NumpadEnter => K::Enter,
         _ => code,
     }
+}
+
+/// What is on it. (F11 is not one of those to choose from: it is always the whole screen.)
+fn written_on(code: KeyCode) -> &'static str {
+    KEYS.iter().find(|(c, _)| *c == code).map_or(if code == K::F11 { "F11" } else { "?" }, |(_, n)| n)
 }
 
 /// The key a name stands for ("KeyW", "ArrowUp"): in a save, and in a `--hands` script.
@@ -494,6 +513,21 @@ pub enum Refused {
     Taken,
     /// This verb is not one for a pad, or for a mouse.
     NotHere,
+}
+
+impl Refused {
+    /// In words, to the man who pressed it.
+    pub fn because(self, s: Stroke) -> &'static str {
+        match (self, s) {
+            (_, Stroke::Mouse(_)) => "On a page a click is a click. Try a key.",
+            (Refused::NotHere, _) => "On a pad the hand takes the card it lies on. Try a key.",
+            (_, Stroke::Pad(_)) => "The cross moves the hand on every page. Try another.",
+            (_, Stroke::Key(K::Enter)) => "ENTER says yes on every page. Try another.",
+            (_, Stroke::Key(K::ArrowUp | K::ArrowDown | K::ArrowLeft | K::ArrowRight)) => "The arrows move the hand on every page. Try another.",
+            (_, Stroke::Key(K::F11)) => "F11 is always the whole screen. Try another.",
+            _ => "That one is spoken for. Try another.",
+        }
+    }
 }
 
 /// Who does what, right now: for every act its keys (and mouse buttons), and its buttons.
@@ -932,15 +966,18 @@ impl Acts {
         match s {
             Stroke::Key(code) => {
                 let own = self.hands.letters.get(&format!("{code:?}")).cloned();
-                Face::Word(own.unwrap_or_else(|| KEYS.iter().find(|(c, _)| *c == code).map_or("?", |(_, n)| n).to_string()))
+                Face::Word(own.unwrap_or_else(|| written_on(code).to_string()))
             }
             _ => Face::Mark(Mark::of(s).unwrap_or(Mark::Mode)),
         }
     }
+    pub fn stick_that_walks(&self) -> Face {
+        Face::Mark(Mark::Stick(if self.hands.southpaw { Way::Right } else { Way::Left }))
+    }
     /// What he walks with: four keys, or a stick.
     pub fn walking(&self) -> Vec<Face> {
         if self.on_pad {
-            return vec![Face::Mark(Mark::Stick(if self.hands.southpaw { Way::Right } else { Way::Left }))];
+            return vec![self.stick_that_walks()];
         }
         // (in the order they lie under the fingers: W A S D)
         let four: Vec<Face> = [Way::Up, Way::Left, Way::Down, Way::Right].into_iter().filter_map(|w| self.face(Act::Walk(w))).collect();
@@ -1175,7 +1212,9 @@ impl Acts {
         let now = tapped.or_else(|| on.filter(|w| held(*w))).or(leaning);
         match (self.pointing.as_mut(), now) {
             (Some(p), Some(w)) if p.way == w && tapped.is_none() => {
-                p.again_in -= dt;
+                // (no frame counts for more than this, or on a machine that draws four a second a
+                // short press is a long one)
+                p.again_in -= dt.min(1.0 / 15.0);
                 if p.again_in <= 0.0 {
                     p.again_in = POINT_EVERY;
                     self.way = Some(w);
