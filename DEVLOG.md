@@ -31,8 +31,8 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
   lay across the menu as it shut. A page goes in the frame it is over (`panels::clear_away`), one that is laid out
   again is whole from its first frame (`kit::settled`), and the menu lies where it was when the settings go.
 - **Sharp at any size.** A patch is drawn once, 128 pixels across, and the shopkeeper stood there at twice that,
-  a card's picture at three times it on a 4K screen. Whatever is shown that large is drawn again at the size it has
-  there (`kit::Large`). And tape at an angle has a clean edge: its picture used to end where the tape did.
+  a card's picture at three times it on a 4K screen. Whatever has more pixels than that is drawn again at the size
+  it has (`kit::enlarge`). And tape at an angle has a clean edge: its picture used to end where the tape did.
 - **A joiner's bar** shows the boss at the door, not whoever comes first (L11). And the menu says which help is
   switched on: it always did, on a tape that hung on nothing and was never seen.
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube

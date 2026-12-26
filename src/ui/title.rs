@@ -6,7 +6,7 @@
 //! `menus::join_addr_input`.
 
 use super::front::{chalk, figures, page, parts, prize, slip_words, SLIP};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Large, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
+use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{About, CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
@@ -59,7 +59,7 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
 
 /// The picture on the big button.
 #[derive(Component)]
-pub(super) struct ButtonPatch;
+pub(super) struct ButtonPatch(Patch);
 
 /// The one thing on a page that is not like the others: gold, and in the fat face.
 pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, size: f32, key: Option<&str>) -> EntityCommands<'a> {
@@ -77,7 +77,7 @@ pub fn big_button<'a>(p: &'a mut Nest, kit: &Kit, words: &str, patch: Patch, siz
             }
             p.spawn((ButtonWords, Text::new(words), kit.font(&kit.display, size), TextColor(INK), TextLayout::new_with_no_wrap(), TextShadow { offset: Vec2::new(0.0, size * 0.045), color: Color::srgb(1.0, 0.88, 0.55) }));
             let wide = Val::Px(size * 1.24);
-            p.spawn((ButtonPatch, kit.patch_image(patch), Node { width: wide, height: wide, margin: UiRect::vertical(Val::Px(size * -0.14)), flex_shrink: 0.0, ..default() }));
+            p.spawn((ButtonPatch(patch), kit.patch_image(patch), Node { width: wide, height: wide, margin: UiRect::vertical(Val::Px(size * -0.14)), flex_shrink: 0.0, ..default() }));
         });
     });
     e
@@ -192,7 +192,7 @@ pub(super) fn in_session(
     buttons: Query<(&MenuBtn, &Children)>,
     kids: Query<&Children>,
     mut words: Query<&mut Text, With<ButtonWords>>,
-    mut patches: Query<&mut ImageNode, With<ButtonPatch>>,
+    mut patches: Query<(&mut ButtonPatch, &mut ImageNode)>,
 ) {
     for (b, strip) in &buttons {
         let want = match b {
@@ -211,10 +211,11 @@ pub(super) fn in_session(
                     t.0 = want.into();
                 }
             }
-            if let Ok(mut i) = patches.get_mut(*e) {
-                let want = kit.patch_image(if *role == NetRole::Client { Patch::Head(selected.character) } else { Patch::Sign(Sign::Rocket) });
-                if i.rect != want.rect {
-                    *i = want;
+            if let Ok((mut shown, mut i)) = patches.get_mut(*e) {
+                let want = if *role == NetRole::Client { Patch::Head(selected.character) } else { Patch::Sign(Sign::Rocket) };
+                if shown.0 != want {
+                    shown.0 = want;
+                    *i = kit.patch_image(want);
                 }
             }
         }
@@ -369,7 +370,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                     });
                     let suit = selected.character.def();
                     p.spawn(Node { width: Val::Percent(100.0), ..row(14.0) }).with_children(|p| {
-                        p.spawn((kit.patch(Patch::Head(selected.character), 84.0), Large(Patch::Head(selected.character))));
+                        p.spawn(kit.patch(Patch::Head(selected.character), 84.0));
                         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(1.0) }).with_children(|p| {
                             p.spawn((Text::new(format!("{PROTAGONIST}, in the {} suit", suit.name)), kit.font(&kit.display, 22.0), TextColor(INK)));
                             p.spawn(kit.print("Type the address on the host's screen, or paste it.", 16.0, FADED));

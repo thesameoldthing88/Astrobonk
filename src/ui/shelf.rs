@@ -16,7 +16,7 @@
 
 use super::finger::{Finger, LedFrom, SETTLE};
 use super::front::{chalk, heading, page};
-use super::kit::{column, commas, hex, row, Kit, Large, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
+use super::kit::{column, commas, hex, row, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
 use super::menus::MenuRoot;
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
@@ -273,7 +273,7 @@ fn sheet(p: &mut Nest, kit: &Kit, hand: &InHand, save: &MetaSave, gap: Entity) {
         kit.tape(p, Tape::Violet, d.name.to_uppercase(), 22.0, -0.025);
     });
     p.spawn(Node { align_items: AlignItems::Center, ..row(16.0) }).with_children(|p| {
-        p.spawn((kit.patch(Patch::Tome(t), 134.0), Large(Patch::Tome(t)), Motion::pop(0.0)));
+        p.spawn((kit.patch(Patch::Tome(t), 134.0), Motion::pop(0.0)));
         p.spawn(Node { flex_shrink: 1.0, align_items: AlignItems::FlexStart, ..column(9.0) }).with_children(|p| {
             let (words, wide) = kit.typeset(Script::Hand, d.desc, 24.0, 202.0);
             p.spawn((kit.scrawl(words, 24.0), LineHeight::RelativeToFont(0.98), Node { max_width: wide, ..default() }));

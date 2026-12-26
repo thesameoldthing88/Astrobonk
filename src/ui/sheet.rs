@@ -97,7 +97,7 @@ fn lay_out(
                         p.spawn((pane(100.0), ground(0x9A9CAE))).with_children(|p| {
                             p.spawn(Node { flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(4.0), ..row(6.0) }).with_children(|p| {
                                 for q in Patch::all().into_iter().filter(|q| matches!(q, Patch::Weapon(_) | Patch::Head(_))) {
-                                    p.spawn((kit.patch(q, 148.0), Large(q)));
+                                    p.spawn(kit.patch(q, 148.0));
                                 }
                             });
                         });

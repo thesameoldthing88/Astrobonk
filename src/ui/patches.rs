@@ -20,7 +20,7 @@
 //!
 //! They are drawn once at boot into one atlas with its own mip levels ([`Sheet`]), so a 24 px
 //! chip and a 120 px badge come out of the same picture; what is shown larger than that is drawn
-//! again, at its size (`kit::Large`). Warm red is never used here: it means danger, and the two
+//! again, at its size (`kit::enlarge`). Warm red is never used here: it means danger, and the two
 //! patches that are a threat (`Sign::Boss`, `Sign::Elite`) are tinted by whoever shows them, from
 //! the player's own palette.
 //!
@@ -1385,8 +1385,13 @@ pub struct Sheet {
 
 impl Sheet {
     /// Where patch `i` is, in pixels of the largest level.
-    pub fn corner(i: usize) -> (u32, u32) {
-        ((i % COLUMNS * CELL) as u32, (i / COLUMNS * CELL) as u32)
+    pub fn corner(i: usize) -> Vec2 {
+        Vec2::new((i % COLUMNS * CELL) as f32, (i / COLUMNS * CELL) as f32)
+    }
+
+    /// Which patch has that corner.
+    pub fn index(corner: Vec2) -> usize {
+        corner.y as usize / CELL * COLUMNS + corner.x as usize / CELL
     }
 
     /// Draw every patch, a few threads at a time. `finish` gets each board before it is filed
