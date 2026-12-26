@@ -42,6 +42,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
+- **Verified:** smoke 6/6, RULES and GUESTS OK, 24 staged probes, a run by keys alone, host and joiner over
+  loopback, every page looked at in 720p and 1080p. Not on a real graphics card, and not compiled for Windows
+  since.
 
 ## 2026-12-25 — Act I, lane I-A: the three worlds, looked at again
 Somebody else went through the worlds and brought back thirteen things. All of them were real.
