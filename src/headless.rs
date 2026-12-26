@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 mod feel;
+mod event_probe;
 mod world_probe;
 
 /// `--choices`: what the bot's scripted level-up economy has exercised so far.
@@ -2758,6 +2759,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             WeaponProbe { list, evolve, ..default() }
         })
         .insert_resource(world_probe::WorldProbe::from_args(&args))
+        .insert_resource(event_probe::EventProbe::forced())
         .insert_resource(BestiaryProbe {
             on: args.iter().any(|a| a == "--bestiary"),
             kinds: crate::bestiary::kinds_from_args("--bestiary"),
@@ -3033,6 +3035,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(world_probe::WorldProbe::on)
                 .run_if(crate::playing),
         )
+        // --event
+        .add_systems(
+            Update,
+            event_probe::event_probe_stage.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::EventProbe::on).run_if(crate::playing),
+        )
+        .add_systems(PostUpdate, event_probe::event_probe_watch.run_if(event_probe::EventProbe::on).run_if(crate::playing))
         // §4 movement techs — the host's half as main.rs runs it (headless IS the host);
         // the moves themselves are player_physics below
         .add_systems(
@@ -3882,6 +3890,9 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         }
     }
     if !world_probe::report(world) {
+        ok = false;
+    }
+    if !event_probe::report(world) {
         ok = false;
     }
     if enemies == 0 && !run.boss_dead {
