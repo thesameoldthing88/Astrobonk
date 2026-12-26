@@ -597,6 +597,7 @@ pub fn paint(
     (mut dark, mut out): (Local<Dark>, Local<Vec<Threat>>),
 ) {
     let Some(planet) = planet else { return };
+    let _clock = probe::stopwatch("paint", !bosses.is_empty());
     let planet: &CurrentPlanet = &planet;
     let b = &mut *bits;
     let taste = Taste::of(&save, &time);

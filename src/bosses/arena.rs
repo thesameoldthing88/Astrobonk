@@ -255,6 +255,7 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
     if dt <= 0.0 {
         return;
     }
+    let _clock = probe::stopwatch("fight", !bosses.is_empty());
     let souls: Vec<Soul> = w
         .people
         .iter()

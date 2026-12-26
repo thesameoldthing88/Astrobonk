@@ -166,6 +166,7 @@ pub fn furnish(
     (mut placed, mut want): (Local<HashMap<(Entity, What), Placed>>, Local<Vec<((Entity, What), Transform, f32)>>),
 ) {
     let (Some(planet), Some(assets)) = (planet, assets) else { return };
+    let _clock = probe::stopwatch("furniture", !bosses.is_empty());
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     want.clear();
     for (id, b, f, e) in &bosses {

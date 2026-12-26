@@ -88,7 +88,14 @@ pub fn arm(save: Res<MetaSave>, run: Res<RunState>, mut q: Query<(&mut PlayerSta
         ps.hp = ps.stats.max_hp;
         *armed += 1;
         let has: Vec<String> = ps.weapons.iter().map(|w| format!("{} {}", w.kind.def().name, w.level)).collect();
-        println!("  BOSS PROBE armed to level {level}: {} | {} items, damage x{:.2}, {:.0} HP", has.join(", "), ps.items.len(), ps.damage_mult(), ps.stats.max_hp);
+        println!(
+            "  BOSS PROBE armed to level {level}: {} | {} items, damage x{:.2} (and he takes x{:.2}), {:.0} HP",
+            has.join(", "),
+            ps.items.len(),
+            ps.damage_mult(),
+            ps.stats.damage_taken,
+            ps.stats.max_hp
+        );
     }
 }
 
@@ -245,7 +252,7 @@ fn decide(
         .filter(|(p, _)| p.role == Role::Body && p.high > -1.0)
         .filter_map(|(p, e)| e.map(|(e, _)| (e.dir, e.scale * 0.55 + PLAYER_RADIUS + 0.35, p.high + e.scale * 0.6)))
         .collect();
-    let bites = e.speed > 0.0 && e.damage > 0.0;
+    let bites = bites(kind, f);
     // whom he is after, and how near he likes to be
     let (goal, want) = match kind {
         // (and then he stands where he stood, and looks after him)
@@ -308,7 +315,9 @@ fn decide(
             }
             let v0 = if jump { PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt() } else { up0 };
             let high = |t: f32| (p.height + v0 * t - 0.5 * PLAYER_GRAVITY * t * t).max(0.0);
-            let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, (speed * t).min(far), radius) };
+            // (no faster than gets him there by the time he thinks again, or by the time he lands)
+            let pace = (far / if jump { 2.0 * v0 / PLAYER_GRAVITY } else { DECIDES }).min(speed);
+            let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, (pace * t).min(far), radius) };
             // (Neither a jump nor a walk is something he does for the fun of it. For as long as where he
             // is will do he stays there, and looks at it)
             let mut cost = if jump { 0.5 } else { 0.0 } + if way == Vec3::ZERO { 0.0 } else { 0.06 + 0.014 * far.min(speed) };
@@ -352,14 +361,15 @@ fn decide(
                     }
                 }
             }
+            // (and from the other side of the world he still finds his way back)
             let near_him = (sphere::arc_dist(at(1.0), goal, radius) - want).abs();
-            cost += 0.16 * near_him.min(30.0);
+            cost += 0.16 * near_him.min(30.0) + 0.06 * (near_him - 30.0).max(0.0);
             // (nothing gets through to it just now: there is no hurry)
             if g.take <= 0.0 && f.phase < 3 {
                 cost -= 0.08 * near_him.min(12.0);
             }
             if cost < best.0 {
-                best = (cost, way, jump);
+                best = (cost, way * (pace / speed).min(1.0), jump);
             }
         }
     }
@@ -551,6 +561,33 @@ pub fn witness(
         (was.1, was.2) = (slides, f.n);
     }
     was.0 = p.vel_r;
+}
+
+/// `--cost`: what a boss costs this machine, piece by piece, while there is one: a line to every five
+/// hundred frames. (The clock runs from here until what this gives back goes out of scope.)
+pub fn stopwatch(what: &'static str, runs: bool) -> Option<Stopwatch> {
+    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    (runs && *ASKED.get_or_init(|| flag("--cost"))).then(|| Stopwatch(what, std::time::Instant::now()))
+}
+
+pub struct Stopwatch(&'static str, std::time::Instant);
+
+impl Drop for Stopwatch {
+    fn drop(&mut self) {
+        static COST: std::sync::Mutex<Vec<(&'static str, u32, f32, f32)>> = std::sync::Mutex::new(Vec::new());
+        let ms = self.1.elapsed().as_secs_f32() * 1000.0;
+        let Ok(mut all) = COST.lock() else { return };
+        let at = all.iter().position(|c| c.0 == self.0).unwrap_or_else(|| {
+            all.push((self.0, 0, 0.0, 0.0));
+            all.len() - 1
+        });
+        let c = &mut all[at];
+        (c.1, c.2, c.3) = (c.1 + 1, c.2 + ms, c.3.max(ms));
+        if c.1 == 500 {
+            println!("BOSS COST {:9} {:.3} ms a frame, {:.3} at most", c.0, c.2 / 500.0, c.3);
+            (c.1, c.2, c.3) = (0, 0.0, 0.0);
+        }
+    }
 }
 
 /// The test harness, for both games (`bosses::rules`).

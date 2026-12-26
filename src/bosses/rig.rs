@@ -1506,6 +1506,7 @@ pub fn assemble(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let Some(planet) = planet else { return };
+    let _clock = probe::stopwatch("rig", !q.is_empty());
     let dt = time.delta_secs();
     for (e, b, f, tf, tag, mut rig) in &mut q {
         let kind = b.kind;
