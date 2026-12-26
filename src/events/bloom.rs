@@ -14,7 +14,7 @@
 //! every machine knows it. The caps go through the host and the hazard lane, like any other cap.
 
 pub mod looks;
-mod sprouts;
+pub mod sprouts;
 
 use super::{Beats, Event, EventKind, On};
 use crate::config::*;

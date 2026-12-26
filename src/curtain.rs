@@ -73,7 +73,7 @@ impl Plugin for CurtainPlugin {
             .add_systems(Update, call_for_dark.before(crate::director::stage_transition))
             .add_systems(Update, wait_in_the_dark.after(crate::director::stage_transition))
             .add_systems(Update, (company, understudies::<StandardMaterial>, understudies::<HordeMat>, understudies::<SceneryMaterial>, understudies::<LightMaterial>, understudies::<GroundMaterial>, understudies::<XRayMaterial>).run_if(dark))
-            .add_systems(Update, (understudies::<crate::bits::GlowMaterial>, understudies::<crate::scenery::dust::DustMaterial>).run_if(dark))
+            .add_systems(Update, (understudies::<crate::bits::GlowMaterial>, understudies::<crate::scenery::dust::DustMaterial>, understudies::<crate::events::bloom::sprouts::SproutMaterial>).run_if(dark))
             .add_systems(Update, send_home.run_if(not(dark)))
             .add_systems(PostUpdate, draw.before(bevy::ui::UiSystems::Layout));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
