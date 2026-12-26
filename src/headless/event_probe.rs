@@ -49,10 +49,11 @@ struct Man {
     sore: u32,
     /// Stars that were sent to where he was going.
     meant: u32,
-    /// A devil: thrown, how high, and seconds until he was down again (of the first time: nobody
-    /// here gets out of its way, and it comes after him).
+    /// A devil: thrown, how high, and seconds until he was down again, or had come down on another of
+    /// them, who threw him from there (nobody here gets out of their way, and they come after him).
     thrown: bool,
     down: bool,
+    again: bool,
     peak: f32,
     aloft: f32,
     /// The storm: ticks inside it and outside it, and how many of them said so.
@@ -203,12 +204,13 @@ pub fn event_probe_watch(
             man.sore -= 1;
             man.cost = man.cost.max(lost);
         }
+        man.again |= !man.down && man.aloft > 1.0 && tech.toss_cd >= devils::AGAIN;
+        man.down |= man.again || man.thrown && p.grounded;
         if tech.lofted && !man.down {
             man.thrown = true;
             man.peak = man.peak.max(p.height);
             man.aloft += dt;
         }
-        man.down |= man.thrown && p.grounded;
         if on.kind == EventKind::Storm && storm.active {
             let far = sphere::arc_dist(p.dir, storm.dir, r);
             // (at the edge it is anybody's guess for a tick)
@@ -334,8 +336,9 @@ pub fn report(world: &mut World) -> bool {
         EventKind::Devils => {
             said.push(format!("{} of the horde in the air at once", probe.flew));
             for (id, m) in &men {
-                said.push(format!("P{id} thrown {:.1} m up, {:.1} s in the air", m.peak, m.aloft));
-                if !m.thrown || !(12.0..19.0).contains(&m.peak) || m.aloft < 2.4 {
+                said.push(format!("P{id} thrown {:.1} m up, {:.1} s in the air{}", m.peak, m.aloft, if m.again { ", and up again" } else { "" }));
+                // (fifteen, and the ground is not flat; and his legs are his own up there: a jump is four more)
+                if !m.thrown || !(12.0..23.0).contains(&m.peak) || m.aloft < 2.4 && !m.again {
                     bad.push(format!("P{id} was put in the way of one: thrown {}, {:.1} m, {:.1} s", m.thrown, m.peak, m.aloft));
                 }
             }

@@ -67,7 +67,7 @@ const FULL: usize = 12;
 /// A joiner only believes a throw this much further in, on his own machine.
 const SHY: f32 = 0.7;
 /// Nobody is thrown again for so long.
-const AGAIN: f32 = 1.4;
+pub const AGAIN: f32 = 1.4;
 
 /// The point they go round goes after the squad this fast, once the squad is so far from it, and
 /// looks where they are so often.

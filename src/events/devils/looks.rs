@@ -330,10 +330,11 @@ fn come_and_go(mut commands: Commands, event: Res<Event>, things: Res<Wardrobe>,
             _ => None,
         };
         if let (Some((size, lies)), None) = (dropped, on) {
-            // (they will not all be gone in the same moment)
-            commands.entity(e).remove::<(Part, NotShadowCaster)>().insert((Lost { age: -0.13 * (i % 12) as f32, size, lies }, Visibility::Inherited));
+            // (they will not all be gone in the same moment. And if it is over because this world is, all of
+            // them have just been swept off it)
+            commands.entity(e).try_remove::<(Part, NotShadowCaster)>().try_insert((Lost { age: -0.13 * (i % 12) as f32, size, lies }, Visibility::Inherited));
         } else {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
     }
     let Some(on) = on else { return };
@@ -589,7 +590,7 @@ fn what_is_left(
         if going >= 1.0 {
             let (at, size) = (tf.translation, l.size);
             crate::fx::draw(&mut commands, move |b| b.dust(at, up, Vec3::ZERO, 4, 1.6, 0.35 + 0.2 * size));
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
     }
 }

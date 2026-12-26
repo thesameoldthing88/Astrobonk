@@ -333,7 +333,7 @@ fn come_down(
         if s.left > 0.0 {
             continue;
         }
-        commands.entity(e).despawn();
+        commands.entity(e).try_despawn();
         let (up, big, r) = (s.dir, s.big, ring(s.big));
         let (pitch, db) = if big { (-4.0, 4.0) } else { (0.0, 0.0) };
         sfx.write(SfxAt { pitch, db, ..SfxAt::new(Sfx::Starhit, at) });
@@ -563,7 +563,7 @@ fn draw_craters(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &
     for (e, mut c) in &mut q {
         c.age += time.delta_secs();
         if c.age >= COOLS {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
             continue;
         }
         if bits.behind_the_world(c.dir, RING.1) {
