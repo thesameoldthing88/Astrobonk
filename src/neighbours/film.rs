@@ -13,7 +13,7 @@ use crate::run::RunPhase;
 
 /// The scene, from which second on, and for how long.
 const SCENES: [(&str, f32, f32); 7] = [
-    ("doll", 0.5, 5.6),
+    ("doll", 0.5, 7.8),
     ("node", 0.6, 8.0),
     ("wisps", 1.0, 9.0),
     ("vacuum", 0.8, 7.6),
@@ -29,7 +29,8 @@ pub fn length(scene: &str) -> Option<(f32, f32)> {
 /// What the man in it does: which way he goes (degrees from straight ahead; none: he stands).
 fn walks(scene: &str, t: f32) -> Option<f32> {
     match scene {
-        "doll" if (3.1..3.6).contains(&t) => Some(178.0),
+        // they are coming, both of them; and then there are four
+        "doll" if (2.8..3.3).contains(&t) => Some(178.0),
         // he goes and has a look at what is on the display
         "node" if (2.6..3.5).contains(&t) => Some(8.0),
         // he has had enough of standing in a cage
@@ -146,10 +147,10 @@ fn stage(
             if cue(&reel, 0.1) {
                 put(&mut commands, &mut reel, EnemyKind::Splitshroom, 4.0, 7.4);
             }
-            for (at, size) in [(1.5, 0), (2.9, 1), (4.7, 2)] {
+            // (whoever hopped out of somebody is on nobody's list)
+            for (at, size) in [(1.5, 0), (3.7, 1), (6.7, 2)] {
                 if cue(&reel, at) {
-                    let ids: Vec<Entity> = reel.cast().clone();
-                    for id in ids {
+                    for (id, _) in &extras {
                         if let Ok((e, .., Some(s))) = cast.get(id) {
                             if s.size == size {
                                 strike(id, e, 1.0e6, &mut hits);
@@ -231,7 +232,7 @@ fn stage(
         }
         "librarian" => {
             if cue(&reel, 0.1) {
-                let id = put(&mut commands, &mut reel, EnemyKind::StaticHerald, -9.0, 11.5);
+                let id = put(&mut commands, &mut reel, EnemyKind::StaticHerald, -10.0, 9.0);
                 commands.entity(id).entry::<herald::Herald>().and_modify(|mut h| h.cd = 1.4);
                 put(&mut commands, &mut reel, EnemyKind::Bruiser, 27.0, 17.0);
                 for (deg, far) in [(-34.0, 18.0), (6.0, 21.0), (38.0, 23.0)] {

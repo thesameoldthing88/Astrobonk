@@ -573,7 +573,7 @@ pub struct Act {
     pub bow: f32,
     /// What somebody has to say for himself, 0..127, in the same place: the number on an answering
     /// machine, how full a bag is, how a gnome is standing. `horde.wgsl` knows whose is what
-    /// (`WORDY`); none of them is ever an elite, whose light needs those bits.
+    /// (`decode`); none of them is ever an elite, whose light needs those bits.
     pub word: Option<u32>,
 }
 
