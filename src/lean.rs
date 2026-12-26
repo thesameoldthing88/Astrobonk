@@ -7,8 +7,8 @@
 //! none. A mouse never gets any.
 //!
 //! It turns the view through `Acts::look`, as if a hand had done it, so everything the camera does
-//! with a hand it does with this. (`--dev --felt` prints what it does.) Presentation only: not registered in `headless.rs`, which has the
-//! self-check.
+//! with a hand it does with this. (`--dev --felt` prints what it does.) Presentation only: not
+//! registered in `headless.rs`, which has the self-check.
 
 use crate::bestiary::EnemyVis;
 use crate::config::*;

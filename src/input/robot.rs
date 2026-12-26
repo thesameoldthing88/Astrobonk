@@ -534,7 +534,6 @@ impl Eyes<'_, '_> {
     fn can_use(&self, kind: InteractKind) -> bool {
         self.me.single().is_ok_and(|(_, ps, ..)| match kind {
             InteractKind::Chest => ps.gold >= crate::interact::chest_price(self.run.chest_opens, ps.stats.chest_discount),
-            InteractKind::ShadyGuy => ps.gold >= 25,
             InteractKind::Microwave => !ps.items.is_empty(),
             _ => true,
         })

@@ -159,7 +159,9 @@ impl Print<'_, '_> {
                     wrong.push(format!("{stop}: '{}' is cut off by what it is on", text.as_str()));
                 }
             }
-            let off = (mid - half).cmplt(Vec2::splat(-3.0)) | (mid + half).cmpgt(whole + 3.0);
+            // (a line is higher than its letters)
+            let ink = half * Vec2::new(1.0, 0.75);
+            let off = (mid - ink).cmplt(Vec2::splat(-3.0)) | (mid + ink).cmpgt(whole + 3.0);
             if off.x || (off.y && !listed) {
                 wrong.push(format!("{stop}: '{}' is off the glass ({:.0} to {:.0})", text.as_str(), mid - half, mid + half));
             }
@@ -261,6 +263,8 @@ fn tick(world: &mut World, seen: &mut SystemState<Eyes>, wires: &mut SystemState
         Stage::Come if bare => {
             if page != "ground" {
                 (r.frames, r.still) = (0, 0.0);
+            } else if !acts.on_pad() {
+                press = Some(B::Select);
             } else if r.frames > 8 && r.still > 2.5 {
                 wrong.extend(print.troubles(&stop));
                 info!("REACH {stop}: read");

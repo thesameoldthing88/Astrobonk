@@ -7,6 +7,11 @@
 until title 120; wait 1.5
 press south; expect pad                 # picked up: he is shown where he is, and that is all
 wait 0.5; expect on LAUNCH; shot title
+# he is tired, and has it a little gentler tonight
+take SETTINGS; until settings 40; wait 0.6
+press lb; wait 0.6; expect page settings:assist     # the last page is one step to the left
+to ENEMY DAMAGE; hold left for 7; wait 0.5; shot assist
+press east; until title 20; wait 0.6; expect on SETTINGS
 take LAUNCH; until wardrobe 60; wait 1
 press right; wait 0.6; press left; wait 0.6; shot wardrobe
 press start; until chart 60; wait 1     # the page's one big button
@@ -17,6 +22,7 @@ near chest; expect cap use Dot(Left); shot chestside
 go chest; wait 1; shot chest
 press south; until ground 20
 go shop; wait 1.5; shot shop
+press south; wait 1; shot bought        # or told that it is too dear
 press east; until ground 20
 fight 4
 press start; until pause 10; wait 0.8; expect on BACK TO IT; shot pause

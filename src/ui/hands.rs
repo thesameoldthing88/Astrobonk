@@ -302,8 +302,9 @@ pub fn fill(
 
 // ------------------------------------------------------------------ the sticks, on the page FEEL
 
-/// How far a thumb goes in its ring.
+/// How far a thumb goes in its ring, and how big the dot is that shows it: half of each.
 const REACH: f32 = 25.0;
+const DOT: f32 = 6.0;
 
 #[derive(Component)]
 pub struct Thumb(usize);
@@ -327,8 +328,8 @@ pub fn gate(p: &mut Nest, kit: &Kit, there: bool, southpaw: bool, light: Color) 
                     BorderColor::all(CREAM.with_alpha(0.55)),
                 ))
                 .with_children(|p| {
-                    p.spawn((Dead, UiTransform::default(), Node { position_type: PositionType::Absolute, width: Val::Px(REACH * 2.0), height: Val::Px(REACH * 2.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(PINK.with_alpha(0.55))));
-                    p.spawn((Thumb(i), UiTransform::default(), Node { position_type: PositionType::Absolute, width: Val::Px(13.0), height: Val::Px(13.0), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM), BorderColor::all(INK)));
+                    p.spawn((Dead, UiTransform::default(), Node { position_type: PositionType::Absolute, width: Val::Px(REACH * 2.0), height: Val::Px(REACH * 2.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(PINK.with_alpha(0.85))));
+                    p.spawn((Thumb(i), UiTransform::default(), Node { position_type: PositionType::Absolute, width: Val::Px(DOT * 2.0), height: Val::Px(DOT * 2.0), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM), BorderColor::all(INK)));
                 });
             };
             let what = if (i == 0) != southpaw { "walks" } else { "looks" };
@@ -359,9 +360,11 @@ pub fn sticks(acts: Res<Acts>, save: Res<MetaSave>, mut thumbs: Query<(&Thumb, &
         }
         c.set_if_neq(BackgroundColor(if at.length() > zone { MINT } else { CREAM }));
     }
+    // (as far as the edge of a dot that is still in it: that is what can be seen)
+    let pink = Vec2::splat((zone * REACH + DOT) / REACH);
     for mut tf in &mut dead {
-        if tf.scale != Vec2::splat(zone) {
-            tf.scale = Vec2::splat(zone);
+        if tf.scale != pink {
+            tf.scale = pink;
         }
     }
 }
