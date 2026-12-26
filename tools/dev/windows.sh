@@ -13,7 +13,9 @@ MAIN=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$MAIN/target}
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 T=x86_64-pc-windows-gnu
-LOG=$(mktemp)
+# (everything it makes on the way: what an exe imports is 100 MB of text, a wine prefix 700 MB)
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+LOG=$TMP/cargo.log
 winpath() { echo "Z:$(realpath "$1" | tr / '\\')"; } # how wine calls a file of ours
 make() { # cargo's own verdict counts, not that of whatever trims its words
   nice -n 5 cargo "$@" --profile playtest --target $T --message-format=short > "$LOG" 2>&1 && rc=0 || rc=$?
@@ -28,7 +30,7 @@ make build
 [ -f "$EXE" ] || { echo "no exe built"; exit 1; }
 # (into files first: grep -q hangs up as soon as it has found something, and under pipefail the program
 # that was still talking to it then counts as failed)
-HEAD=$(mktemp); PARTS=$(mktemp)
+HEAD=$TMP/head.txt; PARTS=$TMP/parts.txt
 x86_64-w64-mingw32-objdump -p "$EXE" > "$HEAD"; x86_64-w64-mingw32-objdump -h "$EXE" > "$PARTS"
 grep -q "\.rsrc" "$PARTS" || { echo "the exe has no icon (build.rs, .rsrc)"; exit 1; }
 grep -q "^Subsystem.*Windows GUI" "$HEAD" || { echo "the exe would open a console window"; exit 1; }
@@ -37,8 +39,7 @@ if grep -iE "DLL Name: (libgcc|libstdc|libwinpthread)" "$HEAD"; then
   echo "exe needs a mingw runtime DLL Windows does not ship"; exit 1
 fi
 if command -v wine >/dev/null; then
-  W=$(mktemp -d)
-  trap 'rm -rf "$W"' EXIT # (a wine prefix is 700 MB)
+  W=$TMP/wine; mkdir -p "$W"
   # a clean environment: wine 9's loader aborts on some of a cloud shell's variables, and the
   # game must see Windows' own %APPDATA% (inside the prefix), not this machine's
   WINE=(env -i HOME="$W" PATH=/usr/bin:/bin WINEPREFIX="$W/prefix" WINEDEBUG=-all)
@@ -64,7 +65,7 @@ if command -v wine >/dev/null; then
     echo "WINDOW OK (${OUT%.zip}-title.png: look at it)"
   fi
 else echo "wine not installed: exe NOT run"; fi
-D=$(mktemp -d)/ASTROBONK; mkdir -p "$D"
+D=$TMP/ASTROBONK; mkdir -p "$D"
 cp "$EXE" "$D/ASTROBONK.exe"
 sed "s/@COMMIT@/$(git rev-parse --short HEAD)/" tools/dev/PLAYTEST.txt | sed 's/$/\r/' > "$D/READ ME FIRST.txt"
 python3 - "$D" "$OUT" <<'PY'
@@ -74,5 +75,4 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f in sorted(os.listdir(d)):
         z.write(os.path.join(d, f), "ASTROBONK/" + f)
 PY
-rm -rf "${D%/*}"
 ls -la "$OUT"; echo "PACKED $(git rev-parse --short HEAD)"
