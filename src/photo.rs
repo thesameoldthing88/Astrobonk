@@ -152,7 +152,7 @@ impl PhotoRoll {
 }
 
 /// CPU seconds this process has burned, every thread of it (0 where /proc does not exist).
-fn cpu_seconds() -> f64 {
+pub(crate) fn cpu_seconds() -> f64 {
     let Ok(s) = std::fs::read_to_string("/proc/self/stat") else { return 0.0 };
     // the command name can hold spaces: count fields from after its closing bracket
     let Some(rest) = s.rsplit(')').next() else { return 0.0 };
@@ -235,7 +235,7 @@ fn stage_props(
     }
     if shot.starts_with("storm") && planet.kind == crate::content::planets::PlanetKind::Mars {
         let dir = storm_spot(&planet);
-        *storm = crate::events_world::DustStorm { active: true, dir, radius: 24.0, heading: sphere::tangent_frame(dir).0, timer: 9.0, primed: true, spawned_vis: true, ..default() };
+        *storm = crate::events_world::DustStorm { active: true, dir, radius: 24.0, heading: sphere::tangent_frame(dir).0, timer: 9.0, spawned_vis: true, ..default() };
     }
 }
 

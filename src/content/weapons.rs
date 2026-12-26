@@ -511,7 +511,7 @@ impl WeaponKind {
             CosmonautsBell => WeaponDef {
                 kind: *self,
                 name: "Cosmonaut's Bell",
-                desc: "Tolls every 4s; the tolled are marked for crits",
+                desc: "Whoever it tolls for is marked for crits",
                 damage: 18.0,
                 cooldown: 4.0,
                 projectiles: 1,
@@ -622,8 +622,7 @@ impl WeaponKind {
     }
     /// By the name the game prints, lower case, no spaces: for command-line flags.
     pub fn named(want: &str) -> Option<WeaponKind> {
-        let key = |n: &str| n.to_lowercase().replace([' ', '-', '\''], "").replace('ù', "u");
-        WeaponKind::all().find(|k| key(k.def().name) == key(want))
+        WeaponKind::all().find(|k| crate::content::typed(k.def().name) == crate::content::typed(want))
     }
     pub fn from_code(c: u8) -> Option<WeaponKind> {
         use WeaponKind::*;

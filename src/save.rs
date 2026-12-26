@@ -272,6 +272,11 @@ pub struct MetaSave {
     pub last_trip: Option<(PlanetKind, u32)>,
     #[serde(deserialize_with = "lenient::or_default")]
     pub last_address: String,
+    /// The suits he wore in the last runs that ended, the oldest first, and no more than
+    /// [`LAST_SUITS`] of them: everybody he has ever been, as far as anybody here remembers
+    /// (`events::whiteout`).
+    #[serde(deserialize_with = "lenient::vec")]
+    pub last_suits: Vec<SuitKind>,
 }
 
 impl Default for MetaSave {
@@ -334,7 +339,20 @@ impl Default for MetaSave {
             last_suit: None,
             last_trip: None,
             last_address: String::new(),
+            last_suits: Vec::new(),
         }
+    }
+}
+
+/// How many ended runs' suits are remembered.
+pub const LAST_SUITS: usize = 12;
+
+impl MetaSave {
+    /// A run has ended, and this is what he wore.
+    pub fn hang_up(&mut self, suit: SuitKind) {
+        self.last_suits.push(suit);
+        let old = self.last_suits.len().saturating_sub(LAST_SUITS);
+        self.last_suits.drain(..old);
     }
 }
 
@@ -729,6 +747,7 @@ pub fn format_self_check() -> Result<(), String> {
         "quests_done": ["Kill100", "FinishTheGame"],
         "tome_levels": {"Damage": 3, "Mystery": 9},
         "tome_loadout": ["Damage", "Mystery"],
+        "last_suits": ["Buzz", "SomeRetiredHero", "Yuki"],
         "accessibility": {"palette": "Infrared", "numbers": "Holographic", "ui_scale": 1.25},
         "last_suit": "SomeRetiredHero", "last_trip": ["Pluto", 2], "last_address": 7,
         "counters": {"kills": 9, "cleared": [["Moon", 1], ["Pluto", 1]], "some_future_counter": 3}}"#;
@@ -740,6 +759,7 @@ pub fn format_self_check() -> Result<(), String> {
         || !f.quests_done.contains(&QuestKind::Kill100)
         || f.tome_level(TomeKind::Damage) != 3
         || f.tome_loadout != vec![TomeKind::Damage]
+        || f.last_suits != vec![SuitKind::Buzz, SuitKind::Yuki]
         || f.accessibility.palette != Palette::default()
         || f.accessibility.numbers != NumberMode::default()
         || (f.accessibility.ui_scale - 1.25).abs() > 1e-6

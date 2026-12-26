@@ -170,6 +170,8 @@ pub struct PickupAssets {
     pub gem_far_mat: Handle<StandardMaterial>,
     pub big_gem_far_mat: Handle<StandardMaterial>,
     coin: Handle<Mesh>,
+    /// What is left of a star that fell (`events::stars`): gold, and a good deal of it.
+    shard: Handle<Mesh>,
     silver: Handle<Mesh>,
     food: Handle<Mesh>,
     power: [Handle<Mesh>; 3],
@@ -197,6 +199,7 @@ impl PickupAssets {
         match kind {
             PickupKind::Xp(v) if v >= BIG_GEM_XP => (self.gem.clone(), self.big_gem_mat.clone(), 1.6),
             PickupKind::Xp(_) => (self.gem.clone(), self.gem_mat.clone(), 1.0),
+            PickupKind::Gold(n) if n >= STAR_GOLD.0 => (self.shard.clone(), self.paint.clone(), 1.25),
             PickupKind::Gold(_) => (self.coin.clone(), self.paint.clone(), 1.0),
             PickupKind::Silver(_) => (self.silver.clone(), self.paint.clone(), 1.12),
             PickupKind::Food => (self.food.clone(), self.paint.clone(), 1.0),
@@ -205,11 +208,12 @@ impl PickupAssets {
     }
 
     /// One of everything, as it is drawn (`curtain.rs` shows it to the renderer beforehand).
-    pub fn shelf(&self) -> [(&Handle<Mesh>, &Handle<StandardMaterial>); 6] {
+    pub fn shelf(&self) -> [(&Handle<Mesh>, &Handle<StandardMaterial>); 7] {
         [
             (&self.gem, &self.gem_mat),
             (&self.gem, &self.gem_far_mat),
             (&self.coin, &self.paint),
+            (&self.shard, &self.paint),
             (&self.silver, &self.paint),
             (&self.food, &self.paint),
             (&self.power[0], &self.paint),
@@ -370,6 +374,7 @@ pub fn setup_pickup_assets(
         gem_far_mat: materials.add(far(small)),
         big_gem_far_mat: materials.add(far(big)),
         coin: meshes.add(coin_mesh(Color::srgb(1.0, 0.72, 0.13), Color::srgb(1.0, 0.92, 0.46), &star(5, 0.135, 0.060))),
+        shard: meshes.add(crate::events::stars::shard_mesh()),
         silver: meshes.add(coin_mesh(Color::srgb(0.62, 0.74, 0.94), Color::srgb(0.93, 0.97, 1.0), &crescent(0.125))),
         food: meshes.add(food_mesh()),
         power: [PowerupKind::Damage2x, PowerupKind::Magnet, PowerupKind::Speed].map(|k| meshes.add(power_mesh(k))),
@@ -851,6 +856,7 @@ pub fn self_check() -> Result<(), String> {
             gem_far_mat: default(),
             big_gem_far_mat: default(),
             coin: default(),
+            shard: default(),
             silver: default(),
             food: default(),
             power: default(),

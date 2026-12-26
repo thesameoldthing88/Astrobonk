@@ -232,7 +232,7 @@ pub(super) fn show(
     (places, spots): (Query<(&ComputedNode, &UiGlobalTransform)>, Query<&Spot>),
     written: Query<(Entity, &ComputedNode, &UiGlobalTransform, &InheritedVisibility), Or<(With<Text>, With<Keycap>)>>,
     (kids, parents): (Query<&Children>, Query<&ChildOf>),
-    moving: Query<(), With<Motion>>,
+    (moving, buttons): (Query<(), With<Motion>>, Query<(), With<Button>>),
     mut overlay: Query<(Entity, &mut Visibility), With<Overlay>>,
     mut parts: ParamSet<(
         Query<(&mut Node, &mut UiTransform), With<Loop>>,
@@ -250,7 +250,13 @@ pub(super) fn show(
         return;
     };
     // (it is there when the page listens, and not before)
-    let on = finger.on().filter(|_| finger.is_out() && !acts.deaf()).and_then(|e| Some((e, places.get(e).ok()?)));
+    let there = finger.on().filter(|_| finger.is_out() && !acts.deaf());
+    let on = there.and_then(|e| Some((e, places.get(e).ok()?)));
+    // (on a page that is laid out again it waits where it is, for the frame until `point` has found the
+    // same button there)
+    if on.is_none() && there.is_some() && !buttons.is_empty() {
+        return;
+    }
     vis.set_if_neq(if on.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some((e, whole)) = on else {
         pose.on = None;
@@ -404,7 +410,8 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
 }
 
 pub(super) fn plug_in(app: &mut App) {
-    app.add_systems(PostUpdate, show.before(UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate));
+    // (and gone with the page it was on)
+    app.add_systems(PostUpdate, show.after(super::panels::clear_away).before(UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate));
 }
 
 /// It does not lie on what is written beside the thing it is at.

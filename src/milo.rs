@@ -134,6 +134,12 @@ impl Milo {
     pub fn arm(&self, kind: WeaponKind) -> Option<Entity> {
         self.mounted.iter().position(|m| *m == Some(kind)).map(|i| self.parts.arms[i].solid)
     }
+
+    /// His head, for whoever has something to show him (`events::gaze`): what turns it does so after
+    /// [`animate`], which says every frame where it belongs.
+    pub fn head(&self) -> Entity {
+        self.parts.head
+    }
 }
 
 /// The spotlight of an astronaut's flashlight, and whether it is lit right now.
@@ -147,6 +153,17 @@ pub struct FlashlightBeam {
 pub struct FlashlightLens {
     pub owner: Entity,
     pub on: bool,
+}
+
+/// The bobble on his antenna is a lamp, and it comes on where there is no sun ([`light_bobbles`]):
+/// a white suit in the dark is the darkest thing in the picture, and he is who everybody is
+/// looking for. (One of these is the bulb. The other is the light, which is not in the bulb: from
+/// there it would bleach his helmet and never reach his boots. It hangs over him on the side
+/// whoever is looking stands on, as the light on the star of a film does.)
+#[derive(Component)]
+pub struct Bobble {
+    owner: Entity,
+    lit: f32,
 }
 
 /// Something no simulation drives: the wardrobe's and the title's Milo, and the gallery's.
@@ -288,6 +305,7 @@ pub fn build(
     let boot = shared(meshes, key("boot", lk), || boot_mesh(look));
     let leg = shared(meshes, key("leg", lk), || limb_mesh(look.suit, 0.098, 0.082));
     let antenna = shared(meshes, key("antenna", lk), || antenna_mesh(look));
+    let bulb = shared(meshes, key("bulb", 0u8), bulb_mesh);
     let jet = shared(meshes, key("jet", 0u8), jet_mesh);
     let lens = shared(meshes, key("lens", 0u8), lens_mesh);
 
@@ -306,6 +324,16 @@ pub fn build(
             let boots = [piece(MiloPart::Boot, &boot, &paint), piece(MiloPart::Boot, &boot, &paint)];
             let legs = [piece(MiloPart::Leg, &leg, &paint), piece(MiloPart::Leg, &leg, &paint)];
             let antenna = piece(MiloPart::Antenna, &antenna, &paint);
+            if beam != Beam::Off {
+                b.commands().spawn((
+                    ChildOf(antenna),
+                    Bobble { owner: root, lit: 0.0 },
+                    Mesh3d(bulb),
+                    MeshMaterial3d(glow.clone()),
+                    NotShadowCaster,
+                    Transform::from_translation(Vec3::Y * ANTENNA).with_scale(Vec3::ZERO),
+                ));
+            }
             let jets = [0, 1].map(|_| {
                 b.spawn((MiloPart::Jet, Mesh3d(jet.clone()), MeshMaterial3d(glow.clone()), NotShadowCaster, Transform::from_scale(Vec3::ZERO))).id()
             });
@@ -377,6 +405,11 @@ pub fn build(
                 ..default()
             },
             Transform::from_xyz(0.42, 0.55, -0.62).with_rotation(Quat::from_rotation_x(-0.10)),
+            ));
+            p.spawn((
+                Bobble { owner: root, lit: 0.0 },
+                PointLight { color: Color::srgb(1.0, 0.84, 0.58), intensity: 0.0, range: BOBBLE_RANGE, shadows_enabled: false, ..default() },
+                Transform::from_translation(Vec3::Y * 2.5),
             ));
         }
         if let Some((body, head, eyes, loose, hands, sleeves, boots, legs, antenna, jets, held)) = kids {
@@ -622,6 +655,13 @@ fn antenna_mesh(look: SuitLook) -> Mesh {
     }
     m.add_tube(&[Vec3::ZERO, Vec3::Y * 0.30, Vec3::Y * ANTENNA], &[0.017, 0.014, 0.010], 8, Transform::IDENTITY, STEEL);
     m.add_ellipsoid(Vec3::splat(0.056), 2, at(Vec3::Y * ANTENNA), mix(look.trim, GOLD, 0.25));
+    m.build()
+}
+
+/// What the bobble is when it is lit.
+fn bulb_mesh() -> Mesh {
+    let mut m = MeshData::new();
+    m.add_ellipsoid(Vec3::splat(0.095), 2, Transform::IDENTITY, Color::linear_rgb(3.0, 1.7, 0.42));
     m.build()
 }
 
@@ -1607,8 +1647,10 @@ pub fn animate(
             milo.mounted[i] = arms[i];
             let slot = milo.parts.arms[i];
             let Some(kind) = arms[i] else {
-                commands.entity(slot.solid).remove::<Mesh3d>();
-                commands.entity(slot.glow).remove::<Mesh3d>();
+                // (its paint too: a part that keeps it is drawn for ever, under a number that the
+                // renderer has long given to whoever came next. `ghosts`)
+                commands.entity(slot.solid).remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
+                commands.entity(slot.glow).remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
                 continue;
             };
             let id = |n: &str| key(n, kind.code());
@@ -1821,6 +1863,39 @@ pub fn sync_flashlights(
         if lens.on != on {
             lens.on = on;
             mat.0 = if on { glow(&mut materials) } else { unlit_lamp(&mut materials) };
+        }
+    }
+}
+
+/// Every machine: each astronaut's bobble comes on where the sun does not reach him (the far side,
+/// the Dark Moon, an eclipse) and goes out again by day.
+pub fn light_bobbles(
+    time: Res<Time>,
+    run: Res<crate::run::RunState>,
+    bodies: Query<&Transform, Without<Bobble>>,
+    eye: Query<&Transform, (With<crate::player::PlayerRig>, Without<Bobble>)>,
+    mut lamps: Query<(&mut Bobble, &mut Transform, Option<&mut PointLight>)>,
+) {
+    let sun = crate::daynight::Sun::of(&run);
+    let ease = 1.0 - (-time.delta_secs() * 4.0).exp();
+    for (mut b, mut tf, light) in &mut lamps {
+        let Ok(body) = bodies.get(b.owner) else { continue };
+        let up = body.translation.normalize_or(Vec3::Y);
+        let want = 1.0 - sun.daylight(up);
+        if want < 0.002 && b.lit < 0.002 {
+            continue;
+        }
+        b.lit += (want - b.lit) * ease;
+        match light {
+            Some(mut l) => {
+                l.intensity = crate::sets::lumens(BOBBLE_LUX, BOBBLE_FAR) * b.lit;
+                if let Some(to) = eye.iter().next().and_then(|eye| (eye.translation - body.translation).reject_from(up).try_normalize()) {
+                    // (and a little to the left of the camera, or he would be as flat as a coin)
+                    let at = up * 2.45 + to * 1.05 - to.cross(up) * 0.75;
+                    tf.translation = body.rotation.inverse() * at;
+                }
+            }
+            None => tf.scale = Vec3::splat(b.lit),
         }
     }
 }

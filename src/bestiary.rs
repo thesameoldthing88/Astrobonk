@@ -95,7 +95,7 @@ impl PoseMemo {
 /// The kinds that carry `EnemyVis` + `PoseMemo` (the Beacon Tick walks like the crowd).
 pub fn has_vis(kind: EnemyKind) -> bool {
     use EnemyKind::*;
-    matches!(kind, Rollo | Trencher | AegisDrone | Sunskimmer | Mimic | BeamerPrime)
+    matches!(kind, Rollo | Trencher | AegisDrone | Sunskimmer | Mimic | BeamerPrime) || crate::neighbours::is_one(kind)
 }
 
 /// The look components a new-kind enemy is built with, host or client proxy alike.
@@ -378,7 +378,7 @@ pub fn attach(cmd: &mut EntityCommands, kind: EnemyKind, dir: Vec3, rng: &mut im
                 vis_bundle(dir),
             ));
         }
-        _ => {}
+        _ => crate::neighbours::attach(cmd, kind, dir, heading, rng),
     }
 }
 
@@ -1573,20 +1573,21 @@ pub fn self_check() -> Result<(), String> {
 // ─── dev harness ────────────────────────────────────────────────────────────
 
 /// The new kinds named on the command line after `flag` (`all`, or a comma list:
-/// rollo, trencher, aegis, skimmer, tick, mimic, prime — or their full names).
+/// rollo, trencher, aegis, skimmer, tick, mimic, prime, splitshroom, node, wisp, graviton,
+/// tidewalker, herald, glowspore — or their full names).
 pub fn kinds_from_args(flag: &str) -> Vec<EnemyKind> {
     use EnemyKind::*;
-    const NEW: [EnemyKind; 7] = [Rollo, Trencher, AegisDrone, Sunskimmer, BeaconTick, Mimic, BeamerPrime];
+    let new = [vec![Rollo, Trencher, AegisDrone, Sunskimmer, BeaconTick, Mimic, BeamerPrime], crate::neighbours::KINDS.to_vec()].concat();
     let args: Vec<String> = std::env::args().collect();
     let Some(i) = args.iter().position(|a| a == flag) else { return Vec::new() };
     let list = args.get(i + 1).filter(|s| !s.starts_with("--")).map(|s| s.to_lowercase()).unwrap_or_else(|| "all".into());
     if list == "all" {
-        return NEW.to_vec();
+        return new;
     }
     list.split(',')
         .filter_map(|name| {
             let n: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-            NEW.iter().copied().find(|k| {
+            new.iter().copied().find(|k| {
                 let full: String = k.def().name.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
                 full == n || full.contains(&n) || (n == "prime" && *k == BeamerPrime) || (n == "tick" && *k == BeaconTick)
             })
@@ -1595,27 +1596,32 @@ pub fn kinds_from_args(flag: &str) -> Vec<EnemyKind> {
 }
 
 /// `--dev --enemies all|a,b,…`: every 12 s, walk the named kinds in on a ring 16–20 m
-/// around this machine's astronaut — the windowed look/feel check for the new kinds. Host
-/// or solo only (a client's spawn would be one its host never simulates).
+/// around an astronaut (each of the party in turn, or a joiner would only ever see them from
+/// afar) — the windowed look/feel check for the new kinds. Host or solo only (a client's spawn
+/// would be one its host never simulates).
 pub fn dev_spawn_enemies(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<EnemyAssets>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
-    me: Query<&Player, With<LocalPlayer>>,
-    q_party: Query<(), With<Player>>,
-    mut next: Local<f32>,
+    q_party: Query<(&Player, &PlayerId)>,
+    mut next: Local<(f32, usize)>,
     mut kinds: Local<Option<Vec<EnemyKind>>>,
 ) {
     let kinds = kinds.get_or_insert_with(|| kinds_from_args("--enemies"));
     let now = time.elapsed_secs();
-    if kinds.is_empty() || now < *next {
+    if kinds.is_empty() || now < next.0 {
         return;
     }
-    let Ok(p) = me.single() else { return };
-    *next = now + 12.0;
-    let sc = Scaling::for_run(&run, q_party.iter().count());
+    let mut party: Vec<(u8, &Player)> = q_party.iter().map(|(p, id)| (id.0, p)).collect();
+    party.sort_by_key(|(id, _)| *id);
+    if party.is_empty() {
+        return;
+    }
+    let (whom, p) = party[next.1 % party.len()];
+    *next = (now + 12.0, next.1 + 1);
+    let sc = Scaling::for_run(&run, party.len());
     let mut rng = rand::thread_rng();
     let (t, b) = sphere::tangent_frame(p.dir);
     let n = kinds.len();
@@ -1624,6 +1630,6 @@ pub fn dev_spawn_enemies(
         let dir = sphere::offset_dir(p.dir, t * a.cos() + b * a.sin(), rng.gen_range(16.0..20.0), planet.radius);
         enemies::spawn_enemy_at(&mut commands, &assets, &planet, *kind, dir, false, &sc, &mut rng);
     }
-    info!("DEV --enemies: {} walked in", kinds.iter().map(|k| k.def().name).collect::<Vec<_>>().join(", "));
+    info!("DEV --enemies: {} walked in round astronaut {whom}", kinds.iter().map(|k| k.def().name).collect::<Vec<_>>().join(", "));
 }
 

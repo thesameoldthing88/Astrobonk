@@ -60,6 +60,8 @@ const COIL: f32 = 0.85;
 /// hide what comes for you.
 const CLOUD_SHARE: f32 = 0.085;
 const STAR_SHARE: f32 = 0.28;
+/// ...and a tongue of flame, from foot to tip.
+const LICK_SHARE: f32 = 0.13;
 /// Half of a lightning bolt, likewise.
 const BOLT_SHARE: f32 = 0.0105;
 
@@ -87,6 +89,9 @@ pub fn lin(c: Color) -> Vec3 {
 pub enum Shape {
     /// A cartoon cloud: swells fast, then shrinks to nothing as it slows.
     Puff,
+    /// A tongue of flame on whatever burns, `size` tall: up in a snap, swaying, and then its foot
+    /// lets go and the rest is off over the top. It is light itself, and as bright at night.
+    Lick,
     /// A tumbling fragment. Falls, and bounces once off the ground.
     Chip,
     /// A hot streak, stretched along the way it flies.
@@ -301,6 +306,9 @@ pub struct Bits {
     aside: f32,
     /// The game's own clock, for whatever moves along a stroke.
     clock: f32,
+    /// Above which spot the lens is, how far round the world from there (radians) anything on the
+    /// ground can be seen, and how big the world is (`step` keeps it; nothing: nobody has said).
+    lens: Option<(Vec3, f32, f32)>,
     /// Killing blows and bodies leaving so far this frame.
     fresh: (u32, u32),
     /// Asked for and turned away because the sky was full.
@@ -506,6 +514,13 @@ impl Bits {
         self.strip(rows, FLAT);
     }
 
+    /// Is everything on the ground within `wide` metres of `dir` behind the world? Then whoever paints
+    /// there can save himself the soundings. (Most of a planet this small always is: when every cap
+    /// on it goes off, there are four rings behind the horizon for one that anybody sees.)
+    pub fn behind_the_world(&self, dir: Vec3, wide: f32) -> bool {
+        self.lens.is_some_and(|(over, far, r)| over.angle_between(dir) > far + wide / r)
+    }
+
     /// The same, but standing up: a pane of glass, which the ground can hide.
     pub fn pane(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>) {
         self.strip(rows, Vec3::Y);
@@ -568,6 +583,12 @@ impl Bits {
     pub fn smoke(&mut self, pos: Vec3, up: Vec3, vel: Vec3, size: f32, life: f32, from: Vec3, to: Vec3) {
         let turn = rand::random::<f32>() * TAU;
         self.add(Bit::new(Shape::Puff, pos, up, size, life, from).to(to).vel(vel).drag(3.8).falls(-1.6).spin(turn, 0.0).filler());
+    }
+
+    /// A tongue of flame, `size` tall: `heart` is the inside of it, `skin` the outside.
+    pub fn lick(&mut self, pos: Vec3, up: Vec3, size: f32, life: f32, heart: Vec3, skin: Vec3) {
+        let lean = rand::random::<f32>() * 0.5 - 0.25;
+        self.add(Bit::new(Shape::Lick, pos, up, size, life, heart).to(skin).spin(lean, 0.0).filler());
     }
 
     pub fn chip(&mut self, pos: Vec3, up: Vec3, vel: Vec3, size: f32, col: Vec3) {
@@ -962,6 +983,33 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
             if s > 0.015 {
                 // (it sits on what it was kicked up from, not halfway into it)
                 cloud(sticker, eye, b.pos + b.up * s * 0.45, s, b.seed, b.turn, col * eye.day(b.up));
+            }
+        }
+        Shape::Lick => {
+            let up = (t * 4.5).min(1.0);
+            let s = b.size.min(b.pos.distance(eye.pos) * LICK_SHARE) * up * (2.0 - up);
+            let burnt = ((t - 0.5) / 0.5).max(0.0).powi(2);
+            if s * (1.0 - burnt) < 0.02 {
+                return;
+            }
+            const N: u32 = 8;
+            // (it stands on the ground, and leans back a little so as to be seen from above)
+            let tall = (b.up + eye.up * 0.5).normalize_or(b.up);
+            let side = tall.cross(eye.pos - b.pos).normalize_or(eye.right);
+            for (high, wide, tone, near) in [(1.0, 0.27, b.to, 0.0), (0.60, 0.15, b.from, 0.04)] {
+                let first = sticker.pos.len() as u32;
+                for i in 0..=N {
+                    let f = i as f32 / N as f32;
+                    let h = (burnt + (1.0 - burnt) * f) * high;
+                    let sway = ((b.age * 14.0 + hash(b.seed, 3) * TAU - h * 2.8).sin() * 0.15 + b.turn * h) * h;
+                    // a belly low down, and a long point
+                    let w = wide * (1.0 - burnt) * (PI * f.powf(0.55)).sin().max(0.0).powf(1.0 + 0.7 * f);
+                    let at = b.pos + tall * (h - 0.06) * s + eye.back * near;
+                    for w in [w, -w] {
+                        sticker.vert(at + side * (sway + w) * s, Vec3::ZERO, tone, 1.0);
+                    }
+                }
+                sticker.strip(first, 2, N);
             }
         }
         Shape::Chip => {
@@ -1672,11 +1720,24 @@ pub fn weather(planet: Option<Res<CurrentPlanet>>, run: Option<Res<crate::run::R
     }
 }
 
+/// `Bits::lens` for somebody who looks from `eye`. (The ground is taken to stand as high as
+/// `ground::over_the_horizon` takes it.)
+fn lens(eye: Vec3, radius: f32) -> (Vec3, f32, f32) {
+    (eye.normalize_or(Vec3::Y), crate::ground::seen_from(eye.length(), radius, 6.0), radius)
+}
+
 /// Everything flies on, on the game's own clock: a hitstop holds the sparks in the air too.
 /// Whoever draws for one frame (`ribbon` and the rest) must do it after this.
-pub fn step(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, me: Query<Entity, With<crate::player::LocalPlayer>>, mut bits: ResMut<Bits>) {
+pub fn step(
+    time: Res<Time>,
+    planet: Option<Res<CurrentPlanet>>,
+    me: Query<Entity, With<crate::player::LocalPlayer>>,
+    cam: Query<&Transform, With<PlayerRig>>,
+    mut bits: ResMut<Bits>,
+) {
     bits.fresh = (0, 0);
     bits.me = me.iter().next();
+    bits.lens = cam.iter().next().zip(planet.as_ref()).map(|(c, p)| lens(c.translation, p.radius));
     let dt = time.delta_secs();
     bits.clock = time.elapsed_secs_wrapped();
     if dt <= 0.0 || bits.list.is_empty() {
@@ -1815,6 +1876,7 @@ pub fn self_check() -> Result<(), String> {
     };
     for shape in [
         Shape::Puff,
+        Shape::Lick,
         Shape::Chip,
         Shape::Spark,
         Shape::Star,
@@ -1915,6 +1977,28 @@ pub fn self_check() -> Result<(), String> {
         return Err(format!("yours, a friend's, nobody's and nobody's again came out {thin:?} thinner"));
     }
     bits.clear();
+    // paint that nobody can see is not laid; paint that anybody can, from the ground or from a dust
+    // devil's hat, is
+    for kind in [crate::content::planets::PlanetKind::Moon, crate::content::planets::PlanetKind::Mars, crate::content::planets::PlanetKind::DarkMoon] {
+        let world = CurrentPlanet::from_kind(kind);
+        for (over, high) in [(Vec3::Y, 4.0), (Vec3::new(0.6, -0.5, 0.62).normalize(), 6.5), (Vec3::X, 24.0)] {
+            let eye = over * (world.surface(over) + high);
+            bits.lens = Some(lens(eye, world.radius));
+            let (mut spared, n) = (0, 500);
+            for d in sphere::fib_sphere(n).filter(|d| bits.behind_the_world(*d, 0.0)) {
+                spared += 1;
+                let spot = d * (world.surface(d) + 0.1);
+                let seen = (1..24).map(|i| eye.lerp(spot, i as f32 / 24.0)).all(|p| p.length() > world.surface(p.normalize()));
+                if seen {
+                    return Err(format!("{kind:?}: a warning {:.0} m off can be seen from {high} m up and is not painted", sphere::arc_dist(over, d, world.radius)));
+                }
+            }
+            if spared * 2 < n {
+                return Err(format!("{kind:?}: from {high} m up only {spared} of {n} places are behind the world"));
+            }
+        }
+    }
+    bits.lens = None;
     let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, force: 1.0, crit: false };
     for _ in 0..400 {
         bits.fresh = (0, 0);

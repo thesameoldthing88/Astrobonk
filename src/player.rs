@@ -194,6 +194,9 @@ pub struct CamRig {
     pub lead: Vec3,
     /// The dip a hard landing gives the camera: (metres down, speed), a spring.
     pub dip: (f32, f32),
+    /// How far (radians, eased by whoever sets it: `bosses::look_up`) it is tipped back, for
+    /// somebody who is too tall for the picture.
+    pub lift: f32,
     pub landings: u32,
 }
 
@@ -210,6 +213,7 @@ impl Default for CamRig {
             loft: 0.0,
             lead: Vec3::ZERO,
             dip: (0.0, 0.0),
+            lift: 0.0,
             landings: 0,
         }
     }
@@ -565,7 +569,7 @@ pub fn player_physics(
         tech.grind_cd = (tech.grind_cd - dt).max(0.0);
         run.frenzy_timer = (run.frenzy_timer - dt).max(0.0);
         let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
-        // above base run speed? (Nova's "no cooldown while sprinting")
+        // faster than a run? (what Nova's and Aurora's suits like)
         run.fast_move = p.vel_t.length() > PLAYER_RUN_SPEED * run.move_speed_mult() * 1.08;
         // whoever put this body in the air (a jump, an uppercut, a drop pod) did it here
         if p.height > 0.02 || p.vel_r > 0.0 {
@@ -631,7 +635,13 @@ pub fn player_physics(
                 && run.has_item(crate::content::items::ItemKind::AntiGravBoots);
             // Tome of Gravity pulls harder on the way down only, so the jump's apex (the air
             // builds' firing window) is kept and the landing comes sooner
-            let pull = gravity(p.vel_r, p.rising, intent.jump_held, run.stats.fall_speed.max(0.1), speed, r);
+            let mut pull = gravity(p.vel_r, p.rising, intent.jump_held, run.stats.fall_speed.max(0.1), speed, r);
+            // Out of a dust devil he comes down like a seed, until he makes up his mind to slam.
+            let floats = tech.float > 0.0 && p.vel_r < 0.0 && tech.slam.is_none();
+            if floats {
+                tech.float -= dt;
+                pull *= DEVIL_FLOAT_PULL;
+            }
             if p.vel_r < -PLAYER_APEX_SPEED {
                 p.rising = false;
             }
@@ -685,6 +695,9 @@ pub fn player_physics(
                     telemetry.hover_secs += dt;
                 } else {
                     p.vel_r -= pull * dt;
+                    if floats {
+                        p.vel_r = p.vel_r.max(-DEVIL_FLOAT_FALL);
+                    }
                 }
                 p.height = r + p.vel_r * dt - ground;
             }
@@ -723,7 +736,9 @@ pub fn player_physics(
                 }
                 // a Slam's dive ends in its shockwave (`techs::slam_shockwave`, host)
                 if let Some(bank) = tech.slam.take() {
-                    tech.slam_landed = Some(bank);
+                    // (out of a dust devil it is worth more than anybody can run up to)
+                    let best = DEVIL_SLAM_POWER * PLAYER_RUN_SPEED * run.move_speed_mult();
+                    tech.slam_landed = Some(if tech.lofted { bank.max(best) } else { bank });
                     tech.slams += 1;
                 }
                 p.climb = uphill.dot(p.vel_t);
@@ -736,6 +751,7 @@ pub fn player_physics(
                 p.jumps_used = 0;
                 p.coyote = 0.12;
                 procs.hover_left = ANTIGRAV_HOVER_SECS;
+                (tech.lofted, tech.float) = (false, 0.0);
             }
 
             // Slope-boost (§4 "slide accelerates downhill"): a slide rides the fall line —
@@ -884,7 +900,9 @@ pub fn camera_rig(
         (&Transform, Option<&PlayerState>, Option<&crate::net::PlayerVitals>),
         (Or<(With<Player>, With<crate::remote::RemoteAstronaut>)>, Without<LocalPlayer>, Without<PlayerRig>),
     >,
+    event: Res<crate::events::Event>,
 ) {
+    use crate::events::{whiteout, EventKind};
     let Ok((pe, p, ptf, ps)) = q_player.single() else { return };
     let Ok(mut cam) = q_cam.single_mut() else { return };
     let dt = time.delta_secs();
@@ -1000,7 +1018,13 @@ pub fn camera_rig(
     let focus = focus + lead - up * rig.dip.0;
 
     let dist = CAM_DISTANCE + CAM_DISTANCE_SPEED * rig.rush + (rig.loft * CAM_DISTANCE_AIR).min(CAM_DISTANCE_AIR_MAX);
-    let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist, rig.pitch);
+    // (from so high up it is the ground right under him that he has to choose from)
+    let (from, to, tip) = CAM_LOFT_LOOK;
+    let pitch = (rig.pitch + tip * ((rig.loft - from) / (to - from)).clamp(0.0, 1.0)).min(1.25);
+    // (and when there is somebody on the horizon to look at, it looks: his hand on it still counts)
+    let lift = event.on(EventKind::Whiteout).map_or(0.0, |on| whiteout::lift(on.age));
+    let pitch = pitch - (pitch - 0.12).min(WHITEOUT_LIFT) * lift;
+    let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist + rig.lift.min(0.25) * CAM_LIFT_BACK, pitch);
 
     // Clamp the TARGET above terrain (pre-lerp) so ground clearance is smoothed by the
     // easing instead of popping the final position.
@@ -1016,6 +1040,13 @@ pub fn camera_rig(
     let pos = rig.unshaken.unwrap_or(cam.translation).lerp(target_pos, k);
     rig.unshaken = Some(pos);
 
+    // (tipped back about the lens, for a giant)
+    let look_at = if rig.lift.abs() > 0.001 {
+        let to = look_at - pos;
+        pos + Quat::from_axis_angle(to.cross(up).normalize_or(cam.right().as_vec3()), rig.lift) * to
+    } else {
+        look_at
+    };
     // Aim from the UNSHAKEN position so shake never becomes rotational jitter,
     // and never re-aim across a degenerate (near-zero) look vector.
     cam.translation = pos;

@@ -92,7 +92,7 @@ pub fn update_edge_markers(
     (ui_scale, save, kit, phase): (Res<UiScale>, Res<crate::save::MetaSave>, Res<Kit>, Res<crate::run::RunPhase>),
     camera: Query<(&Camera, &GlobalTransform), With<PlayerRig>>,
     me: Query<(&Player, &crate::run::PlayerState), With<LocalPlayer>>,
-    q_boss: Query<(Entity, &Transform, &crate::enemies::Boss)>,
+    q_boss: Query<(Entity, &Transform, &crate::enemies::Boss, Option<&crate::bosses::Fight>)>,
     q_inter: Query<(Entity, &Transform, &crate::interact::Interactable)>,
     q_charge: Query<(Entity, &Transform, &crate::interact::ChargeShrine)>,
     planet: Option<Res<crate::planet::CurrentPlanet>>,
@@ -105,7 +105,7 @@ pub fn update_edge_markers(
     (tray, purse, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
     (boss_bar, plate, strip, prompt, papers): (
         Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>,
-        Query<&ComputedNode, With<super::hud::BossPatch>>,
+        Query<(&ComputedNode, &super::kit::Motion), With<super::hud::BossPatch>>,
         Query<(&ComputedNode, &UiGlobalTransform), With<super::coop_hud::SquadStrip>>,
         Query<&Children, With<super::hud::PromptBox>>,
         Query<(&ComputedNode, &UiGlobalTransform)>,
@@ -127,8 +127,10 @@ pub fn update_edge_markers(
     let mut targets: Vec<Target> = Vec::new();
     // (nothing to walk to while he is reading)
     let reading = matches!(*phase, crate::run::RunPhase::LevelUp | crate::run::RunPhase::Modal | crate::run::RunPhase::Paused);
-    for (e, tf, boss) in q_boss.iter().filter(|_| !reading) {
-        let at = tf.translation;
+    for (e, tf, boss, _) in q_boss.iter().filter(|_| !reading) {
+        // (who is under the ground is looked for on top of it: that is where he comes out)
+        let up = tf.translation.normalize_or(me.dir);
+        let at = up * tf.translation.length().max(planet.as_ref().map_or(0.0, |p| p.surface(up) + 1.0));
         targets.push(Target { key: (Some(e), 0), at, sign: Sign::Boss, name: if boss.kind.def().is_stage_boss { "BOSS" } else { "BIG ONE" }, color: danger, big: true, walk: walk(at) });
     }
     // A teammate's Beacon: the far side of a planet is exactly where a flare can't be seen
@@ -139,8 +141,10 @@ pub fn update_edge_markers(
         targets.push(Target { key: (None, m.pid), at, sign: Sign::Sos, name: ["P1 DOWN", "P2 DOWN", "P3 DOWN", "P4 DOWN"][m.pid.min(3) as usize], color: GOLD, big: true, walk: walk(at) });
     }
     let mut small: Vec<Target> = Vec::new();
-    // (and nothing to walk to it with)
-    let idle = reading || ps.dead;
+    // (nothing to walk to it with; and while somebody great makes his entrance, nobody points at a chest)
+    let bar_is_up = boss_bar.iter().any(|v| *v != Visibility::Hidden);
+    let entrance = q_boss.iter().any(|(_, _, b, f)| f.is_some_and(|f| crate::bosses::coming(b.kind, f))) || bar_is_up && plate.iter().any(|(_, m)| m.size > 1.02);
+    let idle = reading || ps.dead || entrance;
     for (e, tf, inter) in &q_inter {
         if inter.used || idle {
             continue;
@@ -166,8 +170,8 @@ pub fn update_edge_markers(
     // the clock, and whatever hangs under it, which comes and goes
     let mid = room.x * 0.5;
     let mut hung = Rect::new(mid - 104.0, 0.0, mid + 104.0, 74.0);
-    if boss_bar.iter().any(|v| *v != Visibility::Hidden) {
-        hung = hung.union(Rect::from_center_size(Vec2::new(mid, 92.0), Vec2::new(across(plate.iter().next()).x, 48.0)));
+    if bar_is_up {
+        hung = hung.union(Rect::from_center_size(Vec2::new(mid, 92.0), Vec2::new(across(plate.iter().next().map(|p| p.0)).x, 48.0)));
     }
     for r in strips.iter().filter(|(s, ..)| s.is_open()).filter_map(|(_, n, at)| super::place_of(n, at)) {
         hung = hung.union(r);

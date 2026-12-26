@@ -22,6 +22,14 @@ pub enum EnemyKind {
     BeaconTick,  // harmless touch that plants a tracker: the horde paths to you
     Mimic,       // a chest that bites, shockwaves and flees with your gold
     BeamerPrime, // elite sniper: leads its mark and fires over the curve
+    // ---- the seven new neighbours (docs/ACT_TWO.md §2, `neighbours.rs`) ----
+    Splitshroom,     // a nesting doll: dies in halves, seven of them in all
+    ChorusNode,      // an answering machine: every four seconds a beep, and somebody climbs out
+    OrbiterWisp,     // a shy satellite: circles you at nine metres and fires inward once a lap
+    Graviton,        // a vacuum cleaner: breathes in gems, small enemies and you
+    Tidewalker,      // a garden gnome, four metres tall: moves in the dark while nobody looks
+    StaticHerald,    // a librarian: it is quiet round her, and what she points at comes
+    GlowsporeHorror, // a piñata that runs away and spills sweets
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -30,6 +38,11 @@ pub enum BossKind {
     RoverGoneWrong, // miniboss
     Craterpillar,   // Moon stage boss
     Anubot,         // Mars stage boss
+    HollowCosmonaut,  // Dark Moon stage boss: the first man here. You do not kill him, you answer
+    WelcomeCommittee, // Mars: the tube man put up for the first landing, waving ever since
+    Prospector9,      // Mars: a drill that found something once and cannot stop
+    PartyLine,        // Dark Moon: a telephone box, ringing. Somebody should pick up
+    Ballerina,        // Dark Moon: off the music box that plays the lullaby, one arm missing
 }
 
 pub struct EnemyDef {
@@ -246,12 +259,97 @@ impl EnemyKind {
                 hover: 0.0,
                 standoff: PRIME_STANDOFF,
             },
+            // ---- the seven new neighbours: `neighbours.rs`, tuning in config.rs ----
+            Splitshroom => EnemyDef {
+                kind: *self,
+                name: "Splitshroom",
+                hp: 44.0, // of the whole one: a half has `SHROOM_HP` of that
+                speed: SHROOM_SPEED[0],
+                damage: SHROOM_DAMAGE[0],
+                xp: SHROOM_XP[0], // nothing: the four small ones pay for all seven
+                scale: SHROOM_SCALE[0],
+                color: Color::srgb(0.80, 0.17, 0.34),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            ChorusNode => EnemyDef {
+                kind: *self,
+                name: "Chorus Node",
+                hp: 60.0,
+                speed: 0.1, // it goes nowhere (nought is for pots, which nobody has to fear)
+                damage: 0.0,
+                xp: 6.0,
+                scale: 1.6,
+                color: Color::srgb(0.86, 0.79, 0.62),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            OrbiterWisp => EnemyDef {
+                kind: *self,
+                name: "Orbiter Wisp",
+                hp: 20.0,
+                speed: ORBITER_SPEED,
+                damage: 8.0,
+                xp: 2.5,
+                scale: 0.95,
+                color: Color::srgb(0.80, 0.83, 0.86),
+                hover: ORBITER_ALTITUDE,
+                standoff: ORBITER_RING,
+            },
+            Graviton => EnemyDef {
+                kind: *self,
+                name: "Graviton",
+                hp: 130.0,
+                speed: 2.4,
+                damage: 10.0,
+                xp: 8.0,
+                scale: 1.55,
+                color: Color::srgb(0.24, 0.62, 0.62),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            Tidewalker => EnemyDef {
+                kind: *self,
+                name: "Tidewalker",
+                hp: 220.0,
+                speed: GNOME_SPEED,
+                damage: 14.0,
+                xp: 12.0,
+                scale: 1.7,
+                color: Color::srgb(0.24, 0.36, 0.56),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            StaticHerald => EnemyDef {
+                kind: *self,
+                name: "Static Herald",
+                hp: 280.0,
+                speed: 1.3,
+                damage: 10.0,
+                xp: 18.0,
+                scale: 1.5,
+                color: Color::srgb(0.16, 0.36, 0.32),
+                hover: 0.0,
+                standoff: 0.0,
+            },
+            GlowsporeHorror => EnemyDef {
+                kind: *self,
+                name: "Glowspore Horror",
+                hp: 180.0,
+                speed: PINATA_SPEED,
+                damage: 0.0, // it only wants to go home
+                xp: 6.0,     // and its sweets
+                scale: 1.3,
+                color: Color::srgb(1.0, 0.46, 0.68),
+                hover: 0.0,
+                standoff: 0.0,
+            },
         }
     }
 
     /// Every kind, in wire-code order (`netenemy::kind_code`). Asset tables and per-kind
     /// counters index by position in this list.
-    pub const ALL: [EnemyKind; 16] = [
+    pub const ALL: [EnemyKind; 23] = [
         EnemyKind::Shambler,
         EnemyKind::Sprinter,
         EnemyKind::Bruiser,
@@ -268,6 +366,13 @@ impl EnemyKind {
         EnemyKind::BeaconTick,
         EnemyKind::Mimic,
         EnemyKind::BeamerPrime,
+        EnemyKind::Splitshroom,
+        EnemyKind::ChorusNode,
+        EnemyKind::OrbiterWisp,
+        EnemyKind::Graviton,
+        EnemyKind::Tidewalker,
+        EnemyKind::StaticHerald,
+        EnemyKind::GlowsporeHorror,
     ];
 
     /// Position in [`EnemyKind::ALL`].
@@ -314,10 +419,14 @@ const NO_CAP: u16 = u16::MAX;
 /// which every world shares; each world then adds its §9 kinds.
 macro_rules! classic_rows {
     () => {
+        classic_rows!(1.0)
+    };
+    // (and how much oftener somebody comes who shoots)
+    ($spitters:expr) => {
         [
             row(EnemyKind::Shambler, 0.0, 1.0, NO_CAP, true),
             row(EnemyKind::Sprinter, 90.0, 1.0, NO_CAP, true),
-            row(EnemyKind::Spitter, 180.0, 1.0, NO_CAP, true),
+            row(EnemyKind::Spitter, 180.0, $spitters, NO_CAP, true),
             row(EnemyKind::Bruiser, 270.0, 1.0, NO_CAP, true),
             row(EnemyKind::Ufo, 360.0, 1.0, NO_CAP, true),
             row(EnemyKind::Beamer, 360.0, 1.0, NO_CAP, true),
@@ -343,27 +452,44 @@ const fn concat<const A: usize, const B: usize, const N: usize>(a: [SpawnEntry; 
 }
 
 /// Moon (§9): Rollo and Trencher are the Moon's; the Beacon Tick walks every world.
-static MOON_TABLE: [SpawnEntry; 11] = concat(
+static MOON_TABLE: [SpawnEntry; 12] = concat(
     classic_rows!(),
     [
         row(EnemyKind::Rollo, 150.0, 0.55, 8, true),
         row(EnemyKind::BeaconTick, 240.0, 0.22, 3, false),
         row(EnemyKind::Trencher, 320.0, 0.40, 6, true),
+        row(EnemyKind::ChorusNode, 300.0, 0.07, 3, false),
     ],
 );
 /// Mars (§9): Aegis Drones, Sunskimmers and the Longshot Beamer Prime.
-static MARS_TABLE: [SpawnEntry; 12] = concat(
+static MARS_TABLE: [SpawnEntry; 13] = concat(
     classic_rows!(),
     [
         row(EnemyKind::AegisDrone, 200.0, 0.55, 10, true),
         row(EnemyKind::BeaconTick, 240.0, 0.22, 3, false),
         row(EnemyKind::Sunskimmer, 280.0, 0.40, 5, false),
         row(EnemyKind::BeamerPrime, 420.0, 0.14, 2, false),
+        row(EnemyKind::OrbiterWisp, 330.0, 0.20, 5, false),
     ],
 );
-/// Dark Moon: its own §9 kinds are batch 2 (P11); of batch 1 only the "Any" Beacon Tick
-/// lives here, earlier than elsewhere — the last world of a chain starts hunting at once.
-static DARK_MOON_TABLE: [SpawnEntry; 9] = concat(classic_rows!(), [row(EnemyKind::BeaconTick, 120.0, 0.25, 3, false)]);
+/// Dark Moon: the new neighbours' own street (P11), and the "Any" Beacon Tick earlier than
+/// elsewhere — the last world of a chain starts hunting at once. Four of the neighbours are always
+/// here; the other three come with the dark and The Static, on every world (`neighbours::night`).
+/// A doll's cap counts every body that came out of one, and as each of them is seven, this little
+/// weight makes a sixth of the street dolls. It is no more because a doll that stands there is one
+/// body and has been paid for as seven: with a quarter of them there were too few others about, and
+/// the bots had it easier than before anybody moved in. The Spitters, who hurt from behind them,
+/// come a little oftener here for the same reason.
+static DARK_MOON_TABLE: [SpawnEntry; 13] = concat(
+    classic_rows!(1.25),
+    [
+        row(EnemyKind::BeaconTick, 120.0, 0.25, 3, false),
+        row(EnemyKind::Splitshroom, 60.0, 0.15, 14, false),
+        row(EnemyKind::OrbiterWisp, 90.0, 0.22, 5, false),
+        row(EnemyKind::ChorusNode, 150.0, 0.10, 6, false),
+        row(EnemyKind::Graviton, 210.0, 0.08, 2, false),
+    ],
+);
 
 /// The world's spawn table. The Mimic Chest is in none of them: it is laid out with the
 /// chests (`interact::spawn_interactables`), never spawned by the director.
@@ -414,9 +540,9 @@ pub fn live_cap(r: &SpawnEntry, party_scale: f32) -> f32 {
 pub fn table_self_check() -> Result<(), String> {
     use EnemyKind::*;
     let want: [(PlanetKind, &[EnemyKind]); 3] = [
-        (PlanetKind::Moon, &[Rollo, Trencher, BeaconTick]),
-        (PlanetKind::Mars, &[AegisDrone, Sunskimmer, BeamerPrime, BeaconTick]),
-        (PlanetKind::DarkMoon, &[BeaconTick]),
+        (PlanetKind::Moon, &[Rollo, Trencher, BeaconTick, ChorusNode]),
+        (PlanetKind::Mars, &[AegisDrone, Sunskimmer, BeamerPrime, BeaconTick, OrbiterWisp]),
+        (PlanetKind::DarkMoon, &[BeaconTick, Splitshroom, OrbiterWisp, ChorusNode, Graviton]),
     ];
     for (planet, kinds) in want {
         let t = spawn_table(planet);
@@ -427,6 +553,9 @@ pub fn table_self_check() -> Result<(), String> {
         }
         if t.iter().any(|r| matches!(r.kind, Mimic | Ghost)) {
             return Err(format!("{planet:?}: the Mimic and The Static are never director spawns"));
+        }
+        if t.iter().any(|r| matches!(r.kind, Tidewalker | StaticHerald | GlowsporeHorror)) {
+            return Err(format!("{planet:?}: who comes with the dark is the night shift's to send"));
         }
         if t.iter().any(|r| r.weight <= 0.0 || r.cap == 0 || r.join < 0.0) {
             return Err(format!("{planet:?}: a row with no weight, no cap or a negative join"));
@@ -463,6 +592,24 @@ pub fn table_self_check() -> Result<(), String> {
     Ok(())
 }
 
+/// Who comes to which world: the big one at 1:30, and the two that come before it, at 7:00 and
+/// at 2:00 (`config::MINIBOSS_MARKS`). What each of them does is `bosses`.
+pub fn stage_boss(world: PlanetKind) -> BossKind {
+    match world {
+        PlanetKind::Moon => BossKind::Craterpillar,
+        PlanetKind::Mars => BossKind::Anubot,
+        PlanetKind::DarkMoon => BossKind::HollowCosmonaut,
+    }
+}
+
+pub fn minibosses(world: PlanetKind) -> [BossKind; 2] {
+    match world {
+        PlanetKind::Moon => [BossKind::CraterpillarJr, BossKind::RoverGoneWrong],
+        PlanetKind::Mars => [BossKind::WelcomeCommittee, BossKind::Prospector9],
+        PlanetKind::DarkMoon => [BossKind::PartyLine, BossKind::Ballerina],
+    }
+}
+
 pub struct BossDef {
     pub kind: BossKind,
     pub name: &'static str,
@@ -481,7 +628,7 @@ impl BossKind {
             CraterpillarJr => BossDef {
                 kind: *self,
                 name: "Craterpillar Jr",
-                hp: 700.0,
+                hp: 1100.0,
                 speed: 3.4,
                 damage: 16.0,
                 scale: 2.6,
@@ -491,7 +638,7 @@ impl BossKind {
             RoverGoneWrong => BossDef {
                 kind: *self,
                 name: "Rover Gone Wrong",
-                hp: 1100.0,
+                hp: 2500.0,
                 speed: 5.2,
                 damage: 20.0,
                 scale: 2.2,
@@ -501,7 +648,7 @@ impl BossKind {
             Craterpillar => BossDef {
                 kind: *self,
                 name: "THE CRATERPILLAR",
-                hp: 5200.0,
+                hp: 9200.0,
                 speed: 3.0,
                 damage: 26.0,
                 scale: 4.6,
@@ -511,14 +658,99 @@ impl BossKind {
             Anubot => BossDef {
                 kind: *self,
                 name: "JUDGE ANUBOT",
-                hp: 8200.0,
+                hp: 13000.0,
                 speed: 3.6,
                 damage: 32.0,
                 scale: 4.2,
                 color: Color::srgb(0.96, 0.74, 0.28),
                 is_stage_boss: true,
             },
+            HollowCosmonaut => BossDef {
+                kind: *self,
+                name: "THE HOLLOW COSMONAUT",
+                hp: 8400.0,
+                speed: 3.6,
+                damage: 30.0,
+                scale: 3.4,
+                color: Color::srgb(0.86, 0.42, 0.20),
+                is_stage_boss: true,
+            },
+            WelcomeCommittee => BossDef {
+                kind: *self,
+                name: "THE WELCOME COMMITTEE",
+                hp: 1250.0,
+                speed: 2.4,
+                damage: 18.0,
+                scale: 2.6,
+                color: Color::srgb(0.90, 0.16, 0.14),
+                is_stage_boss: false,
+            },
+            Prospector9 => BossDef {
+                kind: *self,
+                name: "PROSPECTOR-9",
+                hp: 1450.0,
+                speed: 3.0,
+                damage: 20.0,
+                scale: 2.4,
+                color: Color::srgb(0.95, 0.66, 0.16),
+                is_stage_boss: false,
+            },
+            PartyLine => BossDef {
+                kind: *self,
+                name: "THE PARTY LINE",
+                hp: 1600.0,
+                speed: 1.0,
+                damage: 17.0,
+                scale: 2.5,
+                color: Color::srgb(0.84, 0.12, 0.13),
+                is_stage_boss: false,
+            },
+            Ballerina => BossDef {
+                kind: *self,
+                name: "THE BALLERINA",
+                hp: 1250.0,
+                speed: 6.0,
+                damage: 20.0,
+                scale: 2.6,
+                color: Color::srgb(0.96, 0.72, 0.78),
+                is_stage_boss: false,
+            },
         }
+    }
+
+    /// Every one of them, in the order of their numbers on the wire (`netenemy::boss_code`).
+    pub const ALL: [BossKind; 9] = [
+        BossKind::CraterpillarJr,
+        BossKind::RoverGoneWrong,
+        BossKind::Craterpillar,
+        BossKind::Anubot,
+        BossKind::HollowCosmonaut,
+        BossKind::WelcomeCommittee,
+        BossKind::Prospector9,
+        BossKind::PartyLine,
+        BossKind::Ballerina,
+    ];
+
+    /// The world it lives on.
+    pub fn home(self) -> PlanetKind {
+        PlanetKind::ALL.into_iter().find(|w| stage_boss(*w) == self || minibosses(*w).contains(&self)).unwrap_or(PlanetKind::Moon)
+    }
+
+    /// By whatever somebody calls it on a command line (`--boss judge`).
+    pub fn called(name: &str) -> Option<BossKind> {
+        let name = name.to_ascii_lowercase();
+        let nick = |k: BossKind| match k {
+            BossKind::CraterpillarJr => "jr",
+            BossKind::RoverGoneWrong => "rover",
+            BossKind::Craterpillar => "worm craterpillar",
+            BossKind::Anubot => "judge anubot",
+            BossKind::HollowCosmonaut => "cosmonaut hollow",
+            BossKind::WelcomeCommittee => "welcome tubeman",
+            BossKind::Prospector9 => "prospector drill",
+            BossKind::PartyLine => "phone partyline",
+            BossKind::Ballerina => "ballerina",
+        };
+        Self::ALL.into_iter().find(|k| nick(*k).split(' ').any(|n| n == name))
     }
 }
 

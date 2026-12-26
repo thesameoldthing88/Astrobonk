@@ -44,15 +44,19 @@ use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, CompareFunction, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::storage::ShaderStorageBuffer;
 use bevy::shader::ShaderRef;
 use std::collections::HashMap;
 
 mod acting;
 pub(crate) mod bosses;
 mod cast;
+mod neighbours;
 mod crowd;
+pub(crate) mod figures;
 mod marks;
 pub mod sheets;
+mod sight;
 
 pub use acting::{act, come_round, overhear, Acting};
 pub use marks::{cold_material, marks, struck_material};
@@ -64,7 +68,7 @@ pub struct HordePlugin;
 impl Plugin for HordePlugin {
     fn build(&self, app: &mut App) {
         crate::toon::our_shader(app, &HORDE_SHADER, "horde.wgsl", include_str!("horde.wgsl"));
-        app.add_plugins((MaterialPlugin::<HordeMat>::default(), crowd::CrowdPlugin));
+        app.add_plugins((MaterialPlugin::<HordeMat>::default(), crowd::CrowdPlugin, sight::plugin));
         app.add_systems(PostUpdate, detail.run_if(resource_exists::<crate::enemies::EnemyAssets>));
     }
 }
@@ -77,6 +81,9 @@ pub type HordeMat = ExtendedMaterial<StandardMaterial, HordeSkin>;
 pub struct HordeSkin {
     #[uniform(100)]
     look: Look,
+    /// Where he stands, which nobody in the crowd may hide (`sight`).
+    #[storage(101, read_only, visibility(vertex, fragment))]
+    him: Handle<ShaderStorageBuffer>,
 }
 
 /// Bodies, or the light round one: the one thing about a horde material that is a pipeline of
@@ -119,9 +126,14 @@ struct Row {
     skin: Vec4,
 }
 
-/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of.
+/// Rows in that table: `BOSSES` for the crowd, as many again for everybody there is only one of. From
+/// `RIGS` on they are put together out of pieces every frame (`bosses::rig`), all but the last.
 const ROWS: usize = 64;
 const BOSSES: usize = 32;
+const RIGS: usize = 36;
+
+/// ...and what a fight brings with it (a jury, a gavel: `figures::props`), under the last of those.
+const PROPS: usize = 62;
 
 /// What a vertex says of itself in one float: its limb (5 bits), whose it is, and the way out of
 /// the body (14, `outward`). That and half a row is all the whole numbers a float has, so whoever
@@ -140,6 +152,9 @@ impl MaterialExtension for HordeSkin {
         shader()
     }
     fn prepass_vertex_shader() -> ShaderRef {
+        shader()
+    }
+    fn prepass_fragment_shader() -> ShaderRef {
         shader()
     }
     /// The same vertex buffer for the main pass, the prepass and the shadow maps: Bevy's own
@@ -283,7 +298,7 @@ pub enum Body {
 }
 
 /// How many different helmets the Craterpillar is strung from: every one of its segments.
-pub const BEADS: usize = crate::enemies::WORM_SEGMENTS;
+pub const BEADS: usize = crate::bosses::WORM_SEGMENTS;
 
 impl Body {
     /// The same body cut half as fine, for when it is a few dozen pixels tall (`detail`).
@@ -300,11 +315,16 @@ impl Body {
             Body::Boss(BossKind::RoverGoneWrong) => BOSSES + 1,
             Body::Boss(BossKind::Craterpillar) => BOSSES + 2,
             Body::Boss(BossKind::Anubot) => BOSSES + 3,
+            Body::Boss(BossKind::HollowCosmonaut) => BOSSES + 4,
+            Body::Boss(BossKind::WelcomeCommittee) => BOSSES + 5,
+            Body::Boss(BossKind::Prospector9) => BOSSES + 6,
+            Body::Boss(BossKind::PartyLine) => BOSSES + 7,
+            Body::Boss(BossKind::Ballerina) => BOSSES + 8,
             Body::Bead(_) => ROWS - 1,
         }
     }
 
-    pub const BOSSES: [BossKind; 4] = [BossKind::CraterpillarJr, BossKind::RoverGoneWrong, BossKind::Craterpillar, BossKind::Anubot];
+    pub const BOSSES: [BossKind; 9] = BossKind::ALL;
 
     /// How far under its middle the ground is, at size 1: everybody stands 0.6 over it
     /// (`enemies::animate_crowd`) but the two that `bestiary::bestiary_pose` places.
@@ -332,19 +352,23 @@ impl Body {
 
     /// Its mesh, as `HordeMat` reads it: every vertex also says whose it is.
     pub fn mesh(self) -> Mesh {
-        let mut clay = self.clay();
-        // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
-        clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
-        clay.weld();
-        let mut mesh = clay.build();
-        let (row, out) = (self.row(), outward(&mesh));
-        if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
-            for (v, out) in l.iter_mut().zip(out) {
-                v[3] = code(v[3] as u32, row, out);
-            }
-        }
-        mesh
+        coded(self.clay(), self.row())
     }
+}
+
+/// A finished model (or a piece of one) as `HordeMat` reads it, for whoever has this row.
+fn coded(mut clay: MeshData, row: usize) -> Mesh {
+    // (the kit leaves limbs out of a mesh nobody tagged one on; the shader wants them on all)
+    clay.set_limb(crate::meshkit::LimbTag::Spin, Vec3::ZERO);
+    clay.weld();
+    let mut mesh = clay.build();
+    let out = outward(&mesh);
+    if let Some(Float32x4(l)) = mesh.attribute_mut(ATTRIBUTE_LIMB) {
+        for (v, out) in l.iter_mut().zip(out) {
+            v[3] = code(v[3] as u32, row, out);
+        }
+    }
+    mesh
 }
 
 /// How many times an elite's body is drawn round itself to make its light (`Body::edge_mesh`):
@@ -391,7 +415,7 @@ const OFF_STAGE: (f32, f32) = (3.0, 1.2);
 fn detail(
     assets: Res<crate::enemies::EnemyAssets>,
     eye: Query<(&Camera, &GlobalTransform), With<crate::player::PlayerRig>>,
-    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>)>,
+    mut q: Query<(&Enemy, &Transform, &mut Mesh3d), (With<Acting>, Without<crate::enemies::Boss>, Without<crate::bosses::Part>)>,
 ) {
     let Ok((cam, eye)) = eye.single() else { return };
     let Some(size) = cam.physical_viewport_size() else { return };
@@ -511,8 +535,34 @@ enum Part {
     Edge = 11,
     /// A helmet's visor: the parameter says what is behind it.
     Visor = 12,
+    // (the new neighbours' own, `neighbours.rs`, one picture to a parameter)
+    /// A nesting doll: 0 its face, whose smile is the wider the smaller it is; 1 a row of flowers.
+    Nest = 14,
+    /// An answering machine: 0 the tape in its window, 1 how many messages, 2 the one light.
+    Machine = 15,
+    /// Down a vacuum cleaner.
+    Maw = 16,
+    /// A garden gnome: 0 and 2 his eyes, 1 his smile.
+    Gnome = 17,
+    /// A librarian: 0 and 2 her spectacles, 1 her lips.
+    Specs = 18,
+    /// A piñata: 0 paper fringe, 1 what somebody drew on its muzzle.
+    Fringe = 19,
     /// Polished paint.
     Shine = 13,
+    // (what only a body in pieces has: `horde/figures.rs`. Everybody else goes on from 14)
+    /// A small television. What is on it is its piece's `own` (`figures::picture`).
+    Tele = 20,
+    /// A pane of a telephone box, and all that is behind it: lit by `own`.
+    Booth = 21,
+    /// A china eye, 0 her right one and 2 her left, as far open as `own`.
+    Doll = 22,
+    /// Printed on cloth: 0 a face, then W E L C O M.
+    Print = 23,
+    /// The links of a track, going round with the gait (the parameter: how many a turn of it).
+    Tread = 24,
+    /// A lamp as bright as `own` (1: in the danger colour).
+    Own = 25,
 }
 
 impl Part {
@@ -559,6 +609,10 @@ pub struct Act {
     /// How far a judge is leaning over his bench: 0 he stands up straight, 1 he is bent right over
     /// you. There is one Judge Anubot, so in his tag this is where another's seed is.
     pub bow: f32,
+    /// What somebody has to say for himself, 0..127, in the same place: the number on an answering
+    /// machine, how full a bag is, how a gnome is standing. `horde.wgsl` knows whose is what
+    /// (`decode`); none of them is ever an elite, whose light needs those bits.
+    pub word: Option<u32>,
 }
 
 impl Act {
@@ -582,7 +636,7 @@ impl Act {
 
     pub fn tag(self) -> MeshTag {
         let (wind, amount) = self.doing();
-        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.seed };
+        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.word.unwrap_or(self.seed) };
         let (elite, high) = if self.aura > 0 { (1, self.aura.min(9)) } else { (0, (own >> 3) & 15) };
         MeshTag(
             ((self.phase.rem_euclid(1.0) * 128.0) as u32 & 127)
@@ -613,6 +667,11 @@ pub fn dead_tag(seed: u32) -> MeshTag {
 pub fn killed(tag: MeshTag) -> MeshTag {
     const KEEP: u32 = 127 | 0xFF << 24;
     MeshTag(tag.0 & KEEP | (Fate::Dead as u32) << 22)
+}
+
+/// A garden gnome the sun has found, standing the way he stood (`neighbours::gnome::Stone`).
+pub fn statue(pose: u8) -> MeshTag {
+    Act { word: Some((pose as u32 & 7) | 15 << 3), ..default() }.tag()
 }
 
 /// For a mesh many bodies were baked into: the shader leaves it exactly where it is, and draws
@@ -669,10 +728,11 @@ pub fn material() -> HordeMat {
         }
         .into();
     }
+    kinds[PROPS] = figures::prop_manner().into();
     let look = Look { danger: Vec4::ONE, flash: Vec4::ONE, mode: Vec4::ZERO, aura, heart, kinds };
     let mut m = HordeMat {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.62, reflectance: 0.35, ..default() },
-        extension: HordeSkin { look },
+        extension: HordeSkin { look, him: sight::HIM },
     };
     Taste::default().paint(&mut m);
     m
@@ -757,7 +817,11 @@ pub fn self_check() -> Result<String, String> {
             Body::Crowd(EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Ghost) => 540,
             // one at a time, and it has to be the world's own chest to the last rivet
             Body::Crowd(EnemyKind::Mimic) => 5200,
+            // never more than a handful of these in the world
+            Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald) => 1400,
             Body::Crowd(_) => 1000,
+            // one at a time as well, and as high as a house
+            Body::Boss(k) if crate::bosses::rig::has(k) => 9000,
             Body::Boss(_) => 3000,
             Body::Bead(_) => 900,
         };
@@ -797,17 +861,24 @@ pub fn self_check() -> Result<String, String> {
         }
         // (as `spelled`, `which_limb` and `which_kind` have it)
         let read = |c: f32| if c < 0.0 { ((-1.0 - c) as u32, BOSSES) } else { (c as u32, 0) };
-        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
+        let limbs = |c: u32| c <= crate::meshkit::LimbTag::Odd as u32 || c >= crate::meshkit::LimbTag::Own2 as u32;
+        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || !limbs(c & 31)) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
-        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor].map(|p| p as i32);
+        let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor, Part::Tele, Part::Booth, Part::Doll, Part::Print].map(|p| p as i32);
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
-            return Err(format!("{b:?} has no face"));
+            // (three of the new neighbours have theirs in one piece)
+            let whole = [Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
+            if !uv.iter().any(|u| whole.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
+                return Err(format!("{b:?} has no face"));
+            }
         }
         // (a flier may trail as low as its hover lets it)
         let hover = if let Body::Crowd(k) = b { k.def().hover / k.def().scale } else { 0.0 };
         let low = pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min) + b.stands() + hover;
-        if low < -0.06 {
+        // (and an answering machine came down nose first)
+        let sunk = if let Body::Crowd(EnemyKind::ChorusNode) = b { 0.45 } else { 0.06 };
+        if low < -sunk {
             return Err(format!("{b:?} stands {:.2} under the ground", -low));
         }
     }
@@ -819,14 +890,17 @@ pub fn self_check() -> Result<String, String> {
     }
     // and it counts the table as it is counted here
     let judge = Body::Boss(BossKind::Anubot).row();
-    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;")];
+    let counted = [format!("array<Kind, {ROWS}>"), format!("BOSSES: u32 = {BOSSES}u;"), format!("BEAD: u32 = {}u;", ROWS - 1), format!("JUDGE: u32 = {judge}u;"), format!("RIGS: u32 = {RIGS}u;")];
     if let Some(line) = counted.iter().find(|line| !include_str!("horde.wgsl").contains(*line)) {
         return Err(format!("the shader's table of the horde is not the one it is given: no `{line}` in it"));
     }
-    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).collect();
+    let mut rows: Vec<usize> = Body::all().into_iter().filter(|b| !matches!(b, Body::Bead(i) if *i > 0)).map(Body::row).chain([PROPS]).collect();
     rows.sort_unstable();
     if EnemyKind::ALL.len() > BOSSES || rows.windows(2).any(|w| w[0] == w[1]) {
         return Err("two of the horde read the same row of the shader's table".into());
+    }
+    if let Some(k) = Body::BOSSES.into_iter().find(|k| crate::bosses::rig::has(*k) != (Body::Boss(*k).row() >= RIGS)) {
+        return Err(format!("the shader and `bosses::rig` do not agree on who puts {k:?} together"));
     }
     // (the furthest a float has to reach: the last limb of the last row, pointing the last way)
     if code(31, ROWS - 1, 16383) != -16_777_216.0 || code(30, ROWS - 1, 16383) != -16_777_215.0 {

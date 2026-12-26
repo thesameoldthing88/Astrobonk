@@ -6,7 +6,7 @@ The known-issues tracker for the current build of ASTROBONK. It is written for a
 
 The whole list was checked again against the joined Act I branch (`lane-docs` at `234cc2a`). Most of the co-op entries still said "Open" long after the packages that dealt with them had landed, so nobody could trust it. One reader looked for the code behind every entry, and a second one tried to prove him wrong. It was done by reading only. Nothing was built and nothing was run, so "Fixed" means that the code which caused the problem is gone, not that somebody watched it work.
 
-There are 158 entries: 124 fixed, 20 partly fixed, 10 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
+There are 158 entries: 128 fixed, 17 partly fixed, 9 open, 4 moot and 0 design questions. Fourteen of them were new then: H11, M24-M28 and L67-L74. L75, L76, and what a review of the co-op work found (M29, L77-L80), came later the same day. §0 says what the words mean, and the index in §1 shows the Status of every entry.
 
 ### What still hurts
 
@@ -171,17 +171,17 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L3 | `player_input` and `player_physics` have no ordering | Low | solo | Fixed (b5c192f, P30) |
 | L4 | Coyote time is dead logic | Low | solo, dev-hygiene | Fixed (a0e0ca9, P06; b5c192f, P30) |
 | L5 | `InputIntent.forward` and `.interact` are never read; comments are false | Low | dev-hygiene | Partly fixed (b5c192f, P30): nothing acts on `interact` yet |
-| L6 | Per-planet sky colour and `meteor_showers` are unused (gray backdrop) | Low | solo, UI | Partly fixed (e4404df, P30; dd235c5, Act I): the meteor showers are not built |
+| L6 | Per-planet sky colour and `meteor_showers` are unused (gray backdrop) | Low | solo, UI | Fixed (e4404df, P30; dd235c5, Act I; P09) |
 | L7 | Interactables can spawn inside large boulders | Low | solo | Fixed (e4404df, P30; f1c4815, Act I) |
 | L8 | Terrain mesh is rebuilt synchronously on every stage entry | Low | perf | Fixed (e4404df, P30; 1a7d083, Act I) |
 | L9 | Every astronaut rig allocates its own meshes, materials and a shadowed spotlight | Low | perf | Fixed (e4404df, P30) |
 | L10 | Craterpillar Jr looks different on host and joiner | Low | co-op | Fixed (9659f18, Act I) |
-| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss |
+| L11 | Boss proxies: arbitrary boss-bar pick and fixed rotation | Low | co-op, UI | Fixed (9659f18, Act I, the facing; 3c01073, the bar) |
 | L12 | Buried burrowers can be hit by some weapons; the joiner draws them above ground | Low | solo, co-op | Fixed (1e77895, P14) |
 | L13 | Teammate rigs on the joiner are coloured by slot, not by hero | Low | co-op | Fixed (0486601, P02) |
 | L14 | Owning a cryo weapon adds a flat slow to all of that player's hits | Low | solo | Fixed (ccadf44, P30) |
 | L15 | The aura bubble is drawn smaller than its damage radius | Low | solo, UI | Fixed (4356f89, the echo) |
-| L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots |
+| L16 | Pots and bosses count toward the enemy cap and the `enemies=` figure | Low | solo, perf | Fixed (6eaf5f8, P30; the boss's ring of helpers, P13) |
 | L17 | Downed astronauts still anchor spawns, party scale and boss placement | Low | co-op | Fixed (773ba9a, P18) |
 | L18 | A downed astronaut's body absorbs enemy shots | Low | co-op | Fixed (773ba9a, P18) |
 | L19 | A downed astronaut keeps charging shrine rings | Low | co-op | Fixed (773ba9a, P18) |
@@ -223,7 +223,7 @@ Where two verifiers disagreed about severity, the item says so. The higher ratin
 | L55 | Joiner's edge markers: shrine markers never clear, no teleporter marker | Low | co-op, UI | Fixed (67bf6ca, P01; e456dad, P31; b967e72, P14) |
 | L56 | The dev CLI is compiled into release and re-scans args every frame | Low | dev-hygiene, perf | Partly fixed (b5c192f, P30): the older flags still work in every build |
 | L57 | The headless smoke drifts from the real app; its summary query is unfiltered | Low | dev-hygiene | Partly fixed (0486601, P02): the smoke still registers its own hand-copied system list |
-| L58 | `--fast-boss` spawns all three bosses together; the solo check passes weakly | Low | dev-hygiene | Open |
+| L58 | `--fast-boss` spawns all three bosses together; the solo check passes weakly | Low | dev-hygiene | Fixed (P13) |
 | L59 | Dead code and no-op bindings | Low | dev-hygiene | Partly fixed (0486601, P02; c129cc9 and 1a7d083, Act I): some no-op bindings are left |
 | L60 | Unused `ResMut`/`Res` parameters, some forcing exclusive access | Low | dev-hygiene, perf | Partly fixed (0486601, P02; dba13e5, P04): five unused parameters are left |
 | L61 | `MetaSave` is cloned just to call `recompute_stats` | Low | perf | Open |
@@ -1158,7 +1158,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L6. Per-planet sky colour and `meteor_showers` are unused (gray backdrop)
 
-- **Severity:** Low · **Area:** solo, UI · **Status:** Partly fixed (e4404df, P30; dd235c5, Act I): the meteor showers are not built
+- **Severity:** Low · **Area:** solo, UI · **Status:** Fixed (e4404df, P30; dd235c5, Act I; P09)
 - **Where:**
   - `src/content/planets.rs:35`: `sky`.
   - `src/content/planets.rs:44`: `meteor_showers`.
@@ -1166,8 +1166,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** Every planet's space backdrop is Bevy's default clear colour `srgb_u8(43,44,47)`, a mid gray after tonemapping, not the near-black per-planet sky. There is no meteor system.
 - **Root cause:** The fields were defined but never wired up. The build's `dead_code` warning at `src/content/planets.rs:23` flags them.
 - **Suggested fix:** Insert `ClearColor(planet.sky)` in `enter_run` and at stage changes (host and client). Track meteor showers as content (§7).
-- **Resolution:** `planet::spawn_stage` sets `ClearColor(def.sky)` on every machine. `meteor_showers` stays unread until P09 builds the Moon's METEOR SHOWER event. (Act I, lane I-A: each world's sky is painted by `sky.rs` now, from `PlanetKind::paint`; `def.sky` is only what shows until it is.)
-- **Now:** The clear colour is set by `toon::apply_world_look` (`src/toon.rs:421`) on every machine, and `sky.rs` paints over it. `meteor_showers` stands only in `src/content/planets.rs` (55, 153, 179, 205), and nothing reads it. Build P09's METEOR SHOWER from it, or delete the field until then.
+- **Resolution:** The clear colour is set by `toon::apply_world_look` on every machine, and each world's sky is painted over it by `sky.rs`, from `PlanetKind::paint` (Act I, lane I-A). The Moon's FALLING STARS (P09) are a row in `events::ROWS`, which names its world itself; the `meteor_showers` field is gone.
 
 #### L7. Interactables can spawn inside large boulders
 
@@ -1214,7 +1213,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L11. Boss proxies: arbitrary boss-bar pick and fixed rotation
 
-- **Severity:** Low · **Area:** co-op, UI · **Status:** Partly fixed (9659f18, Act I): the boss bar can still pick the wrong boss
+- **Severity:** Low · **Area:** co-op, UI · **Status:** Fixed (9659f18, Act I, the facing; 3c01073, the bar)
 - **Where:**
   - `src/ui/hud.rs:576-580`: the pick is the "beefiest" boss by strict `max_hp >`.
   - `src/netenemy.rs:941`: every boss proxy has `max_hp: 1.0`.
@@ -1223,7 +1222,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - Two or more bosses can be alive at once: Craterpillar Jr (timer 7:00) or Rover Gone Wrong (timer 2:00) if it has not been killed, plus the stage boss from timer 1:30 (`src/config.rs:41-42`). The joiner's boss bar then shows whichever proxy comes first in query order.
   - Boss proxies never face their heading.
 - **Suggested fix:** Put the boss's absolute `max_hp` (or a priority, such as stage boss over miniboss) on the proxy. Derive the facing from the motion between snapshots.
-- **Now:** Bosses turn towards the nearest astronaut now (`drive_boss_proxies`, `src/netenemy.rs:1674`). The bar still picks by `max_hp` (`src/ui/hud.rs:649`), which is 1.0 on every proxy (`src/netenemy.rs:1574`). Compare `is_stage_boss` first and then the kind's HP from the table.
+- **Resolution:** Which way a boss faces is a part of its fight and is streamed with it (`bosses::wire`). The bar shows whoever is the stage boss, and then whoever has the most HP in the table of kinds (`BossKind::def`), on the host and on a joiner alike: the one at the door comes before anything he brought along.
 
 #### L12. Buried burrowers can be hit by some weapons; the joiner draws them above ground
 
@@ -1274,7 +1273,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L16. Pots and bosses count toward the enemy cap and the `enemies=` figure
 
-- **Severity:** Low · **Area:** solo, perf · **Evidence:** LIVE (the log's first line: `enemies=64` = 60 pots + 4 enemies) · **Status:** Partly fixed (6eaf5f8, P30): the boss's ring of helpers still counts pots
+- **Severity:** Low · **Area:** solo, perf · **Evidence:** LIVE (the log's first line: `enemies=64` = 60 pots + 4 enemies) · **Status:** Fixed (6eaf5f8, P30; the boss's ring of helpers, P13)
 - **Where:**
   - `src/interact.rs:161-193`: a pot is `Pot` plus `Enemy { speed 0, contact_cd INF, hp 1 }`.
   - `src/enemies.rs:548`, `:562`: the cap count is `Query<(), With<Enemy>>`.
@@ -1284,7 +1283,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 - **Symptom:** The effective horde cap is about 1140 on the Moon. The `enemies=` log figure and the music intensity include static pots, and on clients they also include proxies.
 - **Suggested fix:** Count `(With<Enemy>, Without<Pot>, Without<Boss>)` for the cap, the log and the music. Consider taking pots out of `Enemy` altogether (they still need the hash for hits).
 - **Resolution:** The live cap, the session log's `enemies=` and the music density count `(With<Enemy>, Without<Pot>, Without<Boss>)`. Pots stay `Enemy` (they need the hash for hits).
-- **Now:** `boss_phase_system` still works out the room for its helpers from `q_live`, a plain count of every `Enemy` (`src/enemies.rs:913`, `:925`). Nobody would notice: the ring is cut short only when the field is nearly full. Count `q_horde` there.
+- **And since P13:** the ring of helpers with which a fight begins (`bosses::arena::reinforce`) asks the crowd as well, without the pots.
 
 #### L17. Downed astronauts still anchor spawns, party scale and boss placement
 
@@ -1843,7 +1842,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
 
 #### L58. `--fast-boss` spawns all three bosses together; the solo check passes weakly
 
-- **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Open
+- **Severity:** Low · **Area:** dev-hygiene · **Evidence:** SMOKE · **Status:** Fixed (P13)
 - **Where:**
   - `src/headless.rs:213-216`: the timer is set to 95, below both `MINIBOSS_MARKS` of 420 and 120 (`src/config.rs:41`), without marking the minibosses spawned. `--bossnow` does mark them (`src/main.rs:516`).
   - `src/headless.rs:338-341`: the zero-kills check is skipped for `--fast-boss`.
@@ -1851,7 +1850,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - CraterpillarJr and RoverGoneWrong spawn on the first tick, and the stage boss about 5 s later.
   - The solo fast-boss smoke died at level 1 with 0 kills and still printed SMOKE OK. It proves the boss spawns, but not that combat works.
 - **Suggested fix:** Mark `minibosses_spawned = [true, true]` in `--fast-boss`, and assert on some kills or boss damage.
-- **Now:** Unchanged (`src/headless.rs:2676-2682`, and the skipped check at `:3359`). Set `minibosses_spawned = [true; 2]` and ask for some boss damage in the verdict.
+- **Resolution:** All three at once is the crush, and stays; somebody has to have been hurt in it now. Whether a boss can be beaten is what `--headless 6000 --boss NAME [--phase N] [--coop2]` is for: one of them, somebody armed as he would be by then, and the run fails if it is still standing at the end.
 
 #### L59. Dead code and no-op bindings
 
@@ -2004,7 +2003,7 @@ The owner must decide these. They are listed so that nobody "fixes" them unilate
 These are features the GDD or DESIGN describe that are not built. They are tracked in `docs/BUILD_PLAN.md`, not here, but a newcomer should know they are missing and not broken.
 
 - **Bosses.** The Dark Moon's stage boss is Anubot (the `_ => BossKind::Anubot` arm at `src/director.rs:89-91`), and Mars uses Anubot as well. The canon Dark Moon boss is THE HOLLOW COSMONAUT (`GDD.md:657`, `:761`, `:1241`).
-- **World events.** Only one exists: the Mars dust storm (`src/events_world.rs`). DESIGN's Meteor Shower and Dust Devil are unbuilt, and `PlanetDef.meteor_showers` is unread (L6).
+- **World events.** Two each for the Moon, Mars and the Dark Moon (`src/events.rs`). The other worlds are not built, and so neither are theirs (`docs/ACT_THREE.md`).
 - **Recruit unlocks.** The unlock conditions for the six recruits (for example "Land 500 crits in one run", "Open 20 Legendary chests") are shown in `unlock_desc` (`src/content/characters.rs:152-212`) but not implemented. The recruits simply start unlocked (SH4).
 - **Stats.** Shield, EliteDamage, Knockback and SilverGain have no content that grants them (L32).
 - **Networking.** It is direct-IP UDP on port 5011 only: no Steam relay, no lobby UI beyond HOST/JOIN, and no fixed timestep. Drop-in and revive exist since P18.

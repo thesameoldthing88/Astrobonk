@@ -4,6 +4,7 @@
 //! |---|---|
 //! | `--crowd N` | on a fixed world (`--crowd-seed S`, default 7), walk N of the horde in on the astronaut from ahead: unkillable, and their bites cost nothing |
 //! | `--crowd-kinds a,b` | which kinds (`all`, or names as the game prints them); default a mid-run mix |
+//! | `--crowd-caps` | no more of any kind than may be about at once in a run (a Shambler takes the place of the rest) |
 //! | `--crowd-elites K` | the first K of them are elites, going round every affix (`--crowd-affix A`: all of them that one, `plain` for none) |
 //! | `--crowd-boss B` | a boss walks in with them (`rover`, `craterpillar`, `anubot`, `craterpillarjr`), and the camera keeps looking at it |
 //! | `--crowd-watch` | the camera keeps looking where they came from (it is left alone otherwise, so that two timings are of the same view) |
@@ -130,7 +131,6 @@ fn boss() -> Option<BossKind> {
 
 fn walk_in(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut run: ResMut<crate::run::RunState>,
     party: Query<&crate::run::PlayerState, With<Player>>,
     assets: Res<EnemyAssets>,
@@ -152,6 +152,9 @@ fn walk_in(
         named.map_or(AffixSet::EMPTY, |a| AffixSet::EMPTY.with(a))
     });
     let kinds = kinds();
+    let mixed = arg("--crowd-kinds").is_none();
+    let capped = std::env::args().any(|a| a == "--crowd-caps");
+    let mut left: Vec<u32> = kinds.iter().map(|k| crate::neighbours::at_most(*k).filter(|_| capped).unwrap_or(u32::MAX)).collect();
     let mut rng = StdRng::seed_from_u64(99);
     let ahead = p.facing;
     let side = ahead.cross(p.dir).normalize_or_zero();
@@ -161,7 +164,9 @@ fn walk_in(
         let arc = (6.0f32.powi(2) + u * (30.0f32.powi(2) - 6.0f32.powi(2))).sqrt();
         let a: f32 = rng.gen_range(-1.05..1.05);
         let dir = sphere::offset_dir(p.dir, ahead * a.cos() + side * a.sin(), arc, planet.radius);
-        let kind = kinds[if kinds.len() > 16 { rng.gen_range(0..kinds.len()) } else { i % kinds.len() }];
+        let one_of = if mixed { rng.gen_range(0..kinds.len()) } else { i % kinds.len() };
+        let kind = if left[one_of] == 0 { EnemyKind::Shambler } else { kinds[one_of] };
+        left[one_of] = left[one_of].saturating_sub(1);
         let elite = i < elites;
         let affixes = match (one, i % (Affix::ALL.len() + 1)) {
             _ if !elite => AffixSet::EMPTY,
@@ -180,7 +185,7 @@ fn walk_in(
     bench.pitch = arg("--crowd-pitch").and_then(|s| s.parse::<f32>().ok()).map(|r| r.clamp(0.12, 1.25));
     if let Some(kind) = boss() {
         let sc = crate::run::scaling::Scaling::for_run(&run, crate::run::scaling::living_party(party.iter()));
-        let e = enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, p.dir, kind, &sc);
+        let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, None, p.dir, None, kind, &sc);
         // (a boss lands a long walk away)
         let dir = sphere::offset_dir(p.dir, ahead, 15.0, planet.radius);
         commands.entity(e).entry::<enemies::Enemy>().and_modify(move |mut e| (e.dir, e.hp, e.max_hp) = (dir, 1.0e7, 1.0e7));

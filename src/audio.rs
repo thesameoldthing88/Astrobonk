@@ -518,7 +518,7 @@ pub fn hear_the_fallen(
             Heft::Boss => {
                 let clock = usize::from(g.crit) + usize::from(alone);
                 *bosses = bosses.wrapping_add(1);
-                let of = planet.as_ref().map_or(0, |p| crate::music::boss_of(p.kind));
+                let of = planet.as_ref().and_then(|p| crate::music::boss_of(p.kind)).unwrap_or(0);
                 let take = clock as u8 + LETS_GO.len() as u8 * (*bosses % 4);
                 desk.say(Cmd::Play(Cue { pan: pan * 0.4, of, take: Some(take), ..Cue::new(Sfx::BossDown) }));
                 desk.say(Cmd::Play(Cue { db: 8.0, pan: pan * 0.4, late: LETS_GO[clock] + ORBIT_TWINKLE_AT, ..Cue::new(Sfx::Twinkle) }));
@@ -777,6 +777,7 @@ pub fn self_check() -> Result<(), String> {
         .add_message::<NumberMsg>()
         .add_message::<WeaponFired>()
         .add_message::<Arced>()
+        .add_message::<crate::bosses::Began>()
         .add_systems(Update, (hear_the_blows, hear_the_fallen, hear_the_wire, hear_body))
         .add_systems(Update, (play_sfx, foley::play_placed, foley::hear_the_weapons, foley::hear_the_bosses, foley::hear_the_misses));
     let world = app.world_mut();
@@ -953,14 +954,15 @@ pub fn self_check() -> Result<(), String> {
         w.insert_resource(NetRole::Host);
     })?;
     step("and there is the Judge, looking for him", "Verdict on", &mut |w| {
-        let judge = crate::enemies::Boss { kind: crate::content::enemies::BossKind::Anubot, attack_timer: 9.0, burst_timer: 9.0, phase: 0 };
-        w.entity_mut(foe).insert((judge, crate::enemies::AnubotBeam { angle: 0.0, state: 2, timer: 3.0 }));
+        let judge = crate::enemies::Boss { kind: crate::content::enemies::BossKind::Anubot, phase: 0 };
+        let fight = crate::bosses::Fight::new(Vec3::Y, Vec3::X);
+        w.entity_mut(foe).insert((judge, fight, crate::enemies::AnubotBeam { way: Vec3::X, state: 2, since: 3.0, whole: 7.0 }));
         on::<Enemy>(w, foe, |f| f.hp = 1000.0);
     })?;
     step("and finding him: whatever was on is still on, and nobody hears it", "Beam off, Verdict off", &mut |w| w.insert_resource(RunPhase::Dead))?;
     step("somebody sweeps up", "", &mut |w| {
         w.despawn(laser);
-        w.entity_mut(foe).remove::<(crate::enemies::Boss, crate::enemies::AnubotBeam)>();
+        w.entity_mut(foe).remove::<(crate::enemies::Boss, crate::bosses::Fight, crate::enemies::AnubotBeam)>();
         w.insert_resource(RunPhase::Playing);
         w.insert_resource(NetRole::Solo);
     })?;

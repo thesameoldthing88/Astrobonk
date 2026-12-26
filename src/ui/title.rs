@@ -7,7 +7,7 @@
 
 use super::finger::{Finger, First, LedFrom, Spot};
 use super::front::{chalk, figures, page, parts, prize, slip_words, SLIP};
-use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
+use super::kit::{column, commas, row, say, ButtonWords, Feel, Kit, Large, Motion, Nest, Script, Sticker, Tactile, Tape, TapeStrip, Tip, CREAM, FADED, INK, LEAF, SHEET_PAD, VIOLET};
 use super::logo::{logo, Cuttings, SETTLED};
 use super::menus::{About, CoopNote, CoopNoteText, JoinAddr, JoinAddrText, JoinOpen, JoinPanel, MenuBtn, MenuRoot, MenuTab, Selected, SidePanel};
 use super::patches::{Patch, Sign};
@@ -110,7 +110,7 @@ fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     let name = crate::run::daily_name(crate::run::daily_seed(day));
     let (best, assisted) = if save.daily_day == day { (save.daily_best, save.daily_best_assisted) } else { (0, 0) };
     // (what it is, which its name does not say, and once there is one, his best in what it pays)
-    let mut score = "today's rock, same for all".to_string();
+    let mut score = "same rock for everyone".to_string();
     if best > 0 {
         score += &format!("\nmy best: {} silver", commas(best as i64));
     }
@@ -391,7 +391,7 @@ pub fn join_card(commands: &mut Commands, kit: &Kit, selected: &Selected, addr: 
                     });
                     let suit = selected.character.def();
                     p.spawn(Node { width: Val::Percent(100.0), ..row(14.0) }).with_children(|p| {
-                        p.spawn(kit.patch(Patch::Head(selected.character), 84.0));
+                        p.spawn((kit.patch(Patch::Head(selected.character), 84.0), Large(Patch::Head(selected.character))));
                         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(1.0) }).with_children(|p| {
                             p.spawn((Text::new(format!("{PROTAGONIST}, in the {} suit", suit.name)), kit.font(&kit.display, 22.0), TextColor(INK)));
                             p.spawn(kit.print("Put in the address on the host's screen, or paste it.", 16.0, FADED));

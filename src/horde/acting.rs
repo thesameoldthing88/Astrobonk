@@ -5,12 +5,10 @@
 
 use super::*;
 use crate::affixes::Affixes;
-use crate::bestiary::{EnemyVis, PoseMemo, TelegraphOwner};
+use crate::bestiary::{EnemyVis, PoseMemo};
+use crate::bosses::{CraterpillarSegment, Fight, Role, Step};
 use crate::config::*;
-use crate::enemies::{
-    AnubotBeam, Beamer, Boss, Buried, CraterpillarSegment, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, Telegraph,
-    BLINK, MORTAR, SPIT, ZAP,
-};
+use crate::enemies::{AnubotBeam, Beamer, Boss, Buried, EnemyAssets, EnemyProjectile, Lobber, MortarShell, Spitter, Stunned, BLINK, MORTAR, SPIT, ZAP};
 use crate::netenemy::{NetEnemy, NetId};
 use crate::planet::CurrentPlanet;
 use crate::player::Player;
@@ -25,9 +23,6 @@ const SNAP_SECS: f32 = 0.34;
 /// How long before a shot the body says so.
 const SPIT_LEAD: f32 = 0.75;
 const MORTAR_LEAD: f32 = 1.0;
-/// A boss's twelve shots at once (`enemies::boss_attacks`): warning, seconds between two of them,
-/// and how fast they leave, which is how a joiner knows them.
-const BURST: (f32, f32, f32) = (0.6, 9.0, 9.0);
 /// The Judge goes down to look at whoever has come before him: all the way within so many metres,
 /// and from so many on only as far as he stoops anyway (`STOOP`).
 const BENCH: (f32, f32) = (9.0, 20.0);
@@ -69,8 +64,8 @@ pub struct Acting {
     teeth: f32,
     /// When its last flash began, where flashes are rationed.
     flash_at: f32,
-    /// The ring a boss is about to bring down.
-    ring: Option<Entity>,
+    /// Which blow of a boss's has been seen to land (`Fight::stamp`).
+    struck: Option<(u8, u8, u8, u8)>,
     /// Under the ground when last seen.
     under: bool,
     /// How far over his bench a judge is leaning.
@@ -104,16 +99,32 @@ pub fn come_round(was: Quat, up: Vec3, want: Vec3, scale: f32, dt: f32) -> Quat 
     sphere::frame_quat(up, Quat::from_axis_angle(up, off * k) * now)
 }
 
+/// What somebody says for himself who says something (`Act::word`), when nobody asks: on a contact
+/// sheet, or a body with nothing behind it yet.
+pub(super) fn at_rest(b: Body, act: Act) -> Act {
+    let Body::Crowd(kind) = b else { return act };
+    let word = match kind {
+        EnemyKind::ChorusNode => 9,
+        // (a third full)
+        EnemyKind::Graviton => 42,
+        // hands folded, not a stone in him
+        EnemyKind::Tidewalker => 0,
+        _ => return act,
+    };
+    // (somebody who never takes a step keeps his seed where his steps would be)
+    let phase = if kind == EnemyKind::Graviton { act.phase } else { act.seed as f32 / 128.0 };
+    Act { word: act.word.or(Some(word)), phase, aura: 0, ..act }
+}
+
 /// Every machine, every frame, last of all: what each body is doing, into its tag.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn act(
     mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
     (save, mut gate): (Res<crate::save::MetaSave>, ResMut<crate::fx::FlashGate>),
-    (planet, assets): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>),
+    (planet, assets, hush, sky): (Option<Res<CurrentPlanet>>, Option<Res<EnemyAssets>>, Res<crate::bosses::Hush>, Res<crate::events::Event>),
     here: Query<(&Player, &Transform), Without<Enemy>>,
     there: Query<&RemoteAstronaut>,
-    rings: Query<(Entity, &Telegraph), Without<TelegraphOwner>>,
     mut q: Query<
         (
             Entity,
@@ -121,14 +132,14 @@ pub fn act(
             &mut Transform,
             &mut Acting,
             &mut MeshTag,
-            (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>),
+            (Option<&NetId>, Has<NetEnemy>, Option<&Affixes>, Has<Stunned>, Has<Buried>, Has<crate::bosses::Watches>),
             (Option<&EnemyVis>, Option<&PoseMemo>),
             (Option<&Beamer>, Option<&Spitter>, Option<&Lobber>),
-            (Option<&Boss>, Option<&AnubotBeam>),
+            (Option<(&Boss, &Fight)>, Option<&AnubotBeam>),
         ),
         Without<CraterpillarSegment>,
     >,
-    mut beads: Query<(&CraterpillarSegment, &mut MeshTag), Without<Enemy>>,
+    mut beads: Query<(&CraterpillarSegment, &crate::bosses::Part, &Enemy, &mut MeshTag)>,
     mut edges: Query<&mut MeshTag, (With<EdgeLight>, Without<Enemy>, Without<CraterpillarSegment>)>,
 ) {
     let (Some(planet), Some(assets)) = (planet, assets) else { return };
@@ -144,7 +155,7 @@ pub fn act(
     marks.extend(there.iter().map(|r| (r.dir, planet.surface_point(r.dir) + r.dir * 0.6)));
     let mut heads: HashMap<Entity, Act> = HashMap::new();
 
-    for (id, e, mut tf, mut a, mut tag, (net, proxy, affixes, stunned, buried), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
+    for (id, e, mut tf, mut a, mut tag, (net, proxy, affixes, stunned, buried, watches), (vis, memo), (beamer, spitter, lobber), (boss, beam)) in &mut q {
         let up = e.dir;
         let mark = marks.iter().max_by(|x, y| x.0.dot(up).total_cmp(&y.0.dot(up)));
         let state = vis.map_or(0, |v| v.state);
@@ -169,6 +180,18 @@ pub fn act(
                 // under the ground there is nothing to walk on
                 EnemyKind::Trencher if state != EnemyVis::SURFACED => act.go = 0.0,
                 _ => {}
+            }
+        }
+
+        // (the new neighbours have a word to say for themselves, and some of them never take a step)
+        let says = crate::neighbours::look::says(e.kind, vis, memo);
+        if let Some(s) = &says {
+            (act.word, act.aura) = (s.word, 0);
+            if s.still {
+                (act.phase, act.go) = (act.seed as f32 / 128.0, 0.0);
+            }
+            if s.dizzy && !hush.0 {
+                act.fate = Fate::Stunned;
             }
         }
 
@@ -217,37 +240,38 @@ pub fn act(
             EnemyKind::Lobber => cooldown(&mut a, &mut fired, lobber.map(|l| l.cd), MORTAR_LEAD, MORTAR.0),
             EnemyKind::Trencher if state == EnemyVis::WINDUP => memo.map_or(0.0, |m| 0.2 + 0.8 * m.age / TRENCH_WINDUP_SECS),
             EnemyKind::Sunskimmer if state == EnemyVis::DIVE => vis.map_or(0.0, |v| 0.35 + 0.65 * (1.0 - v.alt / SKIM_ALTITUDE)),
-            _ => 0.0,
+            EnemyKind::ChorusNode => {
+                // one more message
+                fired = a.met && a.cd != state as f32;
+                a.cd = state as f32;
+                says.as_ref().map_or(0.0, |s| s.heat)
+            }
+            EnemyKind::OrbiterWisp => {
+                fired = a.heat > 0.8 && state != crate::neighbours::wisp::AIMS;
+                says.as_ref().map_or(0.0, |s| s.heat)
+            }
+            _ => says.as_ref().map_or(0.0, |s| s.heat),
         };
         let mut heat = heat.clamp(0.0, 1.0);
         if let Some(b) = boss {
-            // a slam is told by its ring, on every machine alike. HIS ring: it began under his own
-            // feet, and it is nobody's in particular (a Meteoric elite signs its own, and may
-            // well come down beside him)
-            if a.ring.is_some_and(|r| rings.get(r).is_err()) {
-                (a.ring, fired) = (None, true);
-            }
-            if a.ring.is_none() {
-                let under = |t: &Telegraph| t.ring && t.timer > t.max * 0.5 && sphere::arc_dist(t.dir, up, planet.radius) < 2.0;
-                a.ring = rings.iter().find(|(_, t)| under(t)).map(|(id, _)| id);
-            }
-            let slam = a.ring.and_then(|r| rings.get(r).ok()).map_or(0.0, |(_, t)| 1.0 - (t.timer / t.max).clamp(0.0, 1.0));
-            // a dozen shots at once are told by nothing but his own clock (a joiner's copy of it
-            // says forever, and he counts from the last dozen he heard)
-            let burst = cooldown(&mut a, &mut fired, Some(b.burst_timer).filter(|t| t.is_finite()), BURST.0, f32::MAX);
-            heat = slam.max(burst);
-            if let Some(beam) = beam.filter(|x| x.state > 0) {
-                let full = AnubotBeam::state_secs(1, b.phase).max(0.2);
-                heat = if beam.state == 1 { (1.0 - beam.timer / full).clamp(0.05, 1.0) } else { 1.0 };
-                fired = false;
+            // how far it has wound itself up is its fight's to say, on every machine alike; and
+            // when a warning is over, that was the blow
+            let (b, f) = b;
+            heat = crate::bosses::wound(b.kind, f);
+            if f.step == Step::Strike && a.struck != Some(f.stamp()) {
+                fired = a.met && a.heat > 0.3 && heat <= 0.0;
+                a.struck = Some(f.stamp());
             }
         }
         // rising is a wind-up; falling is letting go, all at once
         a.heat = if heat > a.heat { (a.heat + 3.5 * dt).min(heat) } else { heat };
         if let Some(beam) = beam {
             // he bends to his light before it comes on, and stays there; for the gavel he gets up,
-            // and comes down with it
-            let want = if beam.state > 0 || beam.timer < 0.5 {
+            // and comes down with it; and with the sentence at his back he stands up straight
+            let sentenced = boss.is_some_and(|(b, f)| f.does(b.kind) == crate::bosses::Does::Sentence);
+            let want = if sentenced {
+                0.0
+            } else if beam.state > 0 {
                 bosses::LAMP_BOW
             } else if a.heat > 0.0 || stunned {
                 0.35
@@ -262,7 +286,10 @@ pub fn act(
         }
 
         // ---- the bite
-        let mut teeth = e.contact_cd;
+        // (some of the new neighbours would never: nobody is near enough for them)
+        let bites = says.as_ref().is_none_or(|s| s.bites);
+        let gap = if bites { gap } else { f32::MAX };
+        let mut teeth = if bites { e.contact_cd } else { 0.0 };
         if proxy {
             // nobody streams a joiner the bites of a crowd: close enough is close enough
             teeth = (a.teeth - dt).max(0.0);
@@ -288,6 +315,8 @@ pub fn act(
         } else if teeth > 0.0 {
             // chewing: back again for the next one
             0.32 * (1.0 - teeth / (CONTACT_TICK - SNAP_SECS)).clamp(0.0, 1.0)
+        } else if boss.is_some_and(|(b, f)| !crate::bosses::bites(b.kind, f)) {
+            0.0
         } else {
             0.32 * (1.0 - gap / 1.4).clamp(0.0, 1.0)
         };
@@ -317,12 +346,22 @@ pub fn act(
             _ => 3,
         };
 
-        if stunned || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
+        // (whoever watches television is anything but, and so is whoever sees somebody wait, or the sun
+        // go out: the big ones, who turn last, were dizzy first. And of a garden gnome nobody has ever
+        // seen anything move)
+        let held = watches || hush.0 || sky.spellbound();
+        if stunned && !held && e.kind != EnemyKind::Tidewalker || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }
         a.met = true;
+        // (whoever is put together out of pieces is posed by the one who does that, and has no
+        // use for what a scale leaves over: `bosses::rig`)
+        let rigged = boss.is_some_and(|(b, _)| crate::bosses::rig::has(b.kind));
+        if rigged {
+            act.seed = 0;
+        }
         let new = act.tag();
-        tf.scale = act.scale(tf.scale.y, a.look);
+        tf.scale = if rigged { Vec3::splat(tf.scale.y) } else { act.scale(tf.scale.y, a.look) };
         if let (Some(mut t), true) = (a.edge.and_then(|x| edges.get_mut(x).ok()), act.aura > 0) {
             t.set_if_neq(new.clone());
         } else if let Some(x) = a.edge.take() {
@@ -338,9 +377,13 @@ pub fn act(
     }
 
     // the Craterpillar's beads walk on their head's legs, each a step behind the one before
-    for (seg, mut tag) in &mut beads {
+    for (seg, part, e, mut tag) in &mut beads {
         let Some(head) = heads.get(&seg.head) else { continue };
-        let own = Act { phase: head.phase - 0.13 * (seg.idx + 1) as f32, seed: seg.idx as u32 * 5 + 3, bite: 0.0, turn: 0.0, ..*head };
+        let mut own = Act { phase: head.phase - 0.13 * (seg.idx + 1) as f32, seed: seg.idx as u32 * 5 + 3, bite: 0.0, turn: 0.0, ..*head };
+        if part.role == Role::Choir {
+            // on his own he hops, and opens his mouth for his one note as he comes down on it
+            own = Act { seed: own.seed, bite: crate::bosses::sings(part), hit: (e.flash * 3.0).ceil().clamp(0.0, 3.0) as u32, ..default() };
+        }
         tag.set_if_neq(own.tag());
     }
 }
@@ -352,15 +395,7 @@ pub fn overhear(
     shots: Query<&EnemyProjectile, Added<EnemyProjectile>>,
     shells: Query<&MortarShell, Added<MortarShell>>,
     mut q: Query<(&Enemy, &mut Acting), With<NetEnemy>>,
-    mut bosses: Query<(&Enemy, &mut Acting), (With<Boss>, Without<NetEnemy>)>,
 ) {
-    if let Some(p) = shots.iter().find(|p| (p.speed - BURST.2).abs() < 0.1) {
-        for (e, mut a) in &mut bosses {
-            if e.dir.dot(p.dir) > 0.98 {
-                (a.cd, a.snap, a.heat) = (BURST.1, SNAP, 0.0);
-            }
-        }
-    }
     let heard = shots
         .iter()
         .filter_map(|p| [(EnemyKind::Spitter, SPIT), (EnemyKind::Ufo, ZAP)].into_iter().find(|(_, w)| (w.2 - p.speed).abs() < 0.1).map(|(k, w)| (p.dir, k, w.1)))

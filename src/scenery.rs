@@ -27,7 +27,7 @@ use crate::player::{LocalPlayer, PlayerRig};
 use crate::sky::Painted;
 use crate::sphere;
 use crate::techs::GrindLines;
-use bevy::asset::uuid_handle;
+use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -71,6 +71,11 @@ pub struct SceneryUniform {
     world: Vec4,
     hero: Vec4,
     ducked: [Vec4; DUCKS],
+    /// What it has been told of the spore bloom that is on; all nought if there is none.
+    pub bloom: crate::events::bloom::looks::Told,
+    /// x = nothing stands further from the lens than this, metres (`events::whiteout`: what the snow
+    /// has swallowed may not stand in front of those who walk behind it). Nought: everything does.
+    pub swallowed: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -144,6 +149,13 @@ pub struct Tins {
     pub spark: Handle<LightMaterial>,
 }
 
+impl Tins {
+    /// What a world's own furniture is painted with, and what stands on any of them.
+    pub fn of(&self, kind: PlanetKind) -> [&Handle<SceneryMaterial>; 2] {
+        [&self.rock[PlanetKind::ALL.iter().position(|k| *k == kind).unwrap_or(0)], &self.made]
+    }
+}
+
 impl FromWorld for Tins {
     fn from_world(world: &mut World) -> Self {
         let noise = world.resource::<Painted>().noise.clone();
@@ -169,6 +181,8 @@ impl FromWorld for Tins {
                         world: Vec4::new(kind.def().radius, 5.2, broken, kind.look().night_ground),
                         hero: Vec4::ZERO,
                         ducked: [UPRIGHT; DUCKS],
+                        bloom: default(),
+                        swallowed: Vec4::ZERO,
                     },
                     noise: noise.clone(),
                 },
@@ -496,7 +510,12 @@ impl Baked {
             reach = reach.max((q / l).angle_between(mid));
             tall = tall.max(l - radius);
         }
-        Some(Self { reach, tall, tris: m.tris(), mesh: build(m) })
+        let (tris, mut mesh) = (m.tris(), build(m));
+        // (It never changes, so the GPU may have it to itself. The hole in the paint that he is seen
+        // through moves whenever he does, and whatever wears paint that changes is measured again by
+        // the engine: every corner of every rock, every frame, if it can still get at them.)
+        mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        Some(Self { reach, tall, tris, mesh })
     }
 }
 

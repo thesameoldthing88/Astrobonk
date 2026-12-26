@@ -1,0 +1,16 @@
+# Shows the game's shaders to Microsoft's old compiler: see tools/dev/shaders.sh, which builds and runs it.
+[package]
+name = "shaders"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# the very version the game draws with (Cargo.lock): what is asked here is what wgpu would ask
+naga = { version = "=27.0.3", features = ["wgsl-in", "hlsl-out"] }
+
+[profile.release]
+opt-level = 2
+
+# (not a part of the game's own package)
+[workspace]

@@ -136,7 +136,7 @@ fn pct(v: f32) -> String {
 
 /// Everything there is to say about him just now, in an order that does not jump about.
 #[allow(clippy::too_many_arguments)]
-fn read(ps: &PlayerState, run: &RunState, farside: bool, procs: &crate::items::ItemProcs, wprocs: &crate::arsenal::WeaponProcs, full: &mut Vec<(PowerupKind, f32)>) -> Vec<Going> {
+fn read(ps: &PlayerState, run: &RunState, sky: Option<&crate::events::On>, farside: bool, procs: &crate::items::ItemProcs, wprocs: &crate::arsenal::WeaponProcs, full: &mut Vec<(PowerupKind, f32)>) -> Vec<Going> {
     let mut out: Vec<Going> = Vec::new();
     let mut add = |patch: Patch, words: String, mood: Mood| out.push(Going { patch, words, left: None, mood });
     // what is wrong comes first
@@ -157,6 +157,10 @@ fn read(ps: &PlayerState, run: &RunState, farside: bool, procs: &crate::items::I
     for (k, secs) in &ps.powerups {
         let whole = full.iter().find(|(p, _)| p == k).map_or(1.0, |f| f.1);
         out.push(Going { patch: Patch::Power(*k), words: format!("{:.0}s", secs.ceil()), left: Some(1.0 - secs / whole), mood: Mood::Good });
+    }
+    // what the sky is doing, and how long it means to. (Whoever walks by in the snow is not timed.)
+    if let Some(on) = sky.filter(|on| on.kind != crate::events::EventKind::Whiteout) {
+        out.push(Going { patch: Patch::Sign(Sign::Sky(on.kind)), words: format!("{:.0}s", on.left().ceil()), left: Some(on.age / on.secs()), mood: Mood::Plain });
     }
     let mut add = |patch: Patch, words: String, mood: Mood| out.push(Going { patch, words, left: None, mood });
     // the ground's own rules, where he is standing
@@ -213,7 +217,7 @@ fn read(ps: &PlayerState, run: &RunState, farside: bool, procs: &crate::items::I
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_chips(
     time: Res<Time<Real>>,
-    (run, planet, save, kit): (Res<RunState>, Res<crate::planet::CurrentPlanet>, Res<MetaSave>, Res<Kit>),
+    (run, planet, save, kit, event): (Res<RunState>, Res<crate::planet::CurrentPlanet>, Res<MetaSave>, Res<Kit>, Res<crate::events::Event>),
     q_ps: Query<(&PlayerState, &crate::items::ItemProcs, &crate::arsenal::WeaponProcs, &crate::player::Player), With<LocalPlayer>>,
     mut nodes: Query<(Ref<Chip>, &mut Node, &mut Motion)>,
     mut faces: Query<(&ChipPatch, &mut ImageNode)>,
@@ -234,7 +238,7 @@ pub fn update_chips(
     *next = READ_EVERY;
     let Ok((ps, procs, wprocs, body)) = q_ps.single() else { return };
     let farside = crate::daynight::is_farside(crate::daynight::has_farside(planet.kind), body.dir);
-    let signs = read(ps, &run, farside, procs, wprocs, &mut full);
+    let signs = read(ps, &run, event.now(), farside, procs, wprocs, &mut full);
     let danger = save.accessibility.palette.danger();
     for (chip, mut node, mut motion) in &mut nodes {
         let on = chip.0 < signs.len();

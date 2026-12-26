@@ -53,7 +53,8 @@ impl Plugin for FrontPlugin {
             .add_systems(Update, hands::ask.after(settings::settings_panel))
             .add_systems(Update, (settings::settings_hands, console::follow, console::slide, hands::sticks).chain().after(hands::ask).run_if(any_with_component::<settings::SettingsRoot>))
             .add_systems(PostUpdate, hands::fill.before(bevy::ui::UiSystems::Prepare).before(VisibilitySystems::VisibilityPropagate).run_if(any_with_component::<hands::Slot>))
-            .add_systems(Update, (peel::peel, dark::walk));
+            // (the hole does not open behind the note about it)
+            .add_systems(Update, (peel::peel, dark::walk.after(crate::curtain::wait_in_the_dark)));
     }
 }
 

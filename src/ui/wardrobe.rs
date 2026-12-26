@@ -9,7 +9,7 @@
 
 use super::finger::{Finger, First};
 use super::front::{chalk, hosting_slip, page};
-use super::kit::{column, row, say, Kit, Motion, Nest, Script, Tape, CREAM, FADED, INK, LEAF, SHEET_PAD};
+use super::kit::{column, row, say, Kit, Large, Motion, Nest, Script, Tape, CREAM, FADED, INK, LEAF, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, Selected, SuitCard, WearBtn};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
@@ -30,6 +30,8 @@ const WIDE: f32 = 716.0;
 /// A hook's share of the board, and the patch on it.
 const PEG: Vec2 = Vec2::new(166.0, 124.0);
 const PATCH: f32 = 80.0;
+/// The room for a sentence beside a patch on the sheet.
+const HALF: f32 = 226.0;
 const DUSK: Color = super::kit::hex(0x0E0E26);
 
 /// What on the sheet is about the suit in focus.
@@ -85,7 +87,7 @@ fn fact(which: Fact, f: WardrobeFocus) -> String {
         Fact::Desc => format!("To unlock: {}", d.unlock_desc),
         Fact::Weapon => d.weapon.def().name.into(),
         Fact::WeaponDesc => d.weapon.def().desc.into(),
-        Fact::Passive => d.passive_desc.into(),
+        Fact::Passive => super::kit::whole(d.passive_desc),
     }
 }
 
@@ -94,6 +96,17 @@ fn sample(which: Sample, f: WardrobeFocus) -> Patch {
     match which {
         Sample::Weapon => Patch::Weapon(d.weapon),
         Sample::Passive => passive_patch(d.passive),
+    }
+}
+
+/// The same as it is set: broken into lines, and how wide they are.
+fn set(kit: &Kit, which: Fact, f: WardrobeFocus) -> (String, Val) {
+    let words = fact(which, f);
+    match which {
+        Fact::Desc => kit.typeset(Script::Hand, &words, 21.0, 334.0),
+        Fact::WeaponDesc => kit.typeset(Script::Text, &words, 13.0, HALF),
+        Fact::Passive => kit.typeset(Script::Text, &words, 15.0, HALF),
+        _ => (words, Val::Auto),
     }
 }
 
@@ -183,7 +196,7 @@ fn peg(p: &mut Nest, kit: &Kit, scraps: &Scraps, k: SuitKind, unlocked: bool, wo
             let full = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
             if unlocked {
                 // (a helmet has no rope round it, and is no smaller for that)
-                p.spawn((Node { left: Val::Percent(-11.0), top: Val::Percent(-7.0), width: Val::Percent(122.0), height: Val::Percent(122.0), ..full }, kit.patch_image(Patch::Head(k))));
+                p.spawn((Node { left: Val::Percent(-11.0), top: Val::Percent(-7.0), width: Val::Percent(122.0), height: Val::Percent(122.0), ..full }, kit.patch_image(Patch::Head(k)), Large(Patch::Head(k))));
             } else {
                 // nobody in it yet
                 p.spawn((full.clone(), kit.patch_image(Patch::Sign(Sign::Hoop)), BackgroundColor(Color::NONE)));
@@ -198,7 +211,8 @@ fn peg(p: &mut Nest, kit: &Kit, scraps: &Scraps, k: SuitKind, unlocked: bool, wo
             kit.tape(p, if worn { Tape::Gold } else { Tape::Cream }, d.name, size, -tilt * 0.4).insert(Node { padding: UiRect { left: Val::Px(9.0), right: Val::Px(9.0), top: Val::Px(2.0), bottom: Val::Px(4.0) }, margin: UiRect::bottom(Val::Px(4.0)), ..default() });
         } else {
             p.spawn((Node { height: Val::Px(29.0), width: Val::Px(PEG.x - 18.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() },)).with_children(|p| {
-                p.spawn((Text::new(d.unlock_desc), kit.font(&kit.hand, 15.0), TextColor(CREAM.with_alpha(0.86)), TextLayout::new_with_justify(Justify::Center), LineHeight::RelativeToFont(0.95)));
+                let wide = kit.snug(Script::Hand, d.unlock_desc, 15.0, PEG.x - 18.0);
+                p.spawn((Text::new(d.unlock_desc), kit.font(&kit.hand, 15.0), TextColor(CREAM.with_alpha(0.86)), TextLayout::new_with_justify(Justify::Center), LineHeight::RelativeToFont(0.95), Node { max_width: Val::Px(wide), ..default() }));
             });
         }
     });
@@ -211,7 +225,8 @@ fn sheet(p: &mut Nest, kit: &Kit, scraps: &Scraps, f: WardrobeFocus) {
             let name = fact(Fact::Name, f);
             p.spawn((Fact::Name, Text::new(name.clone()), kit.font(&kit.display, name_size(kit, &name)), TextColor(INK), TextLayout::new_with_no_wrap()));
             p.spawn((Fact::Origin, kit.print(fact(Fact::Origin, f), 14.0, FADED)));
-            p.spawn((Fact::Desc, kit.scrawl(fact(Fact::Desc, f), 21.0), LineHeight::RelativeToFont(1.0)));
+            let (desc, wide) = set(kit, Fact::Desc, f);
+            p.spawn((Fact::Desc, Node { max_width: wide, ..default() }, kit.scrawl(desc, 21.0), LineHeight::RelativeToFont(1.0)));
         });
         // a fold down the middle of the page
         p.spawn((Node { width: Val::Px(2.0), flex_shrink: 0.0, ..default() }, BackgroundColor(INK.with_alpha(0.10))));
@@ -236,14 +251,16 @@ fn line(p: &mut Nest, kit: &Kit, f: WardrobeFocus, which: Sample, head: Option<F
     p.spawn(Node { align_items: AlignItems::Center, ..row(11.0) }).with_children(|p| {
         p.spawn((which, kit.patch(sample(which, f), 56.0)));
         p.spawn(Node { flex_shrink: 1.0, flex_grow: 1.0, flex_basis: Val::Px(0.0), align_items: AlignItems::FlexStart, ..column(0.0) }).with_children(|p| {
+            let (words, wide) = set(kit, body, f);
+            let node = Node { max_width: wide, ..default() };
             match head {
                 Some(h) => {
                     p.spawn((h, Text::new(fact(h, f)), kit.font(&kit.display, 17.0), TextColor(INK), TextLayout::new_with_no_wrap()));
-                    p.spawn((body, kit.print(fact(body, f), 13.0, FADED), LineHeight::RelativeToFont(1.08)));
+                    p.spawn((body, node, kit.print(words, 13.0, FADED), LineHeight::RelativeToFont(1.08)));
                 }
                 // the passive is a sentence already, and it is what he picks a suit for
                 None => {
-                    p.spawn((body, kit.print(fact(body, f), 15.0, LEAF), LineHeight::RelativeToFont(1.08)));
+                    p.spawn((body, node, kit.print(words, 15.0, LEAF), LineHeight::RelativeToFont(1.08)));
                 }
             }
         });
@@ -258,9 +275,9 @@ pub fn wardrobe_focus(
     cards: Query<(Entity, &Interaction, &SuitCard)>,
     kit: Res<Kit>,
     mut focus: ResMut<WardrobeFocus>,
-    mut facts: Query<(&Fact, &mut Text, &mut TextFont)>,
+    mut facts: Query<(&Fact, &mut Text, &mut TextFont, &mut Node), Without<Half>>,
     mut samples: Query<(&Sample, &mut ImageNode)>,
-    mut halves: Query<(&Half, &mut Node)>,
+    mut halves: Query<(&Half, &mut Node), Without<Fact>>,
     mut lights: Query<(&Spotlit, &mut Visibility)>,
     mut pointer: MessageReader<CursorMoved>,
     mut last: Local<Option<SuitKind>>,
@@ -292,13 +309,16 @@ pub fn wardrobe_focus(
     for (l, mut v) in &mut lights {
         v.set_if_neq(if l.0 == want.suit { Visibility::Inherited } else { Visibility::Hidden });
     }
-    for (which, mut text, mut font) in &mut facts {
-        let s = fact(*which, want);
+    for (which, mut text, mut font, mut node) in &mut facts {
+        let (s, wide) = set(&kit, *which, want);
         if *which == Fact::Name {
             let size = name_size(&kit, &s);
             if font.font_size != size {
                 font.font_size = size;
             }
+        }
+        if node.max_width != wide {
+            node.max_width = wide;
         }
         say(&mut text, s);
     }

@@ -123,6 +123,23 @@ impl Mark {
     }
 }
 
+impl Tracks {
+    /// Something heavy stood here on two feet, `size` metres long each, with its toes `along`
+    /// (`neighbours::show`: nobody saw it go, but it cannot have been standing there all the time).
+    pub fn stood(&mut self, planet: &CurrentPlanet, near: Vec3, along: Vec3, size: f32, sun: Vec3) {
+        let on = Patch::at(planet, near, along);
+        let lip = -Vec2::new(sun.dot(on.across), sun.dot(on.along)).normalize_or_zero();
+        let mut m = Mark::new(0.95);
+        for side in [-1.0, 1.0] {
+            let mid = Vec2::new(0.52 * size * side, 0.0);
+            m.blob(&on, mid + lip * 0.07 * size, Vec2::new(0.40, 0.56) * size, 12, LIP);
+            m.blob(&on, mid, Vec2::new(0.36, 0.52) * size, 12, HOLLOW);
+        }
+        self.marks.push_back(m);
+        self.dirty = true;
+    }
+}
+
 /// What we last saw of somebody's boots.
 #[derive(Clone, Copy)]
 pub struct Seen {
@@ -140,7 +157,8 @@ pub fn tread(
     planet: Option<Res<CurrentPlanet>>,
     mut tracks: ResMut<Tracks>,
     mut bits: ResMut<Bits>,
-    who: Query<(Entity, &Milo, &Transform)>,
+    // (whoever walks past in a whiteout does not tread on this world)
+    who: Query<(Entity, &Milo, &Transform), Without<crate::events::whiteout::parade::Passer>>,
     mut seen: Local<HashMap<Entity, Seen>>,
 ) {
     let Some(planet) = planet else { return };

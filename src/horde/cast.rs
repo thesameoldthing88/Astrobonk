@@ -54,7 +54,7 @@ pub(super) fn coarsely<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// `n` pieces, or half as many (never fewer than `least`) in a coarse copy.
-fn cut(n: usize, least: usize) -> usize {
+pub(super) fn cut(n: usize, least: usize) -> usize {
     if COARSE.get() { n.div_ceil(2).max(least.min(n)) } else { n }
 }
 
@@ -306,6 +306,7 @@ pub(super) fn manner(kind: EnemyKind) -> Manner {
         BeaconTick => Manner { steps: 7.0, duty: 0.56, lift: 0.12, bounce: 0.03, lean: 0.06, waddle: 0.10, squash: 0.08, ripple: 1.2, lid: 0.0, pupil: 0.36, eye: rgb(0.96, 0.98, 1.0), skin: rgb(0.24, 0.22, 0.32), loose: 1.6, ..m },
         Mimic => Manner { steps: 1.0, duty: 0.40, lift: 0.18, bounce: 0.0, hop: Hop::Still, lean: 0.0, waddle: 0.10, squash: 0.14, jaw: 1.20, lid: 0.0, temper: 0.55, pupil: 0.30, glow: 1.6, eye: rgb(1.0, 0.92, 0.45), skin: rgb(0.10, 0.05, 0.08), ripple: 0.9, ..m },
         BeamerPrime => Manner { steps: 6.0, duty: 0.66, lift: 0.14, bounce: 0.02, lean: 0.04, waddle: 0.05, squash: 0.03, ripple: 1.15, pupil: 0.20, eye: rgb(1.0, 0.66, 0.94), glow: 1.0, ..m },
+        Splitshroom | ChorusNode | OrbiterWisp | Graviton | Tidewalker | StaticHerald | GlowsporeHorror => super::neighbours::manner(kind),
     }
 }
 
@@ -331,6 +332,7 @@ pub(super) fn model(kind: EnemyKind) -> MeshData {
         BeaconTick => beacon_tick(own),
         Mimic => mimic(),
         BeamerPrime => beamer_prime(own),
+        Splitshroom | ChorusNode | OrbiterWisp | Graviton | Tidewalker | StaticHerald | GlowsporeHorror => super::neighbours::model(kind),
     }
 }
 

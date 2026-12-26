@@ -47,6 +47,40 @@ banner names it, the light or the sky changes for the whole planet two seconds b
 `--event <name>` forces one, headless too. The state (which, since when, seed) rides the run snapshot so that both
 machines work the rest out by themselves.
 
+**As built** (`src/events.rs`, a row each in `ROWS`; a later world's RECESS or BLACK ICE is another row). Where it is not
+what the table above says, this is why:
+
+- **When.** The whole of an event lies inside its window, not only its beginning, so it is over before the next
+  mini-boss. A mini-boss does not hold one up; a stage boss does, and one that is rung for early (Act III) sends it off
+  at once, through its ending. What the squad's machines cannot work out from the seed is only this: where the squad was,
+  and which way somebody was looking as it began. **What comes over the horizon comes over that one.**
+- **Eclipse.** The sun may stand over anybody's head or under his feet, and the best thing in the sky is no use behind
+  him. So for those twenty-four seconds the sky is a stage: on every machine sun and Earth come to where its own player
+  looks, low over the horizon and a little to one side (the middle is where the radio is), and stay there however far he
+  runs. When it is dark is the same for everybody. The ring throws a low copper light of its own, so that whoever comes
+  from there has it at his back; and every edge has a rim of it. **It counts as night, everywhere:** the shadow rides on the run
+  (`RunState::shade`) and `daynight::Sun` counts it in, so the horde is as fast, comes in as close and pays as well as at
+  night, and whoever is on the night side already gets nothing twice. Once the sun has been eaten (Cursed Δ, the Sun
+  Shard) there is nothing to cover, and stars fall instead.
+- **Falling stars.** Every other one comes down where he will be if he does nothing about it, the rest where the crowd
+  stands thickest in front of him, and all of them inside his picture: a ring behind his back is no warning. One that he
+  cannot have seen, or cannot get away from, does no harm. The shard is a seventh of what the next chest costs; the big
+  one, once an event, has silver in it as well.
+- **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
+  horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
+  wherever he is. Whoever would have liked to shoot at him can be seen looking for him.
+- **Dust devils.** They come after the squad, slowly. A slam out of one does one and a half times the harm, but reaches
+  only a third further (half as far again was the whole screen). He cannot be hurt for nine tenths of a second after a
+  throw. The lens looks down when he is up there, and a ring shows what he would come down on.
+- **Spore bloom.** The wave itself hurts nobody: it lifts whoever it goes under. What hurts is the caps it sets off, each
+  with its ring for the whole of its fuse. If nobody has dared by 6.4 seconds one goes off by itself, not beside anybody.
+  The fungus drinks the daylight for as long as it is open: by full sun nobody could see that it glows. When the wave is
+  home the bloom is over, however soon somebody dared: everything alive lights up once more, all over the world at the
+  same moment, and lets go of it: petals, going up.
+- **Whiteout.** Nothing attacks for six seconds, not four, because the last of the twelve has to have the time to stop. The
+  lens goes up to look, he puts his head back too, and nobody can aim through the snow. The banner says WHITEOUT and
+  explains nothing. Dot speaks when they have gone.
+
 ## 2. New neighbours (P11)
 
 | Kind | Object | Where | What it does | The way to beat it |
@@ -61,6 +95,40 @@ machines work the rest out by themselves.
 
 Spawn weights live with the others in `content/enemies.rs`. At most: 6 nodes, 5 wisps, 2 vacuums, 5 gnomes, 1 librarian, 1
 piñata at a time. New kind codes are added at the end and never moved.
+
+**As built** (`src/neighbours/`), where it came out differently from the table, and why:
+
+- **Gnomes.** The camera hangs behind Milo, so whatever is near him is in his picture: a thing that only moves while nobody
+  looks could never have got to him. It comes as far as the edge of the picture and waits there. If nobody turns round, a red
+  disc closes under his boots for nine tenths of a second (the one place he is always looking at): step out of it or look
+  behind you, and nothing happens. Do neither, and from one picture to the next it is there, bent over you. Nobody ever sees one
+  move, on a joiner's screen either. One that has never been in anybody's picture keeps sixteen metres off; a friend's eyes and a
+  friend's lamp hold it as well as yours; it never takes the last of anybody; it leaves footprints. It makes no sound, so it is
+  his own heart that notices it, and more when it stands behind him.
+- **The librarian** does not turn the world off but puts it behind a wall, the band too, and the radio halfway: Dot can still be made
+  out. Eighteen metres are a chalk line on the ground, so that somebody who plays without sound knows it as well, and whom she
+  points at wears a hoop and a lane until he sets off. If nobody is about to be pointed at, somebody climbs out.
+- **The vacuum** cannot swallow a man: it bites him once and coughs him up. Small enemies (nobody taller than a man, no elites, nobody of
+  the seven) are pulled harder than he is, or they would walk out of it. It fires at nobody, so standing beside it is safe.
+- **The wisps** back off nearly as fast as he runs, so running after one over open ground takes all day: a rock, or a slope steeper than
+  one in three, at its back is the way to have it, and it sees stars for 1.7 seconds. Left alone they find their way round the
+  back of a rock on their ring, and three that came from one side are a cage four seconds later.
+- **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
+- **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is
+  paid for as the seven it will be (paid for as five, it made twelve kills in a hundred more on the Dark Moon), a vacuum as three, a
+  node as two, and whoever answers a node was on his way anyhow. A sixth of the Dark Moon's street is dolls and no more: one that
+  stands there is one body and has been paid for as seven, so with a quarter of them there were too few others about, and the bots had
+  it easier than before anybody moved in. The Spitters, whose shots do half of the hurting, come a quarter oftener there for the same
+  reason. The gnomes, the librarian and the piñata come on top, after dark, on a clock of their own (`neighbours::night`): they are
+  few, and they are the night's.
+- **Where.** The Moon gets nodes from 5:00 on, Mars wisps from 5:30, the Dark Moon dolls, wisps, nodes and vacuums from 1:00, 1:30, 2:30 and
+  3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.
+- **On a joiner's machine** the vacuum's draught runs on his own body off what he is told of the vacuum, and a shove is said to him by
+  name; so neither tugs him between two truths. The stones ride the run's snapshot, so he who comes late runs into them too.
+- **With the rest of the act.** What holds everybody holds them, and they look up like everybody; but a gnome does not, and an
+  answering machine cannot. The dark of an eclipse is dark enough for a gnome to turn up in, and the light after it makes a stone of
+  him. No dust devil carries off either of those two. In the dust and in the snow none of them can aim. In the Cosmonaut's silence all of
+  them stop, the vacuum cleaner first.
 
 ## 3. Mini-bosses (P20)
 
@@ -88,7 +156,23 @@ what they drop, what Dot says.
   plays she turns, and her skirt is a saw you keep away from. When the tune stops, she stops, and looks for whoever is
   moving fastest: that is where she lands. Her tune gets shorter. In the last quarter it is only the first three notes.
 
-Until a world has its own pair it uses the Moon's.
+**As built** (P20), where it is not quite what is written above, and why:
+
+- **The Welcome Committee slaps with all of himself.** One arm of a nine metre man is a red line nobody looks at. All of him
+  leans back over the far side and comes down along the stripe like a felled tree, and that can be seen from the horizon.
+- **Prospector-9 keeps nine shafts**; the oldest falls in. All of them breathe together, on his own beat, and a new one is quiet
+  for a bar first. When he has gone straight through he has run hot and stands there for nine seconds, on the other side of
+  the world: that is what you follow him for. Whoever steps into the great shaft falls through (the picture goes black, and a
+  hole opens on Milo in the air over there), and it falls in again when he has got his breath back.
+- **The Party Line** can also be beaten without ever picking up. With the receiver off it takes 2.4 times as much, for five
+  seconds and a half, and once somebody has done that he does it again. **And whoever of the horde is within ten metres stands
+  still and listens**: they would like to know who it was, too. (So there is time to hit it, with whatever one has by seven
+  minutes; and it is the first time in the game that everything goes quiet because somebody has picked up. The second time is
+  the end of this act.) At half its health IT HAS YOU ON HOLD: it rings twice running, and the light is on for less long.
+- **The Ballerina's tune** is sixteen notes, then eight, then three. When it stops, whoever stands still is not seen; if
+  everybody does, she is lost for three seconds, and then she can be hit. (The three notes begin at 26 % and not at a quarter.)
+- **They stand twenty to forty-five seconds** against a bot with the cards he has by then (`--boss NAME`). The second of
+  them comes thirty seconds before the big one, so a slow player meets both. That was so before, and it is a good fright.
 
 ## 4. Stage bosses (P13)
 
@@ -125,6 +209,58 @@ few steps he stops and waits for an answer.
 
 The stage clock stands still while he waits, and he waits as long as it takes. In a squad, whoever gets there first
 answers for everybody. He is the reason the Dark Moon is the last world before Home. No joke in part 4.
+
+**As built** (P13), where it is not quite what is written above, and why:
+
+- **They come on their own stroke** (`bosses::stroke`). A stage boss's fanfare has one great blow in it, 1.6 s into the
+  worm's and 2.5 s into the judge's, and up to there nobody is there. For the worm the ground swells and shakes, more and
+  more; on the blow it breaks, and a tower of helmets stands in the sky; it has a look round from up there and lets itself
+  fall toward whoever it has seen. The judge is pulled up out of the sand he was buried in, on his feet, in three heaves, with his
+  hammer going up; it comes down on the blow, and court is in session. Whoever of the horde stood there flies. Nobody can be shot
+  at before he is there, and his name is slapped onto the glass then and not before. The Cosmonaut has no fanfare and no
+  stroke: he comes over the horizon, and one hears him walk.
+- **The chase** is a train, a charge down a lane, and a coil: it lays itself round you and pulls tight, and you jump out over
+  it. A body that is a wall needs a reason to be jumped.
+- **The bloom** splits the ground in a star round where you stand, and not in lines from the pole: from the ground the pole is
+  over the horizon, and what has to be read is where the lines meet. It comes over in an arc, and the third time it gets
+  stuck: that is when its back is out, and 2.2 times as soft.
+- **The choir** are twelve helmets on the twelve notes of the lullaby, one to a beat, each singing his as he lands, so that every
+  one you bonk leaves a hole in the tune. Off the string they are two thirds of their size and sit in the round, nine metres
+  out, with the lens inside the ring: at full size, all of them on one man, they were a heap with somebody under it. One
+  in three comes for him on each bar, and when there are four left they all do.
+- **What is shade** is one question, asked for a man and for every hand's breadth of the light that is painted: from the
+  Judge's lamp, 4.4 m up, to somebody's chest, is there ground in the way, or a rock? So the hill's shadow is drawn where it is, and it is the
+  darkest and coolest thing on Mars. In the third fight the only shade is a strip straight behind him, away from the pillar that
+  burns.
+- **The court** closes from 24 m to 15 m in half a minute; it burns whoever is outside of it. The jury are six of his drones. Their
+  eyes lie on the ground as six lines that meet where the gavel falls, which is a real one, three metres wide.
+- **In the Cosmonaut's light the horde stops and watches television.** Not on the page: the long walk was a fight nobody could
+  see, because there was always somebody nearer to shoot at than a man of eight metres. So whoever gets into his light stops
+  where he is, for as long as he is in it, hurts nobody, and is aimed at by nobody. The light is where it is safe, and where he
+  can be reached; and what kills you there is his boots, which do not look. It is also the first time in the game that
+  anybody of the horde is seen to want something.
+- **And it wears him down.** Every time he stops and nobody answers, something goes out of him, and more every time: two percent
+  after half a minute, eight after two. About one bot in fifteen comes to him with four short weapons that nobody ever bought
+  anything for, and was still in front of him after three minutes; and at the end of a whole stage, with a crowd to the horizon,
+  two out of four were still at it when The Static came up. Whoever can stay on his feet gets to the end of the walk, whatever
+  he has in his hand; whoever has something in it hardly notices.
+- **Nobody there:** nothing reaches him. Twelve of The Static hold on to his legs (more for a squad), and every one that is cleared
+  off is a line of his picture; that is all that takes him through this fight.
+- **The fall:** three beats that climb by a tone, with a ring on the ground that closes a third of the way on each of them, and
+  on the fourth the ground slides toward him for six tenths of a second. His hands close on whoever is under him then, the
+  horde as well, and all of them come down on him at once: that takes something off him every time, whatever anybody has in his
+  hand. (With a wrench and a sock this fight was two minutes long. Now it is half of that, and it is won by whoever keeps on
+  his feet and lets the others fall.) Every fifth bar is a rest.
+- **The answer** is one step of the same machine, "wait", with no end to it. Everything that simulates asks `bosses::loud`. First he sees
+  that there is somebody, and turns round to him; then he sits, for as long as it takes; he looks up at whoever it was, and
+  then at the ring; and he stays up there, a warm star among all that junk, for the rest of the stage. His last note is not
+  played, as nowhere in this game.
+- **And nothing stands in front of it.** The clock, the level, the weapons, the chest 45 metres off: all that is written on the inside
+  of a helmet goes past, and one thing is left, which is the key. The radio says nothing until there is an answer. Whoever of the
+  small ones is still about comes down and stands by. The horde steps back: for the first time that day there is an open way from
+  one end of the picture to the other, and nobody in it takes his eyes off him. If nobody sends him anywhere, Milo turns to him and
+  looks up as well.
+- **They stand forty-five seconds to two minutes** against a bot with the cards he has by then.
 
 ## 5. Sound
 

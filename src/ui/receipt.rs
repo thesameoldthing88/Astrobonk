@@ -114,9 +114,10 @@ pub fn spawn_results(
         root.insert(BackgroundColor(hex(0x12122C)));
     }
     root.with_children(|p| {
-        // half the glass, and not a unit more
+        // half the glass, and not a unit more. (The three of them fill it from one side to the other, so the
+        // air beside them is said here, or the finger's frame round the big button is cut at the edge.)
         let half = if room.is_some() { Val::Percent(50.0) } else { Val::Percent(100.0) };
-        p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(22.0), right: Val::Px(14.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
+        p.spawn(Node { width: Val::Percent(100.0), height: half, align_items: AlignItems::Center, justify_content: at, padding: UiRect { left: Val::Px(28.0), right: Val::Px(28.0), top: Val::Px(12.0), ..default() }, ..column(0.0) }).with_children(|p| {
             // (what is fitted is one thing: the three of them side by side)
             p.spawn((FitToScreen::Menu, super::Taken, Visibility::Hidden, Node { flex_shrink: 0.0, ..default() })).with_children(|p| {
                 // (AGAIN grows when he is on it, and there is a line round it then)
@@ -271,7 +272,7 @@ fn news(p: &mut Nest, kit: &Kit, data: &ResultsData) {
 fn first_book(save: &MetaSave) -> Option<String> {
     let cost = TomeKind::ALL.iter().map(|t| t.cost(0)).min()?;
     let none = TomeKind::ALL.iter().all(|t| save.tome_level(*t) == 0);
-    none.then(|| if save.silver < cost { format!("{} of {cost} towards a first book.  M.", save.silver) } else { "enough for a first book. finally.  M.".into() })
+    none.then(|| if save.silver < cost { format!("{} of {cost} toward a first book.  M.", save.silver) } else { "enough for a first book. finally.  M.".into() })
 }
 
 fn clock(secs: f32) -> String {

@@ -24,6 +24,8 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
 - Headless smoke (no window; prints `SMOKE OK`/`SMOKE FAIL`):
   `cargo run -- --headless 2400`, `--headless 1200 --fast-boss`, `--headless 2400 --coop2`,
   `--headless 1200 --fast-boss --planet mars|darkmoon`, `--headless 1200 --fast-boss --coop2`.
+  One boss, fought to its end by a bot with an average hand: `--headless 6000 --boss <name> [--phase N] [--coop2]`
+  (`jr rover worm welcome drill judge phone ballerina cosmonaut`); how long it took is in the `BOSS OK` line.
   Useful flags: `--hero <name>`, `--seed N`, `--planet <name>`. Add a flag when a new feature
   needs a smoke path (e.g. `--event <name>`, `--ascension N`).
 - **Linux/cloud test harness (`tools/dev/`):** `setup.sh` installs the system libraries plus a virtual
@@ -34,7 +36,8 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
   REAL windowed game on a virtual display with screenshots every 8 s; `coop.sh <secs> <prefix>`
   runs a host and a client over loopback. Look at the screenshots — they are the only visual check.
 - What stands under `#[cfg(windows)]` is compiled by nobody here: after touching it, or a crate it calls,
-  run `tools/dev/windows.sh --check` (two minutes).
+  run `tools/dev/windows.sh --check` (two minutes). And a shader or material that is new or changed has to get past
+  Microsoft's old compiler as well: `tools/dev/shaders.sh`.
 - The smoke is NOT deterministic even with `--seed`; never use it as a before/after oracle.
 - Set `APPDATA` to a temp dir when running tests (any system), or logs and saves land in the real
   profile (`home.rs`: `~/.local/share/astrobonk` on Linux).
@@ -100,13 +103,16 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
 `sphere` math · `relief` the lay of the land (`Terrain::surface`: the mesh AND the collision, so
 cheap and pure) · `planet` stands a stage up: solid props, rails, plants, sun · `scenery::plan` WHERE
 everything stands (every machine, headless too) · `player` controller+camera+rig ·
-`enemies` horde/bosses/hazards · `combat` weapons/damage · `pickups` drops/magnet ·
+`enemies` horde/hazards · `bosses` the big ones, a table of fights each and one machine that plays them (`bosses/`:
+a file to a boss; `threat` what is painted on the ground IS what hurts there; `arena` the host's half; `rig` bodies put
+together every frame; `paint`, `noise`, `wire`, `probe`) · `combat` weapons/damage · `pickups` drops/magnet ·
 `run` run+player state, upgrade/loot rolls, item grades · `items` what the §7 items DO (procs,
 cursed levers, the one death-save resolver) · `arsenal` the six later weapons · `techs` slam, rails,
 blink · `bestiary` the seven later enemies · `affixes` elites · `daynight` + `gimmicks` what each world does to
 you · `stats` the sheet · `tutorial` a first run's radio · `coop` §11 Tumbling Beacon/revive/drop-in/friendly
 physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CASCADE + named duo combos · `director` clock/stages/results · `interact`
-chests/shrines/vendors · `events_world` planetary events · `comet` Comet Combo · `content/`
+chests/shrines/vendors · `events` what the sky does twice a stage: the table of planetary events, their
+schedule and their dice (a new one is a row in `ROWS` and a module; `events_world` is the storm's rules) · `comet` Comet Combo · `content/`
 data tables · `save` meta save · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
 graphics driver draws it, and what happens when that one will not · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
@@ -119,7 +125,8 @@ what stands on it, with `things`+`dress` for all you walk up to · `sky` all tha
 stars, sun, Earth, air · `milo` the man every suit dresses, and how he moves · `armory` what he carries and the word that it went off · `horde` the
 enemies' faces, on the GPU · `shots` weapons in flight · `bits` every spark, puff and star · `orbit` everything
 you bonk leaves, and the ring it makes · `peril` every warning painted on the ground, by one hand · `prints`
-his tracks · `fx` shake and hitstop · `farewell` the run's last picture · `screen` the window (F11, and a
+his tracks · `fx` shake and hitstop · `events/` what an event looks and sounds like, one
+module each, `gaze` everybody looking at it, `witness` two machines comparing notes (`tools/dev/sky_twice.sh`) · `farewell` the run's last picture · `screen` the window (F11, and a
 run that waits when you look away) · `picture` how many pixels the world gets on a slow machine (the page over it
 keeps them all) · `curtain` the iris between scenes, and getting ready in the dark:
 **whatever is drawn for the first time in a fight belongs in its understudies.**

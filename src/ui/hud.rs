@@ -75,6 +75,11 @@ pub struct BossBar;
 pub struct BossTube;
 #[derive(Component)]
 pub struct BossPatch;
+/// A line on its bar: one of its fights ends there and the next begins (`bosses::marks`).
+#[derive(Component)]
+pub struct FightMark(usize);
+/// As many as anybody has.
+const MARKS: usize = 3;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Tally {
@@ -252,9 +257,10 @@ fn boss_bar(root: &mut Nest, kit: &Kit) {
             kit.meter(c, Node { position_type: PositionType::Absolute, left: Val::Px(24.0), right: Val::Px(0.0), bottom: Val::Px(1.0), ..default() }, 24.0, GOLD, 1.0)
                 .insert(BossTube)
                 .with_children(|t| {
-                    // where it changes its mind about you
-                    for third in [33.3, 66.6] {
-                        t.spawn((Node { position_type: PositionType::Absolute, left: Val::Percent(third), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Px(3.0), ..default() }, BackgroundColor(INK.with_alpha(0.8))));
+                    // where it changes its mind about you (`update_boss_bar` puts them where
+                    // this one does)
+                    for i in 0..MARKS {
+                        t.spawn((FightMark(i), Node { position_type: PositionType::Absolute, top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Px(3.0), display: Display::None, ..default() }, BackgroundColor(INK.with_alpha(0.8))));
                     }
                 });
             c.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(-2.0), ..default() },)).with_children(|c| {
@@ -710,7 +716,7 @@ const ANNOUNCED: [(f32, f32); 2] = [(1.25, 0.75), (1.55, 1.15)];
 pub fn update_boss_bar(
     (time, feel, glass): (Res<Time<Real>>, Res<Feel>, super::Glass),
     save: Res<MetaSave>,
-    q_boss: Query<(Entity, &Enemy, &Boss)>,
+    q_boss: Query<(Entity, &Enemy, &Boss, Option<&crate::bosses::Fight>)>,
     squad: Query<Entity, With<super::coop_hud::SquadStrip>>,
     mut bar: Query<&mut Visibility, With<BossBar>>,
     mut plate: Query<(&mut Motion, &mut Node, &Children), With<BossPatch>>,
@@ -719,15 +725,23 @@ pub fn update_boss_bar(
     mut liquids: Query<(&mut BackgroundColor, &mut BackgroundGradient)>,
     kids: Query<&Children>,
     mut icons: Query<&mut ImageNode>,
-    mut painted: Local<Option<(Entity, Color)>>,
+    mut marks: Query<(&FightMark, &mut Node), Without<BossPatch>>,
+    (mut painted, mut whose): (Local<Option<(Entity, Color)>>, Local<Option<crate::content::enemies::BossKind>>),
     // who has been announced, and how long ago the last of them was
     mut known: Local<(Vec<Entity>, f32)>,
 ) {
     let Ok(mut vis) = bar.single_mut() else { return };
     let (known, since) = &mut *known;
     known.retain(|e| q_boss.contains(*e));
-    let best = q_boss.iter().max_by(|a, b| a.1.max_hp.total_cmp(&b.1.max_hp));
-    let Some((who, e, b)) = best else {
+    // the one at the door before anything he brought along. (By the table: what a joiner is told of
+    // a boss is how much of him is left, out of one, so there they are all as big as each other.) And
+    // nobody counts what is left of somebody who has sat down; and who is still under the ground has no
+    // name yet: it is slapped down on the stroke with which he is there.
+    let big = |b: &Boss| (b.kind.def().is_stage_boss, b.kind.def().hp);
+    let first = |a: (bool, f32), b: (bool, f32)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
+    let here = |b: &Boss, f: Option<&crate::bosses::Fight>| !b.is_done() && !f.is_some_and(|f| crate::bosses::coming(b.kind, f));
+    let best = q_boss.iter().filter(|(_, _, b, f)| here(b, *f)).max_by(|a, b| first(big(a.2), big(b.2)).then(b.0.cmp(&a.0)));
+    let Some((who, e, b, _)) = best else {
         vis.set_if_neq(Visibility::Hidden);
         return;
     };
@@ -742,7 +756,16 @@ pub fn update_boss_bar(
     }
     let Ok((mut m, mut n, parts)) = plate.single_mut() else { return };
     let m = m.bypass_change_detection();
-    if !known.contains(&who) {
+    let news = !known.contains(&who);
+    if *whose != Some(b.kind) || news {
+        *whose = Some(b.kind);
+        for (mark, mut node) in &mut marks {
+            let line = crate::bosses::marks(b.kind).nth(mark.0);
+            node.display = if line.is_some() { Display::Flex } else { Display::None };
+            node.left = Val::Percent(line.unwrap_or(0.0) * 100.0);
+        }
+    }
+    if news {
         known.push(who);
         *since = 0.0;
         m.entrance = Entrance::Slap;
@@ -750,6 +773,10 @@ pub fn update_boss_bar(
     }
     *since += time.delta_secs().min(feel.step);
     let (large, long) = ANNOUNCED[b.kind.def().is_stage_boss as usize];
+    // (a page has a heading where he is written large)
+    if glass.has_page() {
+        *since = since.max(long);
+    }
     let home = kit::ease_out((*since - long) / 0.34);
     m.size = 1.0 + (large - 1.0) * (1.0 - home);
     m.nudge.y = 30.0 * (large - 1.0) / 0.55 * (1.0 - home);
@@ -884,7 +911,8 @@ pub fn hide_mid_hud_under_panels(
 /// showing, so a level-up or the pause menu never prints over a boss's name, and the bottom
 /// band grows with the tray, whose items wrap onto more rows as a build fills out (P03), so a
 /// card or a button never lands on one. The table is wide enough to reach the tally, so it
-/// starts under it, and has the tray's room.
+/// starts under it, and has the tray's room. What he has written beside a heading would lie over
+/// the end of the boss's bar: it is not up while there is one.
 pub fn keep_panels_clear_of_hud(
     phase: Res<RunPhase>,
     ui: Res<UiScale>,
@@ -892,8 +920,12 @@ pub fn keep_panels_clear_of_hud(
     boss_bar: Query<&Visibility, With<BossBar>>,
     tray: Query<&ComputedNode, With<tray::Tray>>,
     mut q: Query<&mut Node, With<super::RunOverlay>>,
+    mut remarks: Query<&mut Visibility, (With<super::panels::Remark>, Without<BossBar>)>,
 ) {
     let boss = boss_bar.iter().any(|v| *v != Visibility::Hidden);
+    for mut v in &mut remarks {
+        v.set_if_neq(if boss { Visibility::Hidden } else { Visibility::Inherited });
+    }
     let paused = *phase == RunPhase::Paused;
     let top = match () {
         _ if boss => crate::config::HUD_TOP_BAND_BOSS,

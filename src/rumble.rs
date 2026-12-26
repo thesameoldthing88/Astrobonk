@@ -10,8 +10,9 @@
 //! * two small ones: a level;
 //! * and a hum that climbs for the last [`HUM_SECS`]: where he is standing something is about to
 //!   come down. It asks the same things `peril` paints (a blow, a crack in the ground, a shot that
-//!   is locked on him), so it is a warning that works in the dark, with the sound off, and with
-//!   both eyes on somewhere else.
+//!   is locked on him, whatever a boss is about to do, and what comes along the ground and wants
+//!   jumping), so it is a warning that works in the dark, with the sound off, and with both eyes on
+//!   somewhere else.
 //!
 //! The motors are told a level, and told again when it changes ([`Hands::step`] and [`speak`]):
 //! blows laid on top of each other do not add up to a road drill, and when nobody has said
@@ -23,6 +24,7 @@
 //!
 //! Presentation only: not registered in `headless.rs`, which has the self-check.
 
+use crate::bosses::{self, Boss, Fight, Ground, Threat};
 use crate::config::*;
 use crate::content::enemies::EnemyKind;
 use crate::enemies::{aim_line, Beamer, CrackDecal, Enemy, Telegraph};
@@ -32,7 +34,7 @@ use crate::input::robot::NotThere;
 use crate::input::Acts;
 use crate::interact::Pot;
 use crate::orbit::{Gone, Heft};
-use crate::planet::CurrentPlanet;
+use crate::planet::{CurrentPlanet, PropColliders};
 use crate::player::{LocalPlayer, Player, PlayerId};
 use crate::run::{PlayerState, RunPhase};
 use crate::save::MetaSave;
@@ -166,6 +168,7 @@ fn feel(
     me: Query<(&Player, &PlayerId, &PlayerState), With<LocalPlayer>>,
     foes: Query<(Entity, &Enemy, Option<&Beamer>), Without<Pot>>,
     (blows, cracks): (Query<&Telegraph>, Query<&CrackDecal>),
+    (theirs, rocks, mut all): (Query<(&Boss, &Enemy, &Fight)>, Option<Res<PropColliders>>, Local<Vec<Threat>>),
     (mut techs, mut gone): (MessageReader<TechFxMsg>, MessageReader<Gone>),
     mut white: Local<[HashSet<Entity>; 2]>,
     // what he had, how many blows, how much the ground shook, and which page it was
@@ -249,7 +252,15 @@ fn feel(
         dreads = dreads.max(aimed_at(body.dir, foe.dir, foe.kind, shot, planet.radius));
     }
     // (somebody in the air jumped over it)
-    hands.hum = if body.height < 2.0 { dreads } else { 0.0 };
+    let mut hum = if body.height < 2.0 { dreads } else { 0.0 };
+    // (and whatever a boss does says itself how high it reaches)
+    let ground = Ground { planet: &planet, rocks: rocks.as_ref().map_or(&[], |r| &r.0) };
+    for (b, e, f) in &theirs {
+        if let Some(left) = bosses::next_on_him(b.kind, f, e.dir, (body.dir, body.height), ground, &mut all) {
+            hum = hum.max(dread(0.0, 1.0, 0.0, left));
+        }
+    }
+    hands.hum = hum;
 }
 
 /// The same for a shot that comes along the ground: is he in the lane?

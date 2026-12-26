@@ -33,6 +33,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, what lightning and cold leave on them (`marks`), and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
+| `events/` | What the sky does twice a stage, a module each: the show, and `Air`, the one word on what an event does to the sun, the light and the air of the place (`daynight` and `sky` read it; neutral while there is none). `gaze` is everybody looking at it | `events::Event`: which, since when, its seed |
 | `input` | What a hand is doing, whatever it is holding (see "Hands") | keys, mouse, pads |
 | `rumble`, `lean` | What can be felt, and the help for a stick | `PlayerState.blows`, `Shake`, `TechFxMsg`, `Gone`, `Telegraph` ... |
 | `farewell` | The last picture of a run (bonked into the ring, or standing under it) | `RunPhase::Dead`, `RunResult` |
@@ -72,11 +73,18 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    A lamp is a `ground::Lamp`; whatever moves goes on the glow sheet of `bits`, which the ground
    may poke up through without cutting it.
 11. **Nothing in front of the lens.** What stands tall in `scenery/` ducks out of it by itself
-   (`make_way`). Anything else that can come between the camera and him has to think of it.
+   (`make_way`), and a big one of the horde has a porthole cut in it (`horde/sight.rs`, `porthole` in
+   horde.wgsl). Anything else that can come between the camera and him has to think of it.
 12. **What is there for three pictures has not been seen.** At 30 metres a second a shot has arrived
    after a tenth of a second, and it left from behind his back. Whatever is that quick leaves its line
    in the air a moment longer than itself (`shots::AFTERGLOW`), pulled in after it from behind, and
    lands with a star on the skin of whoever it hit, on the side it came from.
+13. **What the sky does is over there.** An event comes over the horizon he is looking at and stands to
+   one side of the middle, where the radio is; and whatever is as big as a house opens where he is.
+14. **A great one comes on one stroke.** First there is only what comes before it: ground that swells, a
+   band that builds up. Then, in a single picture, all of it: the body, the blow, the jolt under every
+   pair of boots, the dust, the crowd that stood there in the air, and the name on the glass
+   (`bosses::stroke`). Nothing of it trickles in early, and nobody's name is read out before he is there.
 
 ## Drawing something new
 

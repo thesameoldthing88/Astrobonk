@@ -6,8 +6,13 @@
 //! | flag | default | what |
 //! |---|---|---|
 //! | `--from S` `--secs S` | scene's own | which stretch of the scene to keep |
-//! | `--every N` | 1 | keep every Nth frame |
+//! | `--every N` | 1 | keep every Nth frame (the ones between happen, and are not drawn) |
 //! | `--hud` | off | leave the HUD on |
+//! | `--clock` | off | save nothing, and log what a drawn frame costs, second by second |
+//! | `--without` | off | an event's scene, and no event: what `--clock` is to be compared with |
+//! | `--late S` | off | that much is left on the clock, the horde and what he carries are what they would be by then (`play`; give the horde a quarter of a minute to get there) |
+//! | `--unhurt` | off | he does not go down (`play`) |
+//! | `--with A,B` | nobody | these of the later neighbours are about as well (`neighbours::film`): in an eclipse, say |
 //! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
 //! | scene | what happens |
@@ -17,16 +22,19 @@
 //! | `kill` | six of the horde stand round Milo and are hit one after another |
 //! | `bang` | a crowd ahead of him is blown up in one go |
 //! | `boss` | the stage boss takes its last hit |
+//! | `fight` | whoever `--boss NAME --phase N` asks for, and nobody else, at whom he has nothing to throw (`--armed`: he has); it does not get any weaker, until `--change S` seconds are up (add `--botinput` for a pair of good feet, `--crowd` for the horde) |
 //! | `danger` | every warning there is, painted on the ground round him |
 //! | `elites` | one elite of each kind, standing still to be looked at |
 //! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
+//! | `doll` `node` `wisps` `vacuum` `gnome` `librarian` `pinata` | a new neighbour does its thing to him (`neighbours::film`) |
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
+//! | `eclipse` `stars` `storm` `devils` `bloom` `whiteout` | a planetary event from start to end (`film/sky.rs`) |
 
-use crate::content::enemies::{BossKind, EnemyKind};
+use crate::content::enemies::EnemyKind;
 use crate::content::weapons::WeaponKind;
 use crate::enemies::{Enemy, EnemyAssets};
 use crate::messages::{HitBy, HitMsg, PlayerHitMsg};
@@ -41,6 +49,8 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
+mod sky;
+
 pub const FPS: f32 = 30.0;
 /// Frames drawn before the clapper, once the curtain is up: the drop settles.
 const LEADER: u32 = 30;
@@ -52,18 +62,23 @@ impl Plugin for FilmPlugin {
         if !crate::dev_flag("--film") {
             return;
         }
+        app.add_plugins(crate::neighbours::film::plugin);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
-            .add_systems(Update, shoot.after(stage).after(stunt))
+            .add_systems(Update, (sky::clock, shoot, blink).chain().after(stage).after(stunt).after(sky::stage).after(sky::stunt))
+            .add_systems(Update, sky::stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
+            .add_systems(Update, sky::stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, clear_the_set.before(crate::enemies::receive))
+            .add_systems(Update, (late.run_if(|| number("--late").is_some()), unhurt.run_if(|| crate::dev_flag("--unhurt"))).run_if(in_state(AppState::InRun)).run_if(|r: Res<Reel>| r.scene == "play").before(crate::enemies::director_spawn))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
-            .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input));
+            .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
+            .add_systems(Update, fight.run_if(in_state(AppState::InRun)).run_if(|r: Res<Reel>| r.scene == "fight").before(crate::enemies::director_spawn));
     }
 }
 
 #[derive(Resource)]
-struct Reel {
+pub struct Reel {
     scene: String,
     out: String,
     from: f32,
@@ -75,7 +90,28 @@ struct Reel {
     frame: u32,
     kept: u32,
     after: u32,
+    /// Nobody will see this frame.
+    unseen: bool,
+    /// The frames are timed, not kept.
+    clock: bool,
     cast: Vec<Entity>,
+}
+
+/// What a scene that is kept somewhere else needs of it (`neighbours::film`).
+impl Reel {
+    pub fn scene(&self) -> &str {
+        &self.scene
+    }
+    pub fn rolling(&self) -> bool {
+        self.leader == 0
+    }
+    /// The second of the scene from which on it is kept.
+    pub fn from(&self) -> f32 {
+        self.from
+    }
+    pub fn cast(&mut self) -> &mut Vec<Entity> {
+        &mut self.cast
+    }
 }
 
 impl Reel {
@@ -89,15 +125,17 @@ impl Reel {
             "kill" => (0.9, 3.6),
             "bang" => (0.9, 2.6),
             "boss" => (1.2, 4.0),
+            "fight" => (0.0, 14.0),
             "danger" => (0.2, 3.0),
             "elites" => (1.0, 2.0),
             "loot" => (0.2, 4.0),
             "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
+            who if crate::neighbours::film::length(who).is_some() => crate::neighbours::film::length(who).unwrap_or_default(),
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),
-            _ => (0.0, 10.0),
+            other => sky::scene(other).map_or((0.0, 10.0), |(_, from, secs)| (from, secs)),
         };
         let leader = if scene == "curtain" { 1 } else { LEADER };
         Self {
@@ -111,15 +149,17 @@ impl Reel {
             frame: 0,
             kept: 0,
             after: 0,
+            unseen: false,
+            clock: args.iter().any(|a| a == "--clock"),
             cast: Vec::new(),
         }
     }
-    fn t(&self) -> f32 {
+    pub fn t(&self) -> f32 {
         self.frame as f32 / FPS
     }
 }
 
-fn shoot(
+pub fn shoot(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     state: Res<State<AppState>>,
@@ -146,6 +186,7 @@ fn shoot(
         return;
     }
     let t = reel.t();
+    reel.unseen = true;
     if t >= reel.from + reel.secs {
         // let the last pictures reach the disk
         reel.after += 1;
@@ -157,10 +198,70 @@ fn shoot(
     }
     if t >= reel.from && (reel.frame - (reel.from * FPS) as u32) % reel.every == 0 {
         let file = format!("{}-{:04}.png", reel.out, reel.kept);
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        if !reel.clock {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        }
         reel.kept += 1;
+        reel.unseen = false;
     }
     reel.frame += 1;
+}
+
+/// A frame that is not kept is not drawn: every lens is shut for it. (Drawing is nearly all of the
+/// time that a film takes on a machine without a graphics card.)
+fn blink(reel: Res<Reel>, mut cams: Query<(Entity, &mut Camera)>, mut shut: Local<Vec<Entity>>) {
+    if reel.unseen {
+        for (e, mut cam) in &mut cams {
+            if cam.is_active {
+                cam.is_active = false;
+                shut.push(e);
+            }
+        }
+    } else {
+        for e in shut.drain(..) {
+            if let Ok((_, mut cam)) = cams.get_mut(e) {
+                cam.is_active = true;
+            }
+        }
+    }
+}
+
+/// What comes after `--flag`, if it is a number.
+fn number(flag: &str) -> Option<f32> {
+    std::env::args().skip_while(|a| a != flag).nth(1).and_then(|v| v.parse().ok())
+}
+
+/// Straight into the thick of it.
+fn late(
+    mut run: ResMut<RunState>,
+    save: Res<crate::save::MetaSave>,
+    mut director: ResMut<crate::enemies::Director>,
+    mut men: Query<&mut crate::run::PlayerState>,
+    mut done: Local<bool>,
+) {
+    if *done || men.is_empty() {
+        return;
+    }
+    let Some(left) = number("--late") else { return };
+    *done = true;
+    let whole = crate::events::stage_length(run.stage);
+    run.timer = left.min(whole);
+    run.elapsed = whole - run.timer;
+    run.total_elapsed = run.total_elapsed.max(run.elapsed);
+    // (whoever should have been by has been)
+    run.minibosses_spawned = crate::config::MINIBOSS_MARKS.map(|m| run.timer <= m);
+    director.received = true;
+    let level = crate::bosses::probe::level_by(run.elapsed);
+    for mut ps in &mut men {
+        crate::bosses::probe::gather(&mut ps, level, &save, run.greed_stacks, &mut rand::thread_rng());
+    }
+}
+
+/// The show goes on.
+fn unhurt(mut men: Query<&mut crate::run::PlayerState>) {
+    for mut ps in men.iter_mut().filter(|ps| !ps.dead) {
+        ps.hp = ps.hp.max(ps.stats.max_hp * 0.55);
+    }
 }
 
 /// A scene that brings its own cast wants no reception (`enemies::receive`).
@@ -170,8 +271,59 @@ fn clear_the_set(reel: Res<Reel>, mut director: ResMut<crate::enemies::Director>
     }
 }
 
+/// A fight, to be looked at: the two of them and nobody else, and both of them last.
+#[allow(clippy::type_complexity)]
+fn fight(
+    mut reel: ResMut<Reel>,
+    planet: Option<Res<CurrentPlanet>>,
+    mut rig: ResMut<CamRig>,
+    mut director: ResMut<crate::enemies::Director>,
+    mut commands: Commands,
+    mut bosses: Query<(&crate::bosses::Boss, &crate::bosses::Fight, &mut Enemy)>,
+    crowd: Query<(Entity, &Enemy), (Without<crate::bosses::Boss>, Without<crate::bosses::Part>, Without<crate::interact::Pot>, Without<crate::bosses::Clings>)>,
+    mut men: Query<(&Player, &mut crate::run::PlayerState, Has<LocalPlayer>)>,
+) {
+    let Some(planet) = planet else { return };
+    // (the clapper falls when somebody is announced: an entrance is a part of the scene)
+    if reel.leader > 0 {
+        reel.leader = if bosses.is_empty() { LEADER } else { 0 };
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let change = args.iter().position(|a| a == "--change").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok());
+    if !flag("--crowd") {
+        (director.exhale, director.spawn_bank, director.received) = (5.0, 0.0, true);
+        for (id, _) in crowd.iter().filter(|(_, e)| e.kind != EnemyKind::Ghost || !flag("--armed")) {
+            commands.entity(id).try_despawn();
+        }
+    }
+    for (p, mut ps, me) in &mut men {
+        (ps.hp, ps.xp) = (ps.stats.max_hp, -1.0e5);
+        if !flag("--armed") {
+            ps.weapons.clear();
+        }
+        // (the camera is on whoever it is about, as his would be)
+        if let Some(to) = bosses.iter().next().filter(|_| me).and_then(|(_, _, e)| crate::bosses::toward(p.dir, e.dir)) {
+            let up = p.dir;
+            let now = (rig.forward - up * rig.forward.dot(up)).normalize_or(to);
+            rig.forward = crate::bosses::turned(now, to, up, 2.6 / FPS);
+        }
+    }
+    let _ = planet;
+    for (b, f, mut e) in &mut bosses {
+        let table = crate::bosses::phases(b.kind);
+        let line = |i: usize| table[i].until * e.max_hp;
+        let phase = f.phase as usize;
+        if change.is_some_and(|at| cue(&reel, at)) && phase + 1 < table.len() {
+            e.hp = line(phase);
+        } else if !flag("--armed") && change.is_none_or(|at| reel.t() < at) {
+            e.hp = if phase == 0 { e.max_hp } else { line(phase - 1) - 1.0 };
+        }
+    }
+}
+
 /// Did the clock pass `at` this frame?
-fn cue(reel: &Reel, at: f32) -> bool {
+pub fn cue(reel: &Reel, at: f32) -> bool {
     let t = reel.t();
     reel.leader == 0 && t >= at && t - 1.0 / FPS < at
 }
@@ -181,7 +333,6 @@ fn stage(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     assets: Res<EnemyAssets>,
-    mut meshes: ResMut<Assets<Mesh>>,
     planet: Res<CurrentPlanet>,
     run: Res<RunState>,
     phase: Res<RunPhase>,
@@ -290,11 +441,8 @@ fn stage(
         }
         "boss" => {
             if cue(&reel, 0.1) {
-                let kind = match planet.kind {
-                    crate::content::planets::PlanetKind::Moon => BossKind::Craterpillar,
-                    _ => BossKind::Anubot,
-                };
-                let e = crate::enemies::spawn_boss(&mut commands, &mut meshes, &assets, &planet, sphere::offset_dir(up, -fwd, 17.0, planet.radius), kind, &sc);
+                let kind = crate::content::enemies::stage_boss(planet.kind);
+                let e = crate::bosses::spawn_boss(&mut commands, &assets, &planet, None, sphere::offset_dir(up, -fwd, 17.0, planet.radius), None, kind, &sc);
                 reel.cast.push(e);
             }
             // (it lands thirty metres off in any direction, so look at it)

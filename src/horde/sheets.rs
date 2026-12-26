@@ -2,28 +2,31 @@
 //!
 //! | sheet | what is on it |
 //! |---|---|
-//! | `horde` `horde-side` `horde-back` | the sixteen, front three-quarter / side / back |
+//! | `horde` `horde-side` `horde-back` | all twenty-three, front three-quarter / side / back: the seven new neighbours behind |
 //! | `horde-cut` | the same as black paper: can you still tell who is who? |
 //! | `horde-dark` | the same after the sun has gone: only what glows |
 //! | `horde-far` | their coarse meshes, much closer than anybody will ever see them |
-//! | `horde-elites` | the sixteen as elites, one light each |
+//! | `horde-elites` | the first sixteen as elites, one light each |
 //! | `horde-lights:A` `horde-lights-dark:A` | A in every light an elite can wear: plain gold, then `Affix::ALL` |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
 //! | `horde-struck` `horde-cold` | what lightning and cold leave on them (`marks`) |
-//! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
+//! | `horde-boss` `horde-boss-back` `horde-boss-dead` `horde-boss-cut` | the bosses |
+//! | `horde-fight:NAME/1` `horde-fight-dark:...` | six moments of a boss's fight, from in front and from the side (the next six are `/2`) |
+//! | `horde-moment:NAME/7` | the seventh of those moments by itself, large, from three sides |
 //! | `horde-judge` | the Judge, from standing up to right over you, and bent to his light: from the front and the side |
 //! | `horde-beads` `horde-worm` | what the Craterpillar is strung from, and strung together |
 //! | `horde:A+B+C` `horde-elites:A+B+C` | those kinds, large, from the front, the side and the back |
 //! | `horde-run:A+B` | eight moments of a run |
 //! | `horde-bite:A+B` | eight moments of an attack (a wind-up for the ones that shoot) |
 //! | `horde-moods:A+B` | their faces: at rest, winding up, about to, biting, hit, stunned, dead |
+//! | `horde-gnome` | the six ways in which a gnome may be found standing, and the day getting to him from the feet up |
 //! | `horde-many:A` | eighteen of the same kind: do they look like eighteen people? |
 
 use super::*;
 use crate::gallery::{Lens, OnSheet, STAGE};
 use std::f32::consts::{PI, TAU};
 
-/// Who is meant by `A+B` (nobody named: all sixteen).
+/// Who is meant by `A+B` (nobody named: the whole crowd).
 fn cast(names: &str) -> Vec<Body> {
     let all = Body::all();
     let say = |b: &Body| match b {
@@ -82,7 +85,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
     let mut put = |body: Body, x: f32, z: f32, turn: f32, scale: f32, act: Act| {
         // (a judge has no seed: he stoops, unless it is his stoop that is on show)
         let stoops = matches!(body, Body::Boss(BossKind::Anubot)) && kind != "horde-judge";
-        let act = if stoops { Act { seed: 0, bow: acting::STOOP, ..act } } else { act };
+        let act = if stoops { Act { seed: 0, bow: acting::STOOP, ..act } } else { acting::at_rest(body, act) };
         let float = scale * if hovers(body) { 0.3 } else { bob(body, &act) };
         let at = STAGE + Vec3::new(x, crate::milo::GROUND + body.stands() * scale + float, z);
         show.push(Exhibit { body, at, turn, scale, tilt: Quat::IDENTITY, tag: act.tag(), elite: act.aura > 0 });
@@ -167,13 +170,64 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             let l = lens(if n == 1 { 5.8 } else { (n as f32 * 2.3 + 0.4).max(9.6) }, 0.42, 0.1);
             Lens { fov: 10.0, ..l }
         }
-        "horde-boss" | "horde-boss-back" | "horde-boss-dead" => {
-            for (i, b) in Body::BOSSES.into_iter().enumerate() {
-                let x = [-11.2, -5.6, 0.8, 8.0][i];
-                let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
-                put(Body::Boss(b), x, 0.0, if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, ..seeded(i) });
+        "horde-boss" | "horde-boss-back" | "horde-boss-dead" | "horde-boss-cut" => {
+            // (the small ones in front, by their worlds; the big ones behind them)
+            use BossKind::*;
+            for (r, row) in [[CraterpillarJr, RoverGoneWrong, WelcomeCommittee, Prospector9, PartyLine, Ballerina].as_slice(), &[Craterpillar, Anubot, HollowCosmonaut]].into_iter().enumerate() {
+                for (i, b) in row.iter().enumerate() {
+                    let x = (i as f32 - (row.len() as f32 - 1.0) * 0.5) * [5.4, 9.5][r];
+                    let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
+                    let seed = if crate::bosses::rig::has(*b) { 0 } else { seeded(i).seed };
+                    put(Body::Boss(*b), x, [4.0, -22.0][r], if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, seed, ..default() });
+                }
             }
-            lens(29.0, 0.20, 2.5)
+            Lens { fov: 12.0, ..lens(38.0, 0.40, 5.0) }
+        }
+        // whoever is put together out of pieces, on his marks
+        "horde-fight" | "horde-fight-dark" | "horde-moment" | "horde-moment-dark" => {
+            let (name, page) = arg.split_once('/').unwrap_or((arg, "1"));
+            let Some(Body::Boss(boss)) = cast(name).first().copied() else { return lens(8.0, 0.2, 1.0) };
+            let page = page.parse::<usize>().unwrap_or(1).max(1) - 1;
+            let pieces = crate::horde::figures::pieces(boss);
+            let (size, big) = (boss.def().scale, if boss == BossKind::HollowCosmonaut { 1.0 } else { 0.72 });
+            let mut stand = |f: &crate::bosses::Fight, n: usize, foot: Vec3, turn: f32| {
+                let figure = crate::bosses::rig::posed(boss, f, 1.3 + n as f32 * 0.21, Vec3::new(1.5, 0.9, -8.0));
+                let act = Act { heat: crate::bosses::wound(boss, f), phase: n as f32 * 0.17, ..default() };
+                let stand = Transform::from_translation(STAGE + foot + Vec3::Y * crate::milo::GROUND).with_rotation(Quat::from_rotation_y(PI - turn));
+                for (i, (mesh, x)) in pieces.iter().zip(figure.pieces.iter().copied()).enumerate() {
+                    let mesh = figure.cloth.as_ref().filter(|_| i > 0).map_or_else(|| mesh.clone(), |cloth| crate::bosses::rig::bent(mesh, size, cloth, i));
+                    let tf = stand * x.at.with_scale(x.at.scale * size);
+                    commands.queue(move |w: &mut World| {
+                        let mat = w.resource::<crate::enemies::EnemyAssets>().horde_mat.clone();
+                        let mesh = w.resource_mut::<Assets<Mesh>>().add(mesh);
+                        w.spawn((OnSheet, Mesh3d(mesh), MeshMaterial3d(mat), MeshTag(crate::bosses::rig::said(act.tag().0, &x)), tf));
+                    });
+                }
+            };
+            let moments = crate::bosses::rig::moments(boss);
+            if kind.starts_with("horde-moment") {
+                for (c, turn) in [0.0, 0.8, PI * 0.5 + 0.3].into_iter().enumerate() {
+                    stand(&moments[page.min(moments.len() - 1)], page, Vec3::new((c as f32 - 1.0) * 6.4 * big, 0.0, 0.0), turn);
+                }
+                Lens { fov: 14.0, ..lens(19.5 * big, 0.16, 4.0 * big) }
+            } else {
+                for (n, f) in moments.iter().enumerate().skip(page * 6).take(6) {
+                    for (r, turn) in [0.55, PI * 0.5].into_iter().enumerate() {
+                        stand(f, n, Vec3::new((n % 6) as f32 - 2.5, 0.0, [0.85, -1.70][r]) * 9.4 * big, turn);
+                    }
+                }
+                Lens { fov: 10.0, ..lens(58.0 * big, 0.36, 3.6 * big) }
+            }
+        }
+        "horde-gnome" => {
+            let him = Body::Crowd(EnemyKind::Tidewalker);
+            let stone = [(0, 4), (0, 8), (0, 12), (2, 15), (4, 15), (5, 15)];
+            for (i, (pose, much)) in (0..6).map(|p| (p, 0)).chain(stone).enumerate() {
+                let (c, r) = (i % 6, i / 6);
+                let turn = if pose == 5 { 0.12 } else { 0.42 };
+                put(him, (c as f32 - 2.5) * 2.15, 1.7 - 4.4 * r as f32, turn, 1.0, Act { word: Some(pose + 8 * much), ..default() });
+            }
+            Lens { fov: 12.0, ..lens(14.2, 0.36, 0.55) }
         }
         "horde-judge" => {
             for (r, turn) in [0.35, PI * 0.5].into_iter().enumerate() {
@@ -191,7 +245,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             }
             lens(10.6, 0.40, 0.0)
         }
-        // the whole of it, strung out as the simulation strings it (enemies::craterpillar_update)
+        // the whole of it, strung out as the simulation strings it (bosses::craterpillar_update)
         "horde-worm" => {
             let big = BossKind::Craterpillar.def().scale;
             put(Body::Boss(BossKind::Craterpillar), -5.0, 1.6, 0.9, big, seeded(3));
@@ -218,10 +272,14 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                 "horde-cut" => 1.0,
                 _ => quarter,
             };
+            // (an elite is one of the first sixteen: the rest have something to say where its light is)
+            let who = if kind == "horde-elites" { who.into_iter().take(16).collect() } else { who };
             for (i, b) in who.into_iter().enumerate() {
-                let (c, r) = (i % 6, i / 6);
-                let x = (c as f32 - 2.5) * 2.1 + if r == 2 { 2.1 } else { 0.0 };
-                let z = (r as f32 - 1.0) * 4.3;
+                // eight to a row, and the tall ones at the back
+                let (c, r) = (i % 8, (i / 8 + 1) % 3);
+                // (whiskers on the one and a hose on the other: they want elbow room)
+                let x = if r == 0 { [-6.9, -4.8, -2.85, 0.35, 2.7, 4.7, 6.75, 8.7][c] } else { (c as f32 - 3.5) * 2.0 };
+                let z = (r as f32 - 1.0) * 4.9 - if r == 0 { 0.7 } else { 0.0 };
                 let mut act = seeded(i);
                 match kind {
                     "horde-elites" => (act.aura, act.seed) = (1 + i as u32 % 9, i as u32 & 7),
@@ -233,7 +291,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
                 // (sizes evened out a little, or the Beacon Tick is a dot beside the Bruiser)
                 put(b, x, z, turn, scale_of(b).powf(0.4) * elite, act);
             }
-            lens(13.4, 0.46, -0.1)
+            Lens { fov: 10.0, ..lens(17.4, 0.50, 0.35) }
         }
     };
     if kind == "horde-dead" {
@@ -243,7 +301,7 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             e.at.y += 0.5;
         }
     }
-    let (cut, dark, far) = (kind == "horde-cut", kind.ends_with("-dark"), kind == "horde-far");
+    let (cut, dark, far) = (kind.ends_with("-cut"), kind.ends_with("-dark"), kind == "horde-far");
     let (struck, cold) = (kind == "horde-struck", kind == "horde-cold");
     commands.queue(move |w: &mut World| {
         light(w, dark);
@@ -278,7 +336,7 @@ fn row_of(b: Body) -> Manner {
 /// The ones whose attack is a shot.
 fn shoots(b: Body) -> bool {
     use EnemyKind::*;
-    matches!(b, Body::Crowd(Spitter | Ufo | Beamer | Lobber | BeamerPrime | Sunskimmer) | Body::Boss(_))
+    matches!(b, Body::Crowd(Spitter | Ufo | Beamer | Lobber | BeamerPrime | Sunskimmer | ChorusNode | OrbiterWisp | Graviton | StaticHerald) | Body::Boss(_))
 }
 
 /// Day on the stage, or the dark side.
