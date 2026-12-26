@@ -3906,6 +3906,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         println!("FAIL: boss never spawned in fast-boss mode");
         ok = false;
     }
+    // (three of them at once, on somebody with one weapon, is what this flag is for. Whether each of
+    // them can be beaten is for `--boss NAME` to say; here a scratch will do, L58)
+    let scratched = |world: &mut World| world.query::<(&crate::enemies::Boss, &Enemy)>().iter(world).any(|(_, e)| e.hp < e.max_hp);
+    if fast_boss && run.kills == 0 && !scratched(world) {
+        println!("FAIL: nobody hurt anybody in fast-boss mode");
+        ok = false;
+    }
     if !coop_probe_report(world) {
         ok = false;
     }

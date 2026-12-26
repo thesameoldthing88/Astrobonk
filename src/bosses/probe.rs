@@ -302,8 +302,9 @@ fn decide(
             let v0 = if jump { PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt() } else { up0 };
             let high = |t: f32| (p.height + v0 * t - 0.5 * PLAYER_GRAVITY * t * t).max(0.0);
             let at = |t: f32| if way == Vec3::ZERO { p.dir } else { sphere::offset_dir(p.dir, way, (speed * t).min(far), radius) };
-            // (a jump is not something he does for the fun of it)
-            let mut cost = if jump { 0.5 } else { 0.0 };
+            // (Neither a jump nor a walk is something he does for the fun of it. For as long as where he
+            // is will do he stays there, and looks at it)
+            let mut cost = if jump { 0.5 } else { 0.0 } + if way == Vec3::ZERO { 0.0 } else { 0.14 };
             for th in lands {
                 if th.left < 2.4 && high(th.left) <= th.high {
                     let deep = th.shape.depth(at(th.left), ground);
