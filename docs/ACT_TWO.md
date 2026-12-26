@@ -62,6 +62,29 @@ machines work the rest out by themselves.
 Spawn weights live with the others in `content/enemies.rs`. At most: 6 nodes, 5 wisps, 2 vacuums, 5 gnomes, 1 librarian, 1
 piñata at a time. New kind codes are added at the end and never moved.
 
+**As built** (`src/neighbours/`), where it came out differently from the table, and why:
+
+- **Gnomes.** The camera hangs behind Milo, so whatever is near him is in his picture: a thing that only moves while nobody
+  looks could never have got to him. It comes as far as the edge of the picture and waits there. If nobody turns round, a red
+  disc closes under his boots for nine tenths of a second (the one place he is always looking at): step out of it or look
+  behind you, and nothing happens. Do neither, and from one picture to the next it is there, bent over you. Nobody ever sees one
+  move, on a joiner's screen either. One that has never been in anybody's picture keeps sixteen metres off; a friend's eyes and a
+  friend's lamp hold it as well as yours; it never takes the last of anybody; it leaves footprints. It makes no sound, so it is
+  his own heart that notices it, and more when it stands behind him.
+- **The librarian** does not turn the world off but puts it behind a wall, the band too, and the radio halfway: Dot can still be made
+  out. Eighteen metres are a chalk line on the ground, so that somebody who plays without sound knows it as well, and whom she
+  points at wears a hoop and a lane until he sets off. If nobody is about to be pointed at, somebody climbs out.
+- **The vacuum** cannot swallow a man: it bites him once and coughs him up. Small enemies (nobody taller than a man, no elites, nobody of
+  the seven) are pulled harder than he is, or they would walk out of it. It fires at nobody, so standing beside it is safe.
+- **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
+- **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is paid for as five, a
+  vacuum as three, a node as two, and whoever answers a node was on his way anyhow. The gnomes, the librarian and the piñata come on
+  top, after dark, on a clock of their own (`neighbours::night`): they are few, and they are the night's.
+- **Where.** The Moon gets nodes from 5:00 on, Mars wisps from 5:30, the Dark Moon dolls, wisps, nodes and vacuums from 1:00, 1:30, 2:30 and
+  3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.
+- **On a joiner's machine** the vacuum's draught runs on his own body off what he is told of the vacuum, and a shove is said to him by
+  name; so neither tugs him between two truths. The stones ride the run's snapshot, so he who comes late runs into them too.
+
 ## 3. Mini-bosses (P20)
 
 Two for each world, at 7:00 and 2:00, from one table (`content/enemies.rs`): body, health, moves with their warnings,

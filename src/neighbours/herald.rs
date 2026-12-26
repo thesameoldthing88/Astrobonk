@@ -1,6 +1,7 @@
 //! STATIC HERALD: the librarian. She does not run and she does not raise her voice, and where she is
 //! nobody else does either: within eighteen metres of her every sound but your own breath and heart
-//! is behind a wall (`noise::hush` tells the mixer, on every machine, by how near its own man is).
+//! is behind a wall (`noise::Nerves`, on every machine, by how near its own man is; the band's
+//! conductor hands it to the desk, `mixer::Mood::library`).
 //!
 //! What she can do is point. She lifts one finger at somebody, and he comes for you: get her first.
 
