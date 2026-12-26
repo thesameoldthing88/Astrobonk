@@ -970,7 +970,7 @@ fn main() {
             )
                 .run_if(in_state(AppState::InRun)),
         )
-        .add_systems(PostUpdate, ui::panels::clear_away.before(bevy::ui::UiSystems::Prepare).run_if(in_state(AppState::InRun)))
+        .add_systems(PostUpdate, ui::panels::clear_away.before(ui::kit::LastTouch).run_if(in_state(AppState::InRun)))
         // Tome of Nightfall's beam on every astronaut drawn, dark while its F switch is off
         // (presentation: not in headless). After the switch is read, so a toggle lands the
         // same frame. And the lamp on his antenna, which nobody has to switch.

@@ -471,7 +471,9 @@ pub fn update_banners(
         None
     } else {
         let taken = glass.taken();
-        let still = memory.room.filter(|r| edges.contains(&r.edge) && free(whole, &taken, r.edge, r.mid, size(r.wide)));
+        // (what is up stays where it is. The next one starts from the best place there is.)
+        let up = strips.iter().any(|(s, ..)| s.open);
+        let still = memory.room.filter(|r| up && edges.contains(&r.edge) && free(whole, &taken, r.edge, r.mid, size(r.wide)));
         still.or_else(|| room_for(whole, &taken, edges, size)).or((playing && !page).then_some(Room { edge: edges[0], mid: 0.5 * whole.x, wide: WIDE[0] }))
     };
     if room.is_none() {
