@@ -90,6 +90,13 @@
   {"id": "cage_1", "who": "dot", "when": "cage", "text": "That suit's empty. ... Take it. They'd want it worn.", "how": "soft, respectful; she knew them"},
   {"id": "shop_1", "who": "dot", "when": "shop", "text": "Don't buy the sandwich.", "how": "quick, under her breath"},
   {"id": "shop_2", "who": "dot", "when": "shop", "text": "Count your fingers afterwards.", "how": "under her breath"},
+  {"id": "gnome_1", "who": "dot", "when": "gnome", "later": true, "text": "Milo? That gnome was further away a minute ago.", "how": "looking up from something else; trying to sound as if it were a normal thing to say"},
+  {"id": "gnome_2", "who": "dot", "when": "gnome", "later": true, "text": "Keep your light on it. Just... keep your light on it.", "how": "very calm, the way one is calm next to a horse"},
+  {"id": "node_1", "who": "dot", "when": "node", "later": true, "text": "That's an answering machine. Do not answer it.", "how": "quick, then every word by itself"},
+  {"id": "vacuum_1", "who": "dot", "when": "vacuum", "later": true, "text": "Well. They did tell you space was a vacuum.", "how": "she has been saving this one since the launch"},
+  {"id": "library_1", "who": "dot", "when": "library", "later": true, "text": "I can hardly hear you. ... Did somebody just shush me?", "how": "straining to listen; then deeply insulted"},
+  {"id": "pinata_1", "who": "dot", "when": "pinata", "later": true, "text": "Nobody came to its birthday. ... Well, go on, then.", "how": "sorry for it for exactly as long as the pause"},
+  {"id": "doll_1", "who": "dot", "when": "doll", "later": true, "text": "There's a smaller one inside. There is always a smaller one inside.", "how": "somebody who had one as a child, and never got to the end of it"},
   {"id": "coop_join", "who": "dot", "when": "coop_join", "text": "There's two of you. Good. Now there's a witness.", "how": "dry"},
   {"id": "coop_down", "who": "dot", "when": "coop_down", "text": "One of you is down. The other one's about to be a hero.", "how": "a nudge"},
   {"id": "coop_up", "who": "dot", "when": "coop_up", "text": "Up you get. Both of you.", "how": "brisk relief"},
@@ -141,5 +148,11 @@
   {"id": "shady_buy_2", "who": "shady", "when": "shady_buy", "text": "Good choice. Terrible. But good.", "how": "a connoisseur"},
   {"id": "shady_buy_3", "who": "shady", "when": "shady_buy", "text": "It's only slightly haunted.", "how": "reassuring"},
   {"id": "shady_broke", "who": "shady", "when": "shady_broke", "text": "This ain't a museum, pal.", "how": "wounded"},
-  {"id": "shady_bye", "who": "shady", "when": "shady_bye", "text": "You'll be back. They're always back. Usually on fire.", "how": "calling after him"}
+  {"id": "shady_bye", "who": "shady", "when": "shady_bye", "text": "You'll be back. They're always back. Usually on fire.", "how": "calling after him"},
+  {"id": "eclipse_1", "who": "dot", "when": "eclipse", "later": true, "text": "That ring is every sunset on Earth, all at once. Look up. Then look down again, quickly.", "how": "hushed, for once; the last three words are the old Dot again"},
+  {"id": "stars_1", "who": "dot", "when": "stars", "later": true, "text": "Make a wish. Then move.", "how": "two beats, dry as toast"},
+  {"id": "storm_1", "who": "dot", "when": "storm", "later": true, "text": "If you can't see them, they can't see you. I think that's how it works.", "how": "confident, and then less so"},
+  {"id": "devils_1", "who": "dot", "when": "devils", "later": true, "text": "That one's got a hat. Don't let it have yours.", "how": "she has seen it and is choosing to be practical"},
+  {"id": "bloom_1", "who": "dot", "when": "bloom", "later": true, "text": "They've all opened. Don't touch one. Or do, but do it from over there.", "how": "an instruction that turns into a suggestion half way"},
+  {"id": "whiteout_1", "who": "dot", "when": "whiteout", "later": true, "text": "There's somebody out there. He's got your walk.", "how": "very quiet, nothing dry in it; she is not sure she should be saying it"}
 ]

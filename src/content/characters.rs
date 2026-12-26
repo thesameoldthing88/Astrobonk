@@ -61,7 +61,7 @@ pub enum Passive {
 /// changes is the shell's shape detail, its trim and what glows (`suits::helmet_meshes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Helmet {
-    /// NASA dome, visor rim and a comm box.
+    /// The dome everybody draws, a visor rim and a comm box.
     Classic,
     /// Sokol pressure hood: a crest stripe over the top.
     Sokol,
@@ -178,7 +178,7 @@ impl SuitKind {
             Buzz => SuitDef {
                 kind: *self,
                 name: "BUZZ",
-                origin: "NASA surplus, retired and angry",
+                origin: "Government surplus, retired and angry",
                 desc: "Fixes problems. Percussively.",
                 weapon: WeaponKind::Wrench,
                 passive: Passive::DamageMult(0.10),
@@ -192,7 +192,7 @@ impl SuitKind {
             Valentina => SuitDef {
                 kind: *self,
                 name: "VALENTINA",
-                origin: "Roscosmos flight suit, legend grade",
+                origin: "Flight suit, legend grade",
                 desc: "First suit to bonk in orbit. It remembers how.",
                 weapon: WeaponKind::LaserPistol,
                 passive: Passive::AttackSpeed(0.15),
@@ -220,7 +220,7 @@ impl SuitKind {
             Yuki => SuitDef {
                 kind: *self,
                 name: "YUKI",
-                origin: "JAXA special-ops stealth weave",
+                origin: "Stealth weave. Hand wash only",
                 desc: "The vacuum makes no sound. This suit makes less.",
                 weapon: WeaponKind::Kunai,
                 passive: Passive::SlideFrenzy { bonus: 0.30, secs: 3.0 },
@@ -234,7 +234,7 @@ impl SuitKind {
             ChimpO => SuitDef {
                 kind: *self,
                 name: "CHIMP-O",
-                origin: "Project Mercury, let out at the seams",
+                origin: "Test-flight suit, let out at the seams",
                 desc: "Its first owner never made it home. It waited for you.",
                 weapon: WeaponKind::Boomerang,
                 passive: Passive::ExtraJumps(1),
@@ -276,7 +276,7 @@ impl SuitKind {
             Nova => SuitDef {
                 kind: *self,
                 name: "SLIPSTREAM NOVA",
-                origin: "Artemis racing skin",
+                origin: "Racing skin, one sponsor left",
                 desc: "Stop moving and you stop living.",
                 weapon: WeaponKind::CryoVent,
                 passive: Passive::MoveSpeed(0.15),
@@ -290,7 +290,7 @@ impl SuitKind {
             Ironclad => SuitDef {
                 kind: *self,
                 name: "OLD IRONCLAD",
-                origin: "Apollo-era diving iron, once welded shut",
+                origin: "Diving iron, once welded shut",
                 desc: "Does not move. Cannot be moved. Creaks at night.",
                 weapon: WeaponKind::RocketPod,
                 passive: Passive::MaxHp(90.0),
@@ -332,7 +332,7 @@ impl SuitKind {
             Gristle => SuitDef {
                 kind: *self,
                 name: "SGT. GRISTLE",
-                origin: "ESA marine plate, one lung short",
+                origin: "Marine plate, one lung short",
                 desc: "Solves crowding with a shockwave.",
                 weapon: WeaponKind::SonicWhoopee,
                 passive: Passive::DamageMult(0.15),

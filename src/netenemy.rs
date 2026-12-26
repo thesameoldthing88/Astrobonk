@@ -752,13 +752,14 @@ fn stream_hazards(
     // landing, a blink), §6/§12 weapons (an evolution's fanfare, THE ANGELUS's wisps), §9 new
     // enemies (an uppercut, a tracker, a sprung mimic), §11 co-op (a revive, a shove, STATIC
     // CASCADE, a duo, a drop-in landing)
-    (mut item_fx, mut tech_fx, mut weapon_fx, mut bestiary_fx, mut coop_fx, mut affix_fx): (
+    (mut item_fx, mut tech_fx, mut weapon_fx, mut bestiary_fx, mut coop_fx, mut affix_fx, mut event_fx): (
         MessageReader<crate::items::ItemFxMsg>,
         MessageReader<crate::techs::TechFxMsg>,
         MessageReader<crate::arsenal::WeaponFxMsg>,
         MessageReader<crate::bestiary::BestiaryFxMsg>,
         MessageReader<crate::coop::CoopFxMsg>,
         MessageReader<crate::affixes::AffixFxMsg>,
+        MessageReader<crate::events::EventFxMsg>,
     ),
     mut out: MessageWriter<ToClients<HazardEventMsg>>,
 ) {
@@ -818,6 +819,13 @@ fn stream_hazards(
             AffixFx::ShieldBreak { dir } => HazardEvent::AffixShieldBreak { dir: dir.to_array() },
             AffixFx::Slam { dir } => HazardEvent::AffixSlam { dir: dir.to_array() },
             AffixFx::Cursed { dir, owner } => HazardEvent::AffixCursed { dir: dir.to_array(), owner },
+        });
+    }
+    for m in event_fx.read().filter(|m| !m.from_wire) {
+        use crate::events::EventFx;
+        events.push(match m.fx {
+            EventFx::Star { dir, secs, big } => HazardEvent::Star { dir: dir.to_array(), secs, big },
+            EventFx::Tossed { owner, who, dir } => HazardEvent::Tossed { owner, who, dir: dir.to_array() },
         });
     }
     // Beamer aim lines: the start carries WHO it is locked onto, not where — the line
@@ -916,6 +924,7 @@ fn receive_hazards(
     mut bestiary_fx: MessageWriter<crate::bestiary::BestiaryFxMsg>,
     mut coop_fx: MessageWriter<crate::coop::CoopFxMsg>,
     mut affix_fx: MessageWriter<crate::affixes::AffixFxMsg>,
+    mut event_fx: MessageWriter<crate::events::EventFxMsg>,
 ) {
     use crate::bestiary::{BestiaryFx, BestiaryFxMsg};
     use crate::items::{DeathSave, ItemFx, ItemFxMsg};
@@ -1003,6 +1012,16 @@ fn receive_hazards(
             };
             if let Some(fx) = fx {
                 affix_fx.write(crate::affixes::AffixFxMsg { fx, from_wire: true });
+                continue;
+            }
+            // ...and what a planetary event does to one man in particular (P09)
+            let fx = match *ev {
+                HazardEvent::Star { dir, secs, big } => Some(crate::events::EventFx::Star { dir: Vec3::from(dir), secs, big }),
+                HazardEvent::Tossed { owner, who, dir } => Some(crate::events::EventFx::Tossed { owner, who, dir: Vec3::from(dir) }),
+                _ => None,
+            };
+            if let Some(fx) = fx {
+                event_fx.write(crate::events::EventFxMsg { fx, from_wire: true });
                 continue;
             }
             match *ev {
@@ -1096,6 +1115,8 @@ fn receive_hazards(
                         NetHazard,
                     ));
                 }
+                // (`neighbours::wire` listens for its own)
+                HazardEvent::Neighbour { .. } => {}
                 // handled above, as ItemFxMsg / TechFxMsg / BestiaryFxMsg / WeaponFxMsg
                 HazardEvent::ItemOrbit { .. }
                 | HazardEvent::Singularity { .. }
@@ -1117,7 +1138,9 @@ fn receive_hazards(
                 | HazardEvent::AffixSplit { .. }
                 | HazardEvent::AffixShieldBreak { .. }
                 | HazardEvent::AffixSlam { .. }
-                | HazardEvent::AffixCursed { .. } => {}
+                | HazardEvent::AffixCursed { .. }
+                | HazardEvent::Star { .. }
+                | HazardEvent::Tossed { .. } => {}
                 HazardEvent::Mortar { from, to, dur } => {
                     let from = Vec3::from(from);
                     commands.spawn((
@@ -1648,6 +1671,14 @@ pub fn kind_code(k: EnemyKind) -> u8 {
         EnemyKind::BeaconTick => 13,
         EnemyKind::Mimic => 14,
         EnemyKind::BeamerPrime => 15,
+        // ---- appended (P11): `neighbours.rs` ----
+        EnemyKind::Splitshroom => 16,
+        EnemyKind::ChorusNode => 17,
+        EnemyKind::OrbiterWisp => 18,
+        EnemyKind::Graviton => 19,
+        EnemyKind::Tidewalker => 20,
+        EnemyKind::StaticHerald => 21,
+        EnemyKind::GlowsporeHorror => 22,
     }
 }
 pub fn kind_from_code(c: u8) -> EnemyKind {
@@ -1667,6 +1698,13 @@ pub fn kind_from_code(c: u8) -> EnemyKind {
         13 => EnemyKind::BeaconTick,
         14 => EnemyKind::Mimic,
         15 => EnemyKind::BeamerPrime,
+        16 => EnemyKind::Splitshroom,
+        17 => EnemyKind::ChorusNode,
+        18 => EnemyKind::OrbiterWisp,
+        19 => EnemyKind::Graviton,
+        20 => EnemyKind::Tidewalker,
+        21 => EnemyKind::StaticHerald,
+        22 => EnemyKind::GlowsporeHorror,
         _ => EnemyKind::Shambler,
     }
 }

@@ -957,9 +957,12 @@ pub fn take_deals(
 /// Every machine: whoever goes down has nothing in his hands any more (§11: the downed wait for a
 /// teammate, and he has to see how long he has got). The chest or the coat he was bent over is
 /// shut; a hand of cards is put aside as it lies, and he finds the same ones when he is back on
-/// his feet ([`open_hands`], `director::levelup_trigger`).
-pub fn let_go(mut hands: ResMut<Hands>, mut table: Table, me: Query<&PlayerState, With<LocalPlayer>>) {
-    if me.single().is_ok_and(|ps| ps.dead) && matches!(*table.phase, RunPhase::LevelUp | RunPhase::Modal) {
+/// his feet ([`open_hands`], `director::levelup_trigger`). The menu shuts as he falls, and only
+/// then: he may want it while he lies there.
+pub fn let_go(mut hands: ResMut<Hands>, mut table: Table, me: Query<&PlayerState, With<LocalPlayer>>, mut lay: Local<bool>) {
+    let down = me.single().is_ok_and(|ps| ps.dead);
+    let falls = down & !std::mem::replace(&mut *lay, down);
+    if down && (matches!(*table.phase, RunPhase::LevelUp | RunPhase::Modal) || (falls && *table.phase == RunPhase::Paused)) {
         table.step_back();
         let aside = hands.gather(&mut table.hand);
         *hands = aside;
@@ -1003,7 +1006,7 @@ pub fn self_check() -> Result<(), String> {
     use bevy::ecs::{message::Messages, system::RunSystemOnce};
     use crate::content::{characters::SuitKind, planets::PlanetKind};
     let save = MetaSave::default();
-    for (what, his) in [("a level-up", true), ("a blessing", true), ("a chest", false), ("the coat", false)] {
+    let bare = |sheet: PlayerState| {
         let mut w = World::new();
         w.init_resource::<RunPhase>();
         w.init_resource::<ChoicePanel>();
@@ -1013,9 +1016,20 @@ pub fn self_check() -> Result<(), String> {
         w.init_resource::<Messages<SfxMsg>>();
         w.insert_resource(RunState::new(SuitKind::Buzz, PlanetKind::Moon, 1, &save));
         w.insert_resource(save.clone());
+        let me = w.spawn((sheet, LocalPlayer)).id();
+        (w, me)
+    };
+    let lay = |w: &mut World, me: Entity, down: bool| {
+        if let Some(mut ps) = w.get_mut::<PlayerState>(me) {
+            ps.dead = down;
+        }
+    };
+    for (what, his) in [("a level-up", true), ("a blessing", true), ("a chest", false), ("the coat", false)] {
         let mut sheet = PlayerState::new(SuitKind::Buzz, &save);
+        sheet.pending_levelups = (what == "a level-up") as u32;
+        let (mut w, me) = bare(sheet);
         match what {
-            "a level-up" => sheet.pending_levelups = 1,
+            "a level-up" => {}
             "a blessing" => w.resource_mut::<Hands>().picks.push_back(Owed::Blessing),
             "a chest" => w.resource_mut::<ChestPanel>().open = true,
             _ => w.resource_mut::<ShopPanel>().open = true,
@@ -1023,12 +1037,9 @@ pub fn self_check() -> Result<(), String> {
         if !his {
             w.insert_resource(RunPhase::Modal);
         }
-        let me = w.spawn((sheet, LocalPlayer)).id();
         // a frame of it: is there anything in front of him, and which cards?
         let mut frame = |down: bool| -> Result<(bool, String), String> {
-            if let Some(mut ps) = w.get_mut::<PlayerState>(me) {
-                ps.dead = down;
-            }
+            lay(&mut w, me, down);
             w.run_system_once(let_go).map_err(|e| e.to_string())?;
             w.run_system_once(crate::director::levelup_trigger).map_err(|e| e.to_string())?;
             w.run_system_once(open_hands).map_err(|e| e.to_string())?;
@@ -1042,6 +1053,17 @@ pub fn self_check() -> Result<(), String> {
         }
         if after.0 != his || (his && after.1 != before.1) {
             return Err(format!("{what}, once he is up again: open {}, '{}' where '{}' was", after.0, after.1, before.1));
+        }
+    }
+    // The menu shuts over him when he falls, every time; what he opens lying there stays open.
+    let (mut w, me) = bare(PlayerState::new(SuitKind::Buzz, &save));
+    let go = w.register_system(let_go);
+    for (i, (down, stays)) in [(false, true), (true, false), (true, true), (false, true), (true, false)].into_iter().enumerate() {
+        lay(&mut w, me, down);
+        w.insert_resource(RunPhase::Paused);
+        w.run_system(go).map_err(|e| e.to_string())?;
+        if (*w.resource::<RunPhase>() == RunPhase::Paused) != stays {
+            return Err(format!("the menu and a man who falls over it, step {i}: it should {}", if stays { "stay" } else { "shut" }));
         }
     }
     Ok(())

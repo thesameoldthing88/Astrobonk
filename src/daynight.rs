@@ -40,16 +40,24 @@ pub struct Sun {
     /// How much of the day side is eaten, 0..1 (§3): the terminator sits where
     /// `dot(dir, toward) == shrink`, so at 0 it is the great circle and at 1 it is gone.
     pub shrink: f32,
+    /// How much of it the Earth is holding back just now, 0..1 (`events::eclipse`). While that is
+    /// most of it, it is night on both sides of the world.
+    pub shade: f32,
 }
 
 impl Sun {
     pub fn at(kind: PlanetKind, phase: f32, shrink: f32) -> Self {
-        Self { toward: sunward(kind, phase), shrink: shrink.clamp(0.0, 1.0) }
+        Self { toward: sunward(kind, phase), shrink: shrink.clamp(0.0, 1.0), shade: 0.0 }
     }
 
     /// The run's sun right now — the same on the host and (to within a snapshot's
     /// dead-reckoning) on every joiner.
     pub fn of(run: &RunState) -> Self {
+        Self { shade: run.shade, ..Self::over(run) }
+    }
+
+    /// ...as if nothing ever got in its way: for whatever is about the sun itself.
+    pub fn over(run: &RunState) -> Self {
         Self::at(run.planet(), run.sun_phase, run.sun_shrink)
     }
 
@@ -58,9 +66,11 @@ impl Sun {
         self.shrink >= 1.0
     }
 
-    /// Is the surface point `dir` on the night side? THE test.
+    /// Is the surface point `dir` in the night? THE test. The night side of the world is, and the
+    /// eaten rim, and all of it while the Earth stands before the sun: one question with one
+    /// answer, so whatever night pays or costs it pays or costs once.
     pub fn is_night(&self, dir: Vec3) -> bool {
-        self.locked() || dir.dot(self.toward) < self.shrink
+        self.locked() || self.shade > 0.5 || dir.dot(self.toward) < self.shrink
     }
 
     /// How much day `dir` stands in, 0 (night) ..1 (day), ramped across the twilight band
@@ -69,7 +79,7 @@ impl Sun {
         if self.locked() {
             return 0.0;
         }
-        smoothstep(self.shrink - TWILIGHT_BAND, self.shrink + TWILIGHT_BAND, dir.dot(self.toward))
+        smoothstep(self.shrink - TWILIGHT_BAND, self.shrink + TWILIGHT_BAND, dir.dot(self.toward)) * (1.0 - self.shade)
     }
 
     /// §4 night risk: the horde's move-speed multiplier where it stands.
@@ -275,7 +285,7 @@ pub fn apply_sky(
     run: Res<RunState>,
     planet: Res<CurrentPlanet>,
     mut ambient: ResMut<GlobalAmbientLight>,
-    (mut ease, mut here): (Local<SkyEase>, ResMut<NightHere>),
+    (mut ease, mut here, show, air): (Local<SkyEase>, ResMut<NightHere>, Res<crate::events::eclipse::Show>, Res<crate::events::Air>),
     local: Query<&Player, With<LocalPlayer>>,
     mut lights: Query<(&mut DirectionalLight, &mut Transform), (With<SunLight>, Without<SunDisc>)>,
     mut discs: Query<(&mut Transform, &mut Visibility), (With<SunDisc>, Without<SunLight>)>,
@@ -284,8 +294,12 @@ pub fn apply_sky(
     let sun = Sun::of(&run);
     let at = local.iter().next().map(|p| p.dir).unwrap_or(Vec3::Y);
     let drawn = drawn_sun(&sun, at);
+    // (in an eclipse the sky is a stage, and the sun hangs where that says)
+    let show = Some(*show).filter(|s| s.on > 0.0);
+    let (drawn, seen) = show.map_or((drawn, drawn), |s| (s.light, s.disc));
 
     let lux = if sun.locked() { 0.0 } else { light.sun_lux * (1.0 - SUN_DIM_AT_FULL_SHRINK * sun.shrink) };
+    let lux = lux * show.map_or(1.0, |s| s.lux) * air.sun;
     for (mut l, mut tf) in &mut lights {
         if (l.illuminance - lux).abs() > 1.0 {
             l.illuminance = lux;
@@ -295,7 +309,7 @@ pub fn apply_sky(
     }
     let scale = 1.0 - 0.85 * sun.shrink;
     for (mut tf, mut vis) in &mut discs {
-        tf.translation = drawn * 1600.0;
+        tf.translation = seen * 1600.0;
         tf.scale = Vec3::splat(scale.max(0.05));
         let want = if sun.locked() { Visibility::Hidden } else { Visibility::Inherited };
         if *vis != want {
@@ -304,13 +318,13 @@ pub fn apply_sky(
     }
 
     // ambient: eased, so crossing the terminator is a dusk rather than a switch
-    let day = sun.daylight(at);
+    let day = show.map_or(sun.daylight(at), |s| smoothstep(-TWILIGHT_BAND, TWILIGHT_BAND, at.dot(drawn)) * (1.0 - s.dark));
     let far = if is_farside(has_farside(planet.kind), at) { 1.0 } else { 0.0 };
     let key = (run.run_seed, run.stage);
     if ease.key != Some(key) {
         *ease = SkyEase { key: Some(key), day, far };
     }
-    let k = (AMBIENT_EASE * time.delta_secs()).min(1.0);
+    let k = (AMBIENT_EASE * if show.is_some() { ECLIPSE_HASTE } else { 1.0 } * time.delta_secs()).min(1.0);
     ease.day += (day - ease.day) * k;
     ease.far += (far - ease.far) * k;
     // The night end is the world's toon night fill (`ToonLook`); the day end is this world's
@@ -319,9 +333,12 @@ pub fn apply_sky(
     // at 1.05 to 1 against the ground.
     let look = planet.kind.look();
     let day_fill = light.ambient_day * (1.0 - FARSIDE_AMBIENT_DROP * ease.far);
-    let bright = look.night_brightness + (day_fill - look.night_brightness) * ease.day;
+    // (and this is the one dark that is darker than any night)
+    let night_fill = look.night_brightness * (1.0 - ECLIPSE_DEEP * show.map_or(0.0, |s| s.dark));
+    let bright = (night_fill + (day_fill - night_fill) * ease.day) * air.light;
     let (n, d) = (look.night.to_linear(), light.ambient_day_color.to_linear());
-    let color = Color::LinearRgba(n.mix(&d, ease.day));
+    let tint = LinearRgba::rgb(air.tint.x, air.tint.y, air.tint.z);
+    let color = Color::LinearRgba(n.mix(&d, ease.day).mix(&tint, air.share));
     if (ambient.brightness - bright).abs() > 0.05 {
         ambient.brightness = bright;
     }
@@ -345,7 +362,8 @@ pub fn sky_notices(
     if seen.0 != Some(key) {
         *seen = (Some(key), false, false, run.sun_shrink);
     }
-    let sun = Sun::of(&run);
+    // (the night that belongs to the place: an eclipse announces itself)
+    let sun = Sun::over(&run);
     if run.sun_shrink > seen.3 + 1e-4 {
         seen.3 = run.sun_shrink;
         banners.write(BannerMsg(if sun.locked() {
@@ -353,6 +371,11 @@ pub fn sky_notices(
         } else {
             format!("THE SUN SHRINKS ({:.0}% EATEN)", run.sun_shrink * 100.0)
         }));
+    }
+    // (it is dark everywhere just now. If he is still on that side when it is over, he can be told
+    // then)
+    if run.shade > 0.0 {
+        return;
     }
     if !seen.1 && !sun.locked() && sun.is_night(p.dir) {
         seen.1 = true;

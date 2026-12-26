@@ -691,10 +691,23 @@ pub fn flat(way: Vec3, dir: Vec3) -> Vec3 {
 
 /// A JOINER: the clocks run on between two snapshots, and it stands where they say
 /// (`wire::receive` puts them right, `wire::drive` eases the rest).
-pub fn follow_fights(time: Res<Time>, hush: Res<Hush>, planet: Option<Res<CurrentPlanet>>, mut q: Query<(&mut Enemy, &mut Boss, &mut Fight, &mut Transform)>, mut parts: Query<&mut Part>) {
+pub fn follow_fights(
+    time: Res<Time>,
+    planet: Option<Res<CurrentPlanet>>,
+    (sky, hush): (Res<crate::events::Event>, Res<Hush>),
+    mut q: Query<(&mut Enemy, &mut Boss, &mut Fight, &mut Transform)>,
+    mut parts: Query<&mut Part>,
+) {
     let Some(planet) = planet else { return };
     let dt = time.delta_secs();
     if dt <= 0.0 {
+        return;
+    }
+    if sky.spellbound() {
+        // (`arena::run_fights`)
+        for (mut e, ..) in &mut q {
+            e.flash = crate::enemies::fade(e.flash, dt);
+        }
         return;
     }
     for (mut e, mut b, mut f, mut tf) in &mut q {
@@ -847,7 +860,12 @@ pub fn looks(app: &mut App) {
     app.add_systems(Update, (prospector::blink.after(prospector::ride), look_up).chain().before(player::camera_rig).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(
         Update,
-        cosmonaut::everybody_looks.after(tell).after(crate::netenemy::drive_proxies).before(horde::act).run_if(in_state(crate::AppState::InRun)),
+        cosmonaut::everybody_looks
+            .after(tell)
+            .after(crate::netenemy::drive_proxies)
+            .after(crate::neighbours::look::pose)
+            .before(horde::act)
+            .run_if(in_state(crate::AppState::InRun)),
     );
     app.add_systems(Update, noise::listen.after(tell).after(craterpillar_update).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));

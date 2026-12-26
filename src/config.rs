@@ -343,6 +343,106 @@ pub const PRIME_BOLT_CLEARANCE: f32 = 0.25;
 /// the new kinds (under-crust, dive height, shield facing, sniper aim), per second.
 pub const NET_ENEMY_STATE_HZ: f32 = 10.0;
 
+// ── The seven new neighbours (docs/ACT_TWO.md §2, P11; `neighbours.rs`) ──────────────────
+/// SPLITSHROOM, the whole one, the two in it, the four in those: how big, which share of the
+/// whole one's health, how fast, how hard, and what it leaves. All the experience is in the four
+/// small ones: a whole one is worth 8, which is a Shambler's rate for the 112 hp of all seven.
+pub const SHROOM_SCALE: [f32; 3] = [1.9, 1.3, 0.85];
+pub const SHROOM_HP: [f32; 3] = [1.0, 0.42, 0.18];
+pub const SHROOM_SPEED: [f32; 3] = [2.5, 3.6, 6.4];
+pub const SHROOM_DAMAGE: [f32; 3] = [11.0, 7.0, 4.0];
+pub const SHROOM_XP: [f32; 3] = [0.0, 0.0, 2.0];
+/// How they come out of it: seconds in the air, metres a second outwards, metres up.
+pub const SHROOM_HOP: (f32, f32, f32) = (0.55, 5.5, 1.9);
+/// CHORUS NODE: a beep every so many seconds, as long as somebody is near enough to hear it.
+pub const NODE_EVERY: f32 = 4.0;
+pub const NODE_HEARS: f32 = 44.0;
+/// Where the machines are left lying: under the horizon, and well inside of an ear's reach.
+pub const NODE_SPAWN_ARC: (f32, f32) = (30.0, 38.0);
+/// ORBITER WISP: metres off, the ground it covers in a second, how high it hangs.
+pub const ORBITER_RING: f32 = 9.0;
+pub const ORBITER_SPEED: f32 = 6.6;
+pub const ORBITER_ALTITUDE: f32 = 1.4;
+/// Chased, it backs off as fast as this (Milo does 8.5), and a slope steeper than `HILL` or a rock
+/// at its back is the end of that: it sees stars for so long, down where a hand reaches.
+pub const ORBITER_BACKS_OFF: f32 = 7.4;
+pub const ORBITER_HILL: f32 = 0.34;
+pub const ORBITER_DIZZY: f32 = 1.7;
+/// Its shot: how long it takes aim, and how fast that flies (the Spitter's does 11, a UFO's 16).
+pub const ORBITER_AIM: f32 = 0.7;
+pub const ORBITER_SHOT: f32 = 13.0;
+/// GRAVITON: how far and how wide it breathes in (metres; radians either side of its nose), and
+/// how hard at the most (m/s; small enemies are lighter, and what lies about comes faster still).
+pub const VAC_REACH: f32 = 16.0;
+pub const VAC_HALF: f32 = 0.46;
+pub const VAC_PULL: f32 = 5.0;
+pub const VAC_SMALL_PULL: f32 = 7.5;
+pub const VAC_GEM_PULL: f32 = 9.0;
+/// It drives up to `STANDS` metres, takes `WINDUP` to fill its lungs, breathes in, and has to sit.
+pub const VAC_STANDS: f32 = 11.0;
+pub const VAC_WINDUP: f32 = 0.9;
+pub const VAC_BREATH: f32 = 3.0;
+pub const VAC_REST: f32 = 4.5;
+/// Its nose follows you round no faster than this while it does (rad/s).
+pub const VAC_TURN: f32 = 0.35;
+/// What is this near to its mouth is gone. A man is not: he is bitten, and coughed up again.
+pub const VAC_MOUTH: f32 = 1.7;
+pub const VAC_COUGH: (f32, f32) = (9.0, 5.0);
+/// What fits: things, and small enemies up to this size.
+pub const VAC_BAG: usize = 60;
+pub const VAC_EATS: usize = 8;
+pub const VAC_EATS_SCALE: f32 = 1.25;
+/// TIDEWALKERS: how fast in the dark while nobody looks; what counts as looking (radians either
+/// side of the way a man's camera points); how long a lamp in the eyes holds one after it has gone.
+pub const GNOME_SPEED: f32 = 3.4;
+pub const GNOME_GAZE: f32 = 1.0;
+pub const GNOME_DAZZLED: f32 = 2.5;
+/// The first you see of one is a hat over the edge of the world. One you have never seen does not
+/// come nearer than `SHY`; one you have goes for the place behind your camera, and stops short of
+/// the lens and of you.
+pub const GNOME_SPAWN_ARC: (f32, f32) = (44.0, 50.0);
+pub const GNOME_SHY: f32 = 16.0;
+pub const GNOME_LENS: f32 = 2.6;
+pub const GNOME_STANDS: f32 = 4.6;
+/// The touch. Everything close to Milo is in the picture, so it cannot walk up to him: it waits
+/// just outside of it, this near and for so long, then the ground under his boots says for `WINDUP`
+/// seconds how wide it is, and then it is there. What it does to him: metres a second along the
+/// ground, and up. It never takes the last of anybody.
+pub const GNOME_REACH: f32 = 9.4;
+pub const GNOME_PATIENCE: f32 = 1.2;
+pub const GNOME_WINDUP: f32 = 0.9;
+pub const GNOME_TOUCH: f32 = 2.1;
+pub const GNOME_SHOVE: (f32, f32) = (9.0, 5.0);
+pub const GNOME_REST: f32 = 4.0;
+/// The day takes so long over one, and then he is there for good: how wide and how high a stone.
+pub const GNOME_STONE_SECS: f32 = 1.4;
+pub const GNOME_STONE: (f32, f32) = (0.52, 2.3);
+/// STATIC HERALD: how near you have to be for the world to go behind a wall (the mixer's share of it
+/// is all there by `HUSH.1`), and how near she comes herself.
+pub const HERALD_SPAWN_ARC: (f32, f32) = (32.0, 38.0);
+pub const HERALD_HUSH: (f32, f32) = (18.0, 12.0);
+pub const HERALD_STANDS: f32 = 12.0;
+/// She points every so often, for so long; whom she points at within this reach comes at so many
+/// times his own speed (but no faster than that), for so long.
+pub const HERALD_EVERY: f32 = 6.5;
+pub const HERALD_POINTS: f32 = 1.5;
+pub const HERALD_REACH: f32 = 30.0;
+pub const HERALD_FETCH: (f32, f32, f32) = (2.2, 9.5, 5.0);
+/// GLOWSPORE HORROR: it runs a little slower than Milo does, for so long, once he is this near.
+pub const PINATA_SPAWN_ARC: (f32, f32) = (24.0, 30.0);
+pub const PINATA_SPEED: f32 = 7.3;
+pub const PINATA_SECS: f32 = 12.0;
+pub const PINATA_SEES: f32 = 20.0;
+/// Sweets: at most this many knocked out of it while it runs, no faster than one in so long, and
+/// how many more when it breaks.
+pub const PINATA_SWEETS: u8 = 18;
+pub const PINATA_EVERY: f32 = 0.12;
+pub const PINATA_BURST: u8 = 10;
+/// How many of each there may be at a time (Tidewalkers, Herald, Horror: the others' caps are in the
+/// spawn tables), and from which minute of a chain on (`scaling::mix_secs`).
+pub const GNOME_CAP: u32 = 5;
+pub const NIGHT_FROM: f32 = 240.0;
+
 // ── Glitched elite affixes (GDD §9, P10; `affixes.rs`, `content::enemies::Affix`) ────────
 /// How many an elite stacks: always one; a second at `Scaling::affix_extra` — §3's shape
 /// again, rising with run minutes, chain depth and Δ, capped — and a third at that times
@@ -1325,3 +1425,46 @@ pub const ORBIT_DUST_ALPHA: f32 = 0.62;
 /// Bodies in flight at once, and bodies kept whole in the ring (older ones are its dust).
 pub const ORBIT_FLIERS: usize = 140;
 pub const ORBIT_RIDERS: usize = 420;
+
+// ── The sky does something (docs/ACT_TWO.md §1, `events.rs`) ─────────────────
+/// ECLIPSE: how much faster than at any dusk the light from everywhere goes, and how much of the
+/// night's own fill goes with it; and the light the ring of fire puts along the edges of things
+/// (added on the screen, so a black shape gets as much of it as a pale one).
+pub const ECLIPSE_HASTE: f32 = 3.2;
+pub const ECLIPSE_DEEP: f32 = 0.62;
+pub const ECLIPSE_RIM: f32 = 2.2;
+pub const ECLIPSE_WRAP: f32 = 0.6;
+pub const ECLIPSE_EMBER: bevy::math::Vec3 = bevy::math::Vec3::new(1.0, 0.36, 0.13);
+/// ...and the light it throws on the ground, lux: every sunset on Earth, on the Moon.
+pub const ECLIPSE_GLOW_LUX: f32 = 2100.0;
+/// FALLING STARS: what one does to him (the big one half as much again) and to the horde, as the
+/// hour's scaling has it; and what lies in the hole: this share of what the next chest costs, but
+/// never less than the first nor more than the second (nobody else drops that much gold in one
+/// piece: that is how it is known for a star). The big one has silver in it, too.
+pub const STAR_DAMAGE: f32 = 17.0;
+pub const STAR_BLOW: f32 = 95.0;
+pub const STAR_CHEST_SHARE: f32 = 0.14;
+pub const STAR_GOLD: (u64, u64) = (26, 150);
+pub const STAR_SILVER: u64 = 6;
+/// DUST DEVILS: how fast one throws him (that is fifteen metres), how long he comes down like a
+/// seed instead of like a man in a suit, on what share of the pull and no faster than this, and how
+/// long nothing can touch him; what a slam out of it counts for (the ring reaches further by less
+/// than it hits harder); and what the ride does to one of the horde.
+pub const DEVIL_THROW: f32 = 24.8;
+pub const DEVIL_FLOAT_SECS: f32 = 2.6;
+pub const DEVIL_FLOAT_PULL: f32 = 0.30;
+pub const DEVIL_FLOAT_FALL: f32 = 6.5;
+pub const DEVIL_IFRAMES: f32 = 0.9;
+pub const DEVIL_SLAM: f32 = 1.5;
+pub const DEVIL_SLAM_RADIUS: f32 = 1.3;
+pub const DEVIL_SLAM_POWER: f32 = SLAM_FULL_POWER * DEVIL_SLAM;
+pub const DEVIL_BLOW: f32 = 70.0;
+/// SPORE BLOOM: what a cap that the wave has set off does to one of the horde, and how fast it sends
+/// him off (m/s). Not the few points an ordinary cap is worth: this is what they were led there for.
+pub const BLOOM_BLOW: f32 = 80.0;
+pub const BLOOM_KNOCK: f32 = 20.0;
+/// WHITEOUT: how far the lens goes up to look at those who walk past, radians.
+pub const WHITEOUT_LIFT: f32 = 0.32;
+/// So high up the lens tips down, for whoever wants to see where he is going to land: metres at
+/// which it begins, metres at which it is done, radians.
+pub const CAM_LOFT_LOOK: (f32, f32, f32) = (5.0, 14.0, 0.42);

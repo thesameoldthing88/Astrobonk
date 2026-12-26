@@ -1,11 +1,12 @@
 //! WITHOUT A MOUSE. An arrow key lays a finger on one of the buttons that are up, the next one
-//! moves it to the nearest in that direction, and ENTER presses what it is on. A pointer that
-//! moves takes it away again.
+//! moves it to the nearest in that direction, and ENTER presses what it is on. A hand on the mouse
+//! takes it away again.
 //!
 //! There is nothing to do for a new page: whatever the kit made to be pressed can be reached, on
 //! the page that is on top. As long as no arrow has been touched, ENTER is what the page says it
-//! is; pages with their own idea of what the arrows do keep it ([`spoken_for`]). A question that
-//! comes up over the button that asks it takes the finger to its answer ([`Finger::lead`]).
+//! is; pages with their own idea of what the arrows do keep it ([`spoken_for`]). Where a press leads
+//! to the next one, the finger is taken there ([`Finger::lead`]): from a question to its answer, from
+//! a book on the shelf to the till, and from there an arrow finds the way back ([`LedFrom`]).
 //!
 //! Presentation only: `headless.rs` has its self-check and none of its systems.
 
@@ -36,9 +37,25 @@ pub struct Finger {
     /// Where that was: a page that is laid out again has the same button in the same place.
     at: Vec2,
     pressed: Option<Entity>,
+    /// Where the pointer lies. A knock on the desk is no hand on the mouse, and neither is a window
+    /// that comes back to the front and says where the pointer is.
+    lies: Option<Vec2>,
 }
 
 impl Finger {
+    pub fn on(&self) -> Option<Entity> {
+        self.on
+    }
+
+    /// Somebody has the mouse in his hand.
+    fn mouse(&mut self, at: Vec2) -> bool {
+        let moved = at.distance(*self.lies.get_or_insert(at)) > 6.0;
+        if moved {
+            self.lies = Some(at);
+        }
+        moved
+    }
+
     /// From this button to that one, if it is on this one.
     pub fn lead(&mut self, from: Entity, to: Entity) {
         if self.on == Some(from) {
@@ -46,6 +63,15 @@ impl Finger {
         }
     }
 }
+
+/// For so long after a press it is not led on: ENTER struck twice is struck twice at the same
+/// button, and does not do what the next one would.
+pub const SETTLE: f32 = 0.35;
+
+/// On what a finger is led to from one of many. The arrow that points back goes to that one, and
+/// not to whichever of them is nearest; and a finger that is not out yet starts there.
+#[derive(Component)]
+pub struct LedFrom(pub Entity);
 
 const ARROWS: [(KeyCode, Vec2); 4] = [(KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X), (KeyCode::ArrowUp, Vec2::NEG_Y), (KeyCode::ArrowDown, Vec2::Y)];
 
@@ -62,7 +88,7 @@ fn point(
     mut pointer: MessageReader<CursorMoved>,
     mut finger: ResMut<Finger>,
     mut buttons: Query<(Entity, &ComputedNode, &UiGlobalTransform, &InheritedVisibility, &mut Interaction), (With<Button>, With<Tactile>)>,
-    (parents, layers): (Query<&ChildOf>, Query<&GlobalZIndex>),
+    (parents, layers, led): (Query<&ChildOf>, Query<&GlobalZIndex>, Query<&LedFrom>),
     (state, settings): (Res<State<AppState>>, Res<SettingsOpen>),
     curtain: Option<Res<crate::curtain::Curtain>>,
     desk: Res<Desk>,
@@ -74,7 +100,8 @@ fn point(
     if finger.pressed.is_some() {
         finger.pressed = None;
     }
-    let gone = pointer.read().count() > 0 || mouse.get_just_pressed().len() > 0 || spoken_for(state.get(), &settings) || !super::front::in_sight(curtain);
+    let moved = pointer.read().fold(false, |moved, m| finger.mouse(m.position) | moved);
+    let gone = moved || mouse.get_just_pressed().len() > 0 || spoken_for(state.get(), &settings) || !super::front::in_sight(curtain);
     if gone {
         if finger.on.is_some() {
             finger.on = None;
@@ -103,12 +130,15 @@ fn point(
         (Some(way), Some(&(_, on, from, half))) => {
             let others: Vec<_> = all.iter().filter(|b| b.1 != on).collect();
             let places: Vec<(Vec2, Vec2)> = others.iter().map(|b| (b.2, b.3)).collect();
-            next((from, half), &places, way).map(|i| (others[i].1, others[i].2)).or(Some((on, from)))
+            let home = led.get(on).ok().and_then(|l| others.iter().position(|b| b.1 == l.0)).filter(|i| points_at(from, places[*i].0, way));
+            home.or_else(|| next((from, half), &places, way)).map(|i| (others[i].1, others[i].2)).or(Some((on, from)))
         }
-        // the first of them: the biggest there is, and of several the one on the left
+        // the first of them: what the page is about already, or the biggest there is, and of
+        // several the one on the left
         (Some(_), None) => {
             let big = all.iter().map(|b| b.3.x * b.3.y).fold(0.0, f32::max);
-            all.iter().filter(|b| b.3.x * b.3.y > 0.9 * big).min_by(|a, b| (a.2.x + a.2.y * 3.0).total_cmp(&(b.2.x + b.2.y * 3.0))).map(|b| (b.1, b.2))
+            let open = led.iter().find_map(|l| all.iter().find(|b| b.1 == l.0));
+            open.or_else(|| all.iter().filter(|b| b.3.x * b.3.y > 0.9 * big).min_by(|a, b| (a.2.x + a.2.y * 3.0).total_cmp(&(b.2.x + b.2.y * 3.0)))).map(|b| (b.1, b.2))
         }
         (None, here) => here.map(|b| (b.1, b.2)),
     };
@@ -143,8 +173,14 @@ fn next((from, half): (Vec2, Vec2), all: &[(Vec2, Vec2)], way: Vec2) -> Option<u
     all.iter().enumerate().filter_map(|(i, b)| Some((cost(b)?, i))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
 }
 
+/// More or less.
+fn points_at(from: Vec2, to: Vec2, way: Vec2) -> bool {
+    (to - from).normalize_or_zero().dot(way) > 0.5
+}
+
 /// On the title: the arrow that points from QUESTS at TOMES once went to QUIT, which is nearer and
-/// one row down, and ENTER did the rest.
+/// one row down, and ENTER did the rest. From the till an arrow to the left finds every book. And
+/// what a hand on the mouse is, and what is not.
 pub fn self_check() -> Result<(), String> {
     let place = |x: f32, y: f32, w: f32, h: f32| (Vec2::new(x, y), Vec2::new(w, h) * 0.5);
     let title = [("LAUNCH", place(236.0, 421.0, 374.0, 84.0)), ("DAILY", place(130.0, 494.0, 164.0, 32.0)), ("HOST", place(122.0, 544.0, 148.0, 32.0)), ("JOIN", place(284.0, 543.0, 142.0, 32.0)), ("TOMES", place(122.0, 592.0, 148.0, 34.0)), ("QUESTS", place(288.0, 592.0, 148.0, 34.0)), ("SETTINGS", place(98.0, 640.0, 104.0, 30.0)), ("QUIT", place(201.0, 639.0, 66.0, 30.0))];
@@ -155,6 +191,18 @@ pub fn self_check() -> Result<(), String> {
         let got = next(here, &places, way).map_or("", |i| others[i].0);
         if got != want {
             return Err(format!("the arrow {way} from {from} goes to '{got}', not '{want}'"));
+        }
+    }
+    let till = Vec2::new(960.0, 483.0);
+    for book in [Vec2::new(82.0, 230.0), Vec2::new(787.0, 230.0), Vec2::new(82.0, 512.0), Vec2::new(723.0, 512.0)] {
+        if !points_at(till, book, Vec2::NEG_X) || points_at(till, book, Vec2::X) || points_at(till, book, Vec2::Y) {
+            return Err(format!("the way back from the till to the book at {book} is not to the left"));
+        }
+    }
+    let mut finger = Finger::default();
+    for (i, (x, hand)) in [(640.0, false), (640.0, false), (643.0, false), (639.0, false), (644.0, false), (650.0, true), (651.0, false), (640.0, true)].into_iter().enumerate() {
+        if finger.mouse(Vec2::new(x, 360.0)) != hand {
+            return Err(format!("the pointer at {x}, step {i}: that is {}somebody's hand", if hand { "" } else { "not " }));
         }
     }
     Ok(())

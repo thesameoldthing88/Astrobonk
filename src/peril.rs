@@ -272,6 +272,82 @@ fn lane(b: &mut Bits, planet: &CurrentPlanet, from: Vec3, aim: Vec3, start: f32,
     }
 }
 
+/// The reach of somebody who breathes IN (`neighbours::vacuum`): a fan of ground, `half` radians to
+/// either side of `way`, from `near` to `far` metres. It fills while he fills his lungs (`t`, 0..1);
+/// then the arrows in it run toward him, and so does everything else.
+#[allow(clippy::too_many_arguments)]
+pub fn breath(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, way: Vec3, half: f32, (near, far): (f32, f32), t: f32, clock: f32, contrast: bool) {
+    let on = Paper::at(planet, dir);
+    let mid = on.z.dot(way).atan2(on.x.dot(way));
+    let (hot, deep) = (b.danger * BRIGHT, b.danger * 1.05);
+    let fan = (mid - half, mid + half);
+    let full = t >= 1.0;
+    on.slice(b, (near, far), fan, deep, if full { 0.17 } else { 0.12 });
+    if !full {
+        let edge = near + (far - near) * t;
+        on.slice(b, (near, edge), fan, deep.lerp(hot, 0.35), 0.26);
+        on.slice(b, ((edge - 0.10).max(near), edge), fan, hot.lerp(WHITE_HOT, 0.35), 0.9);
+    }
+    let (rim, ink, thick) = if contrast { (hot, Vec3::ONE * 1.6, 0.16) } else { (hot, INK, 0.08) };
+    for side in [-1.0f32, 1.0] {
+        for (from, to, col, k) in [(-thick, 0.0, ink, 0.8), (0.0, 0.13, rim, 1.0)] {
+            b.floor((0..=14).map(|i| {
+                let r = near + (far - near) * i as f32 / 14.0;
+                // (metres in from the edge, whatever that is in radians out there)
+                let at = |m: f32| mid + side * (half - m / r);
+                [(on.spot(at(from), r), col, k), (on.spot(at(to), r), col, k)]
+            }));
+        }
+    }
+    on.slice(b, (far, far + thick), fan, ink, 0.8);
+    on.slice(b, (far - 0.13, far), fan, rim, 1.0);
+    // the arrows: small ones, in three files that close up toward the mouth as everything does that
+    // goes in there (one across the whole fan is a wall of red to whoever stands at the far end)
+    if full {
+        const N: usize = 4;
+        let gap = (far - near) / N as f32;
+        for (c, file) in [-0.60, 0.0, 0.60].into_iter().enumerate() {
+            for k in 0..N {
+                let r = far - (clock * 5.5 + (k as f32 + 0.36 * c as f32) * gap).rem_euclid(far - near);
+                let fade = ((far - r) / 1.5).min((r - near) / 1.5).clamp(0.0, 1.0);
+                let wide = 0.26 + 0.26 * r / far;
+                for (grow, col, a) in [(0.065, INK, 0.7), (0.0, hot, 1.0)] {
+                    let row = |side: f32| {
+                        let (at, r) = (mid + file * half + side * (wide + grow) / r, r + side.abs() * wide * 0.8);
+                        [(on.spot(at, r - grow), col, a * fade), (on.spot(at, r + 0.24 + grow), col, a * fade)]
+                    };
+                    b.floor([row(-1.0), row(0.0), row(1.0)]);
+                }
+            }
+        }
+    }
+}
+
+/// He has been sent for (`neighbours::herald`): a hoop round him, and the way he is about to come.
+/// `t` runs from 0 to 1 when he sets off.
+#[allow(clippy::too_many_arguments)]
+pub fn sent_for(b: &mut Bits, planet: &CurrentPlanet, who: Vec3, big: f32, to: Vec3, t: f32, clock: f32, calm: bool, contrast: bool) {
+    let taste = Taste { calm, contrast, clock };
+    let long = sphere::arc_dist(who, to, planet.radius) - 1.2;
+    let aim = (to - who * to.dot(who)).normalize_or_zero();
+    let r = big * 0.75 + 0.5;
+    target(b, &Paper::at(planet, who), r, 0.0, t, (1.0 - t) * 1.5, bite(t, 1.5, calm), &taste);
+    if aim != Vec3::ZERO && long > r + 1.5 {
+        lane(b, planet, who, aim, r + 0.3, long, t, false, (clock * 1.6).fract(), &taste);
+    }
+}
+
+/// How far it is quiet round a librarian: a line of chalk with gaps in it, going round no faster
+/// than somebody on tiptoe. It has no teeth: a silence does not hurt.
+pub fn hush(b: &mut Bits, planet: &CurrentPlanet, dir: Vec3, r: f32, clock: f32, alpha: f32) {
+    let on = Paper::at(planet, dir);
+    const N: usize = 40;
+    for i in 0..N {
+        let a = (i as f32 + clock * 0.12) / N as f32 * TAU;
+        on.slice(b, (r - 0.16, r), (a, a + 0.55 / N as f32 * TAU), Vec3::new(0.62, 0.74, 1.0) * 1.15, 0.62 * alpha);
+    }
+}
+
 /// Everything in it goes round and in.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn whirl(b: &mut Bits, on: &Paper, r: f32, core: f32, arms: usize, turn: f32, col: Vec3, alpha: f32) {

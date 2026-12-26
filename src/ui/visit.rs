@@ -150,9 +150,11 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             world.resource_mut::<super::settings::SettingsOpen>().0 = arg == "settings";
             crate::title::ask(world, arg);
         }
-        // `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:all` with everything found
+        // `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:all` with everything found, and
+        // `wardrobe:daily` on the way to today's rock
         "wardrobe" => {
             use crate::content::characters::SuitKind;
+            world.resource_mut::<super::menus::Selected>().daily = arg == "daily";
             let suit = SuitKind::ALL.into_iter().find(|k| k.def().name.to_lowercase().replace(['.', ' ', '-'], "") == arg);
             if arg == "all" {
                 world.resource_mut::<crate::save::MetaSave>().unlocked_suits = SuitKind::ALL.into_iter().collect();

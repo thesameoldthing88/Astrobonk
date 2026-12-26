@@ -25,12 +25,14 @@ mod duos;
 mod ears;
 mod echo;
 mod enemies;
+mod events;
 mod events_world;
 mod farewell;
 mod film;
 mod foley;
 mod fx;
 mod gallery;
+mod ghosts;
 mod gimmicks;
 mod ground;
 mod guests;
@@ -45,6 +47,7 @@ mod messages;
 mod milo;
 mod mixer;
 mod music;
+mod neighbours;
 mod net;
 mod peril;
 mod photo;
@@ -151,7 +154,7 @@ fn main() {
         let planet = match args.iter().position(|a| a == "--planet").and_then(|p| args.get(p + 1)).map(|s| s.as_str()) {
             Some("mars") => content::planets::PlanetKind::Mars,
             Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-            _ => bosses::asked_world().unwrap_or(content::planets::PlanetKind::Moon),
+            _ => bosses::asked_world().unwrap_or_else(events::home_of_the_forced),
         };
         let seed = args.iter().position(|a| a == "--seed").and_then(|p| args.get(p + 1)).and_then(|s| s.parse().ok());
         headless::run_headless(ticks, fast_boss, hero, planet, seed);
@@ -196,6 +199,7 @@ fn main() {
         .add_plugins((sky::SkyPlugin, ground::GroundPlugin, scenery::SceneryPlugin, bits::BitsPlugin))
         .add_plugins(gallery::GalleryPlugin)
         .add_plugins(film::FilmPlugin)
+        .add_plugins(ghosts::GhostPlugin)
         // the hole in the dark that every change of scene is made behind
         .add_plugins((screen::ScreenPlugin, curtain::CurtainPlugin, picture::PicturePlugin))
         .add_plugins(horde::HordePlugin)
@@ -208,6 +212,7 @@ fn main() {
         .add_plugins(remote::RemoteVisualsPlugin)
         .add_plugins(netenemy::EnemyStreamPlugin)
         .add_plugins((playlog::PlayLogPlugin, ignition::IgnitionPlugin))
+        .add_plugins((events::EventsPlugin, events::EventLooksPlugin))
         // `--dev --photo LIST`: the game photographs its own worlds and quits
         .add_plugins(photo::PhotoPlugin)
         .init_state::<AppState>()
@@ -485,6 +490,9 @@ fn main() {
         )
         // one-shots are presented behind a card panel too (a joiner's launch must land)
         .add_systems(Update, bestiary::bestiary_fx_presentation.run_if(in_state(AppState::InRun)))
+        // ------------- Act II's seven new neighbours (P11, neighbours.rs): their rules are one
+        // plugin, the same here and in headless.rs
+        .add_plugins((neighbours::NeighbourRules, neighbours::wire::NeighbourWire, neighbours::show::NeighbourShow, neighbours::noise::NeighbourNoise))
         // ------------- §9 Glitched elite affixes (P10, affixes.rs): the host runs what the
         // affixes DO for every astronaut (their hit hooks live in combat::apply_hits and
         // projectile_move); every machine dresses the elites in their auras from `Affixes`
@@ -544,7 +552,7 @@ fn main() {
                 player::gather_local_input,
                 player::player_input,
                 // (in front of somebody who has asked for silence nobody shoots: `bosses::Hush`)
-                combat::weapon_fire.run_if(bosses::loud),
+                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud),
                 combat::projectile_move.run_if(bosses::loud),
                 combat::drone_update.run_if(bosses::loud),
                 combat::beam_update.run_if(bosses::loud),
@@ -1140,7 +1148,7 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let planet = match arg("--planet").as_deref() {
         Some("mars") => content::planets::PlanetKind::Mars,
         Some("darkmoon") => content::planets::PlanetKind::DarkMoon,
-        _ => bosses::asked_world().unwrap_or(content::planets::PlanetKind::Moon),
+        _ => bosses::asked_world().unwrap_or_else(events::home_of_the_forced),
     };
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);

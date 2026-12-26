@@ -50,6 +50,7 @@ use std::collections::HashMap;
 mod acting;
 pub(crate) mod bosses;
 mod cast;
+mod neighbours;
 mod crowd;
 pub(crate) mod figures;
 mod marks;
@@ -526,6 +527,19 @@ enum Part {
     Edge = 11,
     /// A helmet's visor: the parameter says what is behind it.
     Visor = 12,
+    // (the new neighbours' own, `neighbours.rs`, one picture to a parameter)
+    /// A nesting doll: 0 its face, whose smile is the wider the smaller it is; 1 a row of flowers.
+    Nest = 14,
+    /// An answering machine: 0 the tape in its window, 1 how many messages, 2 the one light.
+    Machine = 15,
+    /// Down a vacuum cleaner.
+    Maw = 16,
+    /// A garden gnome: 0 and 2 his eyes, 1 his smile.
+    Gnome = 17,
+    /// A librarian: 0 and 2 her spectacles, 1 her lips.
+    Specs = 18,
+    /// A piñata: 0 paper fringe, 1 what somebody drew on its muzzle.
+    Fringe = 19,
     /// Polished paint.
     Shine = 13,
     // (what only a body in pieces has: `horde/figures.rs`. Everybody else goes on from 14)
@@ -587,6 +601,10 @@ pub struct Act {
     /// How far a judge is leaning over his bench: 0 he stands up straight, 1 he is bent right over
     /// you. There is one Judge Anubot, so in his tag this is where another's seed is.
     pub bow: f32,
+    /// What somebody has to say for himself, 0..127, in the same place: the number on an answering
+    /// machine, how full a bag is, how a gnome is standing. `horde.wgsl` knows whose is what
+    /// (`decode`); none of them is ever an elite, whose light needs those bits.
+    pub word: Option<u32>,
 }
 
 impl Act {
@@ -610,7 +628,7 @@ impl Act {
 
     pub fn tag(self) -> MeshTag {
         let (wind, amount) = self.doing();
-        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.seed };
+        let own = if self.bow > 0.0 { (self.bow.min(1.0) * 127.0).round() as u32 } else { self.word.unwrap_or(self.seed) };
         let (elite, high) = if self.aura > 0 { (1, self.aura.min(9)) } else { (0, (own >> 3) & 15) };
         MeshTag(
             ((self.phase.rem_euclid(1.0) * 128.0) as u32 & 127)
@@ -641,6 +659,11 @@ pub fn dead_tag(seed: u32) -> MeshTag {
 pub fn killed(tag: MeshTag) -> MeshTag {
     const KEEP: u32 = 127 | 0xFF << 24;
     MeshTag(tag.0 & KEEP | (Fate::Dead as u32) << 22)
+}
+
+/// A garden gnome the sun has found, standing the way he stood (`neighbours::gnome::Stone`).
+pub fn statue(pose: u8) -> MeshTag {
+    Act { word: Some((pose as u32 & 7) | 15 << 3), ..default() }.tag()
 }
 
 /// For a mesh many bodies were baked into: the shader leaves it exactly where it is, and draws
@@ -786,6 +809,8 @@ pub fn self_check() -> Result<String, String> {
             Body::Crowd(EnemyKind::Shambler | EnemyKind::Sprinter | EnemyKind::Ghost) => 540,
             // one at a time, and it has to be the world's own chest to the last rivet
             Body::Crowd(EnemyKind::Mimic) => 5200,
+            // never more than a handful of these in the world
+            Body::Crowd(EnemyKind::Graviton | EnemyKind::Tidewalker | EnemyKind::StaticHerald) => 1400,
             Body::Crowd(_) => 1000,
             // one at a time as well, and as high as a house
             Body::Boss(k) if crate::bosses::rig::has(k) => 9000,
@@ -828,17 +853,24 @@ pub fn self_check() -> Result<String, String> {
         }
         // (as `spelled`, `which_limb` and `which_kind` have it)
         let read = |c: f32| if c < 0.0 { ((-1.0 - c) as u32, BOSSES) } else { (c as u32, 0) };
-        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || c & 31 > crate::meshkit::LimbTag::Odd as u32) {
+        let limbs = |c: u32| c <= crate::meshkit::LimbTag::Odd as u32 || c >= crate::meshkit::LimbTag::Own2 as u32;
+        if limb.iter().map(|l| read(l[3])).any(|(c, half)| (c >> 5 & 31) as usize + half != b.row() || !limbs(c & 31)) {
             return Err(format!("{b:?} has a vertex tagged for something else"));
         }
         let faces = [Part::Eye, Part::Lens, Part::Clock, Part::Hole, Part::Glass, Part::Speaker, Part::Visor, Part::Tele, Part::Booth, Part::Doll, Part::Print].map(|p| p as i32);
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
-            return Err(format!("{b:?} has no face"));
+            // (three of the new neighbours have theirs in one piece)
+            let whole = [Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
+            if !uv.iter().any(|u| whole.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
+                return Err(format!("{b:?} has no face"));
+            }
         }
         // (a flier may trail as low as its hover lets it)
         let hover = if let Body::Crowd(k) = b { k.def().hover / k.def().scale } else { 0.0 };
         let low = pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min) + b.stands() + hover;
-        if low < -0.06 {
+        // (and an answering machine came down nose first)
+        let sunk = if let Body::Crowd(EnemyKind::ChorusNode) = b { 0.45 } else { 0.06 };
+        if low < -sunk {
             return Err(format!("{b:?} stands {:.2} under the ground", -low));
         }
     }

@@ -242,7 +242,8 @@ pub struct ToonInk {
     pub color: Vec4,
     /// x = depth edge, y = normal edge, z = line width (px at 720p), w = camera near plane
     pub params: Vec4,
-    /// x/y = fade distances (m), z = crease opacity
+    /// x/y = fade distances (m), z = crease opacity, w = how far round the edges of things a sun
+    /// behind them reaches (0 but in an eclipse)
     pub fade: Vec4,
     /// xyz = world direction toward the sun, w = rim strength (0 while there is no sun)
     pub rim: Vec4,
@@ -252,6 +253,13 @@ pub struct ToonInk {
     pub night: Vec4,
     /// xyz = up, where the local astronaut stands
     pub up: Vec4,
+    /// Television snow (`events::whiteout`), instead of whatever is further off than that: x = how
+    /// much of the sky is (0 = there is none), y and z = the metres at which it begins and at which
+    /// there is nothing else, w = which picture of it this is, a whole number.
+    pub snow: Vec4,
+    /// x = how well what is bigger than the world comes through it, y = 1 where nothing may
+    /// flicker, z = how far down the picture the horizon is, w = and how much further at its sides.
+    pub signal: Vec4,
 }
 
 impl Default for ToonInk {
@@ -265,6 +273,8 @@ impl Default for ToonInk {
             rim_color: Vec4::ONE,
             night: Vec4::ZERO,
             up: Vec4::Y,
+            snow: Vec4::ZERO,
+            signal: Vec4::ZERO,
         }
     }
 }
@@ -474,6 +484,7 @@ fn track_sun(
     suns: Query<(&DirectionalLight, &GlobalTransform), With<crate::daynight::SunLight>>,
     planet: Option<Res<CurrentPlanet>>,
     here: Res<crate::daynight::NightHere>,
+    show: Res<crate::events::eclipse::Show>,
     mut cams: Query<&mut ToonInk>,
 ) {
     let mut want = ToonInk::default();
@@ -487,10 +498,18 @@ fn track_sun(
         let n = planet.kind.look().night.to_linear();
         want.night = (Vec3::new(n.red, n.green, n.blue) * TOON_NIGHT_RIM * here.deep).extend(here.deep);
         want.up = here.up.extend(0.0);
+        if show.on > 0.0 {
+            // (in an eclipse the light along the edges is the fire's, and comes from where it is)
+            let fire = show.ring * show.dark;
+            want.rim = show.disc.extend(TOON_RIM_STRENGTH * share.max(fire) + ECLIPSE_RIM * fire);
+            want.rim_color = want.rim_color.lerp(ECLIPSE_EMBER.extend(1.0), fire);
+            // (and it is behind everything he looks at: it takes hold of the edges from there)
+            want.fade.w = ECLIPSE_WRAP * fire;
+        }
     }
     for mut toon in &mut cams {
-        if toon.rim != want.rim || toon.rim_color != want.rim_color || toon.night != want.night || toon.up != want.up {
-            (toon.rim, toon.rim_color, toon.night, toon.up) = (want.rim, want.rim_color, want.night, want.up);
+        if toon.rim != want.rim || toon.rim_color != want.rim_color || toon.night != want.night || toon.up != want.up || toon.fade.w != want.fade.w {
+            (toon.rim, toon.rim_color, toon.night, toon.up, toon.fade.w) = (want.rim, want.rim_color, want.night, want.up, want.fade.w);
         }
     }
 }

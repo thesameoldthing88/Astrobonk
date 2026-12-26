@@ -237,10 +237,14 @@ impl Limelight {
 /// as long as you mind his boots; they spare nobody.
 ///
 /// (And they have learned to stand still for a voice from a telephone before that, as he has.)
+///
+/// And when everything stops, so does whoever has a clock of his own: held the way the sky holds
+/// them (`events::hold_everyone`), which each of them knows how to be.
 #[allow(clippy::type_complexity)]
 pub fn spellbound(
     mut commands: Commands,
     planet: Res<CurrentPlanet>,
+    hush: Res<Hush>,
     him: Query<(&Boss, &Enemy, &Fight)>,
     mut q: Query<(Entity, &mut Enemy, Has<Watches>, Option<&mut Stunned>, Has<NetEnemy>), (Without<Boss>, Without<Part>, Without<crate::interact::Pot>)>,
     watchers: Query<(), With<Watches>>,
@@ -252,17 +256,19 @@ pub fn spellbound(
     if !(on.is_empty() && limelight.0.is_empty()) {
         *limelight = Limelight(on, planet.radius);
     }
-    if still.is_empty() && watchers.is_empty() {
+    if still.is_empty() && watchers.is_empty() && !hush.0 {
         return;
     }
     for (id, mut e, had, stunned, streamed) in &mut q {
         let is = still.iter().any(|(spell, _)| gapes(spell, &e, &planet));
-        if is && !streamed {
+        if (is || hush.0) && !streamed {
             // (whoever attacks asks for this, today's and tomorrow's; it wears off by itself)
             match stunned {
                 Some(mut s) => s.secs = s.secs.max(0.2),
                 None => _ = commands.entity(id).try_insert(Stunned { secs: 0.2 }),
             }
+        }
+        if is && !streamed {
             e.slow = e.slow.max(0.9);
         }
         if is && !had {

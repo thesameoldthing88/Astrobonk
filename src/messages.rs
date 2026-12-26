@@ -237,10 +237,35 @@ pub enum Sfx {
     Sigh,
     Shiver,
     Yelp,
+    // ---- the new neighbours (`neighbours::noise`) ----
+    /// A nesting doll comes open.
+    Nest,
+    /// An answering machine: please speak after it.
+    Beep,
+    /// A satellite takes your measure.
+    Sonar,
+    /// A vacuum cleaner chokes on something, and lets go of it; and its bag, all at once.
+    Choke,
+    Bag,
+    /// A finger on somebody's lips.
+    Shush,
+    /// A piñata is hit, and thinks it is funny.
+    Sweets,
+    Giggle,
     /// Something nice that is not a level: a power-up, an opened cage, a cursed elite's loot.
     Boon,
     /// The yo-yo finds a shin, and goes home along its string.
     Yoyo,
+    // The sky does something (`events.rs`): a star on its way, and here; the light goes, and comes
+    // back; every cap on the planet opens; somebody plays the tune on one finger; every cap on the
+    // planet lets go.
+    Starfall,
+    Starhit,
+    Umbra,
+    Diamond,
+    Unfold,
+    OneFinger,
+    LetGo,
     // ---- the bosses (P13, P20; `bosses/noise.rs`) ----
     /// The Party Line rings: two bells and a hammer between them.
     PhoneRing,

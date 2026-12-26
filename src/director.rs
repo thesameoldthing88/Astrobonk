@@ -381,6 +381,10 @@ pub fn bank_results(
     save.counters.best_level = save.counters.best_level.max(p_level);
     save.counters.static_secs_best = save.counters.static_secs_best.max(run.static_secs_peak.max(run.static_timer).min(did.static_secs));
     save.counters.runs_started += 1;
+    // (and whoever he was tonight is one of those who walk past in a whiteout)
+    if let Some(suit) = sheet.suit {
+        save.hang_up(suit);
+    }
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
         save.counters.runs_won += 1;

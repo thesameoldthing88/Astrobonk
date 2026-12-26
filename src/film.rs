@@ -6,8 +6,10 @@
 //! | flag | default | what |
 //! |---|---|---|
 //! | `--from S` `--secs S` | scene's own | which stretch of the scene to keep |
-//! | `--every N` | 1 | keep every Nth frame |
+//! | `--every N` | 1 | keep every Nth frame (the ones between happen, and are not drawn) |
 //! | `--hud` | off | leave the HUD on |
+//! | `--clock` | off | save nothing, and log what a drawn frame costs, second by second |
+//! | `--without` | off | an event's scene, and no event: what `--clock` is to be compared with |
 //! | `--arms A,B` | Wrench | what he is carrying in `arms` (`WeaponKind::named`) |
 //!
 //! | scene | what happens |
@@ -23,9 +25,11 @@
 //! | `loot` | everything there is to pick up, thrown down in front of him, and then picked up |
 //! | `run` | he runs, jumps twice, lands, goes onto the shell, and comes back past his own tracks |
 //! | `ring` | six hundred kills later, he looks up |
+//! | `doll` `node` `wisps` `vacuum` `gnome` `librarian` `pinata` | a new neighbour does its thing to him (`neighbours::film`) |
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
+//! | `eclipse` `stars` `storm` `devils` `bloom` `whiteout` | a planetary event from start to end (`film/sky.rs`) |
 
 use crate::content::enemies::EnemyKind;
 use crate::content::weapons::WeaponKind;
@@ -42,6 +46,8 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
+mod sky;
+
 pub const FPS: f32 = 30.0;
 /// Frames drawn before the clapper, once the curtain is up: the drop settles.
 const LEADER: u32 = 30;
@@ -53,10 +59,13 @@ impl Plugin for FilmPlugin {
         if !crate::dev_flag("--film") {
             return;
         }
+        app.add_plugins(crate::neighbours::film::plugin);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
-            .add_systems(Update, shoot.after(stage).after(stunt))
+            .add_systems(Update, (sky::clock, shoot, blink).chain().after(stage).after(stunt).after(sky::stage).after(sky::stunt))
+            .add_systems(Update, sky::stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
+            .add_systems(Update, sky::stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
             .add_systems(Update, clear_the_set.before(crate::enemies::receive))
             .add_systems(Update, stage.run_if(in_state(AppState::InRun)).before(crate::combat::apply_hits))
             .add_systems(Update, stunt.run_if(in_state(AppState::InRun)).after(crate::player::gather_local_input).before(crate::player::player_input))
@@ -65,7 +74,7 @@ impl Plugin for FilmPlugin {
 }
 
 #[derive(Resource)]
-struct Reel {
+pub struct Reel {
     scene: String,
     out: String,
     from: f32,
@@ -77,7 +86,24 @@ struct Reel {
     frame: u32,
     kept: u32,
     after: u32,
+    /// Nobody will see this frame.
+    unseen: bool,
+    /// The frames are timed, not kept.
+    clock: bool,
     cast: Vec<Entity>,
+}
+
+/// What a scene that is kept somewhere else needs of it (`neighbours::film`).
+impl Reel {
+    pub fn scene(&self) -> &str {
+        &self.scene
+    }
+    pub fn rolling(&self) -> bool {
+        self.leader == 0
+    }
+    pub fn cast(&mut self) -> &mut Vec<Entity> {
+        &mut self.cast
+    }
 }
 
 impl Reel {
@@ -97,10 +123,11 @@ impl Reel {
             "loot" => (0.2, 4.0),
             "run" => (0.2, 7.0),
             "ring" => (9.0, 3.0),
+            who if crate::neighbours::film::length(who).is_some() => crate::neighbours::film::length(who).unwrap_or_default(),
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),
-            _ => (0.0, 10.0),
+            other => sky::scene(other).map_or((0.0, 10.0), |(_, from, secs)| (from, secs)),
         };
         let leader = if scene == "curtain" { 1 } else { LEADER };
         Self {
@@ -114,15 +141,17 @@ impl Reel {
             frame: 0,
             kept: 0,
             after: 0,
+            unseen: false,
+            clock: args.iter().any(|a| a == "--clock"),
             cast: Vec::new(),
         }
     }
-    fn t(&self) -> f32 {
+    pub fn t(&self) -> f32 {
         self.frame as f32 / FPS
     }
 }
 
-fn shoot(
+pub fn shoot(
     mut commands: Commands,
     mut reel: ResMut<Reel>,
     state: Res<State<AppState>>,
@@ -130,14 +159,7 @@ fn shoot(
     curtain: Res<crate::curtain::Curtain>,
     mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>,
     mut exit: MessageWriter<AppExit>,
-    (mut lenses, mut shut): (Query<(Entity, &mut Camera)>, Local<Vec<Entity>>),
 ) {
-    // (between two pictures that are kept nobody has to draw anything: that is what takes the time)
-    for id in shut.drain(..) {
-        if let Ok((_, mut c)) = lenses.get_mut(id) {
-            c.is_active = true;
-        }
-    }
     if !reel.hud {
         for mut v in &mut roots {
             v.set_if_neq(Visibility::Hidden);
@@ -156,6 +178,7 @@ fn shoot(
         return;
     }
     let t = reel.t();
+    reel.unseen = true;
     if t >= reel.from + reel.secs {
         // let the last pictures reach the disk
         reel.after += 1;
@@ -167,15 +190,32 @@ fn shoot(
     }
     if t >= reel.from && (reel.frame - (reel.from * FPS) as u32) % reel.every == 0 {
         let file = format!("{}-{:04}.png", reel.out, reel.kept);
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
-        reel.kept += 1;
-    } else if reel.every > 1 {
-        for (id, mut c) in lenses.iter_mut().filter(|(_, c)| c.is_active) {
-            c.is_active = false;
-            shut.push(id);
+        if !reel.clock {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
         }
+        reel.kept += 1;
+        reel.unseen = false;
     }
     reel.frame += 1;
+}
+
+/// A frame that is not kept is not drawn: every lens is shut for it. (Drawing is nearly all of the
+/// time that a film takes on a machine without a graphics card.)
+fn blink(reel: Res<Reel>, mut cams: Query<(Entity, &mut Camera)>, mut shut: Local<Vec<Entity>>) {
+    if reel.unseen {
+        for (e, mut cam) in &mut cams {
+            if cam.is_active {
+                cam.is_active = false;
+                shut.push(e);
+            }
+        }
+    } else {
+        for e in shut.drain(..) {
+            if let Ok((_, mut cam)) = cams.get_mut(e) {
+                cam.is_active = true;
+            }
+        }
+    }
 }
 
 /// A scene that brings its own cast wants no reception (`enemies::receive`).
@@ -233,7 +273,7 @@ fn fight(
 }
 
 /// Did the clock pass `at` this frame?
-fn cue(reel: &Reel, at: f32) -> bool {
+pub fn cue(reel: &Reel, at: f32) -> bool {
     let t = reel.t();
     reel.leader == 0 && t >= at && t - 1.0 / FPS < at
 }

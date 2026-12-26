@@ -258,6 +258,17 @@ impl Kit {
             .sum()
     }
 
+    /// The narrowest column in which the words take no more lines than they do in this one: lines of
+    /// one length, and no last word left standing by itself.
+    pub fn snug(&self, script: Script, words: &str, size: f32, wide: f32) -> f32 {
+        let n = self.lines(script, words, size, wide);
+        let mut w = wide;
+        while n > 1 && self.lines(script, words, size, w - 3.0) == n {
+            w -= 3.0;
+        }
+        (w + 3.0).min(wide)
+    }
+
     /// A patch, `size` units across.
     pub fn patch(&self, p: Patch, size: f32) -> (Node, ImageNode) {
         (Node { width: Val::Px(size), height: Val::Px(size), flex_shrink: 0.0, ..default() }, self.patch_image(p))

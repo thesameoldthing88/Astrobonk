@@ -90,6 +90,11 @@ pub enum LimbTag {
     /// One of a pair that do not match, about its own middle: which of the two is the big one,
     /// and how big, is the individual's.
     Odd = 23,
+    /// Two that mean something else on every kind that wears them, for what only one body in the
+    /// world does: the shader asks whose they are (`horde/neighbours.rs`). From the top down, out
+    /// of the way of the next that everybody can use.
+    Own2 = 30,
+    Own = 31,
 }
 
 /// Joint (xyz, model space) and `LimbTag` code (w) of a vertex. Only on meshes that tagged a

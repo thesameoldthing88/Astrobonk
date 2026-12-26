@@ -11,7 +11,7 @@ use crate::armory::{Arced, WeaponFired};
 use crate::audio::{Desk, Ear};
 use crate::bosses::{self, Began, Does, Fight, Ground, Shape, Step};
 use crate::combat::Beam;
-use crate::config::{SKIM_BLAST_RADIUS, SPORE_RADIUS};
+use crate::config::{GNOME_TOUCH, SKIM_BLAST_RADIUS, SPORE_RADIUS};
 use crate::content::enemies::BossKind;
 use crate::content::weapons::WeaponKind;
 use crate::bestiary::TelegraphOwner;
@@ -256,7 +256,7 @@ pub fn hear_the_misses(desk: Res<Desk>, ear: Ear, time: Res<Time<Real>>, mut wor
 }
 
 /// A held sound is only spoken about when something about it changes.
-fn say_held(desk: &Desk, h: Hold, want: (f32, f32), had: &mut (f32, f32)) {
+pub(crate) fn say_held(desk: &Desk, h: Hold, want: (f32, f32), had: &mut (f32, f32)) {
     if (want.0 - had.0).abs() > 0.04 || (want.0 == 0.0) != (had.0 == 0.0) || (want.0 > 0.0 && (want.1 - had.1).abs() > 0.03) {
         *had = want;
         desk.say(Cmd::Hold(h, want.0, want.1));
@@ -313,8 +313,9 @@ pub fn hear_the_ground(
             (true, false) => say(Sfx::Slam, -1.0, 1.0, pos),
             // (a Meteoric elite brings its own: `affixes::AffixFx::Slam`)
             (true, true) => {}
-            // (and so do a spore, `gimmicks`, and a Mimic, which has just bitten the floor)
-            _ if d.radius == SPORE_RADIUS || !near => {}
+            // (and so do a spore, `gimmicks`, and a Mimic, which has just bitten the floor; and a
+            // gnome has never made a sound in its life)
+            _ if d.radius == SPORE_RADIUS || d.radius == GNOME_TOUCH || !near => {}
             // a shell, a diver
             (false, false) => say(Sfx::Boom, -2.0, 2.0, pos),
             _ if d.radius == SKIM_BLAST_RADIUS => say(Sfx::Boom, -1.0, 1.0, pos),

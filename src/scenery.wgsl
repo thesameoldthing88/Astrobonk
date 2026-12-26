@@ -22,6 +22,7 @@
     mesh_view_bindings::{globals, lights, view},
 }
 #endif
+#import astrobonk::life::{Life, gone_by, flash, spent}
 
 struct Scenery {
     // the beds of the strata, bottom up; w = where in the repeat each starts (metres)
@@ -35,6 +36,10 @@ struct Scenery {
     hero: vec4<f32>,
     // what has ducked out of the lens: x = which thing, y = how much of it still stands, m
     ducked: array<vec4<f32>, 4>,
+    // how alive it is, in a spore bloom (life.wgsl); nought the rest of the time
+    bloom: Life,
+    // x = nothing stands further from the lens than this, metres (0 = everything does)
+    swallowed: vec4<f32>,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> scenery: Scenery;
@@ -50,6 +55,10 @@ fn hides_him(p: vec3<f32>) -> bool {
 #else
     let v = p - view.world_position.xyz;
     if dot(v, v) < 7.0 {
+        return true;
+    }
+    // (nor may what the snow has swallowed stand in front of those who walk behind it: whiteout.rs)
+    if scenery.swallowed.x > 0.0 && dot(v, v) > scenery.swallowed.x * scenery.swallowed.x {
         return true;
     }
     if scenery.hero.w <= 0.0 {
@@ -159,7 +168,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if paint.a > 0.95 {
         // as painted
     } else if paint.a > 0.45 {
-        glow = paint.rgb * mood(paint.a, floor(dot(p, vec3<f32>(0.71, 0.43, 0.57)) / 2.5));
+        let mine = floor(dot(p, vec3<f32>(0.71, 0.43, 0.57)) / 2.5);
+        glow = paint.rgb * mood(paint.a, mine);
+        // (whatever breathes is alive, and has its part in a bloom)
+        if scenery.bloom.from_.w > 0.0 && paint.a > 0.55 && paint.a < 0.65 {
+            let gone = gone_by(scenery.bloom, normalize(p), 0.0);
+            let bright = 1.75 * scenery.bloom.life.x * (1.0 - spent(gone, fract(mine * 0.37)));
+            glow = mix(glow, paint.rgb * bright + vec3<f32>(0.9, 0.7, 0.8) * flash(gone), scenery.bloom.from_.w);
+        }
         col = vec3<f32>(0.0);
     } else {
         let px = max(length(dpdx(p)), length(dpdy(p)));

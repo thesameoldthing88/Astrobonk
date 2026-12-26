@@ -76,6 +76,15 @@ struct Look {
 // They are nearly half of any crowd, so there is more than one way to be one (horde::self_check
 // holds it to this row of the table).
 const SHAMBLER: u32 = 0u;
+// The seven new neighbours (src/horde/neighbours.rs), some of whom say something where another's
+// seed is: how many messages, how full a bag, how he stands and how much of him is stone.
+const SHROOM: u32 = 16u;
+const NODE: u32 = 17u;
+const WISP: u32 = 18u;
+const VACUUM: u32 = 19u;
+const GNOME: u32 = 20u;
+const HERALD: u32 = 21u;
+const PINATA: u32 = 22u;
 // The table has the crowd from the top, everybody there is only one of from here on, and the
 // Craterpillar's beads at the very end (horde::Body::row).
 const BOSSES: u32 = 32u;
@@ -101,6 +110,7 @@ struct Act {
     bite: f32,
     heat: f32,
     state: u32,
+    word: u32,
     aura: u32,
     seed: f32,
     seed2: f32,
@@ -137,6 +147,13 @@ fn decode(tag: u32, kind: u32) -> Act {
     let id = f32(select(own, 0u, kind == JUDGE || rigged(kind))) + f32(kind) * 7.0;
     a.seed = hash(id + 3.0);
     a.seed2 = hash(id * 1.7 + 41.0);
+    if kind == NODE || kind == VACUUM || kind == GNOME {
+        a.word = own;
+        // (two of these never take a step, and have their seed where their steps would be)
+        let still = f32(select(tag & 127u, 0u, kind == VACUUM)) + f32(kind) * 7.0;
+        a.seed = hash(still + 3.0);
+        a.seed2 = hash(still * 1.7 + 41.0);
+    }
     return a;
 }
 
@@ -196,6 +213,9 @@ struct Posed {
     p: vec3<f32>,
     n: vec3<f32>,
 }
+
+// How far up a vacuum cleaner's neck is all neck (`graviton` in horde/neighbours.rs).
+const HOSE: f32 = 0.86;
 
 // About Y, then Z, then X: a body twists before it rolls and rolls before it leans.
 fn turn_about(v: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
@@ -283,8 +303,11 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     let swing = select(-stride, stride, left);
     let bounce = cos(beat * 2.0) * on;
     let late = sin(beat * 2.0 - 1.2) * on;
-    let breath = sin(t * 2.1 + sd);
-    let idle = sin(t * 1.7 + sd * 2.0 + select(1.4, 0.0, left) + j.x);
+    let mine = which_kind(limb.w);
+    // (a garden gnome does not breathe)
+    let life = select(1.0, 0.0, mine == GNOME);
+    let breath = sin(t * 2.1 + sd) * life;
+    let idle = sin(t * 1.7 + sd * 2.0 + select(1.4, 0.0, left) + j.x) * life;
     let slack = t * (2.6 + a.seed * 1.4) + sd * 3.0 + f32(tag) * 2.3;
     // (nobody has two of a boss, which is how to know one; and a house does not flinch, it winces)
     let flinch = a.hit * select(1.0, 0.22, k.skin.w <= 0.0);
@@ -299,6 +322,13 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
     tall += snap * 0.16 - rear * 0.16 - wound * 0.12 - flinch * 0.20;
     if hovers {
         roll += a.turn * 0.42 + breath * 0.10;
+    }
+    if mine == PINATA {
+        // it has no knees and no idea: it goes like a rocking horse
+        lean += 0.24 * stride;
+    } else if mine == GNOME {
+        // he bends down to you a little, and then rather a lot
+        lean -= select(0.0, 0.10, (a.word & 7u) == 3u) + select(0.0, 0.24, (a.word & 7u) == 5u);
     }
     if dizzy {
         lean += cos(t * 4.6 + sd) * 0.17;
@@ -421,6 +451,61 @@ fn pose(pos: vec3<f32>, nrm: vec3<f32>, uv: vec2<f32>, limb: vec4<f32>, a: Act, 
         case 23u: { // two eyes that came off different things
             let big = (j.x < 0.0) != other;
             q *= select(1.0, select(0.69, 1.45, j.x > 0.0), other) * select(1.0, 0.88 + 0.24 * a.seed2, big);
+        }
+        case 30u, 31u: { // the new neighbours' own (src/horde/neighbours.rs)
+            let first = tag == 31u;
+            if mine == SHROOM { // the half that opens: a clack at every hop, a gape for a bite
+                ang.x = 0.09 * max(late, 0.0) + rear * 0.66 - snap * 0.06 + flinch * 0.42;
+                if helpless { ang.x = select(0.30 + 0.20 * limp, 1.10 + 0.25 * limp, dead); }
+            } else if mine == NODE { // the receiver, when there is somebody on the line
+                let ring = max(wound, snap);
+                q.y += 0.085 * abs(sin(t * 41.0)) * ring + 0.05 * snap;
+                ang.z = 0.15 * sin(t * 33.0) * ring;
+                if helpless { ang.z = 0.45 + 0.30 * limp; q.y += 0.12; }
+            } else if mine == WISP { // whiskers: back in the wind, and out like a cat's before it fires
+                var spread = 0.10 * idle + 0.06 * breath - 0.16 * go + 1.15 * bright + 0.05 * sin(t * 53.0) * wound - 0.5 * snap;
+                if helpless { spread = 0.8 * limp; }
+                ang = vec3<f32>(-j.y, j.x, 0.0) * spread * 4.6;
+            } else if mine == VACUUM && first { // a neck like a snake in a basket's
+                let h = clamp((pos.y - j.y) / HOSE, 0.0, 1.0);
+                let suck = smoothstep(0.85, 1.0, a.heat);
+                // (whatever it got goes down in lumps)
+                let gulp = max(sin(h * 9.0 + t * 12.0), 0.0);
+                q += outward(limb.w) * 0.060 * gulp * gulp * gulp * suck * (1.0 - h * h * h);
+                ang = vec3<f32>(0.07 * sin(t * 1.3 - h * 2.4) - 0.40 * bright + rear * 0.45 - snap * 0.55 + flinch * 0.5, a.turn * 0.8, 0.17 * sin(t * 1.6 - h * 2.0) * (1.0 - 0.7 * bright));
+                ang.x += 0.025 * sin(t * 47.0) * suck;
+                if helpless { ang = vec3<f32>(limper * 0.8, 0.0, limp); }
+                ang *= h;
+            } else if mine == VACUUM { // and a bag, which hangs down behind until there is something in it
+                let full = f32(a.word) / 127.0;
+                let shake = 1.0 + 0.045 * sin(t * 17.0 + pos.y * 9.0) * smoothstep(0.85, 1.0, a.heat);
+                q *= vec3<f32>(shake, 1.0, shake) * mix(vec3<f32>(0.60, 0.86, 0.60), vec3<f32>(1.62, 1.34, 1.62), full);
+                ang = vec3<f32>(mix(1.05, 0.06, smoothstep(0.0, 0.45, full)) + 0.12 * late + 0.05 * breath, 0.0, 0.10 * stride);
+                if helpless { ang = vec3<f32>(1.1 + 0.4 * limp, 0.0, limper * 0.6); }
+            } else if mine == GNOME { // one pose at a time, and nobody has ever seen him change it
+                let side = select(-1.0, 1.0, j.x > 0.0);
+                switch a.word & 7u {
+                    // his head on one side
+                    case 1u: { ang = select(vec3<f32>(0.0, 0.0, 0.34), vec3<f32>(0.0), first); }
+                    // a small wave, the hand beside his hat (his arm is all one piece: elbow out, and up)
+                    case 2u: { ang = select(vec3<f32>(0.0, 0.0, -0.16), select(vec3<f32>(0.0), vec3<f32>(-1.734, 2.177, 2.667), j.x > 0.0), first); }
+                    // hands at his sides, and forward for a better look
+                    case 3u: { ang = select(vec3<f32>(-0.16, 0.0, 0.10), vec3<f32>(-1.05, -0.35 * side, 0.0), first); }
+                    // oh, you did not see that, did you
+                    case 4u: { ang = select(vec3<f32>(-0.06, 0.0, -0.24), vec3<f32>(0.72, 0.0, -0.10 * side), first); }
+                    // there you are
+                    case 5u: { ang = select(vec3<f32>(-0.30, 0.0, 0.0), vec3<f32>(0.62, 0.78 * side, 0.0), first); }
+                    default: {}
+                }
+                if dead { ang = vec3<f32>(limp * 0.5, 0.0, limper * 0.4); }
+            } else if first { // the arm that points
+                ang = vec3<f32>(1.56 * smoothstep(0.0, 0.5, a.heat) + 0.05 * idle + rear * 0.8 + snap * 0.9 + flinch * 0.35, 0.0, -0.05 + 0.03 * breath);
+                ang.z += 0.02 * sin(t * 43.0) * wound;
+                if helpless { ang = vec3<f32>(limp * 0.7, 0.0, limper * 0.4 - 0.3); }
+            } else { // her head, and the finger on its lips
+                ang = vec3<f32>(-0.14 * bright - 0.10 * snap, a.turn * 0.6, 0.10 * sin(t * 0.9 + sd));
+                if helpless { ang.z = 0.35 * limp; }
+            }
         }
         default: {}
     }
@@ -771,6 +856,12 @@ const SPEAKER: i32 = 10;
 const EDGE: i32 = 11;
 const VISOR: i32 = 12;
 const SHINE: i32 = 13;
+const NEST: i32 = 14;
+const MACHINE: i32 = 15;
+const MAW: i32 = 16;
+const GNOME_FACE: i32 = 17;
+const SPECS: i32 = 18;
+const FRINGE: i32 = 19;
 
 struct Paint {
     base: vec3<f32>,
@@ -1089,6 +1180,305 @@ fn pilot(world: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>, instance: u32, 
     o.glow = glow + vec3<f32>(0.10, 0.30, 0.36) * rim * k.eye.w * select(1.0, 0.0, a.state == DEAD);
     return o;
 }
+
+// ---- the new neighbours' own pictures (src/horde/neighbours.rs)
+
+// A nesting doll, painted by the same patient hand in three sizes: and each time the smile came
+// out a little wider.
+fn doll_face(q: vec2<f32>, skin: vec3<f32>, size: f32, w: f32, a: Act, k: Kind, t: f32) -> Paint {
+    var o = plain(skin);
+    o.gloss = 0.22;
+    o.face = 1.0;
+    let near = 1.0 - smoothstep(0.14, 0.42, w);
+    let alarm = alarmed(a);
+    let grin = clamp((1.95 - size) / 1.05, 0.0, 1.0);
+    let m = vec2<f32>(abs(q.x), q.y);
+    var c = skin;
+    c = mix(c, vec3<f32>(0.90, 0.16, 0.20), 0.8 * inside(length(m - vec2<f32>(0.62, -0.26)) - 0.17, w + 0.05));
+    // hair in two wings from a parting, and a curl on each cheek
+    let hair = min(length((m - vec2<f32>(0.56, 1.02)) * vec2<f32>(0.86, 1.0)) - 0.60, length(m - vec2<f32>(0.93, 0.10)) - 0.17);
+    c = mix(c, vec3<f32>(0.105, 0.030, 0.022), inside(hair, w));
+    // eyes that were painted open
+    let e = m - vec2<f32>(0.36, 0.06);
+    let look = gaze(a, t) * vec2<f32>(0.10, 0.07);
+    let ball = length(e * vec2<f32>(1.12, 0.94)) - 0.235;
+    let pupil = length(vec2<f32>(q.x - sign(q.x) * 0.36, q.y - 0.06) - look) - 0.135 * (1.0 - 0.3 * alarm);
+    let shut = blink(a, t);
+    let lid = e.y - 0.26 + 0.52 * shut;
+    var white = inside(max(ball, lid), w);
+    var dark = inside(max(pupil, lid), w);
+    // three lashes, and a line over them
+    let lash = min(segment(e, vec2(0.13, 0.17), vec2(0.27, 0.30)), min(segment(e, vec2(0.02, 0.24), vec2(0.06, 0.38)), segment(e, vec2(0.20, 0.07), vec2(0.36, 0.13)))) - 0.026;
+    let rim = max(abs(ball) - 0.032, -0.05 - e.y);
+    var line = inside(min(rim, lash), w) * near;
+    if a.state == DEAD {
+        white = 0.0;
+        dark = inside(cross_mark(e, 0.17, 0.055), w);
+        line = 0.0;
+    } else if a.state == STUNNED {
+        white = inside(ball, w);
+        dark = white * inside(spiral(vec2<f32>(q.x - sign(q.x) * 0.36, e.y) * 3.4, t * 0.9) / 3.4, w);
+    }
+    c = mix(c, k.white.rgb, white);
+    c = mix(c, INK, max(dark, line));
+    let spark = inside(length(vec2<f32>(q.x - sign(q.x) * 0.36, q.y - 0.06) - look - vec2<f32>(-0.05, 0.06)) - 0.042, w) * near * f32(a.state == ALIVE) * (1.0 - shut);
+    c = mix(c, vec3<f32>(1.0), spark);
+    o.hot = alarm * white * (1.0 - max(dark, line)) * (1.0 - spark);
+    // the smile: a rosebud, a smile, and all of its teeth
+    let wide = mix(0.17, 0.60, grin);
+    let sag = mix(0.075, 0.33, grin);
+    let x = q.x / wide;
+    let curve = -0.58 + sag * x * x;
+    let lips = max(abs(q.y - curve) - mix(0.055, 0.035, grin), abs(q.x) - wide);
+    let open = smoothstep(0.35, 0.75, grin);
+    let mouth = max(max(curve - q.y, q.y + 0.58 - sag * 0.98), abs(q.x) - wide);
+    let teeth = inside(mouth, w) * open;
+    let gap = inside(min(abs(fract(q.x * 6.5) - 0.5) / 6.5 - 0.010, abs(q.y + 0.58 - sag * 0.60) - 0.012), w) * near;
+    c = mix(c, vec3<f32>(0.62, 0.030, 0.050), inside(lips, w));
+    c = mix(c, mix(vec3<f32>(0.96, 0.92, 0.82), INK, gap), teeth);
+    c = mix(c, INK, inside(max(abs(mouth) - 0.030, abs(q.x) - wide - 0.03), w) * open * near);
+    // it is a little way in, behind glass
+    let deep = smoothstep(1.02, 0.84, length(q));
+    c *= mix(0.30, 1.0, deep);
+    o.base = c;
+    // (there is a night light in there)
+    o.glow = c * (0.20 + 0.42 * white) * k.eye.w * select(1.0, 0.0, a.state == DEAD);
+    return o;
+}
+
+// A row of flowers round her lower half: -1..1 is once round, and as wide as the band is high.
+fn flowers(q: vec2<f32>, lacquer: vec3<f32>, w: f32) -> vec3<f32> {
+    let i = floor((q.x * 0.5 + 0.5) * 7.0);
+    let p = vec2<f32>((fract((q.x * 0.5 + 0.5) * 7.0) - 0.5) * 0.40, q.y * 0.1175);
+    let e = max(w * 0.1175, 0.0015);
+    let r = length(p);
+    let petals = r - 0.058 - 0.022 * cos(atan2(p.y, p.x) * 5.0 - 1.5708);
+    let b = vec2<f32>(abs(p.x) - 0.128, p.y - sign(p.x) * (p.x - sign(p.x) * 0.128) * 0.5);
+    let leaf = length(b * vec2<f32>(1.0, 2.2)) - 0.056;
+    var c = mix(lacquer, vec3<f32>(0.20, 0.62, 0.24), inside(leaf, e));
+    c = mix(c, select(vec3<f32>(1.0, 0.86, 0.60), vec3<f32>(0.92, 0.17, 0.30), fract(i * 0.5) > 0.2), inside(petals, e));
+    c = mix(c, vec3<f32>(0.90, 0.46, 0.05), inside(r - 0.026, e));
+    // gold above and below, a hair wide
+    return mix(c, vec3<f32>(0.86, 0.45, 0.06), inside(abs(abs(q.y) - 0.90) - 0.075, w));
+}
+
+// Seven strokes to a digit, as far as they are lit (0..99; the unlit ones are a shadow on the glass).
+fn digits(q: vec2<f32>, n: u32, w: f32) -> f32 {
+    let tens = q.x < 0.0;
+    let d = select(n % 10u, (n / 10u) % 10u, tens);
+    var lit = array<u32, 10>(0x3Fu, 0x06u, 0x5Bu, 0x4Fu, 0x66u, 0x6Du, 0x7Du, 0x07u, 0x7Fu, 0x6Fu);
+    var p = (q - vec2<f32>(select(0.44, -0.44, tens), 0.0)) / 0.31;
+    p.x -= 0.10 * p.y;
+    var on = 9.0;
+    let m = vec2<f32>(abs(p.x), p.y);
+    let bits = lit[d];
+    // (across: top, middle, bottom; then down each side)
+    if (bits & 1u) != 0u { on = min(on, segment(p, vec2(-0.44, 1.0), vec2(0.44, 1.0))); }
+    if (bits & 64u) != 0u { on = min(on, segment(p, vec2(-0.44, 0.0), vec2(0.44, 0.0))); }
+    if (bits & 8u) != 0u { on = min(on, segment(p, vec2(-0.44, -1.0), vec2(0.44, -1.0))); }
+    let above = select(2u, 32u, p.x < 0.0);
+    let below = select(4u, 16u, p.x < 0.0);
+    if (bits & above) != 0u { on = min(on, segment(m, vec2(0.56, 0.14), vec2(0.56, 0.86))); }
+    if (bits & below) != 0u { on = min(on, segment(m, vec2(0.56, -0.86), vec2(0.56, -0.14))); }
+    return inside(on - 0.15, w / 0.31);
+}
+
+// An answering machine: what is behind its window, how many there are, and the one light.
+fn machine(face: vec2<f32>, what: i32, own: vec3<f32>, w: f32, a: Act, k: Kind, t: f32) -> Paint {
+    var o = plain(own);
+    // (a picture is drawn for whoever is reading it)
+    let q = vec2<f32>(-face.x, face.y);
+    let life = select(1.0, 0.0, a.state == DEAD);
+    let near = max(smoothstep(0.02, 0.5, a.heat), snap_forward(a.bite));
+    if what == 2 {
+        // it is the one thing you see from across a crater
+        let pulse = 0.30 + 0.30 * smoothstep(-0.2, 0.6, sin(t * 2.6));
+        o.base = look.danger.rgb * 0.25;
+        o.gloss = 0.1;
+        o.hot = max(pulse, near);
+        o.glow = look.danger.rgb * near * 0.8 * life;
+        return o;
+    }
+    o.gloss = 0.12;
+    if what == 1 {
+        let n = digits(q, a.word, w);
+        o.base = mix(own * 0.35, k.white.rgb, n);
+        o.glow = k.white.rgb * n * mix(0.85, 1.7, near) * life + own * 0.12 * life;
+        return o;
+    }
+    o.face = 1.0;
+    // a cassette: a cream shell, a stripe on its label, and the dark slot its two reels look out of
+    let shell = max(abs(q.x) - 0.93, abs(q.y) - 0.345);
+    var c = mix(vec3<f32>(0.020, 0.018, 0.032), vec3<f32>(0.62, 0.55, 0.40), inside(shell, w));
+    c = mix(c, vec3<f32>(0.09, 0.36, 0.42), inside(max(abs(q.x) - 0.86, abs(q.y - 0.255) - 0.038), w));
+    let slot = segment(q, vec2<f32>(-0.50, -0.045), vec2<f32>(0.50, -0.045)) - 0.225;
+    c = mix(c, INK, inside(slot, w));
+    let e = vec2<f32>(abs(q.x) - 0.47, q.y + 0.045);
+    let r = length(e);
+    // (they stand still while it listens, and look at you)
+    let spin = t * 2.3 * sign(q.x);
+    let teeth = 0.030 * smoothstep(0.1, 0.5, cos((atan2(e.y, e.x) + spin) * 6.0));
+    let alarm = smoothstep(0.02, 0.4, a.heat);
+    var white = inside(abs(r - 0.150) - 0.055 + 0.0 * teeth, w);
+    white = max(white, inside(max(r - 0.12, 0.070 - teeth * 1.6 - r), w));
+    let hub = inside(length(e - gaze(a, t) * vec2<f32>(sign(q.x) * 0.05, 0.05)) - 0.072, w) * alarm;
+    white = max(white * (1.0 - hub), 0.0);
+    if a.state == DEAD { white = inside(cross_mark(e, 0.13, 0.045), w); }
+    if a.state == STUNNED { white = inside(r - 0.20, w) * (1.0 - inside(spiral(e * 4.0, t * 0.9) / 4.0, w)); }
+    c = mix(c, vec3<f32>(0.95, 0.93, 0.86), white);
+    o.base = c;
+    o.hot = alarm * white;
+    o.glow = (c * 0.30 + k.white.rgb * white * 0.55) * k.eye.w * life;
+    return o;
+}
+
+// Down a vacuum cleaner: dark, and while it breathes all the dust of a world running down it.
+fn maw(q: vec2<f32>, own: vec3<f32>, w: f32, a: Act, t: f32) -> Paint {
+    var o = plain(own * 0.4);
+    o.gloss = 0.9;
+    let p = q * vec2<f32>(1.0, 2.6);
+    let r = length(p) + 0.02;
+    let run = sin(atan2(p.y, p.x) * 3.0 - 6.0 * log(r) - t * 13.0);
+    let dust = smoothstep(0.35, 0.9, run) * smoothstep(0.12, 0.55, r) * smoothstep(0.80, 1.0, a.heat);
+    o.base = mix(o.base, vec3<f32>(0.62, 0.56, 0.52), dust * 0.75);
+    o.glow = vec3<f32>(0.20, 0.17, 0.16) * dust;
+    return o;
+}
+
+// A garden gnome's eyes and his smile. Nothing in them moves while you are looking.
+fn gnome(q: vec2<f32>, what: i32, own: vec3<f32>, w: f32, a: Act, k: Kind) -> Paint {
+    var o = plain(own);
+    o.gloss = 0.2;
+    o.face = 1.0;
+    let near = 1.0 - smoothstep(0.20, 0.6, w);
+    let keen = (a.word & 7u) == 5u;
+    if what == 1 {
+        // teeth, and more of them than there were
+        let wide = select(0.70, 0.95, keen);
+        let sag = select(0.40, 0.62, keen);
+        let curve = -0.42 + sag * q.x * q.x / (wide * wide);
+        let mouth = max(max(curve - q.y, q.y + 0.42 - sag), abs(q.x) - wide);
+        let teeth = inside(max(mouth + 0.05, q.y * -1.0 - 0.42 + sag * 0.42), w);
+        let gap = inside(abs(fract(q.x * 4.5) - 0.5) / 4.5 - 0.014, w) * near;
+        o.base = mix(own, vec3<f32>(0.17, 0.018, 0.022), inside(mouth, w));
+        o.base = mix(o.base, mix(vec3<f32>(0.90, 0.86, 0.74), vec3<f32>(0.10, 0.05, 0.04), gap), teeth);
+        o.glow = vec3<f32>(0.90, 0.86, 0.74) * teeth * (1.0 - gap) * select(0.02, 0.16, keen);
+        return o;
+    }
+    let r = length(q);
+    if a.state == DEAD {
+        o.base = mix(vec3<f32>(0.5), INK, max(inside(cross_mark(q, 0.44, 0.15), w), inside(0.88 - r, w)));
+        return o;
+    }
+    // painted blue once, looking at whoever stands in front of him
+    let look = vec2<f32>(-a.turn * 0.42, -0.16);
+    let d = length(q - look);
+    var c = k.white.rgb;
+    c = mix(c, vec3<f32>(0.05, 0.22, 0.50), inside(d - 0.50, w));
+    c = mix(c, INK, inside(d - 0.28, w) * near);
+    // merry: the cheeks push up from below, and a brow like a sill
+    let merry = q.y + 0.62 - 0.30 * q.x * q.x;
+    let sill = 0.60 - 0.18 * q.x * q.x - q.y;
+    c = mix(c, vec3<f32>(0.80, 0.36, 0.24), inside(min(merry, sill), w));
+    c = mix(c, INK, inside(min(abs(merry), abs(sill)) - 0.06, w) * near);
+    c = mix(c, INK, inside(0.86 - r, w) * near);
+    let spark = inside(length(q - look - vec2<f32>(-0.17, 0.20)) - 0.16, w);
+    o.base = mix(c, vec3<f32>(1.0), spark);
+    // two points of light, which is all there is of him at night
+    o.glow = vec3<f32>(1.0, 0.95, 0.82) * (spark * 1.1 + 0.05) * k.eye.w;
+    return o;
+}
+
+// The day gets to him from the feet up, and what it has touched is stone (he is still smiling).
+fn stoned(paint: Paint, y: f32, at: vec3<f32>, much: f32) -> Paint {
+    var o = paint;
+    let grain = hash(dot(floor(at * 9.0), vec3<f32>(1.0, 57.0, 113.0)));
+    let line = mix(-0.80, 1.95, much) + 0.07 * sin(at.x * 5.0 + at.z * 7.0);
+    let gone = 1.0 - smoothstep(-0.02, 0.02, y - line);
+    let tone = 0.42 + 0.75 * sqrt(clamp(dot(o.base, vec3<f32>(0.30, 0.55, 0.15)), 0.0, 1.0));
+    let stone = vec3<f32>(0.300, 0.292, 0.300) * tone * (0.86 + 0.28 * grain);
+    o.base = mix(o.base, stone, gone);
+    let edge = (1.0 - smoothstep(0.0, 0.10, abs(y - line))) * step(much, 0.97);
+    o.glow = o.glow * (1.0 - gone) + vec3<f32>(1.0, 0.62, 0.24) * edge * 0.9;
+    o.gloss = mix(o.gloss, 0.92, gone);
+    o.hot *= 1.0 - gone;
+    return o;
+}
+
+// Spectacles with nothing on: and the lips behind that finger.
+fn specs(q: vec2<f32>, what: i32, own: vec3<f32>, frag: vec2<f32>, up: f32, w: f32, a: Act, k: Kind, t: f32) -> Paint {
+    var o = plain(own);
+    o.gloss = 0.15;
+    o.face = 1.0;
+    if what == 1 {
+        o.gloss = 0.6;
+        o.base = mix(own, vec3<f32>(0.20, 0.030, 0.060), inside(length(q * vec2<f32>(1.0, 1.5)) - 0.62, w));
+        return o;
+    }
+    let near = 1.0 - smoothstep(0.35, 0.9, w);
+    let r = length(q);
+    let n = smoothstep(0.34, 0.72, static_snow(frag, up, a, t));
+    var c = own * mix(0.18, 1.0, n);
+    var lit = mix(0.20, 1.0, n);
+    if a.state == DEAD {
+        let x = inside(cross_mark(q, 0.44, 0.13), w);
+        c = mix(vec3<f32>(0.03), own, x);
+        lit = x * 0.4;
+    } else if a.state == STUNNED {
+        let x = inside(spiral(q, t * 0.9), w);
+        c = own * x;
+        lit = x;
+    }
+    // light on the glass, and a black rim
+    let shine = inside(max(abs(q.x + 0.34 - 0.5 * q.y) - 0.09, abs(q.y - 0.1) - 0.50), w) * 0.7;
+    let rim = inside(0.80 - r, w);
+    c = mix(mix(c, vec3<f32>(1.0), shine), INK, rim);
+    o.base = c * 0.4;
+    o.glow = own * lit * (1.0 - rim) * k.eye.w * 0.95;
+    o.hot = alarmed(a) * (1.0 - rim) * (1.0 - 0.6 * n);
+    return o;
+}
+
+// Paper fringe, row over row, and never two the same colour one above the other.
+fn fringe(q: vec2<f32>, w: f32, a: Act, t: f32) -> Paint {
+    var o = plain(vec3<f32>(1.0));
+    o.gloss = 0.85;
+    let metres = q * 0.95;
+    let e = w * 0.95;
+    let near = 1.0 - smoothstep(0.008, 0.030, e);
+    // each strip hangs a little further or less far than the one beside it
+    let strip = metres.x / 0.034;
+    let y = metres.y / 0.082 + 20.0;
+    let rag = (hash(floor(strip) * 3.7 + floor(y) * 17.0) - 0.5) * 0.42 * near;
+    let flutter = 0.12 * sin(t * 21.0 + strip) * a.hit * near;
+    let row = floor(y + rag + flutter);
+    let f = fract(y + rag + flutter);
+    var paper = array<vec3<f32>, 5>(vec3(0.94, 0.10, 0.30), vec3(1.0, 0.62, 0.08), vec3(0.11, 0.78, 0.38), vec3(0.13, 0.46, 0.98), vec3(0.96, 0.92, 0.84));
+    var c = paper[u32(row) % 5u];
+    // tucked in under the row above, and curling up at the tips
+    c *= mix(1.0, 0.52, smoothstep(0.55, 1.0, f));
+    c = mix(c, vec3<f32>(1.0), 0.22 * smoothstep(0.35, 0.0, f));
+    let cut = abs(fract(strip) - 0.5);
+    c *= mix(1.0, 0.45, smoothstep(0.36, 0.48, cut) * smoothstep(0.95, 0.5, f) * near);
+    o.base = c;
+    o.glow = c * (0.16 + 0.05 * sin(t * 2.2 + metres.y * 5.0)) * select(1.0, 0.0, a.state == DEAD);
+    return o;
+}
+
+// What somebody drew on its muzzle with a felt pen.
+fn muzzle(q: vec2<f32>, own: vec3<f32>, w: f32, a: Act) -> Paint {
+    var o = plain(own);
+    o.face = 1.0;
+    let nose = length((vec2<f32>(abs(q.x) - 0.40, q.y - 0.26)) * vec2<f32>(1.0, 0.75)) - 0.13;
+    let gone = select(1.0, -1.0, a.state == DEAD);
+    let smile = max(abs(q.y + 0.40 - gone * (0.42 * q.x * q.x - 0.10)) - 0.060, abs(q.x) - 0.74);
+    let dimple = length(vec2<f32>(abs(q.x) - 0.74, q.y + 0.40 - gone * 0.13)) - 0.10;
+    o.base = mix(own, vec3<f32>(0.10, 0.03, 0.16), inside(min(nose, min(smile, dimple)), w));
+    o.glow = o.base * 0.16 * select(1.0, 0.0, a.state == DEAD);
+    return o;
+}
+
+// ---- the Craterpillar's helmets
 
 // Something different inside every helmet of the Craterpillar.
 fn visor(face: vec2<f32>, what: i32, w: f32, a: Act, k: Kind, t: f32) -> Paint {
@@ -1631,6 +2021,21 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
         case EYE: { paint = eye(q, f32(param) - 1.0, w, face, k, t); }
         case LENS: { paint = lens(q, w, face, k, t); }
         case CLOCK: { paint = clock(q, w, face, k, t); }
+        case NEST: {
+            if param == 0 {
+                paint = doll_face(vec2<f32>(-q.x, q.y), in.color.rgb, body_size(mesh_functions::get_world_from_local(in.instance_index)), w, face, k, t);
+            } else {
+                paint.base = flowers(q, in.color.rgb, w);
+                paint.gloss = 0.25;
+            }
+        }
+        case MACHINE: { paint = machine(q, param, in.color.rgb, w, face, k, t); }
+        case MAW: { paint = maw(q, in.color.rgb, w, face, t); }
+        case GNOME_FACE: { paint = gnome(q, param, in.color.rgb, w, face, k); }
+        case SPECS: { paint = specs(q, param, in.color.rgb, in.position.xy, dot(in.world_position.xyz, normalize(in.world_position.xyz)), w, face, k, t); }
+        case FRINGE: {
+            if param == 0 { paint = fringe(q, w, face, t); } else { paint = muzzle(vec2<f32>(-q.x, q.y), in.color.rgb, w, face); }
+        }
         case SNOW: {
             let n = static_snow(in.position.xy, dot(in.world_position.xyz, normalize(in.world_position.xyz)), a, t);
             // it is a picture, not a surface: no sun on it and no shade, a hole cut in the world.
@@ -1826,6 +2231,9 @@ fn fragment(in: Out, @builtin(front_facing) is_front: bool) -> forward_io::Fragm
             paint.hot = select(0.0, smoothstep(0.02, 0.5, a.own), param == 1);
         }
         default: {}
+    }
+    if in.who.x == GNOME && a.word > 7u {
+        paint = stoned(paint, in.color.a, in.world_position.xyz, f32(a.word >> 3u) / 15.0);
     }
 
     let hot = clamp(paint.hot, 0.0, 1.0) * alive;

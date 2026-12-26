@@ -134,6 +134,12 @@ impl Milo {
     pub fn arm(&self, kind: WeaponKind) -> Option<Entity> {
         self.mounted.iter().position(|m| *m == Some(kind)).map(|i| self.parts.arms[i].solid)
     }
+
+    /// His head, for whoever has something to show him (`events::gaze`): what turns it does so after
+    /// [`animate`], which says every frame where it belongs.
+    pub fn head(&self) -> Entity {
+        self.parts.head
+    }
 }
 
 /// The spotlight of an astronaut's flashlight, and whether it is lit right now.
@@ -1607,8 +1613,10 @@ pub fn animate(
             milo.mounted[i] = arms[i];
             let slot = milo.parts.arms[i];
             let Some(kind) = arms[i] else {
-                commands.entity(slot.solid).remove::<Mesh3d>();
-                commands.entity(slot.glow).remove::<Mesh3d>();
+                // (its paint too: a part that keeps it is drawn for ever, under a number that the
+                // renderer has long given to whoever came next. `ghosts`)
+                commands.entity(slot.solid).remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
+                commands.entity(slot.glow).remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
                 continue;
             };
             let id = |n: &str| key(n, kind.code());

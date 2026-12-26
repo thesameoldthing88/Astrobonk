@@ -172,6 +172,9 @@ marked *headless* do nothing in a window.
 | `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
 | `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
 | `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
+| `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom` or `whiteout`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
+| `--skies` | headless | a whole stage with nothing asked for, on the game's own clock, turned forward where there is nothing to see: two events, each inside its window, and the boss by himself (3600 ticks are enough) |
+| `--chase` | windowed, dev | this machine's own astronaut goes to where the event happens: into a devil, under a star, into the storm. With `--netlog` every machine then says once for each second of the event where everything in it is, and what became of its man (`src/events/witness.rs`). The event is put on again eight seconds after it is over, for a joiner who came late |
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
 | `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
 | `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing |
@@ -185,8 +188,10 @@ marked *headless* do nothing in a window.
 | `--a11y LIST` | windowed, dev | accessibility settings for one run |
 | `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--clock`, `--without` (with `--film`) | windowed, dev | what a drawn frame of the scene costs, second by second, in the processor's time; and the scene of an event without the event, to compare it with |
 | `--uistats` | windowed, dev | what the interface wrote since the last frame, so that a quiet screen can be seen to write nothing |
 | `--crowd N`, `--bench N` and their `--crowd-…`, `--bench-…` options | windowed, dev | a crowd to look at, a crowd to time (`horde/crowd.rs`) |
+| `--ghosts` | windowed, dev | asks every draw the renderer has kept from the frame before whether that body is still there, in that mesh, under that number (`ghosts.rs`). A `GHOST` line in the log is a bug, whether anybody saw it or not |
 | `--bank FILE` | dev | another set of recordings for one run (section 17) |
 
 ### 3.1c The scripts in `tools/dev/`
@@ -201,6 +206,7 @@ marked *headless* do nothing in a window.
 | `film.sh SCENE PREFIX [args]` | a film scene, its frames, a contact sheet and a clip; `SOUND=1` records the sound too |
 | `reel.sh PREFIX --visit title/5` or `--autodrop --tour cards:3` | the same of any page or any state of a run (`ui/reel.rs`); `--hands 2:Digit2,3:click@230x414` presses keys on the way |
 | `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
+| `sky_twice.sh EVENT PREFIX [SECS] [args]` | a planetary event in two windows over loopback, and the two logs held next to each other: the same event, the same second, the same places, and a joiner who went looking for a devil or a star has met it |
 | `windows.sh OUT.zip` | a Windows build that can be double-clicked: built afresh, with its icon and without a console, smoke-tested under wine. `windows.sh --check` only compiles, for whatever stands under `#[cfg(windows)]` |
 | `audio_sheet.py DIR` | pictures of what `--render-audio` made |
 | `setup.sh` | the system packages all of this needs, on a bare Linux machine |
@@ -296,7 +302,9 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `--headless 2400 --coop2` | Host correctness with two `Player`/`PlayerState` astronauts: shared XP, per-player targeting, run continues while one player is alive. Before Stage 3 this path showed a frozen clock and 0 kills | Anything on the wire; the second astronaut is not driven by `InputIntent` | Pass (last run as `--headless --coop2`, i.e. 1500 ticks) |
 | `--headless 1200 --fast-boss` | The boss spawns at the boss mark and the late-game mix (Beamer, Lobber, UFO, Burrower) runs without panicking | That the boss can be beaten: that is `--boss NAME`, where the bot has the cards of that minute and fights it to its end | Pass |
 | `--headless 1200 --fast-boss --coop2` | Same, with two astronauts | | Flaky, 1 of 3 passed, because of the summary-query bug above |
-| `--headless ... --planet mars` | Dust storm spawns and blows (the first storm comes 10 s in); with `--fast-boss` added the Judge comes, on the Dark Moon the Cosmonaut (a plain 2400-tick run ends about 79 s into a 600 s stage, long before the 90 s boss mark) | | Pass |
+| `--headless ... --planet mars` | With `--fast-boss` added the Judge comes, on the Dark Moon the Cosmonaut (a plain 2400-tick run ends about 79 s into a 600 s stage, long before the 90 s boss mark, and before the first event) | | Pass |
+| `--headless 1200 --event NAME`, also with `--coop2` | That event, from three seconds after the landing to its end, on every astronaut: each is put where it happens (section 11.15). The schedule itself is checked on 200 seeds in every smoke (`RULES`, "planetary events") | The pictures; the wire | |
+| `--headless 3600 --skies` | That what the schedule promises comes true in a real stage: the run's clock, its pages, its boss | | |
 
 ### 4.6 Limitations
 
@@ -322,6 +330,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/meshkit.rs` | | Procedural mesh compositor (bakes primitives into one vertex-coloured `Mesh`), limb tags for GPU animation, and `icosphere()` | `MeshData`; `LimbTag`; `ATTRIBUTE_LIMB`; `icosphere` |
 | `src/horde.rs`, `src/horde/` | | What every enemy and boss looks like and how it moves: models (`cast.rs`, `bosses.rs`), the shared material, the per-body tag, who is doing what (`acting.rs`), contact sheets (`sheets.rs`), a crowd to time (`crowd.rs`). Presentation only | Section 16.7; `HordeMat`; `Body`; `Act`; `act`; `dead_tag` |
 | `src/horde.wgsl` | | The horde's vertex stage (main pass, prepass and shadows alike) and everything drawn on a face | Section 16.7 |
+| `src/neighbours.rs`, `src/neighbours/` | | The seven of Act II (P11): one file each (`shroom`, `node`, `wisp`, `vacuum`, `gnome`, `herald`, `pinata`), who comes after dark (`night`), what a joiner is told (`wire`), how they stand (`look`), what is drawn round them (`show`), what they sound like (`noise`), their films (`film`) and the staged test (`probe`). Their rules are one plugin, `NeighbourRules`, for the game and the headless one alike | Sections 11.3, 11.5 |
 | `src/player.rs` | 875 | The astronaut: components, spawning, the rig, local input gathering, movement and physics, the animator, the camera, cursor lock, per-player upkeep | Section 8; `spawn_player` `:117-175`; `build_astronaut_rig` `:183-313`; `gather_local_input` `:382-414`; `player_input` `:418-520`; `player_physics` `:523-589`; `animate_rig` `:617-706`; `camera_rig` `:747-824`; `cursor_control` `:827-839`; `player_upkeep` `:842-875` |
 | `src/enemies.rs` | 1663 | The horde: components, assets, spatial hash, spawn director, steering, where each body stands (`animate_crowd`; the rest of its looks are `src/horde.rs`), every enemy attack, telegraphs | `director_spawn`; `enemy_move`; `animate_crowd` |
 | `src/bosses.rs`, `src/bosses/` | | The big ones: a table of fights for each of them and the one machine that plays it. One file to a boss (`worm`, `judge`, `cosmonaut`, `welcome`, `prospector`, `party_line`, `ballerina`, `small`), and `threat` (the shapes that hurt), `arena` (the host's half), `rig` (bodies put together every frame), `paint`, `noise`, `furniture`, `wire`, `probe` | Section 11.6; `Phase`; `Move`; `Fight`; `Guard`; `threat::Shape`; `rules` and `looks` (what the two apps register) |
@@ -332,7 +341,8 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/run.rs` | 640 | Run data: `GameRng`, seeds and the daily, `RunPhase`, `RunState` (run-global), `PlayerState` (per astronaut), stat recompute, upgrade rolls, `ChoicePanel` | Section 8 |
 | `src/stats.rs` | 180 | The 27-stat sheet `Stats`, `StatKind` and labels | `Stats::apply` `:103-134` |
 | `src/comet.rs` | 127 | The Comet Combo (tail charge and cash-out) | `comet_system` `:33-127` |
-| `src/events_world.rs` | 130 | Mars migrating dust storm, the only planet event | `dust_storm_system` `:32-130` |
+| `src/events.rs`, `src/events/` | | What the sky does: the table of planetary events, their schedule, their dice and their wire record; one module for each (rules, looks, self-check), and `gaze` (everybody looks), `ears` (what is heard) | Section 11.15; `ROWS`; `Event`; `On`; `conduct` |
+| `src/events_world.rs` | | The rules of Mars's dust storm: where it goes and whom nobody can aim at in it | `dust_storm_sim`; `InStorm` |
 | `src/fx.rs` | 186 | Screenshake, hitstop, `phase_time_control` (the pause model), particles | `phase_time_control` `:47-59` |
 | `src/save.rs` | 240 | `MetaSave`/`Counters`, load/migrate/save, quests | Section 13 |
 | `src/tutorial.rs` | 88 | Six Mission Control radio lines for a first run | `tutorial_system` `:32-88` |
@@ -391,6 +401,7 @@ Everything else is registered directly in `main()` (`src/main.rs:90-333`).
 | `StageScoped` | Everything spawned for a stage carries it; stage changes and `OnExit(InRun)` despawn all of it, astronauts included | Carry anything you need across (sheets) before the sweep |
 | Pots and bosses are `Enemy` | A pot is `Pot` + `Enemy{speed 0, contact_cd INF, hp 1}` (`src/interact.rs:164-192`); a boss is `Enemy{kind: Bruiser}` + `Boss` + `Fight` (`bosses::body_of`, `bosses::raise`) | Filter pots out (`Without<Pot>`, `speed == 0`) wherever "enemy" means horde; key boss visuals off `BossKind`, never `Enemy.kind` |
 | Snapshot before mutate | Systems that loop `&mut` over enemies first copy astronaut positions into a `Vec<AstronautSnap>` (`src/player.rs:44-53`) | Bevy query conflicts (B0001) and cost |
+| Taking a mesh off | `Mesh3d` goes together with its `MeshMaterial3d`, never alone (or the entity is hidden, or despawned) | Bevy 0.18 forgets a retained draw when the MATERIAL goes. A part that keeps its paint is drawn for ever, under a number that is given to whoever is spawned next, and now and then there is a grey spike right across the picture (an emptied weapon slot did it; `--ghosts` finds such things) |
 | Great-circle distance | Targeting uses `sphere::arc_dist`, never `Vec3::distance`, for "who is nearest" (`src/player.rs:55-64`) | Chords under-read across the planet |
 
 ---
@@ -873,7 +884,9 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `PropColliders(Vec<PropCollider{dir, radius, height}>)` | Solid props of the current stage | `src/planet.rs:19-56` | `src/main.rs:105`, replaced per stage |
 | `CurrentPlanet` | `kind`, `radius`, `terrain: Terrain` | `src/planet.rs:59-89` | first by `enter_run`; never removed |
 | `Tutorial` | `active`, `step` 0-6, `timer` | `src/tutorial.rs:10-15` | `src/main.rs:106` |
-| `DustStorm` | `active`, `dir`, `radius` (24 m), `heading`, `timer`, `player_inside` (local player only), `spawned_vis`. Never reset | `src/events_world.rs:13-22` | `src/main.rs:107` |
+| `DustStorm` | `active`, `dir`, `radius` (24 m), `heading`, `timer`, `primed`, `player_inside` (local player only), `spawned_vis` | `src/events_world.rs` | `src/main.rs` |
+| `events::Event` | What is on (`now()`), what is still to come, how long ago the squad landed (section 11.15) | `src/events.rs` | `EventsPlugin` |
+| `events::Air`, `eclipse::Show`, `whiteout::parade::Parade` | What an event does to light and air, how the eclipse is staged on this machine, who walks by in the snow. Presentation, and nothing while there is no event | `src/events.rs`, `src/events/` | `EventLooksPlugin` |
 | `SettingsOpen(bool)` | Settings overlay visible | `src/ui/settings.rs:9-10` | `src/main.rs:108` |
 | `Selected` | Menu choice: `character`, `planet`, `tier`, `daily` | `src/ui/menus.rs:17-29` | `src/main.rs:109` |
 | `MenuTab` | None, Tomes, Quests | `src/ui/menus.rs:100-106` | `src/main.rs:110` |
@@ -927,6 +940,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `chests_opened` | Banked into `counters.chests`; **never incremented** (H2) | nothing | no |
 | `gold_collected` | Gold picked up (host-side `gold_gain` applied) | `collect` | yes |
 | `evolves` | Banked into `counters.evolves`; **never incremented** (H3) | nothing | no |
+| `shade: f32` | How much of the daylight an eclipse holds back, 0 to 1. `daynight::Sun` counts it in | `events::eclipse::cast_shade`, on every machine | no (worked out from the event) |
 | `result: Option<RunResult>` | Victory, Death or Abandoned | `downed_watch`, `stage_transition`, ABANDON | no |
 | `difficulty` | Party difficulty: max over players' `stats.difficulty` | `player_upkeep`, greed shrine | yes |
 | `character` | Hero of the local player (menus, fallbacks) | `new` | no |
@@ -973,6 +987,7 @@ These are Bevy 0.18 `Message`s (the 0.18 rename of buffered events: `#[derive(Me
 
 | Message | Fields | Writers | Readers | Registered |
 |---|---|---|---|---|
+| `EventFxMsg` | `fx: EventFx` (a star sent down, somebody thrown by a devil), `from_wire` | `events::stars`, `events::devils`; `receive_hazards` | the same, and `stream_hazards` | `EventsPlugin` |
 | `HitMsg` | `source: Option<Entity>` (the shooter; `None` = world, e.g. comet), `target: Entity`, `amount: f32` (final), `crit: bool`, `knock: Vec3` | `weapon_fire` (melee, aura, chain), `projectile_move` and `explode`, `drone_update`, `beam_update`, `comet_system`, `apply_player_hits` (thorns) | `apply_hits` | `src/messages.rs:7-17`; `src/main.rs:113` |
 | `PlayerHitMsg` | `victim: Entity` (mandatory), `amount` (pre-mitigation), `from: Vec3`, `attacker: Option<Entity>` | `bosses::arena`, `burrower_emerge`, `enemy_contact`, `enemy_projectiles`, `telegraphs` | `apply_player_hits` | `src/messages.rs:20-29`; `:114` |
 | `KillMsg` | `pos`, `dir`, `kind: Option<EnemyKind>`, `elite` (also true for minibosses), `xp`, `is_boss` (stage boss), `is_pot` | `apply_hits` | `kill_drops` | `src/messages.rs:32-41`; `:115` |
@@ -1132,6 +1147,8 @@ spawn_bank += rate · dt ; every 0.25 s spawn floor(spawn_bank), limited to room
 | 450-539 | + Burrower |
 | 540+ | + Lobber |
 
+- **Who comes to which world** is `content::enemies::spawn_table` now: a row a kind, with the second of the mix clock it joins at, its weight and how many of it may be about at once. Four of the seven neighbours have rows there. One that is worth several bodies is paid for (`neighbours::costs`: a whole doll five spawns, a vacuum three, a node two), and whoever climbs out beside a Chorus Node was paid for as well (`Director::spawn_bank`), so the horde stays as big as the curve says.
+- **After dark** (`neighbours::night::shift`, host): the gnomes, the librarian and the piñata keep to no table. Gnomes come one every 14 to 22 s to an astronaut who stands in the dark, from 4:00 on the mix clock (half that on the Dark Moon), one at a time at first and one more for every half minute of dark, five at the most; the librarian 14 s into THE STATIC, or on the Dark Moon from 3:00 on, one every minute or so; the piñata once or twice a night. They cost the bank nothing and roll dice of their own.
 - Elites: from `elapsed > 150` each spawn has a 1.2% chance, and a guaranteed elite whenever `elite_timer` (45 s, then every 40 s) expires (`src/enemies.rs:612-616`).
 - All spawn-side randomness here comes from `GameRng` (section 12).
 
@@ -1161,6 +1178,13 @@ Party size scales the spawn count (`PARTY_SPAWN_SCALE`), the crowd's HP a little
 | Burrower | Spawns buried near the player, rumbles for 1.3 s, erupts | Eruption hits within 2.6 m | `src/enemies.rs:1196-1234` |
 | Enemy projectile | Travels over the sphere; the first astronaut within √1.1 m takes it | | `src/enemies.rs:1522-1558` |
 | Telegraph | Grows over its timer, then detonates | Ring: hits `0.35·r < d < r + 1`; disc: `d < r + 0.6` | `src/enemies.rs:1608-1647` |
+| Splitshroom | Comes open when it dies: two at 42% of its health, and four at 18% out of those; they are in the air for 0.55 s and bite nobody before they have landed for 0.3 s | Damage 11 / 7 / 4, speed 2.5 / 3.6 / 6.4 m/s, a whole one is worth 8 xp for 112 health | `src/neighbours/shroom.rs` |
+| Chorus Node | Every 4 s somebody comes out of the ground beside it, as long as anybody is within 44 m | Never hits | `node.rs` |
+| Orbiter Wisp | Circles at 9 m, backs off at 7.4 m/s, takes aim for 0.7 s once a lap and fires at 13 m/s; driven into a hill or a rock it is dizzy for 1.7 s | | `wisp.rs` |
+| Graviton | From 11 m: 0.9 s of filling its lungs, 3 s of breathing in (16 m, 26 degrees to either side, up to 5 m/s for a man, 7.5 for small enemies, 9 for loot); who gets as far as its mouth is bitten once and thrown out again | Holds 60 things and 8 bodies; all of it comes out when it breaks | `vacuum.rs` |
+| Tidewalker | Moves at 3.4 m/s while nobody has it in his picture or his lamp on it. From the edge of the picture (9.4 m, 1.2 s) a disc under his boots for 0.9 s, radius 2.1 m; still in it, and still not looking: a shove (9 m/s) and 14 x the damage multiplier, never his last hit point. In daylight 1.4 s to stone (`gnome::Stones`): a prop collider on every machine that stops shots | | `gnome.rs` |
+| Static Herald | Points for 1.5 s at the toughest of the crowd within 30 m: he comes at 2.2 times his speed (9.5 m/s at most) for 5 s. Nobody there: somebody climbs out | Within 18 m of her the desk plays everything through a wall (17.2) | `herald.rs` |
+| Glowspore Horror | Runs from 20 m on, for 12 s, 7.3 m/s when you are close and slower when you are not; every blow (one in 0.12 s) knocks a sweet out, 18 at most, and 10 more when it breaks | Never hits | `pinata.rs` |
 | Dust storm | Spitters, UFOs, Beamers and Lobbers do nothing while the local player is inside a storm (Beamers also drop their aim lines) | | `src/enemies.rs:1284,1342-1350,1456` |
 
 ### 11.6 Bosses
@@ -1352,9 +1376,40 @@ Item rolls (`roll_item`, `src/interact.rs:92-111`) pick a rarity with `Rarity::r
 - At `charge ≥ 900`: every moving enemy returned by `hash.near(player, 22)` takes a critical `300 + 18 × peak_tail` hit with knockback `12 × knockback`. There is **no distance check** after the cell lookup (`src/comet.rs:97-107`), so the blast covers the whole 21×21×21-cell cube: about 22-24 m along each axis and up to about 42 m toward its corners, not a 22 m sphere. The cash-out also does `silver_run += peak_tail` and triggers shake 0.8, hitstop 0.22 s and the banner "☄ COMET xN!".
 - If the tail condition fails for more than 0.7 s the combo resets with no payout.
 
-### 11.15 The Mars dust storm
+### 11.15 The sky does something: planetary events
 
-`dust_storm_system` (`src/events_world.rs:32-130`): Mars only. A hidden root for the 24 m storm is there from the start (`raise_the_dome`); the first storm comes after 10 s, then storms last 26 s with 20 s gaps. A storm appears at a random direction and drifts 3.2 m/s along a great circle. `player_inside` (local player only) hides that player from ranged enemies and fades in a haze. On other planets the storm is switched off. `DustStorm` is never reset between runs.
+**The table.** `events::ROWS`: kind, world, flag, banner, seconds of warning, seconds in all, seconds of leaving, when Dot
+speaks. A row's place is its wire code. `RULES` (every smoke) runs `events::self_check`: 200 seeds of stages, with bosses,
+cut short, and each module's own arithmetic.
+
+**When.** `Programme::draw` is drawn from the run's seed and the stage as the squad lands: every kind the world has, in an
+order the seed decides, one in each of `WINDOWS` (shares of the stage's length, so a shorter stage has shorter windows),
+the whole of it inside. `conduct` (host) begins what is due if no stage boss is alive; one that arrives in the middle of an
+event sends it into its ending (`bow_out`). `clear` takes it away on every way into and out of a run, a new stage lays down
+a new programme. (Nothing here draws from `run::GameRng`.)
+
+**What there is to know about it** is `Event::now()`: an `On { kind, age, seed, at, north, cue }`. `at` is where the squad was
+as it began, `north` which way the first of them was looking, and `cue` a place and a second that the host adds later: where
+the bloom was set off, where the devils are heading. Everything else is worked out from that by every machine, with
+`On::roll(i, what)`, which has the same dice in any order. It rides in `RunSnapMsg.event` four times a second; a joiner's
+`Event::adopt` eases his clock to the host's. What cannot be worked out, because it hangs on where somebody has got to
+since, is an `EventFx` on the hazard lane: a star sent down on somebody, and somebody thrown by a devil.
+
+| Event | Rules | What else it touches |
+|---|---|---|
+| Eclipse | `eclipse::shade` goes into `RunState::shade`, and `daynight::Sun` counts it as night everywhere: speed, spawn band, pay, Nightfall. The horde stands still from 3.55 to 5.25 s (`Event::spellbound`, `hold_everyone`) | `eclipse::Show` stages sun and Earth for `sky`, `daynight`, `toon` (embers along the edges of things) and `ground` (the slab whose shadow is the edge of the dark) |
+| Falling stars | `send_down` (host) picks a spot in somebody's picture every 1.75 to 1.05 s; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`; to the horde, `STAR_BLOW` | `pickups`: a star's gold does not fall out of anybody, and nothing pulls it in until he goes for it |
+| Dust storm | `events_world`: 24 m, 26 s, 3.2 m/s; `InStorm` on every astronaut inside | `gaze::they_look_for_him` |
+| Dust devils | `devils::foot(on, i, age, r)` is where the foot of each is. `sweep_players` throws whoever touches one, on the machine that moves him; the host's word (`EventFx::Tossed`) goes for a joiner who has not noticed. `ride` carries the horde up | `techs::MoveTech` `lofted`, `float`: how he falls, `DEVIL_SLAM` |
+| Spore bloom | `bloom::front(since, r)` is where the wave is; the caps are the stage's own (`gimmicks::prime_spore`) | `SproutMaterial` (`bloom.wgsl`), and `life.wgsl`, which the ground, the rocks and the big caps read to glow and to let the wave through |
+| Whiteout | Nobody moves or hurts anybody from 3.5 to 9.7 s (`Event::truce`); nobody can aim until it lifts (`InStorm` again) | `ToonInk.snow` (`toon_outline.wgsl`), `MetaSave::last_suits`, the lens (`whiteout::lift`) |
+
+`Air` is what the event that is on does to the light and the air of the place (`daynight` and `sky` read it; neutral while there
+is none), `Event::still` how much of the band has put its instruments down, `events::ears` what hums and what rings.
+
+**A new one:** a row at the end of `ROWS`, a variant of `EventKind`, a module with `air`, `register`, `register_looks` and
+`self_check`, a line for Dot (`assets/sound/script.json`, and a rule in `voice.rs` with the flag's name), a film scene
+(`film/sky.rs`) and a promise in `event_probe.rs`.
 
 ### 11.16 Hero mechanics
 
@@ -1467,6 +1522,7 @@ A death still pays out. Quests are checked only here.
 | `lessons` | usize | 0 | How many of the first run's lessons he has had |
 | `tutorial_done` | bool | false | He has had all of them |
 | `last_suit`, `last_trip`, `last_address` | options | none | What he set out in, for where, and whom he tried to join the last time; laid out for him when the game opens (`remember`) |
+| `last_suits` | list of SuitKind | empty | The suits of the last twelve runs that ended, the newest last (`MetaSave::hang_up`, from `bank_results` on every machine, so a joiner's are his own). They are who walks by in a WHITEOUT; whoever has none yet sees himself |
 
 ### 13.3 `Counters` schema
 
@@ -1598,7 +1654,7 @@ Replication is sent on replicon's `ServerTick`, which runs in `FixedPostUpdate` 
 | Message | Fields | Sent by / rate / target | Applied by |
 |---|---|---|---|
 | `AssignPlayerId(u8)` | The client's slot | `announce_player_ids`, every 500 ms, `Single` to each connected **and authorized** client (`src/net.rs:478-491`). Repeated because a one-shot send before authorization can vanish | `receive_player_id` → `MyPlayerId` (`src/net.rs:736-744`) |
-| `RunSnapMsg` | `run_seed: u64`, `stage: u8`, `chain: Vec<u8>` (planet codes Moon 0, Mars 1, DarkMoon 2), `timer`, `elapsed`, `total_elapsed`, `difficulty: f32`, `kills`, `gold_collected`, `silver_run: u64`, `static_active: bool`, `static_timer: f32`, `boss_spawned`, `boss_dead`, `teleporter_open: bool`. About 40-45 bytes of postcard payload (the seed alone is a 9-10 byte varint; the comment at `src/net.rs:98` estimates about 70) | `push_run_snapshot`, every 250 ms, `CLIENTS_ONLY`, **in any AppState** (`src/net.rs:496-517`) | `apply_run_snapshot` (14.17) |
+| `RunSnapMsg` | `run_seed: u64`, `stage: u8`, `chain: Vec<u8>` (planet codes Moon 0, Mars 1, DarkMoon 2), `timer`, `elapsed`, `total_elapsed`, `difficulty: f32`, `kills`, `gold_collected`, `silver_run: u64`, `static_active: bool`, `static_timer: f32`, `boss_spawned`, `boss_dead`, `teleporter_open: bool`, ..., and last `stones: Vec<[f32; 4]>`, every gnome the sun has found on this world (`gnome::Stones`: where, and in the fourth number size, pose and which way round). About 40-45 bytes of postcard payload (the seed alone is a 9-10 byte varint; the comment at `src/net.rs:98` estimates about 70) | `push_run_snapshot`, every 250 ms, `CLIENTS_ONLY`, **in any AppState** (`src/net.rs:496-517`) | `apply_run_snapshot` (14.17) |
 | `EnemySnapMsg` | `seq: u16`, `chunk: u8`, `chunks: u8`, `anchor: [f32; 3]`, `n_spawn`, `n_update`, `n_despawn: u16` (per chunk), `data: Vec<u8>` (hand-packed records) | `stream_enemies`, 15 Hz, `Single` per client (14.8) | `receive_enemies` |
 | `BossSnapMsg` | `bosses: Vec<BossRec>` (a `Fight` and a place: 14.9), `parts: Vec<PartRec>` (the choir, the shafts) | `bosses::wire::stream`, 20 Hz, `CLIENTS_ONLY`, sent even when empty (14.9) | `bosses::wire::receive` |
 | `HazardEventMsg` | `events: Vec<HazardEvent>` (14.10) | `stream_hazards`, one message per host frame that spawned hazards, `CLIENTS_ONLY` | `receive_hazards` |
@@ -1707,6 +1763,9 @@ Every enemy shot, telegraph and mortar is fully determined by its spawn values p
   | `Projectile` | `dir`, `heading: [f32; 3]`, `speed`, `life: f32`, `style: u8` (1 when `speed > 30`: the Beamer railbolt, drawn with the ring material and stretched) |
   | `Telegraph` | `dir: [f32; 3]`, `radius`, `max: f32`, `ring: bool` |
   | `Mortar` | `from`, `to: [f32; 3]`, `dur: f32` |
+  | `Neighbour` | `code: u8`, `a`, `b: [f32; 3]`, `n: u8`, `x: f32`: whatever is said once about one of the seven (`neighbours::wire`, which says it again on the joiner's machine as a `NeighbourFxMsg`): 0 a doll came open, 1 a vacuum coughed, 2 its bag burst, 3 the librarian points, 4 a sweet fell out, 5 the party is over, 6 somebody was thrown (`n` is his slot; his own machine throws his own body). `--dev --netlog` prints `NEIGHBOUR` lines on every machine, to lay side by side: a roll call every two seconds, how far each breath pulled whom, whose eyes and lamps hold a gnome, and from which side a beep came |
+  | `Star` | `dir: [f32; 3]`, `secs: f32`, `big: bool` (section 11.15; its ring is a `Telegraph` of its own) |
+  | `Tossed` | `owner: u8`, `who: u8`, `dir: [f32; 3]`: a devil has thrown somebody |
 
 - Client (`receive_hazards`, `src/netenemy.rs:519-582`): spawns the same components with **damage 0**, a `NetHazard` marker and `StageScoped`; the kept-on-client integrators (`enemy_projectiles`, `telegraphs`, `mortar_shells`) animate them. Reliable delivery is deliberate: a telegraph is the tell for an attack that can kill.
 - The Beamer's aim line is an event of this lane as well (`HazardEvent::AimLine`, `AimLineEnd`). What a boss does is not here: it has a lane of its own (14.9).
@@ -1968,7 +2027,7 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | Ground | `GroundMaterial` (`ExtendedMaterial<StandardMaterial, ..>`), one a world: `ground.wgsl` picks one of four flat tones per pixel from the paint map (`ground/bake.rs`: rims, rays, eyes, seams) and the shared cube of noise, then draws the small things (craterlets, grit, cracks, strata, veins) in cells round the planet. Nothing smaller than a pixel is drawn. The light on it is the same toon light as on everything else | `src/ground.rs`, `src/ground.wgsl` |
 | Scenery, and all you walk up to | One set of `SceneryMaterial`s for the session (`scenery::Tins`), everything else in the vertex colours: `Paints::lit(0xRRGGBB)` is the paint that LOOKS like that in full sun, and the paint's alpha says what it does (rock, strata, a mark on the ground, steady light, blink, flicker, breathe, an eye). Shafts and sparks are `LightMaterial`: added to whatever is behind them, never in the prepass, so never inked | `src/scenery.rs`, `src/scenery/kit.rs`, `src/scenery.wgsl`, `src/scenery/light.wgsl` |
 | Astronaut | Per rig: suit (roughness 0.7), emissive visor, backpack, metallic tool, unlit lens (5 materials) | `src/player.rs:191-296` |
-| Dust storm | `DustMaterial`: two open sheets, one inside the other, in three flat tones cut out of the shared noise; thin near the camera, lit by the hour, never inked | `src/scenery/dust.rs`, `dust.wgsl` |
+| Dust storm | `DustMaterial`: two open sheets, one inside the other, in three flat tones cut out of the shared noise; thin near the camera, lit by the hour, never inked. Its body is heaps in Milo's own paint, inked like anything else, which make room for him (`events::storm`) | `src/scenery/dust.rs`, `dust.wgsl`, `src/events/storm.rs` |
 | What lies on the ground and shines (warnings, rings, marks) | The glow sheet of `bits` is drawn whatever the depth says and settles it itself (`GlowMaterial`): ground may stand up through it by `PAINT_RISES`, a thing in front of it hides it. A hole in a warning would read as a safe place | `src/bits.rs`, `src/bits.wgsl` |
 
 ### 16.6 The astronaut rig and animation
@@ -2009,7 +2068,7 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 | A face | Eyes, lenses, dials, visors, lamps, television snow are flat discs whose UVs say which `Part` they are and where on it; the fragment stage draws them. What is on them at any moment comes from the tag: blinks and glances from a hash of the individual, crosses for the dead, spirals for the stunned. The Static has no eyes, only two holes in the snow of its visor, and the crosses in them are of snow too |
 | One of many | Size, hue and lightness from a hash of the seed. The Shambler, nearly half of any crowd, has more: the big eye on either side with the tooth and the aerial (`other_way`), one of three tempers of lid, and ten degrees of green each way |
 | How a kind carries itself | A `Manner`: strides, duty, lean, waddle, squash, jaw, lids, temper, pupil. One readable row each beside its model, uploaded once as the material's table |
-| What one body is doing | `Act`, packed into its 32-bit `MeshTag`: gait phase 7 bits, speed 3, turn 4, hit 2, bite or wind-up 5+1, fate 2 (alive, stunned, dead, baked), seed 3, elite 1, aura or more seed 4. (There is one Judge Anubot, so where another's seed is, his tag says how far he is bent over his bench: `Act::bow`.) What the tag rounds off goes along in the body's own scale, a thousandth of it at most (`Act::scale`, `unrounded` in the shader), or something the size of a house would turn and wind up in visible steps; a body with an even scale is exactly what its tag says. `horde::act` writes it last thing every frame, only when it changed (`Changed<MeshTag>` re-extracts that one instance and keeps its batch) |
+| What one body is doing | `Act`, packed into its 32-bit `MeshTag`: gait phase 7 bits, speed 3, turn 4, hit 2, bite or wind-up 5+1, fate 2 (alive, stunned, dead, baked), seed 3, elite 1, aura or more seed 4. (There is one Judge Anubot, so where another's seed is, his tag says how far he is bent over his bench: `Act::bow`.) (And none of the machines, bags and gnomes among the neighbours is ever an elite, so where the light would be they have a word to say, `Act::word`, 0 to 127: the number on an answering machine, how full a bag is, how a gnome stands and how much of him is stone.) What the tag rounds off goes along in the body's own scale, a thousandth of it at most (`Act::scale`, `unrounded` in the shader), or something the size of a house would turn and wind up in visible steps; a body with an even scale is exactly what its tag says. `horde::act` writes it last thing every frame, only when it changed (`Changed<MeshTag>` re-extracts that one instance and keeps its batch) |
 | The pose | `pose()` in `src/horde.wgsl`. The same vertex stage runs in the main pass, the depth/normal prepass (the ink outline reads that) and the shadow maps, so a line or a shadow cannot come away from a body. `HordeSkin::specialize` gives all three the same vertex buffer |
 | Where it stands | `enemies::animate_crowd`, on the CPU, for host and joiner alike: position, hop, facing. The hop is part of the simulation's position (shots are measured from there), so it stays; the shader takes it out of the picture again (`Hop`) and gives the body the bounce its own legs earn |
 | Danger | A wind-up is `Act::heat`, a bite `Act::bite`; whatever is an eye, a lens or a `Part::Hot` patch goes to the palette's danger colour with it, and nothing wears that colour at rest. It is a colour on the SCREEN and not a paint: `on_screen` works it back through the world's exposure, grading and tone curve, so an eye at noon is the same red as the ring on the ground and the sun cannot wash it to salmon. A boss's comes from his own slam ring (it begins under his feet and is signed by nobody), his own burst timer or his beam |
@@ -2099,6 +2158,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 - **Hurt** has two halves. The alarm in the suit goes off for the first blow in 2 s, and at most every 6 s in a long beating; the takes in between are only the blow. The band goes behind a wall (a low-pass) for half a second. What took less than a tenth of what he had left is a bite, and never an alarm: only a knock on the suit, as the edges of the glass only blush (`audio::sting`, `ui::hud::sting`).
 - **A boss who has roared in the last 6 s** is only reminding (`BossRoar`, every blow he winds up for): 2.5 dB quieter, and the band gives way by 2 dB instead of 5. Otherwise nobody would ever hear the music he fights to.
 - **The heart** (`Mood::pulse`, `Mood::fear`) is beaten by the mixer, not by a loop, so it can quicken.
+- **The library** (`Mood::library`, `LIBRARY`). Near a Static Herald everything goes behind a wall: the effects 13 dB down and through a low-pass at 480 Hz, the band 5 dB down behind the wall a page of cards puts it behind, whoever is on the radio half as far (1500 Hz); his heart and his breath have a bus of their own past it (`inside`) and stay as they were. `neighbours::noise::nerves` says how near she is, and how near a gnome stands: a gnome makes no sound, so it is his heart that quickens, more when it stands behind his back.
 - **The hollow** (`HOLLOW`). A plain blow is one small knock at 800 to 1000 Hz, where most tunes live too. While there is fighting the band gives up 4 dB there, so that hits lie in it like eggs in a box. The radio and the breathing of The Static live there too, for minutes on end, and they give up 10 dB: he has to know all the while whether he is hitting anything.
 
 ### 17.3 Who says what
@@ -2114,6 +2174,7 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | `foley::hear_the_weapons` | every machine | One quiet voice per weapon as it goes off (`armory::WeaponFired`), and for those that never "fire" (the drones, the cold, the yo-yo) one at each foe they touch. On a joiner's machine a friend's weapons go off as well, for his echo (`src/echo.rs`), whenever the host counts one of his volleys. His own crits are foreseen with the rest of his blows (`combat::foresee_hits`) |
 | `foley::hear_the_misses` | every machine | What came to nothing, read off the word that hangs there (`NumberMsg`): BLOCK and IMMUNE are a `Shield`, DODGE is the air of it |
 | `foley::hear_the_ground`, `hear_the_bosses` | every machine | What was painted on the ground, as it comes down (`Slam`, `Boom`, `Gavel`); every roar; and the Judge's light, held for as long as it is on |
+| `neighbours::noise::hear` | every machine | The seven neighbours, from where they are: a beep, a sonar, a cork, a shush, a laugh, one knock when the day has got to a gnome, and the held `Suction` for as long as a vacuum breathes in |
 | `music::conduct` | every machine | `BossArrive`, `StaticRise`, `Complete`, `Rewind`, the held `Radio` and `Breath`, and the last picture of a lost run (`farewell`): his own `Bonk`, `Whoosh`, and `Death`, whose first note falls on his twinkle |
 
 A note that is held needs a world that goes on (`foley::Going`, which is `world_live`). One that has stopped keeps its lights on and its paint on the ground: the laser would hum through a lone player's cards, and the Judge's light through the last four notes of a run.
@@ -2165,7 +2226,7 @@ Rewritten on 2026-12-26 for the face Act I gave the game. The header of each mod
 - **Units.** Pages are laid out for 1280x720. `settings::full_ui_scale` multiplies the player's setting (0.75 to 1.5) by the size of the window, so 150 % is a page of 853x480 units on any screen. What does not fit is made smaller as a whole (`FitToScreen`, `fit_column`).
 - **Motion** (`kit::Motion`) owns `UiTransform` and nothing else does. Layout is never animated, a text or a node is written only when it changes, and all of it goes by `Time<Real>` and by the accessibility settings.
 - **Pressing.** Whatever can be pressed carries `Button` and `Tactile` (every button of the kit does). A full-screen node does NOT stop `Interaction` from reaching what lies under it (rule 12 in section 20), so whoever answers a page says whether it is the one on top. A key that has been answered is used up (`ButtonInput::clear_just_pressed`), or the page underneath hears it too. Pages take nothing in the dark (`front::in_sight`).
-- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a pointer that moves takes it away. A new page needs nothing done for it; a question that comes up over a button leads the finger to its answer (`Finger::lead`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
+- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a hand on the mouse takes it away (a knock on the desk does not). A new page needs nothing done for it. A question that comes up over a button leads the finger to its answer (`Finger::lead`); on the shelf whatever it is on is taken down to be read, ENTER leads it to the till, and an arrow back to that book (`LedFrom`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
 - **The radio keeps off everything** (`radio::room_for`): the strips go where the page has left room, and wait if it has left none. What a page's buttons and its fitted column take up is known; anything else to be read is marked with `ui::Taken`.
 - **What lies over what** (`GlobalZIndex`): the picture of the world at the very back, HUD -2, damage numbers -1, the hurt vignette 5, level-up, chest and shop 10, pause 20, the JOIN card 30, a card in flight 40, settings 50, the radio 60, the finger 850, a `Tip` 900, the tape between two pages 8000, the iris and its note about 9000.
 
@@ -2177,7 +2238,7 @@ What a button of the front of house does is in `menus.rs` for all of them; the p
 |---|---|---|---|
 | Title | `title`, `logo` | LAUNCH; DAILY with today's name; HOST and JOIN CO-OP; TOMES with the silver, QUESTS with the count; SETTINGS, QUIT, the version; the TANK CAM. To a guest LAUNCH says WARDROBE and JOIN says LEAVE SESSION | `title`, `title:guest`, `title:quests` |
 | JOIN card | `title::join_card`, `menus::join_addr_input` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`). What went wrong with the last try | `title:join`, `title:joinport` |
-| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked` |
+| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked`, `wardrobe:daily` |
 | Where to | `route`, `worlds.rs` | The Moon, Mars (charted by One Giant Bonk) and the Dark Moon, which only the longest trip from the Moon goes to, a tier at a time; `MetaSave::is_open` says what can be set out for | `where`, `where:mars`, `where:all` |
 | Tomes | `shelf` | The books, what they cost, which four go along | `tomes`, `tomes:some` |
 | How it went | `receipt` | REWOUND, SIGNAL CLEARED or HOME EARLY, what was won, the receipt, one big button. `CoopNote` says on it why a session ended | `results:won`, `lost`, `early`, `suits`, `guest`, `gone` |
@@ -2361,7 +2422,7 @@ General rules for every change: never rename or reorder an enum variant that is 
 3. Menus: planet select iterates a fixed `[Moon, Mars]` (`src/ui/menus.rs:515`); add it there if it can be a starting planet. The headless `--planet` parser is at `src/main.rs:62-66`.
 4. Unlock through `MetaSave::default().unlocked_planets` or a quest `Reward::UnlockPlanet`; add a `ClearXxx` quest if wanted (21.6).
 5. Stage boss: `run_clock` maps planets to bosses (`src/director.rs:89-92`), as does the DEV key (`src/enemies.rs:929-932`); today everything but the Moon gets Anubot.
-6. A signature event follows `src/events_world.rs`: a resource plus a system that returns early unless `planet.kind` matches; register it in set G (`src/main.rs:249-254`) and in the headless list. Make any "player is inside" logic per astronaut; the storm's local-only flag is a known co-op gap.
+6. What its sky does twice a stage is two rows in `events::ROWS` (section 11.15, "A new one"). A world with none has none; with one it has the same one twice.
 7. Co-op: `planet_code`/`planet_from_code` (`src/net.rs:559-574`), `planet_index` (`src/netenemy.rs:1028-1035`; it maps anything unknown to 2), and both `NET_ENEMY_INTEREST_IN`/`OUT` arrays (`src/config.rs:86-87`); keep OUT below `NET_ENEMY_RANGE` (128 m) and scale interest with the radius. Bump `PROTOCOL_ID`.
 8. Save: `PlanetKind` names are stored in `unlocked_planets` and `counters.cleared`; never rename.
 9. Verify: `--headless 2400 --planet <new>` after adding the parser arm; two instances with `--netlog --stagenow` and matching `layout_sum`.

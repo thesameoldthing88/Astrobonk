@@ -47,6 +47,40 @@ banner names it, the light or the sky changes for the whole planet two seconds b
 `--event <name>` forces one, headless too. The state (which, since when, seed) rides the run snapshot so that both
 machines work the rest out by themselves.
 
+**As built** (`src/events.rs`, a row each in `ROWS`; a later world's RECESS or BLACK ICE is another row). Where it is not
+what the table above says, this is why:
+
+- **When.** The whole of an event lies inside its window, not only its beginning, so it is over before the next
+  mini-boss. A mini-boss does not hold one up; a stage boss does, and one that is rung for early (Act III) sends it off
+  at once, through its ending. What the squad's machines cannot work out from the seed is only this: where the squad was,
+  and which way somebody was looking as it began. **What comes over the horizon comes over that one.**
+- **Eclipse.** The sun may stand over anybody's head or under his feet, and the best thing in the sky is no use behind
+  him. So for those twenty-four seconds the sky is a stage: on every machine sun and Earth come to where its own player
+  looks, low over the horizon and a little to one side (the middle is where the radio is), and stay there however far he
+  runs. When it is dark is the same for everybody. The ring throws a low copper light of its own, so that whoever comes
+  from there has it at his back; and every edge has a rim of it. **It counts as night, everywhere:** the shadow rides on the run
+  (`RunState::shade`) and `daynight::Sun` counts it in, so the horde is as fast, comes in as close and pays as well as at
+  night, and whoever is on the night side already gets nothing twice. Once the sun has been eaten (Cursed Δ, the Sun
+  Shard) there is nothing to cover, and stars fall instead.
+- **Falling stars.** Every other one comes down where he will be if he does nothing about it, the rest where the crowd
+  stands thickest in front of him, and all of them inside his picture: a ring behind his back is no warning. One that he
+  cannot have seen, or cannot get away from, does no harm. The shard is a seventh of what the next chest costs; the big
+  one, once an event, has silver in it as well.
+- **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
+  horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
+  wherever he is. Whoever would have liked to shoot at him can be seen looking for him.
+- **Dust devils.** They come after the squad, slowly. A slam out of one does one and a half times the harm, but reaches
+  only a third further (half as far again was the whole screen). He cannot be hurt for nine tenths of a second after a
+  throw. The lens looks down when he is up there, and a ring shows what he would come down on.
+- **Spore bloom.** The wave itself hurts nobody: it lifts whoever it goes under. What hurts is the caps it sets off, each
+  with its ring for the whole of its fuse. If nobody has dared by 6.4 seconds one goes off by itself, not beside anybody.
+  The fungus drinks the daylight for as long as it is open: by full sun nobody could see that it glows. When the wave is
+  home the bloom is over, however soon somebody dared: everything alive lights up once more, all over the world at the
+  same moment, and lets go of it: petals, going up.
+- **Whiteout.** Nothing attacks for six seconds, not four, because the last of the twelve has to have the time to stop. The
+  lens goes up to look, he puts his head back too, and nobody can aim through the snow. The banner says WHITEOUT and
+  explains nothing. Dot speaks when they have gone.
+
 ## 2. New neighbours (P11)
 
 | Kind | Object | Where | What it does | The way to beat it |
@@ -61,6 +95,32 @@ machines work the rest out by themselves.
 
 Spawn weights live with the others in `content/enemies.rs`. At most: 6 nodes, 5 wisps, 2 vacuums, 5 gnomes, 1 librarian, 1
 piñata at a time. New kind codes are added at the end and never moved.
+
+**As built** (`src/neighbours/`), where it came out differently from the table, and why:
+
+- **Gnomes.** The camera hangs behind Milo, so whatever is near him is in his picture: a thing that only moves while nobody
+  looks could never have got to him. It comes as far as the edge of the picture and waits there. If nobody turns round, a red
+  disc closes under his boots for nine tenths of a second (the one place he is always looking at): step out of it or look
+  behind you, and nothing happens. Do neither, and from one picture to the next it is there, bent over you. Nobody ever sees one
+  move, on a joiner's screen either. One that has never been in anybody's picture keeps sixteen metres off; a friend's eyes and a
+  friend's lamp hold it as well as yours; it never takes the last of anybody; it leaves footprints. It makes no sound, so it is
+  his own heart that notices it, and more when it stands behind him.
+- **The librarian** does not turn the world off but puts it behind a wall, the band too, and the radio halfway: Dot can still be made
+  out. Eighteen metres are a chalk line on the ground, so that somebody who plays without sound knows it as well, and whom she
+  points at wears a hoop and a lane until he sets off. If nobody is about to be pointed at, somebody climbs out.
+- **The vacuum** cannot swallow a man: it bites him once and coughs him up. Small enemies (nobody taller than a man, no elites, nobody of
+  the seven) are pulled harder than he is, or they would walk out of it. It fires at nobody, so standing beside it is safe.
+- **The wisps** back off nearly as fast as he runs, so running after one over open ground takes all day: a rock, or a slope steeper than
+  one in three, at its back is the way to have it, and it sees stars for 1.7 seconds. Left alone they find their way round the
+  back of a rock on their ring, and three that came from one side are a cage four seconds later.
+- **The nesting doll** is worth what eight Shamblers are, 8 xp for 112 health all told, and all of the xp is in the four small ones.
+- **What several of them cost.** The horde is as big as the director's clock says (GDD §3), whoever it is made of: a whole doll is paid for as five, a
+  vacuum as three, a node as two, and whoever answers a node was on his way anyhow. The gnomes, the librarian and the piñata come on
+  top, after dark, on a clock of their own (`neighbours::night`): they are few, and they are the night's.
+- **Where.** The Moon gets nodes from 5:00 on, Mars wisps from 5:30, the Dark Moon dolls, wisps, nodes and vacuums from 1:00, 1:30, 2:30 and
+  3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.
+- **On a joiner's machine** the vacuum's draught runs on his own body off what he is told of the vacuum, and a shove is said to him by
+  name; so neither tugs him between two truths. The stones ride the run's snapshot, so he who comes late runs into them too.
 
 ## 3. Mini-bosses (P20)
 
