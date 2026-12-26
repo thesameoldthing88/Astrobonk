@@ -75,6 +75,17 @@ fn mark(kind: EventKind, planet: &CurrentPlanet, flora: &WorldFlora, solids: &Pr
     Some((stand, level(c, stand)))
 }
 
+/// Which of the three devils he is after by then: each of them gets its scene.
+fn after(t: f32) -> usize {
+    if t < 8.0 {
+        1
+    } else if t < 16.0 {
+        0
+    } else {
+        2
+    }
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn stage(
     mut commands: Commands,
@@ -116,7 +127,15 @@ pub fn stage(
         ps.hp = ps.stats.max_hp;
         ps.iframes = 2.0;
     }
-    let fwd = (rig.forward - up * rig.forward.dot(up)).normalize_or(sphere::tangent_frame(up).0);
+    let mut fwd = (rig.forward - up * rig.forward.dot(up)).normalize_or(sphere::tangent_frame(up).0);
+    // (he looks where he is going, as anybody with a mouse would)
+    let t = reel.t() - CALLED;
+    if let (Some(on), true) = (event.on(EventKind::Devils), t > 2.5) {
+        let to = level(devils::foot(on, after(t), on.age, planet.radius, false), up);
+        let off = to.dot(fwd.cross(-up)).atan2(to.dot(fwd));
+        fwd = Quat::from_axis_angle(up, off.clamp(-0.045, 0.045)) * fwd;
+        rig.forward = fwd;
+    }
     let mut rng = rand::thread_rng();
     let mut bring = |reel: &mut Reel, i: u32, deg: f32, far: f32| {
         let dir = sphere::offset_dir(up, Quat::from_axis_angle(up, deg.to_radians()) * fwd, far, planet.radius);
@@ -238,7 +257,7 @@ pub fn stunt(
                     i.slide = (2.1..2.1 + 1.0 / super::FPS).contains(&s);
                 }
                 None => {
-                    let next = event.on(EventKind::Devils).filter(|_| t > 3.0).map(|on| devils::nearest(on, planet.radius, p.dir));
+                    let next = event.on(EventKind::Devils).filter(|_| t > 3.0).map(|on| devils::foot(on, after(t), on.age, planet.radius, false));
                     i.wish = next.map_or(turn(0.0) * if t > 0.0 { 0.6 } else { 0.0 }, |d| (d - p.dir * d.dot(p.dir)).normalize_or_zero());
                 }
             }
