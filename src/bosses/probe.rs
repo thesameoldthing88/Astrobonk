@@ -144,6 +144,33 @@ pub struct Mind {
     rang: f32,
     /// How long he has been too far off to do anything to anybody.
     away: f32,
+    detour: Detour,
+}
+
+/// Somebody who walks and gets nowhere has something in front of him (two rocks side by side, as a
+/// rule: there is no sliding along those). He goes round it, on the one hand and then on the other,
+/// and further every time.
+#[derive(Default, Clone, Copy)]
+struct Detour {
+    /// Where he last got anywhere, and when.
+    was: (Vec3, f32),
+    until: f32,
+    tries: u32,
+}
+
+impl Detour {
+    fn way(&mut self, at: Vec3, wish: Vec3, walks: bool, now: f32, radius: f32) -> Vec3 {
+        if !walks || wish.length() < 0.5 || sphere::arc_dist(self.was.0, at, radius) > 0.5 {
+            self.was = (at, now);
+            if now - self.until > 4.0 {
+                self.tries = 0;
+            }
+        } else if now - self.was.1 > 0.6 {
+            (self.was.1, self.until, self.tries) = (now, now + 0.7 + 0.5 * self.tries as f32, self.tries + 1);
+        }
+        let hand = if self.tries % 2 == 1 { 1.3 } else { -1.3 };
+        if now < self.until { Quat::from_axis_angle(at, hand) * wish } else { wish }
+    }
 }
 
 /// What there is to get out of the way of, at one moment.
@@ -169,6 +196,7 @@ pub fn feet(
     mut uses: MessageWriter<Use>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut rig: Option<ResMut<crate::player::CamRig>>,
+    mut chart: ResMut<Chart>,
 ) {
     // (the small one comes first: it is the one that is in the way. Unless somebody is waiting)
     let Some((e, b, f, g)) = bosses.iter().min_by_key(|(_, b, ..)| (!b.is_done(), b.kind.def().is_stage_boss)) else { return };
@@ -221,6 +249,9 @@ pub fn feet(
         }
         let up = p.dir;
         let wish = flat(mind.wish, up) * mind.wish.length().min(1.0);
+        let tries = mind.detour.tries;
+        let wish = mind.detour.way(up, wish, p.grounded && !mind.jump, now, radius);
+        chart.round += u32::from(mind.detour.tries > tries);
         intent.wish = wish;
         intent.jump = mind.jump && p.grounded;
         intent.jump_held = true;
@@ -431,6 +462,8 @@ pub struct Chart {
     /// Health lost to everything since the boss came, in lives.
     pub lives: f32,
     pub worst: f32,
+    /// How often somebody had to go round something.
+    round: u32,
     /// Seconds since it went.
     gone: f32,
 }
@@ -612,6 +645,7 @@ pub fn report(world: &mut World) -> Option<Result<String, String>> {
         chart.worst * 100.0,
     );
     let line = if ledger.lit > 0.0 { format!("{line}; {:.0} s in his light", ledger.lit) } else { line };
+    let line = if chart.round > 0 { format!("{line}; went round something {} times", chart.round) } else { line };
     if let Some((hp, phase, does)) = left {
         return Some(Err(format!("{line}. It is still standing: {:.0}% of it, at {does:?} in fight {}", hp * 100.0, phase + 1)));
     }
