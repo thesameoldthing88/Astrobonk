@@ -1119,9 +1119,9 @@ fn boot(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     };
     dev_settings(&mut save, &args);
     let mut run_state = run::RunState::new(hero, planet, dev_tier, &save);
-    // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
     commands.insert_resource(ui::menus::Selected::last(&save));
     commands.insert_resource(ui::menus::JoinAddr::last(&save));
+    // `--dev --seed N`: the same layout twice, for before/after pictures (as the headless one)
     if let Some(seed) = arg("--seed").and_then(|s| s.parse().ok()).filter(|_| dev_mode()) {
         run_state.run_seed = seed;
     }
@@ -1212,13 +1212,13 @@ fn enter_run(
 ) {
     // a joiner walks into somebody else's run, with the suit he left it in, if he was in it
     let guest = *role == net::NetRole::Client;
-    if guest {
     // (and what he set out in is laid out for him the next time, and where to if he picked that)
     let picked = !guest && !run_state.is_daily && !dev_mode();
     save.remember(run_state.character, picked.then(|| (run_state.chain[0], run_state.tier)));
     if !role.is_networked() {
         note.clear();
     }
+    if guest {
         run_state.joined(&save);
     }
     let back = if guest { kept.hand_back(&run_state, &sync) } else { None };
