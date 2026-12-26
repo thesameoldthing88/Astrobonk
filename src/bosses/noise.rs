@@ -370,11 +370,11 @@ pub fn tread(v: u32) -> Take {
         let (mut a, mut b) = (Pole::default(), Pole::default());
         t.lay(&turned(&slam, 0.5, 1.6).each(|_, l, r| (a.lp(l, 1400.0), b.lp(r, 1400.0))).loud(-13.0), 0.0, 1.0);
     }
-    t.add(&thump(1.2, r.range(84.0, 92.0), 38.0, 0.05, 0.85), 0.0, 0.29, 0.0);
+    t.add(&thump(1.2, r.range(84.0, 92.0), 38.0, 0.05, 0.85), 0.0, 0.25, 0.0);
     // (the ground gives, under a boot)
-    t.add(&skin(0.34, r.range(196.0, 222.0), 0.02, 0.28), 0.0, 0.34, 0.0);
+    t.add(&skin(0.34, r.range(196.0, 222.0), 0.02, 0.28), 0.0, 0.44, 0.0);
     let mut f = Svf::default();
-    let crust = sound(0.34, |t| f.run(r.noise(), 900.0 * (-t / 0.09).exp() + 330.0, 1.1).bp * ramp(t, 0.002) * fall(t, 0.30) * 0.45);
+    let crust = sound(0.34, |t| f.run(r.noise(), 900.0 * (-t / 0.09).exp() + 330.0, 1.1).bp * ramp(t, 0.002) * fall(t, 0.30) * 0.55);
     t.add(&crust, 0.0, 1.0, 0.0);
     // what was lying about there settles
     let mut f = Svf::default();
