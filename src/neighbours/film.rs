@@ -15,7 +15,7 @@ use crate::run::RunPhase;
 const SCENES: [(&str, f32, f32); 7] = [
     ("doll", 0.5, 7.8),
     ("node", 0.6, 8.0),
-    ("wisps", 1.0, 8.8),
+    ("wisps", 1.0, 9.6),
     ("vacuum", 0.8, 7.6),
     ("gnome", 0.6, 13.6),
     ("librarian", 0.6, 7.4),
@@ -34,7 +34,7 @@ fn walks(scene: &str, t: f32) -> Option<f32> {
         // he goes and has a look at what is on the display
         "node" if (2.6..3.5).contains(&t) => Some(8.0),
         // he has had enough of standing in a cage
-        "wisps" if (4.8..8.8).contains(&t) => Some(0.0),
+        "wisps" if (4.8..9.6).contains(&t) => Some(0.0),
         // away, once he has noticed; not soon enough
         "vacuum" if (2.7..3.5).contains(&t) => Some(180.0),
         "librarian" if (4.4..5.2).contains(&t) => Some(-80.0),
@@ -284,8 +284,12 @@ fn stage(
         }
         if let Some((id, Ok((e, .., Some(o))))) = prey.map(|id| (id, cast.get(id))) {
             rig.forward = turn_toward(rig.forward, flat(e.dir - up, up), up, 3.6 / crate::film::FPS);
-            if o.dizzy > 0.0 && sphere::arc_dist(up, e.dir, planet.radius) < 2.6 {
-                strike(id, e, 1.0e6, &mut hits);
+            if o.dizzy > 0.0 && sphere::arc_dist(up, e.dir, planet.radius) < 2.8 {
+                // (he stops for it, and lets it have its stars)
+                p.vel_t *= 0.5;
+                if o.dizzy < ORBITER_DIZZY - 0.8 {
+                    strike(id, e, 1.0e6, &mut hits);
+                }
             }
         }
         *front = rig.forward;
