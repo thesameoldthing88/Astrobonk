@@ -11,7 +11,8 @@ take SETTINGS; until settings; wait 1; shot settings
 press down; press right; press right; wait 0.4; shot settings-row
 press rb; wait 0.8; shot settings-next
 press east; until title; expect on SETTINGS
-take JOIN; until join; wait 1; shot join; press east; until title; expect on JOIN
+take JOIN; until wardrobe; wait 1; press south    # (a suit first, and then whose run it is)
+until join; wait 1; shot join; press east; until title; wait 0.5; expect on JOIN
 take TOMES; until tomes; wait 1.5; shot tomes
 press south; wait 0.8; shot tomes-open; press east; until title
 take LAUNCH; until wardrobe; wait 1; shot wardrobe

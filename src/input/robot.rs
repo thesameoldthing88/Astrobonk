@@ -15,13 +15,17 @@
 //! take LAUNCH             the same, and YES
 //! go chest                on foot, looking where he goes, and USE: chest shop greed magnet moai
 //!                         microwave cage cache door ring. (What costs something he earns first)
+//! near chest              the same, and no USE: as far as the words about it on the glass
 //! fight 20                run about for so long; what he is asked meanwhile he answers
+//! fight to cards 90       the same, until that page is up (and he answers nothing on it)
 //! hands 4                 the same, until he has answered so many hands of cards
+//! stay pause 1            for so long nothing else may come up; stay feet 0.5: no jump, no slide
 //! expect page pause       or it has failed: page; on WORDS (the finger); says WORDS (the glass);
 //!                         pad, keys (what the glass thinks he is holding); cap use G; walk 0.5
 //! unplug / plug / pad 2   pulled out, put back in; from now on with the other one
 //! drift left 0.2 0.1      what a worn stick says when nobody touches it
-//! key KeyW [for 1]        a key of the keyboard;  mouse 40 0: a hand on the mouse
+//! key KeyW [for 1]        a key of the keyboard (`key AltLeft+Enter`: one after the other, and
+//!                         both down);  mouse 40 0: a hand on the mouse
 //! shot NAME               a photograph (--photo-out PREFIX);  film on, film off: with --reel
 //! say WORDS               into the log
 //! end                     good night
@@ -144,13 +148,16 @@ enum Deed {
     Until(String, f32),
     To { words: String, yes: bool },
     Go(InteractKind),
+    Near(InteractKind),
     Ring,
     Fight(f32),
+    FightTo(String, f32),
     Hands(u32),
+    Stay(String, f32),
     Expect(String, String),
     Plug(bool),
     Pad(usize),
-    Key(KeyCode, f32),
+    Key(Vec<KeyCode>, f32),
     Mouse(Vec2),
     Shot(String),
     Film(bool),
@@ -181,6 +188,21 @@ fn button_called(name: &str) -> Option<GamepadButton> {
     })
 }
 
+fn thing_called(name: &str) -> Option<InteractKind> {
+    Some(match name {
+        "chest" => InteractKind::Chest,
+        "shop" => InteractKind::ShadyGuy,
+        "greed" => InteractKind::GreedShrine,
+        "magnet" => InteractKind::MagnetShrine,
+        "moai" => InteractKind::Moai,
+        "microwave" => InteractKind::Microwave,
+        "cage" => InteractKind::Cage,
+        "cache" => InteractKind::RewardChest,
+        "door" => InteractKind::Teleporter,
+        _ => return None,
+    })
+}
+
 fn understand(line: &str) -> Option<Deed> {
     let (verb, rest) = line.split_once(' ').map_or((line, ""), |(v, r)| (v, r.trim()));
     // `south for 1.5`
@@ -190,6 +212,7 @@ fn understand(line: &str) -> Option<Deed> {
     };
     let words: Vec<&str> = what.split_whitespace().collect();
     let num = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok());
+    let page = |i: usize| words.get(i).filter(|p| PAGES.contains(&p.split(':').next().unwrap_or(""))).map(|p| p.to_string());
     let buttons = || what.split('+').map(|b| button_called(b.trim())).collect::<Option<Vec<_>>>();
     let stick = || match *words.first()? {
         "left" => Some(0),
@@ -204,24 +227,14 @@ fn understand(line: &str) -> Option<Deed> {
         "up" => Deed::Half(buttons()?, false),
         "stick" => Deed::Stick { which: stick()?, to: Vec2::new(num(1)?, num(2)?), secs },
         "drift" => Deed::Drift(stick()?, Vec2::new(num(1)?, num(2)?)),
-        "until" => {
-            let page = words.first().filter(|p| PAGES.contains(&p.split(':').next().unwrap_or("")))?;
-            Deed::Until(page.to_string(), if words.len() > 1 { num(1)? } else { 40.0 })
-        }
+        "until" => Deed::Until(page(0)?, if words.len() > 1 { num(1)? } else { 40.0 }),
+        "stay" if words.first() == Some(&"feet") => Deed::Stay("feet".into(), num(1)?),
+        "stay" => Deed::Stay(page(0)?, num(1)?),
         "to" | "take" if !rest.is_empty() => Deed::To { words: rest.into(), yes: verb == "take" },
-        "go" => match what {
-            "chest" => Deed::Go(InteractKind::Chest),
-            "shop" => Deed::Go(InteractKind::ShadyGuy),
-            "greed" => Deed::Go(InteractKind::GreedShrine),
-            "magnet" => Deed::Go(InteractKind::MagnetShrine),
-            "moai" => Deed::Go(InteractKind::Moai),
-            "microwave" => Deed::Go(InteractKind::Microwave),
-            "cage" => Deed::Go(InteractKind::Cage),
-            "cache" => Deed::Go(InteractKind::RewardChest),
-            "door" => Deed::Go(InteractKind::Teleporter),
-            "ring" => Deed::Ring,
-            _ => return None,
-        },
+        "go" if what == "ring" => Deed::Ring,
+        "go" => Deed::Go(thing_called(what)?),
+        "near" => Deed::Near(thing_called(what)?),
+        "fight" if words.first() == Some(&"to") => Deed::FightTo(page(1)?, if words.len() > 2 { num(2)? } else { 90.0 }),
         "fight" => Deed::Fight(num(0)?),
         "hands" => Deed::Hands(num(0)? as u32),
         "expect" => {
@@ -238,7 +251,7 @@ fn understand(line: &str) -> Option<Deed> {
             "2" => 1,
             _ => return None,
         }),
-        "key" => Deed::Key(key_named(what)?, secs.unwrap_or(0.1)),
+        "key" => Deed::Key(what.split('+').map(|k| key_named(k.trim())).collect::<Option<_>>()?, secs.unwrap_or(0.1)),
         "mouse" => Deed::Mouse(Vec2::new(num(0)?, num(1)?)),
         "shot" if words.len() == 1 => Deed::Shot(rest.into()),
         "film" => Deed::Film(match what {
@@ -527,6 +540,11 @@ impl Eyes<'_, '_> {
         })
     }
 
+    /// He has not jumped, and he does not slide.
+    fn on_his_feet(&self) -> bool {
+        self.me.single().is_ok_and(|(p, ..)| !p.rising && p.slide_timer <= 0.0)
+    }
+
     /// How much of a run he wants, this frame.
     fn wish(&self) -> f32 {
         self.me.single().map_or(-1.0, |(.., i)| i.wish.length())
@@ -646,8 +664,14 @@ fn play(
                 Step::On
             }
         }
-        Deed::Go(_) | Deed::Ring | Deed::Fight(_) | Deed::Hands(_) => {
-            let kind = if let Deed::Go(k) = deed { Some(k) } else { None };
+        Deed::FightTo(ref want, _) if glass.is_page(want) => {
+            // (his thumbs come off everything, as they would)
+            r.pad().pushed = [Vec2::ZERO; 2];
+            when(r.taps.is_empty())
+        }
+        Deed::Go(_) | Deed::Near(_) | Deed::Ring | Deed::Fight(_) | Deed::FightTo(..) | Deed::Hands(_) => {
+            let kind = if let Deed::Go(k) | Deed::Near(k) = deed { Some(k) } else { None };
+            let only_look = matches!(deed, Deed::Near(_));
             let leads_to = match kind {
                 Some(InteractKind::Chest) => "chest",
                 Some(InteractKind::ShadyGuy) => "shop",
@@ -659,6 +683,7 @@ fn play(
             }
             let secs = match deed {
                 Deed::Fight(_) => f32::MAX,
+                Deed::FightTo(_, secs) => secs,
                 Deed::Hands(n) => 90.0 * n as f32,
                 _ => 240.0,
             };
@@ -677,7 +702,11 @@ fn play(
                         r.pad().pushed = [s.walk, s.look];
                         let free = r.taps.is_empty();
                         if s.there && free && kind.is_some() && eyes.prompt.0.is_some() && r.still > 0.5 {
-                            r.tap(B::West, &mut sockets);
+                            if only_look {
+                                r.pad().pushed = [Vec2::ZERO; 2];
+                            } else {
+                                r.tap(B::West, &mut sockets);
+                            }
                             r.stage += 1;
                         } else if s.jump && free {
                             r.tap(B::South, &mut sockets);
@@ -687,8 +716,10 @@ fn play(
                     }
                     done = match deed {
                         Deed::Fight(s) => r.here >= s,
+                        Deed::FightTo(..) => false,
                         Deed::Hands(n) => r.hands >= n,
                         Deed::Ring => r.here > 1.0 && eyes.ring().is_none(),
+                        Deed::Near(_) => r.stage > 0,
                         // (what leads to no page is done when it has been used)
                         _ => r.stage > 0 && leads_to.is_empty() && r.still > 0.4,
                     };
@@ -716,6 +747,10 @@ fn play(
             } else {
                 when(done)
             }
+        }
+        Deed::Stay(what, secs) => {
+            let still = if what == "feet" { eyes.on_his_feet() } else { glass.is_page(&what) };
+            if !still { Step::Fail(format!("after {:.2} s it did not", r.here)) } else { when(r.here >= secs) }
         }
         Deed::Expect(what, which) => {
             // (what is on the glass is a frame or two behind what he did)
@@ -748,18 +783,19 @@ fn play(
             }
             Step::Done
         }
-        Deed::Key(key_code, secs) => {
-            let letter = KEYS.iter().find(|(c, n)| *c == key_code && n.chars().count() == 1);
-            let mut say = |state| {
+        Deed::Key(which, secs) => {
+            let mut say = |key_code: KeyCode, state| {
+                let letter = KEYS.iter().find(|(c, n)| *c == key_code && n.chars().count() == 1);
                 let logical_key = letter.map_or(Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified), |(_, n)| Key::Character(n.to_lowercase().into()));
                 if let Ok(window) = window.single() {
                     keys.write(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window });
                 }
             };
-            if r.frames == 1 {
-                say(ButtonState::Pressed);
-            } else if r.stage == 0 && r.frames >= 3 && r.here >= secs {
-                say(ButtonState::Released);
+            // (one a frame, and up again all at once)
+            if let Some(k) = which.get(r.frames as usize - 1) {
+                say(*k, ButtonState::Pressed);
+            } else if r.stage == 0 && r.frames >= 2 + which.len() as u32 && r.here >= secs {
+                which.iter().for_each(|k| say(*k, ButtonState::Released));
                 (r.stage, r.still) = (1, 0.0);
             }
             when(r.stage == 1 && r.still > 0.0)
@@ -815,13 +851,14 @@ fn film(world: &mut World) {
 
 /// It understands what it is told, and says so when it does not.
 pub fn self_check() -> Result<(), String> {
-    let good = "wait 2; press south # and a remark\nstick left 0 1 for 1.5;take START OVER; go chest;until settings:feel 20\nexpect cap use G; end";
+    let good = "wait 2; press south # and a remark\nstick left 0 1 for 1.5;take START OVER; near moai; go chest;until settings:feel 20\nexpect cap use G; end";
     let read = learn_by_heart(good)?;
     let want = [
         Deed::Wait(2.0),
         Deed::Press(vec![B::South], 0.1),
         Deed::Stick { which: 0, to: Vec2::Y, secs: Some(1.5) },
         Deed::To { words: "START OVER".into(), yes: true },
+        Deed::Near(InteractKind::Moai),
         Deed::Go(InteractKind::Chest),
         Deed::Until("settings:feel".into(), 20.0),
         Deed::Expect("cap".into(), "use G".into()),
@@ -830,7 +867,7 @@ pub fn self_check() -> Result<(), String> {
     if read.iter().map(|r| r.1.clone()).ne(want) {
         return Err(format!("a pad reads its script as {read:?}"));
     }
-    for bad in ["pres south", "press sout", "until dinner", "stick 1 1", "go home", "key W", "expect rain", "to", "hold south"] {
+    for bad in ["pres south", "press sout", "until dinner", "stick 1 1", "go home", "key W", "expect rain", "to", "hold south", "fight to dinner", "stay 1"] {
         if learn_by_heart(bad).is_ok() {
             return Err(format!("a pad nods at '{bad}'"));
         }

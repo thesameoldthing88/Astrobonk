@@ -1,0 +1,34 @@
+# A WHOLE EVENING ON A SOFA: a pad and nothing else, from the title over the wardrobe and the chart
+# into a run, through four hands of cards, a chest, the shop, the pause page and the settings, to the
+# results, and into the next run.
+#   SIZE=1280x800 tools/dev/win.sh 2400 PREFIX --dev --hurry --pad tools/dev/pads/evening.txt
+# (`go` and `hands` play: he walks with the stick, picks up what lies about, runs from what bites,
+# and reads his cards. He does nothing a thumb cannot do.)
+until title 120; wait 1.5
+press south; expect pad                 # picked up: he is shown where he is, and that is all
+wait 0.5; expect on LAUNCH; shot title
+take LAUNCH; until wardrobe 60; wait 1
+press right; wait 0.6; press left; wait 0.6; shot wardrobe
+press start; until chart 60; wait 1     # the page's one big button
+press down; wait 0.4; press up; wait 0.4; shot chart
+press start; until ground 240; wait 1; shot ground
+hands 4; shot after-four-hands
+near chest; expect cap use Dot(Left); shot chestside
+go chest; wait 1; shot chest
+press south; until ground 20
+go shop; wait 1.5; shot shop
+press east; until ground 20
+fight 4
+press start; until pause 10; wait 0.8; expect on BACK TO IT; shot pause
+take SETTINGS; until settings 20; wait 0.8
+press rb; wait 0.6; press rb; wait 0.6; expect page settings:hands; shot pause-settings
+press east; until pause 10; expect on SETTINGS
+press start; until ground 10            # the button that opened it closes it
+fight 3
+press start; until pause 10; wait 0.5
+take ABANDON; wait 0.8; shot sure
+expect on YES; press south
+until results 60; wait 4; shot results
+expect on AGAIN; press start
+until ground 240; wait 1.5; shot next-run
+fight 5; end

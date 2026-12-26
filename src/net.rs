@@ -2364,7 +2364,7 @@ pub(crate) fn apply_remote_input(
     seen.retain(|client, _| slots.player_id(*client).is_some());
     if dbg.log && time.elapsed_secs() >= *next {
         *next = time.elapsed_secs() + 1.0;
-        info!("NET rx: {} input msgs this second", *got);
+        info!("NET rx: {} input msgs this second, wishes {:.2?}", *got, astronauts.iter().map(|(id, i)| (id.0, i.wish.length())).collect::<Vec<_>>());
         *got = 0;
     }
     for FromClient { client_id, message } in incoming.read() {

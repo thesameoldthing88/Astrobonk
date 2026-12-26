@@ -213,6 +213,15 @@ pub fn clear(world: &mut World) {
     }
 }
 
+/// He gets no further and no worse while somebody looks at his glass: a hand of cards over it would be
+/// another picture.
+pub fn hold(world: &mut World) {
+    if *world.resource::<RunPhase>() != RunPhase::Playing {
+        clear(world);
+    }
+    with_me(world, |ps| (ps.xp, ps.hp, ps.dead) = (0.0, ps.stats.max_hp, false));
+}
+
 /// A teammate who is only there to be drawn.
 #[derive(Component)]
 struct Cardboard;
