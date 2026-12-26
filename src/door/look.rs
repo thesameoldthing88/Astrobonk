@@ -588,12 +588,18 @@ fn halos(cam: Query<&GlobalTransform, With<PlayerRig>>, look: Res<Facade>, mut q
     }
 }
 
+/// Whether somebody who stands there turns round when the others go in ([`look_round`]). The dark
+/// waits for him (`curtain`), or it would close on whatever he was looking at.
+pub fn turns_to_it(me: &Player, planet: &CurrentPlanet) -> bool {
+    sphere::arc_dist(me.dir, super::stands(planet.kind), planet.radius) <= NEAR
+}
+
 /// Whoever is at the door when somebody goes in turns his eyes to it, from wherever he was looking:
 /// the dark is going to close on its window.
 fn look_round(time: Res<Time<Real>>, run: Res<RunState>, planet: Res<CurrentPlanet>, me: Query<&Player, With<LocalPlayer>>, mut rig: ResMut<CamRig>) {
     let Some(into) = run.between.filter(|b| b.t < 0.0).map(|b| b.t + LEAVES) else { return };
     let (Ok(me), door) = (me.single(), super::stands(planet.kind)) else { return };
-    if sphere::arc_dist(me.dir, door, planet.radius) > NEAR {
+    if !turns_to_it(me, &planet) {
         return;
     }
     let (dt, rate) = (time.delta_secs().min(0.05), 7.0 * (into / 0.25).clamp(0.0, 1.0));
