@@ -16,7 +16,7 @@
 
 use super::finger::{Finger, LedFrom, SETTLE};
 use super::front::{chalk, heading, page};
-use super::kit::{column, commas, hex, row, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
+use super::kit::{anew, column, commas, hex, row, Kit, Motion, Nest, Script, Sticker, Tactile, Tape, Tip, CREAM, FADED, GOLD, INK, LEAF, PINK, SHEET_PAD};
 use super::menus::MenuRoot;
 use super::patches::{Patch, Sign};
 use super::peel::Peel;
@@ -500,15 +500,16 @@ pub fn refresh_tome_library(
         };
         let wide = if let Val::Px(w) = node.width { w } else { 64.0 };
         // (one that is pulled out stands in front of its neighbours)
-        commands.entity(e).despawn_related::<Children>().insert(ZIndex(if now.held { 2 } else { now.along as i32 })).with_children(|p| spine(p, &kit, &scraps, t, now, wide));
+        commands.entity(e).try_insert(ZIndex(if now.held { 2 } else { now.along as i32 }));
+        anew(&mut commands, e, |p| spine(p, &kit, &scraps, t, now, wide));
     }
     let gap = spines.iter().find(|(_, s, ..)| s.tome == hand.0).map_or(Entity::PLACEHOLDER, |s| s.0);
     for (e, _) in &sheets {
-        commands.entity(e).despawn_related::<Children>().with_children(|p| sheet(p, &kit, &hand, &save, gap));
+        anew(&mut commands, e, |p| sheet(p, &kit, &hand, &save, gap));
     }
     if fresh || save.is_changed() {
         for (e, _) in &satchels {
-            commands.entity(e).despawn_related::<Children>().with_children(|p| satchel(p, &kit, &save));
+            anew(&mut commands, e, |p| satchel(p, &kit, &save));
         }
     }
     for mut r in &mut purse {

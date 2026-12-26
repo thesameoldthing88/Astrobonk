@@ -830,10 +830,9 @@ pub fn update_prompt(mut commands: Commands, kit: Res<Kit>, prompt: Res<Interact
         _ => false,
     });
     *shown = Some((at, prompt.0.clone(), short));
-    commands.entity(at).despawn_related::<Children>();
-    let Some(line) = &prompt.0 else { return };
-    let (key, words, note) = read_prompt(line);
-    commands.entity(at).with_children(|c| {
+    kit::anew(&mut commands, at, |c| {
+        let Some(line) = &prompt.0 else { return };
+        let (key, words, note) = read_prompt(line);
         let motion = if same { Motion::default() } else { Motion::pop(0.0) }.leaning(-0.006);
         c.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(17.0), top: Val::Px(6.0), bottom: Val::Px(10.0) }, ..row(9.0) }), motion)).with_children(|c| {
             if let Some(k) = key {

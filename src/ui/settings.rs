@@ -15,7 +15,7 @@
 
 use super::console;
 use super::finger::Finger;
-use super::kit::Kit;
+use super::kit::{anew, Kit};
 use super::scraps::Scraps;
 use super::MenuFit;
 use crate::audio::Desk;
@@ -381,7 +381,7 @@ pub fn settings_panel(
         *tab = to;
         *hands = Hands::default();
         for e in &page {
-            commands.entity(e).despawn_related::<Children>().with_children(|p| console::page(p, &kit, to, &save));
+            anew(&mut commands, e, |p| console::page(p, &kit, to, &save));
         }
     }
 }

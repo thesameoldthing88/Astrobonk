@@ -10,6 +10,7 @@
 //! | `--hud` | off | leave the HUD on |
 //! | `--clock` | off | save nothing, and log what a drawn frame costs, second by second |
 //! | `--without` | off | an event's scene, and no event: what `--clock` is to be compared with |
+//! | `--who N` | each in turn | which of the three he goes after (`devils`: 0 has the hat, 1 the tins, 2 the flower) |
 //! | `--late S` | off | that much is left on the clock, the horde and what he carries are what they would be by then (`play`; give the horde a quarter of a minute to get there) |
 //! | `--unhurt` | off | he does not go down (`play`) |
 //! | `--with A,B` | nobody | these of the later neighbours are about as well (`neighbours::film`): in an eclipse, say |

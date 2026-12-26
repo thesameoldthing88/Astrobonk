@@ -596,10 +596,10 @@ pub(super) fn begin(me: &mut Me, w: &mut Arena) {
                 1 => {
                     me.f.aim = sphere::offset_dir(here, me.f.way, TEAR_M, radius);
                     let many = GHOSTS.0 + GHOSTS.1 * w.souls.len().saturating_sub(1);
-                    w.commands.entity(me.id).insert(Grip { to_come: many, many, next: 2.4, loose: 2.0, ..default() });
+                    w.commands.entity(me.id).try_insert(Grip { to_come: many, many, next: 2.4, loose: 2.0, ..default() });
                 }
                 2 => {
-                    w.commands.entity(me.id).remove::<Grip>();
+                    w.commands.entity(me.id).try_remove::<Grip>();
                 }
                 _ => {
                     // there is somebody. He turns round to him, before he sits down
@@ -709,7 +709,7 @@ pub fn cling(
     for (id, mut e, mut tf, c) in &mut q {
         let Some((him, f, at)) = bosses.get(c.boss).ok().filter(|(_, f, _)| f.phase == 1) else {
             // he has shaken them off, and there is somebody else to go for
-            commands.entity(id).remove::<(Clings, crate::bestiary::SelfSteered)>();
+            commands.entity(id).try_remove::<(Clings, crate::bestiary::SelfSteered)>();
             continue;
         };
         crate::enemies::tick_enemy(&mut e, dt);
@@ -761,6 +761,10 @@ pub(super) fn facing(f: &Fight, up: Vec3) -> Quat {
     };
     sphere::frame_quat(up, way)
 }
+/// While he waits: when that telephone rings for the first time, and how often. (`noise` says it to the
+/// ears, and `paint` to somebody on the other side of the world.)
+pub const RINGS: (f32, f32) = (1.2, 5.2);
+
 /// How long after the answer that is; when his lamp comes on; when he looks up, at whoever it was;
 /// and when he looks up.
 pub const LIFTS: f32 = 9.4;

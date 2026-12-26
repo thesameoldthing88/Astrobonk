@@ -783,6 +783,34 @@ impl Motion {
     }
 }
 
+/// Lays something on a page that was there before. (`with_children` is for one that is made in the
+/// same breath: if somebody has just taken this one away, its new contents would lie in the corner
+/// of the screen for the rest of the evening.)
+pub fn onto(commands: &mut Commands, page: Entity, lay: impl FnOnce(&mut Nest)) {
+    hand_over(commands, page, false, lay);
+}
+
+/// Takes off whatever lies on a page and lays something else on it. (Not `despawn_related`: on a
+/// page that has just been taken away the engine ends the game over it.)
+pub fn anew(commands: &mut Commands, page: Entity, lay: impl FnOnce(&mut Nest)) {
+    hand_over(commands, page, true, lay);
+}
+
+/// It is all put on a tray first. If there is no page any more by the time this is carried out, it
+/// goes where the tray goes.
+fn hand_over(commands: &mut Commands, page: Entity, clear: bool, lay: impl FnOnce(&mut Nest)) {
+    let tray = commands.spawn(Node::default()).id();
+    commands.entity(tray).with_children(lay);
+    commands.entity(page).queue_silenced(move |mut page: EntityWorldMut| {
+        if clear {
+            page.despawn_related::<Children>();
+        }
+        let all: Vec<Entity> = page.world().get::<Children>(tray).map_or_else(Vec::new, |kids| kids.iter().collect());
+        page.add_children(&all);
+    });
+    commands.entity(tray).despawn();
+}
+
 /// Everything on this page turned up long ago: for one that is laid out again over itself, and
 /// was there all along as far as anybody could see. (`commands.spawn(page).queue(kit::settled)`)
 pub fn settled(mut page: EntityWorldMut) {
@@ -1394,8 +1422,38 @@ fn soft_disc() -> Vec<u8> {
         .collect()
 }
 
+/// A page that is laid out anew has the new things on it and nothing else; and of one that has been
+/// taken away in the same breath nothing is left.
+fn anew_check() -> Result<(), String> {
+    let mut w = World::new();
+    let two = |p: &mut Nest| {
+        p.spawn(Node::default()).with_child(Node::default());
+    };
+    let page = w.spawn(Node::default()).id();
+    for lay in [anew, anew, onto] {
+        lay(&mut w.commands(), page, two);
+        w.flush();
+    }
+    let count = |w: &mut World| w.query::<&Node>().iter(w).count();
+    let (on_it, there) = (w.get::<Children>(page).map_or(0, |kids| kids.len()), count(&mut w));
+    if (on_it, there) != (2, 5) {
+        return Err(format!("a page laid out twice and added to has {on_it} things on it, and there are {there} altogether"));
+    }
+    let mut commands = w.commands();
+    commands.entity(page).despawn();
+    for lay in [anew, onto] {
+        lay(&mut commands, page, two);
+    }
+    w.flush();
+    match count(&mut w) {
+        0 => Ok(()),
+        n => Err(format!("of a page that was taken away {n} things are left lying about")),
+    }
+}
+
 /// Everything there is a picture of, and nobody is missing one.
 pub fn self_check() -> Result<(), String> {
+    anew_check()?;
     let all = Patch::all();
     if let Some((i, p)) = all.iter().enumerate().find(|(i, p)| all[..*i].contains(p)) {
         return Err(format!("patch {i}, {p:?}, is on the sheet twice"));

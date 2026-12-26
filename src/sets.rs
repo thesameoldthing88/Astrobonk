@@ -48,9 +48,9 @@ fn take_places(mut commands: Commands, new: Query<(Entity, Has<Regional>), (With
     for (e, regional) in &new {
         let Some(set) = std::iter::once(e).chain(up.iter_ancestors(e)).find_map(|a| sets.get(a).ok()) else { continue };
         let mut e = commands.entity(e);
-        e.insert(RenderLayers::layer(set.0));
+        e.try_insert(RenderLayers::layer(set.0));
         if regional {
-            e.remove::<Regional>().insert(Visibility::Inherited);
+            e.try_remove::<Regional>().try_insert(Visibility::Inherited);
         }
     }
 }

@@ -89,7 +89,7 @@ fn shaft(me: &Me, w: &mut Arena) {
     mine.sort_by(|a, b| a.1.total_cmp(&b.1));
     // the oldest falls in
     if mine.len() >= SHAFTS {
-        w.commands.entity(mine[0].0).despawn();
+        w.commands.entity(mine[0].0).try_despawn();
     }
     w.commands.spawn((dug(me.id, me.f.n, me.f.aim, me.f.clock), StageScoped));
 }

@@ -285,8 +285,10 @@ pub struct Bits {
     pts: Vec<Vec3>,
     bands: Vec<Band>,
     shafts: Vec<(Vec3, f32, f32, Vec3, f32)>,
-    /// Paint on the ground, laid down in the order it was asked for, under everything else.
+    /// Paint on the ground, laid down in the order it was asked for, under everything that flies.
     floor: Sheet,
+    /// ...and the coat under that one (`under`).
+    bed: Sheet,
     /// Flash reduction dims everything that glows.
     pub dim: f32,
     /// The palette's colours for danger and for what the horde shoots (`apply_fx_settings`
@@ -346,6 +348,7 @@ impl Bits {
         self.bands.clear();
         self.shafts.clear();
         self.floor = Sheet::default();
+        self.bed = Sheet::default();
     }
 
     /// What `f` draws is `who`'s doing. If that is a friend it is all there, and quieter: four
@@ -512,6 +515,20 @@ impl Bits {
     /// it is how you know what is about to hurt.
     pub fn floor(&mut self, rows: impl IntoIterator<Item = [(Vec3, Vec3, f32); 2]>) {
         self.strip(rows, FLAT);
+    }
+
+    /// Which spot of the world the lens is over.
+    pub fn over(&self) -> Option<Vec3> {
+        self.lens.map(|l| l.0)
+    }
+
+    /// What `f` paints on the ground is his, or a friend's: what somebody left behind him, dropped
+    /// or set off. It lies under every warning, whoever paints first: nothing that anybody fires
+    /// may hide what is coming for him. (The fields of `band` do the same by themselves.)
+    pub fn under(&mut self, f: impl FnOnce(&mut Bits)) {
+        std::mem::swap(&mut self.floor, &mut self.bed);
+        f(self);
+        std::mem::swap(&mut self.floor, &mut self.bed);
     }
 
     /// Is everything on the ground within `wide` metres of `dir` behind the world? Then whoever paints
@@ -1788,19 +1805,14 @@ pub fn paint(
     let planet = planet.as_deref();
     let (mut solid, mut sticker) = (Sheet::default(), Sheet::default());
     let dim = bits.dim;
-    // it is all laid down from the ground up: burns, paint, fields, then shafts, then what flies
+    // it is all laid down from the ground up: burns, what lies there, then shafts, then what flies
     let mut glow = Sheet::of_light();
     for b in bits.list.iter().filter(|b| b.wait <= 0.0 && b.shape == Shape::Scorch) {
         glow.thin = b.thin;
         draw(b, &eye, dim, planet, &mut solid, &mut sticker, &mut glow);
     }
     glow.thin = 0.0;
-    glow.over(std::mem::take(&mut bits.floor));
-    if let Some(planet) = planet {
-        for b in &bits.bands {
-            draw_band(b, planet, dim, &mut glow);
-        }
-    }
+    coats(&mut bits, planet, dim, &mut glow);
     for s in &bits.shafts {
         draw_shaft(s, &eye, dim, &mut glow);
     }
@@ -1848,6 +1860,19 @@ pub fn paint(
             s.write(m);
         }
     }
+}
+
+/// What lies on the ground, the lowest coat first: what is his, the fields of his weapons, and over
+/// both of them the warnings. (The fields used to come last, and a red circle round somebody who
+/// was cold enough had gone pale pink.)
+fn coats(bits: &mut Bits, planet: Option<&CurrentPlanet>, dim: f32, glow: &mut Sheet) {
+    glow.over(std::mem::take(&mut bits.bed));
+    if let Some(planet) = planet {
+        for b in &bits.bands {
+            draw_band(b, planet, dim, glow);
+        }
+    }
+    glow.over(std::mem::take(&mut bits.floor));
 }
 
 /// Nothing hangs in the air when the world under it is gone.
@@ -1975,6 +2000,18 @@ pub fn self_check() -> Result<(), String> {
     let thin: Vec<f32> = bits.list.iter().map(|b| b.thin).collect();
     if thin != [0.0, FRIEND, 0.0, 0.0] {
         return Err(format!("yours, a friend's, nobody's and nobody's again came out {thin:?} thinner"));
+    }
+    bits.clear();
+    // whatever he fires lies under what is coming for him, whoever paints first
+    let patch = |b: &mut Bits, col: Vec3| b.floor([0.0, 1.0].map(|z| [(Vec3::new(-1.0, 64.2, z), col, 1.0), (Vec3::new(1.0, 64.2, z), col, 1.0)]));
+    patch(&mut bits, Vec3::X);
+    bits.band(Band { dir: up, radius: 5.0, line: 0.1, inner: 1.0, col: Vec3::Z, alpha: 1.0, wash: 0.3, teeth: 0, turn: 0.0 });
+    bits.under(|b| patch(b, Vec3::Y));
+    let mut down = Sheet::of_light();
+    coats(&mut bits, Some(&CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Moon)), 1.0, &mut down);
+    let coat = |i: usize| Vec3::from_slice(&down.col[down.idx[i] as usize][..3]);
+    if down.idx.len() < 100 || coat(0) != Vec3::Y || coat(down.idx.len() - 1) != Vec3::X {
+        return Err("what he fires does not lie under the warnings".into());
     }
     bits.clear();
     // paint that nobody can see is not laid; paint that anybody can, from the ground or from a dust

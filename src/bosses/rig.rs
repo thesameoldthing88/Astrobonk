@@ -1517,7 +1517,7 @@ pub fn dress(mut commands: Commands, assets: Option<Res<EnemyAssets>>, mut meshe
             }
             pieces.push(piece.id());
         }
-        commands.entity(id).insert((Rig { pieces, blend: Blend::default(), spin: 0.0, trail: VecDeque::new(), cloth, room }, Visibility::Hidden));
+        commands.entity(id).try_insert((Rig { pieces, blend: Blend::default(), spin: 0.0, trail: VecDeque::new(), cloth, room }, Visibility::Hidden));
     }
 }
 
@@ -1714,8 +1714,9 @@ pub fn into_the_ring(
         }
         let lamp = rig.pieces.get(hollow::LAMP).and_then(|p| pieces.get(*p).ok()).map_or(Vec3::Y, shines);
         let him = commands.spawn((orbit.receive(tf.translation, lamp, planet.radius), *tf, Visibility::Inherited, crate::planet::StageScoped, crate::planet::Keepsake)).id();
-        commands.entity(him).add_children(&rig.pieces);
-        commands.entity(id).remove::<Rig>();
+        // (piece by piece: `add_children` stops the game over one that has gone in the meantime)
+        rig.pieces.iter().for_each(|p| _ = commands.entity(*p).try_insert(ChildOf(him)));
+        commands.entity(id).try_remove::<Rig>();
     }
 }
 

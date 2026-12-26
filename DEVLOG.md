@@ -1,5 +1,56 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Act II, lane P09: the sky does something
+Twice in every stage the world puts on a scene of its own, fifteen to thirty seconds long, that changes what he
+does with his feet. Six of them, two to a world, a row each in `events::ROWS`. What was decided differently from
+the brief, and why, is in `docs/ACT_TWO.md` §1; how it works in `docs/TECHNICAL_REFERENCE.md` 11.15.
+- **ECLIPSE.** The crowd stops and puts its heads back, and the edge of the dark runs over the ground from one side
+  of the world to the other. What is left is a thin ring of fire, eyes, and copper rims; then a diamond, and it is
+  day. Wherever he stands and wherever he runs, it happens over the horizon he is looking at, on every machine. It
+  counts as night, for everybody, and pays once.
+- **FALLING STARS.** They come over the horizon, each with its ring on the ground before it is in the picture, and
+  every other one he is sent comes down where he will be if he does nothing about it. The hole it leaves is the shape of a
+  star, and the one in it is worth a good part of the next chest. One that he cannot have seen, or cannot get away from,
+  does no harm.
+- **DUST DEVILS.** The sheriff has a hat, the tinker has all the tins, the prickly one has a flower and does not want to
+  be here. The crowd goes round in them and off the top. So does he: fifteen metres up, a slow way down, and a ring that shows
+  what a slam from there would come down on. It counts one and a half times. When the wind is gone, all they had lies about.
+- **DUST STORM.** The old one, one in a stage now and with a body: heaps of dust that open wherever he is.
+  Whoever cannot find him in there can be seen looking.
+- **SPORE BLOOM.** Every fungus on the planet opens. Hit one cap and there is a breath, and then a front goes round
+  the world and comes back over the other horizon, setting off every cap it goes under. When it is home, everything
+  alive lights up once more and lets go of it.
+- **WHITEOUT.** Television snow, fourteen metres of sight, and on the horizon, as tall as mountains, everybody he
+  has ever been. They stop, and look at him. Nobody attacks. The save remembers the suits of the last twelve runs
+  that ended, on every machine its own player's; whoever has none yet sees himself.
+- **Who knows what:** which, since when, a seed, where, which way somebody was looking. Everything else both machines
+  work out alike; only a star meant for somebody and somebody thrown go over the wire as well.
+- **Ways to look at it:** `--event NAME` in a window or headless, `film.sh NAME`, `--skies` (a whole stage held to its
+  programme), `tools/dev/sky_twice.sh NAME` (two windows, and their logs held next to each other).
+- **What it costs**, the processor's time for a drawn frame with the event against the same second without: eclipse,
+  stars and storm nothing, the whiteout 8 %, the bloom 2 to 9 %, and the devils 6 to 10 % with one of them right in front of
+  the lens. (Their hats and tins throw no shadows of their own: whatever does is drawn three times.)
+- **The bots** go down about as often with an event as without one (132 runs).
+- **Proved:** two in a stage, inside their windows, never with a boss and never at once, on 200 seeds; the smoke matrix and
+  every staged test; each of the six alone, with two headless, and in two windows over loopback: the same thing in the same
+  places in the same second, and the joiner is thrown by a devil and hit by a star.
+- **Not settled:** nobody has met them with a hand on the keys yet. Nothing is recorded: Dot's six lines are in print
+  until January, and the sounds are recipes. All pictures and all times come from a machine without a graphics card.
+
+## 2026-12-26 — Nobody's evening ends because somebody else has just left
+Three of four films of a late run ended with the engine giving up: something was to be hung on somebody who had gone in the
+same instant. Headless runs never showed it, for they have no pages, no models and no letters.
+- **The culprit**: a key cap on a card, printed anew in the very frame in which the hand of cards was put away. A page's
+  contents now go on a tray first (`kit::anew`, `kit::onto`); if the page has gone, they go where the tray goes, and nothing
+  is left lying in the corner of the screen. All seventeen places that lay a page or a man out anew use it, with a self-check.
+- **Everything else of that kind**: whatever is hung on an enemy, a shot, a drop or a friend is hung on him only if he is
+  still there (hard rule 11 in CLAUDE.md, trap 17 in the technical reference).
+- **And a net under it.** In the game people get, a mistake of this kind is written into the session log, once, as MISHAP,
+  and the evening goes on. With `--dev`, headless and before the first picture it still falls over, so that somebody looks.
+  Every test script now runs with a stack trace, and the co-op test counts a mishap as a failure.
+- **A spoilt save is made good for good.** It came back from its copy, but only in memory: whoever looked at the title and
+  shut the game again was a new player the next day.
+
 ## 2026-12-26 — Hands: a pad, every key where he wants it, and what can be felt (P27)
 Until today the game was played with a keyboard and a mouse, and which key did what stood in fourteen files.
 - **One table** (`input.rs`): everything a hand can do, what does it, and the only place that looks at a device.
@@ -104,8 +155,9 @@ the plan was after. Two things in it were wrong, and both were old.
 - **The Hollow Cosmonaut** on the Dark Moon. Eight metres, nobody in it, a television for a face. Nothing hurts him but in the
   light of his own picture, and the horde stops in it to watch. One beat in four, "down" is where he is. In the end he turns
   round to whoever is there, and sits, and everything stops: the clock, whatever was in the air, all that is written on the inside
-  of a helmet; and the horde steps back, so that nobody stands between the two of them. He waits for as long as it takes. Whoever
-  gets there first answers for everybody.
+  of a helmet; and the horde steps back, so that nobody stands between the two of them. He waits for as long as it takes, and
+  whenever his telephone rings a line of light goes round the world from where he sits. Whoever gets there first answers for
+  everybody.
 - **Four small ones:** the Welcome Committee and Prospector-9 (whose hat comes after you by itself), the Party Line, which you
   can pick up (and then the horde stands round it and listens, too), and the Ballerina, who plays at statues.
 - **Put together out of pieces every frame** (`bosses/rig.rs`): five bodies whose boots stand on the hill they are on.
@@ -117,7 +169,8 @@ the plan was after. Two things in it were wrong, and both were old.
 One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
 - **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
   The strip looks for room the page has left, and waits if there is none (`radio::room_for`, `ui::Taken`).
-  The news says a thing once, what is dangerous first, and nothing that is over.
+  The news says a thing once, what is dangerous first, and nothing that is over; and she no longer explains his
+  weapon to somebody who is reading how it went (`voice::leaves_the_field`).
 - **He is told:** what the ten minutes are for (the door), what silver buys, what a finished quest opened, what
   the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
 - **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
@@ -126,18 +179,21 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
   same cards when he is up (`interact::let_go`); the menu shuts over him too. A chest answers once its card has
   turned over.
-- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
-  nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
-  at once, as before.
+- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once, and a hitch does not eat the question.
+  SPACE, which is the jump key, does nothing for the first second of the results, and after a win nothing before
+  the receipt is out; ENTER goes on at once, as before.
 - **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
   question that comes up takes the finger to its answer; on the shelf he reads along with the arrows, and ENTER
   takes the book to the till.
 - **It remembers** his suit, his world and tier, his friend's address, and how many of the first run's lessons he
   has had: they go on where a short run broke off. The address can be pasted, message and all (`arboard`).
 - **Mars has to be earned** on a new save, as the quest that gives it always said (SH3). Old saves keep it.
-- **Markers go round what is written.** With large writing and a boss up, one direction in five put its marker
-  across something. A self-check tries them all now, at four sizes of writing (`markers::clear_of`). And a boss
-  is not announced across the heading of a page: he goes to his usual size when one opens.
+- **Markers go round what is written, and round each other.** With large writing and a boss up, one direction in
+  five put its marker across something; two big ones on the same side printed BIG ONE over BIG ONE, and the door
+  behind them had no marker at all. A self-check tries every direction now, with half a dozen things in it and at
+  four sizes of writing (`markers::place`). While a boss is announced, what his name lies on is not shown: first
+  who, then where. And he is not announced across the heading of a page: the name goes to its usual size when one
+  opens.
 - **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
 - **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
   brightness for three frames; with every card banished or bought the headline went out for one; and the strip
@@ -151,6 +207,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
+- **Verified:** smoke 6/6, RULES and GUESTS OK, 24 staged probes, a run by keys alone, host and joiner over
+  loopback, every page looked at in 720p and 1080p. Not on a real graphics card, and not compiled for Windows
+  since.
 
 ## 2026-12-26 — The rushes: every weapon on film, and what it does to people
 Each weapon was filmed for a few seconds in the same crowd and looked at frame by frame. Most were good.

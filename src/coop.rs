@@ -268,7 +268,7 @@ pub fn tumble_pose(
     let dt = time.delta_secs();
     for (e, mut tf, ps, v, tumble) in &mut q {
         let Some(mut t) = tumble else {
-            commands.entity(e).insert(Tumble::default());
+            commands.entity(e).try_insert(Tumble::default());
             continue;
         };
         let st = beacon_state(ps, v);

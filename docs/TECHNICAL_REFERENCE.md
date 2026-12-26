@@ -179,7 +179,7 @@ marked *headless* do nothing in a window.
 | `--bestiary [LIST]`, `--daynight`, `--hazards`, `--minibossnow`, `--staticnow`, `--overflow` | headless | the same for enemies, the night, the ground's own dangers, mini-bosses, The Static, and a horde over the cap |
 | `--choices`, `--deathsave`, `--assist`, `--balance` | headless | the card economy, the one death-save, the assists; `--balance` prints numbers and judges nothing (and says of each boss when it came, and how long it stood) |
 | `--boss NAME [--phase N]` | both (windowed: dev) | that boss, in that fight, a second into the run, on his own world; a bot with an average hand of cards and good feet fights it to its end. Names: `jr rover worm welcome drill judge phone ballerina cosmonaut`. Headless it fails if the boss cannot be finished, or if nobody answered the Cosmonaut; `BOSS OK` says how long each fight took, `BOSS TALLY` what did the damage and from how far off |
-| `--bare`, `--seed N`, `--mortal`, `--unhurt`, `--off METRES`, `--daft`, `--mark 1\|2`, `--timer SECS`, `--cost` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it (headless he cannot, otherwise); nobody can (in a window); he keeps that far away; he gets out of the way of nothing; he is as strong as at the first or the second mini-boss; so much is left on the clock when a stage boss stands there (then The Static comes up); what a boss costs a frame, piece by piece |
+| `--bare`, `--seed N`, `--mortal`, `--unhurt`, `--off METRES`, `--afar METRES`, `--daft`, `--mark 1\|2`, `--timer SECS`, `--cost` | with `--boss` | the bot has only what he landed with; the same cards every time; he can die of it (headless he cannot, otherwise); nobody can (in a window); he keeps that far away; the boss begins that far away; he gets out of the way of nothing; he is as strong as at the first or the second mini-boss; so much is left on the clock when a stage boss stands there (then The Static comes up); what a boss costs a frame, piece by piece |
 | `--netlog` with `--boss` | windowed, dev | every step of the fight as this machine saw it begin, every throw and every beat on which the ground let go, a `BOSS LOG` line each: two logs side by side say whether two windows had the same fight |
 | `--fine N` | windowed, dev | no step of the world is longer than an Nth of a second, however long a picture takes: without a graphics card the game then goes slowly, and not in strides of a quarter of a second, in which nobody is ever thrown anywhere |
 | `--give LIST`, `--levelupnow`, `--evolvenow`, `--enemies LIST` | windowed, dev | weapons, three level-ups, an evolution, chosen enemies, a few seconds in |
@@ -188,6 +188,7 @@ marked *headless* do nothing in a window.
 | `--a11y LIST` | windowed, dev | accessibility settings for one run |
 | `--techbot` | windowed, dev | the bot slides, slams, grinds and blinks |
 | `--film SCENE`, `--photo LIST`, `--gallery SHEETS`, `--sheet LIST`, `--tour STOPS` | windowed, dev | **the ways to look at it**: scenes frame by frame, places, models, interface parts, every state of a run. The first lines of `film.rs`, `photo.rs`, `gallery.rs`, `ui/sheet.rs` and `ui/tour.rs` list what each can show. `--photo-out PREFIX` says where to put the pictures |
+| `--who N` (with `--film devils`) | windowed, dev | which of the three he goes after all the time: 0 has the hat, 1 the tins, 2 the flower |
 | `--clock`, `--without` (with `--film`) | windowed, dev | what a drawn frame of the scene costs, second by second, in the processor's time; and the scene of an event without the event, to compare it with |
 | `--pad FILE` or `--pad "LINE; LINE"` | windowed, dev | a pad that is not there plays by itself (`input/robot.rs` has the words; scripts in `tools/dev/pads/`). Ends with `PAD OK`, or `PAD FAIL at` the line it could not do, and an error |
 | `--reach [STOPS]` | windowed, dev | goes through every page and every tab, walks the finger to everything on it and home again, and reads whether all of it is big enough and on the glass (`input/reach.rs`). With `--autodrop` the pages of a run come first. `--reach broken` breaks two of them on purpose |
@@ -215,6 +216,7 @@ marked *headless* do nothing in a window.
 | `shaders.sh [OUTDIR]` | would Microsoft's old shader compiler take every shader of ours? The game writes them down (a build of its own that pretends to be a DirectX 12 machine, `src/dump.rs`: title, a run on a weak machine, every world with a fight), `tools/shaders` translates them as wgpu does and asks the real thing under wine. Before a Windows build, whenever a shader or a material has changed |
 | `flashes.py FILM.mp4 ...` | does it flash? A film by `film.sh` or `reel.sh` (every picture of it, no `--every`), measured the way broadcasters do: FAIL is more than three flashes in a second over a quarter of any third of the picture, LOOK is more than two; `--strip OUT.png` shows the second in question. What merely goes past him is not a flash |
 | `audio_sheet.py DIR` | pictures of what `--render-audio` made |
+| `headphones.sh PREFIX` | the real game on sound cards that exist on paper only: is it heard, and does it follow when one is pulled out (`EXE=` the Windows build under Wine; needs `SOUND=1 setup.sh`) |
 | `setup.sh` | the system packages all of this needs, on a bare Linux machine |
 
 ### 3.2 Flag interactions and traps
@@ -531,7 +533,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `enemies::setup_enemy_assets` | `src/enemies.rs:366` | all | `EnemyAssets`: a mesh per kind (and a coarse one for far away), per boss and per Craterpillar segment, the one `HordeMat` they all wear, beam/projectile/ring meshes and materials |
 | `combat::setup_weapon_assets` | `src/combat.rs:30` | all | `WeaponAssets`: projectile/drone/beam/sweep/aura meshes, a material and an aura material per weapon kind |
 | `pickups::setup_pickup_assets` | `src/pickups.rs:48` | all | `PickupAssets`: gem, coin, food, powerup meshes and materials |
-| `audio::go_on_air` | `src/audio.rs` | all | Spawns the one `AudioPlayer` the whole game is heard through (section 17.1) |
+| `audio::go_on_air` | `src/audio.rs` | all | Hands the desk to `loudspeaker::hold`, the thread that has the sound card (section 17.1) |
 | `ui::numbers::spawn_number_pool` | `src/ui/numbers.rs:27` | all | 64 hidden damage-number text nodes, `NumberCursor` |
 | `boot` | `src/main.rs:379` | all | Loads `MetaSave`, inserts a placeholder `RunState`, chooses `MainMenu` or `InRun` |
 | `net::apply_cli_net` | `src/net.rs:1142` | all | Reads `--botinput`/`--netlog` into `NetDebug`; starts hosting or joining for `--host`/`--join` |
@@ -791,7 +793,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | Scenery | `GroundRoot`, `SceneryRoot` (their drawn pieces are children), flora, the sun's light and disc, the Moon's Earthlight; all `StageScoped` | `planet::spawn_stage` |
 | Dust storm | `DustStormVis`, `Transform`, `Visibility`, `StageScoped`; on a screen its two sheets of dust are children of it (`scenery::dust`) | `raise_the_dome` in `src/events_world.rs` |
 | Camera | `Camera3d`, `Hdr`, `Bloom`, `Tonemapping`, `Transform`, `PlayerRig`; lives for the whole process | `src/main.rs:337-346` |
-| The desk | `AudioPlayer<Broadcast>`, `PlaybackSettings::ONCE`; one, spawned at startup and never despawned. No sound is an entity | `src/audio.rs` |
+| The desk | Not an entity, and no sound is one: a thread has it (section 17.1) | `src/loudspeaker.rs` |
 | UI trees | HUD, menus, panels, overlays, 64 damage numbers | Section 18 |
 
 ### 8.2 Gameplay components
@@ -1254,16 +1256,18 @@ the storms and the night on every machine for as long as he sits there (`bosses:
 something new has to ask it; so does whatever would turn a page over the picture: a level, a shrine, a chest). Whatever was in the air
 as it began is taken out of it, theirs and ours: a beam would hang across the picture for as long as he waits (`cosmonaut::hush`; a new
 kind of shot belongs on its lists). What a man wears goes where he goes, and must not ask. No warning is painted, for nothing is
-coming, and The Crawl sinks back into the ground. The HUD goes past on both sides, as it does at the end of a run, only the key is left, and the radio strip is dark until he has
-been answered (`cosmonaut::helmet_off`). Milo turns to him if nobody sends him anywhere (`cosmonaut::he_looks`).
+coming, and The Crawl sinks back into the ground. The HUD goes past on both sides, as it does at the end of a run, only the key is
+left, and the radio strip is dark until he has been answered (`cosmonaut::helmet_off`). So nothing on the glass says where he sits:
+whenever the telephone in his helmet rings, one line of the light of his screen goes out over the ground and once round the world
+(`paint::rings_out`), and wherever one stands it comes from him. Milo turns to him if nobody sends him anywhere (`cosmonaut::he_looks`).
 
 Whoever stands where he is going to sit, on one of the astronauts, or between him and one of them, steps back while he turns round
 (`cosmonaut::make_way`). A small boss who is still about comes down from wherever he is, does the same, and looks at him
-(`arena::stand_by`); `--also NAME` puts one beside whoever `--boss` asked for. The neighbours who walk by rules of their own do not
-ask `loud`: they are held (`spellbound`, `neighbours_wait`). A mate who is down is not lost meanwhile, and can be helped up. The test
-holds all of them to it (`probe::stood`): nobody goes anywhere but out of the way, nobody turns up, nobody is hurt. A hand on him is
-`interact::Thing` 33, on the Party Line 32; both go up the wire as any other `UseMsg`, and the host counts the first. `boss_dead` is
-set when he has gone.
+(`arena::stand_by`); `--also NAME` puts one beside whoever `--boss` asked for. The neighbours ask `loud` themselves; whoever does
+something of his own all the same is held (`spellbound`). A mate who is down is not lost meanwhile, and can be helped up. The test holds
+all of them to it (`probe::stood`): nobody goes anywhere but out of the way, nobody turns up, nobody is hurt. A hand on him is
+`interact::Thing` 33, on the Party Line 32; both go up the wire as any other `UseMsg`, and the host counts the first. `boss_dead` is set
+when he has gone.
 
 | Rule | Value | Where |
 |---|---|---|
@@ -1400,7 +1404,8 @@ cut short, and each module's own arithmetic.
 order the seed decides, one in each of `WINDOWS` (shares of the stage's length, so a shorter stage has shorter windows),
 the whole of it inside. `conduct` (host) begins what is due if no stage boss is alive; one that arrives in the middle of an
 event sends it into its ending (`bow_out`). `clear` takes it away on every way into and out of a run, a new stage lays down
-a new programme. (Nothing here draws from `run::GameRng`.)
+a new programme. (Nothing here draws from `run::GameRng`.) The staged tests `--techs` and `--bestiary` outlast the first
+window and look at what somebody does whom nobody holds: nothing is on in those two unless it was asked for (`rehearsal`).
 
 **What there is to know about it** is `Event::now()`: an `On { kind, age, seed, at, north, cue }`. `at` is where the squad was
 as it began, `north` which way the first of them was looking, and `cue` a place and a second that the host adds later: where
@@ -1412,7 +1417,7 @@ since, is an `EventFx` on the hazard lane: a star sent down on somebody, and som
 | Event | Rules | What else it touches |
 |---|---|---|
 | Eclipse | `eclipse::shade` goes into `RunState::shade`, and `daynight::Sun` counts it as night everywhere: speed, spawn band, pay, Nightfall. The horde stands still from 3.55 to 5.25 s (`Event::spellbound`, `hold_everyone`) | `eclipse::Show` stages sun and Earth for `sky`, `daynight`, `toon` (embers along the edges of things) and `ground` (the slab whose shadow is the edge of the dark) |
-| Falling stars | `send_down` (host) picks a spot in somebody's picture every 1.75 to 1.05 s; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`; to the horde, `STAR_BLOW` | `pickups`: a star's gold does not fall out of anybody, and nothing pulls it in until he goes for it |
+| Falling stars | `send_down` (host) picks a spot in the picture of each of the squad every 1.75 to 1.05 s, and every other one of his is aimed at him; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`; to the horde, `STAR_BLOW` | `pickups`: a star's gold does not fall out of anybody, and nothing pulls it in until he goes for it |
 | Dust storm | `events_world`: 24 m, 26 s, 3.2 m/s; `InStorm` on every astronaut inside | `gaze::they_look_for_him` |
 | Dust devils | `devils::foot(on, i, age, r)` is where the foot of each is. `sweep_players` throws whoever touches one, on the machine that moves him; the host's word (`EventFx::Tossed`) goes for a joiner who has not noticed. `ride` carries the horde up | `techs::MoveTech` `lofted`, `float`: how he falls, `DEVIL_SLAM` |
 | Spore bloom | `bloom::front(since, r)` is where the wave is; the caps are the stage's own (`gimmicks::prime_spore`) | `SproutMaterial` (`bloom.wgsl`), and `life.wgsl`, by which the ground, the rocks and the big caps glow and let the wave through. Their paint is told of a bloom when it comes on and when a cap is struck (`looks::Told`), and goes by the game's clock from there: paint that is changed every frame costs the engine a round of everything that wears it |
@@ -2044,7 +2049,7 @@ Nothing is loaded from disk: there is no `assets/` folder. The one `AssetServer`
 | Scenery, and all you walk up to | One set of `SceneryMaterial`s for the session (`scenery::Tins`), everything else in the vertex colours: `Paints::lit(0xRRGGBB)` is the paint that LOOKS like that in full sun, and the paint's alpha says what it does (rock, strata, a mark on the ground, steady light, blink, flicker, breathe, an eye). Shafts and sparks are `LightMaterial`: added to whatever is behind them, never in the prepass, so never inked | `src/scenery.rs`, `src/scenery/kit.rs`, `src/scenery.wgsl`, `src/scenery/light.wgsl` |
 | Astronaut | Per rig: suit (roughness 0.7), emissive visor, backpack, metallic tool, unlit lens (5 materials) | `src/player.rs:191-296` |
 | Dust storm | `DustMaterial`: two open sheets, one inside the other, in three flat tones cut out of the shared noise; thin near the camera, lit by the hour, never inked. Its body is heaps in Milo's own paint, inked like anything else, which make room for him (`events::storm`) | `src/scenery/dust.rs`, `dust.wgsl`, `src/events/storm.rs` |
-| What lies on the ground and shines (warnings, rings, marks) | The glow sheet of `bits` is drawn whatever the depth says and settles it itself (`GlowMaterial`): ground may stand up through it by `PAINT_RISES`, a thing in front of it hides it. A hole in a warning would read as a safe place | `src/bits.rs`, `src/bits.wgsl` |
+| What lies on the ground and shines (warnings, rings, marks) | The glow sheet of `bits` is drawn whatever the depth says and settles it itself (`GlowMaterial`): ground may stand up through it by `PAINT_RISES`, a thing in front of it hides it. A hole in a warning would read as a safe place. From the ground up (`bits::coats`): burns, what is his (`Bits::under`), the fields of his weapons (`band`), the warnings (`floor`), and then what stands and flies | `src/bits.rs`, `src/bits.wgsl` |
 
 ### 16.6 The astronaut rig and animation
 
@@ -2142,7 +2147,7 @@ KillMsg, the streamed world, the body ────┤ audio::hear_*
 RunState, RunPhase ──> music::conduct ────┴─> Desk (a queue of 512 `Cmd`s, try_send)
                                                  │   ...the audio thread from here on...
                                                  v
-Studio (recordings, made once, in the background) ──> Mixer ──> Door ──> one AudioPlayer
+Studio (recordings, made once, in the background) ──> Mixer ──> Door ──> the sound card, whichever it is
 ```
 
 | Piece | What it is |
@@ -2152,13 +2157,16 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | `src/band.rs` | The instruments: music box, pads, basses, whistle, twang, drums, choir, organ, birds |
 | `src/score.rs` | The compositions, as notes over short recordings in stems (17.4) |
 | `src/mixer.rs` | `Studio` (what has been recorded so far) and `Mixer` (the desk). Knows nothing about Bevy |
-| `src/audio.rs` | The Bevy side: the `Desk` resource, the systems that listen to the game, the one player |
+| `src/audio.rs` | The Bevy side: the `Desk` resource and the systems that listen to the game |
+| `src/loudspeaker.rs` | Who holds the sound card, and what happens when it is another one |
 | `src/music.rs` | The conductor: which score, how hot, the stings; and `world_tune` |
 | `src/ears.rs` | `--render-audio`, `--tape`, and what the smoke heard (17.6) |
 
-**One player, one mixer.** `SoundPlugin` spawns a single `AudioPlayer<Broadcast>` that never goes away. Its decoder owns the `Mixer`, which runs on the audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is there: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
+**One mixer, and a thread that holds the card.** Bevy's `AudioPlugin` is switched off in `main.rs`: it opens the card that is the default when the game starts and never looks again, so a headset pulled out meant silence until the next start. `loudspeaker::hold` starts a thread that owns the card (rodio, the same one Bevy brings) and the `Mixer`, which runs on the card's own audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is in the mixer: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
 
-**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 40 on a crowded machine, and weighs 93 MB (131 with the recordings, which come with more takes). A song that is asked for before it is recorded starts when it is; whoever drops in faster than that is played in by the title's music box, not by nobody. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
+**Another card.** Every 0.3 s the thread compares the system's default card with the one that is open, and looks whether that one has taken any frames. A new default is opened first and only then the old one dropped, which puts the mixer back on a shelf (`OnAir`'s `Drop`) from where the new one takes it: the music goes on in the middle of the bar. A card that takes nothing for 2 s is gone. If the default will not open, any other card will do, and it is asked again after 1, 2, 4... up to 60 s. While there is none, the thread plays to nobody by the clock, so the queue never fills. The session log says `SOUND on air`, `SOUND on another card`, `SOUND the card is gone`; `loudspeaker::self_check` goes through an evening with cards that are not there, `tools/dev/headphones.sh` does it to the real game.
+
+**Nothing waits.** The game only ever `try_send`s. The first card that opens starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 40 on a crowded machine, and weighs 93 MB (131 with the recordings, which come with more takes). A song that is asked for before it is recorded starts when it is; whoever drops in faster than that is played in by the title's music box, not by nobody. **With no sound card** nothing is recorded, and the game is silent and otherwise unaffected.
 
 **The door.** Bevy's audio library changes sample rate by drawing straight lines, which dulls everything above a few kHz on a 48 kHz card. `synth::Door` converts to 192 kHz first with a windowed sinc (147 in, 640 out, 24 taps), and every fourth, second or single sample of that is exactly what a 48, 96 or 192 kHz card wants.
 
@@ -2359,6 +2367,7 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | Particles | Not pooled: each burst spawns and despawns entities | `src/fx.rs:132-162` |
 | Warnings on the ground | Every corner of a ring is a sounding of the land, a few hundred to a ring, every frame. Two bands that share a circle share its soundings (`Paper::slice`), and what is behind the world is not laid at all (`Bits::behind_the_world`): when every cap on the Dark Moon goes off, that is most of them | `src/peril.rs`; `src/bits.rs` |
 | Spore clouds | Eight and a half thousand triangles each, and a dozen at once in a bloom: those behind the world are not drawn | `spore_visuals` in `src/gimmicks.rs` |
+| Small things that throw a shadow | Whatever does is drawn three times: once, and once into each of the two shadow maps. The twenty-five hats, tins and cactuses that go round in the dust devils throw none of their own (the dust does), and get one when they lie on the ground | `come_and_go` in `src/events/devils/looks.rs` |
 | Paint that changes | Whoever changes a tin of paint every frame has everything that wears it gone round every frame: section 20, no. 16 | `src/events/bloom/looks.rs`; `make_way` in `src/scenery.rs` |
 | UI | `update_hud` rewrites 8 texts every frame even when unchanged | `src/ui/hud.rs:336-372` |
 | Pickups | Idle pickups rewrite their transform every frame | `src/pickups.rs:197-202`; `src/netenemy.rs:755-760` |
@@ -2383,18 +2392,19 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | 2 | **A `ParamSet` holds at most 8 parameters** (`impl_param_set` for 1-8, `system/system_param.rs:748`) | `update_hud`'s text `ParamSet` has exactly 8 queries (`src/ui/hud.rs:319-328`) | Adding a ninth HUD text needs a second `ParamSet`, disjoint queries with `Without<...>` filters, or one query over an enum marker |
 | 3 | **B0001 query conflicts.** Two queries in one system that can touch the same component mutably on overlapping archetypes panic at startup (Bevy error B0001) | Enemies and astronauts both have `Transform`: every enemy query with `&mut Transform` needs the player query to exclude it (`Without<Enemy>` or `Without<Player>`), e.g. `src/enemies.rs:1023-1027,1201-1203,1333-1335,1527-1528,1613-1614`; the worm needed a `ParamSet` for head `&Transform` versus segment `&mut Transform` (`src/enemies.rs:946-950`, `DEVLOG.md:266-267`); the camera query excludes the player (`src/player.rs:755-756`) | Add explicit `Without<>` filters or use a `ParamSet`. Better, snapshot the other side into a `Vec` before the mutable loop (`AstronautSnap`, `src/player.rs:44-53`), which also avoids re-querying per enemy |
 | 4 | **Cursor options are a component.** In 0.18 grab mode and visibility live in a `CursorOptions` component on the window entity, not in `Window` fields | `cursor_control` (`src/player.rs:827-839`) | Query `&mut CursorOptions` with `With<PrimaryWindow>` |
-| 5 | **A missing non-`Option` `Res` panics.** Parameter validation fails as "invalid" (`system/system_param.rs:780-797`) and the default error handler is `panic` (`error/handler.rs:114-125`); the game never installs another handler | `CurrentPlanet` does not exist until the first `enter_run`, so `stream_enemies` (`src/netenemy.rs:284`) can panic when hosting before any run (H7). Also: `EntityCommands::insert` on a despawned entity panics (the `stream_pickups` race) | Take `Option<Res<T>>` for anything not inserted at startup, as the client chain, seating and `play_sfx` do; or insert a default resource at startup; or gate the system on the state that guarantees it |
+| 5 | **A missing non-`Option` `Res` panics.** Parameter validation fails as "invalid" (`system/system_param.rs:780-797`) and the default error handler is `panic` (`error/handler.rs:114-125`; in the game people get it is `playlog::mishap`, no. 17) | `CurrentPlanet` does not exist until the first `enter_run`, so `stream_enemies` (`src/netenemy.rs:284`) can panic when hosting before any run (H7). Also: `EntityCommands::insert` on a despawned entity panics (the `stream_pickups` race) | Take `Option<Res<T>>` for anything not inserted at startup, as the client chain, seating and `play_sfx` do; or insert a default resource at startup; or gate the system on the state that guarantees it |
 | 6 | **Events are "messages".** 0.18 renamed buffered events: `#[derive(Message)]`, `MessageWriter`, `MessageReader`, `app.add_message::<T>()`. They are double-buffered | `src/messages.rs`; `src/main.rs:113-118` | Readers must tolerate stale entity ids (`src/combat.rs:985-988`). Any message a system writes must be registered in both the real and the headless app |
 | 7 | **Commands are deferred.** A component inserted with `Commands` is not visible to queries until the next sync point | Net id bookkeeping duplicated ids until it tracked only entities that already carry the component (`src/netenemy.rs:251-257,639-641`) | Track state from what exists, never from what you just queued |
 | 8 | **State hooks run in order.** `OnExit` commands are applied before `OnEnter` of the next state | `StageScoped` astronauts are already gone in `OnEnter(Results)`, which is the cause of H1 | Copy anything needed at results time into a resource before leaving `InRun` |
 | 9 | **`Res<Time>` in `Update` is virtual time, and so is `on_timer`.** Pausing `Time<Virtual>` stops them | Every net timer stops during a host panel (6.3) | Use `Res<Time<Real>>` for anything that must run while paused |
-| 10 | **A `Decodable` is decoded on the audio thread, and only if there is one.** `Decodable::decoder()` runs on the first frame with a sound card and never without, so nothing the game needs may depend on it | `src/audio.rs` (`Broadcast`, `Rack`) | What it returns runs on the sound card's own thread: never block in it, never take a lock the game holds |
+| 10 | **What a sound card is given runs on the card's own thread, and only while there is a card.** Nothing the game needs may depend on it | `src/loudspeaker.rs` (`OnAir`) | Never block in it, never take a lock in it (the shelf is only touched when a card is opened or closed) |
 | 11 | **Moved or renamed APIs used here** | `bevy::post_process::bloom::Bloom`, `bevy::render::view::Hdr` (`src/main.rs:29,31`); `TransformSystems::Propagate` (`src/main.rs:317`); the `GlobalAmbientLight` resource (`src/main.rs:81`); `bevy::mesh::{Indices, PrimitiveTopology}`, `bevy::asset::RenderAssetUsages` (`src/planet.rs:6-7`); `despawn_related::<Children>()` (`src/ui/hud.rs:398`); `BorderColor::all(...)` (e.g. `src/ui/hud.rs:103`) and `border_radius` inside `Node` (`src/ui/mod.rs:43-52`); `Pickable::IGNORE` (`src/ui/hud.rs:72`); `EntityCommands::insert_if` (`src/player.rs:172`) | Check the 0.18 migration guide before copying older Bevy snippets |
 | 12 | **UI interaction passes through overlays.** A full-screen node does not stop `Interaction` reaching buttons underneath | Join overlay click-through made one window both host and join (`src/ui/menus.rs:245-250`); the settings overlay still lets clicks through to the main menu | Guard handlers with the overlay's open flag, or give the overlay a blocking focus policy |
 | 13 | **replicon on a listen server** | `SendTargets::All` also delivers to the host's own queue; a non-independent server message to a not-yet-authorized client is dropped; there is no local-client-id API (`src/net.rs:79-87,470-477`) | Use `CLIENTS_ONLY`/`Single`; mark stateless messages independent; send identity explicitly and repeatedly |
 | 14 | **`std::collections::HashMap` iteration order is random per process** (it uses `RandomState`; `bevy::platform::collections::HashMap` uses a fixed-seed hasher instead) | Not a live determinism bug today: `SpatialHash` only does keyed lookups, and the netenemy id maps are `bevy::platform` collections (`src/netenemy.rs:44`). The one std map the simulation iterates is `want_drones` in `weapon_fire` (`src/combat.rs:232,533`), which only orders drone spawns | Do not iterate a std map where order matters; use `bevy::platform` collections, a `BTreeMap` or a sorted `Vec` |
 | 15 | **Debug builds check integer overflow** | The crater-width hash panicked in dev until it used `wrapping_mul` (`src/sphere.rs:97`, `DEVLOG.md:332`) | Use `wrapping_*` in every hash |
 | 16 | **`Assets::get_mut` on a material reaches everything that wears it.** The engine marks the `Mesh3d` of each of them as changed: its box is measured again (every corner of it, if the mesh is still in the processor's memory), it goes on the GPU's list again, and it is looked up again in every view | A spore bloom used to tell the Dark Moon's ground and furniture every frame how bright they were; the rock's tin is still told every frame where he is, on every world, while something stands in front of him (`scenery::make_way`) | Tell a tin that much of a world wears when something begins, and let the shader go by `globals.time` from there (`life.wgsl`). Build what never changes with `RenderAssetUsages::RENDER_WORLD`: then its box is remembered, and its corners are in memory once |
+| 17 | **A command for somebody who has just gone ends the game.** `EntityCommands::insert` (and `entry`, `clone_with…`, `remove_with_requires`) hands its error to the default error handler, and the engine's own is `panic`; `remove` and `despawn` only warn; `with_children` says nothing and leaves children without a parent. Two systems without an order between them are enough: one takes the enemy away, the other hangs something on him in the same frame | Three of four films of a late run fell over with "Entity despawned: The entity with ID … is invalid" (26 December 2026), in windows only: headless runs have no pages, no models and no letters. It was `ui::caps::print`: a key cap printed anew in the frame in which the hand of cards it was on was put away | `try_insert`, `try_despawn`, `queue_silenced(\|mut it: EntityWorldMut\| …)`; for what is on a page `kit::anew` and `kit::onto` (laid on a tray first, which takes it along if there is no page any more), for a man `milo::strip`. In the game people get, `playlog::mishap` writes it into the session log, once for each kind, and the game goes on; with `--dev`, headless and before the first picture it still falls over, so that somebody looks at it. The test scripts run with `RUST_BACKTRACE=1`, which names the culprit |
 
 ---
 

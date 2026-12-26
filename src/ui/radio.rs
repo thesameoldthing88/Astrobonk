@@ -19,7 +19,7 @@
 
 use super::caps;
 use super::hud::{BossBar, BossPatch, RIM, ROOM_FOR_BOTH};
-use super::kit::{column, legible, row, Entrance, Kit, Motion, Script, Tape, CREAM, GOLD, MINT, SKY};
+use super::kit::{anew, column, legible, row, Entrance, Kit, Motion, Script, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
 use super::Glass;
 use crate::content::items::ItemKind;
@@ -155,6 +155,8 @@ pub struct Memory {
     /// Whoever spoke last, and how much longer their words stay up now that they have stopped.
     last: Option<Caption>,
     linger: f32,
+    /// How often somebody had been cut off, the last time anybody looked.
+    cut: u32,
     /// A lesson, and how long he still needs to read it.
     owed: Option<(Caption, f32)>,
     /// Where the strips are.
@@ -420,8 +422,12 @@ pub fn update_banners(
         memory.owed = None;
         memory.last = memory.last.filter(|c| c.hint.is_none());
     }
+    // (whoever has been cut off has nothing left hanging)
+    if std::mem::replace(&mut memory.cut, control.cut) != control.cut {
+        memory.last = None;
+    }
     // (her watch stands still in a pause, and she with it, in the middle of a word)
-    let on_air = control.caption().filter(|c| !(playing && *phase == RunPhase::Paused) && !(playing && down && c.hint.is_some()));
+    let on_air = control.caption().filter(|c| !(playing && *phase == RunPhase::Paused) && !(down && c.hint.is_some()));
     let owed = memory.owed.filter(|(_, left)| *left > 0.0 && !page).map(|(c, _)| c);
     let mut said = on_air.or(owed);
     if said.is_some() {
@@ -537,7 +543,7 @@ pub fn update_banners(
                 }
                 for (e, mut n) in &mut hints {
                     n.display = if hint.is_some() { Display::Flex } else { Display::None };
-                    commands.entity(e).despawn_related::<Children>().with_children(|p| {
+                    anew(&mut commands, e, |p| {
                         caps::spoken(p, hint.unwrap_or(""), HINT, Node::default(), |w| (Text::new(w), kit.font(&kit.display, HINT), TextColor(GOLD)));
                     });
                 }

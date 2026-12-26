@@ -12,7 +12,7 @@
 use super::caps;
 use super::console;
 use super::finger::First;
-use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, ButtonWords, CREAM, GOLD, INK, MINT, PINK};
+use super::kit::{anew, column, hex, row, Kit, Motion, Nest, Tape, ButtonWords, CREAM, GOLD, INK, MINT, PINK};
 use super::patches::Patch;
 use super::settings::{SettingsOpen, SettingsTab};
 use crate::audio::Desk;
@@ -276,7 +276,7 @@ pub fn fill(
             continue;
         }
         let act = s.act;
-        commands.entity(e).despawn_related::<Children>().with_children(|p| {
+        anew(&mut commands, e, |p| {
             for f in &faces {
                 let mut m = Motion::default();
                 if !first {

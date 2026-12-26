@@ -78,6 +78,11 @@ pub fn timer() -> Option<f32> {
     std::env::args().skip_while(|a| a != "--timer").nth(1).and_then(|n| n.parse().ok())
 }
 
+/// `--afar METRES`: so far round the world from him it begins (does he find his way there?).
+pub fn afar() -> Option<f32> {
+    std::env::args().skip_while(|a| a != "--afar").nth(1).and_then(|n| n.parse().ok())
+}
+
 /// `--off METRES`: he would rather keep that far away (a film of the light wants room for it).
 fn keeps_off() -> Option<f32> {
     static OFF: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
@@ -375,6 +380,8 @@ fn decide(
             let (on, beside, side) = if reaches(ps) < 6.0 { (3.9, 2.4, -cosmonaut::foot(f)) } else { (7.6, 4.3, side) };
             (sphere::offset_dir(e.dir, (f.way * on + across * beside * side).normalize(), Vec2::new(on, beside).length(), radius), 0.0)
         }
+        // (whoever is talking has stepped back a little: under his hands he would jump all the same)
+        BossKind::HollowCosmonaut if talking && f.phase == 2 => (e.dir, 11.0),
         BossKind::HollowCosmonaut => (e.dir, (e.scale * 0.55 + reaches(ps) - 1.0).clamp(3.6, 5.6)),
         BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) || f.does(kind) == Does::Surprised => (e.dir, 2.9),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
@@ -422,7 +429,8 @@ fn decide(
     let mut best = (f32::MAX, Vec3::ZERO, false);
     for &(way, far) in &ways {
         for jump in [false, true] {
-            if jump && !p.grounded {
+            // (nor does anybody jump in the middle of a sentence)
+            if jump && (!p.grounded || talking && kind == BossKind::HollowCosmonaut && f.phase == 2) {
                 continue;
             }
             let v0 = if jump { PLAYER_JUMP_VEL * ps.stats.jump_height.sqrt() } else { up0 };
@@ -640,7 +648,8 @@ impl Tally {
     }
 }
 
-/// He has come, and he has been gone for a while: there is nothing more to see.
+/// He has come, he has been gone for a while, and nothing is on in the sky either (`--event` with
+/// `--boss`): there is nothing more to see.
 pub fn over(world: &mut World) -> bool {
     let Some((kind, _)) = asked_for() else { return false };
     if !world.resource::<Ledger>().stood.contains_key(&kind) || world.query::<&Boss>().iter(world).any(|b| b.kind == kind) {
@@ -649,7 +658,7 @@ pub fn over(world: &mut World) -> bool {
     let dt = world.resource::<Time>().delta_secs();
     let mut chart = world.resource_mut::<Chart>();
     chart.gone += dt;
-    chart.gone > 8.0
+    chart.gone > 8.0 && world.resource::<crate::events::Event>().now().is_none()
 }
 
 /// Where he is left standing, if it is not over in the end.
