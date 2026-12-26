@@ -1225,7 +1225,7 @@ pub fn apply_hits(
                 on_the_string = Some((boss, tf.translation));
             }
         }
-        let hit = HitMsg { target: on_the_string.map_or(msg.target, |(boss, _)| boss), ..*msg };
+        let (bead, hit) = (msg.target, HitMsg { target: on_the_string.map_or(msg.target, |(boss, _)| boss), ..*msg });
         let msg = &hit;
         if let Ok((mut e, tf, (boss, guard, _), slot, shield, mimic, marked, (affixes, mut core, mut warden), (mesh, mat, tag, net))) = enemies.get_mut(msg.target) {
             if e.hp <= 0.0 {
@@ -1296,7 +1296,7 @@ pub fn apply_hits(
             }
             if let (Some(mut guard), Some(planet)) = (guard, planet.as_deref()) {
                 let from = msg.source.and_then(|s| shooters.get(s).ok()).map(|p| p.dir);
-                amount = guard.through(strung.once(msg, amount), from, e.hp, planet);
+                amount = guard.through(strung.once(msg, bead, amount), from, e.hp, planet);
                 if amount <= 0.0 {
                     if msg.source.is_some_and(|s| q_local.contains(s)) && guard.speaks(now) {
                         numbers.write(NumberMsg { pos: at, amount: 0.0, kind: NumKind::Immune });
@@ -1506,7 +1506,7 @@ pub fn foresee_hits(
                 on_the_string = Some((boss, tf.translation));
             }
         }
-        let hit = &HitMsg { target: on_the_string.map_or(hit.target, |(boss, _)| boss), ..*hit };
+        let (bead, hit) = (hit.target, &HitMsg { target: on_the_string.map_or(hit.target, |(boss, _)| boss), ..*hit });
         let Ok((mut e, tf, (boss, guard, _), marked, vis, (affixes, dress), (one, big))) = foes.get_mut(hit.target) else { continue };
         let at = on_the_string.map_or(tf.translation, |(_, at)| at);
         let shooter = hit.source.and_then(|s| shooters.get(s));
@@ -1534,7 +1534,7 @@ pub fn foresee_hits(
             continue;
         }
         if let (Some(mut guard), Some(planet)) = (guard, planet.as_deref()) {
-            amount = guard.through(strung.once(hit, amount), from, f32::MAX, planet);
+            amount = guard.through(strung.once(hit, bead, amount), from, f32::MAX, planet);
             if amount <= 0.0 {
                 if his && guard.speaks(time.elapsed_secs()) {
                     numbers.write(NumberMsg { pos: at, amount: 0.0, kind: NumKind::Immune });

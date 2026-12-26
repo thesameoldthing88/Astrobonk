@@ -33,7 +33,7 @@ impl HitMsg {
 }
 
 /// Attribution for a `HitMsg`, beyond the astronaut in `source`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum HitBy {
     Weapon(WeaponKind),
     /// Thorns reflecting an enemy's hit back at it (`combat::apply_player_hits`).

@@ -160,7 +160,10 @@ pub fn feet(
         if now >= mind.next {
             mind.next = now + DECIDES;
             let (ahead, lands) = moments.get_or_insert_with(|| foresee(b.kind, f, e, &parts, &planet));
-            (mind.wish, mind.jump) = decide(&p, ps, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
+            // (one of a squad is always talking: whoever joined misses every third beat, so that
+            // what the beat does to a joiner's body is seen here as well)
+            let talking = pid.0 > 0 && f.n % 3 == 1;
+            (mind.wish, mind.jump) = decide(&p, ps, talking, (e, b.kind, f, g), ahead, lands, &parts, &crowd, ground);
         }
         let up = p.dir;
         let wish = flat(mind.wish, up) * mind.wish.length().min(1.0);
@@ -220,6 +223,7 @@ fn foresee(kind: BossKind, f: &Fight, e: &Enemy, parts: &Query<(&Part, Option<(&
 fn decide(
     p: &Player,
     ps: &PlayerState,
+    talking: bool,
     (e, kind, f, g): (&Enemy, BossKind, &Fight, &Guard),
     ahead: &[Moment],
     lands: &[Threat],
@@ -318,7 +322,7 @@ fn decide(
                         cost += 9.0 * k * th.worth;
                     }
                 }
-                if m.slides && up < 0.2 {
+                if m.slides && up < 0.2 && !talking {
                     cost += 12.0 * k;
                 }
                 if let Some(light) = m.screen {
@@ -408,15 +412,20 @@ pub fn tally(
             *off = (off.0 + sphere::arc_dist(p.dir, e.dir, planet.radius) * time.delta_secs(), off.1 + time.delta_secs());
         }
     }
+    let mut strung = Strung::default();
     for h in hits.read() {
         let part = parts.get(h.target).ok();
-        let Ok((b, e, f, g, _)) = bosses.get(part.map_or(h.target, |p| p.boss)) else { continue };
+        let him = part.map_or(h.target, |p| p.boss);
+        let Ok((b, e, f, g, _)) = bosses.get(him) else { continue };
         if b.kind != kind {
             continue;
         }
         let from = h.source.and_then(|s| men.get(s).ok()).map(|p| p.dir);
         // (what is shared out among the choir has its own health)
-        let does = if part.is_some_and(|p| p.role == Role::Choir) { h.amount } else { g.through(h.amount, from, e.hp, &planet) };
+        let does = match part.is_some_and(|p| p.role == Role::Choir) {
+            true => h.amount,
+            false => g.through(strung.once(&HitMsg { target: him, ..*h }, h.target, h.amount), from, e.hp, &planet),
+        };
         let n = f.phase as usize;
         let row = tally.by[n].entry(h.weapon().map_or("the rest", |w| w.def().name)).or_default();
         *row = (row.0 + 1, row.1 + does);

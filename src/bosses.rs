@@ -365,18 +365,29 @@ impl Guard {
     }
 }
 
-/// This frame's blows at each of them, by whoever dealt them: something that burns a whole piece of
-/// ground (a field, a wave) finds the Craterpillar in twelve places at once, and is one blow all the
-/// same. The hardest of them counts.
+/// This frame's blows at what is strung together: something that burns a whole piece of ground (a
+/// field, a wave, a laser) finds the Craterpillar in twelve places at once, and is one blow all the
+/// same. The place it was hit hardest in counts. (Three rivets in one helmet are three rivets, and
+/// whoever is all of one piece takes everything that lands on him.)
 #[derive(Default)]
-pub struct Strung(std::collections::HashMap<(Entity, Option<Entity>), f32>);
+pub struct Strung(std::collections::HashMap<(Entity, Option<Entity>, HitBy), (f32, Vec<(Entity, f32)>)>);
 
 impl Strung {
-    /// What is left of this one.
-    pub fn once(&mut self, hit: &HitMsg, amount: f32) -> f32 {
-        let hardest = self.0.entry((hit.target, hit.source)).or_default();
-        let left = (amount - *hardest).max(0.0);
-        *hardest = hardest.max(amount);
+    /// What is left of this one, that landed on `bead`.
+    pub fn once(&mut self, hit: &HitMsg, bead: Entity, amount: f32) -> f32 {
+        let (hardest, beads) = self.0.entry((hit.target, hit.source, hit.by)).or_default();
+        let there = match beads.iter_mut().find(|(b, _)| *b == bead) {
+            Some((_, sum)) => {
+                *sum += amount;
+                *sum
+            }
+            None => {
+                beads.push((bead, amount));
+                amount
+            }
+        };
+        let left = (there - *hardest).max(0.0);
+        *hardest = hardest.max(there);
         left
     }
 }
@@ -898,6 +909,26 @@ pub fn debug_spawn_boss(
 /// changes for at least a second and a half; and nothing comes down on anybody that was not on the
 /// ground for half a second first.
 pub fn self_check() -> Result<(), String> {
+    // what finds the worm in twelve places is one blow; a volley is as many as it is
+    let mut beads = World::new();
+    let [him, a, b, w] = [0; 4].map(|_| beads.spawn_empty().id());
+    let blow = |by: HitBy| HitMsg { source: Some(w), target: him, amount: 10.0, crit: false, knock: Vec3::ZERO, by };
+    let told = |hits: &[(Entity, HitBy)]| {
+        let mut strung = Strung::default();
+        hits.iter().map(|(at, by)| strung.once(&blow(*by), *at, 10.0)).sum::<f32>()
+    };
+    let (rivet, bell) = (HitBy::Weapon(crate::content::weapons::WeaponKind::RivetGun), HitBy::Weapon(crate::content::weapons::WeaponKind::CosmonautsBell));
+    for (what, hits, want) in [
+        ("a volley at one body", vec![(him, rivet); 3], 30.0),
+        ("a toll over two beads", vec![(a, bell), (b, bell)], 10.0),
+        ("two rivets in one bead and one in another", vec![(a, rivet), (b, rivet), (a, rivet)], 20.0),
+        ("two weapons at once", vec![(a, rivet), (a, bell)], 20.0),
+    ] {
+        let got = told(&hits);
+        if got != want {
+            return Err(format!("{what} comes to {got}, and not to {want}"));
+        }
+    }
     threat::self_check()?;
     wire::self_check()?;
     rig::self_check()?;
