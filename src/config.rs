@@ -1314,3 +1314,37 @@ pub const ORBIT_DUST_ALPHA: f32 = 0.62;
 /// Bodies in flight at once, and bodies kept whole in the ring (older ones are its dust).
 pub const ORBIT_FLIERS: usize = 140;
 pub const ORBIT_RIDERS: usize = 420;
+
+// ── The sky does something (docs/ACT_TWO.md §1, `events.rs`) ─────────────────
+/// ECLIPSE: how much faster than at any dusk the light from everywhere goes, and how much of the
+/// night's own fill goes with it; and the light the ring of fire puts along the edges of things
+/// (added on the screen, so a black shape gets as much of it as a pale one).
+pub const ECLIPSE_HASTE: f32 = 3.2;
+pub const ECLIPSE_DEEP: f32 = 0.62;
+pub const ECLIPSE_RIM: f32 = 2.2;
+pub const ECLIPSE_EMBER: bevy::math::Vec3 = bevy::math::Vec3::new(1.0, 0.36, 0.13);
+/// FALLING STARS: what one does to him (the big one half as much again) and to the horde, as the
+/// hour's scaling has it; and what lies in the hole: this share of what the next chest costs, but
+/// never less than the first nor more than the second (nobody else drops that much gold in one
+/// piece: that is how it is known for a star). The big one has silver in it, too.
+pub const STAR_DAMAGE: f32 = 17.0;
+pub const STAR_BLOW: f32 = 95.0;
+pub const STAR_CHEST_SHARE: f32 = 0.14;
+pub const STAR_GOLD: (u64, u64) = (26, 150);
+pub const STAR_SILVER: u64 = 6;
+/// DUST DEVILS: how fast one throws him (that is fifteen metres), how long he comes down like a
+/// seed instead of like a man in a suit, on what share of the pull and no faster than this, and how
+/// long nothing can touch him; what a slam out of it counts for (the ring reaches further by less
+/// than it hits harder); and what the ride does to one of the horde.
+pub const DEVIL_THROW: f32 = 24.8;
+pub const DEVIL_FLOAT_SECS: f32 = 2.6;
+pub const DEVIL_FLOAT_PULL: f32 = 0.30;
+pub const DEVIL_FLOAT_FALL: f32 = 6.5;
+pub const DEVIL_IFRAMES: f32 = 0.9;
+pub const DEVIL_SLAM: f32 = 1.5;
+pub const DEVIL_SLAM_RADIUS: f32 = 1.3;
+pub const DEVIL_SLAM_POWER: f32 = SLAM_FULL_POWER * DEVIL_SLAM;
+pub const DEVIL_BLOW: f32 = 70.0;
+/// So high up the lens tips down, for whoever wants to see where he is going to land: metres at
+/// which it begins, metres at which it is done, radians.
+pub const CAM_LOFT_LOOK: (f32, f32, f32) = (5.0, 14.0, 0.42);
