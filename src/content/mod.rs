@@ -108,3 +108,8 @@ impl Rarity {
         Rarity::Common
     }
 }
+
+/// A name off a card, the way it is typed on a command line: "Cosmonaut's Bell" is cosmonautsbell.
+pub fn typed(name: &str) -> String {
+    name.to_lowercase().replace([' ', '-', '\''], "").replace('ù', "u")
+}
