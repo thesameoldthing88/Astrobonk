@@ -179,7 +179,7 @@ pub(crate) mod hollow {
     const HELMET: Color = rgb(0.90, 0.89, 0.84);
     const METAL: Color = rgb(0.60, 0.64, 0.74);
     const LEAD: Color = rgb(0.24, 0.24, 0.32);
-    const MOON: Color = rgb(0.52, 0.50, 0.62);
+    const MOON: Color = rgb(0.50, 0.52, 0.58);
 
     /// He has been walking for sixty years, and it has come up his legs. `lift`: how high the
     /// joint of this piece is off the ground.
@@ -187,7 +187,7 @@ pub(crate) mod hollow {
         let dust = linear(MOON);
         m.paint_since(mark, |p, n, c| {
             let high = p.y + lift;
-            let k = (1.0 - (high / 2.3).clamp(0.0, 1.0)) * (0.55 + 0.25 * n.y.max(0.0)) + 0.16 * n.y.max(0.0);
+            let k = (1.0 - (high / 1.5).clamp(0.0, 1.0)) * (0.50 + 0.25 * n.y.max(0.0)) + 0.10 * n.y.max(0.0);
             c.lerp(dust * (0.75 + 0.35 * (n.y * 0.5 + 0.5)), k.clamp(0.0, 0.72))
         });
     }
@@ -328,11 +328,11 @@ pub(crate) mod hollow {
             }
         };
         let mark = m.mark();
-        m.add_patch(20, 7, shell(r, true), Transform::IDENTITY, HELMET);
+        m.add_patch(20, 7, shell(r, false), Transform::IDENTITY, HELMET);
         // a stripe, from when somebody was proud of it
         m.paint_faces_since(mark, |p, _, col| if (p.x - 0.42).abs() < 0.16 && p.y > c.y { linear(rgb(0.74, 0.18, 0.14)) } else { col });
         let mark2 = m.mark();
-        m.add_patch(16, 5, shell(r * 0.95, false), Transform::IDENTITY, rgb(0.030, 0.026, 0.050));
+        m.add_patch(16, 5, shell(r * 0.95, true), Transform::IDENTITY, rgb(0.030, 0.026, 0.050));
         as_part(m, mark2, Part::Paint, 1);
         let out = Vec3::NEG_Z;
         let (rim, at_) = (mouth.sin() * r, c + out * mouth.cos() * r);
@@ -343,7 +343,7 @@ pub(crate) mod hollow {
         }
         // his visor, pushed up out of the way
         let mark3 = m.mark();
-        for (r, flip, col) in [(1.115, true, rgb(0.95, 0.70, 0.26)), (1.085, false, rgb(0.42, 0.28, 0.12))] {
+        for (r, flip, col) in [(1.115, true, rgb(0.92, 0.56, 0.12)), (1.085, false, rgb(0.42, 0.28, 0.12))] {
             m.add_patch(
                 12,
                 4,
@@ -537,8 +537,6 @@ pub(crate) mod nylon {
             let p = v(0.88 * s, 0.52, 0.0);
             turned(m, p, Vec3::X * s, &[(0.34, -0.04), (0.34, 0.03), (0.29, 0.05)], 14, grey);
             hollow_end(m, p + Vec3::X * s * 0.02, Vec3::X * s, 0.30, 0.06, 12);
-            m.set_limb(LimbTag::Drill, p);
-            m.set_limb(LimbTag::Body, Vec3::ZERO);
             for k in 0..3 {
                 rod(m, p + v(0.04 * s, -0.28 + 0.28 * k as f32, -0.26), p + v(0.04 * s, -0.28 + 0.28 * k as f32, 0.26), 0.018, 0.018, 4, STEEL);
             }
@@ -555,20 +553,34 @@ pub(crate) mod nylon {
         shade(m, 0);
     }
 
+    /// Heights to put rings of points at: evenly, and on both sides of every seam.
+    fn rings(tall: f32, step: f32, seam: f32) -> Vec<f32> {
+        let mut at: Vec<f32> = (0..=(tall / step).round() as usize).map(|i| i as f32 * tall / (tall / step).round()).collect();
+        let sewn: Vec<f32> = (1..).map(|i| i as f32 * seam).take_while(|y| *y < tall - 0.3).collect();
+        at.retain(|y| sewn.iter().all(|s| (y - s).abs() > 0.09 || *y <= 0.0));
+        at.extend(sewn.iter().flat_map(|s| [s - 0.035, s + 0.035]));
+        at.sort_by(f32::total_cmp);
+        at
+    }
+
+    fn sewn(m: &mut MeshData, mark: usize, seam: f32) {
+        m.paint_faces_since(mark, |p, _, c| {
+            let k = (p.y / seam).round();
+            if k > 0.0 && (p.y - k * seam).abs() < 0.03 { linear(DEEP) } else { c }
+        });
+    }
+
     fn body(m: &mut MeshData) {
-        let rings = 34;
+        let at = rings(TALL, 0.25, 1.16);
         let tube = |u: f32, w: f32| {
-            let (a, y) = (-u * TAU, TALL * (1.0 - (1.0 - w).powf(1.0)));
+            let (a, y) = (-u * TAU, at[(w * (at.len() - 1) as f32).round() as usize]);
             let r = girth(y);
             v(a.sin() * r, y, -a.cos() * r)
         };
-        m.add_patch(16, rings, tube, Transform::IDENTITY, RED);
-        // seams, and a darker back
-        m.paint_faces_since(0, |p, n, c| {
-            let band = (p.y / 1.35).fract();
-            let c = if band < 0.09 { linear(DEEP) } else { c };
-            c * (0.80 + 0.24 * (-n.z * 0.5 + 0.5))
-        });
+        m.add_patch(16, at.len() - 1, tube, Transform::IDENTITY, RED);
+        sewn(m, 0, 1.16);
+        // (a darker back)
+        m.paint_since(0, |_, n, c| c * (0.80 + 0.24 * (-n.z * 0.5 + 0.5)));
         // the face, right round the front of his head
         let front = |half: f32, mid: f32, tall: f32, lift: f32| {
             move |q: Vec2| {
@@ -584,17 +596,21 @@ pub(crate) mod nylon {
             let y = 5.05 - 0.66 * i as f32;
             drawn(m, (5, 3), Part::Print, letter, RED, front(0.55, y, 0.31, 0.014));
         }
-        // hair: eight streamers off the top of him (`bosses::rig` lets them fly)
-        for i in 0..8 {
-            let a = i as f32 / 8.0 * TAU + 0.2;
-            let col = if i % 2 == 0 { YELLOW } else { rgb(1.0, 0.96, 0.88) };
-            let long = 0.95 + 0.25 * ((i * 5) % 3) as f32;
-            m.add_sheet((1, 5), Transform::IDENTITY, col, tone(col, 0.8), |u, w| {
-                let side = (u - 0.5) * 0.22;
-                let r = 0.20 + 0.16 * w;
-                v(a.sin() * r + a.cos() * side, TALL - 0.10 + long * w, -a.cos() * r + a.sin() * side)
+        // hair (`bosses::rig` lets it fly)
+        for i in 0..11 {
+            let a = i as f32 / 11.0 * TAU + 0.2;
+            let long = 1.15 + 0.32 * ((i * 5) % 4) as f32;
+            streamer(m, i, long, 0.17, |side, y, w| {
+                let r = 0.16 + 0.30 * w * w;
+                v(a.sin() * r + a.cos() * side, TALL - 0.10 + y, -a.cos() * r + a.sin() * side)
             });
         }
+    }
+
+    /// A ribbon of crepe, cut to a point.
+    fn streamer(m: &mut MeshData, i: usize, long: f32, wide: f32, at: impl Fn(f32, f32, f32) -> Vec3) {
+        let col = [YELLOW, rgb(1.0, 0.96, 0.88), rgb(1.0, 0.52, 0.16)][i % 3];
+        m.add_sheet((1, 6), Transform::IDENTITY, col, tone(col, 0.8), |u, w| at((u - 0.5) * wide * (1.0 - 0.85 * ((w - 0.7) / 0.3).max(0.0)), long * w, w));
     }
 
     /// His two arms, one after the other (the right one first), each straight up from nothing.
@@ -602,21 +618,21 @@ pub(crate) mod nylon {
         for s in [1.0f32, -1.0] {
             // (they are told apart by which side of the middle they stand on)
             let x0 = s * 10.0;
+            let at = rings(REACH, 0.26, 0.82);
             let tube = |u: f32, w: f32| {
-                let (a, y) = (-u * TAU, REACH * w);
+                let (a, y) = (-u * TAU, at[(w * (at.len() - 1) as f32).round() as usize]);
+                let w = y / REACH;
                 let r = (0.36 - 0.07 * w) * (1.0 - ((w - 0.93) / 0.07).max(0.0).powi(2)).max(0.0).sqrt();
                 v(x0 + a.sin() * r, y, -a.cos() * r)
             };
             let mark = m.mark();
-            m.add_patch(10, 16, tube, Transform::IDENTITY, RED);
-            m.paint_faces_since(mark, |p, n, c| if (p.y / 0.98).fract() < 0.10 && p.y > 0.3 { linear(DEEP) } else { c * (0.82 + 0.2 * (n.y * 0.5 + 0.5)) });
-            for i in 0..6 {
-                let a = i as f32 / 6.0 * TAU;
-                let col = if i % 2 == 0 { YELLOW } else { rgb(1.0, 0.96, 0.88) };
-                m.add_sheet((1, 4), Transform::IDENTITY, col, tone(col, 0.8), |u, w| {
-                    let side = (u - 0.5) * 0.18;
-                    let r = 0.16 + 0.10 * w;
-                    v(x0 + a.sin() * r + a.cos() * side, REACH - 0.10 + 0.85 * w, -a.cos() * r + a.sin() * side)
+            m.add_patch(10, at.len() - 1, tube, Transform::IDENTITY, RED);
+            sewn(m, mark, 0.82);
+            for i in 0..7 {
+                let a = i as f32 / 7.0 * TAU;
+                streamer(m, i, 0.95 + 0.22 * ((i * 3) % 4) as f32, 0.14, |side, y, w| {
+                    let r = 0.13 + 0.22 * w * w;
+                    v(x0 + a.sin() * r + a.cos() * side, REACH - 0.10 + y, -a.cos() * r + a.sin() * side)
                 });
             }
         }
@@ -638,7 +654,7 @@ pub(crate) mod digger {
 
     /// Where his nose goes on, his hat, and his arms.
     pub const NOSE: Vec3 = Vec3::new(0.0, 1.62, -1.34);
-    pub const CROWN: Vec3 = Vec3::new(0.0, 2.66, -0.52);
+    pub const CROWN: Vec3 = Vec3::new(0.0, 2.90, -0.30);
     pub const SHOULDER: Vec3 = Vec3::new(1.10, 1.86, -0.42);
 
     const YELLOW: Color = rgb(0.96, 0.68, 0.16);
@@ -678,8 +694,11 @@ pub(crate) mod digger {
             turned(m, p - out * 0.18, out, &[(r * 0.94, 0.0), (r * 1.12, 0.10), (r * 1.16, 0.24), (r * 0.98, 0.28)], 14, BRASS);
             eye(m, p + out * 0.08, out, r, BONE);
         }
-        wire(m, &[v(-0.80, 2.40, -0.92), v(-1.02, 2.20, -0.30), v(-0.80, 2.42, 0.20)], 0.07, 0.07, 5, HIDE);
-        wire(m, &[v(0.82, 2.44, -0.92), v(1.02, 2.22, -0.30), v(0.80, 2.42, 0.20)], 0.07, 0.07, 5, HIDE);
+        // (and what holds them on: to the first of his hoops)
+        for s in [-1.0f32, 1.0] {
+            let path: Vec<(Vec3, Vec3)> = [(0.72f32, -1.02f32), (0.98, -0.86), (1.20, -0.62)].iter().map(|(a, z)| { let n = v(s * a.sin(), a.cos(), 0.0); (c + n * 1.13 + Vec3::Z * *z, n) }).collect();
+            strip(m, &path, 0.17, HIDE);
+        }
         // a moustache like a yard broom, blown to both sides by the drill
         for s in [-1.0f32, 1.0] {
             m.add_tube(&[v(0.04 * s, 1.02, -1.62), v(0.42 * s, 1.02, -1.66), v(0.84 * s, 0.86, -1.46), v(1.16 * s, 1.10, -1.14)], &[0.24, 0.27, 0.20, 0.03], 8, Transform::IDENTITY, HIDE);
@@ -773,7 +792,7 @@ pub(crate) mod digger {
             let (long, r, half) = (0.88f32, 0.44f32, 0.27f32);
             let turn = 2.0 * (2.0 * long + PI * r);
             let round = |d: f32| {
-                let d = (d * turn * 0.5) / 0.5 * 0.5;
+                let d = d * turn;
                 let (l2, arc) = (2.0 * long, PI * r);
                 let d = d.rem_euclid(2.0 * (l2 + arc));
                 if d < l2 {
@@ -790,7 +809,7 @@ pub(crate) mod digger {
             };
             let mark = m.mark();
             let n = 26;
-            m.add_patch(1, n, |u, w| round(1.0 - w) + v(x + (u - 0.5) * 2.0 * half, 0.02, 0.0), Transform::IDENTITY, IRON);
+            m.add_patch(1, n, |u, w| round(w) + v(x + (u - 0.5) * 2.0 * half, 0.02, 0.0), Transform::IDENTITY, IRON);
             m.uv_since(mark, |i, _| Part::Tread.uv(6, Vec2::new((i / 2) as f32 / n as f32 * 2.0 - 1.0, 0.0)));
             // its two sides
             for side in [-1.0f32, 1.0] {
@@ -895,12 +914,22 @@ pub(crate) mod kiosk {
             let mark = m.mark();
             m.add_quad([v(0.84, -0.14, -1.0), v(-0.84, -0.14, -1.0), v(-0.84, 0.14, -1.0), v(0.84, 0.14, -1.0)], rgb(1.0, 0.95, 0.80));
             as_part(m, mark, Part::Own, 1);
-            // nine letters, as you see them from a way off
-            for i in 0..9 {
-                let x = 0.66 - 0.165 * i as f32;
-                let w = [0.10, 0.09, 0.075, 0.09, 0.10, 0.11, 0.12, 0.12, 0.09][i];
-                m.add_quad([v(x + w * 0.5, -0.075, -1.012), v(x - w * 0.5, -0.075, -1.012), v(x - w * 0.5, 0.075, -1.012), v(x + w * 0.5, 0.075, -1.012)], rgb(0.10, 0.06, 0.08));
-                m.add_quad([v(x + w * 0.18, -0.03, -1.016), v(x - w * 0.18, -0.03, -1.016), v(x - w * 0.18, 0.03, -1.016), v(x + w * 0.18, 0.03, -1.016)], rgb(0.95, 0.88, 0.70));
+            for (i, letter) in "TELEPHONE".chars().enumerate() {
+                let x = 0.68 - 0.17 * i as f32;
+                let strokes: &[[f32; 4]] = match letter {
+                    'T' => &[[-1.0, 1.0, 1.0, 1.0], [0.0, 1.0, 0.0, -1.0]],
+                    'E' => &[[-0.8, 1.0, -0.8, -1.0], [-0.8, 1.0, 0.9, 1.0], [-0.8, 0.0, 0.6, 0.0], [-0.8, -1.0, 0.9, -1.0]],
+                    'L' => &[[-0.8, 1.0, -0.8, -1.0], [-0.8, -1.0, 0.9, -1.0]],
+                    'P' => &[[-0.8, 1.0, -0.8, -1.0], [-0.8, 1.0, 0.8, 1.0], [0.8, 1.0, 0.8, 0.0], [0.8, 0.0, -0.8, 0.0]],
+                    'H' => &[[-0.8, 1.0, -0.8, -1.0], [0.8, 1.0, 0.8, -1.0], [-0.8, 0.0, 0.8, 0.0]],
+                    'O' => &[[-0.8, 1.0, -0.8, -1.0], [0.8, 1.0, 0.8, -1.0], [-0.8, 1.0, 0.8, 1.0], [-0.8, -1.0, 0.8, -1.0]],
+                    _ => &[[-0.8, 1.0, -0.8, -1.0], [0.8, 1.0, 0.8, -1.0], [-0.8, 1.0, 0.8, -1.0]],
+                };
+                // (you read it from in front of it: what is left for you is its right)
+                let on = |a: f32, b: f32| v(x - a * 0.052, b * 0.082, -1.014);
+                for [a, b, c, d] in strokes {
+                    strip(m, &[(on(*a, *b), Vec3::NEG_Z), (on(*c, *d), Vec3::NEG_Z)], 0.030, rgb(0.10, 0.06, 0.08));
+                }
             }
             for (x, y, w, h) in [(0.0f32, 0.17f32, 1.84f32, 0.06f32), (0.0, -0.17, 1.84, 0.06), (0.89, 0.0, 0.10, 0.36), (-0.89, 0.0, 0.10, 0.36)] {
                 m.add_box(v(w, h, 0.12), at(v(x, y, -0.96)), RED);
@@ -995,11 +1024,12 @@ pub(crate) mod china {
         all
     }
 
-    fn shoe(m: &mut MeshData, toe: Vec3, ankle: Vec3) {
-        let d = (toe - ankle).normalize();
+    /// `leg`: which way it goes on, up from the ankle.
+    fn shoe(m: &mut MeshData, toe: Vec3, ankle: Vec3, leg: Vec3) {
+        let (d, leg) = ((toe - ankle).normalize(), leg.normalize());
         turned(m, ankle, d, &[(0.150, -0.06), (0.175, 0.10), (0.165, 0.34), (0.105, (toe - ankle).length() - 0.02), (0.0, (toe - ankle).length())], 9, SATIN);
-        for k in [-0.16f32, -0.34] {
-            turned(m, ankle + d * k, d, &[(0.150, -0.03), (0.165, 0.0), (0.150, 0.03)], 8, SATIN);
+        for k in [0.14f32, 0.32] {
+            turned(m, ankle + leg * k, leg, &[(0.155, -0.03), (0.172, 0.0), (0.160, 0.03)], 8, SATIN);
         }
     }
 
@@ -1008,7 +1038,7 @@ pub(crate) mod china {
         turned(m, Vec3::ZERO, Vec3::Y, &[(0.0, 0.0), (0.62, 0.0), (0.66, 0.05), (0.64, 0.14), (0.40, 0.20), (0.0, 0.22)], 18, GOLD);
         turned(m, Vec3::Y * 0.10, Vec3::Y, &[(0.665, 0.0), (0.665, 0.04)], 18, tone(GOLD, 0.6));
         let (toe, ankle, knee) = (v(0.0, 0.20, 0.0), v(0.0, 0.86, 0.02), v(0.0, 1.86, -0.05));
-        shoe(m, toe, ankle);
+        shoe(m, toe, ankle, v(0.0, 0.44, 0.03));
         m.add_tube(&[ankle, v(0.0, 1.30, 0.05), knee, v(0.0, 2.45, 0.0), v(0.0, HIP, 0.0)], &[0.135, 0.205, 0.180, 0.235, 0.30], 10, Transform::IDENTITY, SKIN);
         // it has been mended there
         let ring: Vec<(Vec3, Vec3)> = (0..=8).map(|i| { let a = i as f32 * 0.30 - 1.2; let n = v(a.sin(), 0.0, -a.cos()); (v(0.0, 2.22 + 0.07 * if i % 2 == 0 { 1.0 } else { -1.0 }, -0.02) + n * 0.232, n) }).collect();
@@ -1020,7 +1050,7 @@ pub(crate) mod china {
     fn raised(m: &mut MeshData) {
         let (knee, ankle) = (v(1.02, -0.86, -0.52), v(0.30, -1.10, -0.14));
         m.add_tube(&[v(0.16, 0.0, 0.0), v(0.60, -0.46, -0.28), knee, v(0.68, -1.02, -0.34), ankle], &[0.28, 0.235, 0.185, 0.175, 0.125], 9, Transform::IDENTITY, SKIN);
-        shoe(m, v(0.02, -1.62, -0.10), ankle);
+        shoe(m, v(0.02, -1.62, -0.10), ankle, v(0.38, 0.08, -0.20));
         shade(m, 0);
     }
 
@@ -1064,27 +1094,34 @@ pub(crate) mod china {
         let c = v(0.0, 0.46, -0.02);
         let skull = Pot { at: c, wide: 1.0, deep: 0.98, profile: &[(0.0, -0.50), (0.17, -0.46), (0.33, -0.28), (0.44, -0.02), (0.45, 0.18), (0.36, 0.38), (0.20, 0.48), (0.0, 0.51)] };
         skull.add(m, 18, SKIN);
-        // hair, scraped back into a bun, and what she wears on it
+        // hair, parted in the middle and scraped back into a bun, and what she wears on it
         let mark = m.mark();
-        let cap = |u: f32, w: f32| {
-            let a = -u * TAU;
-            let brow = 0.16 + 0.50 * (1.0 + a.cos()).powf(1.4) * 0.35;
-            let y = brow + (0.52 - brow) * w;
-            let (p, n) = skull.on(a, (y).clamp(-0.4, 0.505));
-            p + n * 0.035
+        let hairline = |a: f32| {
+            let a = a.abs();
+            let to = |x: f32, a0: f32, a1: f32| ((x - a0) / (a1 - a0)).clamp(0.0, 1.0);
+            0.40 - 0.20 * to(a, 0.0, 0.85) - 0.34 * to(a, 0.85, 1.9) - 0.12 * to(a, 1.9, PI)
         };
-        m.add_patch(18, 5, cap, Transform::IDENTITY, HAIR);
-        m.paint_faces_since(mark, |p, _, col| if ((p.x * 9.0).sin() * 0.5 + 0.5) > 0.84 { col * 1.8 } else { col });
-        ball(m, c + v(0.0, 0.54, 0.16), v(0.23, 0.20, 0.23), 10, 6, HAIR);
-        turned(m, c + v(0.0, 0.42, 0.12), v(0.0, 1.0, 0.25), &[(0.22, 0.0), (0.25, 0.03), (0.22, 0.06)], 12, SATIN);
+        let cap = |u: f32, w: f32| {
+            let a = PI - u * TAU;
+            let low = hairline(a);
+            let (p, n) = skull.on(a, low + (0.505 - low) * w);
+            p + n * (0.012 + 0.035 * (w * 6.0).min(1.0))
+        };
+        m.add_patch(24, 6, cap, Transform::IDENTITY, HAIR);
+        // (combed: it shines in stripes)
+        m.paint_faces_since(mark, |p, _, col| if ((p.x * 24.0).sin() * 0.5 + 0.5) > 0.74 { col * 1.7 } else { col });
+        ball(m, c + v(0.0, 0.56, 0.16), v(0.24, 0.21, 0.24), 10, 6, HAIR);
+        turned(m, c + v(0.0, 0.43, 0.12), v(0.0, 1.0, 0.25), &[(0.22, 0.0), (0.26, 0.03), (0.22, 0.07)], 12, SATIN);
+        let band: Vec<(Vec3, Vec3)> = (0..=8).map(|i| { let a = (i as f32 - 4.0) * 0.21; let (p, n) = skull.on(a, 0.405 - 0.05 * (a / 0.84).powi(2)); (p + n * 0.055, n) }).collect();
+        strip(m, &band, 0.045, GOLD);
         for i in 0..5 {
-            let a = (i as f32 - 2.0) * 0.36;
-            let (p, _) = skull.on(a, 0.40);
-            spike(m, p + v(0.0, 0.02, 0.0), v(a.sin() * 0.3, 1.0, -0.25), 0.055, 0.17 + 0.09 * (2.0 - (i as f32 - 2.0).abs()) * 0.5, 4, GOLD);
+            let a = (i as f32 - 2.0) * 0.34;
+            let (p, n) = skull.on(a, 0.40);
+            spike(m, p + n * 0.05, v(a.sin() * 0.35, 1.0, -0.30), 0.050, 0.13 + 0.055 * (2.0 - (i as f32 - 2.0).abs()), 4, GOLD);
         }
         // cheeks, a mouth no bigger than it has to be, and where she was dropped
         for s in [-1.0f32, 1.0] {
-            skull.patch_as(m, (0.62 * s, -0.17), (0.20, 0.085), 9, 0.010, rgb(1.0, 0.66, 0.66));
+            skull.patch_as(m, (0.70 * s, -0.225), (0.19, 0.065), 9, 0.010, rgb(1.0, 0.66, 0.66));
         }
         skull.patch_as(m, (-0.07, -0.285), (0.10, 0.035), 7, 0.012, rgb(0.82, 0.10, 0.18));
         skull.patch_as(m, (0.07, -0.285), (0.10, 0.035), 7, 0.012, rgb(0.82, 0.10, 0.18));
@@ -1097,7 +1134,7 @@ pub(crate) mod china {
         shade(m, 0);
         for (s, param) in [(1.0f32, 0usize), (-1.0, 2)] {
             drawn(m, (4, 4), Part::Doll, param, SKIN, |q| {
-                let (p, n) = skull.on(0.42 * s + 0.30 * q.x, -0.02 + 0.155 * q.y);
+                let (p, n) = skull.on(0.44 * s + 0.36 * q.x, -0.01 + 0.185 * q.y);
                 p + n * 0.014
             });
         }
@@ -1136,15 +1173,15 @@ pub(crate) mod china {
         shade(m, 0);
         // the saw
         let steel = rgb(0.80, 0.84, 0.92);
-        const TEETH: usize = 26;
+        const TEETH: usize = 22;
         let on = |a: f32, r: f32, y: f32| v(a.sin() * r, y, -a.cos() * r);
         let mark = m.mark();
         for i in 0..TEETH {
             let (a, b) = (i as f32 / TEETH as f32 * TAU, (i + 1) as f32 / TEETH as f32 * TAU);
-            for (y, up) in [(0.0f32, true), (-0.028, false)] {
-                let (p, q, r, s) = (on(a, 0.86, y), on(b, 0.86, y), on(b, 0.945, y), on(a, 0.945, y));
-                // (raked: it cuts the way she turns)
-                let tip = on(a - 0.02, 1.0, y - 0.014 * if up { 1.0 } else { -1.0 });
+            // (raked: it cuts the way she turns)
+            let tip = on(b + 0.05, 1.03, -0.012);
+            for (y, up) in [(0.012f32, true), (-0.036, false)] {
+                let (p, q, r, s) = (on(a, 0.84, y), on(b, 0.84, y), on(b, 0.90, y), on(a, 0.90, y));
                 if up {
                     m.add_quad([p, q, r, s], steel);
                     m.add_facet([s, r, tip], steel);

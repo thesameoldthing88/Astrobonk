@@ -130,7 +130,14 @@ fn shoot(
     curtain: Res<crate::curtain::Curtain>,
     mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>, Without<crate::picture::Frame>)>,
     mut exit: MessageWriter<AppExit>,
+    (mut lenses, mut shut): (Query<(Entity, &mut Camera)>, Local<Vec<Entity>>),
 ) {
+    // (between two pictures that are kept nobody has to draw anything: that is what takes the time)
+    for id in shut.drain(..) {
+        if let Ok((_, mut c)) = lenses.get_mut(id) {
+            c.is_active = true;
+        }
+    }
     if !reel.hud {
         for mut v in &mut roots {
             v.set_if_neq(Visibility::Hidden);
@@ -162,6 +169,11 @@ fn shoot(
         let file = format!("{}-{:04}.png", reel.out, reel.kept);
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
         reel.kept += 1;
+    } else if reel.every > 1 {
+        for (id, mut c) in lenses.iter_mut().filter(|(_, c)| c.is_active) {
+            c.is_active = false;
+            shut.push(id);
+        }
     }
     reel.frame += 1;
 }
