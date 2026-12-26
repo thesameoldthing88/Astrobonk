@@ -70,19 +70,25 @@ pub fn draught(
     mut astro: Astronauts,
     mut things: Query<&mut Pickup>,
     mut told: ResMut<NeighbourTelemetry>,
+    mut log: Local<Vec<(u8, f32, f32)>>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
+    let marks = astro.marks();
+    let mut blown = [0.0f32; crate::net::MAX_PLAYERS];
     for (e, vis) in &vacuums {
         if e.kind != EnemyKind::Graviton || vis.state != BREATHES {
             continue;
         }
-        for m in astro.marks() {
+        for m in &marks {
             let v = VAC_PULL * suction(e.dir, vis.heading, m.dir, planet.radius);
             if v > 0.0 {
                 astro.drag(m.entity, e.dir, v * dt, &planet);
+                if let Some(b) = blown.get_mut(m.pid as usize) {
+                    *b += v * dt;
+                }
                 told.dragged += v * dt;
                 told.drag_max = told.drag_max.max(v);
             }
@@ -96,6 +102,24 @@ pub fn draught(
             if v > 0.0 {
                 p.dir = sphere::step_toward(p.dir, e.dir, v * dt / planet.radius);
             }
+        }
+    }
+    if !crate::dev_flag("--netlog") {
+        return;
+    }
+    // what each machine did to whom, a line a breath: the host's figure for a joiner and the joiner's
+    // own have to agree
+    for (who, metres) in blown.into_iter().enumerate() {
+        let who = who as u8;
+        let at = log.iter().position(|(w, ..)| *w == who);
+        match at {
+            Some(i) if metres > 0.0 => (log[i].1, log[i].2) = (log[i].1 + metres, log[i].2 + dt),
+            None if metres > 0.0 => log.push((who, metres, dt)),
+            Some(i) => {
+                let (_, metres, secs) = log.swap_remove(i);
+                info!("NEIGHBOUR draught: astronaut {who} pulled {metres:.1} m in {secs:.1} s");
+            }
+            None => {}
         }
     }
 }

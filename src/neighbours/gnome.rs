@@ -112,6 +112,7 @@ pub fn creep(
     mut hits: MessageWriter<PlayerHitMsg>,
     mut fx: MessageWriter<NeighbourFxMsg>,
     mut told: ResMut<NeighbourTelemetry>,
+    mut log: Local<bevy::platform::collections::HashMap<Entity, (u8, u8)>>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 || q.is_empty() {
@@ -151,6 +152,16 @@ pub fn creep(
         let points = [base + up * e.scale * (TIP - 0.5), base + up * e.scale * MIDDLE];
         let lit = marks.iter().any(|m| points.iter().any(|p| lights(m, *p, &ground)));
         let seen = lit || marks.iter().any(|m| points.iter().any(|p| sees(m, *p, &ground)));
+        if crate::dev_flag("--netlog") {
+            // whose eyes and whose lamps, a bit for each astronaut
+            let who = |f: &dyn Fn(&Mark, Vec3, &Ground) -> bool| {
+                marks.iter().filter(|m| points.iter().any(|p| f(m, *p, &ground))).fold(0u8, |all, m| all | 1 << m.pid)
+            };
+            let now = (who(&sees), who(&lights));
+            if log.insert(id, now) != Some(now) {
+                info!("NEIGHBOUR gnome {id}: eyes {:04b}, lamps {:04b}", now.0, now.1);
+            }
+        }
         g.dazzled = if lit { GNOME_DAZZLED } else { (g.dazzled - dt).max(0.0) };
         g.rest = (g.rest - dt).max(0.0);
         if seen {

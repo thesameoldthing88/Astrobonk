@@ -65,6 +65,22 @@ pub fn thrown(mut said: MessageReader<NeighbourFxMsg>, mut me: Query<(&PlayerId,
     }
 }
 
+/// `--netlog`, EVERY machine: what each of them is up to, once every two seconds of the run's own
+/// clock, so that the logs of a squad can be laid side by side.
+pub fn roll_call(run: Res<RunState>, q: Query<(&Enemy, &EnemyVis, &crate::netenemy::NetId), Without<Buried>>, mut last: Local<i32>) {
+    let now = (run.timer * 0.5).floor() as i32;
+    if now == *last || !crate::dev_flag("--netlog") {
+        return;
+    }
+    *last = now;
+    let mut all: Vec<_> = q.iter().filter(|(e, ..)| is_one(e.kind)).collect();
+    all.sort_by_key(|(.., id)| id.0);
+    for (e, vis, id) in all {
+        let h = if vis.heading == Vec3::ZERO { Vec3::ZERO } else { flat(vis.heading, e.dir) };
+        info!("NEIGHBOUR at {:.0}: {} {} state {} alt {:.1} at {:.2} {:.2} {:.2} facing {:.1} {:.1} {:.1}", run.timer, e.kind.def().name, id.0, vis.state, vis.alt, e.dir.x, e.dir.y, e.dir.z, h.x, h.y, h.z);
+    }
+}
+
 /// The lane, on the machines of a squad (`main.rs`: there is no wire in a headless game).
 pub struct NeighbourWire;
 
@@ -75,6 +91,7 @@ impl Plugin for NeighbourWire {
             (
                 tell.run_if(crate::net::is_simulating).run_if(crate::net::is_networked),
                 hear.before(thrown).run_if(crate::net::is_client),
+                roll_call.run_if(crate::net::is_networked),
             )
                 .run_if(in_state(crate::AppState::InRun)),
         );
