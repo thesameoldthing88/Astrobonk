@@ -610,6 +610,11 @@ pub fn cue_the_actors(
             if !std::mem::replace(&mut was.results, true) {
                 // (he has left the field, whatever there was to say about it. Except goodbye.)
                 control.keep(|_, rank| rank >= 9);
+                // and how to go on is nothing to somebody who is looking at his receipt
+                if control.said.is_some_and(|s| script()[s.part].hint.is_some()) {
+                    (control.said, control.hush) = (None, control.now);
+                    desk.say(Cmd::Quiet);
+                }
                 if let (Some(run), Some(end)) = (&stage.run, &stage.ended) {
                     the_results(run.result, end.time, &save, stage.ring.as_deref(), &mut control);
                     was.died = run.result == Some(RunResult::Death);
