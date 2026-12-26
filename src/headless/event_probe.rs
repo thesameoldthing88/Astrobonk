@@ -14,6 +14,7 @@
 //!   and has not been hurt by it.
 //! * `bloom`: every cap on the planet has gone off, though nobody touched one on purpose.
 //! * `whiteout`: while they go by nobody is hurt and nobody moves.
+//! * with `--boss NAME` as well (one of that world's small ones): his fight stands while they all look.
 //!
 //! `--headless 1200 --event <name> --loose` puts nobody anywhere and holds nobody to anything: what it
 //! does to a run (`tools/dev/pace.sh`).
@@ -80,6 +81,8 @@ pub struct EventProbe {
     looked: bool,
     /// The most of the horde that was in the air at once.
     flew: usize,
+    /// A boss who was about while they all looked up: what his clock said, and the furthest it got.
+    fights: HashMap<Entity, (f32, f32)>,
 }
 
 impl EventProbe {
@@ -232,6 +235,17 @@ pub fn event_probe_watch(
     }
 }
 
+/// Whoever has a fight on when everybody looks up looks up as well.
+pub fn event_probe_fights(mut probe: ResMut<EventProbe>, event: Res<Event>, q: Query<(Entity, &crate::bosses::Fight)>) {
+    if !event.spellbound() {
+        return;
+    }
+    for (id, f) in &q {
+        let was = probe.fights.entry(id).or_insert((f.clock, f.clock));
+        was.1 = was.1.max(f.clock);
+    }
+}
+
 pub fn report(world: &mut World) -> bool {
     let (over, shade) = (world.resource::<Event>().now().is_none(), world.resource::<RunState>().shade);
     let (pops, caps) = (world.resource::<GimmickTelemetry>().spore_pops, world.resource::<WorldFlora>().plants.len() as u32);
@@ -246,6 +260,13 @@ pub fn report(world: &mut World) -> bool {
     }
     if probe.lasted < probe.whole - 0.2 || !over {
         bad.push(format!("it was to last {:.1} s and be gone: seen until {:.1} s, {}", probe.whole, probe.lasted, if over { "gone" } else { "still on" }));
+    }
+    if !probe.fights.is_empty() {
+        let on = probe.fights.values().map(|(was, is)| is - was).fold(0.0, f32::max);
+        said.push(format!("{} of the big ones looked up, their fights went on for {on:.2} s", probe.fights.len()));
+        if on > 0.05 {
+            bad.push(format!("somebody fights on while everybody looks up: {on:.2} s of it"));
+        }
     }
     let mut men: Vec<(&u8, &Man)> = probe.men.iter().collect();
     men.sort_by_key(|(id, _)| **id);

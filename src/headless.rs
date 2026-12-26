@@ -3078,7 +3078,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             Update,
             event_probe::event_probe_stage.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::EventProbe::on).run_if(crate::playing),
         )
-        .add_systems(PostUpdate, event_probe::event_probe_watch.run_if(event_probe::EventProbe::on).run_if(crate::playing))
+        .add_systems(PostUpdate, (event_probe::event_probe_watch, event_probe::event_probe_fights).run_if(event_probe::EventProbe::on).run_if(crate::playing))
         .add_systems(Update, event_probe::skies_turn.after(bot_drive).before(crate::player::player_physics).run_if(event_probe::Skies::on).run_if(crate::playing))
         // §4 movement techs — the host's half as main.rs runs it (headless IS the host);
         // the moves themselves are player_physics below

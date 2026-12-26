@@ -67,6 +67,7 @@ pub struct Arena<'w, 's> {
     shoves: MessageWriter<'w, crate::coop::CoopFxMsg>,
     pub everybody: MessageWriter<'w, Everybody>,
     pub ledger: ResMut<'w, Ledger>,
+    sky: Res<'w, crate::events::Event>,
     pub souls: Local<'s, Vec<Soul>>,
 }
 
@@ -275,6 +276,12 @@ pub fn run_fights(mut w: Arena, mut bosses: Query<(Entity, &mut Enemy, &mut Boss
         let table = phases(kind);
         tick_enemy(&mut e, dt);
         e.knock = Vec3::ZERO;
+        // (while they all look up, a small one who is still about looks up with them: his clock
+        // stands, and what he has painted on the ground waits with it)
+        if w.sky.spellbound() {
+            e.speed = 0.0;
+            continue;
+        }
         f.clock += dt;
         if !f.fresh {
             f.t += dt;

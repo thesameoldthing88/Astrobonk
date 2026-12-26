@@ -691,10 +691,23 @@ pub fn flat(way: Vec3, dir: Vec3) -> Vec3 {
 
 /// A JOINER: the clocks run on between two snapshots, and it stands where they say
 /// (`wire::receive` puts them right, `wire::drive` eases the rest).
-pub fn follow_fights(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut q: Query<(&mut Enemy, &mut Boss, &mut Fight, &mut Transform)>, mut parts: Query<&mut Part>) {
+pub fn follow_fights(
+    time: Res<Time>,
+    planet: Option<Res<CurrentPlanet>>,
+    sky: Res<crate::events::Event>,
+    mut q: Query<(&mut Enemy, &mut Boss, &mut Fight, &mut Transform)>,
+    mut parts: Query<&mut Part>,
+) {
     let Some(planet) = planet else { return };
     let dt = time.delta_secs();
     if dt <= 0.0 {
+        return;
+    }
+    if sky.spellbound() {
+        // (`arena::run_fights`)
+        for (mut e, ..) in &mut q {
+            e.flash = crate::enemies::fade(e.flash, dt);
+        }
         return;
     }
     for (mut e, mut b, mut f, mut tf) in &mut q {
