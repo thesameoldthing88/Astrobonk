@@ -1,6 +1,9 @@
 # WHAT SHUT ONE PAGE SAYS NOTHING ON THE NEXT. Every row of the table in docs/PRESENTATION.md
 # ("One press is one answer"), each with the keys and with the pad where both can do it.
-#   tools/dev/win.sh 1500 PREFIX --dev --hurry --pad tools/dev/pads/shut.txt
+# It is about tenths of a second, so it has a clock of its own (a thirtieth for every picture, and a
+# tenth where he only walks and fights), whatever a picture costs on this machine.
+#   SIZE=640x400 tools/dev/win.sh 3600 PREFIX --dev --picture 0.25 --pad tools/dev/pads/shut.txt
+clock 0.033
 until title 120; wait 1.5; press south; expect pad; wait 0.5
 
 say 1. the finger's own ENTER is not the page's big button as well
@@ -27,18 +30,18 @@ say 5. into a run
 press start; until chart 60; wait 1; press start; until ground 240; stay ground 1
 
 say 6. what his thumbs were at when the cards came is no answer (L31, L75)
-fight to cards 150; press south; stay cards 0.6
+clock 0.1; fight to cards 150; clock 0.033; press south; stay cards 0.6
 wait 0.6; press south; until ground 30; stay feet 0.4
-fight to cards 150; down east; stay cards 1.5; up east; stay cards 0.6
+clock 0.1; fight to cards 150; clock 0.033; down east; stay cards 1.5; up east; stay cards 0.6
 key Digit1; until ground 30; stay ground 0.6
 
 say 7. a chest: USE opens it and does not take what is in it, and what takes it does not jump
-go chest; stay chest 0.8; press south; until ground 30; stay feet 0.4
+clock 0.1; go chest; clock 0.033; stay chest 0.8; press south; until ground 30; stay feet 0.4
 
 say 8. the shop: E opens it, E shuts it, and it stays shut, and ESC shuts it and nothing pauses (L50)
-near shop; key KeyE; until shop 15; wait 0.8; key KeyE; until ground 15; stay ground 1
-near shop; key KeyE; until shop 15; wait 0.8; key Escape; until ground 15; stay ground 1
-near shop; press west; until shop 15; wait 0.8; press east; until ground 15; stay feet 0.4; stay ground 0.6
+clock 0.1; near shop; clock 0.033; key KeyE; until shop 15; wait 0.8; key KeyE; until ground 15; stay ground 1
+clock 0.1; near shop; clock 0.033; key KeyE; until shop 15; wait 0.8; key Escape; until ground 15; stay ground 1
+clock 0.1; near shop; clock 0.033; press west; until shop 15; wait 0.8; press east; until ground 15; stay feet 0.4; stay ground 0.6
 
 say 9. the pause: what opens it shuts it, once
 key Escape; until pause 10; stay pause 0.8; key Escape; until ground 10; stay ground 1
@@ -55,5 +58,5 @@ take ABANDON; wait 0.4; take YES
 
 say 12. the last picture and the receipt: a thumb that is still jumping starts no new run
 press south; press south; until results 60; press south; stay results 0.6
-wait 5; press start; until ground 240; stay ground 1
+clock 0.1; wait 5; press start; until ground 240; clock 0.033; stay ground 1
 end
