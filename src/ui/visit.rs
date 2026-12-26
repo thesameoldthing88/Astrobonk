@@ -123,6 +123,15 @@ fn go(world: &mut World, state: AppState) {
     }
 }
 
+/// For a page that is laid out once, when he comes in: out again first, if he is standing in it.
+fn anew(world: &mut World, state: AppState) {
+    if *world.resource::<State<AppState>>().get() == state {
+        go(world, if state == AppState::Tomes { AppState::PlanetSelect } else { AppState::Tomes });
+        let _ = world.try_run_schedule(StateTransition);
+    }
+    go(world, state);
+}
+
 fn pose(world: &mut World, name: &str, arg: &str) {
     world.resource_mut::<super::peel::Peel>().hold(None);
     // `title:guest`, `wardrobe:guest`, `results:guest`: as a friend sees them who has joined
@@ -155,15 +164,14 @@ fn pose(world: &mut World, name: &str, arg: &str) {
         "wardrobe" => {
             use crate::content::characters::SuitKind;
             world.resource_mut::<super::menus::Selected>().daily = arg == "daily";
-            let suit = SuitKind::ALL.into_iter().find(|k| k.def().name.to_lowercase().replace(['.', ' ', '-'], "") == arg);
             if arg == "all" {
                 world.resource_mut::<crate::save::MetaSave>().unlocked_suits = SuitKind::ALL.into_iter().collect();
             }
-            go(world, AppState::CharSelect);
+            anew(world, AppState::CharSelect);
             let _ = world.try_run_schedule(StateTransition);
             let save = world.resource::<crate::save::MetaSave>();
             let locked = SuitKind::ALL.into_iter().find(|k| arg == "locked" && !save.unlocked_suits.contains(k));
-            let suit = suit.or(locked).unwrap_or(SuitKind::Buzz);
+            let suit = SuitKind::from_name(arg).or(locked).unwrap_or(SuitKind::Buzz);
             let unlocked = save.unlocked_suits.contains(&suit);
             world.insert_resource(crate::suits::WardrobeFocus { suit, unlocked });
         }
@@ -178,11 +186,7 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             if arg == "all" {
                 save.counters.cleared.extend([(Moon, 3), (Mars, 1)]);
             }
-            if *world.resource::<State<AppState>>().get() == AppState::PlanetSelect {
-                go(world, AppState::Tomes);
-                let _ = world.try_run_schedule(StateTransition);
-            }
-            go(world, AppState::PlanetSelect);
+            anew(world, AppState::PlanetSelect);
         }
         // `settings:vision`: open at that page
         "settings" => {
