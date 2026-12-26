@@ -278,6 +278,12 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
             }
         }
         EnemyKind::OrbiterWisp => {
+            if t == 0 {
+                // (a rock on the ring has a scene of its own, further down)
+                let clear = open_ring(world, pin);
+                (p.pin, p.gaze) = (Some(clear), open_ground(world, clear, 20.0).0);
+            }
+            let pin = p.pin.unwrap_or(pin);
             // (what they circle is whoever is nearest)
             p.other = Some(-pin);
             if t == 0 {
@@ -371,6 +377,11 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
                 for i in 0..3 {
                     let way = Quat::from_axis_angle(d, (i as f32 - 1.0) * 0.16) * to;
                     let o = stage(world, EnemyKind::Shambler, sphere::offset_dir(d, way, 4.0, r));
+                    // (half asleep: wide awake they are with him before it has drawn breath, and
+                    // then it is anybody's race who is at its mouth first)
+                    if let Some(mut e) = world.get_mut::<Enemy>(o) {
+                        e.speed = 0.3;
+                    }
                     p.cast.push(o);
                 }
                 p.other = Some(sphere::offset_dir(pin, p.gaze.cross(pin), 1.4, r));
@@ -502,6 +513,17 @@ fn open_ground(world: &World, from: Vec3, far: f32) -> (Vec3, f32) {
     let north = sphere::tangent_frame(from).0;
     let ways = (0..24).map(|i| Quat::from_axis_angle(from, i as f32 * TAU / 24.0) * north);
     ways.map(|w| (w, room(w))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((north, 0.0))
+}
+
+/// Somewhere near `from` with nothing standing on the ring round it: three of them have nobody but each
+/// other to think of there. (One that has to go round a rock is caught up with by the next.)
+fn open_ring(world: &World, from: Vec3) -> Vec3 {
+    let r = world.resource::<CurrentPlanet>().radius;
+    let props = &world.resource::<PropColliders>().0;
+    let side = sphere::tangent_frame(from).0;
+    let room = |d: Vec3| props.iter().map(|c| (sphere::arc_dist(d, c.dir, r) - ORBITER_RING).abs() - c.radius).fold(3.0, f32::min);
+    let spots = (0..60).map(|i| sphere::offset_dir(from, Quat::from_axis_angle(from, i as f32 * 2.4) * side, i as f32, r));
+    spots.map(|d| (d, room(d))).fold((from, f32::MIN), |best, s| if s.1 > best.1 { s } else { best }).0
 }
 
 /// It moves only while nobody looks.
