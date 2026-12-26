@@ -70,6 +70,7 @@ use crate::content::characters::SuitKind;
 use crate::content::Rarity;
 use crate::save::MetaSave;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -1126,7 +1127,17 @@ impl Plugin for KitPlugin {
             .add_systems(Update, (light_buttons, show_tips))
             // last thing before layout, so what a system asked for this frame is on screen
             // this frame
-            .add_systems(PostUpdate, (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate).chain().before(UiSystems::Prepare));
+            // (and before anybody works out what can be seen and what lies over what: the letters
+            // of a sticker are cut in here, and on a page that was laid out again they were under
+            // the dark behind it for a frame, headline and prices and all)
+            .add_systems(
+                PostUpdate,
+                (roll_numbers, cut_stickers, pour, sweep, dim, super::cards::animate_cards, super::cards::animate_ghosts, animate)
+                    .chain()
+                    .before(UiSystems::Prepare)
+                    .before(UiSystems::Stack)
+                    .before(VisibilitySystems::VisibilityPropagate),
+            );
     }
 }
 
