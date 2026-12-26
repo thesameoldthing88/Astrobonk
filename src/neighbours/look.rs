@@ -1,5 +1,5 @@
-//! How they stand (`pose`, on every machine and in the headless game: shots are measured from it),
-//! and everything that is drawn round them (`draw`, which needs a screen).
+//! How they stand: where their bodies are (`pose`, on every machine and in the headless game too:
+//! shots are measured from it) and what those bodies are told (`says`, for `horde::act`).
 
 use super::*;
 
@@ -83,8 +83,9 @@ pub fn pose(
                 tf.rotation = sphere::frame_quat(up, facing) * Quat::from_rotation_x(-TAU * round);
             }
             EnemyKind::ChorusNode => {
+                // the way it was when it went into the ground: toward whoever was there first
                 tf.translation = ground + up * foot;
-                tf.rotation = sphere::frame_quat(up, facing);
+                tf.rotation = sphere::frame_quat(up, if vis.heading == Vec3::ZERO { facing } else { flat(vis.heading, up) });
             }
             EnemyKind::OrbiterWisp => {
                 // it hangs there, and leans into the way it is going; dizzy, it lolls about

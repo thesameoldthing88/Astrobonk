@@ -16,8 +16,8 @@
 //! once (a doll comes open, somebody is thrown) is a `NeighbourFxMsg`, said on the host and rebuilt
 //! on a joiner's machine from the hazard lane (`wire`). What throws or drags an astronaut does it to
 //! a joiner's own body on his own machine too, or he would be tugged back and forth between two
-//! truths. What they look like is `horde/neighbours.rs`, what they are drawn with `look`, what they
-//! sound like `noise`, and who comes out when it is dark `night`.
+//! truths. What they look like is `horde/neighbours.rs`, how they stand `look`, what is drawn round
+//! them `show`, what they sound like `noise`, and who comes out when it is dark `night`.
 
 use crate::bestiary::{turn_toward, EnemyVis, PoseMemo, SelfSteered, TelegraphOwner};
 use crate::config::*;
@@ -40,6 +40,7 @@ pub mod night;
 pub mod node;
 pub mod pinata;
 pub mod probe;
+pub mod show;
 pub mod shroom;
 pub mod vacuum;
 pub mod wire;

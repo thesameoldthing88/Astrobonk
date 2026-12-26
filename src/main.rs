@@ -485,7 +485,7 @@ fn main() {
         .add_systems(Update, bestiary::bestiary_fx_presentation.run_if(in_state(AppState::InRun)))
         // ------------- Act II's seven new neighbours (P11, neighbours.rs): their rules are one
         // plugin, the same here and in headless.rs
-        .add_plugins((neighbours::NeighbourRules, neighbours::wire::NeighbourWire))
+        .add_plugins((neighbours::NeighbourRules, neighbours::wire::NeighbourWire, neighbours::show::NeighbourShow))
         // ------------- §9 Glitched elite affixes (P10, affixes.rs): the host runs what the
         // affixes DO for every astronaut (their hit hooks live in combat::apply_hits and
         // projectile_move); every machine dresses the elites in their auras from `Affixes`

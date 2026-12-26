@@ -274,7 +274,7 @@ impl EnemyKind {
                 speed: 0.1, // it goes nowhere (nought is for pots, which nobody has to fear)
                 damage: 0.0,
                 xp: 6.0,
-                scale: 1.2,
+                scale: 1.6,
                 color: Color::srgb(0.86, 0.79, 0.62),
                 hover: 0.0,
                 standoff: 0.0,
@@ -298,7 +298,7 @@ impl EnemyKind {
                 speed: 2.4,
                 damage: 10.0,
                 xp: 8.0,
-                scale: 1.35,
+                scale: 1.55,
                 color: Color::srgb(0.24, 0.62, 0.62),
                 hover: 0.0,
                 standoff: 0.0,
@@ -334,7 +334,7 @@ impl EnemyKind {
                 speed: PINATA_SPEED,
                 damage: 0.0, // it only wants to go home
                 xp: 6.0,     // and its sweets
-                scale: 1.15,
+                scale: 1.3,
                 color: Color::srgb(1.0, 0.46, 0.68),
                 hover: 0.0,
                 standoff: 0.0,

@@ -190,7 +190,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     let pin = p.pin.unwrap_or(me_dir);
     match kind {
         EnemyKind::Splitshroom => {
-            let mut open = |world: &mut World, p: &mut NeighbourProbe, size: u8| {
+            let open = |world: &mut World, p: &mut NeighbourProbe, size: u8| {
                 let all = dolls(world, size);
                 for (id, ..) in &all {
                     let much = hp(world, *id) * 3.0 + 1.0;

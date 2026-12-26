@@ -203,7 +203,7 @@ struct Posed {
     n: vec3<f32>,
 }
 
-// How far up a vacuum cleaner's neck is all neck (horde::neighbours::HOSE).
+// How far up a vacuum cleaner's neck is all neck (`graviton` in horde/neighbours.rs).
 const HOSE: f32 = 0.86;
 
 // About Y, then Z, then X: a body twists before it rolls and rolls before it leans.

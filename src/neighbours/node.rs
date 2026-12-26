@@ -42,7 +42,8 @@ pub fn call(
         // it is up to its cassette in the ground
         e.knock = Vec3::ZERO;
         let Some(m) = nearest(e.dir, &marks) else { continue };
-        if n.count == 0 && n.cd > NODE_EVERY * 0.9 {
+        if n.count == 0 {
+            // (until it has said something it may still be lying any way it likes)
             vis.heading = flat(m.dir - e.dir, e.dir);
         }
         if stunned || sphere::arc_dist(m.dir, e.dir, planet.radius) > NODE_HEARS {

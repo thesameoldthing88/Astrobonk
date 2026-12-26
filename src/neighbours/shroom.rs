@@ -4,8 +4,7 @@
 
 use super::*;
 
-/// `EnemyVis::state`: on its feet, or on its way out of the one before (`alt` metres up).
-pub const WALKS: u8 = 0;
+/// `EnemyVis::state` on its way out of the one before, `alt` metres up (nought is on its feet).
 pub const HOPS: u8 = 1;
 
 #[derive(Component, Clone, Copy, Debug, Default)]

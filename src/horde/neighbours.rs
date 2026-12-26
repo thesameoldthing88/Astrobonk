@@ -290,7 +290,7 @@ fn graviton(enamel: Color) -> MeshData {
     turned(&mut m, neck, Vec3::Y, &[(0.080, 0.005), (0.122, 0.035), (0.090, 0.070)], 9, chrome);
     turned(&mut m, neck, Vec3::Y, &[(0.045, 0.575), (0.078, 0.600), (0.045, 0.625)], 7, seam);
     // the hose, which is its neck (the joint is where that starts: the shader bends whatever is
-    // above it by how far up it is, and from `HOSE` on it is all head)
+    // above it by how far up it is, and from 0.86 on, `HOSE` in `horde.wgsl`, it is all head)
     m.set_limb(Own, v(0.0, -0.14, -0.33));
     let path = [v(0.0, -0.14, -0.33), v(0.0, -0.10, -0.56), v(0.0, 0.16, -0.74), v(0.0, 0.47, -0.62), v(0.0, 0.72, -0.44), v(0.0, 0.92, -0.48), v(0.0, 0.97, -0.66)];
     let along_it = |t: f32| {
@@ -364,9 +364,6 @@ fn graviton(enamel: Color) -> MeshData {
     m
 }
 
-/// From this far above its root on, a vacuum cleaner's neck is all head (`horde.wgsl` has the same).
-pub(super) const HOSE: f32 = 0.86;
-
 // ─── a garden gnome ─────────────────────────────────────────────────────────
 
 /// A garden gnome. It is four metres tall and it was not there before.
@@ -419,7 +416,7 @@ fn tidewalker(coat: Color) -> MeshData {
     turned(&mut m, v(0.0, 0.27, 0.03), Vec3::Y, &[(0.0, 0.0), (0.260, 0.03), (0.330, 0.14), (0.320, 0.32)], 12, beard);
     // the beard: a bib of plaster, combed, from ear to ear and under what he has there
     let locks = |u: f32, w: f32| {
-        let a = (0.5 - u) * PI * 1.06;
+        let a = (u - 0.5) * PI * 1.06;
         let wide = 0.365 * (1.0 - w * w * w).max(0.0).powf(0.8) + 0.010;
         let comb = 1.0 + 0.060 * (u * PI * 9.0).cos() * (w * 2.0).min(1.0);
         let top = 0.490 - 0.235 * a.cos().max(0.0).powf(1.3);
