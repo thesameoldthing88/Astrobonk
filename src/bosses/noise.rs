@@ -1,9 +1,284 @@
-//! What a boss sounds like: how it is told (`Began`), and the recipes for what nobody has recorded
-//! yet. Every one of them is made up out of the band's own instruments, or out of something else
-//! that falls over in this game, played an octave down behind a wall.
+//! What a boss sounds like. A step of its fight has a line of sounds to go with it, as a step of a
+//! dance has ([`score`]), and what has been coming down lands with one ([`lands`]); every machine
+//! plays them off the fight it is looking at ([`listen`]), so whoever has his eyes on the horde
+//! hears what the thing behind him is about to do. (The throats of the ones that have one, and the
+//! hum of the Judge's light, are `foley::hear_the_bosses`.)
+//!
+//! Below that, the recipes for what nobody has recorded yet. Every one of them is made up out of
+//! the band's own instruments, or out of something else that falls over in this game, played an
+//! octave down behind a wall.
 
+use super::*;
 use crate::bank::{any, held, struck};
+use crate::foley::Going;
 use crate::synth::*;
+use std::collections::HashMap;
+
+// ─── what goes with a fight ─────────────────────────────────────────────────
+
+/// Where something is heard: where it stands itself, or one of the two places in its fight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum At {
+    It,
+    Aim,
+    Mark,
+}
+use At::*;
+
+/// One sound: how many seconds into the step, which, how many decibels and semitones more than its
+/// row says, and where.
+type Note = (f32, Sfx, f32, f32, At);
+
+/// The lullaby, a beat to a place, in semitones over middle C: "My Bonnie lies over the ocean, my
+/// Bonnie lies..." It is what the Ballerina turns to.
+const VERSE: [Option<i8>; 16] = [
+    Some(7), Some(16), Some(14), Some(12), Some(14), Some(12), Some(9), Some(7),
+    Some(4), None, None, None, Some(7), Some(16), Some(14), Some(12),
+];
+/// The same for twelve helmets: they have closed up the rest, and get back to where it begins.
+const ROUND: [i8; WORM_SEGMENTS] = [7, 16, 14, 12, 14, 12, 9, 7, 4, 0, 2, 4];
+/// "Bring back, bring back, oh bring back my Bonnie to": beats, and semitones over middle C. It
+/// ends there (`score`): the last note is not ours to play.
+const CHORUS: [(f32, i8); 10] = [(0.0, 7), (3.0, 12), (6.0, 9), (9.0, 14), (12.0, 11), (13.0, 11), (14.0, 11), (15.0, 11), (16.0, 9), (17.0, 11)];
+
+/// With the sun gone in: the third and the sixth go flat (`score::darken`).
+fn dark(note: i8) -> f32 {
+    note as f32 - if matches!(note.rem_euclid(12), 4 | 9) { 1.0 } else { 0.0 }
+}
+
+/// What is to be heard of the step that has just begun.
+fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
+    use Does::*;
+    let whole = f.whole(kind);
+    let mut every = |from: f32, gap: f32, to: f32, note: &dyn Fn(f32) -> Note| {
+        let mut t = from;
+        while t < to && out.len() < 64 {
+            out.push(note(t));
+            t += gap;
+        }
+    };
+    match (kind, f.step, f.does(kind)) {
+        // ---- the Moon's two, and what everybody does the same way
+        (_, Step::Strike, Spray) => out.push((0.0, Sfx::Boom, -3.0, 5.0, It)),
+        (_, Step::Strike, Rush) => out.extend([(0.0, Sfx::Whoosh, 9.0, -7.0, It), (0.05, Sfx::Grind, 1.0, -4.0, It)]),
+        // ---- the Craterpillar
+        (BossKind::Craterpillar, Step::Enter, _) if f.phase == 0 => out.extend([(0.15, Sfx::Slam, 1.0, -4.0, It), (0.9, Sfx::Boom, -5.0, -6.0, It)]),
+        (BossKind::Craterpillar, Step::Enter, _) if f.phase == 1 => out.push((whole * 0.55, Sfx::Slam, 0.0, -2.0, It)),
+        // (out of the ground one after another, like corks)
+        (BossKind::Craterpillar, Step::Enter, _) => every(0.75, 0.10, 0.75 + 0.10 * WORM_SEGMENTS as f32, &|t| (t, Sfx::Kill, 3.0, (t - 0.75) * 7.0 - 5.0, It)),
+        (_, Step::Strike, Charge) => out.extend([(0.0, Sfx::Whoosh, 9.0, -9.0, It), (0.0, Sfx::Grind, 0.0, -8.0, It)]),
+        (_, Step::Strike, Coil) => every(0.1, 0.55, whole - 0.3, &|t| (t, Sfx::Slide, 1.0 + 2.0 * t / whole, -8.0 + 2.5 * t, Aim)),
+        // under the ground it is a thing that gets nearer
+        (_, Step::Warn, Bloom) => every(0.0, 0.21, whole - 0.1, &|t| (t, Sfx::Boom, -13.0 + 9.0 * t / whole, -10.0 + 4.0 * t / whole, Aim)),
+        (_, Step::Strike, Bloom) => out.push((1.5, Sfx::Slam, -4.0, 2.0, It)),
+        // its head is in the ground up to the ears, and it pulls
+        (_, Step::Strike, Stuck) => every(0.25, 1.2, whole - 0.6, &|t| (t, Sfx::Slide, 3.0, -2.0 + 3.0 * (t / whole), It)),
+        (_, Step::Rest, Stuck) => out.push((0.1, Sfx::Boom, -4.0, 4.0, It)),
+        // ---- the Judge
+        (_, Step::Warn, Verdict) => out.push((0.0, Sfx::Flashlight, 5.0, -5.0, It)),
+        (_, Step::Warn, Jury) => every(0.0, 0.30, whole * 0.9, &|t| (t, Sfx::Tally, 12.0, -7.0 + 5.0 * t / whole, Aim)),
+        (_, Step::Strike, Objection) => out.extend([(0.0, Sfx::Stamp, 6.0, -5.0, It), (0.02, Sfx::Boom, -3.0, 5.0, It)]),
+        (BossKind::Anubot, Step::Enter, _) if f.phase == 1 => out.push((0.2, Sfx::Gavel, 1.0, -2.0, It)),
+        (BossKind::Anubot, Step::Enter, _) if f.phase == 2 => every(0.3, 0.45, whole, &|t| (t, Sfx::Slam, -6.0 + 2.5 * t, -8.0, Aim)),
+        // ---- the Welcome Committee: a fan, a good deal of nylon, and joy
+        (BossKind::WelcomeCommittee, Step::Enter, _) if f.phase == 0 => out.extend([(0.0, Sfx::Whoosh, 9.0, -9.0, It), (0.5, Sfx::Slide, 4.0, 3.0, It), (1.2, Sfx::Slide, 3.0, 7.0, It)]),
+        (BossKind::WelcomeCommittee, Step::Enter, _) => {
+            out.extend([(0.10, Sfx::Whoopee, 0.0, -3.0, It), (0.55, Sfx::Whoopee, 1.0, -6.0, It), (0.95, Sfx::Whoopee, 2.0, -10.0, It), (1.35, Sfx::Slam, -7.0, 6.0, It)]);
+        }
+        (_, Step::Warn, Slap) => out.push((0.0, Sfx::Slide, 3.0, 2.0, It)),
+        (_, Step::Warn, Whirl) => every(0.0, 0.26, whole, &|t| (t, Sfx::Whoosh, 1.0 + 6.0 * t / whole, -9.0 + 6.0 * t / whole, It)),
+        (_, Step::Strike, Whirl) => every(0.0, 0.33, whole - 0.2, &|t| (t, Sfx::Whoosh, 9.0 - 3.0 * t, -2.0 - 3.0 * t, It)),
+        (_, Step::Strike, Snake) => every(0.0, 0.46, whole, &|t| (t, Sfx::Slide, 4.0, if (t / 0.46).round() as i32 % 2 == 0 { -5.0 } else { -2.0 }, It)),
+        (_, Step::Warn, StandUp) => every(0.1, 0.24, whole, &|t| (t, Sfx::Whoosh, -1.0 + 8.0 * t / whole, -8.0 + 9.0 * t / whole, Aim)),
+        // ---- Prospector-9: he found something
+        (BossKind::Prospector9, Step::Enter, _) => every(0.0, 0.24, whole, &|t| (t, Sfx::Grind, 1.0, -9.0 + 2.0 * t, It)),
+        (_, Step::Warn, Dig | Through) => every(0.0, 0.20, whole, &|t| (t, Sfx::Grind, 3.0, -4.0 - 5.0 * t / whole, It)),
+        (_, Step::Strike, Dig) => every(0.0, 0.26, whole, &|t| (t, Sfx::Grind, -2.0, -10.0, It)),
+        (_, Step::Warn, ComeUp) => every(0.0, 0.15, whole, &|t| (t, Sfx::Grind, 7.0 * t / whole - 1.0, -10.0 + 8.0 * t / whole, Aim)),
+        (_, Step::Strike, Through) => out.extend([(0.0, Sfx::Boom, 0.0, -6.0, Mark), (whole * 0.6, Sfx::Slam, 1.0, -2.0, Aim)]),
+        // (he has run hot, and there he stands)
+        (_, Step::Rest, Through) => every(0.4, 1.7, whole - 1.0, &|t| (t, Sfx::Frost, 6.0, -5.0, It)),
+        // ---- the Party Line
+        (BossKind::PartyLine, Step::Enter, _) if f.phase == 0 => out.push((0.1, Sfx::PhoneRing, -2.0, 0.0, It)),
+        // (it has you on hold, and there is music)
+        (BossKind::PartyLine, Step::Enter, _) => every(0.1, 0.19, whole - 0.1, &|t| (t, Sfx::Comb, -4.0, 12.0 + [0.0, 4.0, 7.0, 12.0][((t - 0.1) / 0.19).round() as usize % 4], It)),
+        (_, Step::Warn, Ring) => out.push((0.0, Sfx::PhoneRing, 0.0, 0.0, It)),
+        (_, Step::Strike, Ring) => out.push((0.0, Sfx::Slam, -7.0, 6.0, It)),
+        (_, Step::Strike, Lit) => out.push((0.0, Sfx::Flashlight, 5.0, 3.0, It)),
+        // it is here, and then it rings over there
+        (_, Step::Strike, Hop) => out.extend([(0.0, Sfx::Blink, -3.0, -5.0, Mark), (0.12, Sfx::PhoneRing, -5.0, 2.0, Aim)]),
+        (_, Step::Strike, Surprised) => out.extend([(0.0, Sfx::PickUp, 2.0, 0.0, It), (0.35, Sfx::Whine, -6.0, 5.0, It)]),
+        // ---- the Ballerina
+        (BossKind::Ballerina, Step::Enter, _) if f.phase == 0 => every(0.1, 0.26, whole - 0.2, &|t| (t, Sfx::Tally, 9.0, -9.0, It)),
+        // (her spring slips a tooth)
+        (BossKind::Ballerina, Step::Enter, _) => every(0.05, 0.075, 0.75, &|t| (t, Sfx::Tally, 11.0, -3.0 - 9.0 * t, It)),
+        (_, Step::Strike, Dance) => {
+            let note = whole / (whole / super::ballerina::NOTE).round().max(1.0);
+            out.extend(VERSE.iter().enumerate().take((whole / note).round() as usize).filter_map(|(i, n)| Some((i as f32 * note, Sfx::Comb, 1.0, dark((*n)?), It))));
+            // ...and her skirt, which is a saw
+            let turns = (whole / 0.37) as usize;
+            out.extend((0..turns).map(|i| (i as f32 * 0.37, Sfx::Whoosh, 3.0, 5.0, It)));
+        }
+        (_, Step::Warn, Look) => out.push((0.0, Sfx::Tally, 13.0, -12.0, It)),
+        (_, Step::Warn, Leap) => out.push((whole * 0.22, Sfx::Whoosh, 9.0, -3.0, It)),
+        (_, Step::Strike, Lost) => out.extend([(0.5, Sfx::Comb, -5.0, 14.0, It), (0.9, Sfx::Comb, -6.0, 11.0, It)]),
+        // ---- the Hollow Cosmonaut. He has not made a sound since the day he got here, but he is
+        // heavy, and there is a set in his helmet
+        (_, Step::Strike, Listen) if f.phase == 0 => out.extend([(1.0, Sfx::RadioOn, 3.0, -5.0, It), (whole - 0.35, Sfx::RadioOff, 3.0, -5.0, It)]),
+        // is there anybody there, is there anybody there
+        (_, Step::Warn, Call) => every(whole - 0.66, 0.22, whole, &|t| (t, Sfx::Ping, 11.0, -9.0, It)),
+        (_, Step::Strike, Call) => out.push((0.0, Sfx::Slam, -7.0, -3.0, It)),
+        (BossKind::HollowCosmonaut, Step::Enter, _) if f.phase == 1 => out.push((super::cosmonaut::RIPS.0, Sfx::Rip, 0.0, 0.0, Aim)),
+        // His heart. Three beats that climb, so that everybody hears the fourth coming; and on the
+        // fourth the ground lets go
+        (_, Step::Warn, Fall) => every(0.0, super::cosmonaut::BEAT, whole - 0.05, &|t| {
+            let n = (t / super::cosmonaut::BEAT).round();
+            (t, Sfx::Heart, -5.0 + 2.5 * n, 2.0 * n, It)
+        }),
+        (_, Step::Strike, Fall) => out.extend([(0.0, Sfx::Heart, 2.0, -5.0, It), (0.0, Sfx::Whoosh, 9.0, -11.0, It)]),
+        // (one knee, the other, and then all of him)
+        (_, Step::Warn, Kneel) => out.extend([(1.5, Sfx::Tread, -5.0, 0.0, It), (2.7, Sfx::Tread, -4.0, -2.0, It), (4.0, Sfx::Tread, -9.0, 3.0, It)]),
+        (_, Step::Strike, Leave) => {
+            use super::cosmonaut::{LAMP, LEAVES, LIFTS};
+            out.extend([(0.0, Sfx::PickUp, 3.0, -3.0, It), (LAMP, Sfx::Flashlight, 4.0, -4.0, It)]);
+            // The music box, all of its notes but the last; and its spring is running down
+            let (from, to) = (LIFTS + 0.2, LEAVES - 1.6);
+            out.extend(CHORUS.map(|(b, n)| {
+                let k = b / 17.0;
+                (from + (to - from) * k * (0.86 + 0.14 * k), Sfx::Comb, 4.0 - 3.0 * k, n as f32 + 12.0, It)
+            }));
+        }
+        _ => {}
+    }
+}
+
+/// What has been coming down is there.
+fn lands(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
+    use Does::*;
+    if f.step == Step::Strike {
+        match f.does(kind) {
+            Coil => out.push((0.0, Sfx::Slam, 0.0, 2.0, Aim)),
+            Hop => out.extend([(0.0, Sfx::Slam, -2.0, 4.0, Aim), (0.0, Sfx::Ping, 8.0, -8.0, Aim)]),
+            _ => {}
+        }
+    }
+    if f.step != Step::Warn {
+        return;
+    }
+    match f.does(kind) {
+        Stomp => out.push((0.0, Sfx::Slam, 0.0, 2.0, It)),
+        Bloom => out.extend([(0.0, Sfx::Slam, 3.0, -3.0, Aim), (0.0, Sfx::Boom, 0.0, -5.0, Aim)]),
+        Gavel => out.push((0.0, Sfx::Gavel, 0.0, 0.0, It)),
+        Jury => out.push((0.0, Sfx::Gavel, -1.0, 3.0, Aim)),
+        Walk => out.push((0.0, Sfx::Tread, 0.0, 0.0, Aim)),
+        Slap => out.extend([(0.0, Sfx::Slam, -4.0, 7.0, It), (0.0, Sfx::Whoosh, 9.0, 1.0, It)]),
+        StandUp => out.extend([(0.0, Sfx::Slam, 0.0, 3.0, Aim), (0.05, Sfx::Whoopee, 0.0, 6.0, Aim)]),
+        ComeUp => out.extend([(0.0, Sfx::Slam, 1.0, 0.0, Aim), (0.0, Sfx::Boom, -2.0, -3.0, Aim)]),
+        Leap => out.extend([(0.0, Sfx::Slam, 0.0, 4.0, Aim), (0.0, Sfx::Ping, 9.0, -4.0, Aim)]),
+        _ => {}
+    }
+}
+
+/// What goes on for as long as something does: how often, and what it is that time.
+fn again(kind: BossKind, f: &Fight) -> Option<(f32, Note)> {
+    match (f.step, f.does(kind)) {
+        // Hoo. Hoo, hoo.
+        (Step::Strike, Does::Alone) => Some((2.3, (0.8, Sfx::Sob, 0.0, 0.0, It))),
+        // A telephone, a long way down inside of a helmet, for as long as it takes. It is the only
+        // thing on the planet that makes a sound
+        (Step::Strike, Does::Wait) => Some((5.2, (1.2, Sfx::PhoneRing, -11.0, -5.0, It))),
+        _ => None,
+    }
+}
+
+/// What this machine has played of a boss's step already.
+pub struct Playing {
+    fight: Fight,
+    notes: Vec<Note>,
+    /// Seconds into the step that have been played.
+    at: f32,
+    /// How much of it was left, last time (`cosmonaut`: how clear his picture is).
+    hp: f32,
+}
+
+/// Every machine: the sounds that go with what each of them is doing, as it does it.
+#[allow(clippy::type_complexity)]
+pub fn listen(
+    planet: Option<Res<CurrentPlanet>>,
+    fights: Query<(Entity, &Boss, &Fight, &Enemy, &Transform)>,
+    parts: Query<(Entity, &Part)>,
+    going: Going,
+    mut out: MessageWriter<SfxAt>,
+    (mut playing, mut down): (Local<HashMap<Entity, Playing>>, Local<HashMap<Entity, bool>>),
+) {
+    let Some(planet) = planet.filter(|_| going.on()) else { return };
+    playing.retain(|id, _| fights.contains(*id));
+    down.retain(|id, _| parts.contains(*id));
+    let mut now: Vec<Note> = Vec::new();
+    for (id, b, f, e, tf) in &fights {
+        let was = playing.remove(&id);
+        now.clear();
+        let mut p = match was {
+            Some(p) if p.fight.stamp() == f.stamp() => p,
+            was => {
+                // (a blow that was called off by the end of a fight does not land)
+                if let Some(old) = was.as_ref().filter(|old| f.step != Step::Enter && old.fight.left(b.kind) < 0.15) {
+                    let old = &old.fight;
+                    lands(b.kind, old, &mut now);
+                    for n in now.drain(..) {
+                        say(&mut out, &n, old, e.dir, tf, &planet);
+                    }
+                }
+                let mut notes = Vec::new();
+                score(b.kind, f, &mut notes);
+                // (whoever comes in the middle of it has missed the beginning)
+                Playing { fight: *f, notes, at: if f.t < 0.25 { -1.0 } else { f.t }, hp: e.hp }
+            }
+        };
+        now.extend(p.notes.iter().filter(|n| n.0 > p.at && n.0 <= f.t));
+        if let Some((gap, note)) = again(b.kind, f) {
+            let nth = |t: f32| ((t - note.0) / gap).floor();
+            if f.t >= note.0 && nth(f.t) > nth(p.at) {
+                now.push(note);
+            }
+        }
+        // one more of them off his legs, and a line of his picture comes back
+        if b.kind == BossKind::HollowCosmonaut && f.phase == 1 && e.hp < p.hp - 0.002 * e.max_hp {
+            now.push((0.0, Sfx::RadioOn, 4.0, 4.0, It));
+        }
+        for n in now.drain(..) {
+            say(&mut out, &n, f, e.dir, tf, &planet);
+        }
+        (p.fight, p.at, p.hp) = (*f, p.at.max(f.t), e.hp);
+        playing.insert(id, p);
+    }
+    for (id, p) in &parts {
+        let is = match p.role {
+            Role::Body => continue,
+            // he has come down on his note
+            Role::Choir => p.from == p.to,
+            Role::Shaft => p.threat().is_some_and(|th| th.left <= 0.0),
+        };
+        if down.insert(id, is) == Some(false) && is {
+            let at = planet.surface_point(p.to) + p.to;
+            out.write(match p.role {
+                Role::Choir => SfxAt { pitch: ROUND[p.idx as usize % WORM_SEGMENTS] as f32 - 7.0, ..SfxAt::new(Sfx::Aah, at) },
+                _ => SfxAt { db: 5.0, pitch: -7.0, ..SfxAt::new(Sfx::Rocket, at) },
+            });
+        }
+    }
+}
+
+fn say(out: &mut MessageWriter<SfxAt>, n: &Note, f: &Fight, dir: Vec3, tf: &Transform, planet: &CurrentPlanet) {
+    let on = |d: Vec3| planet.surface_point(d) + d;
+    let pos = match n.4 {
+        It if f.phase == 3 => tf.translation,
+        It => on(dir),
+        Aim => on(f.aim),
+        Mark => on(f.mark),
+    };
+    out.write(SfxAt { sfx: n.1, pos, db: n.2, pitch: n.3, by: None });
+}
 
 // ─── recipes ────────────────────────────────────────────────────────────────
 

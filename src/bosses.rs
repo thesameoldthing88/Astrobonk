@@ -815,6 +815,7 @@ pub fn looks(app: &mut App) {
         Update,
         cosmonaut::everybody_looks.after(tell).after(crate::netenemy::drive_proxies).before(horde::act).run_if(in_state(crate::AppState::InRun)),
     );
+    app.add_systems(Update, noise::listen.after(tell).after(craterpillar_update).before(crate::foley::play_placed).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, furniture::furnish.after(tell).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(Update, (rig::dress, rig::assemble, rig::his_lamp, rig::into_the_ring).chain().after(horde::act).after(bits::step).after(player::player_physics).run_if(in_state(crate::AppState::InRun)));
     app.add_systems(

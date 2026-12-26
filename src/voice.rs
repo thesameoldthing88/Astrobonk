@@ -198,6 +198,15 @@ const RULES: &[Rule] = &[
     on("judge_half",       7,   1.0,  20.0,   0.3,  1.5),
     on("judge_down_voice", 7,   1.0,  20.0,   0.9,  1.0),
     on("judge_down",       6,   1.0,  20.0,   5.4,  6.0),
+    // (what she calls the Cosmonaut. The first thing she says to him has been written for a very
+    // long time, and nobody talks over it)
+    on("hollow",           6,   1.0,  20.0,   4.2,  6.0),
+    on("hollow_front",     5,   1.0,  1200.0, 0.0,  6.0),
+    on("hollow_nobody",    6,   1.0,  20.0,   0.6,  4.0),
+    on("hollow_fall",      6,   1.0,  20.0,   0.8,  4.0),
+    on("hollow_wait",      6,   1.0,  50.0,   0.0,  6.0),
+    on("hollow_answer",    9,   1.0,  0.0,    0.7,  6.0),
+    on("hollow_gone",      8,   1.0,  20.0,   3.0,  9.0),
     on("boss_down",        6,   1.0,  20.0,   3.8,  6.0),
     on("door",             5,   0.8,  20.0,   10.0, 9.0),
     on("mini",             5,   0.9,  30.0,   0.9,  3.0),
@@ -205,6 +214,12 @@ const RULES: &[Rule] = &[
     on("rover",            5,   1.0,  1200.0, 4.6,  6.0),
     on("rover_attack",     3,   0.5,  11.0,   0.1,  0.6),
     on("rover_down",       6,   1.0,  20.0,   0.6,  1.0),
+    on("tube",             5,   1.0,  1200.0, 1.4,  4.0),
+    on("drill",            5,   1.0,  1200.0, 1.2,  4.0),
+    on("drill_through",    5,   1.0,  1200.0, 1.6,  5.0),
+    on("phone",            5,   1.0,  1200.0, 1.6,  5.0),
+    on("phone_up",         5,   1.0,  1200.0, 1.3,  3.0),
+    on("doll",             5,   1.0,  1200.0, 1.6,  5.0),
     // ---- him ----
     on("low",              6,   1.0,  60.0,   0.4,  1.5),
     on("clock",            5,   1.0,  60.0,   0.0,  8.0),
@@ -253,7 +268,13 @@ fn room(rank: u8) -> f32 {
 
 /// What is said about a boss who is on his way, or who is standing there. Nobody says it of one
 /// who has already left.
-const ARRIVALS: [&str; 5] = ["boss_worm", "judge_arrive", "boss_judge", "judge_attack", "judge_half"];
+const ARRIVALS: [&str; 10] = [
+    "boss_worm", "judge_arrive", "boss_judge", "judge_attack", "judge_half", "hollow", "hollow_front", "hollow_nobody", "hollow_fall", "hollow_wait",
+];
+
+/// What she says when somebody has picked up. (Whoever has brought all of his postcards home is
+/// going to need another one: it is this line and nothing else.)
+const ANSWER: &str = "hollow_answer";
 
 /// Each time she has already remarked on something in this run, she is this much less likely to
 /// do it again. (Only Dot. The Judge, the Rover, the man with the coat and The Static are part
@@ -493,7 +514,8 @@ pub struct Stage<'w, 's> {
     lesson: Option<Res<'w, crate::tutorial::Tutorial>>,
     me: Query<'w, 's, (&'static Player, &'static PlayerState), With<LocalPlayer>>,
     everyone: Query<'w, 's, &'static PlayerState>,
-    bosses: Query<'w, 's, (Entity, &'static Boss, &'static Transform)>,
+    bosses: Query<'w, 's, (Entity, &'static Boss, &'static Transform, &'static crate::bosses::Fight)>,
+    hush: Option<Res<'w, crate::bosses::Hush>>,
     crowd: Query<'w, 's, &'static Enemy, (Without<Boss>, Without<Pot>)>,
     ear: Ear<'w, 's>,
 }
@@ -662,7 +684,7 @@ fn in_the_field(
     desk: &Desk,
 ) {
     let world = run.planet();
-    let judge = world == PlanetKind::Mars;
+    let boss = crate::content::enemies::stage_boss(world);
     let lesson = stage.lesson.as_ref().is_some_and(|t| t.active);
     let crew = (stage.everyone.iter().count(), stage.everyone.iter().filter(|p| p.dead).count());
 
@@ -715,28 +737,36 @@ fn in_the_field(
 
     // ---- the big ones
     if run.boss_spawned && !std::mem::replace(&mut was.boss, true) {
-        if judge {
-            control.moment("judge_arrive");
-            control.moment("boss_judge");
-        } else {
-            control.moment("boss_worm");
+        match boss {
+            BossKind::Anubot => {
+                control.moment("judge_arrive");
+                control.moment("boss_judge");
+            }
+            BossKind::HollowCosmonaut => control.moment("hollow"),
+            _ => control.moment("boss_worm"),
         }
     }
     if run.boss_dead && !std::mem::replace(&mut was.felled, true) {
         control.keep(|when, _| !ARRIVALS.contains(&when));
-        if judge {
-            control.moment("judge_down_voice");
-            control.moment("judge_down");
-        } else {
-            control.moment("boss_down");
+        match boss {
+            BossKind::Anubot => {
+                control.moment("judge_down_voice");
+                control.moment("judge_down");
+                control.moment("door");
+            }
+            // (nobody makes a remark about a door)
+            BossKind::HollowCosmonaut => control.moment("hollow_gone"),
+            _ => {
+                control.moment("boss_down");
+                control.moment("door");
+            }
         }
-        control.moment("door");
     }
     let there = |pos: Vec3| {
         let (pan, db) = stage.ear.place(pos);
         (0.6 * pan, 0.35 * db)
     };
-    for (e, boss, tf) in &stage.bosses {
+    for (e, boss, tf, fight) in &stage.bosses {
         let before = was.bosses.insert(e, (boss.kind, boss.phase, tf.translation));
         let (pan, db) = there(tf.translation);
         match (boss.kind, before) {
@@ -745,6 +775,12 @@ fn in_the_field(
                 control.moment("rover");
             }
             (BossKind::CraterpillarJr, None) if !lesson => control.moment("mini"),
+            (BossKind::WelcomeCommittee, None) => control.moment("tube"),
+            (BossKind::Prospector9, None) => control.moment("drill"),
+            (BossKind::PartyLine, None) => control.moment("phone"),
+            (BossKind::Ballerina, None) => control.moment("doll"),
+            // he has been sitting there for a while now
+            (BossKind::HollowCosmonaut, _) if fight.is(boss.kind, Does::Wait, Step::Strike) && fight.t > 14.0 => control.moment("hollow_wait"),
             (BossKind::Anubot, Some((_, phase, _))) if phase == 0 && boss.phase > 0 => control.moment_from("judge_half", pan, db),
             _ => {}
         }
@@ -762,8 +798,20 @@ fn in_the_field(
         match (b.kind, b.fight.step, b.fight.does(b.kind)) {
             (BossKind::Anubot, Step::Warn, Does::Gavel | Does::Verdict | Does::Objection) => control.moment_from("judge_attack", pan, db),
             (BossKind::RoverGoneWrong, Step::Warn, Does::Stomp | Does::Rush) => control.moment_from("rover_attack", pan, db),
+            (BossKind::Prospector9, Step::Strike, Does::Through) => control.moment("drill_through"),
+            (BossKind::PartyLine, Step::Strike, Does::Surprised) => control.moment("phone_up"),
+            // (whoever has not found out by the second time he stops)
+            (BossKind::HollowCosmonaut, Step::Warn, Does::Walk) if b.fight.phase == 0 && b.fight.n >= 9 => control.moment("hollow_front"),
+            (BossKind::HollowCosmonaut, Step::Enter, _) if b.fight.phase == 1 => control.moment("hollow_nobody"),
+            (BossKind::HollowCosmonaut, Step::Enter, _) if b.fight.phase == 2 => control.moment("hollow_fall"),
+            (BossKind::HollowCosmonaut, Step::Strike, Does::Leave) => control.line(ANSWER),
             _ => {}
         }
+    }
+    // Everything on the planet has stopped, and so does everybody who had something to say about it
+    if stage.hush.as_ref().is_some_and(|h| h.0) {
+        control.keep(|when, _| when.starts_with("hollow_"));
+        return;
     }
 
     // ---- The Static, which would like a word with him
@@ -962,7 +1010,7 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("there is a rule for {:?} and nothing to say", r.when));
         }
     }
-    if let Some(id) = ["hum_sorry", "kitchen_1"].iter().find(|id| !all.iter().any(|p| p.id == **id)) {
+    if let Some(id) = ["hum_sorry", "kitchen_1", ANSWER].iter().find(|id| !all.iter().any(|p| p.id == **id)) {
         return Err(format!("somebody asks for {id:?}, and there is no such line"));
     }
     // the title, the first time the game is ever opened: she picks up, he bumps the glass, and he

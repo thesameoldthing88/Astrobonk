@@ -9,7 +9,7 @@
 
 use crate::armory::{Arced, WeaponFired};
 use crate::audio::{Desk, Ear};
-use crate::bosses::{Began, Does, Step};
+use crate::bosses::{self, Began, Does, Fight, Ground, Shape, Step};
 use crate::combat::Beam;
 use crate::config::{SKIM_BLAST_RADIUS, SPORE_RADIUS};
 use crate::content::enemies::BossKind;
@@ -55,7 +55,7 @@ pub struct Going<'w> {
 }
 
 impl Going<'_> {
-    fn on(&self) -> bool {
+    pub(crate) fn on(&self) -> bool {
         crate::world_live(Res::clone(&self.phase), Res::clone(&self.role), self.curtain.as_ref().map(Res::clone))
     }
 }
@@ -335,7 +335,8 @@ pub fn hear_the_bosses(
     desk: Res<Desk>,
     ear: Ear,
     me: Query<&Transform, With<LocalPlayer>>,
-    bosses: Query<(&Enemy, &Transform, Option<&AnubotBeam>), With<Boss>>,
+    bosses: Query<(&Enemy, &Transform, Option<(&AnubotBeam, &Fight)>), With<Boss>>,
+    planet: Option<Res<CurrentPlanet>>,
     mut began: MessageReader<Began>,
     going: Going,
     mut held: Local<(f32, f32)>,
@@ -355,7 +356,25 @@ pub fn hear_the_bosses(
     let going = going.on();
     let mut light = (0.0f32, 1.0f32);
     for (enemy, tf, beam) in &bosses {
-        let Some(beam) = beam.filter(|b| going && b.state > 0 && enemy.hp > 0.0) else { continue };
+        let Some((beam, f)) = beam.filter(|_| going && enemy.hp > 0.0) else { continue };
+        // The sentence is that light from one end of the world to the other: it is wherever you are,
+        // and in his shadow it goes over your head.
+        if f.does(BossKind::Anubot) == Does::Sentence && matches!(f.step, Step::Warn | Step::Strike) {
+            let shade = me.iter().next().zip(planet.as_deref()).is_some_and(|(m, planet)| {
+                let mut lit = Vec::new();
+                bosses::threats(BossKind::Anubot, f, enemy.dir, planet, &mut lit);
+                lit.iter().all(|th| !matches!(th.shape, Shape::Flood { .. }) || th.shape.depth(m.translation.normalize_or(Vec3::Y), Ground::bare(planet)) <= 0.0)
+            });
+            light = match (f.step, shade) {
+                (Step::Warn, _) => (0.10 + 0.55 * f.through(BossKind::Anubot).powi(2), 0.36 + 0.50 * f.through(BossKind::Anubot)),
+                (_, true) => (0.42, 0.62),
+                _ => (1.0, 0.94),
+            };
+            continue;
+        }
+        if beam.state == 0 {
+            continue;
+        }
         // it swells while he looks for you, and is loudest as it goes by
         let up = tf.translation.normalize_or_zero();
         let you = me.iter().next().map_or(Vec3::ZERO, |m| m.translation - tf.translation);
