@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod check;
+mod reach;
 pub mod robot;
 pub use check::self_check;
 
@@ -50,6 +51,7 @@ impl Plugin for HandsPlugin {
             .add_systems(PreUpdate, (light_triggers, read).chain().in_set(Listening).after(InputSystems).before(bevy::ui::UiSystems::Focus))
             .add_systems(Update, unplugged.run_if(in_state(AppState::InRun)));
         robot::plug_in(app);
+        reach::plug_in(app);
     }
 }
 

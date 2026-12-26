@@ -29,9 +29,12 @@
 # Everything else that poses its own pictures works the same way and ends itself too:
 #   win.sh 300 <shot_prefix> --dev --gallery horde,horde-boss,suits   (src/gallery.rs has the sheets)
 #   win.sh 300 <shot_prefix> --dev --visit title,wardrobe,where       (src/ui/visit.rs has the stops)
+# And so does somebody who plays, with a pad that is not there (src/input/robot.rs has the language):
+#   win.sh 600 <shot_prefix> --dev --hurry --pad tools/dev/pads/evening.txt
+#   win.sh 900 <shot_prefix> --dev --hurry --reach      every page, and whether a pad gets everywhere on it
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
-PHOTO=; case " $* " in *" --photo "*|*" --gallery "*|*" --visit "*) PHOTO=1; EVERY=1; case " $* " in *" --photo-out "*) ;; *) set -- "$@" --photo-out "$PFX";; esac;; esac
+PHOTO=; case " $* " in *" --photo "*|*" --gallery "*|*" --visit "*|*" --pad "*|*" --reach "*) PHOTO=1; EVERY=1; case " $* " in *" --photo-out "*) ;; *) set -- "$@" --photo-out "$PFX";; esac;; esac
 # Xvfb picks the display itself: two runs started together used to choose the same number and
 # photograph each other's window
 DF=$(mktemp)
@@ -45,7 +48,7 @@ t=0
 while [ $t -lt $SECS ] && kill -0 $GPID 2>/dev/null; do sleep ${EVERY:-8}; t=$((t+${EVERY:-8})); [ -n "$PHOTO" ] || import -window root "$PFX-${t}s.png" 2>/dev/null; done
 kill $GPID 2>/dev/null; sleep 0.5; kill -9 $GPID 2>/dev/null; kill $XPID 2>/dev/null
 echo "--- log: $PFX.log ($(wc -l < "$PFX.log") lines); screenshots: $(ls $PFX-*.png 2>/dev/null | tr '\n' ' ')"
-[ -n "$PHOTO" ] && grep -oE "(PHOTO|GALLERY|VISIT) .*" "$PFX.log"
+[ -n "$PHOTO" ] && grep -oE "(PHOTO|GALLERY|VISIT|PAD|REACH) .*" "$PFX.log"
 grep -E "panicked|ERROR|B0001" "$PFX.log" | grep -v "error setting XSETTINGS" | head -20
 grep -q "panicked" "$PFX.log" && { echo "RESULT: PANIC"; grep -A12 "panicked" "$PFX.log" | head -30; exit 1; }
 echo "RESULT: ran ${t}s without panic"

@@ -74,7 +74,8 @@ pub fn self_check() -> Result<(), String> {
     spending()?;
     grip()?;
     sticks()?;
-    once()
+    once()?;
+    super::robot::self_check()
 }
 
 /// The table is what it says it is, and an old save has today's keys.
