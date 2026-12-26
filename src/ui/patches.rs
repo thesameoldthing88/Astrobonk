@@ -119,16 +119,18 @@ pub enum Sign {
     Hoop,
     /// Which way: a fat arrowhead pointing up, white.
     Pointer,
+    /// Room in the bag for one more tome.
+    Pocket,
     /// What the sky is doing.
     Sky(EventKind),
 }
 
 impl Sign {
-    pub const ALL: [Sign; 39] = [
+    pub const ALL: [Sign; 40] = [
         Sign::Gold, Sign::Silver, Sign::Bonk, Sign::Xp, Sign::Oxygen, Sign::Clock, Sign::Evolution, Sign::Refresh, Sign::Banish, Sign::Skip,
         Sign::Comet, Sign::Radio, Sign::Static, Sign::Sos, Sign::Lock, Sign::Daily, Sign::Turtle, Sign::Rocket, Sign::Flag, Sign::Boss,
         Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Portal, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
-        Sign::Microwave, Sign::Hoop, Sign::Pointer,
+        Sign::Microwave, Sign::Hoop, Sign::Pointer, Sign::Pocket,
         Sign::Sky(EventKind::Eclipse), Sign::Sky(EventKind::Stars), Sign::Sky(EventKind::Storm), Sign::Sky(EventKind::Devils),
         Sign::Sky(EventKind::Bloom), Sign::Sky(EventKind::Whiteout),
     ];
@@ -1265,6 +1267,14 @@ fn sign(b: &mut Board, s: Sign) {
             b.fill(&fatten(&ring_of(43.4), 4.0), 0xE4E4E8);
             stitches(b, &Shape::Round.ring(), 0xE4E4E8);
         }
+        Sign::Pocket => patch(b, Shape::Shield, VIOLET, NIGHT, |b| {
+            b.at(v(-5.0, -5.0), Vec2::ONE, -0.12, |b| {
+                b.solid(&slab(v(0.0, 0.0), v(21.0, 26.0), 4.0), VIOLET, VIOLET_LOW);
+                b.line("M-14 -25 L-14 25", 4.0, VIOLET_LOW);
+                b.fill(&slab(v(5.0, -9.0), v(10.0, 5.5), 2.0), CREAM);
+            });
+            b.inked(4.0, INK, |b| b.line("M17 6 L17 32 M4 19 L30 19", 8.5, GOLD));
+        }),
         Sign::Pointer => b.inked(6.0, INK, |b| b.toon("M0 -30 C6 -30 9 -26 12 -20 L31 16 C35 25 28 31 20 28 L0 19 L-20 28 C-28 31 -35 25 -31 16 L-12 -20 C-9 -26 -6 -30 0 -30 Z", 0xFFFFFF, 0xC9C9D8)),
         Sign::Sky(k) => sky(b, k),
     }

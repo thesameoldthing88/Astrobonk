@@ -25,6 +25,7 @@
 use crate::guests::{self, DealMsg, UseMsg};
 use crate::interact;
 use crate::player::{InputIntent, LocalPlayer, PlayerId};
+use crate::ui::menus::About;
 use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -1285,7 +1286,7 @@ impl Plugin for NetPlugin {
             )
             .add_systems(
                 OnEnter(crate::AppState::Results),
-                // BEFORE banking: bank_results clears run.result, which is the reason we send.
+                // (first of all: the squad waits for it, and what follows writes a save)
                 announce_run_over
                     .before(crate::director::bank_results)
                     .run_if(is_hosting),
@@ -2769,16 +2770,16 @@ fn announce_run_over(
     mut residency: ResMut<crate::netenemy::ClientResidency>,
     mut out: MessageWriter<ToClients<RunOverMsg>>,
     mut note: ResMut<crate::ui::menus::CoopNote>,
+    squad: Query<(), With<ConnectedClient>>,
 ) {
     session.close_run(over_because(&run), &mut out);
     // Every joiner drops its streamed horde with its world; the next run's crowd stream
     // starts from nothing instead of diffing against enemies that no longer exist.
     residency.clear();
-    // Seen on our main menu once the results are dismissed.
-    note.0 = format!(
-        "YOUR SQUAD IS WAITING: LAUNCH or DAILY takes everyone into the next run.\n{}",
-        hosting_note(port.map(|p| p.0).unwrap_or(DEFAULT_PORT))
-    );
+    // Seen on our main menu once the results are dismissed. (Whoever has been waiting for somebody
+    // all evening is not told that they are waiting for him.)
+    let at = hosting_note(port.map(|p| p.0).unwrap_or(DEFAULT_PORT));
+    note.say(About::Session, if squad.is_empty() { at } else { format!("YOUR SQUAD IS WAITING: LAUNCH or DAILY takes everyone into the next run.\n{at}") });
 }
 
 /// CLIENT: the squad's run is over, and it ends here as it does on the host's machine: with the
@@ -2806,7 +2807,7 @@ pub fn receive_run_over(
     };
     // §11: the squad's callouts, as the host's results screen names them
     let squad: String = crate::director::squad_lines(&run.feats).iter().take(4).map(|l| format!("\n{l}")).collect();
-    note.0 = format!("{why}{squad}\nWaiting for the host's next run... or LEAVE SESSION.");
+    note.say(About::Session, format!("{why}{squad}\nWaiting for the host's next run... or LEAVE SESSION."));
     // Forget the run outright: nothing of it may seed the next world.
     *sync = RunSync { min_gen: m.run_gen + 1, ..default() };
     if *state.get() == crate::AppState::InRun {
@@ -2886,6 +2887,7 @@ fn finish_session_close(
     server: Option<ResMut<RenetServer>>,
     transport: Option<ResMut<NetcodeServerTransport>>,
     mut note: ResMut<crate::ui::menus::CoopNote>,
+    state: Res<State<crate::AppState>>,
 ) {
     let Some(left) = session.closing.as_mut() else { return };
     left.secs -= time.delta_secs();
@@ -2899,8 +2901,10 @@ fn finish_session_close(
         transport.disconnect_all(&mut server);
     }
     disconnect(&mut commands);
-    // Replace the "HOSTING — tell the other player…" line, which is no longer true.
-    note.0 = "Co-op session over. HOST CO-OP to open a new one.".into();
+    // The address is no longer worth reading out. (In the middle of a run he has been told
+    // already, and by the time he is back on the title it is old news.)
+    let done = if *state.get() == crate::AppState::InRun { "" } else { "Not hosting any more. Nobody can join." };
+    note.say(About::Session, done);
     info!("NET session closed");
 }
 
@@ -3013,7 +3017,10 @@ fn watch_client_connection(
     });
     info!("NET session over: {text}");
     crate::playlog::line(format!("NET session over: {text}"));
-    note.0 = text;
+    // (somebody who never got in is told so where he typed the address; somebody who was in, on
+    // the page that says how it went)
+    let was_in = matches!(state.get(), crate::AppState::InRun | crate::AppState::Results);
+    note.say(if was_in { About::Parted } else { About::Joining }, text);
     disconnect(&mut commands);
     // A panel or the pause menu may be up; nothing after it must inherit a stopped clock.
     *phase = crate::run::RunPhase::Playing;

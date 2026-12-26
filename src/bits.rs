@@ -60,12 +60,19 @@ const COIL: f32 = 0.85;
 /// hide what comes for you.
 const CLOUD_SHARE: f32 = 0.085;
 const STAR_SHARE: f32 = 0.28;
+/// Half of a lightning bolt, likewise.
+const BOLT_SHARE: f32 = 0.0105;
 
 /// Colours, linear and allowed over one: what is brighter than white blooms.
 pub const CREAM: Vec3 = Vec3::new(1.0, 0.90, 0.72);
 pub const WHITE_HOT: Vec3 = Vec3::new(3.2, 3.0, 2.6);
 pub const GOLD: Vec3 = Vec3::new(1.0, 0.56, 0.06);
 const FIRE: Vec3 = Vec3::new(1.0, 0.70, 0.12);
+/// Tomato. With pasta in it (`Bits::ragu`): in the dark, on a battlefield, sauce by itself is not
+/// sauce.
+pub const TOMATO: Vec3 = Vec3::new(1.30, 0.15, 0.145);
+const PASTA: Vec3 = Vec3::new(1.55, 1.06, 0.42);
+const BASIL: Vec3 = Vec3::new(0.10, 0.55, 0.07);
 /// Clean smoke, off something that burns well: a rocket's, a launched body's. (Cream itself comes
 /// out of the grade as mud.)
 pub const SMOKE: Vec3 = Vec3::new(1.65, 1.50, 1.24);
@@ -103,6 +110,13 @@ pub enum Shape {
     Spike { lean: Vec3 },
     /// A jagged bolt to a point (relative to `pos`), redrawn as it lives.
     Zap { to: Vec3 },
+    /// A cartoon's lightning to a point (relative to `pos`): all elbows, up over whatever stands
+    /// between, in flat paint with a line round it, and in front of the crowd it jumps through.
+    Bolt { to: Vec3 },
+    /// A strand of spaghetti, lying in loops.
+    Noodle,
+    /// A leaf of basil, lying on top.
+    Leaf,
     /// The path of a swing round `up`: from `from` through `sweep` radians, `inner`..1 of
     /// `size` wide, the head racing ahead and the tail catching up.
     Swoosh { from: Vec3, sweep: f32, inner: f32 },
@@ -252,6 +266,8 @@ pub struct Blow {
     pub body: Vec3,
     /// 1 = one of the crowd, 2 = an elite, 4 = a boss.
     pub weight: f32,
+    /// How much of it that cost (0..1; everything it had = 1).
+    pub force: f32,
     pub crit: bool,
 }
 
@@ -349,18 +365,19 @@ impl Bits {
         self.list.push(b);
     }
 
-    /// A blow that landed and did not kill: a small flash and a few sparks the way it went.
+    /// A blow that landed and did not kill: a small flash and a few sparks the way it went, as big
+    /// as the hole it made.
     pub fn hit(&mut self, b: &Blow) {
         let mut rng = rand::thread_rng();
-        let k = if b.crit { 1.0 } else { 0.55 } * b.weight.sqrt();
+        let k = if b.crit { 1.0 } else { 0.50 + 0.42 * b.force } * b.weight.sqrt();
         let way = if b.way.length_squared() > 1e-4 { b.way.normalize() } else { b.up };
         self.add(
-            Bit::new(Shape::Burst { points: if b.crit { 9 } else { 6 } }, b.pos, b.up, 0.62 * k, if b.crit { 0.14 } else { 0.09 }, WHITE_HOT)
+            Bit::new(Shape::Burst { points: if b.crit { 9 } else { 6 } }, b.pos, b.up, 0.62 * k, if b.crit { 0.17 } else { 0.13 }, WHITE_HOT)
                 .to(b.tint * 1.6)
                 .spin(rng.gen_range(0.0..6.3), 0.0)
                 .filler(),
         );
-        for _ in 0..if b.crit { 7 } else { 2 } {
+        for _ in 0..if b.crit { 7 } else { 2 + (2.0 * b.force) as usize } {
             let v = near(way + b.up * 0.35, 0.5, &mut rng) * rng.gen_range(8.0..15.0) * k.max(0.7);
             self.add(Bit::new(Shape::Spark, b.pos, b.up, 0.10 * k.max(0.7), rng.gen_range(0.14..0.26), WHITE_HOT).to(b.tint).vel(v).drag(5.0).falls(9.0).filler());
         }
@@ -600,6 +617,25 @@ impl Bits {
             self.add(Bit::new(Shape::Blot, pos + out * far, up, radius * rng.gen_range(0.07..0.16), life * rng.gen_range(0.5..0.9), col).after(0.03).filler());
             let v = (out * rng.gen_range(0.6..1.2) + up * rng.gen_range(0.5..1.2)) * radius * 2.6;
             self.chip(pos + up * 0.2, up, v, rng.gen_range(0.07..0.15), col);
+        }
+    }
+
+    /// Dinner, landed: sauce, spaghetti in it, and basil on it.
+    pub fn ragu(&mut self, pos: Vec3, up: Vec3, radius: f32, life: f32) {
+        self.splat(pos, up, radius, life, TOMATO);
+        let mut rng = rand::thread_rng();
+        for i in 0..(2.0 + radius).min(6.0) as usize {
+            let at = pos + round(up, &mut rng) * radius * rng.gen_range(0.05..0.50);
+            let strand = Bit::new(Shape::Noodle, at, up, radius * rng.gen_range(0.26..0.40), life * rng.gen_range(0.80..0.96), PASTA);
+            self.add(strand.spin(rng.gen_range(0.0..TAU), 0.0).after(0.03 + 0.02 * i as f32));
+        }
+        for _ in 0..2 {
+            let at = pos + round(up, &mut rng) * radius * rng.gen_range(0.15..0.60);
+            self.add(Bit::new(Shape::Leaf, at, up, radius * rng.gen_range(0.10..0.15), life * 0.9, BASIL).spin(rng.gen_range(0.0..TAU), 0.0).after(0.08));
+        }
+        for _ in 0..4 {
+            let v = near(up * 1.2, 0.8, &mut rng) * radius * rng.gen_range(1.2..2.6);
+            self.chip(pos + up * 0.3, up, v, rng.gen_range(0.07..0.12), PASTA);
         }
     }
 
@@ -1080,7 +1116,10 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
             let up = b.pos.normalize_or(b.up);
             let land = lie(b, planet);
             let day = eye.day(b.up);
-            const EDGE: u32 = 22;
+            const FINGERS: f32 = 7.0;
+            // (a drop is round, and needs few corners to be)
+            let edge = (12.0 + b.size * 18.0).min(70.0) as u32;
+            let long = ((b.size - 0.5) / 1.2).clamp(0.0, 1.0);
             for (k, tone, lift, off) in [(1.0, col * 0.55, 0.05, 0.0), (0.84, col, 0.08, 0.05), (0.26, col.lerp(CREAM, 0.35) * 1.2, 0.10, 0.34)] {
                 let q = s / b.size;
                 let at = |a: f32, r: f32| {
@@ -1089,13 +1128,16 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
                     land(x * r * k * q + o.x, y * r * k * q + o.y) + up * lift
                 };
                 let c = sticker.vert(at(0.0, 0.0), up, tone * day, 1.0);
-                for i in 0..EDGE {
-                    let a = i as f32 / EDGE as f32 * TAU;
-                    let lobe = 0.80 + 0.16 * (a * 3.0 + hash(b.seed, 1) * TAU).sin() + 0.13 * (a * 5.0 + hash(b.seed, 2) * TAU).sin() + 0.10 * hash(b.seed, i + 5);
+                for i in 0..edge {
+                    let a = i as f32 / edge as f32 * TAU;
+                    // (wet: it runs out in round fingers, some longer than others, and has no corners)
+                    let way = i as f32 / edge as f32 * FINGERS;
+                    let finger = long * (way.fract() * PI).sin().powf(1.3) * (0.08 + 0.26 * hash(b.seed, way as u32 + 5));
+                    let lobe = 0.76 + 0.09 * (a * 2.0 + hash(b.seed, 1) * TAU).sin() + 0.07 * (a * 3.0 + hash(b.seed, 2) * TAU).sin() + finger;
                     sticker.vert(at(a, lobe), up, tone * day, 1.0);
                 }
-                for i in 0..EDGE {
-                    sticker.tri(c, c + 1 + i, c + 1 + (i + 1) % EDGE);
+                for i in 0..edge {
+                    sticker.tri(c, c + 1 + i, c + 1 + (i + 1) % edge);
                 }
             }
         }
@@ -1162,6 +1204,128 @@ fn draw(b: &Bit, eye: &Eye, dim: f32, planet: Option<&CurrentPlanet>, solid: &mu
                 glow.vert(p - u * w * k, eye.back, b.from * dim, 0.8);
             }
             glow.strip(first, 2, 2);
+        }
+        Shape::Bolt { to } => {
+            let len = to.length();
+            if len < 0.05 {
+                return;
+            }
+            // (nearer the lens than the bodies it joins, and on the same spot of the picture: it
+            // goes from the middle of one to the middle of the next, and would be inside them)
+            let near = |p: Vec3| p + (eye.pos - p).normalize_or(eye.back) * (0.14 * p.distance(eye.pos)).min(1.6);
+            // another one every fifteenth of a second (photosensitivity: one, that swells and goes)
+            let flick = if eye.calm { b.seed } else { b.seed.wrapping_add((b.age * 15.0) as u32 * 7919) };
+            let w = b.size * if eye.calm { 0.7 * (PI * t).sin() } else { (1.0 + 0.5 * (1.0 - t * 6.0).max(0.0)) * (1.0 - ((t - 0.5) / 0.5).max(0.0).powi(2)) };
+            if w < 0.004 {
+                return;
+            }
+            let n = ((len / 0.80).round() as u32).clamp(3, 9);
+            let (way, mid) = (to / len, b.pos + to * 0.5);
+            let u = way.cross(mid - eye.pos).normalize_or(eye.right);
+            let side = |i: u32| if (i + flick) % 2 == 0 { 1.0 } else { -1.0 };
+            let elbow = |i: u32| {
+                let f = i as f32 / n as f32;
+                let bent = if i == 0 || i == n { 0.0 } else { 1.0 };
+                let along = f + bent * (hash(flick, i + 40) - 0.5) * 0.55 / n as f32;
+                let kick = bent * side(i) * (0.55 + 0.75 * hash(flick, i)) * (0.12 * len).clamp(0.14, 0.42);
+                near(b.pos + to * along + b.up * (PI * f).sin() * (0.15 * len).min(0.8) + u * kick)
+            };
+            let main: Vec<Vec3> = (0..=n).map(elbow).collect();
+            // a side branch that goes nowhere
+            let fork = 1 + flick % (n - 1).max(1);
+            let root = main[fork as usize];
+            let off = (u * side(fork) + way * 0.7 + b.up * 0.3) * (0.20 * len).min(0.9);
+            let branch = [root, root + off * 0.55 - way * 0.10, root + off];
+            // from the back: light on the air, a line of ink, its colour, and the wire
+            // (and a pale weapon's lightning is still blue: what is left of its colour, and more of it)
+            let grey = b.to.element_sum() / 3.0;
+            let vivid = (Vec3::splat(grey) + (b.to - grey) * 2.6).max(Vec3::splat(0.02)) * 1.25;
+            let (ink, wire) = (vivid * 0.05 + Vec3::new(0.004, 0.006, 0.05), WHITE_HOT * 1.3);
+            for (coat, (fat, more, c)) in [(6.0, 0.0, vivid), (1.60, 0.022, ink), (1.36, 0.0, vivid), (0.60, 0.0, wire)].into_iter().enumerate() {
+                for (line, k) in [(&branch[..], 0.62), (&main[..], 1.0)] {
+                    // (on a short hop there is no room for one)
+                    if k < 1.0 && (coat == 0 || len < 2.4) {
+                        continue;
+                    }
+                    let last = line.len() - 1;
+                    let first = glow.pos.len() as u32;
+                    for (i, p) in line.iter().enumerate() {
+                        let edge = |a: Vec3, b: Vec3| (b - a).cross(*p - eye.pos).normalize_or(u);
+                        let before = if i == 0 { edge(*p, line[1]) } else { edge(line[i - 1], *p) };
+                        let after = if i == last { before } else { edge(*p, line[i + 1]) };
+                        // (sharp elbows: the two edges meet where they would meet)
+                        let out = (before + after).normalize_or(before);
+                        let corner = 1.0 / out.dot(before).max(0.55);
+                        let f = i as f32 / last as f32;
+                        let taper = if i == last { 0.0 } else { (1.0 - 0.45 * f) * if i == 0 { 0.6 } else { 1.0 } };
+                        // (close to the lens it keeps to its share of the picture)
+                        let w = w.min(p.distance(eye.pos) * BOLT_SHARE);
+                        let half = out * corner * (w * k * fat * taper + if i == last { more * 0.4 } else { more });
+                        if coat == 0 {
+                            glow.shine(*p + half, eye.back, Vec3::ZERO, 0.0);
+                            glow.shine(*p, eye.back, c * dim, 0.24);
+                            glow.shine(*p - half, eye.back, Vec3::ZERO, 0.0);
+                        } else {
+                            glow.solid(*p + half, eye.back, c * dim, 1.0);
+                            glow.solid(*p - half, eye.back, c * dim, 1.0);
+                        }
+                    }
+                    glow.strip(first, if coat == 0 { 3 } else { 2 }, last as u32);
+                }
+            }
+        }
+        Shape::Noodle => {
+            let s = (t * 8.0).min(1.0) * (1.0 - ((t - 0.62) / 0.38).max(0.0).powi(2));
+            if s < 0.05 {
+                return;
+            }
+            const N: u32 = 28;
+            let up = b.pos.normalize_or(b.up);
+            let land = lie(b, planet);
+            let day = eye.day(b.up);
+            let (loops, wave) = (1.0 + 0.9 * hash(b.seed, 1), 1.0 + (3.0 * hash(b.seed, 2)).floor());
+            let (sy, sx) = b.turn.sin_cos();
+            let at = |f: f32| {
+                let (y, x) = (b.turn + f * loops * TAU).sin_cos();
+                let r = 0.46 + 0.24 * (f * wave * TAU + hash(b.seed, 3) * TAU).sin();
+                (Vec2::new(x, y) * r + Vec2::new(sx, sy) * (f - 0.5) * 0.9) * s
+            };
+            for (half, tone, lift) in [(0.125, col * Vec3::new(0.42, 0.26, 0.16), 0.115), (0.078, col, 0.13)] {
+                let first = sticker.pos.len() as u32;
+                for i in 0..=N {
+                    let f = i as f32 / N as f32;
+                    let p = at(f);
+                    let along = (at((f + 0.01).min(1.0)) - at((f - 0.01).max(0.0))).normalize_or(Vec2::X);
+                    let fat = along.perp() * half / b.size.max(0.2) * s * (PI * f).sin().max(0.0).powf(0.25);
+                    for e in [p + fat, p - fat] {
+                        sticker.vert(land(e.x, e.y) + up * lift, up, tone * day, 1.0);
+                    }
+                }
+                sticker.strip(first, 2, N);
+            }
+        }
+        Shape::Leaf => {
+            let s = (t * 10.0).min(1.0) * (1.0 - ((t - 0.7) / 0.3).max(0.0).powi(2));
+            if s < 0.05 {
+                return;
+            }
+            const N: u32 = 7;
+            let up = b.pos.normalize_or(b.up);
+            let land = lie(b, planet);
+            let day = eye.day(b.up);
+            let (sin, cos) = b.turn.sin_cos();
+            // an almond, its edge, and the vein down the middle of it
+            for (long, wide, tone, lift) in [(1.0, 0.56, col * 0.45, 0.14), (0.84, 0.42, col, 0.155), (0.70, 0.05, col.lerp(CREAM, 0.45), 0.17)] {
+                let first = sticker.pos.len() as u32;
+                for i in 0..=N {
+                    let f = i as f32 / N as f32;
+                    let (x, y) = ((f * 2.0 - 1.0) * long * s, (PI * f).sin().max(0.0).powf(0.8) * wide * s);
+                    for y in [y, -y] {
+                        sticker.vert(land(x * cos - y * sin, x * sin + y * cos) + up * lift, up, tone * day, 1.0);
+                    }
+                }
+                sticker.strip(first, 2, N);
+            }
         }
         Shape::Swoosh { from, sweep, inner } => {
             // the head outruns the tail: a comma of light the length of the swing
@@ -1592,11 +1756,18 @@ pub fn paint(
         let way = head - tail;
         let side = way.cross(head - eye.pos).normalize_or(eye.right) * width * 0.5;
         let hot = col * dim;
-        let end = glow.vert(tail, eye.back, hot * 0.8, alpha * 0.30);
+        // (what goes past the lens is a breath of light, and not a plank across the picture)
+        let near = |p: Vec3| {
+            let k = ((p.distance(eye.pos) - 2.0) / 9.0).clamp(0.0, 1.0);
+            alpha * k * k * (3.0 - 2.0 * k)
+        };
         let mid = head - way * 0.30;
-        let (l, r) = (glow.vert(mid + side * 0.72, eye.back, hot, alpha * 0.75), glow.vert(mid - side * 0.72, eye.back, hot, alpha * 0.75));
-        let (hl, hr) = (glow.vert(head + side, eye.back, hot * 1.3, alpha), glow.vert(head - side, eye.back, hot * 1.3, alpha));
-        glow.idx.extend([end, r, l, l, r, hr, l, hr, hl]);
+        let neck = head - way.clamp_length_max(width * 0.7) * 0.8;
+        let end = glow.vert(tail, eye.back, hot * 0.8, near(tail) * 0.30);
+        let (l, r) = (glow.vert(mid + side * 0.72, eye.back, hot, near(mid) * 0.75), glow.vert(mid - side * 0.72, eye.back, hot, near(mid) * 0.75));
+        let (hl, hr) = (glow.vert(neck + side, eye.back, hot * 1.3, near(neck)), glow.vert(neck - side, eye.back, hot * 1.3, near(neck)));
+        let tip = glow.vert(head, eye.back, hot * 1.3, near(head));
+        glow.idx.extend([end, r, l, l, r, hr, l, hr, hl, hl, hr, tip]);
     }
     bits.wipe();
     for (kind, mesh) in &sheets {
@@ -1655,6 +1826,10 @@ pub fn self_check() -> Result<(), String> {
         Shape::Scorch,
         Shape::Spike { lean: Vec3::X * 0.3 },
         Shape::Zap { to: Vec3::new(4.0, 0.5, 1.0) },
+        Shape::Bolt { to: Vec3::new(4.0, 0.5, 1.0) },
+        Shape::Bolt { to: Vec3::Y * 0.2 },
+        Shape::Noodle,
+        Shape::Leaf,
         Shape::Swoosh { from: Vec3::X, sweep: 2.4, inner: 0.5 },
     ] {
         let mut drawn = 0;
@@ -1740,7 +1915,7 @@ pub fn self_check() -> Result<(), String> {
         return Err(format!("yours, a friend's, nobody's and nobody's again came out {thin:?} thinner"));
     }
     bits.clear();
-    let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, crit: false };
+    let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, force: 1.0, crit: false };
     for _ in 0..400 {
         bits.fresh = (0, 0);
         bits.star(&blow);

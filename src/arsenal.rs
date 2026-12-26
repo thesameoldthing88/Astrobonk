@@ -322,7 +322,7 @@ pub fn lob_update(
             let (up, aoe, tint) = (m.to, m.aoe, lin(m.weapon.def().color));
             fx::draw(&mut commands, move |b| {
                 b.ring(pos, up, aoe * 1.15, 0.30, 0.12, tint);
-                b.splat(pos, up, aoe * 0.86, SPLAT_SECS, SAUCE);
+                b.ragu(pos, up, aoe * 0.86, SPLAT_SECS);
                 b.dust(pos, up, Vec3::ZERO, 5, aoe * 1.7, 0.34);
             });
             commands.write_message(SfxAt::of(m.owner, Sfx::Splat, pos));
@@ -335,9 +335,6 @@ pub fn lob_update(
         tf.rotation = sphere::frame_quat(dir, m.to);
     }
 }
-
-/// Tomato, linear: far too dark and too wet to be taken for a warning.
-const SAUCE: Vec3 = Vec3::new(0.40, 0.045, 0.02);
 
 // ─── Static Cling / FULL DISCHARGE: the hug field ────────────────────────────
 

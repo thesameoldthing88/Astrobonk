@@ -40,7 +40,7 @@ for _ in $(seq 50); do [ -s "$DF" ] && break; sleep 0.1; done
 D=$(cat "$DF"); rm -f "$DF"; [ -n "$D" ] || { echo "Xvfb did not start"; exit 2; }
 echo ":$D" > "$PFX.display"
 export DISPLAY=:$D APPDATA=${APPDATA:-$(mktemp -d /tmp/astrobonk-win-XXXX)}
-${BIN:-./.astrobonk-bin} "$@" > "$PFX.log" 2>&1 & GPID=$!
+${BIN:-./.astrobonk-bin} "$@" --window ${SIZE:-1280x720} > "$PFX.log" 2>&1 & GPID=$!
 t=0
 while [ $t -lt $SECS ] && kill -0 $GPID 2>/dev/null; do sleep ${EVERY:-8}; t=$((t+${EVERY:-8})); [ -n "$PHOTO" ] || import -window root "$PFX-${t}s.png" 2>/dev/null; done
 kill $GPID 2>/dev/null; sleep 0.5; kill -9 $GPID 2>/dev/null; kill $XPID 2>/dev/null

@@ -744,12 +744,11 @@ impl PlayerState {
         if self.character == AstronautKind::Ironclad && self.hp < self.stats.max_hp * 0.3 {
             armor *= 2.0;
         }
-        armor / (armor + 100.0)
+        crate::stats::share(armor)
     }
 
     pub fn effective_evasion_fraction(&self) -> f32 {
-        let e = self.stats.evasion.max(0.0) * self.widow_mult();
-        e / (e + 100.0)
+        crate::stats::share(self.stats.evasion * self.widow_mult())
     }
 
     pub fn move_speed_mult(&self) -> f32 {
@@ -1074,107 +1073,6 @@ impl UpgradeOption {
             _ => None,
         }
     }
-
-    pub fn body(&self, run: &PlayerState) -> String {
-        match self {
-            UpgradeOption::NewWeapon(w) => {
-                let d = w.def();
-                match (d.evolves_to, d.evo_item) {
-                    (Some(_), Some(_)) if run.evolutions_used() >= run.evo_cap() => {
-                        format!("{}\n{}", d.desc, evo_slots_full(run))
-                    }
-                    (Some(evo), Some(item)) => format!(
-                        "{}\nEvolves: {} (with {})",
-                        d.desc,
-                        evo.def().name,
-                        item.def().name
-                    ),
-                    _ => d.desc.to_string(),
-                }
-            }
-            UpgradeOption::WeaponUp(w) => {
-                let lvl = run.weapons.iter().find(|i| i.kind == *w).map(|i| i.level).unwrap_or(0);
-                let d = w.def();
-                let mut s = format!("Level {} -> {}\n{}", lvl, lvl + 1, d.desc);
-                if let (Some(evo), Some(item)) = (d.evolves_to, d.evo_item) {
-                    if run.evolutions_used() >= run.evo_cap() {
-                        s.push('\n');
-                        s.push_str(&evo_slots_full(run));
-                    } else if run.has_item(item) {
-                        s.push_str(&format!(
-                            "\nEvolves: {} at Lv{} (catalyst owned!)",
-                            evo.def().name,
-                            crate::config::MAX_WEAPON_LEVEL
-                        ));
-                    } else {
-                        s.push_str(&format!(
-                            "\nEvolves: {} (with {})",
-                            evo.def().name,
-                            item.def().name
-                        ));
-                    }
-                }
-                s
-            }
-            UpgradeOption::Evolve(w) => w
-                .def()
-                .evolves_to
-                .map(|e| e.def().desc.to_string())
-                .unwrap_or_default(),
-            UpgradeOption::NewItem(i, g) => format!("{}\n{}{}", i.def().desc, item_lines(*i, *g), catalyst_line(*i, run)),
-            UpgradeOption::ItemUp(i, g) => {
-                let d = i.def();
-                let held = if d.max_stacks >= config::ITEM_STACKS_UNCAPPED {
-                    format!("{} held", run.item_count(*i))
-                } else {
-                    format!("{}/{}", run.item_count(*i), d.max_stacks)
-                };
-                format!("{} ({held})\n{}{}", d.desc, item_lines(*i, *g), catalyst_line(*i, run))
-            }
-            UpgradeOption::GoldPile(_) => "Cold hard currency".into(),
-        }
-    }
-}
-
-/// What one copy of `item` at `grade` gives: its graded stat lines, what it does, and —
-/// when it rolled above its native grade — by how much the roll beat the base (§7: a bigger
-/// roll of the SAME effect). Shared by every card that deals an item (level-up, chest,
-/// vendor, shrine, cache).
-pub fn item_lines(item: ItemKind, grade: Rarity) -> String {
-    let m = item.grade_mult(grade);
-    let mut lines: Vec<String> = Vec::new();
-    let stats: Vec<String> = item.def().boosts.iter().map(|(k, v)| k.label(v * m)).collect();
-    if !stats.is_empty() {
-        lines.push(stats.join(", "));
-    }
-    if let Some(e) = item.effect(m) {
-        lines.push(e);
-    }
-    if m > 1.0 {
-        lines.push(format!("{} roll: x{m:.1} effect", grade.name()));
-    }
-    lines.join("\n")
-}
-
-/// Card line shown instead of an evolution hint once every evolution slot is taken, so a
-/// player never levels a weapon to 7 expecting an evolution the cap will refuse.
-fn evo_slots_full(run: &PlayerState) -> String {
-    format!("Evolution slots full ({}/{})", run.evolutions_used(), run.evo_cap())
-}
-
-/// "Evo catalyst: Wrench" line for item cards (empty if the item evolves nothing). Once
-/// every evolution slot is taken it says so instead: a catalyst hint would sell the player
-/// an evolution the cap will refuse.
-pub fn catalyst_line(item: ItemKind, run: &PlayerState) -> String {
-    let weapons = WeaponKind::catalyst_for(item);
-    if weapons.is_empty() {
-        String::new()
-    } else if run.evolutions_used() >= run.evo_cap() {
-        format!("\n{}", evo_slots_full(run))
-    } else {
-        let names: Vec<&str> = weapons.iter().map(|w| w.def().name).collect();
-        format!("\nEvo catalyst: {}", names.join(", "))
-    }
 }
 
 /// The grade a dealt copy of `item` comes at (§7 "Luck raises grade rolls everywhere"): a
@@ -1395,6 +1293,13 @@ pub struct ChoicePanel {
     pub is_levelup: bool,
 }
 
+impl ChoicePanel {
+    /// A level-up that was dealt and not answered: he went down over it (`interact::let_go`).
+    pub fn set_aside(&self) -> bool {
+        self.is_levelup && !self.options.is_empty()
+    }
+}
+
 /// Headless self-check of the §3 choice economy and the §15 evolution cap on synthetic
 /// sheets. Returns the first violated rule. Pure data — no world needed.
 pub fn rules_self_check(save: &MetaSave) -> Result<(), String> {
@@ -1517,15 +1422,17 @@ pub fn rules_self_check(save: &MetaSave) -> Result<(), String> {
     if roll_upgrades(&ps, save, &mut rng).iter().any(|o| matches!(o, UpgradeOption::Evolve(_))) {
         return Err("an evolution card was dealt past the cap".into());
     }
-    let catalyst_card = UpgradeOption::ItemUp(pairs[1].1, Rarity::Common).body(&ps);
-    if catalyst_card.contains("Evo catalyst") || !catalyst_card.contains("Evolution slots full") {
+    // (what a card holds out to him: the other half of it and its patch, or nothing at all)
+    use crate::ui::{cards::CardSpec, patches::Patch};
+    let promise = |ps: &PlayerState| CardSpec::of(&UpgradeOption::ItemUp(pairs[1].1, Rarity::Common), ps, save, 0).hint;
+    if promise(&ps).is_some() {
         return Err("an item card still advertised an evolution past the cap".into());
     }
     ps.evo_slots_bonus = 1; // what Tome of Ascension grants
     if ps.evolvable() != vec![pairs[1].0] {
         return Err("an extra evolution slot did not reopen the second evolution".into());
     }
-    if !UpgradeOption::ItemUp(pairs[1].1, Rarity::Common).body(&ps).contains("Evo catalyst") {
+    if !matches!(promise(&ps), Some((Patch::Weapon(w), _, true)) if w == pairs[1].0) {
         return Err("a free evolution slot hid the catalyst hint".into());
     }
 

@@ -34,7 +34,7 @@ pub struct ResultsData {
     pub time: f32,
     /// The suit the local astronaut wore this run.
     pub suit: crate::content::characters::SuitKind,
-    pub quests_completed: Vec<String>,
+    pub quests_completed: Vec<crate::content::quests::QuestKind>,
     /// Suits this run's quests put in the wardrobe.
     pub new_suits: Vec<crate::content::characters::SuitKind>,
     pub daily: Option<(String, u64, bool)>, // (world name, best score, is-new-best)
@@ -62,21 +62,17 @@ pub fn sync_assist_options(save: Res<MetaSave>, mut run: ResMut<RunState>) {
 
 /// The run clock's announcements, one text per beat. (The clock is the host's, and says them to
 /// everybody; the way out is announced on each machine by what raises it there,
-/// `interact::sync_teleporter`, so whoever drops in late hears of it too.)
-pub const TELEPORTER_BANNER: &str = "TELEPORTER ONLINE: OR STAY AND FARM";
-
-/// A boss or miniboss arriving: a stage boss RISES, a miniboss APPROACHES.
-pub fn boss_banner(kind: BossKind) -> String {
-    let def = kind.def();
-    format!("{} {}", def.name, if def.is_stage_boss { "RISES" } else { "APPROACHES" })
-}
+/// `interact::sync_teleporter`, so whoever drops in late hears of it too. A boss needs no line:
+/// his name comes down under the clock, `ui::hud::update_boss_bar`.) Mission Control calls the
+/// way out a door, so that is what it is called wherever it is written.
+pub const TELEPORTER_BANNER: &str = "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE.";
 
 /// The clock ran out (or, with The Static Radio in the party, was called in early).
 pub fn static_banner(radio: bool) -> &'static str {
     if radio {
         "THE RADIO CALLED IT IN. THE STATIC RISES EARLY."
     } else {
-        "THE STATIC RISES. RUN OR FARM SILVER."
+        "THE STATIC RISES. RUN, OR STAY FOR THE SILVER."
     }
 }
 
@@ -136,7 +132,6 @@ pub fn run_clock(
                 // Tag WHICH mark this is: the §3 guaranteed chest follows miniboss #1, whatever
                 // kind a world's miniboss table (P20) puts there.
                 commands.entity(e).insert(MinibossSlot(i as u8));
-                everybody.write(Everybody::hears(boss_banner(kind)));
             }
         }
 
@@ -149,7 +144,6 @@ pub fn run_clock(
             };
             enemies::spawn_boss(&mut commands, &mut meshes, &enemy_assets, &planet, anchor.unwrap_or(Vec3::Y), kind, &scaling);
             // (`music::conduct` hears it arrive, on every machine)
-            everybody.write(Everybody::hears(boss_banner(kind)));
         }
     }
 
@@ -186,7 +180,12 @@ pub fn levelup_trigger(
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let Ok(mut ps) = q_ps.single_mut() else { return };
-    if *phase != RunPhase::Playing || ps.pending_levelups == 0 {
+    // (somebody who is down has other things on his mind: it waits until he is up)
+    if *phase != RunPhase::Playing || ps.pending_levelups == 0 || ps.dead {
+        return;
+    }
+    if panel.set_aside() {
+        *phase = RunPhase::LevelUp;
         return;
     }
     let mut rng = rand::thread_rng();
@@ -386,7 +385,7 @@ pub fn bank_results(
     save.counters.runs_started += 1;
     // (and whoever he was tonight is one of those who walk past in a whiteout)
     if let Some(suit) = sheet.suit {
-        save.remember(suit);
+        save.hang_up(suit);
     }
     save.counters.furthest_secs = save.counters.furthest_secs.max(did.secs);
     if victory {
@@ -427,11 +426,6 @@ pub fn bank_results(
         None
     };
 
-    // a completed non-daily run means the player has seen the ropes
-    if !run.is_daily {
-        save.tutorial_done = true;
-    }
-
     let newly = save.check_quests();
     // Quest Silver is paid into the save by check_quests; list it under the formula so the
     // screen accounts for every Silver the run moved (kept out of `payout`, which is also
@@ -448,13 +442,6 @@ pub fn bank_results(
     if quest_silver > 0 {
         silver_lines.push(("Quest rewards".into(), format!("+{quest_silver}")));
     }
-    let quests_completed: Vec<String> = newly
-        .iter()
-        .map(|q| {
-            let d = q.def();
-            format!("{} - {}", d.name, d.desc)
-        })
-        .collect();
     let new_suits = newly
         .iter()
         .flat_map(|q| q.def().rewards.iter())
@@ -475,7 +462,7 @@ pub fn bank_results(
         silver_lines,
         time: did.secs,
         suit: run.character,
-        quests_completed,
+        quests_completed: newly,
         new_suits,
         daily,
         assisted: run.assisted.then(|| {

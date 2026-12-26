@@ -43,40 +43,53 @@ pub fn line(msg: impl AsRef<str>) {
     }
 }
 
+/// First of all, before there is an app: where this session is written, and what is said to
+/// somebody whom it has just ended for. (A graphics card that does not start takes the program
+/// down while Bevy's own plugins are being built.)
+pub fn open() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // (a second try goes on writing where the first one stopped)
+    let path = crate::ignition::story().unwrap_or_else(|| {
+        let dir = crate::home::folder().join("logs");
+        let _ = std::fs::create_dir_all(&dir);
+        crate::home::keep_newest(&dir, "session-", KEPT - 1);
+        dir.join(format!("session-{stamp}.log"))
+    });
+    if let Ok(mut g) = LOG_PATH.lock() {
+        *g = Some(path.clone());
+    }
+
+    let args: Vec<String> = std::env::args().collect();
+    line(format!(
+        "=== ASTROBONK session log ===\nversion : {} ({})\nstarted : unix {stamp}\nargs    : {}\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::net::version(),
+        args.join(" ")
+    ));
+
+    // Without this a panic is completely silent to a tester with no console. One at a time: what
+    // falls over in one thread takes others with it.
+    static ONE: Mutex<()> = Mutex::new(());
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _one = ONE.lock();
+        line(format!("\n!!! PANIC !!!\n{info}\n"));
+        prev(info);
+        if crate::ignition::another_way(&path) {
+            crate::home::leave();
+        }
+        crate::home::apologise(&info.to_string(), &path);
+    }));
+}
+
 pub struct PlayLogPlugin;
 
 impl Plugin for PlayLogPlugin {
     fn build(&self, app: &mut App) {
-        let dir = crate::home::folder().join("logs");
-        let _ = std::fs::create_dir_all(&dir);
-        crate::home::keep_newest(&dir, "session-", KEPT - 1);
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let path = dir.join(format!("session-{stamp}.log"));
-
-        if let Ok(mut g) = LOG_PATH.lock() {
-            *g = Some(path.clone());
-        }
-
-        let args: Vec<String> = std::env::args().collect();
-        line(format!(
-            "=== ASTROBONK session log ===\nversion : {} ({})\nstarted : unix {stamp}\nargs    : {}\n",
-            env!("CARGO_PKG_VERSION"),
-            crate::net::version(),
-            args.join(" ")
-        ));
-
-        // Without this a panic is completely silent to a tester with no console.
-        let prev = std::panic::take_hook();
-        let log = path.clone();
-        std::panic::set_hook(Box::new(move |info| {
-            line(format!("\n!!! PANIC !!!\n{info}\n"));
-            prev(info);
-            crate::home::apologise(&info.to_string(), &log);
-        }));
-
+        let path = LOG_PATH.lock().ok().and_then(|g| g.clone()).unwrap_or_default();
         app.insert_resource(PlayLog { path, next: 0.0 })
             .add_systems(Update, health_line);
     }

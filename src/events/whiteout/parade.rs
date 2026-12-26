@@ -301,7 +301,7 @@ pub fn self_check() -> Result<(), String> {
         return Err("whiteout: a first-time player does not see himself".into());
     }
     for i in 0..30 {
-        save.remember(SuitKind::ALL[i % SuitKind::ALL.len()]);
+        save.hang_up(SuitKind::ALL[i % SuitKind::ALL.len()]);
     }
     let all = who(&save, SuitKind::Buzz);
     if all.len() != crate::save::LAST_SUITS || all[0] != SuitKind::ALL[29 % SuitKind::ALL.len()] {

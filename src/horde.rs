@@ -51,9 +51,11 @@ mod acting;
 pub(crate) mod bosses;
 mod cast;
 mod crowd;
+mod marks;
 pub mod sheets;
 
 pub use acting::{act, come_round, overhear, Acting};
+pub use marks::{cold_material, marks, struck_material};
 
 const HORDE_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0006");
 

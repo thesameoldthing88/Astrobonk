@@ -6,6 +6,7 @@ pub mod console;
 pub mod coop_hud;
 pub mod dark;
 pub mod facts;
+pub mod finger;
 pub mod front;
 pub mod hud;
 pub mod ink;
@@ -37,7 +38,65 @@ pub mod visit;
 pub mod visor;
 pub mod wardrobe;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
+
+// ------------------------------------------------------------ what is on the glass
+
+/// Something to be read or pressed: the radio does not print over it (`radio.rs`). Goes on the
+/// node that holds the place, not on the one inside it that jumps about. Buttons, and the pieces
+/// of a page laid out in a [`fit_column`], need no telling.
+#[derive(Component)]
+pub struct Taken;
+
+/// What is where, in UI units from the top left corner of the window.
+#[derive(SystemParam)]
+pub struct Glass<'w, 's> {
+    pages: Query<'w, 's, (&'static FitToScreen, &'static Children)>,
+    taken: Query<'w, 's, Entity, Or<(With<Taken>, With<kit::Tactile>)>>,
+    nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform, &'static InheritedVisibility)>,
+    windows: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
+    ui: Res<'w, UiScale>,
+}
+
+impl Glass<'_, '_> {
+    /// How big it is.
+    pub fn size(&self) -> Vec2 {
+        self.windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height())) / self.ui.0.max(0.01)
+    }
+
+    /// The place a node has, if it is there to be seen.
+    pub fn place(&self, node: Entity) -> Option<Rect> {
+        self.nodes.get(node).ok().filter(|(.., v)| v.get()).and_then(|(n, at, _)| place_of(n, at))
+    }
+
+    /// The pieces of the page that lies on it, if one does. (Shown or not: a page is hidden for the
+    /// frame it takes to find out how big it is, and has no pieces before that.)
+    fn page(&self) -> impl Iterator<Item = Rect> + '_ {
+        let pages = self.pages.iter().filter(|(p, _)| **p == FitToScreen::Panel);
+        pages.flat_map(|(_, kids)| kids.iter()).filter_map(|k| self.nodes.get(k).ok()).filter_map(|(n, at, _)| place_of(n, at))
+    }
+
+    /// Whether a page lies on it, and has found its place. (The phase of the run says so a frame
+    /// or two before there is anything to make room for.)
+    pub fn has_page(&self) -> bool {
+        self.page().next().is_some()
+    }
+
+    /// Every place that is taken.
+    pub fn taken(&self) -> Vec<Rect> {
+        self.taken.iter().filter_map(|e| self.place(e)).chain(self.page()).collect()
+    }
+}
+
+/// Where a node is drawn, in UI units.
+pub fn place_of(node: &ComputedNode, at: &UiGlobalTransform) -> Option<Rect> {
+    let (scale, _, mid) = at.to_scale_angle_translation();
+    let k = node.inverse_scale_factor;
+    let size = node.size * scale.abs() * k;
+    (size.min_element() > 0.5).then(|| Rect::from_center_size(mid * k, size))
+}
 
 /// Full-screen centered overlay container.
 pub fn overlay_root() -> Node {

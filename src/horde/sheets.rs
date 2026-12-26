@@ -9,6 +9,7 @@
 //! | `horde-elites` | the sixteen as elites, one light each |
 //! | `horde-lights:A` `horde-lights-dark:A` | A in every light an elite can wear: plain gold, then `Affix::ALL` |
 //! | `horde-dead` `horde-stun` | knocked dead and tumbling / seeing stars |
+//! | `horde-struck` `horde-cold` | what lightning and cold leave on them (`marks`) |
 //! | `horde-boss` `horde-boss-back` `horde-boss-dead` | the four |
 //! | `horde-judge` | the Judge, from standing up to right over you, and bent to his light: from the front and the side |
 //! | `horde-beads` `horde-worm` | what the Craterpillar is strung from, and strung together |
@@ -243,9 +244,15 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
         }
     }
     let (cut, dark, far) = (kind == "horde-cut", kind.ends_with("-dark"), kind == "horde-far");
+    let (struck, cold) = (kind == "horde-struck", kind == "horde-cold");
     commands.queue(move |w: &mut World| {
         light(w, dark);
-        let mat = w.resource_mut::<Assets<HordeMat>>().add(if cut { cutout_material() } else { material() });
+        let mat = w.resource_mut::<Assets<HordeMat>>().add(match () {
+            _ if cut => cutout_material(),
+            _ if struck => struck_material(),
+            _ if cold => cold_material(),
+            _ => material(),
+        });
         let edge = w.resource_mut::<Assets<HordeMat>>().add(edge_material());
         for e in show {
             let mesh = w.resource_mut::<Assets<Mesh>>().add(if far { e.body.coarse_mesh() } else { e.body.mesh() });

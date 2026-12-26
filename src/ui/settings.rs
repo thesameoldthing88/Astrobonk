@@ -4,9 +4,11 @@
 //! AppState since it's an overlay, not a screen. This is the table of what there is to set, and
 //! the keys and clicks that set it; what it looks like is `console.rs`.
 //!
-//! Tabs: GENERAL (audio, mouse, shake) · DISPLAY (UI scale, damage numbers) · VISION
-//! (colorblind palettes, high-contrast telegraphs, flash reduction, photosensitivity) ·
-//! ASSIST (difficulty as options).
+//! Tabs: GENERAL (master, music, effects and voices; mouse; shake) · DISPLAY (full screen, how
+//! sharp the 3D picture is, how big the interface, captions, damage numbers) · VISION (colorblind
+//! palettes, high-contrast telegraphs, flash reduction, photosensitivity) · ASSIST (difficulty as
+//! options). What a name does not say by itself is said under it ([`Setting::says`]), in words for
+//! somebody who has never opened a settings page.
 
 use super::console;
 use super::kit::Kit;
@@ -48,9 +50,9 @@ impl SettingsTab {
     pub fn blurb(&self) -> &'static str {
         match self {
             SettingsTab::General => "Sound, mouse and camera.",
-            SettingsTab::Display => "The window (F11), text size and numbers. On AUTO the 3D picture only gets\nsofter when this computer cannot keep up with it.",
-            SettingsTab::Vision => "Danger always reads by shape and motion too: pulsing rings,\nmarching aim dashes, cracking ground.",
-            SettingsTab::Assist => "Eases the run on top of the normal difficulty. Assisted runs\nstill earn Silver, are flagged on results and rank apart.",
+            SettingsTab::Display => "F11 is full screen, too. On AUTO the 3D picture only goes soft\nwhen this computer cannot keep up.",
+            SettingsTab::Vision => "Every warning has a shape and a move of its own, whatever its color:\nrings that pulse, dashes that march, ground that cracks.",
+            SettingsTab::Assist => "Make it gentler. The silver is the same. The receipt says you had help,\nand your best daily with help is kept on a line of its own.",
         }
     }
 
@@ -107,17 +109,30 @@ impl Setting {
             Setting::Shake => "SCREEN SHAKE",
             Setting::Fullscreen => "FULL SCREEN",
             Setting::Picture => "3D RESOLUTION",
-            Setting::UiScale => "UI SCALE",
+            Setting::UiScale => "SIZE OF THE WRITING",
             Setting::Captions => "CAPTIONS",
             Setting::Numbers => "DAMAGE NUMBERS",
             Setting::NumberSize => "NUMBER SIZE",
             Setting::Palette => "COLOR PALETTE",
             Setting::HighContrast => "DANGER OUTLINES",
-            Setting::FlashReduction => "FLASH REDUCTION",
-            Setting::Photosensitive => "PHOTOSENSITIVITY",
+            Setting::FlashReduction => "SOFTER FLASHES",
+            Setting::Photosensitive => "NO FLICKER",
             Setting::Density => "ENEMY DENSITY",
             Setting::EnemyDamage => "ENEMY DAMAGE",
             Setting::ReviveToken => "ONE MORE CHANCE",
+        }
+    }
+    /// Under the name, where the name is not enough.
+    pub fn says(&self) -> &'static str {
+        match self {
+            Setting::Palette => "if some colors look alike to you",
+            Setting::HighContrast => "a white edge round every warning",
+            Setting::FlashReduction => "the same flashes, about half as bright",
+            Setting::Photosensitive => "photosensitive? this one. nothing blinks fast",
+            Setting::Density => "how many of them come",
+            Setting::EnemyDamage => "what a bite costs",
+            Setting::ReviveToken => "go down once, and get up again",
+            _ => "",
         }
     }
     pub fn kind(&self) -> Kind {

@@ -201,7 +201,7 @@ marked *headless* do nothing in a window.
 | `reel.sh PREFIX --visit title/5` or `--autodrop --tour cards:3` | the same of any page or any state of a run (`ui/reel.rs`); `--hands 2:Digit2,3:click@230x414` presses keys on the way |
 | `coop.sh SECS PREFIX [args]` | a host and joiners over loopback (`CLIENTS=n`, `HOST_ARGS`, `JOIN_DELAY`, `CLIENT_BOT=0`) |
 | `sky_twice.sh EVENT PREFIX [SECS] [args]` | a planetary event in two windows over loopback, and the two logs held next to each other: the same event, the same second, the same places, and a joiner who went looking for a devil or a star has met it |
-| `windows.sh OUT.zip` | a Windows build that can be double-clicked, smoke-tested under wine |
+| `windows.sh OUT.zip` | a Windows build that can be double-clicked: built afresh, with its icon and without a console, smoke-tested under wine. `windows.sh --check` only compiles, for whatever stands under `#[cfg(windows)]` |
 | `audio_sheet.py DIR` | pictures of what `--render-audio` made |
 | `setup.sh` | the system packages all of this needs, on a bare Linux machine |
 
@@ -343,7 +343,8 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/net.rs` | 1262 | Co-op core: `NetRole`, all wire types, `NetPlugin` (replicon/renet setup, channels, gates), identity, input routing, run snapshots, build sync, grant relay, seating, transport, CLI, `--netlog`; the stale NETCODE NOTES at `:1199-1262` | Section 14 |
 | `src/netenemy.rs` | 1386 | `EnemyStreamPlugin`: the crowd, boss, hazard and pickup lanes (host) and the ordered client proxy chain, including client stage-follow | Section 14 |
 | `src/remote.rs` | 209 | `RemoteVisualsPlugin`: client-side rigs for teammates driven by `NetTransform` | Section 14.15 |
-| `src/playlog.rs` | 133 | `PlayLogPlugin`: session log file, panic hook, 5 s health line | Section 15 |
+| `src/playlog.rs` | 150 | `open`, `PlayLogPlugin`: session log file, panic hook, 5 s health line | Section 15 |
+| `src/ignition.rs` | 170 | The graphics start: another driver when one refuses, and a memory of which one worked | Section 15 |
 | `src/content/mod.rs` | 59 | `Rarity` (colours, names, luck-weighted roll) | `Rarity::weights` `:38-46` |
 | `src/content/characters.rs` | 245 | 12 heroes: `AstronautKind`, `Passive`, `AstronautDef` | Appendix B |
 | `src/content/weapons.rs` | 518 | 16 base weapons + 16 evolutions: `WeaponKind`, `Behavior`, `WeaponDef`, level scaling | Appendix B |
@@ -373,7 +374,8 @@ to date with the code.
 | `netenemy::EnemyStreamPlugin` | `src/netenemy.rs:150-222` | Stream lanes and the client proxy chain |
 | `toon::ToonPlugin` | `src/toon.rs` | Cel lighting patch, ink/rim pass (render app: `RenderStartup` pipeline, `InkNode` between tonemapping and FXAA), per-world grade, sun tracking. Windowed only |
 | `horde::HordePlugin` | `src/horde.rs` | The horde's material and shader, the far level of detail, the `--dev --crowd` bench. Windowed only: `horde::act`, which writes the tags, is registered in `main.rs` with the other systems |
-| `playlog::PlayLogPlugin` | `src/playlog.rs:50-83` | Session log and panic hook (the log file is opened in `build`, before the app runs) |
+| `playlog::PlayLogPlugin` | `src/playlog.rs` | The session log's health line (the file and the panic hook are there before the app: `playlog::open`) |
+| `ignition::IgnitionPlugin` | `src/ignition.rs` | Which driver draws the game, and what happens when it will not |
 
 Everything else is registered directly in `main()` (`src/main.rs:90-333`).
 
@@ -451,7 +453,7 @@ State hooks:
 | `Modal` | `Playing` | Card picked; chest TAKE/LEAVE; shop closed | `src/ui/panels.rs:254-255,360-365,492-495` |
 | `Playing` | `Paused` | Esc | `src/ui/panels.rs:524-527` |
 | `Paused` | `Playing` | Esc or RESUME (unless the settings overlay is open) | `src/ui/panels.rs:568-576` |
-| `Paused` | `Dead` | ABANDON RUN (also sets `RunResult::Death`) | `src/ui/panels.rs:577-582` |
+| `Paused` | `Dead` | ABANDON RUN, once he has said yes to it (`panels::ask`; also sets `RunResult::Abandoned`, which banks like a death) | `src/ui/panels.rs` |
 | `Playing` | `Dead` | Every astronaut's `PlayerState.dead` is true (host/solo) | `src/director.rs:240-252` |
 | any | `Playing` | `enter_run`, `stage_transition`, `client_stage_transition`, `bank_results` | `src/main.rs:448`; `src/director.rs:231,344`; `src/netenemy.rs:832` |
 | `LevelUp`/`Modal` | `Playing` | Dev: `--autopick`; headless bot | `src/main.rs:455-480`; `src/headless.rs:40-58` |
@@ -479,7 +481,7 @@ Systems that deliberately use `Time<Real>` and keep running while paused: `shake
 
 **Death.** `apply_player_hits` sets `dead` at HP ≤ 0 (`src/combat.rs:1019-1022`) → `downed_watch`: when every `Player`'s `PlayerState` is dead, `result = Death`, `RunPhase::Dead` (`src/director.rs:240-252`) → virtual time pauses → `death_watch` counts 1.6 real seconds → `Results`.
 
-**Abandon.** Pause → ABANDON RUN sets `result = Death` and `RunPhase::Dead`, then the death path runs (`src/ui/panels.rs:577-582`). On a client nothing runs `death_watch`, so an abandoning joiner stays dead until the host's next stage change.
+**Abandon.** Pause → ABANDON RUN → "sure?" → YES, END IT sets `result = Abandoned` and `RunPhase::Dead`, then the death path runs (`panels::pause_panel`). A joiner has no such button: his is LEAVE SESSION, and the host plays on.
 
 **Results.** `OnExit(InRun)` despawns the stage (astronauts included) → `OnEnter(Results)`: `bank_results` (host/solo) writes counters, silver, the daily best and quests into the save and builds `ResultsData`, then `spawn_results` draws it. Because the astronauts are already gone, `bank_results` cannot find the local `PlayerState` and falls back to level 1 and gold 0 (bug H1, `src/director.rs:280`).
 
@@ -524,8 +526,8 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 |---|---|---|---|---|
 | `client_follow_host_run` | `src/main.rs:354` | none (`src/main.rs:158`) | all (returns unless Client) | Pulls a seeded client from `MainMenu`/`Boot` into `InRun` |
 | `main_menu_input` | `src/ui/menus.rs:216` | `MainMenu` (`src/main.rs:175`) | all | LAUNCH, DAILY, HOST/JOIN, TOMES, QUESTS, SETTINGS, QUIT; tome purchase and loadout toggles; side-panel rebuild |
-| `join_panel_sync` | `src/ui/menus.rs:665` | `MainMenu` (`src/main.rs:176-180`) | all | Shows/hides the IP-entry overlay; mirrors `CoopNote` and `JoinAddr` into text |
-| `join_addr_input` | `src/ui/menus.rs:770` | `MainMenu` | all | Digit/period/backspace typing (max 15 chars), Enter to join, Esc to cancel |
+| `join_panel_sync` | `src/ui/menus.rs` | `MainMenu` | all | Shows/hides the JOIN card (`title::join_card`); mirrors `CoopNote` and `JoinAddr` into text |
+| `join_addr_input` | `src/ui/menus.rs` | `MainMenu` | all | Digits, dots, the colon before a port (21 characters), Backspace, Ctrl+V; Enter to join, Esc to cancel |
 | `char_select_input` | `src/ui/menus.rs:474` | `CharSelect` (`src/main.rs:181`) | all | Hero pick (daily builds the run here), BACK |
 | `planet_select_input` | `src/ui/menus.rs:580` | `PlanetSelect` (`src/main.rs:182`) | all | Tier pick builds a fresh `RunState`, BACK |
 | `results_input` | `src/ui/menus.rs:648` | `Results` (`src/main.rs:183`) | all | Continue to the main menu |
@@ -626,9 +628,9 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `update_banners` | `src/ui/hud.rs:599` | | One banner at a time, 2.6 s each |
 | `sync_choice_panel` | `src/ui/panels.rs:46` | | Builds the card panel when the phase or panel contents change |
 | `choice_input` | `src/ui/panels.rs:139` | | Card picks (1-4 or click), R refresh, B banish, S skip |
-| `chest_panel` | `src/ui/panels.rs:260` | | Chest reveal: TAKE (1 or E) / LEAVE (2 or Esc) |
+| `chest_panel` | `src/ui/panels.rs` | | Chest reveal, once the card has turned over: TAKE IT (E, Enter or 1) / LEAVE IT (Esc or 2) |
 | `shop_panel` | `src/ui/panels.rs:371` | | Shady Guy: buy with 1-3 or click, E or Esc to walk away |
-| `pause_panel` | `src/ui/panels.rs:501` | | Esc pause, RESUME, SETTINGS, ABANDON RUN |
+| `pause_panel` | `src/ui/panels.rs` | | Esc pause, BACK TO IT, SETTINGS, ABANDON RUN; `ask` puts the question before the last one |
 
 **K. Damage numbers** (`Update`, `(claim_numbers, update_numbers).chain()`, no state condition; `src/main.rs:309-312`)
 
@@ -719,6 +721,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | System | Defined | Schedule | Gate | What it does |
 |---|---|---|---|---|
 | `health_line` | `src/playlog.rs:88` | `Update` | all | Writes a health line every 5 real seconds |
+| `ignition::what_draws`, `the_first_picture` | `src/ignition.rs` | `Startup`, `Update` | all, windowed | Write into the session log which driver draws, and when the first picture was up |
 
 ### 7.3 Explicit ordering constraints (complete list)
 
@@ -876,7 +879,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `Selected` | Menu choice: `character`, `planet`, `tier`, `daily` | `src/ui/menus.rs:17-29` | `src/main.rs:109` |
 | `MenuTab` | None, Tomes, Quests | `src/ui/menus.rs:100-106` | `src/main.rs:110` |
 | `BannerQueue` | `current: Option<(String, secs)>`, `queue: Vec<String>` | `src/ui/hud.rs:54-58` | `src/main.rs:111` |
-| `JoinAddr(String)` | IP being typed (default `127.0.0.1`) | `src/ui/menus.rs:85-92` | `src/main.rs:172` |
+| `JoinAddr(String, bool)` | The address being typed, and whether it is marked (the next character replaces it). Starts with `MetaSave::last_address`, or `127.0.0.1` | `src/ui/menus.rs` | `src/main.rs` |
 | `JoinOpen(bool)` | IP-entry overlay visible | `src/ui/menus.rs:66-67` | `src/main.rs:173` |
 | `CoopNote(String)` | Co-op status line | `src/ui/menus.rs:71-72` | `src/main.rs:174` |
 | `NumberCursor(usize)` | Round-robin pool cursor | `src/ui/numbers.rs:24-25` | `spawn_number_pool` |
@@ -897,7 +900,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `NetEnemyIndex`, `NetBossIndex`, `NetPickupIndex` | Client: wire id to proxy entity | `src/netenemy.rs:123-124,136-137,593-594` | `src/netenemy.rs:157-160` |
 | `PickupIds` | Host: `next: u16` (wrapping, never 0) | `src/netenemy.rs:588-591` | `src/netenemy.rs:159` |
 | `NetEnemyStats` | Client receive counters: `records`, `chunks`, `bytes`, `seq_gaps`, `last_seq`, `next_print` | `src/netenemy.rs:140-148` | `src/netenemy.rs:161` |
-| `PlayLog` | `path` of the session file; `next` health-line time | `src/playlog.rs:25-29` | `PlayLogPlugin::build` |
+| `PlayLog` | `path` of the session file; `next` health-line time | `src/playlog.rs` | `PlayLogPlugin::build` |
 
 ### 8.6 `RunState` fields
 
@@ -926,7 +929,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `gold_collected` | Gold picked up (host-side `gold_gain` applied) | `collect` | yes |
 | `evolves` | Banked into `counters.evolves`; **never incremented** (H3) | nothing | no |
 | `shade: f32` | How much of the daylight an eclipse holds back, 0 to 1. `daynight::Sun` counts it in | `events::eclipse::cast_shade`, on every machine | no (worked out from the event) |
-| `result: Option<RunResult>` | Victory or Death | `downed_watch`, `stage_transition`, ABANDON | no |
+| `result: Option<RunResult>` | Victory, Death or Abandoned | `downed_watch`, `stage_transition`, ABANDON | no |
 | `difficulty` | Party difficulty: max over players' `stats.difficulty` | `player_upkeep`, greed shrine | yes |
 | `character` | Hero of the local player (menus, fallbacks) | `new` | no |
 
@@ -1097,7 +1100,7 @@ This section states the rules exactly as the code applies them. Design intent li
 | Stage boss | At timer 90 s: THE CRATERPILLAR on the Moon, JUDGE ANUBOT everywhere else (Mars **and** Dark Moon) | `src/config.rs:42`; `src/director.rs:86-96` |
 | Spawn anchor for bosses | The normalized centroid of all astronaut directions (downed ones included) | `src/director.rs:63-72` |
 | Boss placement | 30 m of arc from the anchor, random heading (`thread_rng`) | `src/enemies.rs:638-644` |
-| Teleporter | Once `boss_dead`: spawned 18 m from the anchor in a random direction, banner "TELEPORTER ONLINE — OR STAY AND FARM" | `src/director.rs:98-103`; `src/interact.rs:299-335` |
+| Teleporter | Once `boss_dead`: spawned 18 m from the anchor in a random direction, news "THE DOOR IS OPEN. GO NOW, OR STAY FOR MORE." (`director::TELEPORTER_BANNER`; it is a door wherever a player reads of it) | `src/director.rs:98-103`; `src/interact.rs:299-335` |
 | Clock at 0 | THE STATIC starts (below) | `src/director.rs:105-114` |
 | `elapsed` resets each stage | Stages 2 and 3 restart at 1.0x enemy scaling and a Shambler-only mix | `src/director.rs:197` |
 
@@ -1364,7 +1367,7 @@ best_level = max(best_level, local level) ; static_secs_best = max(.., static_ti
 payout = silver_run + floor( (kills/40 + level + (victory ? 30·tier : 0)) × silver_gain )
 save.silver += payout
 daily: if the day changed, reset daily_best; daily_best = max(daily_best, payout)
-non-daily run: tutorial_done = true
+(the lessons of the first run are counted as they are given: `tutorial.rs`, `MetaSave::lessons`)
 check_quests(); save()
 ```
 
@@ -1434,7 +1437,7 @@ A death still pays out. Quests are checked only here.
 | `tome_slots` | u32 | 3 | Loadout size; quests raise it, capped at 5 |
 | `unlocked_chars` | set of AstronautKind | all heroes except B0nk, Yuki, ChimpO, Doug | Selectable heroes |
 | `unlocked_weapons` | set of WeaponKind | Wrench, LaserPistol, RivetGun, Kunai, Boomerang, MiningLaser, MeatballComet, StaticCling, RicochetDisc, SonicWhoopee, CosmonautsBell, YoYo | Weapons that can appear as NEW cards |
-| `unlocked_planets` | set of PlanetKind | Moon, Mars ("dev: Mars selectable for playtesting") | Selectable start planets |
+| `unlocked_planets` | set of PlanetKind | Moon. Mars is One Giant Bonk's to give; saves from before version 3 keep the one they had | Selectable start planets |
 | `quests_done` | set of QuestKind | empty | Completed quests |
 | `counters` | `Counters` | all zero | Lifetime counters, below |
 | `volume` | f32 | 0.7 | Master volume |
@@ -1444,8 +1447,10 @@ A death still pays out. Quests are checked only here.
 | `shake_scale` | f32 | 1.0 | Screenshake multiplier (0-1.5) |
 | `daily_day` | u64 | 0 | Day number of the last daily |
 | `daily_best` | u64 | 0 | Best daily payout that day |
-| `tutorial_done` | bool | false | First-run tutorial seen |
-| `last_suits` | list of SuitKind | empty | The suits of the last twelve runs that ended, the newest last (`MetaSave::remember`, from `bank_results` on every machine, so a joiner's are his own). They are who walks by in a WHITEOUT; whoever has none yet sees himself |
+| `lessons` | usize | 0 | How many of the first run's lessons he has had |
+| `tutorial_done` | bool | false | He has had all of them |
+| `last_suit`, `last_trip`, `last_address` | options | none | What he set out in, for where, and whom he tried to join the last time; laid out for him when the game opens (`remember`) |
+| `last_suits` | list of SuitKind | empty | The suits of the last twelve runs that ended, the newest last (`MetaSave::hang_up`, from `bank_results` on every machine, so a joiner's are his own). They are who walks by in a WHITEOUT; whoever has none yet sees himself |
 
 ### 13.3 `Counters` schema
 
@@ -1476,7 +1481,7 @@ A death still pays out. Quests are checked only here.
   "tome_slots": 3,
   "unlocked_chars": [ "Buzz", "Valentina", "B0nk", "Reticle", "Nova", "Ironclad", "Fortuna", "Aurora", "Gristle" ],
   "unlocked_weapons": [ "Wrench", "LaserPistol", "RivetGun", "Kunai", "Boomerang", "MiningLaser", "MeatballComet", "StaticCling", "RicochetDisc", "SonicWhoopee", "CosmonautsBell", "YoYo", "Tesla" ],
-  "unlocked_planets": [ "Moon", "Mars" ],
+  "unlocked_planets": [ "Moon" ],
   "quests_done": [ "Kill100", "Kill1000", "ClearMoonT1" ],
   "counters": {
     "kills": 1525, "pots": 12, "chests": 0, "shrines": 0, "gold": 400, "evolves": 0,
@@ -1493,7 +1498,7 @@ Sets and maps serialize in unspecified order. Enum values are stored **by varian
 
 ### 13.5 Migration
 
-`migrate` (`src/save.rs:130-145`) runs after every load: it unions the default `unlocked_chars`, `unlocked_weapons` and `unlocked_planets` into the save (so new start-unlocked content appears in old saves) and sets `tutorial_done` when `runs_started > 0`. It never removes anything; re-gating Mars or the recruits later needs an explicit removal migration. There is no version number in the file.
+`migrate` (`src/save.rs:130-145`) runs after every load: it unions the default `unlocked_chars`, `unlocked_weapons` and `unlocked_planets` into the save (so new start-unlocked content appears in old saves) and sets `tutorial_done` on a save from before version 3 with a run in it. It never removes anything: Mars left the defaults on 2026-12-26 and stays open in the saves that had it; the recruits would need an explicit removal. The file carries `version` (`SAVE_VERSION`, 3).
 
 ### 13.6 Who may write the save
 
@@ -1790,7 +1795,7 @@ It deliberately mirrors only the teardown and rebuild half of `stage_transition`
 | Event | What happens |
 |---|---|
 | Host clicks HOST CO-OP | `start_host` on 5011, status line, straight to hero select (`src/ui/menus.rs:258-274`). Clicking it before any run in the process should panic (H7, *code-derived*) |
-| Joiner clicks JOIN CO-OP | IP overlay; CONNECT or Enter calls `try_join`; no state change until the seed arrives (`src/ui/menus.rs:741-766`) |
+| Joiner clicks JOIN CO-OP | He picks a suit, then types or pastes the address; CONNECT or Enter calls `try_join`; no state change until the seed arrives (`src/ui/menus.rs`) |
 | Peer leaves | Its slot is freed and its astronaut despawned; a client that loses the host has no timeout handling beyond replicon's `ClientState` (logged) |
 | Host run ends | Host goes to Results; clients get no signal (H9) |
 | Role change | Impossible without restarting the process (`disconnect` is never called) |
@@ -1811,7 +1816,11 @@ It deliberately mirrors only the teardown and rebuild half of `stage_transition`
 
 ## 15. Session log format
 
-`PlayLogPlugin` (`src/playlog.rs`) writes a plain-text file a non-developer can send back after a playtest. It deliberately bypasses Bevy's tracing layer so it survives a panic.
+`playlog::open()` (`src/playlog.rs`, called first thing in `main`) opens a plain-text file a non-developer can send back after a playtest, and the panic hook that writes into it; `PlayLogPlugin` adds a line about its health every five seconds. It deliberately bypasses Bevy's tracing layer so it survives a panic.
+
+The graphics start is the one thing that can go wrong before there is a window to say so in. `src/ignition.rs` watches it: when the start panics, the hook starts the program again and asks for the next driver (`WAYS`: whatever is best, then Vulkan, then DirectX 12 on Windows or OpenGL elsewhere; at most three tries, all in one log), and the driver that worked is remembered in `graphics.txt` beside the save. A start that never came back at all (the note still says "trying") skips that driver the next time. Off with `--dev` and whenever `WGPU_BACKEND` is set by hand.
+
+**How long the paint takes.** Everything a fight can show is put past the lens at the title's first dark (`curtain::company`), about a hundred pipelines, and the curtain waits for them. Bevy gives that work a quarter of the cores, which on a laptop with four is one; `ignition::hands()` gives it all but one. Where DirectX 12 draws, Microsoft's old shader compiler does the work and takes many times as long as a Vulkan driver (measured under Wine on a busy machine: 14 to 29 s for the horde's one fragment shader, about a minute for everything), so there the curtain is patient (`ignition::mixes_slowly`, `curtain::PATIENCE`: it gives up only after 90 s, or 45 s in which nothing got done; elsewhere 12 s and 2.5 s), and after eight seconds the note in the dark says why. What is compiled stays compiled until the program is closed, and no longer: `wgpu` keeps nothing from one start to the next here, so such a machine pays this once per start (a cache, or shipping `dxcompiler.dll`, is Act IV's to weigh). Every shader of ours compiles with that old compiler (all of them were run through it, on every world, with and without a weak machine's features). The two that do not are Bevy's own, for reflection maps it generates, which this game does not use.
 
 | Item | Value | Where |
 |---|---|---|
@@ -1987,6 +1996,7 @@ Up to 1,200 characters, one draw a kind. `src/horde.rs` has the map; the parts a
 | An elite | A child (`EdgeLight`) whose mesh is the body twelve times over, innermost first (`Body::edge_mesh`; which shell a vertex is of is its colour's alpha). The first is the body as it stands: it draws nothing and keeps its pixels, so no light ever falls between an arm and the belly behind it. Nine more swell outward, near-white where they leave the body, then the affix's aura colour (gold without one), then nothing, about 14 pixels of a 720-line picture all told; each pixel is lit by the first shell that reaches it. The light breathes. `light_of` has the colours: Leaden is an ember, Cursed-Touched a darkness with gold running in it. The body keeps its own paint but for the last sliver of its outline, and thin things (`Part::Paint` 1) keep even that |
 | A bad signal | Now and then an elite's picture comes apart for a few frames: whole level slices of it are cut out of the body and its light, and the last two shells stand in for them, one pink and one blue, a little to either side. The mesh is never bent. Not in calm mode |
 | A hit | White for a blow, all of it, in 0.17 s; the tick of a field or a beam (`enemies::BLINK`) only makes a body flinch. A boss, who is the size of a house and is hit all the time, only pales: by less than a fifth, for 60 ms, never his face, and not again within 150 ms. In photosensitivity mode everybody does it a boss's way, and the whole screen has one budget of flashes (`fx::FlashGate`) |
+| What he was hit with | `horde::marks`: lightning (Tesla Coil, STORM CORE, Static Cling, FULL DISCHARGE) shows his bones for 0.34 s, two blinks of it and at most one shock in 0.95 s; cold (Cryo Vent, ABSOLUTE ZERO) leaves him in frost with snow on whatever faces up, shivering, until 1.2 s after the last tick. The tag has no bit to spare, so it is a change of material: `EnemyAssets::struck_mat` and `cold_mat` are the same shader with `Look::mode.z` at 1 and 2 (`bones` and `frosted` in `src/horde.wgsl`). Every machine works it out from its own `HitMsg`s. Not bosses, not The Static, and no bones in photosensitivity mode. A corpse goes up in its own colours, or in its frost (`orbit::launch`) |
 | Room in front of the lens | `give_room` in `src/horde.wgsl`: a body nearer to the camera than 2.2 times its size (a boss: 1.4) is drawn smaller the nearer it is. The horde comes up from behind Milo, where the camera is. In the main pass and the prepass, not in the shadow maps |
 | The Static after dark | Its own see-through material (`horde::night_material`, `GHOST_NIGHT_ALPHA`), swapped by `daynight::night_static`. Now and then a band of it comes through (not in calm mode), and as it bites the rims of its eyes and mouth burn in full |
 | Level of detail | `horde::detail`: a body under about 40 px tall wears `coarse_meshes[&kind]`, the same model function run with every shape cut half as fine (`cast::coarsely`), and so does one well outside the picture, which is in the shadow maps still. Elites and bosses never do |
@@ -2127,71 +2137,77 @@ The three sliders are gains: master × music, master × effects, with 3 dB of ma
 
 ## 18. UI structure
 
+Rewritten on 2026-12-26 for the face Act I gave the game. The header of each module says more than this section does; `src/ui/kit.rs` is the one to read before building anything.
+
 ### 18.1 Conventions
 
-The UI is Bevy UI (`Node`, `Text`, `Button`, `BackgroundColor`, `BorderColor`, `GlobalZIndex`), built in code. Helpers in `src/ui/mod.rs`: `txt(text, size, color)` bundle; `overlay_root()` full-screen centred column; `button_node()`; font sizes `FONT_BIG` 34, `FONT_MED` 20, `FONT_SMALL` 15; colours `PANEL_BG`, `CARD_BG`, `BTN_BG`, `BTN_HOVER`. `button_hover` recolours every `Button` on `Interaction` change to `BTN_HOVER`/`BTN_BG`, which also overwrites custom button backgrounds (`src/ui/mod.rs:55-64`).
+- **Everything is made of the kit** (`src/ui/kit.rs`): embroidered patches, label tape and cream paper, in Bevy UI built from code. `kit.tape`, `button`, `button_with`, `paper`, `slate`, `patch`, `print` (for reading, never under 13), `scrawl` (Milo in the margin), `punched`, `strip`, `key`, `marked_meter`, and `Tip` for whatever is said when something is pointed at. `kit.rs`, `stock.rs`, `patches.rs`, `typeface.rs` and `lettering.rs` draw all of it into memory at start-up.
+- **Units.** Pages are laid out for 1280x720. `settings::full_ui_scale` multiplies the player's setting (0.75 to 1.5) by the size of the window, so 150 % is a page of 853x480 units on any screen. What does not fit is made smaller as a whole (`FitToScreen`, `fit_column`).
+- **Motion** (`kit::Motion`) owns `UiTransform` and nothing else does. Layout is never animated, a text or a node is written only when it changes, and all of it goes by `Time<Real>` and by the accessibility settings.
+- **Pressing.** Whatever can be pressed carries `Button` and `Tactile` (every button of the kit does). A full-screen node does NOT stop `Interaction` from reaching what lies under it (rule 12 in section 20), so whoever answers a page says whether it is the one on top. A key that has been answered is used up (`ButtonInput::clear_just_pressed`), or the page underneath hears it too. Pages take nothing in the dark (`front::in_sight`).
+- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a pointer that moves takes it away. A new page needs nothing done for it; a question that comes up over a button leads the finger to its answer (`Finger::lead`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
+- **The radio keeps off everything** (`radio::room_for`): the strips go where the page has left room, and wait if it has left none. What a page's buttons and its fitted column take up is known; anything else to be read is marked with `ui::Taken`.
+- **What lies over what** (`GlobalZIndex`): the picture of the world at the very back, HUD -2, damage numbers -1, the hurt vignette 5, level-up, chest and shop 10, pause 20, the JOIN card 30, a card in flight 40, settings 50, the radio 60, the finger 850, a `Tip` 900, the tape between two pages 8000, the iris and its note about 9000.
 
-Screens are rebuilt by despawning and respawning their tree (`MenuRoot`, panel roots) rather than by diffing. **Interaction passes through overlays**: a full-screen node does not block buttons behind it, which is why `main_menu_input` ignores every button except CONNECT/CANCEL while the join overlay is open (`src/ui/menus.rs:245-250`). The settings overlay has no such guard, so clicks reach the main menu underneath.
+### 18.2 Pages
 
-### 18.2 Screens
+What a button of the front of house does is in `menus.rs` for all of them; the pages lay out and draw. `--dev --visit <stop>` photographs any page and `--autodrop --dev --tour <stop>` any state of a run (section 3.1b); `--window WxH` sets the size.
 
-| Screen | Contents | Where |
+| Page | Module | What is on it | To look at it |
+|---|---|---|---|
+| Title | `title`, `logo` | LAUNCH; DAILY with today's name; HOST and JOIN CO-OP; TOMES with the silver, QUESTS with the count; SETTINGS, QUIT, the version; the TANK CAM. To a guest LAUNCH says WARDROBE and JOIN says LEAVE SESSION | `title`, `title:guest`, `title:quests` |
+| JOIN card | `title::join_card`, `menus::join_addr_input` | The address: digits, dots and the colon before a port, 21 characters, the last one marked so that typing replaces it; CTRL V takes the first address out of whatever was copied (`menus::address_in`). What went wrong with the last try | `title:join`, `title:joinport` |
+| Wardrobe | `wardrobe`, `cabin.rs` | Twelve suits on hooks, tried on as they are pointed at; the outline and the way to get it for one that is locked | `wardrobe:buzz`, `wardrobe:locked` |
+| Where to | `route`, `worlds.rs` | The Moon, Mars (charted by One Giant Bonk) and the Dark Moon, which only the longest trip from the Moon goes to, a tier at a time; `MetaSave::is_open` says what can be set out for | `where`, `where:mars`, `where:all` |
+| Tomes | `shelf` | The books, what they cost, which four go along | `tomes`, `tomes:some` |
+| How it went | `receipt` | REWOUND, SIGNAL CLEARED or HOME EARLY, what was won, the receipt, one big button. `CoopNote` says on it why a session ended | `results:won`, `lost`, `early`, `suits`, `guest`, `gone` |
+| Settings | `settings` (the table), `console` (the panel) | GENERAL, DISPLAY, VISION, ASSIST. Each setting is one row of `Setting`: its name, what it does if the name does not say it (`Setting::says`), its kind | `settings:vision` |
+| Level-up, blessing, cache | `panels`, `cards`, `facts` | Up to four cards; REFRESH, BANISH and SKIP on a level-up. The numbers come from putting the real thing on a copy of the sheet; a weapon's lines are what its behaviour reads (`Behavior::many`, `bigger`), and `combat::volley_self_check` fires every weapon to see that they are | `cards`, `cards2`, `cards3`, `deal`, `banish` |
+| Chest, shop | `panels` | What was in it and its price; Shady Guy's three offers | `chest`, `cursedchest`, `shop` |
+| Pause | `panels`, `table` | The build as a kit on a table; BACK TO IT, SETTINGS and the way out, which asks once (`panels::ask`) | `pause` |
+
+In co-op nothing but the player stops behind a page, and it says so (`panels::NOT_WAITING`). A man who goes down is let go of whatever he was bent over (`interact::let_go`); a hand of cards lies there again when he is up.
+
+### 18.3 The HUD
+
+`hud.rs` spawns it. Everything hugs an edge; the middle belongs to the planet.
+
+| Where | What | Module |
 |---|---|---|
-| Main menu | Title, tagline, SILVER total, LAUNCH, HOST CO-OP / JOIN CO-OP, the co-op status line, DAILY (today's name and best), TOMES / QUESTS / SETTINGS / QUIT, a scrolling side panel (tome shop with loadout toggles and +1 buttons, or the quest list with progress) | `src/ui/menus.rs:119-415` |
-| Join overlay | Address being typed (digits and dots, max 15 characters), hints, CONNECT, CANCEL | `src/ui/menus.rs:665-815` |
-| Hero select | 12 cards (locked ones show "???" and the unlock hint), BACK | `src/ui/menus.rs:419-505` |
-| Planet select | Moon and Mars cards only (Dark Moon is reachable only through the Moon T3 chain); tier buttons 1..`max_tier`, tier N enabled once `(planet, N-1)` is cleared; the T3 route line; BACK | `src/ui/menus.rs:509-604` |
-| Results | PLANET SAVED or YOU GOT BONKED; bonks, level, gold, time; silver earned; the daily score; completed quests; CONTINUE | `src/ui/menus.rs:608-662` |
-| HUD | Section 18.3 | `src/ui/hud.rs:60-306` |
-| Card panel | Title (red "PICK ONE TO BANISH" in banish mode), up to 4 rarity-bordered cards, REFRESH/BANISH/SKIP for level-ups | `src/ui/panels.rs:46-256` |
-| Chest panel | Item card with stats and catalyst hint; TAKE (-cost) and LEAVE | `src/ui/panels.rs:260-367` |
-| Shop panel | Gold, 3 item cards with BUY prices or SOLD, WALK AWAY | `src/ui/panels.rs:371-497` |
-| Pause | Stat summary, RESUME, SETTINGS, ABANDON RUN | `src/ui/panels.rs:501-586` |
-| Settings | Master, music, SFX, mouse sensitivity, screen shake: −/+ steppers with a text bar and value; DONE; saves on every change | `src/ui/settings.rs:85-204` |
+| Top, middle | The clock, the world's name, the signal meter; under it the boss's plate and the radio | `hud`, `radio` |
+| Top left | The squad: a visor, a name and a tube each | `coop_hud` |
+| Top right | Bonks, gold, silver | `hud` |
+| Bottom left | His face, the oxygen tube with the shield over it, power-ups | `visor`, `hud`, `chips` |
+| Bottom, middle | The comet, what E would do here, the level on its patch over the XP tube | `hud`, `chips` |
+| Bottom right | Weapons with pips and cooldowns, tomes, items | `tray` |
+| Round the rim | What is over the horizon: what it is and how far | `markers` |
+| In the world | Damage numbers: a pool of 64, one within 1.6 m joins the one before it | `numbers` |
 
-Z-order: settings `GlobalZIndex(50)` over pause (20) over card, chest and shop panels (10) over the HUD.
-
-### 18.3 HUD layout
-
-| Element | Position | Content |
-|---|---|---|
-| Hurt vignette | Full screen | Red, alpha from i-frames |
-| Edge markers | Screen edge | Pool of 24 squares (below) |
-| Dust haze | Full screen | Mars storm tint, alpha up to 0.4 |
-| Timer | Top centre, 44 px | `M:SS`, or `THE STATIC M:SS` |
-| Comet readout | Under the timer | `☄ xN` plus a 12-cell charge bar; `☄ COMET!` flash |
-| Boss bar | Under the timer, middle 50% | Name and HP fill of the boss with the largest `max_hp` |
-| Counters | Top right | BONKS, GOLD, SILVER +run, active powerups with seconds left |
-| Banner | 22% from top | One message at a time, 2.6 s each, fading over the last 0.5 s |
-| Tutorial line | 210 px from bottom | Mission Control text |
-| Prompt | 150 px from bottom | `[E] ...` for the nearest interactable |
-| Bottom cluster | Bottom, middle 64% | Weapon tray (3-letter tag and level per weapon, 2-letter tag and count per item), HP bar with text, XP bar, `LV N` |
-
-Edge markers (`src/ui/hud.rs:446-529`): targets in priority order are bosses (red, 16 px), unused interactables in query order (teleporter green 16 px, chests gold 11 px, Shady Guys purple 11 px, the cage brown 12 px; shrines, Moai and microwave are skipped), then unfinished charge rings (cyan 11 px); the first 24 get markers. A target that projects inside the viewport gets none; otherwise its camera-space direction is clamped to a rectangle 34 px inside the screen edge (flipped when behind the camera). There is no horizon occlusion test.
-
-Damage numbers (`src/ui/numbers.rs`): a pool of 64 text nodes; a hit within 1.6 m of a live hit number merges into its running sum (so swarm fights stay readable); each lives 0.7 s, rises and fades; crits are gold with "!", heals green "+N", dodges cyan "DODGE".
+While he is down in a squad, the way back up has the lower half to itself (`coop_hud::DownPanel`) and the tray steps aside. In large writing whatever is not needed behind a page goes (`hud::keep_panels_clear_of_hud`, `hide_mid_hud_under_panels`).
 
 ### 18.4 Controls
 
-| Input | Context | Action | Where |
+| Input | Where | What it does | Read in |
 |---|---|---|---|
-| W A S D | Playing | Move, relative to the camera | `src/player.rs:396-409` |
-| Mouse | Playing | Yaw and pitch the camera (cursor locked and hidden) | `src/player.rs:783-788,827-839` |
-| Space | Playing | Jump; bunny-hop on landing | `src/player.rs:411` |
-| Left Ctrl or C | Playing | Slide | `src/player.rs:412` |
-| E | Playing | Use the nearest interactable | `src/interact.rs:461` |
-| 1-4 or click | Card panel | Pick a card | `src/ui/panels.rs:160-169` |
-| R / B / S | Level-up panel | Refresh / banish mode / skip (+10 gold) | `src/ui/panels.rs:171-188` |
-| 1 or E / 2 or Esc | Chest panel | Take / leave | `src/ui/panels.rs:328-339` |
-| 1-3 or click / E or Esc | Shop | Buy / walk away | `src/ui/panels.rs:450-491` |
-| Esc | Playing / Paused | Pause / resume | `src/ui/panels.rs:524-576` |
-| Esc | Settings, join overlay | Close / cancel | `src/ui/settings.rs:117`; `src/ui/menus.rs:782` |
-| Digits, period, Backspace, Enter | Join overlay | Edit the IP / connect | `src/ui/menus.rs:786-814` |
-| Space or Enter | Results | Continue | `src/ui/menus.rs:653` |
-| **B** | Playing | **DEV**: summon the stage boss | `src/enemies.rs:925` |
-| **T** | Playing | **DEV**: replay the tutorial | `src/tutorial.rs:43-45` |
+| W A S D, mouse | in a run | move, look round | `player.rs` |
+| Space | in a run | jump; as he lands, hop on | `player.rs` |
+| Shift, Ctrl or C | in a run | slide; in the air, slam | `player.rs` |
+| Q, F, E | in a run | blink, lamp, use what is in front of him | `player.rs`, `interact.rs` |
+| Esc | in a run | pause, and back | `panels.rs` |
+| 1 to 4 | cards | that one | `panels.rs` |
+| R, B, X | a level-up | refresh, banish, skip | `panels.rs` |
+| E or Enter; Esc (also 1 and 2) | a chest, once its card has turned over (0.5 s) | take it; leave it | `panels.rs` |
+| 1 to 3; E or Esc | the shop | buy; walk away | `panels.rs` |
+| arrows, Enter | wherever something can be pressed | the finger | `finger.rs` |
+| Enter or Space | title, wardrobe, chart, results | the big gold button. On the results Space counts once the receipt is out: it is the jump key too | `menus.rs` |
+| arrows | wardrobe, chart, settings | the next suit; the next tier that is open (1 to 3 as well); rows and stops | `wardrobe.rs`, `menus.rs`, `settings.rs` |
+| Tab | settings | next page | `settings.rs` |
+| Esc | any page | back | `menus.rs`, `shelf.rs`, `settings.rs` |
+| Space, Enter, Esc | the farewell | skip it | `director.rs` |
+| F11, Alt+Enter | anywhere | window or whole screen | `screen.rs` |
+| B, T | in a run, with `--dev` | the boss, now; the lessons from the top | `enemies.rs`, `tutorial.rs` |
 
-The tutorial text says "Shift to slide", but slide is Left Ctrl or C (`src/tutorial.rs:24`). S is both "move back" and "skip" (the panel only reads it while open). There is no gamepad support and no key remapping.
+There is no gamepad support and no key remapping.
 
 ---
 

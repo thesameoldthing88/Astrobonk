@@ -6,7 +6,7 @@
 //!
 //! Dev-only, presentation only: not registered in `headless.rs`.
 
-use super::menus::{CoopNote, JoinAddr, JoinOpen, MenuTab};
+use super::menus::{About, CoopNote, JoinAddr, JoinOpen, MenuTab};
 use crate::AppState;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
@@ -139,11 +139,11 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             // `title:slip` is what a host reads out who has a VPN and not the usual port, and
             // `title:joinport` his friend, typing
             let far = "192.168.100.123:50112";
-            world.resource_mut::<CoopNote>().0 = if arg == "slip" {
-                format!("{far}  or  10.8.0.2:50112  or  172.17.0.1:50112\n{}", crate::net::hosting_note(50112).lines().skip(1).collect::<Vec<_>>().join("\n"))
-            } else {
-                String::new()
+            let words = match arg {
+                "slip" => format!("{far}  or  10.8.0.2:50112  or  172.17.0.1:50112\n{}", crate::net::hosting_note(50112).lines().skip(1).collect::<Vec<_>>().join("\n")),
+                _ => String::new(),
             };
+            world.resource_mut::<CoopNote>().say(About::Session, words);
             if arg == "joinport" {
                 world.resource_mut::<JoinAddr>().0 = far.into();
             }
@@ -210,7 +210,9 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             }
             go(world, AppState::Tomes);
         }
-        // `results:won`, `results:lost`, `results:early`, with no world behind them and so no picture
+        // `results:won`, `results:lost`, `results:early`, with no world behind them and so no
+        // picture; `results:gone` as a joiner sees it whose host has left, `results:suits` with
+        // two of them and more quests than there is room for
         "results" => {
             use crate::run::{FinalSheet, RunResult, RunState};
             // (out of the last ones first: whoever leaves them closes the book on that run)
@@ -222,11 +224,18 @@ fn pose(world: &mut World, name: &str, arg: &str) {
             (run.kills, run.total_elapsed, run.boss_kills, run.silver_run, run.gold_collected) = (1204, 581.0, 1, 31, 2310);
             run.final_sheet = FinalSheet { level: 17, gold: 386, ..default() };
             run.result = Some(match arg {
-                "won" => RunResult::Victory,
-                "early" => RunResult::Abandoned,
+                "won" | "suits" => RunResult::Victory,
+                "early" | "gone" => RunResult::Abandoned,
                 _ => RunResult::Death,
             });
-            world.resource_mut::<super::receipt::Remembered>().early = arg == "early";
+            if arg == "gone" {
+                world.resource_mut::<CoopNote>().say(About::Parted, "Lost connection to the host.");
+            }
+            if arg == "suits" {
+                let c = &mut world.resource_mut::<crate::save::MetaSave>().counters;
+                (c.kills, c.pots, c.chests, c.gold) = (9_000, 50, 10, 5_000);
+                (c.chimp_freed, c.static_secs_best) = (true, 130.0);
+            }
             go(world, AppState::Results);
         }
         // the curtain shut, and who walks about in front of it (`dark.rs`)

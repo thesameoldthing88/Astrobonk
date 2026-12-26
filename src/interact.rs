@@ -239,7 +239,7 @@ impl ChestPanel {
     /// He takes what is in it, and pays. It is his there and then; that the chest is empty now is
     /// the host's to say, as with everything the squad has between them.
     pub fn take(&self, by: PlayerId, ps: &mut PlayerState, save: &MetaSave, greed_stacks: u32, uses: &mut MessageWriter<Use>) -> bool {
-        let Some((item, grade)) = self.item.filter(|_| ps.gold >= self.cost) else { return false };
+        let Some((item, grade)) = self.item.filter(|_| ps.gold >= self.cost && !ps.dead) else { return false };
         ps.gold -= self.cost;
         ps.add_item(item, grade);
         ps.recompute_stats(save, greed_stacks);
@@ -676,10 +676,6 @@ pub fn interact_system(
     mut banners: MessageWriter<BannerMsg>,
     particles: Option<Res<ParticleAssets>>,
 ) {
-    if *table.phase != RunPhase::Playing {
-        prompt.0 = None;
-        return;
-    }
     let Ok((ptf, id, intent, mut ps)) = me.single_mut() else { return };
     // a Beacon can't open, buy or teleport (§11: the downed wait for a teammate)
     if ps.dead {
@@ -719,8 +715,8 @@ pub fn interact_system(
             }
         }
         InteractKind::Cage => "[E] Open the cage".into(),
-        InteractKind::Teleporter if squad => "[E] TELEPORT EVERYBODY OUT".into(),
-        InteractKind::Teleporter => "[E] TELEPORT OUT".into(),
+        InteractKind::Teleporter if squad => "[E] Take everybody through the door".into(),
+        InteractKind::Teleporter => "[E] Go through the door".into(),
         InteractKind::RewardChest => "[E] Open the miniboss cache (free)".into(),
     };
     if prompt.0.as_ref() != Some(&line) {
@@ -958,6 +954,19 @@ pub fn take_deals(
     }
 }
 
+/// Every machine: whoever goes down has nothing in his hands any more (§11: the downed wait for a
+/// teammate, and he has to see how long he has got). The chest or the coat he was bent over is
+/// shut; a hand of cards is put aside as it lies, and he finds the same ones when he is back on
+/// his feet ([`open_hands`], `director::levelup_trigger`).
+pub fn let_go(mut hands: ResMut<Hands>, mut table: Table, me: Query<&PlayerState, With<LocalPlayer>>) {
+    if me.single().is_ok_and(|ps| ps.dead) && matches!(*table.phase, RunPhase::LevelUp | RunPhase::Modal) {
+        table.step_back();
+        let aside = hands.gather(&mut table.hand);
+        *hands = aside;
+        *table.phase = RunPhase::Playing;
+    }
+}
+
 /// Every machine: whatever he may pick from is laid out once he is on his feet with nothing else
 /// in front of him, and rolled then, from the sheet he has by then.
 pub fn open_hands(
@@ -967,7 +976,8 @@ pub fn open_hands(
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let Ok(ps) = me.single() else { return };
-    if *table.phase != RunPhase::Playing || ps.dead {
+    // (a level-up he had to put down again comes first: it is lying there)
+    if *table.phase != RunPhase::Playing || ps.dead || table.hand.set_aside() {
         return;
     }
     if let Some((title, options)) = hands.laid.take() {
@@ -985,6 +995,56 @@ pub fn open_hands(
             sfx.write(SfxMsg(Sfx::Shrine));
         }
     }
+}
+
+/// The game's own systems on a bare table: whatever he was bent over when he went down is out of
+/// his hands at once, and what was his lies there again, the same cards, when he is up.
+pub fn self_check() -> Result<(), String> {
+    use bevy::ecs::{message::Messages, system::RunSystemOnce};
+    use crate::content::{characters::SuitKind, planets::PlanetKind};
+    let save = MetaSave::default();
+    for (what, his) in [("a level-up", true), ("a blessing", true), ("a chest", false), ("the coat", false)] {
+        let mut w = World::new();
+        w.init_resource::<RunPhase>();
+        w.init_resource::<ChoicePanel>();
+        w.init_resource::<ChestPanel>();
+        w.init_resource::<ShopPanel>();
+        w.init_resource::<Hands>();
+        w.init_resource::<Messages<SfxMsg>>();
+        w.insert_resource(RunState::new(SuitKind::Buzz, PlanetKind::Moon, 1, &save));
+        w.insert_resource(save.clone());
+        let mut sheet = PlayerState::new(SuitKind::Buzz, &save);
+        match what {
+            "a level-up" => sheet.pending_levelups = 1,
+            "a blessing" => w.resource_mut::<Hands>().picks.push_back(Owed::Blessing),
+            "a chest" => w.resource_mut::<ChestPanel>().open = true,
+            _ => w.resource_mut::<ShopPanel>().open = true,
+        }
+        if !his {
+            w.insert_resource(RunPhase::Modal);
+        }
+        let me = w.spawn((sheet, LocalPlayer)).id();
+        // a frame of it: is there anything in front of him, and which cards?
+        let mut frame = |down: bool| -> Result<(bool, String), String> {
+            if let Some(mut ps) = w.get_mut::<PlayerState>(me) {
+                ps.dead = down;
+            }
+            w.run_system_once(let_go).map_err(|e| e.to_string())?;
+            w.run_system_once(crate::director::levelup_trigger).map_err(|e| e.to_string())?;
+            w.run_system_once(open_hands).map_err(|e| e.to_string())?;
+            let hand = w.resource::<ChoicePanel>();
+            let up = *w.resource::<RunPhase>() != RunPhase::Playing || w.resource::<ChestPanel>().open || w.resource::<ShopPanel>().open;
+            Ok((up, format!("{} {:?}", hand.title, hand.options)))
+        };
+        let (before, down, still, after) = (frame(false)?, frame(true)?, frame(true)?, frame(false)?);
+        if !before.0 || down.0 || still.0 {
+            return Err(format!("{what} and a man who goes down over it: open {}, then {}, then {}", before.0, down.0, still.0));
+        }
+        if after.0 != his || (his && after.1 != before.1) {
+            return Err(format!("{what}, once he is up again: open {}, '{}' where '{}' was", after.0, after.1, before.1));
+        }
+    }
+    Ok(())
 }
 
 /// Every machine: his part of the chests the others open goes straight onto his sheet, up or down

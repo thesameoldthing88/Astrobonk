@@ -30,7 +30,7 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 | `shots` | A weapon's work once it has left the hand: what flies, its ribbon, beams, lightning, fields, swings | `Projectile`, `Beam`, `Arced`, `WeaponFired` ... |
 | `bits` | Every puff, spark, star, chip, ring and stroke, in three meshes | anybody |
 | `orbit` | The dead: the hold, the launch, the twinkle, and the ring they make | `Gone` |
-| `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
+| `horde` | Who the enemies are: their bodies, their faces, how they move, what a hit, a wind-up or a death looks like on them, what lightning and cold leave on them (`marks`), and the light round an elite. All of it posed on the GPU from the 32 bits `horde::act` writes on each body | `Enemy` and what it is about to do |
 | `prints` | Boot prints, the shell's trough, step and landing dust, rail sparks | `Milo.gait` |
 | `pickups` | What loot looks like, how it is thrown, bounces and is pulled in | `Pickup` |
 | `events/` | What the sky does twice a stage, a module each: the show, and `Air`, the one word on what an event does to the sun, the light and the air of the place (`daynight` and `sky` read it; neutral while there is none). `gaze` is everybody looking at it | `events::Event`: which, since when, its seed |
@@ -54,13 +54,15 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 5. **Hitstop belongs to the body, not the game.** A body holds before it flies (`orbit`); the
    clock only stops for bosses and evolutions (`fx::Hitstop`).
 6. **Photosensitivity.** `Bits.calm` means nothing may flicker, strobe or flash more than the
-   shared gate (`fx::FlashGate`) allows. Check it before adding anything that repeats.
+   shared gate (`fx::FlashGate`) allows. Check it before adding anything that repeats. And for
+   everybody: nothing blinks three times a second. A body in the crowd is white for at most a tenth
+   of a second in every third of one (`horde::act`, `FLASH`); what hits it in between makes it flinch,
+   and it keeps its face.
 7. **Nothing you fire hides what comes for you.** Clouds, stars and lasers keep to a share of the
    picture however near the lens they are (`bits::CLOUD_SHARE` and its neighbours); smoke goes
    outward and leaves the middle open.
 8. **Budgets.** `MAX_BITS`, `MAX_STROKES`, 900 prints, one mesh each. Decorative bits are
    `.filler()`, which gives way first when the sky is full.
-
 9. **Pick the colour the screen should show.** The sun, the exposure and the tone curve are undone
    for you: `scenery::paints(world).lit(0xRRGGBB)` is the paint that looks like that in full sun,
    `.glow(0xRRGGBB, how)` a light that looks like that day or night (`toon::scene_color`).
@@ -70,7 +72,11 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
    may poke up through without cutting it.
 11. **Nothing in front of the lens.** What stands tall in `scenery/` ducks out of it by itself
    (`make_way`). Anything else that can come between the camera and him has to think of it.
-12. **What the sky does is over there.** An event comes over the horizon he is looking at and stands to
+12. **What is there for three pictures has not been seen.** At 30 metres a second a shot has arrived
+   after a tenth of a second, and it left from behind his back. Whatever is that quick leaves its line
+   in the air a moment longer than itself (`shots::AFTERGLOW`), pulled in after it from behind, and
+   lands with a star on the skin of whoever it hit, on the side it came from.
+13. **What the sky does is over there.** An event comes over the horizon he is looking at and stands to
    one side of the middle, where the radio is; and whatever is as big as a house opens where he is.
 
 ## Drawing something new
@@ -78,7 +84,10 @@ crate::fx::draw(&mut commands, move |b: &mut Bits| b.boom(at, up, 4.0, tint)); /
 - Something that happens once: `Bit::new(shape, pos, up, size, life, colour)` with `.vel`, `.to`
   (colour at the end), `.after` (a delay), `.falls`, `.drag`, `.spin`. Ask for what you mean
   first: `hit`, `star`, `leave`, `puff`, `smoke`, `chip`, `shatter`, `ring`, `glint`, `zap`,
-  `dust`, `cheer`, `boom`, `splat`, `scorch`. Smoke is `bits::SMOKE` or the world's own `Bits.dust`.
+  `dust`, `cheer`, `boom`, `splat`, `ragu`, `scorch`. Smoke is `bits::SMOKE` or the world's own `Bits.dust`.
+- Lightning is `Shape::Bolt`: ink, colour and a white wire, from head to head, never through the middle
+  of a body. `Shape::Zap` is a crackle, for what is small.
+- Red on the ground is dinner (`ragu`: tomato, pasta, basil) or it is danger. It is never blood.
 - Something that is there while it is there: a stroke, drawn again every frame after
   `bits::step`: `ribbon`, `cord`, `band` (the edge of a field on the ground), `shaft`; `laser` with
   the `wash` it throws on the ground and, for too much of it, a `coil`; `beam` for a bolt in ink
