@@ -117,7 +117,8 @@ Every page there is keeps its place in the menus, and has a thing in the camp th
 | The dummy | a flight bag on a stick, in a judge's wig: hit it, it shows the numbers |
 
 Overhead hangs his own small ring: one of everybody he has ever bonked, and in between them, large, asleep, the five
-big ones. (Act IV's codex is a telescope that stands here.)
+big ones. (Leave room: Act IV puts a telescope here, a small fridge, a folding table and one button that says not to
+press it.)
 
 **It gets nicer.** With every piece of the mast somebody has been busy. Nothing says so; it is just there when he
 wakes up.
@@ -276,8 +277,9 @@ is used here for something else, and nothing is explained.
 
 **The place.** 24 m. One small green hill, one tree with a swing, washing on a line, bees, a fence where there is
 nothing to fence off, and one house: small, white, with a kitchen window that has a light in it and a dish on the roof
-made out of a wok. It is a summer evening. The sky is a real sky, with real clouds, and high up, very small, hang five
-worlds, each with the ring he gave it.
+made out of a wok. (Build the grass, the step, the flap in the door and the kitchen so that they hold up from fifteen
+centimetres above the ground: somebody else will come this way in `ACT_FOUR.md` §9.) It is a summer evening. The sky
+is a real sky, with real clouds, and high up, very small, hang five worlds, each with the ring he gave it.
 
 **The order of things.**
 1. The iris opens, the round window opens, and he is standing outside a green front door which for the first time has

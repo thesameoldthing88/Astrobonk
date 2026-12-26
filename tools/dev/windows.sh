@@ -74,4 +74,5 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f in sorted(os.listdir(d)):
         z.write(os.path.join(d, f), "ASTROBONK/" + f)
 PY
+rm -rf "${D%/*}"
 ls -la "$OUT"; echo "PACKED $(git rev-parse --short HEAD)"

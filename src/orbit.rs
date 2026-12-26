@@ -287,7 +287,11 @@ pub fn launch(
     }
     let mut rng = rand::thread_rng();
     let look = cam.single().ok().map(|c| Vec3::from(c.forward()));
-    let mut room = ORBIT_FLIERS.saturating_sub(fliers.iter().len());
+    // (a film sends up in three seconds, all over the world, what a run sends up in ten minutes:
+    // no limit for its extras, who are hit from nowhere, and each to the ring over his own head)
+    let film = crate::dev_flag("--film");
+    let most = if film { 4 * ORBIT_RIDERS } else { ORBIT_FLIERS };
+    let mut room = most.saturating_sub(fliers.iter().len());
     for g in gone.read() {
         let up = g.pos.normalize_or(Vec3::Y);
         let near = astronauts.iter().min_by(|a, b| a.0.translation.distance_squared(g.pos).total_cmp(&b.0.translation.distance_squared(g.pos)));
@@ -298,7 +302,8 @@ pub fn launch(
             near.and_then(|(_, m)| m?.holding()).map_or(bits::GOLD, |w| bits::lin(w.def().color))
         };
         let way = show(knock, up, look, &mut rng);
-        let slot = orbit.book(way + up * 0.6, g.heft, tint, &mut rng);
+        let extra = film && g.way == Vec3::ZERO;
+        let slot = orbit.book(if extra { up } else { way + up * 0.6 }, g.heft, tint, &mut rng);
         if let Some(bits) = bits.as_deref_mut() {
             // Photosensitivity: the white star is a flash, and flashes draw on the screen's one
             // under-3/s budget. A boss always gets its star (one a stage) and spends it too.
