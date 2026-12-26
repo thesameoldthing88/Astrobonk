@@ -316,7 +316,7 @@ pub fn launch(
                     gate.allow(now)
                 };
             if star && g.wait <= 0.0 {
-                bits.star(&Blow { pos: g.pos, up, way: knock, tint, body: g.body, weight: g.heft.weight(), crit: g.crit });
+                bits.star(&Blow { pos: g.pos, up, way: knock, tint, body: g.body, weight: g.heft.weight(), force: 1.0, crit: g.crit });
             }
         }
         if room == 0 {
@@ -427,7 +427,7 @@ pub fn fly(
             if f.hold <= 0.0 {
                 if let Some(bits) = bits.as_deref_mut() {
                     let foot = planet.surface_point(f.up);
-                    bits.leave(&Blow { pos: f.from, up: f.up, way: f.way, tint: f.tint, body: f.body, weight: f.heft.weight(), crit: f.crit }, foot);
+                    bits.leave(&Blow { pos: f.from, up: f.up, way: f.way, tint: f.tint, body: f.body, weight: f.heft.weight(), force: 1.0, crit: f.crit }, foot);
                 }
             }
             continue;

@@ -226,6 +226,48 @@ pub struct Skin;
 /// Points kept of each ribbon.
 const LINE: usize = 11;
 
+/// What is fast has arrived after two or three pictures, and nobody has seen it. So its line stays
+/// in the air for this long after it, and is pulled in after the shot from behind.
+const AFTERGLOW: f32 = 0.16;
+/// A shot has arrived when it is this far from the middle of somebody (`combat::projectile_step`
+/// asks no more than that): the rest of the way its line goes alone.
+const SHORT: f32 = 1.0;
+
+/// The line of a shot that is no more.
+pub struct Glow {
+    owner: Option<Entity>,
+    /// The newest first, the last of them where it came from.
+    pts: Vec<Vec3>,
+    width: f32,
+    col: Vec3,
+    alpha: f32,
+    /// Seconds since there was a shot at the end of it.
+    age: f32,
+}
+
+fn glows_on(kind: WeaponKind) -> bool {
+    use WeaponKind::*;
+    matches!(kind, LaserPistol | GatlingLaser | RivetGun | Riveter9000 | Kunai | BladeStorm)
+}
+
+/// `pts` without the last `cut` (0..1) of its length.
+fn pulled_in(pts: &[Vec3], cut: f32) -> Vec<Vec3> {
+    let whole: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut left = whole * (1.0 - cut.clamp(0.0, 1.0));
+    let mut out = Vec::with_capacity(pts.len());
+    out.extend(pts.first());
+    for w in pts.windows(2) {
+        let d = w[0].distance(w[1]);
+        if d >= left {
+            out.push(w[0].lerp(w[1], left / d.max(1e-4)));
+            break;
+        }
+        left -= d;
+        out.push(w[1]);
+    }
+    out
+}
+
 type AnyBody = Or<(With<Projectile>, With<Drone>, With<Disc>, With<Meatball>, With<YoYoBody>, With<Wisp>)>;
 
 /// Give every body that has none a model, and send it off from the right end of the right weapon.
@@ -293,7 +335,8 @@ pub fn dress(
             flown: 0.0,
             puffed: 0.0,
             last: tf.translation,
-            lines: vec![VecDeque::with_capacity(LINE + 1); look(kind).tips.len()],
+            // (from the end of the barrel, so there is a line in the very first picture of it)
+            lines: vec![mouth.filter(|_| glows_on(kind)).into_iter().collect(); look(kind).tips.len()],
         });
     }
 }
@@ -304,7 +347,9 @@ fn muzzle(bits: &mut Bits, kind: WeaponKind, at: Vec3) {
     match kind {
         // ten a second is a strobe, not a flash
         WeaponKind::GatlingLaser if bits.calm => {}
-        WeaponKind::LaserPistol | WeaponKind::GatlingLaser => bits.glint(at, 0.34, 0.09, col * 2.4),
+        // (its rays have to reach out from behind him: that is where the camera is)
+        WeaponKind::LaserPistol => bits.glint(at, 0.78, 0.11, col * 2.4),
+        WeaponKind::GatlingLaser => bits.glint(at, 0.42, 0.09, col * 2.4),
         WeaponKind::RivetGun | WeaponKind::Riveter9000 if !bits.calm => {
             let up = at.normalize_or(Vec3::Y);
             bits.add(Bit::new(Shape::Burst { points: 6 }, at, up, 0.26, 0.09, WHITE_HOT).to(col * 1.6).spin(rand::random::<f32>() * TAU, 0.0).filler());
@@ -330,15 +375,28 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 pub fn follow(
     time: Res<Time>,
     mut bits: ResMut<Bits>,
-    mut bodies: Query<(&mut Wake, &Transform, Option<&YoYoBody>), Without<Skin>>,
+    mut bodies: Query<(Entity, &mut Wake, &Transform, Option<&YoYoBody>), Without<Skin>>,
     mut skins: Query<&mut Transform, With<Skin>>,
     owners: Query<(&Transform, &Milo), (Without<Skin>, Without<Wake>)>,
     (pay, echoes): (Query<&crate::arsenal::WeaponProcs>, Query<&Echo>),
     places: Query<&GlobalTransform>,
+    mut glows: Local<bevy::ecs::entity::EntityHashMap<Glow>>,
 ) {
     let dt = time.delta_secs();
     let mut rng = rand::thread_rng();
-    for (mut w, tf, yoyo) in &mut bodies {
+    // ---- the lines of those who have arrived
+    glows.retain(|e, g| {
+        if bodies.contains(*e) {
+            return true;
+        }
+        let k = g.age / AFTERGLOW;
+        g.age += dt;
+        if k < 1.0 && g.pts.len() >= 2 {
+            bits.of(g.owner, |b| b.ribbon(pulled_in(&g.pts, k), g.width * (1.15 - 0.55 * k), g.col, g.alpha));
+        }
+        k < 1.0
+    });
+    for (e, mut w, tf, yoyo) in &mut bodies {
         let w = &mut *w;
         let l = look(w.kind);
         w.age += dt;
@@ -374,7 +432,12 @@ pub fn follow(
             if line.len() >= 2 && l.width > 0.0 {
                 // (a long way between points shows as corners, on what goes round in a ring)
                 let pts: Vec<Vec3> = std::iter::once(p).chain(line.iter().skip(1).copied()).collect();
-                bits.of(w.owner, |b| b.ribbon(finer(&pts, if gap > 0.3 { 3 } else { 1 }), l.width * tf.scale.x.max(0.4), col, l.alpha));
+                let width = l.width * tf.scale.x.max(0.4);
+                bits.of(w.owner, |b| b.ribbon(finer(&pts, if gap > 0.3 { 3 } else { 1 }), width, col, l.alpha));
+                if glows_on(w.kind) {
+                    let on = p + step.normalize_or_zero() * SHORT;
+                    glows.insert(e, Glow { owner: w.owner, pts: std::iter::once(on).chain(pts).collect(), width, col, alpha: l.alpha, age: 0.0 });
+                }
             }
         }
 
@@ -846,6 +909,15 @@ pub fn assembly(mut bits: ResMut<Bits>, q: Query<(&EvolvePop, &Transform)>) {
 /// Headless self-check: everything that flies has a model to fly as, about the size it hits at,
 /// and every barrel ends within arm's reach.
 pub fn self_check() -> Result<(), String> {
+    // a line that is pulled in keeps its head and loses its tail, by the metre
+    let line = [Vec3::ZERO, Vec3::X, Vec3::X * 3.0, Vec3::X * 4.0];
+    for (cut, left) in [(0.0, 4.0), (0.25, 3.0), (0.5, 2.0), (0.9, 0.4), (1.0, 0.0)] {
+        let pts = pulled_in(&line, cut);
+        let long: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+        if pts[0] != line[0] || (long - left).abs() > 1e-3 {
+            return Err(format!("a line of 4 m without {cut} of it is {long} m long and begins at {}", pts[0]));
+        }
+    }
     for kind in WeaponKind::all() {
         let far = armory::muzzle(kind).length();
         if !(far <= 1.0) {

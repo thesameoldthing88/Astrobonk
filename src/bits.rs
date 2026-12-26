@@ -266,6 +266,8 @@ pub struct Blow {
     pub body: Vec3,
     /// 1 = one of the crowd, 2 = an elite, 4 = a boss.
     pub weight: f32,
+    /// How much of it that cost (0..1; everything it had = 1).
+    pub force: f32,
     pub crit: bool,
 }
 
@@ -363,18 +365,19 @@ impl Bits {
         self.list.push(b);
     }
 
-    /// A blow that landed and did not kill: a small flash and a few sparks the way it went.
+    /// A blow that landed and did not kill: a small flash and a few sparks the way it went, as big
+    /// as the hole it made.
     pub fn hit(&mut self, b: &Blow) {
         let mut rng = rand::thread_rng();
-        let k = if b.crit { 1.0 } else { 0.55 } * b.weight.sqrt();
+        let k = if b.crit { 1.0 } else { 0.50 + 0.42 * b.force } * b.weight.sqrt();
         let way = if b.way.length_squared() > 1e-4 { b.way.normalize() } else { b.up };
         self.add(
-            Bit::new(Shape::Burst { points: if b.crit { 9 } else { 6 } }, b.pos, b.up, 0.62 * k, if b.crit { 0.14 } else { 0.09 }, WHITE_HOT)
+            Bit::new(Shape::Burst { points: if b.crit { 9 } else { 6 } }, b.pos, b.up, 0.62 * k, if b.crit { 0.17 } else { 0.13 }, WHITE_HOT)
                 .to(b.tint * 1.6)
                 .spin(rng.gen_range(0.0..6.3), 0.0)
                 .filler(),
         );
-        for _ in 0..if b.crit { 7 } else { 2 } {
+        for _ in 0..if b.crit { 7 } else { 2 + (2.0 * b.force) as usize } {
             let v = near(way + b.up * 0.35, 0.5, &mut rng) * rng.gen_range(8.0..15.0) * k.max(0.7);
             self.add(Bit::new(Shape::Spark, b.pos, b.up, 0.10 * k.max(0.7), rng.gen_range(0.14..0.26), WHITE_HOT).to(b.tint).vel(v).drag(5.0).falls(9.0).filler());
         }
@@ -1905,7 +1908,7 @@ pub fn self_check() -> Result<(), String> {
         return Err(format!("yours, a friend's, nobody's and nobody's again came out {thin:?} thinner"));
     }
     bits.clear();
-    let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, crit: false };
+    let blow = Blow { pos: Vec3::Y * 65.0, up, way: Vec3::X, tint: GOLD, body: CREAM, weight: 1.0, force: 1.0, crit: false };
     for _ in 0..400 {
         bits.fresh = (0, 0);
         bits.star(&blow);

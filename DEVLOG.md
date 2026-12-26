@@ -13,6 +13,26 @@ Three things were not:
   tomato, with spaghetti in it and two leaves of basil, and it is not the orange of a warning either.
 - The bones blink twice a shock and at most once a second, under the three a second that are safe for
   everybody, and not at all for whoever asked for fewer flashes.
+- **Whoever stood in anything quick had no face.** A Shambler among nine discs was hit fifteen times a
+  second and was white for all of it: a crowd of paper cut-outs, and strobing on top. Now a body is white for
+  a tenth of a second in every third of one at most, and only flinches in between (`horde::acting`, `FLASH`).
+- **Nobody had ever seen the Laser Pistol fire**, and it is the first thing two of the suits hold. Its shot
+  is gone after three pictures, it starts behind his back, it was taken away a metre and a half short of
+  whoever it hit, and the star that marks the hit was drawn inside him. Now the muzzle flash reaches out from
+  behind him, the shot's line hangs in the air for a sixth of a second and is pulled in after it, all the way
+  to the body, and the star sits on the skin, on the side it came from, as big as what it cost. The same for
+  the Kunai, the Rivet Gun, the Gatling Laser and what they grow into; and the star is every weapon's.
+
+## 2026-12-26 — The old compiler
+A laptop without a Vulkan driver draws by DirectX 12, and there Microsoft's old shader compiler turns ours
+into its own. Nobody had ever asked it. Asked, with every shader of all three worlds: it takes them all.
+But it takes its time, half a minute for the crowd alone, and the curtain used to give up after two and a half
+seconds without progress: **the first run on such a machine would have been a fight against nobody you
+could see.**
+- Where that compiler works the curtain waits for it (`curtain::PATIENCE`), HIM walking his little walk in the
+  dark, and after eight seconds the note says why. It happens once each time the game is started, not at
+  every curtain.
+- Shaders were being built by one thread out of four. Now by all but one (`ignition::hands`), everywhere.
 
 ## 2026-12-26 — The first second of the program
 Two Windows builds had gone out, and nobody had ever opened one of them in a window: under Wine only the

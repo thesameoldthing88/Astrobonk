@@ -170,7 +170,7 @@ fn main() {
     playlog::open();
     ignition::choose();
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
+        .add_plugins(DefaultPlugins.set(ignition::hands()).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "ASTROBONK".into(),
                 mode: screen::opening_mode(),

@@ -33,6 +33,7 @@ use crate::AppState;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
+use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -50,9 +51,10 @@ const PEEK_R: f32 = 0.145;
 /// Frames in a row without anything left to build before it is believed. (The renderer is a
 /// frame or two behind, and a new mesh takes one to get there.)
 const STILL_FRAMES: u32 = 5;
-/// Nobody is kept in the dark longer than this, nor when nothing has moved for so long.
-const PATIENCE: f32 = 12.0;
-const STUCK: f32 = 2.5;
+/// Nobody is kept in the dark longer than this, nor when nothing has moved for so long. Where the
+/// paint is mixed slowly (`ignition::mixes_slowly`) it is the second pair: a crowd that bites and
+/// is not there to be seen is worse than the dark.
+const PATIENCE: [(f32, f32); 2] = [(12.0, 2.5), (90.0, 45.0)];
 /// After this much of it, something moves in the dark.
 const DOTS_AFTER: f32 = 0.7;
 /// A thin line of light round the hole.
@@ -288,7 +290,7 @@ fn call_for_dark(mut c: ResMut<Curtain>, pending: Res<PendingStage>, run: Option
 }
 
 /// Up, once there is nothing left to build.
-fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen: Res<Kitchen>, mut c: ResMut<Curtain>, cast: Query<(), With<Understudy>>) {
+fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen: Res<Kitchen>, card: Option<Res<RenderAdapterInfo>>, mut c: ResMut<Curtain>, cast: Query<(), With<Understudy>>) {
     kitchen.0.open.store(c.opening && c.clock > PEEK.0, Relaxed);
     if !c.is_dark() || c.planet || c.waiting.is_some() || *state.get() == AppState::Boot {
         return;
@@ -299,7 +301,8 @@ fn wait_in_the_dark(time: Res<Time<Real>>, state: Res<State<AppState>>, kitchen:
     c.dark += dt;
     c.still = if left == 0 { c.still + 1 } else { 0 };
     c.stuck = if left == c.stuck.0 { (left, c.stuck.1 + dt) } else { (left, 0.0) };
-    let tired = c.dark > PATIENCE || (left > 0 && c.stuck.1 > STUCK);
+    let (patience, stuck) = PATIENCE[crate::ignition::mixes_slowly(card.as_deref()) as usize];
+    let tired = c.dark > patience || (left > 0 && c.stuck.1 > stuck);
     if c.still >= STILL_FRAMES || tired {
         info!("CURTAIN up after {:.2} s of dark: {} built, {left} still cooking, {} understudies", c.dark, kitchen.0.served.load(Relaxed), cast.iter().count());
         c.opening = true;

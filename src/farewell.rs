@@ -346,7 +346,7 @@ pub fn direct(
     if t < HOLD {
         if take.beats == 0 {
             take.beats = 1;
-            bits.star(&Blow { pos: take.stand.translation, up, way: take.way, tint: take.tint, body: WHITE_HOT, weight: 2.2, crit: true });
+            bits.star(&Blow { pos: take.stand.translation, up, way: take.way, tint: take.tint, body: WHITE_HOT, weight: 2.2, force: 1.0, crit: true });
             shake.add(0.9);
         }
         let shiver = Vec3::new(rng.gen_range(-1.0..1.0), rng.gen_range(-1.0..1.0), rng.gen_range(-1.0..1.0)) * 0.06;
@@ -358,7 +358,7 @@ pub fn direct(
     let a = t - HOLD;
     if take.beats == 1 {
         take.beats = 2;
-        bits.leave(&Blow { pos: take.stand.translation, up, way: take.way, tint: take.tint, body: WHITE_HOT, weight: 2.2, crit: true }, planet.surface_point(up));
+        bits.leave(&Blow { pos: take.stand.translation, up, way: take.way, tint: take.tint, body: WHITE_HOT, weight: 2.2, force: 1.0, crit: true }, planet.surface_point(up));
         shake.add(0.5);
     }
     // up and over: higher than the horde goes, because everybody is watching this one

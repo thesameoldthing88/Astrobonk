@@ -1330,7 +1330,7 @@ pub fn apply_hits(
             if let Some(bits) = bits.as_deref_mut() {
                 if e.hp > 0.0 && !blocked && (lands || crit) && stars < STARS {
                     stars += 1;
-                    bits.of(msg.source, |b| star(b, &e, tf.translation, msg, crit, boss.is_some()));
+                    bits.of(msg.source, |b| star(b, &e, tf.translation, msg, amount, crit, boss.is_some()));
                 }
             }
             // lifesteal: chance to heal 1 — heals the SHOOTER, not an arbitrary player
@@ -1425,16 +1425,20 @@ fn tint(hit: &HitMsg) -> Vec3 {
     hit.weapon().map_or(crate::bits::CREAM, |w| crate::bits::lin(w.def().color))
 }
 
-/// What a blow looks like: a star where it landed, on the side it came from.
-fn star(bits: &mut crate::bits::Bits, e: &Enemy, at: Vec3, hit: &HitMsg, crit: bool, boss: bool) {
+/// What a blow looks like: a star where it landed, on the side it came from. On the skin: it used
+/// to be half a body further in, where nobody has ever seen one.
+fn star(bits: &mut crate::bits::Bits, e: &Enemy, at: Vec3, hit: &HitMsg, amount: f32, crit: bool, boss: bool) {
     let from = hit.knock.normalize_or_zero();
+    // (what a joiner sees of the crowd is not told how much it had: 1)
+    let had = if e.max_hp > 1.0 { e.max_hp } else { e.kind.def().hp.max(1.0) };
     bits.hit(&crate::bits::Blow {
-        pos: at + e.dir * 0.15 - from * 0.35 * e.scale,
+        pos: at + e.dir * 0.20 - from * (0.62 * e.scale + 0.08),
         up: e.dir,
         way: hit.knock,
         tint: tint(hit),
         body: tint(hit),
         weight: if boss { 2.4 } else if e.elite { 1.5 } else { 1.0 },
+        force: (amount / had).clamp(0.0, 1.0).sqrt(),
         crit,
     });
 }
@@ -1519,7 +1523,7 @@ pub fn foresee_hits(
         }
         if let Some(bits) = bits.as_deref_mut().filter(|_| lands && stars < STARS) {
             stars += 1;
-            bits.of(hit.source, |b| star(b, &e, tf.translation, hit, crit, boss));
+            bits.of(hit.source, |b| star(b, &e, tf.translation, hit, amount, crit, boss));
         }
     }
 }

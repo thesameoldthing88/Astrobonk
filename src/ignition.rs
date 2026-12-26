@@ -12,6 +12,7 @@
 //! whole program with it, where there is nobody left to start it again: the note still says
 //! "trying", and the next start goes by the next way.
 
+use bevy::app::{TaskPoolOptions, TaskPoolPlugin, TaskPoolThreadAssignmentPolicy};
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use std::path::{Path, PathBuf};
@@ -108,6 +109,20 @@ pub fn goodbye() {
     }
 }
 
+/// Who works on what. The engine gives a quarter of the machine to its painters (the threads that
+/// build pipelines), which on a small laptop is one man with a hundred pots to mix before the
+/// curtain can go up. Nobody else has anything to do in the dark, so there are nearly as many of
+/// them here as there are cores; once the paint is mixed they sit down and cost nothing. The
+/// others are as many as the engine would have taken.
+pub fn hands() -> TaskPoolPlugin {
+    let cores = bevy::tasks::available_parallelism();
+    let quarter = ((cores as f32 * 0.25).round() as usize).clamp(1, 4);
+    let (reading, painting, playing) = (quarter, cores.saturating_sub(1).clamp(1, 8), cores.saturating_sub(2 * quarter).max(1));
+    let just = |n| TaskPoolThreadAssignmentPolicy { min_threads: n, max_threads: n, percent: 0.0, on_thread_spawn: None, on_thread_destroy: None };
+    let all = reading + painting + playing;
+    TaskPoolPlugin { task_pool_options: TaskPoolOptions { min_total_threads: all, max_total_threads: all, io: just(reading), async_compute: just(painting), compute: just(playing) } }
+}
+
 pub struct IgnitionPlugin;
 
 impl Plugin for IgnitionPlugin {
@@ -126,6 +141,13 @@ fn what_draws(card: Option<Res<RenderAdapterInfo>>) {
 /// The computer paints all of this without a graphics card, and somebody should tell him.
 pub fn by_hand(card: Option<&RenderAdapterInfo>) -> bool {
     !crate::dev_mode() && card.is_some_and(|c| format!("{:?}", c.device_type) == "Cpu")
+}
+
+/// By way of DirectX 12 it is Microsoft's old compiler that mixes the paint (a new one would have
+/// to lie beside the game). It mixes all of ours, and it takes its time: 14 to 27 seconds over the
+/// crowd's alone, on a busy machine, where the others take a blink. Whoever waits has to know.
+pub fn mixes_slowly(card: Option<&RenderAdapterInfo>) -> bool {
+    card.is_some_and(|c| format!("{:?}", c.backend) == "Dx12")
 }
 
 /// The curtain has gone up once: every pipeline of the title was built, and there was a picture.
