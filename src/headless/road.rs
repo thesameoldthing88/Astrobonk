@@ -357,8 +357,9 @@ fn walks(
         Does::Listens => {
             at(door, 1.7);
             let ago = run.rung.map_or(99.0, |r| r.ago);
-            // (whoever was hit just before is still on his way)
-            if road.here.stood.is_empty() && ago > 0.8 {
+            // (whoever was hit just before is still on his way, and whoever was in the middle of a leap comes
+            // down first)
+            if road.here.stood.is_empty() && ago > METEOR_AIR_SECS + 0.1 {
                 road.here.stood = horde.iter().filter(|(e, ..)| !parts.contains(*e)).map(|(id, e, _)| (id, e.dir)).collect();
             }
             // (and whoever is pushed or pulled goes where he is pushed)

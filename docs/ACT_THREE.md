@@ -96,9 +96,9 @@ the same world: one more run must never be further away than one key.
   likes. The table is in `lunch.rs`, next to the walkers'. He falls from 70 m, so that the box is empty just before he is
   down.
 - **And the horde needs a minute to notice him.** Whoever walks through a door comes out of a storm into a storm. Whoever
-  starts on Pebble came out of a capsule into thirty of them a second, with a bag he had only just looked into. So a quarter
-  of them comes at first and all of them after sixty seconds (`LATE_START_QUIET`); how tough they are and how hard they
-  hit is the same from the first second.
+  starts on Pebble came out of a capsule into thirty of them a second, with a bag he had only just looked into. So one in
+  seven of them comes at first and all of them after sixty seconds (`LATE_START_QUIET`); how tough they are and how hard
+  they hit is the same from the first second.
 - **The Static Radio** brings The Static ninety seconds early, and on every world but the Moon that is before the boss's
   own mark. So then he comes with it. (Nobody came at all, and the way out never opened: `--journey` found it.)
 - **`--planet` and `--from` are two things.** The first puts him down somewhere with nothing, for tests and for looking.

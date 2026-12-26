@@ -596,7 +596,7 @@ pub const LATE_START_SHARE: f32 = 1.0;
 /// ...and how long the horde takes to find out that he is there: whoever walks through a door comes out
 /// of a storm into a storm, but he comes out of a capsule, with a lunch box he has only just looked
 /// into. So much of it comes for him at first, and all of it after so many seconds.
-pub const LATE_START_QUIET: (f32, f32) = (0.25, 60.0);
+pub const LATE_START_QUIET: (f32, f32) = (0.15, 60.0);
 /// Whoever waits on a world has been rung for: what a full minute still on the clock is worth when
 /// he falls. (Every two of them are a card more in his chest as well: `door::pay_out`.)
 pub const GOLD_A_MINUTE: u64 = 60;
