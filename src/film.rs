@@ -105,6 +105,10 @@ impl Reel {
     pub fn rolling(&self) -> bool {
         self.leader == 0
     }
+    /// The second of the scene from which on it is kept.
+    pub fn from(&self) -> f32 {
+        self.from
+    }
     pub fn cast(&mut self) -> &mut Vec<Entity> {
         &mut self.cast
     }

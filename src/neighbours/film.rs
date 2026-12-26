@@ -308,7 +308,8 @@ fn join_in(
 ) {
     let Ok(p) = me.single() else { return };
     let to_come = to_come.get_or_insert_with(|| crate::bestiary::kinds_from_args("--with").into_iter().enumerate().collect());
-    if reel.t() < 0.1 || to_come.is_empty() {
+    // (as the stretch that is kept begins, or he has bonked them before anybody saw them)
+    if reel.t() < (reel.from() - 0.3).max(0.1) || to_come.is_empty() {
         return;
     }
     let (up, ahead) = (p.dir, flat(rig.forward, p.dir));
