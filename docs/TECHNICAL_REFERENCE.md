@@ -447,7 +447,7 @@ State hooks:
 | `Modal` | `Playing` | Card picked; chest TAKE/LEAVE; shop closed | `src/ui/panels.rs:254-255,360-365,492-495` |
 | `Playing` | `Paused` | Esc | `src/ui/panels.rs:524-527` |
 | `Paused` | `Playing` | Esc or RESUME (unless the settings overlay is open) | `src/ui/panels.rs:568-576` |
-| `Paused` | `Dead` | ABANDON RUN, once he has said yes to it (`panels::ask`; also sets `RunResult::Death`) | `src/ui/panels.rs` |
+| `Paused` | `Dead` | ABANDON RUN, once he has said yes to it (`panels::ask`; also sets `RunResult::Abandoned`, which banks like a death) | `src/ui/panels.rs` |
 | `Playing` | `Dead` | Every astronaut's `PlayerState.dead` is true (host/solo) | `src/director.rs:240-252` |
 | any | `Playing` | `enter_run`, `stage_transition`, `client_stage_transition`, `bank_results` | `src/main.rs:448`; `src/director.rs:231,344`; `src/netenemy.rs:832` |
 | `LevelUp`/`Modal` | `Playing` | Dev: `--autopick`; headless bot | `src/main.rs:455-480`; `src/headless.rs:40-58` |
@@ -475,7 +475,7 @@ Systems that deliberately use `Time<Real>` and keep running while paused: `shake
 
 **Death.** `apply_player_hits` sets `dead` at HP ≤ 0 (`src/combat.rs:1019-1022`) → `downed_watch`: when every `Player`'s `PlayerState` is dead, `result = Death`, `RunPhase::Dead` (`src/director.rs:240-252`) → virtual time pauses → `death_watch` counts 1.6 real seconds → `Results`.
 
-**Abandon.** Pause → ABANDON RUN → "sure?" → YES, END IT sets `result = Death` and `RunPhase::Dead`, then the death path runs (`src/ui/panels.rs:577-582`). On a client nothing runs `death_watch`, so an abandoning joiner stays dead until the host's next stage change.
+**Abandon.** Pause → ABANDON RUN → "sure?" → YES, END IT sets `result = Abandoned` and `RunPhase::Dead`, then the death path runs (`panels::pause_panel`). A joiner has no such button: his is LEAVE SESSION, and the host plays on.
 
 **Results.** `OnExit(InRun)` despawns the stage (astronauts included) → `OnEnter(Results)`: `bank_results` (host/solo) writes counters, silver, the daily best and quests into the save and builds `ResultsData`, then `spawn_results` draws it. Because the astronauts are already gone, `bank_results` cannot find the local `PlayerState` and falls back to level 1 and gold 0 (bug H1, `src/director.rs:280`).
 
@@ -920,7 +920,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | `chests_opened` | Banked into `counters.chests`; **never incremented** (H2) | nothing | no |
 | `gold_collected` | Gold picked up (host-side `gold_gain` applied) | `collect` | yes |
 | `evolves` | Banked into `counters.evolves`; **never incremented** (H3) | nothing | no |
-| `result: Option<RunResult>` | Victory or Death | `downed_watch`, `stage_transition`, ABANDON | no |
+| `result: Option<RunResult>` | Victory, Death or Abandoned | `downed_watch`, `stage_transition`, ABANDON | no |
 | `difficulty` | Party difficulty: max over players' `stats.difficulty` | `player_upkeep`, greed shrine | yes |
 | `character` | Hero of the local player (menus, fallbacks) | `new` | no |
 
@@ -2101,7 +2101,7 @@ Rewritten on 2026-12-26 for the face Act I gave the game. The header of each mod
 - **Units.** Pages are laid out for 1280x720. `settings::full_ui_scale` multiplies the player's setting (0.75 to 1.5) by the size of the window, so 150 % is a page of 853x480 units on any screen. What does not fit is made smaller as a whole (`FitToScreen`, `fit_column`).
 - **Motion** (`kit::Motion`) owns `UiTransform` and nothing else does. Layout is never animated, a text or a node is written only when it changes, and all of it goes by `Time<Real>` and by the accessibility settings.
 - **Pressing.** Whatever can be pressed carries `Button` and `Tactile` (every button of the kit does). A full-screen node does NOT stop `Interaction` from reaching what lies under it (rule 12 in section 20), so whoever answers a page says whether it is the one on top. A key that has been answered is used up (`ButtonInput::clear_just_pressed`), or the page underneath hears it too. Pages take nothing in the dark (`front::in_sight`).
-- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a pointer that moves takes it away. A new page needs nothing done for it. The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
+- **Without a mouse** (`finger.rs`): an arrow key lays a finger on one of the buttons that are up, ENTER presses it, a pointer that moves takes it away. A new page needs nothing done for it; a question that comes up over a button leads the finger to its answer (`Finger::lead`). The wardrobe, the chart and the settings have their own idea of the arrows (`finger::spoken_for`).
 - **The radio keeps off everything** (`radio::room_for`): the strips go where the page has left room, and wait if it has left none. What a page's buttons and its fitted column take up is known; anything else to be read is marked with `ui::Taken`.
 - **What lies over what** (`GlobalZIndex`): the picture of the world at the very back, HUD -2, damage numbers -1, the hurt vignette 5, level-up, chest and shop 10, pause 20, the JOIN card 30, a card in flight 40, settings 50, the radio 60, the finger 850, a `Tip` 900, the tape between two pages 8000, the iris and its note about 9000.
 
