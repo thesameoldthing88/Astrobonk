@@ -375,17 +375,21 @@ fn fire(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, r: f32, high: f32, t: f3
     b.shaft(foot, high * 1.15 * rises, r * 1.1, hot, 0.55);
 }
 
-/// The way through: it is open, and it goes down.
-fn way_through(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, k: f32, taste: &Taste) {
+/// The way through: it is open, and it goes down. (At the other end of it he is the cork.)
+fn way_through(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, k: f32, mouth: bool, taste: &Taste) {
     if k <= 0.0 {
         return;
     }
     let r = prospector::GREAT;
     let on = Paper::at(planet, at);
     hole(b, planet, at, r, k);
+    on.hoop(b, r * k, r * k + 0.10, INK, 0.8);
+    b.shaft(planet.surface_point(at), 26.0, r * 0.9, CREAM, 0.20 * k);
+    if !mouth {
+        return;
+    }
     let clock = if taste.calm { 0.0 } else { taste.clock };
     peril::whirl(b, &on, r * 0.94 * k, 0.25, 4, -clock * 1.8, CREAM * 0.9, 0.34);
-    on.hoop(b, r * k, r * k + 0.10, INK, 0.8);
     on.hoop(b, r * k - 0.20, r * k, CREAM * BRIGHT, 0.95);
     // step this way
     let march = if taste.calm { 0.5 } else { (taste.clock * 1.2).fract() };
@@ -396,7 +400,6 @@ fn way_through(b: &mut Bits, planet: &CurrentPlanet, at: Vec3, k: f32, taste: &T
         let row = |u: f32| [0.0, 0.26].map(|w| (on.spot(a + u * 0.42 / far, far + 0.42 * u.abs() + w), CREAM * 1.5, fade));
         b.floor([row(-1.0), row(0.0), row(1.0)]);
     }
-    b.shaft(planet.surface_point(at), 26.0, r * 0.9, CREAM, 0.20 * k);
 }
 
 /// The ground gives way in lines, from where it went in to where you stand, and in a star round
@@ -622,8 +625,8 @@ pub fn paint(
             (BossKind::HollowCosmonaut, ..) if f.phase == 3 => quiet_light(b, planet, f, e, &taste),
             (BossKind::Craterpillar, Step::Warn, Does::Bloom) => star_of_cracks(b, planet, f.mark, f.aim, 4.7, t),
             (BossKind::Prospector9, ..) => {
-                for (at, k) in prospector::ways(f).into_iter().flatten() {
-                    way_through(b, planet, at, k, &taste);
+                for (i, (at, k)) in prospector::ways(f).into_iter().flatten().enumerate() {
+                    way_through(b, planet, at, k, i == 0, &taste);
                 }
             }
             (BossKind::PartyLine, Step::Strike, Does::Lit) => {

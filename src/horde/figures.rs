@@ -1221,13 +1221,14 @@ pub(crate) mod china {
 /// Things that are nobody: metres, standing on the ground, their fronts to -Z (`bosses::furniture`
 /// puts them where they go).
 pub(crate) fn props() -> Vec<Mesh> {
-    [bench(), juror(), gavel(), obelisk(), rim()].into_iter().map(|m| super::coded(m, PROPS)).collect()
+    [bench(), juror(), gavel(), obelisk(), rim(), hump()].into_iter().map(|m| super::coded(m, PROPS)).collect()
 }
 pub(crate) const BENCH: usize = 0;
 pub(crate) const JUROR: usize = 1;
 pub(crate) const GAVEL: usize = 2;
 pub(crate) const OBELISK: usize = 3;
 pub(crate) const RIM: usize = 4;
+pub(crate) const HUMP: usize = 5;
 
 pub(super) fn prop_manner() -> Manner {
     Manner { pupil: 0.34, eye: rgb(0.66, 0.96, 1.0), glow: 1.2, loose: 0.30, ..default() }
@@ -1242,6 +1243,10 @@ const BOX_HIGH: f32 = 2.15;
 pub(crate) const HANDLE: f32 = 8.4;
 /// How far over its middle the gavel's face is.
 pub(crate) const FACE: f32 = 1.75;
+/// The earth of the world he digs in.
+const EARTH: Color = rgb(0.62, 0.33, 0.20);
+/// How high the mound is that runs.
+pub(crate) const HUMP_HIGH: f32 = 0.78;
 /// How high up an obelisk its eye is.
 pub(crate) const EYE_HIGH: f32 = 49.5;
 
@@ -1390,7 +1395,7 @@ fn obelisk() -> MeshData {
 
 /// What a drill throws up round the hole it leaves, a metre and two thirds across the middle.
 fn rim() -> MeshData {
-    let earth = rgb(0.62, 0.33, 0.20);
+    let earth = EARTH;
     let mut m = MeshData::new();
     const N: usize = 13;
     for i in 0..N {
@@ -1403,6 +1408,34 @@ fn rim() -> MeshData {
         slab.add_box(half * 2.0, Transform::IDENTITY, tone(earth, 0.82 + 0.10 * (i % 4) as f32));
         let q = Quat::from_rotation_arc(Vec3::Z, out) * Quat::from_rotation_x(0.75) * Quat::from_rotation_z(0.35 * (i as f32 * 3.1).sin());
         m.append(&slab, Transform::from_translation(out * 1.78 + Vec3::Y * 0.16 * k).with_rotation(q));
+    }
+    shade(&mut m, 0);
+    m
+}
+
+/// What somebody pushes up over him who is in a hurry under the ground: a loaf of it, steep in front
+/// and running out behind, broken open along its back. (It goes to -Z.)
+fn hump() -> MeshData {
+    let mut m = MeshData::new();
+    let lump = |a: f32, r: f32| 0.10 * r * ((a * 3.0).sin() + (a * 5.0 + 1.3).cos());
+    let loaf = |u: f32, w: f32| {
+        let a = -u * TAU;
+        let r = w * (1.0 + lump(a, w));
+        let long = if a.cos() > 0.0 { 1.12 } else { 2.05 };
+        v(a.sin() * r * 1.12, HUMP_HIGH * (1.0 - w * w).max(0.0).powf(0.62) - 0.10 * w, -a.cos() * r * long)
+    };
+    m.add_patch(15, 4, loaf, Transform::IDENTITY, tone(EARTH, 0.86));
+    for i in 0..11 {
+        // slabs on both sides of the crack, lifted by what goes by under them
+        let (side, k) = (if i % 2 == 0 { -1.0f32 } else { 1.0 }, i as f32 / 10.0);
+        let size = 0.75 + 0.5 * ((i * 7 % 5) as f32 / 4.0);
+        let z = -0.72 + 2.2 * k;
+        let x = side * (0.40 + 0.20 * (i as f32 * 2.3).sin().abs()) * (1.0 - 0.35 * k);
+        let y = HUMP_HIGH * (1.0 - (x / 1.12).powi(2) - (z / if z < 0.0 { 1.12 } else { 2.05 }).powi(2)).max(0.0).powf(0.62);
+        let mut slab = MeshData::new();
+        slab.add_box(v(0.62, 0.15, 0.50) * size, Transform::IDENTITY, tone(EARTH, 0.84 + 0.09 * (i % 4) as f32));
+        let q = Quat::from_rotation_y(0.5 * (i as f32 * 1.9).sin()) * Quat::from_rotation_z(side * (0.55 - 0.25 * k)) * Quat::from_rotation_x(0.22 * (i as f32 * 3.7).sin());
+        m.append(&slab, Transform::from_xyz(x, y + 0.05, z).with_rotation(q));
     }
     shade(&mut m, 0);
     m

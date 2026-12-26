@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::content::enemies::BossKind::{Anubot, Prospector9};
-use crate::horde::figures::{self, BENCH, FACE, GAVEL, HANDLE, JUROR, OBELISK, RIM};
+use crate::horde::figures::{self, BENCH, FACE, GAVEL, HANDLE, HUMP, JUROR, OBELISK, RIM};
 use bevy::mesh::MeshTag;
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -22,6 +22,8 @@ pub enum What {
     /// The hole he is in, and the other end of it; and the ones he left behind.
     Way(u8),
     Shaft,
+    /// And what he pushes up over him on his way to the next one.
+    Hump,
 }
 
 impl What {
@@ -32,6 +34,7 @@ impl What {
             What::Gavel => GAVEL,
             What::Obelisk(_) => OBELISK,
             What::Way(_) | What::Shaft => RIM,
+            What::Hump => HUMP,
         }
     }
 
@@ -43,6 +46,7 @@ impl What {
             What::Juror(_) => (0.45, 2.4),
             What::Gavel => (0.18, 0.0),
             What::Way(_) | What::Shaft => (0.6, 0.9),
+            What::Hump => (0.16, 1.2),
         }
     }
 }
@@ -134,6 +138,14 @@ fn wanted(id: Entity, kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlan
         }
     }
     if kind == Prospector9 {
+        if let Some(k) = prospector::mound(f) {
+            // (it is never quite the same mound from one moment to the next)
+            let way = Quat::from_axis_angle(f.aim, 0.10 * (now * 11.0).sin()) * flat(f.way, f.aim);
+            let mut at = stood(planet, f.aim, -1.0 * (1.0 - k.min(1.0)), way);
+            at.rotation *= Quat::from_rotation_x(0.07 * (now * 17.0).sin()) * Quat::from_rotation_z(0.07 * (now * 13.0).cos());
+            at.scale = Vec3::new(k.max(1.0), k.max(1.0) + 0.12 * (now * 21.0).sin().abs(), k.max(1.0));
+            out.push(((id, What::Hump), at, 0.0));
+        }
         for (i, (on, k)) in prospector::ways(f).into_iter().flatten().enumerate().filter(|(_, (_, k))| *k > 0.02) {
             // (outside of the line round it)
             let wide = (prospector::GREAT + 0.25) / 1.78;
@@ -223,8 +235,8 @@ pub fn self_check() -> Result<(), String> {
         }
     }
     let meshes = figures::props().len();
-    if meshes != RIM + 1 {
-        return Err(format!("{meshes} props are modelled and {} are asked for", RIM + 1));
+    if meshes != HUMP + 1 {
+        return Err(format!("{meshes} props are modelled and {} are asked for", HUMP + 1));
     }
     Ok(())
 }

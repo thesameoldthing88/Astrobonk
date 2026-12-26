@@ -1018,10 +1018,10 @@ mod nine {
             }
             (Step::Strike, Does::ComeUp) => {
                 (s[ARMS[0]], s[ARMS[1]]) = (v(2.5, 0.0, 0.6), v(2.5, 0.0, 0.6));
-                s[HAT_AT].y = 1.0 * ease(u);
+                s[HAT_AT].y = 1.0;
             }
             (Step::Rest, Does::ComeUp) => {
-                s[HAT_AT].y = (1.0 - 5.5 * t * t).max(0.0) + 0.12 * (t * 14.0).sin().abs() * knock(t, 3.0);
+                s[HAT_AT].y = (1.0 - 5.0 * t - 5.5 * t * t).max(0.0) + 0.12 * (t * 14.0).sin().abs() * knock(t, 3.0);
                 let hot = f.whole(Kind);
                 tired(&mut s, span(t, 0.35, 0.9) * (1.0 - span(t, hot - 0.4, hot)));
             }
@@ -1032,6 +1032,32 @@ mod nine {
             _ => {}
         }
         s
+    }
+
+    /// Where his hat is while he is not under it: whose head it is on, how high over the ground, and
+    /// how it lies. He dives out from under it, and it hangs in the air for a moment before it comes
+    /// down after him; then the mound rises beneath it and goes off with it; and when he comes up it is
+    /// thrown over the pithead, and lands where it belongs.
+    pub fn afloat(f: &Fight, now: f32) -> Option<(Vec3, f32, Quat)> {
+        let (t, u) = (f.t, f.through(Kind));
+        let top = crate::horde::figures::HUMP_HIGH + 0.10;
+        let rattles = |k: f32| tilt(v(0.15 * (now * 21.0).sin() * k, 0.0, 0.15 * (now * 17.0).cos() * k));
+        const TIPS: f32 = 0.12;
+        match (f.step, f.does(Kind)) {
+            (Step::Warn, Does::Dig | Does::Through) if u > TIPS => {
+                let s = (u - TIPS) / (1.0 - TIPS);
+                let falls = if f.does(Kind) == Does::Dig { 6.09 } else { 9.0 };
+                let sways = 0.22 * (s * 9.0).sin() * (1.0 - s);
+                Some((f.mark, CROWN.y + 3.31 * s - falls * s * s, tilt(v(-0.16 * (1.0 - s), 0.0, sways))))
+            }
+            (Step::Strike, Does::Dig) => Some((f.aim, 0.12 + (top - 0.12) * span(t, 0.0, 0.22) + 0.09 * (now * 19.0).sin().abs(), rattles(span(t, 0.0, 0.3)))),
+            (Step::Warn, Does::ComeUp) => Some((f.aim, top * (1.0 + 0.45 * u * u) + (0.09 + 0.30 * u * u) * (now * 27.0).sin().abs(), rattles(1.0 + 1.2 * u))),
+            (Step::Strike, Does::ComeUp) => {
+                let from = top * 1.45;
+                Some((f.aim, from + 18.0 * t - (from + 8.1 - CROWN.y - 1.0) / 0.2025 * t * t, tilt(v(TAU * u, 0.0, 0.0))))
+            }
+            _ => None,
+        }
     }
 
     /// Turns a second of the drill, whatever he is at.
@@ -1503,8 +1529,12 @@ pub fn assemble(
         // (what follows the ground he covered is where it is: there is nothing to ease)
         let secs = if kind == BossKind::HollowCosmonaut && f.step == Step::Enter { 0.8 } else { LETS_GO };
         let now = rig.blend.settle(want, f.stamp(), secs, dt);
-        let figure = solve(kind, f, &look, &now);
+        let mut figure = solve(kind, f, &look, &now);
         let away = hidden(kind, f, &planet);
+        let hat = if kind == BossKind::Prospector9 { nine::afloat(f, look.now) } else { None };
+        if let (Some((on, high, lies)), Some(x)) = (hat, figure.pieces.get_mut(digger::HAT)) {
+            x.at = Transform::from_translation(from(planet.surface_point(on) + on * high)).with_rotation(back * sphere::frame_quat(on, flat(f.way, on)) * lies);
+        }
         // Nobody stands in front of the lens: whatever of him is between it and the man it is
         // on gets out of the way (`give_room` in horde.wgsl is this for the others). His legs one
         // by one; the rest of him all together, or there would be a head up there with an arm.
@@ -1518,8 +1548,25 @@ pub fn assemble(
                 ease((p.distance(a.lerp(b, k)) - r) / 0.9)
             })
         };
+        // (and what is flat, and as wide as a room, is in the way where one would have to look through
+        // it: whoever stands at the hem of her skirt still sees whose it is)
+        let through = |p: Vec3, r: f32| {
+            sight.map_or(1.0, |(a, b)| {
+                let k = (p.y - a.y) / (b.y - a.y);
+                if (0.0..1.0).contains(&k) { ease(((a.lerp(b, k) - p).with_y(0.0).length() - r) / 0.9) } else { 1.0 }
+            })
+        };
         let rig = &mut *rig;
-        let mut free: Vec<f32> = rig.room.iter().zip(&figure.pieces).map(|((c, r, _), x)| clear(x.at.transform_point(*c), *r)).collect();
+        let mut free: Vec<f32> = rig
+            .room
+            .iter()
+            .zip(&figure.pieces)
+            .enumerate()
+            .map(|(i, ((c, r, _), x))| {
+                let mid = x.at.transform_point(*c);
+                if kind == BossKind::Ballerina && i == china::SKIRT { through(mid, *r * x.at.scale.x) } else { clear(mid, *r) }
+            })
+            .collect();
         let trunk = free.iter().enumerate().filter(|(i, _)| holds(kind, *i) == Holds::Trunk).map(|(_, k)| *k).fold(1.0, f32::min);
         for (i, k) in free.iter_mut().enumerate().filter(|(i, _)| holds(kind, *i) != Holds::Leg) {
             *k = if holds(kind, i) == Holds::Trunk { trunk } else { k.min(trunk) };
@@ -1529,7 +1576,8 @@ pub fn assemble(
         }
         for (i, piece) in rig.pieces.iter().enumerate() {
             let (Some(x), Ok((mut t, mut g, mut seen))) = (figure.pieces.get(i), kids.get_mut(*piece)) else { continue };
-            seen.set_if_neq(if away { Visibility::Hidden } else { Visibility::Visible });
+            let gone = away && !(hat.is_some() && i == digger::HAT);
+            seen.set_if_neq(if gone { Visibility::Hidden } else { Visibility::Visible });
             // (cloth is drawn in where it is in the way, and nowhere else)
             let (c, _, k) = if figure.cloth.is_some() && i != nylon::FAN { (Vec3::ZERO, 0.0, 1.0) } else { rig.room[i] };
             let mid = x.at.transform_point(c);
@@ -1626,15 +1674,25 @@ enum Holds {
 }
 
 fn holds(kind: BossKind, piece: usize) -> Holds {
-    use crate::horde::figures::{digger, hollow};
     match kind {
         BossKind::HollowCosmonaut => match piece {
             i if hollow::THIGH.contains(&i) || hollow::SHIN.contains(&i) || hollow::BOOT.contains(&i) => Holds::Leg,
             hollow::HIPS | hollow::CHEST | hollow::HEAD => Holds::Trunk,
             _ => Holds::Arm,
         },
-        BossKind::Prospector9 if piece == digger::TRACKS => Holds::Leg,
         BossKind::WelcomeCommittee => Holds::Leg,
+        BossKind::Prospector9 => match piece {
+            digger::TRACKS => Holds::Leg,
+            digger::HULL => Holds::Trunk,
+            _ => Holds::Arm,
+        },
+        // (it holds its receiver out to him: that is no reason to be gone)
+        BossKind::PartyLine if piece != kiosk::BOX => Holds::Arm,
+        BossKind::Ballerina => match piece {
+            china::LEG => Holds::Leg,
+            china::BODICE | china::HEAD => Holds::Trunk,
+            _ => Holds::Arm,
+        },
         _ => Holds::Trunk,
     }
 }

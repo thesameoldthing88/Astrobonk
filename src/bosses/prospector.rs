@@ -44,6 +44,16 @@ const SHAFTS: usize = 9;
 /// The great one, that goes all the way.
 pub const GREAT: f32 = 3.3;
 
+/// How far the ground is up over him, one for all of it (and more when he is about to come out of
+/// it, underneath somebody).
+pub fn mound(f: &Fight) -> Option<f32> {
+    match (f.step, f.does(Prospector9)) {
+        (Step::Strike, Does::Dig) => Some((f.t / 0.22).min(1.0)),
+        (Step::Warn, Does::ComeUp) => Some(1.0 + 0.45 * f.through(Prospector9).powi(2)),
+        _ => None,
+    }
+}
+
 /// Is the way through the planet open, and where is this end of it?
 pub fn way_through(f: &Fight) -> Option<Vec3> {
     let open = f.does(Prospector9) == Does::Through && matches!(f.step, Step::Strike | Step::Rest);

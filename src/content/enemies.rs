@@ -584,7 +584,7 @@ impl BossKind {
             Ballerina => BossDef {
                 kind: *self,
                 name: "THE BALLERINA",
-                hp: 1500.0,
+                hp: 1250.0,
                 speed: 6.0,
                 damage: 20.0,
                 scale: 2.6,
