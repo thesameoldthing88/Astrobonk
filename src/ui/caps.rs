@@ -11,7 +11,7 @@
 //! A button of a pad is told by where it is: four dots, and the one that is meant is filled
 //! (`input::Mark`, drawn in `patches`). That is right on every pad there is.
 
-use super::kit::{row, Kit, Motion, Nest, CREAM, INK};
+use super::kit::{anew, row, Kit, Motion, Nest, CREAM, INK};
 use super::patches::Patch;
 use crate::input::{Act, Acts, Face, Mark, Way};
 use bevy::prelude::*;
@@ -176,7 +176,7 @@ pub fn print(mut commands: Commands, kit: Res<Kit>, acts: Res<Acts>, mut caps: Q
             node.display = there;
         }
         let size = cap_.size;
-        commands.entity(e).despawn_related::<Children>().with_children(|p| {
+        anew(&mut commands, e, |p| {
             for f in &faces {
                 let mut m = Motion::default();
                 if !first {

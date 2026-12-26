@@ -469,6 +469,10 @@ impl MetaSave {
             Err(why) => {
                 let aside = set_aside(path);
                 let before = read(&last).ok().flatten();
+                if aside.is_ok() && before.is_some() {
+                    // (it is there for the next start as well, whether anything is saved tonight or not)
+                    let _ = std::fs::copy(&last, path);
+                }
                 let said = format!(
                     "SAVE could not be read ({why}); {}; {}",
                     aside.as_ref().map_or_else(|e| format!("and not be set aside ({e})"), |p| format!("kept as {}", p.display())),
@@ -906,9 +910,15 @@ pub fn format_self_check() -> Result<(), String> {
         // (half a file, in no language at all: a disk that filled up under some other program)
         std::fs::write(&path, [0x7b, 0xff, 0xfe, 0x00]).map_err(|e| e.to_string())?;
         let (again, stuck) = MetaSave::load_from(&path);
-        if again.silver != 99 || again.counters.best_level != 25 || stuck || path.exists() {
+        if again.silver != 99 || again.counters.best_level != 25 || stuck {
             return Err(format!("a spoilt save went on from {} silver, not from the copy of last time", again.silver));
         }
+        // (and he shut the game again on the title, with nothing written, and starts it tomorrow)
+        let (tomorrow, _) = MetaSave::load_from(&path);
+        if tomorrow.silver != 99 {
+            return Err(format!("a spoilt save was made good for one evening: the next start has {} silver", tomorrow.silver));
+        }
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
         // (somebody else has it open and will not let go: a folder in its place cannot be read
         // either, and this one is moved, so all that is asked is that nobody starts over silently)
         std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;

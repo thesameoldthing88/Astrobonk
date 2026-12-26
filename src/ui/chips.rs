@@ -6,7 +6,7 @@
 //! he is dragging, the ANTIPODE he could blink to, and the ASSISTS he is flying with.
 
 use super::hud::{MidHud, RIM};
-use super::kit::{column, hex, legible, row, Feel, Kit, Motion, Nest, Sticker, Sweep, Tape, CREAM, GOLD, MINT, SKY};
+use super::kit::{anew, column, hex, legible, row, Feel, Kit, Motion, Nest, Sticker, Sweep, Tape, CREAM, GOLD, MINT, SKY};
 use super::patches::{Patch, Sign};
 use crate::config::*;
 use crate::content::items::ItemKind;
@@ -424,11 +424,10 @@ pub fn update_assist_hud(mut commands: Commands, kit: Res<Kit>, run: Res<RunStat
         return;
     }
     *shown = Some(now);
-    commands.entity(at).despawn_related::<Children>();
-    if !run.assisted {
-        return;
-    }
-    commands.entity(at).with_children(|p| {
+    anew(&mut commands, at, |p| {
+        if !run.assisted {
+            return;
+        }
         kit.tape(p, Tape::Cream, "ASSISTED", 13.0, 0.02);
         if let Some(ready) = token {
             let (tape, words) = if ready { (Tape::Mint, "ONE MORE CHANCE") } else { (Tape::Ink, "CHANCE USED") };

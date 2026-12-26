@@ -75,7 +75,7 @@ pub fn point(
                     Some((w, mut o)) => {
                         let was = o.speed;
                         o.speed = (was * HERALD_FETCH.0).min(HERALD_FETCH.1).max(was);
-                        commands.entity(w).insert(Fetched { secs: HERALD_FETCH.2, was });
+                        commands.entity(w).try_insert(Fetched { secs: HERALD_FETCH.2, was });
                         told.fetched += 1;
                         told.fetched_fastest = told.fetched_fastest.max(o.speed);
                     }

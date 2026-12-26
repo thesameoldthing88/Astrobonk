@@ -316,27 +316,28 @@ pub fn dress(
         });
         let lit = milo::shared(&mut meshes, id("shot glow"), || model.take().unwrap_or_else(|| craft(kind).glow).build());
         let has = |h: &Handle<Mesh>| meshes.get(h).is_some_and(|m| m.count_vertices() > 0);
-        let skin = commands.spawn((Skin, ChildOf(e), Transform::from_scale(Vec3::splat(0.001)), Visibility::default())).id();
-        if has(&solid) {
-            commands.entity(skin).insert((Mesh3d(solid), MeshMaterial3d(paint.clone())));
-        }
-        let light = commands.spawn((Skin, ChildOf(skin), NotShadowCaster, Transform::IDENTITY, Visibility::default())).id();
-        if has(&lit) {
-            commands.entity(light).insert((Mesh3d(lit), MeshMaterial3d(glow.clone())));
-        }
-        commands.entity(e).insert(Wake {
-            kind,
-            owner,
-            skin,
-            light,
-            off: mouth.map_or(Vec3::ZERO, |m| m - tf.translation),
-            size: ball.map_or(1.0, |m| if kind == WeaponKind::RaguRain && m.split == 0 { 0.74 } else { 1.0 }),
-            age: 0.0,
-            flown: 0.0,
-            puffed: 0.0,
-            last: tf.translation,
-            // (from the end of the barrel, so there is a line in the very first picture of it)
-            lines: vec![mouth.filter(|_| glows_on(kind)).into_iter().collect(); look(kind).tips.len()],
+        let solid = has(&solid).then(|| (Mesh3d(solid), MeshMaterial3d(paint.clone())));
+        let lit = has(&lit).then(|| (Mesh3d(lit), MeshMaterial3d(glow.clone())));
+        let (last, off) = (tf.translation, mouth.map_or(Vec3::ZERO, |m| m - tf.translation));
+        let size = ball.map_or(1.0, |m| if kind == WeaponKind::RaguRain && m.split == 0 { 0.74 } else { 1.0 });
+        // (from the end of the barrel, so there is a line in the very first picture of it)
+        let lines = vec![mouth.filter(|_| glows_on(kind)).into_iter().collect(); look(kind).tips.len()];
+        // whoever was let go in this picture may have arrived in it too, and then there is nobody
+        // left to dress
+        commands.entity(e).queue_silenced(move |mut body: EntityWorldMut| {
+            let (skin, light) = body.world_scope(|w| {
+                let mut skin = w.spawn((Skin, ChildOf(e), Transform::from_scale(Vec3::splat(0.001)), Visibility::default()));
+                if let Some(solid) = solid {
+                    skin.insert(solid);
+                }
+                let skin = skin.id();
+                let mut light = w.spawn((Skin, ChildOf(skin), NotShadowCaster, Transform::IDENTITY, Visibility::default()));
+                if let Some(lit) = lit {
+                    light.insert(lit);
+                }
+                (skin, light.id())
+            });
+            body.insert(Wake { kind, owner, skin, light, off, size, age: 0.0, flown: 0.0, puffed: 0.0, last, lines });
         });
     }
 }

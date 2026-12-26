@@ -1,5 +1,19 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Nobody's evening ends because somebody else has just left
+Three of four films of a late run ended with the engine giving up: something was to be hung on somebody who had gone in the
+same instant. Headless runs never showed it, for they have no pages, no models and no letters.
+- **The culprit**: a key cap on a card, printed anew in the very frame in which the hand of cards was put away. A page's
+  contents now go on a tray first (`kit::anew`, `kit::onto`); if the page has gone, they go where the tray goes, and nothing
+  is left lying in the corner of the screen. All seventeen places that lay a page or a man out anew use it, with a self-check.
+- **Everything else of that kind**: whatever is hung on an enemy, a shot, a drop or a friend is hung on him only if he is
+  still there (hard rule 11 in CLAUDE.md, trap 17 in the technical reference).
+- **And a net under it.** In the game people get, a mistake of this kind is written into the session log, once, as MISHAP,
+  and the evening goes on. With `--dev`, headless and before the first picture it still falls over, so that somebody looks.
+  Every test script now runs with a stack trace, and the co-op test counts a mishap as a failure.
+- **A spoilt save is made good for good.** It came back from its copy, but only in memory: whoever looked at the title and
+  shut the game again was a new player the next day.
+
 ## 2026-12-26 — Hands: a pad, every key where he wants it, and what can be felt (P27)
 Until today the game was played with a keyboard and a mouse, and which key did what stood in fourteen files.
 - **One table** (`input.rs`): everything a hand can do, what does it, and the only place that looks at a device.
@@ -117,7 +131,8 @@ the plan was after. Two things in it were wrong, and both were old.
 One of them played it, two read the code: thirty-seven findings, and nearly all of them were real.
 - **The radio stays off everything.** Mission Control used to print over buttons, cards and the new suit.
   The strip looks for room the page has left, and waits if there is none (`radio::room_for`, `ui::Taken`).
-  The news says a thing once, what is dangerous first, and nothing that is over.
+  The news says a thing once, what is dangerous first, and nothing that is over; and she no longer explains his
+  weapon to somebody who is reading how it went (`voice::leaves_the_field`).
 - **He is told:** what the ten minutes are for (the door), what silver buys, what a finished quest opened, what
   the DAILY is, why a session ended, and that the world does not wait behind a card in a squad.
 - **Cards say what the gun will do.** Six weapons were promised shots they never fire. A behaviour names its own
@@ -126,9 +141,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Nobody is held by a panel.** Whoever goes down over a chest or a hand of cards is let go of it, and finds the
   same cards when he is up (`interact::let_go`); the menu shuts over him too. A chest answers once its card has
   turned over.
-- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once. SPACE, which is the jump key, does
-  nothing for the first second of the results, and after a win nothing before the receipt is out; ENTER goes on
-  at once, as before.
+- **One press ends nothing.** ABANDON RUN, END and LEAVE SESSION ask once, and a hitch does not eat the question.
+  SPACE, which is the jump key, does nothing for the first second of the results, and after a win nothing before
+  the receipt is out; ENTER goes on at once, as before.
 - **No mouse needed:** the arrows lay a finger on whatever can be pressed, ENTER presses it (`ui/finger.rs`). A
   question that comes up takes the finger to its answer; on the shelf he reads along with the arrows, and ENTER
   takes the book to the till.

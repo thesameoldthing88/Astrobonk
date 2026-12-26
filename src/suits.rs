@@ -519,13 +519,13 @@ pub fn dress_mannequin(
             let first = m.wearing.is_none();
             *m = Mannequin { wearing: Some(want), since: 0.0 };
             let look = if focus.unlocked { focus.suit.look() } else { focus.suit.look().silhouette() };
-            commands.entity(e).despawn_related::<Children>();
+            crate::milo::strip(&mut commands, e);
             crate::milo::build(&mut commands, e, &mut meshes, &mut materials, look, crate::milo::Beam::Off);
             // face the camera again: the helmet is the first thing to see
             *tf = Transform::from_translation(STAGE);
             let arms = if focus.unlocked { vec![focus.suit.def().weapon] } else { Vec::new() };
             let landings = if first { 0 } else { 1 };
-            commands.entity(e).insert(Puppet { arms, drive: Drive { landings, ..default() }, ..default() });
+            commands.entity(e).try_insert(Puppet { arms, drive: Drive { landings, ..default() }, ..default() });
             continue;
         }
         m.since += dt;

@@ -25,6 +25,9 @@ for i in $(seq 0 "$CLIENTS"); do
 done
 BOT=--botinput; [ "$CLIENT_BOT" = 0 ] && BOT=
 PICK=--autopick; [ "$CLIENT_PICK" = 0 ] && PICK=
+export RUST_BACKTRACE=1
+# (without --dev the game outlives a mistake of the engine's kind, and says MISHAP: `playlog::mishap`)
+bad() { grep -qE "panicked|MISHAP" "$PFX-$1.log"; }
 DISPLAY=:${D[0]} APPDATA=${A[0]} ./.astrobonk-bin --host --port $PORT --autodrop --botinput --autopick --netlog $HOST_ARGS "$@" > "$PFX-host.log" 2>&1 & P+=($!)
 echo ":${D[0]}" > "$PFX-host.display"
 sleep "$JOIN_DELAY"
@@ -40,9 +43,9 @@ while [ $t -lt $SECS ]; do sleep 10; t=$((t+10))
   alive=1; for p in "${P[@]}"; do kill -0 $p 2>/dev/null || alive=0; done; [ $alive = 1 ] || break; done
 kill "${P[@]}" 2>/dev/null; sleep 0.5; kill -9 "${P[@]}" 2>/dev/null; kill "${X[@]}" 2>/dev/null
 for n in "${NAMES[@]}"; do
-  echo "=== $n ($PFX-$n.log)"; grep -q panicked "$PFX-$n.log" && { echo "PANIC:"; grep -A12 panicked "$PFX-$n.log" | head -25; }
+  echo "=== $n ($PFX-$n.log)"; bad "$n" && { echo "PANIC:"; grep -E -A12 "panicked|MISHAP" "$PFX-$n.log" | head -25; }
   grep -E "NET\[|NET (assigned|adopted|seated|peers)|NETENEMY|proxies|COOP" "$PFX-$n.log" | sed 's/\x1b\[[0-9;]*m//g' | tail -8
 done
 rm -rf "${A[@]}"
-for n in "${NAMES[@]}"; do grep -q panicked "$PFX-$n.log" && exit 1; done
+for n in "${NAMES[@]}"; do bad "$n" && exit 1; done
 echo "RESULT: all $((CLIENTS + 1)) instances ran ${t}s without panic"

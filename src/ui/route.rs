@@ -11,7 +11,7 @@
 
 use super::finger::First;
 use super::front::{chalk, heading, hosting_slip, page};
-use super::kit::{column, hex, row, Kit, Motion, Nest, Tape, CREAM, FADED, GOLD, INK, SHEET_PAD};
+use super::kit::{anew, column, hex, row, Kit, Motion, Nest, Tape, CREAM, FADED, GOLD, INK, SHEET_PAD};
 use super::menus::{BackBtn, CoopNote, MenuRoot, PlanetCard, Selected};
 use super::patches::{Patch, Sign};
 use super::scraps::Scraps;
@@ -243,7 +243,7 @@ pub(super) fn redeal(
         motion.replay();
     }
     for (e, name) in &sheets {
-        commands.entity(e).despawn_related::<Children>().with_children(|p| if name { names(p, &kit, &save, &selected) } else { ticket(p, &kit, &save, now) });
+        anew(&mut commands, e, |p| if name { names(p, &kit, &save, &selected) } else { ticket(p, &kit, &save, now) });
     }
 }
 

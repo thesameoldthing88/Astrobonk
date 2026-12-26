@@ -14,7 +14,7 @@
 //! dealt the buttons of a man on his own ([`redeal`]).
 
 use super::front::{chalk, page, prize};
-use super::kit::{column, commas, hex, row, Feel, Kit, Motion, Nest, Rolling, Script, Sticker, Tape, CREAM, FADED, GOLD, INK, LEAF, MINT, SKY};
+use super::kit::{anew, column, commas, hex, row, Feel, Kit, Motion, Nest, Rolling, Script, Sticker, Tape, CREAM, FADED, GOLD, INK, LEAF, MINT, SKY};
 use super::menus::{About, CoopNote, MenuRoot, ResultsBtn};
 use super::patches::{Patch, Sign};
 use super::scraps::{Scraps, TILL};
@@ -156,7 +156,7 @@ pub(super) fn redeal(
     for (e, mut v) in &mut page {
         if v.guest != guest {
             v.guest = guest;
-            commands.entity(e).despawn_related::<Children>().with_children(|p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
+            anew(&mut commands, e, |p| verdict(p, &kit, &scraps, &data, &save, &run, &note, guest));
         }
     }
 }

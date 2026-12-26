@@ -520,7 +520,7 @@ fn dress(
         if s.suit != selected.character {
             s.suit = selected.character;
             s.limbs = None;
-            commands.entity(e).despawn_related::<Children>();
+            crate::milo::strip(&mut commands, e);
             crate::milo::build(&mut commands, e, &mut meshes, &mut materials, s.suit.look(), crate::milo::Beam::Off);
         }
     }

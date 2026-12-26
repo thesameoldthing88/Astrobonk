@@ -472,7 +472,7 @@ pub fn meteor_leaps(
         leap.to = to;
         leap.air = METEOR_AIR_SECS;
         tele.leaps += 1;
-        commands.entity(entity).insert(SelfSteered);
+        commands.entity(entity).try_insert(SelfSteered);
         commands.spawn((
             enemies::telegraph_bundle(
                 &planet,
