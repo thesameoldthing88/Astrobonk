@@ -97,6 +97,10 @@ fn act_out(
     let p = &mut *probe;
     if p.scene >= SCENES.len() {
         p.holding = false;
+        // (he is still wanted at the end, for the last look at everybody's bodies)
+        for (.., mut ps, _) in &mut men {
+            ps.hp = ps.stats.max_hp;
+        }
         return;
     }
     let Some(train) = timetable.train(&planet) else {
@@ -212,7 +216,7 @@ fn act_out(
     for (e, _) in &crowd {
         commands.entity(e).try_insert(crate::enemies::Stunned { secs: 0.2 });
     }
-    if scene == Scene::Catches {
+    if matches!(scene, Scene::Catches | Scene::Skittles) {
         for (e, there) in &p.held {
             if let Ok((_, mut b)) = crowd.get_mut(*e) {
                 b.dir = *there;
@@ -225,7 +229,10 @@ fn act_out(
             for i in 0..12 {
                 let s = train.nose + 14.0 + 1.6 * (i / 2) as f32;
                 let d = (on_track(s) + super::train::beside_it() * if i % 2 == 0 { 0.022 } else { -0.022 }).normalize();
-                p.pins.push(crate::enemies::spawn_enemy(&mut commands, &assets, &planet, EnemyKind::Bruiser, d, false, 1.0, 0.0, &mut rng));
+                let pin = crate::enemies::spawn_enemy(&mut commands, &assets, &planet, EnemyKind::Bruiser, d, false, 1.0, 0.0, &mut rng);
+                // (three hundred others would elbow them off it)
+                p.held.push((pin, d));
+                p.pins.push(pin);
             }
         }
         if p.secs >= whole {

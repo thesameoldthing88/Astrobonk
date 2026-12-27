@@ -818,6 +818,7 @@ pub fn grind_sparks(
 /// it — the rails are the only §4 tech a player can't find by pressing buttons.
 pub fn grind_hint(
     run: Res<RunState>,
+    planet: Res<CurrentPlanet>,
     lines: Res<GrindLines>,
     q: Query<(&Player, &MoveTech), With<LocalPlayer>>,
     mut banners: MessageWriter<BannerMsg>,
@@ -832,7 +833,9 @@ pub fn grind_hint(
         return;
     }
     if lines.closest(p.dir).is_some_and(|(arc, ..)| arc < GRIND_HINT_ARC) {
-        banners.write(BannerMsg("RIDGE SPINE: SLIDE ONTO IT TO GRIND".into()));
+        // (one of them is a railway)
+        let what = if planet.kind == crate::content::planets::PlanetKind::Pebble { "THE TRACK" } else { "RIDGE SPINE" };
+        banners.write(BannerMsg(format!("{what}: SLIDE ONTO IT TO GRIND")));
         *shown_for = Some(run.run_seed);
     }
 }
