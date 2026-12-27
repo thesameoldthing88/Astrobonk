@@ -1,12 +1,14 @@
-# THE LOBBY, the guest's half of it (the other one: lobby-host.txt, with the command for both).
-until camp 1200; wait 3
-shot guest-1-here
-clock 0.05
-near set; wait 3; shot guest-2-the-host
-go set; until sat 300; wait 4; shot guest-3-both-sit
-wait 8; stick left 0 -1 for 0.4; stick left 0 0; wait 1
-near door; shot guest-4-at-the-door; go door; wait 1; shot guest-5-ready
-until ground 600; wait 2; shot guest-6-out
-until results 900; wait 3; shot guest-7-results
-take WAKE UP; until camp 400; wait 6; shot guest-8-awake
+# THE LOBBY, the guest's half of it (the other one: lobby-host.txt; both at once: tools/dev/lobby.sh).
+# (The address is in his save, as it is the second time one joins a friend.)
+until title 900; wait 1.5; press south; expect pad; wait 0.5     # (picked up, and that is all)
+take JOIN; until join; wait 1; shot 0-the-address; take CONNECT
+until camp 1200; wait 2; shot 1-here
+clock 0.1
+near set; wait 3; shot 2-the-host
+go set; until sat 300; wait 4; shot 3-both-sit
+wait 6; stick left 0 -1 for 0.4; stick left 0 0; wait 1
+near door; shot 4-at-the-door; go door; wait 1; shot 5-ready
+until ground 600; wait 2; shot 6-out
+until results 900; wait 3; shot 7-results
+take WAKE UP; until camp 400; wait 6; shot 8-awake
 end

@@ -657,6 +657,17 @@ tall and stands between the lens and him folds down to a stump while it does (`c
 photograph that would brush the glass is not there. What he goes up to and looks at from close by is painted with `Tins::close`:
 the scenery's shader cuts everything else open where it touches the lens.
 
+**Where the lens goes** (`camp/view.rs`). Once he sits it comes up over his shoulder, then over his head and down in front of the glass
+(`Way`; in a straight line it would go in at the back of his helmet and out at the visor). Whoever bends over a picture walks a step to
+one side of it (`house::beside`) and looks up at it, or his own helmet would be before it. The self-check flies the way of all four seats
+past all four heads, and stands him beside all six pictures.
+
+**How much light a lamp gives there** is said in lux on the ground (`house::BULBS`, `LANTERN`, `PICTURE`, `ON_THE_CHAIRS`; `sets::lumens` makes lumens of
+it), because lumens tell nobody anything: the front door lays 3400 on its step, and a string of lights that was given what sounded like a lot laid
+90, and was not to be seen. A lamp gives as much of its light as there is of the thing it belongs to (`alive::move_things`), so that nothing
+comes on with a jump while the camp folds out. The last thing on the mast is a spot light and the shaft one sees of it (`looks::beam`), and it is on
+the two chairs.
+
 **Proof.** `--headless 2400 --evening --planet camp`, alone and with `--coop2`, is an evening there: he wakes on his slab, gets up, sits
 down and gets up again, hits the dummy, knocks on the mast, goes to the door (in a squad he waits there for the other one) and is on the Moon.
 `EVENING OK`, or a line for every step that did not come. `--journey` walks out through the five shots at the length they have, and
@@ -665,7 +676,8 @@ cuts one of them short as an impatient player would.
 **To look at it**: `--planet camp --photo crash,look:television` (landmarks: slab, shelf, television, mast, line, dummy, capsule);
 `--visit title,title:away,down:2.3,camp:chair,camp:picture:0,camp:dummy,camp:door,camp:wardrobe,shot:moon:3@2.5`;
 `--visit camp:pieces:0,camp:pieces:5` is the camp with so many of the five on its mast; `--gallery gear`;
-`tools/dev/pads/down.txt` films the way down, `lobby-host.txt` and `lobby-guest.txt` are an evening of two.
+`tools/dev/pads/down.txt` films the way down, `lobby-host.txt` and `lobby-guest.txt` are an evening of two (`until friend` waits for somebody else
+to be there, `until sat` until all of them sit: two windows are never equally quick).
 
 ---
 

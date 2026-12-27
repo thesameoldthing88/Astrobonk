@@ -215,6 +215,7 @@ every suit, and his friends see them on him.
 - **A knock on the mast** makes the picture on the television better for a while, as with any aerial. Dot can see his feet then.
 - **His own front door stands ajar and warm** from the first moment, and does not ring: there is nobody to call.
 - The chase camera has little room there. The shelf, the awning, the set and the one in the wig fold down while they stand in front of him.
+- **The lamp on top of the mast shines on the two chairs.** That is all that is said about it.
 - On the slab somebody has scratched a line for every run. On the back of the shelf there is a drawing in chalk.
 - The big ones in his ring snore. Nobody is in it whom *this* player has not bonked, on a friend's screen as well: the ring, the
   photographs, the books and what the turtle is up to are everybody's own; the mast and what has turned up since are the host's.

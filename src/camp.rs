@@ -260,14 +260,14 @@ fn bend(
     planet: Option<Res<CurrentPlanet>>,
     mut touched: MessageReader<Touched>,
     mut bent: ResMut<Bent>,
-    mut me: Query<(&mut InputIntent, &PlayerState, &mut Player), With<LocalPlayer>>,
+    mut me: Query<(&mut InputIntent, &PlayerState, &Player), With<LocalPlayer>>,
     mut sfx: MessageWriter<crate::messages::SfxMsg>,
     mut stick: Local<f32>,
     mut goes: Local<(Option<usize>, f32)>,
 ) {
     let asked = touched.read().any(|t| t.0 == Place::Line);
     let n = pictures(&save);
-    let Ok((mut intent, ps, mut p)) = me.single_mut() else { return };
+    let Ok((mut intent, ps, p)) = me.single_mut() else { return };
     let Some(nth) = bent.0 else {
         if asked && n > 0 && run.stage == journey::CAMP {
             (bent.0, *stick) = (Some(0), 1.0);
@@ -293,19 +293,21 @@ fn bend(
     if goes.0 != bent.0 {
         *goes = (bent.0, 0.0);
     }
+    // (seconds under way; from `THERE` on he is where he was going)
+    const THERE: f32 = 2.6;
     goes.1 += time.delta_secs();
     let site = house::Site { planet: &planet };
     let (to, card) = (house::beside(&site, nth), house::card_at(&site, nth).translation);
     let far = sphere::arc_dist(p.dir, to, ground::RADIUS);
     // (somebody may stand there already, and then where he is will do)
-    if far > 0.14 && goes.1 < 2.6 {
+    if far > 0.14 && goes.1 < THERE {
         intent.wish = (to - p.dir * to.dot(p.dir)).normalize_or_zero() * (far / 0.7).clamp(0.22, 0.75);
     } else {
-        let (up, k) = (p.dir, 1.0 - (-time.delta_secs() * 8.0).exp());
-        let at = (card - up * card.dot(up)).normalize_or(p.facing);
-        let f = turned(p.facing, at, up, k);
-        p.facing = (f - up * f.dot(up)).normalize_or(at);
-        p.look = p.facing;
+        // to it: a wish that gets nobody anywhere turns him all the same, on everybody's screen
+        goes.1 = goes.1.max(THERE);
+        if goes.1 < THERE + 0.3 {
+            intent.wish = (card - p.dir * card.dot(p.dir)).normalize_or_zero() * 0.03;
+        }
     }
 }
 

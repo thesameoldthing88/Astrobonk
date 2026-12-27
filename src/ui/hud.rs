@@ -809,12 +809,16 @@ pub fn update_boss_bar(
 
 // ------------------------------------------------------------------ what E does here
 
-/// "[use] Open chest (36 gold)": what does it, the words, and the small print.
-fn read_prompt(line: &str) -> (Option<Does>, &str, Option<&str>) {
-    let (key, rest) = match super::caps::read(line)[..] {
-        [Piece::Cap(does), Piece::Words(rest)] => (Some(does), rest.trim_start()),
-        _ => (None, line),
-    };
+/// "[use] Open chest (36 gold)": what does it (it may take two, "[left] [right] 1 of 6"), the words,
+/// and the small print.
+pub(super) fn read_prompt(line: &str) -> (Vec<Does>, &str, Option<&str>) {
+    let (mut key, mut rest) = (Vec::new(), "");
+    for piece in super::caps::read(line) {
+        match piece {
+            Piece::Cap(does) => key.push(does),
+            Piece::Words(w) => rest = w.trim_start(),
+        }
+    }
     match rest.strip_suffix(')').and_then(|r| r.split_once(" (")) {
         Some((words, note)) => (key, words, Some(note)),
         None => (key, rest, None),
@@ -840,7 +844,7 @@ pub fn update_prompt(mut commands: Commands, kit: Res<Kit>, prompt: Res<Interact
     commands.entity(at).with_children(|c| {
         let motion = if same { Motion::default() } else { Motion::pop(0.0) }.leaning(-0.006);
         c.spawn((kit.paper(Node { padding: UiRect { left: Val::Px(12.0), right: Val::Px(17.0), top: Val::Px(6.0), bottom: Val::Px(10.0) }, ..row(9.0) }), motion)).with_children(|c| {
-            if let Some(k) = key {
+            for k in key {
                 kit.key(c, k, 19.0);
             }
             c.spawn((Text::new(words), kit.font(&kit.display, 18.0), TextColor(INK), TextLayout::new_with_no_wrap()));

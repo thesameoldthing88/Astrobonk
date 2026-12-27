@@ -46,7 +46,8 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
   `--join 127.0.0.1 --autodrop --botinput --netlog`. Also `--autopick`, `--bossnow`, `--stagenow`;
   with `--dev`: `--errands` (the bots go from one usable thing to the next), `--wayout SECS`, `--tier N`,
   `--doom SECS` (the squad goes down), `--again` (another run ten seconds after the results).
-  A guest's whole evening, headless: `--headless 2400 --coop2 --guests`.
+  A guest's whole evening, headless: `--headless 2400 --coop2 --guests`. An evening at the camp: `--headless 2400 --evening --planet camp
+  [--coop2]`, and in two windows `tools/dev/lobby.sh PREFIX HOST_SAVE GUEST_SAVE`.
 
 ## Hard rules (each one has already cost a debug cycle)
 1. **`headless.rs` builds its own App with a DUPLICATED system/resource/message list.** Every new
@@ -116,7 +117,9 @@ physics · `guests` a joiner's hands and ears over the wire · `duos` STATIC CAS
 chests/shrines/vendors · `events` what the sky does twice a stage: the table of planetary events, their
 schedule and their dice (a new one is a row in `ROWS` and a module; `events_world` is the storm's rules) · `comet` Comet Combo · `content/`
 data tables · `save` meta save (`save/past` what is remembered of a run) · `worn` what he has on besides the suit, and how everybody's
-machine knows · `met` whom he has bonked, and who got him · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
+machine knows · `met` whom he has bonked, and who got him · `parts` what the five
+things he took off the bosses DO (what they look like: `milo/gear`) · `camp` where he wakes up: what one can lay a hand on there, sitting down, the
+one who is hit, and `camp/door` the way out, for one or for a squad (its ground and where things stand: `worlds/camp`) · `home` the folder it lives in, and a double-clicked game's manners · `ignition` which
 graphics driver draws it, and what happens when that one will not · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
 fires everybody's · `playlog` session log · `headless` smoke bot.
@@ -127,7 +130,9 @@ patch of bevy_pbr, ink/rim pass, per-world grade) · `ground` the painted skin o
 what stands on it, with `things`+`dress` for all you walk up to · `sky` all that is beyond it: nebula,
 stars, sun, Earth, air · `milo` the man every suit dresses, and how he moves · `armory` what he carries and the word that it went off · `horde` the
 enemies' faces, on the GPU · `shots` weapons in flight · `bits` every spark, puff and star · `orbit` everything
-you bonk leaves, and the ring it makes · `peril` every warning painted on the ground, by one hand · `prints`
+you bonk leaves, and the ring it makes · `peril` every warning painted on the ground, by one hand · `camp/`
+what the camp looks like (`house` puts it up, as many things as there are pieces on the `mast`; `line` photographs, `ring` everybody he
+has bonked, `view` the lens, `page` the wardrobe, the tomes and the chart laid OVER it, `porch` who of the squad is there) · `prints`
 his tracks · `fx` shake and hitstop · `events/` what an event looks and sounds like, one
 module each, `gaze` everybody looking at it, `witness` two machines comparing notes (`tools/dev/sky_twice.sh`) · `farewell` the run's last picture · `screen` the window (F11, and a
 run that waits when you look away) · `picture` how many pixels the world gets on a slow machine (the page over it
@@ -137,7 +142,8 @@ Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh
 whether anybody is drawn who is not there.
 
 What the front of house looks into: `sets` small stages away from the world, with a layer, a light and a
-look of their own · `title` the edge of the moon he sits on · `turtle` HIM, his tank, and a bad signal
+look of their own · `title` the camp seen from the stars, and `title/flight` the way down to it without
+a cut · `turtle` HIM, his tank, and a bad signal; `turtle/shots` the five things he does between the worlds, `air` the set they are on
 (`turtle::tube::television` puts the set on any page; `clear` is how good the picture is; **his name is
 written nowhere a player can see it**) · `cabin` the inside of the capsule, where the mannequin stands ·
 `worlds` the planets on the chart. A new world, suit or tome needs nothing done here.

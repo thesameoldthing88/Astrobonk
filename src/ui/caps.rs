@@ -329,6 +329,15 @@ pub fn self_check() -> Result<(), String> {
     if in_words(line, &acts) != "WASD to move. The mouse to look." {
         return Err(format!("'{line}' comes out as '{}'", in_words(line, &acts)));
     }
+    // (and what stands at the foot of the glass: caps, words, small print)
+    let two = "[left] [right] 1 of 6";
+    let (left, right) = (Does::Act(Act::Walk(Way::Left)), Does::Act(Act::Walk(Way::Right)));
+    if super::hud::read_prompt(two) != (vec![left, right], "1 of 6", None) {
+        return Err(format!("'{two}' is put up as {:?}", super::hud::read_prompt(two)));
+    }
+    if super::hud::read_prompt("[use] Open it (36 gold)") != (vec![Does::Act(Act::Use)], "Open it", Some("36 gold")) {
+        return Err("a chest does not say what it costs".into());
+    }
     // (the lessons are written in the script, where nothing else would notice)
     for p in crate::voice::script() {
         let hint = p.hint.as_deref().unwrap_or("");

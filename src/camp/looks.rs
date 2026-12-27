@@ -218,8 +218,9 @@ pub fn television(p: &Paints) -> MeshData {
     m.add_lathe(&[(0.0, 0.0), (0.36, 0.0), (0.30, 0.14), (0.16, 0.24), (0.0, 0.25)], 14, at(mid + Vec3::NEG_Z * (BODY.z - 0.03)).with_rotation(turn_x(-90.0)).with_scale(Vec3::new(1.25, 1.0, 1.0)), low);
     // the mask round the glass
     let g = Vec3::new(PICTURE.x, mid.y, BODY.z);
-    m.add_extrude(&card(GLASS.x * 2.0 + 0.125, GLASS.y * 2.0 + 0.125, 0.115), 0.05, 0.018, at(g + Vec3::Z * 0.002), p.lit(0x3A3A66));
-    m.add_extrude(&card(GLASS.x * 2.0 + 0.055, GLASS.y * 2.0 + 0.055, 0.10), 0.02, 0.0, at(g + Vec3::Z * 0.022), p.lit(0x12122C));
+    // (whoever sits before it has it all round the picture: corners, and not cut-off ones)
+    m.add_extrude(&round_card(GLASS * 2.0 + 0.125, 0.115), 0.05, 0.018, at(g + Vec3::Z * 0.002), p.lit(0x3A3A66));
+    m.add_extrude(&round_card(GLASS * 2.0 + 0.055, 0.10), 0.02, 0.0, at(g + Vec3::Z * 0.022), p.lit(0x12122C));
     // two knobs, a grille, and a lamp that says it is on
     for (y, turn) in [(0.25f32, -40.0f32), (0.09, 110.0)] {
         let tf = put(0.475, mid.y + y, BODY.z - 0.01, turn_x(90.0));
@@ -255,12 +256,29 @@ pub fn television(p: &Paints) -> MeshData {
     m
 }
 
+/// [`card`], with corners that stay round when one's nose is on them.
+fn round_card(size: Vec2, r: f32) -> Vec<Vec2> {
+    const STEPS: usize = 7;
+    let at = size * 0.5 - r;
+    [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(k, (sx, sy))| {
+            (0..=STEPS).map(move |i| {
+                let a = (k as f32 - 1.0 + i as f32 / STEPS as f32) * PI * 0.5;
+                Vec2::new(sx * at.x + r * a.cos(), sy * at.y + r * a.sin())
+            })
+        })
+        .collect()
+}
+
 /// The glass of it, bent like glass, in the set's own frame, with the picture's corners as `uv`
 /// (`set::Glass3d`).
 pub fn glass() -> MeshData {
     let mut m = MeshData::new();
     let set = Transform::from_translation(Vec3::Y * 0.60) * Transform::from_rotation(turn_x(LEANS));
-    let mid = Vec3::new(PICTURE.x, 0.055 + BODY.y, BODY.z + 0.030);
+    // (all of it before the mask: it cuts its own corners, and rounder than a mesh can, `crt_core.wgsl`)
+    let mid = Vec3::new(PICTURE.x, 0.055 + BODY.y, BODY.z + 0.046);
     let bulge = |u: f32, v: f32| {
         let (x, y) = (u * 2.0 - 1.0, v * 2.0 - 1.0);
         set.transform_point(mid + Vec3::new(x * GLASS.x, y * GLASS.y, 0.040 * (1.0 - x * x) * (1.0 - y * y)))

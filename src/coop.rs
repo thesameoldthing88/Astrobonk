@@ -800,7 +800,11 @@ pub fn coop_fx_presentation(
             }
             CoopFx::DropIn { owner, level, dir } => {
                 burst(&mut commands, dir, Pcolor::White, 40, 12.0);
-                banners.write(BannerMsg(if me == Some(owner) {
+                // (at the camp nobody fights, whatever level he is)
+                let camp = planet.kind == crate::content::planets::PlanetKind::Camp;
+                banners.write(BannerMsg(if camp {
+                    if me == Some(owner) { "MAKE YOURSELF AT HOME".into() } else { format!("P{} IS HERE", owner + 1) }
+                } else if me == Some(owner) {
                     // (one who was here before the line went dead has his own things on)
                     if kept.as_ref().is_some_and(|k| k.back) {
                         "WELCOME BACK: EVERYTHING YOU HAD IS STILL ON YOU".into()
