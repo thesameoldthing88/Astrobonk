@@ -2057,12 +2057,13 @@ pub fn heartbeat() -> [Vec<Take>; 2] {
 }
 
 /// Fold the last `tail` seconds back over the beginning, so the end runs into the start with
-/// nothing to hear. Equal power, because the two are strangers to each other.
+/// nothing to hear. Equal power, because the two are strangers to each other. (What is shorter than
+/// its own seam gets as much of it as it is long: a gust, and not a whole wind.)
 pub fn seamless(t: Take, tail: f32) -> Take {
     let n = len(tail);
     let keep = t.frames() - n;
     let mut out = Take { l: t.l[..keep].to_vec(), r: t.r[..keep].to_vec() };
-    for i in 0..n {
+    for i in 0..n.min(keep) {
         let x = i as f32 / n as f32 * std::f32::consts::FRAC_PI_2;
         let (a, b) = (x.sin(), x.cos());
         out.l[i] = t.l[i] * a + t.l[keep + i] * b;
