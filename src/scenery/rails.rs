@@ -29,7 +29,9 @@ pub fn tie(p: &Paints, kind: PlanetKind, n: usize, more: f32) -> MeshData {
     match kind {
         // (no crest on any of the others is sharp enough to run a rail along; whoever gives one of
         // them a rail begins with the Moon's)
-        PlanetKind::Moon | PlanetKind::Pebble | PlanetKind::Brrrr9 | PlanetKind::Home | PlanetKind::Camp => {
+        // (the kerb of a rink, which is what somebody put it there for)
+        PlanetKind::Brrrr9 => m.append(&crate::worlds::brrrr9::stuff::kerb(p, n), Transform::IDENTITY),
+        PlanetKind::Moon | PlanetKind::Pebble | PlanetKind::Home | PlanetKind::Camp => {
             // a slat out of somebody's packing case, bolted down
             m.add_extrude(&card(0.66, 0.18, 0.05), 0.07, 0.015, put(0.0, 0.04, 0.0, turn_x(-90.0)), p.lit(0xEFEDF2));
             m.add_extrude(&card(0.24, 0.15, 0.04), 0.09, 0.02, put(0.0, 0.10, 0.0, turn_x(-90.0)), p.lit(0x4A60BE));

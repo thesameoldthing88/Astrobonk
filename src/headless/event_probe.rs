@@ -152,6 +152,8 @@ pub fn event_probe_stage(
                 a if (14.0..18.0).contains(&a) => Some(out(storm.dir, storm.radius + 25.0 + 5.0 * nth as f32)),
                 _ => None,
             },
+            // (into the middle of one, each of them once)
+            EventKind::AuroraCurtain => ((4.0 + nth as f32)..(4.2 + nth as f32)).contains(&on.age).then(|| events::aurora::in_the_way(&on, r)),
             _ => None,
         };
         if let Some(dir) = place {
@@ -220,6 +222,10 @@ pub fn event_probe_watch(
                 n.1 += u32::from(hidden);
             }
         }
+        if on.kind == EventKind::AuroraCurtain && ps.cold > 0.0 {
+            man.cost = man.cost.max(lost);
+            man.got += 1;
+        }
         if event.truce() {
             man.truce += lost;
         }
@@ -263,6 +269,8 @@ pub fn event_probe_fights(mut probe: ResMut<EventProbe>, event: Res<Event>, q: Q
 pub fn report(world: &mut World) -> bool {
     let (over, shade) = (world.resource::<Event>().now().is_none(), world.resource::<RunState>().shade);
     let (pops, caps) = (world.resource::<GimmickTelemetry>().spore_pops, world.resource::<WorldFlora>().plants.len() as u32);
+    let rink = *world.resource::<crate::worlds::brrrr9::helper::RinkTelemetry>();
+    let holes = (world.resource::<crate::worlds::brrrr9::cut::Rink>().rings, world.resource::<crate::worlds::brrrr9::cut::Rink>().sunk);
     let probe = world.resource::<EventProbe>();
     let Some(kind) = probe.kind else { return true };
     let row = kind.row();
@@ -350,6 +358,24 @@ pub fn report(world: &mut World) -> bool {
             said.push(format!("{pops} bursts of {caps} caps"));
             if caps == 0 || pops < caps {
                 bad.push("the wave has left some of them standing".into());
+            }
+        }
+        EventKind::AuroraCurtain => {
+            said.push(format!("{} of them frozen, {} knocked to pieces", rink.frozen, rink.burst));
+            if rink.frozen < 5 || rink.burst == 0 {
+                bad.push("it freezes nobody, or nobody goes to pieces".into());
+            }
+            for (id, m) in &men {
+                said.push(format!("P{id} went through one, lost {:.1} and was cold for {} ticks", m.cost, m.got));
+                if m.got < 60 || m.cost < 3.0 {
+                    bad.push(format!("P{id} stood in a fold and hardly noticed"));
+                }
+            }
+        }
+        EventKind::BlackIce => {
+            said.push(format!("it looked, and the ice went {} times ({} holes); {} went through", rink.cracked, holes.0, holes.1));
+            if rink.cracked < 3 || holes.0 < rink.cracked {
+                bad.push("it looks, and nothing happens".into());
             }
         }
         EventKind::Whiteout => {

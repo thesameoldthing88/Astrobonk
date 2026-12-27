@@ -307,6 +307,7 @@ pub(super) fn manner(kind: EnemyKind) -> Manner {
         Mimic => Manner { steps: 1.0, duty: 0.40, lift: 0.18, bounce: 0.0, hop: Hop::Still, lean: 0.0, waddle: 0.10, squash: 0.14, jaw: 1.20, lid: 0.0, temper: 0.55, pupil: 0.30, glow: 1.6, eye: rgb(1.0, 0.92, 0.45), skin: rgb(0.10, 0.05, 0.08), ripple: 0.9, ..m },
         BeamerPrime => Manner { steps: 6.0, duty: 0.66, lift: 0.14, bounce: 0.02, lean: 0.04, waddle: 0.05, squash: 0.03, ripple: 1.15, pupil: 0.20, eye: rgb(1.0, 0.66, 0.94), glow: 1.0, ..m },
         Splitshroom | ChorusNode | OrbiterWisp | Graviton | Tidewalker | StaticHerald | GlowsporeHorror => super::neighbours::manner(kind),
+        Helper => super::rink::manner(),
     }
 }
 
@@ -333,6 +334,7 @@ pub(super) fn model(kind: EnemyKind) -> MeshData {
         Mimic => mimic(),
         BeamerPrime => beamer_prime(own),
         Splitshroom | ChorusNode | OrbiterWisp | Graviton | Tidewalker | StaticHerald | GlowsporeHorror => super::neighbours::model(kind),
+        Helper => super::rink::helper(own),
     }
 }
 

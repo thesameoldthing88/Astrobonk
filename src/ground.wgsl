@@ -36,6 +36,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     mesh_view_bindings::{globals, lights, view},
 }
 #import astrobonk::life::{Bloom, life_now, gone_by, flash, spent}
+#import astrobonk::heavens::{Heaven, ungrade, star_layer, deep_sky, northern_lights}
 
 struct Ground {
     // dark to light; w = the tone it starts at
@@ -55,6 +56,27 @@ struct Ground {
     // the spore bloom that is on (life.wgsl); nought if there is none
     bloom: Bloom,
     door: Door,
+    ice: Ice,
+}
+
+// The ice of BRRRR-9 (src/worlds/brrrr9/looks.rs, `OnTheIce`). Colours are the screen's, as the sky's
+// are: what lies on the ice is painted by the sky's own hand.
+struct Ice {
+    heaven: Heaven,
+    // the bright band on the horizon, by day; w = how good a mirror: 1 the whole sky, a half only its
+    // broad strokes (for a machine that is short of breath), nought none
+    low: vec4<f32>,
+    // the air over it by day; w = how much of the floodlights is on
+    high: vec4<f32>,
+    // the air by night; w = how perfect the ice is (1: nobody has ever set a foot on it)
+    night: vec4<f32>,
+    // the middles of the two rinks, and the long way of each; the first's w: how black the ice has gone
+    mids: array<vec4<f32>, 2>,
+    ways: array<vec4<f32>, 2>,
+    // what is looking up: under which spot it is; w = how far its lids are open
+    eye: vec4<f32>,
+    // at what; w = how long it is (m)
+    gaze: vec4<f32>,
 }
 
 // Somebody's front door (src/door/look.rs, `OnTheGround`).
@@ -81,6 +103,7 @@ struct Door {
 const MOON: f32 = 0.0;
 const MARS: f32 = 1.0;
 const DARK: f32 = 2.0;
+const BRRRR: f32 = 4.0;
 
 // Solved for, not picked: on violet ground a flame's own colour turns into that of a warning, and
 // a lantern is the one light here that is not one.
@@ -357,6 +380,179 @@ fn at_the_door(up: vec3<f32>, px: f32, torn: f32, drawn: f32, sunny: f32) -> vec
     return light * drawn * sunny;
 }
 
+struct Laid {
+    // the paint the light falls on, and what comes up out of the ice whether it does or not
+    col: vec3<f32>,
+    air: vec3<f32>,
+}
+
+// One of the lines of a rink, metres off its middle and to its ends; sharp however near.
+fn ruled(off: f32, wide: f32, px: f32) -> f32 {
+    let w = max(wide, px * 0.5);
+    return (1.0 - smoothstep(w - px * 0.5, w + px * 0.5, abs(off))) * wide / w;
+}
+
+// BRRRR-9's ice: the sky lies on it, the way it lies on a lake nobody has breathed on. It is asked for
+// where a ray would go that this bit of ice throws back, and it is the same sky (heavens.wgsl). Look
+// straight down and one sees into it instead: cracks, and things further down that went through before
+// anybody looked after this ice.
+fn on_the_ice(p: vec3<f32>, up: vec3<f32>, n: vec3<f32>, sun: vec3<f32>, burning: f32, own: vec3<f32>, broad: vec4<f32>, brush: vec4<f32>, grain: vec4<f32>, px: f32) -> Laid {
+    let ice = ground.ice;
+    // (what drifts and what waves goes by the clock here: the sky is told every frame, this is not)
+    var heaven = ice.heaven;
+    heaven.ink.w = globals.time * heaven.stars.z;
+    heaven.aurora.y = globals.time * heaven.stars.w;
+    let good = ice.low.w;
+    let perfect = ice.night.w;
+    let black = ice.mids[0].w;
+    let to = view.world_position.xyz - p;
+    let away = length(to);
+    let eye = to / away;
+    // a lake is as flat as the world is round; what little it is not makes the picture on it swim, and
+    // where many have skated it is dull
+    let rough = (brush.rgb - 0.5) * mix(0.040, 0.008, max(perfect, black)) + (grain.rgb - 0.5) * 0.010 * (1.0 - perfect);
+    let flat_ = normalize(mix(up, n, 0.62) + rough);
+    let down = max(dot(eye, flat_), 0.02);
+    var back = reflect(-eye, flat_);
+    // (what it throws back goes up, or the ground would lie in the ice)
+    let climb = max(dot(back, up), 0.015);
+    back = normalize(back + up * (climb - dot(back, up)));
+
+    // ---- the sky in it
+    let high = dot(up, sun);
+    let day = burning * smoothstep(-0.20, 0.30, high);
+    var paint = vec4<f32>(heaven.ink.rgb, 0.3);
+    if good > 0.75 {
+        paint = deep_sky(noise_tex, noise_smp, heaven, back);
+    } else {
+        // (its broad strokes, out of the brush that is wet anyway)
+        paint = vec4<f32>(mix(paint.rgb, heaven.paint[1].rgb, smoothstep(0.45, 0.60, broad.b) * 0.8), 0.3);
+    }
+    var sky = paint.rgb;
+    let haze = 1.0 - exp(-0.075 / (climb + 0.02));
+    let clear = (1.0 - 0.55 * day) * (1.0 - smoothstep(0.35, 0.75, haze));
+    if clear > 0.02 {
+        let face = face_of(back);
+        // (a star in the ice is a little bigger than the one it is of: it lies nearer, and is smeared)
+        let s = clamp(px / max(away, 1.0) * 1.5, 0.0016, 0.006);
+        let many = heaven.stars.x * (0.45 + 1.35 * paint.w);
+        var light = star_layer(back, face, 21.0, 0.36 * many, s * 1.2, false);
+        light += star_layer(back, face, 8.0, 0.34 * many, s * 2.0, true) * 1.3;
+        sky = mix(sky, vec3<f32>(1.0), clamp(light * clear * (1.35 + 0.3 * black), vec3<f32>(0.0), vec3<f32>(1.0)));
+    }
+    if heaven.aurora.x > 0.0 {
+        sky = northern_lights(noise_tex, noise_smp, heaven, back, select(1, 3, good > 0.75), sky);
+    }
+    let air_ = mix(ice.night.rgb, mix(ice.high.rgb, ice.low.rgb, smoothstep(0.30, 0.85, haze)), day);
+    sky = mix(sky, air_, clamp(haze * (1.0 - 0.7 * black), 0.0, 1.0));
+    // the sun lies on it as a road
+    let glare = dot(back, sun);
+    let ws = max(fwidth(glare), 0.0006);
+    let road = above(0.9945, glare, ws) * 0.55 + above(0.9992, glare, ws) * 0.45;
+    sky = mix(sky, vec3<f32>(1.0, 0.99, 0.95), road * burning * smoothstep(-0.05, 0.05, high));
+
+    // ---- and what is in the ice: the ray goes on, bent, and comes out somewhere else further down
+    let in_ = refract(-eye, flat_, 0.76);
+    let drop = max(-dot(in_, up), 0.45);
+    let there = normalize(p + in_ * (5.5 / drop));
+    let shape = (textureSampleLevel(paint_tex, paint_smp, there, 0.0).b - 0.5) * 6.0;
+    let seen = smoothstep(0.10, 0.50, down) * (1.0 - black * 0.4);
+    let wd = max(px * 1.4, 0.10);
+    let inside = above(0.0, shape, wd) * seen;
+    // it is deep in there, and it is not dark all the way down
+    var body = mix(own * 0.30, own * 0.46, smoothstep(0.40, 0.66, broad.g + (brush.r - 0.5) * 0.10));
+    body = mix(body, own * vec3<f32>(0.10, 0.17, 0.24), inside);
+    body = mix(body, own * 1.05, above(0.0, 0.16 - abs(shape + 0.02), wd) * seen * 0.55);
+
+    // how much of either: one looks into it at one's feet and along it at the horizon
+    let shut = pow(1.0 - down, 3.0);
+    let k = clamp(mix(0.66, 0.97, shut) + 0.10 * black, 0.0, 1.0) * (1.0 - 0.55 * inside);
+
+    var col = body * (1.0 - k * mix(0.80, 0.52, day));
+    var white = 0.0;
+    // white cracks that go down like a pane of glass, and a second lot under them
+    let fine = 1.0 - smoothstep(0.05, 0.22, px);
+    if fine > 0.0 && black < 0.98 {
+        let crack = thread(brush.b, 0.115, px, 0.030) * above(0.50, broad.a, 0.05) * smoothstep(0.35, 0.6, grain.g + 0.25);
+        let below = thread(brush.g + (dot(eye, vec3<f32>(0.3, 0.5, -0.4)) - 0.2) * 0.012, 0.115, px, 0.060) * above(0.52, broad.r, 0.05);
+        white = max(crack * 0.75, below * 0.26) * fine * (1.0 - black);
+        // strings of bubbles that never got out
+        let g = p * 1.9;
+        let cell = floor(g);
+        let h = hash3(cell + 0.5);
+        let bub = length(fract(g) - 0.25 - 0.5 * h);
+        white = max(white, (1.0 - above(0.05 + 0.07 * h.x, bub, max(px * 1.9, 0.02))) * step(h.z, 0.20) * above(0.52, broad.b, 0.03) * 0.55 * fine * (1.0 - black));
+    }
+
+    // ---- somebody marked it out, once
+    var line = vec4<f32>(0.0);
+    for (var i = 0; i < 2; i++) {
+        let mid = ice.mids[i].xyz;
+        let c = dot(up, mid);
+        if c > 0.88 {
+            let q = vec2<f32>(dot(up, ice.ways[i].xyz), dot(up, cross(mid, ice.ways[i].xyz))) * ground.world.x / c;
+            let v = abs(q) - vec2<f32>(12.0, 2.0);
+            let off = length(max(v, vec2<f32>(0.0))) + min(max(v.x, v.y), 0.0) - 9.0;
+            if off < 0.0 {
+                let worn = 0.62 + 0.38 * above(0.42, grain.b * 0.6 + brush.b * 0.4, 0.04);
+                let red = max(ruled(q.x, 0.15, px), ruled(abs(q.x) - 16.5, 0.05, px) * step(abs(q.y), 9.5));
+                let blue = ruled(abs(q.x) - 6.4, 0.15, px);
+                // the goalkeeper's own patch, and four dots to begin at
+                let crease = length(vec2<f32>(abs(q.x) - 16.5, q.y * 0.62));
+                let patch_ = (1.0 - above(1.9, crease, max(px, 0.02))) * step(abs(q.x), 16.5);
+                let dot_ = 1.0 - above(0.32, length(abs(q) - vec2<f32>(9.6, 5.2)), max(px, 0.02));
+                line = vec4<f32>(vec3<f32>(0.95, 0.42, 0.38) * max(red, dot_) + vec3<f32>(0.30, 0.62, 0.92) * max(blue, patch_ * 0.75), max(max(red, blue), max(patch_ * 0.55, dot_)));
+                line *= worn * (1.0 - 0.8 * black);
+            }
+        }
+    }
+
+    // ---- and once it opened its eye
+    if ice.eye.w > 0.0 {
+        let deep = normalize(p + in_ * (13.0 / drop));
+        let mid = ice.eye.xyz;
+        let q3 = (deep - mid * dot(deep, mid)) * ground.world.x;
+        if dot(deep, mid) > 0.7 {
+            let long = ice.gaze.w;
+            let look = ice.gaze.xyz - mid * dot(ice.gaze.xyz, mid);
+            // its corners lie across the way it was first looked at from: always the same two
+            let ax = normalize(cross(mid, vec3<f32>(0.31, 0.22, 0.92)));
+            let ay = cross(mid, ax);
+            let q = vec2<f32>(dot(q3, ax), dot(q3, ay)) / long + (brush.rg - 0.5) * 0.02;
+            let lids = 0.52 * (1.0 - 3.2 * q.x * q.x);
+            let soft = max(px / long * 1.5, 0.012);
+            let open = above(0.0, lids * ice.eye.w - abs(q.y), soft) * step(abs(q.x), 0.56);
+            let turned = vec2<f32>(dot(look, ax), dot(look, ay));
+            let aim = turned / max(length(turned), 0.001) * min(length(turned) * 0.55, 0.17) * vec2<f32>(1.0, 0.75);
+            let o = q - aim;
+            let r = length(o);
+            let rays = noise(vec3<f32>(o / max(r, 0.01) * 0.30, r * 0.16) + 0.4, 0.0);
+            var c = mix(vec3<f32>(0.10, 0.30, 0.30), vec3<f32>(0.62, 0.92, 0.70), above(0.47 + 0.6 * (r - 0.10), rays.r, 0.07));
+            c = mix(c, vec3<f32>(0.05, 0.16, 0.19), above(0.205, r, soft));
+            c = mix(vec3<f32>(0.93, 0.99, 0.74), c, above(0.115, r + (rays.g - 0.5) * 0.05, soft * 2.0));
+            // (nothing is as black as what it sees with; it is a slot, like a goat's)
+            c = mix(vec3<f32>(0.004, 0.012, 0.016), c, above(1.0, length(o / vec2<f32>(0.125, 0.044)), soft * 9.0));
+            let ball = mix(vec3<f32>(0.25, 0.45, 0.44), vec3<f32>(0.10, 0.22, 0.25), smoothstep(0.2, 0.5, abs(q.x)));
+            c = mix(c, ball, above(0.235, r, soft));
+            c = mix(c, vec3<f32>(0.03, 0.10, 0.12), above(-0.055, abs(q.y) - lids * ice.eye.w, soft * 2.0));
+            // a light that is not a lamp's, all round it
+            let glow = exp(-dot(q, q) * 5.0) * ice.eye.w;
+            sky = mix(sky, vec3<f32>(0.10, 0.42, 0.38), glow * 0.38);
+            sky = mix(sky, c, open * 0.93);
+            col = mix(col, vec3<f32>(0.0), open);
+        }
+    }
+
+    var out: Laid;
+    let light = ungrade(sky, ice.heaven.grade.xy) * k;
+    let over = clamp(white + line.a, 0.0, 1.0);
+    col = mix(col, line.rgb / max(line.a, 0.001) * 0.9, line.a * 0.85);
+    col = mix(col, vec3<f32>(0.88, 0.96, 1.0), white);
+    out.col = col;
+    out.air = light * (1.0 - over * 0.72);
+    return out;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -535,6 +731,34 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    // ---- the ice. (All of that was only how deep it is; nothing below is for it.)
+    var icy = 0.0;
+    if kind == BRRRR && ground.ice.low.w > 0.0 {
+        let deep = f - 0.5;
+        icy = 1.0 - above(0.0, deep, wf);
+        if icy > 0.0 {
+            let laid = on_the_ice(p, up, normalize(in.world_normal), sun, burning, mix(ground.tones[1].rgb, col, 0.30), broad, brush, grain, px);
+            // (snow has an edge with a shadow under it)
+            let brink = 1.0 - smoothstep(0.0, 0.018, -deep);
+            col = mix(col, laid.col * (1.0 - 0.45 * brink), icy);
+            air = laid.air * icy * (1.0 - 0.5 * brink);
+        }
+        // blown into waves, each with its blue side away from the light
+        let comb = dot(p, vec3<f32>(0.52, -0.31, 0.79)) * 0.9 + broad.r * 4.0 + brush.r * 1.6;
+        let rows = abs(fract(comb) - 0.5) * 2.0;
+        let shade = above(0.66, rows, clamp(fwidth(comb) * 1.6, 0.03, 0.6)) * above(0.50, broad.b, 0.03) * (1.0 - smoothstep(0.15, 0.5, px));
+        col = mix(col, ground.tones[2].rgb, (shade * 0.55 + (1.0 - smoothstep(0.0, 0.05, deep)) * 0.35) * (1.0 - icy));
+        // floodlight: four lamps make a cold pool with a hand-cut edge
+        let lamp = textureSampleLevel(lamp_tex, paint_smp, up, 0.0).r;
+        if lamp > 0.0 {
+            let a = lamp + (brush.b - 0.5) * 0.13 * (1.0 - lamp);
+            let w = max(px * 0.12, 0.004);
+            let much = 0.10 * smoothstep(0.10 - w, 0.10 + w, a) + 0.13 * smoothstep(0.42 - w, 0.42 + w, a) + 0.12 * smoothstep(0.72 - w, 0.72 + w, a);
+            let sunny = 1.0 - 0.85 * burning * smoothstep(0.0, 0.25, dot(up, sun));
+            air += vec3<f32>(0.72, 0.95, 1.0) * much * ground.ice.high.w * sunny * mix(1.0, 0.30, icy);
+        }
+    }
+
     // ---- small things: craterlets in three sizes, grit, and a few cracks
     let turn = mat3x3<f32>(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
     let quiet = select(1.0, 0.0, kind > MARS);
@@ -548,7 +772,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         col = mix(col, ground.tones[3].rgb, small.y * 0.80);
         col = mix(col, ground.lip.rgb, small.w * 0.85);
     }
-    let near = 1.0 - smoothstep(0.03, 0.10, px);
+    let near = (1.0 - smoothstep(0.03, 0.10, px)) * (1.0 - icy);
     if near > 0.0 {
         // grit gathers in drifts
         let grit = (1.0 - above(0.10 + 0.08 * brush.g, grain.b, 0.03)) * step(0.45, broad.b);
@@ -564,7 +788,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         col = mix(col, mix(col, ground.lip.rgb, 0.55), above(0.13, -hollow, wd));
     } else {
         // (the raised edge of a plate catches what light there is)
-        col = mix(col, mix(col, ground.tones[3].rgb, 0.7), above(0.11, -hollow, wd) * step(0.0, edge));
+        col = mix(col, mix(col, ground.tones[3].rgb, 0.7), above(0.11, -hollow, wd) * step(0.0, edge) * (1.0 - icy));
     }
 
     // ---- lamplight. What a lamp shows is the ground, so it is the paint that gets brighter: two

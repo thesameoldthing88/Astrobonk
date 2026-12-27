@@ -128,10 +128,27 @@ fn sleigh(v: u32) -> Take {
 const RIM: Player = Player { who: "rim", make: rim, from: 0.9, end: 2.6, join: 0.4, release: 0.7 };
 const PIPES: Player = Player { who: "pipes", make: |n, secs| organ(n, secs, 0.7, 9), from: 0.5, end: 1.6, join: 0.3, release: 0.12 };
 
-/// The tune was a waltz all along, and somebody down here knows how to skate to it.
+/// The same glass, flicked with a fingernail: an icicle, a snowflake, a star in the ice.
+fn flick(note: f32) -> Take {
+    const GLASS: [Mode; 4] = [Mode(1.0, 1.0, 1.0), Mode(2.32, 0.42, 0.55), Mode(4.25, 0.20, 0.30), Mode(6.63, 0.10, 0.16)];
+    let mut t = Take::new(1.5);
+    t.add(&Strike { f: hz(note), modes: &GLASS, mallet: 0.10, drop: 0.0, drop_ms: 1.0 }.ring(1.5), 0.0, 0.7, 0.0);
+    t.fade(0.0, 0.08)
+}
+
+/// Two edges put across, on the beat: how a rink says "and".
+fn scrape(v: u32) -> Take {
+    wind(0.22, 3200.0, 6400.0, 610 + v).fade(0.01, 0.16)
+}
+
+/// The tune was a waltz all along, and somebody down here knows how to skate to it: a glass
+/// harmonica that nobody is playing, sleigh bells, and the organ of a rink that has been shut for
+/// forty years. Two times round the verse, and then out onto the open ice with the chorus, where the
+/// glass sings in two voices and there is nothing under it but bells.
 pub(super) fn brrrr9() -> Song {
-    const STEMS: [Stem; 9] = [
-        stem("rim", 1.00, 0.80, 0.30, 0.00, (0.00, 1.00), 0.80, true),
+    const STEMS: [Stem; 10] = [
+        stem("rim", 1.00, 0.85, 0.35, 0.00, (0.00, 1.00), 0.80, true),
+        stem("frost", 0.55, 1.00, 0.70, 0.00, (0.05, 0.50), 0.70, true),
         stem("bells", 0.80, 1.00, 1.00, 0.35, (0.00, 0.60), 0.35, false),
         stem("oom", 0.00, 1.00, 1.00, 0.00, (0.12, 0.45), 0.30, true),
         stem("drums", 0.00, 1.00, 1.00, 0.00, (0.35, 0.65), 0.08, false),
@@ -144,19 +161,27 @@ pub(super) fn brrrr9() -> Song {
     let mut s = Sheet::world(Tune::Brrrr9, "Brrrr-9", 132.0, 3.0, &STEMS);
     s.song.hall = (3.4, 5600.0);
     (s.song.ladder, s.song.rungs) = ladder(capo(), false);
-    let [glass, bells, oom, drums, pipes, snow, dread, scrap, limp] = std::array::from_fn(|i| i as u8);
+    let [glass, frost, bells, oom, drums, pipes, snow, dread, scrap, limp] = std::array::from_fn(|i| i as u8);
     s.song.kick = drums as usize;
+    type Bar = (f32, [f32; 2]);
     #[rustfmt::skip]
-    const HAND: [(f32, [f32; 2]); 16] = [
+    const HAND: [Bar; 16] = [
         (48., [64., 67.]), (41., [65., 69.]), (48., [64., 67.]), (45., [64., 69.]),
         (48., [64., 67.]), (50., [62., 66.]), (43., [62., 67.]), (43., [59., 65.]),
         (48., [64., 67.]), (41., [65., 69.]), (48., [64., 67.]), (45., [64., 69.]),
         (50., [62., 69.]), (43., [62., 65.]), (43., [59., 65.]), (43., [59., 62.]),
     ];
-    let waltz = |s: &mut Sheet, from: usize, bars: usize, loud: f32| {
-        for bar in 0..bars {
-            let (low, up) = HAND[(from + bar) % 16];
-            let b = bar as f32 * 3.0;
+    // (the chorus walks: C, F, D and home by way of G, and stops at the door)
+    #[rustfmt::skip]
+    const OPEN: [Bar; 16] = [
+        (48., [64., 67.]), (45., [64., 69.]), (41., [65., 69.]), (50., [62., 66.]),
+        (43., [62., 67.]), (47., [62., 65.]), (48., [64., 67.]), (52., [64., 70.]),
+        (48., [64., 67.]), (45., [64., 69.]), (41., [65., 69.]), (50., [62., 66.]),
+        (43., [62., 67.]), (47., [62., 65.]), (43., [59., 65.]), (43., [59., 62.]),
+    ];
+    let waltz = |s: &mut Sheet, at: f32, hand: &[Bar], loud: f32| {
+        for (bar, &(low, up)) in hand.iter().enumerate() {
+            let b = at + bar as f32 * 3.0;
             s.play(oom, b, -29.0 + loud, -0.2, format!("oom {low}"), || organ(low, 0.36, 0.2, 9));
             for beat in [1.0, 2.0] {
                 for n in up {
@@ -165,10 +190,25 @@ pub(super) fn brrrr9() -> Song {
             }
             s.drum(drums, b, 0.5, "X.....", -27.0 + loud, 0.0, "kick", 1, &|_| kick(0.4));
             s.drum(drums, b, 0.5, "..x.xo", -33.0 + loud, 0.1, "brush", 2, &brush);
+            if bar % 4 == 3 {
+                s.drum(drums, b, 0.5, "....X.", -36.0 + loud, -0.3, "scrape", 2, &scrape);
+            }
             s.drum(bells, b, 1.0, "xoo", -37.0 + loud, 0.45, "sleigh", 3, &sleigh);
+            // icicles: up the chord and over it, never the same way two bars running
+            let up4 = [up[0] + 12.0, up[1] + 12.0, low % 12.0 + 84.0, up[1] + 24.0];
+            for (i, k) in (if bar % 2 == 0 { [0usize, 1, 2, 3, 2, 1] } else { [2, 1, 3, 0, 1, 2] }).into_iter().enumerate() {
+                if i == 0 && bar % 4 != 0 {
+                    continue;
+                }
+                let n = up4[k];
+                let t = b + 0.5 * i as f32;
+                s.play_late(frost, t, human(t + n, 7.0), -38.0 + loud, if i % 2 == 0 { -0.45 } else { 0.45 }, format!("flick {n}"), || flick(n));
+            }
         }
     };
-    waltz(&mut s, 0, 32, 0.0);
+    waltz(&mut s, 0.0, &HAND, 0.0);
+    waltz(&mut s, 48.0, &HAND, 0.0);
+    waltz(&mut s, 96.0, &OPEN, -0.5);
     // two times round: the glass alone, and then the organ on top of it, for whoever is still up
     let mut sung: Vec<Ev> = read(VERSE);
     sung.iter_mut().for_each(|e| e.at -= 1.0);
@@ -183,23 +223,54 @@ pub(super) fn brrrr9() -> Song {
             }
         }
     }
-    let secs = 96.0 * 60.0 / 132.0;
-    let c = s.rec("snow".into(), || wind(secs / 4.0, 420.0, 2600.0, 88));
-    for i in 0..4 {
+    // and out: two glasses, a sixth apart, and the lower one comes in a breath after
+    for e in read(CHORUS) {
+        let bar = OPEN[(e.at / 3.0) as usize % 16];
+        let n = e.notes[0] + 12.0;
+        let c = s.voice(&RIM, n);
+        s.hold(glass, 96.0 + e.at, e.len, RIM.release, c, -28.0, -0.25);
+        if e.len >= 2.0 {
+            // (the note of the chord that lies nearest under it, and not on top of it)
+            let under = [bar.1[0], bar.1[1], bar.1[0] + 12.0, bar.1[1] + 12.0].into_iter().filter(|u| (3.0..=9.0).contains(&(n - u))).fold(n - 12.0, f32::max);
+            let c = s.voice(&RIM, under);
+            s.hold(glass, 96.0 + e.at + 0.5, e.len - 0.5, RIM.release, c, -32.0, 0.30);
+        }
+        if !s.sits_out(pipes) {
+            let c = s.voice(&PIPES, e.notes[0]);
+            s.hold(pipes, 96.0 + e.at, e.len * 0.92, PIPES.release, c, -31.0, 0.0);
+        }
+    }
+    let secs = 144.0 * 60.0 / 132.0;
+    let c = s.rec("snow".into(), || wind(secs / 6.0, 420.0, 2600.0, 88));
+    for i in 0..6 {
         s.put(snow, i as f32 * 24.0, c, -45.0, 0.0);
     }
-    s.close(96.0, 0);
+    s.close(144.0, 0);
     s.lift(0.0, false);
     if s.recorded {
         return s.done();
     }
 
-    // the boss gets the chorus, and the whole of the organ
-    waltz(&mut s, 8, 16, 1.5);
+    // the boss gets the chorus, and the whole of the organ: the hand it was always played with, a
+    // stab on every "and", and its own feet going down the pedals
+    waltz(&mut s, 0.0, &OPEN, 1.5);
     for e in read(CHORUS) {
         for (up, loud) in [(0.0, -26.0), (12.0, -31.0)] {
             let c = s.voice(&PIPES, e.notes[0] + up);
             s.hold(pipes, e.at, e.len * 0.9, PIPES.release, c, loud, 0.0);
+        }
+        if e.len >= 3.0 {
+            let (_, up) = OPEN[(e.at / 3.0) as usize % 16];
+            for (i, n) in [up[0], up[1], up[0] + 12.0].into_iter().enumerate() {
+                let b = e.at + 1.5 + 0.5 * i as f32;
+                s.play(pipes, b, -34.0, 0.4, format!("stab {n}"), || organ(n, 0.12, 0.8, 9));
+            }
+        }
+    }
+    for (bar, (low, _)) in OPEN.iter().enumerate() {
+        for (i, step) in [0.0f32, 7.0, 12.0].into_iter().enumerate() {
+            let n = low - 12.0 + step;
+            s.play(oom, bar as f32 * 3.0 + i as f32, -31.0, 0.0, format!("pedal {n}"), || organ(n, 0.30, 0.15, 9));
         }
     }
     s.close(48.0, 1);

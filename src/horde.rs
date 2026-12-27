@@ -52,6 +52,7 @@ mod acting;
 pub(crate) mod bosses;
 mod cast;
 mod neighbours;
+mod rink;
 mod crowd;
 pub(crate) mod figures;
 mod marks;
@@ -320,11 +321,15 @@ impl Body {
             Body::Boss(BossKind::Prospector9) => BOSSES + 6,
             Body::Boss(BossKind::PartyLine) => BOSSES + 7,
             Body::Boss(BossKind::Ballerina) => BOSSES + 8,
+            // ---- Brrrr-9 ----
+            Body::Boss(BossKind::TheGoalie) => BOSSES + 12,
+            Body::Boss(BossKind::TheSnowman) => BOSSES + 13,
+            Body::Boss(BossKind::TheResurfacer) => BOSSES + 14,
             Body::Bead(_) => ROWS - 1,
         }
     }
 
-    pub const BOSSES: [BossKind; 9] = BossKind::ALL;
+    pub const BOSSES: [BossKind; BossKind::ALL.len()] = BossKind::ALL;
 
     /// How far under its middle the ground is, at size 1: everybody stands 0.6 over it
     /// (`enemies::animate_crowd`) but the two that `bestiary::bestiary_pose` places.
@@ -869,7 +874,8 @@ pub fn self_check() -> Result<String, String> {
         if !uv.iter().any(|u| faces.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
             // (three of the new neighbours have theirs in one piece)
             let whole = [Part::Machine, Part::Gnome, Part::Specs].map(|p| p as i32);
-            if !uv.iter().any(|u| whole.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
+            // (and one has two lumps of coal and a carrot)
+            if b != Body::Boss(BossKind::TheSnowman) && !uv.iter().any(|u| whole.contains(&(((u[0] + 2.0) * 0.25).floor() as i32))) {
                 return Err(format!("{b:?} has no face"));
             }
         }
@@ -877,7 +883,12 @@ pub fn self_check() -> Result<String, String> {
         let hover = if let Body::Crowd(k) = b { k.def().hover / k.def().scale } else { 0.0 };
         let low = pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min) + b.stands() + hover;
         // (and an answering machine came down nose first)
-        let sunk = if let Body::Crowd(EnemyKind::ChorusNode) = b { 0.45 } else { 0.06 };
+        let sunk = match b {
+            Body::Crowd(EnemyKind::ChorusNode) => 0.45,
+            // (whoever is made of snow, or drives on it, sits in it a little)
+            Body::Boss(BossKind::TheSnowman | BossKind::TheResurfacer) => 0.15,
+            _ => 0.06,
+        };
         if low < -sunk {
             return Err(format!("{b:?} stands {:.2} under the ground", -low));
         }

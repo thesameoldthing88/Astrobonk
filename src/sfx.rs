@@ -12,6 +12,7 @@
 //! the bank was a list somebody had to remember.)
 
 mod neighbours;
+mod rink;
 
 use crate::bank;
 use crate::bosses::noise;
@@ -271,6 +272,25 @@ rows! {
     BellPush   []                3,     -29.0, 0.2,   0.080, 2,    5,   0.0,  0.10, 0.00, false, |v, _| doorbell::push(v);
     Ajar       []                1,     -16.0, 0.0,   0.500, 1,    9,   4.0,  0.05, 0.12, false, |v, _| doorbell::ajar(v);
     DoorShut   []                1,     -16.0, 0.0,   0.500, 1,    9,   3.0,  0.10, 0.10, false, |v, _| doorbell::shut(v);
+    // ---- BRRRR-9 (P17). Nobody has recorded these yet: `sfx/rink.rs` ----
+    Stride     []                3,     -34.0, 0.5,   0.100, 3,    2,   0.0,  0.05, 0.10, false, |v, _| rink::stride(v);
+    SkateStop  []                3,     -24.0, 0.4,   0.250, 2,    5,   0.0,  0.10, 0.14, false, |v, _| rink::stop(v);
+    RingShut   []                2,     -17.0, 0.0,   0.300, 2,    9,   6.0,  0.00, 0.30, false, |v, _| rink::ring_shut(v);
+    IceGoes    []                3,     -13.5, 0.4,   0.200, 2,    9,   4.0,  0.10, 0.34, false, |v, _| rink::ice_goes(v);
+    Fountain   []                2,     -17.0, 0.3,   0.400, 2,    8,   2.0,  0.00, 0.40, false, |v, _| rink::fountain(v);
+    Dunk       []                3,     -17.0, 0.3,   0.200, 2,    8,   1.0,  0.15, 0.10, false, |v, _| rink::dunk(v);
+    Hug        []                4,     -25.0, 1.0,   0.070, 3,    6,   0.0,  0.15, 0.05, false, |v, _| rink::hug(v);
+    Freeze     []                4,     -25.0, 1.5,   0.050, 4,    5,   0.0,  0.05, 0.25, false, |v, _| rink::freeze(v);
+    Shatter    []                5,     -20.0, 1.2,   0.050, 4,    6,   0.0,  0.10, 0.22, false, |v, _| rink::shatter(v);
+    AuroraFalls []                1,     -19.0, 0.0,   1.000, 1,    9,   5.0,  0.00, 0.45, false, |v, _| rink::aurora(v);
+    LightsOut  []                1,     -17.0, 0.0,   1.000, 1,    10,   8.0,  0.05, 0.30, false, |v, _| rink::lights_out(v);
+    Opens      []                1,     -14.0, 0.0,   1.000, 1,    10,   8.0,  0.00, 0.40, false, |v, _| rink::opens(v);
+    Turns      []                3,     -19.0, 0.5,   0.400, 1,    9,   3.0,  0.00, 0.45, false, |v, _| rink::turns(v);
+    Horn       []                2,     -13.0, 0.0,   0.300, 1,    10,   9.0,  0.05, 0.50, false, |v, _| rink::horn(v);
+    BoardTick  []                2,     -24.0, 0.0,   0.200, 1,    8,   0.0,  0.05, 0.40, false, |v, _| rink::tick(v);
+    Vend       []                3,     -19.0, 0.3,   0.150, 2,    7,   1.0,  0.15, 0.14, false, |v, _| rink::vend(v);
+    Caught     []                4,     -24.0, 0.8,   0.050, 3,    6,   0.0,  0.15, 0.05, false, |v, _| rink::caught(v);
+    SnowHead   []                3,     -16.0, 0.4,   0.150, 2,    8,   2.0,  0.10, 0.20, false, |v, _| rink::snowhead(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.
@@ -1968,10 +1988,13 @@ pub enum Hold {
     Devil,
     /// The snow on an empty channel.
     Snow,
+    // BRRRR-9: a pair of blades, and the machine that looks after the ice
+    Glide,
+    Machine,
 }
 
 impl Hold {
-    pub const ALL: [Hold; 9] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict, Hold::Suction, Hold::Devil, Hold::Snow];
+    pub const ALL: [Hold; 11] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict, Hold::Suction, Hold::Devil, Hold::Snow, Hold::Glide, Hold::Machine];
 
     pub fn db(self) -> f32 {
         match self {
@@ -1984,6 +2007,8 @@ impl Hold {
             Hold::Verdict => -23.0,
             Hold::Devil => -23.5,
             Hold::Snow => -28.0,
+            Hold::Glide => -35.0,
+            Hold::Machine => -21.0,
         }
     }
 
@@ -1997,6 +2022,8 @@ impl Hold {
             Hold::Beam | Hold::Verdict => "beam",
             Hold::Devil => "hold_devil",
             Hold::Snow => "hold_snow",
+            Hold::Glide => "hold_glide",
+            Hold::Machine => "hold_machine",
         }
     }
 
@@ -2030,6 +2057,8 @@ impl Hold {
             Hold::Verdict => seamless(zing(2.6, 98.0), 0.6),
             Hold::Devil => sky::whirl(),
             Hold::Snow => sky::snow(),
+            Hold::Glide => rink::glide(),
+            Hold::Machine => rink::machine(),
         }
     }
 }

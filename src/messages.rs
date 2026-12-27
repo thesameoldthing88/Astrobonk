@@ -325,6 +325,33 @@ pub enum Sfx {
     /// The latch, and a hand's breadth of hinge; and it falls shut behind him.
     Ajar,
     DoorShut,
+    // ---- BRRRR-9 (`sfx/rink.rs`) ----
+    /// One stroke of a skate, and a hockey stop.
+    Stride,
+    SkateStop,
+    /// The ring is closed; the ice goes; they come up on the other side; he falls in himself.
+    RingShut,
+    IceGoes,
+    Fountain,
+    Dunk,
+    /// A plastic penguin takes hold.
+    Hug,
+    /// Somebody is ice, and then a hundred pieces.
+    Freeze,
+    Shatter,
+    /// The northern lights come down; the light goes out of the snow; something opens, and looks.
+    AuroraFalls,
+    LightsOut,
+    Opens,
+    Turns,
+    /// The buzzer, and the board that counts down to it.
+    Horn,
+    BoardTick,
+    /// The Goalie gives one back, and catches one.
+    Vend,
+    Caught,
+    /// The Snowman's head comes off, or goes on again.
+    SnowHead,
 }
 
 #[derive(Message)]

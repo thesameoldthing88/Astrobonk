@@ -50,11 +50,15 @@ pub fn code(k: BossKind) -> u8 {
         BossKind::Prospector9 => 6,
         BossKind::PartyLine => 7,
         BossKind::Ballerina => 8,
+        // ---- Brrrr-9 (9, 10 and 11 are Pebble's) ----
+        BossKind::TheGoalie => 12,
+        BossKind::TheSnowman => 13,
+        BossKind::TheResurfacer => 14,
     }
 }
 
 fn from_code(c: u8) -> Option<BossKind> {
-    BossKind::ALL.get(c as usize).copied()
+    BossKind::ALL.into_iter().find(|k| code(*k) == c)
 }
 
 /// HOST: say it.
@@ -257,8 +261,8 @@ pub fn drive(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, mut q: Query<(
 
 /// Rules-check: nobody has another one's number.
 pub(super) fn self_check() -> Result<(), String> {
-    BossKind::ALL.into_iter().enumerate().try_for_each(|(i, k)| match (code(k) as usize, from_code(code(k))) {
-        (c, Some(back)) if c == i && back == k => Ok(()),
+    BossKind::ALL.into_iter().try_for_each(|k| match (code(k) as usize, from_code(code(k))) {
+        (_, Some(back)) if back == k => Ok(()),
         (c, back) => Err(format!("{k:?} goes over the wire as {c} and comes out as {back:?}")),
     })
 }

@@ -170,15 +170,15 @@ pub fn hang(name: &str, commands: &mut Commands) -> Lens {
             let l = lens(if n == 1 { 5.8 } else { (n as f32 * 2.3 + 0.4).max(9.6) }, 0.42, 0.1);
             Lens { fov: 10.0, ..l }
         }
-        "horde-boss" | "horde-boss-back" | "horde-boss-dead" | "horde-boss-cut" => {
+        "horde-boss" | "horde-boss-back" | "horde-boss-dead" | "horde-boss-cut" | "horde-boss-ice" => {
             // (the small ones in front, by their worlds; the big ones behind them)
             use BossKind::*;
-            for (r, row) in [[CraterpillarJr, RoverGoneWrong, WelcomeCommittee, Prospector9, PartyLine, Ballerina].as_slice(), &[Craterpillar, Anubot, HollowCosmonaut]].into_iter().enumerate() {
+            for (r, row) in [[CraterpillarJr, RoverGoneWrong, WelcomeCommittee, Prospector9, PartyLine, Ballerina].as_slice(), &[Craterpillar, Anubot, HollowCosmonaut]].into_iter().map(|row| if kind == "horde-boss-ice" { &[TheGoalie, TheSnowman, TheResurfacer][..] } else { row }).enumerate() {
                 for (i, b) in row.iter().enumerate() {
                     let x = (i as f32 - (row.len() as f32 - 1.0) * 0.5) * [5.4, 9.5][r];
                     let fate = if kind == "horde-boss-dead" { Fate::Dead } else { Fate::Alive };
                     let seed = if crate::bosses::rig::has(*b) { 0 } else { seeded(i).seed };
-                    put(Body::Boss(*b), x, [4.0, -22.0][r], if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, seed, ..default() });
+                    put(Body::Boss(*b), x, if kind == "horde-boss-ice" { [2.0, -400.0][r] } else { [4.0, -22.0][r] }, if kind == "horde-boss-back" { PI - 0.5 } else { 0.5 }, b.def().scale, Act { fate, seed, ..default() });
                 }
             }
             Lens { fov: 12.0, ..lens(38.0, 0.40, 5.0) }

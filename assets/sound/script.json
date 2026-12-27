@@ -163,5 +163,9 @@
   {"id": "start_pebble_2", "who": "dot", "when": "start_pebble", "later": true, "text": "I've got bigger things than that in the fridge.", "how": "unimpressed, and looking at one of them"},
   {"id": "land_brrrr_1", "who": "dot", "when": "land_brrrr", "later": true, "text": "It's cold, it's slippery and it's very, very clean. Somebody loves that ice.", "how": "a list, and then a small worry"},
   {"id": "start_brrrr_1", "who": "dot", "when": "start_brrrr", "later": true, "text": "You won't be able to stop. Don't try. Aim.", "how": "three instructions, each shorter than the last"},
-  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"}
+  {"id": "start_brrrr_2", "who": "dot", "when": "start_brrrr", "later": true, "text": "Skate a ring round them. Go on. I used to be good at this.", "how": "the last sentence slips out"},
+  {"id": "resurfacer_1", "who": "dot", "when": "resurfacer", "later": true, "text": "That's an ice resurfacer. I'm not allowed to call it the other thing.", "how": "the second half with one hand over the microphone"},
+  {"id": "resurfacer_down", "who": "dot", "when": "resurfacer_down", "later": true, "text": "And the home crowd goes ... well. It goes home.", "how": "a commentator who has just seen that there is nobody there"},
+  {"id": "aurora_1", "who": "dot", "when": "aurora", "later": true, "text": "That's the northern lights. They're meant to stay up. ... Use the gaps.", "how": "admiring, then a second look, then quick"},
+  {"id": "blackice_1", "who": "dot", "when": "blackice", "later": true, "text": "Milo? I'd go and stand next to somebody you don't like.", "how": "very lightly, so that he does not look down"}
 ]

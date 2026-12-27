@@ -260,6 +260,7 @@ fn footing(i: &Item) -> Footing {
         What::Obelisk | What::BrokenObelisk | What::Spire => Footing::Plumb(0.17 * s),
         What::Fungus => Footing::Plumb(0.3 + 0.07 * s),
         What::Block | What::Marble => Footing::Plumb(0.2 * s),
+        What::Brrrr(_) => Footing::Plumb(0.3),
         What::Flag | What::Signpost | What::Rib | What::Lantern => Footing::Plumb(0.4),
     }
 }
@@ -348,6 +349,7 @@ fn model(p: &Paints, i: &Item, site: &Site) -> MeshData {
         What::Watcher => darkmoon::watcher(p, s, i.seed),
         What::Block => pebble::block(p, s, i.seed),
         What::Marble => pebble::marble(p, s, i.seed),
+        What::Brrrr(thing) => brrrr9::stuff::model(p, thing, s, i.seed),
         What::Litter => scaled(match site.planet.kind {
             PlanetKind::Moon | PlanetKind::Camp => moon::litter(p, i.seed),
             PlanetKind::Mars => mars::litter(p, i.seed),
@@ -612,6 +614,8 @@ fn bake(planet: &CurrentPlanet, plan: &Plan, lines: &GrindLines) -> Vec<(Vec3, [
 /// Everything here that lights the ground round it.
 fn lamps(planet: &CurrentPlanet, plan: &Plan) -> Vec<Lamp> {
     let lamp = |i: &Item| match i.what {
+        // what the four of them light: a pool out in front
+        What::Brrrr(brrrr9::stuff::Thing::Mast) => Some(Lamp { dir: sphere::offset_dir(i.dir, i.facing, 5.0, planet.radius), reach: 11.0, whose: Flame::Lantern }),
         What::Lantern => Some(Lamp { dir: sphere::offset_dir(i.dir, i.dir.cross(i.facing), 0.86 * i.size, planet.radius), reach: 5.2, whose: Flame::Lantern }),
         // under a hat with a glow in it, a dim one: somewhere to run to in the dark
         What::Fungus if i.size > 5.0 => {

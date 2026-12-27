@@ -7,6 +7,7 @@
 // the world's grade and tone curve are run backwards once at the very end (`ungrade`).
 
 #import bevy_pbr::mesh_view_bindings::{view, globals}
+#import astrobonk::heavens::{Heaven, ungrade, noise_in, ease, glint, face_of, star_layer, deep_sky, northern_lights}
 
 struct Sky {
     // toward the sun; w = how much of its disc is left (1 whole .. 0 gone out)
@@ -24,14 +25,8 @@ struct Sky {
     air_dusk: vec4<f32>,
     // rgb; w = how thick the high thin haze is that carries the horizon's colour up the sky
     air_night: vec4<f32>,
-    // the deep sky; w = nebula drift
-    ink: vec4<f32>,
-    // three tones of nebula, dark to light; w = where each begins
-    paint: array<vec4<f32>, 3>,
-    // the galactic pole; w = half-width of the band
-    band: vec4<f32>,
-    // x = how many, y = how bright
-    stars: vec4<f32>,
+    // all that is behind the air (heavens.wgsl, which the ice of BRRRR-9 asks as well)
+    deep: Heaven,
     // toward the Earth; w = angular radius (0 = this sky has none)
     earth: vec4<f32>,
     // the Earth's own axes in the world's (y = its north); x.w = cloud drift, y.w = home's pulse
@@ -49,8 +44,6 @@ struct Sky {
     eye_paint: vec4<f32>,
     // a falling star: head (w = brightness), tail
     streak: array<vec4<f32>, 2>,
-    // the camera's grade: x = post saturation, y = exposure multiplier
-    grade: vec4<f32>,
     // the Earth before the sun: x = there is one, y = the ring of fire, z = the bead at its rim,
     // w = how dark it is
     eclipse: vec4<f32>,
@@ -77,122 +70,9 @@ fn vertex(@location(0) position: vec3<f32>) -> Ray {
     return out;
 }
 
-// `toon::scene_color`: the scene colour the grade and the ACES curve will turn into `c`.
-fn ungrade(c: vec3<f32>) -> vec3<f32> {
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let s = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    let w = select(pow((s + 0.055) / 1.055, vec3<f32>(2.4)), s / 12.92, s <= vec3<f32>(0.04045));
-    let l = dot(w, luma);
-    let odt = mat3x3<f32>(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045775, 0.009295, 0.930118);
-    let rrt = mat3x3<f32>(1.764741, -0.147028, -0.036337, -0.675778, 1.160252, -0.162436, -0.088963, -0.013224, 1.198773);
-    let f = clamp(odt * (l + (w - l) / sky.grade.x), vec3<f32>(0.0), vec3<f32>(0.992));
-    let q = 0.0245786 - 0.4329510 * f;
-    let k = 1.0 - 0.983729 * f;
-    let r = (sqrt(q * q + 4.0 * k * (0.000090537 + 0.238081 * f)) - q) / (2.0 * k);
-    let v = max(rrt * r, vec3<f32>(0.0)) / sky.grade.y;
-    let lv = dot(v, luma);
-    var x = v;
-    for (var i = 0; i < 4; i++) {
-        let level = (x.r + x.g + x.b) / 3.0;
-        let mid = clamp((level - 0.2) * 5.0 + 0.5, 0.0, 1.0);
-        let high = clamp((level - 0.7) * 5.0 + 0.5, 0.0, 1.0);
-        let sat = 0.85 * (1.0 - mid) + 1.05 * max(mid - high, 0.0) + high;
-        x = max(lv + (v - lv) / sat, vec3<f32>(0.0));
-    }
-    return x;
-}
-
-// The noise block, magnified without its lattice showing: the fetch point is eased toward the
-// texel centres, which takes the kinks out of any contour drawn through it.
+// The noise block, on the sky's own bindings.
 fn noise(p: vec3<f32>) -> vec4<f32> {
-    let q = p * 64.0 + 0.5;
-    let i = floor(q);
-    let f = q - i;
-    let s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    return textureSampleLevel(noise_tex, noise_smp, (i + s - 0.5) / 64.0, 0.0);
-}
-
-fn hash3(v: vec3<f32>) -> vec3<f32> {
-    var p = fract(v * vec3<f32>(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-fn ease(at: f32, soft: f32, x: f32) -> f32 {
-    return smoothstep(at - soft, at + soft, x);
-}
-
-// The four-pointed glint of a cartoon star: 1 at the heart, 0 along an astroid of reach 1.
-fn glint(p: vec2<f32>) -> f32 {
-    let a = sqrt(abs(p));
-    return max(0.0, 1.0 - a.x - a.y);
-}
-
-// Where a ray leaves a cube, so the heavens can be cut into cells. xy = the face's own
-// coordinates, evened out to -1..1; z = which face.
-fn face_of(d: vec3<f32>) -> vec3<f32> {
-    let a = abs(d);
-    var uv: vec2<f32>;
-    var face: f32;
-    if a.x >= a.y && a.x >= a.z {
-        uv = d.yz / a.x;
-        face = select(0.0, 1.0, d.x > 0.0);
-    } else if a.y >= a.z {
-        uv = d.zx / a.y;
-        face = select(2.0, 3.0, d.y > 0.0);
-    } else {
-        uv = d.xy / a.z;
-        face = select(4.0, 5.0, d.z > 0.0);
-    }
-    return vec3<f32>(atan(uv) * 1.27324, face);
-}
-
-fn off_face(uv: vec2<f32>, face: f32) -> vec3<f32> {
-    let t = tan(uv * 0.785398);
-    let f = i32(face);
-    let s = select(-1.0, 1.0, (f & 1) == 1);
-    if f < 2 {
-        return normalize(vec3<f32>(s, t.x, t.y));
-    } else if f < 4 {
-        return normalize(vec3<f32>(t.y, s, t.x));
-    }
-    return normalize(vec3<f32>(t.x, t.y, s));
-}
-
-// One size of star: at most one per cell, kept off the cell's edges so none is ever cut.
-// Returns the colour to add. `r` = radius (rad), `big` = give them the four-pointed glint.
-fn star_layer(d: vec3<f32>, face: vec3<f32>, cells: f32, keep: f32, r: f32, big: bool) -> vec3<f32> {
-    let g = (face.xy * 0.5 + 0.5) * cells;
-    let cell = floor(g);
-    let id = vec3<f32>(cell, face.z * 31.0 + cells);
-    let h = hash3(id + 1.7);
-    if h.z > keep {
-        return vec3<f32>(0.0);
-    }
-    // the sky is mostly not a star: is there one of any size this close? (No stretch of a face is
-    // drawn smaller than six tenths of what its middle is, and a glint is nine dots long.)
-    let at = 0.22 + 0.56 * h.xy;
-    if length(g - cell - at) * 0.94 / cells > r * select(1.6, 9.1, big) {
-        return vec3<f32>(0.0);
-    }
-    let uv = (cell + at) / cells * 2.0 - 1.0;
-    let off = d - off_face(uv, face.z);
-    let k = hash3(id.zxy + 9.1);
-    let beat = 0.5 + 0.5 * sin(globals.time * (0.5 + 1.3 * k.x) + k.y * 6.2831);
-    let size = r * (0.75 + 0.5 * k.z);
-    let dist = length(off);
-    var light = 1.0 - smoothstep(size * 0.55, size * 1.25, dist);
-    light *= 0.55 + 0.45 * beat;
-    if big {
-        let right = view.world_from_view[0].xyz;
-        let up = view.world_from_view[1].xyz;
-        let arm = size * (4.2 + 3.0 * beat);
-        light += 1.6 * smoothstep(0.0, 0.45, glint(vec2<f32>(dot(off, right), dot(off, up)) / arm));
-    }
-    // most are white; some lean mint, some gold, some blue
-    let tint = mix(vec3<f32>(1.0, 0.86, 0.62), vec3<f32>(0.62, 0.86, 1.0), smoothstep(0.15, 0.85, k.y));
-    let col = mix(vec3<f32>(1.0, 0.97, 0.92), tint, 0.65 * step(0.45, k.z));
-    return col * light;
+    return noise_in(noise_tex, noise_smp, p);
 }
 
 fn draw_earth(d: vec3<f32>, under: vec3<f32>, px: f32) -> vec3<f32> {
@@ -420,28 +300,26 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
     let sun_up = smoothstep(-0.20, 0.28, mu) * smoothstep(0.0, 0.1, sky.sun.w) * (1.0 - sky.eclipse.w);
     var thick = 1.0 - exp(-max(sky.air.z * skin + sky.air_night.w * high, 0.0));
 
-    // ---- the deep sky: two octaves of brushed cloud, warped by each other
-    let drift = sky.ink.w;
-    let broad = noise(d * 0.31 + vec3<f32>(0.13, 0.71 + drift, 0.37));
-    let brush = noise(d * 0.93 + (broad.xyz - 0.5) * 0.42 + vec3<f32>(0.0, -drift, 0.55));
-    let lane = dot(d, sky.band.xyz) / sky.band.w;
-    let band = exp(-lane * lane);
-    let f = broad.r * 0.46 + brush.r * 0.27 + brush.g * 0.12 + band * 0.30;
-    var col = sky.ink.rgb;
-    col = mix(col, sky.paint[0].rgb, ease(sky.paint[0].w, 0.022, f));
-    col = mix(col, sky.paint[1].rgb, ease(sky.paint[1].w, 0.018, f));
-    col = mix(col, sky.paint[2].rgb, ease(sky.paint[2].w, 0.014, f));
+    // ---- the deep sky, and what hangs in it
+    let drift = sky.deep.ink.w;
+    let paint = deep_sky(noise_tex, noise_smp, sky.deep, d);
+    let band = paint.w;
+    var col = paint.rgb;
 
     // ---- stars, thicker along the band, washed out by a bright sky
     let veil = (1.0 - clamp(thick * 1.25, 0.0, 1.0) * mix(0.55, sky.air_day.w, sun_up)) * (1.0 - smoothstep(0.42, 0.75, thick));
-    if veil * sky.stars.y > 0.01 {
+    if veil * sky.deep.stars.y > 0.01 {
         let face = face_of(d);
-        let many = sky.stars.x * (0.45 + 1.35 * band);
+        let many = sky.deep.stars.x * (0.45 + 1.35 * band);
         let s = max(px, 0.0011);
         var light = star_layer(d, face, 46.0, 0.42 * many, s * 0.85, false) * 0.55;
         light += star_layer(d, face, 21.0, 0.34 * many, s * 1.35, false);
         light += star_layer(d, face, 8.0, 0.30 * many, s * 2.1, true) * 1.35;
-        col = mix(col, vec3<f32>(1.0), clamp(light * veil * sky.stars.y, vec3<f32>(0.0), vec3<f32>(1.0)));
+        col = mix(col, vec3<f32>(1.0), clamp(light * veil * sky.deep.stars.y, vec3<f32>(0.0), vec3<f32>(1.0)));
+    }
+
+    if sky.deep.aurora.x > 0.0 {
+        col = northern_lights(noise_tex, noise_smp, sky.deep, d, 3, col);
     }
 
     // ---- a falling star
@@ -509,7 +387,7 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
                 let wisp = noise(vec3<f32>(cos(spin), sin(spin), globals.time * 0.012) * 0.21 + t * 0.02);
                 let hair = exp(-(t - 1.0) * (1.6 - 1.1 * wisp.r)) * step(1.0, t);
                 col = mix(col, sky.sun_ring.rgb, 0.50 * ease(0.62, 0.05, hair) + 0.26 * ease(0.36, 0.05, hair) + 0.12 * ease(0.16, 0.05, hair));
-                col = mix(col, sky.ink.rgb * 0.3, 1.0 - smoothstep(1.0 - e, 1.0 + e, t));
+                col = mix(col, sky.deep.ink.rgb * 0.3, 1.0 - smoothstep(1.0 - e, 1.0 + e, t));
                 col = mix(col, sky.sun_disc.rgb, 1.0 - smoothstep(0.03, 0.075, abs(t - 1.03)));
             }
         }
@@ -525,5 +403,5 @@ fn fragment(in: Ray) -> @location(0) vec4<f32> {
         }
     }
 
-    return vec4<f32>(ungrade(col), 1.0);
+    return vec4<f32>(ungrade(col, sky.deep.grade.xy), 1.0);
 }

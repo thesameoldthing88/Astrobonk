@@ -173,8 +173,9 @@ marked *headless* do nothing in a window.
 | `--feel` | headless | measures the controls (how high, how far, how fast, how soon) and fails if one leaves its range |
 | `--coop4`, `--revive`, `--cascade`, `--duos`, `--dropin` | headless | a squad of four; the Beacon and a revive; STATIC CASCADE; the named combos; somebody joining late |
 | `--comet-peer`, `--storm-peer` | headless | a comet combo, or the dust storm (Mars), around the second astronaut |
-| `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom` or `whiteout`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
+| `--event NAME` | both, dev in a window | `eclipse`, `stars`, `storm`, `devils`, `bloom`, `whiteout`, `aurora` or `blackice`, three seconds after every landing (section 11.15). Without `--planet` it goes to the world that has it; an unknown name prints the list and stops. Headless it is also held to its promises (`src/headless/event_probe.rs`), unless `--loose` says to leave the bots alone. `--at SECS` has it come later |
 | `--journey` | headless | **the whole road**, from the Moon to the garden: a clock wound on, a bell rung on some worlds and left alone on others, every boss finished, every door gone through, and every promise of `docs/ACT_THREE.md` §1 looked at on every stop (`src/headless/road.rs`). `JOURNEY OK` or one `FAIL: the journey: ...` line for each that was not kept. Also with `--coop2` and `--coop2 --guests`, where the second astronaut rings and goes first. `--journey --balance` walks it at the game's own pace with a bot who cannot die, and prints what he holds at each door (what the lunch box is measured against) |
+| `--rink` | headless | with `--planet brrrr9`: gliding, a ring, falling in, the penguins, bowling (section 6.7) |
 | `--skies` | headless | a whole stage with nothing asked for, on the game's own clock, turned forward where there is nothing to see: two events, each inside its window, and the boss by himself (3600 ticks are enough) |
 | `--chase` | windowed, dev | this machine's own astronaut goes to where the event happens: into a devil, under a star, into the storm. With `--netlog` every machine then says once for each second of the event where everything in it is, and what became of its man (`src/events/witness.rs`). The event is put on again eight seconds after it is over, for a joiner who came late |
 | `--weapons LIST`, `--items LIST`, `--tomes LIST [--tome-rank N]`, `--suits`, `--techs` | headless | puts each through its paces and fails if one does nothing (`--tomes` works in a window too, dev) |
@@ -376,7 +377,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 | `src/lunch.rs` | | What he is given who starts further along | Section 6.5 |
 | `src/gait.rs` | | How he moves: a row per world, and per ground on Brrrr-9 | Section 6.5 |
 | `src/reach.rs` | | What a distance comes to on a world of another size | Section 6.5 |
-| `src/worlds/` | | Pebble, Brrrr-9, Home and the camp, a file each: everything about that world the tables ask for | Section 6.5 |
+| `src/worlds/` | | Pebble, Brrrr-9, Home and the camp, a file each: everything about that world the tables ask for; Brrrr-9 has a folder | Sections 6.5, 6.7 |
 | `src/save/ages.rs` | | One save file of every shape there has ever been, opened by the self-check | Section 13.5 |
 | `src/content/quests.rs` | 84 | 16 quests: `QuestKind`, `Reward` | Appendix B |
 | `src/content/tomes.rs` | 57 | 8 tomes: `TomeKind`, `TomeDef`, silver cost | Appendix B |
@@ -584,6 +585,46 @@ the same run (`net::Kept::back`, `Past::seed`), and it is told as one.
 that was told in it; the dye it is in. `save.hats` are his, `save.hat` is on his head, whatever the suit.
 
 ---
+
+### 6.7 Brrrr-9
+
+`src/worlds/brrrr9.rs` is its row; the folder beside it has what only this world does. All of it is ONE plugin's worth of
+systems, registered once for the window and once for `headless` (the pictures only for the window).
+
+**Where ice is** (`lay`). `snow(dir)` is a pure function: below nought ice, above it snow, and the ground's shape, its paint,
+the controller's `Gait::patch`, the horde's slide and whoever stands furniture up all ask that one.
+
+**The mirror** (`heavens.wgsl`, `ground.wgsl::on_the_ice`, `looks::say_so`). What the sky is, as a function of a direction, is a file of
+its own which `sky.wgsl` draws and the ground asks again with the ray turned round at the ice. Its uniform has the same numbers
+in both. Under it, in depth: the tones of the ice, cracks, and what is frozen in. Under a picture scale of 0.8 (`picture.rs`) the
+ground asks for the cheap sky: one fold of the aurora where there are three, and clouds out of the brush that is wet anyway.
+
+**The line and the ring** (`cut`). `Rink` has a `Track` for every astronaut on every machine (a point each half metre, 288 of them, 12 s).
+Only the host's `skate` looks for rings: the newest piece against the older ones, on the plane that touches the world there; from 12 m² and
+up to 90 m of line; a line that comes within 1.15 m of itself counts as shut. A ring is a `Hole { ring, mid, reach, age, who, exit }`: 0.95 s of
+hush, 8 s of water, 1.2 s to skin over. `RinkFx::Ring` (at most forty points) is the only thing that goes over the wire, on the hazard lane;
+from there every machine has the same hole for the same seconds. What stands in it at the end of the hush: ordinary ones
+are gone (a `HitMsg` with `source: None` and `by: HitBy::Deed(him)`, his bonk), elites lose 34 % and climb out, a boss is stuck
+(`Fight` step of its own). `dunk` drops astronauts in: on the host all of them, on a joiner's machine his own, the same function. `exit` is 62 m round
+the world the way he was going; a second later the fountain stands there.
+
+**Knocked about on the ice** (`slide`, host): a blow is worn down a third as fast as on ground, and whoever slides faster than 4.5 m/s
+gives 0.82 of it to whoever he meets, who does the same. A hockey stop (`Stops`, every machine) slows whoever is within five metres in
+front of it for 0.6 s.
+
+**The Helper** (`helper`, `horde/rink.rs`). Rows of eight. Who holds whom is said by the host in `EnemyVis` (`HOLDS`, and in `alt` whose
+leg and how far back). Where a row hangs is worked out on every machine off that man's own way there, and how heavy it makes him
+too: a joiner's prediction asks the same function. A stop of a tenth of a second shakes them all off.
+
+**The events** (`events/aurora.rs`, `events/black_ice.rs`). A fold of the curtain is a function of the event's age and seed. Black Ice's eye
+looks where the host says (`Event::cue`), and the hole it makes is a `RinkFx::Ring` with nobody's name on it.
+
+**The Resurfacer** (`bosses/resurfacer.rs`). New ice is a strip of `cut::Rink` (`NEW` seconds, `NEW_HALF` metres to either side) which the controller's gait
+asks about as well, on every machine. When it has been beaten `Rink::perfect` is set, and `looks` lets the ice have no mark but his.
+
+**The tests.** `--rink --planet brrrr9 [--coop2]` (headless: he glides and stops; a ring round eight and an elite; he falls in
+himself; a row takes hold and is shaken off; one is bowled into another), `--feel --planet brrrr9`, `--bestiary helper`,
+`--event aurora|blackice`, `--boss goalie|snowman|resurfacer [--phase N]`.
 
 ## 7. Schedules and systems (every system)
 
@@ -1281,7 +1322,7 @@ Party size scales the spawn count (`PARTY_SPAWN_SCALE`), the crowd's HP a little
 
 ### 11.6 Bosses
 
-Three stage bosses with three different fights each (the Cosmonaut's fourth is not one), and two mini-bosses for every
+Four stage bosses with three different fights each (the Cosmonaut's fourth is not one), and two mini-bosses for every
 world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers are the tables at the top of each file in
 `src/bosses/`.
 
@@ -1293,6 +1334,9 @@ world. What each of them is about is `docs/ACT_TWO.md` §3 and §4; the numbers 
 | THE WELCOME COMMITTEE | 1250 | 2.4 | 18 | 2.6 | Mars, 7:00 | `welcome` |
 | PROSPECTOR-9 | 1300 | 3.0 | 20 | 2.4 | Mars, 2:00 | `prospector` |
 | JUDGE ANUBOT | 13000 | 3.6 | 32 | 4.2 | Mars, stage boss: the verdict, the court, the sentence | `judge` |
+| THE GOALIE | 1250 | 5.0 | 18 | 2.6 | Brrrr-9 | `goalie` |
+| THE SNOWMAN | 1700 | 4.2 | 20 | 2.6 | Brrrr-9 | `snowman` |
+| THE RESURFACER | 9600 | 6.6 | 28 | 4.0 | Brrrr-9, stage boss: the shift, the buzzer, overtime | `resurfacer` |
 | THE PARTY LINE | 1600 | stands | 17 | 2.5 | Dark Moon, 7:00 | `party_line` |
 | THE BALLERINA | 1250 | 6.0 | 20 | 2.6 | Dark Moon, 2:00 | `ballerina` |
 | THE HOLLOW COSMONAUT | 8400 | walks | 30 | 3.4 | Dark Moon, stage boss: the long walk, nobody there, the fall, the answer | `cosmonaut` |

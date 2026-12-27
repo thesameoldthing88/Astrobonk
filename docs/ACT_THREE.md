@@ -299,6 +299,24 @@ kept the ice perfect for a game that nobody came to. And you are *scratching* it
 
 Afterwards all the ice is smooth, everywhere, without a mark. Then he moves, and there is one.
 
+**What was decided differently, and why.**
+- *The fountain comes up 62 m round the world, in the direction he was going, and not on the exact other side.* On a world
+  of 58 m the other side is under his boots, and nobody can see that: from here it stands up over the horizon he is
+  looking at. The lens looks up a little for whoever cut the ring, unless his own hand wants something else.
+- *A ring closes from 1.15 m off his own line.* At half again a run nobody steers to a hand's breadth, and a ring that is all but
+  shut looks shut.
+- *The hush is 0.95 s.* The line lights up from both sides of where he closed it, everybody inside looks at their feet.
+- *What holds nothing at all is a strip behind the Resurfacer, for nine seconds*, not all it has ever driven over: a rink that
+  only gets worse is no fun, and a strip one can see (and cross at a run, on purpose) is.
+- *The Resurfacer is beaten by the third goal and by nothing else.* In overtime what it is shot with pushes it, away from
+  whoever shoots and always a little toward the nearer goal; a body in it at a run pushes harder.
+- *The Goalie can also be sent down by the ice going from under it*, and so can the Snowman lose a good part of himself to
+  open water: whoever has learned to draw rings by then ought to be able to use it on everybody.
+- *A row of six penguins or more squeezes, four health every 1.6 s.* Without it nobody could ever be killed by a hug, and there
+  is a line for that.
+- *The aurora's cold is four seconds for the horde and a cold (slower, no slide) for him*, and Black Ice cracks for whoever moves most:
+  he can lead it, the horde cannot.
+
 ## 7. Home
 
 No clock, no horde, no weapons, no hint that says what to do. About three minutes. Everything the player has learned

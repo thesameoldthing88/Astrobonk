@@ -155,6 +155,8 @@ pub fn costs(kind: EnemyKind) -> f32 {
     match kind {
         EnemyKind::Splitshroom => 6.0,
         EnemyKind::Graviton => 2.0,
+        // (a row of eight: `worlds::brrrr9::helper`)
+        EnemyKind::Helper => 5.0,
         EnemyKind::ChorusNode => 1.0,
         _ => 0.0,
     }
@@ -363,7 +365,7 @@ impl Plugin for NeighbourRules {
 
 /// Headless RULES.
 pub fn self_check() -> Result<(), String> {
-    if let Some(k) = EnemyKind::ALL.iter().find(|k| is_one(**k) != (k.index() >= 16)) {
+    if let Some(k) = EnemyKind::ALL.iter().find(|k| is_one(**k) != ((16..23).contains(&k.index()))) {
         return Err(format!("{} is on the wrong list of neighbours", k.def().name));
     }
     shroom::self_check()?;

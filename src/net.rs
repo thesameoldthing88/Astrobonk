@@ -1181,6 +1181,8 @@ impl Plugin for NetPlugin {
             )
             .add_server_message::<PickupEventMsg>(Channel::Unordered)
             .make_message_independent::<PickupEventMsg>()
+            // BRRRR-9: a ring that has been cut, and how many went through it
+            .add_server_message::<crate::worlds::brrrr9::cut::RinkMsg>(Channel::Ordered)
             .add_server_message::<XpGrantMsg>(Channel::Unordered)
             .make_message_independent::<XpGrantMsg>()
             .add_server_message::<LootGrantMsg>(Channel::Unordered)

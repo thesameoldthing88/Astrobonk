@@ -197,6 +197,8 @@ pub struct CamRig {
     /// How far (radians, eased by whoever sets it: `bosses::look_up`) it is tipped back, for
     /// somebody who is too tall for the picture.
     pub lift: f32,
+    /// How far (0..1) it looks up at what goes up over the horizon (`worlds::brrrr9::looks`).
+    pub glance: f32,
     pub landings: u32,
 }
 
@@ -214,6 +216,7 @@ impl Default for CamRig {
             lead: Vec3::ZERO,
             dip: (0.0, 0.0),
             lift: 0.0,
+            glance: 0.0,
             landings: 0,
         }
     }
@@ -390,7 +393,7 @@ pub fn player_input(
         let p = &mut *p;
         // which way, and how much of a run he asks for (a small push is a small step)
         let (wish, push) = (intent.wish.normalize_or_zero(), intent.wish.length().min(1.0));
-        let on = gait.under(p.dir);
+        let on = gait.under(p.dir).shod(&run.worn).glassy(run.glassy);
         let run_speed = PLAYER_RUN_SPEED * run.move_speed_mult() * on.top;
         let hard_cap = PLAYER_RUN_SPEED * run.move_speed_mult() * SPEED_HARD_CAP;
         let sliding = p.slide_timer > 0.0;
@@ -523,7 +526,7 @@ pub fn player_physics(
     let gait = planet.kind.def().gait;
     for (mut p, mut run, mut procs, mut tech, intent, mut tf, is_local) in &mut q {
         let p = &mut *p;
-        let on = gait.under(p.dir);
+        let on = gait.under(p.dir).shod(&run.worn).glassy(run.glassy);
         p.slide_age += dt;
         p.slide_timer = (p.slide_timer - dt).max(0.0);
         p.slide_cd = (p.slide_cd - dt).max(0.0);
@@ -701,6 +704,10 @@ pub fn player_physics(
                 }
                 // a Slam's dive ends in its shockwave (`techs::slam_shockwave`, host)
                 if let Some(bank) = tech.slam.take() {
+                    // (what is slippery gives him back the way he had before he dived)
+                    if on.rub() < 0.5 {
+                        p.vel_t = p.vel_t.normalize_or(p.facing) * p.vel_t.length().max(bank);
+                    }
                     // (out of a dust devil it is worth more than anybody can run up to)
                     let best = DEVIL_SLAM_POWER * PLAYER_RUN_SPEED * run.move_speed_mult();
                     tech.slam_landed = Some(if tech.lofted { bank.max(best) } else { bank });
@@ -717,6 +724,12 @@ pub fn player_physics(
                 p.coyote = 0.12;
                 procs.hover_left = ANTIGRAV_HOVER_SECS;
                 (tech.lofted, tech.float) = (false, 0.0);
+            }
+
+            // On ice a slope is a slope for whoever is on his feet as well (`gait`).
+            if p.grounded && p.slide_timer <= 0.0 && on.fall > 0.0 && !run.dead {
+                let fast = (p.vel_t + on.downhill(uphill, gait.gravity, dt)).clamp_length_max(p.vel_t.length().max(PLAYER_RUN_SPEED * run.move_speed_mult() * ICE_DOWNHILL));
+                p.vel_t = fast;
             }
 
             // Slope-boost (§4 "slide accelerates downhill"): a slide rides the fall line —
@@ -774,6 +787,8 @@ pub fn player_physics(
         run.descent_m = procs.track_descent(planet.surface(p.dir) + p.height, dt);
         telemetry.max_descent = telemetry.max_descent.max(run.descent_m);
         run.thorned = (run.thorned - dt).max(0.0);
+        run.cold = (run.cold - dt).max(0.0);
+        run.held = (run.held - dt).max(0.0);
         // Tome of Nightfall reads the side of the planet we stand on (the one sun, `daynight`)…
         run.night = sun.is_night(p.dir);
         // …and Tome of Momentum how long we have kept moving (airborne counts: a bunny-hop
@@ -986,7 +1001,7 @@ pub fn camera_rig(
     let (from, to, tip) = CAM_LOFT_LOOK;
     let pitch = (rig.pitch + tip * ((rig.loft - from) / (to - from)).clamp(0.0, 1.0)).min(1.25);
     // (and when there is somebody on the horizon to look at, it looks: his hand on it still counts)
-    let lift = event.on(EventKind::Whiteout).map_or(0.0, |on| whiteout::lift(on.age));
+    let lift = event.on(EventKind::Whiteout).map_or(0.0, |on| whiteout::lift(on.age)).max(rig.glance * 0.6);
     let pitch = pitch - (pitch - 0.12).min(WHITEOUT_LIFT) * lift;
     let (mut target_pos, look_at) = chase_pose(focus, up, fwd, dist + rig.lift.min(0.25) * CAM_LIFT_BACK, pitch);
 

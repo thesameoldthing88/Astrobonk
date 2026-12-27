@@ -1,29 +1,37 @@
 //! BRRRR-9: an ice rink that came loose, and the machine that still looks after it. 58 m.
 //! (`docs/ACT_THREE.md` §6)
 //!
-//! Everything this world is stands in this file, and the shared tables only ask it. So far it is
-//! plain: ice, and snow on it to stand on; and the ice is ice (`ICE`). What the eye takes for snow
-//! is what the boots take for snow: the paint and the footing ask the same function (`snow`).
+//! Everything this world is stands in this file and its folder, and the shared tables only ask it:
+//! `lay` where everything is (the rinks, the lips, the snow, what is frozen in), `stuff` what stands
+//! on it, `cut` the line his boots leave and what happens when he closes it, `looks` all that is
+//! seen of that and of the ice. Who lives here: `helper`; who looks after it: `bosses::resurfacer`.
+//!
+//! What the eye takes for snow is what the boots take for snow: the paint and the footing ask the
+//! same function (`lay::snow`).
 
 use crate::config::*;
 use crate::content::enemies::{row, EnemyKind::*, SpawnEntry, NO_CAP};
 use crate::content::planets::*;
 use crate::gait::{Footing, Gait};
-use crate::meshkit::MeshData;
 use crate::relief::{Relief, Shape};
-use crate::scenery::kit::{put, stone, turn_y, Dice, Paints};
-use crate::scenery::plan::{sort, Layout, What};
-use crate::sphere::hills_n;
 use bevy::prelude::*;
-use std::f32::consts::TAU;
+
+pub mod cut;
+pub mod ears;
+pub mod film;
+pub mod helper;
+pub mod lay;
+pub mod looks;
+pub mod slide;
+pub mod stuff;
+
+pub use stuff::{litter, sheet, stands};
 
 pub const RADIUS: f32 = 58.0;
-/// Snow round the spot where he comes down, and round the door: somewhere to stand up on (m).
-const TRODDEN: f32 = 7.0;
 
 /// A twelfth of the usual grip, half the steering, half as fast again at the top; and pushing hard
 /// against it is a hockey stop.
-pub const ICE: Footing = Footing { push: PLAYER_ACCEL / 12.0, steer: PLAYER_ACCEL * 0.5, brake: 34.0, bite: 0.0, coast: PLAYER_FRICTION / 12.0, drag: PLAYER_OVERSPEED_DRAG / 12.0, top: 1.5 };
+pub const ICE: Footing = Footing { push: PLAYER_ACCEL / 12.0, steer: PLAYER_ACCEL * 0.5, brake: 34.0, bite: 0.0, coast: PLAYER_FRICTION / 12.0, drag: PLAYER_OVERSPEED_DRAG / 12.0, top: 1.5, fall: 0.40 };
 
 pub fn def() -> PlanetDef {
     PlanetDef {
@@ -82,63 +90,33 @@ pub fn ground() -> GroundTones {
     GroundTones { tones: [(0x5FA9C4, 0.0), (0x7CC4DA, 0.22), (0x9BDDEC, 0.38), (0xF4FAFF, 0.5)], lip: 0xFFFFFF, pit: 0x4C88A6, glow: (0x000000, 0.0), wet: 0.0 }
 }
 
-/// How deep in the snow a spot is: over nought, he walks. (In something like metres near the
-/// edge, so that whoever draws it can draw the edge sharp.)
-pub fn snow(d: Vec3) -> f32 {
-    let drifts = (hills_n(d, 4242, 9) * 0.75 + hills_n(d, 4243, 19) * 0.25) * 9.0 - 1.1;
-    let home = TRODDEN - (1.0 - d.y.abs()).max(0.0).sqrt() * std::f32::consts::SQRT_2 * RADIUS;
-    drifts.max(home)
-}
-
 fn on_snow(d: Vec3) -> bool {
-    snow(d) > 0.0
-}
-
-/// The paint's tone there (`ground/bake.rs`): snow from a half up, and the ice in its own three.
-pub fn tone(d: Vec3) -> f32 {
-    let deep = snow(d);
-    if deep > 0.0 { 0.5 + (deep * 0.25).min(0.4) } else { 0.5 - (-deep * 0.12).min(0.42) }
+    lay::snow(d) > 0.0
 }
 
 pub const SWELL: &[(f32, f32)] = &[(3.0, 0.45), (5.0, 0.30), (8.0, 0.16)];
 
 pub fn land(land: &mut Relief) {
     land.put(Shape::Basin { radius: 14.0, floor: 12.5, depth: 0.0, lip: 0.0 }, Vec3::Y, Vec3::X);
-    // somebody ploughed it into heaps
-    land.scatter(9, 401, 7.0, |u| Shape::Mound { radius: 6.0 + 3.0 * u, height: 1.3 + 1.0 * u });
-    land.scatter(5, 402, 6.0, |u| Shape::Bowl { radius: 6.0 + 4.0 * u, depth: 1.5 + 1.3 * u, lip: 0.6 });
-}
-
-pub fn stands(l: &mut Layout) {
-    let shards = l.set(What::Crystals, (15.0, 13.0), 0.0, 5.0, 4);
-    l.name("ice", shards, 5.0);
-    let heap = l.set(What::Boulders, (-14.0, 17.0), 0.0, 4.2, 7);
-    l.name("snow", heap, 4.0);
-    l.strew(26, &[sort(What::Crystals, 4.0, 7.0, 2.0), sort(What::Boulders, 3.0, 4.6, 2.0)], 1, |i| i.what.tall(i.size) > 3.4);
-    l.strew(24, &[sort(What::Boulders, 1.5, 2.6, 3.0), sort(What::Crystals, 1.8, 3.0, 1.6)], 1, |i| i.what.tall(i.size) > 1.2);
-    l.litter(140);
-}
-
-/// What the plough left.
-pub fn litter(p: &Paints, seed: u32) -> MeshData {
-    let mut m = MeshData::new();
-    let mut d = Dice::new(seed);
-    for i in 0..2 + seed % 3 {
-        let (a, r, s) = (d.range(0.0, TAU), d.range(0.05, 0.8), d.range(0.10, 0.26));
-        stone(&mut m, Vec3::new(s, s * 0.7, s * 0.9), 6, 0.6, seed + i, put(a.cos() * r, s * 0.3, a.sin() * r, turn_y(a * 90.0)), p.lit([0xFFFFFF, 0xDDF2FA][(seed + i) as usize % 2]));
+    for r in lay::rinks() {
+        land.put(Shape::Basin { radius: 25.0, floor: 23.5, depth: 0.0, lip: 0.0 }, r.mid, r.along);
     }
-    m
-}
-
-pub fn sheet(p: &Paints) -> Vec<(&'static str, MeshData)> {
-    vec![("lumps", litter(p, 4))]
+    // what the wind has made of what the plough left: up the long side, and off
+    for (at, up) in lay::lips() {
+        land.put(Shape::Mesa { radius: lay::LIP.0, height: lay::LIP.1, steps: 1 }, *at, -*up);
+    }
+    // bowls to swing through, and the heaps that came out of them
+    land.scatter(7, 402, 5.0, |u| Shape::Bowl { radius: 7.0 + 3.0 * u, depth: 1.9 + 1.2 * u, lip: 0.5 });
+    land.scatter(8, 401, 4.0, |u| Shape::Mound { radius: 6.0 + 3.0 * u, height: 1.2 + 0.9 * u });
 }
 
 /// The sliders and the rollers.
-pub static HORDE: [SpawnEntry; 11] = [
+pub static HORDE: [SpawnEntry; 12] = [
     row(Shambler, 0.0, 1.0, NO_CAP, true),
     row(Sprinter, 80.0, 1.2, NO_CAP, true),
     row(Rollo, 120.0, 0.9, 14, true),
+    // (one of a row of eight, who brings the other seven)
+    row(Helper, 150.0, 0.16, 16, false),
     row(AegisDrone, 200.0, 0.40, 8, true),
     row(Spitter, 210.0, 0.8, NO_CAP, true),
     row(BeaconTick, 240.0, 0.22, 3, false),

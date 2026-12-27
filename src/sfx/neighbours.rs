@@ -5,7 +5,7 @@
 use super::*;
 
 /// Somebody else's recording, played faster or slower by so many semitones.
-fn lent(name: &str, v: u32, semitones: f32) -> Option<Take> {
+pub(super) fn lent(name: &str, v: u32, semitones: f32) -> Option<Take> {
     let from = bank::any(name, v)?;
     let rate = exp2(semitones / 12.0);
     let bend = |x: &[f32]| -> Vec<f32> {

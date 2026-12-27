@@ -1568,3 +1568,12 @@ pub const LEAN_PULL: f32 = 1.3;
 pub const LEAN_MOST: f32 = 0.9;
 pub const LEAN_REST: f32 = 0.4;
 pub const LEAN_EASE: f32 = 0.35;
+
+// ---- BRRRR-9 (`worlds::brrrr9`)
+/// How fast a slope can get him on his feet, next to a run at home.
+pub const ICE_DOWNHILL: f32 = 1.9;
+/// His speed after a bath.
+pub const COLD_SLOW: f32 = 0.80;
+/// What each of them that holds on takes off his speed, and what they leave him at the least.
+pub const HUG_SLOW: f32 = 0.14;
+pub const HUG_LEAST: f32 = 0.42;

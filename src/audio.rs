@@ -678,7 +678,9 @@ pub fn hear_body(
             now.settled = (w.settled + if running { dt / 2.5 } else { -dt * 2.0 }).clamp(0.0, 1.0);
             if running && now.boots.floor() != w.boots.floor() {
                 let side = if now.boots < 1.0 { -1.0 } else { 1.0 };
-                play(Sfx::Step, 5.0 * (pace.min(1.0) - 1.0) - 5.0 * now.settled, 0.3 * side, 0.14 * side);
+                // (on the ice they are strokes, and there are fewer of them)
+                let glides = planet.as_ref().is_some_and(|w| w.kind == PlanetKind::Brrrr9 && crate::worlds::brrrr9::lay::snow(p.dir) < 0.0);
+                play(if glides { Sfx::Stride } else { Sfx::Step }, 5.0 * (pace.min(1.0) - 1.0) - 5.0 * now.settled, 0.3 * side, 0.14 * side);
             }
 
             // ---- leaving the ground, and coming back to it

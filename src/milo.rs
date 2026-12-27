@@ -17,6 +17,8 @@
 //! transform stays the controller's. Meshes are built once per look and shared (L9), painted
 //! in their vertices, so every astronaut in the game draws with the same three materials.
 
+mod skate;
+
 use crate::armory::{self, Grip, WeaponFired};
 use crate::config::*;
 use crate::content::characters::{Helmet, SuitLook, TURTLE_SCUTES, TURTLE_SHELL, TURTLE_SKIN};
@@ -824,6 +826,8 @@ pub struct Drive {
     pub fear: f32,
     /// Taking a hit right now.
     pub hurt: bool,
+    /// What he stands on is slippery (`gait`): he skates.
+    pub ice: bool,
 }
 
 impl Default for Drive {
@@ -841,6 +845,7 @@ impl Default for Drive {
             level: 1,
             fear: 0.0,
             hurt: false,
+            ice: false,
         }
     }
 }
@@ -913,6 +918,7 @@ struct Anim {
     loose: (Vec3, Vec3, Vec3),
     /// Where that thing is, as he sees it, and how far his hand is on its way there.
     wants: (Vec3, f32),
+    skate: skate::Skate,
 }
 
 impl Default for Anim {
@@ -947,6 +953,7 @@ impl Default for Anim {
             whip: (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
             loose: (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
             wants: (Vec3::ZERO, 0.0),
+            skate: default(),
         }
     }
 }
@@ -1045,7 +1052,11 @@ impl Anim {
         // ---- the run cycle turns with the ground covered, so the boots do not skate
         let stride = 1.15 + 1.45 * pace.min(1.0) + 0.7 * (pace - 1.0).clamp(0.0, 1.0);
         let turning = if d.grounded { 1.0 } else { 0.30 };
-        self.phase = (self.phase + speed * dt / stride * turning).fract();
+        let run = speed / stride * turning;
+        // (on the ice one push is worth a dozen steps: `skate`)
+        let gain = (d.vel - self.vel) / dt.max(1e-3);
+        let turn_ = self.skate.step(d, gain, run, dt);
+        self.phase = (self.phase + turn_ * dt).fract();
 
         // ---- leans: into speed gained, back from speed lost, sideways into a turn
         let gain = (d.vel - self.vel) / dt.max(1e-3);
@@ -1164,6 +1175,7 @@ impl Anim {
             head: Vec3::new(0.36, 0.0, 0.0),
             ..rest
         };
+        p = self.skate.pose(p, d, t, self.phase, self.pace);
         p = p.toward(heavy, self.crouch * calm.max(0.45));
 
         // ---- off the ground: a hurdler going up, a cat coming down
@@ -1512,6 +1524,7 @@ pub fn animate(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut fired: MessageReader<WeaponFired>,
     mut bits: Option<ResMut<crate::bits::Bits>>,
+    planet: Option<Res<crate::planet::CurrentPlanet>>,
     mut q: Query<(
         Entity,
         &mut Milo,
@@ -1541,6 +1554,7 @@ pub fn animate(
         let right = root.rotation * Vec3::X;
 
         // ---- what he is doing, from whoever knows
+        let slippery = puppet.is_none() && planet.as_ref().is_some_and(|p| p.kind.def().gait.under(up).rub() < 0.5);
         let mut arms: [Option<WeaponKind>; ARMS] = [None; ARMS];
         let mut d = Drive::default();
         if let Some(pup) = puppet {
@@ -1602,6 +1616,8 @@ pub fn animate(
                 load(&echo.sheet, &mut arms, &mut milo.anim.shots);
             }
         }
+
+        d.ice |= slippery;
 
         // ---- who fired. A puppet has no fight: his go off on the weapon's own clock.
         let clockwork = puppet.is_some_and(|p| p.fires) && d.stance != Stance::Down;

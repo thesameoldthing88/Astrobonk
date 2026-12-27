@@ -10,7 +10,10 @@
 //! | the Welcome Committee | [`nylon`]: a fan, and two tubes that are bent every frame |
 //! | Prospector-9 | [`digger`]: a barrel, a drill, a hat, two arms |
 //! | the Party Line | [`kiosk`]: the box, its sign, the receiver on its cord |
+//! | the three of Brrrr-9 | [`icemen`]: a drinks machine in pads, a snowman, the Resurfacer |
 //! | the Ballerina | [`china`]: a plinth and a leg, the other leg, body, head, arm, skirt, key |
+
+pub(crate) mod icemen;
 
 use super::cast::*;
 use super::{Body, Manner, Part, PROPS, RIGS};
@@ -63,6 +66,9 @@ fn clay(kind: BossKind) -> Vec<MeshData> {
         BossKind::Prospector9 => digger::pieces(),
         BossKind::PartyLine => kiosk::pieces(),
         BossKind::Ballerina => china::pieces(),
+        BossKind::TheGoalie => icemen::keeper::pieces(),
+        BossKind::TheSnowman => icemen::snowman::pieces(),
+        BossKind::TheResurfacer => icemen::machine::pieces(),
         _ => Vec::new(),
     }
 }
@@ -72,6 +78,10 @@ pub(super) fn manner(kind: BossKind, m: Manner) -> Manner {
         BossKind::WelcomeCommittee => Manner { eye: rgb(1.0, 0.97, 0.90), ..m },
         BossKind::Prospector9 => Manner { lid: 0.16, temper: 0.34, pupil: 0.36, eye: rgb(1.0, 0.95, 0.76), skin: rgb(0.72, 0.46, 0.12), loose: 0.5, ..m },
         BossKind::PartyLine => Manner { eye: rgb(0.86, 0.94, 1.0), loose: 0.10, ..m },
+        // ---- Brrrr-9: very polite; past caring; and it is nothing to do with anger
+        BossKind::TheGoalie => Manner { lid: 0.10, temper: -0.10, pupil: 0.44, eye: rgb(0.96, 0.99, 1.0), loose: 0.3, ..m },
+        BossKind::TheSnowman => Manner { eye: rgb(0.45, 0.92, 1.0), loose: 0.5, ..m },
+        BossKind::TheResurfacer => Manner { lid: 0.30, temper: -0.46, pupil: 0.40, eye: rgb(1.0, 0.96, 0.82), glow: 1.15, loose: 0.4, ..m },
         BossKind::Ballerina => Manner { skin: rgb(0.97, 0.90, 0.86), loose: 0.9, ..m },
         _ => Manner { loose: 0.16, ..m },
     }

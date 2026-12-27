@@ -96,7 +96,7 @@ impl PoseMemo {
 /// The kinds that carry `EnemyVis` + `PoseMemo` (the Beacon Tick walks like the crowd).
 pub fn has_vis(kind: EnemyKind) -> bool {
     use EnemyKind::*;
-    matches!(kind, Rollo | Trencher | AegisDrone | Sunskimmer | Mimic | BeamerPrime) || crate::neighbours::is_one(kind)
+    matches!(kind, Rollo | Trencher | AegisDrone | Sunskimmer | Mimic | BeamerPrime | Helper) || crate::neighbours::is_one(kind)
 }
 
 /// The look components a new-kind enemy is built with, host or client proxy alike.
@@ -379,6 +379,7 @@ pub fn attach(cmd: &mut EntityCommands, kind: EnemyKind, dir: Vec3, rng: &mut im
                 vis_bundle(dir),
             ));
         }
+        Helper => crate::worlds::brrrr9::helper::attach(cmd, dir, heading),
         _ => crate::neighbours::attach(cmd, kind, dir, heading, rng),
     }
 }

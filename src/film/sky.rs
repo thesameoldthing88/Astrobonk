@@ -168,7 +168,7 @@ pub fn stage(
         }
     }
     // he gets about in these, and there is somebody wherever he gets to; in the dark, too
-    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm | EventKind::Eclipse) {
+    if matches!(kind, EventKind::Stars | EventKind::Devils | EventKind::Storm | EventKind::Eclipse | EventKind::AuroraCurtain | EventKind::BlackIce) {
         let from = if kind == EventKind::Eclipse { 6.4 } else { 3.0 };
         for k in 0..9u32 {
             if cue(&reel, from + 2.2 * k as f32) {
@@ -278,5 +278,8 @@ pub fn stunt(
         }
         // he stands there
         EventKind::Whiteout => i.wish = Vec3::ZERO,
+        // he skates, in and out of it, and round whoever stands about
+        EventKind::AuroraCurtain => i.wish = turn(58.0 * (t * 0.7).sin()),
+        EventKind::BlackIce => i.wish = turn(70.0 * (t * 0.45).sin()),
     }
 }

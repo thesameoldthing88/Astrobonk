@@ -132,7 +132,11 @@ pub fn spawn_stage(
 
     // What stands on it is planned here, on every machine and headless, because half of it is
     // in the way; `scenery` models it wherever there is a screen.
-    let spines = planet.terrain.ridge_spines(planet.radius);
+    let mut spines = planet.terrain.ridge_spines(planet.radius);
+    if planet.kind == PlanetKind::Brrrr9 {
+        // (there is not a crest on it, but there are two rinks with a kerb round them)
+        spines.extend(crate::worlds::brrrr9::lay::kerbs(crate::config::GRIND_STEP));
+    }
     let plan = crate::scenery::plan::plan(planet.kind, &planet.terrain, planet.radius, &spines, seed);
     let colliders = plan.solids.clone();
     commands.insert_resource(Landmarks(plan.landmarks.iter().map(|&(name, dir, size)| Landmark { name, dir, size }).collect()));

@@ -84,10 +84,10 @@ const RIGHT: f32 = 1.0 / 62.0;
 const WORTH_IT: f32 = 0.93;
 
 #[derive(Resource)]
-struct Easel {
+pub struct Easel {
     /// Said from outside.
     told: Option<f32>,
-    share: f32,
+    pub share: f32,
     /// This look: its frames, and how long it has been going on (it begins below nothing).
     frames: Vec<f32>,
     spent: f32,

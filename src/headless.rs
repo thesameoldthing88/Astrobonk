@@ -22,6 +22,7 @@ use std::time::Duration;
 mod feel;
 mod event_probe;
 mod road;
+mod rink_probe;
 mod world_probe;
 
 /// `--choices`: what the bot's scripted level-up economy has exercised so far.
@@ -132,7 +133,8 @@ fn same_pool_entry(a: &UpgradeOption, b: &UpgradeOption) -> bool {
 /// Some of these tests build a scene of their own out of the first seconds of a stage: they are
 /// to find it empty, with nobody there to receive them (`enemies::receive`).
 fn staged() -> bool {
-    const SCENES: [&str; 18] = [
+    const SCENES: [&str; 19] = [
+        "--rink",
         "--weapons", "--tomes", "--items", "--suits", "--techs", "--bestiary", "--overflow", "--enemydist", "--deathsave",
         "--assist", "--daynight", "--hazards", "--comet-peer", "--storm-peer", "--revive", "--cascade", "--duos", "--guests",
     ];
@@ -159,7 +161,7 @@ fn bot_drive(
     mut acts: ResMut<crate::input::Acts>,
     mut script: Local<ChoiceScript>,
     mut heading_angle: Local<f32>,
-    (tech_probe, bestiary_probe, neighbours, road): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>, Res<road::Road>),
+    (tech_probe, bestiary_probe, neighbours, road, rink): (Res<TechProbe>, Res<BestiaryProbe>, Res<crate::neighbours::probe::NeighbourProbe>, Res<road::Road>, Res<rink_probe::RinkProbe>),
 ) {
     let dt = time.delta_secs();
     // USE is "tapped" fresh each frame the bot wants it, so interact_system sees it done.
@@ -200,7 +202,7 @@ fn bot_drive(
         *phase = RunPhase::Playing;
         return;
     }
-    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding || road.holding {
+    if matches!(*phase, RunPhase::Dead) || tech_probe.holding || bestiary_probe.holding || neighbours.holding || road.holding || rink.on {
         return;
     }
     // §11: where the squad's Beacons lie (the bot answers them, as a player would)
@@ -2685,7 +2687,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::door::self_check())
         .and_then(|_| crate::passage::self_check())
         .and_then(|_| crate::ui::leg::self_check())
-        .and_then(|_| crate::lunch::self_check());
+        .and_then(|_| crate::lunch::self_check())
+        // BRRRR-9
+        .and_then(|_| crate::worlds::brrrr9::lay::self_check())
+        .and_then(|_| crate::worlds::brrrr9::cut::self_check())
+        .and_then(|_| crate::worlds::brrrr9::helper::self_check())
+        .and_then(|_| crate::worlds::brrrr9::looks::self_check());
     match rules {
         Ok(()) => println!("RULES OK (scaling, choice economy, evolution cap, silver, items, settings, save format, mesh winding, spatial hash, flash gate, ui fit, type + icons, tomes, movement techs, input edges, day/night, world gimmicks, spawn tables, new enemies, the bosses' fights, enemy-state lane, elite affixes, horde bodies, co-op rules, suit wardrobe + migration, planetary events, the road)"),
         Err(e) => {
@@ -2816,6 +2823,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             WeaponProbe { list, evolve, ..default() }
         })
         .insert_resource(world_probe::WorldProbe::from_args(&args))
+        .insert_resource(rink_probe::RinkProbe::from_args(&args))
         .insert_resource(event_probe::EventProbe::forced())
         .insert_resource(event_probe::Skies::asked())
         .insert_resource(BestiaryProbe {
@@ -2972,6 +2980,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(Update, crate::bestiary::mimic_spring.after(crate::interact::resolve_uses).run_if(crate::playing))
         // Act II's seven new neighbours (P11): their rules are one plugin, the same as main.rs's
         .add_plugins((crate::neighbours::NeighbourRules, crate::neighbours::probe::NeighbourProbePlugin))
+        // BRRRR-9's ice (P17)
+        .add_plugins(crate::worlds::brrrr9::cut::RinkRules)
         // what comes of a hand on a thing: the host's half as main.rs runs it (`--guests` lends
         // a peer's hands to it)
         .add_systems(
@@ -3112,6 +3122,8 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(world_probe::WorldProbe::on)
                 .run_if(crate::playing),
         )
+        // --rink (Brrrr-9)
+        .add_systems(Update, rink_probe::stage.after(bot_drive).before(crate::player::player_input).run_if(rink_probe::RinkProbe::on).run_if(crate::playing))
         // --event
         .add_systems(
             Update,
@@ -3324,12 +3336,12 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         // host — the host's autopilot writes that intent while its player is idle
         .add_systems(
             Update,
-            (crate::coop::autopilot_peers, crate::player::player_input)
+            (crate::coop::autopilot_peers.run_if(|p: Res<CoopProbe18>| p.dropin), crate::player::player_input)
                 .chain()
                 .after(bot_drive)
                 .before(crate::player::player_physics)
                 .run_if(crate::playing)
-                .run_if(|p: Res<CoopProbe18>| p.dropin),
+                .run_if(|p: Res<CoopProbe18>, r: Res<rink_probe::RinkProbe>| p.dropin || r.on),
         )
         .add_systems(
             Update,
@@ -4005,7 +4017,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             println!("ASSIST OK: density, damage, one more chance, run flagged");
         }
     }
-    if !world_probe::report(world) || !road::report(world) {
+    if !world_probe::report(world) || !road::report(world) || !rink_probe::report(world) {
         ok = false;
     }
     if !event_probe::report(world) || !event_probe::skies_report(world) {

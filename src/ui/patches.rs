@@ -132,13 +132,14 @@ pub enum Sign {
 }
 
 impl Sign {
-    pub const ALL: [Sign; 41] = [
+    pub const ALL: [Sign; 43] = [
         Sign::Gold, Sign::Silver, Sign::Bonk, Sign::Xp, Sign::Oxygen, Sign::Clock, Sign::Evolution, Sign::Refresh, Sign::Banish, Sign::Skip,
         Sign::Comet, Sign::Radio, Sign::Static, Sign::Sos, Sign::Lock, Sign::Daily, Sign::Turtle, Sign::Rocket, Sign::Flag, Sign::Boss,
         Sign::Elite, Sign::Chest, Sign::Cache, Sign::Cage, Sign::Door, Sign::Vendor, Sign::Shrine, Sign::Greed, Sign::Vacuum, Sign::Moai,
         Sign::Microwave, Sign::Hoop, Sign::Pointer, Sign::Pocket, Sign::Lunch,
         Sign::Sky(EventKind::Eclipse), Sign::Sky(EventKind::Stars), Sign::Sky(EventKind::Storm), Sign::Sky(EventKind::Devils),
         Sign::Sky(EventKind::Bloom), Sign::Sky(EventKind::Whiteout),
+        Sign::Sky(EventKind::AuroraCurtain), Sign::Sky(EventKind::BlackIce),
     ];
 }
 
@@ -1352,6 +1353,18 @@ fn sky(b: &mut Board, k: EventKind) {
                 b.toon("M-15 -8 L15 -8 L18 16 L10 16 L11 38 L2 38 L0 20 L-2 38 L-11 38 L-10 16 L-18 16 Z", CREAM, CREAM);
             });
             b.line("M-29 -12 L-21 -12 | M-24 6 L-19 6 | M19 -17 L27 -17 | M22 2 L30 2 | M-27 21 L-20 21 | M18 20 L25 20", 3.4, 0xFFFFFF);
+        }),
+        // three folds, and what they stand on
+        EventKind::AuroraCurtain => patch(b, r, MINT, NIGHT, |b| {
+            b.fill(&slab(v(0.0, 25.0), v(33.0, 6.0), 6.0), SKY);
+            for (x, tall, col) in [(-17.0, 0.82, SKY), (17.0, 0.86, SKY), (0.0, 1.0, MINT)] {
+                b.at(v(x, 24.0), Vec2::new(0.9, tall), 0.0, |b| b.toon("M-9 0 C-5 -14 -13 -28 -6 -52 L10 -48 C4 -28 13 -14 9 0 C4 4 -4 4 -9 0 Z", col, col));
+            }
+        }),
+        // (it is a picture of some ice)
+        EventKind::BlackIce => patch(b, r, STEEL_LOW, INK, |b| {
+            b.toon("M-33 2 C-18 -20 18 -20 33 2 C18 22 -18 22 -33 2 Z", MINT, SKY);
+            b.at(v(0.0, 1.0), Vec2::new(0.36, 1.0), 0.0, |b| b.fill(&disc(O, 15.0), INK));
         }),
     }
 }

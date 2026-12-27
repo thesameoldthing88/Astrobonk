@@ -1087,7 +1087,7 @@ impl Heard {
         let fanfare = u32::from(crate::music::boss_of(world).is_some());
         let checks = [
             (self.songs.contains(&tune), format!("{world:?} never put on {tune:?} ({:?})", self.songs)),
-            (n(Sfx::Step) > 0, "he walks without a sound".into()),
+            (n(Sfx::Step) + n(Sfx::Stride) > 0, "he walks without a sound".into()),
             (run.kills < 30 || kills > 0, format!("{} kills, and nobody heard one", run.kills)),
             // (for the last of them it stops playing altogether)
             (!run.boss_spawned || (n(Sfx::BossArrive) == fanfare && (self.boss || fanfare == 0 && self.hushed)), "a boss came and the band did not notice".into()),

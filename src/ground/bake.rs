@@ -295,7 +295,8 @@ const EDGE_SPAN: f32 = 8.0;
 /// What `ground.wgsl` is told about one spot:
 ///   R  the broad tone, dark to light
 ///   G  metres to the nearest edge (a rim, a canyon's lip, an eyelid): 0.5 on it, less inside
-///   B  thrown dust (Moon), the ice cap (Mars), an iris (the Dark Moon): 0.5 on its outline
+///   B  thrown dust (Moon), the ice cap (Mars), an iris (the Dark Moon), what is frozen in
+///      (BRRRR-9): 0.5 on its outline
 ///   A  how hollow the ground is
 fn texel(kind: PlanetKind, land: &Relief, burst: &[Burst], d: Vec3) -> [f32; 4] {
     let (mut edge, mut iris) = (EDGE_SPAN, 0.0f32);
@@ -326,7 +327,7 @@ fn texel(kind: PlanetKind, land: &Relief, burst: &[Burst], d: Vec3) -> [f32; 4] 
         }
         PlanetKind::DarkMoon => [broad, g, iris, hollow()],
         PlanetKind::Pebble => [pebble::band(d), g, 0.0, hollow()],
-        PlanetKind::Brrrr9 => [brrrr9::tone(d), g, 0.0, hollow()],
+        PlanetKind::Brrrr9 => [brrrr9::lay::tone(d), g, brrrr9::lay::deep(d), hollow()],
         PlanetKind::Home => [broad + (land.elevation(d) * 0.08).clamp(-0.12, 0.12), g, 0.0, hollow()],
     }
 }

@@ -22,6 +22,8 @@
 //! `--event <name>` (with `--dev`, or headless) begins one three seconds after every landing on a
 //! world that has it.
 
+pub mod aurora;
+pub mod black_ice;
 pub mod bloom;
 pub mod devils;
 pub mod ears;
@@ -53,6 +55,9 @@ pub enum EventKind {
     Devils,
     Bloom,
     Whiteout,
+    // BRRRR-9
+    AuroraCurtain,
+    BlackIce,
 }
 
 pub struct Row {
@@ -75,7 +80,7 @@ pub struct Row {
 
 /// Each world's, in the order they were written. (The kind's place in here is its wire code:
 /// new ones go at the end.)
-pub const ROWS: [Row; 6] = [
+pub const ROWS: [Row; 8] = [
     Row {
         kind: EventKind::Eclipse,
         world: PlanetKind::Moon,
@@ -136,6 +141,28 @@ pub const ROWS: [Row; 6] = [
         secs: 16.0,
         out: 2.6,
         dot: 10.6,
+    },
+    // BRRRR-9
+    Row {
+        kind: EventKind::AuroraCurtain,
+        world: PlanetKind::Brrrr9,
+        flag: "aurora",
+        says: "AURORA CURTAIN: WHO IT TOUCHES IS ICE. HIT THE ICE.",
+        warn: 2.4,
+        secs: 24.0,
+        out: 2.2,
+        dot: 1.0,
+    },
+    Row {
+        kind: EventKind::BlackIce,
+        world: PlanetKind::Brrrr9,
+        flag: "blackice",
+        // (and not a word about it)
+        says: "BLACK ICE: KEEP MOVING.",
+        warn: 2.0,
+        secs: 20.0,
+        out: 2.2,
+        dot: 1.0,
     },
 ];
 
@@ -371,6 +398,7 @@ impl Event {
             EventKind::Eclipse => eclipse::still(o.age),
             EventKind::Bloom => bloom::still(o),
             EventKind::Whiteout => whiteout::still(o.age),
+            EventKind::BlackIce => black_ice::still(o),
             _ => 0.0,
         })
     }
@@ -566,6 +594,8 @@ impl Plugin for EventsPlugin {
         devils::register(app);
         bloom::register(app);
         whiteout::register(app);
+        aurora::register(app);
+        black_ice::register(app);
     }
 }
 
@@ -581,6 +611,7 @@ impl Plugin for EventLooksPlugin {
         devils::register_looks(app);
         bloom::register_looks(app);
         whiteout::register_looks(app);
+        aurora::register_looks(app);
         witness::register(app);
         app.add_systems(
             Update,
@@ -624,6 +655,8 @@ fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, mut air: ResMu
             EventKind::Storm => crate::events_world::air(on),
             EventKind::Devils => devils::air(on),
             EventKind::Eclipse => Air::default(),
+            EventKind::AuroraCurtain => aurora::air(on),
+            EventKind::BlackIce => black_ice::air(on),
         },
         _ => Air::default(),
     };
@@ -859,5 +892,7 @@ pub fn self_check() -> Result<(), String> {
     storm::self_check()?;
     devils::self_check()?;
     bloom::self_check()?;
-    whiteout::self_check()
+    whiteout::self_check()?;
+    aurora::self_check()?;
+    black_ice::self_check()
 }

@@ -187,3 +187,19 @@ forget: record it only if the recording is better, and give it an afternoon.
 | `Ajar`, `DoorShut` | a latch, a hinge, wood into a frame | a heavy old front door with a brass latch, opened by a hand's breadth; and pulled to behind him, without a slam |
 | `BellPush` | a click | a thumb on a brass button that somebody has polished every Saturday |
 | `v_rang_1`, `v_rang_early_1`, `v_lunch_1`, `v_land_pebble_1`, `v_start_pebble_1`, `v_start_pebble_2`, `v_land_brrrr_1`, `v_start_brrrr_1`, `v_start_brrrr_2` | printed, not heard | Dot's nine lines. How each is meant stands next to it in the script |
+
+Brrrr-9 is arithmetic too (`src/sfx/rink.rs`), and wants a cold afternoon, a real rink and somebody who can stop:
+
+| What | Now | Ask for |
+|---|---|---|
+| `Stride`, `SkateStop`, `hold_glide` | filtered noise with a ring in it | one push of a blade; both edges put across at speed, half a second, with the snow landing after it; two blades running, loops without a seam |
+| `RingShut`, `IceGoes` | glass struck and a low crack | the moment a line closes: one long rising note in a sheet of ice, then nothing; and the same sheet going, a crack that runs and water under it |
+| `Fountain`, `Dunk` | noise with a tune in it | a column of water and crushed ice as high as a house, far off, over a horizon; a man going into a hole and straight out again |
+| `Hug` | a squeaky toy | an empty plastic penguin taking hold of a leg. Four takes, all of them glad |
+| `AuroraFalls`, `Freeze`, `Shatter` | glass and choir | a curtain a mile high being let down; somebody stopping in the middle of a step; the same one in a hundred pieces |
+| `LightsOut`, `Opens`, `Turns` | a relay; something under the ice | one floodlight mast switched off by a big switch; an eye the size of a house opening, wet, far down; the same looking at somebody else. No voice in it |
+| `Horn`, `BoardTick`, `hold_machine` | reeds, a relay, an engine | the horn of a rink with nobody in it; one second gone on a scoreboard of bulbs; a small old propane engine that is alone, loops, takes a fifth up and down |
+| `Vend`, `Caught`, `SnowHead` | a drawer; a glove; a rumble | a drinks machine thinking and then giving; a puck in a leather glove; a ball of snow as big as a car, rolling |
+| the Resurfacer's fanfare (`arrive_resurfacer`) | the horn and the chorus of its score | four switches, one after another, in the first 1.2 s, then **the hit at 1.50 s**: rink organ, full, with the horn under it, and it does not end proudly, it just stops |
+| `v_resurfacer_1`, `v_resurfacer_down`, `v_land_brrrr_1`, `v_start_brrrr_1`, `v_start_brrrr_2`, `v_aurora_1`, `v_blackice_1` | printed, not heard | how each is meant stands next to it in `assets/sound/script.json` |
+

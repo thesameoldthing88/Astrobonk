@@ -17,6 +17,7 @@
 //! | the Hollow Cosmonaut: the long walk, nobody there, the fall, the answer | `cosmonaut` |
 //! | the two of Mars | `welcome` (the tube man), `prospector` |
 //! | the two of the Dark Moon | `party_line` (the telephone), `ballerina` |
+//! | the three of Brrrr-9 | `goalie` (a drinks machine), `snowman`, `resurfacer` (you steer it, it hunts you, you score) |
 //! | Craterpillar Jr. and the Rover | `small` |
 //! | bodies that are put together every frame (the suit, nine metres of nylon) | `rig` |
 //! | what is painted, sparks, light | `paint` |
@@ -34,14 +35,17 @@ mod arena;
 mod ballerina;
 mod cosmonaut;
 mod furniture;
+mod goalie;
 mod judge;
 pub mod noise;
 mod paint;
 mod party_line;
 pub mod probe;
 mod prospector;
+pub mod resurfacer;
 pub mod rig;
 mod small;
+pub mod snowman;
 pub mod threat;
 mod welcome;
 pub mod wire;
@@ -140,6 +144,28 @@ pub enum Does {
     Look,
     Leap,
     Lost,
+    // the Goalie
+    Keeps,
+    Serves,
+    Drops,
+    OutOfOrder,
+    // the Snowman
+    Hops,
+    Throws,
+    Flops,
+    Tugs,
+    Tumbles,
+    // the Resurfacer
+    Shift,
+    Surge,
+    Axle,
+    Hunts,
+    Rockets,
+    ToCentre,
+    Tips,
+    Adrift,
+    Scored,
+    Clean,
 }
 
 /// One thing a boss does, start to finish: it says so, it does it, it gets its breath back.
@@ -184,6 +210,9 @@ pub fn phases(kind: BossKind) -> &'static [Phase] {
         BossKind::Prospector9 => &prospector::PHASES,
         BossKind::PartyLine => &party_line::PHASES,
         BossKind::Ballerina => &ballerina::PHASES,
+        BossKind::TheGoalie => &goalie::PHASES,
+        BossKind::TheSnowman => &snowman::PHASES,
+        BossKind::TheResurfacer => &resurfacer::PHASES,
     }
 }
 
@@ -521,6 +550,7 @@ pub fn stroke(kind: BossKind) -> Option<f32> {
     match kind {
         BossKind::Craterpillar => Some(worm::STROKE),
         BossKind::Anubot => Some(judge::STROKE),
+        BossKind::TheResurfacer => Some(resurfacer::STROKE),
         _ => None,
     }
 }
@@ -605,6 +635,9 @@ pub fn threats(kind: BossKind, f: &Fight, dir: Vec3, planet: &CurrentPlanet, out
         BossKind::Prospector9 => prospector::threats(f, dir, out),
         BossKind::PartyLine => party_line::threats(f, dir, out),
         BossKind::Ballerina => ballerina::threats(f, dir, out),
+        BossKind::TheGoalie => goalie::threats(f, dir, out),
+        BossKind::TheSnowman => snowman::threats(f, dir, planet.radius, out),
+        BossKind::TheResurfacer => resurfacer::threats(f, dir, planet.radius, out),
     }
 }
 
@@ -626,6 +659,9 @@ pub fn track(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> (Option<Vec3>
         BossKind::Prospector9 => prospector::track(f),
         BossKind::PartyLine => party_line::track(f),
         BossKind::Ballerina => ballerina::track(f),
+        BossKind::TheGoalie => (None, 0.0),
+        BossKind::TheSnowman => snowman::track(f),
+        BossKind::TheResurfacer => resurfacer::track(f),
         BossKind::WelcomeCommittee => welcome::track(f),
         BossKind::HollowCosmonaut => cosmonaut::track(f, planet),
     }
@@ -655,7 +691,7 @@ pub fn place(kind: BossKind, e: &mut Enemy, f: &Fight, tf: &mut Transform, plane
         BossKind::PartyLine => party_line::facing(f, up),
         BossKind::Prospector9 => prospector::facing(f, up),
         BossKind::HollowCosmonaut => cosmonaut::facing(f, up),
-        BossKind::WelcomeCommittee => sphere::frame_quat(up, f.way),
+        BossKind::WelcomeCommittee | BossKind::TheGoalie | BossKind::TheSnowman | BossKind::TheResurfacer => sphere::frame_quat(up, f.way),
         _ => horde::come_round(tf.rotation, up, f.way, e.scale * 0.4, dt),
     };
     tf.scale = Vec3::splat(e.scale);
@@ -669,7 +705,8 @@ fn tall(kind: BossKind, f: &Fight) -> f32 {
         BossKind::WelcomeCommittee => 9.4,
         BossKind::Anubot => 8.2,
         BossKind::Craterpillar | BossKind::Ballerina => 6.0,
-        BossKind::PartyLine => 4.6,
+        BossKind::PartyLine | BossKind::TheResurfacer => 4.6,
+        BossKind::TheGoalie | BossKind::TheSnowman => 4.4,
         _ => 3.6,
     }
 }
@@ -812,6 +849,9 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
         BossKind::PartyLine => party_line::guard(f, &mut g),
         BossKind::Ballerina => ballerina::guard(f, &mut g),
         BossKind::WelcomeCommittee => welcome::guard(f, &mut g),
+        BossKind::TheGoalie => goalie::guard(f, &mut g),
+        BossKind::TheSnowman => snowman::guard(f, &mut g),
+        BossKind::TheResurfacer => resurfacer::guard(f, e, &mut g),
         _ => {}
     }
     if f.step == Step::Enter {
@@ -824,7 +864,7 @@ pub fn guard(kind: BossKind, f: &Fight, e: &Enemy, said: f32) -> Guard {
 pub fn hidden(kind: BossKind, f: &Fight, planet: &CurrentPlanet) -> bool {
     match kind {
         BossKind::PartyLine => party_line::away(f),
-        BossKind::Craterpillar | BossKind::Prospector9 => track(kind, f, planet).1 < -1.6,
+        BossKind::Craterpillar | BossKind::Prospector9 | BossKind::TheResurfacer => track(kind, f, planet).1 < -1.6,
         _ => false,
     }
 }
@@ -842,6 +882,8 @@ pub fn bites(kind: BossKind, f: &Fight) -> bool {
     f.step != Step::Enter
         && match kind {
             BossKind::HollowCosmonaut | BossKind::PartyLine | BossKind::Ballerina => false,
+            // (one is too polite, and what the other two do with whoever they run into is a threat)
+            BossKind::TheGoalie | BossKind::TheSnowman | BossKind::TheResurfacer => false,
             BossKind::Craterpillar => !matches!(f.does(kind), Does::Stuck | Does::Choir | Does::Alone),
             _ => true,
         }
@@ -884,6 +926,7 @@ pub fn rules(app: &mut App) {
                 cosmonaut::spellbound,
                 cosmonaut::make_way.run_if(net::is_simulating),
                 cosmonaut::hush,
+                resurfacer::polishes,
             )
                 .chain()
                 .after(enemies::burrower_emerge)
@@ -1120,7 +1163,9 @@ pub fn self_check() -> Result<(), String> {
                 // what burns the moment a strike begins had a warning before it (a wave has
                 // nowhere to be yet: it is its own)
                 let burns = asked(Step::Strike, 0.0).iter().any(|th| th.dose == Dose::While && th.left <= 0.0 && !matches!(th.shape, Shape::Wave { .. }));
-                if burns && mv.warn < 0.5 {
+                // (what drives about for its living, with its lamps on and humming, is its own as well)
+                let drives = matches!(mv.does, Does::Shift | Does::Hunts | Does::ToCentre);
+                if burns && mv.warn < 0.5 && !drives {
                     return Err(format!("{name}'s {:?} burns {:.2} s after it was announced", mv.does, mv.warn));
                 }
             }

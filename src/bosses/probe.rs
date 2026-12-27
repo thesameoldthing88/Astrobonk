@@ -384,6 +384,20 @@ fn decide(
         // (whoever is talking has stepped back a little: under his hands he would jump all the same)
         BossKind::HollowCosmonaut if talking && f.phase == 2 => (e.dir, 11.0),
         BossKind::HollowCosmonaut => (e.dir, (e.scale * 0.55 + reaches(ps) - 1.0).clamp(3.6, 5.6)),
+        // (what he shoots at it, it keeps: so he skates into it, and stands off a little while it lies there)
+        BossKind::TheGoalie if f.does(kind) != Does::OutOfOrder => (e.dir, 0.0),
+        // the way over the wall; and then he gets behind it, and pushes
+        BossKind::TheResurfacer if f.does(kind) == Does::Tips && f.step != Step::Enter => {
+            let r = resurfacer::wall(f).unwrap_or(2.5);
+            (sphere::offset_dir(f.mark, flat(f.aim, f.mark), (r + 4.0).max(9.0), radius), 0.0)
+        }
+        BossKind::TheResurfacer if f.does(kind) == Does::Adrift => {
+            let goals = crate::worlds::brrrr9::lay::goals();
+            let goal = goals.iter().max_by(|a, b| a.0.dot(e.dir).total_cmp(&b.0.dot(e.dir))).unwrap().0;
+            let home = toward(e.dir, goal).unwrap_or(f.way);
+            let behind = toward(p.dir, e.dir).is_some_and(|to| to.dot(home) > 0.55);
+            if behind { (e.dir, 0.0) } else { (sphere::offset_dir(e.dir, -home, 7.0, radius), 0.0) }
+        }
         BossKind::PartyLine if party_line::rings_for(f) || f.is(kind, Does::Ring, Step::Strike) || f.does(kind) == Does::Surprised => (e.dir, 2.9),
         BossKind::Prospector9 if f.is(kind, Does::Through, Step::Rest) && p.dir.dot(f.mark) > 0.0 => (f.mark, 0.0),
         BossKind::Craterpillar if f.does(kind) == Does::Choir => {
@@ -455,6 +469,9 @@ fn decide(
                 // (what is further off may still change)
                 let k = 1.0 / (1.0 + 0.7 * m.after);
                 for th in &m.burns {
+                    if kind == BossKind::TheResurfacer && f.does(kind) == Does::Tips && resurfacer::on_the_ramp(f, here, radius) {
+                        continue;
+                    }
                     let slack = if matches!(th.shape, Shape::Wave { .. }) { 0.7 } else { 0.35 };
                     if up <= th.high + 0.15 && th.shape.depth(here, ground) > -slack {
                         cost += 9.0 * k * th.worth;

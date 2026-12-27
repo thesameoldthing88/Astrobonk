@@ -30,6 +30,15 @@ pub struct Ledger {
     pub lit: f32,
     /// How long each of them stood, and in which of its fights for how long.
     pub stood: HashMap<BossKind, [f32; 4]>,
+    // ---- Brrrr-9 ----
+    /// Bodies skated into one of them, its own knocked into it, front axles in the water, seconds it
+    /// went after a mark, bodies over the ramp, and goals.
+    pub checked: u32,
+    pub sent: u32,
+    pub axles: u32,
+    pub steered: f32,
+    pub ramps: u32,
+    pub goals: u32,
 }
 
 /// Somebody a boss can be after.
@@ -70,6 +79,8 @@ pub struct Arena<'w, 's> {
     pub ledger: ResMut<'w, Ledger>,
     hush: Res<'w, Hush>,
     sky: Res<'w, crate::events::Event>,
+    /// The ice, and what has been cut into it (Brrrr-9).
+    pub rink: Option<Res<'w, crate::worlds::brrrr9::cut::Rink>>,
     pub souls: Local<'s, Vec<Soul>>,
 }
 
@@ -239,6 +250,31 @@ impl Arena<'_, '_> {
         self.commands.entity(id).try_despawn();
     }
 
+    /// Is there no ice there any more (Brrrr-9)?
+    pub fn under_water(&self, dir: Vec3) -> bool {
+        self.rink.as_ref().is_some_and(|r| r.water(dir))
+    }
+
+    /// Whose doing it is, if it has to be somebody's: whoever is nearest.
+    pub fn last_hand(&self, me: &Me) -> HitBy {
+        self.nearest(me.e.dir).map_or(HitBy::Other, |s| HitBy::Deed(s.id))
+    }
+
+    /// One thrown along each of these ways, from its chest.
+    pub fn toss(&mut self, me: &Me, ways: &[Vec3], speed: f32, worth: f32) {
+        let from = self.planet.surface_point(me.e.dir) + me.e.dir;
+        for heading in ways {
+            self.commands.spawn((
+                crate::enemies::EnemyProjectile { dir: me.e.dir, heading: *heading, speed, damage: me.e.damage * worth, life: 3.0, hover: 1.0 },
+                Whose(Who::Boss(me.kind)),
+                Mesh3d(self.assets.proj_mesh.clone()),
+                MeshMaterial3d(self.assets.proj_mat.clone()),
+                Transform::from_translation(from),
+                StageScoped,
+            ));
+        }
+    }
+
     /// Twelve bolts at once, all the way round, at the height of a man's chest.
     pub fn spray(&mut self, me: &Me, many: usize, speed: f32, worth: f32) {
         let (t, b) = sphere::tangent_frame(me.e.dir);
@@ -400,6 +436,9 @@ fn begin(me: &mut Me, w: &mut Arena) {
         BossKind::Prospector9 => prospector::begin(me, w),
         BossKind::PartyLine => party_line::begin(me, w),
         BossKind::Ballerina => ballerina::begin(me, w),
+        BossKind::TheGoalie => goalie::begin(me, w),
+        BossKind::TheSnowman => snowman::begin(me, w),
+        BossKind::TheResurfacer => resurfacer::begin(me, w),
     }
 }
 
@@ -414,6 +453,9 @@ fn tick(me: &mut Me, w: &mut Arena) {
         BossKind::Prospector9 => prospector::tick(me, w),
         BossKind::PartyLine => party_line::tick(me, w),
         BossKind::Ballerina => ballerina::tick(me, w),
+        BossKind::TheGoalie => goalie::tick(me, w),
+        BossKind::TheSnowman => snowman::tick(me, w),
+        BossKind::TheResurfacer => resurfacer::tick(me, w),
     }
 }
 

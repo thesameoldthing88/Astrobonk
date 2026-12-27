@@ -69,7 +69,7 @@ pub struct Lamp {
 
 #[derive(Clone, Copy)]
 pub enum Flame {
-    /// Somebody's lantern.
+    /// Somebody's lantern, or a floodlight.
     Lantern = 0,
     /// What glows under a big mushroom's hat.
     Fungus = 1,
@@ -100,6 +100,8 @@ pub struct GroundUniform {
     pub bloom: crate::events::bloom::looks::Told,
     /// The door on it: its lamp's light, what falls out of it, and the bell going round (`door`).
     pub door: crate::door::look::OnTheGround,
+    /// What BRRRR-9's ice shows, and what is under it (`worlds::brrrr9::looks`); nought elsewhere.
+    pub ice: crate::worlds::brrrr9::looks::OnTheIce,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -328,6 +330,7 @@ fn material(kind: PlanetKind, [paint, noise, lamps, crust]: [Handle<Image>; 4]) 
                 plates,
                 bloom: default(),
                 door: default(),
+                ice: crate::worlds::brrrr9::looks::OnTheIce::of(kind),
             },
             noise,
             paint,

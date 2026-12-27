@@ -8,6 +8,8 @@
 //! The rule of the colours holds here as everywhere: teeth and the danger colour are a place to get
 //! out of, a clean line in a cool or a warm white is a place to stand.
 
+mod ice;
+
 use super::cosmonaut as him;
 use super::threat::along;
 use super::*;
@@ -653,6 +655,7 @@ pub fn paint(
                     listening(b, planet, at, r);
                 }
             }
+            (BossKind::TheResurfacer, ..) => ice::beneath(b, planet, f, e.dir, &taste),
             (BossKind::Ballerina, Step::Warn, Does::Look) => gaze(b, planet, f, e.dir, t, &taste),
             _ => {}
         }
@@ -888,6 +891,10 @@ pub fn thrown_up(
             Some(w) if w.is(kind, Does::Fall, Step::Strike) && f.phase == w.phase => lands(b, g.dir, him::HANDS_R, max),
             _ => {}
         }
+        if matches!(kind, BossKind::TheGoalie | BossKind::TheSnowman | BossKind::TheResurfacer) {
+            ice::thrown(b, planet, kind, f, g.dir, &mut lands);
+            continue;
+        }
         match (f.step, f.does(kind)) {
             (Step::Strike, Does::Stomp) => lands(b, g.dir, small::STOMP_R, max),
             (Step::Strike, Does::Gavel) => lands(b, g.dir, 7.0, max),
@@ -1020,6 +1027,13 @@ pub fn arrives(
             }
             continue;
         }
+        if kind == BossKind::TheResurfacer {
+            if now(resurfacer::STROKE) {
+                ice::arrives(b, planet, e.dir, f.way);
+                shake.add(0.55);
+            }
+            continue;
+        }
         // The judge. Whoever pulls at him, he sheds sand for as long as he is moving
         let heaves = judge::HEAVES.0.iter().any(|at| (*at..at + judge::HEAVES.1).contains(&f.t));
         if coming(kind, f) {
@@ -1126,6 +1140,7 @@ pub fn stirred_up(
             let a = rng.gen_range(0.0..TAU);
             let out = x * a.cos() + z * a.sin();
             let earth = b.dust * rng.gen_range(0.45..0.85);
+            ice::stirs(b, planet, kind, f, e.dir, out, rng.gen(), rng.gen());
             match (kind, f.step, f.does(kind)) {
                 (BossKind::Prospector9, Step::Strike, Does::Dig) => {
                     b.chip(foot + out * 0.7, e.dir, out * 2.2 + e.dir * rng.gen_range(2.0..5.0), rng.gen_range(0.10..0.24), earth);

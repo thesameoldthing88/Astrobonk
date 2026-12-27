@@ -38,11 +38,41 @@ pub struct Footing {
     pub drag: f32,
     /// How fast a run is here, next to a run at home.
     pub top: f32,
+    /// How much of a slope he feels on his feet, as a share of what pulls him down it.
+    pub fall: f32,
 }
+
+/// What the blades along his boots leave of the coast and the drag of whatever is slippery, by how
+/// they shine: he slides half as far again on them.
+const SHOD: f32 = 1.0 / 1.5;
 
 impl Footing {
     /// Ordinary ground, on every world that has nothing better to do.
-    pub const FIRM: Footing = Footing { push: PLAYER_ACCEL, steer: PLAYER_ACCEL, brake: PLAYER_ACCEL, bite: PLAYER_TURN_BITE, coast: PLAYER_FRICTION, drag: PLAYER_OVERSPEED_DRAG, top: 1.0 };
+    pub const FIRM: Footing = Footing { push: PLAYER_ACCEL, steer: PLAYER_ACCEL, brake: PLAYER_ACCEL, bite: PLAYER_TURN_BITE, coast: PLAYER_FRICTION, drag: PLAYER_OVERSPEED_DRAG, top: 1.0, fall: 0.0 };
+
+    /// The same under a pair of boots with something on them (`worn`; off the sheet, so every machine
+    /// says the same). Firm ground does not notice.
+    pub fn shod(self, worn: &crate::worn::Worn) -> Footing {
+        if self.rub() < 0.5 && worn.parts.shine(crate::content::journey::Part::Blades).is_some() {
+            Footing { coast: self.coast * SHOD, drag: self.drag * SHOD, ..self }
+        } else {
+            self
+        }
+    }
+
+    /// The same where the ice is so new that nothing holds on it (`run::PlayerState::glassy`): what he
+    /// has he keeps, and what he wants takes three times as long.
+    pub fn glassy(self, new: bool) -> Footing {
+        if !new {
+            return self;
+        }
+        Footing { push: self.push * 0.45, steer: self.steer * 0.30, brake: self.brake * 0.30, bite: 0.0, coast: self.coast * 0.2, drag: self.drag * 0.2, ..self }
+    }
+
+    /// What a slope gives him on his feet in `dt`; `uphill` is as long as it is steep.
+    pub fn downhill(&self, uphill: Vec3, gravity: f32, dt: f32) -> Vec3 {
+        -uphill / (1.0 + uphill.length_squared()).sqrt() * gravity * self.fall * dt
+    }
 
     /// What a push asks for, on the ground: `vel` is how he is going, `wish` which way he would
     /// like to (at most 1 long).

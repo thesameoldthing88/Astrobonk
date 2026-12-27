@@ -213,6 +213,12 @@ fn slippery(kind: PlanetKind, dt: f32, f: &Footing) -> Vec<Measured> {
     lab.until(GO, 4.0, |n| n.along > run);
     let (stop, _) = lab.until(Keys { wish: Vec2::NEG_Y, ..default() }, 2.0, |n| n.along < 0.3);
     out.push(("  a hockey stop", "s", (0.12, 0.40), 0.05, stop));
+    // what he has, he keeps: over a jump, and past a run, which on ground is all there is
+    let mut lab = Lab::on(kind, dt, f);
+    let (_, off) = lab.until(GO, 6.0, |n| n.along > run * 1.15);
+    out.push(("  and past a run", "of a run", (1.1, f.top), 0.05, off.speed / run));
+    lab.jump(Vec2::ZERO, 0.05);
+    out.push(("  left of it after a hop", "share", (0.85, 1.02), 0.05, lab.hold(Keys::default(), 0.1).speed / off.speed));
     out
 }
 

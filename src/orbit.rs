@@ -284,6 +284,12 @@ fn show(way: Vec3, up: Vec3, look: Option<Vec3>, rng: &mut impl Rng) -> Vec3 {
     (swung * lift.cos() + up * lift.sin()).normalize()
 }
 
+/// Up, all of them, and a little apart: what comes out of the ice is a fountain.
+fn fountain(up: Vec3, rng: &mut impl Rng) -> Vec3 {
+    let (t, b) = sphere::tangent_frame(up);
+    (up + t * rng.gen_range(-0.30..0.30) + b * rng.gen_range(-0.30..0.30)).normalize()
+}
+
 /// The dead, turned into fliers.
 #[allow(clippy::too_many_arguments)]
 pub fn launch(
@@ -296,6 +302,7 @@ pub fn launch(
     cam: Query<&Transform, With<PlayerRig>>,
     fliers: Query<(), With<Flier>>,
     astronauts: Query<(&Transform, Option<&crate::milo::Milo>), Or<(With<crate::player::Player>, With<crate::remote::RemoteAstronaut>)>>,
+    rink: Res<crate::worlds::brrrr9::cut::Rink>,
 ) {
     if planet.is_none() {
         gone.clear();
@@ -309,6 +316,10 @@ pub fn launch(
     let most = if film { 4 * ORBIT_RIDERS } else { ORBIT_FLIERS };
     let mut room = most.saturating_sub(fliers.iter().len());
     for g in gone.read() {
+        // (whoever went through the ice comes up on the other side of the world, straight up)
+        let through = rink.way_out(g.pos);
+        let geyser = through.map(|(at, wait)| Gone { pos: at * (g.pos.length() - 0.8), way: at * 9.0, wait, ..g.clone() });
+        let g = geyser.as_ref().unwrap_or(g);
         let up = g.pos.normalize_or(Vec3::Y);
         let near = astronauts.iter().min_by(|a, b| a.0.translation.distance_squared(g.pos).total_cmp(&b.0.translation.distance_squared(g.pos)));
         let knock = if g.way.length_squared() > 1e-4 { g.way } else { near.map_or(Vec3::ZERO, |(t, _)| g.pos - t.translation) };
@@ -317,7 +328,7 @@ pub fn launch(
         } else {
             near.and_then(|(_, m)| m?.holding()).map_or(bits::GOLD, |w| bits::lin(w.def().color))
         };
-        let way = show(knock, up, look, &mut rng);
+        let way = if through.is_some() { fountain(up, &mut rng) } else { show(knock, up, look, &mut rng) };
         let extra = film && g.way == Vec3::ZERO;
         let slot = orbit.book(if extra { up } else { way + up * 0.6 }, g.heft, tint, &mut rng);
         if let Some(bits) = bits.as_deref_mut() {

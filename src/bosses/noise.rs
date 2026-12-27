@@ -149,6 +149,45 @@ fn score(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
         (BossKind::HollowCosmonaut, Step::Enter, _) if f.phase == 3 && f.extra.abs() > 0.4 => {
             out.extend([1.05, 1.48, 1.91, 2.34].map(|t| (t, Sfx::Tread, -9.0, 2.0, It)));
         }
+        // ---- the Goalie: a machine that would like your money, and has something for you
+        (BossKind::TheGoalie, Step::Enter, _) => out.extend([(0.1, Sfx::Vend, 0.0, -3.0, It), (0.75, Sfx::Caught, 0.0, -4.0, It), (1.1, Sfx::Caught, 2.0, -7.0, It)]),
+        (_, Step::Warn, Serves) => out.push((0.0, Sfx::Vend, 1.0, 0.0, It)),
+        (_, Step::Strike, Serves) => out.extend([(0.0, Sfx::Whoosh, 9.0, 0.0, It), (0.02, Sfx::Caught, 1.0, 5.0, It)]),
+        (_, Step::Warn, Drops) => out.push((whole * 0.25, Sfx::Whoosh, 5.0, -7.0, It)),
+        (_, Step::Strike, OutOfOrder) => out.extend([(0.0, Sfx::Caught, 5.0, -7.0, It), (0.34, Sfx::Slam, 1.0, -3.0, It), (0.40, Sfx::Vend, 0.0, -7.0, It), (1.3, Sfx::Vend, -4.0, -11.0, It)]),
+        // ---- the Snowman: a thump at a time
+        (BossKind::TheSnowman, Step::Enter, _) if f.phase == 0 => out.extend([(0.05, Sfx::SnowHead, 0.0, 3.0, It), (0.45, Sfx::Slam, -4.0, 3.0, It), (1.1, Sfx::Slide, 0.0, 6.0, It)]),
+        (BossKind::TheSnowman, Step::Enter, _) => out.extend([(0.45, Sfx::Slam, 1.0, -4.0, Mark), (0.5, Sfx::SnowHead, 2.0, -5.0, Mark)]),
+        (_, Step::Strike, Hops) => every(0.0, 0.62, whole - 0.2, &|t| (t, Sfx::Slam, -13.0, 5.0, It)),
+        (_, Step::Warn, Throws) => out.extend([(0.25, Sfx::Slide, 0.0, 4.0, It), (whole * 0.9, Sfx::Whoosh, 9.0, -4.0, It)]),
+        // (off it goes; and a good while later the sound of it comes up behind you)
+        (_, Step::Strike, Throws) => out.extend([(0.0, Sfx::SnowHead, 0.0, 2.0, It), (whole - 2.3, Sfx::SnowHead, -5.0, -3.0, It), (whole - 1.1, Sfx::SnowHead, 1.0, -5.0, It)]),
+        (_, Step::Rest, Throws) => out.extend([(0.0, Sfx::Caught, 1.0, -5.0, It), (0.72, Sfx::Slam, -6.0, 5.0, It)]),
+        (_, Step::Warn, Flops) => out.push((whole * 0.42, Sfx::Whoosh, 9.0, -8.0, It)),
+        (_, Step::Strike, Tugs) => every(0.15, 1.2, whole, &|t| (t, Sfx::Slide, 1.0, -6.0 + 2.0 * t, It)),
+        (_, Step::Strike, Tumbles) => out.push((0.0, Sfx::SnowHead, 1.0, 4.0, It)),
+        // ---- the Resurfacer. Four lamps, one after the other; and on the stroke, its horn
+        (BossKind::TheResurfacer, Step::Enter, _) if f.phase == 0 => {
+            use super::resurfacer::STROKE;
+            every(0.0, STROKE * 0.2, STROKE * 0.75, &|t| (t, Sfx::LightsOut, -2.0, -2.0 * (t / STROKE * 5.0).round(), It));
+            out.extend([(STROKE, Sfx::Horn, 2.0, 0.0, It), (STROKE, Sfx::Slam, 3.0, -6.0, It)]);
+        }
+        (BossKind::TheResurfacer, Step::Enter, _) if f.phase == 1 => every(0.0, 0.4, 1.5, &|t| (t, Sfx::LightsOut, 1.0, -3.0 * (t / 0.4).round(), It)),
+        (BossKind::TheResurfacer, Step::Enter, _) => out.extend([(0.1, Sfx::Horn, -4.0, -3.0, It), (0.4, Sfx::LightsOut, -2.0, 4.0, It)]),
+        // twenty, nineteen, eighteen. The last five of them climb
+        (_, Step::Strike, Hunts) => every(0.0, 1.0, whole - 0.5, &|t| {
+            let left = (whole - t).round();
+            (t, Sfx::BoardTick, if left <= 5.0 { 4.0 } else { -3.0 }, if left <= 5.0 { 2.0 * (6.0 - left) } else { 0.0 }, It)
+        }),
+        (_, Step::Warn, Rockets) => out.push((0.0, Sfx::Horn, 2.0, 0.0, It)),
+        (_, Step::Warn, Surge) => out.push((0.0, Sfx::Horn, -5.0, 4.0, It)),
+        (_, Step::Strike, Surge | Rockets) => out.extend([(0.0, Sfx::Whoosh, 9.0, -7.0, It), (0.0, Sfx::Rocket, -2.0, -5.0, It)]),
+        (_, Step::Strike, Axle) => out.extend([(0.0, Sfx::IceGoes, 2.0, -4.0, It), (0.1, Sfx::Slam, 3.0, -5.0, It), (0.7, Sfx::Grind, -2.0, 3.0, It), (1.8, Sfx::Grind, -3.0, 4.0, It), (2.9, Sfx::Grind, -4.0, 2.0, It)]),
+        (_, Step::Warn, Tips) => out.extend([(0.0, Sfx::Grind, 0.0, -9.0, It), (whole * 0.6, Sfx::Slide, 3.0, -7.0, It)]),
+        (_, Step::Strike, Tips) => out.extend([(0.0, Sfx::SnowHead, 5.0, -8.0, It), (0.0, Sfx::Slam, 2.0, -6.0, It)]),
+        // (now it is the horn of a rink)
+        (_, Step::Strike, Scored) => out.extend([(0.05, Sfx::Horn, 4.0, 0.0, Aim), (0.0, Sfx::Slam, 0.0, 2.0, Aim)]),
+        (_, Step::Strike, Clean) => out.push((3.4, Sfx::Horn, -9.0, 7.0, It)),
         // (one knee, the other, and then all of him)
         (_, Step::Warn, Kneel) => out.extend([(1.5, Sfx::Tread, -5.0, 0.0, It), (2.7, Sfx::Tread, -4.0, -2.0, It), (4.0, Sfx::Tread, -9.0, 3.0, It)]),
         (_, Step::Strike, Leave) => {
@@ -184,6 +223,8 @@ fn lands(kind: BossKind, f: &Fight, out: &mut Vec<Note>) {
         Gavel => out.push((0.0, Sfx::Gavel, 0.0, 0.0, It)),
         Jury => out.push((0.0, Sfx::Gavel, -1.0, 3.0, Aim)),
         Walk => out.push((0.0, Sfx::Tread, 0.0, 0.0, Aim)),
+        Drops => out.extend([(0.0, Sfx::Slam, -2.0, 4.0, It), (0.05, Sfx::SkateStop, 5.0, -4.0, It)]),
+        Flops => out.extend([(0.0, Sfx::Slam, 2.0, -4.0, It), (0.0, Sfx::SnowHead, 4.0, -3.0, It)]),
         Slap => out.extend([(0.0, Sfx::Slam, -4.0, 7.0, It), (0.0, Sfx::Whoosh, 9.0, 1.0, It)]),
         StandUp => out.extend([(0.0, Sfx::Slam, 0.0, 3.0, Aim), (0.05, Sfx::Whoopee, 0.0, 6.0, Aim)]),
         ComeUp => out.extend([(0.0, Sfx::Slam, 1.0, 0.0, Aim), (0.0, Sfx::Boom, -2.0, -3.0, Aim)]),

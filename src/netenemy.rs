@@ -588,7 +588,8 @@ pub fn state_lane_self_check() -> Result<(), String> {
         return Err(format!("the enemy-state lane garbled a record: {vis:?} came back as {back:?} (id {id:X})"));
     }
     let codes: Vec<u8> = EnemyKind::ALL.iter().map(|k| kind_code(*k)).collect();
-    if EnemyKind::ALL.iter().any(|k| kind_from_code(kind_code(*k)) != *k) || codes.iter().enumerate().any(|(i, c)| *c as usize != i) {
+    if EnemyKind::ALL.iter().any(|k| kind_from_code(kind_code(*k)) != *k) || codes.windows(2).any(|c| c[0] >= c[1]) {
+        // (23 is the other world's)
         return Err(format!("enemy kind codes do not round-trip in ALL order: {codes:?}"));
     }
     Ok(())
@@ -1670,6 +1671,8 @@ pub fn kind_code(k: EnemyKind) -> u8 {
         EnemyKind::Tidewalker => 20,
         EnemyKind::StaticHerald => 21,
         EnemyKind::GlowsporeHorror => 22,
+        // (BRRRR-9; 23 is PEBBLE's)
+        EnemyKind::Helper => 24,
     }
 }
 pub fn kind_from_code(c: u8) -> EnemyKind {
@@ -1696,6 +1699,7 @@ pub fn kind_from_code(c: u8) -> EnemyKind {
         20 => EnemyKind::Tidewalker,
         21 => EnemyKind::StaticHerald,
         22 => EnemyKind::GlowsporeHorror,
+        24 => EnemyKind::Helper,
         _ => EnemyKind::Shambler,
     }
 }

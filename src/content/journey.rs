@@ -93,11 +93,10 @@ pub static STOPS: [Stop; 7] = [
     },
     Stop {
         world: PlanetKind::Brrrr9,
-        // (until it has its own: THE GOALIE, THE SNOWMAN and THE RESURFACER)
         fight: Some(Fight {
             clock: 480.0,
-            minis: [BossKind::RoverGoneWrong, BossKind::Prospector9],
-            boss: BossKind::Anubot,
+            minis: [BossKind::TheGoalie, BossKind::TheSnowman],
+            boss: BossKind::TheResurfacer,
             mast: Mast::Horn,
             part: Part::Blades,
             deep: 2.0,

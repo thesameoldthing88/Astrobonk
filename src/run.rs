@@ -342,6 +342,14 @@ pub struct PlayerState {
     /// Seconds left of Mars's thorn-flora slow (`gimmicks::thorn_contact`). Set by
     /// `player_physics` on every body a machine moves, so a joiner predicts its own snag.
     pub thorned: f32,
+    /// Seconds left of having been in the water, or in the cold light (BRRRR-9): he shivers, and is
+    /// a little slower. Set on every machine for the bodies it moves.
+    pub cold: f32,
+    /// Seconds left of somebody holding on to him, and by how many (`worlds::brrrr9::helper`).
+    pub held: f32,
+    pub holders: u8,
+    /// What he stands on is new, and nothing holds on it (`worlds::brrrr9::cut::Rink::glassy`).
+    pub glassy: bool,
     /// Seconds of unbroken movement, 0..MOMENTUM_RAMP_SECS — Tome of Momentum.
     pub momentum: f32,
     /// Dead Man's Tether already rewound this run (it is once per run, so it rides the
@@ -606,6 +614,10 @@ impl PlayerState {
             crowd: 0,
             night: false,
             thorned: 0.0,
+            cold: 0.0,
+            held: 0.0,
+            holders: 0,
+            glassy: false,
             momentum: 0.0,
             tether_used: false,
             ghost_weapon: None,
@@ -838,6 +850,12 @@ impl PlayerState {
         }
         if self.thorned > 0.0 {
             m *= config::THORN_SLOW;
+        }
+        if self.cold > 0.0 {
+            m *= config::COLD_SLOW;
+        }
+        if self.held > 0.0 {
+            m *= (1.0 - config::HUG_SLOW * self.holders as f32).max(config::HUG_LEAST);
         }
         m
     }

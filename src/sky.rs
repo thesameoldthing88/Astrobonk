@@ -33,14 +33,17 @@ use bevy::shader::{Shader, ShaderRef};
 use rand::Rng;
 
 const SKY_SHADER: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0001");
+const HEAVENS: Handle<Shader> = uuid_handle!("5b1c0a7e-0b0e-4a57-9c1d-a57b0b0a0026");
 
 pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
+        crate::toon::our_shader(app, &HEAVENS, "heavens.wgsl", include_str!("heavens.wgsl"));
         crate::toon::our_shader(app, &SKY_SHADER, "sky.wgsl", include_str!("sky.wgsl"));
         app.add_plugins(MaterialPlugin::<SkyMaterial>::default())
             .init_resource::<Painted>()
+            .init_resource::<NorthernLights>()
             .add_systems(Startup, hang_sky)
             .add_systems(Update, drive_sky.after(daynight::apply_sky));
     }
@@ -58,6 +61,50 @@ impl FromWorld for Painted {
     }
 }
 
+/// `heavens.wgsl`'s `Heaven`, field for field: all that is behind the air of a world. The sky is
+/// painted with it, and so is the ice of BRRRR-9, which shows it to him upside down.
+#[derive(Clone, Copy, Default, Debug, ShaderType)]
+pub struct Heaven {
+    pub ink: Vec4,
+    pub paint: [Vec4; 3],
+    pub band: Vec4,
+    pub stars: Vec4,
+    /// x = how much northern light there is (nought: none, ever), y = the hour, z = how far it has
+    /// come down, w = how much of a blush it has.
+    pub aurora: Vec4,
+    pub grade: Vec4,
+}
+
+/// How far the nebulas have drifted `now` seconds into the session.
+fn drift(now: f32) -> f32 {
+    now * 0.0011
+}
+
+impl Heaven {
+    pub fn of(kind: PlanetKind) -> Self {
+        let (look, p) = (kind.look(), kind.paint());
+        Self {
+            ink: shown(p.ink, 0.0),
+            paint: p.nebula.map(|(hex, from)| shown(hex, from)),
+            band: p.band.normalize().extend(0.34),
+            stars: Vec4::new(p.stars.0, p.stars.1, 0.0, 0.0),
+            aurora: Vec4::ZERO,
+            grade: Vec4::new(look.saturation, 2f32.powf(look.exposure), 0.0, 0.0),
+        }
+    }
+
+    /// As it is now.
+    pub fn now(self, now: f32, lights: Vec4) -> Self {
+        Self { ink: self.ink.truncate().extend(drift(now)), aurora: lights, ..self }
+    }
+}
+
+/// A colour as the screen should show it: the shader mixes them the way paint mixes and undoes the
+/// grade once, at the end.
+pub fn shown(hex: u32, w: f32) -> Vec4 {
+    Vec4::new((hex >> 16 & 255) as f32 / 255.0, (hex >> 8 & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0, w)
+}
+
 /// `sky.wgsl`'s `Sky`, field for field.
 #[derive(Clone, Copy, Default, ShaderType)]
 pub struct SkyUniform {
@@ -69,10 +116,7 @@ pub struct SkyUniform {
     air_low: Vec4,
     air_dusk: Vec4,
     air_night: Vec4,
-    ink: Vec4,
-    paint: [Vec4; 3],
-    band: Vec4,
-    stars: Vec4,
+    pub deep: Heaven,
     earth: Vec4,
     earth_x: Vec4,
     earth_y: Vec4,
@@ -84,7 +128,6 @@ pub struct SkyUniform {
     gaze: [Vec4; EYES],
     eye_paint: Vec4,
     streak: [Vec4; 2],
-    grade: Vec4,
     // an eclipse (`events::eclipse`): all of it nothing while there is none
     eclipse: Vec4,
 }
@@ -117,8 +160,13 @@ impl Material for SkyMaterial {
     }
 }
 
+/// The northern lights as they are just now (`Heaven::aurora`): whoever's world has them keeps this
+/// (`worlds::brrrr9`), and everybody else's is nought.
+#[derive(Resource, Default, Clone, Copy)]
+pub struct NorthernLights(pub Vec4);
+
 #[derive(Component)]
-struct Sky;
+pub struct Sky;
 
 fn hang_sky(
     mut commands: Commands,
@@ -145,12 +193,10 @@ fn hang_sky(
     ));
 }
 
-/// The part of the uniform that is the world's own paint. Colours go over as the screen should
-/// show them: the shader mixes them the way paint mixes and undoes the grade once, at the end.
+/// The part of the uniform that is the world's own paint.
 fn paint_world(kind: PlanetKind) -> SkyUniform {
-    let look = kind.look();
     let p = kind.paint();
-    let c = |hex: u32, w: f32| Vec4::new((hex >> 16 & 255) as f32 / 255.0, (hex >> 8 & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0, w);
+    let c = shown;
     // sea deep, sea, shallows, forest, grass, sand, ice, cloud, night, rim
     let earth = [0x1D55B4, 0x2F86DE, 0x63D3DC, 0x3B9A5B, 0x8CCB5C, 0xF0CF86, 0xE6F3FA, 0xF6FAFC, 0x101F4C, 0xA8ECFF];
     SkyUniform {
@@ -160,14 +206,10 @@ fn paint_world(kind: PlanetKind) -> SkyUniform {
         air_low: c(p.air_low, p.dust),
         air_dusk: c(p.air_dusk, p.dusk),
         air_night: c(p.air_night, p.haze),
-        ink: c(p.ink, 0.0),
-        paint: p.nebula.map(|(hex, from)| c(hex, from)),
-        band: p.band.normalize().extend(0.34),
-        stars: Vec4::new(p.stars.0, p.stars.1, 0.0, 0.0),
+        deep: Heaven::of(kind),
         earth_paint: earth.map(|hex| c(hex, 0.0)),
         moon_paint: c(p.moon, 0.0),
         eye_paint: c(p.eyes.unwrap_or(0), f32::from(u8::from(p.eyes.is_some()))),
-        grade: Vec4::new(look.saturation, 2f32.powf(look.exposure), 0.0, 0.0),
         ..default()
     }
 }
@@ -226,7 +268,7 @@ impl Watcher {
 }
 
 #[derive(Default)]
-struct SkyLife {
+pub struct SkyLife {
     /// Which world `base` was painted for.
     kind: Option<PlanetKind>,
     base: SkyUniform,
@@ -249,7 +291,7 @@ fn earth_axes(earth: Vec3, phase: f32) -> [Vec3; 3] {
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn drive_sky(
+pub fn drive_sky(
     time: Res<Time>,
     run: Option<Res<RunState>>,
     planet: Option<Res<CurrentPlanet>>,
@@ -257,7 +299,7 @@ fn drive_sky(
     cam: Query<&GlobalTransform, With<PlayerRig>>,
     mut sky: Query<(&MeshMaterial3d<SkyMaterial>, &mut Visibility), With<Sky>>,
     mut materials: ResMut<Assets<SkyMaterial>>,
-    (show, air): (Res<crate::events::eclipse::Show>, Res<crate::events::Air>),
+    (show, air, lights): (Res<crate::events::eclipse::Show>, Res<crate::events::Air>, Res<NorthernLights>),
     mut life: Local<SkyLife>,
 ) {
     let Ok((handle, mut vis)) = sky.single_mut() else { return };
@@ -292,13 +334,13 @@ fn drive_sky(
     // from space the air is drawn deeper than it is, or the halo would be a hair
     let away = ((cam.translation().length() - planet.radius - 12.0) / 90.0).clamp(0.0, 1.0);
     s.air = Vec4::new(planet.radius, p.air_height.lerp(p.air_height.max(4.2), away), p.air_thick, run.sun_shrink.min(0.99));
-    s.ink.w = now * 0.0011;
+    s.deep = s.deep.now(now, lights.0);
 
     if daynight::has_farside(planet.kind) {
         let (earth, swell, turned) = if show.on > 0.0 { (show.earth, show.swell, show.turned) } else { (daynight::earth_dir(), 1.0, run.sun_phase) };
         s.earth = earth.extend(p.earth_radius.to_radians() * swell);
         s.eclipse = Vec4::new(show.on, show.ring, show.diamond, show.dark);
-        s.stars.y *= 1.0 + 0.35 * show.dark;
+        s.deep.stars.y *= 1.0 + 0.35 * show.dark;
         let [x, y, z] = earth_axes(earth, turned);
         // the weather goes round a little faster than the ground; home's light breathes
         let breath = (now * 0.9).sin() * 0.5 + 0.5;

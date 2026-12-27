@@ -138,6 +138,11 @@ module each, `gaze` everybody looking at it, `witness` two machines comparing no
 run that waits when you look away) · `picture` how many pixels the world gets on a slow machine (the page over it
 keeps them all) · `curtain` the iris between scenes, and getting ready in the dark:
 **whatever is drawn for the first time in a fight belongs in its understudies.**
+`heavens` the sky as a function (WGSL), which the sky is drawn with and Brrrr-9's ice asks what is over it · `worlds/brrrr9/` the
+rink: `lay` where ice is and where snow, `cut` the lines skates leave and the rings that go through (host finds them, every machine
+has the hole), `slide` who bowls whom over, `helper` the penguins, `looks` mirror, lines, holes, fountain and scoreboard, `ears`;
+his skating is `milo/skate`, its three bosses `bosses/{goalie,snowman,resurfacer}` with their bodies in `horde/figures/icemen` and
+`bosses/rig/ice` · `events/{aurora,black_ice}` what the sky, and what is under the ice, does there.
 Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`) · `ghosts` (`--dev --ghosts`)
 whether anybody is drawn who is not there.
 

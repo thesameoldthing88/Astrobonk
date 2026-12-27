@@ -50,6 +50,8 @@ fn parts(on: &On, r: f32, storm: &DustStorm) -> (Vec<Vec3>, f32) {
             (vec![hit.map_or(on.at, |h| h.0)], hit.and_then(|h| bloom::front(h.1, r)).map_or(0.0, |f| f.0))
         }
         EventKind::Whiteout => (vec![on.at], whiteout::snow(on.age).0),
+        EventKind::AuroraCurtain => (vec![on.at], super::aurora::near(on, on.at, r)),
+        EventKind::BlackIce => (vec![on.at, on.cue.map_or(on.at, |c| c.0)], super::black_ice::open(on)),
     }
 }
 

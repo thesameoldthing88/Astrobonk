@@ -11,8 +11,10 @@
 //!   wrist, and for the tube man a line that his cloth is bent along ([`Line`]).
 //! * The gallery hangs whole fights in a row (`horde-fight:NAME`, [`moments`]).
 
+pub mod ice;
+
 use super::*;
-use crate::horde::figures::{china, digger, hollow, kiosk, nylon};
+use crate::horde::figures::{china, digger, hollow, icemen, kiosk, nylon};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowReceiver;
 use bevy::mesh::{MeshTag, VertexAttributeValues::Float32x3};
@@ -66,7 +68,7 @@ pub struct Look<'a> {
 
 pub fn has(kind: BossKind) -> bool {
     use BossKind::*;
-    matches!(kind, HollowCosmonaut | WelcomeCommittee | Prospector9 | PartyLine | Ballerina)
+    matches!(kind, HollowCosmonaut | WelcomeCommittee | Prospector9 | PartyLine | Ballerina | TheGoalie | TheSnowman | TheResurfacer)
 }
 
 const N: usize = 28;
@@ -1344,6 +1346,9 @@ fn stance(kind: BossKind, f: &Fight, l: &Look, trail: &VecDeque<Vec3>) -> Stance
         BossKind::WelcomeCommittee => tube::stance(f, l, trail),
         BossKind::Prospector9 => nine::stance(f, l),
         BossKind::PartyLine => booth::stance(f, l),
+        BossKind::TheGoalie => ice::goal::stance(f, l),
+        BossKind::TheSnowman => ice::heap::stance(f, l),
+        BossKind::TheResurfacer => ice::rink::stance(f, l),
         _ => doll::stance(f, l),
     }
 }
@@ -1355,6 +1360,9 @@ fn solve(kind: BossKind, f: &Fight, l: &Look, s: &Stance) -> Figure {
         BossKind::WelcomeCommittee => tube::solve(f, l, s, &mut out),
         BossKind::Prospector9 => nine::solve(f, l, s, &mut out.pieces),
         BossKind::PartyLine => booth::solve(f, l, s, &mut out.pieces),
+        BossKind::TheGoalie => ice::goal::solve(s, &mut out.pieces),
+        BossKind::TheSnowman => ice::heap::solve(f, l, s, &mut out.pieces),
+        BossKind::TheResurfacer => ice::rink::solve(f, l, s, &mut out.pieces),
         _ => doll::solve(f, l, s, &mut out.pieces),
     }
     out
@@ -1412,6 +1420,7 @@ pub fn moments(kind: BossKind) -> Vec<Fight> {
             (0, 0, Warn, 0.20), (0, 0, Strike, 0.40), (0, 1, Warn, 0.12), (0, 1, Warn, 0.80), (0, 2, Warn, 0.15), (0, 2, Warn, 0.55),
             (0, 2, Warn, 0.90), (0, 2, Rest, 0.03), (0, 2, Rest, 0.60), (0, 3, Strike, 0.50), (1, 0, Enter, 0.45),
         ],
+        BossKind::TheGoalie | BossKind::TheSnowman | BossKind::TheResurfacer => ice::moments(kind),
         _ => &[],
     };
     list.iter()
@@ -1591,6 +1600,11 @@ pub fn assemble(
         if let (Some((on, high, lies)), Some(x)) = (hat, figure.pieces.get_mut(digger::HAT)) {
             x.at = Transform::from_translation(from(planet.surface_point(on) + on * high)).with_rotation(back * sphere::frame_quat(on, flat(f.way, on)) * lies);
         }
+        // (and a head goes round the world by itself)
+        let head = if kind == BossKind::TheSnowman { ice::heap::afloat(f, &look, planet.radius) } else { None };
+        if let (Some((on, high, way, lies, r)), Some(x)) = (head, figure.pieces.get_mut(icemen::snowman::HEAD)) {
+            x.at = Transform::from_translation(from(planet.surface_point(on) + on * high)).with_rotation(back * sphere::frame_quat(on, flat(way, on)) * lies).with_scale(Vec3::splat(r));
+        }
         // Nobody stands in front of the lens: whatever of him is between it and the man it is
         // on gets out of the way (`give_room` in horde.wgsl is this for the others). His legs one
         // by one; the rest of him all together, or there would be a head up there with an arm.
@@ -1746,6 +1760,19 @@ fn holds(kind: BossKind, piece: usize) -> Holds {
         BossKind::Ballerina => match piece {
             china::LEG => Holds::Leg,
             china::BODICE | china::HEAD => Holds::Trunk,
+            _ => Holds::Arm,
+        },
+        BossKind::TheGoalie => match piece {
+            i if icemen::keeper::PAD.contains(&i) => Holds::Leg,
+            icemen::keeper::BOX => Holds::Trunk,
+            _ => Holds::Arm,
+        },
+        // (his head may be on the other side of the world)
+        BossKind::TheSnowman if piece == icemen::snowman::FOOT => Holds::Trunk,
+        BossKind::TheSnowman => Holds::Arm,
+        BossKind::TheResurfacer => match piece {
+            i if icemen::machine::WHEEL.contains(&i) => Holds::Leg,
+            icemen::machine::HULL => Holds::Trunk,
             _ => Holds::Arm,
         },
         _ => Holds::Trunk,

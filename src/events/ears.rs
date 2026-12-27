@@ -25,12 +25,18 @@ fn cues(event: Res<Event>, mut beats: Local<Beats>, mut out: MessageWriter<SfxMs
         EventKind::Eclipse => &eclipse::HEARD,
         EventKind::Bloom => &[(0.05, Sfx::Unfold)],
         EventKind::Whiteout => &whiteout::HEARD,
+        EventKind::AuroraCurtain => &[(0.2, Sfx::AuroraFalls)],
+        EventKind::BlackIce => &[(0.1, Sfx::LightsOut), (1.7, Sfx::Opens)],
         EventKind::Stars | EventKind::Storm | EventKind::Devils => &[],
     };
     for (at, sfx) in row {
         if beats.passed(*at) {
             out.write(SfxMsg(*sfx));
         }
+    }
+    // (something very large turns over)
+    if on.kind == EventKind::BlackIce && on.cue.is_some_and(|(_, at)| beats.passed(at)) {
+        out.write(SfxMsg(Sfx::Turns));
     }
     // (when a wave is home is up to whoever set it off)
     if on.kind == EventKind::Bloom && bloom::home(on).is_some_and(|at| beats.passed(at)) {

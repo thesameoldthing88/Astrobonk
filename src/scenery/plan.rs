@@ -71,6 +71,8 @@ pub enum What {
     // Pebble (`worlds::pebble`)
     Block,
     Marble,
+    /// BRRRR-9 (`worlds::brrrr9::stuff`)
+    Brrrr(brrrr9::stuff::Thing),
     // anywhere: a few stones, a sprout or two; nothing you could trip on
     Litter,
 }
@@ -102,7 +104,7 @@ pub enum TrailKind {
 
 /// A solid part of a thing, in its own frame: (right of its front, toward its front, radius,
 /// height).
-type Post = (f32, f32, f32, f32);
+pub type Post = (f32, f32, f32, f32);
 
 #[derive(Default)]
 pub struct Plan {
@@ -166,6 +168,7 @@ impl What {
             What::Watcher => vec![(0.0, 0.0, 1.02 * s, 1.6 * s)],
             What::Block => vec![(0.0, 0.0, 0.62 * s, s)],
             What::Marble => vec![(0.0, 0.0, 0.46 * s, 0.9 * s)],
+            What::Brrrr(thing) => thing.posts(s),
             What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => vec![],
         }
     }
@@ -197,6 +200,7 @@ impl What {
             What::Watcher => 1.7 * s,
             What::Balanced | What::Crystals | What::Fungus | What::Spire | What::Rib | What::Fin | What::Block | What::Marble => s,
             What::Grave | What::Railing => 1.7,
+            What::Brrrr(thing) => thing.tall(s),
             What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => 0.8,
         }
     }

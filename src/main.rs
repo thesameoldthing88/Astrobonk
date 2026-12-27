@@ -516,6 +516,9 @@ fn main() {
         // ------------- Act II's seven new neighbours (P11, neighbours.rs): their rules are one
         // plugin, the same here and in headless.rs
         .add_plugins((neighbours::NeighbourRules, neighbours::wire::NeighbourWire, neighbours::show::NeighbourShow, neighbours::noise::NeighbourNoise))
+        // ------------- BRRRR-9 (P17, worlds/brrrr9): the rules of the ice are one plugin, the same
+        // here and in headless.rs
+        .add_plugins((worlds::brrrr9::cut::RinkRules, worlds::brrrr9::cut::RinkWire, worlds::brrrr9::looks::RinkShow))
         // ------------- §9 Glitched elite affixes (P10, affixes.rs): the host runs what the
         // affixes DO for every astronaut (their hit hooks live in combat::apply_hits and
         // projectile_move); every machine dresses the elites in their auras from `Affixes`
