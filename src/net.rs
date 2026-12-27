@@ -2698,7 +2698,8 @@ pub fn start_join(
         PROTOCOL_ID,
         300,
         current_time.as_millis() as u64,
-        crate::config::NET_TIMEOUT_SECS,
+        // (two windows under test on a machine that takes five seconds over a picture need longer to shake hands)
+        crate::config::NET_TIMEOUT_SECS * if std::env::args().any(|a| a == "--netlog") { 10 } else { 1 },
         vec![SocketAddr::new(addr, port)],
         Some(&join_user_data(hero, worn)),
         &[0; NETCODE_KEY_BYTES],

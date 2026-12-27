@@ -614,8 +614,10 @@ of them are there to be hit. Its marbles, its rings and what it leaves of the sk
 |---|---|
 | The world is turned | `RunState::spun`, radians about the axis of the sun, added to the phase of the day in `Sun::over`; every machine works it out from the fight (`turns_the_world`). The ground does not move; the light, the shadows and the marbles in the sky do. With SHAKE under one half or PHOTOSENSITIVE it goes slowly and evenly, and the sky stays where it is |
 | The fist is dark | the fingers' own shadows, and `run.shade` (`events::eclipse::cast_shade` takes the darker of the two) |
+| None of its fights is over before it has been seen | `hand::guard`: a fight has `SHOWS` seconds to show what it is about, and whoever is more than `AHEAD` ahead of that hurts it for `HOLDS_ON` of what he does, until it has caught up |
+| He is seen through its fingers | the porthole of `horde.wgsl` is wider in it than in any other boss, by how thick its fingers are (`HAND`, which `horde::self_check` holds to its row) |
 | It has been over him before | `hand::show::passing(&run)`: a pure function of the stage's clock, 188 to 181 s before the end. Everybody looks up (`Event::awe`) |
-| It waves | `bosses::done(kind, phase)` is true from the moment nothing is left of the fight, so everything else stops, as it does for the Cosmonaut; `farewell` has the clock of it. `[use] Wave back` is `Thing(34)` |
+| It waves | `bosses::done(kind, phase)` is true from the moment nothing is left of the fight, so everything else stops, as it does for the Cosmonaut; `farewell` has the clock of it, and `farewell::clear` looks for a way to come up that nothing stands in. `[use] Wave back` is `Thing(34)` |
 
 **What it added to the machines it uses.** `Threat::swift` (it comes faster than a man can run: the tongue ahead of it is what one
 goes by); `Shape::Stripe` and `Shape::Wave` go right round the world and are painted so; `Fight::{spot, began, out, who, when}`, on the wire in

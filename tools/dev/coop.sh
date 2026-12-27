@@ -7,6 +7,9 @@
 #   CLIENTS=1..3     how many clients join (default 1; 3 = a full squad of four)
 #   JOIN_DELAY=6     seconds after the host starts before the first client joins (a drop-in test
 #                    wants 30+); later clients follow 4 s apart
+#   JOIN_AFTER=TEXT  the first client waits, besides, until the host's log says TEXT (ten minutes at most):
+#                    "CURTAIN up" on a busy machine, where a host who is still building the world lets
+#                    whoever knocks wait until he gives up
 #   HOST_ARGS=...    extra args for the host only;  CLIENT_ARGS=... for the clients only
 #   CLIENT_BOT=0     clients without --botinput (an idle player: a drop-in's autopilot drives)
 #   CLIENT_PICK=0    clients without --autopick (whoever plays answers his own cards). With both of
@@ -28,6 +31,7 @@ PICK=--autopick; [ "$CLIENT_PICK" = 0 ] && PICK=
 DISPLAY=:${D[0]} APPDATA=${A[0]} ./.astrobonk-bin --host --port $PORT --autodrop --botinput --autopick --netlog $HOST_ARGS "$@" > "$PFX-host.log" 2>&1 & P+=($!)
 echo ":${D[0]}" > "$PFX-host.display"
 sleep "$JOIN_DELAY"
+[ -n "$JOIN_AFTER" ] && for _ in $(seq 300); do grep -aq "$JOIN_AFTER" "$PFX-host.log" && break; kill -0 "${P[0]}" 2>/dev/null || break; sleep 2; done
 for i in $(seq 1 "$CLIENTS"); do
   n=${NAMES[$i]}
   DISPLAY=:${D[$i]} APPDATA=${A[$i]} ./.astrobonk-bin --join 127.0.0.1 --port $PORT --autodrop $BOT $PICK --netlog $CLIENT_ARGS "$@" > "$PFX-$n.log" 2>&1 & P+=($!)

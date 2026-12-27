@@ -277,7 +277,12 @@ pub fn event_probe_watch(
             // (whoever has been knocked about has every right to be somewhere else, and stays out of
             // it. `f32::max` forgets about a NAN: this does not)
             let was = probe.stood.entry(e).or_insert((en.dir, 0.0));
+            let before = was.1;
             was.1 = if was.1.is_nan() || en.knock.length() > 0.05 { f32::NAN } else { was.1.max(sphere::arc_dist(was.0, en.dir, r)) };
+            // (who, and when: the first question of whoever finds this test red)
+            if before <= 0.25 && was.1 > 0.25 {
+                println!("  EVENT a {:?} has gone {:.2} m at {:.1} s, {:.1} m from the nearest of us", en.kind, was.1, on.age, men.iter().map(|m| sphere::arc_dist(m.2.dir, en.dir, r)).fold(f32::MAX, f32::min));
+            }
         }
     }
 }
@@ -413,7 +418,9 @@ pub fn report(world: &mut World) -> bool {
         EventKind::Recess => {
             let (n, far) = spell();
             said.push(format!("{n} of the horde played (nine in ten within {far:.2} m), the ball was kicked {} times and bowled over {}", ball.kicked, ball.bowled));
-            if n < 8 || far > 0.25 {
+            // (they stand close at play, and go on making room for each other: an elbow, and not a step. Whoever
+            // is not held at all walks ten metres in that time)
+            if n < 8 || far > 1.0 {
                 bad.push("the horde does not stop for it".into());
             }
             if ball.kicked != 1 || !ball.dared || ball.bowled < 4 || ball.started > 0 {
