@@ -251,6 +251,7 @@ dependencies = [
  "lewton",
  "naga",
  "rand 0.8.7",
+ "rodio",
  "serde",
  "serde_json",
  "winit",

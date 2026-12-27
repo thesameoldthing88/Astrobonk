@@ -13,4 +13,8 @@ if [ "$WINDOWS" = 1 ]; then
   apt-get install -y -qq --no-install-recommends mingw-w64 wine64 wine >/dev/null
   rustup target add x86_64-pc-windows-gnu
 fi
+# SOUND=1: sound cards that exist on paper only, for headphones.sh
+if [ "$SOUND" = 1 ]; then
+  apt-get install -y -qq --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins >/dev/null
+fi
 echo "setup done"

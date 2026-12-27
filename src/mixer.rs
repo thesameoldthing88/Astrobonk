@@ -8,9 +8,9 @@
 //! take turns. It knows nothing about Bevy, so `ears.rs` can run it with no window and no
 //! sound card and write down exactly what a player would have heard.
 //!
-//! The game talks to it through a bounded queue of `Cmd`s and never waits for it. On a machine
-//! with no audio device nobody ever takes the mixer out of its box, the queue fills up, and
-//! further commands fall on the floor: silence, and nothing else.
+//! The game talks to it through a bounded queue of `Cmd`s and never waits for it. Who asks it for
+//! frames is `loudspeaker.rs`; where there is no sound card, somebody does so by the clock, so that
+//! the queue never fills up and the band is where it should be when one is plugged in.
 
 use crate::bank::bank;
 use crate::content::planets::PlanetKind;

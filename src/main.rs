@@ -45,6 +45,7 @@ mod input;
 mod interact;
 mod items;
 mod lean;
+mod loudspeaker;
 mod meshkit;
 mod messages;
 mod milo;
@@ -188,7 +189,8 @@ fn main() {
                 ..default()
             }),
             ..default()
-        })))
+        // (the game holds the sound card itself: `loudspeaker`)
+        }).disable::<bevy::audio::AudioPlugin>()))
         // dim enough that the night side is dark and the flashlight earns its keep (each
         // world re-grades it from its `ToonLook`, `toon::apply_world_look`)
         .insert_resource(GlobalAmbientLight {

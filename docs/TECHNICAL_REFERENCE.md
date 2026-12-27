@@ -216,6 +216,7 @@ marked *headless* do nothing in a window.
 | `shaders.sh [OUTDIR]` | would Microsoft's old shader compiler take every shader of ours? The game writes them down (a build of its own that pretends to be a DirectX 12 machine, `src/dump.rs`: title, a run on a weak machine, every world with a fight), `tools/shaders` translates them as wgpu does and asks the real thing under wine. Before a Windows build, whenever a shader or a material has changed |
 | `flashes.py FILM.mp4 ...` | does it flash? A film by `film.sh` or `reel.sh` (every picture of it, no `--every`), measured the way broadcasters do: FAIL is more than three flashes in a second over a quarter of any third of the picture, LOOK is more than two; `--strip OUT.png` shows the second in question. What merely goes past him is not a flash |
 | `audio_sheet.py DIR` | pictures of what `--render-audio` made |
+| `headphones.sh PREFIX` | the real game on sound cards that exist on paper only: is it heard, and does it follow when one is pulled out (`EXE=` the Windows build under Wine; needs `SOUND=1 setup.sh`) |
 | `setup.sh` | the system packages all of this needs, on a bare Linux machine |
 
 ### 3.2 Flag interactions and traps
@@ -532,7 +533,7 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | `enemies::setup_enemy_assets` | `src/enemies.rs:366` | all | `EnemyAssets`: a mesh per kind (and a coarse one for far away), per boss and per Craterpillar segment, the one `HordeMat` they all wear, beam/projectile/ring meshes and materials |
 | `combat::setup_weapon_assets` | `src/combat.rs:30` | all | `WeaponAssets`: projectile/drone/beam/sweep/aura meshes, a material and an aura material per weapon kind |
 | `pickups::setup_pickup_assets` | `src/pickups.rs:48` | all | `PickupAssets`: gem, coin, food, powerup meshes and materials |
-| `audio::go_on_air` | `src/audio.rs` | all | Spawns the one `AudioPlayer` the whole game is heard through (section 17.1) |
+| `audio::go_on_air` | `src/audio.rs` | all | Hands the desk to `loudspeaker::hold`, the thread that has the sound card (section 17.1) |
 | `ui::numbers::spawn_number_pool` | `src/ui/numbers.rs:27` | all | 64 hidden damage-number text nodes, `NumberCursor` |
 | `boot` | `src/main.rs:379` | all | Loads `MetaSave`, inserts a placeholder `RunState`, chooses `MainMenu` or `InRun` |
 | `net::apply_cli_net` | `src/net.rs:1142` | all | Reads `--botinput`/`--netlog` into `NetDebug`; starts hosting or joining for `--host`/`--join` |
@@ -792,7 +793,7 @@ The client chain has no `AppState` condition; its members tolerate a missing `Cu
 | Scenery | `GroundRoot`, `SceneryRoot` (their drawn pieces are children), flora, the sun's light and disc, the Moon's Earthlight; all `StageScoped` | `planet::spawn_stage` |
 | Dust storm | `DustStormVis`, `Transform`, `Visibility`, `StageScoped`; on a screen its two sheets of dust are children of it (`scenery::dust`) | `raise_the_dome` in `src/events_world.rs` |
 | Camera | `Camera3d`, `Hdr`, `Bloom`, `Tonemapping`, `Transform`, `PlayerRig`; lives for the whole process | `src/main.rs:337-346` |
-| The desk | `AudioPlayer<Broadcast>`, `PlaybackSettings::ONCE`; one, spawned at startup and never despawned. No sound is an entity | `src/audio.rs` |
+| The desk | Not an entity, and no sound is one: a thread has it (section 17.1) | `src/loudspeaker.rs` |
 | UI trees | HUD, menus, panels, overlays, 64 damage numbers | Section 18 |
 
 ### 8.2 Gameplay components
@@ -2149,7 +2150,7 @@ KillMsg, the streamed world, the body ────┤ audio::hear_*
 RunState, RunPhase ──> music::conduct ────┴─> Desk (a queue of 512 `Cmd`s, try_send)
                                                  │   ...the audio thread from here on...
                                                  v
-Studio (recordings, made once, in the background) ──> Mixer ──> Door ──> one AudioPlayer
+Studio (recordings, made once, in the background) ──> Mixer ──> Door ──> the sound card, whichever it is
 ```
 
 | Piece | What it is |
@@ -2159,13 +2160,16 @@ Studio (recordings, made once, in the background) ──> Mixer ──> Door ─
 | `src/band.rs` | The instruments: music box, pads, basses, whistle, twang, drums, choir, organ, birds |
 | `src/score.rs` | The compositions, as notes over short recordings in stems (17.4) |
 | `src/mixer.rs` | `Studio` (what has been recorded so far) and `Mixer` (the desk). Knows nothing about Bevy |
-| `src/audio.rs` | The Bevy side: the `Desk` resource, the systems that listen to the game, the one player |
+| `src/audio.rs` | The Bevy side: the `Desk` resource and the systems that listen to the game |
+| `src/loudspeaker.rs` | Who holds the sound card, and what happens when it is another one |
 | `src/music.rs` | The conductor: which score, how hot, the stings; and `world_tune` |
 | `src/ears.rs` | `--render-audio`, `--tape`, and what the smoke heard (17.6) |
 
-**One player, one mixer.** `SoundPlugin` spawns a single `AudioPlayer<Broadcast>` that never goes away. Its decoder owns the `Mixer`, which runs on the audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is there: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
+**One mixer, and a thread that holds the card.** Bevy's `AudioPlugin` is switched off in `main.rs`: it opens the card that is the default when the game starts and never looks again, so a headset pulled out meant silence until the next start. `loudspeaker::hold` starts a thread that owns the card (rodio, the same one Bevy brings) and the `Mixer`, which runs on the card's own audio thread at 44.1 kHz stereo in blocks of 256 frames. Everything that has to know about everything else is in the mixer: all stems of a score share one playhead, gems know the key, a boss can lean on the music.
 
-**Nothing waits.** The game only ever `try_send`s. The decoder is made on the first frame on which there is a sound card, and that is what starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 40 on a crowded machine, and weighs 93 MB (131 with the recordings, which come with more takes). A song that is asked for before it is recorded starts when it is; whoever drops in faster than that is played in by the title's music box, not by nobody. **With no sound card** nobody ever makes the decoder: nothing is recorded, the queue fills, further words are dropped, and the game is silent and otherwise unaffected.
+**Another card.** Every 0.3 s the thread compares the system's default card with the one that is open, and looks whether that one has taken any frames. A new default is opened first and only then the old one dropped, which puts the mixer back on a shelf (`OnAir`'s `Drop`) from where the new one takes it: the music goes on in the middle of the bar. A card that takes nothing for 2 s is gone. If the default will not open, any other card will do, and it is asked again after 1, 2, 4... up to 60 s. While there is none, the thread plays to nobody by the clock, so the queue never fills. The session log says `SOUND on air`, `SOUND on another card`, `SOUND the card is gone`; `loudspeaker::self_check` goes through an evening with cards that are not there, `tools/dev/headphones.sh` does it to the real game.
+
+**Nothing waits.** The game only ever `try_send`s. The first card that opens starts the recording threads (`Studio::open`, half the cores, 1 to 4). The title's score is recorded first, so the menu has music within seconds (under 6 on four cores that were doing the work of twenty); everything takes about 10 s on four cloud cores, 25 to 40 on a crowded machine, and weighs 93 MB (131 with the recordings, which come with more takes). A song that is asked for before it is recorded starts when it is; whoever drops in faster than that is played in by the title's music box, not by nobody. **With no sound card** nothing is recorded, and the game is silent and otherwise unaffected.
 
 **The door.** Bevy's audio library changes sample rate by drawing straight lines, which dulls everything above a few kHz on a 48 kHz card. `synth::Door` converts to 192 kHz first with a windowed sinc (147 in, 640 out, 24 taps), and every fourth, second or single sample of that is exactly what a 48, 96 or 192 kHz card wants.
 
@@ -2396,7 +2400,7 @@ Worst case for the crowd lane, if all 1,200 enemies sat in one client's 50 m nea
 | 7 | **Commands are deferred.** A component inserted with `Commands` is not visible to queries until the next sync point | Net id bookkeeping duplicated ids until it tracked only entities that already carry the component (`src/netenemy.rs:251-257,639-641`) | Track state from what exists, never from what you just queued |
 | 8 | **State hooks run in order.** `OnExit` commands are applied before `OnEnter` of the next state | `StageScoped` astronauts are already gone in `OnEnter(Results)`, which is the cause of H1 | Copy anything needed at results time into a resource before leaving `InRun` |
 | 9 | **`Res<Time>` in `Update` is virtual time, and so is `on_timer`.** Pausing `Time<Virtual>` stops them | Every net timer stops during a host panel (6.3) | Use `Res<Time<Real>>` for anything that must run while paused |
-| 10 | **A `Decodable` is decoded on the audio thread, and only if there is one.** `Decodable::decoder()` runs on the first frame with a sound card and never without, so nothing the game needs may depend on it | `src/audio.rs` (`Broadcast`, `Rack`) | What it returns runs on the sound card's own thread: never block in it, never take a lock the game holds |
+| 10 | **What a sound card is given runs on the card's own thread, and only while there is a card.** Nothing the game needs may depend on it | `src/loudspeaker.rs` (`OnAir`) | Never block in it, never take a lock in it (the shelf is only touched when a card is opened or closed) |
 | 11 | **Moved or renamed APIs used here** | `bevy::post_process::bloom::Bloom`, `bevy::render::view::Hdr` (`src/main.rs:29,31`); `TransformSystems::Propagate` (`src/main.rs:317`); the `GlobalAmbientLight` resource (`src/main.rs:81`); `bevy::mesh::{Indices, PrimitiveTopology}`, `bevy::asset::RenderAssetUsages` (`src/planet.rs:6-7`); `despawn_related::<Children>()` (`src/ui/hud.rs:398`); `BorderColor::all(...)` (e.g. `src/ui/hud.rs:103`) and `border_radius` inside `Node` (`src/ui/mod.rs:43-52`); `Pickable::IGNORE` (`src/ui/hud.rs:72`); `EntityCommands::insert_if` (`src/player.rs:172`) | Check the 0.18 migration guide before copying older Bevy snippets |
 | 12 | **UI interaction passes through overlays.** A full-screen node does not stop `Interaction` reaching buttons underneath | Join overlay click-through made one window both host and join (`src/ui/menus.rs:245-250`); the settings overlay still lets clicks through to the main menu | Guard handlers with the overlay's open flag, or give the overlay a blocking focus policy |
 | 13 | **replicon on a listen server** | `SendTargets::All` also delivers to the host's own queue; a non-independent server message to a not-yet-authorized client is dropped; there is no local-client-id API (`src/net.rs:79-87,470-477`) | Use `CLIENTS_ONLY`/`Single`; mark stateless messages independent; send identity explicitly and repeatedly |

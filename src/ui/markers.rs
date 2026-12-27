@@ -12,9 +12,12 @@
 //! never stops over anything that is written on the glass, nor over another marker or its words:
 //! one with a name goes along the rim until there is room (its arrow still says which way), and a
 //! small one stays away for as long as there is none ([`self_check`]).
+//!
+//! First who, then where: while a boss's name is slapped down half as large again, whatever it lies
+//! on is not shown, his own marker neither, until it has gone up to where it lives.
 
 use super::hud::RIM;
-use super::kit::{legible, Kit, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
+use super::kit::{legible, Kit, Motion, Nest, Sticker, CREAM, GOLD, MINT, PINK, SKY, VIOLET};
 use super::patches::{Patch, Sign};
 use crate::config::EDGE_MARKER_OCCLUDER_INSET;
 use crate::interact::InteractKind;
@@ -107,7 +110,7 @@ pub fn update_edge_markers(
     (tray, purse, dial, eclipse): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>, Query<(&ComputedNode, &UiGlobalTransform), With<crate::events::eclipse::Behold>>),
     (boss_bar, plate, strip, prompt, papers): (
         Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>,
-        Query<(&ComputedNode, &super::kit::Motion), With<super::hud::BossPatch>>,
+        Query<(&ComputedNode, &Motion), With<super::hud::BossPatch>>,
         Query<(&ComputedNode, &UiGlobalTransform), With<super::coop_hud::SquadStrip>>,
         Query<&Children, With<super::hud::PromptBox>>,
         Query<(&ComputedNode, &UiGlobalTransform)>,
@@ -172,9 +175,12 @@ pub fn update_edge_markers(
     // the clock, and whatever hangs under it, which comes and goes
     let mid = room.x * 0.5;
     let mut hung = Rect::new(mid - 104.0, 0.0, mid + 104.0, 74.0);
-    if bar_is_up {
-        hung = hung.union(Rect::from_center_size(Vec2::new(mid, 92.0), Vec2::new(across(plate.iter().next().map(|p| p.0)).x, 48.0)));
+    let boss = plate.iter().next().filter(|_| bar_is_up);
+    let plate = |n: &ComputedNode, low: f32, size: f32| Rect::from_center_size(Vec2::new(mid, 92.0 + low), Vec2::new(across(Some(n)).x, 48.0) * size);
+    if let Some((n, _)) = boss {
+        hung = hung.union(plate(n, 0.0, 1.0));
     }
+    let announced = boss.filter(|(_, m)| m.size > 1.01).map(|(n, m)| plate(n, m.nudge.y, m.size));
     for r in strips.iter().filter(|(s, ..)| s.is_open()).filter_map(|(_, n, at)| super::place_of(n, at)) {
         hung = hung.union(r);
     }
@@ -237,6 +243,9 @@ pub fn update_edge_markers(
         let was = slid.iter().find(|k| k.key == t.key);
         let Some(spot) = place(way, room, half, t.name, &out, &Pushed { taken: &taken, deep, was: was.map(|w| w.spot.push), side: was.map_or(0.0, |w| w.spot.side) }) else { continue };
         kinds.push(t.sign);
+        if announced.is_some_and(|name| meet(name, spot.words) || meet(name, Rect::from_center_half_size(spot.at, Vec2::splat(half + ARM)))) {
+            continue;
+        }
         // however far it has been pushed off its own place, it does not get there at once
         let by = spot.at - spot.own;
         let k = 1.0 - (-13.0 * time.delta_secs().min(0.1)).exp();
@@ -402,10 +411,14 @@ fn place(way: Vec2, room: Vec2, half: f32, name: &str, placed: &[Placed], pushed
 impl Spot {
     /// Would one of `half` a size, here, be printed over that one? Its words, or its patch.
     fn on(&self, half: f32, p: &Placed) -> bool {
-        let meet = |a: Rect, b: Rect| a.min.cmplt(b.max).all() && b.min.cmplt(a.max).all();
         let square = |at: Vec2, half: f32| Rect::from_center_half_size(at, Vec2::splat(half));
         meet(self.words, p.spot.words) || meet(self.words, square(p.spot.at, p.half)) || meet(square(self.at, half), p.spot.words)
     }
+}
+
+/// Do they overlap?
+fn meet(a: Rect, b: Rect) -> bool {
+    a.min.cmplt(b.max).all() && b.min.cmplt(a.max).all()
 }
 
 /// The corners and the top and bottom middles belong to the rest of the HUD: a marker that would

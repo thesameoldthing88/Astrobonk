@@ -15,6 +15,15 @@ What a stranger found in the six events, and what became of it.
 - **The eclipse** says HIT THEM NOW when they stop, nothing is printed over the ring, and nobody who looks up looks dizzy.
 - **Devils are paler than any rock on Mars**, and what they wear and carry is drawn larger the farther off they are.
 - **No small boss walks into an event any more** in the nine minutes of a second stage.
+## 2026-12-26 — The game follows him to his headphones
+The engine opens one sound card when a game starts and never looks again: a headset pulled out was silence until the
+next start, one plugged in was never used. The game holds the card itself now (`src/loudspeaker.rs`) and takes the
+band along to whichever the system means, in the middle of a bar.
+- **Tried on** cards that exist on paper only (`tools/dev/headphones.sh`): Linux, the card gone and back; the packed
+  Windows program under Wine, headphones on and pulled out, right card heard and the other silent. It was the first
+  time the Windows sound had been heard by anything at all. No real card has played it yet.
+- **What it costs:** about 7 % of one core here for the whole desk. With the game given priority on a machine doing the work
+  of fifteen there was not one gap in 40 s; without it there were many, on both systems.
 
 ## 2026-12-26 — Act II, lane P09: the sky does something
 Twice in every stage the world puts on a scene of its own, fifteen to thirty seconds long, that changes what he
@@ -207,8 +216,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Markers go round what is written, and round each other.** With large writing and a boss up, one direction in
   five put its marker across something; two big ones on the same side printed BIG ONE over BIG ONE, and the door
   behind them had no marker at all. A self-check tries every direction now, with half a dozen things in it and at
-  four sizes of writing (`markers::place`). And a boss is not announced across the heading of a page: he goes to
-  his usual size when one opens.
+  four sizes of writing (`markers::place`). While a boss is announced, what his name lies on is not shown: first
+  who, then where. And he is not announced across the heading of a page: the name goes to its usual size when one
+  opens.
 - **His sentences break where he draws breath**, and a number stays with its unit (`kit.typeset`, `kit::whole`).
 - **Nothing blinks.** Filmed frame by frame: back from the settings the whole world stood there at full
   brightness for three frames; with every card banished or bought the headline went out for one; and the strip
@@ -222,6 +232,9 @@ One of them played it, two read the code: thirty-seven findings, and nearly all 
 - **Colour-blind palettes:** Epic is a deep plum on paper, where its pearl could not be seen, and the oxygen tube
   has a light line where the level is.
 - **To be recorded:** `first_door` ("later" in `assets/sound/script.json`). It is printed, and not spoken.
+- **Verified:** smoke 6/6, RULES and GUESTS OK, 24 staged probes, a run by keys alone, host and joiner over
+  loopback, every page looked at in 720p and 1080p. Not on a real graphics card, and not compiled for Windows
+  since.
 
 ## 2026-12-26 — The rushes: every weapon on film, and what it does to people
 Each weapon was filmed for a few seconds in the same crowd and looked at frame by frame. Most were good.

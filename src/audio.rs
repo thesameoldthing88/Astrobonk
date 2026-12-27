@@ -1,7 +1,7 @@
 //! Where the game meets the desk. Nothing in here makes a sound: these systems listen to what
 //! happens in the game and pass it on, down one bounded line, to the `mixer` on the audio
-//! thread, which decides what it sounds like. A full line means that nobody is listening (no
-//! sound card, or it was pulled out), so a word never waits, and a lost one costs nothing.
+//! thread, which decides what it sounds like. A full line means that nobody is listening, so a
+//! word never waits, and a lost one costs nothing. What the desk is heard on is `loudspeaker.rs`.
 //!
 //! All of it is PRESENTATION and runs on every machine from what that machine can see for
 //! itself: blows as they land (`hear_the_blows`), the dead as they leave (`hear_the_fallen`),
@@ -23,9 +23,7 @@ use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::content::planets::PlanetKind;
 use crate::run::{PlayerState, RunPhase};
 use crate::sfx::{Hold, LETS_GO, STANDSTILL};
-use crate::synth::Door;
 use crate::voice;
-use bevy::audio::{AddAudioSource, AudioPlayer, Decodable, PlaybackSettings, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::Screenshot;
@@ -79,18 +77,16 @@ impl Rack {
         }
     }
 
-    /// Sit down at the desk and start recording. Only now, because this is called by whoever
-    /// has a sound card in his hand: a machine without one should not spend ten seconds of its
-    /// processor on a band that nobody will hear.
-    fn sit_down(&self) -> Option<Box<Mixer>> {
-        self.listen().map(|line| self.open_up(line))
+    /// The desk, for whoever is going to have it (`loudspeaker.rs`), if nobody has it yet.
+    pub fn desk(&self) -> Option<Mixer> {
+        self.listen().map(|line| Mixer::new(self.studio.clone(), line))
     }
 
-    fn open_up(&self, line: Receiver<Cmd>) -> Box<Mixer> {
+    /// Start recording: there is somebody to hear it.
+    pub fn record(&self) {
         let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
         self.studio.open(hands);
         crate::reels::reels().open();
-        Box::new(Mixer::new(self.studio.clone(), line))
     }
 }
 
@@ -120,9 +116,9 @@ impl Plugin for SoundPlugin {
             // (the smoke has no title, and nobody in the tank)
             .add_message::<crate::turtle::Knock>()
             .add_systems(PostUpdate, voice::cue_the_actors);
-        // (the smoke has no `AudioPlugin`: there the line simply rings)
-        if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
-            app.add_audio_source::<Broadcast>().add_systems(Startup, go_on_air).add_systems(Update, note_recording);
+        // (the smoke has no window, and no sound card: there the line simply rings)
+        if app.is_plugin_added::<bevy::window::WindowPlugin>() {
+            app.add_systems(Startup, go_on_air).add_systems(Update, note_recording);
             if crate::dev_flag("--tape") && crate::dev_flag("--film") {
                 sound_film(app);
             }
@@ -134,68 +130,12 @@ impl Plugin for SoundPlugin {
 // The way out
 // ---------------------------------------------------------------------------------------------
 
-/// The whole of the game's sound, as one thing Bevy can play.
-#[derive(Asset, TypePath, Clone)]
-pub struct Broadcast(Rack);
-
-/// The desk, on the audio thread, and the door its sound leaves by.
-pub struct OnAir {
-    desk: Option<Box<Mixer>>,
-    door: Door,
-    /// The right half of the frame the last sample was the left of.
-    right: Option<f32>,
-}
-
-impl Decodable for Broadcast {
-    type DecoderItem = f32;
-    type Decoder = OnAir;
-
-    /// Bevy asks for this on the first frame there is a device to play on.
-    fn decoder(&self) -> OnAir {
-        let desk = self.0.sit_down();
-        crate::playlog::line(if desk.is_some() { "SOUND on air" } else { "SOUND the desk is taken" });
-        OnAir { desk, door: Door::new(), right: None }
-    }
-}
-
-impl Iterator for OnAir {
-    type Item = f32;
-
-    fn next(&mut self) -> Option<f32> {
-        if let Some(r) = self.right.take() {
-            return Some(r);
-        }
-        let desk = self.desk.as_mut()?;
-        let (l, r) = self.door.next(|| desk.frame());
-        self.right = Some(r);
-        Some(l)
-    }
-}
-
-impl Source for OnAir {
-    /// rodio starts its resampler afresh every this many samples, and left to itself that is
-    /// every 512: a buzz. Twenty-five turns of the door's pattern is a whole number of its
-    /// steps for every card there is, so nothing is bent across a join.
-    fn current_frame_len(&self) -> Option<usize> {
-        Some(Door::OUT * 25 * 2)
-    }
-    fn channels(&self) -> u16 {
-        2
-    }
-    fn sample_rate(&self) -> u32 {
-        Door::RATE
-    }
-    fn total_duration(&self) -> Option<Duration> {
-        None
-    }
-}
-
-/// One player for the whole game, never despawned: scenes come and go under it.
-fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Broadcast>>) {
+/// One desk for the whole game: scenes come and go under it.
+fn go_on_air(rack: Res<Rack>) {
     if crate::dev_flag("--tape") && !crate::dev_flag("--film") {
         roll_tape(&rack);
     }
-    commands.spawn((Name::new("The desk"), AudioPlayer(air.add(Broadcast(rack.clone()))), PlaybackSettings::ONCE));
+    crate::loudspeaker::hold(&rack);
 }
 
 /// `--dev --tape <file.wav>`: write down what a player would be hearing, live, as it happens,
@@ -205,7 +145,8 @@ fn go_on_air(mut commands: Commands, rack: Res<Rack>, mut air: ResMut<Assets<Bro
 fn roll_tape(rack: &Rack) {
     let Some((line, mut tape)) = rack.thread_a_tape() else { return };
     let (say, inbox) = sync_channel(LINE);
-    let mut mixer = rack.open_up(inbox);
+    rack.record();
+    let mut mixer = Mixer::new(rack.studio.clone(), inbox);
     let mut heard = crate::ears::Heard::default();
     let run = move || {
         let start = std::time::Instant::now();
