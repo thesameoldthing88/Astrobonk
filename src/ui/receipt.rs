@@ -101,12 +101,12 @@ fn entry(what: impl Into<String>, worth: impl Into<String>) -> Entry {
 pub fn spawn_results(
     mut commands: Commands,
     data: Res<ResultsData>,
-    farewell: Res<Farewell>,
+    (farewell, way): (Res<Farewell>, Res<crate::garden::credits::Credits>),
     (run, save, own): (Res<RunState>, Res<MetaSave>, Res<Remembered>),
     (kit, scraps, cabinet): (Res<Kit>, Res<Scraps>, Res<Cabinet>),
     (role, note): (Res<NetRole>, Res<CoopNote>),
 ) {
-    let room = farewell.room();
+    let room = farewell.room().or(way.room());
     let at = room.unwrap_or(JustifyContent::Center);
     let mut root = commands.spawn((MenuRoot, Node { flex_direction: FlexDirection::Column, justify_content: at, align_items: AlignItems::Center, ..page() }));
     if room.is_none() {

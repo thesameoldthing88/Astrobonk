@@ -585,6 +585,21 @@ that was told in it; the dye it is in. `save.hats` are his, `save.hat` is on his
 
 ---
 
+### 6.7 Home: one clock, and everything follows from it
+
+Home (`src/garden.rs`, `src/garden/`) has no rules of its own but one: **the evening is a number of seconds** (`garden::evening`). `RunState::evening` says in which of six acts it is (`Walk`, `Window`, `Comes`, `Lies`, `Dark`, `Over`), how many seconds into it, who is at the window or lies in the grass (a bit each), where the bed is and where he is who comes. The host counts and settles hands (`garden::turn`), `RunSnapMsg::evening` says so four times a second, and every machine counts on by itself in between (`Evening::told`: its own clock stands unless it is more than a third of a second wrong). Everything one sees or hears is a pure function of it: the lens (`lens`), her hands and her mouth (`dot::pose`), his steps (`evening::walk`), the sash, what is said (`says::LINES`), the music (`music::Garden`), the black and its two words (`words`). So two machines cannot have two evenings, and the whole timing is the list of constants at the top of `evening.rs`; its self-check asks for their order, and that he gets there on the note from wherever he was.
+
+- **A hand on it** is one of four `interact::Thing`s: `PEER` (at the window), `LIE` (in the grass), `ON` (enough of what he has seen before), `BEEN` (sent by a machine whose player has been here on an earlier run). `ON` counts only when everybody has laid it, so nobody can spoil it for a friend.
+- **Second visit**: he sets out by himself after `KNOWS_THE_WAY`, nobody has to find the window, and `[use]` in the grass goes to `HURRIED`, fifteen seconds before the last note. Beat ten nobody can pass over.
+- **His legs**: `garden::manners` caps the wish and takes jump, slide and blink away, on the host and for a joiner's foreseen body alike.
+- **What is kept**: `MetaSave::home` (`garden::memory`): how often he has been here, the lines that have been said (`Memory::next`: nothing twice before everything once), the postcards (a bit each), whether he has died and not woken yet, how often and by whom, and whom he has put into the ring of which world on all his runs (`rings`; `remembers` counts on every machine, off `RunState::met`).
+- **When he wakes** (`remarks::wakes`): 1st, 2nd, 5th, 10th, 25th and 50th time have their own line; then three times running the same one; then whoever it was; then the lines that fit anybody. It is said once, on the first landing after a death, wherever that is.
+- **The postcards** (`postcards::CARDS`): nine, each on the far side of a world from where he lands, all worked out from the lay of the land, so it is the same place on every machine and there is nothing to send. Whoever finds one has found it for himself. `postcards::has(&save)` says which ones he has and `postcards::lay(p, &kit, n)` draws one: both are for the washing line at the camp.
+- **The way back** (`credits`) is `AppState::Results` before its page: every world on a layer of its own (40 and up), laid while there is nothing in the picture but stars that stand still. `rolling` keeps `spawn_results` and `results_input` away until it hands over. `names` is the one table of names.
+- **Afterwards** (`after`): once `home.times` is more than nought `title::raise` stands back and the garden at night goes up in its place, for the same pages. Nothing else on the front page knows.
+
+`tools/dev/film.sh home PREFIX --planet home` films the whole of it with somebody at the keys (`garden::film` has the beats one at a time; `SOUND=1` for the sound, `LIMIT=5000` for the patience).
+
 ## 7. Schedules and systems (every system)
 
 ### 7.1 Schedules used

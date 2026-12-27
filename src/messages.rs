@@ -325,6 +325,16 @@ pub enum Sfx {
     /// The latch, and a hand's breadth of hinge; and it falls shut behind him.
     Ajar,
     DoorShut,
+    // ---- Home (`garden::says`) ----
+    /// Somebody in the oak.
+    Bird,
+    /// A sticker lets go of the inside of a helmet.
+    Peel,
+    /// A helmet meets a kitchen window, and the window goes up.
+    Pane,
+    SashUp,
+    /// The last note of the tune, and the last sound of the game.
+    LastNote,
 }
 
 #[derive(Message)]

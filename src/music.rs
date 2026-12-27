@@ -15,6 +15,7 @@ use crate::content::enemies::BossKind;
 use crate::content::planets::PlanetKind;
 use crate::enemies::{Boss, Enemy};
 use crate::farewell::HOLD;
+use crate::garden::evening::{self, Act, Evening};
 use crate::messages::Sfx;
 use crate::mixer::{Cmd, Cue, Mood};
 use crate::neighbours::noise::Nerves;
@@ -98,6 +99,33 @@ pub struct Scene {
     shopping: bool,
     /// The sky does something, and this is how quiet it wants to have it (`events::Event::still`).
     still: f32,
+    /// How far it is with the evening, for somebody who is Home (`garden`); and whether he has ever
+    /// been.
+    evening: Option<Evening>,
+    been: bool,
+}
+
+/// The music of the last level, which is a music box, and before that nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Garden {
+    #[default]
+    Quiet,
+    /// One finger, all of it but the last note; or, for somebody who has heard it, only its end.
+    Box,
+    Dark,
+    /// The way back up, with everybody there is.
+    Everybody,
+}
+
+impl Garden {
+    fn wants(e: &Evening) -> Garden {
+        match e.act {
+            Act::Lies if e.t >= evening::TUNE => Garden::Box,
+            Act::Dark if e.t < evening::RISE.0 => Garden::Dark,
+            Act::Dark | Act::Over => Garden::Everybody,
+            _ => Garden::Quiet,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -120,9 +148,34 @@ pub struct Conductor {
     met: u8,
     /// The band put its instruments down for a doorbell, and has not picked them up again.
     listening: bool,
+    /// What is being played at Home itself (`garden::evening`): there nobody plays until the end.
+    garden: Garden,
 }
 
 impl Conductor {
+    /// What is played on the menus.
+    fn front(&self) -> Tune {
+        // (whoever has been Home knows how it ends)
+        if self.was.is_some_and(|w| w.been) { Tune::Home } else { Tune::Title }
+    }
+
+    /// Another frame at Home. The last note of it is not the band's (`garden::says`).
+    fn garden(&mut self, e: &Evening, say: &mut dyn FnMut(Cmd)) {
+        let wants = Garden::wants(e);
+        if wants == self.garden {
+            return;
+        }
+        self.garden = wants;
+        self.later.clear();
+        say(match wants {
+            Garden::Quiet => Cmd::Song(None, 0.6),
+            Garden::Box if e.t < evening::HURRIED - 0.5 => Cmd::Song(Some(Tune::OneFinger), 0.02),
+            Garden::Box => Cmd::Song(Some(Tune::LastLine), 0.02),
+            Garden::Dark => Cmd::Song(None, 0.05),
+            Garden::Everybody => Cmd::Song(Some(Tune::Home), 0.8),
+        });
+    }
+
     fn watch(&mut self, now: Scene, dt: f32, say: &mut dyn FnMut(Cmd)) {
         for (left, _) in &mut self.later {
             *left -= dt;
@@ -131,10 +184,26 @@ impl Conductor {
             say(self.later.remove(i).1);
         }
         let was = self.was.replace(now);
+        if let (Some((PlanetKind::Home, _)), Some(e)) = (now.world, now.evening) {
+            // Nobody plays here. (Whoever hangs up on it hangs up on it.)
+            let here = was.is_some_and(|w| w.world == now.world && (w.phase != RunPhase::Dead || now.phase == RunPhase::Dead));
+            if !here {
+                self.later.clear();
+                (self.garden, self.listening, self.stopped, self.died) = (Garden::Quiet, false, false, false);
+                say(Cmd::Song(None, 0.6));
+            }
+            if now.phase != RunPhase::Dead {
+                self.garden(&e, say);
+            } else if was.is_some_and(|w| w.phase != RunPhase::Dead) {
+                self.stop(now.ending, true, say);
+            }
+            self.set_mood(now, dt, say);
+            return;
+        }
         match (was.and_then(|w| w.world), now.world) {
             (None, None) => {
                 if was.is_none() {
-                    say(Cmd::Song(Some(Tune::Title), 0.3));
+                    say(Cmd::Song(Some(self.front()), 0.3));
                 }
             }
             (None, Some(w)) => self.set_out(w, now.ready, say),
@@ -151,9 +220,11 @@ impl Conductor {
                     self.follow(w, now, say);
                 }
             }
+            // (the credits go on with what they began with)
+            (Some((PlanetKind::Home, _)), None) if now.ending == Some(RunResult::Victory) => self.later.clear(),
             (Some(_), None) => {
                 if now.ending == Some(RunResult::Victory) {
-                    self.turn_the_page(Sfx::Complete, Tune::Title, 4.8, say);
+                    self.turn_the_page(Sfx::Complete, self.front(), 4.8, say);
                 } else {
                     // (a joiner is taken straight to the results, with no last picture of his own)
                     self.stop(now.ending, false, say);
@@ -221,13 +292,13 @@ impl Conductor {
         if died {
             self.died = true;
             say(Cmd::Play(Cue { late: star, ..Cue::new(Sfx::Death) }));
-            self.later.push((7.4, Cmd::Song(Some(Tune::Title), 0.3)));
+            self.later.push((7.4, Cmd::Song(Some(self.front()), 0.3)));
         } else {
             // nobody died: he went home by the menu, or the host did
             if picture {
                 say(Cmd::Play(Cue { db: 6.0, late: star, ..Cue::new(Sfx::Twinkle) }));
             }
-            self.later.push((if picture { 2.6 } else { 1.8 }, Cmd::Song(Some(Tune::Title), 0.3)));
+            self.later.push((if picture { 2.6 } else { 1.8 }, Cmd::Song(Some(self.front()), 0.3)));
         }
     }
 
@@ -243,6 +314,10 @@ impl Conductor {
         if let Some((Part::Chart, next)) = now.through.filter(|_| w.through.is_none_or(|t| t.0 != Part::Chart)) {
             if now.world.is_some_and(|(k, _)| crate::content::journey::fight(k).is_some()) {
                 self.turn_the_page(Sfx::Complete, world_tune(next), 4.1, say);
+                if next == PlanetKind::Home {
+                    // (and there they put down their instruments)
+                    self.later.clear();
+                }
             } else {
                 self.later.push((1.9, Cmd::Song(Some(world_tune(next)), 0.3)));
             }
@@ -418,6 +493,8 @@ pub fn conduct(
         down: sheet.is_some_and(|(_, ps)| ps.dead),
         shopping: in_run && shop.is_some_and(|s| s.open),
         still: sky.map_or(0.0, |s| s.still()),
+        evening: world.filter(|w| w.0 == PlanetKind::Home).map(|_| run.evening),
+        been: save.home.times > 0,
     };
     let mut on = *logged;
     conductor.watch(now, time.delta_secs(), &mut |cmd| {
@@ -460,6 +537,8 @@ pub fn self_check() -> Result<(), String> {
         down: false,
         shopping: false,
         still: 0.0,
+        evening: None,
+        been: false,
     };
     let mut c = Conductor::default();
     // the songs and stings of a stretch of the evening, in order
@@ -487,6 +566,7 @@ pub fn self_check() -> Result<(), String> {
     let results = Scene { ending: Some(RunResult::Death), ..menu };
     // (a boss whose own music was recorded stops the band and brings it)
     let (comes, goes) = if boss_tune(PlanetKind::Moon).is_some() { ("BossArrive - Worm", "- Moon") } else { ("BossArrive", "") };
+    let lawn = |act: Act, t: f32| Scene { world: Some((PlanetKind::Home, 5)), evening: Some(Evening { act, t, ..Evening::default() }), foes: 0, close: 0, ..moon };
     let evening = [
         ("the title", menu, 3.0, "Title"),
         ("a run", moon, 4.0, "- Moon"),
@@ -520,6 +600,20 @@ pub fn self_check() -> Result<(), String> {
         ("The Static, at his heels", Scene { haunted: Some(5.0), ..walks }, 3.0, "StaticRise"),
         ("somebody waiting", Scene { hushed: true, haunted: Some(9.0), ..walks }, 40.0, "-"),
         ("nobody there", Scene { felled: true, ..walks }, 9.0, "DarkMoon"),
+        // and the last world there is, where nobody plays a note until he comes over the grass
+        ("the last road", Scene { felled: true, through: Some((Part::Chart, PlanetKind::Home)), ..walks }, 9.0, "- - Complete"),
+        ("Home", lawn(Act::Walk, 5.0), 20.0, "-"),
+        ("the window", lawn(Act::Window, 14.0), 20.0, ""),
+        ("in the grass", lawn(Act::Lies, 5.0), 9.0, ""),
+        ("one finger", lawn(Act::Lies, evening::TUNE), 9.0, "OneFinger"),
+        ("the last note, which is not theirs", lawn(Act::Dark, 0.1), 3.0, "-"),
+        ("all of it", lawn(Act::Dark, evening::RISE.0), 3.0, "Home"),
+        ("the credits", Scene { ending: Some(RunResult::Victory), been: true, ..menu }, 9.0, ""),
+        ("Home again", lawn(Act::Walk, 1.0), 1.0, "-"),
+        ("for somebody who knows it", lawn(Act::Lies, evening::HURRIED), 1.0, "LastLine"),
+        ("a new day after it", Scene { been: true, ..moon }, 5.0, "- Complete Moon"),
+        ("and a death", Scene { been: true, phase: RunPhase::Dead, ending: Some(RunResult::Death), ..moon }, 1.6, "stop Bonk Whoosh Whoa Death"),
+        ("the results, on the hill", Scene { been: true, ..results }, 9.0, "Home"),
     ];
     for (what, scene, secs, want) in evening {
         let (heard, mood) = sit(scene, secs);

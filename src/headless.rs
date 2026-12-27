@@ -2648,6 +2648,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .and_then(|_| crate::net::handshake_self_check())
         .and_then(|_| crate::worn::self_check())
         .and_then(|_| crate::met::self_check())
+        .and_then(|_| crate::garden::self_check())
         .and_then(|_| crate::director::bank_self_check())
         .and_then(|_| crate::net::silence_self_check().and_then(|_| crate::net::kept_self_check()))
         .and_then(|_| crate::home::self_check())
@@ -2888,7 +2889,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 .run_if(crate::playing),
         )
         // the bosses' rules are one list for both games (`bosses::rules`), and so are the door's
-        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, road::plugin))
+        .add_plugins((crate::bosses::rules, crate::door::rules, crate::passage::rules, crate::garden::rules, road::plugin))
         .add_systems(
             Update,
             (
@@ -2897,7 +2898,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
                 crate::combat::drone_update.run_if(crate::bosses::loud),
                 crate::combat::beam_update.run_if(crate::bosses::loud),
                 crate::interact::charge_shrines.run_if(crate::bosses::loud),
-                crate::interact::interact_system.run_if(crate::bosses::loud),
+                crate::interact::interact_system.run_if(crate::garden::leaves_his_hand).run_if(crate::bosses::loud),
                 crate::pickups::pickup_update,
                 crate::director::run_clock.run_if(crate::bosses::loud).run_if(somebody_fights),
                 crate::director::levelup_trigger.run_if(crate::bosses::loud),

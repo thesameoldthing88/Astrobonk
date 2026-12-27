@@ -261,6 +261,8 @@ fn footing(i: &Item) -> Footing {
         What::Fungus => Footing::Plumb(0.3 + 0.07 * s),
         What::Block | What::Marble => Footing::Plumb(0.2 * s),
         What::Flag | What::Signpost | What::Rib | What::Lantern => Footing::Plumb(0.4),
+        What::Cottage | What::Washing | What::Oak => Footing::Plumb(0.0),
+        What::Pickets | What::Hive | What::Bed | What::Flagstone => Footing::Lean(1.0),
     }
 }
 
@@ -348,6 +350,13 @@ fn model(p: &Paints, i: &Item, site: &Site) -> MeshData {
         What::Watcher => darkmoon::watcher(p, s, i.seed),
         What::Block => pebble::block(p, s, i.seed),
         What::Marble => pebble::marble(p, s, i.seed),
+        What::Cottage => crate::garden::place::cottage(p),
+        What::Flagstone => crate::garden::place::flagstone(p, s, i.seed),
+        What::Pickets => crate::garden::place::fence(p),
+        What::Oak => crate::garden::place::oak(p),
+        What::Washing => crate::garden::place::posts(p),
+        What::Hive => crate::garden::place::hive(p),
+        What::Bed => crate::garden::place::bed(p),
         What::Litter => scaled(match site.planet.kind {
             PlanetKind::Moon | PlanetKind::Camp => moon::litter(p, i.seed),
             PlanetKind::Mars => mars::litter(p, i.seed),
@@ -625,7 +634,7 @@ fn lamps(planet: &CurrentPlanet, plan: &Plan) -> Vec<Lamp> {
 }
 
 /// Stand the stage's furniture up, the moment its plan is there.
-fn furnish(
+pub fn furnish(
     mut commands: Commands,
     fresh: Query<(Entity, &SceneryRoot), Added<SceneryRoot>>,
     (planet, lines): (Option<Res<CurrentPlanet>>, Res<GrindLines>),
@@ -677,8 +686,9 @@ struct Looms(Vec<Loom>);
 impl Loom {
     fn of(id: f32, i: &Item, m: &MeshData, tf: Transform) -> Option<Self> {
         let tall = i.what.tall(i.size);
-        // (a rock with eyes would leave them hanging there)
-        if tall < 2.4 || i.what == What::Watcher {
+        // (a rock with eyes would leave them hanging there, and a tree its leaves. And a house stands:
+        // there the lens comes nearer, `garden::lens`)
+        if tall < 2.4 || matches!(i.what, What::Watcher | What::Cottage | What::Oak) {
             return None;
         }
         let (mut dots, wide) = m.dots(56);
@@ -796,6 +806,11 @@ fn make_way(
         ducks.clear();
     }
     match (cam.single(), hero.single(), here) {
+        // (nobody has to be found in a garden, and a house with a hole in it is no house: `garden::lens`)
+        _ if planet.kind == PlanetKind::Home => {
+            ducks.clear();
+            hole.w = -1.0;
+        }
         (Ok((cam, Projection::Perspective(glass))), Ok((hero, seen)), Some((_, root, looms))) if *seen != Visibility::Hidden => {
             let (eye, at) = (cam.translation, hero.translation + hero.translation.normalize_or_zero() * 0.9);
             let hides = |i: &Item| {

@@ -50,6 +50,8 @@ enum Does {
     Opens,
     /// In at the door.
     Goes,
+    /// Home: he looks in at the window, and lies down for somebody.
+    Garden,
     Arrived,
 }
 
@@ -88,6 +90,7 @@ struct Here {
     said: Vec<String>,
     came: Option<f32>,
     shots: usize,
+    act: Option<crate::garden::evening::Act>,
 }
 
 impl Road {
@@ -210,7 +213,7 @@ fn walks(
         return;
     }
     road.t += dt;
-    if road.t > 60.0 {
+    if road.t > if road.does == Does::Garden { 80.0 } else { 60.0 } {
         let stands: Vec<_> = horde.iter().filter_map(|(_, e, b)| b.map(|(b, f)| (b.kind, f.phase, f.step, e.hp / e.max_hp))).collect();
         road.need(false, format!("nothing came of it in a minute: {stands:?}"));
         road.next(Does::Arrived);
@@ -356,11 +359,11 @@ fn walks(
                 road.need(went.is_none_or(|w| w.0 < 0.25), format!("somebody went on walking while it rang: {went:?}"));
             }
             if stop.fight.is_none() {
-                // at Home nobody comes, and somebody opens all the same
+                // at Home nobody comes, and nobody opens: he looks in at the window (`garden::probe`)
                 road.need(bosses.is_empty() && !run.boss_spawned, format!("he rang at Home, and {bosses:?} came"));
-                if run.teleporter_open || road.t > 8.0 {
-                    road.need(run.teleporter_open && run.rung.is_none(), "he rang at Home, and nobody opened");
-                    road.next(Does::Goes);
+                if run.rung.is_none() || road.t > 8.0 {
+                    road.need(!run.teleporter_open && run.rung.is_none() && run.evening.rang == 1, format!("he rang at Home, and she heard it {} times", run.evening.rang));
+                    road.next(Does::Garden);
                 }
                 return;
             }
@@ -429,6 +432,37 @@ fn walks(
             if run.hoard.is_none() && got >= owed || road.t > 12.0 {
                 road.need(run.hoard.is_none() && got == owed, format!("his chest is {}, and {got} of {owed} cards were laid out", if run.hoard.is_some() { "shut" } else { "open" }));
                 road.next(Does::Goes);
+            }
+        }
+        Does::Garden => {
+            use crate::garden::{self, evening::{self, Act}};
+            let e = run.evening;
+            if road.here.act != Some(e.act) {
+                road.here.act = Some(e.act);
+                road.t = 0.0;
+            }
+            road.need(!run.teleporter_open && horde.is_empty(), "somebody came to Home, or the door is open");
+            let mut lay = |thing: Thing| if hand > 0 { uses.write(Use { by: hand, thing, paid: 0 }); } else { acts.poke(crate::input::Act::Use) };
+            match e.act {
+                Act::Walk => {
+                    at(garden::spot(garden::AT_THE_WINDOW.x, garden::AT_THE_WINDOW.z), 0.3);
+                    if road.t > 0.3 {
+                        lay(garden::PEER);
+                    }
+                }
+                Act::Window if e.t < 0.2 => road.need(e.is_there(hand), format!("player {hand} looked in, and {:b} are at the window", e.there)),
+                Act::Comes => {
+                    if let Some(him) = e.him {
+                        at(him.dir, 5.0);
+                        if road.t > 9.0 {
+                            lay(garden::LIE);
+                        }
+                    }
+                }
+                // (and nobody can leave before the last note)
+                Act::Lies => road.need(run.result.is_none() && e.lies(hand), "he does not lie there any more"),
+                Act::Dark => road.need(e.him.is_some_and(|h| e.bed.is_some_and(|b| (sphere::arc_dist(h.dir, b.0, r) - evening::MEET).abs() < 0.05)), "it is dark, and they have not met"),
+                _ => {}
             }
         }
         Does::Goes => {

@@ -11,6 +11,7 @@
 //! new `Sfx` without a row here does not compile. (Four weapons once shipped silent because
 //! the bank was a list somebody had to remember.)
 
+mod home;
 mod neighbours;
 
 use crate::bank;
@@ -271,6 +272,12 @@ rows! {
     BellPush   []                3,     -29.0, 0.2,   0.080, 2,    5,   0.0,  0.10, 0.00, false, |v, _| doorbell::push(v);
     Ajar       []                1,     -16.0, 0.0,   0.500, 1,    9,   4.0,  0.05, 0.12, false, |v, _| doorbell::ajar(v);
     DoorShut   []                1,     -16.0, 0.0,   0.500, 1,    9,   3.0,  0.10, 0.10, false, |v, _| doorbell::shut(v);
+    // ---- Home, where nobody shoots (P35, `sfx/home.rs`). Nobody has recorded these yet ----
+    Bird       ["blackbird"]     5,     -31.0, 0.0,   0.500, 1,    3,   0.0,  0.00, 0.20, false, |v, _| home::bird(v);
+    Peel       ["peel"]          5,     -28.0, 0.6,   0.050, 3,    5,   0.0,  0.06, 0.00, false, |v, _| home::peel(v);
+    Pane       []                1,     -17.0, 0.0,   0.500, 1,    8,   0.0,  0.20, 0.03, false, |v, _| home::pane(v);
+    SashUp     ["sash"]          1,     -23.0, 0.0,   0.500, 1,    7,   0.0,  0.15, 0.02, false, |v, _| home::sash(v);
+    LastNote   []                1,     -13.0, 0.0,   1.000, 1,    10,  12.0, 0.06, 0.22, true,  |v, _| home::last_note(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.
@@ -1968,10 +1975,12 @@ pub enum Hold {
     Devil,
     /// The snow on an empty channel.
     Snow,
+    /// The air at Home, and somebody in the long grass.
+    Meadow,
 }
 
 impl Hold {
-    pub const ALL: [Hold; 9] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict, Hold::Suction, Hold::Devil, Hold::Snow];
+    pub const ALL: [Hold; 10] = [Hold::Slide, Hold::Grind, Hold::Radio, Hold::Breath, Hold::Beam, Hold::Verdict, Hold::Suction, Hold::Devil, Hold::Snow, Hold::Meadow];
 
     pub fn db(self) -> f32 {
         match self {
@@ -1984,6 +1993,7 @@ impl Hold {
             Hold::Verdict => -23.0,
             Hold::Devil => -23.5,
             Hold::Snow => -28.0,
+            Hold::Meadow => -36.0,
         }
     }
 
@@ -1997,6 +2007,7 @@ impl Hold {
             Hold::Beam | Hold::Verdict => "beam",
             Hold::Devil => "hold_devil",
             Hold::Snow => "hold_snow",
+            Hold::Meadow => "hold_meadow",
         }
     }
 
@@ -2024,6 +2035,7 @@ impl Hold {
             }
             Hold::Grind => seamless(scrape(2.4, 4100), 0.4),
             Hold::Radio => radio(),
+            Hold::Meadow => home::meadow(),
             Hold::Breath => breath(),
             Hold::Suction => neighbours::suction(),
             Hold::Beam => seamless(zing(1.7, 220.0), 0.5),

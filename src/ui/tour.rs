@@ -383,6 +383,7 @@ pub fn pose(world: &mut World, name: &str, first: bool) {
             *world.resource_mut::<ShopPanel>() = ShopPanel { open: true, vendor: None, offers };
             *world.resource_mut::<RunPhase>() = RunPhase::Modal;
         }
+        "postcard" if first => crate::garden::postcards::show(world, 4),
         "pause" if first => *world.resource_mut::<RunPhase>() = RunPhase::Paused,
         "fallen" | "claimed" => {
             if first {

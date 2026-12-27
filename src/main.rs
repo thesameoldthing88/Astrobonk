@@ -35,6 +35,7 @@ mod foley;
 mod fx;
 mod gait;
 mod gallery;
+mod garden;
 mod ghosts;
 mod gimmicks;
 mod ground;
@@ -342,7 +343,7 @@ fn main() {
             OnEnter(AppState::Results),
             // (a joiner's too: what the squad did while he was there, off his own sheet, into
             // his own save — `run::RunState::earned`)
-            (director::bank_results, ui::menus::spawn_results).chain(),
+            (director::bank_results, ui::menus::spawn_results.run_if(not(garden::credits::rolling))).chain(),
         )
         .add_systems(OnExit(AppState::Results), (ui::menus::despawn_menu, director::close_the_book, farewell::strike, bits::sweep, prints::sweep))
         .init_resource::<farewell::Farewell>()
@@ -422,7 +423,7 @@ fn main() {
                 .run_if(in_state(AppState::CharSelect)),
         )
         .add_systems(Update, ui::menus::planet_select_input.run_if(in_state(AppState::PlanetSelect)).run_if(ui::front::in_sight))
-        .add_systems(Update, ui::menus::results_input.run_if(in_state(AppState::Results)))
+        .add_systems(Update, ui::menus::results_input.run_if(in_state(AppState::Results)).run_if(not(garden::credits::rolling)))
         // ------------- live simulation (while the world is live: see `world_live`)
         .add_systems(
             Update,
@@ -453,8 +454,8 @@ fn main() {
         )
         // the bosses' rules are one list for this game and the headless one (`bosses::rules`), and
         // so are the door's, and what lies behind it
-        .add_plugins((bosses::rules, door::rules, passage::rules))
-        .add_plugins((bosses::looks, door::look::DoorPlugin))
+        .add_plugins((bosses::rules, door::rules, passage::rules, garden::rules))
+        .add_plugins((bosses::looks, door::look::DoorPlugin, garden::GardenPlugin))
         // ------------- §9 new enemies (P08, bestiary.rs): the host moves, fires and resolves
         // the new kinds for every astronaut; every machine poses and dresses them from their
         // EnemyVis (a client's comes on the enemy-state lane) and draws their one-shots
@@ -629,7 +630,7 @@ fn main() {
                 // E, on every machine: his own hand on whatever is in reach, never from behind
                 // his own panel. What the squad has between them the host settles, just below. (And
                 // while somebody waits for an answer there is one thing to lay a hand on.)
-                interact::interact_system.run_if(playing).run_if(bosses::loud),
+                interact::interact_system.run_if(garden::leaves_his_hand).run_if(playing).run_if(bosses::loud),
                 // Collection and the XP grant are the host's; a client animates its
                 // streamed loot with netenemy::animate_net_pickups instead. Left ungated
                 // this would collect locally and DOUBLE the XP a joiner receives.

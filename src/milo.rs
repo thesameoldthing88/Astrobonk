@@ -106,6 +106,19 @@ pub struct Milo {
     /// Something in the world he puts out his free hand to, a doorbell for one (`door::look`): to be
     /// said again every frame, for [`animate`] takes it.
     pub wants: Option<Vec3>,
+    /// What he does at Home (`garden`): said again every frame as well.
+    pub bends: Bends,
+}
+
+/// Things nobody does who has something to fight.
+#[derive(Clone, Copy, Default)]
+pub struct Bends {
+    /// Down on his stomach, chin on the ground: 0 to 1.
+    pub prone: f32,
+    /// How far he leans forward over his boots, all of him, radians.
+    pub lean: f32,
+    /// Which of his weapons he has laid down: a bit for each slot.
+    pub down: u8,
 }
 
 /// An astronaut's movement as it is drawn, in the world's own frame.
@@ -136,6 +149,11 @@ impl Milo {
     /// The one of his weapons that is a `kind`: in his hand, or on its way round his head.
     pub fn arm(&self, kind: WeaponKind) -> Option<Entity> {
         self.mounted.iter().position(|m| *m == Some(kind)).map(|i| self.parts.arms[i].solid)
+    }
+
+    /// What he has in this slot (the first is his hand), and where that is.
+    pub fn slot(&self, i: usize) -> Option<(WeaponKind, Entity)> {
+        Some(((*self.mounted.get(i)?)?, self.parts.arms[i].solid))
     }
 
     /// His head, for whoever has something to show him (`events::gaze`): what turns it does so after
@@ -439,6 +457,7 @@ pub fn build(
             anim: Anim::default(),
             gait: Gait::default(),
                     wants: None,
+                    bends: default(),
         });
     }
 }
@@ -1603,6 +1622,13 @@ pub fn animate(
             }
         }
 
+        let bends = std::mem::take(&mut milo.bends);
+        for (i, slot) in arms.iter_mut().enumerate() {
+            if bends.down & 1 << i != 0 {
+                *slot = None;
+            }
+        }
+
         // ---- who fired. A puppet has no fight: his go off on the weapon's own clock.
         let clockwork = puppet.is_some_and(|p| p.fires) && d.stance != Stance::Down;
         for (i, kind) in arms.iter().enumerate() {
@@ -1683,7 +1709,22 @@ pub fn animate(
 
         // ---- the pose, then the weapon takes the hands it needs
         let mut p = a.pose(&d, t);
-        let limp = a.down.max(a.slam);
+        let prone = bends.prone;
+        if prone > 0.0 {
+            // (a boot goes to and fro behind him: he has time)
+            let kick = 0.5 + 0.5 * (t * 1.1).sin();
+            let flat = Pose {
+                hand: [Vec3::new(-0.44, 0.16, -0.235), Vec3::new(0.44, 0.16, -0.235)],
+                foot: [Vec3::new(-0.17, GROUND + SOLE + 0.02, 0.0), Vec3::new(0.17, GROUND + SOLE + 0.05, 0.10 + 0.20 * kick)],
+                toe: [-1.25, -1.1],
+                head: Vec3::new(1.50, 0.0, 0.05 * (t * 0.31).sin()),
+                whole: Vec3::new(-1.52, 0.0, 0.0),
+                lift: -0.43,
+                ..Pose::REST
+            };
+            p = p.toward(flat, prone);
+        }
+        let limp = a.down.max(a.slam).max(prone);
         let mut hold = arms[0].map(|k| a.hold(k, p, t));
         let (mut twist, mut gaze, mut whirl) = (0.0, 0.0, 0.0);
         if let Some(h) = &mut hold {
@@ -1715,8 +1756,8 @@ pub fn animate(
 
         // ---- the whole figure: leans about his boots, tumbles about his middle
         let (boots, middle) = (Vec3::new(0.0, GROUND, 0.0), Vec3::new(0.0, -0.10, 0.0));
-        let standing = (1.0 - a.slide).min(1.0 - a.slam).min(1.0 - a.down);
-        let lean = turn(Vec3::new(-a.lean.x, 0.0, a.lean.y) * standing);
+        let standing = (1.0 - a.slide).min(1.0 - a.slam).min(1.0 - a.down).min(1.0 - prone);
+        let lean = turn(Vec3::new(-a.lean.x - bends.lean, 0.0, a.lean.y) * standing);
         const FLIP: f32 = 0.44;
         let spin = if a.flip < FLIP { -TAU * (1.0 - (1.0 - a.flip / FLIP).powi(2)) } else { 0.0 };
         let shiver = if d.fear > 0.6 { 0.016 * (t * 43.0).sin() } else { 0.0 };
@@ -1749,7 +1790,8 @@ pub fn animate(
         let hip = Vec3::new(0.0, -0.40, 0.0);
         let on_torso = |v: Vec3| hip + torso_q * (v - hip) + p.bob;
         set(pt.body, Transform::from_translation(on_torso(Vec3::ZERO)).with_rotation(torso_q));
-        let neck = on_torso(NECK) - torso_q * Vec3::Y * p.sink;
+        // (lying down his chin is on the ground, and his neck lets it)
+        let neck = on_torso(NECK) - torso_q * Vec3::Y * p.sink + Vec3::new(0.0, 0.12, -0.21) * prone;
         // the head keeps its own counsel: it follows half the body's turn and none of its roll
         let head_q = turn(Vec3::new(p.body.x * 0.35 + p.head.x, p.body.y * 0.35 + p.head.y, p.body.z * 0.35 + p.head.z));
         set(pt.head, Transform::from_translation(neck).with_rotation(head_q));

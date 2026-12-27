@@ -160,7 +160,8 @@ pub fn raise(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if !up.is_empty() {
+    // (once he has been Home it is the garden: `garden::after`)
+    if !up.is_empty() || crate::garden::after::here(&save) {
         return;
     }
     let world = CurrentPlanet::from_kind(MOON);
@@ -447,6 +448,11 @@ pub struct Sitter {
     worn: crate::worn::Worn,
     limbs: Option<Limbs>,
     pub mood: Mood,
+}
+
+/// Somebody who sits, wherever he is asked to, and looks there (his left, and up).
+pub fn sitter(suit: crate::content::characters::SuitKind, worn: crate::worn::Worn, gaze: Vec2) -> Sitter {
+    Sitter { suit, worn, limbs: None, mood: Mood { gaze, ..default() } }
 }
 
 /// The parts of the rig that sit differently.

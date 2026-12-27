@@ -71,6 +71,14 @@ pub enum What {
     // Pebble (`worlds::pebble`)
     Block,
     Marble,
+    // Home (`garden::place`)
+    Cottage,
+    Flagstone,
+    Pickets,
+    Oak,
+    Washing,
+    Hive,
+    Bed,
     // anywhere: a few stones, a sprout or two; nothing you could trip on
     Litter,
 }
@@ -166,7 +174,14 @@ impl What {
             What::Watcher => vec![(0.0, 0.0, 1.02 * s, 1.6 * s)],
             What::Block => vec![(0.0, 0.0, 0.62 * s, s)],
             What::Marble => vec![(0.0, 0.0, 0.46 * s, 0.9 * s)],
-            What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Litter => vec![],
+            // (its walls, as a row of posts: the front one is a little behind the door's own)
+            What::Cottage => [-0.85, 0.0, 0.85, 1.6, 2.4, 3.2].map(|x| (x, -1.0, 0.86, 4.0)).into_iter().chain([-0.6, 1.0, 2.6, 3.2].map(|x| (x, -2.4, 1.05, 4.0))).chain([-0.6, 0.9, 2.2, 3.1].map(|x| (x, -3.4, 0.95, 4.0))).collect(),
+            What::Pickets => [-1.0, 1.0].into_iter().flat_map(|k| [0.72, 1.1, 1.5, 1.85].map(|x| (k * x, 0.0, 0.17, 1.0))).collect(),
+            What::Oak => vec![(0.0, 0.0, 0.62, 5.0)],
+            What::Washing => [-2.75, 2.75, 1.95].into_iter().zip([0.0, 0.0, 0.62]).map(|(x, z)| (x, z, if z > 0.0 { 0.38 } else { 0.13 }, 1.6)).collect(),
+            What::Hive => vec![(0.0, 0.0, 0.48, 1.3)],
+            What::Bed => [-0.7, 0.0, 0.7].map(|x| (x, 0.0, 0.55, 0.3)).to_vec(),
+            What::Chute | What::Debris | What::GolfTee | What::LostHelmet | What::SmallBones | What::GrinHelmet | What::Flagstone | What::Litter => vec![],
         }
     }
 
@@ -189,6 +204,12 @@ impl What {
             What::Gate => GATE_HIGH + 1.2,
             What::GraveyardGate => 4.6,
             What::Lantern => 3.6,
+            What::Cottage => 6.0,
+            What::Oak => 6.8,
+            What::Washing => 2.2,
+            What::Pickets | What::Hive => 1.2,
+            What::Bed => 0.6,
+            What::Flagstone => 0.1,
             What::Slabs => 0.62 * s,
             What::Boulders => 0.95 * s,
             What::Hoodoo => s + 1.2,

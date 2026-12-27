@@ -53,6 +53,10 @@ fn hides_him(p: vec3<f32>) -> bool {
     // (that is the sun, drawing a shadow map: it has nobody to look for)
     return false;
 #else
+    // (at Home nothing is cut: there the lens goes round a house, and up to its window)
+    if scenery.hero.w < 0.0 {
+        return false;
+    }
     let v = p - view.world_position.xyz;
     if dot(v, v) < 7.0 {
         return true;

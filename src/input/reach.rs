@@ -28,7 +28,7 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 /// The glass itself, with everything on it there can be.
 const GLASS: [&str; 8] = ["full", "control", "chestside", "vendorside", "shrineside", "news", "static", "squad"];
 /// The pages of a run, and the last one ends it.
-const GROUND: [&str; 12] = ["cards", "cards2", "cards3", "banish", "moai", "microwave", "chest", "cursedchest", "shop", "shopsold", "pause", "lost"];
+const GROUND: [&str; 13] = ["postcard", "cards", "cards2", "cards3", "banish", "moai", "microwave", "chest", "cursedchest", "shop", "shopsold", "pause", "lost"];
 /// The pages before one.
 const FRONT: [&str; 13] = ["title", "title:quests", "title:join", "title:joinport", "wardrobe", "wardrobe:locked", "wardrobe:all", "where", "where:all", "tomes", "tomes:some", "results:won", "results:gone"];
 

@@ -31,6 +31,7 @@
 //! | `ring` | six hundred kills later, he looks up |
 //! | `doll` `node` `wisps` `vacuum` `gnome` `librarian` `pinata` | a new neighbour does its thing to him (`neighbours::film`) |
 //! | `bell` `ajar` `through` `friend` | he rings; what falls out once the way is open; he goes, or somebody else does (`door::film`) |
+//! | `home` `homewindow` `homecomes` `homegrass` `homedark` `homecredits` `homeagain` | the last level, whole or a beat of it (`garden::film`; `--planet home`) |
 //! | `curtain` | the lights go up on him, and on the next world after that |
 //! | `death` | he takes one too many (a ring's worth of kills behind him) |
 //! | `won` | the same, but he won |
@@ -64,7 +65,7 @@ impl Plugin for FilmPlugin {
         if !crate::dev_flag("--film") {
             return;
         }
-        app.add_plugins((crate::neighbours::film::plugin, crate::door::film::plugin));
+        app.add_plugins((crate::neighbours::film::plugin, crate::door::film::plugin, crate::garden::film::plugin));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS as f64)))
             .insert_resource(Reel::from_args())
             // (the frame is counted when everybody has seen it: a cue lasts one frame)
@@ -135,6 +136,7 @@ impl Reel {
             "ring" => (9.0, 3.0),
             who if crate::neighbours::film::length(who).is_some() => crate::neighbours::film::length(who).unwrap_or_default(),
             at_the_door if crate::door::film::length(at_the_door).is_some() => crate::door::film::length(at_the_door).unwrap_or_default(),
+            home if crate::garden::film::length(home).is_some() => crate::garden::film::length(home).unwrap_or_default(),
             "curtain" => (0.0, 6.0),
             "death" => (4.8, 8.0),
             "won" => (4.8, 5.0),

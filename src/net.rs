@@ -364,6 +364,8 @@ pub struct RunSnapMsg {
     pub hoard: Option<([f32; 3], u8)>,
     /// They are between two worlds (`passage::Between`).
     pub between: Option<(u8, u8, f32, f32)>,
+    /// How far the evening at Home has got, for whoever is there (`garden::evening`).
+    pub evening: Option<crate::garden::evening::Evening>,
 }
 
 /// The rest of what a run pays on (`run::Tally`, `director::silver_payout`): a joiner is paid on
@@ -1409,8 +1411,9 @@ fn push_run_snapshot(
     let left = (ledger.of == Some((run.run_seed, run.stage))).then_some(ledger.left);
     // (what is said at the door is news too)
     let door = [run.teleporter_open, run.rung.is_some(), run.hoard.is_some(), run.between.is_some(), run.between.is_some_and(|b| b.t < b.shot)];
+    let evening = run.evening.news();
     let door = door.iter().fold(0, |all, one| all << 1 | u32::from(*one));
-    let news = (run.chest_opens | door << 24, run.greed_stacks, ledger.left.fresh, ledger.left.pots, event.news);
+    let news = (run.chest_opens | door << 24 | evening << 12, run.greed_stacks, ledger.left.fresh, ledger.left.pots, event.news);
     let now = time.elapsed_secs();
     if now - said.0 < if said.1 == news { TELL_EVERY } else { TELL_SOON } {
         return;
@@ -1478,6 +1481,7 @@ fn push_run_snapshot(
             rung: run.rung.map(|r| (r.by, r.ago)),
             hoard: run.hoard.map(|h| (h.at.to_array(), h.cards)),
             between: run.between.map(|b| b.to_wire()),
+            evening: (run.stage == crate::content::journey::HOME).then_some(run.evening),
         },
     });
 }
@@ -1573,6 +1577,7 @@ fn apply_run_snapshot(
         run.rung = m.rung.map(|(by, ago)| crate::door::Rung::told(run.rung, by, ago));
         run.hoard = m.hoard.map(|(at, cards)| crate::door::Hoard { at: Vec3::from_array(at), cards });
         run.between = m.between.map(|b| crate::passage::Between::told(run.between, b));
+        run.evening = m.evening.map_or_else(default, |e| run.evening.told(e, crate::worlds::home::RADIUS));
         sync.seeded = true;
         if first {
             info!("NET adopted host run: seed={} stage={}", m.run_seed, m.stage);

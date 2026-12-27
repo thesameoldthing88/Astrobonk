@@ -187,3 +187,24 @@ forget: record it only if the recording is better, and give it an afternoon.
 | `Ajar`, `DoorShut` | a latch, a hinge, wood into a frame | a heavy old front door with a brass latch, opened by a hand's breadth; and pulled to behind him, without a slam |
 | `BellPush` | a click | a thumb on a brass button that somebody has polished every Saturday |
 | `v_rang_1`, `v_rang_early_1`, `v_lunch_1`, `v_land_pebble_1`, `v_start_pebble_1`, `v_start_pebble_2`, `v_land_brrrr_1`, `v_start_brrrr_1`, `v_start_brrrr_2` | printed, not heard | Dot's nine lines. How each is meant stands next to it in the script |
+
+And Home (`src/garden/says.rs`, `src/sfx/home.rs`). If there is one hour of a studio in January, this is the hour, in this
+order. Three voices of one woman: in his helmet (`dot`, the radio), through a wall (`house`, dry, duller than two thousand hertz,
+over her shoulder), and in the same air as he is (`here`, no radio at all, close). The beats are timed by the length these
+lines have when they are said aloud; `Control::how_long` takes the recording's own length as soon as there is one, but
+`home_early` has to be over in two seconds and a half.
+
+| What | Now | Ask for |
+|---|---|---|
+| `home_early` | printed, not heard | **"...You're early." The line of the game.** She turns round and he is there. Nearly all breath; delight, held down with both hands |
+| `home_tuesday` | printed | "...He left on Tuesday." Two seconds after she has remembered it, to herself |
+| `home_yes` | printed | "Yes, yes. He's coming. Don't look at me like that." To a turtle; she has said it every night |
+| `home_minute`, `home_another` | printed | "Give him a minute." "...Give him another minute." Low, from the window behind us |
+| `home_not_here`, `home_long_way`, `home_packed` | printed | the three at the open window, in one breath of an evening |
+| `home_door_1`, `home_door_2` | printed | "Somebody get the door! I'm working!" "...Somebody!" There is nobody |
+| `home_call_1`, `home_call_2` | printed | the same take twice: once through his radio, once through her wall. (`home_call_3` and `_4` borrow `death_1`, which is that call, and are heard today) |
+| `day_1`, `hollow_cards` | printed | "Mission Control. Day shift." And the one line that nine postcards change |
+| `wake_1` to `wake_nobody` | printed | what she says when he wakes at the wreck: eighteen lines, one sitting, dry |
+| `LastNote` | arithmetic: a helmet against a shell, with a C in it | the bonk of all bonks. It is the last note of the lullaby (C5) and has to be in tune: record it only if the recording is |
+| `Pane` | arithmetic | a helmet against a kitchen window: glass, putty, and a dish that answers |
+| `Bird`, `Peel`, `SashUp`, `hold_meadow` | arithmetic | a blackbird who is in no hurry; a sticker coming off glass; a sash window that sticks half way; a meadow in the evening, loops |

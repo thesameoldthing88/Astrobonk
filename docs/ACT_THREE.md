@@ -354,6 +354,23 @@ Moon. On the television in the corner is the camp, and the turtle sits in front 
 tape on it any more. The big button says **TELL IT AGAIN**. Dot says "Mission Control. *Day* shift." Everything can be
 played as before; Act IV's harder runs are him exaggerating ("...and there were *two* judges").
 
+### As built (P35), where it is not what stands above
+- **The tune takes 56 seconds and not 40.** One finger plays it as somebody does who has it nearly by heart, and he is
+  a turtle: he stops three times on the way (a daisy, a noise, the Moon). With less he hurried. So beat nine is 71
+  seconds long and the whole evening about four minutes, of which nobody is asked to do anything in the last one.
+- **What she says is printed at the foot of the picture** from the window on, for up there is her face.
+- **The window shows him itself.** Nothing at Home is cut away for the lens (`scenery::make_way`): a house with a hole
+  in it is no house. He stands left of the middle of the window, and friends look past him on the outside.
+- **Nobody has to find anything.** Whoever does not look in sees him set out all the same after two and a half
+  minutes, and whoever has been Home before after eleven seconds. Then `[use] Go on` at the window and in the grass
+  passes over the rest, when everybody has asked for it, to fifteen seconds before the note. The note nobody passes.
+- **In a squad** the others are offered to lie down too, and whoever does not is shown the end all the same.
+- **The credits take two presses** (the first one says what the second would do): one press ends nothing.
+- **"His name tag has no tape on it any more"**: it is a paper one now, it lies at his feet, and he sits in front of
+  the part with the name.
+- **The strawberry lies down first.** He puts it in the grass between the two of them, a little to one side, and takes
+  his last step without it, or the note would be a strawberry's.
+
 ## 8. What is said
 
 Dot knows what happened. She has a line for the first time of everything, for who got him, and for how often. Nothing
@@ -411,6 +428,15 @@ there before. By the time we meet him, we know him.
 
 Whoever has all nine hears Dot say something else when the Cosmonaut sits down: "We got your cards. All of them. You
 can stop walking now."
+
+### As built (P35)
+- Every line above is in `assets/sound/script.json` (`home_...`, `wake_...`), with its rule in
+  `src/garden/remarks.rs` and `src/garden/says.rs`. Whose moment belongs to another lane (Pebble, Brrrr-9, the camp, the
+  mast) has the line and the row; the moment is asked for by name, so it starts to be said when that lane is there.
+- He wakes at his first landing after a death, wherever that is. A number that has a line of its own comes first, then
+  the same one three times running, then who it was, then what fits anybody.
+- The postcards are found by a very small lamp that is only lit where it is dark; whoever is close is told `[use] Look
+  under the stone`. It is his own evening: a friend sees the lamp too, until he has lifted it himself.
 
 ## 9. Sound
 

@@ -219,7 +219,8 @@ pub fn keep(mut farewell: ResMut<Farewell>, state: Res<State<AppState>>, mut set
         if let Some(t) = farewell.0.take() {
             set.commands.entity(t.milo).despawn();
         }
-    } else if farewell.0.is_none() && set.run.result == Some(RunResult::Victory) {
+    } else if farewell.0.is_none() && set.run.result == Some(RunResult::Victory) && set.run.stage != crate::content::journey::HOME {
+        // (the garden has a last picture of its own: `garden::credits`)
         farewell.0 = set.roll(Shot::Won);
     }
 }

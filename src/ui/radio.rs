@@ -289,7 +289,7 @@ fn about(line: &str) -> Patch {
 /// The patch beside what somebody says.
 fn face_of(who: Who) -> Patch {
     Patch::Sign(match who {
-        Who::Dot | Who::Kitchen => Sign::Radio,
+        Who::Dot | Who::Kitchen | Who::House | Who::Here => Sign::Radio,
         Who::Static => Sign::Static,
         Who::Judge => Sign::Boss,
         Who::Rover => Sign::Elite,
@@ -378,7 +378,7 @@ fn room_for(glass: Vec2, taken: &[Rect], edges: &[Edge], size: impl Fn(f32) -> V
 pub fn update_banners(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (kit, save, control, phase, state, shop, farewell, acts): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>, Res<Acts>),
+    (kit, save, control, phase, state, shop, farewell, acts, run): (Res<Kit>, Res<MetaSave>, Res<Control>, Res<RunPhase>, Res<State<AppState>>, Res<crate::interact::ShopPanel>, Res<crate::farewell::Farewell>, Res<Acts>, Option<Res<crate::run::RunState>>),
     mut queue: ResMut<BannerQueue>,
     mut reader: MessageReader<BannerMsg>,
     (glass, boss_bar, plate, me): (Glass, Query<&Visibility, With<BossBar>>, Query<&Motion, (With<BossPatch>, Without<Strip>)>, Query<&PlayerState, With<LocalPlayer>>),
@@ -467,6 +467,8 @@ pub fn update_banners(
         // where the level is, if it has stepped aside for the page, or over it; or beside the clock
         _ if page && (*phase == RunPhase::Paused || whole.y < ROOM_FOR_BOTH) => &[Edge::Bottom(14.0), Edge::Top(12.0)],
         _ if page => &[Edge::Bottom(70.0), Edge::Top(12.0)],
+        // (at Home there is no clock any more, and up there is her face: `garden::lens`)
+        _ if run.is_some_and(|r| r.evening.act > crate::garden::evening::Act::Walk) => &[Edge::Bottom(44.0), Edge::Bottom(96.0)],
         // under the clock, or under the boss under the clock
         _ if boss => &[Edge::Top(126.0)],
         _ => &[Edge::Top(75.0)],

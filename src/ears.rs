@@ -602,7 +602,7 @@ fn scores(studio: &Arc<Studio>, root: &Path, wants: &dyn Fn(&str) -> bool, rep: 
         let has = |r: Role| song.tracks.iter().any(|t| t.role == r);
         rep.check((!song.notes.is_empty() || has(Role::Boss)) && song.notes.windows(2).all(|w| w[0].at <= w[1].at), format!("{} is written in order", song.name));
         for (name, mood) in states {
-            let alone = matches!(t, Tune::Title | Tune::Home | Tune::Camp) || (has(Role::Boss) && name != "static");
+            let alone = matches!(t, Tune::Title | Tune::Home | Tune::Camp | Tune::OneFinger | Tune::LastLine) || (has(Role::Boss) && name != "static");
             if !wants(&format!("music {t:?} {name}")) || (mood.boss && !song.has_boss) || (name != "calm" && alone) {
                 continue;
             }

@@ -40,11 +40,16 @@ pub enum Tune {
     Pebble,
     Brrrr9,
     Camp,
+    /// The end of it all (`garden`): the tune on a music box with one finger, up to the note before
+    /// the last. And the last line of that, for somebody who has heard it.
+    OneFinger,
+    LastLine,
 }
 
 impl Tune {
-    pub const ALL: [Tune; 10] = [
+    pub const ALL: [Tune; 12] = [
         Tune::Title, Tune::Moon, Tune::Mars, Tune::DarkMoon, Tune::Home, Tune::Worm, Tune::Judge, Tune::Pebble, Tune::Brrrr9, Tune::Camp,
+        Tune::OneFinger, Tune::LastLine,
     ];
 
     /// What it is called on the shelf: `fight_moon`, `bed_moon`, `drums_moon`.
@@ -60,6 +65,8 @@ impl Tune {
             Tune::Pebble => "pebble",
             Tune::Brrrr9 => "brrrr",
             Tune::Camp => "camp",
+            Tune::OneFinger => "finger",
+            Tune::LastLine => "last_line",
         }
     }
 
@@ -110,6 +117,8 @@ impl Tune {
             Tune::Pebble => road::pebble(),
             Tune::Brrrr9 => road::brrrr9(),
             Tune::Camp => road::camp(),
+            Tune::OneFinger => one_finger(0.0),
+            Tune::LastLine => one_finger(crate::garden::evening::HURRIED - crate::garden::evening::TUNE),
         });
         (song.key, song.minor) = self.key();
         song.load(self);
@@ -2156,6 +2165,43 @@ fn home() -> Song {
     let start = (rounds * long * SR) as u32;
     s.song.parts.push(Part { start: 0, end: start, next: 1 });
     s.song.parts.push(Part { start, end: start + len(long) as u32, next: 1 });
+    s.done()
+}
+
+/// The music box again, at the end: nobody has wound it. One finger and no left hand, all of the tune
+/// (nobody has ever heard all of it), slower and slower; and it stops one note short, for the last
+/// time. The note is somebody else's (`garden::says`), and it falls where it always should have.
+///
+/// `from`: seconds of it that are passed over.
+fn one_finger(from: f32) -> Song {
+    const STEMS: [Stem; 1] = [stem("box", 1.0, 1.0, 1.0, 1.0, (0.0, 1.0), 0.9, false)];
+    let mut s = Sheet::new("one finger", 96.0, 3.0, &STEMS);
+    s.song.hall = (3.4, 3600.0);
+    s.song.trim = 1.0;
+    (s.song.ladder, s.song.rungs) = ladder(capo(), false);
+    const SPRING: [(f32, f32); 7] = [(-1.0, 92.0), (12.0, 104.0), (46.0, 98.0), (50.0, 108.0), (74.0, 104.0), (84.0, 84.0), (90.0, 44.0)];
+    let free = rubato(&SPRING, 0.0, 0.012);
+    // it takes as long as he does
+    let (first, last) = (free(-1.0), free(90.0));
+    let clock = move |b: f32| 0.35 + (free(b) - first) / (last - first) * (crate::garden::evening::TUNE_LONG - 0.35);
+    let mut sung = read(VERSE);
+    sung.iter_mut().for_each(|e| e.at -= 1.0);
+    sung.extend(read(CHORUS).into_iter().map(|e| Ev { at: e.at + 48.0, ..e }));
+    for e in &sung {
+        let (at, n) = (clock(e.at) - from, e.notes[0] + 12.0);
+        if at < 0.05 {
+            continue;
+        }
+        let c = s.rec(format!("box {n}"), || music_box(n, 1.0));
+        let down = if e.at.rem_euclid(3.0) < 0.1 { 1.0 } else { 0.0 };
+        // (and it does not know how to get the last ones out)
+        let tired = -3.5 * ramp(e.at - 78.0, 12.0);
+        s.strike(at + human(e.at + n, 9.0), 0, c, -26.5 + down + tired, ((n - 80.0) / 24.0).clamp(-0.4, 0.4));
+    }
+    // and there it stays. (It is waiting. So is everybody)
+    let end = ((crate::garden::evening::TUNE_LONG - from + 1.0) * SR) as u32;
+    s.song.parts.push(Part { start: 0, end, next: 1 });
+    s.song.parts.push(Part { start: end, end: end + len(30.0) as u32, next: 1 });
     s.done()
 }
 

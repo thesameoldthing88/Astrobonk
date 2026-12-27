@@ -48,6 +48,31 @@ pub fn kitchen() -> Set {
     s
 }
 
+/// The same glass box where one can walk up to it, with nobody in it: his rock stands against the
+/// wall, and that is how he got out. (`garden::look`. His strawberry he has taken with him.)
+pub fn at_home() -> Set {
+    let mut s = Set::default();
+    glasswork(&mut s.paint);
+    gravel(&mut s.paint);
+    s.paint.append(&castle(), put(-1.22, -0.03, -1.55, turn_y(14.0)));
+    s.paint.append(&palm(), put(1.36, -0.03, -1.45, turn_y(-20.0)));
+    // (the side that is nearest to the window, and to the way out)
+    let stone = [Color::srgb(0.62, 0.60, 0.72), Color::srgb(0.70, 0.68, 0.80)];
+    for (i, (p, r)) in [(Vec3::new(1.48, 0.34, 0.25), Vec3::new(0.62, 0.52, 0.66)), (Vec3::new(1.66, 1.14, 0.10), Vec3::new(0.44, 0.40, 0.48)), (Vec3::new(1.74, 1.78, 0.18), Vec3::new(0.31, 0.27, 0.34))].into_iter().enumerate() {
+        let k = s.paint.mark();
+        s.paint.add_ellipsoid(r, 3, at(p), stone[i % 2]);
+        s.paint.deform_since(k, |q| q + (q - p) * 0.09 * wobble(q * 2.3 + Vec3::splat(i as f32 * 3.0)));
+    }
+    s.paint.append(&postcard_only(), put(0.42, 1.28, BACK + 0.05, turn_z(-4.0)));
+    s
+}
+
+fn postcard_only() -> MeshData {
+    let mut s = Set::default();
+    postcard(&mut s, Transform::IDENTITY);
+    s.paint
+}
+
 fn room(s: &mut Set) {
     let m = &mut s.paint;
     // the wall, and a skirting of tiles behind the counter
@@ -216,7 +241,7 @@ fn palm() -> MeshData {
 }
 
 /// He is saving it.
-fn strawberry() -> MeshData {
+pub fn strawberry() -> MeshData {
     let mut m = MeshData::new();
     let k = m.mark();
     m.add_lathe(&[(0.0, -0.20), (0.055, -0.185), (0.13, -0.08), (0.165, 0.03), (0.15, 0.10), (0.09, 0.14), (0.0, 0.14)], 18, Transform::IDENTITY, Color::srgb(0.96, 0.24, 0.42));

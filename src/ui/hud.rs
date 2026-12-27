@@ -179,6 +179,8 @@ pub fn helmet(
     (phase, run): (Res<RunPhase>, Res<RunState>),
     feel: Res<Feel>,
     curtain: Option<Res<crate::curtain::Curtain>>,
+    // (at Home the stickers come off one after the other, and he sees them go)
+    peel: Option<Res<crate::garden::glass::Stickers>>,
     fresh: Query<(), Added<HudRoot>>,
     mut roots: Query<(&mut UiTransform, &mut Visibility, Has<Always>), Or<(With<HudRoot>, With<super::coop_hud::CoopHudRoot>, With<Always>)>>,
     mut worn: Local<(f32, f32)>,
@@ -206,7 +208,7 @@ pub fn helmet(
         if tf.scale != Vec2::splat(size) {
             tf.scale = Vec2::splat(size);
         }
-        let away = gone >= 1.0 || (run.nobody_fights() && !always);
+        let away = gone >= 1.0 || (run.nobody_fights() && !always && !peel.as_ref().is_some_and(|p| p.stick(&run)));
         v.set_if_neq(if away { Visibility::Hidden } else { Visibility::Inherited });
     }
 }

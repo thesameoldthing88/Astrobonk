@@ -199,6 +199,8 @@ pub struct RunState {
     pub hoard: Option<crate::door::Hoard>,
     /// They have gone through it, and are not on the next world yet. No world runs meanwhile.
     pub between: Option<crate::passage::Between>,
+    /// How far the evening at Home has got (`garden`). Everywhere else it has not begun.
+    pub evening: crate::garden::evening::Evening,
     pub run_seed: u64,       // deterministic seed for world gen + spawns
     pub is_daily: bool,      // this run is the daily seeded challenge
     pub microwave_used: bool,
@@ -421,6 +423,7 @@ impl RunState {
             rung: None,
             hoard: None,
             between: None,
+            evening: default(),
             run_seed: fresh_seed(),
             is_daily: false,
             microwave_used: false,
@@ -538,6 +541,7 @@ impl RunState {
             rung: told.rung,
             hoard: told.hoard,
             between: told.between,
+            evening: told.evening,
             run_seed: told.run_seed,
             is_daily: told.is_daily,
             chest_opens: told.chest_opens,

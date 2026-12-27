@@ -130,6 +130,7 @@ impl Studio {
                 }
             }
         }
+        all.extend([Tune::OneFinger, Tune::LastLine]);
         all
     }
 
@@ -1003,7 +1004,7 @@ impl Mixer {
         let mut wind = SILENCE;
         for (i, h) in self.held.iter_mut().enumerate() {
             let Some(clip) = studio.holds[i].get() else { continue };
-            let slow = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath | Hold::Snow) { 1.1 } else { 0.05 };
+            let slow = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath | Hold::Snow | Hold::Meadow) { 1.1 } else { 0.05 };
             let next = h.level + (h.want - h.level) * glide(slow);
             if next < 1e-3 && h.want == 0.0 {
                 h.level = 0.0;
@@ -1024,7 +1025,7 @@ impl Mixer {
                 continue;
             }
             let (a, b) = (h.level * faint, next * faint);
-            let into = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath | Hold::Snow) { &mut wind } else { &mut crowd };
+            let into = if matches!(Hold::ALL[i], Hold::Radio | Hold::Breath | Hold::Snow | Hold::Meadow) { &mut wind } else { &mut crowd };
             h.pos = clip.mix(into, h.pos, rate, (a, a), (b, b)) % clip.lap() as f64;
             h.level = next;
         }

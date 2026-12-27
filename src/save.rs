@@ -358,6 +358,9 @@ pub struct MetaSave {
     pub hats: HashSet<HatKind>,
     #[serde(deserialize_with = "lenient::or_default")]
     pub hat: Option<HatKind>,
+    /// What is kept of Home (`garden::memory`).
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub home: crate::garden::memory::Memory,
 }
 
 /// What hangs on a suit's hook in the wardrobe.
@@ -451,6 +454,7 @@ impl Default for MetaSave {
             wardrobe: HashMap::new(),
             hats: HashSet::new(),
             hat: None,
+            home: Default::default(),
         }
     }
 }

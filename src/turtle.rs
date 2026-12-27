@@ -151,6 +151,11 @@ pub struct Turtle {
     /// Nothing he does is quick, but a bump is quicker than the rest.
     pub haste: f32,
     walk: Option<Walk>,
+    /// Whoever sees to it himself where he is says how many steps he has taken: only his feet are
+    /// moved then (`garden::him`).
+    pub steps: Option<f32>,
+    /// Where his beak is, in the frame he stands in, for whatever he has in it.
+    pub mouth: Transform,
     now: ([f32; 6], [f32; 6]),
     blink: Blink,
     breath: f32,
@@ -183,6 +188,8 @@ impl Turtle {
             tilt: 0.0,
             haste: 1.0,
             walk: None,
+            steps: None,
+            mouth: Transform::IDENTITY,
             now: ([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], [0.0; 6]),
             blink: Blink { next: 2.0, at: 9.0, long: 0.2 },
             breath: 0.0,
@@ -380,7 +387,9 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         t.breath += dt;
         // ---- his feet, wherever they are standing
         let (mut feet, mut gait): (Feet, _) = (std::array::from_fn(|i| (stood(i), 0.0)), Gait::default());
-        if let Some(w) = &mut t.walk {
+        if let Some(s) = t.steps {
+            (_, feet, gait) = midway(s).gait();
+        } else if let Some(w) = &mut t.walk {
             w.at += dt / STEP;
             if w.at >= w.steps as f32 {
                 let to = w.to;
@@ -410,6 +419,7 @@ fn animate(time: Res<Time<Real>>, cam: Res<TankCam>, mut turtles: Query<(&mut Tu
         let shut = if b < 1.0 { (b * PI).sin().powf(0.6).min(1.0) } else { 0.0 };
 
         let f = figure(&feet, gait, t.now.0, (t.breath * 1.25).sin(), shut);
+        t.mouth = f.head;
         let mut head = None;
         for e in kids.iter() {
             let Ok((part, mut now, _)) = parts.get_mut(e) else { continue };

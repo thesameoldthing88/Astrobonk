@@ -49,8 +49,8 @@ pub const DONG: f32 = 0.62;
 pub const ROUND: f32 = 1.5;
 pub const HUSH: f32 = 2.5;
 pub const ANSWERED: f32 = 2.7;
-/// Home, where nobody comes: seconds till somebody opens.
-const OPENS: f32 = 3.4;
+/// Home, where nobody comes: seconds till he can ring again.
+const AGAIN: f32 = 6.4;
 
 /// Somebody has rung: who, and how long ago. The host says so, and every machine counts on from
 /// there by itself.
@@ -218,14 +218,15 @@ fn hold_still(mut commands: Commands, run: Res<RunState>, mut q: Query<(Entity, 
 }
 
 /// HOST, where nobody fights: the camp's door stands open, for he has only to go. At Home it is
-/// shut, as a door is, and nobody comes when he rings. Somebody opens all the same.
+/// shut, as a door is, and nobody comes when he rings, and nobody opens (`garden`: whoever could is
+/// working).
 fn nobody_comes(mut run: ResMut<RunState>) {
-    let open = run.teleporter_open || run.stage == journey::CAMP || run.rung.is_some_and(|r| r.ago > OPENS);
+    let open = run.stage == journey::CAMP;
     if open != run.teleporter_open {
         run.teleporter_open = open;
     }
     // (and he can ring again as often as he likes, once it is quiet)
-    if run.rung.is_some_and(|r| r.ago > OPENS) {
+    if run.rung.is_some_and(|r| r.ago > AGAIN) {
         run.rung = None;
     }
 }

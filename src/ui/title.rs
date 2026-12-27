@@ -26,7 +26,7 @@ const SET: f32 = 336.0;
 const LIST: f32 = 416.0;
 
 #[allow(clippy::too_many_arguments)]
-pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit>, cut: Res<Cuttings>, cabinet: Res<Cabinet>, mut been: Local<bool>) {
+pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit>, cut: Res<Cuttings>, cabinet: Res<Cabinet>, after: Option<Res<crate::garden::after::Channel>>, mut been: Local<bool>) {
     // the first time, the name comes down before anything else is there to look at
     let fresh = !std::mem::replace(&mut *been, true);
     let late = if fresh { SETTLED - 0.45 } else { 0.0 };
@@ -34,13 +34,18 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
         p.spawn((FitToScreen::Menu, Visibility::Hidden, Node { align_items: AlignItems::FlexStart, flex_shrink: 0.0, ..column(9.0) })).with_children(|p| {
             logo(p, &kit, &cut, fresh).insert(Taken);
             p.spawn((Taken, Node { margin: UiRect { left: Val::Px(30.0), top: Val::Px(-8.0), bottom: Val::Px(4.0), ..default() }, ..default() })).with_children(|p| {
-                p.spawn((chalk(&kit, "one astronaut. one turtle. some distance between them.", 20.0), Motion::from(Vec2::new(-30.0, 0.0), late)));
+                let far = if crate::garden::after::here(&save) { "one astronaut. one turtle. no distance between them." } else { "one astronaut. one turtle. some distance between them." };
+                p.spawn((chalk(&kit, far, 20.0), Motion::from(Vec2::new(-30.0, 0.0), late)));
             });
             labels(p, &kit, &save, late);
         });
         // ---- the corner
         p.spawn((Taken, Node { position_type: PositionType::Absolute, right: Val::Px(16.0), bottom: Val::Px(6.0), ..default() }, Motion::from(Vec2::new(0.0, 440.0), late + 0.12))).with_children(|p| {
-            television(p, &kit, &cabinet, SET, crate::turtle::signal(&save));
+            match after.as_ref().filter(|_| crate::garden::after::here(&save)) {
+                // (he has been Home: somebody else is on, and he watches)
+                Some(channel) => crate::garden::after::television(p, &kit, &cabinet, channel, SET),
+                None => television(p, &kit, &cabinet, SET, crate::turtle::signal(&save)),
+            };
         });
         // (two units of a blend nobody will find: this page is first drawn behind the curtain, and
         // the first blend a graphics card is asked for takes it a moment, on whatever page it is)
@@ -58,6 +63,9 @@ pub fn spawn_main_menu(mut commands: Commands, save: Res<MetaSave>, kit: Res<Kit
         }
     });
 }
+
+/// What it says once he has been Home: everything from here on he is telling somebody.
+const AGAIN: &str = "TELL IT AGAIN";
 
 /// The picture on the big button.
 #[derive(Component)]
@@ -102,7 +110,7 @@ fn shelf(p: &mut Nest, tilt: f32, delay: f32, f: impl FnOnce(&mut Nest)) {
 fn labels(p: &mut Nest, kit: &Kit, save: &MetaSave, late: f32) {
     // the one you came for
     p.spawn((Node { margin: UiRect::vertical(Val::Px(3.0)), ..default() }, Motion::from(Vec2::new(-460.0, 0.0), late).leaning(-0.030).throbbing(0.012, 0.55))).with_children(|p| {
-        big_button(p, kit, "LAUNCH", Patch::Sign(Sign::Rocket), 54.0, None).insert((MenuBtn::Launch, First::default()));
+        big_button(p, kit, if crate::garden::after::here(save) { AGAIN } else { "LAUNCH" }, Patch::Sign(Sign::Rocket), 54.0, None).insert((MenuBtn::Launch, First::default()));
     });
 
     // the same tiny world for everyone today
@@ -191,7 +199,7 @@ pub(super) fn slip(kit: Res<Kit>, note: Res<CoopNote>, open: Res<JoinOpen>, mut 
 pub(super) fn in_session(
     role: Res<NetRole>,
     kit: Res<Kit>,
-    selected: Res<Selected>,
+    (selected, save): (Res<Selected>, Res<MetaSave>),
     mut buttons: Query<(&MenuBtn, &Children, &mut Node)>,
     kids: Query<&Children>,
     mut words: Query<&mut Text, With<ButtonWords>>,
@@ -205,6 +213,7 @@ pub(super) fn in_session(
         let want = match b {
             // (the host launches: what is left to him is what he does it in)
             MenuBtn::Launch if *role == NetRole::Client => "WARDROBE",
+            MenuBtn::Launch if crate::garden::after::here(&save) => AGAIN,
             MenuBtn::Launch => "LAUNCH",
             MenuBtn::HostCoop if *role == NetRole::Host => "STOP HOSTING",
             MenuBtn::HostCoop => "HOST CO-OP",

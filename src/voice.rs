@@ -52,6 +52,9 @@ pub enum Who {
     Judge,
     Rover,
     Shady,
+    /// Dot, through a wall and a window; and Dot, in person (`garden::says`).
+    House,
+    Here,
 }
 
 impl Who {
@@ -63,6 +66,8 @@ impl Who {
             "judge" => Who::Judge,
             "rover" => Who::Rover,
             "shady" => Who::Shady,
+            "house" => Who::House,
+            "here" => Who::Here,
             _ => return None,
         })
     }
@@ -76,6 +81,8 @@ impl Who {
             Who::Judge => "JUDGE ANUBOT",
             Who::Rover => "ROVER",
             Who::Shady => "SHADY GUY",
+            Who::House => "FROM THE HOUSE",
+            Who::Here => "MISSION CONTROL, IN PERSON",
         }
     }
 
@@ -93,6 +100,8 @@ impl Who {
             Who::Judge => 3.0,
             Who::Rover => 1.0,
             Who::Shady => 0.0,
+            Who::House => -4.0,
+            Who::Here => 0.0,
         }
     }
 }
@@ -131,7 +140,7 @@ pub fn script() -> &'static [Part] {
                 let s = |k: &str| l.get(k).and_then(|v| v.as_str());
                 let id = s("id")?;
                 let later = l.get("later").and_then(|v| v.as_bool()).unwrap_or(false);
-                Some(Part { later, ..part(id, Who::of(s("who")?)?, s("when")?, s("text")?, s("hint"), reels().find(&format!("v_{id}"), 0)) })
+                Some(Part { later, ..part(id, Who::of(s("who")?)?, s("when")?, s("text")?, s("hint"), reels().find(&format!("v_{}", s("as").unwrap_or(id)), 0)) })
             })
             .collect();
         // she hums while she waits. It is his song.
@@ -191,6 +200,8 @@ const RULES: &[Rule] = &[
     on("land_pebble",      6,   1.0,  0.0,    2.4,  9.0),
     on("land_brrrr",       6,   1.0,  0.0,    2.4,  9.0),
     on("lunch",            6,   1.0,  0.0,    1.2,  9.0),
+    // (he wakes up at the wreck: `garden::remarks` has the line, once each time)
+    on("wake",             6,   1.0,  0.0,    2.2,  9.0),
     on("rewind",           5,   1.0,  0.0,    2.2,  6.0),
     // ---- The Static ----
     on("static",           8,   1.0,  30.0,   2.8,  6.0),
@@ -212,6 +223,7 @@ const RULES: &[Rule] = &[
     on("hollow_fall",      6,   1.0,  20.0,   0.8,  4.0),
     on("hollow_wait",      6,   1.0,  50.0,   0.0,  6.0),
     on("hollow_answer",    9,   1.0,  0.0,    0.7,  6.0),
+    on("hollow_cards",     9,   1.0,  0.0,    0.7,  6.0),
     on("hollow_gone",      8,   1.0,  20.0,   3.0,  9.0),
     on("boss_down",        6,   1.0,  20.0,   3.8,  6.0),
     on("door",             5,   0.8,  20.0,   10.0, 9.0),
@@ -272,8 +284,11 @@ const RULES: &[Rule] = &[
     on("shady_buy",        7,   0.6,  1.5,    0.15, 1.0),
     on("shady_broke",      7,   1.0,  6.0,    0.10, 0.8),
     on("shady_bye",        6,   0.35, 2.0,    0.15, 1.0),
+    // ---- Home, where everything has its second (`garden::says`) ----
+    on("home",             9,   1.0,  0.0,    0.0,  1.5),
     // ---- the title: a kitchen, late, the radio left on ----
     on("boot",             5,   1.0,  0.0,    2.2,  20.0),
+    on("day",              5,   1.0,  0.0,    2.2,  20.0),
     on("by_hand",          4,   1.0,  0.0,    2.5,  30.0),
     on("title",            2,   1.0,  30.0,   0.9,  10.0),
     on("kitchen_hum",      2,   1.0,  90.0,   0.9,  10.0),
@@ -299,6 +314,12 @@ const ARRIVALS: [&str; 10] = [
 /// What she says when somebody has picked up. (Whoever has brought all of his postcards home is
 /// going to need another one: it is this line and nothing else.)
 const ANSWER: &str = "hollow_answer";
+const CARDS: &str = "hollow_cards";
+
+/// How long it takes to say a line, if anybody has written it (s).
+pub fn how_long(id: &str) -> Option<f32> {
+    script().iter().find(|p| p.id == id).map(|p| p.secs)
+}
 
 /// Each time she has already remarked on something in this run, she is this much less likely to
 /// do it again. (Only Dot. The Judge, the Rover, the man with the coat and The Static are part
@@ -429,9 +450,14 @@ impl Control {
 
     /// One line in particular.
     pub fn line(&mut self, id: &str) {
+        self.line_from(id, 0.0, 0.0);
+    }
+
+    /// The same, from somebody who is over there.
+    pub fn line_from(&mut self, id: &str, pan: f32, db: f32) {
         let Some(part) = script().iter().position(|p| p.id == id) else { return };
         if let Some(rule) = rule(&script()[part].when) {
-            self.wish(part, rule, 0.0, 0.0);
+            self.wish(part, rule, pan, db);
         }
     }
 
@@ -709,11 +735,13 @@ pub fn cue_the_actors(
 /// sometimes whoever is up with him has something to say to that.
 fn the_kitchen(was: &mut Seen, control: &mut Control, save: &MetaSave, bumped: bool, dt: f32) {
     if !std::mem::replace(&mut was.booted, true) {
-        control.moment("boot");
+        // (it is morning there, once he has been home)
+        control.moment(if save.home.times > 0 { "day" } else { "boot" });
         was.kitchen = 5.0;
     }
     was.kitchen -= dt;
-    if !bumped || was.kitchen > 0.0 || control.busy() {
+    // (and nobody is in the kitchen any more: the two of them are on the hill)
+    if !bumped || was.kitchen > 0.0 || control.busy() || save.home.times > 0 {
         return;
     }
     was.kitchen = 30.0 + 22.0 * rand::random::<f32>();
@@ -807,6 +835,10 @@ fn in_the_field(
             control.moment("static_over");
         } else if !onward && crew.0 > 1 && rand::random::<f32>() < 0.5 {
             control.moment("coop_join");
+        } else if !onward && save.home.asleep {
+            // he wakes up, and she has something to say to that, once
+            let by = save.runs.last().and_then(|r| r.got_by);
+            control.line(crate::garden::remarks::wakes(&mut save.home, by, rand::random()));
         } else if !onward && died && rand::random::<f32>() < 0.4 {
             control.moment("rewind");
         } else {
@@ -822,6 +854,11 @@ fn in_the_field(
                 PlanetKind::Home | PlanetKind::Camp => return,
             });
         }
+        return;
+    }
+
+    // ---- at Home, and in the camp, nobody has anything to say about a horde, a clock or a chest
+    if run.nobody_fights() {
         return;
     }
 
@@ -915,7 +952,7 @@ fn in_the_field(
             (BossKind::HollowCosmonaut, Step::Warn, Does::Walk) if b.fight.phase == 0 && b.fight.n >= 9 => control.moment("hollow_front"),
             (BossKind::HollowCosmonaut, Step::Enter, _) if b.fight.phase == 1 => control.moment("hollow_nobody"),
             (BossKind::HollowCosmonaut, Step::Enter, _) if b.fight.phase == 2 => control.moment("hollow_fall"),
-            (BossKind::HollowCosmonaut, Step::Strike, Does::Leave) => control.line(ANSWER),
+            (BossKind::HollowCosmonaut, Step::Strike, Does::Leave) => control.line(if save.home.cards == crate::garden::postcards::ALL { CARDS } else { ANSWER }),
             _ => {}
         }
     }
@@ -1140,7 +1177,7 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("there is a rule for {:?} and nothing to say", r.when));
         }
     }
-    if let Some(id) = ["hum_sorry", "kitchen_1", ANSWER].iter().find(|id| !all.iter().any(|p| p.id == **id)) {
+    if let Some(id) = ["hum_sorry", "kitchen_1", ANSWER, CARDS].iter().find(|id| !all.iter().any(|p| p.id == **id)) {
         return Err(format!("somebody asks for {id:?}, and there is no such line"));
     }
     // the title, the first time the game is ever opened: she picks up, he bumps the glass, and he

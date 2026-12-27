@@ -70,10 +70,16 @@ fn tune(tank: Res<TankCam>, feel: Res<Feel>, tubes: Query<(&Tube, &MaterialNode<
 #[derive(Resource)]
 pub struct Cabinet(Handle<Image>);
 
+impl Cabinet {
+    pub fn picture(&self) -> &Handle<Image> {
+        &self.0
+    }
+}
+
 /// Its size on the board, and where the picture sits in it (centre, half size), units from the
 /// middle.
-const SET: Vec2 = Vec2::new(372.0, 384.0);
-const SCREEN: (Vec2, Vec2) = (Vec2::new(-25.0, 44.0), Vec2::new(117.0, 90.0));
+pub const SET: Vec2 = Vec2::new(372.0, 384.0);
+pub const SCREEN: (Vec2, Vec2) = (Vec2::new(-25.0, 44.0), Vec2::new(117.0, 90.0));
 
 impl FromWorld for Cabinet {
     fn from_world(world: &mut World) -> Self {

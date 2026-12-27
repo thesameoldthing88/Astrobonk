@@ -141,6 +141,13 @@ keeps them all) · `curtain` the iris between scenes, and getting ready in the d
 Looking at it: `photo`, `film`, `gallery` (`--dev`; `tools/dev/win.sh`, `film.sh`) · `ghosts` (`--dev --ghosts`)
 whether anybody is drawn who is not there.
 
+Home (`garden/`, the last level, and all that comes of it): `evening` the ten beats as ONE clock, the same on every
+machine (the host's, `RunState::evening`; every number of the timing is there) · `place` + `look` what stands in the garden, `breeze`
+what the wind has hold of · `dot` HER · `him` who comes over the hill, and what he carries · `glass` what comes off the glass and lies
+down in the grass · `lens` · `says` who says what when · `words` two words on black · `credits` the way back (`names`: the
+one table of names) · `after` the title once he has been here · `memory` what the save keeps of it · `remarks` what she says when he
+wakes · `postcards` nine of them, under nine stones · `film` (`tools/dev/film.sh home ...`).
+
 What the front of house looks into: `sets` small stages away from the world, with a layer, a light and a
 look of their own · `title` the edge of the moon he sits on · `turtle` HIM, his tank, and a bad signal
 (`turtle::tube::television` puts the set on any page; `clear` is how good the picture is; **his name is

@@ -1,5 +1,19 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-27 — Act III, lane P35: Home
+Three minutes in which nobody fights. What was decided differently from the brief, and why, is in `docs/ACT_THREE.md`
+under sections 7 and 8; how it works in `docs/TECHNICAL_REFERENCE.md` 6.7.
+- **The place.** One green hill of 24 m in the evening sun, an oak with a swing, washing (among it a jersey for somebody
+  with four arms and a shell), bees, two metres of fence, a white house with a wok on the roof. Grass, leaves and washing
+  are one material that the wind has hold of (`garden/breeze.wgsl`).
+- **The ten beats** are one clock (`garden/evening.rs`): six acts, a number of seconds, and everything one sees and hears is
+  worked out from that, on every machine the same.
+- **Dot.** She has been a voice. She is seen from behind first, and her hands talk.
+- **Him, out there.** Red from far off, in whatever colour danger has for this player. It is a strawberry.
+- **The credits** go the way back past every world, with everything this player has ever knocked into its ring.
+- **The title afterwards** is the garden at night, the two of them on the hill, and the camp on the television.
+- **What is said:** thirty-four lines that know who got him and how often, and nine postcards under nine stones.
+
 ## 2026-12-26 — Act II, lane P09: the sky does something
 Twice in every stage the world puts on a scene of its own, fifteen to thirty seconds long, that changes what he
 does with his feet. Six of them, two to a world, a row each in `events::ROWS`. What was decided differently from
