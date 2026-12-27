@@ -30,8 +30,8 @@
 #   win.sh 300 <shot_prefix> --dev --gallery horde,horde-boss,suits   (src/gallery.rs has the sheets)
 #   win.sh 300 <shot_prefix> --dev --visit title,wardrobe,where       (src/ui/visit.rs has the stops)
 # And so does somebody who plays, with a pad that is not there (src/input/robot.rs has the language):
-#   win.sh 600 <shot_prefix> --dev --hurry --pad tools/dev/pads/evening.txt
-#   win.sh 900 <shot_prefix> --dev --hurry --reach      every page, and whether a pad gets everywhere on it
+#   win.sh 7200 <shot_prefix> --dev --hurry --pad tools/dev/pads/evening.txt
+#   win.sh 7200 <shot_prefix> --dev --autodrop --hurry --reach      every page, and whether a pad gets everywhere on it
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
 PHOTO=; case " $* " in *" --photo "*|*" --gallery "*|*" --visit "*|*" --pad "*|*" --reach "*) PHOTO=1; EVERY=1; case " $* " in *" --photo-out "*) ;; *) set -- "$@" --photo-out "$PFX";; esac;; esac

@@ -634,8 +634,11 @@ fn play(
         Deed::Stay(what, _) => what == "ground" || what == "feet",
         // (behind a hand of cards a guest walks by himself: `coop::autopilot_local`)
         Deed::Expect(what, which) => what == "walk" || (what == "cap" && which.starts_with("use ")),
+        Deed::Plug(false) => true,
         _ => false,
     };
+    // (with what is not there nobody answers anything)
+    let waits = waits && r.pads[r.hand].who.is_some();
     let step = match deed {
         _ if waits && page == "cards" => {
             // (a hand he has just answered takes its time to go)
