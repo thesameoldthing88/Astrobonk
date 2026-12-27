@@ -1,5 +1,25 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-27 — The second recording session: the bosses, the sky, the neighbours and Dot's missing lines
+What Act II had to make do with arithmetic for is recorded now, with ElevenLabs. The bank grew from 560 recordings to 796
+(49.5 MB, up from 31).
+- **In this build:** a sound of their own for the seven new neighbours (the gnomes keep their silence), the big ones' boots, telephone,
+  music box, sobbing and heart, the six events of the sky, crockery that breaks like crockery, better strings, choir and cymbal, a
+  new first piece for the Moon's fights and a new bed for Mars. All 28 lines that were only printed are spoken, the Cosmonaut's among them, and
+  five of Dot's weak ones are said again.
+- **Waiting in the bank:** the door, the camp, Pebble, Brrrr-9 and Home. A build that has not heard of a name does not ask for it.
+- **What a player reads from a sound did not move:** three beats of the heart that climb and one that falls, the dark 1.7 s into
+  the eclipse, the ground at the end of a falling star.
+- **A mark that is no longer needed is a note, not a failure.** One bank serves all branches, and a line that has been recorded is
+  heard whatever the script says about it.
+- **Somebody who had made none of it listened to all that is new**, and sent some back. The yo-yo, forgotten twice, has its zip, tock,
+  zip. The snow on a television is no longer a radio, and the dust devil no longer a clockwork: seventeen cups went round in it. The
+  telephone rings twice and not once for long. Five lines are said again, one of which had a word wrong ("He stopped").
+- **The big star whistled itself out 0.3 s before it was down.** It is played lower, and lower is longer, but not as long as
+  somebody had guessed. The whistle ends with the ground now.
+- **Not settled:** nobody has listened with ears. The scores in `docs/SOUND.md` §5 are a model's, with what is weak and what was
+  never recorded.
+
 ## 2026-12-26 — Act II, lane P11: the neighbours again, after somebody else had looked
 Somebody who had not made them played with the seven for a day and wrote down what is wrong with them. All of it was right.
 - **The gnome never got to anybody.** Twelve evenings, 154 gnomes, not one hand on a shoulder: it walks, and he runs. (And our

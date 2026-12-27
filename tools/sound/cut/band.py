@@ -1,7 +1,7 @@
 """band.py: the instruments of the score engine, cut from single notes. Works here and in the listening booth's sandbox.
 A held note's loop is baked in: whatever follows hold[1] is what follows hold[0], so the jump back is already seamless."""
 import json, os, sys
-H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(H)))
+H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(H))
 from kit import *
 from kit import signal
 hz = lambda m: 440 * 2 ** ((m - 69) / 12)
@@ -119,7 +119,8 @@ def deliver():
     if only and os.path.exists(p): order = [r["name"] for r in json.load(open(p))]; L.rows = [r for r in json.load(open(p)) if r["name"] not in SHELF] + L.rows; L.rows.sort(key=lambda r: (order.index(r["name"]) if r["name"] in order else 99, r["take"]))       # one instrument again: the others stay as they are
     L.done()
 only = [a for a in sys.argv[1:] if a.startswith("i_")]
-def want(n): return not only or n in only
+MOVED = ("i_cymbal", "i_choir", "i_strings")                 # recorded again in the second session: cut/sky.py delivers them now
+def want(n): return n not in MOVED and (not only or n in only)
 
 # ================================ THE BAND ======================================================
 def solo(g, near, to, **k): return tune(gen(g), near, to, **k)
@@ -159,7 +160,7 @@ if want("i_stab"):
     for gs, near, to in ((("6Wl4F9Hyifees3Ts5RoQ", "we6MQXrGTbcY1xvIIKuf"), 48.05, 48), (("lIbhmiNIoxqvJeTrImSB", "C6VPRfT1ukU7AebMi7CZ"), 59.9, 60)):
         x = together(*[(sit(pluck(g, near, to), (-.35, .35)[i]), .006 * i, 0) for i, g in enumerate(gs)]); x = punch(eq(x, bell=((420, -3, .8), (2600, 2, .8))), 4, .04, flat=.5); shelve("i_stab", struck(x, to, .42, tail=.25, scrub=False, floor=-12, side=.9), to, list(gs), "brass, short and cheeky")
     ps = ("kqUjvYJIyikOCD5aWunH", "WLPDKQgyXxUO3ELfo6VJ"); x = together(*[(sit(solo(g, 71.9, 72), (-.3, .3)[i]), .004 * i, 0) for i, g in enumerate(ps)]); x = struck(punch(x, 5, .05, flat=.6), 72, .38, tail=.24, scrub=False, floor=-12); shelve("i_stab", x, 72, list(ps), "trumpets, one bright bite")
-if want("i_tuba"):
+if "i_tuba" in only:                                           # no score asks for a tuba: it is cut only when it is named, and is not in the bank
     for g, near, to in (("5UgH7Nwr4tbktItTy4gV", 39.1, 31), ("5UgH7Nwr4tbktItTy4gV", 39.1, 38), ("5UgH7Nwr4tbktItTy4gV", 39.1, 45)):
         x = punch(pluck(g, near, to), 5, .07, flat=.8); shelve("i_tuba", struck(eq(x, bell=((900, 4, .7),)), to, .62, tail=.4, scrub=False, floor=-14), to, [g], "a tuba saying poomp")
 if want("i_kazoo"):
@@ -178,7 +179,7 @@ if want("i_cymbal"):
 if want("i_glock"):
     for g, near, to in (("eVFwzp4F2ouA3n7dSFKe", 102.2, 91), ("OWIsNhF2tDcw0msX43QD", 103.16, 98), ("9hSEAELOUOabrS1CYFnk", 104.1, 105)):
         x = pluck(g, near, to, harm=1); shelve("i_glock", struck(x, to, 1.2, tail=.7, after=.06), to, [g], "a toy glockenspiel")
-if want("i_acc"):
+if "i_acc" in only:                                            # nor for an accordion
     for to, n, g in ((48, 48.2, ("5g4gXrDfmIP83OKyyoOy", "LZtBekajR16YqKOV8ZfQ")), (60, (60.2, 60.1), ("E5dyPu5TLstpq0M2VRo9", "f0TrvJlCB8qwF6BmnXfF")), (72, 72.1, ("J2QsnFKyBtJtYETPxaR0", "9b4qrIKcWHSUyvUh2XPb"))):
         hold("i_acc", eq(crowd(g, n, to, spread=(-1, 6), late=(0, .004), under=-8), bell=((3500, -4, .7),)), to, list(g), "an accordion with one button down, two reeds a breath apart", least=1.4, atk=.025, floor=-20, how=.7, trem=.3, cross=.25)
 if want("i_pizz"):

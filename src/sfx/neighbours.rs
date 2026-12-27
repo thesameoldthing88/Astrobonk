@@ -1,5 +1,5 @@
-//! What the new neighbours sound like (`neighbours::noise` plays them). All of these are played
-//! by arithmetic until somebody records them; where there is a recording that will do, it is
+//! What the new neighbours sound like (`neighbours::noise` plays them) without their own recordings:
+//! by arithmetic, and where the bank has something else that will do, it is
 //! lent to them, at another speed.
 
 use super::*;

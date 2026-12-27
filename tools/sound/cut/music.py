@@ -1,5 +1,5 @@
 """music.py: the MUSIC lane, cut again from nothing: fights, bosses, drums, beds, static, shop.   (venv/bin/python cut/music.py [name ...])"""
-import sys, os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kit import *
 ONLY = set(sys.argv[1:])
 L = Lane("music")
@@ -47,7 +47,8 @@ def song(name, take, gid, bpm, beats, a, b, lag, key, minor=True, how="over", cr
     L.put(name, take, top(y), ids=[gid], why=why, loop=True, bpm=bpm, beats=beats, bars=b - a, key=key, minor=minor, quality=5, **more)
 
 # ---- the riots --------------------------------------------------------------------------------
-song("fight_moon", 0, "s0BU8q1Kt2NXewR7w1EW", 124, 4, 6, 42, 0.006, 2, head=8, tail=-10, why="fuzz guitar, handclaps, organ and a theremin lead; a real band with a stomping backbeat")
+# (the first take of fight_moon, and bed_mars, were recorded again in the second session: music2.py delivers them. Only by name are the old ones cut.)
+if ONLY & {"fight_moon", "fight_moon_0"}: song("fight_moon", 0, "s0BU8q1Kt2NXewR7w1EW", 124, 4, 6, 42, 0.006, 2, head=8, tail=-10, why="fuzz guitar, handclaps, organ and a theremin lead; a real band with a stomping backbeat")
 song("fight_moon", 1, "56tYqxdhJWj2xuhp5Q3F", 124, 4, 20, 56, 0.000, 2, head=28, bell=[(110, 3, .7), (280, 1.5, .8), (5200, -2.5, .6)], why="the spacier one: theremin tune, music box, claps, brass; Dm Dm Am C")
 song("fight_mars", 0, "9VLFfYFPQ9Y4CdXnhVxC", 132, 4, 1, 49, -0.008, 4, head=12, bell=[(270, -2.5, .8), (75, 1, .8)], why="whistle and baritone guitar over galloping toms, a one-bar stop in the middle")
 song("fight_mars", 1, "3cebmuLBOFaDGKTLrlGr", 132, 4, 28, 56, -0.006, 4, bell=[(130, 2, .7), (6500, -1.5, .6)], src=lambda x: straighten(x, 132, 2), why="surf-western gallop, the whistle has the tune; straightened to the grid and up two semitones")
@@ -193,7 +194,7 @@ if want("bed_moon"):
     n = int(34 * SR); y = np.zeros((2, n)); layer(y, STR[36], 38, -6, 3, 1, 1.5, highs=260); layer(y, STR[48], 50, -10, 8, 2, 1.5, highs=420)
     sine(y, GLASS[0], 50, -6, 1, 2, 2); sine(y, GLASS[1], 57, -8, 2, 3, 2); sine(y, GLASS[0], 62, -10, 4, 3, 3, where=-.3); sine(y, GLASS[1], 69, -14, 5, 2, 4, where=.3); sine(y, GLASS[3], 74, -20, 6, 5, 6)
     y = even(y); y = y * .6 + hall(y, 4.0, .8, lo=120); bed("bed_moon", 2, True, y, [STR[36], STR[48]] + GLASS[:2] + GLASS[3:], "a glassy pad on D and A, distant")
-if want("bed_mars"):
+if ONLY & {"bed_mars", "bed_mars_0"}:
     n = int(36 * SR); y = np.zeros((2, n)); layer(y, STR[36], 40, -3, 1, 2, 1.5, highs=230); layer(y, STR[48], 47, -8, 2, 3, 2.5, highs=420); layer(y, STR[36], 28, -10, 3, 1, 2, highs=200); layer(y, STR[48], 52, -11, 4, 2, 3, highs=360)
     y = turn(even(y), lambda z: eq(z, bell=[(207.6, -8, 6), (415.3, -10, 5)])); w = gen("tSCSqQvPReh49WbEYqFR"); w = ring(w, 60, 1, 1, 27, 0, 1.5); w = loop(np.concatenate([w, w], 1)[:, :n + 2 * SR], 2.0); y = level(y, -20) + level(turn(w, lambda z: eq(z, lows=140, highs=900, bell=[(330, 8, 3)])), -31)
     tw = np.zeros((2, n))
