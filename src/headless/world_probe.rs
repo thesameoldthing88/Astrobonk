@@ -254,6 +254,7 @@ pub fn world_probe_watch(
     coins: Query<&crate::pickups::Pickup, Added<crate::pickups::Pickup>>,
     (gems, enemy_assets): (Query<&MeshMaterial3d<StandardMaterial>>, Res<crate::enemies::EnemyAssets>),
     ghosts: Query<(Ref<Enemy>, &Transform, &MeshMaterial3d<crate::horde::HordeMat>)>,
+    marked: Query<(), With<crate::bestiary::Tracked>>,
     mut last: Local<HashMap<Entity, Vec3>>,
 ) {
     let dt = time.delta_secs();
@@ -275,7 +276,9 @@ pub fn world_probe_watch(
 
     if probe.daynight && dt > 0.0 {
         // how far each walker moved this tick over how far its own speed takes it — alone, so
-        // the crowd's separation shoves are not in the number: that is its pace
+        // the crowd's separation shoves are not in the number: that is its pace. (Not while a Beacon
+        // Tick has its mark on somebody: then everybody far away runs)
+        let hunted = !marked.is_empty();
         let mut seen = HashMap::with_capacity(last.len());
         for (e, en, tf) in &horde {
             seen.insert(e, en.dir);
@@ -287,7 +290,7 @@ pub fn world_probe_watch(
                 && en.knock.length() < 0.05;
             let alone = hash.near(tf.translation, 3.0).all(|(o, p)| o == e || p.distance(tf.translation) > 2.5);
             let clear = astronauts.iter().all(|a| sphere::arc_dist(en.dir, *a, r) > 4.0);
-            if !walker || !alone || !clear {
+            if hunted || !walker || !alone || !clear {
                 continue;
             }
             // the CHORD: a tick's angle is ~1e-3 rad, where acos(dot) quantizes in f32

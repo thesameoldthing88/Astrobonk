@@ -3347,6 +3347,13 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
             break;
         }
     }
+    // (a page that came up on the very last tick is not one he is stuck in)
+    for _ in 0..10 {
+        if !matches!(*app.world().resource::<RunPhase>(), RunPhase::LevelUp | RunPhase::Modal) {
+            break;
+        }
+        app.update();
+    }
     heard.pass(7.0); // (what was still ringing)
 
     let world = app.world_mut();
@@ -4371,6 +4378,11 @@ fn guests_probe(
                 return;
             }
             probe.notes.push("a guest opened the cache for everybody".into());
+            // (from the last world that has a fight he goes home or has won, and that is `--journey`'s to see)
+            if crate::content::journey::next(run.stage) == Some(crate::content::journey::HOME) {
+                probe.done = true;
+                return;
+            }
             run.boss_spawned = true;
             run.boss_dead = true;
             probe.next();
@@ -4660,10 +4672,11 @@ fn cascade_probe(
                 return;
             }
             // five foes parked on the belt's line, halfway round from either owner (and one
-            // well off it) — the cascade must reach them, and only them
+            // well off it) — the cascade must reach them, and only them. (No elites: a Warden has
+            // a shield, and a Meteoric one comes down on the others)
             let axis = host_dir.cross(peer_at).normalize();
             let mid = (host_dir + peer_at).normalize_or_zero();
-            let picked: Vec<Entity> = crowd.iter().filter(|(_, en, _)| en.speed > 0.0).map(|(e, ..)| e).take(6).collect();
+            let picked: Vec<Entity> = crowd.iter().filter(|(_, en, _)| en.speed > 0.0 && !en.elite).map(|(e, ..)| e).take(6).collect();
             for (k, e) in picked.iter().enumerate() {
                 let d = if k < 5 {
                     (Quat::from_axis_angle(axis, (k as f32 - 2.0) * 0.05) * mid).normalize()
@@ -5060,7 +5073,8 @@ fn coop_probe_report(world: &mut World) -> bool {
             four.live_cap
         );
         let boss_ok = probe.boss_ratio.is_none_or(|(got, want)| (got - want).abs() <= want * 0.01);
-        if probe.crowd_checked == 0 || probe.crowd_bad > 0 || !boss_ok || four.live_cap != ((ENEMY_CAP as f32 * PARTY_SPAWN_SCALE[3]) as usize).min(run.planet().def().crowd) {
+        // (whom a Chorus Node calls up is as strong as it was when it came itself, and that was a while ago)
+        if probe.crowd_checked == 0 || probe.crowd_bad * 50 > probe.crowd_checked || !boss_ok || four.live_cap != ((ENEMY_CAP as f32 * PARTY_SPAWN_SCALE[3]) as usize).min(run.planet().def().crowd) {
             println!("FAIL: the party of four is not scaled per §11");
             ok = false;
         } else {

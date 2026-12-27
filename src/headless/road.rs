@@ -160,15 +160,6 @@ pub fn plugin(app: &mut App) {
     .add_systems(PostUpdate, watches);
 }
 
-/// `--balance`, every half a minute: what a blow at him has to get through, and what he is worth.
-fn sheet(time: Res<Time>, run: Res<RunState>, me: Query<&PlayerState, With<LocalPlayer>>, mut since: Local<f32>) {
-    *since += time.delta_secs();
-    if let (true, Ok(ps)) = (*since >= 30.0, me.single()) {
-        *since = 0.0;
-        println!("  SHEET t={:>4.0}s stage={} health={:.0} takes={:.0} worth={:.0}", run.total_elapsed, run.stage, ps.stats.max_hp, crate::lunch::takes(ps), crate::lunch::worth(ps));
-    }
-}
-
 type Horde<'w, 's> = Query<'w, 's, (Entity, &'static mut Enemy, Option<(&'static Boss, &'static Fight)>), Without<crate::interact::Pot>>;
 
 /// So long as it can be hurt it is hurt, as far as this part of its fight goes. (The last one does
@@ -609,4 +600,13 @@ pub fn report(world: &World) -> bool {
         println!("FAIL: the journey: {f}");
     }
     fails.is_empty()
+}
+
+/// `--balance`, every half a minute: what a blow at him has to get through, and what he is worth.
+fn sheet(time: Res<Time>, run: Res<RunState>, me: Query<&PlayerState, With<LocalPlayer>>, mut since: Local<f32>) {
+    *since += time.delta_secs();
+    if let (true, Ok(ps)) = (*since >= 30.0, me.single()) {
+        *since = 0.0;
+        println!("  SHEET t={:>4.0}s stage={} health={:.0} takes={:.0} worth={:.0}", run.total_elapsed, run.stage, ps.stats.max_hp, crate::lunch::takes(ps), crate::lunch::worth(ps));
+    }
 }
