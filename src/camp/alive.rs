@@ -1,7 +1,7 @@
 //! What moves at the camp by itself, or because somebody has touched it. (Presentation: it reads what
 //! has happened, [`Stirred`], and nothing reads it.)
 
-use super::house::{Does, Pictured, Stand, Thing, Yard};
+use super::house::{Does, Pictured, Stand, Thing, Yard, LANTERN, PICTURE};
 use super::{looks, mast, Stirred};
 use crate::bits::Bits;
 use crate::messages::{Sfx, SfxAt};
@@ -59,7 +59,7 @@ pub fn move_things(
     mut wind: Local<(f32, f32)>,
     yards: Query<&Yard>,
     stands: Query<(&Stand, &GlobalTransform), Without<Does>>,
-    mut parts: Query<(&Does, &ChildOf, &mut Transform, &mut Visibility, Option<&mut PointLight>), Without<Stand>>,
+    mut parts: Query<(&Does, &ChildOf, &mut Transform, &mut Visibility, Option<&mut PointLight>, Option<&mut SpotLight>), Without<Stand>>,
 ) {
     let t = about.time.elapsed_secs();
     let dt = about.time.delta_secs().min(0.1);
@@ -74,7 +74,7 @@ pub fn move_things(
     // (once there are other lights somebody has seen to that one too)
     let lantern = if house.pieces() >= 1 || calm { 1.0 } else { works(t) };
     let on = about.cam.as_ref().map_or(0.0, |c| c.power * (1.0 - 0.55 * c.lost));
-    for (does, up, mut tf, mut vis, lamp) in &mut parts {
+    for (does, up, mut tf, mut vis, lamp, spot) in &mut parts {
         match *does {
             Does::Spins => tf.rotation = Quat::from_rotation_z(wind.1),
             Does::Mast { held, nth } => {
@@ -99,16 +99,31 @@ pub fn move_things(
                 let axis = (own.inverse() * Vec3::Y.cross(way)).normalize_or(Vec3::X);
                 tf.rotation = Quat::from_axis_angle(axis, a) * Quat::from_rotation_z(0.05);
             }
+            // (it sways with what it hangs on)
+            Does::Beam(aim, _) => {
+                let a = 0.5 * mast::rings(about.stirred.mast, 4);
+                tf.rotation = aim * Quat::from_rotation_y(a) * Quat::from_rotation_x(a * 0.6);
+            }
             Does::LanternLight | Does::SetLight | Does::Light(_) | Does::Glass => {}
         }
-        if let Some(mut lamp) = lamp {
-            let lumens = match *does {
-                Does::LanternLight => 16_000.0 * lantern,
-                Does::SetLight => 15_000.0 * on,
-                _ => continue,
-            };
-            if (lamp.intensity - lumens).abs() > 1.0 {
-                lamp.intensity = lumens;
+        if lamp.is_none() && spot.is_none() {
+            continue;
+        }
+        // (what is not there yet, or not all of it, gives as much less light)
+        let there = stands.get(up.parent()).map_or(1.0, |(_, at)| at.scale().x.clamp(0.0, 1.0));
+        let lumens = there * match *does {
+            Does::LanternLight => crate::sets::lumens(LANTERN, 2.0) * lantern,
+            Does::SetLight => crate::sets::lumens(PICTURE, 1.9) * on,
+            Does::Light(lumens) | Does::Beam(_, lumens) => lumens,
+            _ => 0.0,
+        };
+        let old = lamp.as_ref().map(|l| l.intensity).or(spot.as_ref().map(|l| l.intensity)).unwrap_or(0.0);
+        if (old - lumens).abs() > 1.0 {
+            if let Some(mut l) = lamp {
+                l.intensity = lumens;
+            }
+            if let Some(mut l) = spot {
+                l.intensity = lumens;
             }
         }
     }

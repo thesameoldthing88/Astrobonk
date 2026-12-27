@@ -15,6 +15,7 @@ use crate::scenery::{mesh, moon, Tins};
 use crate::sphere;
 use crate::worlds::camp::{self as ground, Spot};
 use crate::worn::Parts;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 
 /// What makes one camp different from another.
@@ -95,6 +96,8 @@ pub enum Thing {
     /// The washing line, and the strings of lights.
     Wires,
     Lights,
+    /// What the lamp on the mast shines on.
+    Beam,
     Awning,
     Lantern,
     Card(usize),
@@ -121,7 +124,17 @@ pub enum Does {
     Hangs(f32),
     /// A light that is only there (lumens it has when it is on).
     Light(f32),
+    /// The light of the lamp on the mast, the one that one sees and the one that falls on something: which
+    /// way it goes when nobody has knocked, and lumens.
+    Beam(Quat, f32),
 }
+
+/// How much light a lamp here lays on the ground under it (lux), where there is not much else: a
+/// string of bulbs, the one lantern, the picture on whoever sits in front of it, the lamp on the mast.
+const BULBS: f32 = 2_300.0;
+pub const LANTERN: f32 = 3_000.0;
+pub const PICTURE: f32 = 900.0;
+const ON_THE_CHAIRS: f32 = 5_200.0;
 
 /// The world it is on, and what it is painted with.
 pub struct Site<'a> {
@@ -184,7 +197,23 @@ pub fn card_at(site: &Site, nth: usize) -> Transform {
     Transform::from_translation(hung).with_rotation(sphere::frame_quat(up, -out))
 }
 
+/// Where somebody stands who looks at the nth card and is not in the way of it: at that side of it where the
+/// post is, and as near as the post lets him.
+pub fn beside(site: &Site, nth: usize) -> Vec3 {
+    let (card, [a, b], post) = (card_at(site, nth), site.line(), ground::spot(ground::POST));
+    let along = card.rotation * Vec3::X;
+    let there = |out: f32| (card.translation + along * along.dot(b - a).signum() * 0.76 + card.rotation * Vec3::Z * out).normalize_or(Vec3::Y);
+    [0.50, 0.65, 0.80].map(there).into_iter().find(|at| sphere::arc_dist(*at, post, ground::RADIUS) > 0.62).unwrap_or(there(0.95))
+}
+
+/// Where the set looks.
+pub fn between_the_chairs() -> Spot {
+    mean(ground::SEATS[0], ground::SEATS[1])
+}
+
 const MIDDLE: Spot = (0.3, 0.4);
+/// How large a circle the lamp on the mast lights, metres from its middle.
+const POOL: f32 = 1.9;
 
 pub struct Kit<'a> {
     pub meshes: &'a mut Assets<Mesh>,
@@ -205,7 +234,10 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
             if does != Some(Does::Glass) {
                 // (what the lens goes up to when he sits down is all there from close by)
                 let near = matches!(what, Thing::Set | Thing::Chair(_) | Thing::Wires | Thing::Sock | Thing::Mugs);
-                part.insert(MeshMaterial3d(if near { close.clone() } else { made.clone() }));
+                match what {
+                    Thing::Beam => part.insert((MeshMaterial3d(kit.tins.shaft.clone()), NotShadowCaster, NotShadowReceiver)),
+                    _ => part.insert(MeshMaterial3d(if near { close.clone() } else { made.clone() })),
+                };
             }
             if let Some(does) = does {
                 part.insert(does);
@@ -234,7 +266,7 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
     stand!(Thing::Shelf, site.stand(ground::SHELF, (0.4, 0.4), 0.03), still(looks::shelf(p, &house.books, house.of)));
     let tv = stand!(
         Thing::Set,
-        site.stand(ground::SET, mean(ground::SEATS[0], ground::SEATS[1]), 0.02),
+        site.stand(ground::SET, between_the_chairs(), 0.02),
         vec![(looks::television(p), id, None), (looks::glass(), id, Some(Does::Glass))],
     );
     light(commands, tv, looks::PICTURE + Vec3::new(0.0, 0.05, 0.75), Color::srgb(0.55, 0.86, 1.0), 0.0, 5.5, Does::SetLight);
@@ -254,7 +286,7 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
         stand!(Thing::Chair(0), to_set(0), still(looks::chair(p, &looks::MINE)));
     } else {
         // (it leans there and waits; a stone does, till then)
-        let set = site.stand(ground::SET, mean(ground::SEATS[0], ground::SEATS[1]), 0.0);
+        let set = site.stand(ground::SET, between_the_chairs(), 0.0);
         let leans = Transform::from_translation(set.transform_point(Vec3::new(-0.86, 0.0, 0.12))).with_rotation(set.rotation * turn_y(24.0));
         stand!(Thing::Chair(9), leans, still(looks::chair_folded(p)));
         stand!(Thing::Chair(0), to_set(0), still(looks::stool(p, 31)));
@@ -286,8 +318,21 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
             .map(|(nth, piece)| (piece.mesh, id, Some(if piece.flag { Does::Flag } else { Does::Mast { held: piece.held, nth } })))
             .collect();
         let mast = stand!(Thing::Mast, leans, parts);
+        let _ = mast;
+        // the last of it: a light over two chairs
         if mast::shine(house.parts, crate::content::journey::Mast::Lamp).is_some() {
-            light(commands, mast, mast::LAMP - Vec3::Y * 0.9, Color::srgb(1.0, 0.82, 0.52), 46_000.0, 15.0, Does::Light(46_000.0));
+            let from = leans.transform_point(mast::LAMP - Vec3::Y * 0.10);
+            let on = site.over(between_the_chairs(), 0.0);
+            let far = from.distance(on);
+            let aim = Transform::from_translation(from).looking_at(on, from.normalize_or(Vec3::Y));
+            let lumens = crate::sets::lumens(ON_THE_CHAIRS, far);
+            let beam = stand!(Thing::Beam, id, from, vec![(looks::beam(p, far, POOL), aim, Some(Does::Beam(aim.rotation, 0.0)))]);
+            commands.spawn((
+                SpotLight { color: Color::srgb(1.0, 0.82, 0.52), intensity: lumens, range: far + 4.0, outer_angle: (POOL / far).atan(), inner_angle: (0.55 * POOL / far).atan(), shadows_enabled: false, ..default() },
+                aim,
+                Does::Beam(aim.rotation, lumens),
+                ChildOf(beam),
+            ));
         }
     }
     let roof = site.over((0.0, 7.0), 2.78);
@@ -316,7 +361,10 @@ pub fn put_up(commands: &mut Commands, root: Entity, house: &House, site: &Site,
     if n >= 1 {
         let wires = stand!(Thing::Lights, id, (hook + roof) * 0.5, still(strings));
         for at in lit {
-            light(commands, wires, at - at.normalize_or(Vec3::Y) * 0.35, warm, 9_000.0, 7.0, Does::Light(9_000.0));
+            let up = at.normalize_or(Vec3::Y);
+            let at = at - up * 0.35;
+            let lumens = crate::sets::lumens(BULBS, at.distance(site.planet.surface_point(up)));
+            light(commands, wires, at, warm, lumens, 7.0, Does::Light(lumens));
         }
     }
 
@@ -379,6 +427,7 @@ impl Plugin for LooksPlugin {
             .add_systems(Update, ((keep, line::hang, line::develop).chain(), alive::move_things, ring::hang, ring::turn, view::glaze, view::tune).run_if(any_with_component::<Yard>))
             .add_systems(Update, (alive::breathe, alive::knees, view::tap.after(crate::player::gather_local_input)).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
             .add_systems(Update, porch::wait.run_if(in_state(crate::AppState::InRun)))
+            .add_systems(Update, view::looks_up.after(crate::milo::animate).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
             .add_systems(Update, view::chatter.run_if(in_state(crate::AppState::InRun).and(crate::world_live)).run_if(super::here))
             .add_systems(
                 PostUpdate,

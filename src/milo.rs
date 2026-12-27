@@ -187,6 +187,11 @@ impl Milo {
     pub fn head(&self) -> Entity {
         self.parts.head
     }
+
+    /// He sits, and has done so for a moment.
+    pub fn seated(&self) -> bool {
+        self.anim.sit > 0.95
+    }
 }
 
 /// The spotlight of an astronaut's flashlight, and whether it is lit right now.

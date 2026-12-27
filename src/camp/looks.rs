@@ -499,6 +499,29 @@ pub fn lantern(p: &Paints, lit: bool) -> MeshData {
     m
 }
 
+/// What one sees of the light of the lamp on the mast: from where it burns (the origin) along -Z, `far` metres,
+/// and `wide` metres round at the end of it. `LightMaterial`: hot at the lamp, and nothing much where it
+/// lands, for there it is light on the ground.
+pub fn beam(p: &Paints, far: f32, wide: f32) -> MeshData {
+    let mut m = MeshData::new();
+    let c = p.glow_of(rgb(0xFFD08A) * 0.34, Glow::Steady).with_alpha(1.0);
+    let round = 20;
+    let rings = [(0.0f32, 1.0f32), (0.08, 0.74), (0.24, 0.46), (0.50, 0.26), (0.78, 0.11), (1.0, 0.0)];
+    let out = |i: usize| {
+        let a = i as f32 / round as f32 * TAU;
+        Vec3::new(a.cos(), a.sin(), 0.0)
+    };
+    let on = |t: f32, i: usize| out(i) * (0.10 + (wide - 0.10) * t) - Vec3::Z * far * t;
+    for w in rings.windows(2) {
+        for i in 0..round {
+            let k = m.mark();
+            m.push(&[on(w[1].0, i), on(w[0].0, i), on(w[0].0, i + 1), on(w[1].0, i + 1)], &[out(i), out(i), out(i + 1), out(i + 1)], &[0, 1, 2, 0, 2, 3], Transform::IDENTITY, c);
+            m.fade_since(k, |v| w[usize::from(v == 0 || v == 3)].1);
+        }
+    }
+    m
+}
+
 /// Somebody to hit: the flight bag, stuffed, on a stick, and what the Judge's clerk left behind. It
 /// turns about its foot when it is hit (`dummy`).
 pub fn dummy(p: &Paints) -> MeshData {

@@ -152,7 +152,8 @@ fn told(mut asked: ResMut<Asked>, run: Res<RunState>, mut bent: ResMut<Bent>, mu
             touch.write(Touched(Place::Set));
         }
         "picture" => {
-            stand((ground::LINE.0 + 0.6, ground::LINE.1 - 0.8), ground::LINE);
+            // (right in front of it, as anybody would)
+            stand((ground::LINE.0 + 1.0, ground::LINE.1 - 0.5), ground::LINE);
             bent.0 = Some(asked.nth);
         }
         "dummy" => stand((ground::DUMMY.0 - 1.5, ground::DUMMY.1 + 1.0), ground::DUMMY),
@@ -251,11 +252,22 @@ pub fn offers(place: Place, save: &crate::save::MetaSave, host: Parts) -> bool {
 }
 
 /// Looking at the pictures: one after the other with left and right, and with anything else he
-/// straightens up again.
-fn bend(acts: Res<Acts>, run: Res<RunState>, save: Res<crate::save::MetaSave>, mut touched: MessageReader<Touched>, mut bent: ResMut<Bent>, mut me: Query<(&mut InputIntent, &PlayerState), With<LocalPlayer>>, mut sfx: MessageWriter<crate::messages::SfxMsg>, mut stick: Local<f32>) {
+/// straightens up again. He stands beside it meanwhile, and goes there on his own feet: whoever looks at
+/// it through this glass would have his helmet in front of it.
+#[allow(clippy::too_many_arguments)]
+fn bend(
+    (time, acts, run, save): (Res<Time>, Res<Acts>, Res<RunState>, Res<crate::save::MetaSave>),
+    planet: Option<Res<CurrentPlanet>>,
+    mut touched: MessageReader<Touched>,
+    mut bent: ResMut<Bent>,
+    mut me: Query<(&mut InputIntent, &PlayerState, &mut Player), With<LocalPlayer>>,
+    mut sfx: MessageWriter<crate::messages::SfxMsg>,
+    mut stick: Local<f32>,
+    mut goes: Local<(Option<usize>, f32)>,
+) {
     let asked = touched.read().any(|t| t.0 == Place::Line);
     let n = pictures(&save);
-    let Ok((mut intent, ps)) = me.single_mut() else { return };
+    let Ok((mut intent, ps, mut p)) = me.single_mut() else { return };
     let Some(nth) = bent.0 else {
         if asked && n > 0 && run.stage == journey::CAMP {
             (bent.0, *stick) = (Some(0), 1.0);
@@ -277,6 +289,24 @@ fn bend(acts: Res<Acts>, run: Res<RunState>, save: Res<crate::save::MetaSave>, m
         }
     }
     *intent = InputIntent { forward: intent.forward, light: intent.light, ..default() };
+    let (Some(nth), Some(planet)) = (bent.0, planet) else { return };
+    if goes.0 != bent.0 {
+        *goes = (bent.0, 0.0);
+    }
+    goes.1 += time.delta_secs();
+    let site = house::Site { planet: &planet };
+    let (to, card) = (house::beside(&site, nth), house::card_at(&site, nth).translation);
+    let far = sphere::arc_dist(p.dir, to, ground::RADIUS);
+    // (somebody may stand there already, and then where he is will do)
+    if far > 0.14 && goes.1 < 2.6 {
+        intent.wish = (to - p.dir * to.dot(p.dir)).normalize_or_zero() * (far / 0.7).clamp(0.22, 0.75);
+    } else {
+        let (up, k) = (p.dir, 1.0 - (-time.delta_secs() * 8.0).exp());
+        let at = (card - up * card.dot(up)).normalize_or(p.facing);
+        let f = turned(p.facing, at, up, k);
+        p.facing = (f - up * f.dot(up)).normalize_or(at);
+        p.look = p.facing;
+    }
 }
 
 /// The host is player 0 on everybody's machine; on a joiner's what is his comes over the wire.
@@ -560,6 +590,7 @@ pub fn self_check() -> Result<(), String> {
     alive::self_check()?;
     ring::self_check()?;
     line::self_check()?;
+    view::self_check()?;
     page::self_check()?;
     door::self_check()?;
     // from the slab he is offered nothing, and from in front of a thing exactly that thing

@@ -9,6 +9,7 @@ use super::house::{self, Does, Stand, Thing, Yard};
 use super::{looks, smooth, Bent, Stirred};
 use crate::input::{Act, Acts};
 use crate::messages::{Sfx, SfxMsg};
+use crate::milo::{Milo, MiloPart};
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::save::MetaSave;
 use crate::scenery::kit::turn_x;
@@ -37,8 +38,42 @@ pub struct Lens {
     pub line: f32,
     /// Where it is on the line.
     card: Option<Transform>,
-    /// Which seat it looked over the shoulder of, and from where.
-    shoulder: Option<Transform>,
+    /// How it goes in from behind the seat he took.
+    way: Option<Way>,
+}
+
+/// Over his shoulder, then over his head, and down in front of the glass. (Straight from the one to the
+/// other it would go in at the back of his helmet and out at the visor.)
+#[derive(Clone, Copy)]
+struct Way {
+    from: Vec3,
+    over: Vec3,
+    near: Vec3,
+    /// What it looks at, first and last, and which way is up there.
+    looks: [Vec3; 2],
+    ups: [Vec3; 2],
+}
+
+impl Way {
+    /// `seat`: the ground under him. `face`: which way the glass looks, from its middle.
+    fn new(seat: Vec3, up: Vec3, glass: Vec3, face: Vec3, set_up: Vec3) -> Self {
+        let to = (glass - seat - up * (glass - seat).dot(up)).normalize_or(up.any_orthonormal_vector());
+        let left = up.cross(to);
+        Self {
+            // behind him, a little higher than his head, and to that side of it where nobody sits
+            from: seat + up * 1.62 - to * 1.75 + left * 0.62,
+            over: seat + up * 2.9 - to * 0.1 + left * 0.6,
+            near: glass + face * NEAR_GLASS,
+            looks: [glass.lerp(seat + up * 0.9, 0.18), glass],
+            ups: [up, set_up],
+        }
+    }
+
+    fn at(&self, k: f32) -> Transform {
+        let u = 1.0 - k;
+        let eye = self.from * (u * u) + self.over * (2.0 * k * u) + self.near * (k * k);
+        Transform::from_translation(eye).looking_at(self.looks[0].lerp(self.looks[1], k), self.ups[0].lerp(self.ups[1], k))
+    }
 }
 
 /// How good the picture is, by how much of a mast there is; the last of them could be a window.
@@ -96,21 +131,15 @@ pub fn lean_in(
         let up = p.dir;
         let seat = planet.surface_point(p.dir);
         let glass = set.transform_point(looks::PICTURE);
-        if sat || lens.shoulder.is_none() {
-            // behind him, a little higher than his head, and to that side of it where nobody sits
-            let to = (glass - seat - up * (glass - seat).dot(up)).normalize_or(p.facing);
-            let right = to.cross(up);
-            let eye = seat + up * 1.62 - to * 1.75 - right * 0.62;
-            lens.shoulder = Some(Transform::from_translation(eye).looking_at(glass.lerp(seat + up * 0.9, 0.18), up));
-        }
-        let face = set.rotation * turn_x(looks::LEANS) * Vec3::Z;
-        let near = Transform::from_translation(glass + face * NEAR_GLASS).looking_at(glass, set.rotation * Vec3::Y);
-        let over = lens.shoulder.unwrap_or(near);
+        let own = Way::new(seat, up, glass, set.rotation * turn_x(looks::LEANS) * Vec3::Z, set.rotation * Vec3::Y);
+        // (and back the same way, wherever he has got to by then)
+        let way = if sat { own } else { lens.way.unwrap_or(own) };
+        lens.way = Some(way);
         let k = smooth(lens.glass);
-        *cam = between(between(*cam, over, smooth(lens.over)), near, k * smooth(lens.over));
+        *cam = between(*cam, way.at(k), smooth(lens.over));
         long_lens(&mut proj, k);
     } else {
-        lens.shoulder = None;
+        lens.way = None;
     }
     if lens.line > 0.0 {
         let nth = bent.0.and_then(|n| find(Thing::Card(n)));
@@ -127,6 +156,16 @@ pub fn lean_in(
         }
     } else {
         lens.card = None;
+    }
+}
+
+/// He looks up at the picture he is bent over, and so may whoever stands next to him. (After
+/// `milo::animate`, which says every frame where his head belongs.)
+pub fn looks_up(lens: Res<Lens>, me: Query<&Milo, With<LocalPlayer>>, mut heads: Query<&mut Transform, (With<MiloPart>, Without<Milo>)>) {
+    if let (true, Ok(milo)) = (lens.line > 0.0, me.single()) {
+        if let Ok(mut head) = heads.get_mut(milo.head()) {
+            head.rotation *= Quat::from_rotation_x(0.36 * smooth(lens.line));
+        }
     }
 }
 
@@ -206,4 +245,39 @@ pub fn glaze(mut commands: Commands, new: Query<(Entity, &Does), (Added<Does>, W
             commands.entity(e).insert(Pane { clear: reception(pieces, 99.0), fine: false, near: true });
         }
     }
+}
+
+pub fn self_check() -> Result<(), String> {
+    use crate::worlds::camp::{self as ground, SEATS};
+    let planet = crate::planet::CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Camp);
+    let site = house::Site { planet: &planet };
+    let set = site.stand(ground::SET, house::between_the_chairs(), 0.02);
+    let (glass, face) = (set.transform_point(looks::PICTURE), set.rotation * turn_x(looks::LEANS) * Vec3::Z);
+    // all four of them sit: the lens of each goes in without touching anybody's helmet (0.44 m of it, and
+    // that much again), and ends in front of the glass
+    let heads = SEATS.map(|s| site.over(s, 1.28));
+    for (i, seat) in SEATS.into_iter().enumerate() {
+        let up = ground::spot(seat);
+        let way = Way::new(planet.surface_point(up), up, glass, face, set.rotation * Vec3::Y);
+        for step in 0..=60 {
+            let at = way.at(step as f32 / 60.0);
+            if let Some(n) = heads.iter().position(|h| h.distance(at.translation) < 0.86) {
+                return Err(format!("the camp: on the way to the picture the lens of whoever sits on {i} runs into the head on {n}"));
+            }
+        }
+        let end = way.at(1.0);
+        if (end.translation.distance(glass) - NEAR_GLASS).abs() > 0.01 || end.forward().dot(-face) < 0.999 {
+            return Err(format!("the camp: whoever sits on {i} ends up looking at the set from the side"));
+        }
+    }
+    // whoever looks at a picture stands beside it, on his feet, and not in the post
+    for nth in 0..house::CARDS {
+        let (card, him) = (house::card_at(&site, nth), house::beside(&site, nth));
+        let eye = card.transform_point(Vec3::new(0.0, -house::CARD.y * 0.52, NEAR_CARD));
+        let head = planet.surface_point(him) + him * 1.28;
+        if eye.distance(head) < 0.86 || crate::sphere::arc_dist(him, ground::spot(ground::POST), ground::RADIUS) < 0.55 {
+            return Err(format!("the camp: whoever looks at picture {nth} is in the way of it"));
+        }
+    }
+    Ok(())
 }

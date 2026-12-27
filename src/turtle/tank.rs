@@ -129,7 +129,7 @@ fn glasswork(m: &mut MeshData) {
     }
     for x in [-w, w] {
         for z in [GLASS, BACK] {
-            m.add_tube(&[Vec3::new(x, -0.3, z), Vec3::new(x, HIGH, z)], &[0.022, 0.022], 6, Transform::IDENTITY, Color::srgb(0.66, 0.80, 0.86));
+            m.add_tube(&[Vec3::new(x, -0.3, z), Vec3::new(x, HIGH, z)], &[0.022, 0.022], 6, Transform::IDENTITY, Color::srgb(0.30, 0.42, 0.52));
         }
     }
 }

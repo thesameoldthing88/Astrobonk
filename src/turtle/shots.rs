@@ -147,9 +147,10 @@ pub fn stage(door: usize) -> Staging {
         0 => Staging { eye: WIDE_EYE, aim: wide(), fov: 41.0, him: facing(HERE, DOORWARDS), hall: true, ..at_night(Left::AtFirst) },
         1 => Staging { eye: Vec3::new(0.12, 1.14, 4.75), aim: Vec3::new(0.06, 0.70, 0.0), him: facing(Vec3::new(-0.20, 0.0, -1.32), 0.0), ..at_night(Left::AtFirst) },
         2 => Staging { eye: Vec3::new(0.02, 1.00, 4.35), aim: Vec3::new(-0.10, 0.62, -0.6), fov: 33.0, him: facing(Vec3::new(ROCK_FROM - 1.70, 0.0, ROCK_Z), FRAC_PI_2), ..at_night(Left::Moved) },
+        // (as high as the slit between the rim and the lid: that is where his face is)
         3 => Staging {
-            eye: Vec3::new(0.55, 1.75, 5.0),
-            aim: Vec3::new(1.72, 1.72, -0.6),
+            eye: Vec3::new(0.55, 2.74, 5.0),
+            aim: Vec3::new(1.62, 1.84, -0.6),
             fov: 37.0,
             lamp: (Vec3::new(1.2, 3.9, 3.4), Vec3::new(1.7, 1.7, -0.6)),
             him: facing(Vec3::new(ON_TOP, ROCK_TOP, ROCK_Z), FRAC_PI_2),

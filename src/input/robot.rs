@@ -10,7 +10,8 @@
 //! down south / up south   one half of it
 //! stick left 0 1 for 1.5  so far to the right, so far up; without `for` it stays there
 //! until cards 30          a page: title join wardrobe chart tomes settings[:tab] results ground
-//!                         camp cards chest shop offer pause down. In so many seconds, or it has failed
+//!                         camp cards chest shop offer pause down. In so many seconds, or it has failed.
+//!                         until friend: somebody else is here too; until sat: all of them sit
 //! to QUESTS               the finger, with the cross, to what says so
 //! take LAUNCH             the same, and YES
 //! go chest                on foot, looking where he goes, and USE: chest shop greed magnet moai
@@ -173,7 +174,7 @@ enum Deed {
     End,
 }
 
-const PAGES: [&str; 15] = ["title", "join", "wardrobe", "chart", "tomes", "settings", "results", "ground", "camp", "cards", "chest", "shop", "offer", "pause", "down"];
+const PAGES: [&str; 17] = ["title", "join", "wardrobe", "chart", "tomes", "settings", "results", "ground", "camp", "cards", "chest", "shop", "offer", "pause", "down", "friend", "sat"];
 
 /// Every button by the name people have for it, and by the one Bevy has.
 fn button_called(name: &str) -> Option<GamepadButton> {
@@ -383,6 +384,8 @@ pub struct Glass<'w, 's> {
     texts: Query<'w, 's, (&'static Text, &'static ComputedNode, &'static InheritedVisibility)>,
     kids: Query<'w, 's, &'static Children>,
     caps: Query<'w, 's, (Entity, &'static crate::ui::caps::Keycap, &'static InheritedVisibility)>,
+    /// (who is really here, and not in a photograph)
+    men: Query<'w, 's, &'static crate::milo::Milo, Or<(With<Player>, With<crate::remote::RemoteAstronaut>)>>,
 }
 
 impl Glass<'_, '_> {
@@ -429,6 +432,9 @@ impl Glass<'_, '_> {
     }
 
     fn is_page(&self, want: &str) -> bool {
+        if want == "friend" || want == "sat" {
+            return self.men.iter().count() > 1 && (want == "friend" || self.men.iter().all(|m| m.seated()));
+        }
         let (name, tab) = want.split_once(':').unwrap_or((want, ""));
         self.page() == name && (tab.is_empty() || self.leaf().panel.is_some_and(|p| p.label().eq_ignore_ascii_case(tab)))
     }

@@ -485,7 +485,8 @@ pub fn update_banners(
     let room = if (news.is_none() && caption.is_none()) || announced {
         None
     } else {
-        let taken = glass.taken();
+        // (nothing is in the way of what is said under the television: it stands in front of all of it)
+        let taken = if show { Vec::new() } else { glass.taken() };
         // (what is up stays where it is. The next one starts from the best place there is.)
         let up = strips.iter().any(|(s, ..)| s.open);
         let still = memory.room.filter(|r| up && edges.contains(&r.edge) && free(whole, &taken, r.edge, r.mid, size(r.wide)));

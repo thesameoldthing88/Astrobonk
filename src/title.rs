@@ -595,6 +595,7 @@ fn turns_up(what: Thing) -> f32 {
         Thing::Kettle => 0.63,
         Thing::Boot => 0.65,
         Thing::Lights => 0.71,
+        Thing::Beam => 0.78,
         Thing::Slab => 0.80,
     }
 }
