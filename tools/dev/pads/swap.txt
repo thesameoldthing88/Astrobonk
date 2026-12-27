@@ -1,0 +1,15 @@
+# A KEY THAT WAS PUT SOMEWHERE ELSE, and the game started again. Two runs over one save:
+#   A=$(mktemp -d)
+#   APPDATA=$A tools/dev/win.sh 600 PREFIX-1 --dev --hurry --pad tools/dev/pads/swap.txt
+#   APPDATA=$A tools/dev/win.sh 900 PREFIX-2 --dev --hurry --pad tools/dev/pads/swapped.txt
+until title 120; wait 1.5; press south; wait 0.5
+take SETTINGS; until settings 20; wait 0.5; press rb; wait 0.6; press rb; until settings:hands 10; wait 0.8; shot hands
+to USE; expect on USE E; press south; wait 0.6; shot asks; key KeyG; wait 0.6; expect on USE G; shot answered
+to BLINK; press south; wait 0.6; press lb; wait 0.6; shot blink                 # and a button of the pad
+to JUMP; press south; wait 0.6; key KeyG; wait 0.5                              # it is taken: they change places
+expect on JUMP G; expect says have changed places; shot places
+to USE; expect on USE SPACE; press south; wait 0.6; key KeyG; wait 0.5; expect on USE G
+to JUMP; expect on JUMP SPACE; press south; wait 0.6; key Escape; wait 0.5      # ESC leaves it as it was
+expect on JUMP SPACE; expect page settings:hands
+to PAUSE; press south; wait 0.6; key KeyP; wait 0.5; expect on PAUSE P
+press east; until title 10; end

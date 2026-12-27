@@ -997,6 +997,10 @@ screen is the visual anthem: three fat cards, hover-tilt, rarity glow, weapon/it
 actual chunky 3D model on a turntable. HUD stays cornered mid-run — the planet is the star.
 
 ### Audio
+> **Changed by the user on 2026-12-25:** every effect, instrument, band and voice is now recorded with
+> ElevenLabs. `docs/SOUND.md` wins over this section where they differ. The synthesised set described
+> here is what plays when the recordings are not there.
+
 **Procedural-synth SFX (canon):** all SFX are in-code WAV synthesis — a coherent **toy-laser /
 retro-future** identity (square-wave lasers, noise-burst impacts, a pitched "BONK" on melee — the
 title is a promise). Every SFX is parameterized so rarity/crit/evolution reuse the same synth with

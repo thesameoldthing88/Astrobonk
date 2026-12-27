@@ -1,0 +1,77 @@
+ASTROBONK playtest build @COMMIT@
+
+HOW TO START
+1. Right-click the zip and choose "Extract All" first. Do not run it from inside the zip.
+2. Double-click ASTROBONK.exe.
+3. Windows may say it protected your PC, because this build is not signed.
+   Click "More info", then "Run anyway".
+4. Turn the sound on.
+The curtain opens once everything has been drawn behind it. On an older computer the first
+start of an evening can take up to a minute. Somebody walks up and down for you meanwhile.
+
+CONTROLS
+W A S D        move
+Mouse          look
+Space          jump
+Shift or Ctrl  slide (press it in the air to slam)
+E              use chests, shops and shrines
+F              flashlight
+Q              blink, once you own the item for it
+1 2 3 4        pick a card (R deals again, B bans one, X skips)
+Esc            pause and settings
+Arrows, Enter  every menu, if you would rather leave the mouse alone
+F11            full screen, or a window
+
+WITH A PAD (any pad: plug it in and touch it, and the words on the glass turn to it)
+left stick     move (a small push is a small step)
+right stick    look
+the four on the right:
+  the lower    jump, and yes on every page
+  the left     use
+  the right    slide and slam, and back on every page
+  the upper    flashlight
+triggers       left one jumps, right one slides: for when a thumb is on the stick
+right bumper   blink
+menu button    pause, and the big button of whatever page you are on
+Settings, HANDS: every key and every button can be put somewhere else. FEEL: how fast it
+turns, upside down, how hard it shakes, jump and slide by pressing once.
+
+Your weapons fire by themselves. You steer.
+To go fast: slide down into a crater and jump on the way out.
+A new save starts with the Moon alone. Win there once, and the next run can go on to Mars.
+
+PLAYING WITH A FRIEND (up to four)
+You all need this same build (the version beside QUIT on the title screen has to be the
+same for everybody), and to be on the same home network.
+1. One of you chooses HOST CO-OP on the title screen and starts a run. If Windows asks
+   about the firewall, allow it on private networks.
+   The address to read out is on the title screen and in the pause menu.
+2. The others choose JOIN CO-OP, type that address (or paste the message it came in with
+   Ctrl V) and press Enter. You can come in while a run is going on.
+Not on the same network? The host has to forward UDP port 5011 in the router, or all of
+you use the same VPN.
+
+After a run the friends wait for the host, who starts the next one. Meanwhile they can
+change suits: press Enter on the results page.
+
+IF IT RUNS SLOWLY
+The game watches this itself and draws the 3D picture a little softer when the
+computer cannot keep up. To choose by hand: Esc, Settings, DISPLAY, 3D RESOLUTION.
+
+IF SOMETHING BOTHERS YOU
+Esc, then Settings: screen shake, flashes, captions, volume, text size.
+
+WHAT I WOULD LOVE TO HEAR FROM YOU
+- When did you first feel fast?
+- What got you in the end, and did you see it coming?
+- Was there a moment when you did not know what to do?
+- Did any sound get on your nerves?
+- With a pad: did your thumbs ever look for a button that was somewhere else?
+- Did you press ENTER for another run, and why (or why not)?
+
+IF IT DOES NOT START OR LOOKS WRONG
+If the graphics driver refuses, the game starts itself again and asks another one, up to
+twice. It tells you when none of them would: then a new graphics driver nearly always helps.
+Send me the newest file in this folder (paste the line into the File Explorer address bar):
+%APPDATA%\astrobonk\logs
+and tell me what you saw. A photo of the screen helps a lot.
