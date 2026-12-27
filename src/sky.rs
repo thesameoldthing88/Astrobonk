@@ -292,6 +292,20 @@ fn drive_sky(
     // from space the air is drawn deeper than it is, or the halo would be a hair
     let away = ((cam.translation().length() - planet.radius - 12.0) / 90.0).clamp(0.0, 1.0);
     s.air = Vec4::new(planet.radius, p.air_height.lerp(p.air_height.max(4.2), away), p.air_thick, run.sun_shrink.min(0.99));
+    // (whoever leaves the garden goes up through a blue sky and out of it: `garden::lens`)
+    if planet.kind == PlanetKind::Home {
+        let out = ((cam.translation().length() - planet.radius - 45.0) / 150.0).clamp(0.0, 1.0);
+        if out > 0.0 {
+            let k = out * out * (3.0 - 2.0 * out);
+            let night = paint_world(PlanetKind::Moon);
+            s.ink = s.ink.lerp(night.ink, k);
+            for (day, dark) in s.paint.iter_mut().zip(night.paint) {
+                *day = day.truncate().lerp(dark.truncate(), k).extend(day.w + (dark.w - day.w) * k);
+            }
+            s.stars = Vec4::new(night.stars.x, night.stars.y * k, 0.0, 0.0);
+            s.air_day.w *= 1.0 - k;
+        }
+    }
     s.ink.w = now * 0.0011;
 
     if daynight::has_farside(planet.kind) {

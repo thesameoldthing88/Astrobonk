@@ -9,7 +9,7 @@ use crate::ui::kit::{self, Sticker, CREAM};
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, dark.run_if(in_state(crate::AppState::InRun).and(resource_exists::<RunState>)));
+    app.add_systems(Update, dark.run_if(in_state(crate::AppState::InRun).and(resource_exists::<RunState>))).add_systems(OnEnter(crate::AppState::Results), lifts).add_systems(OnEnter(crate::AppState::MainMenu), lifts);
 }
 
 const SIZE: f32 = 92.0;
@@ -39,6 +39,24 @@ fn heads(run: &RunState, cam: Option<(&Camera, &GlobalTransform)>, scale: f32, s
     [clamp(out[0], half.x, size.x * 0.5 - half.x), clamp(out[1], size.x * 0.5 + half.x, size.x - half.x)]
 }
 
+/// Seconds before the end in which the green dot goes out.
+const GOES: f32 = 1.5;
+
+/// How dark it is.
+fn over(e: &ev::Evening) -> f32 {
+    if e.act == Act::Over {
+        return 1.0;
+    }
+    (1.0 - smooth(ev::RISE.0, ev::RISE.0 + 2.6, e.t)).max(smooth(ev::OVER - GOES, ev::OVER - 0.1, e.t))
+}
+
+/// The credits have a darkness of their own.
+fn lifts(mut commands: Commands, page: Query<Entity, With<Dark>>) {
+    for e in &page {
+        commands.entity(e).try_despawn();
+    }
+}
+
 fn dark(
     mut commands: Commands,
     run: Res<RunState>,
@@ -50,13 +68,13 @@ fn dark(
     mut words: Query<(&Word, &mut Sticker, &mut Visibility)>,
 ) {
     let e = &run.evening;
-    let on = run.stage == crate::content::journey::HOME && e.act == Act::Dark && e.t < ev::RISE.0 + 3.0;
+    let on = run.stage == crate::content::journey::HOME && (e.act == Act::Dark && (e.t < ev::RISE.0 + 3.0 || e.t > ev::OVER - GOES) || e.act == Act::Over);
     let Ok(id) = page.single() else {
         if on {
             let size = windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height()) / scale.0);
             let at = heads(&run, cam.iter().next(), scale.0, size);
             commands
-                .spawn((Dark, crate::film::InThePicture, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(Color::BLACK), GlobalZIndex(70)))
+                .spawn((Dark, crate::film::InThePicture, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(Color::BLACK.with_alpha(over(e))), GlobalZIndex(70)))
                 .with_children(|p| {
                     for (i, word) in ["ASTRO", "BONK"].into_iter().enumerate() {
                         p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(at[i].x - 300.0), top: Val::Px(at[i].y - SIZE * 0.62), width: Val::Px(600.0), justify_content: JustifyContent::Center, ..default() })
@@ -73,12 +91,12 @@ fn dark(
         return;
     }
     for mut b in &mut back {
-        kit::set(&mut b, BackgroundColor(Color::BLACK.with_alpha(1.0 - smooth(ev::RISE.0, ev::RISE.0 + 2.6, e.t))));
+        kit::set(&mut b, BackgroundColor(Color::BLACK.with_alpha(over(e))));
     }
     for (w, mut s, mut seen) in &mut words {
         let from = [ev::ASTRO, ev::BONK_WORD][w.0];
         // (each is there at once; and both go into the dark they stand in before it lifts)
-        let shown = e.t >= from && e.t < ev::RISE.0;
+        let shown = e.act == Act::Dark && e.t >= from && e.t < ev::RISE.0;
         seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         let k = smooth(ev::RISE.0 - 1.1, ev::RISE.0 - 0.1, e.t);
         Sticker::paint(&mut s, CREAM.mix(&Color::BLACK, k));

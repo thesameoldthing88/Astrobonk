@@ -700,7 +700,12 @@ pub fn cue_the_actors(
                     desk.say(Cmd::Quiet);
                 }
                 if let (Some(run), Some(end)) = (&stage.run, &stage.ended) {
-                    the_results(run.result, end.time, &save, stage.ring.as_deref(), &mut control);
+                    if run.stage == crate::content::journey::HOME && run.result == Some(RunResult::Victory) {
+                        // (she has said what there was to say)
+                        control.forget();
+                    } else {
+                        the_results(run.result, end.time, &save, stage.ring.as_deref(), &mut control);
+                    }
                     was.died = run.result == Some(RunResult::Death);
                 }
                 was.at = None;

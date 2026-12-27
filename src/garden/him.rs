@@ -96,7 +96,7 @@ fn minds(t: &mut Turtle, e: &Evening, stands: &Transform, near: Option<Vec3>) {
     let to_him = bed.map_or(Vec2::new(0.0, 0.05), toward);
     t.look = Vec2::new(0.0, 0.04).lerp(to_him, 0.7);
     if e.act > Act::Lies {
-        (t.look, t.reach) = (to_him, 0.55);
+        (t.look, t.reach, t.lids) = (to_him, 0.55, [1.0; 2]);
         return;
     }
     match stopped_for(now) {
@@ -121,7 +121,7 @@ fn minds(t: &mut Turtle, e: &Evening, stands: &Transform, near: Option<Vec3>) {
         // now there is only him
         if now > ev::LOOKS {
             let long = smooth(ev::LOOKS, ev::LOOKS + 1.5, now);
-            (t.lids, t.tilt, t.reach) = ([1.0 + 0.35 * long; 2], 0.24 * (smooth(ev::LOOKS + 1.3, ev::LOOKS + 2.6, now) - smooth(ev::STEPS - 1.0, ev::STEPS, now)), 0.1 + 0.25 * long);
+            (t.lids, t.tilt, t.reach) = ([1.0 + 0.72 * long; 2], 0.24 * (smooth(ev::LOOKS + 1.3, ev::LOOKS + 2.6, now) - smooth(ev::STEPS - 1.0, ev::STEPS, now)), 0.1 + 0.25 * long);
         }
         // one more step, and his neck a little ahead of him
         let last = smooth(ev::STEPS, ev::BONK - 0.12, now);

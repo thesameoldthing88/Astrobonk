@@ -685,7 +685,7 @@ pub fn tuft(m: &mut MeshData, p: &[Vec3; 3], tf: Transform, n: usize, high: f32,
 
 /// The three greens a blade goes through.
 pub fn greens(p: &Paints) -> [Vec3; 3] {
-    [v3(p.lit(0x6E9E3E)), v3(p.lit(0xA3C14C)), v3(p.lit(0xEBE389))]
+    [v3(p.lit(0x5F9A44)), v3(p.lit(0x8FBC50)), v3(p.lit(0xD6DE80))]
 }
 
 /// Everything that can be walked round, for whoever checks that nobody can look into it.

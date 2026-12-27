@@ -51,6 +51,9 @@ const FOV: f32 = 0.70;
 /// How many of them are really there in a ring; the dust says how many more.
 const RIDERS: u32 = 460;
 
+/// From how far one looks at the wreck in the end, m.
+const LANDS: f32 = 17.0;
+
 /// When the receipt may come.
 pub const ALL: f32 = STARS + EACH * (WAY.len() - 1) as f32 + WRECK;
 
@@ -108,6 +111,8 @@ struct Words;
 struct Fades(f32, f32, Color);
 #[derive(Component)]
 struct Hint;
+#[derive(Component)]
+struct Lifts;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Credits>()
@@ -149,7 +154,9 @@ fn begin(mut commands: Commands, run: Res<RunState>, mut c: ResMut<Credits>, mut
         lens,
         Transform::default(),
     ));
-    commands.spawn((Struck, Words, crate::film::InThePicture, Pickable::IGNORE, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }));
+    // (the garden went out in the dark, `words`, and out of it come the stars)
+    commands.spawn((Struck, Lifts, crate::film::InThePicture, Pickable::IGNORE, GlobalZIndex(1), Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(Color::BLACK)));
+    commands.spawn((Struck, Words, GlobalZIndex(2), crate::film::InThePicture, Pickable::IGNORE, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }));
 }
 
 fn strike(mut commands: Commands, mut c: ResMut<Credits>, up: Query<Entity, With<Struck>>, mut rig: Query<&mut Camera, With<PlayerRig>>) {
@@ -181,7 +188,7 @@ fn count(time: Res<Time<Real>>, films: Option<Res<crate::film::Reel>>, mut c: Re
 /// While one of them is laid, whoever paints the sky thinks we are over it.
 fn hold_sky(mut c: ResMut<Credits>, mut skies: ResMut<Assets<SkyMaterial>>) {
     let c = c.bypass_change_detection();
-    if c.frames <= 4 || c.laid == 0 {
+    if c.frames <= 4 {
         c.sky = skies.iter().next().map(|(_, s)| s.clone());
     } else if c.t < STARS + 1.0 {
         if let Some(sky) = &c.sky {
@@ -264,6 +271,8 @@ fn lay(
         let ones = save.home.rings.get(&kind).map(|r| r.iter().map(|(w, k)| (*w, *k)).collect::<Vec<_>>()).unwrap_or_default();
         let mut ones: Vec<(Who, u32)> = ones.into_iter().filter(|o| o.1 > 0).collect();
         ones.sort_by_key(|o| (std::cmp::Reverse(o.1), String::from(o.0)));
+        // (what is as large as a man there is as large as a house on a marble)
+        let fits = (r / PlanetKind::Moon.def().radius).sqrt().min(1.0);
         let mut dust = Vec3::ZERO;
         let mut moons = 0;
         for (who, k) in &ones {
@@ -274,12 +283,12 @@ fn lay(
                 let (mesh, mat, size, far, lift) = match who {
                     Who::Enemy(e) => {
                         let Some((mesh, mat)) = horde.coarse_meshes.get(e).or(horde.meshes.get(e)).zip(horde.mats.get(e)) else { continue };
-                        (mesh, mat, e.def().scale * d.range(1.5, 2.1), d.range(ORBIT_NEAR, ORBIT_FAR), d.range(-1.0, 1.0).powi(3) * 0.035)
+                        (mesh, mat, e.def().scale * fits * d.range(1.5, 2.1), d.range(ORBIT_NEAR, ORBIT_FAR), d.range(-1.0, 1.0).powi(3) * 0.035)
                     }
                     Who::Boss(b) => {
                         let Some(mesh) = horde.boss_meshes.get(b) else { continue };
                         moons += 1;
-                        (mesh, &horde.horde_mat, b.def().scale * 1.3, ORBIT_FAR + 0.12 + 0.05 * (moons % 5) as f32, d.range(-0.05, 0.05))
+                        (mesh, &horde.horde_mat, b.def().scale * fits * 1.3, ORBIT_FAR + 0.12 + 0.05 * (moons % 5) as f32, d.range(-0.05, 0.05))
                     }
                 };
                 let p = (Quat::from_axis_angle(axis, a) * u * far + axis * lift) * r;
@@ -307,7 +316,7 @@ fn lay(
     };
     if let (PlanetKind::Mars, Some(horde)) = (kind, &horde) {
         if let Some(mesh) = horde.boss_meshes.get(&BossKind::Anubot) {
-            let size = BossKind::Anubot.def().scale * 1.7;
+            let size = BossKind::Anubot.def().scale * 2.7;
             let mut tf = lies(0.10, 0.34);
             // on his side, and he has taken his gavel with him
             tf.translation += tf.rotation * Vec3::Y * 0.34 * size;
@@ -318,7 +327,7 @@ fn lay(
     }
     if kind == PlanetKind::Pebble {
         let mut tf = lies(-0.22, 0.42);
-        tf.scale = Vec3::splat(r * 0.13);
+        tf.scale = Vec3::splat(r * 0.24);
         commands.spawn((Hand, Mesh3d(meshes.add(crate::scenery::mesh(glove()))), MeshMaterial3d(tins.made.clone()), tf, ChildOf(set)));
     }
 }
@@ -400,12 +409,17 @@ fn past(n: usize, u: f32, world: &CurrentPlanet, ship: Vec3, aspect: f32) -> Sho
     let (r, right) = (world.radius, brow.cross(face));
     let side = if n % 2 == 0 { -1.0 } else { 1.0 };
     if WAY[n] == journey::CAMP {
-        // the last one does not go by. It comes, and there it is
-        let k = 1.0 - (1.0 - u.min(1.0)).powi(3);
-        let far = r * (60.0f32.ln() + (4.6f32.ln() - 60.0f32.ln()) * k).exp();
-        let from = Quat::from_axis_angle(brow, 0.25 * (1.0 - k)) * (ship * 0.80 + brow * 0.45 + face * 0.25).normalize();
-        let up = (ship - from * ship.dot(from)).normalize_or(brow);
-        return Shot { eye: from * far, turn: framed(-from, up, Vec2::new(0.0, 0.30 * k), aspect) };
+        // the last one does not go by. It comes, and one gets off: there is the ship, and there are
+        // two chairs
+        let k = 1.0 - (1.0 - (u / 0.86).min(1.0)).powi(3);
+        let foot = world.surface_point(ship);
+        let side = brow * 0.45 + face * 0.25;
+        let back = (side - ship * side.dot(ship)).normalize_or(ship.any_orthonormal_vector());
+        let far = ((60.0 * r).ln() * (1.0 - k) + LANDS.ln() * k).exp();
+        let high = 1.05 + (0.33 - 1.05) * smooth(0.35, 1.0, k);
+        let eye = foot + (ship * high.sin() + back * high.cos()) * far;
+        let at = foot * smooth(12.0 * r, 1.5 * r, far) + ship * 1.5;
+        return Shot { eye, turn: framed((at - eye).normalize(), ship, Vec2::new(0.0, 0.34 * smooth(0.6, 1.0, k)), aspect) };
     }
     // far off, then all at once here, and slowly by
     let v = u * 2.0 - 1.0;
@@ -413,7 +427,7 @@ fn past(n: usize, u: f32, world: &CurrentPlanet, ship: Vec3, aspect: f32) -> Sho
     let eye = (face * 3.7 + brow * 0.75 - right * side * along) * r;
     // it stays on its side of the picture until it leaves it
     let out = smooth(0.70, 1.0, u);
-    let ndc = Vec2::new(side * (0.40 + 1.75 * out), -0.02 - 0.10 * v);
+    let ndc = Vec2::new(side * (0.46 + 1.75 * out), -0.02 - 0.10 * v);
     Shot { eye, turn: framed(-eye.normalize(), brow, ndc, aspect) }
 }
 
@@ -437,7 +451,8 @@ fn fly(
 ) {
     let c = c.bypass_change_detection();
     let Ok((cam, mut tf, mut layers, mut look, mut fill)) = eye.single_mut() else { return };
-    if let Some((n, u)) = leg(c.t) {
+    // (as long as there are only stars it waits where the first of them will be a dot)
+    if let Some((n, u)) = leg(c.t.max(STARS)) {
         let kind = journey::stop(WAY[n]).world;
         let world = CurrentPlanet::from_kind(kind);
         let aspect = cam.logical_viewport_size().map_or(16.0 / 9.0, |s| s.x / s.y.max(1.0));
@@ -525,7 +540,8 @@ fn cards(mut commands: Commands, mut c: ResMut<Credits>, kit: Res<Kit>, save: Re
             position_type: PositionType::Absolute,
             left,
             width: Val::Percent(wide),
-            top: if last { Val::Percent(54.0) } else { Val::Percent(0.0) },
+            padding: UiRect::horizontal(Val::Px(18.0)),
+            top: if last { Val::Percent(56.0) } else { Val::Percent(0.0) },
             height: if last { Val::Percent(40.0) } else { Val::Percent(100.0) },
             align_items: AlignItems::Center,
             justify_content: justify,
@@ -541,7 +557,7 @@ fn cards(mut commands: Commands, mut c: ResMut<Credits>, kit: Res<Kit>, save: Re
                             // somebody has to sign here
                             p.spawn((Fades(a + 0.5, b, CREAM), Node { width: Val::Px(420.0), height: Val::Px(3.0), margin: UiRect::top(Val::Px(62.0)), ..default() }, BackgroundColor(CREAM.with_alpha(0.0))));
                         } else {
-                            p.spawn((Fades(a + 0.35, b, GOLD), Sticker::new(*who, if last { 58.0 } else { 46.0 }, GOLD.with_alpha(0.0))));
+                            p.spawn((Fades(a + 0.35, b, GOLD), Sticker::new(*who, if last { 58.0 } else { 40.0 }, GOLD.with_alpha(0.0))));
                         }
                     });
                 }
@@ -556,7 +572,7 @@ fn cards(mut commands: Commands, mut c: ResMut<Credits>, kit: Res<Kit>, save: Re
                 1 => format!("{}: one of them is still up there", kind.def().name),
                 _ => format!("{}: {} of them are still up there", kind.def().name, commas(up as i64)),
             };
-            p.spawn(Node { position_type: PositionType::Absolute, left: if n % 2 == 1 { Val::Percent(0.0) } else { Val::Percent(50.0) }, width: Val::Percent(50.0), bottom: Val::Px(34.0), justify_content: JustifyContent::Center, ..default() })
+            p.spawn(Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), padding: UiRect::horizontal(Val::Px(40.0)), bottom: Val::Px(30.0), justify_content: if n % 2 == 1 { JustifyContent::FlexStart } else { JustifyContent::FlexEnd }, ..default() })
                 .with_children(|p| {
                     p.spawn((Fades(from + 1.0, to, CREAM), Sticker::small(words, 21.0, CREAM.with_alpha(0.0))));
                 });
@@ -565,13 +581,21 @@ fn cards(mut commands: Commands, mut c: ResMut<Credits>, kit: Res<Kit>, save: Re
     let _ = &kit;
 }
 
-fn fade(c: Res<Credits>, mut words: Query<(&Fades, Option<&mut Sticker>, Option<&mut BackgroundColor>)>) {
+fn fade(c: Res<Credits>, mut words: Query<(&Fades, Option<&mut Sticker>, Option<&mut BackgroundColor>)>, mut dark: Query<&mut BackgroundColor, (With<Lifts>, Without<Fades>)>) {
+    for mut b in &mut dark {
+        b.set_if_neq(BackgroundColor(Color::BLACK.with_alpha(1.0 - smooth(0.3, 2.6, c.t))));
+    }
     for (f, sticker, back) in &mut words {
         let k = smooth(f.0, f.0 + 0.6, c.t) * (1.0 - smooth(f.1 - 0.6, f.1, c.t));
         // (in steps: every one of them cuts the letters anew)
         let color = f.2.with_alpha((k * 24.0).round() / 24.0);
         if let Some(mut s) = sticker {
+            // (its ink goes with it, or there is a shadow of it before it comes and after it has gone)
             Sticker::paint(&mut s, color);
+            let ink = crate::ui::kit::INK.with_alpha(color.alpha());
+            if s.ink != ink {
+                s.ink = ink;
+            }
         } else if let Some(mut b) = back {
             b.set_if_neq(BackgroundColor(color));
         }
@@ -624,7 +648,7 @@ pub fn self_check() -> Result<(), String> {
         for i in 0..=60 {
             let s = past(n, i as f32 / 60.0, &world, Vec3::Y, 1.78);
             let near = s.eye.length() / world.radius;
-            if near < if WAY[n] == journey::CAMP { 2.0 } else { ORBIT_FAR + 0.4 } || !s.turn.is_finite() {
+            if near < if WAY[n] == journey::CAMP { 1.05 } else { ORBIT_FAR + 0.4 } || !s.turn.is_finite() {
                 return Err(format!("the credits fly into {:?} ({near:.1} of its radius)", world.kind));
             }
         }

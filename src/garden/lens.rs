@@ -49,8 +49,8 @@ impl View {
         View { eye: way * high, at: self.at.lerp(o.at, k), up: self.up.lerp(o.up, k).normalize_or(o.up), fov: self.fov + (o.fov - self.fov) * k }
     }
 
-    /// Through these, one after the other, each with the second one is there. No corner is felt: the
-    /// speed goes through every one of them.
+    /// Through these, one after the other, each with the second one is there. It comes to rest at
+    /// every one of them, and has nowhere to hurry to.
     fn along(keys: &[(f32, View)], t: f32) -> View {
         let n = keys.len();
         let i = keys.iter().rposition(|k| k.0 <= t).unwrap_or(0).min(n - 1);
@@ -108,28 +108,35 @@ pub fn grass(planet: &CurrentPlanet, e: &Evening, t: f32) -> Option<View> {
         (12.5, view((0.98, 0.44, -0.72), (0.16, 0.34, 2.1), 42.0)),
         // and slowly round, until there are two of them
         (30.0, view((1.95, 0.40, 0.02), (0.0, 0.34, 1.35), 40.0)),
-        (ev::STANDS, view((2.25, 0.40, 0.66), (0.0, 0.32, 0.74), 38.0)),
-        (ev::LOOKS, view((2.05, 0.38, 0.72), (0.0, 0.33, 0.72), 36.0)),
-        (ev::BONK, view((1.80, 0.36, 0.74), (0.0, 0.33, 0.70), 35.0)),
+        (ev::STANDS, view((2.25, 0.40, 0.70), (0.0, 0.32, 0.78), 38.0)),
+        // (and once there are, far enough round that one can see his face)
+        (ev::LOOKS, view((1.98, 0.40, 1.12), (0.0, 0.33, 0.78), 36.0)),
+        (ev::BONK, view((1.66, 0.38, 1.34), (0.0, 0.34, 0.74), 34.0)),
     ];
     Some(View::along(&keys, t))
 }
 
-/// Up from there: the two of them, the hill, the house with its light, and all of it.
+/// How far off (m) it is when it lets go of the garden: as large as a coin on the glass.
+const AWAY: f32 = 430.0;
+
+/// Up from there: the two of them, the hill, the house with its light, and all of it, till it is a
+/// green dot. One movement, which only gets faster: every second it is as many times further off.
 pub fn leaves(planet: &CurrentPlanet, e: &Evening, t: f32) -> Option<View> {
     let last = grass(planet, e, ev::BONK)?;
     let (dir, looks) = e.bed?;
     let right = looks.cross(dir).normalize_or(Vec3::X);
     let mid = sphere::offset_dir(dir, looks, 0.7, planet.radius);
     let foot = mid * planet.surface(mid);
-    let over = |high: f32, out: f32, fov: f32, look: f32| View { eye: foot + mid * high + right * out, at: foot * look, up: mid.lerp(looks, 0.0).normalize(), fov };
-    let keys = [
-        (ev::RISE.0 - 0.5, last),
-        (ev::RISE.0 + 4.0, over(3.4, 5.2, 40.0, 1.0)),
-        (ev::RISE.0 + 9.0, over(17.0, 24.0, 44.0, 0.86)),
-        (ev::RISE.1, over(44.0, 62.0, 46.0, 0.40)),
-    ];
-    Some(View::along(&keys, t))
+    let (from, to) = (ev::RISE.0 - 0.5, ev::OVER);
+    let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
+    // (it takes its time to get going, and does not stop at the end)
+    let k = x * x * (1.6 - 0.6 * x);
+    let far = 2.6 * (AWAY / 2.6).powf(k);
+    let up = 0.42 + 0.36 * smooth(0.0, 0.7, x);
+    let eye = foot + (mid * up.sin() + right * up.cos()) * far;
+    let at = foot * (1.0 - smooth(10.0, 90.0, far));
+    let v = View { eye, at, up: mid, fov: 38.0 };
+    Some(last.mix(v, smooth(0.0, 0.22, x)))
 }
 
 /// How much of the way from his head to where the lens would like to be is free: it does not hang in
@@ -206,7 +213,7 @@ fn looks(
         Act::Window if e.is_there(id.0) => Some(window(&planet, e.t)),
         // (everybody sees the end of it from the same place, wherever he is)
         Act::Lies if e.is_there(id.0) || e.t > ev::STANDS - 2.0 => grass(&planet, e, e.t),
-        Act::Dark | Act::Over => leaves(&planet, e, if e.act == Act::Over { ev::RISE.1 } else { e.t }),
+        Act::Dark | Act::Over => leaves(&planet, e, if e.act == Act::Over { ev::OVER } else { e.t }),
         _ => None,
     };
     if let Some(v) = there {

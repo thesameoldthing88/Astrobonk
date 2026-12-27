@@ -73,7 +73,7 @@ pub fn sky() -> SkyPaint {
 }
 
 pub fn ground() -> GroundTones {
-    GroundTones { tones: [(0x6C9440, 0.0), (0x87AC49, 0.28), (0xA6C257, 0.46), (0xD9DB7C, 0.82)], lip: 0xF0EBA0, pit: 0x55783A, glow: (0x000000, 0.0), wet: 0.0 }
+    GroundTones { tones: [(0x5E9042, 0.0), (0x78AA4A, 0.28), (0x98C058, 0.46), (0xD0DB7E, 0.82)], lip: 0xF0EBA0, pit: 0x55783A, glow: (0x000000, 0.0), wet: 0.0 }
 }
 
 pub const SWELL: &[(f32, f32)] = &[(2.0, 0.30), (3.0, 0.24), (5.0, 0.10)];
