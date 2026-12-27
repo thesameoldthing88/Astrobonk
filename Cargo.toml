@@ -9,6 +9,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # opens the recordings (src/bank.rs); Bevy's own audio stack already brings it along
 lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
+# the sound card, which the game holds itself (src/loudspeaker.rs); it is the one Bevy brings along
+rodio = { version = "0.20", default-features = false }
 rand = "0.8"
 bevy_replicon = "0.40.0"
 bevy_replicon_renet = "0.16.0"

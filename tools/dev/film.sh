@@ -18,5 +18,7 @@ grep -E "^FILM|panicked|B0001" "$PFX.log"
 N=$(ls "$PFX"-[0-9][0-9][0-9][0-9].png 2>/dev/null | wc -l); [ "$N" -gt 0 ] || { echo "no frames"; tail -5 "$PFX.log"; exit 1; }
 STEP=$(( (N + 11) / 12 ))
 montage $(ls "$PFX"-[0-9][0-9][0-9][0-9].png | awk "NR % $STEP == 1 || $STEP == 1") -tile ${COLS:-3}x -geometry ${TILE:-640x360}+3+3 "$PFX-sheet.png"
-command -v ffmpeg >/dev/null && ffmpeg -loglevel error -y -framerate 30 -i "$PFX-%04d.png" "${SND[@]}" -c:v libx264 -pix_fmt yuv420p -crf 20 "$PFX.mp4"
+# (with --every the film runs faster than the game did; what measures it has to know)
+E=$(printf '%s\n' "$@" | grep -x -A1 -- --every | tail -1); PACE=$(awk -v e="${E:-1}" 'BEGIN{printf "%.3g", 30/(e>1?e:1)}')
+command -v ffmpeg >/dev/null && ffmpeg -loglevel error -y -framerate 30 -i "$PFX-%04d.png" "${SND[@]}" -metadata comment="pictures in a second of play: $PACE" -c:v libx264 -pix_fmt yuv420p -crf 20 "$PFX.mp4"
 echo "RESULT: $N frames -> $PFX-sheet.png $PFX.mp4"
