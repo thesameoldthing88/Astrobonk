@@ -5,8 +5,8 @@ standing in between. **What it feels like: a music box that turned into a riot.*
 frightening.
 
 Everything you hear was recorded with ElevenLabs: the effects, the instruments, the bands and the voices, in two sessions
-(25 and 26 December 2026). What few things were not are in section 5. The bank holds 798 recordings under 381 names, 173 of
-them lines somebody says: 48 minutes, 49.6 MB.
+(25 and 26 December 2026). What few things were not are in section 5. The bank holds 796 recordings under 380 names, 173 of
+them lines somebody says: 48 minutes, 49.5 MB.
 The game's own desk (`src/mixer.rs`) plays it. This page says what the sounds are for, how they were made,
 how to change one, and why the recordings themselves are not in the repository.
 
@@ -53,9 +53,10 @@ words ──ElevenLabs──▶ gen/<id>.mp3 ──cut/<lane>.py──▶ out/*.
 2. **Cutting.** One script per lane (`tools/sound/cut/`) cuts the whole lane from the raw takes, so it can always be cut again
    from nothing. The first session's are `fight`, `world`, `music`, `band` and `voices`; the second's are `bodies` (bosses,
    neighbours, the door, the camp, the small planet), `sky` (the six events, and the instruments and crockery that were asked for
-   again), `music2` (the new worlds) and `voices2` (Dot's second sitting). What the second session did better has left the first
-   one's ledger, for `bank.py` refuses a name that stands in two. After `voices.py`, run `voices2.py`: it takes the
-   replaced readings out again. The library is `kit.py`: trim, layer, shift,
+   again), `music2` (the new worlds), `voices2` (Dot's second sitting) and `mend` (the yo-yo, and what an independent listener sent
+   back). What the second session did better has left the first
+   one's ledger, for `bank.py` refuses a name that stands in two. After `voices.py`, run `voices2.py`, and after everything else
+   `mend.py`: they take what they replace out of the other ledgers again. The library is `kit.py`: trim, layer, shift,
    shorten, loop, tune, the radio, the kitchen. `Lane.put` prints a warning when a sound breaks a rule (starts late,
    clicks, hums, does not die away): fix it, never ignore it.
 3. **The ledger.** `tools/sound/lanes/<lane>.json` is what the lane delivers: name, take, and the facts the game needs
@@ -117,7 +118,8 @@ switch that off. So `Comb` and `Aah` keep an empty pair of brackets, and their r
 `one_finger`) was recorded in that world's key instead: an event that moves to another world needs a new cut.
 
 **What a player reads from a sound** is at the same moment in the recording as in the recipe, and has to stay there: the dark
-1.70 s into `umbra`; the ground at the end of `starfall`, which starts 1.05 s ahead of it; the music box in `diamond` at 1.05 and
+1.70 s into `umbra`; the ground at the end of `starfall`, which starts 1.05 s ahead of it (1.40 s for the big star: it is played five semitones lower, and
+lower is longer); the music box in `diamond` at 1.05 and
 1.62 s; the beat of `one_finger`, 0.50 s; and `big_heart`, whose every take knocks at the same pitch, because three steps
 up and one down are how the Cosmonaut says what is coming. Its row must never stray.
 
@@ -135,8 +137,8 @@ and what is in the repository is everything needed to make it again.
 - **Without it** the game builds, passes its tests and plays, on synthesised sounds: every effect, instrument and
   score has a recipe of its own (`src/sfx.rs`, `src/band.rs`, `src/score.rs`), the weapons and the buttons included.
   Only the voices are missing. Nobody can synthesise Dot, or Milo falling off something.
-- **To make it again**: fetch the takes named in the manifest from the ElevenLabs account they were made with, run the nine
-  cut scripts (`voices2` after `voices`), then `bank.py`.
+- **To make it again**: fetch the takes named in the manifest from the ElevenLabs account they were made with, run the ten
+  cut scripts (`voices2` after `voices`, `mend` last), then `bank.py`.
 
 Keep a copy of the bank somewhere safe. The takes can be fetched again only from that account.
 
@@ -149,7 +151,6 @@ two points more or less on another day.
 
 | What | Where | Now |
 |---|---|---|
-| `yoyo` (4 takes) | the yo-yo and its evolution, in every build | a small ratchet and a knock. It was forgotten in both sessions. String over an axle, a knock on a shin, string again: 0.3 s |
 | `Stride`, `SkateStop`, `RingShut`, `IceGoes`, `Fountain`, `Dunk`, `Hug`, `Freeze`, `Shatter`, `AuroraFalls`, `LightsOut`, `Opens`, `Turns`, `Horn`, `BoardTick`, `Vend`, `Caught`, `SnowHead` | Brrrr-9, on its own branch | `sfx/rink.rs`. They were written while the second session was at work |
 | `aurora_1`, `blackice_1`, `resurfacer_1`, `resurfacer_down` | Brrrr-9 | printed |
 | `blackbird`, `peel`, `Pane`, `sash`, `LastNote` | Home, on its own branch | `sfx/home.rs` |
@@ -162,18 +163,24 @@ two points more or less on another day.
 | What | Score | What is wrong with it |
 |---|---|---|
 | `i_stab`, `i_kick`, `i_snare` | 3 | the instruments that go with the lullaby before the band comes in are stiff and boxy. Asked again in the second session, and nothing better came |
-| `i_tuba`, `i_roll` | 4 | dull attacks. The same |
-| `i_oo`, `i_acc`, `i_wood` | 5 | recognisable, not lovely. The same |
-| `hold_devil` | 4 to 9 | told what it is, the listener likes it; told nothing, it hears machinery |
+| `i_roll` | 4 | a dull attack. The same |
+| `i_oo`, `i_wood` | 5 | recognisable, not lovely. The same |
+| `hold_devil` | 7 | told nothing, the listener now hears turning wind and china, and still something mechanical in it |
 | `unfold` | 6 to 8 | the umbrellas are corks, to somebody who does not know |
 | `aah` | 6 to 8 | the same take got both |
+| `beep` (first take), `giggle` (first take), `hold_suction` | 6 | from one blind hearing among older sounds, where the old ones got 6 to 8 as well |
+| `one_finger` | 6 | for its hiss, which is 11 dB lower since. Not heard again |
 | `bed_title` | 5 to 7 | dull, but it beat two new ones |
 | `fight_moon` (second take), `fight_pebble` (second take), `whoopee` | 5, 6, 6 | could be from any game |
 | `v_stars_1` | 4 and 9 | whispered, or perfect: the two hearings do not agree |
 | `v_hand_shadow_1` | 5 and 6 | the weakest of the second sitting by both |
 | `v_death_1`, `v_shot_moon`, `v_rang_1` | 5 in the strict round, 8 against their older takes | the pair of scores says it: better than it was, not yet good |
 | `v_death_3` | 5 | the old reading. Fourteen new ones were asked for, and it won four hearings of six |
-| `v_node_1`, `v_library_1`, `v_pinata_1`, `v_nest_1`, `v_eclipse_1`, `v_whiteout_1`, `v_hollow_front`, and seven more for the road (`start_pebble_*`, `start_brrrr_*`, `shot_dark`, `dog_1`, `hand_comes_1`) | 6 in the strict round | good, not more |
+| `v_library_1`, `v_pinata_1`, `v_nest_1`, `v_eclipse_1`, `v_whiteout_1`, and six more for the road (`start_pebble_*`, `start_brrrr_*`, `shot_dark`, `hand_comes_1`) | 6 in the strict round | good, not more |
 
-**To listen to first**, whoever has ears: `v_hollow_front` and `v_hollow_nobody`, in which the recogniser hears "Go around" for
-"Go round" and "He stopped" for "He's stopped"; and `v_hollow_answer`, because everything in the last fight leads up to it.
+**To listen to first**, whoever has ears: `v_hollow_answer`, because everything in the last fight leads up to it. In
+`v_hollow_front` a transcriber still writes "Go around" for "Go round", in the new reading as in the old; the listening model
+hears it as it is written.
+
+`i_tuba` and `i_acc` (an accordion) were recorded and are not in the bank: no score has a part for them. `band.py` cuts
+them when they are named.

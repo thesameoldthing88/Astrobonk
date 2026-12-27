@@ -96,7 +96,7 @@ if want("one_finger"):
     y = np.zeros((2, int(13.7 * SR)))
     for x, t, d, _ in parts: i = int(t * SR); x = x[:, :y.shape[1] - i]; y[:, i:i + x.shape[1]] += x * db(d)
     y = drive(full(eq(eq(rnd(y, .5, .15)[:, :y.shape[1]], lows=330), lows=330)), 4); y = eq(y, highs=2700); t = T(y); y = y * (.9 + .2 * np.sin(2 * np.pi * .13 * t + 1) * np.sin(2 * np.pi * .31 * t)); nz = eq(gen("dsR3eK9qoUfzx9h9EafL"), lows=400, highs=2600); nz = np.concatenate([nz, nz[:, ::-1]], 1)[:, :y.shape[1]]
-    out("one_finger", 0, fade(level(y) + level(nz, -47), .02, 1.2), [G, "dsR3eK9qoUfzx9h9EafL"], "the lullaby on one finger, on an old upright at the other end of a long line; it stops one note short", slow=True, key=0, minor=True)
+    out("one_finger", 0, fade(level(y) + level(nz, -58), .02, 1.2), [G, "dsR3eK9qoUfzx9h9EafL"], "the lullaby on one finger, on an old upright at the other end of a long line; it stops one note short", slow=True, key=0, minor=True)
 def lap(x, s, n, side):
     """a sound laid on a loop: what runs over the end comes in at the beginning"""
     x = pan(x, side); i = (int(s * SR) + np.arange(x.shape[1])) % n; y = np.zeros((2, n)); np.add.at(y[0], i, x[0]); np.add.at(y[1], i, x[1]); return y
