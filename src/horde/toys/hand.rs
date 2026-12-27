@@ -278,12 +278,21 @@ fn cuff(m: &mut MeshData) {
     cloth(m, hem, 7.0);
     // and in there is nobody. The lining, which gets dark the further one looks
     let inside = m.mark();
-    turned(m, Vec3::ZERO, Vec3::Z, &[(MOUTH - 0.60, end - 0.40), (MOUTH - 0.75, end - 1.6), (MOUTH - 0.95, end - 3.4), (5.3, end - 5.6), (4.8, end - 7.6), (4.3, end - 9.0)], 28, LINING);
+    turned(m, Vec3::ZERO, Vec3::Z, &SLOPE.map(|(r, y)| (r, end - y)), 28, LINING);
     let night = linear(rgb(0.055, 0.045, 0.11));
     m.paint_since(inside, |p, _, c| c.lerp(night, smooth(end - 1.2, end - 7.8, p.z)));
     disc(m, Vec3::Z * (end - 8.9), Vec3::Z, 4.35, 0.0, 18, Part::Hole, 0, rgb(0.05, 0.04, 0.10));
     oval(m, mark);
     label(m, end);
+}
+
+/// The lining of the sleeve: how wide it is, how far in from the hem. (What is sewn to it asks here.)
+const SLOPE: [(f32, f32); 6] = [(MOUTH - 0.60, 0.40), (MOUTH - 0.75, 1.6), (MOUTH - 0.95, 3.4), (5.3, 5.6), (4.8, 7.6), (4.3, 9.0)];
+
+fn lining(y: f32) -> f32 {
+    let i = SLOPE.iter().rposition(|s| s.1 <= y).unwrap_or(0).min(SLOPE.len() - 2);
+    let (a, b) = (SLOPE[i], SLOPE[i + 1]);
+    a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1)
 }
 
 /// Sewn to the inside of the sleeve, where his mother would have looked for it. (On the side its back is
@@ -294,11 +303,12 @@ fn label(m: &mut MeshData, end: f32) {
     // on the curve of the lining, a finger's breadth off it: `x` across, `y` in from the hem
     let on = |x: f32, y: f32, lift: f32| {
         let z = end - 0.95 - y;
-        let r = MOUTH - 0.68 - 0.10 * y;
+        // (it is laid out of flat pieces, and the lining out of others)
+        let r = lining(y + 0.95) - 0.12;
         let a = x / r;
         v(-(a.sin() * r), (a.cos() * r) * (0.74 + 0.20 * smooth(0.0, SLEEVE, z)) - lift, z)
     };
-    m.add_patch(14, 3, |a, b| on((a * 2.0 - 1.0) * half, b * tall, 0.10), Transform::IDENTITY, PAPER);
+    m.add_patch(14, 6, |a, b| on((a * 2.0 - 1.0) * half, b * tall, 0.10), Transform::IDENTITY, PAPER);
     // four stitches, one at each corner, in the wrong colour
     for (x, y) in [(-1.0f32, 0.05f32), (1.0, 0.05), (-1.0, 0.95), (1.0, 0.95)] {
         let c = (x * half * 0.95, y * tall);
