@@ -35,8 +35,10 @@ use std::f32::consts::{PI, TAU};
 pub const BREATH: f32 = SPORE_FUSE;
 /// Seconds the wave takes, there and back, whatever the size of the world.
 pub const LAP: f32 = 12.1;
-/// Nobody has struck one by then: one goes by itself, not so near to anybody (metres).
-const PATIENCE: f32 = 6.4;
+/// Nobody has struck one by then: one goes by itself, not so near to anybody (metres). That is eight seconds
+/// to read what it says, find a cap and lead a crowd to it. (It was four and a half, and the event
+/// answered its own question, nine times out of eleven.)
+const PATIENCE: f32 = 10.4;
 const POLITE: f32 = 9.0;
 /// How near the middle of a cap a blow has to land, or a body has to come (metres, for a cap of
 /// size 1).
@@ -249,7 +251,7 @@ fn lift_them(event: Res<Event>, planet: Res<CurrentPlanet>, mut q: Query<(&Enemy
 pub fn self_check() -> Result<(), String> {
     let row = EventKind::Bloom.row();
     let r = row.world.def().radius;
-    if PATIENCE <= row.warn + 2.5 || PATIENCE + BREATH + LAP + LAST > row.secs + 1e-3 || LAST < row.out {
+    if PATIENCE < row.warn + 8.0 || PATIENCE + BREATH + LAP + LAST > row.secs + 1e-3 || LAST < row.out {
         return Err("bloom: the wave is not home before it is over".into());
     }
     let mut last = -1.0f32;

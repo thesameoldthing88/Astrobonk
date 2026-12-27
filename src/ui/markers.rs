@@ -104,7 +104,7 @@ pub fn update_edge_markers(
     mut words: Query<(&MarkerWords, &mut Sticker, &mut UiTransform), (Without<Marker>, Without<MarkerPatch>, Without<MarkerArrow>)>,
     (role, mine, squad): (Res<crate::net::NetRole>, Res<crate::net::MyPlayerId>, super::coop_hud::Squad),
     (time, strips): (Res<Time<Real>>, Query<(&super::radio::Strip, &ComputedNode, &UiGlobalTransform)>),
-    (tray, purse, dial): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>),
+    (tray, purse, dial, eclipse): (Query<&ComputedNode, With<super::tray::Tray>>, Query<&ComputedNode, With<super::hud::Purse>>, Query<&Visibility, (With<super::chips::Dial>, Without<Marker>)>, Query<(&ComputedNode, &UiGlobalTransform), With<crate::events::eclipse::Behold>>),
     (boss_bar, plate, strip, prompt, papers): (
         Query<&Visibility, (With<super::hud::BossBar>, Without<Marker>)>,
         Query<(&ComputedNode, &super::kit::Motion), With<super::hud::BossPatch>>,
@@ -194,6 +194,8 @@ pub fn update_edge_markers(
         if ps.dead { Rect::new(room.x * 0.5 - 280.0, room.y - 240.0, room.x * 0.5 + 280.0, room.y) } else { Rect::new(room.x * 0.5 - 34.0, room.y - 70.0, room.x * 0.5 + 34.0, room.y) },
         // the squad
         strip.iter().filter_map(|(n, at)| super::place_of(n, at)).fold(Rect::default(), |_, r| Rect::new(0.0, 0.0, r.max.x, r.max.y)),
+        // the best thing in the sky, while it is there
+        eclipse.iter().filter_map(|(n, at)| super::place_of(n, at)).fold(Rect::default(), |_, r| r),
         // and what there is to do right here
         prompt.iter().flatten().filter_map(|e| papers.get(*e).ok()).filter_map(|(n, at)| super::place_of(n, at)).fold(Rect::default(), |_, r| r),
     ];

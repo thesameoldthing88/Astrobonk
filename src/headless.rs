@@ -2877,7 +2877,7 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         .add_systems(
             Update,
             (
-                crate::combat::weapon_fire.run_if(crate::events::weapons_out).run_if(crate::bosses::loud),
+                crate::combat::weapon_fire.run_if(crate::bosses::loud),
                 crate::combat::projectile_move.run_if(crate::bosses::loud),
                 crate::combat::drone_update.run_if(crate::bosses::loud),
                 crate::combat::beam_update.run_if(crate::bosses::loud),

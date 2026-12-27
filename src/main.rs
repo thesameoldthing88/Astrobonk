@@ -566,7 +566,7 @@ fn main() {
                 player::gather_local_input,
                 player::player_input,
                 // (in front of somebody who has asked for silence nobody shoots: `bosses::Hush`)
-                combat::weapon_fire.run_if(events::weapons_out).run_if(bosses::loud),
+                combat::weapon_fire.run_if(bosses::loud),
                 combat::projectile_move.run_if(bosses::loud),
                 combat::drone_update.run_if(bosses::loud),
                 combat::beam_update.run_if(bosses::loud),

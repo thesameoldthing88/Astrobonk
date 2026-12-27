@@ -194,7 +194,7 @@ pub fn act(
             if s.still {
                 (act.phase, act.go) = (act.seed as f32 / 128.0, 0.0);
             }
-            if s.dizzy && !hush.0 {
+            if s.dizzy && !(hush.0 || sky.awed()) {
                 act.fate = Fate::Stunned;
             }
         }
@@ -353,7 +353,7 @@ pub fn act(
         // (whoever watches television is anything but, and so is whoever sees somebody wait, or the sun
         // go out: the big ones, who turn last, were dizzy first. And of a garden gnome nobody has ever
         // seen anything move)
-        let held = watches || hush.0 || sky.spellbound();
+        let held = watches || hush.0 || sky.awed();
         if stunned && !held && e.kind != EnemyKind::Tidewalker || (e.kind == EnemyKind::Rollo && state == EnemyVis::STUNNED) {
             act.fate = Fate::Stunned;
         }

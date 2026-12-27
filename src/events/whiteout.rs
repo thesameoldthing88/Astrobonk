@@ -8,6 +8,10 @@
 //! The last of them stops, and looks at him. Then they are gone, and everybody remembers what
 //! they were doing.
 //!
+//! **The truce** is the silence that the Cosmonaut asks for too (`bosses::Hush`): every weapon, everything
+//! that is in the air, the fuse of every mushroom, the clock, the page of a new level, the radio. He
+//! takes his helmet off for it, and there is nothing between him and them.
+//!
 //! There is nothing to win here and nothing to dodge, no line that explains it, and no joke in it.
 //!
 //! The seconds of it are the tune's (`sfx::sky::one_finger`): he stops in the rest between its two
@@ -36,6 +40,11 @@ const SKY: ((f32, f32), (f32, f32)) = ((0.0, 1.5), (14.0, 16.0));
 const SPELL: (f32, f32) = (3.5, 9.7);
 /// The lens goes up to look at them, and comes down again.
 const LIFTS: ((f32, f32), (f32, f32)) = ((2.3, 4.6), (9.5, 11.6));
+/// He begins to take his helmet off for it (`bosses::cosmonaut::helmet_off`): as WHITEOUT has been read, and
+/// so that it is gone by the time there is somebody to see.
+const BARE: f32 = 2.6;
+/// ...and puts it on again when the last of them has turned away: the clock would hang on his forehead.
+const CLOTHED: f32 = 10.3;
 /// So long after a frame of it nothing can hurt him: what was in the air as it began.
 const GRACE: f32 = 0.12;
 
@@ -45,6 +54,21 @@ pub const HEARD: [(f32, Sfx); 1] = [(3.3, Sfx::OneFinger)];
 /// Nobody of the horde moves, and nobody shoots at them.
 pub fn spellbound(age: f32) -> bool {
     (SPELL.0..SPELL.1).contains(&age)
+}
+
+/// Nothing is written on the glass, and nothing will be until they have gone by.
+pub fn bare(age: f32) -> bool {
+    (BARE..CLOTHED).contains(&age)
+}
+
+/// Not a word from anybody until they have gone by, whatever it is about.
+pub fn hold_your_tongue(on: &super::On) -> bool {
+    on.kind == EventKind::Whiteout && on.age < SPELL.1
+}
+
+/// How much of the stage's clock it takes: less than it lasts, for the clock stops as well.
+pub fn on_the_clock(secs: f32) -> f32 {
+    secs - (SPELL.1 - SPELL.0)
 }
 
 /// Nobody can aim at what he cannot see (`events_world::InStorm`: snow is as good as dust).

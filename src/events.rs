@@ -62,6 +62,9 @@ pub struct Row {
     pub flag: &'static str,
     /// The line across every helmet as it begins.
     pub says: &'static str,
+    /// ...and another, at this second of it, if there is something to be done and that is when. It is said
+    /// at once or not at all (`ui::radio`).
+    pub then: Option<(f32, &'static str)>,
     /// Seconds in which it can be seen coming and hurts nobody.
     pub warn: f32,
     /// From the first sign of it to the last, those included.
@@ -80,7 +83,9 @@ pub const ROWS: [Row; 6] = [
         kind: EventKind::Eclipse,
         world: PlanetKind::Moon,
         flag: "eclipse",
-        says: "ECLIPSE: THEY ALL LOOK UP. HIT THEM NOW.",
+        says: "ECLIPSE",
+        // (as they stop, and not while they still bite)
+        then: Some((eclipse::LOOK_UP.0 - 0.15, "THEY ALL LOOK UP. HIT THEM NOW.")),
         warn: 2.0,
         secs: 24.0,
         out: eclipse::DAWN,
@@ -91,6 +96,7 @@ pub const ROWS: [Row; 6] = [
         world: PlanetKind::Moon,
         flag: "stars",
         says: "FALLING STARS: MIND THE RINGS. KEEP WHAT LANDS.",
+        then: None,
         warn: 2.0,
         secs: 20.0,
         out: 1.6,
@@ -101,6 +107,7 @@ pub const ROWS: [Row; 6] = [
         world: PlanetKind::Mars,
         flag: "storm",
         says: "DUST STORM: INSIDE IT NOBODY CAN AIM AT YOU.",
+        then: None,
         warn: 2.0,
         secs: 28.0,
         out: 1.5,
@@ -111,6 +118,7 @@ pub const ROWS: [Row; 6] = [
         world: PlanetKind::Mars,
         flag: "devils",
         says: "DUST DEVILS: RIDE ONE UP. SLAM FROM UP THERE.",
+        then: None,
         warn: 2.0,
         secs: 25.0,
         out: 1.8,
@@ -121,10 +129,12 @@ pub const ROWS: [Row; 6] = [
         world: PlanetKind::DarkMoon,
         flag: "bloom",
         says: "SPORE BLOOM: HIT ONE CAP AND THEY ALL GO OFF.",
+        then: None,
         warn: 2.0,
-        secs: 22.0,
+        secs: 26.0,
         out: 1.6,
-        dot: 1.0,
+        // (she says not to touch one, so she had better say it before he has)
+        dot: 0.3,
     },
     Row {
         kind: EventKind::Whiteout,
@@ -132,6 +142,7 @@ pub const ROWS: [Row; 6] = [
         flag: "whiteout",
         // (the one that explains nothing)
         says: "WHITEOUT",
+        then: None,
         warn: 2.0,
         secs: 16.0,
         out: 2.6,
@@ -144,15 +155,37 @@ impl EventKind {
         &ROWS[self as usize]
     }
 
+    /// How much of the stage's clock it takes.
+    pub fn on_the_clock(self) -> f32 {
+        let secs = self.row().secs;
+        if self == EventKind::Whiteout { whiteout::on_the_clock(secs) } else { secs }
+    }
+
     fn from_code(code: u8) -> Option<Self> {
         ROWS.get(code as usize).map(|r| r.kind)
     }
 }
 
 /// The two stretches of the clock an event may be on in, as shares of the stage's length still to
-/// go: 8:20 to 7:20 and 5:00 to 2:40 of a ten-minute stage. The first is clear of the landing and
-/// of the first miniboss, the second of the second one and of the boss.
-pub const WINDOWS: [(f32, f32); 2] = [(500.0 / 600.0, 440.0 / 600.0), (300.0 / 600.0, 160.0 / 600.0)];
+/// go: 8:20 to 7:20 and 5:00 to 2:40 of a ten-minute stage.
+const WINDOWS: [(f32, f32); 2] = [(500.0 / 600.0, 440.0 / 600.0), (300.0 / 600.0, 160.0 / 600.0)];
+/// It is over so long before one of the small bosses comes, seconds.
+const CLEAR: f32 = 15.0;
+
+/// The same in seconds, for a stage of this `length`: clear of the landing, of whichever small boss comes
+/// next, and of the big one.
+///
+/// (Those come at 7:00 and at 2:00 however long the stage is, `config::MINIBOSS_MARKS`. In the nine
+/// minutes of a second stage one of them would have walked right into the middle of the first event: that
+/// window lies earlier than its share, as a whole.)
+pub fn windows(length: f32) -> [(f32, f32); 2] {
+    WINDOWS.map(|(from, to)| {
+        let (from, to) = (from * length, to * length);
+        let into = crate::config::MINIBOSS_MARKS.into_iter().find(|mark| to < *mark && *mark < from);
+        let earlier = into.map_or(0.0, |mark| mark + CLEAR - to);
+        (from + earlier, to + earlier)
+    })
+}
 
 /// `--event`: seconds from the landing to the one that was asked for (`--at SECS`: later).
 fn forced_after() -> f32 {
@@ -247,12 +280,12 @@ impl Programme {
         for i in (1..rows.len()).rev() {
             rows.swap(i, (throw() * (i + 1) as f32) as usize % (i + 1));
         }
-        let slots = WINDOWS
-            .iter()
+        let slots = windows(length)
+            .into_iter()
             .zip(rows.iter().cycle())
-            .map(|(&(from, to), row)| {
+            .map(|((from, to), row)| {
                 // (a second's grace at the end of it, so that no frame can be long enough to miss it)
-                let (from, last) = (from * length, to * length + row.secs);
+                let last = to + row.secs;
                 Slot { kind: row.kind, at: last + 1.0 + (from - last - 1.0).max(0.0) * throw(), last, gone: false }
             })
             .collect();
@@ -359,7 +392,28 @@ impl Event {
         })
     }
 
-    /// Nor does anybody shoot at them.
+    /// ...and until the last of them has let go of it: whoever is held for it is anything but dizzy
+    /// (`horde::act`), and he is held for a moment longer than it lasts.
+    pub fn awed(&self) -> bool {
+        self.now.as_ref().is_some_and(|o| match o.kind {
+            EventKind::Eclipse => eclipse::spellbound(o.age) || eclipse::spellbound(o.age - 2.0 * HOLD),
+            EventKind::Whiteout => whiteout::spellbound(o.age) || whiteout::spellbound(o.age - 2.0 * HOLD),
+            _ => false,
+        })
+    }
+
+    /// Whoever has something to say about anything else keeps it to himself, or says it later (`voice`): so
+    /// what there is to say about THIS is said when it should be, and while they walk past in the snow
+    /// nothing is said at all. The name of what may be said, and whether nothing else can be so important.
+    pub fn listen(&self) -> Option<(&'static str, bool)> {
+        let o = self.now.as_ref()?;
+        let from = if o.kind == EventKind::Eclipse && o.age > eclipse::DIAMOND { eclipse::DIAMOND } else { 0.0 };
+        let until = if from > 0.0 { eclipse::DIAMOND + 2.0 } else { o.row().dot + 0.5 };
+        (from..until).contains(&o.age).then(|| (o.row().flag, whiteout::hold_your_tongue(o)))
+    }
+
+    /// Nor does anybody shoot at them, nor is anything said, or written across the picture: the silence is
+    /// the one the Cosmonaut asks for, and whatever stops for him stops here (`bosses::Hush`).
     pub fn truce(&self) -> bool {
         self.now.as_ref().is_some_and(|o| o.kind == EventKind::Whiteout && whiteout::spellbound(o.age))
     }
@@ -659,15 +713,21 @@ fn conduct(
     mut event: ResMut<Event>,
     squad: Query<(&Player, &PlayerState, &InputIntent)>,
     mut everybody: MessageWriter<Everybody>,
-    mut quiet: Local<f32>,
+    (mut quiet, mut beats): (Local<f32>, Local<Beats>),
 ) {
+    if let Some((on, (at, line))) = event.now.as_ref().and_then(|on| Some((on, on.row().then?))) {
+        beats.look(on);
+        if beats.passed(at) {
+            everybody.write(Everybody::hears(line));
+        }
+    }
     // (what was asked for is put on again for a witness: he may have been late, `witness`)
     *quiet = if event.now.is_some() { 0.0 } else { *quiet + time.delta_secs() };
     if *quiet > 8.0 && crate::dev_flag("--chase") {
         event.asked = false;
     }
     // (and nothing comes down out of the sky while everybody still looks after somebody who has gone up)
-    let boss = run.boss_spawned && !run.boss_dead || hush.0;
+    let boss = run.boss_spawned && !run.boss_dead || hush.for_him();
     let left = if run.static_active { 0.0 } else { run.timer };
     let asked = forced().filter(|k| k.row().world == planet.kind);
     if asked.is_none() && rehearsal() {
@@ -689,6 +749,10 @@ fn conduct(
     everybody.write(Everybody::hears(kind.row().says));
 }
 
+/// They are held for so long at a time: a breath longer than a frame, so that it wears off by itself when the
+/// moment is over.
+const HOLD: f32 = 0.12;
+
 /// HOST: while there is something to look at, nobody of the horde moves, bites, shoots or slams.
 /// They are held the way a Whoopee holds them (`enemies::Stunned`), which every one of them
 /// already knows how to be, the bosses too; a pot has nothing to look with.
@@ -697,8 +761,6 @@ fn hold_everyone(mut commands: Commands, event: Res<Event>, mut q: Query<(Entity
     if !event.spellbound() {
         return;
     }
-    // (a breath longer than a frame: it wears off by itself when the moment is over)
-    const HOLD: f32 = 0.12;
     for (e, stunned) in &mut q {
         match stunned {
             Some(mut s) => s.secs = s.secs.max(HOLD),
@@ -707,11 +769,6 @@ fn hold_everyone(mut commands: Commands, event: Res<Event>, mut q: Query<(Entity
             }
         }
     }
-}
-
-/// Every machine: is anybody shooting? (There is one moment in this game when nobody is.)
-pub fn weapons_out(event: Res<Event>) -> bool {
-    !event.truce()
 }
 
 // ─── asked for ──────────────────────────────────────────────────────────────
@@ -782,8 +839,15 @@ pub fn self_check() -> Result<(), String> {
         if !(0.0..r.secs - r.out).contains(&r.dot) {
             return Err(format!("events: {} is over before anybody has a word to say about it", r.flag));
         }
-        if r.says.len() > 60 || !r.says.is_ascii() {
+        if r.then.is_some_and(|(at, line)| at < r.warn || at > r.secs - r.out || line.len() > 60) || r.says.len() > 60 || !r.says.is_ascii() {
             return Err(format!("events: {} says more than fits across a helmet", r.flag));
+        }
+    }
+    // (a boss of any size has his entrance to himself, as long as the stages are)
+    for (length, w) in crate::config::STAGE_SECONDS.into_iter().flat_map(|l| windows(l).map(|w| (l, w))) {
+        let into = crate::config::MINIBOSS_MARKS.into_iter().chain([crate::config::BOSS_MARK]).any(|m| w.1 - 5.0 < m && m < w.0);
+        if into || length - w.0 < 45.0 {
+            return Err(format!("events: from {:.0} to {:.0} of {length:.0} s somebody is landing, or arriving", w.0, w.1));
         }
     }
     const DT: f32 = 0.1;
@@ -829,8 +893,8 @@ pub fn self_check() -> Result<(), String> {
                         if shows.len() != 2 {
                             return Err(format!("events: {} of them on seed {seed}, {world:?}, {length} s", shows.len()));
                         }
-                        for (s, w) in shows.iter().zip(WINDOWS) {
-                            if s.1 > w.0 * length + DT || s.2 < w.1 * length - 2.0 * DT {
+                        for (s, w) in shows.iter().zip(windows(length)) {
+                            if s.1 > w.0 + DT || s.2 < w.1 - 2.0 * DT {
                                 return Err(format!("events: {:?} from {:.0} to {:.0} is outside its window (seed {seed}, {length} s)", s.0, s.1, s.2));
                             }
                         }

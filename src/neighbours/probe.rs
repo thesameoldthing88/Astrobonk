@@ -146,7 +146,7 @@ fn act_out(world: &mut World, p: &mut NeighbourProbe) {
     // Nor does the sky put anything on before they are through: the clock waits for the last of them
     // at the last quiet second. (Whoever looks at an eclipse is not running away.)
     let mut run = world.resource_mut::<RunState>();
-    run.timer = run.timer.max(crate::events::WINDOWS[0].0 * crate::events::stage_length(run.stage) + 1.0);
+    run.timer = run.timer.max(crate::events::windows(crate::events::stage_length(run.stage))[0].0 + 1.0);
     // (the gems of one scene must not pay for a wrench in the next)
     for (e, ..) in &men {
         let Some(mut ps) = world.get_mut::<PlayerState>(*e) else { continue };

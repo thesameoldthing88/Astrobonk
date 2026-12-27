@@ -121,8 +121,9 @@ pub fn prime_spore(commands: &mut Commands, planet: &CurrentPlanet, sc: &Scaling
 }
 
 /// Every machine: age each cycle; a cap that has regrown is ripe again. (In a bloom it does not get
-/// that far: the wave comes back, and a cap has only one thing to do at a time.)
-pub fn spore_clock(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut SporeBurst)>) {
+/// that far: the wave comes back, and a cap has only one thing to do at a time. And in the snow every fuse
+/// is out and every cloud has settled: whoever was about to go off is just a mushroom again.)
+pub fn spore_clock(mut commands: Commands, time: Res<Time>, event: Res<crate::events::Event>, mut q: Query<(Entity, &mut SporeBurst)>) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
@@ -137,6 +138,13 @@ pub fn spore_clock(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity
     }
     for (e, mut b) in &mut q {
         b.age += dt;
+        if event.truce() {
+            // (it never went off: a second, and it has grown back. The other one has, and only its cloud is gone)
+            let to = if b.since_pop().is_none() { SPORE_REGROW - 1.0 } else { SPORE_CLOUD_SECS };
+            if b.age < SPORE_FUSE + to {
+                (b.age, b.popped) = (SPORE_FUSE + to, true);
+            }
+        }
         if b.age >= SPORE_FUSE + SPORE_REGROW {
             commands.entity(e).try_despawn();
         }
@@ -326,7 +334,7 @@ pub fn spore_visuals(
         }
         if since.is_some() && !popped.contains(&e) {
             popped.push(e);
-            if near_me(b.dir) {
+            if near_me(b.dir) && since.is_some_and(|s| s < 1.0) {
                 sfx.write(SfxAt::new(Sfx::SporePop, planet.surface_point(b.dir)));
             }
         }

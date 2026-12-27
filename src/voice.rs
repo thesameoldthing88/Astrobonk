@@ -252,8 +252,8 @@ const RULES: &[Rule] = &[
     on("stars",            5,   1.0,  300.0,  0.0,  2.5),
     on("storm",            5,   1.0,  300.0,  0.0,  5.0),
     on("devils",           5,   1.0,  300.0,  0.0,  5.0),
-    on("bloom",            5,   1.0,  300.0,  0.0,  3.0),
-    on("whiteout",         5,   1.0,  300.0,  0.0,  2.0),
+    on("bloom",            5,   1.0,  300.0,  0.0,  6.0),
+    on("whiteout",         5,   1.0,  300.0,  0.0,  3.0),
     // ---- and what she is really calling about ----
     on("turtle",           2,   1.0,  150.0,  0.0,  6.0),
     on("humming",          2,   1.0,  600.0,  0.0,  4.0),
@@ -368,6 +368,9 @@ pub struct Control {
     /// His watch. It stands still while the game does.
     now: f32,
     reading: Reading,
+    /// The sky does something, and only this may be said for now; and whether nothing else can be so
+    /// important that it is said all the same (`events::Event::listen`).
+    sky: Option<(&'static str, bool)>,
     wishes: Vec<Wish>,
     said: Option<Said>,
     /// When somebody last stopped talking, and when small talk is next in order.
@@ -389,7 +392,7 @@ pub struct Control {
 
 impl Default for Control {
     fn default() -> Self {
-        Control { now: 100.0, reading: Reading::Nothing, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0, cut: 0 }
+        Control { now: 100.0, reading: Reading::Nothing, sky: None, wishes: Vec::new(), said: None, hush: 0.0, chat: 0.0, air: 0.0, bags: HashMap::new(), rested: HashMap::new(), told: HashMap::new(), last: HashMap::new(), count: 0, cut: 0 }
     }
 }
 
@@ -492,8 +495,12 @@ impl Control {
         // While he reads she does not start on him, unless it cannot wait. If the world has
         // stopped as well, nothing she had to say has gone stale when he looks up; and a lesson
         // keeps in any case.
-        let reading = self.reading;
-        let can_wait = |w: &Wish| reading != Reading::Nothing && script()[w.part].who == Who::Dot && w.rank < 8;
+        // (And while everybody looks up at the same thing nobody talks about another.)
+        let (reading, sky) = (self.reading, self.sky);
+        let can_wait = |w: &Wish| {
+            let of_it = sky.is_none_or(|(when, _)| script()[w.part].when == when);
+            (reading != Reading::Nothing || !of_it) && script()[w.part].who == Who::Dot && w.rank < 8 || !of_it && sky.is_some_and(|(_, all)| all)
+        };
         for w in self.wishes.iter_mut().filter(|w| can_wait(w)) {
             if reading == Reading::AtLeisure || script()[w.part].hint.is_some() {
                 (w.at, w.until) = (w.at + dt, w.until + dt);
@@ -637,6 +644,7 @@ pub fn cue_the_actors(
         RunPhase::LevelUp | RunPhase::Modal if state == AppState::InRun => if client.is_networked() { Reading::InAHurry } else { Reading::AtLeisure },
         _ => Reading::Nothing,
     };
+    control.sky = stage.event.as_ref().filter(|_| state == AppState::InRun).and_then(|e| e.listen());
     // (nobody has been standing about for as long as he has been reading)
     let field = if control.reading == Reading::AtLeisure { 0.0 } else { dt };
     let heard: Vec<Sfx> = sounds.read().map(|s| s.0).collect();
@@ -802,6 +810,19 @@ fn in_the_field(
         return;
     }
 
+    // ---- the picture goes, and so does every voice: a lesson is begun again when they have gone by
+    // (what was being said, and was not yet at its end)
+    if stage.event.as_ref().is_some_and(|e| e.truce()) {
+        if let Some(s) = control.said.filter(|s| script()[s.part].hint.is_some()) {
+            if let Some(rule) = rule(&script()[s.part].when) {
+                control.wish(s.part, rule, 0.0, 0.0);
+            }
+        }
+        if control.stop() {
+            desk.say(Cmd::Quiet);
+        }
+    }
+
     // ---- his last word
     let dead = *stage.phase == RunPhase::Dead;
     if dead && !std::mem::replace(&mut was.dead, true) {
@@ -892,7 +913,7 @@ fn in_the_field(
         }
     }
     // Everything on the planet has stopped, and so does everybody who had something to say about it
-    if stage.hush.as_ref().is_some_and(|h| h.0) {
+    if stage.hush.as_ref().is_some_and(|h| h.for_him()) {
         control.keep(|when, _| when.starts_with("hollow_"));
         return;
     }
@@ -938,7 +959,12 @@ fn in_the_field(
     was.night |= night;
 
     // ---- the sky does something
-    if let Some(on) = stage.event.as_ref().and_then(|e| e.now()) {
+    let sky = stage.event.as_ref().and_then(|e| e.now());
+    if sky.is_some_and(|on| on.cue.is_some() && on.kind == crate::events::EventKind::Bloom) {
+        // (it has been touched: nobody need be told not to)
+        control.keep(|when, _| when != "bloom");
+    }
+    if let Some(on) = sky {
         if on.age >= on.row().dot && was.sky != Some(on.seed) {
             was.sky = Some(on.seed);
             // (whoever joins in the middle of it has missed what there was to say)
@@ -1175,6 +1201,22 @@ pub fn self_check() -> Result<(), String> {
     (0..20).for_each(|_| _ = c.tick(0.05));
     if !waited || !c.busy() {
         return Err(format!("a lesson during a hand of cards: {}", if waited { "never given" } else { "given at once" }));
+    }
+    // they walk past in the snow, and nobody says a word, whatever has happened: a lesson is given when they
+    // have gone. And while they all look up at the Earth bad news is still news.
+    for (sky, id, silent) in [(("whiteout", true), "first_2", true), (("whiteout", true), "boss_down_1", true), (("eclipse", false), "first_2", true), (("eclipse", false), "judge_wins", false)] {
+        let mut c = Control { sky: Some(sky), ..Control::default() };
+        c.line(id);
+        let mut kept = true;
+        for _ in 0..120 {
+            c.tick(0.05);
+            kept &= !c.busy();
+        }
+        c.sky = None;
+        (0..40).for_each(|_| _ = c.tick(0.05));
+        if kept != silent || id == "first_2" && !c.busy() {
+            return Err(format!("{id:?} during {}: {}, and afterwards {}", sky.0, if kept { "kept back" } else { "said" }, c.busy()));
+        }
     }
     let mut c = Control::default();
     let (mut said, mut before): (Vec<(usize, f32)>, Option<Said>) = (Vec::new(), None);

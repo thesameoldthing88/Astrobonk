@@ -25,6 +25,7 @@ use super::Glass;
 use crate::content::items::ItemKind;
 use crate::content::tomes::TomeKind;
 use crate::content::weapons::WeaponKind;
+use crate::events::EventKind;
 use crate::input::Acts;
 use crate::messages::BannerMsg;
 use crate::player::LocalPlayer;
@@ -48,6 +49,8 @@ const LINGER: (f32, f32) = (0.9, 2.6);
 const TO_READ: f32 = 3.4;
 /// What has waited this long is not news any more; a warning may wait a little longer.
 const STALE: (f32, f32) = (7.0, 11.0);
+/// And what is to be done while everybody looks up is worth saying while they do.
+const NOW: f32 = 0.7;
 
 /// One line of it.
 struct News {
@@ -73,7 +76,7 @@ impl BannerQueue {
             return;
         }
         let news = News { waited: 0.0, left: NEWS_SECS, line };
-        if !grim(&news.line) {
+        if !presses(&news.line) {
             self.0.push(news);
             return;
         }
@@ -83,7 +86,7 @@ impl BannerQueue {
             self.0.remove(0);
         }
         let up = self.0.first().is_some_and(|n| n.left < NEWS_SECS) as usize;
-        let at = self.0.iter().skip(up).position(|n| !grim(&n.line)).map_or(self.0.len(), |i| i + up);
+        let at = self.0.iter().skip(up).position(|n| !presses(&n.line)).map_or(self.0.len(), |i| i + up);
         self.0.insert(at, news);
     }
 
@@ -102,7 +105,11 @@ impl BannerQueue {
                 n.waited += dt;
             }
         }
-        self.0.retain(|n| n.left > 0.0 && n.waited < if grim(&n.line) { STALE.1 } else { STALE.0 });
+        self.0.retain(|n| n.left > 0.0 && n.waited < match () {
+            _ if grim(&n.line) => STALE.1,
+            _ if of_the_sky(&n.line).is_some_and(|(_, now)| now) => NOW,
+            _ => STALE.0,
+        });
     }
 }
 
@@ -239,6 +246,21 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
     });
 }
 
+/// What the sky is doing: whose line it is, and whether it is the one that has to be said at once
+/// (`events::Row::then`).
+fn of_the_sky(line: &str) -> Option<(EventKind, bool)> {
+    crate::events::ROWS.iter().find_map(|r| {
+        let now = r.then.is_some_and(|(_, then)| then == line);
+        (now || r.says == line).then_some((r.kind, now))
+    })
+}
+
+/// It goes in front of whatever can wait: what is dangerous, and what the sky does, which changes what he
+/// does with his feet.
+fn presses(line: &str) -> bool {
+    grim(line) || of_the_sky(line).is_some()
+}
+
 /// Is this bad news? Those lines, and nothing friendly, are printed in the danger colour.
 fn grim(line: &str) -> bool {
     const BAD: [&str; 14] = ["STATIC", "RISES", "APPROACHES", "MIMIC!", "ELITE:", "TAGGED", "IS DOWN", "CLAIMED", "SUMMONED", "SUN ", "FARSIDE", "NIGHTFALL", "HANGING ON", "ENDED"];
@@ -249,6 +271,9 @@ fn grim(line: &str) -> bool {
 /// particular come before the general (every other line mentions gold somewhere).
 fn about(line: &str) -> Patch {
     let of = |w: &str| line.contains(w);
+    if let Some((kind, _)) = of_the_sky(line) {
+        return Patch::Sign(Sign::Sky(kind));
+    }
     // named after a thing he has: the thing itself
     if of("EVOLVED") {
         if let Some(kind) = (0..=u8::MAX).map_while(WeaponKind::from_code).find(|k| line.ends_with(&k.def().name.to_uppercase())) {
@@ -445,7 +470,7 @@ pub fn update_banners(
     let crowded = page || boss || whole.y < ROOM_FOR_BOTH;
     if crowded && news.is_some() && caption.is_some() {
         let has_it = |channel: Channel| strips.iter().any(|(s, ..)| s.channel == channel && s.open);
-        let first = news.as_deref().is_some_and(grim) || has_it(Channel::News) || !has_it(Channel::Control);
+        let first = news.as_deref().is_some_and(presses) || has_it(Channel::News) || !has_it(Channel::Control);
         if first { caption = None } else { news = None }
     }
 

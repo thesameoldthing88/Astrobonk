@@ -88,6 +88,10 @@ pub struct EventProbe {
     /// A boss who was about while they all looked up: what his clock said a tick ago, and how far it
     /// has got since, of the ticks in which it should have stood (they look up more than once).
     fights: HashMap<Entity, (Option<f32>, f32)>,
+    /// The silence in the snow: how many had fallen and what the clock said a tick into it, and at its end; and
+    /// the ticks in which something was in the air or about to go off.
+    silence: Option<[(u64, f32); 2]>,
+    noise: u32,
 }
 
 impl EventProbe {
@@ -122,10 +126,11 @@ pub fn event_probe_stage(
         .filter_map(|m| if let EventFx::Star { dir, secs, .. } = m.fx { Some((dir, secs)) } else { None })
         .collect();
     probe.sent.extend(sent.iter().map(|s| (on.age, s.1)));
-    // (one that somebody could not have seen in time does nobody any harm, and proves nothing)
+    // (whoever is put down in the middle of one has it in his picture from then on, and he has to have had it
+    // there for a while: `stars::Watched`)
     let stars: Vec<(Vec3, f32)> = rings
         .iter()
-        .filter(|t| t.damage > 0.0 && t.timer > 0.8 && falling.iter().any(|s| s.dir.dot(t.dir) > 0.999_99))
+        .filter(|t| t.damage > 0.0 && t.timer > events::stars::SEEN + 0.15 && falling.iter().any(|s| s.dir.dot(t.dir) > 0.999_99))
         .map(|t| (t.dir, t.timer))
         .collect();
     for (pid, mut p, mut ps, mut procs, tech) in &mut q {
@@ -177,6 +182,7 @@ pub fn event_probe_watch(
     horde: Query<(Entity, &Enemy, Has<devils::Aloft>), (Without<Boss>, Without<crate::interact::Pot>)>,
     loot: Query<&Pickup, Added<Pickup>>,
     storm: Res<DustStorm>,
+    (shots, caps): (Query<(), Or<(With<crate::combat::Projectile>, With<crate::enemies::EnemyProjectile>)>>, Query<&crate::gimmicks::SporeBurst>),
 ) {
     let dt = time.delta_secs();
     probe.secs += dt;
@@ -224,9 +230,15 @@ pub fn event_probe_watch(
             man.truce += lost;
         }
     }
+    // (its first tick is the one in which everything is put away)
+    if event.truce() && events::whiteout::spellbound(on.age - 0.1) {
+        let now = (run.kills, run.timer);
+        probe.silence.get_or_insert([now; 2])[1] = now;
+        probe.noise += u32::from(!shots.is_empty() || caps.iter().any(|b| b.since_pop().is_none()));
+    }
     match on.kind {
         EventKind::Stars => {
-            let landed = loot.iter().filter(|c| matches!(c.kind, PickupKind::Gold(n) if n >= crate::config::STAR_GOLD.0)).count();
+            let landed = loot.iter().filter(|c| matches!(c.kind, PickupKind::Star(_))).count();
             probe.shards += landed as u32;
         }
         EventKind::Devils => probe.flew = probe.flew.max(horde.iter().filter(|h| h.2).count()),
@@ -358,6 +370,10 @@ pub fn report(world: &mut World) -> bool {
             if n < 8 || far > STILL {
                 bad.push("the horde does not stand still to watch".into());
             }
+            match probe.silence {
+                Some([was, is]) if was == is && probe.noise == 0 => said.push("not a shot, a fuse or a second on the clock for as long".into()),
+                other => bad.push(format!("it is not a silence: {other:?} (fallen, clock), {} ticks with something in the air", probe.noise)),
+            }
             for (id, m) in &men {
                 if m.truce > 0.0 {
                     bad.push(format!("P{id} was hurt while they went by ({:.1})", m.truce));
@@ -437,12 +453,12 @@ pub fn skies_report(world: &mut World) -> bool {
         [a, b] if a.0 != b.0 => {}
         other => bad.push(format!("there were to be two, and not the same one twice: {other:?}")),
     }
-    for ((kind, from, to), (opens, shuts)) in skies.shows.iter().zip(events::WINDOWS) {
-        if *from > opens * length || *to < shuts * length - 0.1 {
+    for ((kind, from, to), (opens, shuts)) in skies.shows.iter().zip(events::windows(length)) {
+        if *from > opens || *to < shuts - 0.1 {
             bad.push(format!("{kind:?} from {from:.0} to {to:.0} is outside its window"));
         }
-        // (a bloom is as long as its wave)
-        if kind.row().world != here || *kind != EventKind::Bloom && from - to < kind.row().secs - 0.3 {
+        // (a bloom is as long as its wave; and in the snow the clock stops, too)
+        if kind.row().world != here || *kind != EventKind::Bloom && from - to < kind.on_the_clock() - 0.3 {
             bad.push(format!("{kind:?} is not from here, or has been cut short ({:.1} s)", from - to));
         }
     }

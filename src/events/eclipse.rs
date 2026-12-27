@@ -34,10 +34,10 @@ use bevy::prelude::*;
 /// Seconds of it: the Earth touches the sun; the horde stops and looks up, and goes on; the
 /// shadow comes over the horizon, has reached him, and has the whole world.
 const TOUCH: f32 = 2.0;
-const LOOK_UP: (f32, f32) = (3.55, 5.25);
+pub const LOOK_UP: (f32, f32) = (3.55, 5.25);
 const FALLS: (f32, f32, f32) = (4.35, 5.25, 5.90);
 /// The bead of sun at the rim, and the light on its way back: over the horizon, everywhere.
-const DIAMOND: f32 = 19.0;
+pub const DIAMOND: f32 = 19.0;
 const DAWNS: (f32, f32) = (19.35, 20.90);
 /// ...at which some of them are still in the middle of something.
 const CAUGHT: (f32, f32) = (19.75, 20.20);
@@ -151,12 +151,54 @@ pub fn register_looks(app: &mut App) {
                 .before(daynight::apply_sky)
                 .run_if(in_state(crate::AppState::InRun).and(resource_exists::<CurrentPlanet>)),
         )
+        .add_systems(Update, keep_clear.after(stage_the_sky).run_if(in_state(crate::AppState::InRun)))
         .add_systems(OnExit(crate::AppState::InRun), curtain);
 }
 
+/// Its place on the glass, as long as it is dark: nothing is printed over it, and no marker stops there (they
+/// both go by what is taken: `ui::radio`, `ui::markers`).
+#[derive(Component)]
+pub struct Behold;
+
+/// How far it reaches, degrees from its middle: the Earth, the fire round it, and a little air.
+const REACHES: f32 = 8.6;
+
+/// Keep [`Behold`] where the lens has it.
+fn keep_clear(
+    mut commands: Commands,
+    show: Res<Show>,
+    scale: Res<UiScale>,
+    cam: Query<(&Camera, &GlobalTransform, &Projection), With<PlayerRig>>,
+    mut there: Query<(Entity, &mut Node), With<Behold>>,
+) {
+    let place = cam.single().ok().filter(|_| show.on > 0.5 && show.ring.max(show.dark) > 0.0).and_then(|(cam, at, lens)| {
+        let Projection::Perspective(lens) = lens else { return None };
+        let size = cam.logical_viewport_size()? / scale.0.max(0.01);
+        let mid = cam.world_to_viewport(at, at.translation() + show.earth * 100.0).ok()? / scale.0.max(0.01);
+        let half = REACHES.to_radians().tan() / (lens.fov * 0.5).tan() * size.y * 0.5;
+        (mid.cmpgt(Vec2::splat(-half)).all() && mid.cmplt(size + half).all()).then_some((mid - half, half * 2.0))
+    });
+    match (place, there.iter_mut().next()) {
+        (Some((at, wide)), Some((_, mut n))) => {
+            // (not every time he moves his head by a hair)
+            let far = |a: Val, b: f32| if let Val::Px(a) = a { (a - b).abs() > 5.0 } else { true };
+            if far(n.left, at.x) || far(n.top, at.y) {
+                (n.left, n.top, n.width, n.height) = (Val::Px(at.x.round()), Val::Px(at.y.round()), Val::Px(wide), Val::Px(wide));
+            }
+        }
+        (Some((at, wide)), None) => {
+            let n = Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px(at.y), width: Val::Px(wide), height: Val::Px(wide), ..default() };
+            commands.spawn((Behold, crate::ui::Taken, n, Pickable::IGNORE, crate::planet::StageScoped));
+        }
+        (None, Some((e, _))) => commands.entity(e).try_despawn(),
+        _ => {}
+    }
+}
+
 /// The run is over, and so is this.
-fn curtain(mut show: ResMut<Show>, mut blind: Query<&mut Visibility, With<Blind>>) {
+fn curtain(mut commands: Commands, mut show: ResMut<Show>, mut blind: Query<&mut Visibility, With<Blind>>, there: Query<Entity, With<Behold>>) {
     *show = Show::default();
+    there.iter().for_each(|e| commands.entity(e).try_despawn());
     for mut v in &mut blind {
         *v = Visibility::Hidden;
     }

@@ -100,8 +100,18 @@ pub const RIPS: (f32, f32) = (1.25, 1.95);
 
 /// Everything on the planet stops while he waits, on every machine: worked out there from what he
 /// is doing (`hush`). It goes on for a little after he is gone: nobody has moved yet.
+///
+/// And it stops in the snow, while everybody he has ever been walks past (`events::whiteout`). It is the
+/// same silence; only, nobody sits in the middle of it. What is about HIM asks [`Hush::for_him`].
 #[derive(Resource, Default)]
 pub struct Hush(pub bool, f32);
+
+impl Hush {
+    /// It is the Cosmonaut who has asked for it.
+    pub fn for_him(&self) -> bool {
+        self.0 && self.1 > 0.0
+    }
+}
 /// ...for so long.
 const STILL: f32 = 3.2;
 
@@ -119,7 +129,7 @@ type Ours = Or<(
     Or<(With<OrbitChunk>, With<Singularity>, With<TrailPatch>)>,
 )>;
 
-/// Every machine: does he sit there, and is it still quiet after him?
+/// Every machine: does he sit there, and is it still quiet after him? Or is it snowing?
 #[allow(clippy::type_complexity)]
 pub fn hush(
     mut commands: Commands,
@@ -127,6 +137,7 @@ pub fn hush(
     planet: Res<CurrentPlanet>,
     q: Query<(&Boss, &Fight)>,
     mut hush: ResMut<Hush>,
+    sky: Res<crate::events::Event>,
     flying: Query<Entity, Or<(Theirs, Ours)>>,
     mut horde: Query<(&mut Enemy, Option<&mut Beamer>), Without<Boss>>,
 ) {
@@ -134,7 +145,8 @@ pub fn hush(
     // (somebody who walked out on him is not followed by it to another world)
     let still = if planet.is_changed() { 0.0 } else { hush.1 - time.delta_secs() };
     let left = if is { STILL } else { still.max(0.0) };
-    if left > 0.0 && !hush.0 {
+    let quiet = left > 0.0 || sky.truce();
+    if quiet && !hush.0 {
         flying.iter().for_each(|e| commands.entity(e).try_despawn());
         for (mut e, aims) in &mut horde {
             // (or whoever was hit last would stand there white from head to foot)
@@ -145,8 +157,8 @@ pub fn hush(
             }
         }
     }
-    if hush.0 != (left > 0.0) || hush.1 != left {
-        *hush = Hush(left > 0.0, left);
+    if hush.0 != quiet || hush.1 != left {
+        *hush = Hush(quiet, left);
     }
 }
 
@@ -162,12 +174,15 @@ pub struct Margin;
 /// (And the radio has nothing to say until there is an answer: that is the one thing it says, and it says
 /// it in the middle, wherever there may have been room for the last thing it said: both sides of the
 /// glass are taken until then.)
+///
+/// In the snow there is no key either, for there is nothing to answer; and he begins to take it off a
+/// little before they stop, so that nothing is written across the first of them (`whiteout::bare`).
 #[allow(clippy::type_complexity)]
 pub fn helmet_off(
     mut commands: Commands,
     time: Res<Time<Real>>,
     hush: Res<Hush>,
-    feel: Res<crate::ui::kit::Feel>,
+    (feel, sky): (Res<crate::ui::kit::Feel>, Res<crate::events::Event>),
     him: Query<(&Boss, &Fight)>,
     mut roots: Query<(&mut UiTransform, &mut Visibility), (Or<(With<HudRoot>, With<CoopHudRoot>)>, Without<PromptBox>, Without<RadioRoot>)>,
     mut key: Query<&mut Visibility, (With<PromptBox>, Without<RadioRoot>)>,
@@ -178,7 +193,8 @@ pub fn helmet_off(
 ) {
     let dt = time.delta_secs().min(feel.step);
     let was = *off;
-    *off = (was + if hush.0 { dt / 1.1 } else { -dt / 0.5 }).clamp(0.0, 1.0);
+    let snow = sky.on(crate::events::EventKind::Whiteout).is_some_and(|o| crate::events::whiteout::bare(o.age));
+    *off = (was + if hush.0 || snow { dt / 1.1 } else { -dt / 0.5 }).clamp(0.0, 1.0);
     if was <= 0.0 && *off <= 0.0 {
         return;
     }
@@ -204,14 +220,14 @@ pub fn helmet_off(
     }
     for mut v in &mut key {
         // (a page over it still hides it: `ui::hud::hide_mid_hud_under_panels`)
-        if gone && *ours && *v == Visibility::Inherited {
+        if gone && *ours && !snow && *v == Visibility::Inherited {
             *v = Visibility::Visible;
         } else if !gone && *v == Visibility::Visible {
             *v = Visibility::Inherited;
         }
     }
     *ours &= gone;
-    let waits = him.iter().any(|(b, f)| b.is_done() && f.does(b.kind) != Does::Leave);
+    let waits = snow || him.iter().any(|(b, f)| b.is_done() && f.does(b.kind) != Does::Leave);
     for (mut tf, mut v) in &mut radio {
         let quiet = gone && waits;
         if quiet && *v != Visibility::Hidden {
@@ -475,7 +491,7 @@ pub fn everybody_looks(
         let up = to.dot(dir).atan2(flat.length()).clamp(0.0, 0.75);
         (to.length(), sphere::frame_quat(dir, flat.normalize_or(dir.any_orthonormal_vector())) * Quat::from_rotation_x(up * 0.8))
     };
-    if !hush.0 {
+    if !hush.for_him() {
         if *since > 0.0 {
             was.clear();
             *since = 0.0;
@@ -534,7 +550,7 @@ pub fn he_looks(
     }
     let ease = 1.0 - (-3.0 * time.delta_secs()).exp();
     for (milo, mut p, ps, intent, tf) in &mut me {
-        let stands = hush.0 && !ps.dead && intent.wish == Vec3::ZERO && p.vel_t.length() < 0.5 && p.grounded;
+        let stands = hush.for_him() && !ps.dead && intent.wish == Vec3::ZERO && p.vel_t.length() < 0.5 && p.grounded;
         let to = *at - (tf.translation() + p.dir * 0.6);
         let (high, way) = (to.dot(p.dir), flat(to, p.dir));
         if stands && way != Vec3::ZERO {

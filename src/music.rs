@@ -72,7 +72,7 @@ pub struct Scene {
     ending: Option<RunResult>,
     boss: bool,
     felled: bool,
-    /// Everything on the planet has stopped (`bosses::Hush`).
+    /// Everything on the planet has stopped, for the Cosmonaut (`bosses::Hush`). In the snow somebody plays.
     hushed: bool,
     /// Seconds The Static has been here.
     haunted: Option<f32>,
@@ -364,7 +364,7 @@ pub fn conduct(
         ending: run.result,
         boss: run.boss_spawned,
         felled: run.boss_dead,
-        hushed: in_run && hush.is_some_and(|h| h.0),
+        hushed: in_run && hush.is_some_and(|h| h.for_him()),
         haunted: run.static_active.then_some(run.static_timer),
         foes: if in_run { foes.iter().len() } else { 0 },
         close: near.filter(|_| in_run).map_or(0, |(dir, edge)| foes.iter().filter(|e| e.dir.dot(dir) > edge).count()),
