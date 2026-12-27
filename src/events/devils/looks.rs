@@ -111,7 +111,9 @@ fn make(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials:
     commands.insert_resource(Wardrobe {
         paint: milo::paint(&mut materials),
         glow: milo::glow(&mut materials),
-        turns: [0xF4CF98, 0xDE9450, 0xB05C38].map(|c| own(turn(p.lit(c)))),
+        // (the palest thing on Mars: in the colours of the rock it takes a moment to see which of the arches out
+        // there is walking)
+        turns: [0xFFF3DC, 0xF6D8B4, 0xD9A583].map(|c| own(turn(p.lit(c)))),
         eyes: [own(eyes(&p, [(-0.40, 0.0, 0.36), (0.40, 0.0, 0.36)], 0.0)), own(eyes(&p, [(-0.52, 0.10, 0.50), (0.46, -0.06, 0.38)], 0.35)), own(eyes(&p, [(-0.36, 0.0, 0.33), (0.36, 0.0, 0.33)], -0.1))],
         faces: [own(moustache(&p)), own(grin(&p)), own(worry(&p))],
         heads: [own(cowboy(&p, 0x4A2F2A, 0xF2B233)), own(bucket(&p)), own(flower(&p))],
@@ -459,6 +461,9 @@ fn dance(
         look[i] = if was == Vec3::ZERO { want } else { was.lerp(want, 0.12).normalize_or(want) };
     }
     let age = on.age;
+    // Across the valley one of them is as big as a thumb, and who it is has to be seen from there: what they
+    // wear and what they carry is drawn larger the farther off they are.
+    let far: Vec<f32> = spines.iter().map(|s| ramp(22.0, 62.0, eye.distance(s.at(0.5)))).collect();
     let gone = |s: &Spine| eye.angle_between(s.foot) > crate::ground::seen_from(eye.length(), planet.radius, 6.0 + 1.3 * DEVILS[s.who].high) + 0.05;
     let gone: Vec<bool> = spines.iter().map(gone).collect();
     for (part, mut tf, mut vis) in &mut parts {
@@ -515,14 +520,14 @@ fn dance(
                 Transform {
                     translation: c,
                     rotation: facing(s.foot, out) * Quat::from_rotation_x(age * 2.7 * up + from) * Quat::from_rotation_z(age * 1.9 * up),
-                    scale: Vec3::splat(size * (0.2 + 0.8 * s.come)),
+                    scale: Vec3::splat(size * (0.2 + 0.8 * s.come) * (1.0 + 0.9 * far[who] * up)),
                 }
             }
             What::Eyes | What::Face => {
                 let k = FACE[who];
                 let y = s.along(k);
                 let f = level(look[who], y);
-                let mut scale = Vec3::splat([1.05, 1.0, 0.95][who] * (0.2 + 0.8 * up));
+                let mut scale = Vec3::splat([1.05, 1.0, 0.95][who] * (0.2 + 0.8 * up) * (1.0 + 0.55 * far[who]));
                 if matches!(part.what, What::Eyes) {
                     let shut = (age * 0.31 + who as f32 * 0.37).fract();
                     if shut < 0.035 {
@@ -544,7 +549,7 @@ fn dance(
                 let loose = 1.0 - up;
                 let rock = (age * 5.2).sin() * 0.42 * loose + (age * 3.3).sin() * 0.05;
                 let hop = 0.10 * (age * 6.1).sin().abs() * up;
-                let size = HEAD[who] * (0.35 + 0.65 * (on.age / 1.4).min(1.0)) * (1.0 - (1.0 - LEFT) * s.spent);
+                let size = HEAD[who] * (0.35 + 0.65 * (on.age / 1.4).min(1.0)) * (1.0 - (1.0 - LEFT) * s.spent) * (1.0 + [0.35, 0.6, 0.8][who] * far[who] * up);
                 Transform {
                     translation: s.at(1.0) + y * (hop - 0.25 * up) + s.foot * 0.06,
                     rotation: facing(y, f) * Quat::from_rotation_z(rock) * Quat::from_rotation_x(rock * 0.6 - 0.08 * up),
