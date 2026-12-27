@@ -39,8 +39,8 @@ const TURNS: f32 = 1.25;
 const ON_SNOW: f32 = 0.5;
 /// How near is near enough to take hold (m).
 const REACH: f32 = 1.15;
-/// Seconds of stopping that shake them off; then they lie, get up, look, and come again.
-const SHAKES: f32 = 0.10;
+/// What a stop has to take off him to shake them off (m/s); then they lie, get up, look, and come again.
+const SHAKES: f32 = 2.2;
 const LIES: f32 = 0.9;
 const LOOKS: f32 = 2.6;
 /// A whole row of them is more of a hug than anybody needs: from this many, every so often (s), this
@@ -181,7 +181,7 @@ pub fn waddle(
     // ---- one sharp stop
     let mut off: HashMap<u8, Vec3> = HashMap::new();
     for (e, pid, _, vel, high) in &up_there {
-        if held.contains_key(pid) && (stops.at(*e) > SHAKES || *high > 3.2) {
+        if held.contains_key(pid) && (stops.lost(*e) > SHAKES || *high > 3.2) {
             off.insert(*pid, *vel);
             said.write(RinkFxMsg { fx: RinkFx::Shaken { who: *pid, many: held[pid].len() as u8 }, from_wire: false });
             told.shaken += held[pid].len() as u32;

@@ -605,7 +605,7 @@ up to 90 m of line; a line that comes within 1.15 m of itself counts as shut. A 
 hush, 8 s of water, 1.2 s to skin over. `RinkFx::Ring` (at most forty points) is the only thing that goes over the wire, on the hazard lane;
 from there every machine has the same hole for the same seconds. What stands in it at the end of the hush: ordinary ones
 are gone (a `HitMsg` with `source: None` and `by: HitBy::Deed(him)`, his bonk), elites lose 34 % and climb out, a boss is stuck
-(`Fight` step of its own). `dunk` drops astronauts in: on the host all of them, on a joiner's machine his own, the same function. `exit` is 62 m round
+(`Fight` step of its own). `dunk` drops astronauts in: on the host all of them, on a joiner's machine his own, the same function. `exit` is 46 m round
 the world the way he was going; a second later the fountain stands there.
 
 **Knocked about on the ice** (`slide`, host): a blow is worn down a third as fast as on ground, and whoever slides faster than 4.5 m/s

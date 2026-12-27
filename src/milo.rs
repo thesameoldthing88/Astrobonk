@@ -1913,6 +1913,7 @@ pub fn sync_flashlights(
 pub fn light_bobbles(
     time: Res<Time>,
     run: Res<crate::run::RunState>,
+    air: Res<crate::events::Air>,
     bodies: Query<&Transform, Without<Bobble>>,
     eye: Query<&Transform, (With<crate::player::PlayerRig>, Without<Bobble>)>,
     mut lamps: Query<(&mut Bobble, &mut Transform, Option<&mut PointLight>)>,
@@ -1922,7 +1923,8 @@ pub fn light_bobbles(
     for (mut b, mut tf, light) in &mut lamps {
         let Ok(body) = bodies.get(b.owner) else { continue };
         let up = body.translation.normalize_or(Vec3::Y);
-        let want = 1.0 - sun.daylight(up);
+        // (nor in a place where somebody has put the light out)
+        let want = (1.0 - sun.daylight(up)).max(1.0 - air.sun);
         if want < 0.002 && b.lit < 0.002 {
             continue;
         }

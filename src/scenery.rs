@@ -53,6 +53,7 @@ impl Plugin for SceneryPlugin {
         app.add_plugins((MaterialPlugin::<SceneryMaterial>::default(), MaterialPlugin::<LightMaterial>::default()))
             .init_resource::<Tins>()
             .add_systems(Update, (furnish, watch))
+            .init_resource::<Down>()
             .add_systems(PostUpdate, make_way.after(crate::player::camera_rig).after(crate::photo::Posing))
             .add_plugins((dress::DressPlugin, dust::DustPlugin));
     }
@@ -748,6 +749,11 @@ const DUCKS: usize = 4;
 /// `SceneryUniform::ducked`, nobody: x = which thing, y = how much of it is still standing, m.
 const UPRIGHT: Vec4 = Vec4::new(-1.0, 0.0, 0.0, 0.0);
 
+/// Where whatever has ducked just now stands: what hangs on it by itself (`brrrr9::looks`: the
+/// lamps of a scoreboard) goes with it.
+#[derive(Resource, Default)]
+pub struct Down(pub Vec<Vec3>);
+
 /// One that is (or was, or is about to be) in the way.
 struct Duck {
     id: f32,
@@ -771,6 +777,7 @@ struct Duck {
 #[allow(clippy::type_complexity)]
 fn make_way(
     time: Res<Time>,
+    mut down: ResMut<Down>,
     planet: Option<Res<CurrentPlanet>>,
     cam: Query<(&Transform, &Projection), With<PlayerRig>>,
     hero: Query<(&Transform, &Visibility), (With<LocalPlayer>, Without<PlayerRig>)>,
@@ -851,6 +858,10 @@ fn make_way(
             ducks.retain(|d| d.left < 1.0 || d.since >= 0.0);
         }
         _ => ducks.clear(),
+    }
+    down.0.clear();
+    if let Some((_, root, _)) = here {
+        down.0.extend(ducks.iter().filter(|d| d.left < 0.98).filter_map(|d| root.0.items.get(d.id as usize)).map(|i| i.dir));
     }
     let mut ducked = [UPRIGHT; DUCKS];
     for (slot, d) in ducked.iter_mut().zip(ducks.iter().filter(|d| d.left < 1.0)) {

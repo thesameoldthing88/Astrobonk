@@ -360,7 +360,7 @@ pub(super) fn guard(f: &Fight, e: &Enemy, g: &mut Guard) {
         (_, Does::Adrift) => 1.0,
         (_, Does::Clean) => if f.left(TheResurfacer) < 0.12 { 1.0 } else { 0.0 },
         (_, Does::ToCentre | Does::Tips | Does::Scored) => 0.0,
-        _ => 0.55,
+        _ => 0.68,
     };
     // (nothing but the third goal beats it)
     if f.phase == 2 && f.does(TheResurfacer) != Does::Clean {

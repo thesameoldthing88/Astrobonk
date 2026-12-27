@@ -47,7 +47,7 @@ pub const SKINS: f32 = 1.2;
 /// Seconds after it went until the first of them comes up, and how far round the world that is:
 /// not on the very far side, where nobody has ever seen anything, but over the horizon he looks at.
 pub const UNDER: f32 = 1.0;
-pub const ROUND: f32 = 62.0;
+pub const ROUND: f32 = 46.0;
 /// What an elite loses that goes in and climbs out again.
 const ELITE_LOSES: f32 = 0.34;
 /// What it costs him to fall in, how long he is cold after it, and how he comes out (m/s up).
@@ -213,6 +213,8 @@ pub struct Hole {
     /// How many have gone through it (the fountain is as high as that).
     pub through: u32,
     fell: bool,
+    /// Who stands in it, and where, as long as they look at their boots.
+    held: HashMap<Entity, Vec3>,
 }
 
 impl Hole {
@@ -221,7 +223,7 @@ impl Hole {
         let f = tangent_frame(mid);
         let flat_: Vec<Vec2> = ring.iter().map(|d| flat(mid, f, *d)).collect();
         let reach = flat_.iter().map(|p| p.length()).fold(0.0, f32::max);
-        Self { ring, mid, flat: flat_, reach, age: 0.0, who, exit, through: 0, fell: false }
+        Self { ring, mid, flat: flat_, reach, age: 0.0, who, exit, through: 0, fell: false, held: HashMap::new() }
     }
 
     pub fn area(&self) -> f32 {
@@ -442,7 +444,9 @@ pub fn skate(
         let ring = rink.tracks.entry(e).or_default().lay(d, now, cuts);
         if let (Some(ring), true, Some(pid)) = (ring, hosts, pid) {
             let mid = ring.iter().sum::<Vec3>().normalize_or(d);
-            let ahead = (way - mid * way.dot(mid)).normalize_or(tangent_frame(mid).0);
+            // (ahead of him, and to the side he has just drawn it on: that is where he is looking)
+            let flat = |v: Vec3| (v - mid * v.dot(mid)).normalize_or_zero();
+            let ahead = (flat(way) + flat(mid - d) * 0.8).normalize_or(tangent_frame(mid).0);
             said.write(ring_of(Some(pid), &ring, offset_dir(mid, ahead, ROUND, super::RADIUS)));
         }
     }
@@ -502,6 +506,10 @@ pub fn go_through(
                 continue;
             }
             if h.age < HUSH {
+                // nobody so much as shuffles
+                if en.knock.length() < 2.5 {
+                    en.dir = *h.held.entry(e).or_insert(en.dir);
+                }
                 match stunned {
                     Some(mut s) => s.secs = s.secs.max(0.15),
                     None => {

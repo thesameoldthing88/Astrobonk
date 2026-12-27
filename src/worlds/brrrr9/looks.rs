@@ -29,6 +29,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 use rand::Rng;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::f32::consts::TAU;
 
 /// How fast the nebula goes round in a second (the sky's own number), and how fast the curtains fold.
@@ -94,6 +95,17 @@ impl Default for IceLook {
     }
 }
 
+impl IceLook {
+    /// The air of the place, with the floodlights as they are.
+    pub fn air(&self) -> crate::events::Air {
+        let k = 1.0 - self.lamps;
+        if k < 0.002 {
+            return default();
+        }
+        crate::events::Air { sun: 1.0 - 0.80 * k, light: 1.0 - 0.50 * k, tint: Vec3::new(0.42, 0.58, 1.0), share: 0.35 * k, veil: Vec3::new(0.014, 0.034, 0.075).extend(0.66 * k), shut: 0.4 * k }
+    }
+}
+
 /// Whoever has a say in how the ice looks has it here, once a frame.
 fn say_so(time: Res<Time>, event: Res<Event>, planet: Option<Res<CurrentPlanet>>, me: Query<&Player, With<LocalPlayer>>, rink: Res<Rink>, them: Query<(&Boss, &Fight)>, mut look: ResMut<IceLook>, mut eye: Local<Option<Vec3>>) {
     let Some(planet) = planet.filter(|p| p.kind == PlanetKind::Brrrr9) else { return };
@@ -107,6 +119,7 @@ fn say_so(time: Res<Time>, event: Res<Event>, planet: Option<Res<CurrentPlanet>>
         board: its.and_then(resurfacer::board),
         ..default()
     };
+    now.aurora.x *= 0.45 + 0.55 * now.lamps;
     if let Some(on) = event.on(EventKind::AuroraCurtain) {
         let k = aurora::down(on);
         now.aurora = Vec3::new(0.92 + 0.30 * k, 0.85 * k, 0.0);
@@ -285,12 +298,34 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-const CUT: Vec3 = Vec3::new(1.45, 1.75, 1.90);
-const GLOW: Vec3 = Vec3::new(1.9, 2.3, 2.4);
-const FROST: Vec3 = Vec3::new(0.80, 0.93, 1.0);
-const WATER: Vec3 = Vec3::new(0.010, 0.050, 0.085);
-const WATER_LIT: Vec3 = Vec3::new(0.10, 0.36, 0.42);
-const WALL: Vec3 = Vec3::new(0.32, 0.72, 0.82);
+/// What it is painted with. Written down as it is to be SEEN, and mixed once (`toon::scene_color`):
+/// a white that is only called white comes out of this world's grade as a wet grey.
+struct Inks {
+    cut: Vec3,
+    glow: Vec3,
+    frost: Vec3,
+    water: Vec3,
+    water_lit: Vec3,
+    wall: Vec3,
+    chip: Vec3,
+    spray: Vec3,
+}
+
+static INKS: LazyLock<Inks> = LazyLock::new(|| {
+    let look = super::look();
+    let mix = |r: f32, g: f32, b: f32| crate::toon::scene_color(Color::srgb(r, g, b), &look).to_vec3();
+    let (cut, frost) = (mix(0.93, 0.98, 1.0), mix(0.80, 0.90, 0.95));
+    Inks {
+        cut,
+        glow: cut * 1.6,
+        frost,
+        water: mix(0.012, 0.055, 0.125),
+        water_lit: mix(0.20, 0.62, 0.74),
+        wall: mix(0.42, 0.82, 0.90),
+        chip: mix(0.62, 0.92, 0.98),
+        spray: mix(0.95, 0.98, 1.0),
+    }
+});
 
 fn dice(seed: usize) -> f32 {
     ((seed as f32 * 12.9898).sin() * 43758.547).fract().abs()
@@ -325,7 +360,7 @@ fn draw(
         let wide = |p: Vec3, w: f32| w.max(p.distance(lens) * 0.0016);
         for (a, b, w, born) in &work.scrapes {
             let k = (1.0 - (now - born) / LASTS).clamp(0.0, 1.0);
-            lines.stroke(&[(on(*a, 0.012), *w, 0.30 * k), (on(*b, 0.012), *w, 0.30 * k)], FROST);
+            lines.stroke(&[(on(*a, 0.012), *w, 0.30 * k), (on(*b, 0.012), *w, 0.30 * k)], INKS.frost);
         }
         for (e, t) in &rink.tracks {
             // up to the very boots of whoever is drawing it
@@ -341,10 +376,10 @@ fn draw(
                     };
                     let fresh = |k: f32| 0.30 + 0.70 * k.powf(0.7);
                     let dust: Vec<_> = run.iter().zip(&mid).map(|((_, k), p)| (*p, 0.19, 0.20 * fresh(*k) * (k * 8.0).min(1.0))).collect();
-                    lines.stroke(&dust, FROST);
+                    lines.stroke(&dust, INKS.frost);
                     for s in [-1.0f32, 1.0] {
                         let blade: Vec<_> = run.iter().enumerate().map(|(i, (_, k))| (mid[i] + side(i) * 0.105 * s, wide(mid[i], 0.026), fresh(*k) * (k * 8.0).min(1.0))).collect();
-                        lines.stroke(&blade, CUT);
+                        lines.stroke(&blade, INKS.cut);
                     }
                 }
                 run.clear();
@@ -394,13 +429,13 @@ fn snow_wall(plates: &mut Ink, planet: &CurrentPlanet, f: &Fight, r: f32, now: f
     let high = resurfacer::WALL.2 * smooth(2.0, 7.0, r) * (1.0 - smooth(radius * 2.2, radius * 2.7, r));
     // seen from the side: how far in front of its middle, how high, and what colour
     let shape: [(f32, f32, Vec3); 7] = [
-        (-2.6, -0.05, FROST * 0.72),
-        (-1.2, 0.42, FROST * 0.95),
-        (-0.2, 0.92, FROST * 1.12),
-        (0.55, 1.0, Vec3::new(1.22, 1.32, 1.36)),
-        (0.95, 0.80, FROST * 0.92),
-        (0.60, 0.42, WALL * 0.95),
-        (0.75, -0.05, WALL * 0.62),
+        (-2.6, -0.05, INKS.frost * 0.72),
+        (-1.2, 0.42, INKS.frost * 0.95),
+        (-0.2, 0.92, INKS.frost * 1.12),
+        (0.55, 1.0, INKS.spray),
+        (0.95, 0.80, INKS.frost * 0.92),
+        (0.60, 0.42, INKS.wall * 0.95),
+        (0.75, -0.05, INKS.wall * 0.62),
     ];
     let half = resurfacer::RAMP.0 * 0.5;
     let mut last: Option<[u32; 7]> = None;
@@ -418,7 +453,7 @@ fn snow_wall(plates: &mut Ink, planet: &CurrentPlanet, f: &Fight, r: f32, now: f
             let (s, h) = ((*s + ramp * [0.0, 0.0, -0.1, 0.0, 1.0, 2.2, 3.6][j]) * (1.0 - ramp) + ramp * [-2.6, -1.2, -0.3, 0.3, 1.4, 2.6, 3.9][j], *h * wild * (1.0 - ramp) + ramp * [-0.05, 0.40, 0.78, 0.80, 0.52, 0.24, -0.03][j]);
             let t = ang + (s + 0.25 * (1.0 - ramp) * (dice(k * 7 + 3) - 0.5)) / radius;
             let d = from * t.cos() + out * t.sin();
-            let col = c.lerp(Vec3::new(1.35, 1.02, 0.58), 0.55 * ramp);
+            let col = c.lerp(INKS.spray * Vec3::new(1.0, 0.72, 0.36), 0.55 * ramp);
             row[j] = plates.at(planet.surface_point(d) + d * (h * high), col, 1.0);
         }
         if let Some(p) = last {
@@ -430,6 +465,9 @@ fn snow_wall(plates: &mut Ink, planet: &CurrentPlanet, f: &Fight, r: f32, now: f
         last = Some(row);
     }
 }
+
+/// No edge of what covers a hole is longer than this (m).
+const SHEET: f32 = 1.8;
 
 /// One of them, from the last cut to the new ice.
 #[allow(clippy::too_many_arguments)]
@@ -452,8 +490,8 @@ fn hole(lines: &mut Ink, plates: &mut Ink, planet: &CurrentPlanet, h: &Hole, n: 
             let far = (i as f32 / len as f32).min(1.0 - i as f32 / len as f32) * 2.0;
             smooth(far - 0.12, far + 0.10, lit) * calm
         };
-        lines.stroke(&closed(&|i| (0.42, 0.20 * k(i) * beat)), GLOW * 0.6);
-        lines.stroke(&closed(&|i| (wide(rim[i % len], 0.060 + 0.05 * k(i)), 0.25 + 0.75 * k(i))), GLOW);
+        lines.stroke(&closed(&|i| (0.42, 0.20 * k(i) * beat)), INKS.glow * 0.6);
+        lines.stroke(&closed(&|i| (wide(rim[i % len], 0.060 + 0.05 * k(i)), 0.25 + 0.75 * k(i))), INKS.glow);
         // and cracks run in from it
         let run = smooth(0.26, HUSH, age);
         if run > 0.0 {
@@ -468,7 +506,7 @@ fn hole(lines: &mut Ink, plates: &mut Ink, planet: &CurrentPlanet, h: &Hole, n: 
                     let q = from * (1.0 - stop * u) + from.perp() * 0.16 * (dice(i * 7 + s) - 0.5);
                     pts.push((on(q, 0.024), wide(rim[i], 0.030) * (1.0 - 0.7 * u), 0.9 * calm));
                 }
-                lines.stroke(&pts, CUT);
+                lines.stroke(&pts, INKS.cut);
             }
         }
     }
@@ -479,14 +517,24 @@ fn hole(lines: &mut Ink, plates: &mut Ink, planet: &CurrentPlanet, h: &Hole, n: 
     let gone = age - HUSH;
     let shut = smooth(HUSH + OPEN - 0.9, HUSH + OPEN + SKINS, age);
     let there = smooth(0.0, 0.16, gone) * (1.0 - smooth(0.55, 1.0, shut));
-    let col = WATER.lerp(FROST * 0.55, shut * 0.8);
-    let base: Vec<u32> = rim.iter().map(|p| lines.at(*p, col, 0.97 * there)).collect();
-    for [a, b, c] in ears(&h.flat) {
-        lines.tri(base[a], base[b], base[c]);
+    let col = INKS.water.lerp(INKS.frost * 0.55, shut * 0.8);
+    // (the world bulges: a sheet from rim to rim would lie under the ice it is a hole in)
+    let mut left: Vec<[Vec2; 3]> = ears(&h.flat).iter().map(|t| t.map(|i| h.flat[i])).collect();
+    while let Some([a, b, c]) = left.pop() {
+        let (ab, bc, ca) = (a.distance_squared(b), b.distance_squared(c), c.distance_squared(a));
+        let long = ab.max(bc).max(ca);
+        if long > SHEET * SHEET {
+            let (a, b, c) = if long == ab { (a, b, c) } else if long == bc { (b, c, a) } else { (c, a, b) };
+            let m = (a + b) * 0.5;
+            left.extend([[a, m, c], [m, b, c]]);
+            continue;
+        }
+        let o = [a, b, c].map(|q| lines.at(on(q, 0.022), col, 0.97 * there));
+        lines.tri(o[0], o[1], o[2]);
     }
     // the cut face of it, seen on the side away from the lens and guessed at on the other
     let inner: Vec<Vec3> = h.flat.iter().enumerate().map(|(i, q)| on(*q * (1.0 - (0.20 + 0.16 * dice(i * 3 + n)) / q.length().max(0.5)), 0.026)).collect();
-    let lit = WALL * (1.0 - 0.5 * black);
+    let lit = INKS.wall * (1.0 - 0.5 * black);
     for i in 0..len {
         let j = (i + 1) % len;
         let o = [lines.at(rim[i], lit * 1.5, there), lines.at(rim[j], lit * 1.5, there), lines.at(inner[i], lit * 0.55, there), lines.at(inner[j], lit * 0.55, there)];
@@ -503,10 +551,10 @@ fn hole(lines: &mut Ink, plates: &mut Ink, planet: &CurrentPlanet, h: &Hole, n: 
                 (on(q, 0.028), 0.05 + 0.05 * dice(i % len), a * (0.4 + 0.6 * dice(i % len * 5 + k)))
             })
             .collect();
-        lines.stroke(&pts, WATER_LIT * 1.6);
+        lines.stroke(&pts, INKS.water_lit * 1.6);
     }
     // a white lip where the frost has got to
-    lines.stroke(&closed(&|i| (wide(rim[i % len], 0.07 + 0.05 * dice(i % len + 3)), 0.9 * (1.0 - smooth(0.8, 1.0, shut)))), FROST * 1.15);
+    lines.stroke(&closed(&|i| (wide(rim[i % len], 0.07 + 0.05 * dice(i % len + 3)), 0.9 * (1.0 - smooth(0.8, 1.0, shut)))), INKS.frost * 1.15);
     // ---- the plates: they tip, and they go
     if gone < 1.3 {
         let many = (len / 5).clamp(4, 8);
@@ -529,14 +577,14 @@ fn hole(lines: &mut Ink, plates: &mut Ink, planet: &CurrentPlanet, h: &Hole, n: 
             let q = Quat::from_axis_angle(axis, -tilt) * Quat::from_axis_angle(up, (dice(k + 5) - 0.5) * 0.5 * u);
             let mid3 = on(c, 0.0);
             let place = |p: Vec2, d: f32| mid3 + q * (on(p, -d) - mid3) - up * (sinks - 0.10);
-            let shade = FROST * (0.62 + 0.30 * dice(k * 17 + n));
+            let shade = INKS.frost * (0.62 + 0.30 * dice(k * 17 + n));
             let top: Vec<u32> = poly.iter().map(|p| plates.at(place(*p, 0.0), shade, 1.0)).collect();
             for [x, y, z] in ears(&poly) {
                 plates.tri(top[x], top[y], top[z]);
             }
             for i in 0..poly.len() {
                 let j = (i + 1) % poly.len();
-                let o = [plates.at(place(poly[i], 0.0), WALL * 1.3, 1.0), plates.at(place(poly[j], 0.0), WALL * 1.3, 1.0), plates.at(place(poly[i], 0.30), WALL * 0.5, 1.0), plates.at(place(poly[j], 0.30), WALL * 0.5, 1.0)];
+                let o = [plates.at(place(poly[i], 0.0), INKS.wall * 1.3, 1.0), plates.at(place(poly[j], 0.0), INKS.wall * 1.3, 1.0), plates.at(place(poly[i], 0.30), INKS.wall * 0.5, 1.0), plates.at(place(poly[j], 0.30), INKS.wall * 0.5, 1.0)];
                 plates.tri(o[0], o[1], o[2]);
                 plates.tri(o[2], o[1], o[3]);
             }
@@ -553,8 +601,6 @@ struct Sinks {
     from: Transform,
 }
 
-const ICE_CHIP: Vec3 = Vec3::new(0.62, 1.05, 1.18);
-const SPRAY: Vec3 = Vec3::new(1.15, 1.25, 1.32);
 
 /// They look at the water, and then they are in it. (`orbit::launch` keeps them for a second and
 /// sends them up on the other side.)
@@ -571,7 +617,7 @@ fn under(mut commands: Commands, time: Res<Time>, mut gone: MessageReader<crate:
         if bits.len() < 1500 {
             for _ in 0..3 {
                 let v = up * rand::thread_rng().gen_range(3.0..6.0) + (t * rand::thread_rng().gen_range(-1.6..1.6) + b * rand::thread_rng().gen_range(-1.6..1.6));
-                bits.chip(g.pos, up, v, 0.09, ICE_CHIP);
+                bits.chip(g.pos, up, v, 0.09, INKS.chip);
             }
         }
     }
@@ -602,7 +648,7 @@ fn fountains(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, rink: Res<Rink
                 let (p, inward) = (planet.surface_point(*d), (h.mid - *d * h.mid.dot(*d)).normalize_or_zero());
                 bits.puff(p + *d * 0.1, *d, *d * rng.gen_range(1.4..3.4) - inward * rng.gen_range(0.2..1.6), rng.gen_range(0.22..0.40), rng.gen_range(0.4..0.7));
                 if i % 4 == 0 {
-                    bits.chip(p + *d * 0.1, *d, *d * rng.gen_range(3.0..6.5) + inward * rng.gen_range(-1.0..2.0), rng.gen_range(0.10..0.20), ICE_CHIP);
+                    bits.chip(p + *d * 0.1, *d, *d * rng.gen_range(3.0..6.5) + inward * rng.gen_range(-1.0..2.0), rng.gen_range(0.10..0.20), INKS.chip);
                 }
             }
         }
@@ -612,24 +658,24 @@ fn fountains(time: Res<Time>, planet: Option<Res<CurrentPlanet>>, rink: Res<Rink
         if h.through == 0 || !(-0.25..long).contains(&t) {
             continue;
         }
-        let much = (0.45 + 0.13 * (h.through as f32).sqrt()).min(1.0);
+        let much = (0.55 + 0.14 * (h.through as f32).sqrt()).min(1.15);
         let up = h.exit;
         let foot = planet.surface_point(up);
         let k = smooth(-0.05, 0.22, t) * (1.0 - smooth(long * 0.55, long, t));
         // a column of light and water with a head on it, high enough to stand over the horizon
-        bits.shaft(foot, 46.0 * much * smooth(-0.05, 0.45, t), 3.6 * much, Vec3::new(0.35, 0.95, 1.05), 0.34 * k);
-        bits.shaft(foot, 38.0 * much * smooth(-0.05, 0.40, t), 1.5 * much, Vec3::new(1.2, 1.7, 1.8), 0.50 * k);
+        bits.shaft(foot, 58.0 * much * smooth(-0.05, 0.45, t), 9.0 * much, Vec3::new(0.35, 0.95, 1.05), 0.34 * k);
+        bits.shaft(foot, 46.0 * much * smooth(-0.05, 0.40, t), 3.6 * much, Vec3::new(1.2, 1.7, 1.8), 0.55 * k);
         *owed = (*owed + dt * 74.0 * k * much).min(12.0);
         let (x, y) = tangent_frame(up);
         while *owed >= 1.0 {
             *owed -= 1.0;
             let a = rng.gen_range(0.0..TAU);
             let out = x * a.cos() + y * a.sin();
-            let v = up * rng.gen_range(17.0..34.0) * much + out * rng.gen_range(0.3..4.0);
-            let size = rng.gen_range(0.9..2.1) * much;
-            bits.add(Bit::new(Shape::Puff, foot + out * 0.8, up, size, rng.gen_range(1.3..2.3), SPRAY).to(Vec3::new(0.60, 0.95, 1.05)).vel(v).drag(0.35).falls(13.0).spin(a, 0.6));
+            let v = up * rng.gen_range(20.0..40.0) * much + out * rng.gen_range(0.6..6.0);
+            let size = rng.gen_range(1.6..3.6) * much;
+            bits.add(Bit::new(Shape::Puff, foot + out * 0.8, up, size, rng.gen_range(1.3..2.3), INKS.spray).to(INKS.chip).vel(v).drag(0.35).falls(13.0).spin(a, 0.6));
             if rng.gen_bool(0.35) {
-                bits.add(Bit::new(Shape::Chip, foot + up, up, rng.gen_range(0.30..0.65), 2.2, ICE_CHIP * 1.2).to(ICE_CHIP).vel(v * 0.9 + out * 3.0).drag(0.2).falls(15.0).spin(a, 9.0));
+                bits.add(Bit::new(Shape::Chip, foot + up, up, rng.gen_range(0.55..1.2), 2.2, INKS.chip * 1.2).to(INKS.chip).vel(v * 0.9 + out * 3.0).drag(0.2).falls(15.0).spin(a, 9.0));
             }
         }
     }
@@ -689,9 +735,9 @@ fn spray(
                 let fan = way * (1.0 - 0.45 * side * side) + right * side * 0.85;
                 let v = fan * rng.gen_range(4.0..9.5) * k + up * rng.gen_range(1.6..5.8) * k;
                 let from = ground + way * 0.18 + right * side * 0.30 + up * 0.06;
-                bits.add(Bit::new(Shape::Puff, from, up, rng.gen_range(0.13..0.34) * k.max(0.6), rng.gen_range(0.35..0.75), SPRAY).to(FROST * 0.9).vel(v).drag(1.8).falls(11.0).spin(side * 3.0, 0.0).filler());
+                bits.add(Bit::new(Shape::Puff, from, up, rng.gen_range(0.13..0.34) * k.max(0.6), rng.gen_range(0.35..0.75), INKS.spray).to(INKS.frost * 0.9).vel(v).drag(1.8).falls(11.0).spin(side * 3.0, 0.0).filler());
                 if rng.gen_bool(0.22) {
-                    bits.add(Bit::new(Shape::Spark, from, up, 0.05, rng.gen_range(0.2..0.45), CUT * 1.2).to(ICE_CHIP).vel(v * 1.15).drag(1.0).falls(12.0).filler());
+                    bits.add(Bit::new(Shape::Spark, from, up, 0.05, rng.gen_range(0.2..0.45), INKS.cut * 1.2).to(INKS.chip).vel(v * 1.15).drag(1.0).falls(12.0).filler());
                 }
             }
             work.scrapes.push((was.at.normalize(), up, 0.34, time.elapsed_secs()));
@@ -704,7 +750,7 @@ fn spray(
                 owed -= 1.0;
                 let v = right * out * rng.gen_range(1.2..4.6) * (0.5 + k) + up * rng.gen_range(0.7..2.6) * (0.4 + k) + g.vel * rng.gen_range(0.05..0.35);
                 let from = ground + right * out * 0.20 + up * 0.04 - way * rng.gen_range(0.0..0.3);
-                bits.add(Bit::new(Shape::Puff, from, up, rng.gen_range(0.08..0.20) * (0.7 + 0.6 * k), rng.gen_range(0.28..0.55), SPRAY).to(FROST * 0.9).vel(v).drag(1.8).falls(9.0).spin(rng.gen_range(0.0..TAU), 0.0).filler());
+                bits.add(Bit::new(Shape::Puff, from, up, rng.gen_range(0.08..0.20) * (0.7 + 0.6 * k), rng.gen_range(0.28..0.55), INKS.spray).to(INKS.frost * 0.9).vel(v).drag(1.8).falls(9.0).spin(rng.gen_range(0.0..TAU), 0.0).filler());
             }
         } else {
             owed = 0.0;
@@ -732,7 +778,8 @@ fn the_rink_goes_on(
     planet: Option<Res<CurrentPlanet>>,
     roots: Query<&SceneryRoot, With<StageScoped>>,
     cam: Query<&GlobalTransform, With<PlayerRig>>,
-    mut boards: Query<(&mut Score, &mut Mesh3d)>,
+    mut boards: Query<(&mut Score, &mut Mesh3d, &Transform, &mut Visibility)>,
+    down: Res<crate::scenery::Down>,
     mut bits: ResMut<Bits>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -751,7 +798,7 @@ fn the_rink_goes_on(
             if at.distance(eye) < 80.0 {
                 let up = i.dir;
                 let lean = i.facing * 0.35;
-                bits.smoke(at, up, up * rng.gen_range(1.7..2.4) + lean, rng.gen_range(0.34..0.58), rng.gen_range(1.8..2.8), Vec3::splat(0.80), FROST * 0.42);
+                bits.smoke(at, up, up * rng.gen_range(1.7..2.4) + lean, rng.gen_range(0.34..0.58), rng.gen_range(1.8..2.8), Vec3::splat(0.80), INKS.frost * 0.42);
             }
         }
     }
@@ -763,7 +810,10 @@ fn the_rink_goes_on(
         }
         return;
     }
-    for (mut s, mut mesh) in &mut boards {
+    for (mut s, mut mesh, tf, mut shown) in &mut boards {
+        // (nobody reads a lamp from behind, nor where the board has got out of the way of the lens)
+        let seen = (eye - tf.translation).dot(tf.rotation * Vec3::Z) > 0.4 && !down.0.iter().any(|d| d.dot(tf.translation.normalize_or(Vec3::Y)) > 0.99999);
+        shown.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
         if s.0 != says {
             s.0 = says.clone();
             mesh.0 = meshes.add(figures(&says));
@@ -781,6 +831,9 @@ fn figures(says: &str) -> Mesh {
 
 // ---------------------------------------------------------------- the lens
 
+/// How far off the middle of the picture a hole is left alone (radians).
+const BESIDE: f32 = 0.55;
+
 /// Whoever closed a ring gets to see what came of it: the lens looks up a little and round a little,
 /// as long as his own hand does not want to look at something else.
 fn glance(
@@ -793,17 +846,25 @@ fn glance(
     let dt = time.delta_secs();
     let mut want = 0.0;
     if let Ok((p, id)) = me.single() {
-        for h in rink.holes.iter().filter(|h| h.who == Some(id.0) && h.through > 0) {
+        for h in rink.holes.iter().filter(|h| h.who == Some(id.0)) {
             let t = h.age - HUSH;
-            if !(0.45..UNDER + 2.6).contains(&t) {
+            // first of all it goes: that has to be in the picture, off to one side of it, so that whoever
+            // is still pushing forward goes past it and not into it
+            let breaks = t < 0.55;
+            if !breaks && (h.through == 0 || t > UNDER + 2.6) {
                 continue;
             }
-            want = 1.0;
-            let to = (h.exit - p.dir * h.exit.dot(p.dir)).normalize_or_zero();
-            let off = p.dir.dot(rig.forward.cross(to)).atan2(rig.forward.dot(to));
-            if off.abs() < 1.9 && acts.look.length() < 0.002 {
-                let turn = off * (1.0 - (-2.2 * dt).exp());
-                rig.forward = Quat::from_axis_angle(p.dir, turn.clamp(-1.3 * dt, 1.3 * dt)) * rig.forward;
+            let at = if breaks { h.mid } else { h.exit };
+            let to = (at - p.dir * at.dot(p.dir)).normalize_or_zero();
+            let mut off = p.dir.dot(rig.forward.cross(to)).atan2(rig.forward.dot(to));
+            if breaks {
+                off -= off.clamp(-BESIDE, BESIDE);
+            } else {
+                want = 1.0;
+            }
+            if off.abs() < 2.4 && acts.look.length() < 0.002 {
+                let turn = off * (1.0 - (-3.0 * dt).exp());
+                rig.forward = Quat::from_axis_angle(p.dir, turn.clamp(-1.7 * dt, 1.7 * dt)) * rig.forward;
             }
         }
     }

@@ -20,8 +20,8 @@ const ICE: f32 = GROUND / 3.0;
 /// Whoever slides at least this fast takes others with him (m/s), what of it they get and what he
 /// keeps, and how long they are down.
 const BOWLS: f32 = 4.5;
-const GIVES: f32 = 0.82;
-const KEEPS: f32 = 0.62;
+const GIVES: f32 = 0.90;
+const KEEPS: f32 = 0.72;
 const DOWN: f32 = 0.8;
 
 /// Seconds a stop has to have gone on before it throws any, how hard it is (m/s²), how far it
@@ -32,12 +32,17 @@ const BLINKS: f32 = 0.6;
 
 /// How everybody was going a frame ago, and since when he has been stopping.
 #[derive(Resource, Default)]
-pub struct Stops(HashMap<Entity, (Vec3, f32)>);
+pub struct Stops(HashMap<Entity, (Vec3, f32, f32)>);
 
 impl Stops {
     /// How long this one has been at it (s).
     pub fn at(&self, who: Entity) -> f32 {
         self.0.get(&who).map_or(0.0, |s| s.1)
+    }
+
+    /// And how much of his way it has cost him so far (m/s).
+    pub fn lost(&self, who: Entity) -> f32 {
+        self.0.get(&who).map_or(0.0, |s| s.2)
     }
 }
 
@@ -49,10 +54,11 @@ pub fn watch(time: Res<Time>, planet: Res<CurrentPlanet>, mut stops: ResMut<Stop
     }
     stops.0.retain(|e, _| men.contains(*e));
     for (e, p, ps) in &men {
-        let (was, long) = stops.0.get(&e).copied().unwrap_or_default();
-        let hard = (was.length() - p.vel_t.length()) / dt > STOPS && was.length() > 2.4;
+        let (was, long, lost) = stops.0.get(&e).copied().unwrap_or_default();
+        let less = was.length() - p.vel_t.length();
+        let hard = less / dt > STOPS && was.length() > 1.2;
         let on_ice = planet.kind == PlanetKind::Brrrr9 && p.grounded && !ps.dead && lay::snow(p.dir) < 0.0;
-        stops.0.insert(e, (p.vel_t, if hard && on_ice { long + dt } else { 0.0 }));
+        stops.0.insert(e, if hard && on_ice { (p.vel_t, long + dt, lost + less) } else { (p.vel_t, 0.0, 0.0) });
     }
 }
 
@@ -87,9 +93,11 @@ pub fn slide(
         }
         let way = e.knock / v;
         let mut touched = false;
-        for (other, at) in hash.near(tf.translation, 1.6) {
+        // (nearer than this and the crowd makes room by itself, and he would be handed back like a parcel)
+        let near = 0.9 * e.scale + 0.80;
+        for (other, at) in hash.near(tf.translation, near) {
             let to = at - tf.translation;
-            if other == id || to.length() > 0.62 * e.scale + 0.75 {
+            if other == id || to.length() > near {
                 continue;
             }
             // (only what lies ahead of it, and off to the side it was hit on)

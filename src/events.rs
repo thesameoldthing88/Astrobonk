@@ -646,7 +646,7 @@ impl Default for Air {
 }
 
 /// The last word on the air, once a frame: whoever is on says it.
-fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, mut air: ResMut<Air>) {
+fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, ice: Option<Res<crate::worlds::brrrr9::looks::IceLook>>, mut air: ResMut<Air>) {
     let want = match (event.now(), planet) {
         (Some(on), Some(planet)) => match on.kind {
             EventKind::Stars => stars::air(on),
@@ -658,7 +658,8 @@ fn breathe(event: Res<Event>, planet: Option<Res<CurrentPlanet>>, mut air: ResMu
             EventKind::AuroraCurtain => aurora::air(on),
             EventKind::BlackIce => black_ice::air(on),
         },
-        _ => Air::default(),
+        // (somebody has turned the floodlights off, and it was never the sun that lit that place)
+        _ => ice.map_or_else(Air::default, |i| i.air()),
     };
     air.set_if_neq(want);
 }

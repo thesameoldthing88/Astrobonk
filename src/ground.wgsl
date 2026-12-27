@@ -436,8 +436,8 @@ fn on_the_ice(p: vec3<f32>, up: vec3<f32>, n: vec3<f32>, sun: vec3<f32>, burning
         // (a star in the ice is a little bigger than the one it is of: it lies nearer, and is smeared)
         let s = clamp(px / max(away, 1.0) * 1.5, 0.0016, 0.006);
         let many = heaven.stars.x * (0.45 + 1.35 * paint.w);
-        var light = star_layer(back, face, 21.0, 0.36 * many, s * 1.2, false);
-        light += star_layer(back, face, 8.0, 0.34 * many, s * 2.0, true) * 1.3;
+        var light = star_layer(back, face, 21.0, 0.36 * many, s * 1.1, false);
+        light += star_layer(back, face, 8.0, 0.17 * many, s * 1.45, true) * 1.3;
         sky = mix(sky, vec3<f32>(1.0), clamp(light * clear * (1.35 + 0.3 * black), vec3<f32>(0.0), vec3<f32>(1.0)));
     }
     if heaven.aurora.x > 0.0 {
@@ -448,7 +448,7 @@ fn on_the_ice(p: vec3<f32>, up: vec3<f32>, n: vec3<f32>, sun: vec3<f32>, burning
     // the sun lies on it as a road
     let glare = dot(back, sun);
     let ws = max(fwidth(glare), 0.0006);
-    let road = above(0.9945, glare, ws) * 0.55 + above(0.9992, glare, ws) * 0.45;
+    let road = above(0.9978, glare, ws) * 0.30 + above(0.9993, glare, ws) * 0.70;
     sky = mix(sky, vec3<f32>(1.0, 0.99, 0.95), road * burning * smoothstep(-0.05, 0.05, high));
 
     // ---- and what is in the ice: the ray goes on, bent, and comes out somewhere else further down

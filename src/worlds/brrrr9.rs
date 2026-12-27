@@ -30,8 +30,9 @@ pub use stuff::{litter, sheet, stands};
 pub const RADIUS: f32 = 58.0;
 
 /// A twelfth of the usual grip, half the steering, half as fast again at the top; and pushing hard
-/// against it is a hockey stop.
-pub const ICE: Footing = Footing { push: PLAYER_ACCEL / 12.0, steer: PLAYER_ACCEL * 0.5, brake: 34.0, bite: 0.0, coast: PLAYER_FRICTION / 12.0, drag: PLAYER_OVERSPEED_DRAG / 12.0, top: 1.5, fall: 0.40 };
+/// against it is a hockey stop. (Pushing off is a ninth: with a twelfth, whoever had been stopped by a
+/// crowd stood among them for two and a half seconds until he was a skater again.)
+pub const ICE: Footing = Footing { push: PLAYER_ACCEL / 9.0, steer: PLAYER_ACCEL * 0.5, brake: 34.0, bite: 0.0, coast: PLAYER_FRICTION / 12.0, drag: PLAYER_OVERSPEED_DRAG / 12.0, top: 1.5, fall: 0.40 };
 
 pub fn def() -> PlanetDef {
     PlanetDef {

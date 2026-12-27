@@ -14,7 +14,7 @@ use crate::enemies::{spawn_enemy, Boss, Enemy, EnemyAssets};
 use crate::planet::CurrentPlanet;
 use crate::player::{InputIntent, LocalPlayer, Player};
 use crate::run::{PlayerState, RunState};
-use crate::sphere::{arc_dist, offset_dir, tangent_frame};
+use crate::sphere::{arc_dist, offset_dir};
 use crate::worlds::brrrr9::cut::{Rink, COLD_DAMAGE, HUSH};
 use crate::worlds::brrrr9::helper::RinkTelemetry;
 use crate::worlds::brrrr9::lay;
@@ -80,13 +80,14 @@ pub fn stage(
     let Ok((mut p, mut ps, mut go)) = me.single_mut() else { return };
     let r = planet.radius;
     let mid = lay::rinks()[0].mid;
-    let (x, z) = tangent_frame(mid);
+    let (x, z) = (lay::rinks()[0].along, lay::rinks()[0].across);
     let mut rng = rand::thread_rng();
     probe.t += time.delta_secs();
     let t = probe.t;
     // (nobody shoots, nobody else is about, and nothing he has makes him any different)
     if probe.step < DONE {
-        ps.weapons.clear();
+        // (he has it in his hand, and it never goes off)
+        ps.weapons = vec![crate::run::WeaponInstance { kind: crate::content::weapons::WeaponKind::Wrench, level: 1, cd: 1.0e6 }];
         ps.stats.max_hp = 100.0;
         ps.iframes = if probe.step == 4 { 0.0 } else { 0.2 };
         if probe.step != 4 {
@@ -121,13 +122,13 @@ pub fn stage(
             probe.next();
         }
         1 => {
-            wish = if t < 1.6 { flat(x, p.dir) } else { Vec3::ZERO };
-            if t < 1.6 {
+            wish = if t < 2.0 { flat(x, p.dir) } else { Vec3::ZERO };
+            if t < 2.0 {
                 probe.top = p.vel_t.length();
             } else {
                 probe.coasts = p.vel_t.length() / probe.top.max(0.1);
             }
-            if t > 2.3 {
+            if t > 2.7 {
                 let n = 8;
                 for i in 0..n {
                     let a = i as f32 / n as f32 * std::f32::consts::TAU;
@@ -229,7 +230,7 @@ pub fn stage(
             wish = if t < 0.9 && p.vel_t.length() > 0.6 { -p.vel_t.normalize_or_zero() } else { Vec3::ZERO };
             probe.shaken = told.shaken;
             if t > 1.0 {
-                let spot = offset_dir(mid, z, 9.0, r);
+                let spot = offset_dir(mid, z, 6.0, r);
                 let way = flat(x, spot);
                 for i in 0..6 {
                     let d = offset_dir(spot, way, 1.5 * i as f32, r);
@@ -240,7 +241,7 @@ pub fn stage(
             }
         }
         8 => {
-            if (0.2..0.25).contains(&t) || (t > 0.2 && t - time.delta_secs() <= 0.2) {
+            if (t > 0.03) && t - time.delta_secs() <= 0.03 {
                 let (e, d) = probe.crowd[0];
                 if let Ok((_, mut en)) = horde.get_mut(e) {
                     en.knock = flat(x, d) * 15.0;
@@ -268,7 +269,7 @@ pub fn report(world: &World) -> bool {
         }
     };
     ask(p.step == DONE, format!("he only got as far as step {} of {DONE}", p.step));
-    ask(p.top > crate::config::PLAYER_RUN_SPEED * 1.15, format!("after a second and a half of pushing he does {:.1} m/s", p.top));
+    ask(p.top > crate::config::PLAYER_RUN_SPEED * 1.15, format!("after two seconds of pushing he does {:.1} m/s", p.top));
     ask((0.5..0.97).contains(&p.coasts), format!("a while after letting go {:.0}% of it is left", p.coasts * 100.0));
     ask((30.0..160.0).contains(&p.area), format!("his ring has {:.0} m²", p.area));
     ask(p.looked, "they were gone before they had looked down".into());

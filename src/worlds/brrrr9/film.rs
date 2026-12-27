@@ -16,10 +16,11 @@ use crate::run::scaling::Scaling;
 use crate::run::{PlayerState, RunPhase, RunState};
 use crate::sphere::{arc_dist, offset_dir, tangent_frame};
 use bevy::prelude::*;
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 /// The scene, from which second on, and for how long.
-const SCENES: [(&str, f32, f32); 4] = [("skate", 0.3, 30.0), ("cut", 0.2, 10.5), ("hugs", 0.2, 11.0), ("clean", 0.2, 9.0)];
+const SCENES: [(&str, f32, f32); 4] = [("skate", 0.3, 30.0), ("cut", 0.2, 9.5), ("hugs", 0.2, 11.0), ("clean", 0.2, 9.0)];
 
 pub fn length(scene: &str) -> Option<(f32, f32)> {
     SCENES.iter().find(|s| s.0 == scene).map(|s| (s.1, s.2))
@@ -59,7 +60,10 @@ fn stage(
     mut rink: ResMut<Rink>,
     mut rig: ResMut<CamRig>,
     mut director: ResMut<enemies::Director>,
+    drops: Query<Entity, With<crate::pickups::Pickup>>,
+    mut horde: Query<(Entity, &mut enemies::Enemy)>,
     mut me: Query<(&mut Player, &mut PlayerState), With<LocalPlayer>>,
+    mut stands: Local<HashMap<Entity, Vec3>>,
 ) {
     let Ok((mut p, mut ps)) = me.single_mut() else { return };
     if *phase != RunPhase::Playing {
@@ -74,6 +78,10 @@ fn stage(
     let (x, _) = tangent_frame(mid);
     let t = reel.t();
     if cue(&reel, 0.0) {
+        // (nothing lies about that he could pick up on the way)
+        for e in &drops {
+            commands.entity(e).try_despawn();
+        }
         let (from, ahead) = match name.as_str() {
             "skate" => (lay::rinks()[0].spot(Vec2::new(8.0, -8.0)), lay::rinks()[0].spot(Vec2::new(-6.0, -4.0))),
             "cut" => (offset_dir(mid, x, RING, r), offset_dir(mid, Quat::from_axis_angle(mid, 0.5) * x, RING, r)),
@@ -82,6 +90,10 @@ fn stage(
         };
         (p.dir, p.height, p.vel_t, p.vel_r, p.grounded) = (from, 0.0, Vec3::ZERO, 0.0, true);
         let ahead = flat(ahead, from);
+        if name == "cut" {
+            // (he comes along with some way on)
+            p.vel_t = flat(mid.cross(x), from) * 9.0;
+        }
         (p.facing, p.look) = (ahead, ahead);
         (rig.forward, rig.last_body, rig.unshaken) = (ahead, None, None);
         rig.pitch = if name == "skate" { 0.26 } else { CAM_PITCH - 0.12 };
@@ -106,6 +118,12 @@ fn stage(
                 }
             }
             _ => {}
+        }
+    }
+    // they stand about in there and wait for something to happen
+    if name == "cut" && rink.holes.is_empty() {
+        for (e, mut en) in &mut horde {
+            en.dir = *stands.entry(e).or_insert(en.dir);
         }
     }
     if name == "hugs" && cue(&reel, 0.4) {
@@ -165,9 +183,9 @@ fn stunt(reel: Res<Reel>, planet: Res<CurrentPlanet>, rink: Res<Rink>, mut q: Qu
                 let out = flat(p.dir, mid);
                 let far = arc_dist(mid, p.dir, r);
                 let round = flat(mid.cross(out), p.dir);
-                i.wish = (round - flat(out, p.dir) * ((far - RING) * 0.5 + 0.5).clamp(-1.0, 1.0)).normalize_or(round);
-            } else if rink.holes.first().is_some_and(|h| h.age < 0.8) {
-                // out of it, round, and a stop to look
+                i.wish = (round - flat(out, p.dir) * ((far - RING) * 0.5 + 0.55).clamp(-1.0, 1.0)).normalize_or(round) * 0.72;
+            } else if rink.holes.first().is_some_and(|h| h.age < 0.12) {
+                // out of it, and a stop to look
                 i.wish = ahead;
             } else if p.vel_t.length() > 0.8 {
                 i.wish = -ahead;
@@ -189,9 +207,23 @@ fn stunt(reel: Res<Reel>, planet: Res<CurrentPlanet>, rink: Res<Rink>, mut q: Qu
     }
 }
 
+/// `--film fight` here: on the ice, down the length of it, and not in the snow he has landed in.
+fn on_the_rink(reel: Res<Reel>, planet: Res<CurrentPlanet>, bosses: Query<(), With<enemies::Boss>>, mut rig: ResMut<CamRig>, mut me: Query<&mut Player, With<LocalPlayer>>) {
+    let Ok(mut p) = me.single_mut() else { return };
+    if reel.scene() != "fight" || !bosses.is_empty() || planet.kind != crate::content::planets::PlanetKind::Brrrr9 {
+        return;
+    }
+    let r = &lay::rinks()[0];
+    let from = r.spot(Vec2::new(-10.0, 0.0));
+    let ahead = flat(r.mid, from);
+    (p.dir, p.vel_t, p.facing, p.look) = (from, Vec3::ZERO, ahead, ahead);
+    (rig.forward, rig.last_body, rig.unshaken) = (ahead, None, None);
+}
+
 /// For `film::FilmPlugin`.
 pub fn plugin(app: &mut App) {
     let mine = |reel: Res<Reel>| length(reel.scene()).is_some() && reel.rolling();
+    app.add_systems(Update, on_the_rink.before(crate::film::shoot).run_if(in_state(crate::AppState::InRun)).run_if(resource_exists::<CurrentPlanet>));
     app.add_systems(
         Update,
         (stage.before(crate::film::shoot), stunt.after(crate::player::gather_local_input).before(crate::player::player_input).before(crate::film::shoot))

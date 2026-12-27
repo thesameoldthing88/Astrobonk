@@ -517,6 +517,8 @@ fn enters_at(planet: &CurrentPlanet, rocks: Option<&crate::planet::PropColliders
 fn arrives_at(kind: BossKind) -> f32 {
     match kind {
         BossKind::HollowCosmonaut => BOSS_ARRIVES_M * 1.35,
+        // (what comes on is its headlamps, and they have to be in his eyes)
+        BossKind::TheResurfacer => BOSS_SURFACES_M * 0.72,
         _ if stroke(kind).is_some() => BOSS_SURFACES_M,
         _ => BOSS_ARRIVES_M,
     }

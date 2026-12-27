@@ -300,9 +300,11 @@ kept the ice perfect for a game that nobody came to. And you are *scratching* it
 Afterwards all the ice is smooth, everywhere, without a mark. Then he moves, and there is one.
 
 **What was decided differently, and why.**
-- *The fountain comes up 62 m round the world, in the direction he was going, and not on the exact other side.* On a world
+- *The fountain comes up 46 m round the world, in the direction he was going, and not on the exact other side.* On a world
   of 58 m the other side is under his boots, and nobody can see that: from here it stands up over the horizon he is
   looking at. The lens looks up a little for whoever cut the ring, unless his own hand wants something else.
+- *He pushes off with a ninth of the usual grip, and only lets go with a twelfth.* With a twelfth for both, whoever had been
+  stopped by a penguin stood there for two seconds and paddled.
 - *A ring closes from 1.15 m off his own line.* At half again a run nobody steers to a hand's breadth, and a ring that is all but
   shut looks shut.
 - *The hush is 0.95 s.* The line lights up from both sides of where he closed it, everybody inside looks at their feet.

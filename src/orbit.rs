@@ -316,9 +316,9 @@ pub fn launch(
     let most = if film { 4 * ORBIT_RIDERS } else { ORBIT_FLIERS };
     let mut room = most.saturating_sub(fliers.iter().len());
     for g in gone.read() {
-        // (whoever went through the ice comes up on the other side of the world, straight up)
+        // (whoever went through the ice comes up over the horizon, straight up, and big enough to be made out)
         let through = rink.way_out(g.pos);
-        let geyser = through.map(|(at, wait)| Gone { pos: at * (g.pos.length() - 0.8), way: at * 9.0, wait, ..g.clone() });
+        let geyser = through.map(|(at, wait)| Gone { pos: at * (g.pos.length() - 0.8), way: at * 9.0, wait, scale: g.scale * 1.5, ..g.clone() });
         let g = geyser.as_ref().unwrap_or(g);
         let up = g.pos.normalize_or(Vec3::Y);
         let near = astronauts.iter().min_by(|a, b| a.0.translation.distance_squared(g.pos).total_cmp(&b.0.translation.distance_squared(g.pos)));
