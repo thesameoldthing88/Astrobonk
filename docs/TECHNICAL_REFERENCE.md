@@ -315,7 +315,7 @@ If none fail it prints `SMOKE OK` and exits 0; otherwise it prints each `FAIL: .
 
 ### 4.6 Limitations
 
-- **Not deterministic, even with `--seed`.** The step is a fixed 33 ms, but combat, loot, boss placement, level-up cards and the storm draw from `thread_rng` (section 12). Two runs of the same build diverge, so the smoke cannot be a before/after oracle for a refactor (`PROJECT_STATUS.md:141-144`).
+- **Not deterministic, even with `--seed`.** The step is a fixed 33 ms, but combat, loot, boss placement and level-up cards draw from `thread_rng` (section 12). Two runs of the same build diverge, so the smoke cannot be a before/after oracle for a refactor (`PROJECT_STATUS.md:141-144`).
 - It cannot exercise `InputIntent`, `phase_time_control`, any UI, the renderer, or any network path. The sound systems do run, as far as the line to the mixer (section 17.6).
 - Its system list drifts from the real one (section 4.1).
 
@@ -597,12 +597,12 @@ Role gates: **all** = no role gate; **sim** = `.run_if(net::is_simulating)`, run
 | F5 | `levelup_trigger` | `src/director.rs:118` | all | Opens the local level-up panel when `pending_levelups > 0` |
 | F6 | `debug_spawn_boss` | `src/bosses.rs` | sim, `--dev` | **DEV key B**: summons the planet's stage boss |
 
-**G. Comet and storm** (`Update`, `(comet_system, dust_storm_system).run_if(is_simulating).chain()`, InRun & playing; `src/main.rs:249-254`)
+**G. Comet** (`Update`, InRun & playing). The storm is a planetary event like the others: section 11.15
 
 | # | System | Defined | Gate | What it does |
 |---|---|---|---|---|
 | G1 | `comet_system` | `src/comet.rs:33` | sim | Comet Combo for the local player only |
-| G2 | `dust_storm_system` | `src/events_world.rs:32` | sim | Mars storm lifecycle; `player_inside` for the local player only |
+| G2 | `dust_storm_sim` | `src/events_world.rs` | sim | Where the storm is while it is on; `InStorm` on every astronaut inside |
 
 **H. Gem merge** (`src/main.rs:255-262`)
 
@@ -1395,13 +1395,13 @@ Item rolls (`roll_item`, `src/interact.rs:92-111`) pick a rarity with `Rarity::r
 
 ### 11.15 The sky does something: planetary events
 
-**The table.** `events::ROWS`: kind, world, flag, banner, seconds of warning, seconds in all, seconds of leaving, when Dot
-speaks. A row's place is its wire code. `RULES` (every smoke) runs `events::self_check`: 200 seeds of stages, with bosses,
+**The table.** `events::ROWS`: kind, world, flag, banner (and a second one, for what has to be done just then), seconds of
+warning, seconds in all, seconds of leaving, when Dot speaks. A row's place is its wire code. `RULES` (every smoke) runs `events::self_check`: 200 seeds of stages, with bosses,
 cut short, and each module's own arithmetic.
 
 **When.** `Programme::draw` is drawn from the run's seed and the stage as the squad lands: every kind the world has, in an
-order the seed decides, one in each of `WINDOWS` (shares of the stage's length, so a shorter stage has shorter windows),
-the whole of it inside. `conduct` (host) begins what is due if no stage boss is alive; one that arrives in the middle of an
+order the seed decides, one in each of `windows(length)` (shares of the stage's length, so a shorter stage has shorter
+windows; and earlier where a mini-boss would walk into one, for those come at 7:00 and 2:00 always), the whole of it inside. `conduct` (host) begins what is due if no stage boss is alive; one that arrives in the middle of an
 event sends it into its ending (`bow_out`). `clear` takes it away on every way into and out of a run, a new stage lays down
 a new programme. (Nothing here draws from `run::GameRng`.) The staged tests `--techs` and `--bestiary` outlast the first
 window and look at what somebody does whom nobody holds: nothing is on in those two unless it was asked for (`rehearsal`).
@@ -1416,11 +1416,14 @@ since, is an `EventFx` on the hazard lane: a star sent down on somebody, and som
 | Event | Rules | What else it touches |
 |---|---|---|
 | Eclipse | `eclipse::shade` goes into `RunState::shade`, and `daynight::Sun` counts it as night everywhere: speed, spawn band, pay, Nightfall. The horde stands still from 3.55 to 5.25 s (`Event::spellbound`, `hold_everyone`) | `eclipse::Show` stages sun and Earth for `sky`, `daynight`, `toon` (embers along the edges of things) and `ground` (the slab whose shadow is the edge of the dark) |
-| Falling stars | `send_down` (host) picks a spot in the picture of each of the squad every 1.75 to 1.05 s, and every other one of his is aimed at him; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`; to the horde, `STAR_BLOW` | `pickups`: a star's gold does not fall out of anybody, and nothing pulls it in until he goes for it |
+| Falling stars | `send_down` (host) picks a spot in the picture of each of the squad every 1.75 to 1.05 s, and every other one of his is aimed at him; thirty more fall on nobody in particular. The ring, and what it does to him, is an `enemies::Telegraph`, and `stars::Watched` on it knows who has not had the time to see it; to the horde, `STAR_BLOW` | `pickups::PickupKind::Star`: gold in the shape it fell in (its own code on the pickup lane), which nothing pulls in until he goes for it |
 | Dust storm | `events_world`: 24 m, 26 s, 3.2 m/s; `InStorm` on every astronaut inside | `gaze::they_look_for_him` |
 | Dust devils | `devils::foot(on, i, age, r)` is where the foot of each is. `sweep_players` throws whoever touches one, on the machine that moves him; the host's word (`EventFx::Tossed`) goes for a joiner who has not noticed. `ride` carries the horde up | `techs::MoveTech` `lofted`, `float`: how he falls, `DEVIL_SLAM` |
 | Spore bloom | `bloom::front(since, r)` is where the wave is; the caps are the stage's own (`gimmicks::prime_spore`) | `SproutMaterial` (`bloom.wgsl`), and `life.wgsl`, by which the ground, the rocks and the big caps glow and let the wave through. Their paint is told of a bloom when it comes on and when a cap is struck (`looks::Told`), and goes by the game's clock from there: paint that is changed every frame costs the engine a round of everything that wears it |
-| Whiteout | Nobody moves or hurts anybody from 3.5 to 9.7 s (`Event::truce`); nobody can aim until it lifts (`InStorm` again) | `ToonInk.snow` (`toon_outline.wgsl`), `MetaSave::last_suits`, the lens (`whiteout::lift`) |
+| Whiteout | From 3.5 to 9.7 s nothing happens to anybody (`Event::truce`, which raises `bosses::Hush` on every machine: weapons, clock, cards, radio and HUD; `spore_clock` puts out every fuse); nobody can aim until it lifts (`InStorm` again) | `ToonInk.snow` (`toon_outline.wgsl`), `MetaSave::last_suits`, the lens (`whiteout::lift`) |
+
+`Event::listen` is what may be said just now: the voice keeps everything else that can wait (`voice::Control::next`). Whoever is
+held to look at something is `awed()`, and does not wear the face of somebody who has been hit.
 
 `Air` is what the event that is on does to the light and the air of the place (`daynight` and `sky` read it; neutral while there
 is none), `Event::still` how much of the band has put its instruments down, `events::ears` what hums and what rings.
@@ -1487,7 +1490,7 @@ A death still pays out. Quests are checked only here.
 | 2 | Scenery and flora | `StdRng`s seeded from `stage_seed` and the world's seed | The strewn half of the plan, then the world's plants. Rejection-samples, but the draw count depends only on the stream | **Yes**: prop colliders, the plants the rules use, and the look of the world. Checked by `layout_sum` under `--netlog` | `src/scenery/plan.rs`; `planet::grow_flora` |
 | 3 | Interactable layout | `StdRng::seed_from_u64((run_seed + stage) · 0x9e37)` (wrapping) | Pots (`place_dir`, which retries up to 40 times, then `gen_bool(0.1)` for the silver look), 7 chests, 2 Shady Guys (**3 `roll_item` stock rolls each, then `place_dir`**), 2 Greed, 2 Magnet, Moai, microwave, the cage's `place_dir` (drawn even when the cage is not spawned), 5 charge rings | **Yes**: players must stand in the same rings and chests. Checked by `inter_sum` | `src/interact.rs:147-295` |
 | 4 | `GameRng` | `StdRng` reseeded to `stage_seed` on every stage build | Only `director_spawn` and the `spawn_enemy` calls it makes (heading, arc, kind, elite roll, scale, speed, wobble, stride, attack cooldowns) | No (clients do not spawn since THE SWITCH). Not reproducible run to run either, because spawns are time-banked on a variable `dt` | `src/run.rs:22-35`; `src/enemies.rs:560` |
-| 5 | `rand::thread_rng()` | OS entropy | Crits, lifesteal, evasion (`src/combat.rs:229,596,751,802,890,983`); level-up cards (`src/director.rs:130`; `src/ui/panels.rs:197,248`); boss placement and add rings (`src/enemies.rs:638,736`); the storm (`src/events_world.rs:59`); particles (`src/fx.rs:141`); pickup scatter and loot (`src/pickups.rs:80,306`); teleporter placement (`src/interact.rs:306`); shrine blessing and chest/Moai/microwave rolls (`src/interact.rs:355,418`) | No: host-authoritative results | |
+| 5 | `rand::thread_rng()` | OS entropy | Crits, lifesteal, evasion (`src/combat.rs:229,596,751,802,890,983`); level-up cards (`src/director.rs:130`; `src/ui/panels.rs:197,248`); boss placement and add rings (`src/enemies.rs:638,736`); particles (`src/fx.rs:141`); pickup scatter and loot (`src/pickups.rs:80,306`); teleporter placement (`src/interact.rs:306`); shrine blessing and chest/Moai/microwave rolls (`src/interact.rs:355,418`) | No: host-authoritative results | |
 | 6 | Fixed hashes | Constants | `hash_dir`; client proxy wobble `(id · 0.618034 · τ) mod τ` (`src/netenemy.rs:1150`); `synth::Rand` (fixed seeds, so every launch records bit-identical sounds; the mixer's choice of take and pitch uses it too, and never the game's rng) | n/a | |
 
 ### 12.3 The determinism contract
@@ -1496,7 +1499,7 @@ A death still pays out. Quests are checked only here.
 2. **Rule:** code that consumes stream 2 or 3 must consume the same number of draws regardless of the save, the hero, the player's sheet or anything else that can differ between machines. Conditional content must still make its draws; the cage is the precedent (`src/interact.rs:263-272`).
 3. **Known violation (M1).** The Shady Guy stock rolls draw from stream 3 through `roll_item`, whose `choose` over a candidate list consumes a number of words that depends on the list length (rand 0.8 rejection sampling), and the list depends on the `PlayerState` passed in (luck changes the rarity; items and bans change the length). `enter_run` passes a fresh sheet of the machine's own hero (Lady Fortuna's +0.30 luck differs), `stage_transition` passes the host's carried sheet, and `client_stage_transition` passes a fresh sheet (`src/main.rs:442`; `src/director.rs:212-216,227`; `src/netenemy.rs:827`). Everything placed after the Shady Guys (shrines, Moai, microwave, cage, charge rings) can then land in different places. The fix is to draw the stock from its own stream.
 4. Nothing else needs cross-machine determinism: the spawn stream, combat and loot run only on the host and reach clients as results.
-5. **Not deterministic within one machine either:** the windowed game integrates a variable `dt` (no fixed timestep), and combat, loot, boss placement, level-up cards and the storm draw from `thread_rng`. The headless smoke steps a fixed 33 ms but still diverges between runs, even with `--seed`, because of `thread_rng`. `SpatialHash` is **not** a source: `near()` looks cells up by key in a fixed x/y/z order, and each cell's list keeps the query order of `rebuild_hash` (`src/enemies.rs:190-204,473-481`); the netenemy maps use `bevy::platform` collections, which hash with a fixed seed (`src/netenemy.rs:44`).
+5. **Not deterministic within one machine either:** the windowed game integrates a variable `dt` (no fixed timestep), and combat, loot, boss placement and level-up cards draw from `thread_rng`. The headless smoke steps a fixed 33 ms but still diverges between runs, even with `--seed`, because of `thread_rng`. `SpatialHash` is **not** a source: `near()` looks cells up by key in a fixed x/y/z order, and each cell's list keeps the query order of `rebuild_hash` (`src/enemies.rs:190-204,473-481`); the netenemy maps use `bevy::platform` collections, which hash with a fixed seed (`src/netenemy.rs:44`).
 6. Float determinism across operating systems (libm `sin`/`cos` in the terrain) is unverified. Both co-op machines should run the same exe.
 7. Verification: run both instances with `--netlog` and compare `layout_sum` (props, `src/net.rs:824-834`) and `inter_sum` (interactables, `src/net.rs:839-842`) every second. `inter_sum` legitimately differs when the saves disagree on `chimp_freed` and because the host alone has a teleporter.
 
@@ -1796,7 +1799,7 @@ An idle pickup's transform is a pure function of `(dir, time, bob)` and the fly-
 
 | `PickupEvent` variant | Fields |
 |---|---|
-| `Spawn` | `id: u16`, `kind: u8` (0 XP, 1 gold, 2 silver, 3 food, 4 powerup), `value: u32` (XP as `f32` bits; gold or silver amount; powerup 1 Damage2x, 2 Magnet, 3 Speed), `dir: [f32; 3]`, `bob: f32` |
+| `Spawn` | `id: u16`, `kind: u8` (0 XP, 1 gold, 2 silver, 3 food, 4 powerup, 5 a star's gold), `value: u32` (XP as `f32` bits; gold or silver amount; powerup 1 Damage2x, 2 Magnet, 3 Speed), `dir: [f32; 3]`, `bob: f32` |
 | `Despawn` | `id: u16` |
 
 - Host (`stream_pickups`, `src/netenemy.rs:602-653`): every `Pickup` without a `PickupNetId` gets the next id from `PickupIds` (wrapping `u16`, skipping 0, no collision check) and a `Spawn`; a tracked entity that no longer exists yields a `Despawn`. `gem_merge` needs no special case: it is N despawns and one spawn.
@@ -1830,7 +1833,7 @@ Commit `6367aa8` ("Co-op Stage 9") turned off every world-simulating system on c
 | `run_clock` | yes | **no** | The client adopts the clock from `RunSnapMsg` |
 | `levelup_trigger` | yes | yes | Each machine picks its own cards |
 | `debug_spawn_boss` | `--dev` | **no** | DEV key |
-| `comet_system`, `dust_storm_system` | yes | **no** | Local-player systems; the joiner has no comet and no storm |
+| `comet_system`, `dust_storm_sim` | yes | **no** | Rules of the host's. A joiner gets where the storm is in `RunSnapMsg` and draws it (`dust_storm_visuals`) |
 | `apply_hits`, `apply_player_hits` | yes | **no** | Damage resolution is the host's |
 | `player_upkeep` | yes | **no** | Regen, shields, i-frames and powerup decay are host state; the client adopts HP |
 | `stage_transition` | yes | (never triggered) | Only the host sets `PendingStage` |
@@ -2546,7 +2549,7 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 | Economy | Joiner gold ignores `gold_gain`; `greed_stacks` is not in `RunSnapMsg`; chests and the shop ignore `max_stacks`; the microwave is spent when nothing fits; `roll_item`'s fallback ignores bans (`src/interact.rs:104-110`); `static_secs_best` counts only the last stage; tutorial line 6 promises a chest drop that never happens and line 4 says "Shift"; Lady Fortuna's refreshes are unlimited; S is both "back" and "skip"; Shield, EliteDamage, Knockback and SilverGain are granted by nothing; gold, silver and food piles are uncapped |
 | Netcode | A pickup collected in the frame it is first streamed can leave a ghost gem or panic on insert (`src/netenemy.rs:612-648`); `RunSnapMsg` is unordered with no sequence number; after the first run the host re-seats peers in Results and menus; ABANDON on a joiner leaves it dead until the host's next stage change; LAUNCH and DAILY are not blocked for a client; there is no teammate HP display; `push_net_transform` marks changes every frame; `PlayerInputMsg` is sent every rendered frame; `ClientResidency` leaks per departed client (`src/netenemy.rs:314`); the `u16` pickup id wraps without a collision check (`src/netenemy.rs:613`); `PROTOCOL_ID` has not been bumped since Stage 4; session log names have one-second resolution and seating is not logged |
 | UI | `update_weapon_row` only watches weapons, so item changes and new runs with the same weapons show a stale tray (`src/ui/hud.rs:388-396`); E and Esc can be handled twice across panels; clicks pass through the settings overlay to the main menu (tome purchases included); `Selected.daily` can leak into a later HOST CO-OP run (`src/ui/menus.rs:258-271,286`); `button_hover` overwrites custom button colours; the main menu's SILVER header is static and a remembered `MenuTab` opens with an empty side panel; on clients shrine markers never clear and there is no teleporter marker |
-| Dev and debt | T replays the tutorial in shipping builds; Mars and all six recruits start unlocked (re-gating needs a removal migration); the dev CLI ships in release and re-scans arguments every frame; the headless app duplicates the system list and its summary query is unfiltered (`src/headless.rs:317`); `--fast-boss` spawns both minibosses and the boss almost together; dead code (`Joint.lag`, `sphere::surface_radius`, `net::disconnect`, unqueried markers); `MetaSave` is cloned just to call `recompute_stats`; the Dark Moon reuses Anubot and only Mars has a planet event |
+| Dev and debt | T replays the tutorial in shipping builds; Mars and all six recruits start unlocked (re-gating needs a removal migration); the dev CLI ships in release and re-scans arguments every frame; the headless app duplicates the system list and its summary query is unfiltered (`src/headless.rs:317`); `--fast-boss` spawns both minibosses and the boss almost together; dead code (`Joint.lag`, `sphere::surface_radius`, `net::disconnect`, unqueried markers); `MetaSave` is cloned just to call `recompute_stats`; the Dark Moon reuses Anubot |
 
 ---
 
@@ -2606,7 +2609,7 @@ Confirmed by reading the code at `99d012f` (an independent audit, then re-checke
 | `NET_ENEMY_SNAP_ARC` | 12 m | Proxy snap distance |
 | `NET_ENEMY_GRACE` | 2 s | Unseen proxy lifetime |
 
-Other constants live next to their code: every boss's own at the top of its file in `src/bosses/`; storm radius 24, active 26 s, gap 20 s, drift 3.2 m/s (`src/events_world.rs:27-30`); the levels of the mix (`src/mixer.rs`, `src/sfx.rs`; section 17.5); tutorial hold 5 s (`src/tutorial.rs:17`); number merge radius 1.6 m and life 0.7 s (`src/ui/numbers.rs:10-11`); `PROTOCOL_ID`, `DEFAULT_PORT` 5011, `MAX_PLAYERS` 4 (`src/net.rs:36-38`); `EliteMods` (`src/content/enemies.rs:229-235`).
+Other constants live next to their code: every boss's own at the top of its file in `src/bosses/`; storm radius 24 and drift 3.2 m/s (`src/events_world.rs`; how long it lasts, 26 s, is its row in `events::ROWS`); the levels of the mix (`src/mixer.rs`, `src/sfx.rs`; section 17.5); tutorial hold 5 s (`src/tutorial.rs:17`); number merge radius 1.6 m and life 0.7 s (`src/ui/numbers.rs:10-11`); `PROTOCOL_ID`, `DEFAULT_PORT` 5011, `MAX_PLAYERS` 4 (`src/net.rs:36-38`); `EliteMods` (`src/content/enemies.rs:229-235`).
 
 ---
 

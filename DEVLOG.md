@@ -1,5 +1,21 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — The sky, seen by somebody else
+What a stranger found in the six events, and what became of it.
+- **The silence in the snow was not one.** Only his hammer was held: drones, yo-yos, mushrooms, a lesson about sliding and
+  a new level's cards went on while everybody he has ever been walked past. It is the Cosmonaut's silence now
+  (`bosses::Hush`), on every machine: nothing in the air, no fuse, no clock, no radio, no helmet.
+- **Falling stars pay what the page says**: a seventh of the next chest for one that was sent after somebody, two coins
+  for one of the thirty that threatened nobody. A shard is a thing of its own (`PickupKind::Star`) and no longer known by
+  how much it is.
+- **Red is red, for each of them.** One friend looking the other way made a star harmless for the whole squad. Now
+  whoever had its ring in his picture for long enough is hit, and whoever had not is spared.
+- **The bloom waits for an answer**: more than eight seconds to lead a crowd to a cap, and Dot says not to touch one before
+  he has.
+- **The eclipse** says HIT THEM NOW when they stop, nothing is printed over the ring, and nobody who looks up looks dizzy.
+- **Devils are paler than any rock on Mars**, and what they wear and carry is drawn larger the farther off they are.
+- **No small boss walks into an event any more** in the nine minutes of a second stage.
+
 ## 2026-12-26 — Act II, lane P09: the sky does something
 Twice in every stage the world puts on a scene of its own, fifteen to thirty seconds long, that changes what he
 does with his feet. Six of them, two to a world, a row each in `events::ROWS`. What was decided differently from
@@ -10,7 +26,7 @@ the brief, and why, is in `docs/ACT_TWO.md` §1; how it works in `docs/TECHNICAL
   counts as night, for everybody, and pays once.
 - **FALLING STARS.** They come over the horizon, each with its ring on the ground before it is in the picture, and
   every other one he is sent comes down where he will be if he does nothing about it. The hole it leaves is the shape of a
-  star, and the one in it is worth a good part of the next chest. One that he cannot have seen, or cannot get away from,
+  star, and the one in it is worth a part of the next chest. One that he cannot have seen, or cannot get away from,
   does no harm.
 - **DUST DEVILS.** The sheriff has a hat, the tinker has all the tins, the prickly one has a flower and does not want to
   be here. The crowd goes round in them and off the top. So does he: fifteen metres up, a slow way down, and a ring that shows

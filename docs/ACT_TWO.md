@@ -41,7 +41,7 @@ banner names it, the light or the sky changes for the whole planet two seconds b
 | Moon | **FALLING STARS**, 20 s | Streaks, then rings on the ground, then impacts, about thirty over the whole planet and never fewer than one near each player every two seconds. Each leaves a star shard: gold, or once an event something better. The horde gets hit as well and flies. | The danger is where the money is. |
 | Mars | **DUST STORM** (built) | As it is: a wall that wanders, and inside it nobody can aim at you. | Hide in it or outrun it. |
 | Mars | **DUST DEVILS**, 25 s | Three tornadoes with hats, tins and cactuses in them wander over the hills. They pick up whatever they touch, a dozen enemies at a time. Touch one yourself and it throws you fifteen metres up, unhurt, and you float. | Ride one, look down, and slam. A slam out of a devil counts one and a half times. |
-| Dark Moon | **SPORE BLOOM**, 22 s | Every fungus on the planet opens and glows. A blow on one sets it off, and it sets off its neighbours: the wave goes round the planet and comes back. | Start it when the horde is standing in it and you are not. |
+| Dark Moon | **SPORE BLOOM**, 26 s | Every fungus on the planet opens and glows. A blow on one sets it off, and it sets off its neighbours: the wave goes round the planet and comes back. | Start it when the horde is standing in it and you are not. |
 | Dark Moon | **WHITEOUT**, 16 s | Snow, as on a television. You see fourteen metres. Then, along the whole horizon and as tall as mountains, everybody he has ever been walks past: one Milo for every run that ended, up to twelve, each in the suit he wore, all going the same way. (The save has to start remembering the suits of the last twelve runs.) The horde stops and watches them go. Nothing attacks for four seconds. The radio plays the tune on one finger. | Nothing. Stand there. |
 
 `--event <name>` forces one, headless too. The state (which, since when, seed) rides the run snapshot so that both
@@ -50,9 +50,11 @@ machines work the rest out by themselves.
 **As built** (`src/events.rs`, a row each in `ROWS`; a later world's RECESS or BLACK ICE is another row). Where it is not
 what the table above says, this is why:
 
-- **When.** The whole of an event lies inside its window, not only its beginning, so it is over before the next
-  mini-boss. A mini-boss does not hold one up; a stage boss does, and one that is rung for early (Act III) sends it off
-  at once, through its ending. What the squad's machines cannot work out from the seed is only this: where the squad was,
+- **When.** The whole of an event lies inside its window, not only its beginning, and it is over a quarter of a minute
+  before the next mini-boss. Those come at 7:00 and 2:00 however long the stage is, so where a window that is a share of a
+  shorter stage would have one of them in it (the first one, on the nine minutes of a second stage), the whole window lies
+  that much earlier (`events::windows`). A mini-boss that somebody has called himself does not hold one up; a stage boss
+  does, and one that is rung for early (Act III) sends it off at once, through its ending. What the squad's machines cannot work out from the seed is only this: where the squad was,
   and which way somebody was looking as it began. **What comes over the horizon comes over that one.**
 - **Eclipse.** The sun may stand over anybody's head or under his feet, and the best thing in the sky is no use behind
   him. So for those twenty-four seconds the sky is a stage: on every machine sun and Earth come to where its own player
@@ -61,11 +63,17 @@ what the table above says, this is why:
   from there has it at his back; and every edge has a rim of it. **It counts as night, everywhere:** the shadow rides on the run
   (`RunState::shade`) and `daynight::Sun` counts it in, so the horde is as fast, comes in as close and pays as well as at
   night, and whoever is on the night side already gets nothing twice. Once the sun has been eaten (Cursed Δ, the Sun
-  Shard) there is nothing to cover, and stars fall instead.
+  Shard) there is nothing to cover, and stars fall instead. The banner says ECLIPSE as it begins and HIT THEM NOW as they
+  stop, not while they still bite. Nobody talks about anything else while they look up or when the diamond comes, and
+  nothing is printed over the ring.
 - **Falling stars.** Each of the squad is sent his own, and every other one of his comes down where he will be if he does
   nothing about it, the rest where the crowd stands thickest in front of him, and all of them inside his picture: a ring
-  behind his back is no warning. One that he cannot have seen, or cannot get away from, does no harm. The shard is a
-  seventh of what the next chest costs; the big one, once an event, has silver in it as well. What one leaves is a hole in
+  behind his back is no warning. Whoever has not had a ring in his picture for nine tenths of a second, or could not get
+  out of it, is not hurt by it; that is asked of each of the squad for himself, so that red is red for everybody who has
+  looked, wherever his friend was looking. A star that was sent after somebody has a shard in it, a seventh of what the
+  next chest costs: ten or eleven of them come down round each man, so whoever fetches every one of his has a chest and
+  not two. The thirty that threaten nobody leave two coins each. The big one, once an event, counts twice and has silver
+  in it as well. What one leaves is a hole in
   the shape of a star, which cools; not a ring, because a ring is where something is about to land.
 - **Dust storm.** One in a stage now, like the others, instead of one after the other all stage long. It gets up on the
   horizon somebody is looking at and comes his way, and it has a body: heaps of dust with a line round them, which open
@@ -76,12 +84,16 @@ what the table above says, this is why:
   everything they had comes down with them and lies about for a few seconds: hats on their brims, tins on their sides,
   cactuses standing.
 - **Spore bloom.** The wave itself hurts nobody: it lifts whoever it goes under. What hurts is the caps it sets off, each
-  with its ring for the whole of its fuse. If nobody has dared by 6.4 seconds one goes off by itself, not beside anybody.
+  with its ring for the whole of its fuse. Whoever wants to has from 2 to 10.4 seconds to read the banner, find a cap
+  and lead a crowd to it; then one goes off by itself, not beside anybody. (Four seconds more than at first, and the event
+  with them: nine blooms out of eleven had answered their own question. Dot says her line straight away, too.)
   The fungus drinks the daylight for as long as it is open: by full sun nobody could see that it glows. When the wave is
   home the bloom is over, however soon somebody dared: everything alive lights up once more, all over the world at the
   same moment, and lets go of it: petals, going up.
-- **Whiteout.** Nothing attacks for six seconds, not four, because the last of the twelve has to have the time to stop. The
-  lens goes up to look, he puts his head back too, and nobody can aim through the snow. The banner says WHITEOUT and
+- **Whiteout.** Nothing attacks for six seconds, not four, because the last of the twelve has to have the time to stop. And
+  nothing means nothing: it is the silence of the Cosmonaut (`bosses::Hush`). What is in the air is gone, no weapon goes
+  off, no fuse burns down, the clock stands, a new level's cards wait, nobody says a word on the radio, and he takes his
+  helmet off for it, so nothing is written across them. The lens goes up to look, he puts his head back too, and nobody can aim through the snow. The banner says WHITEOUT and
   explains nothing. Dot speaks when they have gone.
 
 ## 2. New neighbours (P11)
