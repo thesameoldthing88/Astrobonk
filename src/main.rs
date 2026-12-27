@@ -944,7 +944,7 @@ fn main() {
                 ui::hud::update_tally,
                 ui::hud::update_vitals,
                 ui::hud::update_boss_bar,
-                (ui::hud::update_prompt, ui::hud::fill_prompt).chain(),
+                (ui::hud::update_prompt, ui::hud::fill_prompt, ui::hud::keep_prompt_clear_of_bag).chain(),
                 ui::hud::hide_mid_hud_under_panels,
                 ui::hud::keep_panels_clear_of_hud,
                 (ui::hud::update_dust_overlay, ui::hud::helmet),

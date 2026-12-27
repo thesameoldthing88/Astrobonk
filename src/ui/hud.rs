@@ -121,6 +121,8 @@ pub struct Held;
 #[derive(Component)]
 pub struct Always;
 
+/// How far up what E does is written: over the level, and under his feet.
+const PROMPT_UP: f32 = 88.0;
 /// The boss's plate, where there is room for all of it.
 const BOSS_W: f32 = 500.0;
 const TUBE_W: f32 = 262.0;
@@ -159,7 +161,7 @@ pub fn spawn_hud(mut commands: Commands, kit: Res<Kit>, run: Res<RunState>, q_ps
         tray::spawn(root);
         level(root, kit);
     });
-    commands.spawn((Always, whole_screen(), Pickable::IGNORE)).with_child((PromptBox, MidHud, across(Node { bottom: Val::Px(88.0), ..default() })));
+    commands.spawn((Always, whole_screen(), Pickable::IGNORE)).with_child((PromptBox, MidHud, across(Node { bottom: Val::Px(PROMPT_UP), ..default() })));
 }
 
 pub fn despawn_hud(mut commands: Commands, q: Query<Entity, Or<(With<HudRoot>, With<Always>)>>) {
@@ -863,6 +865,23 @@ pub fn fill_prompt(thumb: Res<crate::door::Thumb>, mut q: Query<&mut Node, With<
     for mut n in &mut q {
         if n.width != full {
             n.width = full;
+        }
+    }
+}
+
+/// A full bag reaches as far as the middle of the screen and would lie over the end of what E does
+/// here, which is where the price is. So the words stand aside, as far to the left as they have to.
+pub fn keep_prompt_clear_of_bag(glass: super::Glass, bag: Query<Entity, With<tray::Tray>>, papers: Query<&ComputedNode>, mut q: Query<(&Children, &mut Node), With<PromptBox>>) {
+    for (kids, mut n) in &mut q {
+        // (as it was laid out: it pops up, and its place grows with it)
+        let wide = kids.first().and_then(|k| papers.get(*k).ok()).map_or(0.0, |p| p.size.x * p.inverse_scale_factor);
+        let bag = bag.iter().next().and_then(|b| glass.place(b));
+        let Some(bag) = bag.filter(|_| wide > 0.0) else { continue };
+        let over = glass.size().x * 0.5 + wide * 0.5 + 14.0 - bag.min.x;
+        let beside = bag.min.y < glass.size().y - PROMPT_UP;
+        let left = Val::Px(if beside { -over.max(0.0) } else { 0.0 });
+        if n.left != left {
+            n.left = left;
         }
     }
 }
