@@ -4,6 +4,7 @@
 
 use super::memory::Memory;
 use crate::met::Who;
+use bevy::prelude::default;
 
 /// How often he has woken up at the wreck, and what she has to say about the number.
 const COUNTS: [(u32, &str); 6] = [(1, "wake_1"), (2, "wake_2"), (5, "wake_5"), (10, "wake_10"), (25, "wake_25"), (50, "wake_50")];
@@ -82,6 +83,31 @@ pub fn self_check() -> Result<(), String> {
     let more: Vec<&str> = [judge, gnome, judge, gnome].into_iter().map(|w| wakes(&mut m, w, 0.9)).collect();
     if more[..2].iter().any(|id| !ANY.contains(id)) || more[0] == more[1] || more[2] != "wake_judge" && more[3] != "wake_gnome" {
         return Err(format!("and then she says {more:?}"));
+    }
+    // everybody who has a line of his own gets it the first time it was he, by the name he has in the
+    // save; and every number has its own, all the way up
+    let mut nobody_yet = Vec::new();
+    for (names, id) in WHO {
+        let known: Vec<Who> = EnemyKind::ALL.into_iter().map(Who::Enemy).chain(BossKind::ALL.into_iter().map(Who::Boss)).filter(|w| names.contains(&String::from(*w).as_str())).collect();
+        if known.is_empty() && !names.contains(&"Nobody") {
+            nobody_yet.push(names[0]);
+        }
+        for who in known.into_iter().map(Some).chain(names.contains(&"Nobody").then_some(None)) {
+            let said = wakes(&mut Memory { woke: 2, ..default() }, who, 0.5);
+            if said != id {
+                return Err(format!("{who:?} got him, and she says {said:?}, not {id:?}"));
+            }
+        }
+    }
+    if nobody_yet.iter().any(|n| !["TheHand", "Resurfacer", "Helper"].contains(n)) {
+        return Err(format!("nobody is called {nobody_yet:?}, and she has a line about him"));
+    }
+    let mut m = Memory::default();
+    for n in 1..=50 {
+        let said = wakes(&mut m, [worm, judge, gnome, None][n % 4], 0.1);
+        if COUNTS.iter().any(|(k, id)| *k as usize == n && *id != said) {
+            return Err(format!("the {n}. time she says {said:?}"));
+        }
     }
     Ok(())
 }

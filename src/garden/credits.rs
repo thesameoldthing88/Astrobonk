@@ -52,7 +52,7 @@ const FOV: f32 = 0.70;
 const RIDERS: u32 = 460;
 
 /// From how far one looks at the wreck in the end, m.
-const LANDS: f32 = 17.0;
+const LANDS: f32 = 19.0;
 
 /// When the receipt may come.
 pub const ALL: f32 = STARS + EACH * (WAY.len() - 1) as f32 + WRECK;
@@ -77,6 +77,8 @@ pub struct Credits {
     card: Option<usize>,
     /// Where the wreck lies on the last of them.
     ship: Vec3,
+    /// And where the two chairs stand.
+    chairs: Vec3,
 }
 
 impl Credits {
@@ -252,7 +254,9 @@ fn lay(
     full.items.retain(|t| !matches!(t.what, What::Debris | What::GolfTee | What::GolfPin | What::SmallBones | What::LostHelmet | What::Litter) || kind == PlanetKind::Camp);
     full.trails.clear();
     if kind == PlanetKind::Camp {
-        c.ship = full.landmarks.iter().find(|l| l.0 == "capsule").map_or(face, |l| l.1);
+        let at = |name: &str| full.landmarks.iter().find(|l| l.0 == name).map(|l| l.1);
+        c.ship = at("capsule").unwrap_or(face);
+        c.chairs = at("chair").unwrap_or(c.ship);
     }
     let def = kind.def();
     let set = commands.spawn((Struck, OnSet(LAYER + n), Transform::default(), Visibility::default())).id();
@@ -404,7 +408,7 @@ fn framed(way: Vec3, up: Vec3, ndc: Vec2, aspect: f32) -> Quat {
 
 /// The lens at the `n`th world, `u` of the way past it. They go by on the left and on the right in turn,
 /// and the words stand on the other side.
-fn past(n: usize, u: f32, world: &CurrentPlanet, ship: Vec3, aspect: f32) -> Shot {
+fn past(n: usize, u: f32, world: &CurrentPlanet, (ship, chairs): (Vec3, Vec3), aspect: f32) -> Shot {
     let (face, brow) = world.terrain.relief.face;
     let (r, right) = (world.radius, brow.cross(face));
     let side = if n % 2 == 0 { -1.0 } else { 1.0 };
@@ -412,9 +416,12 @@ fn past(n: usize, u: f32, world: &CurrentPlanet, ship: Vec3, aspect: f32) -> Sho
         // the last one does not go by. It comes, and one gets off: there is the ship, and there are
         // two chairs
         let k = 1.0 - (1.0 - (u / 0.86).min(1.0)).powi(3);
+        // (between the two of them, and so that they stand next to each other)
+        let ship = ship.slerp(chairs, 0.40);
         let foot = world.surface_point(ship);
         let side = brow * 0.45 + face * 0.25;
-        let back = (side - ship * side.dot(ship)).normalize_or(ship.any_orthonormal_vector());
+        let row = ship.cross(chairs).normalize_or(ship.any_orthonormal_vector());
+        let back = row * if row.dot(side) < 0.0 { -1.0 } else { 1.0 };
         let far = ((60.0 * r).ln() * (1.0 - k) + LANDS.ln() * k).exp();
         let high = 1.05 + (0.33 - 1.05) * smooth(0.35, 1.0, k);
         let eye = foot + (ship * high.sin() + back * high.cos()) * far;
@@ -456,7 +463,7 @@ fn fly(
         let kind = journey::stop(WAY[n]).world;
         let world = CurrentPlanet::from_kind(kind);
         let aspect = cam.logical_viewport_size().map_or(16.0 / 9.0, |s| s.x / s.y.max(1.0));
-        let s = past(n, u, &world, c.ship, aspect);
+        let s = past(n, u, &world, (c.ship, c.chairs), aspect);
         let fresh = c.with.is_none_or(|w| w.0 != n);
         if fresh {
             *layers = RenderLayers::layer(LAYER + n);
@@ -464,7 +471,7 @@ fn fly(
             *look = OwnLook { fade: (2400.0, 3600.0), px: TOON_INK_PX * 1.2, ..OwnLook::of(kind) };
             (fill.color, fill.brightness) = (def.light.ambient_day_color, def.light.ambient_day * 0.8);
             // the light stands where it suits the world best, half way past
-            let mid = past(n, 0.5, &world, c.ship, aspect);
+            let mid = past(n, 0.5, &world, (c.ship, c.chairs), aspect);
             let sun = mid.turn * Vec3::new(if n % 2 == 0 { 0.62 } else { -0.62 }, 0.56, 0.55).normalize();
             for (s, mut t) in &mut suns {
                 if s.0 == n {
@@ -646,13 +653,13 @@ pub fn self_check() -> Result<(), String> {
     for n in 0..WAY.len() {
         let world = CurrentPlanet::from_kind(journey::stop(WAY[n]).world);
         for i in 0..=60 {
-            let s = past(n, i as f32 / 60.0, &world, Vec3::Y, 1.78);
+            let s = past(n, i as f32 / 60.0, &world, (Vec3::Y, Quat::from_rotation_x(0.4) * Vec3::Y), 1.78);
             let near = s.eye.length() / world.radius;
             if near < if WAY[n] == journey::CAMP { 1.05 } else { ORBIT_FAR + 0.4 } || !s.turn.is_finite() {
                 return Err(format!("the credits fly into {:?} ({near:.1} of its radius)", world.kind));
             }
         }
-        let far = past(n, 0.0, &world, Vec3::Y, 1.78).eye.length() / world.radius;
+        let far = past(n, 0.0, &world, (Vec3::Y, Vec3::X), 1.78).eye.length() / world.radius;
         if far < 20.0 {
             return Err(format!("{:?} is there at once instead of coming nearer ({far:.0} of its radius)", world.kind));
         }
