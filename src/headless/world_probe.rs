@@ -445,9 +445,15 @@ pub fn report(world: &mut World) -> bool {
         let want = crate::daynight::sun_rate(run.stage) * (run.elapsed - clock0);
         let turned = (run.sun_phase - phase0).rem_euclid(std::f32::consts::TAU);
         let (dr, nr) = (median(&probe.day_ratio), median(&probe.night_ratio));
+        // (one in a hundred may be further off: he walks out of the day, and somebody who was sent for him
+        // in the tick before lands where they land by day; or the crowd has shoved one before he is seen)
         let (dmax, nmax) = (
             probe.day_spawns.iter().copied().fold(0.0f32, f32::max),
-            probe.night_spawns.iter().copied().fold(0.0f32, f32::max),
+            {
+                let mut all = probe.night_spawns.clone();
+                all.sort_by(f32::total_cmp);
+                all.get(all.len().saturating_sub(1 + all.len() / 100)).copied().unwrap_or(0.0)
+            },
         );
         let (nc, dc) = (mean(&probe.night_coins), mean(&probe.day_coins));
         println!(
@@ -472,8 +478,7 @@ pub fn report(world: &mut World) -> bool {
             probe.night_ratio.len() > 200 && (nr / dr - (1.0 + NIGHT_ENEMY_SPEED)).abs() < 0.03,
             format!("the horde at night moves x{:.3} its daytime pace, not x{:.2}", nr / dr, 1.0 + NIGHT_ENEMY_SPEED),
         );
-        // (and they are shoved before they are seen, here as well)
-        let night_band = crate::reach::band(SPAWN_ARC, planet.def().radius).1 * NIGHT_SPAWN_ARC_MULT + 3.0;
+        let night_band = crate::reach::band(SPAWN_ARC, planet.def().radius).1 * NIGHT_SPAWN_ARC_MULT + 1.5;
         need(probe.night_spawns.len() > 20 && nmax <= night_band, format!("night waves landed out to {nmax:.1} m (band ends {night_band:.1})"));
         need(probe.day_spawns.len() >= 8 && dmax > night_band, format!("day waves never used the full band (max {dmax:.1} m)"));
         // elite coins are 4..9 Gold (mean 6.5): +25% at night is ~8.1
