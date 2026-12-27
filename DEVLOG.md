@@ -1,5 +1,27 @@
 # ASTROBONK DEVLOG
 
+## 2026-12-26 — Pebble: somebody was playing marbles with worlds (P15)
+Twenty metres of glass, a room outside it, and somebody whose window it is that shines on it. Nobody ever says so.
+- **The marble** (`src/worlds/pebble/glass.rs`, `marble.wgsl`): two bands from pole to pole inside the glass, seen through a
+  metre and a half of it, so they slide as he walks. The highlight has four panes, and stays under the sun. Toys as big as
+  houses, with the sizes of toys: a top that still spins, windmills that turn when he runs past, crayons, ramps.
+- **Everything he throws comes round** (`round.rs`). One lap at the most, until it meets somebody, and if he is there when it
+  gets back he has it: a smack in the glove, and it is ready at once. Every weapon has its line, and the compiler asks for the
+  next one's. A friend's comes round to him on his own screen.
+- **The train** (`train.rs`): a rail with no end, a roof to ride on, and what stands in its way goes over like skittles. Where
+  it is hangs on the clock and the seed, so every machine has the same one and none of them says a word about it. A bridge
+  sees to it that nobody lives on the roof.
+- **A tin mouse** that runs dead straight until its key is down; hit it from behind and it is his. **Recess**: for six
+  seconds they skip, chase each other and hop squares; then a ball. **Hiccups**, on the first six notes of the tune, and the
+  band stops to listen.
+- **The Jack** springs where the last note is missing. **The Balloon Dog** flies round the world with that noise.
+- **The Hand** (`src/bosses/hand/`). It is bigger than the world it plays with. Its shadow comes feeling its way over the edge
+  before it does. It flicks marbles as big as sheds twice round the planet; it holds it up to the light and turns it, and what
+  turns is the sun; it closes, and there are strips of sky. And then it waves. He can wave back.
+- **What the films changed.** Two men with good hands were through with the second fight before the world had been turned
+  once: each fight now has the seconds it needs, and whoever is far ahead of that hurts it less. It waved from behind a
+  bridge: it looks for a way that nothing stands in. Its label was on its way out before anybody had read it.
+
 ## 2026-12-26 — The seams of Act IV: who he is, whom he has met, what he will tell
 Nothing of this can be seen yet. The next ten packages stand on it side by side, and none of them should have to invent it
 twice.

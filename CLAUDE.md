@@ -25,7 +25,7 @@ sound in `docs/SOUND.md`. Verified defects with stable IDs:
   `cargo run -- --headless 2400`, `--headless 1200 --fast-boss`, `--headless 2400 --coop2`,
   `--headless 1200 --fast-boss --planet mars|darkmoon`, `--headless 1200 --fast-boss --coop2`.
   One boss, fought to its end by a bot with an average hand: `--headless 6000 --boss <name> [--phase N] [--coop2]`
-  (`jr rover worm welcome drill judge phone ballerina cosmonaut`); how long it took is in the `BOSS OK` line.
+  (`jr rover worm welcome drill judge phone ballerina cosmonaut jack dog hand`); how long it took is in the `BOSS OK` line.
   Useful flags: `--hero <name>`, `--seed N`, `--planet <name>`. Add a flag when a new feature
   needs a smoke path (e.g. `--event <name>`, `--ascension N`).
 - **Linux/cloud test harness (`tools/dev/`):** `setup.sh` installs the system libraries plus a virtual
@@ -120,6 +120,11 @@ machine knows · `met` whom he has bonked, and who got him · `home` the folder 
 graphics driver draws it, and what happens when that one will not · `net` transport/replication · `netenemy` horde/boss/hazard/pickup
 streaming · `remote` teammate rigs · `echo` a teammate's weapons on a joiner's screen, fired by the code that
 fires everybody's · `playlog` session log · `headless` smoke bot.
+
+`worlds/pebble/` what only happens on Pebble: `round` whatever he throws comes round and is caught (a new weapon needs its
+line there) · `train` where the train is, from the clock and the seed alone, and what it does to a man · `windup` the tin
+mouse · `toys` · `glass` the marble and its window · `probe` (`--pebble`) · `film`. Its boss: `bosses/hand/` (`pose` where every
+piece of it is, on every machine; `farewell` how it waves); its events `events/recess`, `events/hiccups`.
 
 What you see (presentation: it reads the game and never changes it, and only what has a self-check or
 sends a message is registered in `headless`): `toon` the toon look (cel-lighting
