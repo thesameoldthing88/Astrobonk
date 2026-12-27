@@ -1,0 +1,18 @@
+[
+{"name": "yoyo", "take": 0, "secs": 0.206, "loud": -15.7, "ids": ["g3JeccGoszzcAp51ayhQ", "wiE5M2bJej0YYp7eGhMb", "A62hTwfumxbm7DFeLqPL"], "why": "zip, tock, zip: the string is a zipper, the knock is a hit's"},
+{"name": "yoyo", "take": 1, "secs": 0.26, "loud": -17.0, "ids": ["g3JeccGoszzcAp51ayhQ", "a8xNaQQGzJWOsuX4loIO", "wwJmCbAES3sB1iaqjaST"], "why": "zip, tock, zip: the string is a zipper, the knock is a hit's"},
+{"name": "yoyo", "take": 2, "secs": 0.211, "loud": -15.5, "ids": ["TCp5KNgzViWmzM4pj4yf", "a8xNaQQGzJWOsuX4loIO", "A62hTwfumxbm7DFeLqPL"], "why": "zip, tock, zip: the string is a zipper, the knock is a hit's"},
+{"name": "yoyo", "take": 3, "secs": 0.27, "loud": -16.0, "ids": ["nQEoWWoKMIEf5jTM1FNH", "cy5rZsD8gczSEeMPNLug", "wwJmCbAES3sB1iaqjaST"], "why": "zip, tock, zip: the string is a zipper, the knock is a hit's"},
+{"name": "pick_up", "take": 0, "secs": 1.054, "loud": -10.0, "ids": ["RJchhps2ZVpyQIiHuExL", "TDBrGjD8ZsXzrJWBZfRo", "dsR3eK9qoUfzx9h9EafL"], "why": "off the hook, and a line with nobody on it: its tone is 425 Hz"},
+{"name": "pick_up", "take": 1, "secs": 1.064, "loud": -11.4, "ids": ["uLHsXxPRmT4dQ8VX5vZz", "TDBrGjD8ZsXzrJWBZfRo", "dsR3eK9qoUfzx9h9EafL"], "why": "off the hook, and a line with nobody on it: its tone is 425 Hz"},
+{"name": "shush", "take": 2, "secs": 1.103, "loud": -7.2, "ids": ["UfrgOLpc7kdTwTta4S3L"], "why": "a librarian"},
+{"name": "choke", "take": 1, "secs": 0.891, "loud": -9.4, "ids": ["Iu5oz4i3IAOB1HkmyZJl"], "why": "it breathes in, and there is a sock"},
+{"name": "phone_ring", "take": 0, "secs": 1.537, "loud": -8.1, "ids": ["rXsx4448dt4XYTjR9YeV"], "why": "two rings, the second at 0.50 s, and quiet before it"},
+{"name": "hold_snow", "take": 0, "secs": 8.0, "loud": -17.8, "ids": ["yXfYGp7YSIkWrSFO0ONm"], "why": "a television after the programmes", "loop": true, "seam": 0.65},
+{"name": "hold_devil", "take": 0, "secs": 6.0, "loud": -11.0, "ids": ["YzYtYjWhGJwrXq31bhII", "DoJaRRyUg8eplCpdHkOj", "ScW1Mqwx5Q8OEiuUo8oH", "IrnEjECQx7oPylRs3Yiv"], "why": "wind that turns on the spot with a teacup in it", "loop": true, "seam": 0.97},
+{"name": "v_hollow_nobody", "take": 0, "secs": 5.213, "loud": -7.3, "ids": ["VqzRjndcdfg8z8TxSutC"], "why": "to him, not to Milo", "text": "He's stopped. Oh. Don't open that.", "who": "dot"},
+{"name": "v_hollow_front", "take": 0, "secs": 5.978, "loud": -7.8, "ids": ["3ySaOeq5IGmr3kGaIu2H"], "why": "working it out as she says it", "text": "He isn't after you. He's listening. Go round to where his light is.", "who": "dot"},
+{"name": "v_node_1", "take": 0, "secs": 3.868, "loud": -6.1, "ids": ["VqzRjndcdfg8z8TxSutC"], "why": "quick, then every word by itself", "text": "That's an answering machine. Do not answer it.", "who": "dot"},
+{"name": "v_hiccups_1", "take": 0, "secs": 3.13, "loud": -8.4, "ids": ["3ySaOeq5IGmr3kGaIu2H"], "why": "a diagnosis; then very softly, as if it could hear her", "text": "It's got the hiccups. ... Don't frighten it.", "who": "dot"},
+{"name": "v_dog_1", "take": 0, "secs": 5.317, "loud": -6.5, "ids": ["3ySaOeq5IGmr3kGaIu2H"], "why": "reassuring him, then herself, then practical", "text": "It's a balloon. It's only a balloon. Mind the bang.", "who": "dot"}
+]

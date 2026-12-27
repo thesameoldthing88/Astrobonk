@@ -361,9 +361,10 @@ fn come_down(
         let was = s.left;
         s.left -= dt;
         let at = planet.surface_point(s.dir);
-        let whistle = if s.big { 1.7 } else { 1.05 };
+        let (pitch, db): (f32, f32) = if s.big { (-5.0, 3.0) } else { (0.0, 0.0) };
+        // (it is over when the ground is there, and lower is longer)
+        let whistle = 1.05 * (-pitch / 12.0).exp2();
         if was > whistle && s.left <= whistle {
-            let (pitch, db) = if s.big { (-5.0, 3.0) } else { (0.0, 0.0) };
             sfx.write(SfxAt { pitch, db, ..SfxAt::new(Sfx::Starfall, at) });
         }
         if s.left > 0.0 {

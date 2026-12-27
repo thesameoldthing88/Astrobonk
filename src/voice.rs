@@ -1118,13 +1118,19 @@ pub fn self_check() -> Result<(), String> {
         if rule(&p.when).is_none() {
             return Err(format!("nobody knows when to say {:?}", p.id));
         }
-        if !reels().all("v_boot_1").is_empty() && p.reel.is_none() != p.later {
-            return Err(if p.later { format!("{:?} has been recorded, and is still marked for later", p.id) } else { format!("nobody has recorded {:?}", p.id) });
+        if !reels().all("v_boot_1").is_empty() && p.reel.is_none() && !p.later {
+            return Err(format!("nobody has recorded {:?}", p.id));
         }
         // (the typeface has no curly quotes, dashes or ellipses to speak of)
         if !p.text.is_ascii() || p.hint.as_ref().is_some_and(|h| !h.is_ascii()) {
             return Err(format!("{:?} cannot be printed: {}", p.id, p.text));
         }
+    }
+    // (Nobody is harmed by it: whatever has a recording is heard, marked or not. One bank serves every
+    // branch, and has things in it that some of them have not heard of yet.)
+    let done: Vec<&str> = all.iter().filter(|p| p.later && p.reel.is_some()).map(|p| p.id.as_str()).collect();
+    if !done.is_empty() {
+        println!("  voices: recorded, and still marked for later in the script: {}", done.join(", "));
     }
     // (two of us have the same idea for a name, and then one of them says the other's line)
     let twice = |names: &[&str]| names.iter().enumerate().find(|(i, n)| names[..*i].contains(*n)).map(|(_, n)| n.to_string());

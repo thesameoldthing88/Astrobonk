@@ -226,7 +226,7 @@ rows! {
     Rewind     ["rewind"]        1,     -17.0, 0.0,   0.500, 1,    9,   6.0,  0.05, 0.15, false, |v, _| rewind(v);
     Whoosh     ["whoosh"]        3,     -30.0, 0.8,   0.080, 2,    2,   0.0,  0.10, 0.02, false, |v, _| whoosh(v);
     Twinkle    []                3,     -37.0, 0.0,   0.300, 2,    0,   0.0,  0.00, 0.50, true,  |v, _| stings::twinkle(v).unwrap_or_else(|| twinkle(v));
-    // ---- the new neighbours (nobody has recorded these yet: `sfx/neighbours.rs`) ----
+    // ---- the new neighbours (the recipes are in `sfx/neighbours.rs`) ----
     Nest       ["nest"]          4,     -18.0, 0.5,   0.060, 3,    7,   0.0,  0.35, 0.04, false, |v, _| neighbours::nest(v);
     Beep       ["beep"]          2,     -21.0, 0.0,   0.120, 3,    7,   0.0,  0.06, 0.24, false, |v, _| neighbours::beep(v);
     Sonar      ["sonar"]         2,     -26.0, 0.0,   0.150, 3,    7,   0.0,  0.05, 0.16, false, |v, _| neighbours::sonar(v);
@@ -245,25 +245,27 @@ rows! {
     Shiver     ["m_shiver"]      1,     -28.0, 0.2,   0.300, 1,    5,   0.0,  0.10, 0.00, false, |_, _| nobody();
     Yelp       ["m_yelp"]        1,     -24.0, 0.4,   0.300, 1,    7,   0.0,  0.10, 0.00, false, |_, _| nobody();
     // ---- the sky does something (`sfx/sky.rs`) ----
-    Starfall   []                3,     -25.0, 0.8,   0.080, 3,    5,   0.0,  0.10, 0.15, false, |v, _| sky::starfall(v);
-    Starhit    []                2,     -17.0, 0.0,   0.080, 3,    7,   1.5,  0.20, 0.25, true,  |v, _| sky::starhit(v);
-    Umbra      []                1,     -16.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.35, true,  |v, _| sky::umbra(v);
-    Diamond    []                1,     -16.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.35, true,  |v, _| sky::diamond(v);
-    Unfold     []                1,     -18.0, 0.0,   1.000, 1,    9,   5.0,  0.10, 0.30, true,  |v, _| sky::unfold(v);
-    OneFinger  []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.10, 0.10, true,  |_, m| sky::one_finger(m);
-    LetGo      []                1,     -19.0, 0.0,   1.000, 1,    9,   4.0,  0.10, 0.35, true,  |v, _| sky::let_go(v);
+    Starfall   ["starfall"]      3,     -25.0, 0.8,   0.080, 3,    5,   0.0,  0.10, 0.15, false, |v, _| sky::starfall(v);
+    Starhit    ["starhit"]       2,     -17.0, 0.0,   0.080, 3,    7,   1.5,  0.20, 0.25, true,  |v, _| sky::starhit(v);
+    Umbra      ["umbra"]         1,     -16.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.35, true,  |v, _| sky::umbra(v);
+    Diamond    ["diamond"]       1,     -16.0, 0.0,   1.000, 1,    10,  9.0,  0.00, 0.35, true,  |v, _| sky::diamond(v);
+    Unfold     ["unfold"]        1,     -18.0, 0.0,   1.000, 1,    9,   5.0,  0.10, 0.30, true,  |v, _| sky::unfold(v);
+    OneFinger  ["one_finger"]    1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.10, 0.10, true,  |_, m| sky::one_finger(m);
+    LetGo      ["let_go"]        1,     -19.0, 0.0,   1.000, 1,    9,   4.0,  0.10, 0.35, true,  |v, _| sky::let_go(v);
     // ---- the score's own words, with the face the world has ----
     Complete   []                1,     -15.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.25, true,  |_, m| stings::complete(m).unwrap_or_else(|| complete(m.into()));
     Death      []                1,     -18.0, 0.0,   1.000, 1,    10,  9.0,  0.05, 0.45, true,  |_, m| stings::death(m).unwrap_or_else(|| death(m.into()));
-    // ---- the bosses (P13, P20). Nobody has recorded these yet: made up out of what there is ----
-    PhoneRing  []                1,     -17.5, 0.0,   0.100, 2,    8,   3.0,  0.25, 0.22, false, |v, _| noise::phone(v);
-    PickUp     []                2,     -20.0, 0.2,   0.200, 1,    8,   3.0,  0.10, 0.04, false, |v, _| noise::pick_up(v);
-    Tread      []                3,     -14.5, 0.5,   0.200, 2,    8,   3.0,  0.10, 0.26, false, |v, _| noise::tread(v);
-    Heart      []                1,     -14.0, 0.0,   0.200, 1,    9,   4.0,  0.00, 0.10, false, |v, _| noise::heart(v);
+    // ---- the bosses (P13, P20; the recipes are in `bosses/noise.rs`). A comb and a helmet are
+    // instruments, and tuned: their recipes ask the shelf for them one note at a time. A heart
+    // must not stray, its pitch is what it has to say ----
+    PhoneRing  ["phone_ring"]    1,     -17.5, 0.0,   0.100, 2,    8,   3.0,  0.25, 0.22, false, |v, _| noise::phone(v);
+    PickUp     ["pick_up"]       2,     -20.0, 0.2,   0.200, 1,    8,   3.0,  0.10, 0.04, false, |v, _| noise::pick_up(v);
+    Tread      ["tread"]         3,     -14.5, 0.5,   0.200, 2,    8,   3.0,  0.10, 0.26, false, |v, _| noise::tread(v);
+    Heart      ["big_heart"]     1,     -14.0, 0.0,   0.200, 1,    9,   4.0,  0.00, 0.10, false, |v, _| noise::heart(v);
     Comb       []                1,     -19.0, 0.0,   0.060, 4,    8,   1.5,  0.08, 0.34, true,  |v, _| noise::comb(v);
     Aah        []                1,     -21.0, 0.0,   0.050, 5,    6,   0.0,  0.20, 0.20, true,  |v, _| noise::aah(v);
-    Rip        []                1,     -16.0, 0.3,   0.300, 1,    9,   5.0,  0.10, 0.24, false, |v, _| noise::rip(v);
-    Sob        []                3,     -21.5, 0.5,   0.300, 1,    7,   1.0,  0.30, 0.10, false, |v, _| noise::sob(v);
+    Rip        ["rip"]           1,     -16.0, 0.3,   0.300, 1,    9,   5.0,  0.10, 0.24, false, |v, _| noise::rip(v);
+    Sob        ["sob"]           3,     -21.5, 0.5,   0.300, 1,    7,   1.0,  0.30, 0.10, false, |v, _| noise::sob(v);
 }
 
 /// Whether it is somebody's voice, and so belongs to the slider for voices.

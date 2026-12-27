@@ -3,7 +3,7 @@
 **The canonical status page. Update it and `DEVLOG.md` at every handoff.** The plan is `docs/DIRECTORS_CUT.md`
 (what the game should be) and `docs/BUILD_PLAN.md` (the packages). The history is `DEVLOG.md`.
 
-- **Last update:** 2026-12-26.
+- **Last update:** 2026-12-27.
 - **What it describes:** the branch `claude/pensive-keller-0cood4`, [pull request 1](https://github.com/thesameoldthing88/Astrobonk/pull/1).
   `main` still holds the prototype of 2026-07-26 (`99d012f`); the audit of that code is in the history of this file.
 
