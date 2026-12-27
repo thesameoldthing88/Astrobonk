@@ -1,6 +1,7 @@
-//! What it sounds like when the sky does something (`events.rs`). Nobody has recorded any of it yet
-//! (docs/SOUND.md, section 5, is the list for whoever does), so it is arithmetic, with a recorded
-//! instrument wherever there is one for the part.
+//! What it sounds like when the sky does something (`events.rs`), for whoever has no recordings of
+//! it: arithmetic, with a recorded instrument wherever there is one for the part. The recordings were
+//! made from these, second by second, and what a picture waits for is at the same moment in both: the
+//! dark 1.7 seconds into `umbra`, the ground at the end of `starfall`, the beat of `one_finger`.
 
 use super::*;
 use crate::bank::{any, held, moment, struck};

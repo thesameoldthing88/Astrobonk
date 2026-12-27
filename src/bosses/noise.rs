@@ -4,9 +4,11 @@
 //! hears what the thing behind him is about to do. (The throats of the ones that have one, and the
 //! hum of the Judge's light, are `foley::hear_the_bosses`.)
 //!
-//! Below that, the recipes for what nobody has recorded yet. Every one of them is made up out of
-//! the band's own instruments, or out of something else that falls over in this game, played an
-//! octave down behind a wall.
+//! Below that, the recipes, for whoever has no recordings of them. Every one is made up out of the
+//! band's own instruments, or out of something else that falls over in this game, played an octave
+//! down behind a wall. Two are more than a stopgap: a tooth of the comb and a helmet that sings ring
+//! in the key of the score, so [`comb`] and [`aah`] are always how they are played, and what has been
+//! recorded of them is a kit of single notes that they ask for.
 
 use super::*;
 use crate::bank::{any, held, struck};
@@ -417,7 +419,7 @@ pub fn heart(_: u32) -> Take {
 
 /// One tooth of the comb, middle C: whoever plays it says how far up from there.
 pub fn comb(v: u32) -> Take {
-    let low = struck("i_box", 60.0, 2.8, v);
+    let low = struck("comb", 60.0, 2.8, v).or_else(|| struck("i_box", 60.0, 2.8, v));
     let mut t = Take::new(2.8);
     match low {
         Some(x) => t.lay(&x.loud(-18.0), 0.0, 1.0),
@@ -431,7 +433,7 @@ pub fn comb(v: u32) -> Take {
 
 /// A helmet with its mouth open: the G over middle C.
 pub fn aah(v: u32) -> Take {
-    if let Some(sung) = held("i_choir", 67.0, 0.30, 0.34, v) {
+    if let Some(sung) = held("aah", 67.0, 0.30, 0.34, v).or_else(|| held("i_choir", 67.0, 0.30, 0.34, v)) {
         return sung.fade(0.012, 0.0);
     }
     let (mut o, mut mouth, mut air) = (Osc::default(), Throat::default(), Rand::new(8500 + v));

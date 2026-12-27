@@ -1,7 +1,7 @@
 """band.py: the instruments of the score engine, cut from single notes. Works here and in the listening booth's sandbox.
 A held note's loop is baked in: whatever follows hold[1] is what follows hold[0], so the jump back is already seamless."""
 import json, os, sys
-H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(H)))
+H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(H))
 from kit import *
 from kit import signal
 hz = lambda m: 440 * 2 ** ((m - 69) / 12)
@@ -119,7 +119,8 @@ def deliver():
     if only and os.path.exists(p): order = [r["name"] for r in json.load(open(p))]; L.rows = [r for r in json.load(open(p)) if r["name"] not in SHELF] + L.rows; L.rows.sort(key=lambda r: (order.index(r["name"]) if r["name"] in order else 99, r["take"]))       # one instrument again: the others stay as they are
     L.done()
 only = [a for a in sys.argv[1:] if a.startswith("i_")]
-def want(n): return not only or n in only
+MOVED = ("i_cymbal", "i_choir", "i_strings")                 # recorded again in the second session: cut/sky.py delivers them now
+def want(n): return n not in MOVED and (not only or n in only)
 
 # ================================ THE BAND ======================================================
 def solo(g, near, to, **k): return tune(gen(g), near, to, **k)

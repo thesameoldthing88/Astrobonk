@@ -1,5 +1,5 @@
 """Lane FIGHT: cuts every recording of the lane from gen/ to out/. Run: venv/bin/python cut/fight.py [name ...]"""
-import sys, os; sys.path.insert(0, os.environ.get("KIT", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+import sys, os; sys.path.insert(0, os.environ.get("KIT", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from kit import *
 ONLY = set(sys.argv[1:])
 class Shelf(Lane):
@@ -92,7 +92,7 @@ def hurt():
 # ---- things that break and land ----
 ICE = [("kQAw74lAPCTNkhVaqQKb", .13), ("7TiTXIFm6iusD2msLOjc", .15), ("mEWfL9X5KfX9ECuC8GDC", .10)]
 SHARD = [("osbeAEwaD4fGOOpQfaIx", .17), ("cW3zB0JjTjGDbaQMG5Ap", .05), ("cHZ4yLFzfRH2HDqddfJi", 0), ("vf8xm7iGDx1JCNxk354k", .09)]
-def pot():
+def pot():  # replaced in the second session: cut/sky.py delivers it now, in crockery
     for i, (g, st, k, sk, b) in enumerate([(0, -8, 1, -4, 0), (1, -9, 1, -7, 1), (1, -7, 2, -3, 2), (0, -10, 1, -6, 3), (1, -8, 1, -2, 1)]):
         crunch = lift(eq(hitp(*ICE[k], .5, lows=180, st=sk, floor=-12), highs=6500), .4); sh = varispeed(lift(eq(hitp(*SHARD[g], .6, lows=400, floor=-12), highs=9000), .3), st)
         x = mix((crunch, 0, 0), (sh, .004, -5), (box(b, .13, -4), 0, -2)); L.put("pot", i, short(tidy(eq(x, highs=7000, bell=[(3600, -4, .8)]), floor=-48, tail=.08), .5, .28), ids=[ICE[k][0], SHARD[g][0], BOX[b]], why="it caves in, and the shards settle")
@@ -267,6 +267,6 @@ def blink():
         air = eq(varispeed(hitp(*PUFF[i], .3, lows=160, floor=-14), -4), highs=3000); x = mix((pop, 0, 0), (decay(air, .05), T - .012, -6))
         L.put("blink", i, short(fade(tidy(x, floor=-34, tail=.08), head=.01), .35, .1), ids=[g, PUFF[i][0]], why="a pop run backwards, then a drop of air", slow=True)
 
-for f in (hit, crit, bonk, kill, bigkill, hurt, pot, slam, comet, thorns, spore, sporepop, shield, pew, rivet, thwip, twang, drone, zap, rocket, boom, frost, ping, splat, whoopee, discharge, holds, steps, jump, land, whoosh, slide, bhop, grind, blink):
+for f in (hit, crit, bonk, kill, bigkill, hurt, slam, comet, thorns, spore, sporepop, shield, pew, rivet, thwip, twang, drone, zap, rocket, boom, frost, ping, splat, whoopee, discharge, holds, steps, jump, land, whoosh, slide, bhop, grind, blink):
     if not ONLY or f.__name__ in ONLY or f.__name__ in ("holds", "steps") and any(o.startswith(("beam", "hold", "step")) for o in ONLY): f()
 L.done()

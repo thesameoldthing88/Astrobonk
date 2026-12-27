@@ -270,6 +270,8 @@ answers for everybody. He is the reason the Dark Moon is the last world before H
 
 ## 5. Sound
 
+(As planned. It was recorded on 26 December after all: `docs/SOUND.md`.)
+
 The account's credits are used up until 11 January, apart from a couple of hundred kept for the Cosmonaut's lines. Every new
 effect gets its synthesised recipe in `sfx.rs` (the compiler insists) and, where something recorded fits, that:
 the ballerina is `i_box` at half speed, the party line is `i_bell`, footsteps of the Cosmonaut are `slam` an octave down behind
