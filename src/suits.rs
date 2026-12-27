@@ -68,9 +68,10 @@ impl Visor {
     /// Glass, a chunky rim in `rim`, and the two painted glints every cartoon visor has.
     fn build(&self, h: &mut HelmetModel, rim: Color, tint: Color) {
         let k = h.glass.mark();
-        let rings: Vec<(f32, f32)> = (0..=7).map(|i| (1.02 * (1.0 - i as f32 / 7.0), 0.0)).collect();
-        // dark glass with the suit's own light deep inside it
-        h.glass.add_lathe(&rings, 40, Transform::IDENTITY, Color::WHITE);
+        let rings: Vec<(f32, f32)> = (0..=14).map(|i| 1.02 * (1.0 - i as f32 / 14.0)).map(|r| (r, 0.020 * r.powi(4))).collect();
+        // dark glass with the suit's own light deep inside it, and clear of the dome all the way to
+        // the rim: seen from beside him the dome came through it with teeth
+        h.glass.add_lathe(&rings, 56, Transform::IDENTITY, Color::WHITE);
         h.glass.deform_since(k, |p| self.at(p.x, p.z, p.y));
         let (deep, near) = (Vec3::new(0.012, 0.014, 0.035), Vec3::from_slice(&tint.to_linear().to_f32_array()[..3]) * 0.10);
         h.glass.paint_since(k, |p, _, _| deep + near * ((p.y - self.y) / self.h * 0.5 + 0.5).clamp(0.0, 1.0));
@@ -84,7 +85,7 @@ impl Visor {
         h.solid.add_tube(&path, &vec![0.031; n + 1], 8, Transform::IDENTITY, rim);
         let glint = Color::srgb(0.80, 0.90, 1.0);
         let stroke = |a: f32, b: f32, rho: f32| -> Vec<Vec3> {
-            (0..=6).map(|i| (a + (b - a) * i as f32 / 6.0).to_radians()).map(|t| self.at(t.cos() * rho, t.sin() * rho, 0.004)).collect()
+            (0..=6).map(|i| (a + (b - a) * i as f32 / 6.0).to_radians()).map(|t| self.at(t.cos() * rho, t.sin() * rho, 0.009)).collect()
         };
         h.glow.add_tube(&stroke(112.0, 146.0, 0.74), &[0.002, 0.009, 0.012, 0.013, 0.012, 0.009, 0.002], 6, Transform::IDENTITY, glint);
         h.glow.add_ellipsoid(Vec3::splat(0.013), 1, at(self.at(-0.70, 0.23, 0.004)), glint);

@@ -229,6 +229,9 @@ pub fn eyes() -> MeshData {
         let q = eye_turn(s);
         let spark = (q.inverse() * Vec3::new(0.30, 0.13, 0.95)).normalize();
         m.add_ball(Vec3::splat(EYE_R * 0.24), 10, 8, at(eye(s) + q * spark * EYE_R * 0.93), Color::linear_rgb(1.5, 1.42, 1.25));
+        // one for whoever lies beside him, and sees neither
+        let out = Vec3::new(0.90 * s, 0.36, 0.42).normalize();
+        m.add_ball(Vec3::splat(EYE_R * 0.17), 10, 8, at(eye(s) + q * out * EYE_R * 0.94), Color::linear_rgb(1.3, 1.24, 1.1));
         // and the faintest second one low on the other side, which is what makes it an eye
         // and not a button
         let low = (q.inverse() * Vec3::new(-0.36, -0.42, 0.83)).normalize();

@@ -20,7 +20,7 @@ const SCENES: [(&str, f32, f32); 7] = [
     ("homewindow", 0.0, 34.0),
     ("homecomes", 0.0, 30.0),
     ("homegrass", 0.0, ev::BONK + 4.0),
-    ("homedark", 0.0, 6.0 + ev::OVER),
+    ("homedark", 0.0, 12.0 + ev::OVER),
     ("homecredits", 0.0, 6.0 + super::credits::ALL),
     ("homeagain", 0.0, 60.0),
 ];
@@ -88,7 +88,7 @@ fn plays(
             "homewindow" => (AT_THE_WINDOW.x - 0.1, AT_THE_WINDOW.z + 0.8, Act::Walk, 30.0),
             "homecomes" => (1.8, 2.4, Act::Comes, 0.0),
             "homegrass" => (BED.x, BED.y, Act::Lies, 0.0),
-            "homedark" => (BED.x, BED.y, Act::Lies, ev::BONK - 6.0),
+            "homedark" => (BED.x, BED.y, Act::Lies, ev::BONK - 12.0),
             "homecredits" => (BED.x, BED.y, Act::Dark, ev::OVER - 6.0),
             _ => (0.0, 0.0, Act::Walk, 0.0),
         };

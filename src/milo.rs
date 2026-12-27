@@ -799,7 +799,7 @@ fn eye_mesh(face: Face, side: usize, look: &SuitLook) -> Mesh {
     let turn = Quat::from_rotation_y(PI);
     m.deform_since(0, |p| {
         let q = turn * p;
-        Vec3::new(q.x, q.y, q.z + (p.x * p.x + p.y * p.y) / 0.9)
+        Vec3::new(q.x, q.y, q.z + (p.x * p.x + p.y * p.y) / 0.52)
     });
     m.build()
 }

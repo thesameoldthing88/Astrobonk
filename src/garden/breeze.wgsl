@@ -12,7 +12,7 @@
 #import bevy_pbr::prepass_io::{Vertex, VertexOutput}
 @group(0) @binding(1) var<uniform> globals: Globals;
 #else
-#import bevy_pbr::{mesh_view_bindings::globals, forward_io::{Vertex, VertexOutput}}
+#import bevy_pbr::{mesh_view_bindings::{globals, view}, forward_io::{Vertex, VertexOutput}}
 #endif
 
 fn blown(p: vec3<f32>, give: vec2<f32>) -> vec3<f32> {
@@ -30,6 +30,12 @@ fn vertex(v: Vertex) -> VertexOutput {
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
     var at = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
 #ifdef VERTEX_UVS_A
+#ifdef BLADE
+    // whoever looks from down here has no blade as broad as a door before his eyes: what stands close
+    // to the lens is shorter. (uv.x is 0.16 of how high it is above its foot, `look::grass`)
+    let near = 1.0 - smoothstep(0.55, 1.75, distance(at.xyz, view.world_position));
+    at = vec4<f32>(at.xyz - normalize(at.xyz) * (v.uv.x / 0.16) * 0.72 * near, at.w);
+#endif
     at = vec4<f32>(blown(at.xyz, v.uv), at.w);
     out.uv = v.uv;
 #endif

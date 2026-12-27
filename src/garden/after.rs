@@ -17,7 +17,7 @@ use crate::planet::CurrentPlanet;
 use crate::player::PlayerRig;
 use crate::save::MetaSave;
 use crate::scenery::plan::{plan, What};
-use crate::scenery::{mesh, SceneryRoot, Tins};
+use crate::scenery::{mesh, SceneryRoot};
 use crate::sets::{screen, OnSet, OwnLook, TITLE};
 use crate::sphere;
 use crate::turtle::tube::{self, Cabinet, CrtMaterial};
@@ -55,7 +55,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(AppState::Tomes), raise)
         .add_systems(OnEnter(AppState::InRun), strike)
         .add_systems(OnEnter(AppState::Results), strike)
-        .add_systems(Update, (furnish, show, dress, watches, breathes).chain().run_if(any_with_component::<Night>));
+        .add_systems(Update, (furnish, lamps, show, dress, watches, breathes).chain().run_if(any_with_component::<Night>));
 }
 
 /// What the television shows, and who sits in front of it.
@@ -113,7 +113,7 @@ fn moon(world: &CurrentPlanet) -> Vec3 {
     let house = spot(2.4, -2.0);
     let ahead = (house - up * house.dot(up)).normalize_or(Vec3::X);
     let right = ahead.cross(up);
-    up * world.radius + (ahead * 0.93 + right * 0.30 + up * 0.36).normalize() * MOON.0
+    up * world.radius + (ahead * 0.93 + right * 0.10 + up * 0.27).normalize() * MOON.0
 }
 
 fn raise(
@@ -121,10 +121,10 @@ fn raise(
     up: Query<(), With<Night>>,
     save: Res<MetaSave>,
     selected: Res<crate::ui::menus::Selected>,
-    tins: Res<Tins>,
     art: Res<Art>,
     channel: Res<Channel>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut solids: ResMut<Assets<StandardMaterial>>,
 ) {
     if !here(&save) || !up.is_empty() {
         return;
@@ -139,9 +139,9 @@ fn raise(
     let suit = (selected.character, crate::worn::Worn::of(&save, selected.character));
     // ---- the two of them
     let toward = moon_at.normalize();
-    let mut seat = sits(&world, spot(0.55, 4.75), toward);
+    let mut seat = sits(&world, spot(0.95, 4.75), toward);
     seat.translation += seat.rotation * Vec3::Y * 0.47;
-    let mut beside = sits(&world, spot(1.28, 4.62), toward);
+    let mut beside = sits(&world, spot(1.80, 4.70), toward);
     beside.rotation *= Quat::from_rotation_y(PI + 0.12);
     beside.scale = Vec3::splat(super::evening::SIZE);
     let friend = art.turtle(&mut commands, beside, 77);
@@ -151,7 +151,9 @@ fn raise(
     // ---- the Moon, and what went round it because of him
     let p = crate::scenery::paints(PlanetKind::Home);
     let tilt = Quat::from_rotation_arc(Vec3::Y, spot(0.9, 5.2)) * Quat::from_euler(EulerRot::YXZ, 0.6, 0.38, -0.30);
-    let made = || MeshMaterial3d(tins.made.clone());
+    // (it is what shines, and not what is shone upon)
+    let bright = solids.add(StandardMaterial { base_color: Color::srgb(1.0, 0.96, 0.86), unlit: true, ..default() });
+    let made = || MeshMaterial3d(bright.clone());
     let many = save.home.ring(UP_THERE[0].0);
     commands
         .spawn((Mesh3d(meshes.add(mesh(place::far_world(&p, 0)))), made(), Transform::from_translation(moon_at).with_rotation(tilt).with_scale(Vec3::splat(MOON.1)), NotShadowCaster, ChildOf(ground)))
@@ -161,10 +163,10 @@ fn raise(
     // its light, which is what everything here is lit by
     let shine = |to: Vec3| Transform::default().looking_to(to, to.any_orthonormal_vector());
     let from = (toward * 0.55 + spot(-7.0, 2.0) * 0.55 + spot(0.9, 5.2) * 0.35).normalize();
-    commands.spawn((DirectionalLight { color: Color::srgb(0.62, 0.74, 1.0), illuminance: 2_300.0, shadows_enabled: false, ..default() }, layer.clone(), shine(-from), ChildOf(root)));
+    commands.spawn((DirectionalLight { color: Color::srgb(0.76, 0.83, 1.0), illuminance: 2_900.0, shadows_enabled: false, ..default() }, layer.clone(), shine(-from), ChildOf(root)));
     // what falls out of the kitchen
     let step = frame(&world, spot(place::WINDOW.x, 0.9), crate::door::front(PlanetKind::Home));
-    commands.spawn((PointLight { color: Color::srgb(1.0, 0.70, 0.34), intensity: crate::sets::lumens(1100.0, 1.6), range: 6.5, ..default() }, layer.clone(), step * at(Vec3::Y * 1.3), ChildOf(root)));
+    commands.spawn((PointLight { color: Color::srgb(1.0, 0.70, 0.34), intensity: crate::sets::lumens(1900.0, 1.6), range: 10.0, ..default() }, layer.clone(), step * at(Vec3::Y * 1.3), ChildOf(root)));
 
     // ---- the two eyes, as the title has them
     let lens = Projection::from(PerspectiveProjection { fov: FOV.to_radians(), near: 0.05, far: 4000.0, ..default() });
@@ -179,8 +181,8 @@ fn raise(
         Tonemapping::AcesFitted,
         Bloom { intensity: crate::config::BLOOM_INTENSITY, prefilter: BloomPrefilter { threshold: crate::config::BLOOM_THRESHOLD, threshold_softness: crate::config::BLOOM_THRESHOLD_SOFTNESS }, ..Bloom::NATURAL },
         crate::toon::camera_bundle(),
-        AmbientLight { color: Color::srgb(0.42, 0.55, 1.0), brightness: 820.0, ..default() },
-        OwnLook { saturation: 1.06, exposure: 0.0, ink: Color::srgb(0.03, 0.05, 0.12), fade: (900.0, 1200.0), rim: Some((toward, 0.55, Color::srgb(0.66, 0.80, 1.0))), ..OwnLook::of(PlanetKind::Home) },
+        AmbientLight { color: Color::srgb(0.52, 0.60, 0.94), brightness: 900.0, ..default() },
+        OwnLook { saturation: 0.96, exposure: 0.0, ink: Color::srgb(0.03, 0.05, 0.12), fade: (900.0, 1200.0), rim: Some((toward, 0.55, Color::srgb(0.66, 0.80, 1.0))), ..OwnLook::of(PlanetKind::Home) },
         lens,
         layer,
         Transform::default(),
@@ -278,6 +280,16 @@ fn furnish(mut commands: Commands, mut nights: Query<(Entity, &mut Night)>, up: 
     commands.spawn((Garden(n.laid), SceneryRoot(full), Transform::IDENTITY, Visibility::Inherited, ChildOf(parent), OnSet(layer)));
 }
 
+/// The lamp in the kitchen is on, and it is this kitchen it is on in (`sets` only moves what is drawn).
+#[allow(clippy::type_complexity)]
+fn lamps(mut commands: Commands, new: Query<Entity, (With<PointLight>, Without<RenderLayers>)>, up: Query<&ChildOf>, nights: Query<&Night>) {
+    for n in &nights {
+        for e in new.iter().filter(|e| up.iter_ancestors(*e).any(|a| a == n.ground)) {
+            commands.entity(e).try_insert(RenderLayers::layer(TITLE));
+        }
+    }
+}
+
 fn strike(mut commands: Commands, up: Query<Entity, With<Night>>, mut rig: Query<&mut Camera, With<PlayerRig>>) {
     for e in &up {
         commands.entity(e).despawn();
@@ -367,10 +379,10 @@ fn breathes(
     let now = *lean + (want - *lean) * (1.0 - (-2.2 * dt).exp());
     *lean = now;
     let world = CurrentPlanet::from_kind(PlanetKind::Home);
-    let foot = spot(-0.35, 8.1);
+    let foot = spot(0.72, 10.1);
     let up = foot;
-    let to = world.surface_point(spot(-0.45, 3.0)) + up * 1.35;
-    let mut eye = Transform::from_translation(world.surface_point(foot) + up * (1.02 + 0.012 * (n.age * 0.5).sin())).looking_at(to, up);
+    let to = world.surface_point(spot(0.74, 3.0)) + up * 1.50;
+    let mut eye = Transform::from_translation(world.surface_point(foot) + up * (1.10 + 0.012 * (n.age * 0.5).sin())).looking_at(to, up);
     let shift = eye.rotation * Vec3::new(0.10 * now.x + 0.03 * (n.age * 0.11).sin(), -0.05 * now.y, 0.0);
     eye.translation += shift;
     for mut t in &mut places.p0() {
@@ -410,7 +422,7 @@ pub fn television<'a>(p: &'a mut Nest, kit: &Kit, cabinet: &Cabinet, channel: &C
         .with_children(|p| {
             p.spawn(kit.print("NAME", (15.0 * k).max(13.0), FADED));
         });
-        p.spawn((Pickable::IGNORE, Node { position_type: PositionType::Absolute, left: px(92.0), top: px(188.0), width: px(232.0), height: px(199.0), ..default() }, ImageNode::new(channel.viewer.clone())));
+        p.spawn((Pickable::IGNORE, Node { position_type: PositionType::Absolute, left: px(88.0), top: px(216.0), width: px(232.0), height: px(199.0), ..default() }, ImageNode::new(channel.viewer.clone())));
     });
     e
 }
