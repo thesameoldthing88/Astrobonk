@@ -141,8 +141,9 @@ piñata at a time. New kind codes are added at the end and never moved.
   paid for as the seven it will be (paid for as five, it made twelve kills in a hundred more on the Dark Moon), a vacuum as three, a
   node as two, and whoever answers a node was on his way anyhow. A sixth of the Dark Moon's street is dolls and no more: one that
   stands there is one body and has been paid for as seven, so with a quarter of them there were too few others about, and the bots had
-  it easier than before anybody moved in. The Spitters, whose shots do half of the hurting, come a quarter oftener there for the same
-  reason. The gnomes, the librarian and the piñata come on top, after dark, on a clock of their own (`neighbours::night`): they are
+  it easier than before anybody moved in. For a while the Spitters came a quarter oftener there to make up for it. With
+  the act joined together that was too much the other way (the dolls alone cost a bot four lives in ten minutes), so they come as
+  often as anywhere, and a doll hits softer the smaller it is: 11, 6, 3. The gnomes, the librarian and the piñata come on top, after dark, on a clock of their own (`neighbours::night`): they are
   few, and they are the night's.
 - **Where.** The Moon gets nodes from 5:00 on, Mars wisps from 5:30, the Dark Moon dolls, wisps, nodes and vacuums from 1:00, 1:30, 2:30 and
   3:30. Pebble's dolls and Brrrr-9's vacuums come with those worlds: a row in `content::enemies::spawn_table`.

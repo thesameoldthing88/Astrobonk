@@ -350,7 +350,7 @@ pub const NET_ENEMY_STATE_HZ: f32 = 10.0;
 pub const SHROOM_SCALE: [f32; 3] = [1.9, 1.3, 0.85];
 pub const SHROOM_HP: [f32; 3] = [1.0, 0.42, 0.18];
 pub const SHROOM_SPEED: [f32; 3] = [2.5, 3.6, 6.4];
-pub const SHROOM_DAMAGE: [f32; 3] = [11.0, 7.0, 4.0];
+pub const SHROOM_DAMAGE: [f32; 3] = [11.0, 6.0, 3.0];
 pub const SHROOM_XP: [f32; 3] = [0.0, 0.0, 2.0];
 /// How they come out of it: seconds in the air, metres a second outwards, metres up.
 pub const SHROOM_HOP: (f32, f32, f32) = (0.55, 5.5, 1.9);
