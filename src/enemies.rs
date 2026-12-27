@@ -1479,7 +1479,7 @@ pub fn telegraphs(
     mut shake: ResMut<Shake>,
     particles: Option<Res<ParticleAssets>>,
     q_player: Query<(Entity, &Transform, Has<crate::player::LocalPlayer>), With<Player>>,
-    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>), Without<Player>>,
+    mut q: Query<(Entity, &mut Telegraph, &Transform, Has<Thud>, Option<&crate::events::stars::Watched>), Without<Player>>,
     mut writer: MessageWriter<PlayerHitMsg>,
 ) {
     let dt = time.delta_secs();
@@ -1488,11 +1488,12 @@ pub fn telegraphs(
     }
     let ppos: Vec<(Entity, Vec3)> = q_player.iter().map(|(e, t, _)| (e, t.translation)).collect();
     let me = q_player.iter().find(|(_, _, local)| *local).map(|(_, t, _)| t.translation);
-    for (e, mut tg, tf, thud) in &mut q {
+    for (e, mut tg, tf, thud, watched) in &mut q {
         tg.timer -= dt;
         if tg.timer <= 0.0 {
             if tg.damage > 0.0 || thud {
-                for (pe, pp) in ppos.iter().copied().filter(|_| !thud) {
+                // (a falling star does nothing to whoever could not have seen it coming)
+                for (pe, pp) in ppos.iter().copied().filter(|(pe, _)| !thud && !watched.is_some_and(|w| w.spares(*pe))) {
                     let d = tf.translation.distance(pp);
                     let hit = if tg.ring {
                         d < tg.radius + 1.0 && d > tg.radius * SLAM_SAFE_FRACTION

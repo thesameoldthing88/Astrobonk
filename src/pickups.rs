@@ -19,6 +19,8 @@ pub enum PickupKind {
     Silver(u64),
     Food,
     Powerup(PowerupKind),
+    /// Gold that has fallen out of the sky (`events::stars`), in the shape it fell in.
+    Star(u64),
 }
 
 #[derive(Component)]
@@ -184,7 +186,7 @@ pub fn light_of(kind: PickupKind) -> Vec3 {
     match kind {
         PickupKind::Xp(v) if v >= BIG_GEM_XP => Vec3::new(0.16, 0.62, 1.6),
         PickupKind::Xp(_) => Vec3::new(0.16, 1.45, 0.34),
-        PickupKind::Gold(_) => Vec3::new(1.7, 1.05, 0.14),
+        PickupKind::Gold(_) | PickupKind::Star(_) => Vec3::new(1.7, 1.05, 0.14),
         PickupKind::Silver(_) => Vec3::new(0.85, 1.15, 1.6),
         PickupKind::Food => Vec3::new(1.6, 0.62, 0.90),
         PickupKind::Powerup(PowerupKind::Damage2x) => Vec3::new(1.05, 0.42, 1.75),
@@ -199,7 +201,7 @@ impl PickupAssets {
         match kind {
             PickupKind::Xp(v) if v >= BIG_GEM_XP => (self.gem.clone(), self.big_gem_mat.clone(), 1.6),
             PickupKind::Xp(_) => (self.gem.clone(), self.gem_mat.clone(), 1.0),
-            PickupKind::Gold(n) if n >= STAR_GOLD.0 => (self.shard.clone(), self.paint.clone(), 1.25),
+            PickupKind::Star(_) => (self.shard.clone(), self.paint.clone(), 1.25),
             PickupKind::Gold(_) => (self.coin.clone(), self.paint.clone(), 1.0),
             PickupKind::Silver(_) => (self.silver.clone(), self.paint.clone(), 1.12),
             PickupKind::Food => (self.food.clone(), self.paint.clone(), 1.0),
@@ -534,6 +536,8 @@ pub fn pickup_update(
     // (3) Grant. XP is a SHARED pool on an individual curve (each player's own xp_gain and
     // level thresholds still apply); gold, food and powerups belong to the collector.
     for (collector, kind, pos, is_local, from_static) in collected {
+        // (in his pocket a star is gold like any other)
+        let kind = if let PickupKind::Star(g) = kind { PickupKind::Gold(g) } else { kind };
         if let PickupKind::Xp(v) = kind {
             for (_, _, mut ps, _, _) in &mut q_player {
                 if !ps.dead {
@@ -661,7 +665,7 @@ fn collect(
                 sfx.write(SfxMsg(Sfx::Pickup));
             }
         }
-        PickupKind::Gold(g) => {
+        PickupKind::Gold(g) | PickupKind::Star(g) => {
             let g = (g as f32 * ps.stats.gold_gain).round() as u64;
             ps.gold += g;
             run.gold_collected += g;

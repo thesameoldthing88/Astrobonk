@@ -227,7 +227,7 @@ pub fn stunt(
             let arc = |d: Vec3| sphere::arc_dist(d, p.dir, planet.radius);
             let gold = lying
                 .iter()
-                .filter(|l| matches!(l.kind, crate::pickups::PickupKind::Gold(n) if n >= crate::config::STAR_GOLD.0) && arc(l.dir) < 15.0)
+                .filter(|l| matches!(l.kind, crate::pickups::PickupKind::Star(_)) && arc(l.dir) < 15.0)
                 .min_by(|a, b| arc(a.dir).total_cmp(&arc(b.dir)));
             let mut way = gold.map_or(turn(62.0 * (t * 0.62).sin()), |g| level(g.dir, p.dir));
             for s in falling.iter().filter(|s| s.left < 1.5 && arc(s.dir) < if s.big { 6.5 } else { 5.0 }) {

@@ -1447,13 +1447,14 @@ pub const ECLIPSE_EMBER: bevy::math::Vec3 = bevy::math::Vec3::new(1.0, 0.36, 0.1
 /// ...and the light it throws on the ground, lux: every sunset on Earth, on the Moon.
 pub const ECLIPSE_GLOW_LUX: f32 = 2100.0;
 /// FALLING STARS: what one does to him (the big one half as much again) and to the horde, as the
-/// hour's scaling has it; and what lies in the hole: this share of what the next chest costs, but
-/// never less than the first nor more than the second (nobody else drops that much gold in one
-/// piece: that is how it is known for a star). The big one has silver in it, too.
+/// hour's scaling has it; and what lies in the hole of one that was sent after somebody: this share of what
+/// the next chest costs, but never less than the first nor more than the second. The big one has silver in
+/// it, too. In the hole of one that fell on nobody in particular there is as much as a Shambler has on him.
 pub const STAR_DAMAGE: f32 = 17.0;
 pub const STAR_BLOW: f32 = 95.0;
 pub const STAR_CHEST_SHARE: f32 = 0.14;
-pub const STAR_GOLD: (u64, u64) = (26, 150);
+pub const STAR_GOLD: (u64, u64) = (3, 150);
+pub const STAR_FAR_GOLD: u64 = 2;
 pub const STAR_SILVER: u64 = 6;
 /// DUST DEVILS: how fast one throws him (that is fifteen metres), how long he comes down like a
 /// seed instead of like a man in a suit, on what share of the pull and no faster than this, and how

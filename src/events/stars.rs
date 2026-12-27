@@ -14,8 +14,14 @@
 //!
 //! **Fair.** The ring is a `Telegraph` like any other, so it fills, bites and streams as they all
 //! do. It is out for at least [`WARNS`] seconds, and it is in his picture when it is painted
-//! ([`in_his_picture`]): one that he cannot have seen does not hurt him. And whoever is hemmed in
-//! gets his beside him, on top of whoever is hemming him in: it is the way out, not the end.
+//! ([`in_his_picture`]). Whoever has not had it in his picture for as long as it takes to step out of it
+//! ([`SEEN`]) is not hurt by it, and that is asked of every one of them for himself ([`Watched`]): red is
+//! red for everybody who has looked. And whoever is hemmed in gets his beside him, on top of whoever is
+//! hemming him in: it is the way out, not the end.
+//!
+//! **What they pay.** The danger is where the money is, so it is those that were sent after somebody
+//! that have a star in the hole; whoever fetches every one of his has a chest and a half ([`worth`]). The
+//! thirty threaten nobody, and there is a coin or two in theirs.
 
 use super::{level, looks, ramp, Air, Beats, Event, EventFx, EventFxMsg, EventKind, On};
 use crate::bits::{Bit, Bits, Shape, CREAM, GOLD, WHITE_HOT};
@@ -30,7 +36,7 @@ use crate::run::scaling::{living_party, Scaling};
 use crate::run::{PlayerState, PowerupKind, RunState};
 use crate::sphere;
 use bevy::prelude::*;
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 use std::f32::consts::TAU;
 
 /// The first of them lands so many seconds in, and the last.
@@ -59,8 +65,26 @@ pub struct FallingStar {
     pub dir: Vec3,
     pub left: f32,
     pub big: bool,
+    /// It was sent after somebody, and is worth fetching. (The host's to know: what falls out of it is his.)
+    sent: bool,
     /// Which way it comes from, over the ground: settled as it comes into the picture.
     way: Option<Vec3>,
+}
+
+/// Seconds he must have had its ring in his picture before one can hurt him: to see it, and to walk out of it.
+pub const SEEN: f32 = 0.9;
+
+/// HOST: who has seen this ring, for how long; and who was standing in it with no way out as it was painted.
+#[derive(Component, Default)]
+pub struct Watched {
+    seen: HashMap<Entity, f32>,
+    stuck: Vec<Entity>,
+}
+
+impl Watched {
+    pub fn spares(&self, who: Entity) -> bool {
+        self.stuck.contains(&who) || self.seen.get(&who).is_none_or(|s| *s < SEEN)
+    }
 }
 
 /// What is left of it: a hole in the shape of a star, and hot.
@@ -85,7 +109,7 @@ pub fn register(app: &mut App) {
     use crate::net::is_simulating;
     app.add_systems(
         Update,
-        (far, send_down.run_if(is_simulating), catch, come_down)
+        (far, send_down.run_if(is_simulating), catch, keep_watch.run_if(is_simulating).before(crate::enemies::telegraphs), come_down)
             .chain()
             .after(super::conduct)
             .after(crate::enemies::rebuild_hash)
@@ -277,31 +301,43 @@ fn catch(
     hash: Res<SpatialHash>,
     props: Option<Res<PropColliders>>,
     run: Res<RunState>,
-    squad: Query<(&Player, &PlayerState, &InputIntent)>,
+    squad: Query<(Entity, &Player, &PlayerState)>,
 ) {
     for m in sent.read() {
         let EventFx::Star { dir, secs, big } = m.fx else { continue };
-        commands.spawn((FallingStar { dir, left: secs, big, way: None }, StageScoped));
+        commands.spawn((FallingStar { dir, left: secs, big, sent: !m.from_wire, way: None }, StageScoped));
         if !role.simulates() {
             continue;
         }
-        let sc = Scaling::for_run(&run, living_party(squad.iter().map(|(_, ps, _)| ps)));
-        // (one of the thirty may happen to come down on somebody who cannot get away, or where he
-        // is about to be and cannot have seen it: it will look as if he had been lucky)
-        let lucky = squad.iter().any(|(p, ps, i)| {
-            let far = sphere::arc_dist(p.dir, dir, planet.radius);
-            let stuck = far < ring(big) + 0.8 && hemmed_in(p.dir, &planet, &hash, props.as_deref());
-            let unseen = far < ring(big) + PLAYER_RUN_SPEED * secs && !in_his_picture(p.dir, looks(p, i), dir, planet.radius);
-            !ps.dead && (stuck || unseen)
-        });
-        let damage = if lucky { 0.0 } else { STAR_DAMAGE * sc.dmg * if big { 1.5 } else { 1.0 } };
-        commands.spawn(crate::enemies::telegraph_bundle(&planet, Telegraph { timer: secs, max: secs, radius: ring(big), damage, dir, ring: false }));
+        let sc = Scaling::for_run(&run, living_party(squad.iter().map(|(.., ps)| ps)));
+        // (one of the thirty may happen to come down on somebody who cannot get away: it will look as if he
+        // had been lucky)
+        let stuck = squad
+            .iter()
+            .filter(|(_, p, ps)| !ps.dead && sphere::arc_dist(p.dir, dir, planet.radius) < ring(big) + 0.8 && hemmed_in(p.dir, &planet, &hash, props.as_deref()))
+            .map(|(e, ..)| e)
+            .collect();
+        let damage = STAR_DAMAGE * sc.dmg * if big { 1.5 } else { 1.0 };
+        let ring = Telegraph { timer: secs, max: secs, radius: ring(big), damage, dir, ring: false };
+        commands.spawn((crate::enemies::telegraph_bundle(&planet, ring), Watched { stuck, ..default() }));
     }
 }
 
-/// What one is worth: a good part of what the next chest costs, so that it is always worth it.
+/// HOST: who has it in his picture?
+fn keep_watch(time: Res<Time>, planet: Res<CurrentPlanet>, squad: Query<(Entity, &Player, &InputIntent)>, mut rings: Query<(&Telegraph, &mut Watched)>) {
+    for (ring, mut w) in &mut rings {
+        for (e, p, i) in &squad {
+            if in_his_picture(p.dir, looks(p, i), ring.dir, planet.radius) {
+                *w.seen.entry(e).or_default() += time.delta_secs();
+            }
+        }
+    }
+}
+
+/// What one is worth: a seventh of what the next chest costs, so that it is worth it early and late. Ten or
+/// eleven of them are sent after a man, and the big one counts twice.
 pub fn worth(chests: u32) -> u64 {
-    ((crate::interact::chest_price(chests, 0.0) as f32 * STAR_CHEST_SHARE) as u64).clamp(STAR_GOLD.0, STAR_GOLD.1)
+    ((crate::interact::chest_price(chests, 0.0) as f32 * STAR_CHEST_SHARE).round() as u64).clamp(STAR_GOLD.0, STAR_GOLD.1)
 }
 
 /// Every machine: they come down, and where they do the ground opens. What that does to anybody is
@@ -360,7 +396,8 @@ fn come_down(
             hits.write(HitMsg { source: None, target, amount, crit: big, knock: out * 24.0, by: HitBy::Other });
         }
         if let Some(loot) = &loot {
-            toss_pickup(&mut commands, loot, &planet, up, PickupKind::Gold(worth(run.chest_opens) * if big { 2 } else { 1 }), 0.2);
+            let gold = if s.sent { PickupKind::Star(worth(run.chest_opens) * if big { 2 } else { 1 }) } else { PickupKind::Gold(STAR_FAR_GOLD) };
+            toss_pickup(&mut commands, loot, &planet, up, gold, 0.2);
             if big {
                 toss_pickup(&mut commands, loot, &planet, up, PickupKind::Silver(STAR_SILVER), 1.3);
                 toss_pickup(&mut commands, loot, &planet, up, PickupKind::Powerup(PowerupKind::Damage2x), 1.3);
@@ -604,7 +641,7 @@ fn draw_craters(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &
 fn shards_shine(time: Res<Time>, q: Query<(&Pickup, &Transform)>, mut bits: ResMut<Bits>) {
     let now = time.elapsed_secs();
     for (p, tf) in &q {
-        if !matches!(p.kind, PickupKind::Gold(n) if n >= STAR_GOLD.0) || p.flying {
+        if !matches!(p.kind, PickupKind::Star(_)) || p.flying {
             continue;
         }
         bits.shaft(tf.translation - p.dir * 0.3, 3.4, 0.26, GOLD * 1.1, 0.30);
@@ -696,8 +733,22 @@ pub fn self_check() -> Result<(), String> {
             return Err(format!("stars: what one leaves is no star ({points} points)"));
         }
     }
-    if worth(0) < STAR_GOLD.0 || worth(12) > STAR_GOLD.1 {
-        return Err("stars: worth nothing, or everything".into());
+    // whoever fetches every one of his has a chest, and never two, however many he has opened
+    for chests in 0..12 {
+        let (all, price) = ((got[0].0 as u64 + 1) * worth(chests), crate::interact::chest_price(chests, 0.0));
+        if all > 2 * price || all < price && worth(chests) < STAR_GOLD.1 {
+            return Err(format!("stars: a shower is worth {all} where a chest costs {price}"));
+        }
+    }
+    if u64::from(FAR) * STAR_FAR_GOLD > 4 * crate::interact::chest_price(0, 0.0) || STAR_FAR_GOLD >= worth(0) {
+        return Err("stars: those that threaten nobody pay as well as those that do".into());
+    }
+    // and a ring hurts whoever has had the time to look at it, whatever his friend was looking at
+    let mut w = Watched::default();
+    w.seen.insert(two[0], SEEN + 0.1);
+    w.seen.insert(two[1], SEEN - 0.1);
+    if w.spares(two[0]) || !w.spares(two[1]) || SEEN + 0.4 > WARNS.1 {
+        return Err("stars: somebody pays for where his friend looks".into());
     }
     Ok(())
 }

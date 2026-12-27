@@ -1289,6 +1289,7 @@ fn announce(id: u16, p: &Pickup) -> PickupEvent {
                 crate::run::PowerupKind::Speed => 3,
             },
         ),
+        PickupKind::Star(g) => (5, g as u32),
     };
     PickupEvent::Spawn { id, kind, value, dir: p.dir.to_array(), bob: p.bob }
 }
@@ -1394,6 +1395,7 @@ fn receive_pickups(
                         1 => PickupKind::Gold(value as u64),
                         2 => PickupKind::Silver(value as u64),
                         3 => PickupKind::Food,
+                        5 => PickupKind::Star(value as u64),
                         _ => PickupKind::Powerup(match value {
                             1 => crate::run::PowerupKind::Damage2x,
                             2 => crate::run::PowerupKind::Magnet,

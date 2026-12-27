@@ -1942,7 +1942,7 @@ fn relay_grants(
             GrantOut::Loot(pid, kind) => {
                 let Some(client) = slots.client_for(pid) else { continue };
                 let msg = match kind {
-                    PickupKind::Gold(g) => LootGrantMsg { gold: g, heal: 0.0, powerup: 0 },
+                    PickupKind::Gold(g) | PickupKind::Star(g) => LootGrantMsg { gold: g, heal: 0.0, powerup: 0 },
                     PickupKind::Food => LootGrantMsg { gold: 0, heal: -1.0, powerup: 0 },
                     PickupKind::Powerup(k) => LootGrantMsg {
                         gold: 0,
