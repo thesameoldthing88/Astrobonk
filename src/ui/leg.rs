@@ -180,8 +180,14 @@ pub struct Leg {
 #[derive(Component)]
 pub(super) struct Hopper;
 
+/// The second of the show it turns up in. By the show's clock, and not by the page's own, which never
+/// goes further in one frame than a thirtieth of a second (`Feel::step`): there is a world being built
+/// behind this, and in a frame that takes long his head would hop on where no dash lies yet.
+#[derive(Component)]
+pub(super) struct Due(f32);
+
 /// Put it up as soon as there is only dark, keep his head hopping, and take it away in time.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn draw(
     mut commands: Commands,
     time: Res<Time<Real>>,
@@ -190,6 +196,7 @@ pub(super) fn draw(
     me: Query<&PlayerState, With<LocalPlayer>>,
     mut up: Query<(Entity, &mut Leg, &mut UiTransform), Without<Hopper>>,
     mut head: Query<(&mut Motion, &mut Visor), With<Hopper>>,
+    mut due: Query<(Entity, &Due, &mut Motion), Without<Hopper>>,
     mut sfx: MessageWriter<SfxMsg>,
 ) {
     let show = run.between.filter(|b| b.part() == Part::Chart && passage::shows(&run));
@@ -209,6 +216,11 @@ pub(super) fn draw(
         let suit = me.iter().next().map_or(run.character, |p| p.character);
         put_up(&mut commands, &kit, &marbles, suit, b.door as usize, b.to as usize);
         return;
+    }
+    for (e, _, mut m) in due.iter_mut().filter(|(_, due, _)| t >= due.0) {
+        m.delay = 0.0;
+        m.replay();
+        commands.entity(e).try_remove::<Due>();
     }
     let k = ((t - FROM) / (TILL - FROM)).clamp(0.0, 1.0);
     for (_, mut l, _) in &mut up {
@@ -273,14 +285,15 @@ fn put_up(commands: &mut Commands, kit: &Kit, marbles: &Marbles, suit: SuitKind,
                         Node { border_radius: BorderRadius::all(Val::Px(3.0)), ..over(at, Vec2::new(14.0, 6.0)) },
                         BackgroundColor(GOLD),
                         Outline { width: Val::Px(1.6), offset: Val::Px(0.0), color: INKED },
-                        Motion::pop(FROM + (TILL - FROM) * part).leaning(turn),
+                        Due(FROM + (TILL - FROM) * part),
+                        Motion::pop(f32::MAX).leaning(turn),
                     ));
                 }
                 world(p, next, b, 0.0);
                 let under = big(next) * ROUND / BOARD + 14.0;
                 let name = if next == PlanetKind::Home { "home" } else { next.def().name };
                 p.spawn(Node { position_type: PositionType::Absolute, left: Val::Px(b.x - 200.0), top: Val::Px(b.y + under), width: Val::Px(400.0), align_items: AlignItems::Center, ..column(0.0) }).with_children(|p| {
-                    p.spawn((Node::default(), Motion::slap(-0.04, NAMED))).with_children(|p| {
+                    p.spawn((Node::default(), Due(NAMED), Motion::slap(-0.04, f32::MAX))).with_children(|p| {
                         kit.tape(p, if next == PlanetKind::Home { Tape::Mint } else { Tape::Gold }, name, 24.0, 0.0);
                     });
                 });
