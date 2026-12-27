@@ -81,13 +81,14 @@ fn header(p: &mut Nest, kit: &Kit, ps: &PlayerState, run: &RunState, role: NetRo
             p.spawn(Visor::new(ps.character, 104.0));
         });
         p.spawn(Node { align_items: AlignItems::FlexStart, ..column(2.0) }).with_children(|p| {
-            // a squad's world never waits on one player's menu (D6)
-            p.spawn(Node { align_items: AlignItems::Center, ..row(10.0) }).with_children(|p| {
-                kit.tape(p, Tape::Gold, if role.is_networked() { "MENU" } else { "PAUSED" }, 26.0, 0.0).insert(Motion::slap(-0.02, 0.04));
-                if gone {
-                    kit.tape(p, Tape::Pink, "THE PAD IS GONE", 17.0, 0.0).insert(Motion::slap(0.025, 0.22));
-                }
-            });
+            // a squad's world never waits on one player's menu (D6). (And a pad that has gone is the one
+            // thing to say, and says itself why everybody stands still)
+            let (tape, words, size) = if gone {
+                (Tape::Pink, "THE PAD IS GONE", 22.0)
+            } else {
+                (Tape::Gold, if role.is_networked() { "MENU" } else { "PAUSED" }, 26.0)
+            };
+            kit.tape(p, tape, words, size, 0.0).insert(Motion::slap(-0.02, 0.04));
             if gone {
                 // (in two lines: what is left in his pocket stands on the other side)
                 let words = if role.is_networked() { "plug it in, or take the keys.\nI walk for you till then." } else { "plug it in, or take the keys.\nnobody moves till then." };
