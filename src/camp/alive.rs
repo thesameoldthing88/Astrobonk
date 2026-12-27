@@ -4,6 +4,8 @@
 use super::house::{Does, Pictured, Stand, Thing, Yard};
 use super::{looks, mast, Stirred};
 use crate::bits::Bits;
+use crate::messages::{Sfx, SfxAt};
+use crate::milo::Milo;
 use crate::player::{LocalPlayer, Player, PlayerRig};
 use crate::run::RunState;
 use crate::turtle::TankCam;
@@ -31,6 +33,23 @@ pub struct About<'w, 's> {
     feel: Option<Res<'w, Feel>>,
     cam: Option<Res<'w, TankCam>>,
     me: Query<'w, 's, (&'static Transform, &'static Player), (With<LocalPlayer>, Without<Does>, Without<Stand>)>,
+}
+
+/// What comes off his knees when he dusts them, a small cloud to a pat. (He has been sitting there for
+/// some time.)
+pub fn knees(him: Query<(Entity, &Milo, &Transform, &Player), With<LocalPlayer>>, mut done: Local<usize>, bits: Option<ResMut<Bits>>, mut sfx: MessageWriter<SfxAt>) {
+    let (Ok((who, milo, tf, p)), Some(mut bits)) = (him.single(), bits) else { return };
+    let pats = milo.pats();
+    if pats > *done {
+        let (up, fwd) = (p.dir, p.facing);
+        let side = fwd.cross(up) * if pats % 2 == 1 { 1.0 } else { -1.0 };
+        let knee = tf.translation - up * 0.42 + fwd * 0.22 + side * 0.16;
+        for (out, size) in [(1.7, 0.27), (0.9, 0.18)] {
+            bits.puff(knee, up, side * out + fwd * 0.5 + up * 0.35, size, 0.62);
+        }
+        sfx.write(SfxAt { db: -5.0, pitch: 6.0, ..SfxAt::of(who, Sfx::Step, knee) });
+    }
+    *done = pats;
 }
 
 /// Every part of it, every frame.

@@ -240,7 +240,7 @@ fn seat(world: &CurrentPlanet) -> (Transform, Transform) {
 }
 
 /// The title's picture of him, with the moon turned so far (radians).
-fn view_from_the_stars(world: &CurrentPlanet, swing: f32) -> View {
+pub(crate) fn view_from_the_stars(world: &CurrentPlanet, swing: f32) -> View {
     let turn = Quat::from_axis_angle(Vec3::Y, swing) * square(world);
     View { eye: -(turn * Frame::now(Vec2::ZERO).moon), turn, fov: FOV, him: seat(world).1.translation, size: HIM }
 }

@@ -594,7 +594,9 @@ seed is, or the stones would jump as the one becomes the other.
 **The way down** (`title/flight.rs`, `Flight`). `Leg::Down`: 4.6 s in which one camera goes from the title's place to the one
 `player::chase_pose` will work out for him, round his right side (`between`; the self-check flies it 200 pictures long: he stays 70 to
 170 pixels tall and in the picture, nobody turns faster than 2.6 degrees a step, it does not go through the ship). On the way the
-large things shrink to what they are (`placed`) and the small ones fold out (`turns_up` says when). `Leg::Landed`: the picture stands
+large things shrink to what they are (`placed`) and the small ones fold out (`turns_up` says when); his ring, which goes round the
+moon below him in the title's picture so that nobody drifts by in front of him, tips up until it goes over the front door
+(`camp::ring::frame`). `Leg::Landed`: the picture stands
 still in front of everything, `AppState` becomes `InRun` (the curtain lets that one through, `curtain::hold_the_door`), the run's own
 camp is put up behind it, and once nothing of it is still being made (`curtain::Kitchen::is_quiet`, six pictures in a row, three
 seconds at most) the picture goes. Whoever asks for `Flight` takes `Option<Res<Flight>>`: there is none in the headless app and none
@@ -661,7 +663,8 @@ down and gets up again, hits the dummy, knocks on the mast, goes to the door (in
 cuts one of them short as an impatient player would.
 
 **To look at it**: `--planet camp --photo crash,look:television` (landmarks: slab, shelf, television, mast, line, dummy, capsule);
-`--visit title,title:away,down:2.3,camp:chair,camp:picture:0,camp:dummy,camp:door,camp:wardrobe,shot:moon:3@2.5`; `--gallery gear`;
+`--visit title,title:away,down:2.3,camp:chair,camp:picture:0,camp:dummy,camp:door,camp:wardrobe,shot:moon:3@2.5`;
+`--visit camp:pieces:0,camp:pieces:5` is the camp with so many of the five on its mast; `--gallery gear`;
 `tools/dev/pads/down.txt` films the way down, `lobby-host.txt` and `lobby-guest.txt` are an evening of two.
 
 ---

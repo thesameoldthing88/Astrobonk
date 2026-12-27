@@ -406,7 +406,8 @@ const RING_R: f32 = 4.2;
 fn dress_pots(
     mut commands: Commands,
     planet: Option<Res<CurrentPlanet>>,
-    fresh: Query<(Entity, &Pot, &Transform), Added<Pot>>,
+    // (and one of them is no pot to look at: `camp::looks::dummy`)
+    fresh: Query<(Entity, &Pot, &Transform), (Added<Pot>, Without<crate::camp::Dummy>)>,
     tins: Res<Tins>,
     mut wardrobe: ResMut<Wardrobe>,
     mut meshes: ResMut<Assets<Mesh>>,

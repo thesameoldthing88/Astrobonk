@@ -3328,12 +3328,15 @@ pub fn run_headless(ticks: u64, fast_boss: bool, hero: AstronautKind, planet_kin
         // host — the host's autopilot writes that intent while its player is idle
         .add_systems(
             Update,
-            (crate::coop::autopilot_peers, crate::player::player_input)
+            (
+                crate::coop::autopilot_peers.run_if(|p: Res<CoopProbe18>| p.dropin),
+                // (the bot is pushed about; at the camp he goes by what his hands do, like anybody)
+                crate::player::player_input.run_if(|p: Res<CoopProbe18>, eve: Res<evening::Evening>| p.dropin || eve.on),
+            )
                 .chain()
                 .after(bot_drive)
                 .before(crate::player::player_physics)
-                .run_if(crate::playing)
-                .run_if(|p: Res<CoopProbe18>| p.dropin),
+                .run_if(crate::playing),
         )
         .add_systems(
             Update,

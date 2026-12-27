@@ -10,17 +10,18 @@ use crate::meshkit::at;
 use crate::scenery::kit::{Dice, Paints};
 use crate::scenery::Tins;
 use crate::worlds::camp::RADIUS;
-use super::house::Yard;
+use super::house::{Pictured, Yard};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
-/// How far out it is, of the camp's own radius; and how far ahead of him the top of it stands, so that
-/// it goes over the front door when one looks at that (degrees from straight up).
+/// How far out it is, of the camp's own radius.
 const OUT: f32 = 1.45;
-const AHEAD: f32 = 41.0;
-/// It leans, as rings do (degrees).
-const LEANS: f32 = -13.0;
+/// How far ahead of him the top of it stands (degrees from straight up), and how it leans, as rings do
+/// (degrees). Over the camp it goes over the front door, for whoever looks at that. In the title's
+/// picture it goes round the moon below him: nobody who is asleep drifts by in front of HIM.
+const OVER_THE_DOOR: (f32, f32) = (41.0, -13.0);
+const BELOW_HIM: (f32, f32) = (62.0, -4.0);
 /// Once round, seconds.
 const ROUND: f32 = 260.0;
 /// How tall they are drawn up there, metres: somebody out of the crowd, somebody with a name of his own,
@@ -77,16 +78,17 @@ pub fn kept(save: &MetaSave) -> Vec<Who> {
     out
 }
 
-/// The ring's own frame: across, and up out of it.
-fn frame() -> (Vec3, Vec3, Vec3) {
-    let (s, c) = AHEAD.to_radians().sin_cos();
+/// The ring's own frame: across, and up out of it. `down`: from the title's picture (0) to the camp (1).
+fn frame(down: f32) -> (Vec3, Vec3, Vec3) {
+    let ((a, la), (b, lb), k) = (BELOW_HIM, OVER_THE_DOOR, super::smooth(down));
+    let (s, c) = (a + (b - a) * k).to_radians().sin_cos();
     let top = Vec3::new(0.0, c, -s);
-    let along = Quat::from_axis_angle(top, LEANS.to_radians()) * Vec3::X;
+    let along = Quat::from_axis_angle(top, (la + (lb - la) * k).to_radians()) * Vec3::X;
     (top, along, top.cross(along).normalize())
 }
 
-fn place(k: &Kept, turned: f32) -> Vec3 {
-    let (top, along, out) = frame();
+fn place(k: &Kept, turned: f32, down: f32) -> Vec3 {
+    let (top, along, out) = frame(down);
     let (s, c) = ((k.along + turned) * TAU).sin_cos();
     (top * c + along * s) * (RADIUS * OUT + k.off.x) + out * k.off.y
 }
@@ -153,7 +155,14 @@ fn hang_over(commands: &mut Commands, yard: Entity, save: &MetaSave, assets: &En
 }
 
 #[allow(clippy::type_complexity)]
-pub fn turn(time: Res<Time<Real>>, mut since: Local<f32>, mut all: Query<(&Kept, &mut Transform)>, mut z: Query<(&Snore, &mut Transform), Without<Kept>>, eye: crate::title::Looker) {
+pub fn turn(
+    time: Res<Time<Real>>,
+    mut since: Local<f32>,
+    mut all: Query<(&Kept, &mut Transform)>,
+    mut z: Query<(&Snore, &mut Transform), Without<Kept>>,
+    eye: crate::title::Looker,
+    (flight, pictured): (Option<Res<crate::title::Flight>>, Query<(), With<Pictured>>),
+) {
     if all.is_empty() {
         *since = 0.0;
         return;
@@ -163,12 +172,13 @@ pub fn turn(time: Res<Time<Real>>, mut since: Local<f32>, mut all: Query<(&Kept,
     // (they were there before he looked up: not a one of them pops)
     let here = (*since / 0.8).clamp(0.0, 1.0);
     let turned = t / ROUND;
+    let down = flight.filter(|_| !pictured.is_empty()).map_or(1.0, |f| f.far());
     for (k, mut tf) in &mut all {
-        let at = place(k, turned);
+        let at = place(k, turned, down);
         let rot = if k.sleeps {
             // on his back, his feet to where he is going, and he turns over about once a night
             let up = at.normalize();
-            let on = place(k, turned + 0.01) - at;
+            let on = place(k, turned + 0.01, down) - at;
             crate::sphere::frame_quat(up, on) * Quat::from_rotation_x(-PI * 0.42) * Quat::from_rotation_z(0.10 * (t * 0.21 + k.along * 9.0).sin())
         } else {
             Quat::from_axis_angle(k.axis, t * k.spin + k.along * 40.0) * Quat::from_axis_angle(k.axis.any_orthonormal_vector(), k.along * 25.0)
@@ -212,9 +222,37 @@ pub fn self_check() -> Result<(), String> {
         return Err(format!("the camp's ring: the big ones lie on each other ({big:?})"));
     }
     // and nobody scrapes over the mast
-    let low = all.iter().enumerate().map(|(i, _)| place(&Kept { along: i as f32 / all.len() as f32, off: Vec2::new(-0.9, 0.0), axis: Vec3::Y, spin: 0.0, size: 1.0, sleeps: false }, 0.0).length()).fold(f32::MAX, f32::min);
+    let at = |i: usize, off: f32| Kept { along: i as f32 / 240.0, off: Vec2::new(off, 0.0), axis: Vec3::Y, spin: 0.0, size: 1.0, sleeps: false };
+    let low = (0..240).map(|i| place(&at(i, -0.9), 0.0, 1.0).length()).fold(f32::MAX, f32::min);
     if low < RADIUS + 5.0 {
         return Err(format!("the camp's ring goes by {:.1} m over the ground", low - RADIUS));
+    }
+    // from the title down to behind his back nobody of them ever comes between him and the lens, however
+    // the moon is turned, nor so near to the lens that he fills it
+    let camp = crate::planet::CurrentPlanet::from_kind(crate::content::planets::PlanetKind::Camp);
+    let b = crate::title::flight::View::from_behind(&camp);
+    for swing in [-30.0f32, 0.0, 30.0] {
+        let a = crate::title::view_from_the_stars(&camp, swing.to_radians());
+        for step in 0..=50 {
+            let s = step as f32 / 50.0;
+            let v = crate::title::flight::between(&a, &b, s);
+            let seen = |p: Vec3| {
+                let q = v.turn.inverse() * (p - v.eye);
+                (q.truncate() / -q.z, -q.z)
+            };
+            let (him, his) = seen(v.him);
+            for i in 0..240 {
+                let p = place(&at(i, 0.0), 0.0, s);
+                if p.distance(v.eye) < 3.0 * TALL[2] {
+                    return Err(format!("the camp's ring: from {swing} at {s:.2} the lens goes through somebody"));
+                }
+                let (one, far) = seen(p);
+                let apart = one.distance(him) - 0.62 * v.size / his - 0.5 * TALL[2] / far;
+                if far > 0.0 && far < his && apart < 0.0 {
+                    return Err(format!("the camp's ring: from {swing} at {s:.2} somebody sleeps in front of him"));
+                }
+            }
+        }
     }
     Ok(())
 }

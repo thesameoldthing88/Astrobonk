@@ -474,7 +474,9 @@ pub fn sit(
         if sits != p.sat {
             p.sat = sits;
             if let Some(planet) = planet.as_deref() {
-                sfx.write(SfxAt { pitch: if sits { 0.0 } else { 3.0 }, ..SfxAt::new(Sfx::Chair, planet.surface_point(p.dir)) });
+                // (canvas, or a crate; and the slab is a stone, which says nothing)
+                let on = if seat.unwrap_or_else(|| seat_at(p.dir)) == SLAB { Sfx::Step } else { Sfx::Chair };
+                sfx.write(SfxAt { pitch: if sits { 0.0 } else { 3.0 }, ..SfxAt::new(on, planet.surface_point(p.dir)) });
             }
         }
         let Some(seat) = seat else { continue };

@@ -377,7 +377,7 @@ impl Plugin for LooksPlugin {
             .add_systems(Update, stand_here.before(keep).run_if(in_state(crate::AppState::InRun)).run_if(super::here).run_if(resource_equals(super::HostIsHere(true))))
             // (the one in the picture on the title page is as much alive as the other)
             .add_systems(Update, ((keep, line::hang, line::develop).chain(), alive::move_things, ring::hang, ring::turn, view::glaze, view::tune).run_if(any_with_component::<Yard>))
-            .add_systems(Update, (alive::breathe, view::tap.after(crate::player::gather_local_input)).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
+            .add_systems(Update, (alive::breathe, alive::knees, view::tap.after(crate::player::gather_local_input)).run_if(in_state(crate::AppState::InRun)).run_if(super::here))
             .add_systems(Update, porch::wait.run_if(in_state(crate::AppState::InRun)))
             .add_systems(Update, view::chatter.run_if(in_state(crate::AppState::InRun).and(crate::world_live)).run_if(super::here))
             .add_systems(

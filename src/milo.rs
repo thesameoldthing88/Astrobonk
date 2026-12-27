@@ -125,6 +125,9 @@ impl Gesture {
     }
 }
 
+/// The dust off his knees: when the first pat of it lands, and how long it is from one to the next (seconds).
+const PATS: (f32, f32) = (0.62, 0.213);
+
 /// An astronaut's movement as it is drawn, in the world's own frame.
 #[derive(Clone, Copy, Default)]
 pub struct Gait {
@@ -146,6 +149,14 @@ impl Milo {
 
     pub fn does(&mut self, what: Gesture) {
         self.anim.does = Some((what, 0.0));
+    }
+
+    /// How many pats he has given his knees so far, his right hand and his left by turns.
+    pub fn pats(&self) -> usize {
+        match self.anim.does {
+            Some((Gesture::DustsHimself, at)) if at >= PATS.0 => (((at - PATS.0) / PATS.1) as usize + 1).min(4),
+            _ => 0,
+        }
     }
 
     /// He was somebody else's picture of him till now (`title::land`): he goes on breathing where that
@@ -1320,7 +1331,7 @@ impl Anim {
         if let Some((Gesture::DustsHimself, at)) = self.does {
             let k = smooth(0.30, 0.62, at) * (1.0 - smooth(1.50, 1.85, at));
             let pat = |i: usize| {
-                let u = ((at - 0.62) * 2.35 + 0.5 * i as f32) * TAU;
+                let u = 0.5 * ((at - PATS.0) / PATS.1 + i as f32) * TAU;
                 0.075 * u.sin()
             };
             let bent = Pose {

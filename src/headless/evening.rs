@@ -179,9 +179,7 @@ fn strolls(
             }
         }
         Does::GetsUp => {
-            if t < 0.3 {
-                intent.wish = p.facing;
-            }
+            intent.wish = if t < 0.3 { p.facing } else { Vec3::ZERO };
             if t > 0.8 {
                 eve.need(!p.sat, "he takes a step, and goes on sitting");
                 eve.had = Some((ps.level, ps.gold, ps.weapons.iter().map(|w| w.level).sum()));
@@ -194,6 +192,7 @@ fn strolls(
             let left = far(p.dir, (0.0, 1.6));
             if left < 0.7 || t > 5.0 {
                 eve.need(left < 0.7, format!("it is {left:.1} m to where he wants to go, and he does not get there"));
+                intent.wish = Vec3::ZERO;
                 eve.next(Does::Spars);
             }
         }
