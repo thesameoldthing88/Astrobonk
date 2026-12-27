@@ -12,7 +12,8 @@
 #   CLIENT_BOT=0     clients without --botinput (an idle player: a drop-in's autopilot drives)
 #   CLIENT_PICK=0    clients without --autopick (whoever plays answers his own cards). With both of
 #                    them off a guest can play with a pad that is not there:
-#   CLIENT_BOT=0 CLIENT_PICK=0 CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" coop.sh 7200 PREFIX
+#   HOST_ARGS="--dev --assist" CLIENT_BOT=0 CLIENT_PICK=0 \
+#     CLIENT_ARGS="--dev --hurry --pad tools/dev/pads/guest.txt" coop.sh 7200 PREFIX
 SECS=$1; PFX=$2; shift 2
 mkdir -p "$(dirname "$PFX")"
 CLIENTS=${CLIENTS:-1}; JOIN_DELAY=${JOIN_DELAY:-6}; CLIENT_BOT=${CLIENT_BOT:-1}; BIN=${BIN:-./.astrobonk-bin}

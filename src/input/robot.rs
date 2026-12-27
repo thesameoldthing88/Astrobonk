@@ -29,7 +29,8 @@
 //!                         both down);  mouse 40 0: a hand on the mouse
 //! clock 0.033             from now on so much goes by with every picture, however long that takes
 //!                         to draw: for what is about tenths of a second, on any machine
-//! lend 25                 gold, for what is about something else than how one comes by it
+//! lend 25                 gold, for what is about something else than how one comes by it; and
+//! lend level              a level, for a hand of cards that waits behind whatever is up
 //! shot NAME               a photograph (--photo-out PREFIX);  film on, film off: with --reel
 //! say WORDS               into the log
 //! end                     good night
@@ -167,7 +168,8 @@ enum Deed {
     Key(Vec<KeyCode>, f32),
     Mouse(Vec2),
     Clock(f32),
-    Lend(u64),
+    /// Gold, or (`None`) what he still lacks to his next level.
+    Lend(Option<u64>),
     Shot(String),
     Film(bool),
     Say(String),
@@ -263,7 +265,8 @@ fn understand(line: &str) -> Option<Deed> {
         "key" => Deed::Key(what.split('+').map(|k| key_named(k.trim())).collect::<Option<_>>()?, secs.unwrap_or(0.1)),
         "mouse" => Deed::Mouse(Vec2::new(num(0)?, num(1)?)),
         "clock" => Deed::Clock(num(0).filter(|s| (0.001..=0.25).contains(s))?),
-        "lend" => Deed::Lend(what.parse().ok()?),
+        "lend" if what == "level" => Deed::Lend(None),
+        "lend" => Deed::Lend(Some(what.parse().ok()?)),
         "shot" if words.len() == 1 => Deed::Shot(rest.into()),
         "film" => Deed::Film(match what {
             "on" => true,
@@ -629,6 +632,8 @@ fn play(
     let waits = match &deed {
         Deed::Until(what, _) => what != "cards",
         Deed::Stay(what, _) => what == "ground" || what == "feet",
+        // (behind a hand of cards a guest walks by himself: `coop::autopilot_local`)
+        Deed::Expect(what, which) => what == "walk" || (what == "cap" && which.starts_with("use ")),
         _ => false,
     };
     let step = match deed {
@@ -851,10 +856,16 @@ fn play(
             *clock = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(secs));
             Step::Done
         }
-        Deed::Lend(gold) => {
+        Deed::Lend(what) => {
             commands.queue(move |w: &mut World| {
                 let mut me = w.query_filtered::<&mut PlayerState, With<LocalPlayer>>();
-                me.iter_mut(w).for_each(|mut ps| ps.gold += gold);
+                me.iter_mut(w).for_each(|mut ps| match what {
+                    Some(gold) => ps.gold += gold,
+                    None => {
+                        let lacks = (ps.xp_needed - ps.xp) / ps.stats.xp_gain.max(0.01);
+                        ps.gain_xp(lacks + 0.01);
+                    }
+                });
             });
             Step::Done
         }
@@ -906,7 +917,7 @@ fn film(world: &mut World) {
 
 /// It understands what it is told, and says so when it does not.
 pub fn self_check() -> Result<(), String> {
-    let good = "wait 2; press south # and a remark\nstick left 0 1 for 1.5;take START OVER; near moai; go chest;until settings:feel 20\nlend 25; expect cap use G; end";
+    let good = "wait 2; press south # and a remark\nstick left 0 1 for 1.5;take START OVER; near moai; go chest;until settings:feel 20\nlend 25; lend level; expect cap use G; end";
     let read = learn_by_heart(good)?;
     let want = [
         Deed::Wait(2.0),
@@ -916,7 +927,8 @@ pub fn self_check() -> Result<(), String> {
         Deed::Near(InteractKind::Moai),
         Deed::Go(InteractKind::Chest),
         Deed::Until("settings:feel".into(), 20.0),
-        Deed::Lend(25),
+        Deed::Lend(Some(25)),
+        Deed::Lend(None),
         Deed::Expect("cap".into(), "use G".into()),
         Deed::End,
     ];

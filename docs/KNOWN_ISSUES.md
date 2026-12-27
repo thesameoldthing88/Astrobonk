@@ -1763,7 +1763,7 @@ Evidence is CODE unless stated otherwise. Each item carries its own Status.
   - The panels stand in an unordered tuple (`src/main.rs:836-857`), so nothing rules this order out.
 - **Symptom:** Mostly on a co-op host, whose world runs on behind the chest: he presses 1 to take the item, and the first level-up card is taken too, before he has seen the hand.
 - **Suggested fix:** Let `put_away` clear the digit keys as well, or let `choice_input` ignore keys on the frame a hand is dealt.
-- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt. Since P27 both are `input.rs`'s (`Acts::spend_all`, `Acts::deaf`); the table in `PRESENTATION.md`, "One press is one answer", has the whole family.
+- **Resolution:** Both: `put_away` clears 1, 2 and 3 as well, and `choice_input` does not listen for the first 0.3 s after a hand is dealt. Since P27 both are `input.rs`'s (`Acts::spend_all`, `Acts::deaf`); the table in `PRESENTATION.md`, "One press is one answer", has the whole family, and `tools/dev/pads/shut.txt` tries this one with the 1 and with a pad, with a hand of cards waiting behind the chest.
 
 #### L76. A joiner whose own machine hangs for six seconds blames the host and leaves the session
 

@@ -47,6 +47,12 @@ key Digit1; until ground 30; stay ground 0.6
 say 7. a chest: USE opens it and does not take what is in it, and what takes it does not jump
 lend 60; clock 0.1; go chest; clock 0.033; stay chest 0.8; press south; until ground 30; stay feet 0.4
 
+say 7b. and with a hand of cards waiting behind it: what answers the chest does not take a card as well (L75)
+lend 200; clock 0.1; go chest; clock 0.033; wait 0.8; lend level; wait 0.3; key Digit1; until cards 15; stay cards 1
+key Digit1; until ground 30; stay feet 0.4
+press north; expect pad; clock 0.1; go chest; clock 0.033; wait 0.8; lend level; wait 0.3; press south; until cards 15; stay cards 1
+wait 0.5; press south; until ground 30; stay feet 0.4
+
 say 8. the shop: E opens it, E shuts it, and it stays shut, and ESC shuts it and nothing pauses (L50)
 clock 0.1; near shop; clock 0.033; key KeyE; until shop 15; wait 0.8; key KeyE; until ground 15; stay ground 1
 clock 0.1; near shop; clock 0.033; key KeyE; until shop 15; wait 0.8; key Escape; until ground 15; stay ground 1
